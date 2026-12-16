@@ -1,0 +1,23 @@
+[package]
+name = "hearth-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+hearth-runtime.workspace = true
+hearth-core.workspace = true
+clap.workspace = true
+
+[[bin]]
+name = "hearth"
+path = "src/main.rs"
+
+[dev-dependencies]
+tempfile.workspace = true
