@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/core", "crates/runtime", "crates/cli"]
+members = ["crates/core", "crates/runtime", "crates/cli", "crates/harness"]
 exclude = ["probes/linux"]
 resolver = "3"
 

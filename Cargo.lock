@@ -256,6 +256,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "hearth-harness"
+version = "0.1.0"
+dependencies = [
+ "getrandom",
+ "hearth-core",
+ "hearth-runtime",
+ "rusqlite",
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "hearth-runtime"
 version = "0.1.0"
 dependencies = [
