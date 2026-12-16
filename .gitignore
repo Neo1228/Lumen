@@ -1,6 +1,32 @@
-/target/
-/.local/
-**/*.sqlite3
-**/*.sqlite3-*
-**/.DS_Store
+# Build output and project-local tools, logs and worktrees
+target/
+.local/
+.DS_Store
+*.log
+*.log.*
+node_modules/
+
+# Local configuration and credentials
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+.cargo/credentials
+.cargo/credentials.toml
+credentials.json
+
+# Store data, journal sidecars, private text and exported receipts
+/store/
+*.sqlite3
+*.sqlite3-*
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+owner.lock
+**/stage/*.txt
+**/witness/*
+receipt.json
