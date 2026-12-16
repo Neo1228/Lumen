@@ -1,0 +1,43 @@
+name: HEARTH CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hearth-ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: HEARTH verification
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      RUSTUP_TOOLCHAIN: "1.100.1"
+      RUSTDOCFLAGS: "-D warnings"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare pinned Rust and locked host dependencies
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --no-self-update --component rustfmt,clippy
+          rustc -vV
+          cargo fetch --locked --target host-tuple
+      - name: Format and lint
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --frozen -- -D warnings
+      - name: Build and test the workspace
+        run: |
+          cargo build --workspace --frozen
+          cargo test --workspace --frozen
+      - name: Check observable CLI outcomes with synthetic data
+        run: python3 -I -B .github/ci/stage_contract.py
+      - name: Build API documentation
+        run: cargo doc --workspace --no-deps --frozen
