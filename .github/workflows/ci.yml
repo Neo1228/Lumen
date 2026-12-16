@@ -39,5 +39,9 @@ jobs:
           cargo test --workspace --frozen
       - name: Check observable CLI outcomes with synthetic data
         run: python3 -I -B .github/ci/stage_contract.py
+      - name: Cross-check the receipt viewer parser against the CLI
+        run: |
+          node --version
+          node --test ui/receipt-viewer/test/receipt.test.cjs
       - name: Build API documentation
         run: cargo doc --workspace --no-deps --frozen
