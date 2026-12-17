@@ -1,0 +1,22 @@
+[package]
+name = "hearth-tui"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hearth-core.workspace = true
+hearth-runtime.workspace = true
+clap = { version = "4", features = ["derive"] }
+ratatui = { version = "=0.30.2", default-features = false, features = ["crossterm_0_29"] }
+crossterm = "0.29"
+unicode-width = "0.2"
+unicode-segmentation = "1"
+
+[[bin]]
+name = "hearth"
+path = "src/main.rs"
