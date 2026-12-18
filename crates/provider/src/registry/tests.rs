@@ -20,6 +20,7 @@ fn buffered_error_prefers_latest_non_auth_failure() {
         emit: &mut emit,
         output_emitted: false,
         buffered_error: None,
+        pricing: crate::model_table::ModelPricing::default(),
     };
     state.handle(ChatEvent::Error(
         "API error: HTTP 401: invalid api key".into(),
@@ -253,6 +254,7 @@ fn emit_state_suppresses_errors_and_tracks_output() {
             emit: &mut emit,
             output_emitted: false,
             buffered_error: None,
+            pricing: crate::model_table::ModelPricing::default(),
         };
         state.handle(ChatEvent::Status("retrying".to_string()));
         state.handle(ChatEvent::Error("transient".to_string()));
@@ -448,6 +450,10 @@ mod rotation {
             models: vec![spec("opengateway", "m", true)],
             opengateway_keys: keys.iter().map(|key| (*key).to_string()).collect(),
             opengateway_bases: vec![base.to_string()],
+            anthropic_keys: Vec::new(),
+            anthropic_base: "https://api.anthropic.com".to_string(),
+            gemini_keys: Vec::new(),
+            gemini_base: "https://generativelanguage.googleapis.com".to_string(),
             codex_path: None,
             claude_path: None,
             agent: new_agent(|config| config.timeout_global(Some(Duration::from_secs(60)))),
@@ -470,6 +476,7 @@ mod rotation {
             messages: vec![ChatMessage {
                 role: Role::User,
                 content: "hi".into(),
+                images: Vec::new(),
             }],
             cancel: Arc::new(AtomicBool::new(false)),
             approval: None,
