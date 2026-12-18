@@ -1,0 +1,457 @@
+//! User and assistant message items: bubble, Markdown body, hover action rows and the copy/fork/retry buttons.
+
+use crate::icons::{self, AppIcon};
+use crate::markdown::Block;
+use crate::state::Msg;
+use crate::view::chat::blocks::build_markdown_items;
+use crate::view::chat::inline::{rich_line, rich_line_boundaries, wrap_inline_to_width};
+use crate::view::chat::select::{self, Aligner};
+use crate::view::chat::tools::{ToolPhase, activity_row_from_note, tool_phase, tool_run_sentence};
+use crate::view::prelude::*;
+use crate::view::text::{text_width, wrap_to_width};
+use crate::view::theme::{
+    FS_BODY, FS_SMALL, RADIUS_MD, bubble_fill, dim, edges, fg_body, fg_text, muted, over, red,
+};
+use crate::view::widgets::{
+    META_TOGGLE_H, blank, fixed_label, is_hovered, meta_toggle, msg_action_button, spacer,
+};
+
+// NativeChatUserBubble.tsx:13 `max-w-[80%] rounded-xl border px-3.5 py-2.5`: rounded-xl is
+// --radius-xl = 14px (main.css:253); the 1px border adds to the padding (Lumen borders paint only).
+pub(in crate::view) fn user_item(msg: &Msg, chat_w: f32, with_actions: bool) -> (f32, El) {
+    let max_bubble = (chat_w * 0.80).clamp(140.0, (chat_w - 4.0).max(140.0));
+    let text_w = max_bubble - 30.0;
+    // Inline markdown (`**bold**`, `code`, `*italic*`) resolves per wrapped line in the
+    // user bubble.
+    let lines = wrap_inline_to_width(&msg.text, FS_BODY, text_w, text_w);
+    let longest = lines
+        .iter()
+        .map(|line| {
+            rich_line_boundaries(line, FS_BODY)
+                .1
+                .last()
+                .copied()
+                .unwrap_or(0.0)
+                // `rich_line` pads every plain run by 0.6px; measure like its row does.
+                + 1.0
+        })
+        .fold(0.0_f32, f32::max);
+    // `max-w-[80%]` with no minimum: the bubble hugs its text.
+    let bubble_w = (longest + 30.0).min(max_bubble);
+    let line_h = 20.0_f32;
+    let bubble_h = lines.len() as f32 * line_h + 22.0;
+    // The hover action row below the bubble carries the message's trailing space.
+    let outer_h = bubble_h + if with_actions { 0.0 } else { 16.0 };
+    let mut bubble = col()
+        .size(Size::Fixed(bubble_w), Size::Fixed(bubble_h))
+        .fill(bubble_fill())
+        .border(over(t().chat_user_border, bubble_fill()), 1.0)
+        .radius(14.0)
+        .padding(Edges::xy(15.0, 11.0))
+        .gap(0.0);
+    if select::enabled() {
+        let mut aligner = Aligner::new(&crate::markdown::inline_plain(&msg.text), false);
+        // The bubble hugs the right edge; its text starts after the 1px border and `px-3.5`.
+        let left = chat_w - bubble_w + 15.0;
+        for (n, line) in lines.iter().enumerate() {
+            let (plain, edges_x) = rich_line_boundaries(line, FS_BODY);
+            if let Some((start, edges)) = aligner.line(&plain, &edges_x) {
+                select::record(select::LineMeta {
+                    item: 0,
+                    dy: 11.0 + n as f32 * line_h,
+                    h: line_h,
+                    dx: left,
+                    msg: 0,
+                    start,
+                    len: edges.len() - 1,
+                    edges,
+                });
+            }
+        }
+    }
+    for line in lines {
+        bubble = bubble.child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(line_h))
+                .align(Align::Center)
+                .child(rich_line(
+                    &line,
+                    FS_BODY,
+                    t().chat_foreground_strong,
+                    (bubble_w - 30.0).max(20.0),
+                )),
+        );
+    }
+    let element = row()
+        .size(Size::Grow(1.0), Size::Fixed(outer_h))
+        .align(Align::Start)
+        .child(spacer())
+        .child(bubble);
+    (outer_h, element)
+}
+
+/// Hover group of a message row: any of its hit rows or its own action buttons
+/// (`msg.hit.{index}.{session_id}.…` / `msg.act.{index}.{session_id}.…`), matched in place
+/// instead of formatting both prefixes on every call.
+pub(in crate::view) fn msg_group_hovered(state: &State, index: usize, session_id: &str) -> bool {
+    let Some(key) = state.input().hovered else {
+        return false;
+    };
+    let Some(rest) = key
+        .strip_prefix("msg.hit.")
+        .or_else(|| key.strip_prefix("msg.act."))
+    else {
+        return false;
+    };
+    let Some((number, rest)) = rest.split_once('.') else {
+        return false;
+    };
+    // `format!("{index}")` never carries a sign or leading zeros.
+    let canonical = number.len() == 1 || !number.starts_with(['0', '+']);
+    canonical
+        && number.parse::<usize>() == Ok(index)
+        && rest
+            .strip_prefix(session_id)
+            .is_some_and(|tail| tail.starts_with('.'))
+}
+
+/// Row action copy button with inline feedback: its glyph turns into a check and its fill into
+/// the accent for [`crate::state::COPY_FEEDBACK_TTL`] after the press.
+fn copy_action_button(state: &State, key: String, label: &str, text: String, shown: bool) -> El {
+    let hovered = is_hovered(state, &key);
+    if !(shown || hovered) {
+        return row().size(Size::Fixed(24.0), Size::Fixed(24.0));
+    }
+    let copied = state.copy_feedback(&key);
+    let feedback_key = key.clone();
+    row()
+        .button(key, label)
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .fill(if copied || hovered {
+            t().accent
+        } else {
+            Color::TRANSPARENT
+        })
+        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+        .center()
+        .child(El::icon(
+            icons::svg(if copied {
+                AppIcon::Check
+            } else {
+                AppIcon::Copy
+            }),
+            14.0,
+            if copied || hovered {
+                t().accent_foreground
+            } else {
+                dim()
+            },
+        ))
+        .on_press(move |s: &mut State| {
+            s.copy_with_feedback(&text, "message", &feedback_key);
+        })
+}
+
+/// `UserMessageMeta` (`NativeChatUserMessageRow.tsx:23-38`): `mt-0.5 flex h-6 gap-1` under the
+/// bubble, end-aligned: Copy, Reply, Rewind, revealed on row hover or focus.
+pub(in crate::view) fn user_actions_item(
+    state: &State,
+    session_id: &str,
+    index: usize,
+    msg: &Msg,
+    chat_w: f32,
+) -> (f32, El) {
+    let shown = msg_group_hovered(state, index, session_id);
+    let key = |name: &str| format!("msg.act.{index}.{session_id}.{name}");
+    let buttons = row()
+        .size(Size::Fixed(24.0 * 4.0 + 12.0), Size::Fixed(24.0))
+        .gap(4.0)
+        .align(Align::Center)
+        .child(copy_action_button(
+            state,
+            key("copy"),
+            "Copy message",
+            msg.text.clone(),
+            shown,
+        ))
+        .child(msg_action_button(
+            state,
+            key("reply"),
+            "Reply",
+            AppIcon::Reply,
+            shown,
+            move |s: &mut State| {
+                if s.reply_to_message(index) {
+                    s.focus_composer();
+                }
+            },
+        ))
+        .child(msg_action_button(
+            state,
+            key("edit"),
+            "Edit and resend",
+            AppIcon::Pencil,
+            shown,
+            move |s: &mut State| {
+                s.edit_and_resend(index);
+            },
+        ))
+        .child(msg_action_button(
+            state,
+            key("rewind"),
+            "Rewind to here",
+            AppIcon::History,
+            shown,
+            move |s: &mut State| {
+                if s.rewind_to_message(index) {
+                    s.focus_composer();
+                }
+            },
+        ));
+    // `mt-0.5` + `gap-0.5` under the bubble (4px) and the transcript's `gap-4` (16px) below.
+    let height = 4.0 + 24.0 + 16.0;
+    (
+        height,
+        row()
+            .key(format!("msg.hit.{index}.{session_id}.actions"))
+            .size(Size::Fixed(chat_w), Size::Fixed(height))
+            .padding(edges(0.0, 4.0, 0.0, 0.0))
+            .on_press(|s: &mut State| s.focus_composer())
+            .child(spacer())
+            .child(buttons),
+    )
+}
+
+/// `NativeChatAgentControls` (`NativeChatAgentControls.tsx:28-70`): `mt-2 -ml-1.25 flex h-5 gap-1`
+/// after the response: Copy, Reply, Fork. The latest response keeps them visible; earlier ones
+/// reveal them on row hover. Fork keeps the conversation up to and including this response.
+pub(in crate::view) fn assistant_actions_item(
+    state: &State,
+    session_id: &str,
+    index: usize,
+    msg: &Msg,
+    latest: bool,
+) -> (f32, El) {
+    let shown = latest || msg_group_hovered(state, index, session_id);
+    let key = |name: &str| format!("msg.act.{index}.{session_id}.{name}");
+    let mut buttons = row()
+        .gap(4.0)
+        .align(Align::Center)
+        .child(copy_action_button(
+            state,
+            key("copy"),
+            "Copy message",
+            msg.text.clone(),
+            shown,
+        ))
+        .child(msg_action_button(
+            state,
+            key("reply"),
+            "Reply",
+            AppIcon::Reply,
+            shown,
+            move |s: &mut State| {
+                if s.reply_to_message(index) {
+                    s.focus_composer();
+                }
+            },
+        ));
+    buttons = buttons.child(msg_action_button(
+        state,
+        key("fork"),
+        "Fork from this response",
+        AppIcon::GitFork,
+        shown,
+        move |s: &mut State| {
+            if s.fork_session_at(index) {
+                s.focus_composer();
+            }
+        },
+    ));
+    let mut count = 3.0;
+    if msg_group_hovered(state, index, session_id) && state.can_retry_message(index) {
+        buttons = buttons.child(msg_action_button(
+            state,
+            key("retry"),
+            "Retry from this response",
+            AppIcon::Refresh,
+            shown,
+            move |s: &mut State| {
+                s.retry_message(index);
+            },
+        ));
+        count += 1.0;
+    }
+    let buttons = buttons.size(
+        Size::Fixed(24.0 * count + 4.0 * (count - 1.0)),
+        Size::Fixed(24.0),
+    );
+    let mut item = col().size(Size::Grow(1.0), Size::Fixed(28.0));
+    // A failed latest turn also offers Retry (`Button variant="outline" size="xs"`), after the
+    // icon actions with `gap-2`.
+    if latest && msg.error && state.can_retry_last_turn() {
+        item = item.child(
+            retry_button(state).absolute(-5.0 + 24.0 * count + 4.0 * (count - 1.0) + 8.0, 6.0),
+        );
+    }
+    (28.0, item.child(buttons.absolute(-5.0, 6.0)))
+}
+
+/// Outline button: `h-6 gap-1 rounded-md border border-input bg-background px-2 text-xs`.
+fn retry_button(state: &State) -> El {
+    let key = "msg.retry";
+    let hovered = is_hovered(state, key);
+    let fill = if hovered {
+        t().accent
+    } else if t().dark {
+        crate::theme_tokens::mix(t().input, t().background, 30.0)
+    } else {
+        t().background
+    };
+    let color = if hovered {
+        t().accent_foreground
+    } else {
+        fg_text()
+    };
+    row()
+        .button(key, "Retry the failed turn")
+        .size(Size::Fixed(62.0), Size::Fixed(24.0))
+        .fill(fill)
+        .border(over(t().input, fill), 1.0)
+        .radius(RADIUS_MD)
+        .gap(4.0)
+        .center()
+        .on_press(|s: &mut State| {
+            s.retry_last_turn();
+        })
+        .child(El::icon(icons::svg(AppIcon::Refresh), 12.0, color))
+        .child(El::text("Retry", FS_SMALL, color).medium().size(
+            Size::Fixed(text_width("Retry", FS_SMALL, false) + 1.0),
+            Size::Fixed(16.0),
+        ))
+}
+
+pub(in crate::view) fn assistant_items(
+    state: &State,
+    session_id: &str,
+    index: usize,
+    msg: &Msg,
+    streaming: bool,
+    chat_w: f32,
+    blocks: &[Block],
+) -> Vec<(f32, El)> {
+    let mut items: Vec<(f32, El)> = Vec::new();
+    let key = format!("{session_id}:{index}");
+    let expanded = state.is_detail_expanded(&key);
+    let toggle_key = key.clone();
+    let thought_label = if let Some(secs) = msg.thought_secs {
+        format!(
+            "Thought for {}",
+            crate::view::text::format_duration(u64::from(secs).max(1))
+        )
+    } else if streaming {
+        "Reasoning".to_owned()
+    } else {
+        String::new()
+    };
+    if !thought_label.is_empty() || !msg.thought.is_empty() {
+        let label = if thought_label.is_empty() {
+            "Thought".to_owned()
+        } else {
+            thought_label
+        };
+        items.push((
+            META_TOGGLE_H,
+            meta_toggle(
+                AppIcon::Brain,
+                &label,
+                &format!("thread.thought.{key}"),
+                toggle_key.clone(),
+                expanded,
+                is_hovered(state, &format!("thread.thought.{key}")),
+                true,
+            ),
+        ));
+        if expanded && !msg.thought.trim().is_empty() {
+            // `NativeChatReasoningBody`: `mt-1 pl-5.5` faint prose at text-sm (13px / 20px).
+            items.push((4.0, blank(4.0)));
+            for line in wrap_to_width(msg.thought.trim(), FS_BODY, chat_w - 22.0, false) {
+                items.push((
+                    20.0,
+                    row()
+                        .size(Size::Grow(1.0), Size::Fixed(20.0))
+                        .padding(edges(22.0, 0.0, 0.0, 0.0))
+                        .child(fixed_label(&line, FS_BODY, dim(), 20.0)),
+                ));
+            }
+            items.push((6.0, blank(6.0)));
+        }
+    }
+    if !msg.tools.is_empty() {
+        let live = streaming
+            || msg
+                .tools
+                .iter()
+                .any(|tool| tool_phase(&tool.status) == ToolPhase::Running);
+        let sentence = tool_run_sentence(&msg.tools, live);
+        // `nativeChatToolRunIconName`: the shared category's glyph, the generic wrench when mixed.
+        let run_icon = {
+            let first = icons::tool_category(&msg.tools[0].name);
+            if msg
+                .tools
+                .iter()
+                .all(|tool| icons::tool_category(&tool.name) == first)
+            {
+                first.icon()
+            } else {
+                AppIcon::Wrench
+            }
+        };
+        items.push((
+            META_TOGGLE_H,
+            meta_toggle(
+                run_icon,
+                &sentence,
+                &format!("thread.tools.{key}"),
+                toggle_key,
+                expanded,
+                is_hovered(state, &format!("thread.tools.{key}")),
+                false,
+            ),
+        ));
+        if expanded {
+            // NativeChatToolLine.tsx:118: plain 26px lines, no bordered group.
+            let group_h = msg.tools.len() as f32 * 26.0;
+            let mut group = col()
+                .size(Size::Fixed(chat_w), Size::Fixed(group_h))
+                .gap(0.0);
+            for tool in &msg.tools {
+                group = group.child(activity_row_from_note(tool, chat_w));
+            }
+            items.push((group_h, group));
+            items.push((6.0, blank(6.0)));
+        }
+    }
+    if msg.text.trim().is_empty() && streaming {
+        items.push((
+            30.0,
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(28.0))
+                .gap(8.0)
+                .align(Align::Center)
+                .child(
+                    El::text("Working…", 15.0, muted())
+                        .fit_content()
+                        .height(Size::Fixed(20.0)),
+                ),
+        ));
+    } else {
+        let text_color = if msg.error { red() } else { fg_body() };
+        let mark = select::mark();
+        let built = build_markdown_items(state, blocks, chat_w, 13.0, text_color);
+        select::shift(mark, items.len(), 0);
+        items.extend(built);
+    }
+    items.push((22.0, blank(22.0)));
+    items
+}
