@@ -205,8 +205,12 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let ui = state.settings_ui().mcp();
     let enabled = ui.entries().iter().filter(|entry| entry.enabled).count();
     let summary = match lang() {
-        crate::state::Lang::En => format!("{} configured · {enabled} enabled", ui.entries().len()),
-        crate::state::Lang::Ko => format!("{}개 설정됨 · {enabled}개 사용 중", ui.entries().len()),
+        crate::state::Language::En => {
+            format!("{} configured · {enabled} enabled", ui.entries().len())
+        }
+        crate::state::Language::Ko => {
+            format!("{}개 설정됨 · {enabled}개 사용 중", ui.entries().len())
+        }
     };
     let mut rows = vec![
         settings_group_marker("Servers"),
