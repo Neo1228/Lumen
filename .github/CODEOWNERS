@@ -1,0 +1,6 @@
+# Default owner for everything.
+*                     @Neo1228
+/crates/lumen-core/   @Neo1228
+/crates/lumen-state/  @Neo1228
+/docs/                @Neo1228
+/.github/             @Neo1228
