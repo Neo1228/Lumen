@@ -163,10 +163,15 @@ fn closing_idle_terminal_tab_stops_the_pty_and_its_children() {
     wait_for(&mut state, |state| {
         if let Some(lines) = state.terminal_screen().map(|screen| screen.0) {
             for line in lines {
-                if let Some(rest) = line.strip_prefix("BGPID=")
-                    && let Some(num) = rest.strip_suffix("=END")
-                {
-                    pid = num.trim().parse::<u32>().ok();
+                let num = line.find("BGPID=").and_then(|at| {
+                    let rest = &line[at + "BGPID=".len()..];
+                    let end = rest
+                        .find(|ch: char| !ch.is_ascii_digit())
+                        .unwrap_or(rest.len());
+                    rest[..end].parse::<u32>().ok()
+                });
+                if let Some(num) = num {
+                    pid = Some(num);
                 }
             }
         }
