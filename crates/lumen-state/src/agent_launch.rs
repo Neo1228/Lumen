@@ -1,0 +1,1129 @@
+//! External agent catalog: launching installed CLI agents (Claude, Codex, Gemini, ...) in a
+//! terminal tab, per-agent launch settings, install hints, command-failure cards and resumable
+//! Claude/Codex sessions for the workspace.
+//!
+//! Detection and session scanning run on workers ([`Job`]) and are applied from `tick`; the UI
+//! thread only reads the stored rows and spawns the chosen CLI through
+//! [`State::open_terminal_program`].
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use lumen_core::jobs::{Job, JobPoll};
+use lumen_core::textfield::{Lines, TextField};
+use lumen_input::{Chord, ChordKey, KeyInput};
+use serde::{Deserialize, Serialize};
+
+use crate::State;
+use crate::agent_launch_detect::{AGENT_CLIS, AgentCliSpec, AgentCliStatus, detect_clis};
+use crate::agent_launch_sessions::{AgentSessionEntry, discover_agent_sessions};
+use crate::composer_field::field::edit_field_key;
+use crate::status::StatusMessage;
+use crate::types::PickerKind;
+use crate::util::{home_dir, split_tokens};
+
+/// File in the data directory that keeps per-agent launch settings.
+pub const AGENT_CATALOG_FILE: &str = "agent_catalog.json";
+/// Larger files are treated as damaged.
+const MAX_FILE_BYTES: u64 = 128 * 1024;
+/// Longest text stored in one settings field.
+const MAX_FIELD_CHARS: usize = 4_000;
+/// Longest model id stored for an external agent.
+const MAX_MODEL_CHARS: usize = 120;
+/// Last non-empty terminal lines shown on a failed launch card.
+const FAILURE_TAIL_LINES: usize = 3;
+/// A non-zero exit inside this window is a quick failure and raises a card.
+pub const QUICK_FAILURE_WINDOW: Duration = Duration::from_secs(10);
+
+/// One installed-or-missing agent CLI with its saved launch settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentCli {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub program: &'static str,
+    pub install_hint: &'static str,
+    pub homepage: &'static str,
+    pub models: &'static [&'static str],
+    pub model_flag: Option<&'static str>,
+    pub prompt_separator: bool,
+    pub status: AgentCliStatus,
+    /// Extra arguments, parsed shell-like (`--verbose --mode plan`).
+    pub args: String,
+    /// Extra environment variables, one `KEY=VALUE` per line.
+    pub env: String,
+    /// Default prompt passed on launch; empty leaves the CLI at its own prompt.
+    pub prompt: String,
+    /// Chosen model, or empty for the CLI's default.
+    pub model: String,
+}
+
+impl AgentCli {
+    fn from_spec(spec: &AgentCliSpec, prefs: Option<&AgentPrefs>) -> Self {
+        let prefs = prefs.cloned().unwrap_or_default();
+        Self {
+            id: spec.id,
+            name: spec.name,
+            program: spec.program,
+            install_hint: spec.install_hint,
+            homepage: spec.homepage,
+            models: spec.models,
+            model_flag: spec.model_flag,
+            prompt_separator: spec.prompt_separator,
+            status: AgentCliStatus::Checking,
+            args: prefs.args,
+            env: prefs.env,
+            prompt: prefs.prompt,
+            model: prefs.model,
+        }
+    }
+
+    fn prefs(&self) -> AgentPrefs {
+        AgentPrefs {
+            args: self.args.clone(),
+            env: self.env.clone(),
+            prompt: self.prompt.clone(),
+            model: self.model.clone(),
+        }
+    }
+
+    /// Suggested model values with a `Default` entry first, for the catalog chips.
+    pub fn model_options(&self) -> Vec<(&str, &str)> {
+        let mut out = vec![("Default", "")];
+        for model in self.models {
+            out.push((model, model));
+        }
+        out
+    }
+}
+
+/// Settings edited in the catalog for one field of an agent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AgentField {
+    Args,
+    Env,
+    Prompt,
+}
+
+impl AgentField {
+    pub const ALL: [Self; 3] = [Self::Args, Self::Env, Self::Prompt];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Args => "Arguments",
+            Self::Env => "Environment",
+            Self::Prompt => "Default prompt",
+        }
+    }
+
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::Args => "args",
+            Self::Env => "env",
+            Self::Prompt => "prompt",
+        }
+    }
+
+    pub const fn placeholder(self) -> &'static str {
+        match self {
+            Self::Args => "--verbose --mode plan",
+            Self::Env => "ANTHROPIC_API_KEY=…",
+            Self::Prompt => "",
+        }
+    }
+
+    pub const fn hint(self) -> &'static str {
+        match self {
+            Self::Args => "Extra arguments passed before the model and prompt.",
+            Self::Env => "One KEY=VALUE per line.",
+            Self::Prompt => "Sent to the CLI on launch. Leave empty to start at its own prompt.",
+        }
+    }
+}
+
+/// A launched agent that exited non-zero quickly, shown as a card until dismissed or retried.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentFailure {
+    pub agent_id: String,
+    pub name: String,
+    /// `exited with code 1` or `killed by …`.
+    pub summary: String,
+    /// The command line that ran.
+    pub command: String,
+    /// Last output lines from the terminal, when any.
+    pub output: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct AgentPrefs {
+    args: String,
+    env: String,
+    prompt: String,
+    model: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+struct AgentCatalogFile {
+    agents: BTreeMap<String, AgentPrefs>,
+}
+
+#[derive(Clone, Debug)]
+struct LaunchRequest {
+    agent_id: String,
+    model: Option<String>,
+    prompt: Option<String>,
+}
+
+#[derive(Clone, Debug)]
+struct LaunchTrack {
+    agent_id: String,
+    name: String,
+    command: String,
+    started: Instant,
+    process_id: Option<u32>,
+}
+
+/// Catalog, detection, session scan, editing and failure state.
+pub(crate) struct AgentLaunchState {
+    data_dir: PathBuf,
+    clis: Vec<AgentCli>,
+    catalog_open: bool,
+    detect_job: Option<Job<Vec<AgentCliStatus>>>,
+    detecting: bool,
+    expanded: Option<String>,
+    editing: Option<(String, AgentField)>,
+    edit_field: TextField,
+    catalog_scroll: f32,
+    sessions: Vec<AgentSessionEntry>,
+    sessions_loading: bool,
+    sessions_job: Option<Job<Vec<AgentSessionEntry>>>,
+    sessions_workspace: Option<PathBuf>,
+    /// Test override for the home directory session files live under.
+    sessions_home: Option<PathBuf>,
+    track: Option<LaunchTrack>,
+    last_request: Option<LaunchRequest>,
+    failure: Option<AgentFailure>,
+}
+
+impl std::fmt::Debug for AgentLaunchState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AgentLaunchState")
+            .field("clis", &self.clis.len())
+            .field("catalog_open", &self.catalog_open)
+            .field("detecting", &self.detecting)
+            .field("sessions", &self.sessions.len())
+            .field("failure", &self.failure.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl AgentLaunchState {
+    pub(crate) fn new(data_dir: &Path) -> Self {
+        let file = load_catalog_file(&data_dir.join(AGENT_CATALOG_FILE));
+        let clis = AGENT_CLIS
+            .iter()
+            .map(|spec| AgentCli::from_spec(spec, file.agents.get(spec.id)))
+            .collect();
+        Self {
+            data_dir: data_dir.to_path_buf(),
+            clis,
+            catalog_open: false,
+            detect_job: None,
+            detecting: false,
+            expanded: None,
+            editing: None,
+            edit_field: TextField::new(Lines::Single).with_limit(MAX_FIELD_CHARS),
+            catalog_scroll: 0.0,
+            sessions: Vec::new(),
+            sessions_loading: false,
+            sessions_job: None,
+            sessions_workspace: None,
+            sessions_home: None,
+            track: None,
+            last_request: None,
+            failure: None,
+        }
+    }
+}
+
+fn load_catalog_file(path: &Path) -> AgentCatalogFile {
+    match crate::persist::read_capped_at(path, MAX_FILE_BYTES) {
+        Ok(text) => serde_json::from_str(&text).unwrap_or_else(|_| {
+            lumen_core::fsutil::preserve_corrupt(path);
+            AgentCatalogFile::default()
+        }),
+        Err(_) => AgentCatalogFile::default(),
+    }
+}
+
+/// Parse the `KEY=VALUE` environment text. Blank lines are skipped; a malformed line is an error.
+pub(crate) fn parse_env(text: &str) -> Result<Vec<(String, String)>, String> {
+    let mut out = Vec::new();
+    for (index, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            return Err(format!(
+                "Environment line {}: expected KEY=VALUE",
+                index + 1
+            ));
+        };
+        let key = key.trim();
+        let mut chars = key.chars();
+        let valid = chars
+            .next()
+            .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
+            && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+        if !valid {
+            return Err(format!(
+                "Environment line {}: invalid variable name '{key}'",
+                index + 1
+            ));
+        }
+        let value = value.trim();
+        if value.contains('\0') {
+            return Err(format!(
+                "Environment line {}: value contains NUL",
+                index + 1
+            ));
+        }
+        out.push((key.to_owned(), value.to_owned()));
+    }
+    Ok(out)
+}
+
+/// Normalize env text (trim lines, drop blank) for storage.
+fn normalize_env(text: &str) -> String {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn quote_arg(arg: &str) -> String {
+    if !arg.is_empty()
+        && arg
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || "-_./=:".contains(ch))
+    {
+        arg.to_owned()
+    } else {
+        format!("'{}'", arg.replace('\'', "'\\''"))
+    }
+}
+
+fn format_command(program: &str, args: &[String]) -> String {
+    let mut parts = vec![quote_arg(program)];
+    parts.extend(args.iter().map(|arg| quote_arg(arg)));
+    parts.join(" ")
+}
+
+impl State {
+    /// The catalog rows, in catalog order.
+    pub fn agent_clis(&self) -> &[AgentCli] {
+        &self.agent_launch.clis
+    }
+
+    pub fn agent_cli(&self, id: &str) -> Option<&AgentCli> {
+        self.agent_launch.clis.iter().find(|row| row.id == id)
+    }
+
+    pub fn agent_catalog_open(&self) -> bool {
+        self.agent_launch.catalog_open
+    }
+
+    pub fn agent_detection_running(&self) -> bool {
+        self.agent_launch.detecting
+    }
+
+    /// A CLI detection or session scan worker is running that only a poll notices finishing.
+    pub(crate) fn agent_launch_pending(&self) -> bool {
+        self.agent_launch.detect_job.is_some() || self.agent_launch.sessions_job.is_some()
+    }
+
+    pub fn agent_expanded(&self) -> Option<&str> {
+        self.agent_launch.expanded.as_deref()
+    }
+
+    pub fn agent_sessions(&self) -> &[AgentSessionEntry] {
+        &self.agent_launch.sessions
+    }
+
+    pub fn agent_sessions_loading(&self) -> bool {
+        self.agent_launch.sessions_loading
+    }
+
+    pub fn agent_failure(&self) -> Option<&AgentFailure> {
+        self.agent_launch.failure.as_ref()
+    }
+
+    /// The settings field being edited: `(agent id, field, buffer)`. The IME preedit follows it.
+    pub fn agent_editing(&self) -> Option<(&str, AgentField, &str)> {
+        self.agent_launch
+            .editing
+            .as_ref()
+            .map(|(id, field)| (id.as_str(), *field, self.agent_launch.edit_field.text()))
+    }
+
+    pub fn agent_edit_preedit(&self) -> &str {
+        self.agent_launch.edit_field.preedit()
+    }
+
+    /// The editing state of the active catalog field, when it is `field`.
+    pub(crate) fn agent_edit_field(&self, field: AgentField) -> Option<&TextField> {
+        let (_, active) = self.agent_launch.editing.as_ref()?;
+        (*active == field).then_some(&self.agent_launch.edit_field)
+    }
+
+    pub(crate) fn agent_edit_field_mut(&mut self, field: AgentField) -> Option<&mut TextField> {
+        let active = self
+            .agent_launch
+            .editing
+            .as_ref()
+            .map(|(_, field)| *field)?;
+        if active != field {
+            return None;
+        }
+        Some(&mut self.agent_launch.edit_field)
+    }
+
+    pub fn agent_editing_active(&self) -> bool {
+        self.agent_launch.editing.is_some()
+    }
+
+    /// Scroll offset of the catalog overlay's list, in pixels.
+    pub fn agent_catalog_scroll(&self) -> f32 {
+        self.agent_launch.catalog_scroll
+    }
+
+    /// Wheel over the catalog overlay: scroll the list and keep the event from the page behind it.
+    pub(crate) fn agent_catalog_wheel(&mut self, delta: f32) -> bool {
+        if !self.agent_launch.catalog_open {
+            return false;
+        }
+        let max = 2_000.0;
+        self.agent_launch.catalog_scroll =
+            (self.agent_launch.catalog_scroll - delta).clamp(0.0, max);
+        true
+    }
+
+    /// Open the launcher overlay: start detection when it has not run and rescan workspace sessions.
+    pub fn open_agent_catalog(&mut self) {
+        self.agent_launch.catalog_open = true;
+        self.agent_launch.expanded = None;
+        self.agent_launch.editing = None;
+        self.agent_launch.edit_field.set_text("");
+        self.agent_launch.catalog_scroll = 0.0;
+        self.picker = PickerKind::None;
+        self.searching = false;
+        if self.agent_launch.detect_job.is_none()
+            && !self
+                .agent_launch
+                .clis
+                .iter()
+                .any(|row| row.status.installed())
+        {
+            self.refresh_agent_clis();
+        }
+        self.refresh_agent_sessions();
+    }
+
+    pub fn close_agent_catalog(&mut self) {
+        self.agent_launch.catalog_open = false;
+        self.agent_launch.editing = None;
+        self.agent_launch.edit_field.set_text("");
+        self.agent_launch.expanded = None;
+        self.agent_launch.catalog_scroll = 0.0;
+    }
+
+    pub fn toggle_agent_catalog(&mut self) {
+        if self.agent_catalog_open() {
+            self.close_agent_catalog();
+        } else {
+            self.open_agent_catalog();
+        }
+    }
+
+    /// Start (or restart) detection of every catalog CLI off the UI thread.
+    pub fn refresh_agent_clis(&mut self) {
+        for row in &mut self.agent_launch.clis {
+            row.status = AgentCliStatus::Checking;
+        }
+        self.agent_launch.detecting = true;
+        self.agent_launch.detect_job = Some(Job::spawn(detect_clis));
+    }
+
+    /// Start (or restart) the Claude/Codex session scan for the current workspace.
+    pub fn refresh_agent_sessions(&mut self) {
+        let home = self.agent_launch.sessions_home.clone().or_else(home_dir);
+        let Some(home) = home else {
+            self.agent_launch.sessions.clear();
+            self.agent_launch.sessions_loading = false;
+            self.agent_launch.sessions_job = None;
+            return;
+        };
+        let workspace = self.cwd.clone();
+        self.agent_launch.sessions_workspace = Some(workspace.clone());
+        self.agent_launch.sessions_loading = true;
+        self.agent_launch.sessions_job = Some(Job::spawn(move || {
+            discover_agent_sessions(&home, &workspace)
+        }));
+    }
+
+    /// Expand or collapse the settings panel of one agent row.
+    pub fn toggle_agent_expanded(&mut self, id: &str) {
+        if self.agent_launch.expanded.as_deref() == Some(id) {
+            self.agent_launch.expanded = None;
+            if self
+                .agent_launch
+                .editing
+                .as_ref()
+                .is_some_and(|(editing, _)| editing == id)
+            {
+                self.agent_launch.editing = None;
+                self.agent_launch.edit_field.set_text("");
+            }
+        } else {
+            self.agent_launch.expanded = Some(id.to_owned());
+        }
+    }
+
+    /// Begin editing one settings field; the value starts in a buffer committed by Enter.
+    pub fn begin_agent_edit(&mut self, id: &str, field: AgentField) {
+        let Some(row) = self.agent_cli(id) else {
+            return;
+        };
+        if row.id != id {
+            return;
+        }
+        let value = match field {
+            AgentField::Args => row.args.clone(),
+            AgentField::Env => row.env.clone(),
+            AgentField::Prompt => row.prompt.clone(),
+        };
+        self.agent_launch.editing = Some((id.to_owned(), field));
+        self.agent_launch.edit_field.set_text(&value);
+        self.agent_launch.edit_field.move_doc_end(false);
+        self.agent_launch.expanded = Some(id.to_owned());
+    }
+
+    pub fn cancel_agent_edit(&mut self) {
+        self.agent_launch.editing = None;
+        self.agent_launch.edit_field.set_text("");
+    }
+
+    /// Commit the edited buffer through the field's setter. On a validation error the editor
+    /// stays open so the text can be fixed.
+    pub(crate) fn commit_agent_edit(&mut self) -> bool {
+        let Some((id, field)) = self.agent_launch.editing.clone() else {
+            return true;
+        };
+        let text = self.agent_launch.edit_field.text().to_owned();
+        let ok = match field {
+            AgentField::Args => self.set_agent_args(&id, &text),
+            AgentField::Env => self.set_agent_env(&id, &text),
+            AgentField::Prompt => self.set_agent_prompt(&id, &text),
+        };
+        if ok {
+            self.agent_launch.editing = None;
+            self.agent_launch.edit_field.set_text("");
+        }
+        ok
+    }
+
+    fn save_agent_catalog(&mut self) -> bool {
+        let mut file = AgentCatalogFile::default();
+        for row in &self.agent_launch.clis {
+            let prefs = row.prefs();
+            if prefs != AgentPrefs::default() {
+                file.agents.insert(row.id.to_owned(), prefs);
+            }
+        }
+        let text = match serde_json::to_string_pretty(&file) {
+            Ok(text) => text,
+            Err(err) => {
+                self.status = StatusMessage::error(format!("Could not save agent settings: {err}"));
+                return false;
+            }
+        };
+        let dir = &self.agent_launch.data_dir;
+        if let Err(err) = fs::create_dir_all(dir)
+            .map_err(|err| err.to_string())
+            .and_then(|()| {
+                lumen_core::fsutil::write_atomic(&dir.join(AGENT_CATALOG_FILE), text)
+                    .map_err(|err| err.to_string())
+            })
+        {
+            self.status = StatusMessage::error(format!("Could not save agent settings: {err}"));
+            return false;
+        }
+        true
+    }
+
+    /// Save extra launch arguments for one agent.
+    pub fn set_agent_args(&mut self, id: &str, args: &str) -> bool {
+        let trimmed = args
+            .trim()
+            .chars()
+            .take(MAX_FIELD_CHARS)
+            .collect::<String>();
+        let Some(row) = self.agent_launch.clis.iter_mut().find(|row| row.id == id) else {
+            return false;
+        };
+        row.args = trimmed;
+        let name = row.name;
+        if !self.save_agent_catalog() {
+            return false;
+        }
+        self.status = StatusMessage::info(format!(
+            "{name} arguments: {}",
+            if self.agent_cli(id).is_some_and(|row| row.args.is_empty()) {
+                "default".to_owned()
+            } else {
+                "saved".to_owned()
+            }
+        ));
+        true
+    }
+
+    /// Save environment lines (`KEY=VALUE` per line); malformed input is refused.
+    pub fn set_agent_env(&mut self, id: &str, env: &str) -> bool {
+        if let Err(err) = parse_env(env) {
+            self.status = StatusMessage::error(err);
+            return false;
+        }
+        let normalized = normalize_env(env)
+            .chars()
+            .take(MAX_FIELD_CHARS)
+            .collect::<String>();
+        let Some(row) = self.agent_launch.clis.iter_mut().find(|row| row.id == id) else {
+            return false;
+        };
+        row.env = normalized;
+        let name = row.name;
+        if !self.save_agent_catalog() {
+            return false;
+        }
+        self.status = StatusMessage::info(format!("{name} environment saved"));
+        true
+    }
+
+    /// Save the default prompt sent on launch.
+    pub fn set_agent_prompt(&mut self, id: &str, prompt: &str) -> bool {
+        let trimmed = prompt
+            .trim()
+            .chars()
+            .take(MAX_FIELD_CHARS)
+            .collect::<String>();
+        let Some(row) = self.agent_launch.clis.iter_mut().find(|row| row.id == id) else {
+            return false;
+        };
+        row.prompt = trimmed;
+        let name = row.name;
+        if !self.save_agent_catalog() {
+            return false;
+        }
+        self.status = StatusMessage::info(format!(
+            "{name} default prompt: {}",
+            if self.agent_cli(id).is_some_and(|row| row.prompt.is_empty()) {
+                "none".to_owned()
+            } else {
+                "saved".to_owned()
+            }
+        ));
+        true
+    }
+
+    /// Choose the model passed to launches of this agent (empty = the CLI's default).
+    pub fn set_agent_model(&mut self, id: &str, model: &str) -> bool {
+        let model = model
+            .trim()
+            .chars()
+            .take(MAX_MODEL_CHARS)
+            .collect::<String>();
+        let Some(row) = self.agent_launch.clis.iter_mut().find(|row| row.id == id) else {
+            return false;
+        };
+        row.model = model;
+        let name = row.name;
+        if !self.save_agent_catalog() {
+            return false;
+        }
+        self.status = StatusMessage::info(format!("{name} model saved"));
+        true
+    }
+
+    /// Copy the install command of a missing agent.
+    pub fn copy_agent_install_hint(&mut self, id: &str) {
+        let Some(row) = self.agent_cli(id) else {
+            return;
+        };
+        let hint = row.install_hint.to_owned();
+        let name = row.name;
+        let ok = self.clipboard_set(&hint);
+        self.status = StatusMessage::from(if ok {
+            format!("Copied {name} install command")
+        } else {
+            crate::status::COPY_FAILED.to_owned()
+        });
+    }
+
+    /// Open the project page of an agent in the system browser.
+    pub fn open_agent_homepage(&mut self, id: &str) {
+        let Some(row) = self.agent_cli(id) else {
+            return;
+        };
+        let url = row.homepage;
+        if !crate::os::open_in_browser(url) {
+            self.status = StatusMessage::error(format!("Could not open {url}"));
+        }
+    }
+
+    pub fn dismiss_agent_failure(&mut self) {
+        self.agent_launch.failure = None;
+    }
+
+    /// Retry the agent launch that produced the failure card.
+    pub fn retry_agent_launch(&mut self) -> bool {
+        let Some(request) = self.agent_launch.last_request.clone() else {
+            self.agent_launch.failure = None;
+            return false;
+        };
+        self.agent_launch.failure = None;
+        self.launch_agent_cli_with(
+            &request.agent_id,
+            request.model.as_deref(),
+            request.prompt.as_deref(),
+        )
+    }
+
+    /// Launch an installed CLI agent in the terminal tab with its saved arguments, environment,
+    /// model and default prompt.
+    pub fn launch_agent_cli(&mut self, id: &str) -> bool {
+        self.launch_agent_cli_with(id, None, None)
+    }
+
+    /// [`Self::launch_agent_cli`] with a per-launch model and prompt override.
+    pub fn launch_agent_cli_with(
+        &mut self,
+        id: &str,
+        model_override: Option<&str>,
+        prompt_override: Option<&str>,
+    ) -> bool {
+        let Some(row) = self.agent_cli(id).cloned() else {
+            self.status = StatusMessage::error(format!("Unknown agent: {id}"));
+            return false;
+        };
+        let Some(program) = row.status.path().map(str::to_owned) else {
+            self.status = StatusMessage::error(format!(
+                "{} isn't installed · {}",
+                row.name, row.install_hint
+            ));
+            return false;
+        };
+        let env = match parse_env(&row.env) {
+            Ok(env) => env,
+            Err(err) => {
+                self.status = StatusMessage::error(err);
+                return false;
+            }
+        };
+        let mut args = split_tokens(&row.args);
+        let model = model_override
+            .map(str::trim)
+            .filter(|model| !model.is_empty())
+            .map(str::to_owned)
+            .or_else(|| (!row.model.trim().is_empty()).then(|| row.model.trim().to_owned()));
+        if let (Some(flag), Some(model)) = (row.model_flag, model.as_deref())
+            && !args
+                .iter()
+                .any(|arg| arg == flag || arg.starts_with(&format!("{flag}=")))
+        {
+            args.push(flag.to_owned());
+            args.push(model.to_owned());
+        }
+        let prompt = prompt_override
+            .map(str::trim)
+            .filter(|prompt| !prompt.is_empty())
+            .map(str::to_owned)
+            .or_else(|| (!row.prompt.trim().is_empty()).then(|| row.prompt.trim().to_owned()));
+        if let Some(prompt) = prompt.as_deref() {
+            if row.prompt_separator {
+                args.push("--".to_owned());
+            }
+            args.push(prompt.to_owned());
+        }
+        self.agent_launch.last_request = Some(LaunchRequest {
+            agent_id: row.id.to_owned(),
+            model: model_override.map(str::to_owned),
+            prompt: prompt_override.map(str::to_owned),
+        });
+        self.spawn_agent_program(&row, &program, args, env, row.name, true)
+    }
+
+    /// Resume a Claude/Codex session in the terminal: `claude --resume <id>` or
+    /// `codex resume <id>`.
+    pub fn resume_agent_session(&mut self, agent: &str, session_id: &str) -> bool {
+        let Some(row) = self.agent_cli(agent).cloned() else {
+            self.status = StatusMessage::error(format!("Unknown agent: {agent}"));
+            return false;
+        };
+        let Some(program) = row.status.path().map(str::to_owned) else {
+            self.status = StatusMessage::error(format!(
+                "{} isn't installed · {}",
+                row.name, row.install_hint
+            ));
+            return false;
+        };
+        let env = match parse_env(&row.env) {
+            Ok(env) => env,
+            Err(err) => {
+                self.status = StatusMessage::error(err);
+                return false;
+            }
+        };
+        let args = match agent {
+            "codex" => vec!["resume".to_owned(), session_id.to_owned()],
+            _ => vec!["--resume".to_owned(), session_id.to_owned()],
+        };
+        let title = format!("{} resume", row.name);
+        self.agent_launch.last_request = None;
+        self.spawn_agent_program(&row, &program, args, env, &title, false)
+    }
+
+    fn spawn_agent_program(
+        &mut self,
+        row: &AgentCli,
+        program: &str,
+        args: Vec<String>,
+        env: Vec<(String, String)>,
+        title: &str,
+        track_failure: bool,
+    ) -> bool {
+        let command = format_command(row.program, &args);
+        self.agent_launch.failure = None;
+        if let Err(err) = self.open_terminal_program(program, &args, &env, title) {
+            if track_failure {
+                self.agent_launch.failure = Some(AgentFailure {
+                    agent_id: row.id.to_owned(),
+                    name: row.name.to_owned(),
+                    summary: format!("could not start: {err}"),
+                    command,
+                    output: String::new(),
+                });
+            }
+            return false;
+        }
+        if track_failure {
+            self.agent_launch.track = Some(LaunchTrack {
+                agent_id: row.id.to_owned(),
+                name: row.name.to_owned(),
+                command,
+                started: Instant::now(),
+                process_id: self
+                    .term
+                    .session
+                    .as_ref()
+                    .and_then(|session| session.process_id()),
+            });
+        }
+        self.close_agent_catalog();
+        true
+    }
+
+    /// Apply finished detection and session scans, and watch a launched agent for a quick
+    /// non-zero exit. Called from `tick`.
+    pub(crate) fn poll_agent_launch(&mut self) -> bool {
+        let mut changed = false;
+        if let Some(job) = self.agent_launch.detect_job.as_ref() {
+            match job.poll() {
+                JobPoll::Pending => {}
+                JobPoll::Done(statuses) => {
+                    self.agent_launch.detect_job = None;
+                    self.agent_launch.detecting = false;
+                    for (row, status) in self.agent_launch.clis.iter_mut().zip(statuses) {
+                        row.status = status;
+                    }
+                    changed = true;
+                }
+                JobPoll::Lost => {
+                    self.agent_launch.detect_job = None;
+                    self.agent_launch.detecting = false;
+                    for row in &mut self.agent_launch.clis {
+                        row.status = AgentCliStatus::Missing;
+                    }
+                    self.status = StatusMessage::error("Agent CLI detection failed");
+                    changed = true;
+                }
+            }
+        }
+        if let Some(job) = self.agent_launch.sessions_job.as_ref() {
+            match job.poll() {
+                JobPoll::Pending => {}
+                JobPoll::Done(sessions) => {
+                    self.agent_launch.sessions_job = None;
+                    self.agent_launch.sessions = sessions;
+                    self.agent_launch.sessions_loading = false;
+                    changed = true;
+                }
+                JobPoll::Lost => {
+                    self.agent_launch.sessions_job = None;
+                    self.agent_launch.sessions_loading = false;
+                    changed = true;
+                }
+            }
+        }
+        if self.agent_launch.catalog_open
+            && self.agent_launch.sessions_job.is_none()
+            && self.agent_launch.sessions_workspace.as_deref() != Some(self.cwd.as_path())
+        {
+            self.refresh_agent_sessions();
+            changed = true;
+        }
+        if self.poll_agent_track() {
+            changed = true;
+        }
+        changed
+    }
+
+    fn poll_agent_track(&mut self) -> bool {
+        let Some(track) = self.agent_launch.track.clone() else {
+            return false;
+        };
+        if let Some(exit) = self.terminal_exit_info().cloned() {
+            self.agent_launch.track = None;
+            let failed = exit.code != 0 || exit.signal.is_some();
+            if failed && track.started.elapsed() <= QUICK_FAILURE_WINDOW {
+                let output = self.terminal_output_tail();
+                let summary = exit.describe();
+                self.status = StatusMessage::error(format!("{} failed · {summary}", track.name));
+                self.agent_launch.failure = Some(AgentFailure {
+                    agent_id: track.agent_id,
+                    name: track.name,
+                    summary,
+                    command: track.command,
+                    output,
+                });
+                return true;
+            }
+            return false;
+        }
+        let current_pid = self
+            .term
+            .session
+            .as_ref()
+            .and_then(|session| session.process_id());
+        let missing = self.term.session.is_none();
+        let replaced = track.process_id.is_some() && current_pid != track.process_id;
+        if missing || replaced {
+            self.agent_launch.track = None;
+            return true;
+        }
+        false
+    }
+
+    /// Last non-empty terminal output lines for the failure card.
+    fn terminal_output_tail(&self) -> String {
+        let Some((lines, ..)) = self.terminal_screen() else {
+            return String::new();
+        };
+        let tail: Vec<&str> = lines
+            .iter()
+            .rev()
+            .filter(|line| !line.trim().is_empty())
+            .take(FAILURE_TAIL_LINES)
+            .map(|line| line.trim_end())
+            .collect();
+        tail.into_iter().rev().collect::<Vec<_>>().join("\n")
+    }
+
+    /// Route keys while the catalog overlay is open: editing fields, Escape to close, Tab between
+    /// fields. Returns false when the overlay is closed.
+    pub(crate) fn agent_catalog_key(&mut self, key: &KeyInput) -> bool {
+        if !self.agent_launch.catalog_open {
+            return false;
+        }
+        if let Some((id, field)) = self.agent_launch.editing.clone() {
+            self.agent_edit_key(&id, field, key);
+            return true;
+        }
+        if matches!(key, KeyInput::Escape) {
+            self.close_agent_catalog();
+        }
+        true
+    }
+
+    fn agent_edit_key(&mut self, id: &str, field: AgentField, key: &KeyInput) {
+        match key {
+            KeyInput::Enter => {
+                if self.agent_launch.edit_field.preedit().is_empty() {
+                    self.commit_agent_edit();
+                }
+            }
+            KeyInput::Escape => self.cancel_agent_edit(),
+            KeyInput::Tab | KeyInput::BackTab
+                if self.agent_launch.edit_field.preedit().is_empty()
+                    && self.commit_agent_edit() =>
+            {
+                let at = AgentField::ALL
+                    .iter()
+                    .position(|candidate| *candidate == field)
+                    .unwrap_or(0);
+                let count = AgentField::ALL.len();
+                let next = if matches!(key, KeyInput::Tab) {
+                    (at + 1) % count
+                } else {
+                    (at + count - 1) % count
+                };
+                self.begin_agent_edit(id, AgentField::ALL[next]);
+            }
+            _ => {
+                edit_field_key(&mut self.agent_launch.edit_field, key);
+            }
+        }
+    }
+
+    /// Chords while the catalog overlay is open: paste into an edited field; everything else is
+    /// swallowed so shortcuts do not act on the page behind the modal.
+    pub(crate) fn agent_catalog_chord(&mut self, chord: Chord) -> bool {
+        if !self.agent_launch.catalog_open {
+            return false;
+        }
+        if self.agent_launch.editing.is_some() {
+            let mods = chord.mods;
+            match chord.key {
+                ChordKey::Char('v') if mods.cmd => {
+                    if let Some(text) = self.clipboard.text() {
+                        let line: String = text
+                            .lines()
+                            .next()
+                            .unwrap_or_default()
+                            .chars()
+                            .filter(|c| !c.is_control())
+                            .collect();
+                        self.agent_launch.edit_field.insert(&line);
+                    }
+                    return true;
+                }
+                ChordKey::Backspace if mods.cmd => {
+                    self.agent_launch.edit_field.set_text("");
+                    return true;
+                }
+                ChordKey::Backspace if mods.alt => {
+                    self.agent_launch.edit_field.delete_word_back();
+                    return true;
+                }
+                ChordKey::Char('a') if mods.cmd => {
+                    self.agent_launch.edit_field.select_all();
+                    return true;
+                }
+                ChordKey::Char('c') if mods.cmd => {
+                    if let Some(text) = self.agent_launch.edit_field.copy().map(str::to_owned) {
+                        self.clipboard_set(&text);
+                    }
+                    return true;
+                }
+                ChordKey::Char('x') if mods.cmd => {
+                    if let Some(text) = self.agent_launch.edit_field.copy().map(str::to_owned) {
+                        self.clipboard_set(&text);
+                        self.agent_launch.edit_field.cut();
+                    }
+                    return true;
+                }
+                ChordKey::Left | ChordKey::Right | ChordKey::Home | ChordKey::End => {
+                    let shift = mods.shift;
+                    let right = matches!(chord.key, ChordKey::Right | ChordKey::End);
+                    let line = matches!(chord.key, ChordKey::Home | ChordKey::End);
+                    match (mods.cmd, mods.alt, line, right) {
+                        (true, _, _, true) => self.agent_launch.edit_field.move_line_end(shift),
+                        (true, _, _, false) => self.agent_launch.edit_field.move_line_start(shift),
+                        (_, true, _, true) => self.agent_launch.edit_field.move_word_right(shift),
+                        (_, true, _, false) => self.agent_launch.edit_field.move_word_left(shift),
+                        (_, _, _, true) => self.agent_launch.edit_field.move_right(shift),
+                        (_, _, _, false) => self.agent_launch.edit_field.move_left(shift),
+                    }
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        true
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    /// Replace the detection status of one agent (view/state tests without real CLIs).
+    pub fn set_agent_cli_status_for_test(&mut self, id: &str, status: AgentCliStatus) {
+        if let Some(row) = self.agent_launch.clis.iter_mut().find(|row| row.id == id) {
+            row.status = status;
+        }
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    /// Point session discovery at a test home instead of the account's home.
+    pub fn set_agent_sessions_home_for_test(&mut self, home: PathBuf) {
+        self.agent_launch.sessions_home = Some(home);
+    }
+
+    #[cfg(test)]
+    /// Backdate the active launch so a slow-exit failure path can be tested without sleeping.
+    pub(crate) fn backdate_agent_launch_for_test(&mut self, age: Duration) {
+        if let Some(track) = self.agent_launch.track.as_mut() {
+            track.started = Instant::now() - age;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn env_parsing_accepts_pairs_and_rejects_malformed_lines() {
+        let parsed = parse_env(" A=1\n\nB = two words \nC=").expect("valid env");
+        assert_eq!(
+            parsed,
+            vec![
+                ("A".to_owned(), "1".to_owned()),
+                ("B".to_owned(), "two words".to_owned()),
+                ("C".to_owned(), String::new()),
+            ]
+        );
+        assert!(parse_env("NO_EQUALS").is_err());
+        assert!(parse_env("1BAD=x").is_err());
+        assert!(parse_env("BAD-NAME=x").is_err());
+        assert!(parse_env("X=bad\0value").is_err());
+    }
+
+    #[test]
+    fn shell_metacharacters_stay_inside_single_argv_tokens() {
+        let args = split_tokens("--flag $(touch pwned) 'a; rm -rf /' ;");
+        assert_eq!(args, ["--flag", "$(touch", "pwned)", "a; rm -rf /", ";"]);
+        assert_eq!(
+            format_command("claude", &["a'; rm -rf /; echo '".into()]),
+            "claude 'a'\\''; rm -rf /; echo '\\'''"
+        );
+    }
+
+    #[test]
+    fn command_formatting_quotes_spaces() {
+        assert_eq!(
+            format_command(
+                "claude",
+                &["--model".into(), "sonnet".into(), "fix it".into()]
+            ),
+            "claude --model sonnet 'fix it'"
+        );
+    }
+
+    #[test]
+    fn agent_fields_have_distinct_slugs() {
+        let slugs: Vec<&str> = AgentField::ALL.iter().map(|field| field.slug()).collect();
+        assert_eq!(slugs, ["args", "env", "prompt"]);
+    }
+}
