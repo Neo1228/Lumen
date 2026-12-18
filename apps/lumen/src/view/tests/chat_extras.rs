@@ -282,14 +282,7 @@ fn message_navigation_highlights_and_scrolls_to_the_focused_message() {
         }
     }
     let session_id = state.active_session().expect("session").id.clone();
-    let next = lumen_framework::Chord {
-        key: lumen_framework::ChordKey::Down,
-        mods: lumen_framework::ChordMods {
-            shift: false,
-            alt: true,
-            cmd: true,
-        },
-    };
+    let next = crate::state::Keymap::defaults().chords("chat.nextMessage")[0];
     for _ in 0..50 {
         assert!(state.handle_chord(next));
     }
