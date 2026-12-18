@@ -1,8 +1,10 @@
 //! Tab strip of a split group: tab pills with drag-and-drop, the overflow menu and the strip controls.
 
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
 use crate::tabs::TabKind;
 use crate::theme_tokens::fg_u8;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{distribute_tab_widths, fit_text_exact, tab_desired_width, text_width};
 use crate::view::theme::{
@@ -16,15 +18,11 @@ pub(in crate::view) fn group_tab_meta(
     kind: &TabKind,
 ) -> Option<(String, String, AppIcon)> {
     match kind {
-        TabKind::Settings => Some((
-            "Settings".to_owned(),
-            "settings".to_owned(),
-            AppIcon::Settings,
-        )),
-        TabKind::Inbox => Some(("Inbox".to_owned(), "inbox".to_owned(), AppIcon::Inbox)),
-        TabKind::Tasks => Some(("Tasks".to_owned(), "tasks".to_owned(), AppIcon::ListChecks)),
+        TabKind::Settings => Some((tr("tab.settings"), "settings".to_owned(), AppIcon::Settings)),
+        TabKind::Inbox => Some((tr("tab.inbox"), "inbox".to_owned(), AppIcon::Inbox)),
+        TabKind::Tasks => Some((tr("tab.tasks"), "tasks".to_owned(), AppIcon::ListChecks)),
         TabKind::PullRequest => Some((
-            "Pull Request".to_owned(),
+            tr("tab.pull_request"),
             "pull_request".to_owned(),
             AppIcon::GitBranch,
         )),
@@ -102,7 +100,7 @@ pub(in crate::view) fn group_tab_strip(
     let mut strip = row()
         .key(format!("tabs.group.{group_id}"))
         .role("tablist")
-        .label("Tabs")
+        .label(tr("shell.tabs.tabs"))
         .size(
             Size::Fixed(width),
             Size::Fixed(crate::theme_tokens::TAB_STRIP_H - 1.0),
@@ -253,7 +251,10 @@ pub(super) fn tab_close_button(
         .radius(RADIUS_SM)
         .center()
         .role("button")
-        .label(format!("Close tab {raw_title}"))
+        .label(tr_args(
+            "shell.tabs.close_tab",
+            &[("title", Arg::Str(raw_title))],
+        ))
         .focusable(true)
         .then_if(close_hovered, |el| {
             el.fill(if t().dark {
@@ -294,10 +295,7 @@ fn group_tab_overflow(
     row()
         .button(
             overflow_key,
-            format!(
-                "Show {hidden} more tab{}",
-                if hidden == 1 { "" } else { "s" }
-            ),
+            tr_args("shell.tabs.show_more", &[("n", Arg::Usize(hidden))]),
         )
         .size(
             Size::Fixed(overflow_w),
@@ -326,9 +324,9 @@ fn group_strip_controls(state: &State, group_id: u32, model: &crate::tabs::TabMo
     let close_hovered = is_hovered(state, &close_key);
     let group_title = group_tab_meta(state, &model.active)
         .map(|(title, _, _)| title)
-        .unwrap_or_else(|| "split pane".to_owned());
+        .unwrap_or_else(|| tr("shell.tabs.split_pane"));
     let axis = row()
-        .button(axis_key, "Toggle split orientation")
+        .button(axis_key, tr("shell.tabs.toggle_split"))
         .size(Size::Fixed(24.0), Size::Fixed(24.0))
         .radius(RADIUS_SM)
         .then_if(axis_hovered, |el| el.fill(fg_u8(ALPHA_HOVER_STRONG)))
@@ -340,7 +338,13 @@ fn group_strip_controls(state: &State, group_id: u32, model: &crate::tabs::TabMo
             if axis_hovered { fg_text() } else { muted() },
         ));
     let close = row()
-        .button(close_key, format!("Close split pane: {group_title}"))
+        .button(
+            close_key,
+            tr_args(
+                "shell.tabs.close_split",
+                &[("title", Arg::Str(&group_title))],
+            ),
+        )
         .size(Size::Fixed(24.0), Size::Fixed(24.0))
         .radius(RADIUS_SM)
         .then_if(close_hovered, |el| el.fill(fg_u8(ALPHA_HOVER_STRONG)))
