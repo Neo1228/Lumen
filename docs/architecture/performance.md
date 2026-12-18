@@ -78,7 +78,7 @@ All numbers are release builds unless marked debug. They were measured on an 11-
 | Release font scan + 4 weights (`font_start_bench`) | 172 / 182 / 178 ms | 43.4 / 44.7 / 42.7 ms (8-thread mapping cut 117 → 14 ms) |
 | `hello --snap --scale 2` (debug, 1 weight) | 272 ms | 111–146 ms |
 | `lumen --scene home --snap --scale 2` (debug, 4 weights) | 724 / 902 / 807 ms | 273–348 ms warm cache; 255–427 ms cache off; 975 ms on the cache-writing run |
-| 17-scene gate wall time | about 30 s | 17 s |
+| 36-scene gate wall time | about 30 s | 17 s |
 | `lumen status` (release) | 13–14 ms | about the same |
 
 ## Accessibility and icons
@@ -129,7 +129,7 @@ All numbers are release builds unless marked debug. They were measured on an 11-
 
 ## Regression guards
 
-- `scripts/regression_gate.sh`: 17 scenes at 2x compared by PNG hash, normalized tree hash for 3 live-PTY scenes.
+- `scripts/regression_gate.sh`: 36 scenes at 2x compared by PNG hash, normalized tree hash for 3 live-PTY scenes.
 - `scripts/check.sh --gate`: quality gate plus pixel gate.
 - `cargo nextest` tests: allocation counters, deterministic counters, incremental-equals-rebuild checks.
 - `ignored` benches: `lumen-state` `bench_*` (5k-line editor, 200-line composer, 1,000-message selection, save debounce, `save_now`), view `caret_blink_bench` and `blink_flip_host_bench`, `provider_streaming_bench`, `font_start_bench`, `lumen-core` allocation and layout oracle.
