@@ -94,3 +94,13 @@ fn an_idle_gap_advances_the_clock_in_full_but_the_spring_by_one_bounded_step() {
         x_of(&stepped)
     );
 }
+
+#[test]
+fn reduced_motion_snaps_springs_to_their_target() {
+    let mut rt = runtime();
+    rt.state_mut().0 = 300.0;
+    rt.set_reduce_motion(true);
+    rt.frame(1.0 / 60.0);
+    assert_eq!(x_of(&rt), 300.0);
+    assert!(!rt.animating());
+}
