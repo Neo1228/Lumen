@@ -76,7 +76,7 @@ Create `.lumen/hooks.json` in the workspace. Both forms are accepted:
 
 - The workspace hook file must be trusted with `/hooks trust`; `/hooks untrust` withdraws trust. `/hooks status` shows pending files and commands.
 - Editing the file revokes trust because the grant stores the file hash.
-- Commands run synchronously with a 3-second timeout, 4 KiB output cap per stream, and JSON payload on stdin.
+- Commands run synchronously with a per-command timeout: `timeoutSeconds` on an object entry (`{ "command": "…", "timeoutSeconds": 600 }`, 1–3600), else 300 seconds for `on_worktree_created` and 3 seconds for other events. Output cap is 4 KiB per stream, and the JSON payload arrives on stdin.
 - Environment variables `LUMEN_EVENT` and `LUMEN_HOOK_EVENT` carry the event name. Secret-looking variables from Lumen's environment are removed.
 - Limits: 64 KiB file, 16 events, 8 commands per event, 512 characters per command.
 - `LUMEN_NOTIFY_CMD` names an additional command that receives the completion payload for turn and agent events.
