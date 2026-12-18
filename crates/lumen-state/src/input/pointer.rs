@@ -1,0 +1,524 @@
+//! Pointer, context-menu and scroll input.
+
+use lumen_core::dock::{DockDropZone, PRIMARY_GROUP, SplitAxis};
+use lumen_core::tabs::TabKind;
+use lumen_input::ChordMods;
+
+use crate::State;
+use crate::composer_field::FieldDrag;
+use crate::dock::{MIN_SPLIT_PANE_H, MIN_SPLIT_PANE_W};
+use crate::drag::{Drag, Resize, TAB_DRAG_SLOP, TabDrag};
+use crate::status::StatusMessage;
+use crate::tabs::{group_from_dock_key, parse_dock_tab_key};
+use crate::types::{CenterTab, FocusedSeam};
+
+/// True when two widths differ at the bit level (exact change detection, not a tolerance).
+fn differs(before: f32, after: f32) -> bool {
+    before.to_bits() != after.to_bits()
+}
+
+impl State {
+    /// Track a pointer move. Returns true only when the move changed something the view
+    /// shows: a sidebar or seam drag, a tab-drag drop preview, or the pointer-anchored
+    /// tooltip. A pointer drifting over one target returns false and costs no rebuild.
+    pub fn handle_pointer_move(&mut self, x: f32, y: f32) -> bool {
+        let terminal_changed = self.terminal_pointer_move(x, y);
+        let file_drag_changed = self.file_pointer_move(x, y);
+        if self.terminal_dragging() {
+            self.pointer = (x, y);
+            return terminal_changed;
+        }
+        if self.selection_dragging() {
+            self.pointer = (x, y);
+            return self.selection_pointer_move(x, y);
+        }
+        if let Some(key) = self.fields.drag_field.clone() {
+            self.pointer = (x, y);
+            return self.field_pointer_drag(&key, x);
+        }
+        if let Some(field) = self.fields.drag_scm {
+            self.pointer = (x, y);
+            return self.scm_pointer_drag(field, x, y);
+        }
+        match self.fields.drag {
+            Some(FieldDrag::Composer) => {
+                self.pointer = (x, y);
+                return self.composer_pointer_drag(x, y);
+            }
+            Some(FieldDrag::Editor) => {
+                self.pointer = (x, y);
+                return self.editor_pointer_drag(x);
+            }
+            None => {}
+        }
+        let previous = self.pointer;
+        self.pointer = (x, y);
+        let widths = self.layout_widths();
+        let mut changed = false;
+        match self.drag.clone() {
+            Drag::Resize(Resize::LeftSidebar) => {
+                let before = self.sidebar_width;
+                self.sidebar_width = (x - widths.rail).clamp(
+                    lumen_core::layout::LEFT_SIDEBAR_MIN,
+                    lumen_core::layout::LEFT_SIDEBAR_MAX,
+                );
+                changed = differs(before, self.sidebar_width);
+            }
+            Drag::Resize(Resize::RightSidebar) => {
+                let before = self.inspector_width;
+                self.inspector_width = (self.viewport.0 - x).clamp(220.0, 480.0);
+                changed = differs(before, self.inspector_width);
+            }
+            Drag::Resize(Resize::Split(seam_id)) => {
+                let gap = lumen_core::layout::PANE_CARD_GAP;
+                let geometry = self.dock_geometry_abs();
+                if let Some(seam) = geometry.seams.iter().find(|seam| seam.id == seam_id) {
+                    let (raw, usable, min_pane) = match seam.axis {
+                        SplitAxis::Horizontal => (
+                            (x - seam.node_rect.x) / (seam.node_rect.w - gap).max(1.0),
+                            (seam.node_rect.w - gap).max(1.0),
+                            MIN_SPLIT_PANE_W,
+                        ),
+                        SplitAxis::Vertical => (
+                            (y - seam.node_rect.y) / (seam.node_rect.h - gap).max(1.0),
+                            (seam.node_rect.h - gap).max(1.0),
+                            MIN_SPLIT_PANE_H,
+                        ),
+                    };
+                    let ratio = if usable >= min_pane * 2.0 {
+                        raw.clamp(min_pane / usable, 1.0 - min_pane / usable)
+                    } else {
+                        raw
+                    };
+                    let before = self.dock().split_ratio(seam.id);
+                    self.bench.set_split_ratio(seam.id, ratio);
+                    changed = before != self.dock().split_ratio(seam.id);
+                }
+            }
+            Drag::Tab(TabDrag::Pressed { tab, group, start }) => {
+                // A press that never leaves the slop stays a click.
+                if (x - start.0).hypot(y - start.1) >= TAB_DRAG_SLOP {
+                    self.drag = Drag::Tab(TabDrag::Moving {
+                        tab,
+                        group,
+                        over: None,
+                        zone: None,
+                    });
+                    self.update_tab_drag_preview(x, y);
+                    // The drag began: the view shows the dragged tab even with no preview yet.
+                    changed = true;
+                }
+            }
+            Drag::Tab(TabDrag::Moving { .. }) => {
+                changed = self.update_tab_drag_preview(x, y);
+            }
+            Drag::None => {}
+        }
+        // The tooltip is anchored to the pointer, so it must follow it while shown.
+        changed
+            || terminal_changed
+            || file_drag_changed
+            || (self.pointer != previous && self.context_menu.is_none() && self.tooltip_ready())
+    }
+
+    /// Recompute the drop preview of a moving tab drag for the pointer at `(x, y)`. True when the
+    /// preview changed.
+    fn update_tab_drag_preview(&mut self, x: f32, y: f32) -> bool {
+        let Drag::Tab(TabDrag::Moving { group, .. }) = &self.drag else {
+            return false;
+        };
+        let source = *group;
+        let geometry = self.dock_geometry_abs();
+        let mut zone = geometry.drop_zone(x, y, 28.0);
+        // The top 34px of every dock group is its tab strip: treat it as
+        // a center move target rather than a split edge.
+        if let Some(DockDropZone::Edge(target, _)) = zone
+            && let Some(rect) = geometry.group(target)
+            && y <= rect.y + 34.0
+        {
+            zone = Some(DockDropZone::Center(target));
+        }
+        let over = self.hovered.as_deref().and_then(parse_dock_tab_key).filter(
+            |(target_group, target)| {
+                *target_group == source
+                    && self
+                        .drag
+                        .tab()
+                        .is_some_and(|dragged| dragged.tab() != target)
+            },
+        );
+        let Drag::Tab(TabDrag::Moving {
+            over: shown_over,
+            zone: shown_zone,
+            ..
+        }) = &mut self.drag
+        else {
+            return false;
+        };
+        let changed = *shown_zone != zone || *shown_over != over;
+        *shown_zone = zone;
+        *shown_over = over;
+        changed
+    }
+
+    pub fn handle_pointer_down(&mut self, x: f32, y: f32, key: Option<String>) {
+        self.terminal_pointer_down(x, y, ChordMods::default(), 1);
+        self.pointer_down(x, y, key, false, false, None);
+    }
+
+    /// Press with modifiers and the OS click count (`AppSpec::on_pointer_down_ext`): shift-click
+    /// extends the selection in the composer, editor and transcript; double and triple clicks
+    /// select a word / line or paragraph. Register this instead of `handle_pointer_down`.
+    pub fn handle_pointer_down_ext(&mut self, down: lumen_input::PointerDown) {
+        let clicks = down.clicks.clamp(1, 3);
+        self.tools.cmd_click = down.mods.cmd;
+        self.terminal_pointer_down(down.x, down.y, down.mods, clicks);
+        self.pointer_down(
+            down.x,
+            down.y,
+            down.key,
+            down.mods.shift,
+            down.mods.cmd,
+            Some(clicks),
+        );
+    }
+
+    fn pointer_down(
+        &mut self,
+        x: f32,
+        y: f32,
+        key: Option<String>,
+        shift: bool,
+        cmd: bool,
+        clicks: Option<u8>,
+    ) {
+        if self
+            .context_menu
+            .as_ref()
+            .is_some_and(|_| !key.as_deref().is_some_and(|k| k.starts_with("context.")))
+        {
+            self.close_context_menu();
+        }
+        self.pointer = (x, y);
+        self.focused_seam = None;
+        if self.center_tab() == CenterTab::Chat {
+            // Count only presses that land on transcript text, so the composer keeps its own count.
+            let count = if shift || self.selectable_text_at(x, y) {
+                clicks.unwrap_or_else(|| self.fields.register_click(x, y))
+            } else {
+                1
+            };
+            self.selection_pointer_down_ext(x, y, shift, count);
+        }
+        match key.as_deref() {
+            Some(row) if row.starts_with("file.") || row.starts_with("dir.") => {
+                if let Some((path, is_dir)) = self.file_key_target(row) {
+                    self.file_row_pointer_down(&path, is_dir, cmd, shift, (x, y));
+                }
+            }
+            Some("composer") => {
+                self.composer_pointer_down(x, y, shift);
+            }
+            Some(row) if row.starts_with("edit.") => {
+                self.editor_pointer_down(row, x, shift);
+            }
+            Some(row) if row.starts_with("scm.field.") => {
+                if let Some((_, field)) =
+                    crate::ScmField::KEYS.iter().find(|(name, _)| *name == row)
+                {
+                    let count = clicks.unwrap_or_else(|| self.fields.register_click(x, y));
+                    self.scm_pointer_down(*field, shift, count);
+                }
+            }
+            Some(row) if self.field_box(row).is_some() => {
+                let count = clicks.unwrap_or_else(|| self.fields.register_click(x, y));
+                self.dialog_field_pointer_down(row, x, shift, count);
+            }
+            _ => {}
+        }
+        self.drag = Drag::None;
+        if let Some(key_text) = key.as_deref().filter(|k| k.starts_with("resize.")) {
+            self.focus_resize_seam(key_text);
+        }
+        let widths = self.layout_widths();
+        if self.sidebar_open && (x - (widths.rail + widths.sidebar)).abs() <= 7.0 {
+            self.drag = Drag::Resize(Resize::LeftSidebar);
+            self.focused_seam = Some(FocusedSeam::Sidebar);
+            return;
+        }
+        if widths.inspector > 0.0 && (x - (self.viewport.0 - widths.inspector)).abs() <= 7.0 {
+            self.drag = Drag::Resize(Resize::RightSidebar);
+            self.focused_seam = Some(FocusedSeam::Inspector);
+            return;
+        }
+        let geometry = self.dock_geometry_abs();
+        let reach = 7.0;
+        for seam in &geometry.seams {
+            let rect = seam.rect;
+            if x >= rect.x - reach
+                && x <= rect.x + rect.w + reach
+                && y >= rect.y - reach
+                && y <= rect.y + rect.h + reach
+            {
+                self.drag = Drag::Resize(Resize::Split(seam.id));
+                self.focused_seam = Some(FocusedSeam::Split(seam.id));
+                return;
+            }
+        }
+        let key_group = key.as_deref().and_then(|key_text| {
+            group_from_dock_key(key_text)
+                .or_else(|| parse_dock_tab_key(key_text).map(|(group, _)| group))
+        });
+        let pointer_group = geometry
+            .groups
+            .iter()
+            .rev()
+            .find(|(_, rect)| rect.contains(x, y))
+            .map(|(group, _)| *group);
+        if let Some(group) = key_group.or(pointer_group) {
+            self.set_focused_group(group);
+        } else if key.is_some() {
+            self.set_focused_group(PRIMARY_GROUP);
+        }
+        if let Some(key_text) = key.as_deref()
+            && let Some((group, _)) = parse_dock_tab_key(key_text)
+        {
+            self.set_focused_group(group);
+        }
+        if let Some((group, tab)) = key.as_deref().and_then(parse_dock_tab_key)
+            && self.bench.group_of(&tab) == Some(group)
+        {
+            self.drag = Drag::Tab(TabDrag::Pressed {
+                tab,
+                group,
+                start: (x, y),
+            });
+        }
+    }
+
+    pub fn handle_pointer_up(&mut self, x: f32, y: f32, key: Option<String>) {
+        self.terminal_pointer_up(x, y);
+        self.file_pointer_up(key.as_deref());
+        self.selection_pointer_up();
+        self.field_pointer_up();
+        match std::mem::take(&mut self.drag) {
+            Drag::Resize(_) => self.save(),
+            Drag::Tab(TabDrag::Moving {
+                tab,
+                group,
+                zone,
+                over,
+            }) => self.finish_tab_drag(&tab, group, zone, over, key.as_deref()),
+            Drag::Tab(TabDrag::Pressed { .. }) | Drag::None => {}
+        }
+    }
+
+    /// A tab drag ended after moving: reorder inside its pane, move it to another pane, or split
+    /// a pane at the edge it was dropped on.
+    fn finish_tab_drag(
+        &mut self,
+        dragged: &TabKind,
+        source_group: u32,
+        zone: Option<DockDropZone>,
+        over: Option<(u32, TabKind)>,
+        key: Option<&str>,
+    ) {
+        let hover_target = key.and_then(parse_dock_tab_key).or(over);
+        let mut changed = false;
+        let mut touched_primary = source_group == PRIMARY_GROUP;
+        let reorder_in = |this: &mut Self, target: &TabKind| -> bool {
+            if target == dragged {
+                return false;
+            }
+            let positions = this.bench.group(source_group).map(|model| {
+                (
+                    model.tabs.iter().position(|tab| tab == dragged),
+                    model.tabs.iter().position(|tab| tab == target),
+                )
+            });
+            match positions {
+                Some((Some(from), Some(to))) => this.bench.reorder(source_group, from, to),
+                _ => false,
+            }
+        };
+        if let Some(zone) = zone {
+            match zone {
+                DockDropZone::Center(target_group) => {
+                    if target_group == source_group {
+                        let reordered = hover_target
+                            .as_ref()
+                            .filter(|(group, _)| *group == source_group)
+                            .map(|(_, target)| target.clone())
+                            .is_some_and(|target| reorder_in(self, &target));
+                        if reordered {
+                            changed = true;
+                        } else if self.bench.move_to(dragged, target_group) {
+                            changed = true;
+                            touched_primary |= target_group == PRIMARY_GROUP;
+                        }
+                    } else if source_group == PRIMARY_GROUP
+                        && target_group != PRIMARY_GROUP
+                        && self.tabs().tabs.len() <= 1
+                    {
+                        self.status = StatusMessage::error(
+                            "Cannot move the only primary tab into a split pane",
+                        );
+                    } else if self.bench.move_to(dragged, target_group) {
+                        changed = true;
+                        touched_primary |= target_group == PRIMARY_GROUP;
+                    }
+                }
+                DockDropZone::Edge(target_group, edge) => {
+                    if source_group == PRIMARY_GROUP
+                        && target_group != PRIMARY_GROUP
+                        && self.tabs().tabs.len() <= 1
+                    {
+                        self.status = StatusMessage::error(
+                            "Cannot move the only primary tab into a split pane",
+                        );
+                    } else if self.split_source_blocked(dragged, target_group) {
+                        self.status =
+                            StatusMessage::error("Cannot split a single-tab pane by itself");
+                    } else if let Err(reason) = self.split_target_fits(target_group, edge.axis()) {
+                        self.status = StatusMessage::from(reason);
+                    } else if self
+                        .bench
+                        .split(dragged.clone(), target_group, edge)
+                        .is_some()
+                    {
+                        changed = true;
+                        touched_primary = touched_primary
+                            || target_group == PRIMARY_GROUP
+                            || source_group == PRIMARY_GROUP;
+                    }
+                }
+            }
+        } else if let Some((target_group, target)) = hover_target
+            && target_group == source_group
+            && target != *dragged
+        {
+            changed = reorder_in(self, &target);
+        }
+        if changed {
+            if touched_primary {
+                self.apply_active_tab();
+            }
+            self.normalize_terminal_focus();
+            self.save();
+        }
+    }
+
+    pub fn handle_scroll_at(&mut self, x: f32, y: f32, delta: f32) {
+        if !delta.is_finite() {
+            return;
+        }
+        if self.worker_sheet.is_some() {
+            let max = self.max_worker_sheet_scroll();
+            self.worker_sheet_scroll = (self.worker_sheet_scroll - delta).clamp(0.0, max);
+            return;
+        }
+        if self.agent_catalog_wheel(delta) {
+            return;
+        }
+        if self.terminal_wheel(x, y, delta) {
+            return;
+        }
+        if self.composer_wheel(x, y, delta) {
+            return;
+        }
+        let widths = self.layout_widths();
+        let left_total = widths.rail + widths.sidebar;
+        if x <= left_total && x > widths.rail && self.sidebar_open {
+            self.scroll_sidebar(delta);
+            return;
+        }
+        if x >= self.viewport.0 - widths.inspector && widths.inspector > 0.0 {
+            if self.search_wheel(delta) {
+                return;
+            }
+            if self.scm_wheel(delta) {
+                return;
+            }
+            if self.viewer.is_some() {
+                let max = self.max_viewer_scroll();
+                self.viewer_scroll = (self.viewer_scroll - delta).clamp(0.0, max);
+                self.mark_dirty();
+            } else {
+                let steps = (delta.abs() / lumen_core::layout::FILES_ROW_H).ceil() as usize;
+                let max = self.max_files_scroll();
+                if delta >= 0.0 {
+                    self.files_scroll =
+                        self.clamp_scroll_offset(self.files_scroll.saturating_sub(steps), max);
+                } else {
+                    self.files_scroll =
+                        self.clamp_scroll_offset(self.files_scroll.saturating_add(steps), max);
+                }
+            }
+            return;
+        }
+        if x <= left_total {
+            return;
+        }
+        if self.dock().is_split() {
+            let geometry = self.dock_geometry_abs();
+            if let Some((group, _)) = geometry
+                .groups
+                .iter()
+                .rev()
+                .find(|(group, rect)| *group != PRIMARY_GROUP && rect.contains(x, y))
+            {
+                let active = self.dock().group(*group).map(|model| model.active.clone());
+                match active {
+                    Some(TabKind::Terminal) => return,
+                    Some(TabKind::Settings) => {
+                        self.scroll_settings(delta);
+                        return;
+                    }
+                    Some(TabKind::Inbox) => {
+                        self.scroll_inbox(delta);
+                        return;
+                    }
+                    Some(TabKind::Session(_)) => {
+                        self.chat_scroll_add(delta);
+                        return;
+                    }
+                    Some(TabKind::Tasks) => {
+                        self.scroll_forge_tasks(delta);
+                        return;
+                    }
+                    Some(TabKind::PullRequest) => {
+                        self.scroll_forge_pr(delta);
+                        return;
+                    }
+                    _ => return,
+                }
+            }
+        }
+        if self.center_tab() == CenterTab::Settings {
+            self.scroll_settings(delta);
+            return;
+        }
+        if self.center_tab() == CenterTab::Terminal {
+            return;
+        }
+        if self.center_tab() == CenterTab::Inbox {
+            self.scroll_inbox(delta);
+            return;
+        }
+        if self.center_tab() == CenterTab::Tasks {
+            self.scroll_forge_tasks(delta);
+            return;
+        }
+        if self.center_tab() == CenterTab::PullRequest {
+            self.scroll_forge_pr(delta);
+            return;
+        }
+        self.chat_scroll_add(delta);
+    }
+
+    pub fn handle_resize(&mut self, width: f32, height: f32) {
+        if width > 0.0 && height > 0.0 {
+            self.viewport = (width, height);
+        }
+    }
+}
