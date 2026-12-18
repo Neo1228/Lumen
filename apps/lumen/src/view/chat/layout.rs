@@ -151,7 +151,7 @@ fn hash_str(seed: u64, text: &str) -> u64 {
     mix(hash, tail)
 }
 
-fn fingerprint(msg: &Msg, expanded: bool, streaming: bool) -> u64 {
+fn fingerprint(msg: &Msg, expanded: bool, streaming: bool, changes: u64) -> u64 {
     let role = match msg.role {
         RoleKind::User => 1,
         RoleKind::Assistant => 2,
@@ -164,7 +164,8 @@ fn fingerprint(msg: &Msg, expanded: bool, streaming: bool) -> u64 {
         | role << 4;
     let hash = mix(0xcbf2_9ce4_8422_2325, flags);
     let hash = hash_str(hash, &msg.text);
-    hash_str(hash, &msg.thought)
+    let hash = hash_str(hash, &msg.thought);
+    mix(hash, changes)
 }
 
 /// Current wrap toggle of every fenced block (read each frame: it lives in `State`).
@@ -362,9 +363,19 @@ impl<'a> Measure<'a> {
                 width_bits: chat_w.to_bits(),
                 actions: message_has_actions(msg, streaming, &ctx),
             };
+            let checkpoint = state.turn_checkpoint(&session.id, index);
+            let pending_match = state.pending_file_rewind().is_some_and(|pending| {
+                pending.session_id == session.id
+                    && pending.target_turn == checkpoint.map(|turn| turn.id)
+            });
+            let changes = checkpoint.map_or(0, |turn| {
+                turn.id.wrapping_mul(0x9e37_79b9)
+                    ^ (turn.files.len() as u64) << 17
+                    ^ u64::from(pending_match)
+            });
             keys.push(MsgKey {
                 key,
-                fingerprint: fingerprint(msg, expanded, streaming),
+                fingerprint: fingerprint(msg, expanded, streaming, changes),
                 expanded,
                 streaming,
             });
