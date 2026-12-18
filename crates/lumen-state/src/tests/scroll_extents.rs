@@ -20,7 +20,7 @@ fn every_inbox_row_is_reachable_at_max_scroll() {
     for size in [(900.0, 640.0), (1568.0, 1005.0), (1512.0, 948.0)] {
         let (mut state, _dir) = inbox_state("inbox-reach", size, 30);
         let content = layout::inbox_content_height(std::iter::repeat_n(1, 30));
-        let view = layout::page_view_height(size.1.max(640.0));
+        let view = layout::page_view_height(size.1.max(640.0) - layout::MENU_BAR_H);
         state.handle_scroll_at(size.0 * 0.6, 400.0, -1_000_000.0);
         let max = state.inbox_scroll;
         assert_eq!(max, state.max_inbox_scroll());
@@ -38,8 +38,8 @@ fn every_inbox_row_is_reachable_at_max_scroll() {
     let (mut state, _dir) = inbox_state("inbox-1512", (1512.0, 948.0), 30);
     state.handle_scroll_at(900.0, 400.0, -1_000_000.0);
     assert_eq!(
-        state.inbox_scroll, 53,
-        "audit: 77 + 30 * 76.5 - 889 = 1483px"
+        state.inbox_scroll, 54,
+        "audit: 77 + 30 * 76.5 - 863 = 1509px"
     );
 }
 
