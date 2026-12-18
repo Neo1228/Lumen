@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use lumen_core::jobs::{Job, JobPoll};
 
@@ -13,6 +14,10 @@ type PluginChange = Box<dyn FnOnce(&Path) -> Result<(), String> + Send>;
 
 /// Serializes writes to `plugin-state.json` (read, change one field, write back) across workers.
 static PLUGIN_STATE_WRITE: Mutex<()> = Mutex::new(());
+
+/// Order in which workers took [`PLUGIN_STATE_WRITE`], so a later continuation never overwrites a
+/// newer snapshot with an older one when workers finish out of lock order.
+static PLUGIN_STATE_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// Plugins, automations and projects as one worker read them.
 pub(crate) struct LoadedExtensions {
@@ -169,14 +174,21 @@ impl State {
                 let _guard = PLUGIN_STATE_WRITE
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let seq = PLUGIN_STATE_SEQ.fetch_add(1, Ordering::Relaxed);
                 change(&data_dir)?;
-                Ok(lumen_workspace::plugins::discover(&cwd, &data_dir))
+                Ok((seq, lumen_workspace::plugins::discover(&cwd, &data_dir)))
             },
-            move |s, result: Result<Vec<lumen_workspace::plugins::Plugin>, String>| {
+            move |s, result: Result<(u64, Vec<lumen_workspace::plugins::Plugin>), String>| {
+                if let Ok((seq, _)) = &result
+                    && *seq <= s.external.plugin_snapshot_seq
+                {
+                    return;
+                }
                 // A read of the extensions that started earlier may hold the old state.
                 s.external.extensions_epoch = s.external.extensions_epoch.wrapping_add(1);
                 match result {
-                    Ok(plugins) if s.task_workspace_is_current() => {
+                    Ok((seq, plugins)) if s.task_workspace_is_current() => {
+                        s.external.plugin_snapshot_seq = seq;
                         let text = done(&plugins);
                         let changed = plugins.iter().any(|plugin| plugin.changed);
                         s.plugins = plugins;
@@ -189,7 +201,10 @@ impl State {
                     }
                     // The write landed, but this list belongs to the folder left behind; the
                     // workspace switch already started the read for the new one.
-                    Ok(_) => s.status = StatusMessage::info("Plugin state updated"),
+                    Ok((seq, _)) => {
+                        s.external.plugin_snapshot_seq = seq;
+                        s.status = StatusMessage::info("Plugin state updated");
+                    }
                     Err(err) => s.status = StatusMessage::error(format!("Plugin error: {err}")),
                 }
             },
