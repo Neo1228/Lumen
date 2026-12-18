@@ -1,0 +1,190 @@
+//! Slash commands that read or change settings: model, provider, effort, mode, layout, theme.
+
+use lumen_provider::{Effort, HarnessMode};
+
+use lumen_core::dock::SplitAxis;
+use lumen_core::tabs::TabKind;
+
+use super::words::one_path;
+use super::*;
+use crate::State;
+use crate::approvals::ApprovalMode;
+use crate::status::StatusMessage;
+use crate::types::PickerKind;
+use crate::util::expand_tilde;
+
+impl State {
+    pub(super) fn slash_approvals(&mut self, rest: &str) {
+        if rest.is_empty() {
+            self.push_system(format!("Approval mode: {}", self.approval_mode.label()));
+        } else if let Some(mode) = ApprovalMode::parse(rest) {
+            self.approval_mode = mode;
+            self.status = StatusMessage::info(format!("Approvals: {}", mode.label()));
+            self.save();
+        } else {
+            self.push_system("Usage: /approvals <auto|ask|deny>");
+        }
+    }
+
+    pub(super) fn slash_settings(&mut self, rest: &str) {
+        if rest.trim() == "close" {
+            self.close_settings();
+        } else {
+            self.toggle_settings();
+        }
+    }
+
+    pub(super) fn slash_model(&mut self, rest: &str) {
+        if rest.is_empty() {
+            self.set_picker(PickerKind::Models);
+            return;
+        }
+        let query = rest.to_lowercase();
+        let found = self
+            .providers
+            .models()
+            .iter()
+            .find(|m| {
+                m.id.to_lowercase().contains(&query)
+                    || m.label.to_lowercase().contains(&query)
+                    || format!("{}/{}", m.provider, m.id)
+                        .to_lowercase()
+                        .contains(&query)
+            })
+            .map(|m| (m.provider.clone(), m.id.clone()));
+        if let Some((provider, model)) = found {
+            self.select_model(&provider, &model);
+        } else {
+            self.push_system(format!("No model matching '{rest}' · use /models"));
+        }
+    }
+
+    pub(super) fn slash_provider(&mut self, rest: &str) {
+        if rest.is_empty() {
+            let mut providers: Vec<String> = self
+                .providers
+                .models()
+                .iter()
+                .map(|m| m.provider.clone())
+                .collect();
+            providers.sort();
+            providers.dedup();
+            self.push_system(format!("Providers: {}", providers.join(", ")));
+            return;
+        }
+        let query = rest.to_lowercase();
+        let found = self
+            .providers
+            .models()
+            .iter()
+            .find(|m| m.available && m.provider.to_lowercase().contains(&query))
+            .map(|m| (m.provider.clone(), m.id.clone()));
+        if let Some((provider, model)) = found {
+            self.select_model(&provider, &model);
+        } else {
+            self.push_system(format!("No available provider matching '{rest}'"));
+        }
+    }
+
+    pub(super) fn slash_effort(&mut self, rest: &str) {
+        if rest.is_empty() {
+            self.push_system(format!(
+                "Effort: {} · usage: /effort <minimal|low|medium|high|xhigh|ultra|persistent|max>",
+                self.effort.label()
+            ));
+        } else if let Some(effort) = Effort::parse(rest) {
+            self.select_effort(effort);
+        } else {
+            self.push_system(format!(
+                "Unknown effort '{rest}' · valid: minimal, low, medium, high, xhigh, ultra, persistent, max"
+            ));
+        }
+    }
+
+    pub(super) fn slash_mode(&mut self, rest: &str) {
+        if rest.is_empty() {
+            self.push_system(format!(
+                "Mode: {} · usage: /mode <plan|build|full>",
+                self.mode.label()
+            ));
+        } else if let Some(mode) = HarnessMode::parse(rest) {
+            self.select_mode(mode);
+        } else {
+            self.push_system("Usage: /mode <plan|build|full>");
+        }
+    }
+
+    pub(super) fn slash_theme(&mut self, rest: &str) {
+        match rest.trim() {
+            "dark" | "on" => self.set_theme(true),
+            "light" | "off" => self.set_theme(false),
+            "" => {
+                let next = !self.theme_dark;
+                self.set_theme(next);
+            }
+            _ => self.status = StatusMessage::info("Usage: /theme [dark|light]"),
+        }
+    }
+
+    pub(super) fn slash_split(&mut self, rest: &str) {
+        match rest.trim() {
+            "on" => {
+                if !self.dock().is_split() {
+                    self.toggle_split_terminal();
+                }
+            }
+            "off" => {
+                if self.dock().is_split() {
+                    self.close_split_dock();
+                }
+            }
+            "vertical" | "v" => self.open_tab_in_split(TabKind::Terminal, SplitAxis::Vertical),
+            "horizontal" | "h" => self.open_tab_in_split(TabKind::Terminal, SplitAxis::Horizontal),
+            "axis" | "toggle" => self.toggle_split_axis(),
+            "" => self.toggle_split_terminal(),
+            _ => {
+                self.status = StatusMessage::info("Usage: /split [on|off|vertical|horizontal|axis]")
+            }
+        }
+    }
+
+    pub(super) fn slash_layout(&mut self, rest: &str) {
+        match rest.trim() {
+            "reset" | "" => self.reset_layout(),
+            _ => self.status = StatusMessage::info("Usage: /layout reset"),
+        }
+    }
+
+    pub(super) fn slash_vim(&mut self, rest: &str) {
+        match parse_toggle(rest, self.vim_mode) {
+            Some(on) => self.set_vim_mode(on),
+            None => self.status = StatusMessage::info("Usage: /vim [on|off]"),
+        }
+    }
+
+    pub(super) fn slash_format_on_save(&mut self, rest: &str) {
+        match parse_toggle(rest, self.format_on_save) {
+            Some(on) => self.set_format_on_save(on),
+            None => self.status = StatusMessage::info("Usage: /format-on-save [on|off]"),
+        }
+    }
+
+    pub(super) fn slash_cwd(&mut self, rest: &str) {
+        if rest.is_empty() {
+            self.push_system(format!("Workspace: {}", self.cwd_display()));
+            return;
+        }
+        let path = match one_path(rest, "/cwd <path>") {
+            Ok(path) => expand_tilde(&path),
+            Err(message) => {
+                self.push_system(message);
+                return;
+            }
+        };
+        if path.is_dir() {
+            self.set_workspace(&path);
+        } else {
+            self.push_system(format!("Not a directory: {}", path.display()));
+        }
+    }
+}
