@@ -24,6 +24,7 @@ Precedence: `LUMEN_HOME`, `$XDG_DATA_HOME/lumen/lumen`, macOS `~/.lumen`, Window
 | `preferences.json` | Data directory | Language (en/ko), turn and agent notifications, sound, indent width, terminal shell, scrollback, copy-on-select, density, editor and terminal font sizes, word wrap |
 | `transcripts/<pid>/` | Data directory | Cold session spill files. Folders of other processes older than 24 h are removed |
 | `workspace-trust.json` | Data directory | Workspace hook and MCP trust grants (0600, locked, atomic) |
+| `repo-trust.json` | Data directory | Per-repository settings trust grants (canonical repository root and SHA-256 of `.lumen/repo.json`) |
 | `keybindings.json` | Data directory | `{ "bindings": { "<action id>": ["Mod+Shift+T"] } }` |
 | `mcp.json` | Data directory or workspace | MCP server definitions (`mcpServers`) |
 | `automations.json`, `automations.runs.jsonl`, `automations.cursor.json`, `automations.leases/` | Data directory | Scheduled automations, run history, cursor and leases |
@@ -36,6 +37,7 @@ Precedence: `LUMEN_HOME`, `$XDG_DATA_HOME/lumen/lumen`, macOS `~/.lumen`, Window
 | `exports/` | Data directory | Default target for `/export` |
 | `browser-screenshots/` | Data directory | Default output for `/browser shot` |
 | `.lumen/hooks.json` | Workspace | Lifecycle hooks; trust-gated |
+| `.lumen/repo.json` | Workspace (repository root) | Per-repository workspace creation settings; setup script trust-gated |
 | `.lumen/plugins/<name>/lumen-plugin.json` | Workspace or data directory `plugins/` | Plugin manifest |
 | `.lumen/notes/` | Workspace | Notes |
 | `.lumen/launch.json`, `.lumen/tasks.json` | Workspace | Debug launch configurations and tasks (`.vscode/` is also searched) |
