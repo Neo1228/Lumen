@@ -1,0 +1,525 @@
+//! The command table: one place that says which commands and flags exist. `--help`, the shell
+//! completions and the argument parser all read it, so they cannot drift apart (a test walks every flag of
+//! the table through the real parser).
+
+use super::invalid_argument;
+use crate::error::CliError;
+
+/// A flag of a command. `value` is the placeholder of its argument (`None` for a plain switch).
+#[derive(Debug)]
+pub(super) struct Flag {
+    pub(super) long: &'static str,
+    pub(super) short: Option<&'static str>,
+    pub(super) value: Option<&'static str>,
+    pub(super) help: &'static str,
+}
+
+/// A (sub)command: `path` is `["ask"]` or `["worktree", "create"]`.
+#[derive(Debug)]
+pub(super) struct Command {
+    pub(super) path: &'static [&'static str],
+    pub(super) aliases: &'static [&'static str],
+    /// Positional arguments as shown in usage (`<prompt>`), empty for none.
+    pub(super) positional: &'static str,
+    pub(super) flags: &'static [Flag],
+    pub(super) summary: &'static str,
+}
+
+const fn switch(long: &'static str, short: Option<&'static str>, help: &'static str) -> Flag {
+    Flag {
+        long,
+        short,
+        value: None,
+        help,
+    }
+}
+
+const fn valued(
+    long: &'static str,
+    short: Option<&'static str>,
+    value: &'static str,
+    help: &'static str,
+) -> Flag {
+    Flag {
+        long,
+        short,
+        value: Some(value),
+        help,
+    }
+}
+
+const JSON: Flag = switch("--json", None, "Machine-readable output on stdout");
+const WORKSPACE: Flag = valued("--workspace", Some("-w"), "DIR", "Workspace directory");
+const REPO: Flag = valued("--repo", None, "PATH", "Repository root");
+
+pub(super) const COMMANDS: &[Command] = &[
+    Command {
+        path: &["status"],
+        aliases: &[],
+        positional: "",
+        flags: &[JSON],
+        summary: "Show provider, model and session summary",
+    },
+    Command {
+        path: &["sessions"],
+        aliases: &["ls"],
+        positional: "",
+        flags: &[JSON],
+        summary: "List saved sessions",
+    },
+    Command {
+        path: &["ask"],
+        aliases: &["run", "send"],
+        positional: "<prompt>",
+        flags: &[
+            WORKSPACE,
+            switch("--new", None, "Start a new session for this prompt"),
+            valued(
+                "--approvals",
+                None,
+                "auto|deny",
+                "Tool approvals: deny (default; nothing is asked headlessly) or auto (allow every tool call)",
+            ),
+            JSON,
+        ],
+        summary: "Run one prompt headlessly and print the answer",
+    },
+    Command {
+        path: &["session", "send"],
+        aliases: &[],
+        positional: "<prompt>",
+        flags: &[WORKSPACE, JSON],
+        summary: "Queue a prompt for the running desktop app",
+    },
+    Command {
+        path: &["file", "open"],
+        aliases: &[],
+        positional: "<path>",
+        flags: &[WORKSPACE, JSON],
+        summary: "Read a workspace file and queue it for the desktop app",
+    },
+    Command {
+        path: &["worktree", "list"],
+        aliases: &[],
+        positional: "",
+        flags: &[REPO, JSON],
+        summary: "List git worktrees",
+    },
+    Command {
+        path: &["worktree", "create"],
+        aliases: &[],
+        positional: "",
+        flags: &[
+            REPO,
+            valued("--name", None, "NAME", "Worktree name"),
+            valued(
+                "--branch",
+                None,
+                "B",
+                "Branch to create (default: the name)",
+            ),
+            valued("--base", None, "REF", "Start point"),
+            JSON,
+        ],
+        summary: "Create a git worktree next to the repository",
+    },
+    Command {
+        path: &["worktree", "remove"],
+        aliases: &[],
+        positional: "",
+        flags: &[
+            REPO,
+            valued("--name", None, "NAME", "Worktree name"),
+            valued("--path", None, "DIR", "Worktree directory"),
+            switch("--delete-branch", None, "Also delete its branch"),
+            switch("--force", Some("-f"), "Remove even with local changes"),
+            JSON,
+        ],
+        summary: "Remove a linked git worktree",
+    },
+    Command {
+        path: &["remote"],
+        aliases: &[],
+        positional: "",
+        flags: &[
+            valued(
+                "--bind",
+                Some("-b"),
+                "ADDR",
+                "Listen address (default 127.0.0.1:2222)",
+            ),
+            WORKSPACE,
+            switch(
+                "--show-password",
+                None,
+                "Print the generated login password",
+            ),
+        ],
+        summary: "Serve an SSH session REPL for mobile and server use",
+    },
+    Command {
+        path: &["companion"],
+        aliases: &[],
+        positional: "",
+        flags: &[
+            valued(
+                "--bind",
+                Some("-b"),
+                "ADDR",
+                "Listen address (default 127.0.0.1:7341)",
+            ),
+            WORKSPACE,
+            switch(
+                "--insecure-http",
+                None,
+                "Allow plain HTTP on a non-loopback address",
+            ),
+            switch(
+                "--tls-proxy",
+                None,
+                "An HTTPS reverse proxy ends TLS; the device cookie is Secure",
+            ),
+        ],
+        summary: "Serve the companion web app over HTTP",
+    },
+    Command {
+        path: &["serve"],
+        aliases: &[],
+        positional: "",
+        flags: &[
+            valued(
+                "--bind",
+                Some("-b"),
+                "ADDR",
+                "Listen address (default 127.0.0.1:7341)",
+            ),
+            WORKSPACE,
+            valued(
+                "--approvals",
+                None,
+                "ask|auto|deny",
+                "Tool approvals (default ask: a paired device answers)",
+            ),
+            switch(
+                "--insecure-http",
+                None,
+                "Allow plain HTTP on a non-loopback address",
+            ),
+            switch(
+                "--tls-proxy",
+                None,
+                "An HTTPS reverse proxy ends TLS; the device cookie is Secure",
+            ),
+        ],
+        summary: "Run the headless daemon: agent runs, queues and the companion web app",
+    },
+    Command {
+        path: &["completions"],
+        aliases: &[],
+        positional: "<bash|zsh|fish>",
+        flags: &[],
+        summary: "Print a shell completion script",
+    },
+    Command {
+        path: &["help"],
+        aliases: &["--help", "-h"],
+        positional: "",
+        flags: &[],
+        summary: "Show this help",
+    },
+];
+
+impl Command {
+    pub(super) fn name(&self) -> String {
+        self.path.join(" ")
+    }
+
+    pub(super) fn usage(&self) -> String {
+        let mut out = self.name();
+        for flag in self.flags {
+            let spelling = flag.long;
+            match flag.value {
+                Some(value) => out.push_str(&format!(" [{spelling} {value}]")),
+                None => out.push_str(&format!(" [{spelling}]")),
+            }
+        }
+        if !self.positional.is_empty() {
+            out.push(' ');
+            out.push_str(self.positional);
+        }
+        out
+    }
+
+    fn flag(&self, spelling: &str) -> Option<&Flag> {
+        self.flags
+            .iter()
+            .find(|flag| flag.long == spelling || flag.short == Some(spelling))
+    }
+}
+
+/// The command whose path starts `args` (longest match), and how many words it used.
+pub(super) fn find(args: &[String]) -> Option<(&'static Command, usize)> {
+    COMMANDS
+        .iter()
+        .filter_map(|command| {
+            let words = command.path.len();
+            let names_it =
+                args.len() >= words && command.path.iter().zip(args).all(|(want, got)| want == got);
+            let alias = words == 1
+                && args
+                    .first()
+                    .is_some_and(|got| command.aliases.contains(&got.as_str()));
+            (names_it || alias).then_some((command, if alias { 1 } else { words }))
+        })
+        .max_by_key(|(_, used)| *used)
+}
+
+/// Result of [`parse`].
+#[derive(Debug, Default)]
+pub(super) struct Parsed {
+    switches: Vec<&'static str>,
+    values: Vec<(&'static str, String)>,
+    pub(super) positionals: Vec<String>,
+}
+
+impl Parsed {
+    pub(super) fn has(&self, long: &str) -> bool {
+        self.switches.contains(&long)
+    }
+
+    pub(super) fn value(&self, long: &str) -> Option<&str> {
+        self.values
+            .iter()
+            .rev()
+            .find(|(name, _)| *name == long)
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+/// Parse `args` against `command`. `--flag value`, `--flag=value`, short forms, and `--` (everything after
+/// it is positional, even when it starts with `-`). An unknown flag, a flag missing its value and a switch
+/// given a value are usage errors (`error: invalid_argument: ...`, exit code 2).
+pub(super) fn parse(command: &Command, args: &[String]) -> Result<Parsed, CliError> {
+    let mut parsed = Parsed::default();
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args[index].as_str();
+        index += 1;
+        if arg == "--" {
+            parsed.positionals.extend(args[index..].iter().cloned());
+            break;
+        }
+        if !arg.starts_with('-') || arg == "-" {
+            parsed.positionals.push(arg.to_owned());
+            continue;
+        }
+        let (spelling, inline) = match arg.split_once('=') {
+            Some((name, value)) if name.starts_with("--") => (name, Some(value)),
+            _ => (arg, None),
+        };
+        let Some(flag) = command.flag(spelling) else {
+            return Err(invalid_argument(format!(
+                "unknown flag '{spelling}' for {} (use `--` before a prompt that starts with '-')",
+                command.name()
+            )));
+        };
+        match (flag.value, inline) {
+            (None, None) => parsed.switches.push(flag.long),
+            (None, Some(_)) => {
+                return Err(invalid_argument(format!("{} takes no value", flag.long)));
+            }
+            (Some(_), Some(value)) => parsed.values.push((flag.long, value.to_owned())),
+            (Some(placeholder), None) => {
+                let Some(value) = args.get(index) else {
+                    return Err(invalid_argument(format!(
+                        "{} requires {placeholder}",
+                        flag.long
+                    )));
+                };
+                index += 1;
+                parsed.values.push((flag.long, value.clone()));
+            }
+        }
+    }
+    Ok(parsed)
+}
+
+/// Usage text for `lumen help`.
+pub(super) fn help_text() -> String {
+    let rows: Vec<(String, &str)> = COMMANDS
+        .iter()
+        .filter(|command| command.path != ["help"])
+        .map(|command| (command.usage(), command.summary))
+        .chain(std::iter::once(("help".to_owned(), "Show this help")))
+        .collect();
+    let width = rows.iter().map(|(usage, _)| usage.len()).max().unwrap_or(0);
+    let mut out = String::from("Usage: lumen [command] [flags]\n\nCommands:\n");
+    for (usage, summary) in &rows {
+        out.push_str(&format!("  {usage:<width$}  {summary}\n"));
+    }
+    out.push_str("\nFlags:\n");
+    for command in COMMANDS.iter().filter(|command| !command.flags.is_empty()) {
+        out.push_str(&format!("  {}\n", command.name()));
+        for flag in command.flags {
+            let mut left = String::from(flag.long);
+            if let Some(short) = flag.short {
+                left = format!("{short}, {left}");
+            }
+            if let Some(value) = flag.value {
+                left.push(' ');
+                left.push_str(value);
+            }
+            out.push_str(&format!("    {left:<26}  {}\n", flag.help));
+        }
+    }
+    out.push_str("\nAliases: ls = sessions; run, send = ask\n");
+    out.push_str("Exit codes: 0 success, 1 the command ran and failed (or the answer was an error), 2 usage error\n");
+    out.push_str("With --json, success and errors are one JSON document on stdout; errors look like {\"error\":{\"code\":...,\"message\":...}}\n");
+    out.push_str("Without a command, Lumen opens the desktop app\n");
+    out
+}
+
+/// A completion script for `shell` (`bash`, `zsh` or `fish`), generated from [`COMMANDS`].
+pub(super) fn completions(shell: &str) -> Result<String, CliError> {
+    let top: Vec<&str> = COMMANDS
+        .iter()
+        .filter(|command| command.path.len() == 1)
+        .flat_map(|command| command.path.iter().chain(command.aliases.iter()))
+        .copied()
+        .filter(|word| !word.starts_with('-'))
+        .collect();
+    let subs = |parent: &str| -> Vec<&'static str> {
+        COMMANDS
+            .iter()
+            .filter(|command| command.path.len() == 2 && command.path[0] == parent)
+            .map(|command| command.path[1])
+            .collect()
+    };
+    let flags_of = |command: &Command| -> Vec<String> {
+        command
+            .flags
+            .iter()
+            .flat_map(|flag| std::iter::once(flag.long).chain(flag.short))
+            .map(str::to_owned)
+            .collect()
+    };
+    match shell {
+        "bash" => {
+            let mut out = String::from(
+                "# bash completion for lumen (generated: lumen completions bash)\n_lumen() {\n    local cur=\"${COMP_WORDS[COMP_CWORD]}\" cmd=\"${COMP_WORDS[1]}\" sub=\"${COMP_WORDS[2]}\"\n    if [ \"$COMP_CWORD\" -eq 1 ]; then\n",
+            );
+            out.push_str(&format!(
+                "        COMPREPLY=($(compgen -W \"{}\" -- \"$cur\"))\n        return\n    fi\n",
+                top.join(" ")
+            ));
+            out.push_str("    case \"$cmd $sub\" in\n");
+            for command in COMMANDS.iter().filter(|c| c.path.len() == 2) {
+                out.push_str(&format!(
+                    "        \"{} {}\") COMPREPLY=($(compgen -W \"{}\" -- \"$cur\")) ;;\n",
+                    command.path[0],
+                    command.path[1],
+                    flags_of(command).join(" ")
+                ));
+            }
+            out.push_str("    esac\n    case \"$cmd\" in\n");
+            for command in COMMANDS.iter().filter(|c| c.path.len() == 1) {
+                let names: Vec<&str> = command
+                    .path
+                    .iter()
+                    .chain(command.aliases)
+                    .copied()
+                    .collect();
+                let words = if command.path[0] == "completions" {
+                    "bash zsh fish".to_owned()
+                } else {
+                    flags_of(command).join(" ")
+                };
+                out.push_str(&format!(
+                    "        {}) COMPREPLY=($(compgen -W \"{words}\" -- \"$cur\")) ;;\n",
+                    names.join("|")
+                ));
+            }
+            for parent in ["worktree", "session", "file"] {
+                out.push_str(&format!(
+                    "        {parent}) [ \"$COMP_CWORD\" -eq 2 ] && COMPREPLY=($(compgen -W \"{}\" -- \"$cur\")) ;;\n",
+                    subs(parent).join(" ")
+                ));
+            }
+            out.push_str("    esac\n}\ncomplete -F _lumen lumen\n");
+            Ok(out)
+        }
+        "zsh" => {
+            let mut out = String::from(
+                "#compdef lumen\n# zsh completion for lumen (generated: lumen completions zsh)\n_lumen() {\n    local -a commands\n    commands=(\n",
+            );
+            for command in COMMANDS.iter().filter(|c| c.path.len() == 1) {
+                out.push_str(&format!(
+                    "        '{}:{}'\n",
+                    command.path[0],
+                    command.summary.replace('\'', "")
+                ));
+            }
+            for parent in ["worktree", "session", "file"] {
+                if !COMMANDS
+                    .iter()
+                    .any(|c| c.path.len() == 2 && c.path[0] == parent)
+                {
+                    continue;
+                }
+                out.push_str(&format!("        '{parent}:{parent} commands'\n"));
+            }
+            out.push_str("    )\n    if (( CURRENT == 2 )); then _describe 'command' commands; return; fi\n    case \"${words[2]}${words[3]:+ ${words[3]}}\" in\n");
+            for command in COMMANDS.iter().filter(|c| !c.flags.is_empty()) {
+                out.push_str(&format!(
+                    "        \"{}\"*) compadd -- {} ;;\n",
+                    command.name(),
+                    flags_of(command).join(" ")
+                ));
+            }
+            for parent in ["worktree", "session", "file"] {
+                out.push_str(&format!(
+                    "        {parent}) compadd -- {} ;;\n",
+                    subs(parent).join(" ")
+                ));
+            }
+            out.push_str("    esac\n}\n_lumen \"$@\"\n");
+            Ok(out)
+        }
+        "fish" => {
+            let mut out = String::from(
+                "# fish completion for lumen (generated: lumen completions fish)\ncomplete -c lumen -f\n",
+            );
+            for command in COMMANDS.iter().filter(|c| c.path.len() == 1) {
+                out.push_str(&format!(
+                    "complete -c lumen -n '__fish_use_subcommand' -a '{}' -d '{}'\n",
+                    command.path[0],
+                    command.summary.replace('\'', "")
+                ));
+            }
+            for parent in ["worktree", "session", "file"] {
+                for sub in subs(parent) {
+                    out.push_str(&format!("complete -c lumen -n '__fish_seen_subcommand_from {parent}; and not __fish_seen_subcommand_from {}' -a '{sub}'\n", subs(parent).join(" ")));
+                }
+            }
+            for command in COMMANDS.iter().filter(|c| !c.flags.is_empty()) {
+                let seen = command.path.join("; and __fish_seen_subcommand_from ");
+                for flag in command.flags {
+                    let long = flag.long.trim_start_matches("--");
+                    let short = flag
+                        .short
+                        .map(|s| format!(" -s {}", s.trim_start_matches('-')))
+                        .unwrap_or_default();
+                    let takes = if flag.value.is_some() { " -r" } else { "" };
+                    out.push_str(&format!(
+                        "complete -c lumen -n '__fish_seen_subcommand_from {seen}' -l {long}{short}{takes} -d '{}'\n",
+                        flag.help.replace('\'', "")
+                    ));
+                }
+            }
+            Ok(out)
+        }
+        other => Err(invalid_argument(format!(
+            "unknown shell '{other}' (expected bash, zsh or fish)"
+        ))),
+    }
+}
