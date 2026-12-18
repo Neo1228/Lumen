@@ -1,0 +1,234 @@
+//! `lumen serve`: the headless daemon.
+//!
+//! One process that owns what the desktop app owns while nobody sits at it: a [`State`] ticking
+//! with external polling on (the CLI queue, companion approvals, scheduled automations) and the
+//! companion HTTP server in front of it. A paired phone or browser reads `companion-state.json`,
+//! sends replies and approvals through the same queue files the desktop consumes, and the agent
+//! runs here.
+//!
+//! Secure by default: loopback only, device pairing with a one-time code, approvals set to `ask`
+//! (a paired device answers them). Listening on another address needs `--insecure-http`, as for
+//! `lumen companion`, because the device token and every approval would cross the network in the
+//! clear; put a TLS proxy in front (`--tls-proxy`, docs/architecture/companion-tls.md) or use an
+//! SSH tunnel.
+//!
+//! The daemon is a full writer of the data directory, like the desktop app: it publishes
+//! `companion-state.json` and saves settings, so `--approvals` is stored like `/approvals` is.
+//! Run it instead of the desktop app on the same data directory, not next to it.
+//!
+//! Only one daemon per data directory: an advisory lock on `serve.lock` is held for the life of
+//! the process. Stop it with Enter (when started from a terminal) or by terminating the process;
+//! the session store is written continuously, so a kill loses at most the debounce window.
+
+use crate::error::CliError;
+use std::fs::{self, File, OpenOptions};
+use std::io::{BufRead, IsTerminal, Write};
+use std::net::{SocketAddr, ToSocketAddrs};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
+
+use lumen_companion::companion::is_loopback;
+use lumen_companion::pwa::{self, CompanionConfig, DEFAULT_BIND};
+use lumen_state::{ApprovalMode, State};
+
+use super::{invalid_argument, spec};
+
+const TICK: Duration = Duration::from_millis(50);
+
+/// What `lumen serve` was asked to do.
+#[derive(Debug)]
+pub(super) struct ServeOptions {
+    pub(super) bind: String,
+    pub(super) workspace: PathBuf,
+    pub(super) insecure_http: bool,
+    pub(super) tls_proxy: bool,
+    pub(super) approvals: ApprovalMode,
+}
+
+/// Parse the arguments after `serve` (usage errors have the `invalid_argument` code, exit 2).
+pub(super) fn parse(args: &[String]) -> Result<ServeOptions, CliError> {
+    let Some((command, _)) = spec::find(&["serve".to_owned()]) else {
+        return Err("internal: the serve command is missing from the command table".into());
+    };
+    let parsed = spec::parse(command, args)?;
+    if let Some(extra) = parsed.positionals.first() {
+        return Err(invalid_argument(format!(
+            "serve takes no arguments, got '{extra}'"
+        )));
+    }
+    let bind = parsed.value("--bind").unwrap_or(DEFAULT_BIND).to_owned();
+    if bind.to_socket_addrs().is_err() {
+        return Err(invalid_argument(format!(
+            "invalid --bind address '{bind}', expected host:port"
+        )));
+    }
+    let insecure_http = parsed.has("--insecure-http");
+    if !is_loopback(&bind) && !insecure_http {
+        return Err(invalid_argument(format!(
+            "refusing to serve plain HTTP on {bind}: the device token and every approval would cross \
+             the network unencrypted. Keep {DEFAULT_BIND} and use an SSH tunnel, or put a TLS proxy \
+             in front and pass --insecure-http --tls-proxy"
+        )));
+    }
+    let approvals = match parsed.value("--approvals").unwrap_or("ask") {
+        "ask" => ApprovalMode::Ask,
+        "auto" => ApprovalMode::Auto,
+        "deny" => ApprovalMode::Deny,
+        other => {
+            return Err(invalid_argument(format!(
+                "--approvals expects ask, auto or deny, got '{other}'"
+            )));
+        }
+    };
+    let workspace = match parsed.value("--workspace") {
+        Some(dir) => PathBuf::from(dir),
+        None => std::env::current_dir().map_err(|err| format!("no working directory: {err}"))?,
+    };
+    if !workspace.is_dir() {
+        return Err(format!("workspace is not a directory: {}", workspace.display()).into());
+    }
+    Ok(ServeOptions {
+        bind,
+        workspace: fs::canonicalize(&workspace).unwrap_or(workspace),
+        insecure_http,
+        tls_proxy: parsed.has("--tls-proxy"),
+        approvals,
+    })
+}
+
+/// Entry point: parse, take the single-instance lock, serve until stopped.
+pub(super) fn run_serve(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError> {
+    let options = parse(args)?;
+    let data_dir = data_dir
+        .map(Path::to_path_buf)
+        .unwrap_or_else(lumen_state::default_data_dir);
+    let _lock = lock_instance(&data_dir)?;
+    let mut state = State::headless_with_data_dir(data_dir.clone());
+    let stop = Arc::new(AtomicBool::new(false));
+    let interactive = std::io::stdin().is_terminal();
+    if interactive {
+        let stop = Arc::clone(&stop);
+        // Detached on purpose: it ends with the process, or with the first line.
+        let _watcher = std::thread::Builder::new()
+            .name("lumen-serve-stdin".to_owned())
+            .spawn(move || {
+                let mut line = String::new();
+                let _ = std::io::stdin().lock().read_line(&mut line);
+                stop.store(true, Ordering::Release);
+            });
+    }
+    let (ready, _ignored) = mpsc::channel();
+    let mut out = std::io::stdout();
+    serve(
+        &mut state,
+        &options,
+        &data_dir,
+        &mut out,
+        &stop,
+        interactive,
+        &ready,
+    )?;
+    Ok(0)
+}
+
+/// Hold an exclusive advisory lock on `<data dir>/serve.lock`; the returned file keeps it.
+pub(super) fn lock_instance(data_dir: &Path) -> Result<File, CliError> {
+    lumen_core::fsutil::ensure_private_dir(data_dir)
+        .map_err(|err| format!("cannot create {}: {err}", data_dir.display()))?;
+    let path = data_dir.join("serve.lock");
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .map_err(|err| format!("cannot open {}: {err}", path.display()))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(fs::TryLockError::WouldBlock) => Err(format!(
+            "another `lumen serve` already runs on {} (lock held on serve.lock)",
+            data_dir.display()
+        )
+        .into()),
+        Err(fs::TryLockError::Error(err)) => {
+            Err(format!("cannot lock {}: {err}", path.display()).into())
+        }
+    }
+}
+
+/// Start the companion server, print the banner and tick `state` until `stop` is set.
+/// `ready` receives the bound address and the pairing code once the server listens.
+pub(super) fn serve(
+    state: &mut State,
+    options: &ServeOptions,
+    data_dir: &Path,
+    out: &mut impl Write,
+    stop: &AtomicBool,
+    press_enter: bool,
+    ready: &Sender<(SocketAddr, String)>,
+) -> Result<(), CliError> {
+    state.set_external_polling(true);
+    state.set_approval_mode(options.approvals);
+    state.set_headless_workspace(options.workspace.clone());
+    let server = pwa::start(CompanionConfig {
+        bind: options.bind.clone(),
+        data_dir: data_dir.to_path_buf(),
+        workspace: options.workspace.clone(),
+        insecure_http: options.insecure_http,
+        tls_proxy: options.tls_proxy,
+    })?;
+    let banner = (|| -> std::io::Result<()> {
+        writeln!(out, "Lumen serving {}", options.workspace.display())?;
+        writeln!(out, "Companion listening on {}", server.addr())?;
+        writeln!(out, "Pair URL: {}", server.pair_url())?;
+        writeln!(out, "Pairing code: {}", server.pairing_code())?;
+        writeln!(
+            out,
+            "The code works for {} minutes and once. Approvals: {}.",
+            pwa::PAIRING_TTL_MINUTES,
+            options.approvals_label()
+        )?;
+        if options.insecure_http {
+            writeln!(
+                out,
+                "WARNING: plain HTTP on {}: the device token and approvals are readable by anyone on the network path.",
+                server.addr()
+            )?;
+        }
+        if options.approvals == ApprovalMode::Auto {
+            writeln!(
+                out,
+                "WARNING: --approvals auto lets every paired device run commands and edit files without asking."
+            )?;
+        }
+        if press_enter {
+            writeln!(out, "Press Enter to stop.")?;
+        } else {
+            writeln!(out, "Stop with Ctrl-C or by terminating the process.")?;
+        }
+        out.flush()
+    })();
+    if let Err(err) = banner {
+        server.stop();
+        return Err(format!("could not write output: {err}").into());
+    }
+    let _ = ready.send((server.addr(), server.pairing_code().to_owned()));
+    while !stop.load(Ordering::Acquire) {
+        state.tick();
+        std::thread::sleep(TICK);
+    }
+    server.stop();
+    Ok(())
+}
+
+impl ServeOptions {
+    fn approvals_label(&self) -> &'static str {
+        match self.approvals {
+            ApprovalMode::Auto => "auto",
+            ApprovalMode::Ask => "ask",
+            ApprovalMode::Deny => "deny",
+        }
+    }
+}
