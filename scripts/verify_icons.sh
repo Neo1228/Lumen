@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Verify every assets/icons/*.svg is byte-identical to lucide-static@VERSION.
+# Usage: scripts/verify_icons.sh [--fix]   (needs network; caches under $TMPDIR)
+set -uo pipefail
+VERSION="${LUCIDE_VERSION:-0.577.0}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+CACHE="${TMPDIR:-/tmp}/lucide-static-$VERSION"
+mkdir -p "$CACHE"
+fix=0; [ "${1:-}" = "--fix" ] && fix=1
+bad=0
+for f in "$ROOT"/assets/icons/*.svg; do
+  name="$(basename "$f")"
+  ref="$CACHE/$name"
+  [ -s "$ref" ] || curl -fsS -m 30 "https://unpkg.com/lucide-static@$VERSION/icons/$name" -o "$ref" || { echo "MISSING upstream: $name"; rm -f "$ref"; bad=1; continue; }
+  if [ "$(shasum -a 256 <"$f" | cut -d' ' -f1)" != "$(shasum -a 256 <"$ref" | cut -d' ' -f1)" ]; then
+    echo "DIFF: $name"; bad=1
+    [ $fix -eq 1 ] && cp "$ref" "$f" && echo "  fixed"
+  fi
+done
+[ $bad -eq 0 ] && echo "all icons match lucide-static@$VERSION"
+exit $bad
