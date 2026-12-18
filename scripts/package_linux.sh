@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Build a Linux AppDir skeleton for Lumen and (when appimagetool is installed) an AppImage.
+#
+#   scripts/package_linux.sh
+#
+# Env:
+#   OFFLINE=1          add --offline to cargo
+#   REPRODUCIBLE=0     disable remap-path-prefix / CARGO_INCREMENTAL=0 (default: 1)
+#   SKIP_BUILD=1       use an existing binary (BINARY=path)
+#   APPIMAGE_TOOL      path to appimagetool (default: `appimagetool` on PATH, if any)
+#   SKIP_APPIMAGE=1    stop after the AppDir skeleton
+#
+# Output: target/release/bundle/linux/Lumen.AppDir/ and Lumen-<arch>-<version>.AppImage
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+if [ -x "$ROOT/.local/toolchain/bin/cargo" ]; then
+  export PATH="$ROOT/.local/toolchain/bin:$ROOT/.local/cargo/bin:$PATH"
+  export CARGO_HOME="${CARGO_HOME:-$ROOT/.local/cargo}"
+fi
+
+version_from_manifest() {
+  awk '
+    /^\[workspace\.package\]/ { inside = 1; next }
+    /^\[/ { inside = 0 }
+    inside && $1 == "version" {
+      gsub(/"/, "", $3)
+      print $3
+      exit
+    }
+  ' "$ROOT/Cargo.toml"
+}
+
+VERSION="$(version_from_manifest)"
+if [[ ! "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}([-+][0-9A-Za-z.-]+)?$ ]]; then
+  echo "package_linux: invalid workspace version '$VERSION'" >&2
+  exit 2
+fi
+
+if [ "${SKIP_BUILD:-0}" = 1 ]; then
+  BINARY="${BINARY:-$ROOT/target/release/lumen}"
+else
+  if [ "${REPRODUCIBLE:-1}" = 1 ]; then
+    export CARGO_INCREMENTAL=0
+    export ZERO_AR_DATE=1
+    REMAP="--remap-path-prefix=$ROOT=/lumen"
+    if [ -n "${CARGO_HOME:-}" ]; then
+      REMAP="$REMAP --remap-path-prefix=$CARGO_HOME=/cargo"
+    elif [ -n "${HOME:-}" ]; then
+      REMAP="$REMAP --remap-path-prefix=$HOME/.cargo=/cargo"
+    fi
+    export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$REMAP"
+  fi
+  BUILD_FLAGS=(--release --locked -p lumen)
+  [ "${OFFLINE:-0}" = 1 ] && BUILD_FLAGS+=(--offline)
+  cargo build "${BUILD_FLAGS[@]}"
+  BINARY="$ROOT/target/release/lumen"
+fi
+if [ ! -x "$BINARY" ]; then
+  echo "package_linux: binary not found or not executable: $BINARY" >&2
+  exit 1
+fi
+
+ICON_SRC="$ROOT/assets/lumen-app-icon-512.png"
+if [ ! -f "$ICON_SRC" ]; then
+  echo "package_linux: missing app icon: $ICON_SRC" >&2
+  exit 1
+fi
+
+BUNDLE_DIR="${BUNDLE_DIR:-$ROOT/target/release/bundle/linux}"
+APPDIR="$BUNDLE_DIR/Lumen.AppDir"
+ARCH="${ARCH:-$(uname -m)}"
+
+rm -rf "$APPDIR"
+mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" \
+  "$APPDIR/usr/share/icons/hicolor/512x512/apps" "$APPDIR/usr/share/lumen"
+install -m 755 "$BINARY" "$APPDIR/usr/bin/lumen"
+install -m 644 "$ICON_SRC" "$APPDIR/usr/share/icons/hicolor/512x512/apps/lumen.png"
+install -m 644 "$ICON_SRC" "$APPDIR/lumen.png"
+printf '%s\n' "$VERSION" > "$APPDIR/usr/share/lumen/version.txt"
+
+cat > "$APPDIR/lumen.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=Lumen
+Comment=Native coding-agent workspace
+Exec=lumen
+Icon=lumen
+Terminal=false
+Categories=Development;IDE;TextEditor;
+StartupWMClass=Lumen
+X-AppVersion=$VERSION
+DESKTOP
+install -m 644 "$APPDIR/lumen.desktop" "$APPDIR/usr/share/applications/lumen.desktop"
+
+cat > "$APPDIR/AppRun" <<'APPRUN'
+#!/bin/sh
+set -eu
+HERE="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+exec "$HERE/usr/bin/lumen" "$@"
+APPRUN
+chmod 755 "$APPDIR/AppRun"
+
+if [ "${SKIP_APPIMAGE:-0}" = 1 ]; then
+  echo "built $APPDIR"
+  exit 0
+fi
+
+TOOL="${APPIMAGE_TOOL:-}"
+if [ -z "$TOOL" ] && command -v appimagetool >/dev/null 2>&1; then
+  TOOL="$(command -v appimagetool)"
+fi
+if [ -z "$TOOL" ]; then
+  echo "built $APPDIR (appimagetool not found; install it and rerun, or set APPIMAGE_TOOL)"
+  exit 0
+fi
+if [ ! -x "$TOOL" ]; then
+  echo "package_linux: APPIMAGE_TOOL is not executable: $TOOL" >&2
+  exit 1
+fi
+OUT="$BUNDLE_DIR/Lumen-$ARCH-$VERSION.AppImage"
+rm -f "$OUT"
+ARCH="$ARCH" "$TOOL" --no-appstream "$APPDIR" "$OUT"
+echo "built $APPDIR and $OUT"
