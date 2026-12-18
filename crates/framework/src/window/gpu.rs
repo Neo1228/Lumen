@@ -1,0 +1,162 @@
+//! Window GPU setup (adapter, device, swapchain configuration) and its recovery.
+//!
+//! The same [`init`] runs at start-up and when the device is lost, so recovery
+//! can never drift from what a fresh start does.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::RunError;
+use crate::window::WindowState;
+use lumen_render::Renderer;
+use wgpu::{
+    CompositeAlphaMode, Device, DeviceDescriptor, DeviceLostReason, Instance, PowerPreference,
+    PresentMode, Queue, RequestAdapterOptions, Surface, SurfaceColorSpace, SurfaceConfiguration,
+    TextureFormat, TextureUsages,
+};
+
+/// A device, its queue and the surface configuration chosen for it.
+pub(super) struct Gpu {
+    pub(super) device: Device,
+    pub(super) queue: Queue,
+    pub(super) config: SurfaceConfiguration,
+    /// Transparent surface (needed by the rounded window shape) is active.
+    pub(super) shaped: bool,
+    /// Set by the driver callback when this device is lost.
+    pub(super) lost: Arc<AtomicBool>,
+}
+
+/// Open the best adapter that can present to `surface` and configure the surface
+/// for `size` (physical px). `want_shape` asks for a premultiplied-alpha surface;
+/// it is granted only when the surface supports it.
+pub(super) fn init(
+    instance: &Instance,
+    surface: &Surface<'_>,
+    size: (u32, u32),
+    want_shape: bool,
+) -> Result<Gpu, RunError> {
+    let adapter = pollster::block_on(instance.request_adapter(&RequestAdapterOptions {
+        power_preference: PowerPreference::HighPerformance,
+        force_fallback_adapter: false,
+        compatible_surface: Some(surface),
+        apply_limit_buckets: false,
+    }))?;
+    let (device, queue) = pollster::block_on(adapter.request_device(&DeviceDescriptor::default()))?;
+
+    let lost = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&lost);
+    device.set_device_lost_callback(move |reason, message| {
+        // `Destroyed` is our own `drop` of a replaced device, not a failure.
+        if reason == DeviceLostReason::Unknown {
+            eprintln!("lumen: GPU device lost: {message}");
+            flag.store(true, Ordering::Release);
+        }
+    });
+    // A validation error must not abort the whole app: log it and keep drawing.
+    device.on_uncaptured_error(Arc::new(|error| eprintln!("lumen: GPU error: {error}")));
+
+    let capabilities = surface.get_capabilities(&adapter);
+    let format = capabilities
+        .formats
+        .iter()
+        .copied()
+        .find(|format| *format == TextureFormat::Bgra8Unorm)
+        .or_else(|| capabilities.formats.first().copied())
+        .unwrap_or(TextureFormat::Bgra8Unorm);
+    let present_mode = if capabilities.present_modes.contains(&PresentMode::Fifo) {
+        PresentMode::Fifo
+    } else {
+        capabilities
+            .present_modes
+            .first()
+            .copied()
+            .unwrap_or(PresentMode::Fifo)
+    };
+    // The renderer stores premultiplied alpha, so only `PreMultiplied` is correct.
+    // wgpu 31 advertises it on Metal instead of `PostMultiplied`.
+    let shaped = want_shape
+        && capabilities
+            .alpha_modes
+            .contains(&CompositeAlphaMode::PreMultiplied);
+    let alpha_mode = if shaped {
+        CompositeAlphaMode::PreMultiplied
+    } else if capabilities
+        .alpha_modes
+        .contains(&CompositeAlphaMode::Opaque)
+    {
+        CompositeAlphaMode::Opaque
+    } else {
+        capabilities
+            .alpha_modes
+            .first()
+            .copied()
+            .unwrap_or(CompositeAlphaMode::Opaque)
+    };
+    let config = SurfaceConfiguration {
+        usage: TextureUsages::RENDER_ATTACHMENT,
+        format,
+        color_space: SurfaceColorSpace::Auto,
+        width: size.0.max(1),
+        height: size.1.max(1),
+        present_mode,
+        alpha_mode,
+        view_formats: Vec::new(),
+        desired_maximum_frame_latency: 2,
+    };
+    surface.configure(&device, &config);
+    Ok(Gpu {
+        device,
+        queue,
+        config,
+        shaped,
+        lost,
+    })
+}
+
+/// What to do after the swapchain reports `Lost`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LostSurface {
+    /// First loss in a row: a new surface on the same device usually suffices.
+    RecreateSurface,
+    /// Still lost after a new surface: the device itself is bad.
+    RecreateDevice,
+}
+
+/// `consecutive` counts `Lost` results since the last frame that was presented
+/// (including this one).
+pub(super) fn recovery_after_lost(consecutive: u32) -> LostSurface {
+    if consecutive <= 1 {
+        LostSurface::RecreateSurface
+    } else {
+        LostSurface::RecreateDevice
+    }
+}
+
+impl<S: 'static> WindowState<S> {
+    /// The driver reported the device lost since the last check.
+    pub(super) fn device_lost(&self) -> bool {
+        self.device_lost.load(Ordering::Acquire)
+    }
+
+    /// Replace surface, device, queue and renderer with fresh ones for the
+    /// window's current size. The runtime, text caches and scene survive; the
+    /// next frame redraws everything.
+    pub(super) fn recover_gpu(&mut self) -> Result<(), RunError> {
+        eprintln!("lumen: recreating the GPU device");
+        let surface = self.instance.create_surface(Arc::clone(&self.window))?;
+        let size = (self.config.width, self.config.height);
+        let gpu = init(&self.instance, &surface, size, self.shaped)?;
+        let renderer = Renderer::new(&gpu.device, &gpu.queue, gpu.config.format)?;
+        self.surface = surface;
+        self.device = gpu.device;
+        self.queue = gpu.queue;
+        self.config = gpu.config;
+        self.shaped = gpu.shaped;
+        self.device_lost = gpu.lost;
+        self.renderer = renderer;
+        self.lost_in_a_row = 0;
+        self.force_render = true;
+        self.window.request_redraw();
+        Ok(())
+    }
+}
