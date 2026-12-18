@@ -24,6 +24,9 @@ pub struct ToolNote {
     pub detail: String,
     /// Wire form of [`ToolStatus`]; kept a string so saved sessions and providers stay compatible.
     pub status: String,
+    /// Bounded tool output, replayed to the model on later turns with a truncation note.
+    #[serde(default)]
+    pub result: String,
 }
 
 impl ToolNote {
@@ -47,6 +50,9 @@ pub struct Msg {
     pub error: bool,
     #[serde(default)]
     pub tokens: u64,
+    /// Prompt tokens of this turn served from the provider cache (included in `tokens`).
+    #[serde(default)]
+    pub cached_tokens: u64,
     #[serde(default)]
     pub cost_usd: f64,
 }
@@ -61,6 +67,7 @@ impl Msg {
             tools: Vec::new(),
             error: false,
             tokens: 0,
+            cached_tokens: 0,
             cost_usd: 0.0,
         }
     }
@@ -182,12 +189,14 @@ pub fn session_fingerprint(session: &Session) -> u64 {
         fp_mix(&mut hash, u64::from(msg.thought_secs.unwrap_or(u32::MAX)));
         fp_mix(&mut hash, u64::from(msg.error));
         fp_mix(&mut hash, msg.tokens);
+        fp_mix(&mut hash, msg.cached_tokens);
         fp_mix(&mut hash, msg.cost_usd.to_bits());
         fp_mix(&mut hash, msg.tools.len() as u64);
         for tool in &msg.tools {
             fp_mix_text(&mut hash, &tool.name);
             fp_mix_text(&mut hash, &tool.detail);
             fp_mix_text(&mut hash, &tool.status);
+            fp_mix_text(&mut hash, &tool.result);
         }
     }
     hash
