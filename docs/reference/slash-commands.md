@@ -1,6 +1,6 @@
 # Slash command reference
 
-Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary names come first; aliases follow on the same row. `/help` prints the same usage strings at runtime. Prefix suggestions appear after three characters when the prefix matches exactly one name across the table. There are 79 entries and 95 routed names.
+Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary names come first; aliases follow on the same row. `/help` prints the same usage strings at runtime. Prefix suggestions appear after three characters when the prefix matches exactly one name across the table. There are 85 entries and 103 routed names.
 
 | Command | Usage |
 | --- | --- |
@@ -9,7 +9,7 @@ Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary n
 | `/retry` | /retry |
 | `/clear` | /clear |
 | `/undo` | /undo |
-| `/rewind` | /rewind [n\|restore] |
+| `/rewind` | /rewind [n\|restore\|files [n]\|confirm\|cancel] |
 | `/delete` | /delete |
 | `/copy` | /copy |
 | `/rename` | /rename <title> |
@@ -42,16 +42,20 @@ Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary n
 | `/diagnostics`, `/diag` | /diagnostics [path] |
 | `/approvals`, `/approval` | /approvals [auto\|ask\|deny] |
 | `/keepawake`, `/awake` | /keepawake [off\|busy\|always] |
-| `/notify` | /notify [on\|off\|mute\|unmute] |
+| `/notify` | /notify [on\|off\|dnd [on\|off]\|quiet [on\|off\|HH:MM-HH:MM]\|mute\|unmute [path]] |
 | `/terminal`, `/term` | /terminal [restart\|close\|clear\|reset\|rename <title>\|cwd\|new\|next\|prev\|tab close] |
 | `/chat` | /chat |
 | `/settings` | /settings [close] |
-| `/inbox` | /inbox [read\|unread <n>\|clear] |
+| `/inbox` | /inbox [read\|unread <n>\|clear\|clear read\|filter <name>\|<n>] |
 | `/checkpoint` | /checkpoint [--comment <text>] |
 | `/mcp` | /mcp [status\|trust\|untrust] |
+| `/mcp-prompts` | /mcp-prompts |
+| `/mcp-resources` | /mcp-resources |
+| `/mcp-read` | /mcp-read [server] <uri> |
+| `/mcp:<server>:<prompt>` | /mcp:<server>:<prompt> [arguments] |
 | `/debug`, `/dbg` | /debug [adapter program args\|continue\|next\|step\|out\|pause\|eval\|panel\|stop] |
 | `/dap` | /dap [adapter program args\|stop] |
-| `/worktree`, `/wt` | /worktree new\|list\|remove\|open |
+| `/worktree`, `/wt` | /worktree new\|list\|remove\|open\|board |
 | `/diff` | /diff [staged] [path] |
 | `/git` | /git status\|stage\|commit\|push\|pr |
 | `/quick` | /quick <query> |
@@ -70,6 +74,12 @@ Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary n
 | `/cwd` | /cwd <path> |
 | `/status` | /status |
 | `/usage` | /usage |
+| `/stats` | /stats [csv] |
+| `/history` | /history [query] |
+| `/artifacts` | /artifacts |
+| `/skills` | /skills [new\|command] |
+| `/account`, `/accounts`, `/profile` | /account [name] |
+| `/context` | /context |
 | `/theme` | /theme [dark\|light] |
 | `/split` | /split [on\|off\|vertical\|horizontal\|axis] |
 | `/layout` | /layout reset |
