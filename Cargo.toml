@@ -1,0 +1,109 @@
+[workspace]
+members = ["crates/common", "crates/input", "crates/framework", "crates/ui", "crates/render", "crates/agent-core", "crates/agent-policy", "crates/agent-runtime", "crates/provider", "crates/remote", "apps/agent-console", "apps/lumen", "crates/lumen-core", "crates/lumen-terminal", "crates/lumen-editor", "crates/lumen-workspace", "crates/lumen-integrations", "crates/lumen-companion", "crates/lumen-state", "crates/lumen-cli"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.100"
+version = "0.1.0"
+publish = false
+repository = "https://github.com/Neo1228/hearth"
+readme = "README.md"
+license = "MIT OR Apache-2.0"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+# Zero hits when enabled (2026-12-18), kept clean from here on.
+unused_lifetimes = "warn"
+redundant_lifetimes = "warn"
+unit_bindings = "warn"
+unused_macro_rules = "warn"
+unexpected_cfgs = "warn"
+# Deferred (documented in docs/refactor/05-tooling.md; enable once the warnings are fixed per crate):
+#   unreachable_pub, unused_qualifications (~100 hits), rust_2018_idioms (8 hidden lifetimes).
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+# Zero hits when enabled (2026-12-18), kept clean from here on.
+mem_forget = "warn"
+empty_drop = "warn"
+rc_mutex = "warn"
+large_stack_arrays = "warn"
+lossy_float_literal = "warn"
+pathbuf_init_then_push = "warn"
+verbose_file_reads = "warn"
+semicolon_inside_block = "warn"
+# Zero hits when enabled (rust-skills audit, 2026-12-18; docs/refactor/10-rust-skills.md).
+inefficient_to_string = "warn"
+flat_map_option = "warn"
+unused_async = "warn"
+fn_params_excessive_bools = "warn"
+
+[workspace.dependencies]
+lumen-framework = { path = "crates/framework" }
+lumen-common = { path = "crates/common" }
+lumen-input = { path = "crates/input" }
+lumen-ui = { path = "crates/ui" }
+lumen-render = { path = "crates/render" }
+lumen-provider = { path = "crates/provider" }
+lumen-remote = { path = "crates/remote" }
+lumen-agent-core = { path = "crates/agent-core" }
+lumen-agent-policy = { path = "crates/agent-policy" }
+lumen-agent-runtime = { path = "crates/agent-runtime" }
+lumen-core = { path = "crates/lumen-core" }
+lumen-terminal = { path = "crates/lumen-terminal" }
+lumen-editor = { path = "crates/lumen-editor" }
+lumen-workspace = { path = "crates/lumen-workspace" }
+lumen-integrations = { path = "crates/lumen-integrations" }
+lumen-companion = { path = "crates/lumen-companion" }
+lumen-state = { path = "crates/lumen-state" }
+lumen-cli = { path = "crates/lumen-cli", default-features = false }
+thiserror = "2"
+bytemuck = "1.25.2"
+# glyphon 0.12.0 (crates.io) pins wgpu 30; this is its "Upgrade wgpu to 31" commit (main, 2026-12-07). Return to the registry release once 0.13 ships.
+glyphon = { git = "https://github.com/grovesNL/glyphon", rev = "8c1c2abdac42b08a4d835022809cd0be13d7fe06" }
+png = "0.18.1"
+pollster = "1.0.3"
+tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "simd"] }
+roxmltree = "0.21.3"
+wgpu = "31.0.1"
+winit = "0.30.12"
+ureq = { version = "3.6.0", default-features = false, features = ["native-tls", "json", "gzip"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# text clipboard only (get_text/set_text): drops image-data -> image, tiff, moxcms, zune-jpeg (-11 crates)
+arboard = { version = "3.7.0", default-features = false }
+unicode-width = "0.2"
+unicode-segmentation = "1"
+keepawake = "0.6.1"
+portable-pty = "0.9.0"
+# terminal emulation core (grid, reflow, scrollback, modes, SGR incl. underline styles, OSC 8); the PTY and event loop stay ours (portable-pty)
+alacritty_terminal = { version = "0.26.0", default-features = false }
+sha2 = "0.11"
+accesskit = "0.25.2"
+accesskit_winit = { version = "0.34.3", default-features = false, features = ["rwh_06"] }
+rand = "0.10"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "io-util"] }
+russh = "0.66.2"
+
+# Dependencies (wgpu, cosmic-text, png, ...) dominate debug runtime; optimise them while keeping
+# first-party crates fast to rebuild. `panic = "abort"` is intentionally NOT set: worker jobs rely
+# on unwinding (see lumen-core::jobs).
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+# Measured on `lumen` (see docs/refactor/05-tooling.md): thin LTO + 1 codegen unit gives a 23% smaller
+# binary (32.8 -> 25.3 MB) for ~+6% cold build time and no change in `status`/`--snap` latency.
+# Fat LTO and `strip` were measured as not worth it; `panic = "abort"` stays off (jobs rely on unwinding).
+[profile.release]
+lto = "thin"
+codegen-units = 1

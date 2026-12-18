@@ -1,0 +1,10 @@
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+# Test code may use the panic-family; library code may not (workspace lints).
+allow-dbg-in-tests = true
+msrv = "1.100"
+allow-print-in-tests = true
+
+# Long functions: split anything over 120 lines (lint `clippy::too_many_lines`).
+too-many-lines-threshold = 120
