@@ -39,6 +39,7 @@ fn tool(name: &str, detail: &str, status: ToolStatus) -> ChatEvent {
         name: name.into(),
         detail: detail.into(),
         status,
+        result: String::new(),
     })
 }
 
@@ -138,11 +139,13 @@ fn usage_events_sum_into_the_message_and_the_session_totals() {
     let _ = tx.send(ChatEvent::Usage {
         input_tokens: 10,
         output_tokens: 5,
+        cached_input_tokens: 0,
         cost_usd: 0.25,
     });
     let _ = tx.send(ChatEvent::Usage {
         input_tokens: 1,
         output_tokens: 2,
+        cached_input_tokens: 0,
         cost_usd: 0.5,
     });
     state.tick();
@@ -346,6 +349,7 @@ fn a_pending_approval_parks_the_turn_and_answering_it_resumes() {
             lumen_provider::ApprovalRequest {
                 tool: "run_command".into(),
                 detail: "ls".into(),
+                preview: None,
             },
         )
     });
