@@ -146,6 +146,8 @@ fn apply_flag(options: &mut Options, arg: &str, next: Option<&str>) -> Result<us
             return Ok(0);
         }
         "--window" => return Ok(0),
+        // Positional arguments (paths and lumen:// URLs) belong to the desktop app.
+        other if !other.starts_with('-') => return Ok(0),
         other => return Err(UsageError::UnknownArgument(other.to_owned())),
     }
     Ok(1)
