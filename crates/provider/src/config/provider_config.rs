@@ -4,19 +4,20 @@ use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// OpenGateway settings from the deployment provider config file.
+/// Settings for a direct HTTP API provider (Anthropic Messages, Gemini generateContent), read
+/// from the deployment provider config file section of the same name.
 #[derive(Clone, Default, PartialEq, Eq)]
-pub(crate) struct OpenGatewayConfig {
+pub(crate) struct ApiProviderConfig {
     pub base_url: Option<String>,
     pub api_keys: Vec<String>,
     /// `None` when the config does not define `models`; `Some` when it does.
     pub models: Option<Vec<(String, String)>>,
 }
 
-impl std::fmt::Debug for OpenGatewayConfig {
+impl std::fmt::Debug for ApiProviderConfig {
     /// The keys are secrets: only how many are configured is shown.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("OpenGatewayConfig")
+        f.debug_struct("ApiProviderConfig")
             .field("base_url", &self.base_url)
             .field("api_keys", &self.api_keys.len())
             .field("models", &self.models)
@@ -27,33 +28,37 @@ impl std::fmt::Debug for OpenGatewayConfig {
 /// Parsed `LUMEN_PROVIDER_CONFIG` JSON document.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ProviderConfig {
-    pub opengateway: OpenGatewayConfig,
+    pub opengateway: ApiProviderConfig,
+    pub anthropic: ApiProviderConfig,
+    pub gemini: ApiProviderConfig,
 }
 
-/// Parse provider config JSON. Missing or malformed fields are ignored.
-pub(crate) fn parse_provider_config(content: &str) -> ProviderConfig {
-    let mut config = ProviderConfig::default();
-    let Ok(value) = serde_json::from_str::<Value>(content) else {
-        return config;
+fn parse_api_section(value: &Value, name: &str) -> ApiProviderConfig {
+    let mut parsed = ApiProviderConfig::default();
+    let Some(section) = value.get(name).and_then(Value::as_object) else {
+        return parsed;
     };
-    let Some(opengateway) = value.get("opengateway").and_then(Value::as_object) else {
-        return config;
-    };
-    if let Some(base) = opengateway.get("base_url").and_then(Value::as_str) {
+    if let Some(base) = section.get("base_url").and_then(Value::as_str) {
         let trimmed = base.trim().trim_end_matches('/');
         if !trimmed.is_empty() {
-            config.opengateway.base_url = Some(trimmed.to_string());
+            parsed.base_url = Some(trimmed.to_string());
         }
     }
-    if let Some(keys) = opengateway.get("api_keys").and_then(Value::as_array) {
+    if let Some(key) = section.get("api_key").and_then(Value::as_str) {
+        let trimmed = key.trim();
+        if !trimmed.is_empty() && !parsed.api_keys.iter().any(|existing| existing == trimmed) {
+            parsed.api_keys.push(trimmed.to_string());
+        }
+    }
+    if let Some(keys) = section.get("api_keys").and_then(Value::as_array) {
         for key in keys {
             if let Some(raw) = key.as_str() {
-                push_unique(&mut config.opengateway.api_keys, raw.trim());
+                push_unique(&mut parsed.api_keys, raw.trim());
             }
         }
     }
-    if let Some(models) = opengateway.get("models").and_then(Value::as_array) {
-        let mut parsed: Vec<(String, String)> = Vec::new();
+    if let Some(models) = section.get("models").and_then(Value::as_array) {
+        let mut entries: Vec<(String, String)> = Vec::new();
         for entry in models {
             let Some(id) = entry
                 .get("id")
@@ -63,16 +68,28 @@ pub(crate) fn parse_provider_config(content: &str) -> ProviderConfig {
             else {
                 continue;
             };
-            let name = entry
+            let label = entry
                 .get("name")
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|name| !name.is_empty());
-            parsed.push((id.to_string(), name.unwrap_or(id).to_string()));
+            entries.push((id.to_string(), label.unwrap_or(id).to_string()));
         }
-        config.opengateway.models = Some(parsed);
+        parsed.models = Some(entries);
     }
-    config
+    parsed
+}
+
+/// Parse provider config JSON. Missing or malformed fields are ignored.
+pub(crate) fn parse_provider_config(content: &str) -> ProviderConfig {
+    let Ok(value) = serde_json::from_str::<Value>(content) else {
+        return ProviderConfig::default();
+    };
+    ProviderConfig {
+        opengateway: parse_api_section(&value, "opengateway"),
+        anthropic: parse_api_section(&value, "anthropic"),
+        gemini: parse_api_section(&value, "gemini"),
+    }
 }
 
 /// Read and parse `LUMEN_PROVIDER_CONFIG` JSON. Missing or invalid files yield defaults.

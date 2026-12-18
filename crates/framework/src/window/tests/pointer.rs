@@ -45,6 +45,18 @@ fn cursor_kind_prefers_text_and_resize_over_press() {
 }
 
 #[test]
+fn cursor_kind_maps_page_link_role_to_pointer() {
+    assert_eq!(
+        cursor_kind_for(Some("browser.viewport"), Some("link"), false),
+        CursorKind::Pointer
+    );
+    assert_eq!(
+        cursor_kind_for(Some("browser.viewport"), Some("pointer"), false),
+        CursorKind::Pointer
+    );
+}
+
+#[test]
 fn cursor_kind_is_axis_aware_for_resize_seams() {
     assert_eq!(
         cursor_kind_for(Some("resize.left"), Some("splitter"), false),

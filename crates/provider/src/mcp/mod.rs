@@ -14,8 +14,10 @@
 //! dies is restarted with exponential backoff and its in-flight call fails, and live servers are kept
 //! between turns of the same workspace.
 
+mod api;
 mod client;
 mod config;
+mod content;
 mod error;
 mod http_transport;
 mod jsonrpc;
@@ -33,6 +35,10 @@ mod summary_tests;
 #[cfg(test)]
 mod tests;
 
+pub use crate::mcp::api::{
+    McpPromptArgumentInfo, McpPromptInfo, McpResourceInfo, get_mcp_prompt, list_mcp_prompts,
+    list_mcp_resources, map_prompt_arguments, read_mcp_resource,
+};
 pub use config::{
     McpConfig, McpServerConfig, discover_mcp_config_paths, load_mcp_config_from_paths,
     parse_mcp_config, pending_workspace_mcp, pending_workspace_mcp_in, trust_workspace_mcp,

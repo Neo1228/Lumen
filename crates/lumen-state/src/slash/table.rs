@@ -27,7 +27,11 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
     }),
     slash(&["/clear"], "/clear", |s, _| s.clear_current()),
     slash(&["/undo"], "/undo", |s, _| s.undo_last()),
-    slash(&["/rewind"], "/rewind [n|restore]", State::slash_rewind),
+    slash(
+        &["/rewind"],
+        "/rewind [n|restore|files [n]|confirm|cancel]",
+        State::slash_rewind,
+    ),
     slash(&["/delete"], "/delete", |s, _| s.delete_current()),
     slash(&["/copy"], "/copy", |s, _| s.copy_last()),
     slash(&["/rename"], "/rename <title>", State::slash_rename),
@@ -136,7 +140,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
     ),
     slash(
         &["/worktree", "/wt"],
-        "/worktree new|list|remove|open",
+        "/worktree new|list|remove|open|board",
         State::handle_worktree_command,
     ),
     slash(&["/diff"], "/diff [staged] [path]", State::open_git_diff),
@@ -175,6 +179,18 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
     slash(&["/cwd"], "/cwd <path>", State::slash_cwd),
     slash(&["/status"], "/status", |s, _| s.slash_status()),
     slash(&["/usage"], "/usage", |s, _| s.slash_usage()),
+    slash(&["/context"], "/context", |s, _| s.open_context_panel()),
+    slash(&["/stats"], "/stats [csv]", State::slash_stats),
+    slash(&["/history"], "/history [query]", State::slash_history),
+    slash(&["/artifacts"], "/artifacts", |s, _| {
+        s.open_artifacts_page()
+    }),
+    slash(&["/skills"], "/skills [new|command]", State::slash_skills),
+    slash(
+        &["/account", "/accounts", "/profile"],
+        "/account [name]",
+        State::slash_account,
+    ),
     slash(&["/theme"], "/theme [dark|light]", State::slash_theme),
     slash(
         &["/split"],

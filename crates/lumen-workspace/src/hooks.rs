@@ -4,12 +4,14 @@
 //! Hooks are local shell commands run synchronously with a strict per-command
 //! timeout and bounded output capture.
 
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::error::WorkspaceError;
 use lumen_common::trust::{self, Access, Kind, Pending};
@@ -32,7 +34,31 @@ const MAX_EVENTS: usize = 16;
 const MAX_COMMAND_CHARS: usize = 512;
 const MAX_OUTPUT_BYTES: usize = 4 * 1024;
 const HOOK_TIMEOUT: Duration = Duration::from_secs(3);
+/// Default limit for commands of `on_worktree_created` that do not set `timeoutSeconds`.
+const SETUP_HOOK_TIMEOUT: Duration = Duration::from_secs(300);
+/// Longest a hook may ask for with `timeoutSeconds`.
+const MAX_TIMEOUT_SECS: u64 = 3_600;
+/// The event whose hooks run when a new worktree is created.
+pub const SETUP_EVENT: &str = "on_worktree_created";
+/// Longest output line handed to a streaming sink.
+const MAX_STREAM_LINE_BYTES: usize = 400;
 const OUTPUT_GRACE: Duration = Duration::from_millis(100);
+const STREAM_POLL: Duration = Duration::from_millis(10);
+const STREAM_CHANNEL: usize = 128;
+
+/// One configured hook command and its own time limit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HookConfig {
+    pub command: String,
+    pub timeout: Duration,
+}
+
+/// Which stream a streaming output line came from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HookStream {
+    Stdout,
+    Stderr,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HookOutcome {
@@ -41,6 +67,7 @@ pub struct HookOutcome {
     pub ok: bool,
     pub exit_code: Option<i32>,
     pub timed_out: bool,
+    pub cancelled: bool,
     pub stdout: String,
     pub stderr: String,
 }
@@ -79,37 +106,92 @@ pub fn untrust(data_dir: &Path, cwd: &Path) -> Result<(), WorkspaceError> {
     Ok(trust::revoke(data_dir, cwd, Kind::Hooks)?)
 }
 
-fn trusted_commands(data_dir: &Path, cwd: &Path, event: &str) -> Vec<String> {
+fn trusted_hooks(data_dir: &Path, cwd: &Path, event: &str) -> Vec<HookConfig> {
     let Ok(Access::Trusted(files)) = trust::read(data_dir, cwd, Kind::Hooks, &[hooks_file(cwd)])
     else {
         return Vec::new();
     };
     files
         .first()
-        .map(|(_, text)| commands_in(text, event))
+        .map(|(_, text)| hooks_in(text, event))
         .unwrap_or_default()
 }
 
-fn commands_in(text: &str, event: &str) -> Vec<String> {
+fn trusted_commands(data_dir: &Path, cwd: &Path, event: &str) -> Vec<String> {
+    trusted_hooks(data_dir, cwd, event)
+        .into_iter()
+        .map(|hook| hook.command)
+        .collect()
+}
+
+fn default_timeout_for(event: &str) -> Duration {
+    if event == SETUP_EVENT {
+        SETUP_HOOK_TIMEOUT
+    } else {
+        HOOK_TIMEOUT
+    }
+}
+
+fn valid_command(command: &str) -> bool {
+    !command.trim().is_empty() && command.chars().count() <= MAX_COMMAND_CHARS
+}
+
+fn parse_entry(entry: &Value, default_timeout: Duration) -> Option<HookConfig> {
+    match entry {
+        Value::String(command) => valid_command(command).then(|| HookConfig {
+            command: command.clone(),
+            timeout: default_timeout,
+        }),
+        Value::Object(map) => {
+            let command = map.get("command")?.as_str()?;
+            if !valid_command(command) {
+                return None;
+            }
+            let timeout = match map.get("timeoutSeconds") {
+                None => default_timeout,
+                Some(value) => {
+                    let secs = value.as_u64()?;
+                    if secs == 0 || secs > MAX_TIMEOUT_SECS {
+                        return None;
+                    }
+                    Duration::from_secs(secs)
+                }
+            };
+            Some(HookConfig {
+                command: command.to_owned(),
+                timeout,
+            })
+        }
+        _ => None,
+    }
+}
+
+fn hooks_in(text: &str, event: &str) -> Vec<HookConfig> {
     let Some(hooks) = parse_hooks(text) else {
         return Vec::new();
     };
     let Some(entries) = hooks.get(event).and_then(Value::as_array) else {
         return Vec::new();
     };
+    let default_timeout = default_timeout_for(event);
     entries
         .iter()
-        .filter_map(|entry| entry.as_str().map(str::to_owned))
+        .filter_map(|entry| parse_entry(entry, default_timeout))
         .collect()
 }
 
-/// Run all trusted hooks configured for `event` synchronously, bounded: 3s per command,
-/// max 4 KiB captured output per stream (UTF-8 lossy). Spawn through `/bin/sh
-/// -lc` on unix, `cmd /C` on windows, with cwd, stdin = JSON payload, env
-/// `LUMEN_EVENT` and `LUMEN_HOOK_EVENT` = event, and the secret-looking variables of Lumen's own
-/// environment removed. Missing, malformed or untrusted config returns an empty vec without executing.
+/// Run all trusted hooks configured for `event` synchronously, bounded: per-command
+/// `timeoutSeconds` (3s default, 300s for `on_worktree_created`) and max 4 KiB captured output
+/// per stream (UTF-8 lossy). Spawn through `/bin/sh -lc` on unix, `cmd /C` on windows, with cwd,
+/// stdin = JSON payload, env `LUMEN_EVENT` and `LUMEN_HOOK_EVENT` = event, and the secret-looking
+/// variables of Lumen's own environment removed. Missing, malformed or untrusted config returns an
+/// empty vec without executing.
 pub fn run_event(data_dir: &Path, cwd: &Path, event: &str, payload: &str) -> Vec<HookOutcome> {
-    run_event_with_timeout(data_dir, cwd, event, payload, HOOK_TIMEOUT)
+    let hooks = trusted_hooks(data_dir, cwd, event);
+    hooks
+        .iter()
+        .map(|hook| run_shell_command(cwd, &hook.command, event, payload, hook.timeout))
+        .collect()
 }
 
 /// Run `commands` (such as the hooks a trusted plugin declares for `event`) exactly like
@@ -144,6 +226,7 @@ pub fn run_notify_command(cwd: &Path, payload: &str) -> Option<HookOutcome> {
     ))
 }
 
+#[cfg(test)]
 fn run_event_with_timeout(
     data_dir: &Path,
     cwd: &Path,
@@ -163,6 +246,253 @@ fn run_event_with_timeout(
 /// workspace" dialog lists them; run them with [`run_commands`] in the directory they are for).
 pub fn event_commands(data_dir: &Path, cwd: &Path, event: &str) -> Vec<String> {
     trusted_commands(data_dir, cwd, event)
+}
+
+/// The hook entries (command and effective timeout) `event` has in `cwd`'s hook file, only
+/// while that file is trusted.
+pub fn event_hooks(data_dir: &Path, cwd: &Path, event: &str) -> Vec<HookConfig> {
+    trusted_hooks(data_dir, cwd, event)
+}
+
+/// Run the trusted hooks of `event` one by one, streaming each output line to `sink` as it
+/// arrives. Stops after the current command when `cancel` becomes true. Each command uses its own
+/// `timeoutSeconds` (see [`run_event`]); a cancelled command is killed and never reported `ok`.
+pub fn run_event_streaming(
+    data_dir: &Path,
+    cwd: &Path,
+    event: &str,
+    payload: &str,
+    cancel: &AtomicBool,
+    sink: &mut dyn FnMut(HookStream, &str),
+) -> Vec<HookOutcome> {
+    let hooks = trusted_hooks(data_dir, cwd, event);
+    let mut outcomes = Vec::with_capacity(hooks.len());
+    for hook in hooks {
+        if cancel.load(Ordering::SeqCst) {
+            break;
+        }
+        outcomes.push(run_shell_streaming(
+            cwd,
+            &hook.command,
+            event,
+            payload,
+            hook.timeout,
+            cancel,
+            sink,
+        ));
+        if cancel.load(Ordering::SeqCst) {
+            break;
+        }
+    }
+    outcomes
+}
+
+/// Run a list of hook entries (from [`event_hooks`]) in `cwd`, streaming output to `sink`.
+/// Stops after the current command when `cancel` becomes true.
+pub fn run_commands_streaming(
+    cwd: &Path,
+    event: &str,
+    payload: &str,
+    hooks: &[HookConfig],
+    cancel: &AtomicBool,
+    sink: &mut dyn FnMut(HookStream, &str),
+) -> Vec<HookOutcome> {
+    let mut outcomes = Vec::with_capacity(hooks.len());
+    for hook in hooks {
+        if cancel.load(Ordering::SeqCst) {
+            break;
+        }
+        outcomes.push(run_shell_streaming(
+            cwd,
+            &hook.command,
+            event,
+            payload,
+            hook.timeout,
+            cancel,
+            sink,
+        ));
+        if cancel.load(Ordering::SeqCst) {
+            break;
+        }
+    }
+    outcomes
+}
+
+/// Run one shell command like a hook, streaming its stdout and stderr lines to `sink` while it
+/// runs. Bounded by `timeout`, the 4 KiB capture cap and `cancel`; the process group is killed
+/// when the command finishes, times out or is cancelled.
+pub fn run_shell_streaming(
+    cwd: &Path,
+    command: &str,
+    event: &str,
+    payload: &str,
+    timeout: Duration,
+    cancel: &AtomicBool,
+    sink: &mut dyn FnMut(HookStream, &str),
+) -> HookOutcome {
+    let mut shell = build_shell_command(cwd, command, event);
+    let mut child = match shell.spawn() {
+        Ok(child) => child,
+        Err(error) => {
+            return HookOutcome {
+                event: event.to_owned(),
+                command: command.to_owned(),
+                ok: false,
+                exit_code: None,
+                timed_out: false,
+                cancelled: false,
+                stdout: String::new(),
+                stderr: format!("failed to spawn hook: {error}"),
+            };
+        }
+    };
+    let pid = child.id();
+    let stdin_writer = child.stdin.take().map(|mut stdin| {
+        let bytes = payload.as_bytes().to_vec();
+        thread::spawn(move || {
+            let _ = stdin.write_all(&bytes);
+            let _ = stdin.flush();
+        })
+    });
+    let captured: Arc<Mutex<(Vec<u8>, Vec<u8>)>> = Arc::new(Mutex::new((Vec::new(), Vec::new())));
+    let (tx, rx) = mpsc::sync_channel::<(HookStream, String)>(STREAM_CHANNEL);
+    let mut readers = Vec::new();
+    if let Some(stdout) = child.stdout.take() {
+        readers.push(spawn_stream_reader(
+            stdout,
+            HookStream::Stdout,
+            tx.clone(),
+            Arc::clone(&captured),
+        ));
+    }
+    if let Some(stderr) = child.stderr.take() {
+        readers.push(spawn_stream_reader(
+            stderr,
+            HookStream::Stderr,
+            tx,
+            Arc::clone(&captured),
+        ));
+    }
+    let deadline = Instant::now().checked_add(timeout);
+    let mut status = None;
+    let mut timed_out = false;
+    let mut cancelled = false;
+    loop {
+        drain_stream(&rx, sink);
+        if cancel.load(Ordering::SeqCst) {
+            cancelled = true;
+            lumen_core::proc::kill_tree(&mut child);
+            let _ = child.wait();
+            break;
+        }
+        if deadline.is_some_and(|end| Instant::now() >= end) {
+            timed_out = true;
+            lumen_core::proc::kill_tree(&mut child);
+            let _ = child.wait();
+            break;
+        }
+        match child.try_wait() {
+            Ok(Some(done)) => {
+                status = Some(done);
+                break;
+            }
+            Ok(None) => thread::sleep(STREAM_POLL),
+            Err(_) => break,
+        }
+    }
+    // A hook that starts a background job must not leave it (or its pipe readers) behind.
+    #[cfg(unix)]
+    if let Ok(pgid) = i32::try_from(pid) {
+        lumen_core::proc::kill_groups(&[pgid]);
+    }
+    #[cfg(not(unix))]
+    let _ = pid;
+    let drain_until = Instant::now() + OUTPUT_GRACE;
+    loop {
+        let left = drain_until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        match rx.recv_timeout(left.min(STREAM_POLL)) {
+            Ok((stream, line)) => sink(stream, &line),
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+    }
+    for reader in readers {
+        let _ = join_within(reader, OUTPUT_GRACE);
+    }
+    if let Some(handle) = stdin_writer {
+        let _ = join_within(handle, OUTPUT_GRACE);
+    }
+    let (out_bytes, err_bytes) = captured
+        .lock()
+        .map(|bytes| bytes.clone())
+        .unwrap_or_default();
+    let exit_code = status.and_then(|done| done.code());
+    let ok = !timed_out && !cancelled && exit_code == Some(0);
+    HookOutcome {
+        event: event.to_owned(),
+        command: command.to_owned(),
+        ok,
+        exit_code,
+        timed_out,
+        cancelled,
+        stdout: String::from_utf8_lossy(&out_bytes).into_owned(),
+        stderr: String::from_utf8_lossy(&err_bytes).into_owned(),
+    }
+}
+
+fn drain_stream(rx: &mpsc::Receiver<(HookStream, String)>, sink: &mut dyn FnMut(HookStream, &str)) {
+    while let Ok((stream, line)) = rx.try_recv() {
+        sink(stream, &line);
+    }
+}
+
+fn spawn_stream_reader<R: Read + Send + 'static>(
+    mut reader: R,
+    stream: HookStream,
+    tx: mpsc::SyncSender<(HookStream, String)>,
+    captured: Arc<Mutex<(Vec<u8>, Vec<u8>)>>,
+) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        let mut buf = [0u8; 4096];
+        let mut line = Vec::new();
+        let emit = |line: &mut Vec<u8>| {
+            let text = String::from_utf8_lossy(line);
+            let text = text.trim_end_matches('\r');
+            let _ = tx.try_send((stream, text.to_owned()));
+            line.clear();
+        };
+        loop {
+            match reader.read(&mut buf) {
+                Ok(0) => break,
+                Ok(count) => {
+                    if let Ok(mut bytes) = captured.lock() {
+                        let slot = if stream == HookStream::Stdout {
+                            &mut bytes.0
+                        } else {
+                            &mut bytes.1
+                        };
+                        let room = MAX_OUTPUT_BYTES.saturating_sub(slot.len());
+                        let take = room.min(count);
+                        slot.extend_from_slice(&buf[..take]);
+                    }
+                    for &byte in &buf[..count] {
+                        if byte == b'\n' {
+                            emit(&mut line);
+                        } else if line.len() < MAX_STREAM_LINE_BYTES {
+                            line.push(byte);
+                        }
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        if !line.is_empty() {
+            emit(&mut line);
+        }
+    })
 }
 
 fn parse_hooks(text: &str) -> Option<Map<String, Value>> {
@@ -189,10 +519,7 @@ fn validate_hooks(hooks: &Map<String, Value>) -> Option<()> {
             return None;
         }
         for entry in entries {
-            let command = entry.as_str()?;
-            if command.chars().count() > MAX_COMMAND_CHARS {
-                return None;
-            }
+            parse_entry(entry, HOOK_TIMEOUT)?;
         }
     }
     Some(())
@@ -255,6 +582,7 @@ fn run_shell_command(
                 ok: false,
                 exit_code: None,
                 timed_out: false,
+                cancelled: false,
                 stdout: String::new(),
                 stderr: format!("failed to spawn hook: {error}"),
             };
@@ -316,6 +644,7 @@ fn run_shell_command(
         ok,
         exit_code,
         timed_out,
+        cancelled: false,
         stdout: String::from_utf8_lossy(&stdout).into_owned(),
         stderr: String::from_utf8_lossy(&stderr).into_owned(),
     }
@@ -474,6 +803,106 @@ mod tests {
         assert_eq!(
             commands_for(&dir, "on_turn_complete"),
             vec!["printf wrapped".to_owned()]
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn hook_entries_carry_their_own_timeout_seconds() {
+        let dir = test_dir("timeouts");
+        write_config(
+            &dir,
+            r#"{"on_worktree_created":["echo default",{"command":"echo slow","timeoutSeconds":45}],"on_turn_complete":["echo quick"]}"#,
+        );
+        let data = data_of(&dir);
+        let setup = event_hooks(&data, &dir, "on_worktree_created");
+        assert_eq!(
+            setup
+                .iter()
+                .map(|hook| (hook.command.as_str(), hook.timeout.as_secs()))
+                .collect::<Vec<_>>(),
+            [("echo default", 300), ("echo slow", 45)]
+        );
+        let quick = event_hooks(&data, &dir, "on_turn_complete");
+        assert_eq!(quick.len(), 1);
+        assert_eq!(quick[0].timeout.as_secs(), 3);
+        for bad in [
+            r#"{"on_turn_complete":[{"command":"echo x","timeoutSeconds":0}]}"#,
+            r#"{"on_turn_complete":[{"command":"echo x","timeoutSeconds":99999}]}"#,
+            r#"{"on_turn_complete":[{"command":"echo x","timeoutSeconds":"5"}]}"#,
+            r#"{"on_turn_complete":[{"timeoutSeconds":5}]}"#,
+        ] {
+            write_config(&dir, bad);
+            assert!(
+                event_hooks(&data, &dir, "on_turn_complete").is_empty(),
+                "config should be rejected: {bad}"
+            );
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn streaming_hooks_emit_lines_and_cancel_kills_the_command() {
+        let dir = test_dir("stream");
+        write_config(
+            &dir,
+            r#"{"on_worktree_created":["printf 'one\\ntwo\\n'; printf 'oops\\n' >&2"]}"#,
+        );
+        let mut seen: Vec<(HookStream, String)> = Vec::new();
+        let cancel = AtomicBool::new(false);
+        let outcomes = run_event_streaming(
+            &data_of(&dir),
+            &dir,
+            "on_worktree_created",
+            "{}",
+            &cancel,
+            &mut |stream, line| seen.push((stream, line.to_owned())),
+        );
+        assert_eq!(outcomes.len(), 1);
+        assert!(outcomes[0].ok, "{:?}", outcomes[0]);
+        assert!(
+            seen.iter()
+                .any(|(s, line)| *s == HookStream::Stdout && line == "one"),
+            "{seen:?}"
+        );
+        assert!(
+            seen.iter()
+                .any(|(s, line)| *s == HookStream::Stdout && line == "two"),
+            "{seen:?}"
+        );
+        assert!(
+            seen.iter()
+                .any(|(s, line)| *s == HookStream::Stderr && line == "oops"),
+            "{seen:?}"
+        );
+
+        // The sink cancels on the first line: the long command is killed and reported cancelled.
+        write_config(
+            &dir,
+            r#"{"on_turn_complete":[{"command":"printf 'ready\\n'; sleep 600","timeoutSeconds":1}]}"#,
+        );
+        let cancel = AtomicBool::new(false);
+        let mut lines = Vec::new();
+        let outcomes = run_event_streaming(
+            &data_of(&dir),
+            &dir,
+            "on_turn_complete",
+            "{}",
+            &cancel,
+            &mut |_, line| {
+                lines.push(line.to_owned());
+                if line == "ready" {
+                    cancel.store(true, Ordering::SeqCst);
+                }
+            },
+        );
+        assert!(
+            outcomes
+                .first()
+                .is_some_and(|outcome| outcome.cancelled && !outcome.timed_out),
+            "{outcomes:?} lines={lines:?}"
         );
         let _ = fs::remove_dir_all(&dir);
     }
@@ -687,8 +1116,8 @@ mod tests {
                 .status()
                 .is_ok_and(|status| status.success())
         };
-        let deadline = std::time::Instant::now() + Duration::from_secs(2);
-        while alive() && std::time::Instant::now() < deadline {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while alive() && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(5));
         }
         assert!(!alive(), "hook background child {pid} leaked");

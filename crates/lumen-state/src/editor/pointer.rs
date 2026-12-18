@@ -2,7 +2,6 @@
 
 use lumen_core::textfield::boundary;
 
-use super::*;
 use crate::State;
 use crate::types::FocusArea;
 
@@ -28,12 +27,13 @@ impl State {
         let first = first.min(chars.len());
         let last = last.clamp(first, chars.len());
         let left = self.inspector_text_left();
+        let font_size = self.settings_ui.prefs.editor_font_size();
         let mut best = first;
         let mut prev_w = 0.0_f32;
+        let first_byte = chars.get(first).map_or(row.len(), |(at, _)| *at);
         for col in first..last {
             let end_byte = chars.get(col + 1).map_or(row.len(), |(at, _)| *at);
-            let first_byte = chars.get(first).map_or(row.len(), |(at, _)| *at);
-            let w = editor_measure(&row[first_byte..end_byte]);
+            let w = lumen_input::measure_text(&row[first_byte..end_byte], font_size, true, false);
             if x - left < (prev_w + w) / 2.0 {
                 break;
             }
@@ -67,6 +67,10 @@ impl State {
         };
         let clicks = self.fields.register_click(x, 0.0);
         self.set_focus(FocusArea::Viewer);
+        if std::mem::take(&mut self.tools.alt_click) {
+            self.multi_add_cursor_at(offset);
+            return true;
+        }
         if std::mem::take(&mut self.tools.cmd_click) {
             // Cmd+click: put the caret there and go to its definition.
             self.set_caret(offset);

@@ -27,6 +27,7 @@ impl State {
         let pending = self.approval.gate.pending_count();
         if pending != self.approval.last_pending {
             self.approval.last_pending = pending;
+            self.sync_approval_notifications();
             changed = true;
         }
         changed
@@ -79,11 +80,18 @@ impl State {
             self.show_opened_file(result);
         }
         self.tree.open_rx = Some(rx);
+        if self.tree.pending_open == 0 && self.restoring_buffers() {
+            if let Some(path) = self.take_restore_next() {
+                self.open_file(&path);
+            }
+            changed = true;
+        }
         changed
     }
 
     /// Put a freshly read file into the viewer and focus it.
     fn show_opened_file(&mut self, result: crate::files::OpenResult) {
+        self.begin_opened_tab();
         self.status = StatusMessage::info(format!("Viewing {}", result.path));
         self.remember_file(&result.path);
         let selected_line = self.tree.pending_open_line.take().map(|line| line - 1);
@@ -118,6 +126,7 @@ impl State {
         self.viewer_scroll = wanted.unwrap_or(0.0).clamp(0.0, max_scroll);
         self.set_focus(FocusArea::Viewer);
         self.picker = PickerKind::None;
+        self.finish_opened_tab();
         self.after_file_shown();
         self.save();
     }

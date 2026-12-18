@@ -4,6 +4,8 @@
 //! The view reports the grid it drew ([`State::report_terminal_grid`]); everything here maps
 //! window coordinates to cells through that geometry.
 
+use std::path::Path;
+
 use lumen_input::ChordMods;
 use lumen_terminal::terminal::{
     Mods, MouseAction, MouseButton, MouseEvent, SelectKind, TerminalLink, TerminalSession,
@@ -98,6 +100,7 @@ impl State {
         mods: ChordMods,
         clicks: u8,
     ) -> bool {
+        self.sync_terminal_pane();
         let Some(grid) = self.terminal_grid_if_live() else {
             return false;
         };
@@ -265,6 +268,7 @@ impl State {
     /// Wheel at (`x`, `y`) with `delta` logical px (positive reveals older output). True when
     /// the pointer is over the terminal, which then owns the wheel.
     pub(crate) fn terminal_wheel(&mut self, x: f32, y: f32, delta: f32) -> bool {
+        self.sync_terminal_pane();
         let Some(grid) = self.terminal_grid_if_live() else {
             return false;
         };
@@ -331,12 +335,62 @@ impl State {
             } else {
                 self.status = StatusMessage::error("Not opening a file link to another host");
             }
+        } else if looks_like_path_line(target) {
+            let resolved = self.resolve_terminal_path(target);
+            self.open_file(&resolved);
         } else {
             let scheme = target.split(':').next().unwrap_or("");
             self.status =
                 StatusMessage::error(format!("Not opening {scheme}: links from a terminal"));
         }
     }
+
+    /// Resolve a printed `path:line` relative to the shell's working directory when it is not
+    /// absolute, so clicking a compiler diagnostic opens the file the command saw.
+    fn resolve_terminal_path(&self, target: &str) -> String {
+        let parts: Vec<&str> = target.rsplitn(3, ':').collect();
+        let (path, suffix) = match parts.as_slice() {
+            [last, middle, rest] if is_digits(last) && is_digits(middle) => {
+                (*rest, format!(":{middle}:{last}"))
+            }
+            [last, rest] if is_digits(last) => (*rest, format!(":{last}")),
+            _ => return target.to_owned(),
+        };
+        if Path::new(path).is_absolute() {
+            return target.to_owned();
+        }
+        let Some(cwd) = self.terminal_cwd() else {
+            return target.to_owned();
+        };
+        let joined = cwd.join(path);
+        format!("{}{suffix}", joined.to_string_lossy())
+    }
+}
+
+/// Digits only, non-empty.
+fn is_digits(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|ch| ch.is_ascii_digit())
+}
+
+/// Whether `target` is a `path:line` or `path:line:column` reference (never a URL).
+fn looks_like_path_line(target: &str) -> bool {
+    if target.contains("://") {
+        return false;
+    }
+    let mut rest = target;
+    for _ in 0..2 {
+        let Some((prefix, tail)) = rest.rsplit_once(':') else {
+            return false;
+        };
+        if !is_digits(tail) {
+            return false;
+        }
+        rest = prefix;
+        if rest.contains('/') || rest.contains('.') {
+            return true;
+        }
+    }
+    rest.contains('/') || rest.contains('.')
 }
 
 fn percent_decode(path: &str) -> String {

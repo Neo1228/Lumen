@@ -8,6 +8,16 @@ use crate::*;
 
 const PARKED_HOOK: &str = "while [ ! -e release ]; do sleep 0.01; done; exit 3";
 
+/// A workspace with its own git directory so `git push` fails here and never reaches an
+/// enclosing repository (the temp root may sit inside one).
+fn isolate_git(state: &State) {
+    let status = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&state.cwd)
+        .status();
+    assert!(status.is_ok_and(|status| status.success()), "git init");
+}
+
 fn write_hook(state: &State, event: &str) {
     fs::create_dir_all(state.cwd.join(".lumen")).expect("hooks dir");
     fs::write(
@@ -38,6 +48,7 @@ fn worktree_checkpoint_hook_runs_off_the_ui_thread() {
 #[test]
 fn failed_push_hook_runs_off_the_ui_thread() {
     let (mut state, _dir) = fresh_state("uio-push");
+    isolate_git(&state);
     write_hook(&state, "on_git_output");
     state.handle_command("/git push");
     settle(&mut state);
@@ -98,6 +109,7 @@ fn plugin_hooks_get_the_event_environment_and_the_json_payload() {
 #[test]
 fn plugins_can_hook_git_output_and_worktree_checkpoints() {
     let (mut state, _dir) = fresh_state("uio-plugin-events");
+    isolate_git(&state);
     state.plugins = vec![plugin_declaring("on_worktree_checkpoint", RECORD_HOOK)];
     state.handle_command("/worktree set --comment noted");
     assert!(wait_until(|| {

@@ -1,8 +1,10 @@
 //! App rail, sidebar header and search row, and the session rows of the sidebar.
 
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
 use crate::state::{CenterTab, Session};
-use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{compact_density, dense, fg_u8};
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::metrics::SEARCH_CARET_RESERVE_PX;
 use crate::view::text::{fit_text, tail_chars, text_width};
@@ -79,13 +81,13 @@ pub(in crate::view) fn history_button(state: &State, dir: HistoryDir) -> El {
     let (key, label, icon, enabled) = match dir {
         HistoryDir::Back => (
             "nav.history.back",
-            "Go back",
+            tr("shell.rail.go_back"),
             AppIcon::ArrowLeft,
             state.can_go_back_session(),
         ),
         HistoryDir::Forward => (
             "nav.history.forward",
-            "Go forward",
+            tr("shell.rail.go_forward"),
             AppIcon::ArrowRight,
             state.can_go_forward_session(),
         ),
@@ -99,7 +101,7 @@ pub(in crate::view) fn history_button(state: &State, dir: HistoryDir) -> El {
         crate::theme_tokens::mix(muted(), sidebar_surface(), 45.0)
     };
     let mut button = row()
-        .button(key, label)
+        .button(key, &label)
         .size(Size::Fixed(22.0), Size::Fixed(20.0))
         .radius(RADIUS_XS)
         .fill(if hovered {
@@ -120,7 +122,7 @@ pub(in crate::view) fn history_button(state: &State, dir: HistoryDir) -> El {
 pub(in crate::view) fn sidebar_toggle_button(state: &State) -> El {
     let hovered = is_hovered(state, "nav.sidebar_toggle");
     row()
-        .button("nav.sidebar_toggle", "Toggle sidebar")
+        .button("nav.sidebar_toggle", tr("shell.rail.toggle_sidebar"))
         .size(Size::Fixed(32.0), Size::Fixed(24.0))
         // main.css:2793 `.sidebar-toggle`: padding 4px 8px around a 16px glyph, radius 4px,
         // muted at rest and foreground + --accent fill on hover.
@@ -170,7 +172,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             "rail.workspaces",
             AppIcon::Workspaces,
             state.panels().sidebar_open,
-            "Sessions",
+            &tr("shell.rail.sessions"),
             |s: &mut State| s.toggle_sidebar(),
         ))
         .child(rail_button(
@@ -178,7 +180,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             "rail.inbox",
             AppIcon::Inbox,
             state.panels().center_tab == CenterTab::Inbox,
-            "Inbox",
+            &tr("shell.rail.inbox"),
             |s: &mut State| s.toggle_inbox(),
         ))
         .child(rail_button(
@@ -186,7 +188,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             "rail.terminal",
             AppIcon::Terminal,
             state.panels().center_tab == CenterTab::Terminal,
-            "Terminal",
+            &tr("shell.rail.terminal"),
             |s: &mut State| s.open_terminal(),
         ))
         .child(rail_button(
@@ -194,7 +196,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             "rail.agents",
             AppIcon::Bot,
             state.agent_catalog_open(),
-            "Launch agent",
+            &tr("shell.rail.launch_agent"),
             |s: &mut State| s.open_agent_catalog(),
         ))
         .child(rail_button(
@@ -202,7 +204,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             "rail.split",
             AppIcon::Split,
             state.terminal_split_active(),
-            "Split with terminal",
+            &tr("shell.rail.split_terminal"),
             |s: &mut State| s.toggle_split_terminal(),
         ))
         .child(spacer())
@@ -211,7 +213,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             "rail.settings",
             AppIcon::Settings,
             state.panels().center_tab == CenterTab::Settings,
-            "Settings",
+            &tr("shell.rail.settings"),
             |s: &mut State| s.show_settings(),
         ));
     rail
@@ -222,7 +224,7 @@ pub(in crate::view) fn rail_button(
     key: &str,
     icon: AppIcon,
     active: bool,
-    label: &'static str,
+    label: &str,
     action: fn(&mut State),
 ) -> El {
     let hovered = is_hovered(state, key);
@@ -234,7 +236,10 @@ pub(in crate::view) fn rail_button(
     };
     let unread = key == "rail.inbox" && state.unread_count() > 0;
     let label_text = if unread {
-        format!("Inbox, {} unread", state.unread_count())
+        tr_args(
+            "shell.rail.inbox_unread",
+            &[("n", Arg::Usize(state.unread_count()))],
+        )
     } else {
         label.to_owned()
     };
@@ -269,12 +274,12 @@ pub(in crate::view) fn rail_button(
 pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
     let raw_label = if state.input().searching {
         if state.input().search.is_empty() {
-            "Search sessions…".to_owned()
+            tr("shell.rail.search_placeholder")
         } else {
             tail_chars(state.input().search, 28)
         }
     } else {
-        "Search sessions".to_owned()
+        tr("shell.rail.search")
     };
     let cursor_w = if state.input().searching {
         SEARCH_CARET_RESERVE_PX
@@ -297,8 +302,8 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
         crate::theme_tokens::mix(t().worktree_sidebar_foreground, sidebar_surface(), 63.0)
     };
     row()
-        .button("nav.search", "Search sessions")
-        .size(Size::Grow(1.0), Size::Fixed(32.0))
+        .button("nav.search", tr("shell.rail.search"))
+        .size(Size::Grow(1.0), Size::Fixed(dense(32.0, 28.0)))
         .fill(if is_hovered(state, "nav.search") {
             fg_u8(22)
         } else {
@@ -323,7 +328,7 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
             let hovered = is_hovered(state, "nav.search.clear");
             row_el.child(spacer()).child(
                 row()
-                    .button("nav.search.clear", "Clear search")
+                    .button("nav.search.clear", tr("shell.rail.clear_search"))
                     .size(Size::Fixed(20.0), Size::Fixed(20.0))
                     .radius(RADIUS_SM)
                     .fill(if hovered {
@@ -388,7 +393,10 @@ pub(in crate::view) fn session_row(
         .button(row_key, session.title.clone())
         .role("listitem")
         .checked(selected)
-        .size(Size::Grow(1.0), Size::Fixed(38.0))
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(if compact_density() { 32.0 } else { 38.0 }),
+        )
         .radius(RADIUS_LG)
         .padding(Edges::xy(8.0, 0.0))
         .gap(6.0)
@@ -449,7 +457,13 @@ pub(in crate::view) fn workspace_checkpoint_row(
         status.to_owned()
     } else {
         fit_text(
-            &format!("{status} · {}", meta.comment),
+            &tr_args(
+                "shell.rail.checkpoint",
+                &[
+                    ("status", Arg::Str(status)),
+                    ("comment", Arg::Str(&meta.comment)),
+                ],
+            ),
             FS_CAPTION,
             (width - 26.0).max(40.0),
             false,

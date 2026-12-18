@@ -25,6 +25,20 @@ impl<S: 'static> Runtime<S> {
         if self.motions.is_empty() || dt <= 0.0 {
             return false;
         }
+        if self.reduce_motion {
+            let mut snapped = false;
+            for track in self.motions.values_mut() {
+                if track.x != track.tx || track.y != track.ty || track.vx != 0.0 || track.vy != 0.0
+                {
+                    track.x = track.tx;
+                    track.y = track.ty;
+                    track.vx = 0.0;
+                    track.vy = 0.0;
+                    snapped = true;
+                }
+            }
+            return snapped;
+        }
         // Closed-form step: the whole (capped by the caller) interval at once, so a
         // dropped frame costs no accuracy and no stiffness can destabilise it.
         let mut moving = false;

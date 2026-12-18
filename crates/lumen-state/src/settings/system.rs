@@ -143,6 +143,10 @@ pub struct GitFacts {
     pub(crate) hooks: Option<WorkspaceMcpTrust>,
     /// Entries of the workspace's `.worktreeinclude`; `None` when there is no such file.
     pub(crate) include_entries: Option<usize>,
+    /// Trust state of the repository's `.lumen/repo.json`.
+    pub(crate) repo_trust: Option<WorkspaceMcpTrust>,
+    /// Repository root the repository settings belong to.
+    pub(crate) repo_root: String,
 }
 
 impl GitFacts {
@@ -185,6 +189,16 @@ impl GitFacts {
 
     pub const fn include_entries(&self) -> Option<usize> {
         self.include_entries
+    }
+
+    /// Trust state of `.lumen/repo.json` in the repository.
+    pub fn repo_trust(&self) -> WorkspaceMcpTrust {
+        self.repo_trust.unwrap_or(WorkspaceMcpTrust::NoFile)
+    }
+
+    /// Main checkout of the repository whose settings are shown.
+    pub fn repo_root(&self) -> &str {
+        &self.repo_root
     }
 }
 
@@ -326,6 +340,7 @@ impl State {
     /// Read the repository facts on a worker; the trust and `.worktreeinclude` checks are two
     /// small file reads and stay inline.
     pub(crate) fn refresh_git_facts(&mut self) {
+        self.refresh_repo_settings();
         let hooks = if lumen_workspace::hooks::hooks_file(&self.cwd).is_file() {
             match lumen_workspace::hooks::pending_trust(&self.data_dir, &self.cwd) {
                 Some(pending) => WorkspaceMcpTrust::Pending {
@@ -433,32 +448,55 @@ impl State {
     }
 
     /// Send a notification through the same path a finished turn uses, so the user sees what a
-    /// real one looks like: an inbox entry and, when desktop notifications are on, a banner.
+    /// real one looks like: an inbox entry, an in-app toast and, when desktop notifications are on,
+    /// a banner. The explicit test ignores the foreground rule so it can be checked from Settings;
+    /// it still honours the master switch.
     pub fn send_test_notification(&mut self) {
         let session_id = self
             .active_session()
             .map(|session| session.id.clone())
             .unwrap_or_default();
-        self.push_inbox(
-            "Test notification",
-            "Notifications from Lumen look like this.",
-            "test",
+        let title = "Test notification";
+        let body = "Notifications from Lumen look like this.";
+        self.push_inbox(title, body, "test", &session_id);
+        self.push_toast(
+            crate::notify::ToastKind::Test,
+            title,
+            body,
             &session_id,
+            None,
         );
-        let banner = self.notifications;
-        self.play_notification_sound(cfg!(test));
-        if banner && !cfg!(test) {
-            std::thread::spawn(|| {
-                crate::os::notify_desktop(
-                    "Test notification",
-                    "Notifications from Lumen look like this.",
-                );
-            });
-        }
-        self.settings_note(if banner {
-            "Test notification sent"
+        let cwd = self.cwd.clone();
+        let decision = self.dispatch_desktop("test", &cwd, title, body, true);
+        self.settings_note(if decision.desktop {
+            "Test notification sent".to_owned()
+        } else if decision.blocked == Some(crate::DeliveryBlock::GlobalOff) {
+            "Test notification added to the inbox · desktop notifications are off".to_owned()
         } else {
-            "Test notification added to the inbox · desktop notifications are off"
+            format!(
+                "Test notification added to the inbox · {}",
+                decision
+                    .blocked
+                    .map_or("desktop notifications are off", crate::DeliveryBlock::label)
+            )
+        });
+        self.save();
+    }
+
+    /// Silence (or unsilence) notifications from any workspace path, not only the active one.
+    pub fn set_workspace_muted_path(&mut self, path: &str, muted: bool) {
+        let path = path.trim();
+        if path.is_empty() {
+            return;
+        }
+        self.muted_workspaces.retain(|entry| entry != path);
+        if muted {
+            self.muted_workspaces.push(path.to_owned());
+        }
+        self.settings_note(if muted {
+            format!("Workspace muted · {path}")
+        } else {
+            format!("Workspace unmuted · {path}")
         });
         self.save();
     }

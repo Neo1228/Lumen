@@ -146,9 +146,9 @@ fn convo(sizes: &[usize]) -> Vec<Msg> {
 
 #[test]
 fn the_window_keeps_the_newest_messages_that_fit_the_budget() {
-    // 10 messages of 400 chars = 100 tokens each; room for four.
+    // 10 messages of 400 ASCII letters = 104 tokens each; room for four.
     let messages = convo(&[400; 10]);
-    let context = build_context(&messages, 400);
+    let context = build_context(&messages, 420);
     assert_eq!(context.history.len(), 4);
     assert_eq!(context.omitted, 6);
     assert_eq!(

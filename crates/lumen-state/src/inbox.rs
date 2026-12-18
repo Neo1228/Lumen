@@ -10,7 +10,9 @@ use lumen_core::tabs::TabKind;
 use lumen_core::timeutil::now_secs;
 
 use crate::State;
-use crate::os::notify_desktop;
+use crate::notify::ToastKind;
+use crate::os::{notify_desktop, play_system_sound};
+use crate::settings::NotifySound;
 use crate::status::StatusMessage;
 use crate::types::{CenterTab, InboxEntry, PickerKind, WorkspaceMeta};
 use crate::util::shorten;
@@ -24,6 +26,10 @@ struct AttentionJob {
     event: &'static str,
     payload: String,
     notify: bool,
+    /// Run the user `LUMEN_NOTIFY_CMD` hook (independent of foreground focus).
+    notify_command: bool,
+    /// Per-event notification sound chosen in Settings (None when sounds are off).
+    sound: Option<NotifySound>,
     title: String,
     body: String,
     plugin_commands: Vec<String>,
@@ -33,8 +39,11 @@ impl AttentionJob {
     /// Run everything; returns one status line per failed step.
     pub(super) fn run(self, data_dir: &Path) -> Vec<String> {
         let mut failures = Vec::new();
-        if self.notify {
+        if self.notify && crate::notify::host_delivery_allowed() {
             notify_desktop(&self.title, &self.body);
+            if let Some(sound) = self.sound {
+                play_system_sound(sound);
+            }
         }
         // Workspace hooks run only after the user trusted that exact file (`lumen_workspace::hooks::trust`).
         for outcome in
@@ -57,7 +66,7 @@ impl AttentionJob {
                 ));
             }
         }
-        if self.notify
+        if self.notify_command
             && let Some(outcome) =
                 lumen_workspace::hooks::run_notify_command(&self.cwd, &self.payload)
             && !outcome.ok
@@ -77,7 +86,7 @@ impl State {
         self.workspace_meta.get(&key)
     }
 
-    pub(crate) fn open_inbox(&mut self) {
+    pub fn open_inbox(&mut self) {
         self.exit_edit_mode();
         self.picker = PickerKind::None;
         self.picker_query.clear();
@@ -160,9 +169,20 @@ impl State {
         let canonical = fs::canonicalize(path)
             .map(|value| value.to_string_lossy().into_owned())
             .unwrap_or_default();
-        self.muted_workspaces
-            .iter()
-            .any(|entry| entry == &text || (!canonical.is_empty() && entry == &canonical))
+        self.muted_workspaces.iter().any(|entry| {
+            if entry == &text {
+                return true;
+            }
+            if canonical.is_empty() {
+                return false;
+            }
+            if entry == &canonical {
+                return true;
+            }
+            fs::canonicalize(entry)
+                .map(|value| value.to_string_lossy().into_owned())
+                .is_ok_and(|resolved| resolved == canonical)
+        })
     }
 
     pub(super) fn push_inbox(&mut self, title: &str, body: &str, kind: &str, session_id: &str) {
@@ -197,10 +217,12 @@ impl State {
         kind: &str,
     ) {
         let active_id = self.active_session().map(|session| session.id.clone());
-        let muted = self.is_workspace_muted(cwd);
         self.push_inbox(title, body, kind, session_id);
         let viewing =
             active_id.as_deref() == Some(session_id) && self.center_tab() == CenterTab::Chat;
+        if !(viewing && kind == "turn") {
+            self.push_toast(ToastKind::from_kind(kind), title, body, session_id, None);
+        }
         if viewing
             && kind == "turn"
             && let Some(entry) = self.inbox.first_mut()
@@ -229,12 +251,29 @@ impl State {
         } else {
             "on_turn_complete"
         };
+        let decision = self.delivery_decision(kind, cwd, false);
+        let delivery_kind = match kind {
+            "turn" => "turn",
+            "agent" => "agent",
+            "approval" => "approval",
+            "error" => "error",
+            "job" => "job",
+            _ => "notification",
+        };
+        self.record_delivery(delivery_kind, decision);
+        let notify = decision.desktop;
+        let notify_command = self.notifications
+            && !self.is_workspace_muted(cwd)
+            && self.settings_ui.prefs.notifies_kind(kind);
+        let sound = self.delivery_sound_choice(kind, decision);
         // Hooks and desktop notifications can take seconds: never run them on the UI thread.
         let job = AttentionJob {
             cwd: cwd.to_path_buf(),
             event,
             payload: payload.to_string(),
-            notify: self.notifications && !muted && self.settings_ui.prefs.notifies_kind(kind),
+            notify,
+            notify_command,
+            sound,
             title: title.to_owned(),
             body: body.to_owned(),
             plugin_commands: lumen_workspace::plugins::hook_commands(&self.plugins, event),
@@ -250,6 +289,8 @@ impl State {
             event,
             payload,
             notify: false,
+            notify_command: false,
+            sound: None,
             title: String::new(),
             body: String::new(),
             plugin_commands: lumen_workspace::plugins::hook_commands(&self.plugins, event),

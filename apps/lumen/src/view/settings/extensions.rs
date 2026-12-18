@@ -70,12 +70,12 @@ fn plugin_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El> 
     out.push(settings_info_row(
         "Plugins",
         match crate::view::settings::i18n::lang() {
-            crate::state::Lang::En => format!(
+            crate::state::Language::En => format!(
                 "{} discovered · {} active",
                 state.extensions().plugins.len(),
                 enabled_plugins
             ),
-            crate::state::Lang::Ko => format!(
+            crate::state::Language::Ko => format!(
                 "{}개 발견 · {}개 사용 중",
                 state.extensions().plugins.len(),
                 enabled_plugins
@@ -150,8 +150,8 @@ fn automation_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<
             .filter(|item| item.enabled)
             .count();
         match crate::view::settings::i18n::lang() {
-            crate::state::Lang::En => format!("{saved} saved · {on} enabled"),
-            crate::state::Lang::Ko => format!("{saved}개 저장됨 · {on}개 사용 중"),
+            crate::state::Language::En => format!("{saved} saved · {on} enabled"),
+            crate::state::Language::Ko => format!("{saved}개 저장됨 · {on}개 사용 중"),
         }
     }));
     for item in state.extensions().automations.items.iter() {

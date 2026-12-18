@@ -12,6 +12,7 @@ use crate::view::settings::rows::{
 };
 use crate::view::text::fit_text;
 use crate::view::theme::{FS_LABEL, fg_text};
+use lumen_terminal::terminal::TerminalPalette;
 
 pub(super) fn agent_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let settings = state.settings();
@@ -210,6 +211,11 @@ pub(super) fn terminal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
         |s| s.step_terminal_font_size(-1.0),
         |s| s.step_terminal_font_size(1.0),
     );
+    let import_w = if cols.stacked {
+        (cols.content_w - 8.0 - 76.0).max(80.0)
+    } else {
+        (cols.content_w - 16.0 - 76.0).clamp(120.0, 300.0)
+    };
     let scrollback = state.settings_ui().prefs().terminal_scrollback();
     let scrollback_choices: Vec<(String, String, u32)> = TERMINAL_SCROLLBACK_CHOICES
         .iter()
@@ -224,6 +230,23 @@ pub(super) fn terminal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
     let scrollback_options: Vec<(&str, &str, bool, u32)> = scrollback_choices
         .iter()
         .map(|(label, key, rows)| (label.as_str(), key.as_str(), scrollback == *rows, *rows))
+        .collect();
+    let palette = state.settings_ui().prefs().terminal_palette();
+    let palette_keys: Vec<String> = TerminalPalette::ALL
+        .iter()
+        .map(|p| format!("settings.palette.{}", p.id()))
+        .collect();
+    let palette_options: Vec<(&str, &str, bool, TerminalPalette)> = TerminalPalette::ALL
+        .iter()
+        .enumerate()
+        .map(|(index, palette_choice)| {
+            (
+                palette_choice.label(),
+                palette_keys[index].as_str(),
+                palette == *palette_choice,
+                *palette_choice,
+            )
+        })
         .collect();
     vec![
         settings_group_marker("Shell"),
@@ -283,6 +306,20 @@ pub(super) fn terminal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
         anchored(
             state,
             kp,
+            "terminal-palette",
+            settings_toggle_row(
+                state,
+                small,
+                "Terminal palette",
+                "Named terminal palette for background, text and the sixteen ANSI colours.",
+                &palette_options,
+                kp,
+                State::set_terminal_palette,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
             "scrollback",
             settings_toggle_row(
                 state,
@@ -312,6 +349,32 @@ pub(super) fn terminal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
                 ),
                 kp,
                 State::set_terminal_copy_on_select,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "terminal-import",
+            settings_action_row(
+                cols,
+                "Import colour scheme",
+                "Path to an iTerm2 .itermcolors, Alacritty TOML/YAML, Ghostty, Kitty or Lumen JSON file.",
+                vec![
+                    text_field(
+                        state,
+                        kp,
+                        SettingsField::ColorSchemePath,
+                        "Colour-scheme file path",
+                        import_w,
+                    ),
+                    action_button(state, kp, "terminal.import", "Import", |s| {
+                        let path = s
+                            .settings_ui()
+                            .text(SettingsField::ColorSchemePath)
+                            .to_owned();
+                        s.import_color_scheme(&path);
+                    }),
+                ],
             ),
         ),
     ]

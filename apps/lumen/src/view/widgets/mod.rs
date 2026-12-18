@@ -116,7 +116,7 @@ pub(super) fn icon_button(
     state: &State,
     icon: AppIcon,
     key: &str,
-    label: &'static str,
+    label: &str,
     size: f32,
     color: Color,
 ) -> El {

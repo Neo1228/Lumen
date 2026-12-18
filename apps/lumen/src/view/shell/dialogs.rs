@@ -3,12 +3,14 @@
 //! scrim as the pickers, with a title, a muted description, fields and a footer of buttons.
 
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
 use crate::state::{
     CleanupPhase, CleanupRowView, CleanupView, CreateField, EvidenceTone, FieldBox, NavOverlay,
     NewWorkspaceView, QuickField, QuickManageView,
 };
 use crate::theme_tokens::fg_u8;
 use crate::view::field::{FieldLook, single_line_body};
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, text_width};
@@ -46,6 +48,7 @@ pub(in crate::view) fn nav_dialog_overlay(state: &State, width: f32, height: f32
             let view = state.quick_manage_view()?;
             Some(quick_manage_dialog(state, &view, width, height))
         }
+        NavOverlay::Board => crate::view::shell::board::board_dialog(state, width, height),
         NavOverlay::None | NavOverlay::QuickMenu | NavOverlay::Ports => None,
     }
 }
@@ -66,7 +69,7 @@ pub(in crate::view) fn dialog_frame(
     let top = ((height - panel_h) / 2.0).round().max(16.0);
     let scrim_el = scrim(
         scrim_key,
-        "Close dialog",
+        &tr("common.close_dialog"),
         width,
         height,
         SCRIM_ALPHA,
@@ -295,122 +298,487 @@ fn error_block(message: &str, width: f32) -> (El, f32) {
 
 // ---- new workspace ---------------------------------------------------------------------------
 
-const NEW_W: f32 = 512.0;
+const NEW_W: f32 = 560.0;
+const NEW_PAD: f32 = 20.0;
+const NEW_GAP: f32 = 10.0;
+const COMPACT_ROW_H: f32 = 36.0;
+const COMPACT_FIELD_H: f32 = 32.0;
+const COMPACT_LABEL_W: f32 = 112.0;
+
+fn compact_block_y(heights: &[f32], index: usize) -> f32 {
+    let content: f32 = heights.iter().take(index).sum();
+    NEW_PAD + 1.0 + content + NEW_GAP * index as f32
+}
+
+fn compact_panel(key: &str) -> El {
+    dialog_surface(key)
+        .padding(Edges::all(NEW_PAD))
+        .gap(NEW_GAP)
+}
+
+/// Stack `blocks` (element, height) into a panel with `gap` and `pad`, returning it and its total
+/// height.
+fn stack_with_gap(mut panel_el: El, blocks: Vec<(El, f32)>, gap: f32, pad: f32) -> (El, f32) {
+    let count = blocks.len();
+    let content: f32 = blocks.iter().map(|(_, h)| *h).sum();
+    for (block, _) in blocks {
+        panel_el = panel_el.child(block);
+    }
+    let total = 2.0 * pad + content + gap * count.saturating_sub(1) as f32 + 2.0;
+    (panel_el, total)
+}
+
+/// A 36px row with a 112px label on the left and a 32px field on the right.
+fn compact_field_row(
+    label: &str,
+    key: &str,
+    body: El,
+    focused: bool,
+    press: impl Fn(&mut State) + 'static,
+) -> (El, f32) {
+    let border = if focused { t().ring } else { t().input };
+    let field = row()
+        .button(key, label.to_owned())
+        .size(Size::Grow(1.0), Size::Fixed(COMPACT_FIELD_H))
+        .radius(RADIUS_MD)
+        .fill(t().background)
+        .border(over(border, t().background), 1.0)
+        .padding(Edges::xy(10.0, 0.0))
+        .align(Align::Center)
+        .gap(1.0)
+        .on_press(press)
+        .child(body);
+    (
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(COMPACT_ROW_H))
+            .gap(8.0)
+            .align(Align::Center)
+            .child(
+                row()
+                    .size(Size::Fixed(COMPACT_LABEL_W), Size::Fixed(16.0))
+                    .align(Align::Center)
+                    .child(fixed_label_medium(label, FS_SMALL, fg_body(), 16.0)),
+            )
+            .child(field),
+        COMPACT_ROW_H,
+    )
+}
+
+/// Report the text origin of a compact dialog field at `block_y` inside the panel.
+fn report_compact_field(state: &State, key: &str, left: f32, top: f32, block_y: f32, width: f32) {
+    state.report_field_box(
+        key,
+        FieldBox {
+            x: left + NEW_PAD + COMPACT_LABEL_W + 8.0 + 1.0 + 10.0,
+            y: top + block_y + (COMPACT_ROW_H - 18.0) / 2.0,
+            w: width,
+            h: 18.0,
+            font: FS_BODY,
+        },
+    );
+}
+
+fn small_inline_button(
+    state: &State,
+    key: &str,
+    label: &str,
+    enabled: bool,
+    checked: bool,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    let hovered = is_hovered(state, key) && enabled;
+    let width = text_width(label, FS_TINY, false) + 20.0;
+    let mut button = row()
+        .button(key, label.to_owned())
+        .checked(checked)
+        .size(Size::Fixed(width), Size::Fixed(COMPACT_FIELD_H))
+        .radius(RADIUS_SM)
+        .fill(if checked {
+            over(
+                Color::rgba(t().primary.r, t().primary.g, t().primary.b, 34),
+                t().background,
+            )
+        } else if hovered {
+            fg_u8(ALPHA_HOVER)
+        } else {
+            Color::TRANSPARENT
+        })
+        .border(
+            over(
+                if checked { t().primary } else { t().input },
+                t().background,
+            ),
+            1.0,
+        )
+        .center()
+        .child(fixed_label(
+            label,
+            FS_TINY,
+            if !enabled {
+                dim()
+            } else if checked {
+                fg_text()
+            } else {
+                muted()
+            },
+            14.0,
+        ));
+    if enabled {
+        button = button.on_press(press);
+    } else {
+        button = button
+            .focusable(false)
+            .access(lumen_framework::AccessInfo::default().with_disabled(true));
+    }
+    button
+}
 
 fn new_workspace_dialog(state: &State, view: &NewWorkspaceView, width: f32, height: f32) -> El {
     let panel_w = NEW_W.min(width - 32.0);
-    let inner = panel_w - 2.0 * DIALOG_PAD - 2.0;
-    let mut blocks: Vec<(El, f32)> = Vec::new();
-    blocks.push(title_block(
-        "New workspace",
-        "Create a git worktree with its own branch.",
-        inner,
-    ));
-    blocks.push(repo_field(view, inner));
-    let name_focus = view.focus == CreateField::Name;
-    blocks.push(labelled_field(
-        "Name",
-        "newws.name",
-        field_text(
-            state,
-            "newws.name",
-            "feature-name",
-            name_focus,
-            inner - 26.0,
-        ),
-        name_focus,
-        FIELD_H,
-        |s: &mut State| s.new_workspace_focus(CreateField::Name),
-    ));
-    let base_focus = view.focus == CreateField::Base;
-    blocks.push(labelled_field(
-        &base_label(view),
-        "newws.base",
-        field_text(state, "newws.base", "main", base_focus, inner - 26.0),
-        base_focus,
-        FIELD_H,
-        |s: &mut State| s.new_workspace_focus(CreateField::Base),
-    ));
-    let prompt_focus = view.focus == CreateField::Prompt;
-    blocks.push(labelled_field(
-        "Prompt (optional)",
-        "newws.prompt",
-        field_text(
-            state,
-            "newws.prompt",
-            "What should the agent work on?",
-            prompt_focus,
-            inner - 26.0,
-        ),
-        prompt_focus,
-        FIELD_H,
-        |s: &mut State| s.new_workspace_focus(CreateField::Prompt),
-    ));
-    blocks.push(setup_row(state, view, inner));
-    blocks.push(preview_line(view, inner));
-    if let Some(message) = view.error.as_deref() {
-        blocks.push(error_block(message, inner));
-    }
-    let can_create = view.problem.is_none() && !view.creating;
-    let create_label = if view.creating {
-        "Creating…"
-    } else {
-        "Create workspace"
-    };
-    let mut buttons = Vec::new();
+    let inner = panel_w - 2.0 * NEW_PAD - 2.0;
     if view.creating {
-        buttons.push(
+        return new_workspace_creating(state, view, panel_w, inner, width, height);
+    }
+    let body_w = (inner - COMPACT_LABEL_W - 8.0 - 22.0).max(80.0);
+    let base_w = (body_w - 88.0).max(60.0);
+    let link_w = (body_w - 78.0).max(60.0);
+    let mut blocks: Vec<(El, f32)> = Vec::new();
+    let mut heights: Vec<f32> = Vec::new();
+    let push = |blocks: &mut Vec<(El, f32)>, heights: &mut Vec<f32>, el: El, h: f32| {
+        blocks.push((el, h));
+        heights.push(h);
+    };
+    push(
+        &mut blocks,
+        &mut heights,
+        title_block(&tr("newws.title"), &tr("newws.description"), inner).0,
+        TITLE_BLOCK_H_PX,
+    );
+    // Repository
+    push(
+        &mut blocks,
+        &mut heights,
+        repo_field(view, inner),
+        COMPACT_ROW_H,
+    );
+    // Link issue or PR
+    let link_focus = view.focus == CreateField::Link;
+    let fetch_label = if view.linking {
+        "…".to_owned()
+    } else {
+        tr("newws.fetch")
+    };
+    let link_field = field_text(
+        state,
+        "newws.link",
+        &tr("newws.link_placeholder"),
+        link_focus,
+        link_w,
+    );
+    let link_body = row()
+        .size(Size::Grow(1.0), Size::Fixed(18.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(link_field)
+        .child(small_inline_button(
+            state,
+            "newws.link.fetch",
+            &fetch_label,
+            !view.linking && !view.link.is_empty(),
+            view.link_status.is_some(),
+            |s: &mut State| s.new_workspace_lookup_link(),
+        ));
+    push(
+        &mut blocks,
+        &mut heights,
+        compact_field_row(
+            &tr("newws.link_label"),
+            "newws.link",
+            link_body,
+            link_focus,
+            |s: &mut State| s.new_workspace_focus(CreateField::Link),
+        )
+        .0,
+        COMPACT_ROW_H,
+    );
+    let link_idx = heights.len() - 1;
+    let mut link_note = view.link_status.clone().or_else(|| view.link_error.clone());
+    if view.linking {
+        link_note = Some(tr("newws.looking_up"));
+    }
+    if let Some(note) = link_note {
+        let failed = view.link_error.is_some();
+        let text = fit_text(&note, FS_CAPTION, inner - 120.0, false);
+        push(
+            &mut blocks,
+            &mut heights,
             row()
-                .size(Size::Fixed(inner - 220.0), Size::Fixed(BUTTON_H))
-                .align(Align::Center)
+                .size(Size::Grow(1.0), Size::Fixed(16.0))
+                .padding(edges(COMPACT_LABEL_W + 8.0, 0.0, 0.0, 0.0))
                 .child(fixed_label(
-                    &fit_text(&view.progress, FS_SMALL, inner - 230.0, false),
-                    FS_SMALL,
-                    muted(),
+                    &text,
+                    FS_CAPTION,
+                    if failed { red() } else { green() },
                     16.0,
                 )),
+            16.0,
         );
     }
-    buttons.push(dialog_button(
-        state,
-        "newws.cancel",
-        "Cancel",
-        ButtonKind::Ghost,
-        !view.creating,
-        |s: &mut State| s.close_nav_overlay(),
-    ));
-    buttons.push(dialog_button(
-        state,
-        "newws.create",
-        create_label,
-        ButtonKind::Primary,
-        can_create,
-        |s: &mut State| s.submit_new_workspace(),
-    ));
-    blocks.push(footer(buttons));
-    let (body, panel_h) = stack(panel("newws.panel"), blocks);
+    // Name
+    let name_focus = view.focus == CreateField::Name;
+    push(
+        &mut blocks,
+        &mut heights,
+        compact_field_row(
+            &tr("newws.name"),
+            "newws.name",
+            field_text(
+                state,
+                "newws.name",
+                &tr("newws.name_placeholder"),
+                name_focus,
+                body_w,
+            ),
+            name_focus,
+            |s: &mut State| s.new_workspace_focus(CreateField::Name),
+        )
+        .0,
+        COMPACT_ROW_H,
+    );
+    let name_idx = heights.len() - 1;
+    // Base branch with a fetch toggle
+    let base_focus = view.focus == CreateField::Base;
+    let base_label = if view.branch_count > 1 {
+        tr_args(
+            "newws.base_choose_short",
+            &[("count", Arg::Usize(view.branch_count))],
+        )
+    } else {
+        tr("newws.base")
+    };
+    let base_body = row()
+        .size(Size::Grow(1.0), Size::Fixed(18.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .child(field_text(state, "newws.base", "main", base_focus, base_w))
+        .child(small_inline_button(
+            state,
+            "newws.fetch",
+            &tr("newws.fetch"),
+            true,
+            view.fetch_base,
+            |s: &mut State| s.new_workspace_toggle_fetch(),
+        ));
+    push(
+        &mut blocks,
+        &mut heights,
+        compact_field_row(
+            &base_label,
+            "newws.base",
+            base_body,
+            base_focus,
+            |s: &mut State| s.new_workspace_focus(CreateField::Base),
+        )
+        .0,
+        COMPACT_ROW_H,
+    );
+    let base_idx = heights.len() - 1;
+    // Prompt
+    let prompt_focus = view.focus == CreateField::Prompt;
+    push(
+        &mut blocks,
+        &mut heights,
+        compact_field_row(
+            &tr("newws.prompt_short"),
+            "newws.prompt",
+            field_text(
+                state,
+                "newws.prompt",
+                &tr("newws.prompt_placeholder"),
+                prompt_focus,
+                body_w,
+            ),
+            prompt_focus,
+            |s: &mut State| s.new_workspace_focus(CreateField::Prompt),
+        )
+        .0,
+        COMPACT_ROW_H,
+    );
+    let prompt_idx = heights.len() - 1;
+    // Prompt queue
+    let queue_focus = view.focus == CreateField::Queue;
+    let queue_body = row()
+        .size(Size::Grow(1.0), Size::Fixed(18.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(field_text(
+            state,
+            "newws.queue",
+            &tr("newws.queue_placeholder"),
+            queue_focus,
+            body_w,
+        ));
+    push(
+        &mut blocks,
+        &mut heights,
+        compact_field_row(
+            &tr("newws.queue_label"),
+            "newws.queue",
+            queue_body,
+            queue_focus,
+            |s: &mut State| s.new_workspace_focus(CreateField::Queue),
+        )
+        .0,
+        COMPACT_ROW_H,
+    );
+    let queue_idx = heights.len() - 1;
+    let queue_text = if view.queued.is_empty() {
+        tr("newws.queue_empty")
+    } else {
+        let listed: Vec<String> = view
+            .queued
+            .iter()
+            .enumerate()
+            .map(|(i, prompt)| format!("{}. {}", i + 1, prompt.replace('\n', " ")))
+            .collect();
+        tr_args(
+            "newws.queue_summary",
+            &[
+                ("n", Arg::Usize(view.queued.len())),
+                ("list", Arg::Str(&listed.join("  "))),
+            ],
+        )
+    };
+    let queue_text = fit_text(
+        &queue_text,
+        FS_CAPTION,
+        inner - COMPACT_LABEL_W - 8.0,
+        false,
+    );
+    push(
+        &mut blocks,
+        &mut heights,
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(16.0))
+            .padding(edges(COMPACT_LABEL_W + 8.0, 0.0, 0.0, 0.0))
+            .child(fixed_label(&queue_text, FS_CAPTION, muted(), 16.0)),
+        16.0,
+    );
+    // Sparse checkout preset
+    let sparse_focus = view.focus == CreateField::Sparse;
+    let preset_detail = if view.preset_count > 0 {
+        tr_args(
+            "newws.sparse_choose",
+            &[("name", Arg::Str(&view.preset_label))],
+        )
+    } else {
+        tr_args("newws.sparse", &[("name", Arg::Str(&view.preset_label))])
+    };
+    let preset_detail = fit_text(&preset_detail, FS_CAPTION, inner - 24.0, false);
+    push(
+        &mut blocks,
+        &mut heights,
+        row()
+            .button("newws.sparse", tr("newws.sparse_preset"))
+            .size(Size::Grow(1.0), Size::Fixed(30.0))
+            .radius(RADIUS_SM)
+            .border(
+                if sparse_focus {
+                    over(t().ring, t().panel_surface)
+                } else {
+                    Color::TRANSPARENT
+                },
+                1.0,
+            )
+            .padding(Edges::xy(4.0, 0.0))
+            .align(Align::Center)
+            .on_press(|s: &mut State| {
+                s.new_workspace_focus(CreateField::Sparse);
+                s.new_workspace_cycle_sparse(1);
+            })
+            .child(fixed_label(&preset_detail, FS_CAPTION, muted(), 16.0)),
+        30.0,
+    );
+    // Setup switch
+    push(
+        &mut blocks,
+        &mut heights,
+        setup_row(state, view, inner),
+        COMPACT_ROW_H,
+    );
+    // Preview line
+    push(&mut blocks, &mut heights, preview_line(view, inner), 16.0);
+    if let Some(message) = view.error.as_deref() {
+        let (block, h) = error_block(message, inner);
+        push(&mut blocks, &mut heights, block, h);
+    }
+    let can_create = view.problem.is_none();
+    let buttons = vec![
+        dialog_button(
+            state,
+            "newws.cancel",
+            &tr("common.cancel"),
+            ButtonKind::Ghost,
+            true,
+            |s: &mut State| s.close_nav_overlay(),
+        ),
+        dialog_button(
+            state,
+            "newws.create",
+            &tr("newws.create"),
+            ButtonKind::Primary,
+            can_create,
+            |s: &mut State| s.submit_new_workspace(),
+        ),
+    ];
+    let (line, h) = footer(buttons);
+    push(&mut blocks, &mut heights, line, h);
+    let (body, panel_h) = stack_with_gap(compact_panel("newws.panel"), blocks, NEW_GAP, NEW_PAD);
     let left = ((width - panel_w) / 2.0).round().max(8.0);
     let top = ((height - panel_h) / 2.0).round().max(16.0);
-    let mut heights = vec![
-        44.0,
-        LABEL_H + 6.0 + FIELD_H,
-        LABEL_H + 6.0 + FIELD_H,
-        LABEL_H + 6.0 + FIELD_H,
-        LABEL_H + 6.0 + FIELD_H,
-        36.0,
-        16.0,
-    ];
-    if view.error.is_some() {
-        heights.push(32.0);
-    }
-    heights.push(BUTTON_H);
-    let w = inner - 26.0;
-    report_dialog_field(state, "newws.name", left, top, block_y(&heights, 2), w);
-    report_dialog_field(state, "newws.base", left, top, block_y(&heights, 3), w);
-    report_dialog_field(state, "newws.prompt", left, top, block_y(&heights, 4), w);
+    report_compact_field(
+        state,
+        "newws.link",
+        left,
+        top,
+        compact_block_y(&heights, link_idx),
+        link_w,
+    );
+    report_compact_field(
+        state,
+        "newws.name",
+        left,
+        top,
+        compact_block_y(&heights, name_idx),
+        body_w,
+    );
+    report_compact_field(
+        state,
+        "newws.base",
+        left,
+        top,
+        compact_block_y(&heights, base_idx),
+        base_w,
+    );
+    report_compact_field(
+        state,
+        "newws.prompt",
+        left,
+        top,
+        compact_block_y(&heights, prompt_idx),
+        body_w,
+    );
+    report_compact_field(
+        state,
+        "newws.queue",
+        left,
+        top,
+        compact_block_y(&heights, queue_idx),
+        body_w,
+    );
     dialog_frame(
         "newws.scrim",
-        "New workspace",
+        &tr("newws.title"),
         body,
         panel_w,
         panel_h,
@@ -419,15 +787,91 @@ fn new_workspace_dialog(state: &State, view: &NewWorkspaceView, width: f32, heig
     )
 }
 
-fn base_label(view: &NewWorkspaceView) -> String {
-    if view.branch_count > 0 {
-        format!("Base branch · ↑↓ to choose from {}", view.branch_count)
-    } else {
-        "Base branch".to_owned()
+fn new_workspace_creating(
+    state: &State,
+    view: &NewWorkspaceView,
+    panel_w: f32,
+    inner: f32,
+    width: f32,
+    height: f32,
+) -> El {
+    let mut blocks: Vec<(El, f32)> = Vec::new();
+    let target = format!("{} · {}", view.repo_name, view.name.text());
+    blocks.push((
+        title_block(&tr("newws.creating_title"), &target, inner).0,
+        TITLE_BLOCK_H_PX,
+    ));
+    let progress = fit_text(&view.progress, FS_BODY, inner - 24.0, false);
+    blocks.push((
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(28.0))
+            .align(Align::Center)
+            .gap(8.0)
+            .child(El::icon(nav_icons::LOADER, 14.0, cyan()))
+            .child(fixed_label(&progress, FS_BODY, fg_body(), 18.0)),
+        28.0,
+    ));
+    let log_h = 18.0 * view.log.len().max(1) as f32 + 16.0;
+    let mut output = col()
+        .key("newws.output")
+        .role("log")
+        .label(tr("newws.setup_output"))
+        .size(Size::Grow(1.0), Size::Fixed(log_h))
+        .gap(0.0)
+        .radius(RADIUS_MD)
+        .fill(t().background)
+        .border(over(t().input, t().panel_surface), 1.0)
+        .padding(Edges::all(8.0));
+    if view.log.is_empty() {
+        output = output.child(fixed_label(
+            &tr("newws.waiting_output"),
+            FS_CAPTION,
+            dim(),
+            18.0,
+        ));
     }
+    for line in &view.log {
+        let shown = fit_text(line, FS_CAPTION, inner - 18.0, false);
+        output = output.child(fixed_label(&shown, FS_CAPTION, muted(), 18.0));
+    }
+    blocks.push((output, log_h));
+    let cancel_label = if view.cancelling {
+        tr("newws.cancelling")
+    } else {
+        tr("newws.cancel_setup")
+    };
+    let (line, h) = footer(vec![
+        dialog_button(
+            state,
+            "newws.cancel",
+            &cancel_label,
+            ButtonKind::Ghost,
+            !view.cancelling,
+            |s: &mut State| s.cancel_new_workspace_setup(),
+        ),
+        dialog_button(
+            state,
+            "newws.create",
+            &tr("newws.creating"),
+            ButtonKind::Primary,
+            false,
+            |_s: &mut State| {},
+        ),
+    ]);
+    blocks.push((line, h));
+    let (body, panel_h) = stack_with_gap(compact_panel("newws.panel"), blocks, NEW_GAP, NEW_PAD);
+    dialog_frame(
+        "newws.scrim",
+        &tr("newws.creating_title"),
+        body,
+        panel_w,
+        panel_h,
+        width,
+        height,
+    )
 }
 
-fn repo_field(view: &NewWorkspaceView, inner: f32) -> (El, f32) {
+fn repo_field(view: &NewWorkspaceView, inner: f32) -> El {
     let focused = view.focus == CreateField::Repo;
     let name = view.repo_name.clone();
     let path = fit_text(&view.repo_path, FS_CAPTION, (inner * 0.5).max(80.0), false);
@@ -441,89 +885,118 @@ fn repo_field(view: &NewWorkspaceView, inner: f32) -> (El, f32) {
         .child(spacer());
     if view.repo_count > 1 {
         body = body.child(fixed_label(
-            &format!("‹ › {} repositories", view.repo_count),
+            &tr_args(
+                "newws.repositories",
+                &[("count", Arg::Usize(view.repo_count))],
+            ),
             FS_TINY,
             muted(),
             14.0,
         ));
     }
-    labelled_field(
-        "Repository",
+    compact_field_row(
+        &tr("newws.repository"),
         "newws.repo",
         body,
         focused,
-        FIELD_H,
         |s: &mut State| {
             s.new_workspace_focus(CreateField::Repo);
             s.new_workspace_cycle_repo(1);
         },
     )
+    .0
 }
 
-fn setup_row(state: &State, view: &NewWorkspaceView, inner: f32) -> (El, f32) {
-    let detail = match (view.include_entries, view.hook_commands) {
-        (0, 0) => "Nothing to set up: no .worktreeinclude entries or trusted hooks".to_owned(),
-        (files, hooks) => {
-            let mut parts = Vec::new();
-            if files > 0 {
-                parts.push(format!("copy {files} listed from .worktreeinclude"));
-            }
-            if hooks > 0 {
-                let noun = if hooks == 1 { "hook" } else { "hooks" };
-                parts.push(format!("run {hooks} {noun} on {}", "on_worktree_created"));
-            }
-            parts.join(" · ")
-        }
+fn setup_row(state: &State, view: &NewWorkspaceView, inner: f32) -> El {
+    let mut parts = Vec::new();
+    if view.include_entries > 0 {
+        parts.push(tr_args(
+            "newws.setup_include",
+            &[("n", Arg::Usize(view.include_entries))],
+        ));
+    }
+    if view.include_globs > 0 {
+        parts.push(tr_args(
+            "newws.setup_globs",
+            &[("n", Arg::Usize(view.include_globs))],
+        ));
+    }
+    if view.hook_commands > 0 {
+        parts.push(tr_args(
+            "newws.setup_hooks",
+            &[("hooks", Arg::Usize(view.hook_commands))],
+        ));
+    }
+    if view.setup_script {
+        parts.push(if view.script_trusted {
+            tr("newws.setup_script_trusted")
+        } else {
+            tr("newws.setup_script_untrusted")
+        });
+    }
+    let detail = if parts.is_empty() {
+        tr("newws.setup_none_all")
+    } else {
+        parts.join(" · ")
     };
     let detail = fit_text(&detail, FS_CAPTION, inner - 32.0 - 12.0, false);
-    let enabled = view.include_entries + view.hook_commands > 0;
+    let enabled = view.include_entries
+        + view.include_globs
+        + view.hook_commands
+        + usize::from(view.setup_script && view.script_trusted)
+        > 0;
     let focused = view.focus == CreateField::Setup;
-    (
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(36.0))
-            .gap(12.0)
-            .align(Align::Center)
-            .radius(RADIUS_SM)
-            .border(
-                if focused {
-                    over(t().ring, t().panel_surface)
-                } else {
-                    Color::TRANSPARENT
-                },
-                1.0,
-            )
-            .padding(Edges::xy(4.0, 0.0))
-            .child(switch_control(
-                state,
-                "newws.setup",
-                "Run setup",
-                view.run_setup && enabled,
-                |s: &mut State, _on| s.new_workspace_toggle_setup(),
-            ))
-            .child(
-                col()
-                    .size(Size::Grow(1.0), Size::Fixed(32.0))
-                    .gap(1.0)
-                    .child(fixed_label_medium("Run setup", FS_SMALL, fg_body(), 16.0))
-                    .child(fixed_label(&detail, FS_CAPTION, muted(), 15.0)),
-            ),
-        36.0,
-    )
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(COMPACT_ROW_H))
+        .gap(12.0)
+        .align(Align::Center)
+        .radius(RADIUS_SM)
+        .border(
+            if focused {
+                over(t().ring, t().panel_surface)
+            } else {
+                Color::TRANSPARENT
+            },
+            1.0,
+        )
+        .padding(Edges::xy(4.0, 0.0))
+        .child(switch_control(
+            state,
+            "newws.setup",
+            &tr("newws.run_setup"),
+            view.run_setup && enabled,
+            |s: &mut State, _on| s.new_workspace_toggle_setup(),
+        ))
+        .child(
+            col()
+                .size(Size::Grow(1.0), Size::Fixed(32.0))
+                .gap(0.0)
+                .child(fixed_label_medium(
+                    &tr("newws.run_setup"),
+                    FS_SMALL,
+                    fg_body(),
+                    16.0,
+                ))
+                .child(fixed_label(&detail, FS_CAPTION, muted(), 14.0)),
+        )
 }
 
-fn preview_line(view: &NewWorkspaceView, inner: f32) -> (El, f32) {
+fn preview_line(view: &NewWorkspaceView, inner: f32) -> El {
     let text = if view.destination.is_empty() {
-        "Enter a name to see where the worktree goes".to_owned()
+        tr("newws.preview_prompt")
     } else {
-        format!("Branch {} · {}", view.branch, view.destination)
+        tr_args(
+            "newws.preview_branch",
+            &[
+                ("branch", Arg::Str(&view.branch)),
+                ("destination", Arg::Str(&view.destination)),
+            ],
+        )
     };
     let text = fit_text(&text, FS_CAPTION, inner, false);
-    (
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(16.0))
-            .child(fixed_label(&text, FS_CAPTION, muted(), 16.0)),
-        16.0,
-    )
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(16.0))
+        .child(fixed_label(&text, FS_CAPTION, muted(), 16.0))
 }
 
 // ---- cleanup ---------------------------------------------------------------------------------
@@ -648,8 +1121,8 @@ fn cleanup_dialog(state: &State, view: &CleanupView, width: f32, height: f32) ->
         CleanupPhase::Confirm => cleanup_confirm(state, view, inner, &mut blocks),
         CleanupPhase::Removing => {
             blocks.push(title_block(
-                "Removing workspaces",
-                "Git is removing the selected worktrees.",
+                &tr("cleanup.removing_title"),
+                &tr("cleanup.removing_desc"),
                 inner,
             ));
             blocks.push((
@@ -672,7 +1145,7 @@ fn cleanup_dialog(state: &State, view: &CleanupView, width: f32, height: f32) ->
     let (body, panel_h) = stack(panel("cleanup.panel"), blocks);
     dialog_frame(
         "cleanup.scrim",
-        "Clean up workspaces",
+        &tr("cleanup.title"),
         body,
         panel_w,
         panel_h,
@@ -683,15 +1156,15 @@ fn cleanup_dialog(state: &State, view: &CleanupView, width: f32, height: f32) ->
 
 fn cleanup_pick(state: &State, view: &CleanupView, inner: f32, blocks: &mut Vec<(El, f32)>) {
     let description = if view.scanning {
-        "Scanning worktrees…".to_owned()
+        tr("cleanup.scanning")
     } else {
-        "Remove worktrees you no longer need. Each row shows what git knows about it.".to_owned()
+        tr("cleanup.description")
     };
-    blocks.push(title_block("Clean up workspaces", &description, inner));
+    blocks.push(title_block(&tr("cleanup.title"), &description, inner));
     let mut list = col()
         .key("cleanup.list")
         .role("list")
-        .label("Removable workspaces")
+        .label(tr("cleanup.removable_list"))
         .size(
             Size::Grow(1.0),
             Size::Fixed(CLEANUP_ROW_H * view.rows.len().max(1) as f32),
@@ -704,10 +1177,10 @@ fn cleanup_pick(state: &State, view: &CleanupView, inner: f32, blocks: &mut Vec<
                 .align(Align::Center)
                 .padding(Edges::xy(8.0, 0.0))
                 .child(fixed_label(
-                    if view.scanning {
-                        "Looking for removable workspaces…"
+                    &if view.scanning {
+                        tr("cleanup.looking")
                     } else {
-                        "No other workspaces to clean up"
+                        tr("cleanup.none")
                     },
                     FS_BODY,
                     muted(),
@@ -727,17 +1200,20 @@ fn cleanup_pick(state: &State, view: &CleanupView, inner: f32, blocks: &mut Vec<
     let list_h = CLEANUP_ROW_H * view.rows.len().max(1) as f32;
     blocks.push((list, list_h));
     let summary = if view.selected == 0 {
-        format!(
-            "{} safe to remove · Space to select, A selects them",
-            view.safe
-        )
+        tr_args("cleanup.safe_summary", &[("safe", Arg::Usize(view.safe))])
     } else {
-        format!("{} selected · {} safe to remove", view.selected, view.safe)
+        tr_args(
+            "cleanup.selected_summary",
+            &[
+                ("selected", Arg::Usize(view.selected)),
+                ("safe", Arg::Usize(view.safe)),
+            ],
+        )
     };
     let remove_label = if view.selected == 0 {
-        "Remove".to_owned()
+        tr("cleanup.remove")
     } else {
-        format!("Remove {}", view.selected)
+        tr_args("cleanup.remove_n", &[("n", Arg::Usize(view.selected))])
     };
     let mut buttons = vec![
         row()
@@ -753,7 +1229,7 @@ fn cleanup_pick(state: &State, view: &CleanupView, inner: f32, blocks: &mut Vec<
     buttons.push(dialog_button(
         state,
         "cleanup.safe",
-        "Select safe",
+        &tr("cleanup.select_safe"),
         ButtonKind::Ghost,
         view.safe > 0,
         |s: &mut State| s.cleanup_select_safe(),
@@ -761,7 +1237,7 @@ fn cleanup_pick(state: &State, view: &CleanupView, inner: f32, blocks: &mut Vec<
     buttons.push(dialog_button(
         state,
         "cleanup.close",
-        "Close",
+        &tr("cleanup.close"),
         ButtonKind::Ghost,
         true,
         |s: &mut State| s.close_nav_overlay(),
@@ -785,21 +1261,20 @@ fn cleanup_pick(state: &State, view: &CleanupView, inner: f32, blocks: &mut Vec<
 }
 
 fn cleanup_confirm(state: &State, view: &CleanupView, inner: f32, blocks: &mut Vec<(El, f32)>) {
-    let noun = if view.selected == 1 {
-        "workspace"
-    } else {
-        "workspaces"
-    };
+    let confirm_title = tr_args(
+        "cleanup.remove_confirm_title",
+        &[("n", Arg::Usize(view.selected))],
+    );
     blocks.push(title_block(
-        &format!("Remove {} {noun}?", view.selected),
-        "The folders are deleted from disk. This cannot be undone.",
+        &confirm_title,
+        &tr("cleanup.remove_confirm_desc"),
         inner,
     ));
     let rows_h = CLEANUP_ROW_H * view.rows.len().max(1) as f32;
     let mut list = col()
         .key("cleanup.confirm")
         .role("list")
-        .label("Workspaces to remove")
+        .label(tr("cleanup.workspaces_to_remove"))
         .size(Size::Grow(1.0), Size::Fixed(rows_h))
         .gap(0.0);
     for (index, row_view) in view.rows.iter().enumerate() {
@@ -811,7 +1286,10 @@ fn cleanup_confirm(state: &State, view: &CleanupView, inner: f32, blocks: &mut V
             row()
                 .size(Size::Grow(1.0), Size::Fixed(16.0))
                 .child(fixed_label(
-                    &format!("and {} more", view.selected - view.rows.len()),
+                    &tr_args(
+                        "cleanup.and_more",
+                        &[("n", Arg::Usize(view.selected - view.rows.len()))],
+                    ),
                     FS_CAPTION,
                     muted(),
                     16.0,
@@ -821,11 +1299,7 @@ fn cleanup_confirm(state: &State, view: &CleanupView, inner: f32, blocks: &mut V
     }
     if view.discarding > 0 {
         blocks.push(error_block(
-            &format!(
-                "{} {} uncommitted changes that will be lost",
-                view.discarding,
-                if view.discarding == 1 { "has" } else { "have" }
-            ),
+            &tr_args("cleanup.discarding", &[("n", Arg::Usize(view.discarding))]),
             inner,
         ));
     }
@@ -833,7 +1307,7 @@ fn cleanup_confirm(state: &State, view: &CleanupView, inner: f32, blocks: &mut V
         dialog_button(
             state,
             "cleanup.back",
-            "Back",
+            &tr("cleanup.back"),
             ButtonKind::Ghost,
             true,
             |s: &mut State| s.cleanup_back(),
@@ -841,7 +1315,7 @@ fn cleanup_confirm(state: &State, view: &CleanupView, inner: f32, blocks: &mut V
         dialog_button(
             state,
             "cleanup.confirm.remove",
-            &format!("Remove {}", view.selected),
+            &remove_count_label(view.selected),
             ButtonKind::Destructive,
             true,
             |s: &mut State| s.cleanup_confirm(),
@@ -849,10 +1323,14 @@ fn cleanup_confirm(state: &State, view: &CleanupView, inner: f32, blocks: &mut V
     ]));
 }
 
+fn remove_count_label(count: usize) -> String {
+    tr_args("cleanup.remove_n", &[("n", Arg::Usize(count))])
+}
+
 fn cleanup_done(state: &State, view: &CleanupView, inner: f32, blocks: &mut Vec<(El, f32)>) {
     blocks.push(title_block(
-        "Cleanup finished",
-        "Here is what happened.",
+        &tr("cleanup.done_title"),
+        &tr("cleanup.done_desc"),
         inner,
     ));
     let shown: Vec<&String> = view.results.iter().take(8).collect();
@@ -871,7 +1349,7 @@ fn cleanup_done(state: &State, view: &CleanupView, inner: f32, blocks: &mut Vec<
     blocks.push(footer(vec![dialog_button(
         state,
         "cleanup.done",
-        "Close",
+        &tr("cleanup.close"),
         ButtonKind::Primary,
         true,
         |s: &mut State| s.close_nav_overlay(),
@@ -888,8 +1366,8 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
     let inner = panel_w - 2.0 * DIALOG_PAD - 2.0;
     let mut blocks: Vec<(El, f32)> = Vec::new();
     blocks.push(title_block(
-        "Quick commands",
-        "Saved commands you can type into the terminal in one click.",
+        &tr("quick.title"),
+        &tr("quick.description"),
         inner,
     ));
     let first = view.cursor.saturating_sub(QUICK_VISIBLE - 1);
@@ -904,7 +1382,7 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
     let mut list = col()
         .key("quick.list")
         .role("list")
-        .label("Saved commands")
+        .label(tr("quick.saved_list"))
         .size(Size::Grow(1.0), Size::Fixed(list_h))
         .gap(0.0);
     if shown.is_empty() {
@@ -913,7 +1391,7 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
                 .size(Size::Grow(1.0), Size::Fixed(QUICK_ROW_H))
                 .align(Align::Center)
                 .padding(Edges::xy(8.0, 0.0))
-                .child(fixed_label("No quick commands yet", FS_BODY, muted(), 18.0)),
+                .child(fixed_label(&tr("quick.empty"), FS_BODY, muted(), 18.0)),
         );
     }
     for &(index, saved) in &shown {
@@ -921,22 +1399,30 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
     }
     blocks.push((list, list_h));
     let label_focus = view.focus == QuickField::Label;
+    let label_label = tr("quick.label");
     blocks.push(labelled_field(
-        "Label",
+        &label_label,
         "quick.label",
-        field_text(state, "quick.label", "Run tests", label_focus, inner - 26.0),
+        field_text(
+            state,
+            "quick.label",
+            &tr("quick.label_placeholder"),
+            label_focus,
+            inner - 26.0,
+        ),
         label_focus,
         FIELD_H,
         |s: &mut State| s.quick_manage_focus(QuickField::Label),
     ));
     let command_focus = view.focus == QuickField::Command;
+    let command_label = tr("quick.command");
     blocks.push(labelled_field(
-        "Command",
+        &command_label,
         "quick.command",
         field_text(
             state,
             "quick.command",
-            "cargo test",
+            &tr("quick.command_placeholder"),
             command_focus,
             inner - 26.0,
         ),
@@ -962,12 +1448,12 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
             .child(switch_control(
                 state,
                 "quick.enter",
-                "Press Enter after typing",
+                &tr("quick.enter"),
                 view.enter,
                 |s: &mut State, _on| s.quick_manage_toggle_enter(),
             ))
             .child(fixed_label_medium(
-                "Press Enter after typing",
+                &tr("quick.enter"),
                 FS_SMALL,
                 fg_body(),
                 16.0,
@@ -981,7 +1467,7 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
         dialog_button(
             state,
             "quick.close",
-            "Close",
+            &tr("cleanup.close"),
             ButtonKind::Ghost,
             true,
             |s: &mut State| s.close_nav_overlay(),
@@ -989,7 +1475,7 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
         dialog_button(
             state,
             "quick.add",
-            "Add command",
+            &tr("quick.add"),
             ButtonKind::Primary,
             true,
             |s: &mut State| s.add_quick_command(),
@@ -1015,7 +1501,7 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
     report_dialog_field(state, "quick.command", left, top, block_y(&heights, 3), w);
     dialog_frame(
         "quick.scrim",
-        "Quick commands",
+        &tr("quick.title"),
         body,
         panel_w,
         panel_h,
@@ -1066,7 +1552,7 @@ fn quick_row(
             state,
             icons::svg(AppIcon::Close),
             key,
-            format!("Remove {}", saved.label),
+            tr_args("quick.remove_aria", &[("label", Arg::Str(&saved.label))]),
             12.0,
             false,
             move |s: &mut State| s.remove_quick_command(index),

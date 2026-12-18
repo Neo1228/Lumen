@@ -48,6 +48,8 @@ Every default action in `crates/lumen-state/src/keymap/table.rs`. `Mod` is Comma
 | `editor.complete` | Complete | Editor | `Mod+Alt+K` | `Mod+Alt+K` | fixed |
 | `editor.problems` | Toggle problems | Editor | `Mod+Alt+P` | `Mod+Alt+P` | fixed |
 | `editor.breakpoint` | Toggle breakpoint | Editor | `Mod+Alt+B` | `Mod+Alt+B` | fixed |
+| `editor.gotoSymbol` | Go to symbol in file | Editor | `Mod+Shift+O` | `Mod+Shift+O` | fixed |
+| `editor.split` | Split editor | Editor | `Mod+\` | `Mod+\` | fixed |
 | `input.send` | Send message | Text | `Enter` | `Enter` | fixed |
 | `input.newline` | New line in the composer | Text | `Shift+Enter` | `Shift+Enter` | fixed |
 | `input.escape` | Close picker or viewer, or stop | Text | `Esc` | `Esc` | fixed |
@@ -63,6 +65,7 @@ Every default action in `crates/lumen-state/src/keymap/table.rs`. `Mod` is Comma
 
 - Digit-range bindings (`tab.selectByIndex`, `workspace.selectByIndex`) bind one chord that covers digits 1 through 9.
 - `tab.rename` and `terminal.splitRight` use `after_target`: the text target (Vim Normal mode, for instance) receives the chord before the action.
+- In the terminal, `Cmd+Up` and `Cmd+Down` jump to the previous and next OSC 133 prompt mark, and `Cmd+Shift+K` clears the screen. `Cmd/Ctrl+click` opens URLs, OSC 8 links and `path:line` references.
 - `app.quit` and all Editor and Text actions are fixed. Text chords work in the composer, viewer, editor, terminal, and fields.
 - `Mod+Q` quits on every platform; on macOS the host also handles window close.
 - Conflicts are computed with scope overlap: a Global action conflicts with any action on the same chord.

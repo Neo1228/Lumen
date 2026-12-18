@@ -25,12 +25,14 @@ impl State {
     /// own numbers, so paint and pointer mapping share one function).
     pub fn composer_geometry(&self, lane_w: f32, pane_h: f32) -> ComposerGeometry {
         ComposerGeometry::new(self.draft_display().0, lane_w, pane_h)
+            .with_chips(self.composer_chips_h())
     }
 
     /// Everything the view paints inside the composer field.
     pub fn composer_paint(&self, lane_w: f32, pane_h: f32) -> ComposerPaint {
         let (display, caret) = self.draft_display();
-        let geometry = ComposerGeometry::new(display, lane_w, pane_h);
+        let geometry =
+            ComposerGeometry::new(display, lane_w, pane_h).with_chips(self.composer_chips_h());
         let preedit = (!self.preedit.is_empty()).then(|| caret - self.preedit.len()..caret);
         let selection = if self.preedit.is_empty() {
             self.fields_selection()
@@ -88,9 +90,10 @@ impl State {
 
     pub(super) fn composer_box(&self) -> Option<(ComposerBox, ComposerGeometry)> {
         let (rect, lane_w) = self.composer_pane()?;
-        let geometry = ComposerGeometry::new(self.draft_display().0, lane_w, rect.h);
+        let geometry = ComposerGeometry::new(self.draft_display().0, lane_w, rect.h)
+            .with_chips(self.composer_chips_h());
         let row_top = rect.y + rect.h - geometry.row_h();
-        let field_top = row_top + ROW_PAD_TOP + CARD_PAD_TOP;
+        let field_top = row_top + ROW_PAD_TOP + CARD_PAD_TOP + geometry.chips_h;
         let boxed = ComposerBox {
             text_left: rect.x + (rect.w - lane_w) / 2.0 + TEXT_INSET_X,
             text_top: field_top + FIELD_PAD_Y,

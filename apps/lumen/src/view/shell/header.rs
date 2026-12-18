@@ -2,7 +2,9 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::CenterTab;
+use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::metrics::{
     HEADER_CHIP_GAP_PX, HEADER_CHIP_H_PX, HEADER_CHIP_HOVER_ALPHA, HEADER_CHIP_ICON_PX,
@@ -35,14 +37,14 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32) -> El {
     let cost_text = format!("{tokens_text} · {cost}");
     let unread = state.unread_count();
     let inbox_label = if unread > 0 {
-        format!("Inbox {unread}")
+        tr_args("shell.header.inbox_n", &[("n", Arg::Usize(unread))])
     } else {
-        "Inbox".to_owned()
+        tr("shell.header.inbox")
     };
     let inbox_w =
         (text_width(&inbox_label, FS_SMALL, false) + INBOX_CHIP_CHROME_PX).max(INBOX_CHIP_MIN_W_PX);
     let inspector_w = if show_inspector_toggle {
-        (text_width("Inspector", FS_SMALL, false) + INSPECTOR_CHIP_CHROME_PX)
+        (text_width(&tr("shell.header.inspector"), FS_SMALL, false) + INSPECTOR_CHIP_CHROME_PX)
             .max(INSPECTOR_CHIP_MIN_W_PX)
     } else {
         0.0
@@ -116,9 +118,9 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32) -> El {
             HeaderChip {
                 key: "inbox.toggle",
                 aria: if unread > 0 {
-                    format!("Inbox, {unread} unread")
+                    tr_args("shell.rail.inbox_unread", &[("n", Arg::Usize(unread))])
                 } else {
-                    "Inbox".to_owned()
+                    tr("shell.header.inbox")
                 },
                 label: &inbox_label,
                 icon: AppIcon::Inbox,
@@ -135,8 +137,8 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32) -> El {
                 state,
                 HeaderChip {
                     key: "inspector.header.toggle",
-                    aria: "Toggle inspector".to_owned(),
-                    label: "Inspector",
+                    aria: tr("shell.header.toggle_inspector"),
+                    label: &tr("shell.header.inspector"),
                     icon: AppIcon::PanelRight,
                     width: inspector_w,
                     active: panel_active,
@@ -166,7 +168,7 @@ fn sidebar_toggle(state: &State) -> El {
         })
         .center()
         .role("button")
-        .label("Toggle sidebar")
+        .label(tr("shell.rail.toggle_sidebar"))
         .on_press(|s: &mut State| s.toggle_sidebar())
         .child(El::icon(
             icons::svg(AppIcon::SidebarToggle),

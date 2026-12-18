@@ -48,11 +48,20 @@ impl State {
                 .iter()
                 .any(|name| name.eq_ignore_ascii_case(command))
         }) else {
+            if self.try_mcp_slash(command, rest) {
+                return;
+            }
             if let Some(expanded) =
                 crate::chat_context::expand_custom_command(&self.cwd, command, rest)
             {
                 match expanded {
                     Ok(prompt) => {
+                        if self.command_is_disabled(command) {
+                            self.push_system(format!(
+                                "Command {command} is disabled on the Skills page; enable it there first."
+                            ));
+                            return;
+                        }
                         self.send_prompt_text(&prompt);
                     }
                     Err(message) => self.push_system(message),

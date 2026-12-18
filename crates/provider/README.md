@@ -1,14 +1,19 @@
 # lumen-provider
 
-Multi-provider LLM transport for Lumen: OpenAI-compatible SSE (OpenGateway), the native agent harness, Codex CLI, Claude Code CLI and Ollama.
+Multi-provider LLM transport for Lumen: OpenAI-compatible SSE (OpenGateway), Anthropic Messages, Gemini generateContent, the native agent harness, Codex CLI, Claude Code CLI and Ollama.
 
 ## Public surface
 
 - `ProviderRegistry`, `ModelSpec`, `HarnessMode`, `Effort`, `Role`
-- `ChatRequest`, `ChatMessage`, `ChatEvent`, `ToolActivity`, `ApprovalDecision`
+- `ChatRequest`, `ChatMessage`, `ImageAttachment`, `ChatEvent`, `ToolActivity`, `ApprovalDecision`
+- `attachment_from_bytes`, `attachment_from_path`, `base64_encode`
+- `todo::{TodoItem, TodoStatus, read_todos, save_todos}`
+- MCP resources and prompts: `list_mcp_resources`, `read_mcp_resource`, `list_mcp_prompts`, `get_mcp_prompt`, `map_prompt_arguments`
 - Config: `DataDirEnv`, `lumen_data_dir`, `lumen_data_dir_for`, `config_problems`
-- MCP: `McpConfig`, `parse_mcp_config`, `load_mcp_config_from_paths`, workspace trust helpers
+- MCP: `McpConfig`, `parse_mcp_config`, `load_mcp_config_from_paths`, workspace trust helpers, resources and prompts
 - `run_shell_bounded`, `run_user_shell_bounded`, `ProviderError`
+
+Providers read keys from `ANTHROPIC_API_KEY`/`ANTHROPIC_API_KEYS`, `GEMINI_API_KEY`/`GEMINI_API_KEYS`, `LUMEN_PROVIDER_CONFIG` sections `anthropic` and `gemini`, and `~/.omp/agent/.env`. Built-in tools include `web_fetch` (strict SSRF policy) and `todo` (`.lumen/todos.json`).
 
 ## Dependencies
 

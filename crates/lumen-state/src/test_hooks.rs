@@ -298,3 +298,32 @@ impl State {
         self.bench = Workbench::restore(tabs, dock, self.bench.area(), &ids);
     }
 }
+
+impl State {
+    /// Register an in-process fake provider for tests (no sockets or network).
+    pub fn add_fake_model(
+        &mut self,
+        provider: &str,
+        model: &str,
+        responder: impl Fn(&lumen_provider::ChatRequest, &mut dyn FnMut(lumen_provider::ChatEvent))
+        + Send
+        + Sync
+        + 'static,
+    ) -> bool {
+        let spec = lumen_provider::ModelSpec {
+            provider: provider.to_owned(),
+            provider_label: provider.to_owned(),
+            id: model.to_owned(),
+            label: model.to_owned(),
+            efforts: lumen_provider::Effort::ALL.to_vec(),
+            available: true,
+            note: String::new(),
+            agentic: false,
+        };
+        let Some(registry) = std::sync::Arc::get_mut(&mut self.providers) else {
+            return false;
+        };
+        registry.add_fake_model(spec, std::sync::Arc::new(responder));
+        true
+    }
+}

@@ -55,7 +55,7 @@ pub(super) fn terminal_cell_colors(
     cell: &TerminalCell,
     default_fg: Color,
 ) -> (Color, Option<Color>) {
-    let page = t().terminal_background;
+    let page = crate::theme_tokens::terminal_bg();
     let mut fg = cell.fg.map_or(default_fg, terminal_cell_color);
     let mut bg = cell.bg.map(terminal_cell_color);
     if cell.inverse {
@@ -246,7 +246,7 @@ fn cursor_el(
     let w = adv * cells_wide;
     let x = f32::from(cursor.col) * adv;
     let color = cell.map_or(default_fg, |cell| terminal_cell_colors(cell, default_fg).0);
-    let color = if color == t().terminal_background {
+    let color = if color == crate::theme_tokens::terminal_bg() {
         default_fg
     } else {
         color
@@ -264,7 +264,7 @@ fn cursor_el(
                 .center();
             if !text.trim().is_empty() {
                 block = block.child(
-                    El::mono(text, font_size, t().terminal_background)
+                    El::mono(text, font_size, crate::theme_tokens::terminal_bg())
                         .bold()
                         .size(Size::Fixed(w), Size::Fixed(row_h - 2.0)),
                 );
@@ -313,8 +313,8 @@ pub(super) fn terminal_body_with(
     let mut card = col()
         .button(format!("{key_prefix}terminal.body"), "Focus terminal")
         .size(Size::Fixed(chat_w), Size::Fixed(card_h))
-        .fill(t().terminal_background)
-        .border(over(t().border, t().terminal_background), 1.0)
+        .fill(crate::theme_tokens::terminal_bg())
+        .border(over(t().border, crate::theme_tokens::terminal_bg()), 1.0)
         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
         .gap(0.0)
         .clip()
@@ -543,7 +543,7 @@ fn terminal_content(
             .size(Size::Grow(1.0), Size::Fixed(32.0)),
         );
     }
-    let fg = t().terminal_foreground;
+    let fg = crate::theme_tokens::terminal_fg();
     let Some(live) = live else {
         state.report_terminal_grid(None);
         return match state.terminal_screen() {
@@ -635,7 +635,7 @@ fn terminal_content(
             row()
                 .size(Size::Fixed(width + 0.6), Size::Fixed(row_h))
                 .absolute(f32::from(cursor.col) * adv, f32::from(cursor.row) * row_h)
-                .fill(t().terminal_background)
+                .fill(crate::theme_tokens::terminal_bg())
                 .child(
                     El::mono(live.preedit.clone(), font_size, fg)
                         .size(Size::Fixed(width + 0.6), Size::Fixed(row_h)),
@@ -645,6 +645,9 @@ fn terminal_content(
     }
     // Overlays are children of the region (not the grid) so they do not shift any row.
     let mut region = region.child(grid);
+    for (index, badge) in live.snapshot.exit_badges.iter().enumerate() {
+        region = region.child(exit_badge_el(badge, index, grid_w, row_h, key_prefix));
+    }
     if let Some((top, height)) = live.thumb {
         let thumb_h = height * grid_h;
         let thumb_h = thumb_h.max(thumb_len(grid_h, 1.0, 1.0).min(28.0));
@@ -671,6 +674,42 @@ fn terminal_content(
     region
 }
 
+/// Per-command exit status badge at the right edge of the row where the command finished.
+fn exit_badge_el(
+    badge: &crate::terminal::ExitBadge,
+    index: usize,
+    grid_w: f32,
+    row_h: f32,
+    key_prefix: &str,
+) -> El {
+    let label = format!("exit {}", badge.exit);
+    let width = 46.0;
+    let x = (grid_w - width - 2.0).max(0.0);
+    let y = f32::from(badge.row) * row_h + 1.0;
+    let (tone, icon) = if badge.failed {
+        (red(), AppIcon::Close)
+    } else {
+        (t().success, AppIcon::Check)
+    };
+    row()
+        .key(format!("{key_prefix}terminal.badge.{index}"))
+        .role("status")
+        .label(format!("Command {}", label))
+        .size(Size::Fixed(width), Size::Fixed((row_h - 3.0).max(12.0)))
+        .absolute(x, y)
+        .layer(2)
+        .fill(over(tone, crate::theme_tokens::terminal_bg()))
+        .radius(4.0)
+        .gap(3.0)
+        .align(Align::Center)
+        .child(El::icon(icons::svg(icon), 9.0, t().accent_foreground))
+        .child(El::text(
+            badge.exit.to_string(),
+            FS_TINY,
+            t().accent_foreground,
+        ))
+}
+
 /// "Jump to bottom" chip at the lower right of the grid while the view is in the history.
 /// Overlay coordinates are relative to the region's content box (inside its padding).
 fn jump_to_bottom(
@@ -692,11 +731,11 @@ fn jump_to_bottom(
         .absolute(x, y)
         .layer(2)
         .fill(if hovered {
-            over(t().accent, t().terminal_background)
+            over(t().accent, crate::theme_tokens::terminal_bg())
         } else {
-            over(t().card, t().terminal_background)
+            over(t().card, crate::theme_tokens::terminal_bg())
         })
-        .border(over(t().border, t().terminal_background), 1.0)
+        .border(over(t().border, crate::theme_tokens::terminal_bg()), 1.0)
         .radius(13.0)
         .padding(Edges::xy(10.0, 0.0))
         .gap(6.0)
@@ -723,7 +762,7 @@ fn jump_to_bottom(
 fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_prefix: &str) -> El {
     let width = SEARCH_W.min(card_w - GRID_PAD_X - LANE_W - 16.0).max(180.0);
     let x = (card_w - GRID_PAD_X - LANE_W - width - 8.0).max(8.0);
-    let page = t().terminal_background;
+    let page = crate::theme_tokens::terminal_bg();
     let field_w = (width - 12.0 - 5.0 * 28.0 - 88.0).max(60.0);
     let query_shown = fit_text(&bar.query, FS_SMALL, field_w - 12.0, false);
     let caret_x = if query_shown.chars().count() < bar.query.chars().count() {
@@ -1141,6 +1180,39 @@ mod tests {
         }
         assert!(field.w >= 120.0, "the query field keeps room: {field:?}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn exit_badges_show_the_status_code_and_failure_state() {
+        let failed = crate::terminal::ExitBadge {
+            row: 2,
+            exit: 2,
+            failed: true,
+        };
+        let ok = crate::terminal::ExitBadge {
+            row: 0,
+            exit: 0,
+            failed: false,
+        };
+        let (texts, _) = describe(&exit_badge_el(&failed, 1, 300.0, 19.0, ""));
+        assert_eq!(texts, ["2"], "the badge shows the exit code");
+        let (texts, _) = describe(&exit_badge_el(&ok, 0, 300.0, 19.0, ""));
+        assert_eq!(texts, ["0"]);
+        let el = exit_badge_el(&failed, 1, 300.0, 19.0, "");
+        assert_eq!(el.key.as_deref(), Some("terminal.badge.1"));
+    }
+
+    #[test]
+    fn named_palette_colors_drive_the_terminal_surface() {
+        let palette = lumen_terminal::terminal::TerminalPalette::Ember;
+        crate::theme_tokens::set_terminal_colors(palette.colors());
+        let (r, g, b) = palette.colors().background;
+        assert_eq!(crate::theme_tokens::terminal_bg(), Color::rgb(r, g, b));
+        let (r, g, b) = palette.colors().foreground;
+        assert_eq!(crate::theme_tokens::terminal_fg(), Color::rgb(r, g, b));
+        crate::theme_tokens::set_terminal_colors(
+            lumen_terminal::terminal::TerminalPalette::Midnight.colors(),
+        );
     }
 
     #[test]

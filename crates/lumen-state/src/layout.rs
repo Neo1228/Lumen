@@ -22,6 +22,25 @@ const WIDE_INSPECTOR_MIN: f32 = 220.0;
 pub(super) const TOOLTIP_DELAY: Duration = Duration::from_millis(450);
 
 impl State {
+    /// Height of the window menu bar while shown.
+    pub(crate) fn menu_bar_height(&self) -> f32 {
+        if self.menu_bar_visible() {
+            lumen_core::layout::MENU_BAR_H
+        } else {
+            0.0
+        }
+    }
+
+    /// Height of the menu bar plus header area above a page body.
+    pub(crate) fn page_view_h(&self) -> f32 {
+        lumen_core::layout::page_view_height(self.viewport.1.max(1.0) - self.menu_bar_height())
+    }
+
+    /// Height of the shell content area (above the status bar, below the menu bar).
+    pub(crate) fn content_height(&self) -> f32 {
+        (self.viewport.1.max(1.0) - lumen_core::layout::STATUS_H - self.menu_bar_height()).max(0.0)
+    }
+
     pub fn focus_composer(&mut self) {
         self.picker = PickerKind::None;
         self.searching = false;
@@ -146,6 +165,10 @@ impl State {
         if !delta.is_finite() {
             return;
         }
+        if self.pages.open.is_some() {
+            self.scroll_page(delta);
+            return;
+        }
         match self.center_tab() {
             CenterTab::Settings => {
                 self.scroll_settings(delta);
@@ -164,13 +187,9 @@ impl State {
             return;
         }
         match self.focus() {
-            FocusArea::Viewer => {
-                let max = self.max_viewer_scroll();
-                self.viewer_scroll = (self.viewer_scroll - delta).clamp(0.0, max);
-                self.mark_dirty();
-            }
+            FocusArea::Viewer => self.scroll_viewer_wheel(delta),
             FocusArea::Files => {
-                let steps = (delta.abs() / lumen_core::layout::FILES_ROW_H).ceil() as usize;
+                let steps = (delta.abs() / self.files_row_h()).ceil() as usize;
                 let max = self.max_files_scroll();
                 if delta >= 0.0 {
                     self.files_scroll =
@@ -192,6 +211,7 @@ impl State {
     }
 
     pub fn set_hover(&mut self, key: Option<String>) {
+        self.editor_tab_drag_over(key.as_deref());
         self.menu_pointer_over(key.as_deref());
         if let Drag::Tab(TabDrag::Moving {
             tab, group, over, ..
@@ -274,11 +294,20 @@ impl State {
         self.mark_chat_at_bottom();
     }
 
+    /// Row height of the inspector file tree at the current density.
+    pub fn files_row_h(&self) -> f32 {
+        if self.settings_ui.prefs.is_compact() {
+            lumen_core::layout::FILES_ROW_H_COMPACT
+        } else {
+            lumen_core::layout::FILES_ROW_H
+        }
+    }
+
     pub(super) fn max_files_scroll(&self) -> usize {
-        let content_h = (self.viewport.1.max(640.0) - lumen_core::layout::STATUS_H).max(200.0);
-        let body_h = (content_h - 70.0).max(80.0);
-        let view_h = (body_h - 16.0).max(40.0);
-        let visible = ((view_h / lumen_core::layout::FILES_ROW_H).floor() as usize).max(1);
+        let content_h = self.content_height();
+        let body_h = (content_h - 70.0).max(0.0);
+        let view_h = (body_h - 16.0).max(0.0);
+        let visible = ((view_h / self.files_row_h()).floor() as usize).max(1);
         self.file_rows().len().saturating_sub(visible)
     }
 

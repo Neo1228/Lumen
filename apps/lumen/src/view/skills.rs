@@ -1,0 +1,312 @@
+//! Skills page: skills and custom slash commands from `.claude`, `.agents` and `.lumen` in the
+//! user home and the workspace, with enable/disable, open file and template creation.
+
+use crate::state::{SkillEntry, SkillKind, SkillScope, State};
+use crate::view::pages::pill_button;
+use crate::view::prelude::*;
+use crate::view::text::fit_text;
+use crate::view::theme::{
+    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, accent, cyan, dim, divider, fg_text, muted, yellow,
+};
+use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, spacer};
+
+const SEARCH_H: f32 = 32.0;
+const TOOLBAR_H: f32 = 34.0;
+const ROW_H: f32 = 62.0;
+const GAP: f32 = 8.0;
+
+fn line(text: impl Into<String>, size: f32, color: Color, h: f32) -> El {
+    El::text(text, size, color)
+        .fit_content()
+        .height(Size::Fixed(h))
+}
+
+pub(super) fn skills_body(state: &State, width: f32) -> (El, f32) {
+    let entries = state.skills_visible();
+    let (enabled, total) = state.skills_count_enabled();
+    let mut blocks: Vec<El> = Vec::new();
+    let mut total_h = 0.0_f32;
+    blocks.push(search_row(state, width));
+    total_h += SEARCH_H + GAP;
+    blocks.push(toolbar(state, width, enabled, total));
+    total_h += TOOLBAR_H + GAP;
+    blocks.push(
+        row()
+            .size(Size::Fixed(width), Size::Fixed(16.0))
+            .align(Align::Center)
+            .child(fixed_label(
+                &format!(
+                    "{} shown · type to search names, descriptions and roots",
+                    entries.len()
+                ),
+                FS_TINY,
+                dim(),
+                15.0,
+            )),
+    );
+    total_h += 16.0 + GAP;
+    blocks.push(
+        row()
+            .size(Size::Fixed(width), Size::Fixed(1.0))
+            .fill(divider()),
+    );
+    total_h += 1.0 + GAP;
+    if entries.is_empty() {
+        let h = 124.0;
+        blocks.push(
+            col()
+                .key("skills.empty")
+                .size(Size::Fixed(width), Size::Fixed(h))
+                .center()
+                .gap(6.0)
+                .child(fixed_label_semibold(
+                    "No skills or commands yet",
+                    FS_BODY,
+                    fg_text(),
+                    20.0,
+                ))
+                .child(fixed_label(
+                    "Add a SKILL.md under .claude/skills, .agents/skills or .lumen/skills, or a markdown file under commands.",
+                    FS_SMALL,
+                    muted(),
+                    18.0,
+                ))
+                .child(fixed_label(
+                    "New skill and New command create a templated file in this workspace's .lumen folder.",
+                    FS_SMALL,
+                    dim(),
+                    18.0,
+                )),
+        );
+        total_h += h + GAP;
+    } else {
+        for (index, entry) in entries.iter().enumerate() {
+            blocks.push(skill_row(state, width, index, entry));
+            total_h += ROW_H + GAP;
+        }
+    }
+    total_h += 8.0;
+    let body = col()
+        .key("skills.body")
+        .size(Size::Fixed(width), Size::Fixed(total_h))
+        .gap(GAP)
+        .children(blocks);
+    (body, total_h)
+}
+
+fn search_row(state: &State, width: f32) -> El {
+    let query = state.skills_query().to_owned();
+    let placeholder = "Search skills and commands (type to filter)";
+    let shown = if query.is_empty() {
+        placeholder.to_owned()
+    } else {
+        query.clone()
+    };
+    let mut el = row()
+        .key("skills.search")
+        .role("text")
+        .label(placeholder)
+        .size(Size::Fixed(width), Size::Fixed(SEARCH_H))
+        .fill(t().input)
+        .border(t().ring, 1.0)
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(12.0, 0.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .on_press(|_s: &mut State| {})
+        .child(line("⌕", FS_BODY, muted(), 18.0))
+        .child(line(
+            fit_text(&shown, FS_BODY, (width - 110.0).max(60.0), false),
+            FS_BODY,
+            if query.is_empty() { dim() } else { fg_text() },
+            18.0,
+        ))
+        .child(spacer());
+    if !query.is_empty() {
+        el = el.child(
+            pill_button(state, "Clear", "skills.search.clear", 56.0, false)
+                .on_press(|s: &mut State| s.skills_clear_query()),
+        );
+    }
+    el
+}
+
+fn toolbar(state: &State, width: f32, enabled: usize, total: usize) -> El {
+    let filter = state.skills_filter();
+    row()
+        .key("skills.toolbar")
+        .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
+        .align(Align::Center)
+        .gap(8.0)
+        .child(
+            pill_button(
+                state,
+                &format!("Show: {}", filter.label()),
+                "skills.filter",
+                116.0,
+                filter != crate::state::SkillFilter::All,
+            )
+            .on_press(|s: &mut State| s.skills_cycle_filter()),
+        )
+        .child(
+            pill_button(state, "Refresh", "skills.refresh", 68.0, false).on_press(
+                |s: &mut State| {
+                    s.refresh_skills();
+                },
+            ),
+        )
+        .child(
+            pill_button(state, "New skill", "skills.new.skill", 78.0, false).on_press(
+                |s: &mut State| {
+                    s.skills_new(SkillKind::Skill);
+                },
+            ),
+        )
+        .child(
+            pill_button(state, "New command", "skills.new.command", 98.0, false).on_press(
+                |s: &mut State| {
+                    s.skills_new(SkillKind::Command);
+                },
+            ),
+        )
+        .child(spacer())
+        .child(fixed_label(
+            &format!("{enabled}/{total} enabled"),
+            FS_SMALL,
+            muted(),
+            17.0,
+        ))
+}
+
+fn scope_badge(scope: SkillScope, source: &str) -> String {
+    let place = match scope {
+        SkillScope::User => "user",
+        SkillScope::Workspace => "workspace",
+    };
+    format!("{place} · {source}")
+}
+
+fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El {
+    let selected = index == state.skills_selected();
+    let path_text = entry.path.to_string_lossy().into_owned();
+    let shown_path = if entry.scope == SkillScope::Workspace {
+        entry
+            .path
+            .strip_prefix(state.cwd())
+            .map(|rest| rest.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| entry.display.clone())
+    } else {
+        entry.display.clone()
+    };
+    let toggle_path_a = path_text.clone();
+    let toggle_path_b = path_text.clone();
+    let open_path = path_text.clone();
+    let kind_color = match entry.kind {
+        SkillKind::Skill => accent(),
+        SkillKind::Command => cyan(),
+    };
+    let toggle_label = if entry.enabled { "Disable" } else { "Enable" };
+    let name = fit_text(&entry.name, FS_BODY, width - 300.0, false);
+    let description = if entry.description.is_empty() {
+        "(no description)".to_owned()
+    } else {
+        fit_text(&entry.description, FS_SMALL, width - 320.0, false)
+    };
+    let detail = format!(
+        "{} · {}",
+        scope_badge(entry.scope, entry.source),
+        fit_text(&shown_path, FS_TINY, width - 420.0, false)
+    );
+    row()
+        .key(format!("skills.item.{index}"))
+        .role("listitem")
+        .label(format!("{} {}", entry.kind.label(), entry.name))
+        .size(Size::Fixed(width), Size::Fixed(ROW_H))
+        .fill(if selected {
+            t().accent
+        } else {
+            t().panel_surface
+        })
+        .border(t().panel_border, 1.0)
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(10.0, 0.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .on_press(move |s: &mut State| s.skills_select(index))
+        .child(
+            row()
+                .size(Size::Fixed(56.0), Size::Fixed(20.0))
+                .fill(if entry.kind == SkillKind::Skill {
+                    t().accent
+                } else {
+                    t().panel_surface
+                })
+                .radius(10.0)
+                .center()
+                .child(fixed_label(entry.kind.label(), FS_TINY, kind_color, 15.0)),
+        )
+        .child(
+            col()
+                .size(Size::Grow(1.0), Size::Fixed(50.0))
+                .justify(Justify::Center)
+                .gap(2.0)
+                .child(
+                    row()
+                        .size(Size::Grow(1.0), Size::Fixed(19.0))
+                        .align(Align::Center)
+                        .gap(6.0)
+                        .child(fixed_label_medium(&name, FS_BODY, fg_text(), 18.0))
+                        .then_if(!entry.enabled, |el| {
+                            el.child(fixed_label("disabled", FS_TINY, yellow(), 15.0))
+                        })
+                        .then_if(!entry.argument_hint.is_empty(), |el| {
+                            el.child(fixed_label(
+                                &fit_text(
+                                    &format!("args: {}", entry.argument_hint),
+                                    FS_TINY,
+                                    160.0,
+                                    false,
+                                ),
+                                FS_TINY,
+                                dim(),
+                                15.0,
+                            ))
+                        }),
+                )
+                .child(line(description, FS_SMALL, muted(), 17.0))
+                .child(line(detail, FS_TINY, dim(), 15.0)),
+        )
+        .child(
+            row()
+                .size(Size::Fixed(172.0), Size::Fixed(26.0))
+                .align(Align::Center)
+                .gap(4.0)
+                .justify(Justify::End)
+                .child(
+                    pill_button(
+                        state,
+                        if entry.enabled { "On" } else { "Off" },
+                        &format!("skills.toggle.{index}"),
+                        40.0,
+                        entry.enabled,
+                    )
+                    .on_press(move |s: &mut State| s.skills_toggle_path(&toggle_path_a)),
+                )
+                .child(
+                    pill_button(
+                        state,
+                        toggle_label,
+                        &format!("skills.enable.{index}"),
+                        62.0,
+                        false,
+                    )
+                    .on_press(move |s: &mut State| s.skills_toggle_path(&toggle_path_b)),
+                )
+                .child(
+                    pill_button(state, "Open", &format!("skills.open.{index}"), 48.0, false)
+                        .on_press(move |s: &mut State| {
+                            s.skills_open_path(&open_path);
+                        }),
+                ),
+        )
+}

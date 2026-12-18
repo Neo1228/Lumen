@@ -18,8 +18,8 @@ fn viewer_meta_note(state: &State) -> String {
         .as_ref()
         .map(|viewer| {
             let line_count = viewer.lines.len();
-            let mut meta = if viewer.image_png.is_some() {
-                format!("PNG image · {}", format_bytes(viewer.size))
+            let mut meta = if let Some(image_note) = state.viewer_image_note() {
+                format!("{image_note} · {}", format_bytes(viewer.size))
             } else {
                 format!(
                     "{} line{} · {}",
@@ -82,10 +82,12 @@ pub(in crate::view) fn inspector_viewer_header(state: &State, width: f32) -> El 
     let inner_w = (width - 20.0).max(80.0);
     let move_close = controls_inset > 0.0;
     let row1_avail = (inner_w - controls_inset).max(40.0);
+    let show_table_button =
+        editable && !state.inspector().edit_mode && state.viewer_table_available();
     let mode_buttons = if editable {
-        if state.inspector().edit_mode {
+        if state.inspector().edit_mode || (preview_markdown && show_table_button) {
             3.0
-        } else if preview_markdown {
+        } else if preview_markdown || show_table_button {
             2.0
         } else {
             1.0
@@ -99,10 +101,10 @@ pub(in crate::view) fn inspector_viewer_header(state: &State, width: f32) -> El 
     let mode_w = if editable {
         if state.inspector().edit_mode {
             50.0 + 26.0 + 26.0
-        } else if preview_markdown {
-            58.0 + 46.0
         } else {
-            46.0
+            let preview_w = if preview_markdown { 58.0 } else { 0.0 };
+            let table_w = if show_table_button { 54.0 } else { 0.0 };
+            preview_w + table_w + 46.0
         }
     } else {
         0.0
@@ -128,7 +130,13 @@ pub(in crate::view) fn inspector_viewer_header(state: &State, width: f32) -> El 
     let row2_gaps = (row2_children - 1.0).max(0.0) * 6.0;
     let meta_budget = (inner_w - 64.0 - wide_w - close2_w - row2_gaps - 2.0).max(40.0);
     let meta = fit_text(&meta_label, FS_CAPTION, meta_budget, false);
-    let title_row = viewer_title_row(state, &path, controls_inset, preview_markdown);
+    let title_row = viewer_title_row(
+        state,
+        &path,
+        controls_inset,
+        preview_markdown,
+        show_table_button,
+    );
     let meta_row = viewer_meta_row(state, &meta, show_wide, move_close);
     col()
         .size(Size::Grow(1.0), Size::Fixed(74.0))
@@ -153,7 +161,13 @@ pub(in crate::view) fn inspector_viewer_header(state: &State, width: f32) -> El 
 
 /// First header row: back button, path, and the edit/preview controls (plus the close button on
 /// platforms where the window controls do not take its place).
-fn viewer_title_row(state: &State, path: &str, controls_inset: f32, preview_markdown: bool) -> El {
+fn viewer_title_row(
+    state: &State,
+    path: &str,
+    controls_inset: f32,
+    preview_markdown: bool,
+    show_table_button: bool,
+) -> El {
     let move_close = controls_inset > 0.0;
     let row1 = row()
         .size(Size::Grow(1.0), Size::Fixed(30.0))
@@ -181,7 +195,7 @@ fn viewer_title_row(state: &State, path: &str, controls_inset: f32, preview_mark
             .as_ref()
             .is_some_and(|viewer| !viewer.is_binary)
         {
-            viewer_mode_controls(state, preview_markdown)
+            viewer_mode_controls(state, preview_markdown, show_table_button)
         } else {
             Vec::new()
         },
@@ -192,7 +206,7 @@ fn viewer_title_row(state: &State, path: &str, controls_inset: f32, preview_mark
 }
 
 /// Find, save and reload while editing; otherwise the Markdown preview toggle (when it applies) and Edit.
-fn viewer_mode_controls(state: &State, preview_markdown: bool) -> Vec<El> {
+fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button: bool) -> Vec<El> {
     if state.inspector().edit_mode {
         let dirty = state.inspector().editor.is_some_and(|editor| editor.dirty);
         return vec![
@@ -243,6 +257,23 @@ fn viewer_mode_controls(state: &State, preview_markdown: bool) -> Vec<El> {
                 "Preview Markdown"
             })
             .on_press(|s: &mut State| s.toggle_viewer_preview()),
+        );
+    }
+    if show_table_button {
+        let table_on = state.viewer_table_active();
+        controls.push(
+            small_button(
+                state,
+                if table_on { "Raw" } else { "Table" },
+                "viewer.table",
+                54.0,
+            )
+            .label(if table_on {
+                "Show raw text"
+            } else {
+                "Show as table"
+            })
+            .on_press(|s: &mut State| s.toggle_table_view()),
         );
     }
     controls.push(

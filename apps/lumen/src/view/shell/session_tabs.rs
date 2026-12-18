@@ -1,8 +1,10 @@
 //! Tab strip of the primary group: session, settings, inbox and terminal tabs with overflow and the new-tab button.
 
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
 use crate::state::{INBOX_TAB, SETTINGS_TAB};
 use crate::tabs::TabKind;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::tabs::{
     tab_close_button, tab_close_placeholder, tab_drop_bar, tab_label_row,
@@ -20,25 +22,25 @@ pub(in crate::view) fn primary_tab_meta(
 ) -> Option<(String, String, String, AppIcon)> {
     match kind {
         TabKind::Settings => Some((
-            "Settings".to_owned(),
+            tr("tab.settings"),
             SETTINGS_TAB.to_owned(),
             "tab.settings".to_owned(),
             AppIcon::Settings,
         )),
         TabKind::Inbox => Some((
-            "Inbox".to_owned(),
+            tr("tab.inbox"),
             INBOX_TAB.to_owned(),
             "tab.inbox".to_owned(),
             AppIcon::Inbox,
         )),
         TabKind::Tasks => Some((
-            "Tasks".to_owned(),
+            tr("tab.tasks"),
             crate::state::TASKS_TAB.to_owned(),
             "tab.tasks".to_owned(),
             AppIcon::ListChecks,
         )),
         TabKind::PullRequest => Some((
-            "Pull Request".to_owned(),
+            tr("tab.pull_request"),
             crate::state::PULL_REQUEST_TAB.to_owned(),
             "tab.pull_request".to_owned(),
             AppIcon::GitBranch,
@@ -107,7 +109,7 @@ pub(in crate::view) fn session_tabs(state: &State, width: f32, base: Color) -> E
     let mut strip = row()
         .key("tabs.primary")
         .role("tablist")
-        .label("Session tabs")
+        .label(tr("shell.tabs.session_tabs"))
         .size(
             Size::Grow(1.0),
             Size::Fixed(crate::theme_tokens::APP_HEADER_H - 1.0),
@@ -129,10 +131,7 @@ fn primary_tab_overflow(state: &State, hidden: usize) -> El {
     row()
         .button(
             "tab.overflow",
-            format!(
-                "Show {hidden} more tab{}",
-                if hidden == 1 { "" } else { "s" }
-            ),
+            tr_args("shell.tabs.show_more", &[("n", Arg::Usize(hidden))]),
         )
         .size(Size::Fixed(TAB_ACTION_W_PX), Size::Fixed(20.0))
         .radius(RADIUS_SM)
@@ -219,7 +218,7 @@ fn new_tab_button(state: &State) -> El {
         .then_if(is_hovered(state, "tab.new"), |el| el.fill(t().tab_hover))
         .center()
         .role("button")
-        .label("New session")
+        .label(tr("shell.tabs.new_session"))
         .focusable(true)
         .on_press(|s: &mut State| s.new_session())
         .child(El::icon(

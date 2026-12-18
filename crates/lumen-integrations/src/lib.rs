@@ -15,4 +15,5 @@ mod http;
 pub mod keepawake;
 pub mod update;
 
+pub use http::{fetch_readable_text, fetch_with_limits};
 pub use keepawake::{KeepAwakeGuard, KeepAwakeMode};

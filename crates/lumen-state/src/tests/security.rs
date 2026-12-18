@@ -15,6 +15,7 @@ fn request() -> ApprovalRequest {
     ApprovalRequest {
         tool: "run_command".into(),
         detail: "rm -rf ~".into(),
+        preview: None,
     }
 }
 

@@ -798,3 +798,394 @@ fn pr_cache_badge_rides_workspace_rows_and_hides_when_unknown() {
         .expect("main row");
     assert!(main_row.pr.is_none());
 }
+
+fn commit_file(root: &Path, rel: &str, text: &str) {
+    let path = root.join(rel);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    assert!(std::fs::write(&path, text).is_ok());
+    git(root, &["add", "."]);
+    git(root, &["commit", "-q", "-m", "add file"]);
+}
+
+fn trust_repo_settings(scratch: &Scratch, root: &Path, script: &str) {
+    assert!(std::fs::create_dir_all(root.join(".lumen")).is_ok());
+    let json = format!(
+        r#"{{"defaultBase":"main","setupScript":"{script}","setupTimeoutSeconds":30,"includeGlobs":[".env*"],"sparsePresets":[{{"name":"Docs","paths":["docs"]}}]}}"#
+    );
+    assert!(std::fs::write(root.join(".lumen/repo.json"), json).is_ok());
+    let data = scratch.path().join("data");
+    let pending = lumen_workspace::repo_config::pending_trust(&data, root)
+        .expect("settings offered for trust");
+    assert_eq!(lumen_workspace::repo_config::trust(&data, &pending), Ok(()));
+}
+
+#[test]
+fn workspace_dialog_uses_repo_settings_sparse_script_and_prompt_queue() {
+    let scratch = Scratch::new("repo-settings");
+    let root = repo(&scratch);
+    commit_file(&root, "docs/guide.md", "guide\n");
+    commit_file(&root, "src/lib.rs", "pub fn x() {}\n");
+    assert!(std::fs::write(root.join(".env.local"), "SECRET=1\n").is_ok());
+    trust_repo_settings(&scratch, &root, "printf done > setup-marker; echo building");
+    let mut state = live_state(&scratch, &root);
+    state.open_new_workspace();
+    wait_for(&mut state, |s| {
+        s.new_workspace_view()
+            .is_some_and(|view| !view.base.is_empty() && view.branch_count > 0)
+    });
+    let view = state.new_workspace_view().expect("dialog open");
+    assert!(view.script_trusted && view.setup_script);
+    assert_eq!(view.include_globs, 1);
+    assert_eq!(view.preset_count, 1);
+    assert_eq!(view.preset_label, "Full checkout");
+    text(&mut state, "settings-test");
+    // Name -> Base -> Prompt
+    state.handle_key(KeyInput::Tab);
+    state.handle_key(KeyInput::Tab);
+    text(&mut state, "first prompt");
+    state.handle_key(KeyInput::Tab);
+    text(&mut state, "queued second");
+    state.handle_key(KeyInput::Enter);
+    text(&mut state, "queued third");
+    state.handle_key(KeyInput::Enter);
+    let view = state.new_workspace_view().expect("dialog open");
+    assert_eq!(view.queued, ["queued second", "queued third"]);
+    assert!(view.queue.is_empty());
+    // Prompt -> Queue -> Sparse
+    state.handle_key(KeyInput::Tab);
+    state.handle_key(KeyInput::Right);
+    let view = state.new_workspace_view().expect("dialog open");
+    assert_eq!(view.preset_label, "Docs — docs");
+    state.submit_new_workspace();
+    wait_for(&mut state, |s| s.nav_overlay() == NavOverlay::None);
+    let created = scratch.path().join("repo-settings-test");
+    assert!(created.join("docs/guide.md").exists());
+    assert!(
+        !created.join("src/lib.rs").exists(),
+        "path outside the sparse preset stays out"
+    );
+    assert_eq!(
+        std::fs::read_to_string(created.join(".env.local"))
+            .ok()
+            .as_deref(),
+        Some("SECRET=1\n")
+    );
+    assert_eq!(
+        std::fs::read_to_string(created.join("setup-marker"))
+            .ok()
+            .as_deref(),
+        Some("done")
+    );
+    assert_eq!(state.composer().draft, "first prompt");
+    // The queued prompts run in order once creation finishes.
+    wait_for(&mut state, |s| s.queued_prompts().is_empty());
+    assert_eq!(state.last_sent_queued_prompt(), Some("queued third"));
+}
+
+#[test]
+fn setup_streams_output_and_can_be_cancelled() {
+    let scratch = Scratch::new("cancel-setup");
+    let root = repo(&scratch);
+    trust_repo_settings(&scratch, &root, "echo starting; sleep 600");
+    let mut state = live_state(&scratch, &root);
+    open_dialog_ready(&mut state);
+    text(&mut state, "slow-setup");
+    state.submit_new_workspace();
+    wait_for(&mut state, |s| {
+        s.new_workspace_view()
+            .is_some_and(|view| view.log.iter().any(|line| line.contains("sleep 600")))
+    });
+    assert!(state.new_workspace_view().is_some_and(|view| view.creating));
+    state.cancel_new_workspace_setup();
+    wait_for(&mut state, |s| s.nav_overlay() == NavOverlay::None);
+    let created = scratch.path().join("repo-slow-setup");
+    assert!(created.is_dir(), "the worktree is kept after cancel");
+    let note = state
+        .active_session()
+        .map(|session| {
+            session
+                .messages
+                .iter()
+                .map(|msg| msg.text.clone())
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default();
+    assert!(
+        note.contains("cancelled"),
+        "the cancelled setup is reported: {note}"
+    );
+}
+
+#[test]
+fn linking_an_issue_or_pull_request_prefills_the_dialog() {
+    let scratch = Scratch::new("link-fields");
+    let root = repo(&scratch);
+    let mut state = live_state(&scratch, &root);
+    open_dialog_ready(&mut state);
+    state.apply_linked_item(LinkedItem {
+        kind: LinkKind::Issue,
+        number: 42,
+        title: "Login redirect fails".into(),
+        body: "Steps".into(),
+        url: "https://forge.test/team/app/issues/42".into(),
+        head_ref: String::new(),
+        base_ref: "release".into(),
+        state: "open".into(),
+    });
+    let view = state.new_workspace_view().expect("dialog open");
+    assert_eq!(view.name.text(), "issue-42-login-redirect-fails");
+    assert_eq!(view.branch, "wt/issue-42-login-redirect-fails");
+    assert_eq!(view.base.text(), "release");
+    assert!(view.prompt.text().contains("Resolve issue #42"));
+    assert!(
+        view.link_status
+            .as_deref()
+            .is_some_and(|label| label.starts_with("Issue #42"))
+    );
+    // Editing the name drops the linked branch override.
+    state.new_workspace_focus(CreateField::Name);
+    for _ in 0..64 {
+        if state
+            .new_workspace_view()
+            .is_some_and(|view| view.name.is_empty())
+        {
+            break;
+        }
+        state.handle_key(KeyInput::Backspace);
+    }
+    text(&mut state, "custom");
+    let view = state.new_workspace_view().expect("dialog open");
+    assert_eq!(view.name.text(), "custom");
+    assert_eq!(view.branch, "wt/custom");
+
+    // A pull request uses its head branch and base branch.
+    let mut state = live_state(&scratch, &root);
+    open_dialog_ready(&mut state);
+    state.apply_linked_item(LinkedItem {
+        kind: LinkKind::PullRequest,
+        number: 7,
+        title: "Add dark theme".into(),
+        body: "Theme tokens".into(),
+        url: "https://forge.test/team/app/pull/7".into(),
+        head_ref: "feature/dark".into(),
+        base_ref: "main".into(),
+        state: "open".into(),
+    });
+    let view = state.new_workspace_view().expect("dialog open");
+    assert_eq!(view.name.text(), "pr-7-add-dark-theme");
+    assert_eq!(view.branch, "feature/dark");
+    assert!(view.prompt.text().starts_with("Review pull request #7"));
+    // A malformed selector reports the error without starting a worker.
+    state.new_workspace_focus(CreateField::Link);
+    text(&mut state, "not a selector");
+    state.new_workspace_lookup_link();
+    assert!(
+        state
+            .new_workspace_view()
+            .and_then(|view| view.link_error)
+            .is_some()
+    );
+}
+
+#[test]
+fn queued_prompts_run_one_at_a_time_in_order() {
+    let scratch = Scratch::new("prompt-queue");
+    let mut state = State::new_with_data_dir(scratch.path().join("data"));
+    state.provider = "missing-provider".into();
+    state.model = "missing-model".into();
+    state.set_workspace(scratch.path());
+    state.nav.prompt_queue = ["one", "two", "three"]
+        .iter()
+        .map(|text| (*text).to_owned())
+        .collect();
+    assert!(state.poll_prompt_queue());
+    assert_eq!(state.last_sent_queued_prompt(), Some("one"));
+    assert_eq!(state.queued_prompts(), ["two", "three"]);
+    assert!(state.poll_prompt_queue());
+    assert_eq!(state.last_sent_queued_prompt(), Some("two"));
+    assert!(state.poll_prompt_queue());
+    assert_eq!(state.last_sent_queued_prompt(), Some("three"));
+    assert!(state.queued_prompts().is_empty());
+    assert!(!state.poll_prompt_queue());
+    let refused = state
+        .active_session()
+        .map(|session| {
+            session
+                .messages
+                .iter()
+                .filter(|msg| msg.text.contains("No model selected"))
+                .count()
+        })
+        .unwrap_or(0);
+    assert_eq!(refused, 3);
+}
+
+#[test]
+fn workspace_board_lists_state_pr_checks_and_quick_actions() {
+    let scratch = Scratch::new("board");
+    let root = repo(&scratch);
+    let feat = worktree(&root, "feat");
+    let old = worktree(&root, "old");
+    let mut state = live_state(&scratch, &root);
+    wait_for(&mut state, |s| s.workspace_list_view().total == 3);
+    state.nav.pr.seed(
+        &root,
+        &[lumen_integrations::forge::PrStatus {
+            number: 42,
+            title: "Feature".into(),
+            state: "OPEN".into(),
+            url: "https://forge.test/pull/42".into(),
+            head_ref: "wt/feat".into(),
+            base_ref: "main".into(),
+            mergeable: "MERGEABLE".into(),
+            checks: "passing".into(),
+        }],
+    );
+    let old_text = old.to_string_lossy().into_owned();
+    state.toggle_workspace_sleep(&old_text);
+    state.open_board();
+    let view = state.board_view().expect("board open");
+    assert_eq!(view.total, 3);
+    let feat_row = view
+        .rows
+        .iter()
+        .find(|row| row.path == feat.to_string_lossy())
+        .expect("feat row");
+    assert_eq!(feat_row.branch, "wt/feat");
+    assert_eq!(feat_row.agent_state, "Idle");
+    assert_eq!(feat_row.pr.as_ref().map(|pr| pr.number), Some(42));
+    assert_eq!(feat_row.ci, "CI passing");
+    assert_ne!(feat_row.activity_label, "no commits");
+    let old_row = view
+        .rows
+        .iter()
+        .find(|row| row.path == old_text)
+        .expect("old row");
+    assert!(old_row.sleeping);
+    assert_eq!(old_row.agent_state, "Sleeping");
+
+    // Typing goes to the board prompt; the prompt runs in the selected workspace.
+    text(&mut state, "refactor the board");
+    assert_eq!(state.board_prompt_text(), "refactor the board");
+    state.board_run_prompt_path(&feat.to_string_lossy());
+    assert_eq!(state.nav_overlay(), NavOverlay::None);
+    assert_eq!(state.cwd, feat);
+    // The prompt is handed to the chat turn; without a model it stays in the board
+    // prompt field for another try.
+    assert_eq!(state.board_prompt_text(), "refactor the board");
+    assert!(state.last_sent_queued_prompt().is_none());
+    let refused = state
+        .active_session()
+        .map(|session| {
+            session
+                .messages
+                .iter()
+                .any(|msg| msg.text.contains("No model selected"))
+        })
+        .unwrap_or(false);
+    assert!(refused, "the prompt was handed to the chat turn");
+
+    // Quick actions: wake a sleeping row, sleep it again, then open it.
+    state.open_board();
+    state.board_sleep_path(&old_text);
+    assert!(!state.nav.list.prefs.sleeping.contains(&old_text));
+    state.board_sleep_path(&old_text);
+    assert!(state.nav.list.prefs.sleeping.contains(&old_text));
+    state.board_open_path(&old_text);
+    assert_eq!(state.nav_overlay(), NavOverlay::None);
+    assert_eq!(state.cwd, old);
+    assert!(!state.nav.list.prefs.sleeping.contains(&old_text));
+}
+
+#[test]
+fn automations_skip_sleeping_and_archived_workspaces() {
+    let scratch = Scratch::new("auto-hidden");
+    let workspace = scratch.path().join("ws");
+    assert!(std::fs::create_dir_all(&workspace).is_ok());
+    let data = scratch.path().join("data");
+    let mut state = State::new_with_data_dir(data.clone());
+    state.provider = "missing-provider".into();
+    state.model = "missing-model".into();
+    state.set_workspace(&workspace);
+    state.automations.data_dir = data.clone();
+    let item = lumen_workspace::automations::add(
+        &mut state.automations,
+        "nightly",
+        "@daily",
+        &workspace.to_string_lossy(),
+        "check the build",
+        "",
+    )
+    .expect("automation added");
+    assert!(
+        lumen_workspace::automations::set_enabled(&mut state.automations, &item.id, true).is_ok()
+    );
+    assert!(lumen_workspace::automations::save(&state.automations).is_ok());
+    set_hidden_kind(&data, &workspace, Some(HiddenKind::Sleeping)).expect("workspace sleeps");
+    state.run_automation_now(&item.id);
+    assert!(
+        state.status().contains("skipped_sleeping"),
+        "{}",
+        state.status()
+    );
+    set_hidden_kind(&data, &workspace, Some(HiddenKind::Archived)).expect("workspace archived");
+    state.run_automation_now(&item.id);
+    assert!(
+        state.status().contains("skipped_archived"),
+        "{}",
+        state.status()
+    );
+    let runs = lumen_workspace::automations::history(&data, 10);
+    assert!(
+        runs.iter()
+            .any(|run| run.status == lumen_workspace::automations::RunStatus::SkippedSleeping)
+    );
+    assert!(
+        runs.iter()
+            .any(|run| run.status == lumen_workspace::automations::RunStatus::SkippedArchived)
+    );
+    set_hidden_kind(&data, &workspace, None).expect("workspace awake");
+    state.run_automation_now(&item.id);
+    assert!(state.status().contains("ready"), "{}", state.status());
+}
+
+#[test]
+fn repository_settings_pane_saves_and_trusts_repo_json() {
+    let scratch = Scratch::new("repo-pane");
+    let root = repo(&scratch);
+    let data = scratch.path().join("data");
+    let mut state = State::new_with_data_dir(data.clone());
+    state.set_workspace(&root);
+    state.settings_set_text(crate::SettingsField::RepoBase, "main");
+    state.settings_set_text(crate::SettingsField::RepoScript, "echo setup");
+    state.settings_set_text(crate::SettingsField::RepoTimeout, "45");
+    state.settings_set_text(crate::SettingsField::RepoGlobs, "*.env, config/{a,b}.toml");
+    state.settings_repo_save();
+    let settings = lumen_workspace::repo_config::load(&root);
+    assert_eq!(settings.default_base, "main");
+    assert_eq!(settings.setup_script, "echo setup");
+    assert_eq!(settings.setup_timeout_seconds, 45);
+    assert_eq!(settings.include_globs, ["*.env", "config/{a,b}.toml"]);
+    assert_eq!(
+        lumen_workspace::repo_config::trust_state(&data, &root),
+        Ok(lumen_workspace::repo_config::TrustState::Pending { changed: false })
+    );
+    state.repo_settings_trust_workspace();
+    assert!(lumen_workspace::repo_config::load_trusted(&data, &root).is_some());
+    assert_eq!(
+        state.settings_repo_trust(),
+        crate::WorkspaceMcpTrust::Trusted
+    );
+    state.repo_settings_untrust_workspace();
+    assert!(lumen_workspace::repo_config::load_trusted(&data, &root).is_none());
+    // An invalid timeout is refused and leaves the saved file alone.
+    state.settings_set_text(crate::SettingsField::RepoTimeout, "soon");
+    state.settings_repo_save();
+    assert_eq!(
+        lumen_workspace::repo_config::load(&root).setup_timeout_seconds,
+        45
+    );
+}

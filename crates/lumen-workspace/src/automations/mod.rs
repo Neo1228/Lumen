@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 pub use history::history;
-pub use run::{begin_run, finish_run, run_precheck};
+pub use run::{begin_run, finish_run, finish_run_skipped, run_precheck};
 pub use schedule::{CatchUp, catch_up_of, due_automations_since, next_run_after};
 pub use store::{add, load, remove, save, set_enabled};
 
@@ -59,17 +59,25 @@ pub enum RunStatus {
     Ready,
     /// The precheck failed; the prompt was not launched.
     SkippedPrecheck,
+    /// The target workspace was sleeping when the automation was due.
+    SkippedSleeping,
+    /// The target workspace was archived when the automation was due.
+    SkippedArchived,
     Other(String),
 }
 
 impl RunStatus {
     const READY: &'static str = "ready";
     const SKIPPED_PRECHECK: &'static str = "skipped_precheck";
+    const SKIPPED_SLEEPING: &'static str = "skipped_sleeping";
+    const SKIPPED_ARCHIVED: &'static str = "skipped_archived";
 
     pub fn as_str(&self) -> &str {
         match self {
             Self::Ready => Self::READY,
             Self::SkippedPrecheck => Self::SKIPPED_PRECHECK,
+            Self::SkippedSleeping => Self::SKIPPED_SLEEPING,
+            Self::SkippedArchived => Self::SKIPPED_ARCHIVED,
             Self::Other(raw) => raw,
         }
     }
@@ -80,6 +88,8 @@ impl From<String> for RunStatus {
         match raw.as_str() {
             Self::READY => Self::Ready,
             Self::SKIPPED_PRECHECK => Self::SkippedPrecheck,
+            Self::SKIPPED_SLEEPING => Self::SkippedSleeping,
+            Self::SKIPPED_ARCHIVED => Self::SkippedArchived,
             _ => Self::Other(raw),
         }
     }

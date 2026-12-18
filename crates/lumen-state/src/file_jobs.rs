@@ -156,6 +156,10 @@ impl State {
         match (kind, result) {
             (FileJobKind::Delete { shown }, Some(Ok(()))) => {
                 self.status = StatusMessage::success(format!("Deleted {shown}"));
+                self.record_job_done(
+                    &format!("Deleted {shown}"),
+                    &format!("{count} items removed."),
+                );
             }
             (FileJobKind::Delete { shown }, Some(Err(err))) if cancelled(&err) => {
                 self.status = StatusMessage::info(format!(
@@ -164,9 +168,14 @@ impl State {
             }
             (FileJobKind::Delete { shown }, Some(Err(err))) => {
                 self.status = StatusMessage::error(format!("Could not delete {shown}: {err}"));
+                self.record_error(&format!("Could not delete {shown}"), &err.to_string());
             }
             (FileJobKind::Copy { shown, .. }, Some(Ok(()))) => {
                 self.status = StatusMessage::info(format!("Duplicated to {shown}"));
+                self.record_job_done(
+                    &format!("Duplicated to {shown}"),
+                    &format!("{count} items copied."),
+                );
             }
             (FileJobKind::Copy { shown, .. }, Some(Err(err))) if cancelled(&err) => {
                 self.status = StatusMessage::info(format!("Cancelled · {shown} was not created"));
@@ -174,8 +183,15 @@ impl State {
             (FileJobKind::Copy { shown, .. }, Some(Err(err))) => {
                 self.status =
                     StatusMessage::error(format!("Could not duplicate to {shown}: {err}"));
+                self.record_error(&format!("Could not duplicate to {shown}"), &err.to_string());
             }
-            (_, None) => self.status = StatusMessage::info("A file operation stopped unexpectedly"),
+            (_, None) => {
+                self.status = StatusMessage::info("A file operation stopped unexpectedly");
+                self.record_error(
+                    "File operation failed",
+                    "A file operation stopped unexpectedly.",
+                );
+            }
         }
         self.refresh_files();
     }

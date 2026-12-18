@@ -309,7 +309,7 @@ impl State {
         self.status = StatusMessage::from(if self.clipboard_set(&text) {
             format!("Copied {chars} characters")
         } else {
-            crate::status::COPY_FAILED.to_owned()
+            crate::status::copy_failed().to_owned()
         });
         true
     }

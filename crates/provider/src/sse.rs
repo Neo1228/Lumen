@@ -6,7 +6,9 @@ use serde_json::Value;
 
 use crate::chunk::Chunk;
 use crate::types::ProviderError;
-use crate::wire::{content_text, error_text_from_value, reasoning_text, usage_tokens};
+use crate::wire::{
+    UsageNumbers, content_text, error_text_from_value, reasoning_text, usage_numbers,
+};
 
 pub(crate) const MAX_SSE_LINE_BYTES: usize = 1024 * 1024;
 pub(crate) const MAX_SSE_PAYLOAD_BYTES: usize = 1024 * 1024;
@@ -15,7 +17,7 @@ pub(crate) const MAX_SSE_PAYLOAD_BYTES: usize = 1024 * 1024;
 pub(crate) struct SseChunk {
     pub(crate) thought: Option<String>,
     pub(crate) delta: Option<String>,
-    pub(crate) usage: Option<(u64, u64, f64)>,
+    pub(crate) usage: Option<UsageNumbers>,
     pub(crate) done: bool,
     pub(crate) error: Option<StreamFault>,
 }
@@ -85,7 +87,7 @@ fn typed_chunk(typed: Chunk<'_>, mut chunk: SseChunk) -> SseChunk {
         ));
         return chunk;
     }
-    chunk.usage = typed.usage.as_ref().and_then(usage_triple);
+    chunk.usage = typed.usage.as_ref().and_then(usage_details);
     if let Some(choice) = typed.choices.into_iter().next() {
         if let Some(delta) = choice.delta {
             chunk.thought = delta.reasoning().map(str::to_string);
@@ -97,9 +99,9 @@ fn typed_chunk(typed: Chunk<'_>, mut chunk: SseChunk) -> SseChunk {
     chunk
 }
 
-fn usage_triple(usage: &Value) -> Option<(u64, u64, f64)> {
-    let (input, output, cost) = usage_tokens(usage);
-    (input > 0 || output > 0 || cost > 0.0).then_some((input, output, cost))
+fn usage_details(usage: &Value) -> Option<UsageNumbers> {
+    let numbers = usage_numbers(usage);
+    numbers.reported().then_some(numbers)
 }
 
 /// Reference reader on `serde_json::Value`: the fallback for payload shapes the typed reader
@@ -119,7 +121,7 @@ pub(crate) fn value_chunk(data: &str, mut chunk: SseChunk) -> SseChunk {
         return chunk;
     }
     if let Some(usage) = value.get("usage").filter(|u| !u.is_null()) {
-        chunk.usage = usage_triple(usage);
+        chunk.usage = usage_details(usage);
     }
     let choice = value.pointer("/choices/0");
     if let Some(delta) = choice.and_then(|choice| choice.get("delta")) {
