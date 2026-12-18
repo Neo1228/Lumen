@@ -1,0 +1,167 @@
+use crate::markdown::{Block, inline_spans};
+use crate::state::{Msg, PickerKind, RoleKind};
+use crate::tabs::TabKind;
+use crate::view::approval::approval_metrics;
+use crate::view::chat::blocks::build_markdown_items;
+use crate::view::chat::code::{code_fence_language_label, stable_key};
+use crate::view::chat::inline::{
+    InlineScanner, inline_line_width, rich_line, split_inline_words, styled_word_chunks,
+    wrap_inline_to_width,
+};
+use crate::view::chat::layout::{CacheStats, TranscriptLayout, cache_reset, cache_stats};
+use crate::view::chat::messages::msg_group_hovered;
+use crate::view::chat::tools::activity_row_from_note;
+use crate::view::chat::{build_items, slice_items};
+use crate::view::inbox::inbox_row;
+use crate::view::inspector::viewer::inspector_viewer_body;
+use crate::view::pickers::picker_dialog_overlay;
+use crate::view::prelude::*;
+use crate::view::settings::rows::SETTINGS_GROUP_MARKER;
+use crate::view::terminal::terminal_row_el;
+use crate::view::text::{
+    distribute_tab_widths, distribute_table_widths, fit_mono_left, mono_width, short_time_ago,
+    tab_desired_width, text_width, wrap_code_line, wrap_code_line_count, wrap_to_width,
+};
+use crate::view::theme::{composer_border, fg_body, over};
+use crate::view::view;
+use lumen_framework::{Env, Runtime};
+
+mod a11y;
+mod agents_catalog;
+mod bench;
+mod chat;
+mod chat_extras;
+mod clicks;
+mod composer;
+mod controls;
+mod dock;
+mod editor_chrome;
+mod editor_lsp;
+mod forge;
+mod golden;
+mod inline;
+mod notes_onboarding;
+mod overlays;
+mod search;
+mod settings_inbox;
+mod settings_panes;
+mod shell;
+mod shell_features;
+mod shortcuts;
+mod source_control;
+mod table;
+mod transcript;
+mod viewer_large;
+
+fn window(view_h: f32, scroll_up: f32) -> crate::view::chat::layout::SliceWindow {
+    crate::view::chat::layout::SliceWindow {
+        view_h,
+        scroll_up,
+        origin: None,
+    }
+}
+
+/// A scratch directory removed on drop (shared guard from `lumen_core::testutil`).
+pub(super) use lumen_core::testutil::TestDir as TempDir;
+
+fn temp_dir(name: &str) -> TempDir {
+    TempDir::with_prefix("lumen-view", name)
+}
+
+fn tree(state: State, width: f32, height: f32) -> String {
+    let mut runtime = Runtime::new(state, view, (width, height), Env::default());
+    runtime.frame(0.0);
+    runtime.tree_text().to_owned()
+}
+
+/// Every keyed element on a scene must be unique, or hover/focus/press target the wrong node.
+fn assert_unique_keys(label: &str, state: State) {
+    let text = tree(state, 1512.0, 948.0);
+    let mut seen = std::collections::HashSet::new();
+    for token in text.split_whitespace() {
+        if let Some(key) = token.strip_prefix("key=") {
+            assert!(seen.insert(key.to_owned()), "{label}: duplicate key {key}");
+        }
+    }
+}
+
+/// Build a runtime over `state` at `size` and render one frame.
+fn runtime_for(state: State, size: (f32, f32)) -> Runtime<State> {
+    let mut runtime = Runtime::new(state, view, size, Env::default());
+    runtime.frame(0.0);
+    runtime
+}
+
+/// Left-click the element keyed `key` (pointer down and up at its centre) and render again.
+/// Panics when no such element exists, so a renamed key fails its test.
+fn click(runtime: &mut Runtime<State>, key: &str) {
+    let text = runtime.tree_text().to_owned();
+    let (x, y, w, h) = tree_rect(&text, &format!("key={key} "));
+    let (cx, cy) = (x + w * 0.5, y + h * 0.5);
+    runtime.pointer_move(cx, cy);
+    runtime.pointer_down(cx, cy);
+    runtime.pointer_up(cx, cy);
+    runtime.frame(0.0);
+}
+
+/// First key in the rendered tree that starts with `prefix` (for rows keyed by an index or id).
+fn first_key(runtime: &Runtime<State>, prefix: &str) -> Option<String> {
+    runtime
+        .tree_text()
+        .split_whitespace()
+        .filter_map(|token| token.strip_prefix("key="))
+        .find(|key| key.starts_with(prefix))
+        .map(str::to_owned)
+}
+
+/// Whether the tree line of `key` advertises a press handler (a disabled control has none).
+fn is_pressable(runtime: &Runtime<State>, key: &str) -> bool {
+    runtime
+        .tree_text()
+        .lines()
+        .find(|line| line.contains(&format!("key={key} ")))
+        .is_some_and(|line| line.contains("on_press"))
+}
+
+fn text_sizes(el: &El, out: &mut Vec<(String, f32)>) {
+    if let lumen_framework::NodeKind::Text(spec) = &el.kind {
+        out.push((spec.content.clone(), spec.size));
+    }
+    for child in &el.children {
+        text_sizes(child, out);
+    }
+}
+
+fn tree_rect(text: &str, needle: &str) -> (f32, f32, f32, f32) {
+    let line = text
+        .lines()
+        .find(|line| line.contains(needle))
+        .unwrap_or_else(|| panic!("missing {needle}"));
+    let start = line.find('[').expect("rect start");
+    let end = line.find(']').expect("rect end");
+    let mut parts = line[start + 1..end].split_whitespace();
+    let mut pos = parts.next().expect("pos").split(',');
+    let x: f32 = pos.next().unwrap().parse().unwrap();
+    let y: f32 = pos.next().unwrap().parse().unwrap();
+    let mut size = parts.next().expect("size").split('x');
+    let w: f32 = size.next().unwrap().parse().unwrap();
+    let h: f32 = size.next().unwrap().parse().unwrap();
+    (x, y, w, h)
+}
+
+fn texts_of(el: &El, out: &mut Vec<String>) {
+    if let lumen_framework::NodeKind::Text(spec) = &el.kind {
+        out.push(spec.content.clone());
+    }
+    for child in &el.children {
+        texts_of(child, out);
+    }
+}
+
+fn note(name: &str, detail: &str, status: &str) -> crate::state::ToolNote {
+    crate::state::ToolNote {
+        name: name.into(),
+        detail: detail.into(),
+        status: status.into(),
+    }
+}
