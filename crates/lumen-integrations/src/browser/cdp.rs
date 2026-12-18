@@ -33,7 +33,7 @@ const CAPTURE_ELEMENT_JS: &str = r#"(selector) => {
 
 /// In-page find: collects text-node matches, selects the active one and exposes
 /// highlights through the CSS Custom Highlight API when available.
-const FIND_JS: &str = r#"(opts) => {
+pub(super) const FIND_JS: &str = r#"(opts) => {
   const q = String(opts.query || '');
   const cs = !!opts.caseSensitive;
   if (!q) return JSON.stringify({ matches: 0, index: null });
@@ -93,7 +93,7 @@ const FIND_JS: &str = r#"(opts) => {
   return JSON.stringify({ matches: total, index: st.index });
 }"#;
 
-const CLEAR_FIND_JS: &str = r#"() => {
+pub(super) const CLEAR_FIND_JS: &str = r#"() => {
   if (window.CSS && CSS.highlights) {
     CSS.highlights.delete('lumen-find');
     CSS.highlights.delete('lumen-find-active');
@@ -182,7 +182,7 @@ pub enum FindDirection {
 }
 
 impl FindDirection {
-    fn as_str(self) -> &'static str {
+    pub(super) fn as_str(self) -> &'static str {
         match self {
             Self::Initial => "initial",
             Self::Next => "next",
