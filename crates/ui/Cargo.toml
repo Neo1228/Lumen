@@ -1,0 +1,20 @@
+[package]
+name = "lumen-ui"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Retained element tree, flex layout, analytic springs, input runtime, themes and renderer-agnostic scene."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "ui", "layout", "runtime"]
+categories = ["gui"]
+
+[lints]
+workspace = true
+
+[dependencies]
+lumen-input.workspace = true
+unicode-segmentation.workspace = true
+unicode-width.workspace = true
