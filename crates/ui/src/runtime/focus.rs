@@ -1,0 +1,307 @@
+use crate::TreeId;
+use crate::geometry::Color;
+use crate::runtime::Runtime;
+use crate::runtime::pointer::topmost_hit;
+use crate::theme::Theme;
+
+/// Scene rebuilds a queued focus request waits for its target.
+pub const FOCUS_REQUEST_FRAMES: u8 = 3;
+
+impl<S: 'static> Runtime<S> {
+    /// Move keyboard focus to the next focusable key in scene hit order.
+    ///
+    /// Returns `false` when the active layer has no focusable targets, so the
+    /// host can pass Tab through to the application instead of swallowing it.
+    pub fn focus_next(&mut self) -> bool {
+        let keys = self.focusable_keys();
+        if keys.is_empty() {
+            let changed = self.focus_key.take().is_some() || self.focus_visible;
+            self.focus_visible = false;
+            if changed {
+                self.dirty = true;
+            }
+            return false;
+        }
+        let next = match self.focus_key.as_deref() {
+            Some(current) => keys
+                .iter()
+                .position(|key| key == current)
+                .map(|index| (index + 1) % keys.len())
+                .unwrap_or(0),
+            None => 0,
+        };
+        let changed = self.focus_key.as_deref() != Some(keys[next].as_str()) || !self.focus_visible;
+        self.focus_key = Some(keys[next].clone());
+        self.focus_visible = true;
+        if changed {
+            self.dirty = true;
+        }
+        true
+    }
+
+    /// Move keyboard focus to the previous focusable key in scene hit order.
+    ///
+    /// Returns `false` when the active layer has no focusable targets.
+    pub fn focus_previous(&mut self) -> bool {
+        let keys = self.focusable_keys();
+        if keys.is_empty() {
+            let changed = self.focus_key.take().is_some() || self.focus_visible;
+            self.focus_visible = false;
+            if changed {
+                self.dirty = true;
+            }
+            return false;
+        }
+        let previous = match self.focus_key.as_deref() {
+            Some(current) => keys
+                .iter()
+                .position(|key| key == current)
+                .map(|index| (index + keys.len() - 1) % keys.len())
+                .unwrap_or(keys.len() - 1),
+            None => keys.len() - 1,
+        };
+        let changed =
+            self.focus_key.as_deref() != Some(keys[previous].as_str()) || !self.focus_visible;
+        self.focus_key = Some(keys[previous].clone());
+        self.focus_visible = true;
+        if changed {
+            self.dirty = true;
+        }
+        true
+    }
+
+    /// Clear keyboard focus and hide the focus ring.
+    pub fn clear_focus(&mut self) {
+        let changed = self.focus_key.take().is_some() || self.focus_visible;
+        self.focus_visible = false;
+        if changed {
+            self.dirty = true;
+        }
+    }
+
+    /// Key of the focused element, if any.
+    pub fn focused_key(&self) -> Option<&str> {
+        self.focus_key.as_deref()
+    }
+
+    /// Whether the focus ring shows (focus moved by keyboard, not set by a pointer click).
+    pub const fn focus_visible(&self) -> bool {
+        self.focus_visible
+    }
+
+    /// True when the active input layer exposes at least one focusable key.
+    pub fn has_focusable(&self) -> bool {
+        self.scene.hits.iter().any(|hit| {
+            hit.focusable
+                && hit.layer == self.active_layer
+                && hit.key.as_deref().is_some_and(|key| !key.is_empty())
+        })
+    }
+
+    fn hit_in_active_layer(&self, key: &str, press: bool) -> bool {
+        self.scene.hits.iter().any(|hit| {
+            hit.layer == self.active_layer
+                && hit.key.as_deref() == Some(key)
+                && if press { hit.press } else { hit.focusable }
+        })
+    }
+
+    /// Activate the focused hit's press handler, if any.
+    pub fn activate_focused(&mut self) -> bool {
+        let Some(key) = self.focus_key.clone() else {
+            return false;
+        };
+        if !self.hit_in_active_layer(&key, true) {
+            return false;
+        }
+        self.invoke_press(&key);
+        true
+    }
+
+    /// Activate the press handler for a keyed hit target, if any.
+    /// Returns true only when a pressable hit with that key exists.
+    pub fn activate_key(&mut self, key: &str) -> bool {
+        if key.is_empty() || !self.hit_in_active_layer(key, true) {
+            return false;
+        }
+        self.invoke_press(key);
+        self.dirty = true;
+        true
+    }
+
+    /// Focus a focusable keyed hit target and show the keyboard focus ring.
+    /// Returns true only when a focusable hit with that key exists.
+    pub fn focus_key_by_key(&mut self, key: &str) -> bool {
+        if key.is_empty() || !self.hit_in_active_layer(key, false) {
+            return false;
+        }
+        self.focus_key = Some(key.to_owned());
+        self.focus_visible = true;
+        self.dirty = true;
+        true
+    }
+
+    /// Move keyboard focus to `key` from application code (a menu that just
+    /// opened, a dialog's first field, a result list after a search) and show
+    /// the focus ring.
+    ///
+    /// When the target is already focusable on the active layer, focus moves
+    /// at once and this returns `true`. Otherwise (the view that creates the
+    /// target has not been laid out yet) the request is remembered and applied
+    /// after the next scene rebuilds that exposes the key, for at most
+    /// [`FOCUS_REQUEST_FRAMES`] rebuilds; this returns `false`. A newer
+    /// request replaces an older one.
+    ///
+    /// Opening an overlay layer saves the previous focus and closing it puts it
+    /// back, so a menu focused this way hands focus back to its invoker when it
+    /// closes.
+    pub fn request_focus(&mut self, key: &str) -> bool {
+        self.pending_focus = None;
+        self.pending_focus_id = None;
+        if key.is_empty() {
+            return false;
+        }
+        if self.focus_key_by_key(key) {
+            return true;
+        }
+        self.pending_focus = Some((key.to_owned(), FOCUS_REQUEST_FRAMES));
+        // Make sure the frame that will expose the key is built.
+        self.dirty = true;
+        false
+    }
+
+    /// Focus the element whose accessibility-tree node id is `id`.
+    ///
+    /// Ids are derived from element keys ([`TreeId::from_key`]) and resolved
+    /// against the current scene, with the same retry and focus-restore rules
+    /// as [`Runtime::request_focus`]. Returns `false` while the request waits.
+    pub fn request_focus_id(&mut self, id: TreeId) -> bool {
+        self.pending_focus = None;
+        self.pending_focus_id = None;
+        if let Some(key) = self.key_for_tree_id(id) {
+            return self.request_focus(&key);
+        }
+        self.pending_focus_id = Some((id, FOCUS_REQUEST_FRAMES));
+        self.dirty = true;
+        false
+    }
+
+    /// True while a [`Runtime::request_focus`] or [`Runtime::request_focus_id`]
+    /// is waiting for its target.
+    pub const fn focus_request_pending(&self) -> bool {
+        self.pending_focus.is_some() || self.pending_focus_id.is_some()
+    }
+
+    pub(super) fn key_for_tree_id(&self, id: TreeId) -> Option<String> {
+        self.scene.hits.iter().find_map(|hit| {
+            let key = hit.key.as_deref()?;
+            (TreeId::from_key(key) == id).then(|| key.to_owned())
+        })
+    }
+
+    /// Apply a queued focus request once its target exists; called after each
+    /// scene rebuild, when the active layer and stale focus are settled.
+    pub(super) fn resolve_pending_focus(&mut self) {
+        if let Some((id, frames)) = self.pending_focus_id.take() {
+            if let Some(key) = self.key_for_tree_id(id)
+                && self.focus_key_by_key(&key)
+            {
+                return;
+            }
+            if frames > 1 {
+                self.pending_focus_id = Some((id, frames - 1));
+            }
+        }
+        let Some((key, frames)) = self.pending_focus.take() else {
+            return;
+        };
+        if self.focus_key_by_key(&key) {
+            return;
+        }
+        if frames > 1 {
+            self.pending_focus = Some((key, frames - 1));
+        }
+    }
+
+    /// Update focus from a pointer press without showing the keyboard focus ring.
+    pub fn set_pointer_focus(&mut self, x: f32, y: f32) {
+        let focusable = topmost_hit(&self.scene.hits, self.hit_max_layer, |hit| {
+            hit.focusable
+                && hit.rect.contains(x, y)
+                && hit.clip_round.is_none_or(|clip| clip.contains(x, y))
+        });
+        let top_interactive_layer = self.interactive_hit_at(x, y).map(|hit| hit.layer);
+        let next = focusable.and_then(|hit| {
+            if hit.layer != self.active_layer {
+                return None;
+            }
+            if top_interactive_layer.is_some_and(|layer| layer > hit.layer) {
+                return None;
+            }
+            hit.key.as_deref().map(str::to_owned)
+        });
+        let changed = self.focus_key != next || self.focus_visible;
+        self.focus_key = next;
+        self.focus_visible = false;
+        if changed {
+            self.dirty = true;
+        }
+    }
+
+    fn focusable_keys(&self) -> Vec<String> {
+        let mut keys = Vec::new();
+        for hit in &self.scene.hits {
+            if !hit.focusable || hit.layer != self.active_layer {
+                continue;
+            }
+            let Some(key) = hit.key.as_deref() else {
+                continue;
+            };
+            if key.is_empty() || keys.iter().any(|existing| existing == key) {
+                continue;
+            }
+            keys.push(key.to_owned());
+        }
+        keys
+    }
+}
+
+/// Focus ring widths (px) and the default ring's opacity (`--ring` at 50%).
+const RING_TAB_PX: f32 = 1.0;
+const RING_SEPARATOR_PX: f32 = 2.0;
+const RING_DEFAULT_PX: f32 = 3.0;
+const RING_ALPHA: u8 = 128;
+
+/// Runtime focus ring styling: buttons/inputs use a
+/// 3px `--ring` at 50%, tab pills use a 1px ring, and resize separators use a
+/// 2px muted outline.
+pub(super) fn focus_ring_style(role: Option<&str>, theme: &Theme) -> (f32, Color) {
+    let role = role.unwrap_or_default().trim().to_ascii_lowercase();
+    if role == "tab" || role == "tab-role" {
+        (RING_TAB_PX, theme.ring)
+    } else if role == "separator" || role.contains("splitter") {
+        (RING_SEPARATOR_PX, theme.muted)
+    } else {
+        (RING_DEFAULT_PX, theme.ring.alpha(RING_ALPHA))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn focus_ring_style_matches_roles() {
+        let dark = Theme::dark();
+        assert_eq!(
+            focus_ring_style(Some("button"), &dark),
+            (3.0, dark.ring.alpha(128))
+        );
+        assert_eq!(focus_ring_style(Some("tab"), &dark), (1.0, dark.ring));
+        assert_eq!(
+            focus_ring_style(Some("separator"), &dark),
+            (2.0, dark.muted)
+        );
+        assert_eq!(focus_ring_style(None, &dark), (3.0, dark.ring.alpha(128)));
+    }
+}
