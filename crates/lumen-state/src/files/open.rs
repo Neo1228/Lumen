@@ -81,14 +81,28 @@ pub(crate) fn read_file_job(
             .and_then(|ext| ext.to_str())
             .is_some_and(|ext| ext.eq_ignore_ascii_case("png"))
         && bytes.starts_with(b"\x89PNG\r\n\x1a\n");
-    let decoded = if is_png {
+    // JPEG, GIF and WebP carry header metadata the viewer shows; PNG is decoded and painted.
+    let is_other_image = !truncated
+        && !is_png
+        && path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .is_some_and(|ext| {
+                matches!(
+                    ext.to_ascii_lowercase().as_str(),
+                    "jpg" | "jpeg" | "jpe" | "gif" | "webp"
+                )
+            })
+        && lumen_editor::image_info::image_metadata(&bytes).is_some();
+    let is_image = is_png || is_other_image;
+    let decoded = if is_image {
         None
     } else {
         decode_viewer_text(&bytes, truncated)
     };
     let is_binary = decoded.is_none();
     // A hex preview shows the head of the file only: say so for any file longer than it.
-    let truncated = truncated || (is_binary && !is_png && bytes.len() > HEX_PREVIEW_BYTES);
+    let truncated = truncated || (is_binary && !is_image && bytes.len() > HEX_PREVIEW_BYTES);
     let (lines, encoding, eol) = match decoded {
         Some(decoded) => {
             let lines = decoded.text.lines().map(str::to_owned).collect();
@@ -104,7 +118,7 @@ pub(crate) fn read_file_job(
             None,
         ),
     };
-    let image_png = if is_png { Some(bytes) } else { None };
+    let image_png = if is_image { Some(bytes) } else { None };
     OpenResult {
         seq,
         path: display_path,
@@ -163,6 +177,28 @@ impl State {
         self.tree.loading_dirs.remove(parent);
         self.request_dir_scan(root, parent.to_owned());
     }
+    /// Select a 1-based line in the buffer switched to for an existing tab request.
+    fn apply_line_hint(&mut self, line_hint: Option<usize>) {
+        let Some(line) = line_hint else {
+            return;
+        };
+        let selected = line.saturating_sub(1);
+        if let Some(viewer) = self.viewer.as_mut() {
+            viewer.selected_line = Some(selected);
+        }
+        if self.edit_mode
+            && let Some(editor) = self.editor.as_ref()
+        {
+            let at = lumen_editor::lsp::position_to_offset(
+                &editor.text,
+                u32::try_from(selected).unwrap_or(u32::MAX),
+                0,
+                self.tools.lsp_encoding,
+            );
+            self.set_caret(at);
+        }
+    }
+
     pub fn open_file(&mut self, raw_path: &str) {
         let mut base = raw_path
             .trim()
@@ -219,6 +255,12 @@ impl State {
         let cleaned = base.as_str();
         if cleaned.is_empty() {
             self.status = StatusMessage::info("Empty file path");
+            return;
+        }
+        if let Some(index) = self.editor_tab_for_request(cleaned) {
+            self.switch_editor_tab(index);
+            self.apply_line_hint(line_hint);
+            self.after_file_shown();
             return;
         }
         if let Some(editor) = self.editor.as_ref().filter(|editor| editor.dirty) {
@@ -315,6 +357,7 @@ impl State {
         }
         self.viewer = None;
         self.viewer_scroll = 0.0;
+        self.reset_editor_tabs();
         if self.inspector_open {
             self.set_focus(FocusArea::Files);
             self.set_focused_group(PRIMARY_GROUP);
@@ -355,6 +398,10 @@ impl State {
             && path.is_file()
         {
             self.open_file(&display);
+            return;
+        }
+        // Images dropped on the chat become vision attachments with composer chips.
+        if lumen_provider::is_image_path(path) && self.attach_image_path(path) {
             return;
         }
         self.snapshot_draft();
