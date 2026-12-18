@@ -61,14 +61,18 @@ impl<S: 'static> WindowState<S> {
                 self.force_render = true;
                 self.window.request_redraw();
             }
-            WindowEvent::Focused(true) => {
-                self.window_focused = true;
-                self.force_render = true;
-                self.window.request_redraw();
-            }
-            WindowEvent::Focused(false) => {
-                self.window_focused = false;
-                self.focus_lost();
+            WindowEvent::Focused(focused) => {
+                self.window_focused = focused;
+                if focused {
+                    self.force_render = true;
+                    self.window.request_redraw();
+                } else {
+                    self.focus_lost();
+                }
+                if let Some(on_window_focus) = self.on_window_focus {
+                    on_window_focus(self.runtime.state_mut_clean(), focused);
+                    self.runtime.mark_dirty();
+                }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor_moved(position.x as f32, position.y as f32);
@@ -91,6 +95,13 @@ impl<S: 'static> WindowState<S> {
                 let held = self.first_key.flush();
                 self.deliver_ime_events(held);
                 self.pointer_down();
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Middle,
+                ..
+            } => {
+                self.pointer_middle();
             }
             WindowEvent::MouseInput {
                 state: ElementState::Released,
