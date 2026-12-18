@@ -29,12 +29,15 @@ Platform code branches with `#[cfg(...)]`. Unix-only APIs sit behind `#[cfg(unix
 | --- | --- | --- | --- |
 | Shortcut label | `⌘` / `Cmd` | `Ctrl` | `Ctrl` |
 | Open URL / reveal file | `open`, `open -R` | `xdg-open` | `rundll32 url.dll`, `explorer /select,` |
-| Desktop notification | `osascript` | `notify-send` | none |
+| Launch targets | process args from Finder/LaunchServices (`open -a`, `lumen://`), or `cli-queue.json` forwarding | `Exec=lumen %F`, `MimeType`, `x-scheme-handler/lumen`; `cli-queue.json` forwarding | `lumen.exe <path>` / `lumen://` args; `cli-queue.json` forwarding |
+| Desktop instance lock | `desktop.lock` OS advisory lock | same | same |
+| Desktop notification | `osascript` (`display notification`, afplay sound) | `notify-send` | PowerShell toast via Windows Notification Center |
 | Default shell | `$SHELL` → account shell (`dscl`) → `/bin/zsh` → `/bin/bash` → `/bin/sh`. Starts as a login shell (`-l`) | `$SHELL` → account shell (`/etc/passwd`) → `/bin/bash` → `/bin/sh` | `%COMSPEC%`, else `powershell.exe` |
 | Foreground-busy tab close | PTY process group leader | PTY process group leader | not detected (never busy) |
 | Process tree kill | `ps` snapshot + process-group `kill` | same | `taskkill /T /F` |
 | Trash | `~/.Trash` | XDG `Trash/files` | none |
 | Font scan cache | used | scan only | scan only |
+| Dock/taskbar badge | not available (needs AppKit `dockTile`; `osascript`/`lsappinfo` cannot set it) | not available (no portable panel API) | not available (needs shell overlay API) |
 | Rounded borderless window | used (transparent surface + shape pass) | not implemented | not implemented |
 | First-key Hangul repair | `window/first_key.rs` | not applicable | not applicable |
 
@@ -48,11 +51,11 @@ Platform code branches with `#[cfg(...)]`. Unix-only APIs sit behind `#[cfg(unix
 
 ### Menu bar
 
-No native `NSMenu` application menu. winit 0.30 has no menu API, `muda` is not a dependency, and `objc2-app-kit` is only transitive, so it cannot be imported without a new dependency. `unsafe_code = "forbid"` also blocks raw AppKit calls. The app keeps winit's default menu (Quit/Hide) and exposes actions through in-window menus, the command palette, and chords.
+No native `NSMenu` application menu. winit 0.30 has no menu API, `muda` is not a dependency, and `objc2-app-kit` is only transitive, so it cannot be imported without a new dependency. `unsafe_code = "forbid"` also blocks raw AppKit calls. The app keeps winit's default menu (Quit/Hide) and draws an in-window menu bar (File, Edit, View, Go, Window, Help) with shortcuts from the keymap table, plus the command palette and chords. The bar can be hidden in Settings → General → Menu bar.
 
 ### URL scheme and file open
 
-No custom URL scheme and no document types. `main.rs` sends arguments to `lumen_cli::dispatch` and ignores non-subcommand arguments. `Info.plist` deliberately declares no `CFBundleURLTypes` or `CFBundleDocumentTypes` the app cannot honor.
+`Info.plist` declares `CFBundleDocumentTypes` and `CFBundleURLTypes` for scheme `lumen`. `main.rs` parses positional paths and `lumen://open?path=...&line=N` URLs after CLI dispatch: the first window per data directory holds the `desktop.lock` OS file lock; later launches queue `OpenWorkspace`/`OpenFile` requests in `cli-queue.json` under `cli-queue.lock` and exit, and the running window drains them. macOS LaunchServices passes files and URLs as process arguments on launch; winit 0.30 exposes no open-URL event, so launch-time arguments are the documented path. The Linux desktop entry uses `Exec=lumen %F` and lists `MimeType` including `x-scheme-handler/lumen`; Windows registry notes live in the packaging guide.
 
 ### Shell and PTY
 
@@ -65,7 +68,7 @@ No custom URL scheme and no document types. `main.rs` sends arguments to `lumen_
 
 - `lumen serve` holds an exclusive advisory lock on `<data dir>/serve.lock` for its lifetime. A second daemon exits with an error.
 - `lumen companion` has no extra lock; the port bind guards it.
-- The desktop app is not single-instance. Concurrent writers take `sessions.lock` and merge sessions on save.
+- The desktop app holds an advisory OS lock on `desktop.lock` for its lifetime. A later launch with targets queues them in `cli-queue.json` and exits; a later bare launch exits. Concurrent session writers still take `sessions.lock` and merge sessions on save.
 - No signal handler (`unsafe` forbidden, no signal crate). SIGINT/SIGTERM terminate immediately and can lose the last change in the 400 ms debounce window; atomic replace never tears the store. Normal exit flushes on `Drop`.
 
 ## Crash-safe writes
