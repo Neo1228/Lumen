@@ -1,15 +1,17 @@
 //! The chat composer: input field, access/mode selectors, send button and the workspace footer under it.
 
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
 use crate::state::{
     COMPOSER_FOOTER_CHIP_H, COMPOSER_FOOTER_H, COMPOSER_FOOTER_MT, COMPOSER_LINE_H,
     ComposerGeometry, ComposerPaint, FIELD_PAD_Y, PickerKind, composer_measure,
 };
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, accent, accent_ink, composer_border, composer_fill, dim,
-    edges, fg_text, inline_code, muted,
+    edges, fg_text, inline_code, muted, yellow,
 };
 use crate::view::widgets::{ghost_hover_fill, is_hovered, selector, spacer};
 use lumen_framework::AccessInfo;
@@ -71,10 +73,10 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
     };
     // `NativeChatComposerField.tsx:352-353,375`: editor `px-2 py-1 min-h-12` (48px) over a `pt-0.5`
     // 32px control row, inside a `p-1.5` + 1px border card: 7 + field + 2 + 32 + 7.
-    let card = col()
+    let mut card = col()
         .key("composer")
         .role("multiline")
-        .label("Message composer")
+        .label(tr("chat.composer.aria"))
         // The field is painted here (not `El::text_input`): report its text, caret/selection and
         // placeholder to the bridge.
         .access(composer_access(&paint))
@@ -87,31 +89,39 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
         .gap(2.0)
         .on_press(|s: &mut State| {
             s.click_composer_field();
-        })
-        .child(field)
-        .child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(CONTROL_ROW_H_PX))
-                .gap(gap)
-                .align(Align::Center)
-                .child(
-                    selector(state, &mode, "ctrl.mode", mode_w)
-                        .label(format!("Harness mode: {mode}"))
-                        .on_press(|s: &mut State| s.set_picker(PickerKind::Modes)),
-                )
-                .child(
-                    selector(state, &model, "ctrl.model", model_w)
-                        .label(format!("Model: {model}"))
-                        .on_press(|s: &mut State| s.set_picker(PickerKind::Models)),
-                )
-                .child(
-                    selector(state, &effort, "ctrl.effort", effort_w)
-                        .label(format!("Reasoning effort: {effort}"))
-                        .on_press(|s: &mut State| s.set_picker(PickerKind::Efforts)),
-                )
-                .child(spacer())
-                .child(send_button(state)),
-        );
+        });
+    if !state.pending_images().is_empty() {
+        card = card.child(composer_image_chips(state, chat_w));
+    }
+    let card = card.child(field).child(
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(CONTROL_ROW_H_PX))
+            .gap(gap)
+            .align(Align::Center)
+            .child(
+                selector(state, &mode, "ctrl.mode", mode_w)
+                    .label(tr_args("chat.composer.mode", &[("mode", Arg::Str(&mode))]))
+                    .on_press(|s: &mut State| s.set_picker(PickerKind::Modes)),
+            )
+            .child(
+                selector(state, &model, "ctrl.model", model_w)
+                    .label(tr_args(
+                        "chat.composer.model",
+                        &[("model", Arg::Str(&model))],
+                    ))
+                    .on_press(|s: &mut State| s.set_picker(PickerKind::Models)),
+            )
+            .child(
+                selector(state, &effort, "ctrl.effort", effort_w)
+                    .label(tr_args(
+                        "chat.composer.effort",
+                        &[("effort", Arg::Str(&effort))],
+                    ))
+                    .on_press(|s: &mut State| s.set_picker(PickerKind::Efforts)),
+            )
+            .child(spacer())
+            .child(send_button(state)),
+    );
 
     col()
         .size(Size::Grow(1.0), Size::Fixed(paint.geometry.row_h()))
@@ -143,12 +153,21 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
     let indicator = if queued > 0 {
         let preview = state.chat_queued_preview().unwrap_or_default();
         Some(if queued == 1 {
-            format!("1 queued · {preview}")
+            tr_args(
+                "chat.composer.queued_one",
+                &[("preview", Arg::Str(&preview))],
+            )
         } else {
-            format!("{queued} queued · {preview}")
+            tr_args(
+                "chat.composer.queued_n",
+                &[
+                    ("queued", Arg::Usize(queued)),
+                    ("preview", Arg::Str(&preview)),
+                ],
+            )
         })
     } else if state.chat_draft_pending() {
-        Some("Draft · Enter queues".to_owned())
+        Some(tr("chat.composer.draft"))
     } else {
         None
     };
@@ -157,8 +176,12 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
     } else {
         0.0
     };
+    let usage = state.context_usage();
+    let usage_label = usage.label();
+    let usage_w = (mono_width(&usage_label, size) + 16.0).clamp(76.0, 180.0);
     let chips_budget =
-        (budget - indicator_w - if indicator.is_some() { gap } else { 0.0 }).max(40.0);
+        (budget - indicator_w - usage_w - if indicator.is_some() { gap } else { 0.0 } - gap)
+            .max(40.0);
     // Chips `(icon, label, key, mono)`; the machine goes first when the lane is narrow
     // (`hidden @sm:flex`), then the folder.
     let mut chips: Vec<FooterChip> = Vec::new();
@@ -174,7 +197,10 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
     if let Some(label) = branch {
         let detached = crate::state::is_detached_head(&label);
         let shown = if detached {
-            format!("Commit {label} (not a branch)")
+            tr_args(
+                "chat.composer.commit_not_branch",
+                &[("label", Arg::Str(&label))],
+            )
         } else {
             label.clone()
         };
@@ -256,7 +282,10 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
         if let Some((key, value)) = copy {
             let hovered = is_hovered(state, key);
             el = el
-                .button(key, format!("Copy {value}"))
+                .button(
+                    key,
+                    tr_args("chat.composer.copy", &[("value", Arg::Str(&value))]),
+                )
                 .radius(RADIUS_MD)
                 .padding(edges(6.0, 0.0, 6.0, 0.0))
                 .fill(if hovered {
@@ -269,6 +298,116 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
                 });
         }
         line = line.child(el);
+    }
+    let usage_fit = fit_text(&usage_label, size, (usage_w - 12.0).max(40.0), true);
+    let usage_color = if usage.over_budget || usage.percent >= 85 {
+        yellow()
+    } else {
+        muted()
+    };
+    let usage_chip = row()
+        .key("composer.context")
+        .role("button")
+        .label(tr_args(
+            "chat.composer.context_usage",
+            &[
+                ("used", Arg::Usize(usage.used_tokens)),
+                ("total", Arg::Usize(usage.window_tokens)),
+                ("percent", Arg::Usize(usize::from(usage.percent))),
+            ],
+        ))
+        .focusable(true)
+        .size(Size::Fixed(usage_w), Size::Fixed(COMPOSER_FOOTER_CHIP_H))
+        .padding(edges(6.0, 0.0, 6.0, 0.0))
+        .radius(RADIUS_MD)
+        .align(Align::Center)
+        .fill(if is_hovered(state, "composer.context") {
+            ghost_hover_fill()
+        } else {
+            Color::TRANSPARENT
+        })
+        .on_press(|s: &mut State| s.open_context_panel())
+        .child(El::mono(usage_fit.clone(), size, usage_color).size(
+            Size::Fixed(mono_width(&usage_fit, size) + 1.0),
+            Size::Fixed(14.0),
+        ));
+    line = line.child(spacer()).child(usage_chip);
+    line
+}
+
+/// Staged image chips above the composer field: name, size and a remove button.
+fn composer_image_chips(state: &State, chat_w: f32) -> El {
+    let images = state.pending_images();
+    let inner_w = (chat_w - 24.0).max(80.0);
+    let gap = 6.0;
+    let chip_w = ((inner_w - gap * (images.len().saturating_sub(1) as f32))
+        / images.len().max(1) as f32)
+        .clamp(84.0, 190.0);
+    let mut line = row()
+        .key("composer.images")
+        .role("list")
+        .label(tr("chat.composer.attached_images"))
+        .size(Size::Grow(1.0), Size::Fixed(crate::state::COMPOSER_CHIPS_H))
+        .gap(gap)
+        .align(Align::Center);
+    for (index, image) in images.iter().enumerate() {
+        let bytes = image.data.len() * 3 / 4;
+        let size = if bytes >= 1024 * 1024 {
+            tr_args(
+                "chat.composer.image_mb",
+                &[(
+                    "size",
+                    Arg::Str(&format!("{:.1}", bytes as f32 / (1024.0 * 1024.0))),
+                )],
+            )
+        } else {
+            let size = (bytes / 1024).max(1).to_string();
+            tr_args("chat.composer.image_kb", &[("size", Arg::Str(&size))])
+        };
+        let name_w = (chip_w - 46.0).max(24.0);
+        let name = fit_text(&image.name, FS_TINY, name_w, false);
+        let remove_key = format!("composer.image.remove.{index}");
+        let hovered = is_hovered(state, &remove_key);
+        let remove = row()
+            .button(
+                remove_key,
+                tr_args(
+                    "chat.composer.remove_image",
+                    &[("name", Arg::Str(&image.name))],
+                ),
+            )
+            .size(Size::Fixed(20.0), Size::Fixed(20.0))
+            .radius(10.0)
+            .center()
+            .fill(if hovered {
+                ghost_hover_fill()
+            } else {
+                Color::TRANSPARENT
+            })
+            .on_press(move |s: &mut State| s.remove_pending_image(index))
+            .child(El::text("×", FS_SMALL, dim()));
+        line = line.child(
+            row()
+                .key(format!("composer.image.{index}"))
+                .role("listitem")
+                .label(tr_args(
+                    "chat.composer.image_aria",
+                    &[("name", Arg::Str(&image.name)), ("size", Arg::Str(&size))],
+                ))
+                .size(Size::Fixed(chip_w), Size::Fixed(26.0))
+                .gap(5.0)
+                .align(Align::Center)
+                .padding(edges(6.0, 0.0, 2.0, 0.0))
+                .fill(inline_code())
+                .border(t().chat_inline_code_border, 1.0)
+                .radius(RADIUS_MD)
+                .child(El::icon(icons::svg(AppIcon::FileText), 12.0, muted()))
+                .child(
+                    El::text(name, FS_TINY, fg_text()).size(Size::Fixed(name_w), Size::Fixed(14.0)),
+                )
+                .child(El::text(size, FS_TINY, dim()).size(Size::Fixed(32.0), Size::Fixed(14.0)))
+                .child(remove),
+        );
     }
     line
 }
@@ -286,7 +425,7 @@ fn composer_access(paint: &ComposerPaint) -> AccessInfo {
         .with_value(display.clone())
         .with_selection(anchor, focus)
         .with_multiline(true)
-        .with_description("Ask anything, @ to mention files, / for commands")
+        .with_description(tr("chat.composer.placeholder"))
 }
 
 /// The text area: wrapped lines, selection, IME underline and caret, clipped to the field and
@@ -310,7 +449,7 @@ fn composer_field(state: &State, paint: &ComposerPaint) -> El {
         .clip();
     if empty {
         let placeholder = fit_text(
-            "Ask anything, @ to mention files, / for commands",
+            &tr("chat.composer.placeholder"),
             FS_BODY,
             geometry.text_w,
             false,
@@ -510,7 +649,7 @@ fn selector_widths(mode: &str, model: &str, effort: &str, controls_w: f32) -> (f
 fn send_button(state: &State) -> El {
     let send_hovered = is_hovered(state, "ctrl.send");
     let surface = composer_fill();
-    let empty = state.composer().draft.trim().is_empty();
+    let empty = state.composer().draft.trim().is_empty() && state.pending_images().is_empty();
     let stops = state.busy() && empty;
     let (send_bg, send_color) = if stops {
         (
@@ -549,7 +688,11 @@ fn send_button(state: &State) -> El {
             }
         })
         .role("button")
-        .label(if stops { "Stop the agent" } else { "Send" })
+        .label(if stops {
+            tr("chat.composer.stop_agent")
+        } else {
+            tr("chat.composer.send")
+        })
         .child(El::icon(
             icons::svg(if stops {
                 AppIcon::Stop
