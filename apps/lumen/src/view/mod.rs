@@ -18,9 +18,12 @@ use self::shell::window_controls::{traffic_lights, window_controls};
 use self::theme::{STATUS_H, bg};
 use self::widgets::is_hovered;
 
+pub(crate) mod about_dialog;
 pub(crate) mod access;
 mod agents_catalog;
+mod app_menu;
 mod approval;
+mod artifacts;
 mod browser;
 mod chat;
 mod composer;
@@ -28,37 +31,52 @@ mod context_menu;
 mod field;
 mod forge_checks;
 mod forge_pages;
+mod history;
+mod i18n;
 mod inbox;
 mod inspector;
 mod onboarding;
 mod overlays;
 mod page;
+mod pages;
 mod pickers;
 mod prelude;
 mod settings;
 mod shell;
+mod skills;
+mod stats;
 mod terminal;
 mod text;
 mod theme;
+mod toasts;
+mod todo_panel;
 mod widgets;
 mod worker;
 
 pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
-    crate::theme_tokens::set_dark(state.settings().theme_dark);
+    crate::theme_tokens::set_dark(state.theme_is_dark());
+    crate::theme_tokens::set_custom_theme(state.active_theme());
+    crate::theme_tokens::set_density(state.settings_ui().prefs().is_compact());
+    crate::theme_tokens::set_terminal_colors(state.terminal_colors());
+    i18n::set_lang(state.lang());
     let width = state.panels().viewport.0.max(1.0);
-    let height = state.panels().viewport.1.max(640.0);
+    let height = state.panels().viewport.1.max(1.0);
     let widths = state.layout_widths();
     // The transcript re-reports its text lines below when a chat is on screen.
     state.report_selectable_lines(Vec::new());
     state.clear_field_boxes();
     // A terminal on screen reports its grid again below.
     state.report_terminal_grid(None);
+    let menu_h = app_menu::menu_bar_height(state);
     let mut root = col()
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(bg());
+    if menu_h > 0.0 {
+        root = root.child(app_menu::menu_bar(state, width));
+    }
 
     // Shell: rail/list and the pane card end above a full-width 24px status bar.
-    let content_h = (height - STATUS_H).max(200.0);
+    let content_h = (height - STATUS_H - menu_h).max(200.0);
     let mut top = row().size(Size::Fixed(width), Size::Fixed(content_h));
     top = top.child(left_column(state, widths, content_h));
     top = top.child(main_pane(
@@ -109,6 +127,12 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     if let Some(overlay) = browser_overlay(state, width, height) {
         root = root.child(overlay);
     }
+    if let Some(overlay) = pages::page_overlay(state, width, height) {
+        root = root.child(overlay);
+    }
+    if let Some(overlay) = toasts::toast_overlay(state, width, height) {
+        root = root.child(overlay);
+    }
     if let Some(overlay) = picker_dialog_overlay(state, width, height) {
         root = root.child(overlay);
     }
@@ -127,6 +151,12 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
         root = root.child(overlay);
     }
     if let Some(overlay) = onboarding::crash_overlay(state, width, height) {
+        root = root.child(overlay);
+    }
+    if let Some(overlay) = about_dialog::about_dialog_overlay(state, width, height) {
+        root = root.child(overlay);
+    }
+    if let Some(overlay) = app_menu::app_menu_overlay(state, width, height) {
         root = root.child(overlay);
     }
     if let Some(tip) = tooltip_overlay(state, width, height) {
