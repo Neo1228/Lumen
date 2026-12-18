@@ -32,16 +32,19 @@ pub(super) fn seed_sample_data() -> (Vec<Session>, u64, f64) {
                     name: "read_file".into(),
                     detail: "src/stream.ts".into(),
                     status: "done".into(),
+                    result: String::new(),
                 },
                 ToolNote {
                     name: "read_file".into(),
                     detail: "src/backoff.ts".into(),
                     status: "done".into(),
+                    result: String::new(),
                 },
                 ToolNote {
                     name: "search".into(),
                     detail: "session.updated".into(),
                     status: "done".into(),
+                    result: String::new(),
                 },
             ];
             msg.tokens = 12_400;
