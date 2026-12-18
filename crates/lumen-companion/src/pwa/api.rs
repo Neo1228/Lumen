@@ -1,0 +1,355 @@
+//! JSON API handlers behind `/api/*`. Authentication and CSRF are enforced by the router.
+
+use serde::Serialize;
+
+use super::auth::clearing_cookie;
+use super::auth::token::hash_token;
+use super::http::{Header, HttpError, Request, Response};
+use super::inner::Inner;
+use super::store::{Decision, append_approval, state_body};
+use super::types::{CompanionAction, PairedDevice};
+use crate::cli_queue::{CliRequest, enqueue};
+
+const MAX_SESSION_ID_CHARS: usize = 256;
+const MAX_ACTION_TEXT_CHARS: usize = 16_000;
+/// The transcript is a read-only view: bounded so a huge session cannot fill the socket.
+const MAX_TRANSCRIPT_MESSAGES: usize = 200;
+const MAX_TRANSCRIPT_BYTES: usize = 512 * 1024;
+
+type ApiResult = Result<Response, HttpError>;
+
+/// Fallback `GET /api/state` body: `{"sessions":[],"status":"idle","workspace":..}`.
+#[derive(Serialize)]
+struct DefaultState<'a> {
+    sessions: [(); 0],
+    status: &'static str,
+    workspace: &'a str,
+}
+
+/// The request body as JSON; requires `Content-Type: application/json`.
+fn json_body(req: &Request) -> Result<serde_json::Value, HttpError> {
+    let content_type = req.headers.first(Header::ContentType).unwrap_or("");
+    let media_type = content_type.split(';').next().unwrap_or("").trim();
+    if !media_type.eq_ignore_ascii_case(super::http::JSON_MEDIA_TYPE) {
+        return Err(HttpError::new(415, super::http::CONTENT_TYPE_ERROR));
+    }
+    serde_json::from_slice(&req.body).map_err(|_invalid| HttpError::bad_request("invalid json"))
+}
+
+fn str_field<'a>(value: &'a serde_json::Value, key: &str) -> Option<&'a str> {
+    value.get(key).and_then(serde_json::Value::as_str)
+}
+
+/// A session id: non-control characters, at most [`MAX_SESSION_ID_CHARS`].
+fn check_session_id(
+    id: &str,
+    invalid: &'static str,
+    too_long: &'static str,
+) -> Result<(), HttpError> {
+    if id.chars().any(char::is_control) {
+        return Err(HttpError::bad_request(invalid));
+    }
+    if id.chars().count() > MAX_SESSION_ID_CHARS {
+        return Err(HttpError::bad_request(too_long));
+    }
+    Ok(())
+}
+
+fn queue(inner: &Inner, request: CliRequest) -> Result<(), HttpError> {
+    enqueue(&inner.config.data_dir, request)
+        .map(drop)
+        .map_err(HttpError::internal)
+}
+
+pub(crate) fn reply(inner: &Inner, req: &Request) -> ApiResult {
+    let value = json_body(req)?;
+    let session = str_field(&value, "session").ok_or(HttpError::bad_request("missing session"))?;
+    let text = str_field(&value, "text").ok_or(HttpError::bad_request("missing text"))?;
+    if session.trim().is_empty() || text.trim().is_empty() {
+        return Err(HttpError::bad_request("session and text required"));
+    }
+    check_session_id(session, "invalid session id", "session id too long")?;
+    if text.chars().count() > MAX_ACTION_TEXT_CHARS {
+        return Err(HttpError::bad_request("text too long"));
+    }
+    // Slash commands (/run, /git push, ...) bypass tool approvals on the desktop, so a
+    // paired phone may only send chat text.
+    if lumen_core::text::is_slash_command(text.trim()) {
+        return Err(HttpError::bad_request(
+            "slash commands are not accepted from the companion",
+        ));
+    }
+    let (session, text) = (session.to_owned(), text.to_owned());
+    queue(
+        inner,
+        CliRequest::SendPrompt {
+            text: text.clone(),
+            workspace: Some(inner.config.workspace.display().to_string()),
+            session: Some(session.clone()),
+        },
+    )?;
+    inner
+        .actions
+        .record(CompanionAction::Reply { session, text });
+    Ok(Response::json_ok())
+}
+
+pub(crate) fn approval(inner: &Inner, req: &Request) -> ApiResult {
+    let value = json_body(req)?;
+    let id = value
+        .get("id")
+        .and_then(serde_json::Value::as_u64)
+        .ok_or(HttpError::bad_request("missing id"))?;
+    let raw = str_field(&value, "decision").ok_or(HttpError::bad_request("missing decision"))?;
+    let decision = Decision::from_request(raw)
+        .ok_or(HttpError::bad_request("decision must be approve or deny"))?;
+    append_approval(&inner.config.data_dir, id, decision).map_err(HttpError::internal)?;
+    inner.actions.record(CompanionAction::Approval {
+        id,
+        decision: decision.as_str().to_owned(),
+    });
+    Ok(Response::json_ok())
+}
+
+pub(crate) fn open_session(inner: &Inner, req: &Request) -> ApiResult {
+    let value = json_body(req)?;
+    let id = str_field(&value, "id").ok_or(HttpError::bad_request("missing id"))?;
+    if id.trim().is_empty() {
+        return Err(HttpError::bad_request("id required"));
+    }
+    check_session_id(id, "invalid id", "id too long")?;
+    let id = id.to_owned();
+    queue(inner, CliRequest::OpenSession { id: id.clone() })?;
+    inner.actions.record(CompanionAction::OpenSession { id });
+    Ok(Response::json_ok())
+}
+
+/// `GET /api/state`: the desktop's snapshot, or an idle default when there is none.
+pub(crate) fn state(inner: &Inner, req: &Request) -> ApiResult {
+    let body = state_body(&inner.config.data_dir).unwrap_or_else(|| {
+        let workspace = inner.config.workspace.to_string_lossy();
+        serde_json::to_vec(&DefaultState {
+            sessions: [],
+            status: "idle",
+            workspace: &workspace,
+        })
+        .unwrap_or_default()
+    });
+    Ok(with_etag(req, body))
+}
+
+/// `GET /api/devices`: id, name and timestamps only. The token hash is a credential equivalent
+/// (it can be replayed), so it never leaves the server.
+pub(crate) fn devices(inner: &Inner) -> ApiResult {
+    let devices: Vec<serde_json::Value> = inner
+        .devices
+        .snapshot()
+        .iter()
+        .map(|device: &PairedDevice| {
+            serde_json::json!({
+                "id": device.id,
+                "name": device.name,
+                "created_unix": device.created_unix,
+                "last_seen_unix": device.last_seen_unix,
+            })
+        })
+        .collect();
+    Ok(Response::json(
+        200,
+        &serde_json::json!({ "devices": devices }),
+    ))
+}
+
+/// `GET /api/transcript?session=<id>[&limit=N]`: a read-only slice of one session.
+///
+/// The state snapshot holds only session metadata, so the full transcript is read from the private
+/// `sessions.json` store at request time. There is no write path here.
+pub(crate) fn transcript(inner: &Inner, req: &Request) -> ApiResult {
+    let query = req.target.split_once('?').map_or("", |(_, query)| query);
+    let Some(session) = query_param(query, "session").filter(|id| !id.is_empty()) else {
+        return Err(HttpError::bad_request("missing session"));
+    };
+    check_session_id(&session, "invalid session id", "session id too long")?;
+    let limit = query_param(query, "limit")
+        .and_then(|raw| raw.parse::<usize>().ok())
+        .unwrap_or(MAX_TRANSCRIPT_MESSAGES)
+        .clamp(1, MAX_TRANSCRIPT_MESSAGES);
+    let sessions = read_sessions(&inner.config.data_dir)?;
+    let value = sessions
+        .iter()
+        .find(|entry| entry.get("id").and_then(serde_json::Value::as_str) == Some(session.as_ref()))
+        .ok_or_else(|| HttpError::new(404, "session not found"))?;
+    let messages = value
+        .get("messages")
+        .and_then(serde_json::Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let start = messages.len().saturating_sub(limit);
+    let mut body = Vec::new();
+    let mut kept_bytes = 0usize;
+    for message in &messages[start..] {
+        let text = message
+            .get("text")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        if text.len() > MAX_TRANSCRIPT_BYTES
+            || kept_bytes.saturating_add(text.len()) > MAX_TRANSCRIPT_BYTES
+        {
+            break;
+        }
+        kept_bytes += text.len();
+        body.push(serde_json::json!({
+            "role": message.get("role").cloned().unwrap_or(serde_json::Value::Null),
+            "text": text,
+            "error": message.get("error").and_then(serde_json::Value::as_bool).unwrap_or(false),
+        }));
+    }
+    let body = serde_json::to_vec(&serde_json::json!({
+        "session": session,
+        "title": value.get("title").cloned().unwrap_or(serde_json::Value::Null),
+        "messages": body,
+        "total": messages.len(),
+        "truncated": start > 0,
+    }))
+    .map_err(|err| HttpError::internal(format!("encode transcript: {err}")))?;
+    Ok(with_etag(req, body))
+}
+
+/// `GET /api/events`: the keys of the current state the client does not have yet, as one SSE
+/// `state` event with an `id`, then close (see `events.rs`). The PWA reconnects after `retry`
+/// and `EventSource` sends the last id back in `Last-Event-ID`, so an unchanged state costs a
+/// comment line instead of the whole snapshot.
+pub(crate) fn events(inner: &Inner, req: &Request) -> ApiResult {
+    let body = state_body(&inner.config.data_dir).unwrap_or_else(|| b"{\"sessions\":[]}".to_vec());
+    let state = match serde_json::from_slice::<serde_json::Value>(&body) {
+        Ok(serde_json::Value::Object(map)) => map,
+        _ => serde_json::Map::new(),
+    };
+    let text = super::events::render(&state, req.headers.first(Header::LastEventId));
+    Ok(Response::event_stream(text))
+}
+
+fn query_param<'a>(query: &'a str, key: &str) -> Option<std::borrow::Cow<'a, str>> {
+    super::http::url::query_param(query, key)
+}
+
+fn read_sessions(data_dir: &std::path::Path) -> Result<Vec<serde_json::Value>, HttpError> {
+    let path = data_dir.join(lumen_core::paths::SESSIONS_FILE);
+    let bytes = super::store::fsio::read_capped(&path, super::store::MAX_STATE_BYTES)
+        .ok_or_else(|| HttpError::new(404, "no sessions yet"))?;
+    let value: serde_json::Value =
+        serde_json::from_slice(&bytes).map_err(|_err| HttpError::new(404, "no sessions yet"))?;
+    Ok(value
+        .get("sessions")
+        .and_then(serde_json::Value::as_array)
+        .cloned()
+        .unwrap_or_default())
+}
+
+fn etag_of(body: &[u8]) -> String {
+    hash_token(&String::from_utf8_lossy(body))
+}
+
+fn with_etag(req: &Request, body: Vec<u8>) -> Response {
+    let etag = etag_of(&body);
+    if req
+        .headers
+        .first(Header::IfNoneMatch)
+        .is_some_and(|value| value.trim().trim_matches('"') == etag)
+    {
+        return Response::not_modified(&etag);
+    }
+    let mut response = Response::json_ok().with_etag(&etag);
+    response.body = body.into();
+    response
+}
+
+/// `POST /api/devices/revoke` with `{"id": ..}`.
+pub(crate) fn revoke_from_body(inner: &Inner, req: &Request, caller: &str) -> ApiResult {
+    let value = json_body(req)?;
+    match str_field(&value, "id") {
+        Some(id) if !id.trim().is_empty() => revoke(inner, id, caller),
+        _ => Err(HttpError::bad_request("missing id")),
+    }
+}
+
+/// Unpair device `id` (`DELETE /api/devices/<id>`). A paired phone may unpair **itself** only: one stolen
+/// or curious device must not be able to lock the owner's other devices out. (Unpairing a lost phone is
+/// done from the desktop, which owns `companion.json`.)
+pub(crate) fn revoke(inner: &Inner, id: &str, caller: &str) -> ApiResult {
+    let exists = inner.devices.contains(id);
+    if exists && id != caller {
+        return Err(HttpError::new(403, "a device can only unpair itself"));
+    }
+    if inner.devices.remove(id).map_err(HttpError::internal)? {
+        Ok(Response::json_ok())
+    } else {
+        Err(HttpError::new(404, "device not found"))
+    }
+}
+
+/// Unpair the calling device and clear its cookie.
+pub(crate) fn logout(inner: &Inner, req: &Request, device_id: &str) -> ApiResult {
+    inner
+        .devices
+        .remove(device_id)
+        .map_err(HttpError::internal)?;
+    let cookie = clearing_cookie(inner.cookies_secure(&req.headers));
+    Ok(Response::json_ok().with_header("Set-Cookie", cookie))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transcript_total_text_is_bounded_not_just_each_message() -> Result<(), String> {
+        let dir = crate::test_dir::TestDir::new("transcript-cap")?;
+        let messages: Vec<serde_json::Value> = (0..8)
+            .map(|_| serde_json::json!({"role": "assistant", "text": "x".repeat(MAX_TRANSCRIPT_BYTES / 4)}))
+            .collect();
+        let sessions =
+            serde_json::json!({"sessions": [{"id": "s", "title": "t", "messages": messages}]});
+        std::fs::write(
+            dir.join("sessions.json"),
+            serde_json::to_vec(&sessions).map_err(|err| err.to_string())?,
+        )
+        .map_err(|err| err.to_string())?;
+        let inner = Inner::new(
+            super::super::CompanionConfig {
+                bind: "127.0.0.1:0".into(),
+                data_dir: dir.to_path_buf(),
+                workspace: dir.to_path_buf(),
+                insecure_http: false,
+                tls_proxy: false,
+            },
+            "123456".into(),
+        );
+        let response = transcript(
+            &inner,
+            &Request {
+                method: super::super::http::Method::Get,
+                target: "/api/transcript?session=s&limit=200".into(),
+                headers: super::super::http::Headers::default(),
+                body: Vec::new(),
+            },
+        )
+        .map_err(|err| err.message.into_owned())?;
+        let body: serde_json::Value =
+            serde_json::from_slice(&response.body).map_err(|err| err.to_string())?;
+        let kept: usize = body
+            .get("messages")
+            .and_then(serde_json::Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item.get("text").and_then(serde_json::Value::as_str))
+                    .map(str::len)
+                    .sum()
+            })
+            .unwrap_or(0);
+        assert!(kept <= MAX_TRANSCRIPT_BYTES, "kept {kept} bytes");
+        assert!(kept > 0);
+        Ok(())
+    }
+}
