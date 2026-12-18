@@ -6,18 +6,18 @@ Lumen exposes settings through the **Settings** tab (17 panes with search) and s
 
 | Pane | Searchable rows and controls |
 | --- | --- |
-| General | Language, Keep computer awake, Working directory |
-| Appearance | Theme, UI zoom, Density, Sidebar, Inspector, Wide inspector |
-| Chat & agent | Model, Reasoning effort, Mode, Approval policy |
+| General | Language, Keep computer awake, Menu bar, Working directory |
+| Appearance | Theme, Colour theme, UI zoom, Density, Reduce motion, Sidebar, Inspector, Wide inspector |
+| Chat & agent | Model, Reasoning effort, Mode, Approval policy, Provider accounts (profiles), account profile form, profile file, rate limit & quota |
 | MCP servers | MCP servers list, Add MCP server, Workspace MCP servers trust |
 | Plugins | Plugins list with trust and enable controls |
 | Automations | Automations list with enable, run, remove, history |
 | Editor | Editor keybindings (Vim), Editor font size, Word wrap, Format on save, Default indentation |
-| Terminal | Shell, Terminal font size, Terminal session actions, Scrollback |
+| Terminal | Shell, Terminal font size, Terminal session actions, Terminal palette, Import colour scheme, Scrollback, Copy on select |
 | Git | Repository facts, Git identity, Worktrees |
 | Projects | Projects list and active project |
-| Repository | Workspace hooks trust, Workspace MCP trust, Mute this workspace, Worktree include file, Checkpoint |
-| Notifications | Desktop notifications, Notification sounds, Turn complete, Agent complete, Send a test notification, Muted workspaces |
+| Repository | Default base branch, Setup script, Setup timeout, Include globs (saved to `.lumen/repo.json`), Repository settings trust, Workspace hooks trust, Workspace MCP trust, Mute this workspace, Worktree include file, Checkpoint |
+| Notifications | Desktop notifications, Notification sounds, Turn complete, Turn complete sound, Agent complete, Agent complete sound, Approval needed, Error, Background job done, Do not disturb, Quiet hours (start/end), Send a test notification, delivery status card, Muted workspaces |
 | Shortcuts | Keyboard shortcuts editor |
 | Mobile | Mobile companion start/stop, Pairing code, Pairing QR code, Paired devices |
 | Privacy | Telemetry (not collected), Data directory and size, Clear session history, Clear notifications, Clear recent files, Forget workspace trust |
@@ -44,7 +44,7 @@ Settings search matches titles and keywords across all panes and shows up to 12 
 | `effort` | string | provider default | Chat & agent → Reasoning effort; `/effort` |
 | `keepawake` | string | `busy` | General → Keep computer awake; `/keepawake` |
 | `notify` | bool | true | Notifications → Desktop notifications; `/notify on\|off` |
-| `muted_workspaces` | array of strings | empty | Repository → Mute this workspace; `/notify mute\|unmute` |
+| `muted_workspaces` | array of strings | empty | Repository → Mute this workspace; `/notify mute\|unmute [path]` |
 | `vim_mode` | bool | false | Editor → Editor keybindings; `/vim` |
 | `format_on_save` | bool | false | Editor → Format on save; `/format-on-save` |
 | `split_terminal` | bool | false | Terminal split; `/split` |
@@ -53,11 +53,15 @@ Settings search matches titles and keywords across all panes and shows up to 12 
 | `cwd` | string | process directory | General → Working directory; `/workspace`, `/cwd` |
 | `draft`, `cursor` | string, number | empty, 0 | Composer draft sidecar and caret |
 | `viewer_path`, `viewer_scroll` | string, number | empty, 0 | Viewer restore |
-| `recent_files`, `recent_workspaces` | arrays | empty | Recent lists |
+| `recent_files`, `recent_workspaces` | arrays | empty | Recent lists; also drive File → Open Recent |
 | `workspace_meta` | object | empty | Repository → Checkpoint (`status`, `comment`) |
 | `inbox` | array | empty | Inbox entries, maximum 50 |
 
 The complete field list lives in [sessions.json](file-formats.md#sessionsjson).
+
+## Account profile storage
+
+Provider account profiles (name, base URL, API keys, default model, optional `id=Name` models) are not stored in `sessions.json`. They live in the provider config JSON at `LUMEN_PROVIDER_CONFIG`, or `<data dir>/provider.json` when that variable is unset, mode 0600. The active profile is mirrored into the file's `opengateway` block so the provider reads it, and the Accounts section only shows the key count. Disabled skills and commands from the Skills page live in `<data dir>/skills-state.json`.
 
 ## preferences.json keys
 
@@ -65,8 +69,8 @@ These preferences have no slot in the session store and live in `preferences.jso
 
 | Key | Type | Default | Pane |
 | --- | --- | --- | --- |
-| `lang` | `en` or `ko` | `en` | General → Language |
-| `density` | `comfortable` or `compact` | `comfortable` | Appearance → Density |
+| `lang` | `system`, `en` or `ko` | `en` | General → Language. `system` follows `LC_ALL`, `LC_MESSAGES`, `LANG` or `LANGUAGE` |
+| `density` | `comfortable` or `compact` | `comfortable` | Appearance → Density. Compact trims spacing in Settings, menus, the sidebar, agents and file lists |
 | `editor_font_size` | number 9–24 px | 13.0 | Editor → Editor font size |
 | `word_wrap` | bool | true | Editor → Word wrap |
 | `indent_width` | 0, 2, 4, 8 | 0 | Editor → Default indentation. 0 keeps language default |
@@ -74,8 +78,17 @@ These preferences have no slot in the session store and live in `preferences.jso
 | `terminal_font_size` | number 9–24 px | 12.5 | Terminal → Terminal font size |
 | `terminal_scrollback` | number 100–200000 | 10000 | Terminal → Scrollback. Settings offers 2000, 10000, 50000 |
 | `terminal_copy_on_select` | bool | false | Terminal selection behavior |
-| `notify_turn`, `notify_agent` | bool | true | Notifications → Turn complete / Agent complete |
+| `terminal_palette` | string | `midnight` | Terminal → Color scheme: `midnight`, `paper`, `tundra`, `ember`, `slate` or `orchid` |
+| `notify_turn`, `notify_agent`, `notify_approval`, `notify_error`, `notify_job` | bool | true | Notifications → per-event desktop banner toggles (turn, agent, approval, error, background job) |
+| `dnd` | bool | false | Notifications → Do not disturb; `/notify dnd [on\|off]` |
+| `quiet_hours` | bool | false | Notifications → Quiet hours; `/notify quiet [on\|off]` |
+| `quiet_start`, `quiet_end` | minutes since midnight 0–1439 | 1320, 420 | Quiet hours window (22:00 to 07:00); wrapping across midnight is supported |
 | `notify_sound` | bool | true | Notifications → Notification sounds (macOS) |
+| `sound_turn` | sound name | `glass` | Notifications → Turn complete sound; `none` or a macOS system sound: `glass`, `ping`, `pop`, `submarine`, `tink`, `basso`, `blow`, `bottle`, `frog`, `funk`, `hero`, `morse`, `purr`, `sosumi` |
+| `sound_agent` | sound name | `hero` | Notifications → Agent complete sound; same values as `sound_turn` |
+| `reduce_motion` | `system`, `reduced` or `full` | `system` | Appearance → Reduce motion. `system` follows macOS Reduce Motion (`defaults read com.apple.universalaccess reduceMotion`); reduced stops caret blink, pet animation and spring transitions |
+| `theme_id` | string | empty | Appearance → Colour theme. File stem of the active theme under `<data dir>/themes/`; empty uses the built-in Dark or Light theme |
+| `menu_bar` | bool | true | General → Menu bar. Draws the in-window File, Edit, View, Go, Window and Help menus |
 
 Font sizes round to 0.5 px steps when changed from the UI. Out-of-range values are clamped on read.
 
@@ -86,11 +99,61 @@ Font sizes round to 0.5 px steps when changed from the UI. Out-of-range values a
 | `keybindings.json` | `bindings` map of action ID to chord array | Shortcuts; see [shortcut reference](shortcuts.md) |
 | `mcp.json` | `mcpServers`, `disabledMcpServers` | MCP servers; `/mcp` |
 | `workspace-trust.json` | `hooks:<canonical workspace>`, `mcp:<canonical workspace>` grants with file hashes | Repository trust rows; `/hooks`, `/mcp` |
+| `repo-trust.json` | canonical repository root → SHA-256 of `.lumen/repo.json` | Repository settings trust row; `lumen worktree trust` |
 | `plugin-state.json` | per-id `trusted`, `enabled`, `manifest_hash` | Plugins; `/plugins` |
 | `automations.json` | automation definitions | Automations; `/automate` |
 | `projects.json` | project list and active project | Projects; `/projects` |
 | `onboarding.json` | `seen` bool | Shown on first run; command palette **Show onboarding** |
 | `updates.json` | `releases_url` string | About → update check; overridden by `LUMEN_RELEASES_URL` |
+
+
+## Custom colour themes
+
+Themes live as JSON files in `<data dir>/themes/<id>.json`. The directory is watched while the app runs: adding, editing or removing a file reloads the theme list and updates the active theme when its file changes. The **Colour theme** row in Appearance steps through the built-in theme (Dark or Light, selected by `theme_dark`) and every loaded theme; `theme_id` stores the chosen file stem. A file over 64 KiB is ignored; invalid JSON or an invalid colour is skipped.
+
+```json
+{
+  "name": "Moss",
+  "dark": true,
+  "colors": {
+    "background": "#102010",
+    "foreground": "#e6f0e6",
+    "card": "#182818",
+    "accent": "#2f6f4f",
+    "border": "#ffffff16",
+    "muted_foreground": "#9eb89e"
+  },
+  "terminal": {
+    "background": "#102010",
+    "foreground": "#e6f0e6",
+    "ansi": [
+      "#000000", "#cc6666", "#b5bd68", "#f0c674",
+      "#81a2be", "#b294bb", "#8abeb7", "#c5c8c6",
+      "#666666", "#ff3334", "#b9ca4a", "#e7c547",
+      "#7aa6da", "#c397d8", "#70c0b1", "#eaeaea"
+    ]
+  }
+}
+```
+
+`name` is required. `dark` selects the built-in dark or light palette as the base (default `true`). Every key in `colors` is optional and overrides one token of that base; unsupported keys are ignored and missing keys keep the base value. Colours accept `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa` (the leading `#` is optional).
+
+Supported `colors` keys: `background`, `foreground`, `card`, `popover`, `popover_foreground`, `panel_surface`, `panel_border`, `menu_border`, `primary`, `primary_foreground`, `secondary`, `secondary_foreground`, `muted_foreground`, `accent`, `accent_foreground`, `border`, `input`, `ring`, `destructive`, `success`, `warning_text`, `sidebar`, `sidebar_border`, `callout_note`, `worktree_sidebar`, `worktree_sidebar_foreground`, `worktree_sidebar_accent`, `worktree_sidebar_border`, `worktree_sidebar_section_divider`, `shell_frame`, `split_divider`, `split_divider_hover`, `tab_hover`, `tab_inactive_foreground`, `tab_active_foreground`, `explorer_selected`, `explorer_hover`, `chat_canvas`, `chat_foreground`, `chat_foreground_strong`, `chat_foreground_faint`, `chat_user_surface`, `chat_user_border`, `chat_code_surface`, `chat_code_foreground`, `chat_code_border`, `chat_inline_code_surface`, `chat_inline_code_border`, `chat_composer_surface`, `chat_composer_border`, `chat_focus_ring`, `chat_unread`, `diff_added_background`, `diff_removed_background`, `code_keyword`, `code_string`, `code_number`, `code_comment`, `code_function`, `terminal_background`, `terminal_foreground`.
+
+The optional `terminal` object sets the terminal background, foreground and sixteen ANSI colours. When present it overrides `terminal_palette` for new output and OSC colour replies; when absent the chosen built-in palette (Midnight, Paper, Tundra, Ember, Slate, Orchid) applies.
+
+### Importing terminal colour schemes
+
+**Settings → Terminal → Import colour scheme** accepts a file path and converts it into a theme file under `themes/`, then selects it. The parser detects the format from the file extension and contents:
+
+- iTerm2 `.itermcolors` XML plist (`Ansi 0 Color` through `Ansi 15 Color`, `Foreground Color`, `Background Color`).
+- Alacritty TOML (`[colors.primary]`, `[colors.normal]`, `[colors.bright]`).
+- Alacritty YAML (`colors.primary`, `colors.normal`, `colors.bright`).
+- Ghostty configuration (`background =`, `foreground =`, `palette = N=#rrggbb`).
+- Kitty configuration (`background`, `foreground`, `color0` through `color15`).
+- Lumen theme JSON, validated and copied into `themes/`.
+
+The imported theme derives UI tokens from the scheme (background, foreground, surfaces, accent, diagnostic and syntax colours) and stores the full terminal colours so the terminal grid and OSC replies use the imported scheme. The theme name comes from the file stem; an existing theme with the same name is replaced.
 
 ## Related pages
 
