@@ -1,39 +1,61 @@
-//! The "new workspace" dialog: pick a repository, a base branch and a name, optionally a first
-//! prompt, and create the worktree with its `.worktreeinclude` files and trusted setup hooks.
-//! Creation runs on a worker and reports its step while it runs.
+//! The "new workspace" dialog: pick a repository, optionally link an issue or pull request from
+//! the forge, choose a branch, base ref (optionally fetched), sparse-checkout preset, first
+//! prompt and a queue of prompts, then create the worktree with its included files and trusted
+//! setup commands. Creation and setup run on a worker and stream their output into the dialog.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use lumen_core::jobs::{Job, JobPoll};
 use lumen_core::textfield::TextField;
 use lumen_input::KeyInput;
+use lumen_workspace::hooks::{self, HookOutcome, HookStream};
+use lumen_workspace::repo_config::{self, RepoSettings, SparsePreset};
 use lumen_workspace::worktree_scan::{self, CreateSpec, SetupSummary};
 
 use super::dialog::{NavOverlay, edit_field, field, multi_field};
+use super::link::LinkedItem;
 use crate::State;
 use crate::status::StatusMessage;
 
 /// The hook event that runs after a worktree is created.
-const SETUP_EVENT: &str = "on_worktree_created";
+const SETUP_EVENT: &str = hooks::SETUP_EVENT;
+/// Most prompts one creation can queue.
+const MAX_QUEUED_PROMPTS: usize = 8;
+/// Longest prompt kept in the queue, in characters.
+const MAX_QUEUED_CHARS: usize = 2_000;
+/// Output lines the worker keeps for the dialog panel.
+const MAX_LOG_LINES: usize = 120;
+/// Output lines the dialog draws.
+const LOG_LINES_SHOWN: usize = 6;
+/// Longest log line shown, in characters.
+const MAX_LOG_LINE_CHARS: usize = 160;
 
 /// A control of the dialog, in tab order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CreateField {
     Repo,
+    Link,
     Name,
     Base,
     Prompt,
+    Queue,
+    Sparse,
     Setup,
 }
 
 impl CreateField {
     fn next(self) -> Self {
         match self {
-            Self::Repo => Self::Name,
+            Self::Repo => Self::Link,
+            Self::Link => Self::Name,
             Self::Name => Self::Base,
             Self::Base => Self::Prompt,
-            Self::Prompt => Self::Setup,
+            Self::Prompt => Self::Queue,
+            Self::Queue => Self::Sparse,
+            Self::Sparse => Self::Setup,
             Self::Setup => Self::Repo,
         }
     }
@@ -41,10 +63,13 @@ impl CreateField {
     fn prev(self) -> Self {
         match self {
             Self::Repo => Self::Setup,
-            Self::Name => Self::Repo,
+            Self::Link => Self::Repo,
+            Self::Name => Self::Link,
             Self::Base => Self::Name,
             Self::Prompt => Self::Base,
-            Self::Setup => Self::Prompt,
+            Self::Queue => Self::Prompt,
+            Self::Sparse => Self::Queue,
+            Self::Setup => Self::Sparse,
         }
     }
 }
@@ -75,6 +100,11 @@ impl FieldView {
     pub fn is_empty(&self) -> bool {
         self.before.is_empty() && self.after.is_empty()
     }
+
+    /// The whole field text.
+    pub fn text(&self) -> String {
+        format!("{}{}", self.before, self.after)
+    }
 }
 
 /// What the dialog draws.
@@ -83,9 +113,17 @@ pub struct NewWorkspaceView {
     pub repo_name: String,
     pub repo_path: String,
     pub repo_count: usize,
+    pub link: FieldView,
+    /// `Issue #42 · Title` once a link resolved.
+    pub link_status: Option<String>,
+    pub link_error: Option<String>,
+    pub linking: bool,
     pub name: FieldView,
     pub base: FieldView,
     pub prompt: FieldView,
+    pub queue: FieldView,
+    /// Prompts already added to the queue.
+    pub queued: Vec<String>,
     pub focus: CreateField,
     /// The branch the worktree gets.
     pub branch: String,
@@ -93,8 +131,17 @@ pub struct NewWorkspaceView {
     pub destination: String,
     /// Branches the base can cycle through.
     pub branch_count: usize,
+    /// Sparse-checkout preset in effect (`Full checkout` or the preset name and paths).
+    pub preset_label: String,
+    /// Configured sparse presets available in this repository.
+    pub preset_count: usize,
+    /// Fetch the base ref from the remote before branching.
+    pub fetch_base: bool,
     pub include_entries: usize,
+    pub include_globs: usize,
     pub hook_commands: usize,
+    pub setup_script: bool,
+    pub script_trusted: bool,
     pub run_setup: bool,
     pub error: Option<String>,
     /// Why Create is disabled (empty name, existing directory, ...).
@@ -102,6 +149,10 @@ pub struct NewWorkspaceView {
     pub creating: bool,
     /// The step the worker is on.
     pub progress: String,
+    /// Recent setup output lines, newest last.
+    pub log: Vec<String>,
+    /// Cancel was requested and the setup is stopping.
+    pub cancelling: bool,
 }
 
 struct Created {
@@ -115,9 +166,32 @@ struct CreateRun {
     name: String,
     branch: String,
     prompt: String,
+    queued: Vec<String>,
 }
 
 type BranchJob = (PathBuf, Job<(String, Vec<String>)>);
+type LinkJob = Job<Result<LinkedItem, String>>;
+
+/// Bounded output of the creation/setup worker.
+#[derive(Debug, Default)]
+struct SetupLog {
+    lines: VecDeque<String>,
+}
+
+impl SetupLog {
+    fn push(&mut self, line: &str) {
+        let text: String = line.chars().take(MAX_LOG_LINE_CHARS).collect();
+        if self.lines.len() >= MAX_LOG_LINES {
+            self.lines.pop_front();
+        }
+        self.lines.push_back(text);
+    }
+
+    fn recent(&self, count: usize) -> Vec<String> {
+        let skip = self.lines.len().saturating_sub(count);
+        self.lines.iter().skip(skip).cloned().collect()
+    }
+}
 
 pub(crate) struct CreateState {
     pub(crate) repos: Vec<PathBuf>,
@@ -126,6 +200,8 @@ pub(crate) struct CreateState {
     pub(crate) name: TextField,
     pub(crate) base: TextField,
     pub(crate) prompt: TextField,
+    pub(crate) link: TextField,
+    pub(crate) queue: TextField,
     pub(crate) base_touched: bool,
     pub(crate) focus: CreateField,
     run_setup: bool,
@@ -134,6 +210,19 @@ pub(crate) struct CreateState {
     error: Option<String>,
     branches_job: Option<BranchJob>,
     run: Option<CreateRun>,
+    /// Branch chosen by a linked pull request; empty means `wt/<name>`.
+    pub(crate) branch: Option<String>,
+    repo_settings: RepoSettings,
+    script_trusted: bool,
+    presets: Vec<SparsePreset>,
+    preset: usize,
+    fetch_base: bool,
+    pub(crate) link_job: Option<LinkJob>,
+    pub(crate) linked: Option<LinkedItem>,
+    pub(crate) link_error: Option<String>,
+    queued: Vec<String>,
+    log: Arc<Mutex<SetupLog>>,
+    cancel: Arc<AtomicBool>,
 }
 
 impl std::fmt::Debug for CreateState {
@@ -154,6 +243,8 @@ impl Default for CreateState {
             name: field(""),
             base: field(""),
             prompt: multi_field(),
+            link: field(""),
+            queue: field(""),
             base_touched: false,
             focus: CreateField::Name,
             run_setup: true,
@@ -162,17 +253,42 @@ impl Default for CreateState {
             error: None,
             branches_job: None,
             run: None,
+            branch: None,
+            repo_settings: RepoSettings::default(),
+            script_trusted: false,
+            presets: Vec::new(),
+            preset: 0,
+            fetch_base: false,
+            link_job: None,
+            linked: None,
+            link_error: None,
+            queued: Vec::new(),
+            log: Arc::new(Mutex::new(SetupLog::default())),
+            cancel: Arc::new(AtomicBool::new(false)),
         }
     }
 }
 
 impl CreateState {
-    fn root(&self) -> Option<&PathBuf> {
+    pub(crate) fn root(&self) -> Option<&PathBuf> {
         self.repos.get(self.repo)
     }
 
     fn branch(&self) -> String {
-        format!("wt/{}", self.name.text().trim())
+        self.branch
+            .clone()
+            .unwrap_or_else(|| format!("wt/{}", self.name.text().trim()))
+    }
+
+    fn sparse_paths(&self) -> Vec<String> {
+        if self.preset == 0 {
+            Vec::new()
+        } else {
+            self.presets
+                .get(self.preset - 1)
+                .map(|preset| preset.paths.clone())
+                .unwrap_or_default()
+        }
     }
 
     fn spec(&self) -> CreateSpec {
@@ -180,6 +296,9 @@ impl CreateState {
             name: self.name.text().trim().to_owned(),
             branch: self.branch(),
             base: self.base.text().trim().to_owned(),
+            fetch: self.fetch_base,
+            sparse: self.sparse_paths(),
+            include_globs: self.repo_settings.include_globs.clone(),
         }
     }
 }
@@ -208,12 +327,12 @@ impl State {
         let index = current
             .and_then(|root| repos.iter().position(|repo| *repo == root))
             .unwrap_or(0);
-        let mut state = CreateState {
+        let state = CreateState {
             repos,
             repo: index,
+            run_setup: true,
             ..CreateState::default()
         };
-        state.run_setup = true;
         self.nav.create = state;
         self.nav.overlay = NavOverlay::NewWorkspace;
         self.create_repo_changed();
@@ -224,26 +343,46 @@ impl State {
         let Some(root) = self.nav.create.root().cloned() else {
             return;
         };
-        let hooks = lumen_workspace::hooks::event_commands(&self.data_dir, &root, SETUP_EVENT);
-        self.nav.create.setup = worktree_scan::setup_summary(&root, hooks.len());
-        self.nav.create.branches.clear();
-        if !self.nav.create.base_touched {
-            self.nav.create.base.set_text("");
+        let hooks = hooks::event_commands(&self.data_dir, &root, SETUP_EVENT);
+        let settings = repo_config::load(&root);
+        let script_trusted = !settings.setup_script.trim().is_empty()
+            && repo_config::load_trusted(&self.data_dir, &root).is_some();
+        {
+            let create = &mut self.nav.create;
+            create.setup = worktree_scan::setup_summary(&root, hooks.len());
+            create.repo_settings = settings.clone();
+            create.script_trusted = script_trusted;
+            create.presets = settings.sparse_presets.clone();
+            create.preset = 0;
+            create.branches.clear();
+            create.link_job = None;
+            create.linked = None;
+            create.link_error = None;
+            create.branch = None;
+            create.queued.clear();
+            if !create.base_touched {
+                create.base.set_text("");
+            }
+            create.log = Arc::new(Mutex::new(SetupLog::default()));
+            create.cancel = Arc::new(AtomicBool::new(false));
         }
         let work_root = root.clone();
+        let settings_base = settings.default_base.trim().to_owned();
         self.nav.create.branches_job = Some((
             root,
             Job::spawn(move || {
-                (
-                    worktree_scan::default_base(&work_root),
-                    worktree_scan::branches(&work_root),
-                )
+                let default = if settings_base.is_empty() {
+                    worktree_scan::default_base(&work_root)
+                } else {
+                    settings_base
+                };
+                (default, worktree_scan::branches(&work_root))
             }),
         ));
         self.create_revalidate();
     }
 
-    fn create_revalidate(&mut self) {
+    pub(crate) fn create_revalidate(&mut self) {
         let create = &mut self.nav.create;
         create.problem = match create.root() {
             Some(root) => worktree_scan::validate_spec(root, &create.spec()),
@@ -267,26 +406,58 @@ impl State {
             .as_ref()
             .and_then(|run| run.progress.lock().ok().map(|text| text.clone()))
             .unwrap_or_default();
+        let preset_label = if create.preset == 0 {
+            "Full checkout".to_owned()
+        } else {
+            create
+                .presets
+                .get(create.preset - 1)
+                .map(|preset| {
+                    let paths = preset.paths.join(", ");
+                    format!("{} — {}", preset.name, paths)
+                })
+                .unwrap_or_else(|| "Full checkout".to_owned())
+        };
+        let log = create
+            .log
+            .lock()
+            .ok()
+            .map(|log| log.recent(LOG_LINES_SHOWN))
+            .unwrap_or_default();
         Some(NewWorkspaceView {
             repo_name: root
                 .file_name()
                 .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
             repo_path: crate::util::tilde_display(root, crate::util::home_dir().as_deref()),
             repo_count: create.repos.len(),
+            link: FieldView::of(&create.link),
+            link_status: create.linked.as_ref().map(LinkedItem::label),
+            link_error: create.link_error.clone(),
+            linking: create.link_job.is_some(),
             name: FieldView::of(&create.name),
             base: FieldView::of(&create.base),
             prompt: FieldView::of(&create.prompt),
+            queue: FieldView::of(&create.queue),
+            queued: create.queued.clone(),
             focus: create.focus,
             branch: create.branch(),
             destination,
             branch_count: create.branches.len(),
+            preset_label,
+            preset_count: create.presets.len(),
+            fetch_base: create.fetch_base,
             include_entries: create.setup.include_entries,
+            include_globs: create.setup.include_globs,
             hook_commands: create.setup.hook_commands,
+            setup_script: create.setup.setup_script,
+            script_trusted: create.script_trusted,
             run_setup: create.run_setup,
             error: create.error.clone(),
             problem: create.problem.clone(),
             creating: create.run.is_some(),
             progress,
+            log,
+            cancelling: create.cancel.load(Ordering::SeqCst),
         })
     }
 
@@ -306,7 +477,60 @@ impl State {
     }
 
     pub fn new_workspace_toggle_setup(&mut self) {
-        self.nav.create.run_setup = !self.nav.create.run_setup;
+        if self.nav.create.run.is_none() {
+            self.nav.create.run_setup = !self.nav.create.run_setup;
+        }
+    }
+
+    /// Fetch the base branch from the remote before creating the worktree, or stop fetching.
+    pub fn new_workspace_toggle_fetch(&mut self) {
+        if self.nav.create.run.is_none() {
+            self.nav.create.fetch_base = !self.nav.create.fetch_base;
+        }
+    }
+
+    /// Step through "Full checkout" and the repository's sparse-checkout presets.
+    pub fn new_workspace_cycle_sparse(&mut self, delta: i32) {
+        if self.nav.create.run.is_some() {
+            return;
+        }
+        let count = self.nav.create.presets.len() as i32 + 1;
+        self.nav.create.preset = (self.nav.create.preset as i32 + delta).rem_euclid(count) as usize;
+        self.create_revalidate();
+    }
+
+    /// Add the text of the queue field as the next queued prompt.
+    pub fn new_workspace_add_queued_prompt(&mut self) {
+        if self.nav.create.run.is_some() {
+            return;
+        }
+        let text = self.nav.create.queue.text().trim().to_owned();
+        if text.is_empty() {
+            return;
+        }
+        if text.chars().count() > MAX_QUEUED_CHARS {
+            self.nav.create.error = Some(format!(
+                "A queued prompt must be at most {MAX_QUEUED_CHARS} characters"
+            ));
+            return;
+        }
+        if self.nav.create.queued.len() >= MAX_QUEUED_PROMPTS {
+            self.nav.create.error = Some(format!(
+                "At most {MAX_QUEUED_PROMPTS} prompts can be queued"
+            ));
+            return;
+        }
+        self.nav.create.queued.push(text);
+        self.nav.create.queue.set_text("");
+        self.nav.create.queue.move_doc_end(false);
+        self.nav.create.error = None;
+    }
+
+    /// Remove the last queued prompt.
+    pub fn new_workspace_remove_queued_prompt(&mut self) {
+        if self.nav.create.run.is_none() {
+            self.nav.create.queued.pop();
+        }
     }
 
     /// Step through the known branches for the base field.
@@ -330,13 +554,24 @@ impl State {
     /// Keys while the dialog is open; always consumed.
     pub(super) fn new_workspace_key(&mut self, key: &KeyInput) {
         if self.nav.create.run.is_some() {
+            if matches!(key, KeyInput::Escape) {
+                self.cancel_new_workspace_setup();
+            }
             return;
         }
         match key {
             KeyInput::Escape => self.close_nav_overlay(),
             KeyInput::Tab => self.nav.create.focus = self.nav.create.focus.next(),
             KeyInput::BackTab => self.nav.create.focus = self.nav.create.focus.prev(),
-            KeyInput::Enter => self.submit_new_workspace(),
+            KeyInput::Enter => match self.nav.create.focus {
+                CreateField::Link if !self.nav.create.link.text().trim().is_empty() => {
+                    self.new_workspace_lookup_link();
+                }
+                CreateField::Queue if !self.nav.create.queue.text().trim().is_empty() => {
+                    self.new_workspace_add_queued_prompt();
+                }
+                _ => self.submit_new_workspace(),
+            },
             _ => self.create_edit_key(key),
         }
     }
@@ -354,7 +589,7 @@ impl State {
         match (focus, key) {
             (CreateField::Repo, KeyInput::Left | KeyInput::Up) => self.new_workspace_cycle_repo(-1),
             (CreateField::Repo, KeyInput::Right | KeyInput::Down) => {
-                self.new_workspace_cycle_repo(1)
+                self.new_workspace_cycle_repo(1);
             }
             (CreateField::Setup, KeyInput::Text(text)) if text == " " => {
                 self.new_workspace_toggle_setup();
@@ -362,9 +597,27 @@ impl State {
             (CreateField::Setup, KeyInput::Left | KeyInput::Right) => {
                 self.new_workspace_toggle_setup();
             }
+            (CreateField::Sparse, KeyInput::Left | KeyInput::Up) => {
+                self.new_workspace_cycle_sparse(-1);
+            }
+            (CreateField::Sparse, KeyInput::Right | KeyInput::Down) => {
+                self.new_workspace_cycle_sparse(1);
+            }
+            (CreateField::Sparse, KeyInput::Text(text)) if text == " " => {
+                self.new_workspace_cycle_sparse(1);
+            }
+            (CreateField::Link, _) => {
+                if edit_field(&mut self.nav.create.link, key) {
+                    self.nav.create.link_error = None;
+                    self.nav.create.linked = None;
+                    self.nav.create.branch = None;
+                    self.create_revalidate();
+                }
+            }
             (CreateField::Name, _) => {
                 if edit_field(&mut self.nav.create.name, key) {
                     self.nav.create.error = None;
+                    self.nav.create.branch = None;
                     self.create_revalidate();
                 }
             }
@@ -374,6 +627,7 @@ impl State {
                 if edit_field(&mut self.nav.create.base, key) {
                     self.nav.create.base_touched = true;
                     self.nav.create.error = None;
+                    self.create_revalidate();
                 }
             }
             (CreateField::Prompt, KeyInput::Newline) => {
@@ -382,7 +636,20 @@ impl State {
             (CreateField::Prompt, _) => {
                 edit_field(&mut self.nav.create.prompt, key);
             }
+            (CreateField::Queue, KeyInput::Newline) => {
+                self.new_workspace_add_queued_prompt();
+            }
+            (CreateField::Queue, key) if edit_field(&mut self.nav.create.queue, key) => {
+                self.nav.create.error = None;
+            }
             _ => {}
+        }
+    }
+
+    /// Stop the running setup (the worktree stays; the command is killed).
+    pub fn cancel_new_workspace_setup(&mut self) {
+        if self.nav.create.run.is_some() {
+            self.nav.create.cancel.store(true, Ordering::SeqCst);
         }
     }
 
@@ -392,30 +659,63 @@ impl State {
             return;
         }
         self.create_revalidate();
-        let create = &mut self.nav.create;
-        if let Some(problem) = create.problem.clone() {
-            create.error = Some(problem);
-            return;
-        }
-        let Some(root) = create.root().cloned() else {
-            return;
+        let (root, spec, run_setup, mut queued, prompt) = {
+            let create = &mut self.nav.create;
+            if let Some(problem) = create.problem.clone() {
+                create.error = Some(problem);
+                return;
+            }
+            let Some(root) = create.root().cloned() else {
+                return;
+            };
+            let mut queued = create.queued.clone();
+            let pending = create.queue.text().trim().to_owned();
+            if !pending.is_empty() && queued.len() < MAX_QUEUED_PROMPTS {
+                queued.push(pending);
+            }
+            let prompt = create.prompt.text().trim().to_owned();
+            let spec = create.spec();
+            create.error = None;
+            create.cancel.store(false, Ordering::SeqCst);
+            if let Ok(mut log) = create.log.lock() {
+                log.lines.clear();
+            }
+            (root, spec, create.run_setup, queued, prompt)
         };
-        let spec = create.spec();
-        let run_setup = create.run_setup;
-        let progress = Arc::new(Mutex::new("Creating worktree…".to_owned()));
+        if queued.len() > MAX_QUEUED_PROMPTS {
+            queued.truncate(MAX_QUEUED_PROMPTS);
+        }
+        let create = &mut self.nav.create;
+        let progress = Arc::new(Mutex::new(
+            if spec.fetch {
+                "Fetching the base ref and creating the worktree…"
+            } else {
+                "Creating the worktree…"
+            }
+            .to_owned(),
+        ));
         let worker_progress = Arc::clone(&progress);
         let data_dir = self.data_dir.clone();
         let (name, branch) = (spec.name.clone(), spec.branch.clone());
-        let prompt = create.prompt.text().trim().to_owned();
-        create.error = None;
+        let log = Arc::clone(&create.log);
+        let cancel = Arc::clone(&create.cancel);
         create.run = Some(CreateRun {
             job: Job::spawn(move || {
-                create_worker(&root, &spec, run_setup, &data_dir, &worker_progress)
+                create_worker(
+                    &root,
+                    &spec,
+                    run_setup,
+                    &data_dir,
+                    &worker_progress,
+                    &log,
+                    &cancel,
+                )
             }),
             progress,
             name,
             branch,
             prompt,
+            queued,
         });
     }
 
@@ -430,6 +730,7 @@ impl State {
                         if !self.nav.create.base_touched && self.nav.create.base.is_empty() {
                             self.nav.create.base.set_text(&default);
                             self.nav.create.base.move_doc_end(false);
+                            self.create_revalidate();
                         }
                         changed = true;
                     }
@@ -437,15 +738,33 @@ impl State {
                 JobPoll::Lost => {}
             }
         }
+        if let Some(job) = self.nav.create.link_job.take() {
+            match job.poll() {
+                JobPoll::Pending => self.nav.create.link_job = Some(job),
+                JobPoll::Done(Ok(item)) => {
+                    self.apply_linked_item(item);
+                    changed = true;
+                }
+                JobPoll::Done(Err(err)) => {
+                    self.nav.create.link_error = Some(err);
+                    changed = true;
+                }
+                JobPoll::Lost => {
+                    self.nav.create.link_error =
+                        Some("The forge lookup stopped unexpectedly".to_owned());
+                    changed = true;
+                }
+            }
+        }
         if let Some(run) = self.nav.create.run.take() {
             match run.job.poll() {
                 JobPoll::Pending => {
                     self.nav.create.run = Some(run);
-                    // The step label is shown live.
+                    // The step label and output are shown live.
                     changed = true;
                 }
                 JobPoll::Done(Ok(created)) => {
-                    self.finish_create(&run.name, &run.branch, &run.prompt, created);
+                    self.finish_create(&run.name, &run.branch, &run.prompt, &run.queued, created);
                     changed = true;
                 }
                 JobPoll::Done(Err(message)) => {
@@ -461,7 +780,44 @@ impl State {
         changed
     }
 
-    fn finish_create(&mut self, name: &str, branch: &str, prompt: &str, created: Created) {
+    /// Hand the next queued prompt to a new chat turn once the previous one finishes.
+    pub(super) fn poll_prompt_queue(&mut self) -> bool {
+        if self.nav.prompt_queue.is_empty()
+            || self.nav.overlay == NavOverlay::NewWorkspace
+            || self.busy()
+            || self.active_agents() > 0
+        {
+            return false;
+        }
+        let Some(prompt) = self.nav.prompt_queue.pop_front() else {
+            return false;
+        };
+        self.nav.prompt_queue_last = Some(prompt.clone());
+        let sent = self.send_prompt_text(&prompt);
+        if !sent && self.nav.prompt_queue.is_empty() {
+            self.push_system("Queued prompts finished");
+        }
+        true
+    }
+
+    /// Prompts waiting to run in order after creation.
+    pub fn queued_prompts(&self) -> Vec<String> {
+        self.nav.prompt_queue.iter().cloned().collect()
+    }
+
+    /// The last queued prompt that was handed to the chat turn.
+    pub fn last_sent_queued_prompt(&self) -> Option<&str> {
+        self.nav.prompt_queue_last.as_deref()
+    }
+
+    fn finish_create(
+        &mut self,
+        name: &str,
+        branch: &str,
+        prompt: &str,
+        queued: &[String],
+        created: Created,
+    ) {
         self.nav.overlay = NavOverlay::None;
         self.request_workspace_scan();
         self.set_workspace(&created.path);
@@ -488,6 +844,19 @@ impl State {
             self.prefill_composer(prompt);
             self.push_system("Prompt is in the composer · press Enter to send it");
         }
+        if !queued.is_empty() {
+            self.nav.prompt_queue = queued.iter().cloned().collect();
+            self.nav.prompt_queue_last = None;
+            self.push_system(format!(
+                "{} queued {} will run in order",
+                queued.len(),
+                if queued.len() == 1 {
+                    "prompt"
+                } else {
+                    "prompts"
+                }
+            ));
+        }
         self.save();
     }
 
@@ -499,59 +868,168 @@ impl State {
         create.setup = SetupSummary {
             include_entries: 2,
             hook_commands: hooks,
+            include_globs: 1,
+            sparse_presets: 1,
+            setup_script: true,
         };
+        create.script_trusted = true;
+        create.presets = vec![SparsePreset {
+            name: "Frontend".to_owned(),
+            paths: vec!["apps/web".to_owned(), "packages/ui".to_owned()],
+        }];
         create.problem = None;
     }
 
     pub(super) fn create_pending(&self) -> bool {
-        self.nav.create.run.is_some() || self.nav.create.branches_job.is_some()
+        self.nav.create.run.is_some()
+            || self.nav.create.branches_job.is_some()
+            || self.nav.create.link_job.is_some()
     }
 }
 
-/// Worker half: create the worktree, then run the trusted setup hooks inside it.
+fn describe_outcome(outcome: &HookOutcome) -> String {
+    if outcome.cancelled {
+        return format!("`{}` cancelled", outcome.command);
+    }
+    if outcome.timed_out {
+        return format!("`{}` timed out", outcome.command);
+    }
+    let reason = outcome
+        .stderr
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .or_else(|| {
+            outcome
+                .stdout
+                .lines()
+                .map(str::trim)
+                .find(|line| !line.is_empty())
+        })
+        .unwrap_or("failed");
+    let reason: String = reason.chars().take(120).collect();
+    format!("`{}` {reason}", outcome.command)
+}
+
+/// Worker half: create the worktree, then run the trusted setup hooks and repository setup
+/// script inside it, streaming their output into the dialog log.
 fn create_worker(
     root: &std::path::Path,
     spec: &CreateSpec,
     run_setup: bool,
     data_dir: &std::path::Path,
     progress: &Mutex<String>,
+    log: &Mutex<SetupLog>,
+    cancel: &AtomicBool,
 ) -> Result<Created, String> {
     let say = |text: &str| {
         if let Ok(mut slot) = progress.lock() {
             text.clone_into(&mut slot);
         }
     };
-    say("Creating worktree and copying included files…");
+    let push = |line: &str| {
+        if let Ok(mut log) = log.lock() {
+            log.push(line);
+        }
+    };
+    let initial = if spec.fetch {
+        "Fetching the base ref and creating the worktree…"
+    } else {
+        "Creating the worktree…"
+    };
+    say(initial);
+    push(initial);
     let path = worktree_scan::create(root, spec)?;
+    push("Worktree created");
     let mut warnings = Vec::new();
-    if run_setup {
-        let commands = lumen_workspace::hooks::event_commands(data_dir, root, SETUP_EVENT);
-        if !commands.is_empty() {
-            say("Running setup hooks…");
-            let payload = serde_json::json!({
-                "event": SETUP_EVENT,
-                "workspace": path.to_string_lossy(),
-                "repository": root.to_string_lossy(),
-                "branch": spec.branch,
-            })
-            .to_string();
-            for outcome in
-                lumen_workspace::hooks::run_commands(&path, SETUP_EVENT, &payload, &commands)
-            {
-                if !outcome.ok {
-                    let reason = outcome
-                        .stderr
-                        .lines()
-                        .find(|line| !line.trim().is_empty())
-                        .unwrap_or(if outcome.timed_out {
-                            "timed out"
-                        } else {
-                            "failed"
-                        });
-                    warnings.push(format!("`{}` {reason}", outcome.command));
+    if !run_setup {
+        return Ok(Created { path, warnings });
+    }
+    if cancel.load(Ordering::SeqCst) {
+        push("Setup cancelled");
+        warnings.push("Setup cancelled".to_owned());
+        return Ok(Created { path, warnings });
+    }
+    let payload = serde_json::json!({
+        "event": SETUP_EVENT,
+        "workspace": path.to_string_lossy(),
+        "repository": root.to_string_lossy(),
+        "branch": spec.branch,
+    })
+    .to_string();
+    let hooks = hooks::event_hooks(data_dir, root, SETUP_EVENT);
+    if !hooks.is_empty() {
+        say("Running setup hooks…");
+        push("Running setup hooks");
+        let mut sink = |stream: HookStream, line: &str| {
+            if let Ok(mut log) = log.lock() {
+                if stream == HookStream::Stderr {
+                    log.push(&format!("! {line}"));
+                } else {
+                    log.push(line);
                 }
             }
+        };
+        for outcome in
+            hooks::run_commands_streaming(&path, SETUP_EVENT, &payload, &hooks, cancel, &mut sink)
+        {
+            if !outcome.ok {
+                warnings.push(describe_outcome(&outcome));
+            }
         }
+        if cancel.load(Ordering::SeqCst) {
+            push("Setup cancelled");
+            warnings.push("Setup cancelled".to_owned());
+        }
+    }
+    let settings = repo_config::load(root);
+    let script = settings.setup_script.trim().to_owned();
+    if !script.is_empty() {
+        if cancel.load(Ordering::SeqCst) {
+            if !warnings.iter().any(|w| w == "Setup cancelled") {
+                warnings.push("Setup cancelled".to_owned());
+            }
+        } else if let Some(trusted) = repo_config::load_trusted(data_dir, root) {
+            let script = trusted.setup_script.trim().to_owned();
+            if !script.is_empty() {
+                say("Running the repository setup script…");
+                push(&format!("$ {script}"));
+                let mut sink = |stream: HookStream, line: &str| {
+                    if let Ok(mut log) = log.lock() {
+                        if stream == HookStream::Stderr {
+                            log.push(&format!("! {line}"));
+                        } else {
+                            log.push(line);
+                        }
+                    }
+                };
+                let outcome = hooks::run_shell_streaming(
+                    &path,
+                    &script,
+                    SETUP_EVENT,
+                    &payload,
+                    trusted.setup_timeout(),
+                    cancel,
+                    &mut sink,
+                );
+                if !outcome.ok {
+                    warnings.push(describe_outcome(&outcome));
+                }
+                if cancel.load(Ordering::SeqCst) {
+                    push("Setup cancelled");
+                    warnings.push("Setup cancelled".to_owned());
+                }
+            }
+        } else {
+            let line = "Repository setup script skipped: .lumen/repo.json is not trusted";
+            push(line);
+            warnings.push(format!("{line} · trust it in Settings → Repository"));
+        }
+    }
+    if warnings.is_empty() {
+        push("Setup finished");
+    } else {
+        push("Setup finished with warnings");
     }
     Ok(Created { path, warnings })
 }
