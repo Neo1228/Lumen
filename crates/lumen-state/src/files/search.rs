@@ -1,0 +1,291 @@
+//! Workspace text search and in-viewer find.
+
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use lumen_core::jobs::{Job, JobPoll};
+
+use super::*;
+use crate::State;
+use crate::status::StatusMessage;
+
+/// Most grep matches returned for one query.
+const MAX_GREP_RESULTS: usize = 200;
+/// Leading bytes checked for NUL to skip binary files.
+const BINARY_PROBE_BYTES: usize = 2048;
+/// Longest matched line snippet shown, in characters.
+const SNIPPET_CHARS: usize = 140;
+/// Lines between cancellation checks during the scan.
+const CANCEL_CHECK_LINES: usize = 64;
+
+/// Case-insensitive line search over the indexed files of `root`; `needle` is lowercase.
+#[cfg(test)]
+pub(crate) fn grep_workspace(
+    root: &Path,
+    index: &lumen_workspace::quick::QuickIndex,
+    needle: &str,
+    limit: usize,
+) -> Vec<String> {
+    grep_workspace_cancellable(root, index, needle, limit, None)
+}
+
+/// [`grep_workspace`] that stops soon after `cancel` is set, so a superseded `/find` stops
+/// reading files instead of running its full scan beside the new one.
+fn grep_workspace_cancellable(
+    root: &Path,
+    index: &lumen_workspace::quick::QuickIndex,
+    needle: &str,
+    limit: usize,
+    cancel: Option<&AtomicBool>,
+) -> Vec<String> {
+    let cancelled = || cancel.is_some_and(|flag| flag.load(Ordering::Relaxed));
+    let limit = limit.clamp(1, MAX_GREP_RESULTS);
+    let mut results = Vec::new();
+    for relative in &index.tracked {
+        if results.len() >= limit || cancelled() {
+            break;
+        }
+        let path = root.join(relative);
+        let lower_name = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        if lower_name == ".env" || lower_name.starts_with(".env.") {
+            continue;
+        }
+        let Ok(meta) = fs::metadata(&path) else {
+            continue;
+        };
+        if !meta.is_file() || meta.len() > SEARCH_FILE_MAX_BYTES {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        let Ok(file) = fs::File::open(&path) else {
+            continue;
+        };
+        if file
+            .take(SEARCH_FILE_MAX_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .is_err()
+        {
+            continue;
+        }
+        if bytes.len() as u64 > SEARCH_FILE_MAX_BYTES {
+            continue;
+        }
+        if bytes.iter().take(BINARY_PROBE_BYTES).any(|byte| *byte == 0) {
+            continue;
+        }
+        let text = String::from_utf8_lossy(&bytes);
+        for (index, line) in text.lines().enumerate() {
+            if results.len() >= limit || (index % CANCEL_CHECK_LINES == 0 && cancelled()) {
+                break;
+            }
+            if line_matches(line, needle) {
+                let snippet = lumen_core::textutil::head(line.trim(), SNIPPET_CHARS);
+                results.push(format!("{}:{}: {}", relative, index + 1, snippet));
+            }
+        }
+    }
+    results
+}
+
+/// Case-insensitive substring check with the same result as `line.to_lowercase().contains(needle)`
+/// (with `needle` already lowercase), without allocating a lowercase copy of an ASCII line.
+fn line_matches(line: &str, needle: &str) -> bool {
+    if line.is_ascii() && needle.is_ascii() {
+        let hay = line.as_bytes();
+        let want = needle.as_bytes();
+        want.is_empty()
+            || (hay.len() >= want.len()
+                && hay
+                    .windows(want.len())
+                    .any(|window| window.eq_ignore_ascii_case(want)))
+    } else {
+        line.to_lowercase().contains(needle)
+    }
+}
+
+pub(crate) struct GrepJob {
+    pub(crate) job: Job<(Vec<String>, Option<lumen_workspace::quick::QuickIndex>)>,
+    pub(crate) root: PathBuf,
+    pub(crate) query: String,
+    /// Set when a newer `/find` (or leaving the job) supersedes this scan.
+    pub(crate) cancel: Arc<AtomicBool>,
+}
+
+impl Drop for GrepJob {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+impl State {
+    pub(crate) fn find_in_viewer(&mut self, query: &str) {
+        let q = query.trim();
+        if q.is_empty() {
+            self.status = StatusMessage::info("Usage: /find <query>");
+            return;
+        }
+        let needle = q.to_lowercase();
+        let Some(viewer) = self.viewer.as_mut() else {
+            self.status = StatusMessage::error("No open file");
+            return;
+        };
+        if viewer.search == q && !viewer.search_matches.is_empty() {
+            viewer.search_index = (viewer.search_index + 1) % viewer.search_matches.len();
+        } else {
+            viewer.search = q.to_owned();
+            viewer.search_matches = viewer
+                .lines
+                .iter()
+                .enumerate()
+                .filter(|(_, line)| line_matches(line, &needle))
+                .map(|(index, _)| index)
+                .collect();
+            viewer.search_index = 0;
+        }
+        if let Some(&line) = viewer.search_matches.get(viewer.search_index) {
+            let path = viewer.path.clone();
+            let total = viewer.search_matches.len();
+            self.viewer_scroll = (line as f32 * 20.0).max(0.0);
+            self.status = StatusMessage::info(format!(
+                "{}: match {}/{} at line {}",
+                path,
+                viewer.search_index + 1,
+                total,
+                line + 1
+            ));
+        } else {
+            self.status = StatusMessage::info(format!("No matches for '{q}'"));
+        }
+    }
+}
+
+impl State {
+    /// Search workspace text on a worker thread; the result lands as a system message.
+    pub(crate) fn start_grep(&mut self, query: &str, limit: usize) {
+        let needle = query.trim().to_lowercase();
+        if needle.is_empty() {
+            return;
+        }
+        let root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let display = query.trim().to_owned();
+        if self
+            .grep_job
+            .as_ref()
+            .is_some_and(|pending| pending.root == root && pending.query == display)
+        {
+            return; // the same search is already in flight
+        }
+        if let Some(previous) = self.grep_job.take() {
+            previous.cancel.store(true, Ordering::Relaxed);
+        }
+        let cached =
+            (self.quick_root.as_deref() == Some(root.as_path())).then(|| self.quick_index.clone());
+        let worker_root = root.clone();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker_cancel = Arc::clone(&cancel);
+        self.status = StatusMessage::info("Searching…");
+        self.grep_job = Some(GrepJob {
+            job: Job::spawn(move || {
+                if worker_cancel.load(Ordering::Relaxed) {
+                    return (Vec::new(), None);
+                }
+                let (index, built) = match cached {
+                    Some(index) => (index, None),
+                    None => {
+                        let index = lumen_workspace::quick::build_index(&worker_root);
+                        (index.clone(), Some(index))
+                    }
+                };
+                (
+                    grep_workspace_cancellable(
+                        &worker_root,
+                        &index,
+                        &needle,
+                        limit,
+                        Some(&worker_cancel),
+                    ),
+                    built,
+                )
+            }),
+            root,
+            query: display,
+            cancel,
+        });
+    }
+
+    pub(crate) fn poll_grep_job(&mut self) -> bool {
+        let Some(pending) = self.grep_job.as_ref() else {
+            return false;
+        };
+        let outcome = match pending.job.poll() {
+            JobPoll::Pending => return false,
+            JobPoll::Done(outcome) => Some(outcome),
+            JobPoll::Lost => None,
+        };
+        let Some(mut done) = self.grep_job.take() else {
+            return false;
+        };
+        let done_root = std::mem::take(&mut done.root);
+        let current_root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        if current_root != done_root {
+            self.status = StatusMessage::info("Search discarded · workspace changed");
+            return true;
+        }
+        let Some((results, built)) = outcome else {
+            self.status = StatusMessage::info("Search stopped unexpectedly");
+            return true;
+        };
+        if let Some(index) = built {
+            self.quick_index = index;
+            self.quick_root = Some(done_root);
+        }
+        if results.is_empty() {
+            self.status = StatusMessage::info(format!("No matches for '{}'", done.query));
+        } else {
+            self.status = StatusMessage::info(format!(
+                "{} for '{}'",
+                lumen_provider::count_noun(results.len(), "match", "matches"),
+                done.query
+            ));
+            self.push_system(results.join("\n"));
+        }
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::line_matches;
+
+    #[test]
+    fn fast_line_match_agrees_with_lowercase_contains() {
+        let needles = ["", "a", "needle", "é", "ß", "k", "σ", "日本"];
+        let lines = [
+            "",
+            "plain ascii line",
+            "A NEEDLE in caps",
+            "naïve café naïve",
+            "STRASSE straße",
+            "Kelvin \u{212A} sign",
+            "ΟΔΟΣ οδός",
+            "日本語 テスト",
+            "İstanbul",
+        ];
+        for needle in needles {
+            let lowered = needle.to_lowercase();
+            for line in lines {
+                assert_eq!(
+                    line_matches(line, &lowered),
+                    line.to_lowercase().contains(&lowered),
+                    "line={line:?} needle={needle:?}"
+                );
+            }
+        }
+    }
+}
