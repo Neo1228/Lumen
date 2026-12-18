@@ -68,6 +68,15 @@ impl GlobSet {
     }
 }
 
+/// True when any of `patterns` selects `path` (a `/`-separated path relative to the repository).
+pub(crate) fn matches_any(patterns: &[String], path: &str) -> bool {
+    if patterns.is_empty() {
+        return false;
+    }
+    let set = GlobSet::from_user(&patterns.join(","), false);
+    !set.is_empty() && set.matches(path)
+}
+
 impl Rule {
     fn matches_root(&self, path: &str) -> bool {
         if self.base.is_empty() {

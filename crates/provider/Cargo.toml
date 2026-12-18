@@ -23,3 +23,7 @@ ureq.workspace = true
 
 [dev-dependencies]
 lumen-core = { workspace = true, features = ["test-support"] }
+
+[features]
+# In-process fake providers for hermetic host tests (never enabled in release builds).
+test-support = []

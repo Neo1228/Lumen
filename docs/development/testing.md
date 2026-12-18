@@ -44,7 +44,7 @@ Test groups:
 
 - Every test runs in its own process, so there are no in-process static or environment races.
 - The tracked flaky retry list is empty. Fix a flaky test instead of retrying it (readiness handshake or capped condition instead of a wall-clock deadline).
-- The current nextest list has 2,652 test items. Ignored items are opt-in benchmarks and real-tool tests.
+- The current nextest list has 2,892 test items. Ignored items are opt-in benchmarks and real-tool tests.
 - `cargo test --doc` runs separately because nextest does not run doctests.
 
 ## Deterministic golden and contract tests
@@ -54,14 +54,14 @@ Test groups:
 | Store schema | `crates/lumen-state/src/tests/persist_golden.rs` | Pins `sessions.json` bytes |
 | View state structure | `apps/lumen/src/view/tests/golden.rs` | Structure hash per state. `LUMEN_GOLDEN_DUMP`, `LUMEN_GOLDEN_LIST` | 
 | Layout | `lumen-ui/tests/layout_oracle.rs` | 2,000 random Fixed/Grow/Auto trees compared with a copy of the previous algorithm for identical rects |
-| Pixel regression | `scripts/regression_gate.sh` | 17 scenes at 2x PNG hashes plus normalized tree hashes for 3 live-PTY scenes |
+| Pixel regression | `scripts/regression_gate.sh` | 36 scenes at 2x PNG hashes plus normalized tree hashes for 3 live-PTY scenes |
 | Vim behaviour | `crates/lumen-editor/src/vim/tests/corpus.rs` | Text and cursor must match a 5,533-case corpus recorded from Vim 9.1 |
 | Pickers and palette | `lumen-workspace/src/quick/tests.rs` | New fuzzy score compared with the previous implementation on random queries |
 | Forge parsers | `lumen-integrations` | Typed parser compared with the previous parser on 3,000 payloads |
 
 ### Pixel gate
 
-- 17 scenes: `home`, `viewer`, `agents`, `quick`, `jump`, `settings`, `inbox`, `inbox-populated`, `light`, `light-settings`, `split`, `nested`, `nested-light`, `approval`, `approval-full`, `worker`, `context`.
+- 36 scenes: `home`, `viewer`, `agents`, `quick`, `jump`, `settings`, `inbox`, `inbox-populated`, `light`, `light-settings`, `split`, `nested`, `nested-light`, `approval`, `approval-full`, `worker`, `context`, `editor-tabs`, `editor-split`, `editor-symbols`, `editor-table`, `stats`, `history`, `artifacts`, `skills`, `settings-accounts`, `toasts`, `approval-diff`, `context-panel`, `workspace-board`, `light-toasts`, `light-workspace-board`, `app-menu`, `app-menu-recent`, `about-dialog`, `browser-live`.
 - `split`, `nested`, and `nested-light` contain a live PTY prompt, so the gate compares a normalized tree hash (terminal body rows, session IDs, and timing stripped). The rest compare the SHA-1 of a 1512×948 @2x PNG.
 - Record: `scripts/regression_gate.sh record <baseline>`. Check: `scripts/regression_gate.sh check <baseline>`. Runs serialize on `/tmp/lumen-gate.lock` and use a fixed `/tmp/lumen-gate-ws` workspace.
 - Re-record the baseline only after an intentional pixel change. `scripts/check.sh --gate` defaults to `/tmp/lumen-gate-baseline.txt`.

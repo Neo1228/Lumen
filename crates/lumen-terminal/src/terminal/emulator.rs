@@ -18,6 +18,8 @@ use alacritty_terminal::vte::ansi::{CursorShape as VteCursorShape, Processor};
 
 use super::cells::{Highlight, TerminalCell, terminal_cell_from};
 use super::input::InputModes;
+use super::marks::{MarkKind, Osc133Scanner, ShellCommand, ShellEvent};
+use super::palette::TerminalColors;
 use super::search::{TerminalLink, TerminalMatch};
 
 /// Memory the scrollback of one terminal may use. A cell is `size_of::<Cell>()` bytes, so the history length
@@ -60,9 +62,9 @@ impl Dimensions for GridSize {
     }
 }
 
-fn config_for(cols: u16) -> Config {
+fn config_for(cols: u16, scrollback: Option<usize>) -> Config {
     Config {
-        scrolling_history: history_lines_for(cols),
+        scrolling_history: scrollback.unwrap_or_else(|| history_lines_for(cols)),
         // A program may put text on the clipboard (tmux, vim over ssh); it may never read it.
         osc52: Osc52::OnlyCopy,
         ..Config::default()
@@ -102,6 +104,16 @@ pub struct Snapshot {
     /// Rows of history above the live screen.
     pub history: usize,
     pub modes: InputModes,
+    /// Exit status badges for finished commands visible on the viewed screen.
+    pub exit_badges: Vec<ExitBadge>,
+}
+
+/// A command's exit status pinned to a viewed row, drawn at the right edge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExitBadge {
+    pub row: u16,
+    pub exit: i32,
+    pub failed: bool,
 }
 
 /// Search hits and the hovered link, marked onto a [`Snapshot`].
@@ -154,28 +166,95 @@ pub(super) struct Emulator {
     /// Last change that may have touched any row (resize, history scrolling, full damage).
     all_changed: u64,
     cache: Vec<Option<CachedRow>>,
+    /// Resolved colour scheme for ANSI slots.
+    palette: TerminalColors,
+    /// Preferred history length in rows (`None`: fit [`SCROLLBACK_BYTES`] at the width).
+    scrollback: Option<usize>,
+    /// Parser for OSC 133 shell integration markers in the raw stream.
+    osc133: Osc133Scanner,
+    /// Prompt start lines (absolute grid coordinates).
+    prompt_marks: Vec<i32>,
+    /// Commands tracked from prompt to finish.
+    commands: Vec<ShellCommand>,
+    /// Command whose `C` arrived but not yet `D`.
+    pending_command: Option<ShellCommand>,
 }
 
 impl Emulator {
+    #[cfg(test)]
     pub(super) fn new(rows: u16, cols: u16) -> Self {
+        Self::new_with_scrollback(rows, cols, None)
+    }
+
+    /// Screen model with a preferred history length in rows.
+    pub(super) fn new_with_scrollback(rows: u16, cols: u16, scrollback: Option<usize>) -> Self {
         let (tx, events) = mpsc::channel();
         let size = GridSize {
             rows: usize::from(rows),
             cols: usize::from(cols),
         };
         Self {
-            term: Term::new(config_for(cols), &size, Listener(tx)),
+            term: Term::new(config_for(cols, scrollback), &size, Listener(tx)),
             processor: Processor::new(),
             events,
             clock: 1,
             stamps: vec![0; usize::from(rows)],
             all_changed: 1,
             cache: Vec::new(),
+            palette: TerminalColors::default(),
+            scrollback,
+            osc133: Osc133Scanner::new(),
+            prompt_marks: Vec::new(),
+            commands: Vec::new(),
+            pending_command: None,
         }
     }
 
-    /// Parse `bytes` into the screen.
+    /// Change the preferred history length in rows.
+    pub(super) fn set_scrollback(&mut self, rows: usize) {
+        self.scrollback = Some(rows);
+        let cols = self.cols();
+        self.term.set_options(config_for(cols, self.scrollback));
+        self.absorb_damage();
+        self.cache.clear();
+        self.all_changed = self.clock;
+    }
+
+    /// Change to a resolved colour scheme (named or imported).
+    pub(super) fn set_colors(&mut self, palette: TerminalColors) {
+        self.palette = palette;
+        self.cache.clear();
+        self.clock += 1;
+        self.all_changed = self.clock;
+    }
+
+    /// Parse `bytes` into the screen and record OSC 133 shell marks at the exact cursor
+    /// position the sequence appears at.
     pub(super) fn feed(&mut self, bytes: &[u8]) {
+        let events = self.osc133.feed(bytes);
+        if events.is_empty() {
+            self.feed_raw(bytes);
+            return;
+        }
+        let mut start = 0usize;
+        for (offset, event) in events {
+            let upto = offset.min(bytes.len()).max(start);
+            if upto > start {
+                self.feed_raw(&bytes[start..upto]);
+                start = upto;
+            }
+            self.record_event(event);
+        }
+        if start < bytes.len() {
+            self.feed_raw(&bytes[start..]);
+        }
+    }
+
+    fn feed_raw(&mut self, bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
+        }
+        let old_history = self.term.history_size();
         // alacritty_terminal 0.26 `clear_screen(All)` on an empty viewport with no history
         // scans to line 0 instead of finding nothing and pushes one blank line into the
         // scrollback. ED2 on a blank screen is a no-op, so drop that phantom line.
@@ -185,6 +264,109 @@ impl Emulator {
             self.term.grid_mut().clear_history();
         }
         self.absorb_damage();
+        let new_history = self.term.history_size();
+        if new_history > old_history {
+            let shift = i32::try_from(new_history - old_history).unwrap_or(i32::MAX);
+            self.shift_marks(-shift);
+        } else if new_history < old_history {
+            // The history was erased (ED3): old coordinates no longer name its lines.
+            self.prompt_marks.clear();
+            self.commands.clear();
+            self.pending_command = None;
+        }
+        self.prune_marks();
+    }
+
+    fn cursor_line(&self) -> i32 {
+        self.term.grid().cursor.point.line.0
+    }
+
+    fn shift_line(line: &mut i32, delta: i32) {
+        *line = line.saturating_add(delta);
+    }
+
+    fn shift_marks(&mut self, delta: i32) {
+        for line in &mut self.prompt_marks {
+            Self::shift_line(line, delta);
+        }
+        for command in &mut self.commands {
+            Self::shift_line(&mut command.prompt_line, delta);
+            Self::shift_line(&mut command.input_line, delta);
+            Self::shift_line(&mut command.output_line, delta);
+            if let Some(line) = &mut command.end_line {
+                Self::shift_line(line, delta);
+            }
+        }
+        if let Some(command) = &mut self.pending_command {
+            Self::shift_line(&mut command.prompt_line, delta);
+            Self::shift_line(&mut command.input_line, delta);
+            Self::shift_line(&mut command.output_line, delta);
+        }
+    }
+
+    fn prune_marks(&mut self) {
+        let top = self.term.topmost_line().0;
+        let bottom = self.term.bottommost_line().0;
+        self.prompt_marks
+            .retain(|line| *line >= top && *line <= bottom + 1);
+        self.commands.retain(|command| {
+            let anchor = command.end_line.unwrap_or(command.output_line);
+            anchor >= top
+        });
+        if self
+            .pending_command
+            .is_some_and(|command| command.output_line < top)
+        {
+            self.pending_command = None;
+        }
+        if self.commands.len() > 1000 {
+            let drop = self.commands.len() - 1000;
+            self.commands.drain(..drop);
+        }
+    }
+
+    fn record_event(&mut self, event: ShellEvent) {
+        if self.modes().alt_screen {
+            return;
+        }
+        let line = self.cursor_line();
+        match event.kind {
+            MarkKind::PromptStart => {
+                if self.prompt_marks.last() != Some(&line) {
+                    self.prompt_marks.push(line);
+                }
+                self.pending_command = Some(ShellCommand {
+                    prompt_line: line,
+                    input_line: line,
+                    output_line: line,
+                    end_line: None,
+                    exit: None,
+                });
+            }
+            MarkKind::PromptEnd => {
+                if let Some(command) = &mut self.pending_command {
+                    command.input_line = line;
+                }
+            }
+            MarkKind::CommandStart => {
+                let command = self.pending_command.get_or_insert(ShellCommand {
+                    prompt_line: line,
+                    input_line: line,
+                    output_line: line,
+                    end_line: None,
+                    exit: None,
+                });
+                command.output_line = line;
+            }
+            MarkKind::CommandFinished => {
+                let Some(mut command) = self.pending_command.take() else {
+                    return;
+                };
+                command.end_line = Some(line);
+                command.exit = event.exit.or(Some(0));
+                self.commands.push(command);
+            }
+        }
     }
 
     fn line_is_empty(&self, line: Line) -> bool {
@@ -241,12 +423,15 @@ impl Emulator {
     }
 
     pub(super) fn resize(&mut self, rows: u16, cols: u16) {
+        self.prompt_marks.clear();
+        self.commands.clear();
+        self.pending_command = None;
         let size = GridSize {
             rows: usize::from(rows),
             cols: usize::from(cols),
         };
         self.term.resize(size);
-        self.term.set_options(config_for(cols));
+        self.term.set_options(config_for(cols, self.scrollback));
         self.stamps = vec![0; usize::from(rows)];
         self.cache.clear();
         self.absorb_damage();
@@ -365,6 +550,80 @@ impl Emulator {
         lines
     }
 
+    /// Prompt start lines, oldest first (absolute grid coordinates).
+    pub(super) fn prompt_lines(&self) -> Vec<i32> {
+        self.prompt_marks.clone()
+    }
+
+    /// Commands tracked from the markers, oldest first.
+    pub(super) fn commands(&self) -> &[ShellCommand] {
+        &self.commands
+    }
+
+    /// Scroll so `line` sits at the top of the view (clamped to the history).
+    pub(super) fn reveal_line_at_top(&mut self, line: i32) {
+        let history = i32::try_from(self.history()).unwrap_or(i32::MAX);
+        let target = (-line).clamp(0, history);
+        let delta = target - i32::try_from(self.offset()).unwrap_or(0);
+        if delta != 0 {
+            self.scroll(Scroll::Delta(delta));
+        }
+    }
+
+    /// Scroll to the previous (`older`) or next prompt mark relative to the view. True when the
+    /// view moved.
+    pub(super) fn jump_prompt(&mut self, older: bool) -> bool {
+        if self.prompt_marks.is_empty() {
+            return false;
+        }
+        let offset = i32::try_from(self.offset()).unwrap_or(0);
+        let reference = -offset;
+        let target = if older {
+            self.prompt_marks
+                .iter()
+                .copied()
+                .filter(|line| *line < reference)
+                .max()
+        } else {
+            self.prompt_marks
+                .iter()
+                .copied()
+                .filter(|line| *line > reference)
+                .min()
+        };
+        match target {
+            Some(line) => {
+                let before = self.offset();
+                self.reveal_line_at_top(line);
+                self.offset() != before
+            }
+            None if !older => {
+                let before = self.offset();
+                self.scroll(Scroll::Bottom);
+                self.offset() != before
+            }
+            None => false,
+        }
+    }
+
+    /// The complete output of the newest finished command (from the `C` marker to the `D`
+    /// marker), trailing blank rows dropped.
+    pub(super) fn last_command_output(&self) -> Option<String> {
+        let command = self.commands.last()?;
+        let start = command.output_line;
+        let end = command.end_line?;
+        if end < start {
+            return Some(String::new());
+        }
+        let mut lines: Vec<String> = (start..=end)
+            .map(|line| self.line_text(Line(line)))
+            .collect();
+        while lines.last().is_some_and(String::is_empty) {
+            lines.pop();
+        }
+        Some(lines.join("\n"))
+    }
+
     /// The viewed screen. Rows untouched since the previous call come from the cache; rows the
     /// selection, a search hit or the hovered link cross are copied and marked.
     pub(super) fn snapshot(&mut self, overlay: &Overlay<'_>) -> Snapshot {
@@ -394,7 +653,13 @@ impl Emulator {
             }
             let line = &self.term.grid()[Line(top + i32::from(row))];
             let built: Arc<[TerminalCell]> = (0..cols)
-                .map(|col| terminal_cell_from(&line[Column(usize::from(col))], self.term.colors()))
+                .map(|col| {
+                    terminal_cell_from(
+                        &line[Column(usize::from(col))],
+                        self.term.colors(),
+                        self.palette,
+                    )
+                })
                 .collect();
             self.cache[index] = Some(CachedRow {
                 stamp,
@@ -412,6 +677,23 @@ impl Emulator {
                 });
             }
         }
+        let exit_badges = self
+            .commands
+            .iter()
+            .filter_map(|command| {
+                let exit = command.exit?;
+                let end = command.end_line.unwrap_or(command.output_line);
+                let row = end.checked_add(i32::try_from(offset).unwrap_or(0))?;
+                if row < 0 || row >= i32::from(rows) {
+                    return None;
+                }
+                Some(ExitBadge {
+                    row: u16::try_from(row).ok()?,
+                    exit,
+                    failed: exit != 0,
+                })
+            })
+            .collect();
         Snapshot {
             rows,
             cols,
@@ -420,6 +702,7 @@ impl Emulator {
             offset,
             history,
             modes: self.modes(),
+            exit_badges,
         }
     }
 

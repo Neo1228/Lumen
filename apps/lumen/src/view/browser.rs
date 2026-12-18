@@ -34,11 +34,19 @@ const LOG_ROW_H: f32 = 18.0;
 /// Cached decode: buffer pointer, length, the PNG bytes and the decoded image.
 type ShotCacheEntry = (usize, usize, Vec<u8>, Arc<Image>);
 
+/// One decoded live frame, keyed by the frame sequence from the bridge.
+struct FrameCacheEntry {
+    seq: u64,
+    image: Option<Arc<Image>>,
+}
+
 thread_local! {
     /// Decoded screenshot, with the PNG bytes it came from: the buffer pointer and
     /// length are only a fast pre-check, the bytes catch an in-place rewrite (a
     /// reused Vec of the same size) that would otherwise serve the old image.
     static SHOT_CACHE: RefCell<Option<ShotCacheEntry>> = const { RefCell::new(None) };
+    /// Single decoded live frame; the bridge keeps at most one pending raw frame.
+    static FRAME_CACHE: RefCell<Option<FrameCacheEntry>> = const { RefCell::new(None) };
 }
 
 fn decoded_screenshot(png: &[u8]) -> Option<Arc<Image>> {
@@ -59,20 +67,47 @@ fn decoded_screenshot(png: &[u8]) -> Option<Arc<Image>> {
     Some(image)
 }
 
+/// Decode the latest pending live frame, keeping one decoded image in memory.
+fn decoded_live_frame(ui: &crate::state::BrowserUi) -> Option<Arc<Image>> {
+    let (seq, bytes) = ui.live_frame()?;
+    let cached = FRAME_CACHE.with(|cache| {
+        cache
+            .borrow()
+            .as_ref()
+            .filter(|entry| entry.seq == seq)
+            .map(|entry| entry.image.clone())
+    });
+    if let Some(image) = cached {
+        return image;
+    }
+    let image = lumen_framework::render::decode_png(&bytes).ok();
+    FRAME_CACHE.with(|cache| {
+        *cache.borrow_mut() = Some(FrameCacheEntry {
+            seq,
+            image: image.clone(),
+        });
+    });
+    image
+}
+
+/// Small rounded letter tile standing in for a page favicon.
+fn favicon_tile(letter: &str, size: f32) -> El {
+    row()
+        .size(Size::Fixed(size), Size::Fixed(size))
+        .fill(over(t().border, canvas()))
+        .border(divider(), 1.0)
+        .radius(RADIUS_XS)
+        .center()
+        .child(El::text(letter, FS_TINY, fg_text()).fit_content())
+}
+
 /// The browser panel overlay, or `None` when the panel is closed.
 pub(in crate::view) fn browser_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     let ui = state.browser();
     if !ui.open {
         return None;
     }
-    let panel_w = (width - 96.0)
-        .clamp(720.0, 1180.0)
-        .min((width - 24.0).max(320.0));
-    let panel_h = (height - 72.0)
-        .clamp(460.0, 760.0)
-        .min((height - 24.0).max(260.0));
-    let x = ((width - panel_w) * 0.5).floor();
-    let y = ((height - panel_h) * 0.5).floor();
+    let (x, y, panel_w, panel_h) = state.browser_panel_rect(width, height);
     let fill = over(t().border, canvas());
     let page_label = ui.page_label();
     let panel = col()
@@ -95,7 +130,7 @@ pub(in crate::view) fn browser_overlay(state: &State, width: f32, height: f32) -
                 .child(browser_find_row(state, panel_w))
         })
         .child(hairline(divider(), 1.0))
-        .child(browser_main_row(state, panel_w, panel_h, &page_label))
+        .child(browser_main_row(state, width, height, &page_label))
         .child(hairline(divider(), 1.0))
         .child(browser_footer(state));
     let scrim_el = scrim(
@@ -143,7 +178,7 @@ fn browser_header(state: &State, panel_w: f32, page_label: &str) -> El {
         .padding(edges(14.0, 0.0, 10.0, 0.0))
         .gap(8.0)
         .align(Align::Center)
-        .child(El::icon(icons::svg(AppIcon::Globe), 15.0, accent()))
+        .child(favicon_tile(&ui.favicon_letter(), 18.0))
         .child(
             El::text(title, FS_LABEL, fg_text())
                 .semibold()
@@ -369,7 +404,8 @@ fn browser_find_row(state: &State, panel_w: f32) -> El {
         )
 }
 
-fn browser_main_row(state: &State, panel_w: f32, panel_h: f32, page_label: &str) -> El {
+fn browser_main_row(state: &State, width: f32, height: f32, page_label: &str) -> El {
+    let (_, _, panel_w, panel_h) = state.browser_panel_rect(width, height);
     let find_extra = if state.browser().find_open {
         FIND_H + 1.0
     } else {
@@ -377,6 +413,7 @@ fn browser_main_row(state: &State, panel_w: f32, panel_h: f32, page_label: &str)
     };
     let body_h = (panel_h - HEADER_H - ADDRESS_H - FOOTER_H - 3.0 - find_extra).max(160.0);
     let page_w = (panel_w - TABS_W).max(240.0);
+    let (_, _, viewport_w, viewport_h) = state.browser_viewport_rect(width, height);
     row()
         .key("browser.main")
         .size(Size::Grow(1.0), Size::Fixed(body_h))
@@ -388,12 +425,7 @@ fn browser_main_row(state: &State, panel_w: f32, panel_h: f32, page_label: &str)
             col()
                 .size(Size::Fixed(page_w), Size::Fixed(body_h))
                 .clip()
-                .child(browser_viewport(
-                    state,
-                    page_w,
-                    (body_h - LOGS_H).max(80.0),
-                    page_label,
-                ))
+                .child(browser_viewport(state, viewport_w, viewport_h, page_label))
                 .child(hairline(divider(), 1.0))
                 .child(browser_logs(state, page_w, LOGS_H)),
         )
@@ -474,6 +506,7 @@ fn browser_tabs(state: &State, body_h: f32) -> El {
         let title = fit_text(title, FS_SMALL, TABS_W - 24.0, active);
         let url = fit_text(&target.url, FS_TINY, TABS_W - 24.0, false);
         let id = target.id.clone();
+        let letter = ui.favicon_letter_for(&target.title, &target.url);
         tabs = tabs.child(
             col()
                 .button(key, format!("Switch to page {title}"))
@@ -489,9 +522,16 @@ fn browser_tabs(state: &State, body_h: f32) -> El {
                 .gap(1.0)
                 .on_press(move |s: &mut State| s.browser_select_tab(&id))
                 .child(
-                    El::text(title, FS_SMALL, if active { fg_text() } else { fg_body() })
-                        .medium()
-                        .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                    row()
+                        .size(Size::Grow(1.0), Size::Fixed(16.0))
+                        .gap(5.0)
+                        .align(Align::Center)
+                        .child(favicon_tile(&letter, 14.0))
+                        .child(
+                            El::text(title, FS_SMALL, if active { fg_text() } else { fg_body() })
+                                .medium()
+                                .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                        ),
                 )
                 .child(El::text(url, FS_TINY, muted()).size(Size::Grow(1.0), Size::Fixed(14.0))),
         );
@@ -501,8 +541,9 @@ fn browser_tabs(state: &State, body_h: f32) -> El {
 
 fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) -> El {
     let ui = state.browser();
-    let shot = ui.screenshot_png.as_deref().and_then(decoded_screenshot);
-    let content = if let Some(image) = shot {
+    let image = decoded_live_frame(ui)
+        .or_else(|| ui.screenshot_png.as_deref().and_then(decoded_screenshot));
+    let content = if let Some(image) = image {
         row()
             .size(Size::Grow(1.0), Size::Grow(1.0))
             .clip()
@@ -515,16 +556,22 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
             )
     } else {
         let hint = if ui.page.loading {
-            "Loading…".to_owned()
+            let percent = ui.load_percent();
+            if percent > 0 {
+                format!("Loading… {percent}%")
+            } else {
+                "Loading…".to_owned()
+            }
         } else {
             "Use the address bar or /browser open <url> to load a page".to_owned()
         };
+        let letter = ui.favicon_letter();
         col()
             .size(Size::Grow(1.0), Size::Grow(1.0))
             .center()
             .gap(8.0)
             .padding(edges(20.0, 0.0, 20.0, 0.0))
-            .child(El::icon(icons::svg(AppIcon::Globe), 28.0, dim()))
+            .child(favicon_tile(&letter, 34.0))
             .child(
                 El::text(
                     fit_text(page_label, FS_LABEL, (width - 48.0).max(80.0), true),
@@ -544,24 +591,107 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
                 .height(Size::Fixed(16.0)),
             )
     };
+    let cursor_role = ui.cursor.role();
     let mut view = col()
         .key("browser.viewport")
-        .role("group")
+        .role(cursor_role)
         .label("Browser page")
+        .focusable(true)
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(canvas())
         .clip()
         .child(content);
     if ui.page.loading {
+        let progress = ui.load_progress.clamp(0.0, 1.0);
+        let filled = (width * progress).max(2.0).min(width);
         view = view.child(
             row()
-                .size(Size::Fixed(84.0), Size::Fixed(22.0))
+                .key("browser.progress")
+                .size(Size::Fixed(width), Size::Fixed(3.0))
+                .absolute(0.0, 0.0)
+                .fill(divider())
+                .child(
+                    row()
+                        .size(Size::Fixed(filled), Size::Fixed(3.0))
+                        .fill(accent()),
+                ),
+        );
+        let percent = ui.load_percent();
+        let label = if percent > 0 {
+            format!("Loading… {percent}%")
+        } else {
+            "Loading…".to_owned()
+        };
+        view = view.child(
+            row()
+                .key("browser.loading")
+                .size(Size::Fixed(110.0), Size::Fixed(22.0))
                 .absolute(10.0, 10.0)
                 .fill(t().sidebar)
                 .border(divider(), 1.0)
                 .radius(RADIUS_SM)
                 .center()
-                .child(El::text("Loading…", FS_CAPTION, yellow())),
+                .child(El::text(label, FS_CAPTION, yellow())),
+        );
+    }
+    if !ui.preedit.is_empty() {
+        let shown = fit_text(
+            &format!("Composition: {}", ui.preedit),
+            FS_CAPTION,
+            (width - 40.0).max(80.0),
+            false,
+        );
+        view = view.child(
+            row()
+                .key("browser.preedit")
+                .size(Size::Fixed(width.clamp(80.0, 360.0)), Size::Fixed(24.0))
+                .absolute(
+                    10.0,
+                    (height
+                        - if ui.download_notice().is_some()
+                            || ui
+                                .notice
+                                .as_deref()
+                                .is_some_and(|notice| !notice.trim().is_empty())
+                        {
+                            88.0
+                        } else {
+                            32.0
+                        })
+                    .max(10.0),
+                )
+                .fill(t().sidebar)
+                .border(accent(), 1.0)
+                .radius(RADIUS_SM)
+                .padding(edges(8.0, 0.0, 8.0, 0.0))
+                .align(Align::Center)
+                .child(El::text(shown, FS_CAPTION, fg_body())),
+        );
+    }
+    let notice_present = ui
+        .notice
+        .as_deref()
+        .is_some_and(|notice| !notice.trim().is_empty());
+    if let Some(download) = ui.download_notice() {
+        let label = download.label();
+        let shown = fit_text(&label, FS_TINY, (width - 92.0).max(80.0), false);
+        let banner_y = (height - if notice_present { 60.0 } else { 32.0 }).max(10.0);
+        view = view.child(
+            row()
+                .key("browser.download")
+                .size(Size::Fixed(width.clamp(80.0, 440.0)), Size::Fixed(24.0))
+                .absolute(10.0, banner_y)
+                .fill(t().sidebar)
+                .border(accent(), 1.0)
+                .radius(RADIUS_SM)
+                .padding(edges(8.0, 0.0, 4.0, 0.0))
+                .gap(6.0)
+                .align(Align::Center)
+                .child(El::text(shown, FS_TINY, fg_body()).size(Size::Grow(1.0), Size::Fixed(16.0)))
+                .child(
+                    small_button(state, "Dismiss", "browser.download.dismiss", 56.0)
+                        .on_press(|s: &mut State| s.browser_dismiss_downloads()),
+                ),
         );
     }
     if let Some(notice) = ui
@@ -572,6 +702,7 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
         let shown = fit_text(notice, FS_TINY, (width - 30.0).max(80.0), false);
         view = view.child(
             row()
+                .key("browser.notice")
                 .size(Size::Fixed(width.clamp(80.0, 440.0)), Size::Fixed(22.0))
                 .absolute(10.0, (height - 32.0).max(10.0))
                 .fill(t().sidebar)
@@ -962,5 +1093,51 @@ mod tests {
         drop(runtime);
         let _ = std::fs::remove_dir_all(dir);
         Ok(())
+    }
+    #[test]
+    fn live_snapshot_renders_favicon_progress_download_and_preedit() {
+        let (mut state, dir) = temp_state("live-ui");
+        state.handle_resize(1440.0, 900.0);
+        state.browser_seed_live_for_tests(lumen_integrations::browser::LiveSnapshot {
+            revision: 3,
+            status: lumen_integrations::browser::BrowserStatus::Connected { port: 9222 },
+            url: "https://docs.test/guide".into(),
+            title: "Docs".into(),
+            loading: true,
+            progress: 0.42,
+            can_back: true,
+            downloads: vec![lumen_integrations::browser::DownloadNotice {
+                guid: "d1".into(),
+                filename: "report.pdf".into(),
+                state: lumen_integrations::browser::DownloadState::InProgress,
+                received_bytes: 5,
+                total_bytes: Some(10),
+            }],
+            cursor: lumen_integrations::browser::PageCursor::Text,
+            preedit: "ㅎ".into(),
+            notice: Some("Live stream attached".into()),
+            ..lumen_integrations::browser::LiveSnapshot::default()
+        });
+        let mut runtime = Runtime::new(state, view, (1440.0, 900.0), Env::default());
+        runtime.frame(0.0);
+        let text = runtime.tree_text().to_owned();
+        for key in [
+            "key=browser.panel",
+            "key=browser.viewport",
+            "key=browser.progress",
+            "key=browser.loading",
+            "key=browser.download",
+            "key=browser.download.dismiss",
+            "key=browser.preedit",
+            "key=browser.notice",
+        ] {
+            assert!(text.contains(key), "missing {key} in {text}");
+        }
+        assert!(text.contains("Downloading report.pdf · 50%"), "{text}");
+        assert!(text.contains("Composition: ㅎ"), "{text}");
+        assert!(text.contains("Loading… 42%"), "{text}");
+        assert!(text.contains("Docs"), "{text}");
+        drop(runtime);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

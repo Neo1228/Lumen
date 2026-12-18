@@ -476,3 +476,57 @@ fn the_reference_everything_server_handshakes_and_echoes() {
         "{echoed:?}"
     );
 }
+
+#[test]
+fn resources_and_prompts_are_listed_read_and_expanded() {
+    let fx = Fixture::new("resources");
+    let mut manager = fx.manager(&[]);
+    let resources = manager.list_all_resources();
+    let uris: Vec<&str> = resources
+        .iter()
+        .map(|(_, resource)| resource.uri.as_str())
+        .collect();
+    assert_eq!(uris, vec!["stub://readme", "stub://data"]);
+    assert_eq!(resources[0].0, "stub");
+    assert_eq!(resources[0].1.mime_type, "text/markdown");
+
+    let text = manager
+        .read_resource(Some("stub"), "stub://readme")
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert!(text.contains("# Stub"), "{text}");
+    let binary = manager
+        .read_resource(None, "stub://data")
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert!(binary.contains("binary resource omitted"), "{binary}");
+    let missing = manager.read_resource(Some("stub"), "stub://nope");
+    assert!(
+        missing
+            .unwrap_err()
+            .to_string()
+            .contains("unknown resource")
+    );
+
+    let prompts = manager.list_all_prompts();
+    assert_eq!(prompts.len(), 1);
+    assert_eq!(prompts[0].0, "stub");
+    assert_eq!(prompts[0].1.name, "review");
+    assert_eq!(prompts[0].1.arguments[0].name, "path");
+    assert!(prompts[0].1.arguments[0].required);
+    let info = super::api::McpPromptInfo {
+        server: "stub".to_string(),
+        name: prompts[0].1.name.clone(),
+        description: String::new(),
+        arguments: vec![super::api::McpPromptArgumentInfo {
+            name: "path".to_string(),
+            description: String::new(),
+            required: true,
+        }],
+    };
+    let args = super::api::map_prompt_arguments(&info, "src/lib.rs");
+    let expanded = manager
+        .get_prompt("stub", "review", &args)
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(expanded, "Review src/lib.rs");
+    let unknown = manager.get_prompt("nope", "review", &BTreeMap::new());
+    assert!(unknown.is_err());
+}

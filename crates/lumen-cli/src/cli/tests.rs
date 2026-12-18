@@ -408,6 +408,176 @@ fn init_repo(tag: &str) -> Result<TempDir, String> {
 }
 
 #[test]
+fn worktree_create_uses_repo_settings_sparse_setup_and_globs() -> Result<(), String> {
+    let repo = init_repo("wt-settings")?;
+    let data = TempDir::new("wt-settings-data")?;
+    std::fs::create_dir_all(repo.0.join("docs")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(repo.0.join("src")).map_err(|e| e.to_string())?;
+    std::fs::write(repo.0.join("docs/guide.md"), "guide\n").map_err(|e| e.to_string())?;
+    std::fs::write(repo.0.join("src/lib.rs"), "pub fn x() {}\n").map_err(|e| e.to_string())?;
+    git_out(&repo.0, &["add", "."])?;
+    git_out(&repo.0, &["commit", "-q", "-m", "dirs"])?;
+    std::fs::write(repo.0.join(".env.local"), "A=1\n").map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(repo.0.join(".lumen")).map_err(|e| e.to_string())?;
+    let config = r#"{"defaultBase":"main","setupScript":"printf done > setup-marker","setupTimeoutSeconds":30,"includeGlobs":[".env*"],"sparsePresets":[{"name":"Docs","paths":["docs"]}]}"#;
+    std::fs::write(repo.0.join(".lumen/repo.json"), config).map_err(|e| e.to_string())?;
+    let pending = lumen_workspace::repo_config::pending_trust(&data.0, &repo.0)
+        .ok_or("settings not pending")?;
+    lumen_workspace::repo_config::trust(&data.0, &pending).map_err(|e| e.to_string())?;
+    let repo_string = repo.0.to_string_lossy().into_owned();
+    run_with_data_dir(
+        &strings(&[
+            "worktree",
+            "create",
+            "--repo",
+            &repo_string,
+            "--name",
+            "settings-one",
+            "--sparse",
+            "Docs",
+            "--json",
+        ]),
+        Some(&data.0),
+    )?;
+    let created = sibling(&repo.0, "settings-one");
+    let _cleanup = RemoveOnDrop(created.clone());
+    if !created.join("docs/guide.md").exists() {
+        return Err("sparse preset did not check out docs".into());
+    }
+    if created.join("src/lib.rs").exists() {
+        return Err("sparse preset checked out src".into());
+    }
+    if std::fs::read_to_string(created.join(".env.local"))
+        .ok()
+        .as_deref()
+        != Some("A=1\n")
+    {
+        return Err("include glob did not copy .env.local".into());
+    }
+    if std::fs::read_to_string(created.join("setup-marker"))
+        .ok()
+        .as_deref()
+        != Some("done")
+    {
+        return Err("trusted setup script did not run".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn worktree_sleep_archive_settings_and_trust_round_trip() -> Result<(), String> {
+    let repo = init_repo("wt-state")?;
+    let data = TempDir::new("wt-state-data")?;
+    let repo_string = repo.0.to_string_lossy().into_owned();
+    run_with_data_dir(
+        &strings(&[
+            "worktree",
+            "create",
+            "--repo",
+            &repo_string,
+            "--name",
+            "rest-one",
+            "--json",
+        ]),
+        Some(&data.0),
+    )?;
+    let created = sibling(&repo.0, "rest-one");
+    let _cleanup = RemoveOnDrop(created.clone());
+    run_with_data_dir(
+        &strings(&[
+            "worktree",
+            "sleep",
+            "--repo",
+            &repo_string,
+            "--name",
+            "rest-one",
+            "--json",
+        ]),
+        Some(&data.0),
+    )?;
+    if lumen_state::hidden_kind_for(&data.0, &created) != Some(lumen_state::HiddenKind::Sleeping) {
+        return Err("sleep did not record the workspace".into());
+    }
+    run_with_data_dir(
+        &strings(&[
+            "worktree",
+            "archive",
+            "--repo",
+            &repo_string,
+            "--name",
+            "rest-one",
+        ]),
+        Some(&data.0),
+    )?;
+    if lumen_state::hidden_kind_for(&data.0, &created) != Some(lumen_state::HiddenKind::Archived) {
+        return Err("archive did not record the workspace".into());
+    }
+    run_with_data_dir(
+        &strings(&[
+            "worktree",
+            "sleep",
+            "--repo",
+            &repo_string,
+            "--name",
+            "rest-one",
+            "--wake",
+        ]),
+        Some(&data.0),
+    )?;
+    if lumen_state::hidden_kind_for(&data.0, &created).is_some() {
+        return Err("wake did not clear the mark".into());
+    }
+    run_with_data_dir(
+        &strings(&[
+            "worktree",
+            "settings",
+            "--repo",
+            &repo_string,
+            "--base",
+            "develop",
+            "--setup-script",
+            "printf x",
+            "--setup-timeout",
+            "120",
+            "--include-globs",
+            "*.env, config/{a,b}.toml",
+            "--json",
+        ]),
+        Some(&data.0),
+    )?;
+    let settings = lumen_workspace::repo_config::load(&repo.0);
+    if settings.default_base != "develop"
+        || settings.setup_script != "printf x"
+        || settings.setup_timeout_seconds != 120
+        || settings.include_globs != ["*.env", "config/{a,b}.toml"]
+    {
+        return Err(format!("settings mismatch: {settings:?}"));
+    }
+    run_with_data_dir(
+        &strings(&["worktree", "trust", "--repo", &repo_string, "--json"]),
+        Some(&data.0),
+    )?;
+    if lumen_workspace::repo_config::load_trusted(&data.0, &repo.0).is_none() {
+        return Err("trust did not grant the settings file".into());
+    }
+    run_with_data_dir(
+        &strings(&[
+            "worktree",
+            "trust",
+            "--repo",
+            &repo_string,
+            "--untrust",
+            "--json",
+        ]),
+        Some(&data.0),
+    )?;
+    if lumen_workspace::repo_config::load_trusted(&data.0, &repo.0).is_some() {
+        return Err("untrust did not withdraw the grant".into());
+    }
+    Ok(())
+}
+
+#[test]
 fn worktree_create_copies_worktreeinclude_files() -> Result<(), String> {
     let repo = init_repo("wt-include")?;
     let data = TempDir::new("wt-include-data")?;

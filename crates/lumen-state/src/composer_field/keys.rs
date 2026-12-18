@@ -74,9 +74,9 @@ impl State {
             return false;
         };
         self.status = StatusMessage::from(if self.clipboard_set(&selected) {
-            crate::status::COPIED_SELECTION.to_owned()
+            crate::status::copied_selection().to_owned()
         } else {
-            crate::status::COPY_FAILED.to_owned()
+            crate::status::copy_failed().to_owned()
         });
         true
     }
@@ -88,7 +88,7 @@ impl State {
             return;
         };
         if !self.clipboard_set(&selected) {
-            self.status = StatusMessage::info(crate::status::CLIPBOARD_SELECTION_KEPT);
+            self.status = StatusMessage::info(crate::status::clipboard_selection_kept());
             return;
         }
         self.edit_draft(|field| field.cut());

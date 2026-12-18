@@ -18,7 +18,10 @@ fn hit<'a>(runtime: &'a Runtime<State>, key: &str) -> &'a lumen_framework::HitTa
 
 fn scene(name: &str) -> Runtime<State> {
     let dir = temp_dir(name);
-    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    if name == "quick" || name == "jump" || name == "skills" || name == "artifacts" {
+        state.set_workspace(&dir);
+    }
     if name == "quick" || name == "jump" {
         // Quick Open's file index comes from the starter workspace tree.
         for session in state.raw().sessions.iter_mut() {
@@ -482,7 +485,10 @@ fn tab_walk(
 
 fn check_keyed_buttons(name: &str) -> usize {
     let dir = temp_dir("a11y-buttons");
-    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    if name == "skills" || name == "artifacts" {
+        state.set_workspace(&dir);
+    }
     assert!(state.apply_scene(name), "unknown scene {name}");
     let runtime = runtime_for(state, (1512.0, 948.0));
     let update = lumen_framework::accessibility::tree_update(
@@ -725,14 +731,20 @@ fn tab_walks_source_control_and_types_into_its_field() {
 fn tab_walks_every_workspace_dialog_control() {
     use crate::state::{CleanupPhase, NavOverlay};
 
-    // New workspace: fields, setup switch, then Cancel and Create.
-    let runtime = scene("new-workspace");
-    let (mut runtime, seen) = tab_walk(runtime, "newws.repo", 9);
+    // New workspace: link, fields, queue, sparse, setup switch, then Cancel and Create.
+    let (mut runtime, seen) = {
+        let runtime = scene("new-workspace");
+        tab_walk(runtime, "newws.repo", 22)
+    };
     for expected in [
+        "newws.link",
         "newws.name",
         "newws.base",
         "newws.prompt",
+        "newws.queue",
+        "newws.sparse",
         "newws.setup",
+        "newws.fetch",
         "newws.cancel",
         "newws.create",
     ] {

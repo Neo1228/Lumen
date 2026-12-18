@@ -1,25 +1,34 @@
 use super::error::ToolError;
-use crate::native::fs_tools::{
-    ToolOutcome, tool_file_hash, tool_glob, tool_list_dir, tool_read_file, tool_replace_in_file,
-    tool_search_files, tool_write_file,
+use super::fs_tools::{
+    ToolOutcome, preview_write_or_replace, run_replace_in_file, run_write_file, tool_file_hash,
+    tool_glob, tool_list_dir, tool_read_file, tool_search_files,
 };
-use crate::native::shell::tool_run_command;
-use crate::types::{ApprovalDecision, ApprovalHook, ApprovalRequest, HarnessMode};
+use super::patch::{apply_edit, apply_patch, patch_preview};
+use super::shell::tool_run_command;
+use crate::types::{
+    ApprovalDecision, ApprovalHook, ApprovalPreview, ApprovalRequest, FileChange, HarnessMode,
+};
 use serde_json::Value;
 use std::path::Path;
 
-pub(super) fn requires_approval(name: &str) -> bool {
+pub(crate) fn requires_approval(name: &str) -> bool {
     crate::mcp::is_mcp_tool_name(name)
-        || matches!(name, "write_file" | "replace_in_file" | "run_command")
+        || matches!(
+            name,
+            "write_file" | "replace_in_file" | "apply_patch" | "edit" | "run_command"
+        )
 }
 
-pub(super) fn plan_denied(mode: HarnessMode, name: &str) -> bool {
+pub(crate) fn plan_denied(mode: HarnessMode, name: &str) -> bool {
     mode == HarnessMode::Plan
         && (crate::mcp::is_mcp_tool_name(name)
-            || matches!(name, "write_file" | "replace_in_file" | "run_command"))
+            || matches!(
+                name,
+                "write_file" | "replace_in_file" | "apply_patch" | "edit" | "run_command"
+            ))
 }
 
-pub(super) fn plan_denial_detail(name: &str) -> String {
+pub(crate) fn plan_denial_detail(name: &str) -> String {
     if let Some((server, tool)) = crate::mcp::parse_mcp_tool_name(name) {
         format!(
             "MCP tool '{tool}' from server '{server}' not permitted in Plan mode; MCP tools are disabled in Plan mode"
@@ -28,51 +37,283 @@ pub(super) fn plan_denial_detail(name: &str) -> String {
         format!("{name} not permitted in Plan mode; MCP tools are disabled in Plan mode")
     } else {
         format!(
-            "{name} not permitted in Plan mode; only list_dir, read_file, search_files, and glob are allowed"
+            "{name} not permitted in Plan mode; only list_dir, read_file, search_files, glob, web_fetch, and todo are allowed"
         )
     }
 }
 
-pub(super) fn check_tool_approval(
+/// Preview for a mutating tool call, computed before asking the user. An error here is returned
+/// to the model without prompting: the patch is malformed or cannot apply as written.
+pub(crate) fn preview_for_call(
+    root: &Path,
+    mode: HarnessMode,
+    name: &str,
+    args: &Value,
+) -> Result<Option<ApprovalPreview>, String> {
+    let allow_outside = mode == HarnessMode::Full;
+    match name {
+        "write_file" | "replace_in_file" => {
+            preview_write_or_replace(root, name, args, allow_outside)
+        }
+        "apply_patch" => patch_preview(root, args, allow_outside)
+            .map(Some)
+            .map_err(|err| err.to_string()),
+        "edit" => super::patch::plan_edit(root, args, allow_outside)
+            .map(Some)
+            .map_err(|err| err.to_string()),
+        _ => Ok(None),
+    }
+}
+
+/// Ask the approval hook (when one is installed) for a decision. Returns `Ok(None)` for a full
+/// approval, `Ok(Some(ids))` for a hunk selection, and an error with the model-facing detail on
+/// denial. `preview` is the same structure the UI showed; selected ids refer to its hunk ids.
+pub(crate) fn request_approval(
+    mode: HarnessMode,
+    name: &str,
+    detail: String,
+    preview: Option<ApprovalPreview>,
+    hook: Option<&ApprovalHook>,
+) -> Result<Option<Vec<String>>, ToolError> {
+    if mode != HarnessMode::Build || !requires_approval(name) {
+        return Ok(None);
+    }
+    let Some(hook) = hook else {
+        return Ok(None);
+    };
+    let has_preview = preview.is_some();
+    match hook(ApprovalRequest {
+        tool: name.to_string(),
+        detail,
+        preview,
+    }) {
+        ApprovalDecision::Approve => Ok(None),
+        ApprovalDecision::Deny => Err(format!("{name} denied by user approval").into()),
+        ApprovalDecision::ApproveHunks(ids) => {
+            if !has_preview {
+                Err(format!("{name} denied: partial hunk approval requires a diff preview").into())
+            } else if ids.is_empty() {
+                Err(format!("{name} denied by user approval (no hunks selected)").into())
+            } else {
+                Ok(Some(ids))
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn check_tool_approval(
     mode: HarnessMode,
     name: &str,
     detail: &str,
     hook: Option<&ApprovalHook>,
 ) -> Result<(), ToolError> {
-    if mode != HarnessMode::Build || !requires_approval(name) {
-        return Ok(());
+    request_approval(mode, name, detail.to_string(), None, hook).map(|_| ())
+}
+
+fn execute_untraced(
+    root: &Path,
+    mode: HarnessMode,
+    name: &str,
+    args: &Value,
+    selection: Option<&[String]>,
+) -> (ToolOutcome, Vec<FileChange>) {
+    if plan_denied(mode, name) {
+        return (ToolOutcome::Denied(plan_denial_detail(name)), Vec::new());
     }
-    let Some(hook) = hook else {
-        return Ok(());
-    };
-    match hook(ApprovalRequest {
-        tool: name.to_string(),
-        detail: detail.to_string(),
-    }) {
-        ApprovalDecision::Approve => Ok(()),
-        ApprovalDecision::Deny => Err(format!("{name} denied by user approval").into()),
+    let allow_outside = mode == HarnessMode::Full;
+    match name {
+        "list_dir" => (tool_list_dir(root, args, allow_outside), Vec::new()),
+        "read_file" => (tool_read_file(root, args, allow_outside), Vec::new()),
+        "write_file" => {
+            let preview = preview_write_or_replace(root, name, args, allow_outside)
+                .ok()
+                .flatten();
+            if let Some(ids) = selection {
+                let all_selected = preview.as_ref().is_none_or(|preview| {
+                    preview
+                        .files
+                        .iter()
+                        .flat_map(|file| file.hunks.iter())
+                        .all(|hunk| ids.iter().any(|id| id == &hunk.id))
+                });
+                if !all_selected {
+                    return match apply_write_selection(root, args, allow_outside, ids) {
+                        Ok(run) => (run.outcome, run.change.into_iter().collect()),
+                        Err(err) => (ToolOutcome::Error(err.to_string()), Vec::new()),
+                    };
+                }
+            }
+            let run = run_write_file(root, args, allow_outside);
+            (run.outcome, run.change.into_iter().collect())
+        }
+        "replace_in_file" => {
+            let preview = preview_write_or_replace(root, name, args, allow_outside)
+                .ok()
+                .flatten();
+            if let Some(ids) = selection {
+                let all_selected = preview.as_ref().is_none_or(|preview| {
+                    preview
+                        .files
+                        .iter()
+                        .flat_map(|file| file.hunks.iter())
+                        .all(|hunk| ids.iter().any(|id| id == &hunk.id))
+                });
+                if !all_selected {
+                    return match apply_replace_selection(root, args, allow_outside, ids) {
+                        Ok(run) => (run.outcome, run.change.into_iter().collect()),
+                        Err(err) => (ToolOutcome::Error(err.to_string()), Vec::new()),
+                    };
+                }
+            }
+            let run = run_replace_in_file(root, args, allow_outside);
+            (run.outcome, run.change.into_iter().collect())
+        }
+        "apply_patch" => {
+            let result = apply_patch(root, args, allow_outside, selection);
+            (result.outcome, result.changes)
+        }
+        "edit" => {
+            let result = apply_edit(root, args, allow_outside, selection);
+            (result.outcome, result.changes)
+        }
+        "file_hash" => (tool_file_hash(root, args, allow_outside), Vec::new()),
+        "search_files" => (tool_search_files(root, args, allow_outside), Vec::new()),
+        "glob" => (tool_glob(root, args, allow_outside), Vec::new()),
+        "run_command" => (tool_run_command(root, args), Vec::new()),
+        "web_fetch" => (crate::native::web_fetch::tool_web_fetch(args), Vec::new()),
+        "todo" => (crate::todo::tool_todo(root, args), Vec::new()),
+        other => (
+            ToolOutcome::Error(format!("unknown tool: {other}")),
+            Vec::new(),
+        ),
     }
 }
 
-pub(super) fn execute_tool(
+/// Partial approval for `write_file`: apply only the selected preview hunks to the existing file.
+fn apply_write_selection(
+    root: &Path,
+    args: &Value,
+    allow_outside: bool,
+    ids: &[String],
+) -> Result<super::fs_tools::FileToolRun, ToolError> {
+    use super::fs_tools::{MAX_FILE_CONTENT_BYTES, write_atomic};
+    use super::paths::{protected_write_target, resolve_tool_path};
+    let path = super::defs::arg_str(args, "path")
+        .filter(|path| !path.trim().is_empty())
+        .ok_or_else(|| ToolError::Message("write_file requires a non-empty path".to_string()))?;
+    let content = super::defs::arg_str(args, "content")
+        .ok_or_else(|| ToolError::Message("write_file requires string content".to_string()))?;
+    if content.len() > MAX_FILE_CONTENT_BYTES {
+        return Err("write_file content exceeds 1 MB limit".into());
+    }
+    let target = resolve_tool_path(root, path, allow_outside)?;
+    if !allow_outside && let Some(protected) = protected_write_target(root, path, &target) {
+        return Err(
+            format!("write_file refuses to modify {protected} inside the workspace").into(),
+        );
+    }
+    let before = std::fs::read_to_string(&target).ok();
+    let preview = preview_write_or_replace(root, "write_file", args, allow_outside)?
+        .ok_or_else(|| ToolError::Message("write_file preview is empty".to_string()))?;
+    let updated = super::patch::apply_preview_selection(before.as_deref(), &preview, ids, content)?;
+    if let Some(parent) = target.parent()
+        && !parent.exists()
+    {
+        std::fs::create_dir_all(parent)
+            .map_err(|err| ToolError::Message(format!("write_file failed to create dir: {err}")))?;
+    }
+    write_atomic(&target, updated.as_bytes())
+        .map_err(|err| ToolError::Message(format!("write_file failed: {err}")))?;
+    let rel = target
+        .strip_prefix(root)
+        .ok()
+        .map(|p| p.to_string_lossy().replace('\\', "/"));
+    let change = rel.map(|path| FileChange {
+        path,
+        before: before.as_ref().map(|text| text.as_bytes().to_vec()),
+        after: Some(updated.as_bytes().to_vec()),
+        added: 0,
+        removed: 0,
+    });
+    Ok(super::fs_tools::FileToolRun {
+        outcome: ToolOutcome::Done(format!(
+            "wrote {} bytes to {} hash={}",
+            updated.len(),
+            target.display(),
+            super::fs_tools::content_hash(updated.as_bytes())
+        )),
+        change,
+    })
+}
+
+fn apply_replace_selection(
+    root: &Path,
+    args: &Value,
+    allow_outside: bool,
+    ids: &[String],
+) -> Result<super::fs_tools::FileToolRun, ToolError> {
+    use super::fs_tools::write_atomic;
+    use super::paths::{protected_write_target, resolve_tool_path};
+    let path = super::defs::arg_str(args, "path")
+        .filter(|path| !path.trim().is_empty())
+        .ok_or_else(|| {
+            ToolError::Message("replace_in_file requires a non-empty path".to_string())
+        })?;
+    let target = resolve_tool_path(root, path, allow_outside)?;
+    if !allow_outside && let Some(protected) = protected_write_target(root, path, &target) {
+        return Err(
+            format!("replace_in_file refuses to modify {protected} inside the workspace").into(),
+        );
+    }
+    let before = std::fs::read_to_string(&target)
+        .map_err(|err| ToolError::Message(format!("replace_in_file read failed: {err}")))?;
+    let preview = preview_write_or_replace(root, "replace_in_file", args, allow_outside)?
+        .ok_or_else(|| ToolError::Message("replace_in_file preview is empty".to_string()))?;
+    let new_text = super::defs::arg_str(args, "new_text").unwrap_or("");
+    let updated = super::patch::apply_preview_selection(Some(&before), &preview, ids, new_text)?;
+    write_atomic(&target, updated.as_bytes())
+        .map_err(|err| ToolError::Message(format!("replace_in_file write failed: {err}")))?;
+    let rel = target
+        .strip_prefix(root)
+        .ok()
+        .map(|p| p.to_string_lossy().replace('\\', "/"));
+    let change = rel.map(|path| FileChange {
+        path,
+        before: Some(before.as_bytes().to_vec()),
+        after: Some(updated.as_bytes().to_vec()),
+        added: 0,
+        removed: 0,
+    });
+    Ok(super::fs_tools::FileToolRun {
+        outcome: ToolOutcome::Done(format!(
+            "replaced selected hunks in {} ({} -> {} bytes) hash={}",
+            target.display(),
+            before.len(),
+            updated.len(),
+            super::fs_tools::content_hash(updated.as_bytes())
+        )),
+        change,
+    })
+}
+
+/// Execute a built-in tool after approval and return the file changes it made (for checkpoints).
+pub(crate) fn execute_tool_traced(
+    root: &Path,
+    mode: HarnessMode,
+    name: &str,
+    args: &Value,
+    selection: Option<&[String]>,
+) -> (ToolOutcome, Vec<FileChange>) {
+    execute_untraced(root, mode, name, args, selection)
+}
+
+#[cfg(test)]
+pub(crate) fn execute_tool(
     root: &Path,
     mode: HarnessMode,
     name: &str,
     args: &Value,
 ) -> ToolOutcome {
-    if plan_denied(mode, name) {
-        return ToolOutcome::Denied(plan_denial_detail(name));
-    }
-    let allow_outside = mode == HarnessMode::Full;
-    match name {
-        "list_dir" => tool_list_dir(root, args, allow_outside),
-        "read_file" => tool_read_file(root, args, allow_outside),
-        "write_file" => tool_write_file(root, args, allow_outside),
-        "file_hash" => tool_file_hash(root, args, allow_outside),
-        "replace_in_file" => tool_replace_in_file(root, args, allow_outside),
-        "search_files" => tool_search_files(root, args, allow_outside),
-        "glob" => tool_glob(root, args, allow_outside),
-        "run_command" => tool_run_command(root, args),
-        other => ToolOutcome::Error(format!("unknown tool: {other}")),
-    }
+    execute_untraced(root, mode, name, args, None).0
 }

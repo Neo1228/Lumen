@@ -4,6 +4,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Instant;
 
 use lumen_core::session::ToolStatus;
+use lumen_core::timeutil::now_secs;
 use lumen_provider::{ChatEvent, ToolActivity};
 
 use crate::State;
@@ -82,12 +83,26 @@ impl State {
                     self.apply_tool_event(tool);
                     drain.changed = true;
                 }
+                Ok(ChatEvent::FileChange(change)) => {
+                    self.checkpoint_record_change(change);
+                    drain.changed = true;
+                }
+                Ok(ChatEvent::Compacted { summary }) => {
+                    self.apply_compacted(summary);
+                    drain.changed = true;
+                }
                 Ok(ChatEvent::Usage {
                     input_tokens,
                     output_tokens,
+                    cached_input_tokens,
                     cost_usd,
                 }) => {
-                    self.apply_usage_event(input_tokens, output_tokens, cost_usd);
+                    self.apply_usage_event(
+                        input_tokens,
+                        output_tokens,
+                        cached_input_tokens,
+                        cost_usd,
+                    );
                     drain.changed = true;
                 }
                 Ok(ChatEvent::Done { text }) => {
@@ -115,8 +130,14 @@ impl State {
     }
 
     fn apply_tool_event(&mut self, tool: ToolActivity) {
+        if tool.name == "todo" {
+            self.invalidate_todos();
+        }
         if tool.status == ToolStatus::Done
-            && matches!(tool.name.as_str(), "write_file" | "replace_in_file")
+            && matches!(
+                tool.name.as_str(),
+                "write_file" | "replace_in_file" | "apply_patch" | "edit"
+            )
         {
             self.diag.auto_pending = true;
         }
@@ -127,24 +148,73 @@ impl State {
                 .find(|t| t.name == tool.name && t.detail == tool.detail)
             {
                 existing.status = tool.status.to_string();
+                if !tool.result.is_empty() {
+                    existing.result = tool.result;
+                }
             } else {
                 msg.tools.push(ToolNote {
                     name: tool.name,
                     detail: tool.detail,
                     status: tool.status.to_string(),
+                    result: tool.result,
                 });
             }
         });
     }
 
-    fn apply_usage_event(&mut self, input_tokens: u64, output_tokens: u64, cost_usd: f64) {
+    /// Replace the pinned pending placeholder with the summary the compactor produced.
+    fn apply_compacted(&mut self, summary: String) {
+        let session_index = self
+            .turn
+            .slot()
+            .map(|(index, _)| index)
+            .unwrap_or_else(|| self.active_index());
+        if let Some(session) = self.sessions.get_mut(session_index) {
+            let target = session
+                .messages
+                .iter()
+                .position(crate::chat_compact::is_pending_summary)
+                .or_else(|| {
+                    session.messages.iter().position(|msg| {
+                        msg.role == crate::model::RoleKind::System
+                            && crate::model::is_compact_summary(&msg.text)
+                    })
+                });
+            if let Some(index) = target {
+                session.messages[index].text = summary;
+                session.updated = now_secs();
+            }
+        }
+        self.status = StatusMessage::info("Compacted context");
+    }
+
+    fn apply_usage_event(
+        &mut self,
+        input_tokens: u64,
+        output_tokens: u64,
+        cached_input_tokens: u64,
+        cost_usd: f64,
+    ) {
         let total = input_tokens.saturating_add(output_tokens);
+        let priced = if cost_usd > 0.0 {
+            cost_usd
+        } else {
+            self.selected_model().map_or(0.0, |model| {
+                model.model_info().pricing.cost_usd(
+                    input_tokens,
+                    cached_input_tokens,
+                    output_tokens,
+                )
+            })
+        };
         self.total_tokens = self.total_tokens.saturating_add(total);
-        self.total_cost += cost_usd;
+        self.total_cost += priced;
         self.with_stream_msg(|msg| {
             msg.tokens = msg.tokens.saturating_add(total);
-            msg.cost_usd += cost_usd;
+            msg.cached_tokens = msg.cached_tokens.saturating_add(cached_input_tokens);
+            msg.cost_usd += priced;
         });
+        self.record_usage_event(input_tokens, output_tokens, cached_input_tokens, priced);
     }
 
     fn apply_turn_text(&mut self, drain: &TurnDrain, elapsed: u32) {
@@ -203,6 +273,7 @@ impl State {
         let Some(run) = self.turn.finish(outcome) else {
             return;
         };
+        self.checkpoint_commit_turn();
         let turn_session = run
             .slot
             .and_then(|(session_index, _)| self.sessions.get(session_index))
@@ -211,14 +282,21 @@ impl State {
         let body = shorten(&self.status, 120);
         self.announce_pending_hooks();
         self.save();
-        if turn_ok && let Some((session_id, session_title)) = turn_session {
+        if turn_ok && let Some((session_id, session_title)) = turn_session.as_ref() {
             self.complete_attention_in(
-                &session_id,
+                session_id,
                 &turn_cwd,
-                &format!("Turn complete · {}", shorten(&session_title, 42)),
+                &format!("Turn complete · {}", shorten(session_title, 42)),
                 &body,
                 "turn",
             );
+            self.save();
+        } else if !turn_ok {
+            let title = turn_session.as_ref().map_or_else(
+                || "Turn failed".to_owned(),
+                |(_, session_title)| format!("Turn failed · {}", shorten(session_title, 42)),
+            );
+            self.record_error(&title, &body);
             self.save();
         }
     }

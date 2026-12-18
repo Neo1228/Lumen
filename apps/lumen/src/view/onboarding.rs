@@ -1,8 +1,10 @@
 //! First-run onboarding card and the local crash report dialog.
 
-use crate::state::{ApprovalMode, CrashReport, FieldBox, Lang, OnboardingStep, ProviderCheck};
+use crate::state::i18n::Arg;
+use crate::state::{ApprovalMode, CrashReport, FieldBox, OnboardingStep, ProviderCheck};
 use crate::theme_tokens::fg_u8;
 use crate::view::field::{FieldLook, single_line_body};
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width};
 use crate::view::theme::{
@@ -15,17 +17,6 @@ use crate::view::widgets::{
 
 const PANEL_PAD: f32 = 24.0;
 const BODY_H: f32 = 352.0;
-
-fn pick(lang: Lang, en: &'static str, ko: &'static str) -> &'static str {
-    match lang {
-        Lang::En => en,
-        Lang::Ko => ko,
-    }
-}
-
-fn lang_of(state: &State) -> Lang {
-    state.settings_ui().prefs().lang
-}
 
 fn card_button(
     state: &State,
@@ -77,25 +68,24 @@ pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32
     if !state.onboarding_visible() {
         return None;
     }
-    let lang = lang_of(state);
     let step = state.onboarding().step();
     let panel_w = (width - 48.0).clamp(320.0, 580.0);
     let panel_h = BODY_H.min((height - 48.0).max(280.0));
     let left = ((width - panel_w) / 2.0).round().max(8.0);
     let top = ((height - panel_h) / 2.0).round().max(16.0);
     let inner_w = panel_w - 2.0 * PANEL_PAD;
-    let title = pick(lang, "Welcome to Lumen", "Lumen에 오신 것을 환영합니다");
+    let title = tr("onboarding.welcome.title");
     let panel = dialog_surface("onboarding.dialog")
         .role("dialog")
-        .label(title.to_owned())
+        .label(title.clone())
         .padding(Edges::all(PANEL_PAD))
         .gap(12.0)
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
-        .child(progress_row(lang, step, inner_w))
-        .child(title_block(lang, step, inner_w))
-        .child(step_body(state, lang, step, inner_w))
+        .child(progress_row(step, inner_w))
+        .child(title_block(step, inner_w))
+        .child(step_body(state, step, inner_w))
         .child(spacer())
-        .child(footer_row(state, lang, step));
+        .child(footer_row(state, step));
     if step == OnboardingStep::Folder {
         // Panel border 1 + padding, then progress (18+12), title (50+12), body to the field.
         let field_y = top + 1.0 + PANEL_PAD + 18.0 + 12.0 + 50.0 + 12.0 + 16.0 + 6.0 + 9.0;
@@ -112,7 +102,7 @@ pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32
     }
     let scrim_el = scrim(
         "onboarding.scrim",
-        "Close dialog",
+        &tr("common.close_dialog"),
         width,
         height,
         SCRIM_ALPHA,
@@ -126,7 +116,7 @@ pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32
     ))
 }
 
-fn progress_row(lang: Lang, step: OnboardingStep, width: f32) -> El {
+fn progress_row(step: OnboardingStep, width: f32) -> El {
     let mut dots = row().gap(5.0).align(Align::Center);
     for candidate in OnboardingStep::ALL {
         let active = candidate == step;
@@ -148,10 +138,14 @@ fn progress_row(lang: Lang, step: OnboardingStep, width: f32) -> El {
                 .fill(fill),
         );
     }
-    let label = match lang {
-        Lang::En => format!("Step {} of {}", step.index() + 1, OnboardingStep::ALL.len()),
-        Lang::Ko => format!("{} / {} 단계", step.index() + 1, OnboardingStep::ALL.len()),
-    };
+    let current = step.index() + 1;
+    let label = tr_args(
+        "onboarding.step",
+        &[
+            ("current", Arg::Usize(current)),
+            ("total", Arg::Usize(OnboardingStep::ALL.len())),
+        ],
+    );
     row()
         .size(Size::Grow(1.0), Size::Fixed(18.0))
         .gap(10.0)
@@ -166,56 +160,30 @@ fn progress_row(lang: Lang, step: OnboardingStep, width: f32) -> El {
         ))
 }
 
-fn title_block(lang: Lang, step: OnboardingStep, width: f32) -> El {
-    let (title, subtitle) = match step {
-        OnboardingStep::Welcome => (
-            pick(lang, "Welcome to Lumen", "Lumen에 오신 것을 환영합니다"),
-            pick(
-                lang,
-                "Chat with an agent, edit files, and keep notes beside your code.",
-                "로컬 코딩 워크스페이스입니다. 에이전트와 대화하고 파일을 편집하며 코드 옆에 노트를 남기세요.",
-            ),
-        ),
-        OnboardingStep::Provider => (
-            pick(lang, "Connect a provider", "제공자 연결"),
-            pick(
-                lang,
-                "Check that your model provider has what it needs before you start.",
-                "Lumen은 선택한 모델 제공자를 사용합니다. 시작하기 전에 필요한 설정이 갖춰졌는지 확인하세요.",
-            ),
-        ),
-        OnboardingStep::Approval => (
-            pick(lang, "Choose approval mode", "승인 모드 선택"),
-            pick(
-                lang,
-                "Choose how tool calls are handled. Change it later in Settings.",
-                "에이전트의 도구 호출을 처리할 방식을 정하세요. 나중에 설정에서 바꿀 수 있습니다.",
-            ),
-        ),
-        OnboardingStep::Folder => (
-            pick(lang, "Open a folder", "폴더 열기"),
-            pick(
-                lang,
-                "Pick the workspace folder. Notes save in its .lumen/notes folder.",
-                "Lumen이 작업할 폴더를 선택하세요. 노트는 그 폴더의 .lumen/notes에 저장됩니다.",
-            ),
-        ),
+fn title_block(step: OnboardingStep, width: f32) -> El {
+    let (title_id, subtitle_id) = match step {
+        OnboardingStep::Welcome => ("onboarding.welcome.title", "onboarding.welcome.subtitle"),
+        OnboardingStep::Provider => ("onboarding.provider.title", "onboarding.provider.subtitle"),
+        OnboardingStep::Approval => ("onboarding.approval.title", "onboarding.approval.subtitle"),
+        OnboardingStep::Folder => ("onboarding.folder.title", "onboarding.folder.subtitle"),
     };
+    let title = tr(title_id);
+    let subtitle = tr(subtitle_id);
     col()
         .size(Size::Grow(1.0), Size::Fixed(50.0))
         .gap(4.0)
         .child(
-            El::text(fit_text(title, 18.0, width, true), 18.0, fg_text())
+            El::text(fit_text(&title, 18.0, width, true), 18.0, fg_text())
                 .semibold()
                 .size(Size::Fixed(width), Size::Fixed(22.0)),
         )
         .child(
-            El::text(fit_text(subtitle, FS_BODY, width, false), FS_BODY, muted())
+            El::text(fit_text(&subtitle, FS_BODY, width, false), FS_BODY, muted())
                 .size(Size::Fixed(width), Size::Fixed(18.0)),
         )
 }
 
-fn bullet_line(lang: Lang, en: &'static str, ko: &'static str, width: f32) -> El {
+fn bullet_line(id: &str, width: f32) -> El {
     row()
         .size(Size::Fixed(width), Size::Fixed(24.0))
         .gap(8.0)
@@ -227,12 +195,7 @@ fn bullet_line(lang: Lang, en: &'static str, ko: &'static str, width: f32) -> El
                 .fill(t().ring),
         )
         .child(fixed_label(
-            &fit_text(
-                pick(lang, en, ko),
-                FS_SMALL,
-                (width - 14.0).max(40.0),
-                false,
-            ),
+            &fit_text(&tr(id), FS_SMALL, (width - 14.0).max(40.0), false),
             FS_SMALL,
             fg_body(),
             16.0,
@@ -253,57 +216,31 @@ fn check_row(label: &str, value: &str, width: f32) -> El {
         ))
 }
 
-fn step_body(state: &State, lang: Lang, step: OnboardingStep, width: f32) -> El {
+fn step_body(state: &State, step: OnboardingStep, width: f32) -> El {
     let mut body = col().size(Size::Grow(1.0), Size::Fixed(180.0)).gap(6.0);
     match step {
         OnboardingStep::Welcome => {
             body = body
-                .child(bullet_line(
-                    lang,
-                    "Chat with your coding agent in the center pane",
-                    "가운데 창에서 코딩 에이전트와 대화합니다",
-                    width,
-                ))
-                .child(bullet_line(
-                    lang,
-                    "Edit files and preview Markdown notes in the inspector",
-                    "인스펙터에서 파일을 편집하고 마크다운 노트를 미리 봅니다",
-                    width,
-                ))
-                .child(bullet_line(
-                    lang,
-                    "Telemetry stays off; only the provider you choose is contacted",
-                    "텔레메트리는 사용하지 않으며 선택한 제공자와만 통신합니다",
-                    width,
-                ));
+                .child(bullet_line("onboarding.welcome.bullet_chat", width))
+                .child(bullet_line("onboarding.welcome.bullet_edit", width))
+                .child(bullet_line("onboarding.welcome.bullet_privacy", width));
         }
         OnboardingStep::Provider => {
             let check: ProviderCheck = state.onboarding_provider_check();
             let (status_text, status_color) = if check.ready {
-                (
-                    pick(lang, "Provider is ready", "제공자를 사용할 수 있습니다"),
-                    green(),
-                )
+                (tr("onboarding.provider.ready"), green())
             } else {
-                (
-                    pick(lang, "API key needed", "API 키가 필요합니다"),
-                    yellow(),
-                )
+                (tr("onboarding.provider.key_needed"), yellow())
             };
-            let provider_label = pick(lang, "Provider", "제공자");
-            let model_label = pick(lang, "Model", "모델");
+            let provider_label = tr("onboarding.provider.label");
+            let model_label = tr("onboarding.provider.model");
             let hint = match check.env_key {
-                Some(name) => format!("{}: {name}", pick(lang, "Environment", "환경 변수")),
-                None => pick(
-                    lang,
-                    "Set OPENGATEWAY_API_KEY in your environment or ~/.omp/agent/.env",
-                    "환경 변수 또는 ~/.omp/agent/.env 에 OPENGATEWAY_API_KEY를 설정하세요",
-                )
-                .to_owned(),
+                Some(name) => format!("{}: {name}", tr("onboarding.provider.environment")),
+                None => tr("onboarding.provider.env_hint"),
             };
             body = body
-                .child(check_row(provider_label, &check.provider, width))
-                .child(check_row(model_label, &check.model, width))
+                .child(check_row(&provider_label, &check.provider, width))
+                .child(check_row(&model_label, &check.model, width))
                 .child(
                     row()
                         .size(Size::Fixed(width), Size::Fixed(22.0))
@@ -316,7 +253,7 @@ fn step_body(state: &State, lang: Lang, step: OnboardingStep, width: f32) -> El 
                                 .fill(status_color),
                         )
                         .child(fixed_label_medium(
-                            status_text,
+                            &status_text,
                             FS_SMALL,
                             status_color,
                             16.0,
@@ -337,7 +274,7 @@ fn step_body(state: &State, lang: Lang, step: OnboardingStep, width: f32) -> El 
                 .child(card_button(
                     state,
                     "onboarding.provider_settings",
-                    pick(lang, "Open provider settings", "제공자 설정 열기"),
+                    &tr("onboarding.provider.open_settings"),
                     false,
                     true,
                     |s: &mut State| s.onboarding_open_settings(),
@@ -349,28 +286,20 @@ fn step_body(state: &State, lang: Lang, step: OnboardingStep, width: f32) -> El 
                 (
                     ApprovalMode::Ask,
                     "onboarding.approval.ask",
-                    pick(lang, "Ask before tools run", "도구 실행 전에 묻기"),
-                    pick(lang, "Approve each tool call", "각 도구 호출을 승인합니다"),
+                    tr("onboarding.approval.ask.title"),
+                    tr("onboarding.approval.ask.desc"),
                 ),
                 (
                     ApprovalMode::Auto,
                     "onboarding.approval.auto",
-                    pick(lang, "Run tools automatically", "도구 자동 실행"),
-                    pick(
-                        lang,
-                        "The agent runs tools without asking",
-                        "에이전트가 묻지 않고 도구를 실행합니다",
-                    ),
+                    tr("onboarding.approval.auto.title"),
+                    tr("onboarding.approval.auto.desc"),
                 ),
                 (
                     ApprovalMode::Deny,
                     "onboarding.approval.deny",
-                    pick(lang, "Block tool calls", "도구 호출 차단"),
-                    pick(
-                        lang,
-                        "The agent may only reply with text",
-                        "에이전트는 텍스트만 응답합니다",
-                    ),
+                    tr("onboarding.approval.deny.title"),
+                    tr("onboarding.approval.deny.desc"),
                 ),
             ];
             for (mode, key, label, desc) in modes {
@@ -408,12 +337,12 @@ fn step_body(state: &State, lang: Lang, step: OnboardingStep, width: f32) -> El 
                                 .justify(Justify::Center)
                                 .gap(2.0)
                                 .child(
-                                    El::text(label, FS_SMALL, fg_text())
+                                    El::text(label.clone(), FS_SMALL, fg_text())
                                         .medium()
                                         .fit_content()
                                         .height(Size::Fixed(16.0)),
                                 )
-                                .child(fixed_label(desc, FS_CAPTION, muted(), 14.0)),
+                                .child(fixed_label(&desc, FS_CAPTION, muted(), 14.0)),
                         )
                         .child(
                             row()
@@ -434,7 +363,7 @@ fn step_body(state: &State, lang: Lang, step: OnboardingStep, width: f32) -> El 
             }
         }
         OnboardingStep::Folder => {
-            let field_label = pick(lang, "Folder path", "폴더 경로");
+            let field_label = tr("onboarding.folder.path_label");
             let budget = (width - 24.0).max(60.0);
             let body_el = state
                 .field_by_key("onboarding.folder")
@@ -444,7 +373,7 @@ fn step_body(state: &State, lang: Lang, step: OnboardingStep, width: f32) -> El 
                         "onboarding.folder",
                         field,
                         true,
-                        pick(lang, "Path to a folder", "폴더 경로를 입력하세요"),
+                        &tr("onboarding.folder.placeholder"),
                         budget,
                         FieldLook {
                             font: FS_BODY,
@@ -468,13 +397,16 @@ fn step_body(state: &State, lang: Lang, step: OnboardingStep, width: f32) -> El 
                 .align(Align::Center)
                 .on_press(|_s: &mut State| {})
                 .child(body_el);
-            let current = format!(
-                "{}: {}",
-                pick(lang, "Current folder", "현재 폴더"),
-                state.cwd_display()
+            let current_label = tr("onboarding.folder.current_label");
+            let current = tr_args(
+                "onboarding.folder.current",
+                &[
+                    ("label", Arg::Str(&current_label)),
+                    ("path", Arg::Str(&state.cwd_display())),
+                ],
             );
             body = body
-                .child(fixed_label_medium(field_label, FS_SMALL, fg_body(), 16.0))
+                .child(fixed_label_medium(&field_label, FS_SMALL, fg_body(), 16.0))
                 .child(field)
                 .child(fixed_label(
                     &fit_text(&current, FS_CAPTION, width, false),
@@ -495,7 +427,7 @@ fn step_body(state: &State, lang: Lang, step: OnboardingStep, width: f32) -> El 
     body
 }
 
-fn footer_row(state: &State, lang: Lang, step: OnboardingStep) -> El {
+fn footer_row(state: &State, step: OnboardingStep) -> El {
     let mut row_el = row()
         .size(Size::Grow(1.0), Size::Fixed(32.0))
         .gap(8.0)
@@ -503,7 +435,7 @@ fn footer_row(state: &State, lang: Lang, step: OnboardingStep) -> El {
         .child(card_button(
             state,
             "onboarding.skip",
-            pick(lang, "Skip", "건너뛰기"),
+            &tr("onboarding.skip"),
             false,
             true,
             |s: &mut State| s.onboarding_skip(),
@@ -513,7 +445,7 @@ fn footer_row(state: &State, lang: Lang, step: OnboardingStep) -> El {
         row_el = row_el.child(card_button(
             state,
             "onboarding.back",
-            pick(lang, "Back", "이전"),
+            &tr("onboarding.back"),
             false,
             true,
             |s: &mut State| s.onboarding_back(),
@@ -524,7 +456,7 @@ fn footer_row(state: &State, lang: Lang, step: OnboardingStep) -> El {
             .child(card_button(
                 state,
                 "onboarding.open_folder",
-                pick(lang, "Open folder", "폴더 열기"),
+                &tr("onboarding.open_folder"),
                 true,
                 true,
                 |s: &mut State| s.onboarding_open_folder(),
@@ -532,7 +464,7 @@ fn footer_row(state: &State, lang: Lang, step: OnboardingStep) -> El {
             .child(card_button(
                 state,
                 "onboarding.next",
-                pick(lang, "Finish", "완료"),
+                &tr("onboarding.finish"),
                 false,
                 true,
                 |s: &mut State| s.onboarding_next(),
@@ -541,7 +473,7 @@ fn footer_row(state: &State, lang: Lang, step: OnboardingStep) -> El {
         row_el = row_el.child(card_button(
             state,
             "onboarding.next",
-            pick(lang, "Next", "다음"),
+            &tr("onboarding.next"),
             true,
             true,
             |s: &mut State| s.onboarding_next(),
@@ -553,31 +485,22 @@ fn footer_row(state: &State, lang: Lang, step: OnboardingStep) -> El {
 /// The dialog shown on the first start after a crash: the local record and two actions.
 pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     let report: &CrashReport = state.crash_report()?;
-    let lang = lang_of(state);
     let panel_w = (width - 48.0).clamp(320.0, 540.0);
     let panel_h = 330.0_f32.min((height - 48.0).max(260.0));
     let left = ((width - panel_w) / 2.0).round().max(8.0);
     let top = ((height - panel_h) / 2.0).round().max(16.0);
     let inner_w = panel_w - 2.0 * PANEL_PAD;
-    let title = pick(
-        lang,
-        "Lumen closed unexpectedly",
-        "Lumen이 예기치 않게 종료되었습니다",
-    );
-    let subtitle = pick(
-        lang,
-        "A local crash record was saved. Nothing was sent over the network.",
-        "로컬 충돌 기록을 데이터 폴더에 저장했습니다. 네트워크로 전송된 내용은 없습니다.",
-    );
+    let title = tr("crash.title");
+    let subtitle = tr("crash.subtitle");
     let message = if report.message.is_empty() {
-        pick(lang, "No error message", "오류 메시지 없음")
+        tr("crash.no_message")
     } else {
-        report.message.as_str()
+        report.message.clone()
     };
     let location = if report.location.is_empty() {
-        pick(lang, "Unknown location", "위치 정보 없음")
+        tr("crash.unknown_location")
     } else {
-        report.location.as_str()
+        report.location.clone()
     };
     let version = if report.version.is_empty() {
         "-"
@@ -598,27 +521,27 @@ pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> 
     };
     let panel = dialog_surface("crash.dialog")
         .role("dialog")
-        .label(title.to_owned())
+        .label(title.clone())
         .padding(Edges::all(PANEL_PAD))
         .gap(10.0)
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .child(
-            El::text(title, 18.0, fg_text())
+            El::text(title.clone(), 18.0, fg_text())
                 .semibold()
                 .size(Size::Fixed(inner_w), Size::Fixed(22.0)),
         )
         .child(
             El::text(
-                fit_text(subtitle, FS_BODY, inner_w, false),
+                fit_text(&subtitle, FS_BODY, inner_w, false),
                 FS_BODY,
                 muted(),
             )
             .size(Size::Fixed(inner_w), Size::Fixed(36.0)),
         )
-        .child(info(pick(lang, "Message", "메시지"), message))
-        .child(info(pick(lang, "Location", "위치"), location))
+        .child(info(&tr("crash.message"), &message))
+        .child(info(&tr("crash.location"), &location))
         .child(info(
-            pick(lang, "Version", "버전"),
+            &tr("crash.version"),
             &format!("{version} · {}", state.data_dir().display()),
         ))
         .child(spacer())
@@ -631,7 +554,7 @@ pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> 
                 .child(card_button(
                     state,
                     "crash.dismiss",
-                    pick(lang, "Dismiss", "닫기"),
+                    &tr("crash.dismiss"),
                     false,
                     true,
                     |s: &mut State| s.dismiss_crash_report(),
@@ -639,7 +562,7 @@ pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> 
                 .child(card_button(
                     state,
                     "crash.open_folder",
-                    pick(lang, "Open folder", "폴더 열기"),
+                    &tr("crash.open_folder"),
                     true,
                     true,
                     |s: &mut State| s.open_crash_folder(),
@@ -647,7 +570,7 @@ pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> 
         );
     let scrim_el = scrim(
         "crash.scrim",
-        "Close dialog",
+        &tr("common.close_dialog"),
         width,
         height,
         SCRIM_ALPHA,

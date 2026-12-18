@@ -114,6 +114,7 @@ struct WindowState<S: 'static> {
     busy: Option<fn(&S) -> bool>,
     idle_poll: Option<fn(&S) -> Option<Duration>>,
     theme_dark: Option<fn(&S) -> bool>,
+    reduce_motion: Option<fn(&S) -> bool>,
     ui_zoom: Option<fn(&S) -> f32>,
     /// Zoom currently multiplied into `scale_factor`.
     zoom: f32,
@@ -141,11 +142,13 @@ struct WindowState<S: 'static> {
     on_pointer_move_changed: Option<fn(&mut S, f32, f32) -> bool>,
     on_pointer_down: Option<fn(&mut S, f32, f32, Option<String>)>,
     on_pointer_down_ext: Option<fn(&mut S, crate::PointerDown)>,
+    on_pointer_middle: Option<fn(&mut S, f32, f32, Option<String>)>,
     press_clicks: pointer::ClickCounter,
     on_pointer_up: Option<fn(&mut S, f32, f32, Option<String>)>,
     on_context: Option<fn(&mut S, f32, f32, Option<String>)>,
     on_file_drop: Option<fn(&mut S, std::path::PathBuf)>,
     on_focus_change: Option<fn(&mut S, Option<&str>)>,
+    on_window_focus: Option<fn(&mut S, bool)>,
     last_focus_sent: Option<Option<String>>,
     last_ime_area: Option<(u32, u32, u32, u32)>,
     /// A non-empty IME composition is currently shown by the app.

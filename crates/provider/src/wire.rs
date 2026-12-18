@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use crate::config::truncate_chars;
-use crate::types::{ChatMessage, Role};
+use crate::types::{ChatMessage, ImageAttachment, Role};
 
 const ERROR_TEXT_CHARS: usize = 512;
 
@@ -17,10 +17,11 @@ pub(crate) fn messages_json(system: &str, history: &[ChatMessage]) -> Vec<Value>
         out.push(json!({"role": "system", "content": system}));
     }
     let mut seen_user = false;
-    let mut pending: Option<(Role, String)> = None;
-    let flush = |out: &mut Vec<Value>, pending: &mut Option<(Role, String)>| {
-        if let Some((role, content)) = pending.take() {
-            out.push(json!({"role": role.as_str(), "content": content}));
+    let mut pending: Option<(Role, String, Vec<ImageAttachment>)> = None;
+    let flush = |out: &mut Vec<Value>,
+                 pending: &mut Option<(Role, String, Vec<ImageAttachment>)>| {
+        if let Some((role, content, images)) = pending.take() {
+            out.push(json!({"role": role.as_str(), "content": text_or_parts(&content, &images)}));
         }
     };
     for msg in history {
@@ -36,20 +37,47 @@ pub(crate) fn messages_json(system: &str, history: &[ChatMessage]) -> Vec<Value>
             continue;
         }
         match pending.take() {
-            Some((role, mut content)) if role == msg.role => {
-                content.push_str("\n\n");
+            Some((role, mut content, mut images)) if role == msg.role => {
+                if !content.is_empty() && !msg.content.is_empty() {
+                    content.push_str("\n\n");
+                }
                 content.push_str(&msg.content);
-                pending = Some((role, content));
+                for image in &msg.images {
+                    if images.len() < crate::images::MAX_IMAGES_PER_MESSAGE {
+                        images.push(image.clone());
+                    }
+                }
+                pending = Some((role, content, images));
             }
-            Some((role, content)) => {
-                out.push(json!({"role": role.as_str(), "content": content}));
-                pending = Some((msg.role, msg.content.clone()));
+            Some((role, content, images)) => {
+                out.push(
+                    json!({"role": role.as_str(), "content": text_or_parts(&content, &images)}),
+                );
+                pending = Some((msg.role, msg.content.clone(), msg.images.clone()));
             }
-            None => pending = Some((msg.role, msg.content.clone())),
+            None => pending = Some((msg.role, msg.content.clone(), msg.images.clone())),
         }
     }
     flush(&mut out, &mut pending);
     out
+}
+
+/// A plain string when there are no images, or an OpenAI content-part array with data URLs.
+pub(crate) fn text_or_parts(text: &str, images: &[ImageAttachment]) -> Value {
+    if images.is_empty() {
+        return Value::String(text.to_string());
+    }
+    let mut parts: Vec<Value> = Vec::with_capacity(images.len() + 1);
+    if !text.is_empty() {
+        parts.push(json!({"type": "text", "text": text}));
+    }
+    for image in images {
+        parts.push(json!({
+            "type": "image_url",
+            "image_url": {"url": format!("data:{};base64,{}", image.media_type, image.data)}
+        }));
+    }
+    Value::Array(parts)
 }
 
 pub(crate) fn value_f64(value: Option<&Value>) -> f64 {
@@ -60,29 +88,87 @@ pub(crate) fn value_f64(value: Option<&Value>) -> f64 {
     }
 }
 
-pub(crate) fn usage_tokens(usage: &Value) -> (u64, u64, f64) {
-    let direct_input = usage
-        .get("prompt_tokens")
-        .or_else(|| usage.get("input_tokens"))
-        .and_then(Value::as_u64);
-    // Anthropic reports cache traffic separately; it is still prompt input for accounting.
-    let cache_input = ["cache_creation_input_tokens", "cache_read_input_tokens"]
-        .iter()
-        .filter_map(|key| usage.get(*key).and_then(Value::as_u64))
-        .fold(0u64, u64::saturating_add);
-    let input = direct_input.unwrap_or(0).saturating_add(cache_input);
-    let output = usage
+/// Prompt, cached-prompt and completion tokens plus any server-reported cost.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct UsageNumbers {
+    /// Total prompt tokens, cached reads included.
+    pub(crate) input_tokens: u64,
+    pub(crate) output_tokens: u64,
+    /// Prompt tokens served from cache (a subset of `input_tokens`).
+    pub(crate) cached_input_tokens: u64,
+    pub(crate) cost_usd: f64,
+}
+
+impl UsageNumbers {
+    pub(crate) fn reported(self) -> bool {
+        self.input_tokens > 0
+            || self.output_tokens > 0
+            || self.cached_input_tokens > 0
+            || self.cost_usd > 0.0
+    }
+}
+
+fn nested_u64(usage: &Value, pointer: &str) -> Option<u64> {
+    usage.pointer(pointer).and_then(Value::as_u64)
+}
+
+/// Parse every provider's usage shapes. Cached tokens are surfaced separately so cost tables can
+/// bill them at the cached rate instead of the full input rate.
+pub(crate) fn usage_numbers(usage: &Value) -> UsageNumbers {
+    let cache_creation = usage
+        .get("cache_creation_input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let cache_read = usage
+        .get("cache_read_input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    // OpenAI-style totals already include cached reads; Anthropic reports them separately.
+    let (input_tokens, cached_input_tokens) =
+        if let Some(total) = usage.get("prompt_tokens").and_then(Value::as_u64) {
+            let cached = nested_u64(usage, "/prompt_tokens_details/cached_tokens")
+                .or_else(|| usage.get("prompt_cache_hit_tokens").and_then(Value::as_u64))
+                .unwrap_or(0);
+            (total, cached.min(total))
+        } else if let Some(base) = usage.get("input_tokens").and_then(Value::as_u64) {
+            (
+                base.saturating_add(cache_creation)
+                    .saturating_add(cache_read),
+                cache_read,
+            )
+        } else {
+            (
+                cache_creation.saturating_add(cache_read),
+                cache_read.min(cache_creation.saturating_add(cache_read)),
+            )
+        };
+    let output_tokens = usage
         .get("completion_tokens")
         .or_else(|| usage.get("output_tokens"))
         .and_then(Value::as_u64)
         .unwrap_or(0);
-    let cost = usage
+    let cost_usd = usage
         .get("cost")
         .or_else(|| usage.get("total_cost"))
         .or_else(|| usage.get("total_cost_usd"))
         .map(|v| value_f64(Some(v)))
         .unwrap_or(0.0);
-    (input, output, cost)
+    UsageNumbers {
+        input_tokens,
+        output_tokens,
+        cached_input_tokens,
+        cost_usd,
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn usage_tokens(usage: &Value) -> (u64, u64, f64) {
+    let numbers = usage_numbers(usage);
+    (
+        numbers.input_tokens,
+        numbers.output_tokens,
+        numbers.cost_usd,
+    )
 }
 
 /// Text of an OpenAI `content` field: a plain string or an array of `{text}` parts.
@@ -150,6 +236,7 @@ mod tests {
         ChatMessage {
             role,
             content: content.to_string(),
+            images: Vec::new(),
         }
     }
 
@@ -172,6 +259,28 @@ mod tests {
         assert_eq!(json[1]["content"], json!("first\n\nsecond"));
         assert_eq!(json[2]["content"], json!("reply"));
         assert_eq!(json[4]["content"], json!("third"));
+    }
+
+    #[test]
+    fn image_attachments_become_data_url_content_parts() {
+        let history = vec![ChatMessage {
+            role: Role::User,
+            content: "look".into(),
+            images: vec![ImageAttachment {
+                name: "shot.png".into(),
+                media_type: "image/png".into(),
+                data: "iVBORw0KGgo=".into(),
+            }],
+        }];
+        let json = messages_json("", &history);
+        let parts = json[0]["content"].as_array().unwrap();
+        assert_eq!(parts[0]["type"], json!("text"));
+        assert_eq!(parts[0]["text"], json!("look"));
+        assert_eq!(parts[1]["type"], json!("image_url"));
+        assert_eq!(
+            parts[1]["image_url"]["url"],
+            json!("data:image/png;base64,iVBORw0KGgo=")
+        );
     }
 
     #[test]

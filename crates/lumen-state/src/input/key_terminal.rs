@@ -84,6 +84,7 @@ fn mods_of(mods: ChordMods) -> Mods {
 impl State {
     /// `true` when the terminal consumed `key`; `false` lets an app shortcut continue.
     pub(super) fn terminal_key(&mut self, key: &KeyInput) -> bool {
+        self.sync_terminal_pane();
         if self.terminal_search_key(key) {
             return true;
         }
@@ -166,6 +167,7 @@ impl State {
 
     /// Keys with Shift/Alt/Cmd held (`AppSpec::on_chord`). `true` consumes the key.
     pub(super) fn terminal_chord(&mut self, chord: Chord) -> bool {
+        self.sync_terminal_pane();
         let mods = chord.mods;
         if let ChordKey::Char(ch) = chord.key {
             return self.terminal_char_chord(ch, mods);
@@ -183,6 +185,14 @@ impl State {
             }
             (ChordKey::Home, _, false, true) => return self.terminal_scroll_edge(true),
             (ChordKey::End, _, false, true) => return self.terminal_scroll_edge(false),
+            (ChordKey::Up, _, false, true) => {
+                self.terminal_jump_prompt(true);
+                return true;
+            }
+            (ChordKey::Down, _, false, true) => {
+                self.terminal_jump_prompt(false);
+                return true;
+            }
             _ => {}
         }
         if self.terminal_exited() {
@@ -234,6 +244,7 @@ impl State {
     /// `AppSpec::on_raw_chord`: the keys a terminal needs that [`Chord`] cannot carry (F1-F12,
     /// Insert, Ctrl+arrows, Ctrl+Shift+letter, Alt+letter as Meta). `true` consumes the key.
     pub fn handle_raw_chord(&mut self, chord: RawChord) -> bool {
+        self.sync_terminal_pane();
         if self.context_menu.is_some()
             || self.focused_seam.is_some()
             || !self.terminal_input_active()

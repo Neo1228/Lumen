@@ -2,13 +2,17 @@
 
 use crate::icons::{self, AppIcon};
 use crate::markdown::Block;
-use crate::state::Msg;
+use crate::state::i18n::Arg;
+use crate::state::{Msg, ScmKind};
 use crate::view::chat::blocks::build_markdown_items;
 use crate::view::chat::inline::{rich_line, rich_line_boundaries, wrap_inline_to_width};
 use crate::view::chat::select::{self, Aligner};
 use crate::view::chat::tools::{ToolPhase, activity_row_from_note, tool_phase, tool_run_sentence};
+use crate::view::i18n::{tr, tr_args};
+use crate::view::inspector::diff_preview;
+use crate::view::inspector::source_control::git_color;
 use crate::view::prelude::*;
-use crate::view::text::{text_width, wrap_to_width};
+use crate::view::text::{fit_text, text_width, wrap_to_width};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, RADIUS_MD, bubble_fill, dim, edges, fg_body, fg_text, muted, over, red,
 };
@@ -170,14 +174,14 @@ pub(in crate::view) fn user_actions_item(
         .child(copy_action_button(
             state,
             key("copy"),
-            "Copy message",
+            &tr("chat.copy_message"),
             msg.text.clone(),
             shown,
         ))
         .child(msg_action_button(
             state,
             key("reply"),
-            "Reply",
+            &tr("chat.reply"),
             AppIcon::Reply,
             shown,
             move |s: &mut State| {
@@ -189,7 +193,7 @@ pub(in crate::view) fn user_actions_item(
         .child(msg_action_button(
             state,
             key("edit"),
-            "Edit and resend",
+            &tr("chat.edit_resend"),
             AppIcon::Pencil,
             shown,
             move |s: &mut State| {
@@ -199,7 +203,7 @@ pub(in crate::view) fn user_actions_item(
         .child(msg_action_button(
             state,
             key("rewind"),
-            "Rewind to here",
+            &tr("chat.rewind_here"),
             AppIcon::History,
             shown,
             move |s: &mut State| {
@@ -240,14 +244,14 @@ pub(in crate::view) fn assistant_actions_item(
         .child(copy_action_button(
             state,
             key("copy"),
-            "Copy message",
+            &tr("chat.copy_message"),
             msg.text.clone(),
             shown,
         ))
         .child(msg_action_button(
             state,
             key("reply"),
-            "Reply",
+            &tr("chat.reply"),
             AppIcon::Reply,
             shown,
             move |s: &mut State| {
@@ -259,7 +263,7 @@ pub(in crate::view) fn assistant_actions_item(
     buttons = buttons.child(msg_action_button(
         state,
         key("fork"),
-        "Fork from this response",
+        &tr("chat.fork"),
         AppIcon::GitFork,
         shown,
         move |s: &mut State| {
@@ -273,7 +277,7 @@ pub(in crate::view) fn assistant_actions_item(
         buttons = buttons.child(msg_action_button(
             state,
             key("retry"),
-            "Retry from this response",
+            &tr("chat.retry_response"),
             AppIcon::Refresh,
             shown,
             move |s: &mut State| {
@@ -314,7 +318,7 @@ fn retry_button(state: &State) -> El {
         fg_text()
     };
     row()
-        .button(key, "Retry the failed turn")
+        .button(key, tr("chat.retry_failed"))
         .size(Size::Fixed(62.0), Size::Fixed(24.0))
         .fill(fill)
         .border(over(t().input, fill), 1.0)
@@ -325,10 +329,166 @@ fn retry_button(state: &State) -> El {
             s.retry_last_turn();
         })
         .child(El::icon(icons::svg(AppIcon::Refresh), 12.0, color))
-        .child(El::text("Retry", FS_SMALL, color).medium().size(
-            Size::Fixed(text_width("Retry", FS_SMALL, false) + 1.0),
+        .child(El::text(tr("chat.retry"), FS_SMALL, color).medium().size(
+            Size::Fixed(text_width(&tr("chat.retry"), FS_SMALL, false) + 1.0),
             Size::Fixed(16.0),
         ))
+}
+
+/// Per-turn changed-files list under the assistant message, with a Restore button that asks for
+/// confirmation before rolling the workspace back to this turn's checkpoint.
+fn changed_files_item(
+    state: &State,
+    session_id: &str,
+    index: usize,
+    chat_w: f32,
+) -> Option<(f32, El)> {
+    let turn = state.turn_checkpoint(session_id, index)?;
+    if turn.files.is_empty() {
+        return None;
+    }
+    const HEADER_H: f32 = 24.0;
+    const FILE_H: f32 = 20.0;
+    const MORE_H: f32 = 18.0;
+    const CONFIRM_H: f32 = 28.0;
+    const PAD_TOP: f32 = 6.0;
+    const MAX_FILES: usize = 8;
+    let pending = state
+        .pending_file_rewind()
+        .is_some_and(|pending| pending.target_turn == Some(turn.id));
+    let shown = turn.files.len().min(MAX_FILES);
+    let more = turn.files.len() > shown;
+    let total = HEADER_H
+        + shown as f32 * FILE_H
+        + if more { MORE_H } else { 0.0 }
+        + if pending { CONFIRM_H } else { 0.0 };
+    let mut body = col().size(Size::Fixed(chat_w), Size::Fixed(total)).gap(0.0);
+    let restore_key = format!("msg.changes.{}.restore", turn.id);
+    let restore_label = tr("chat.restore_files");
+    let turn_id = turn.id;
+    let restore = diff_preview::mini_button(
+        restore_key.clone(),
+        &restore_label,
+        false,
+        false,
+        0.0,
+        is_hovered(state, &restore_key),
+    )
+    .on_press(move |s: &mut State| {
+        s.request_restore_turn_files(turn_id);
+    });
+    let title = tr_args(
+        "chat.changed_files",
+        &[
+            ("files", Arg::Usize(turn.files.len())),
+            ("added", Arg::Usize(turn.added_total() as usize)),
+            ("removed", Arg::Usize(turn.removed_total() as usize)),
+        ],
+    );
+    body = body.child(
+        row()
+            .size(Size::Fixed(chat_w), Size::Fixed(HEADER_H))
+            .gap(6.0)
+            .align(Align::Center)
+            .child(
+                El::text(
+                    fit_text(&title, FS_SMALL, (chat_w - 120.0).max(80.0), false),
+                    FS_SMALL,
+                    muted(),
+                )
+                .medium()
+                .size(Size::Grow(1.0), Size::Fixed(18.0)),
+            )
+            .child(restore),
+    );
+    for file in turn.files.iter().take(shown) {
+        let (mark, color) = match file.action {
+            crate::state::FileAction::Added => ("+", git_color(ScmKind::Added)),
+            crate::state::FileAction::Deleted => ("−", git_color(ScmKind::Deleted)),
+            crate::state::FileAction::Modified => ("•", muted()),
+        };
+        body = body.child(
+            row()
+                .size(Size::Fixed(chat_w), Size::Fixed(FILE_H))
+                .gap(6.0)
+                .align(Align::Center)
+                .padding(edges(4.0, 0.0, 0.0, 0.0))
+                .child(El::mono(mark, 12.0, color).size(Size::Fixed(10.0), Size::Fixed(16.0)))
+                .child(
+                    El::text(
+                        fit_text(&file.path, FS_SMALL, (chat_w - 120.0).max(80.0), true),
+                        FS_SMALL,
+                        fg_text(),
+                    )
+                    .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                )
+                .child(
+                    El::text(format!("+{} −{}", file.added, file.removed), 11.0, dim())
+                        .size(Size::Fixed(66.0), Size::Fixed(16.0)),
+                ),
+        );
+    }
+    if more {
+        body = body.child(
+            El::text(
+                tr_args(
+                    "chat.changed_more",
+                    &[("n", Arg::Usize(turn.files.len() - shown))],
+                ),
+                11.0,
+                dim(),
+            )
+            .size(Size::Fixed(chat_w), Size::Fixed(MORE_H))
+            .padding(edges(4.0, 0.0, 0.0, 0.0)),
+        );
+    }
+    if pending {
+        let confirm_key = format!("msg.changes.{}.confirm", turn.id);
+        let cancel_key = format!("msg.changes.{}.cancel", turn.id);
+        let confirm_label = tr("chat.confirm_restore");
+        let confirm = diff_preview::mini_button(
+            confirm_key.clone(),
+            &confirm_label,
+            true,
+            false,
+            0.0,
+            is_hovered(state, &confirm_key),
+        )
+        .on_press(|s: &mut State| {
+            s.confirm_file_rewind();
+        });
+        let cancel_label = tr("chat.cancel_restore");
+        let cancel = diff_preview::mini_button(
+            cancel_key.clone(),
+            &cancel_label,
+            false,
+            false,
+            0.0,
+            is_hovered(state, &cancel_key),
+        )
+        .on_press(|s: &mut State| {
+            s.cancel_file_rewind();
+        });
+        body = body.child(
+            row()
+                .size(Size::Fixed(chat_w), Size::Fixed(CONFIRM_H))
+                .gap(6.0)
+                .align(Align::Center)
+                .padding(edges(4.0, 0.0, 0.0, 0.0))
+                .child(
+                    El::text(tr("chat.restore_confirm"), FS_SMALL, fg_text())
+                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                )
+                .child(confirm)
+                .child(cancel),
+        );
+    }
+    let height = total + PAD_TOP;
+    let item = row()
+        .size(Size::Fixed(chat_w), Size::Fixed(height))
+        .padding(edges(0.0, PAD_TOP, 0.0, 0.0))
+        .child(body);
+    Some((height, item))
 }
 
 pub(in crate::view) fn assistant_items(
@@ -345,18 +505,21 @@ pub(in crate::view) fn assistant_items(
     let expanded = state.is_detail_expanded(&key);
     let toggle_key = key.clone();
     let thought_label = if let Some(secs) = msg.thought_secs {
-        format!(
-            "Thought for {}",
-            crate::view::text::format_duration(u64::from(secs).max(1))
+        tr_args(
+            "chat.thought_for",
+            &[(
+                "duration",
+                Arg::Str(&crate::view::text::format_duration(u64::from(secs).max(1))),
+            )],
         )
     } else if streaming {
-        "Reasoning".to_owned()
+        tr("chat.reasoning")
     } else {
         String::new()
     };
     if !thought_label.is_empty() || !msg.thought.is_empty() {
         let label = if thought_label.is_empty() {
-            "Thought".to_owned()
+            tr("chat.thought")
         } else {
             thought_label
         };
@@ -440,7 +603,7 @@ pub(in crate::view) fn assistant_items(
                 .gap(8.0)
                 .align(Align::Center)
                 .child(
-                    El::text("Working…", 15.0, muted())
+                    El::text(tr("chat.working"), 15.0, muted())
                         .fit_content()
                         .height(Size::Fixed(20.0)),
                 ),
@@ -451,6 +614,9 @@ pub(in crate::view) fn assistant_items(
         let built = build_markdown_items(state, blocks, chat_w, 13.0, text_color);
         select::shift(mark, items.len(), 0);
         items.extend(built);
+    }
+    if let Some((height, element)) = changed_files_item(state, session_id, index, chat_w) {
+        items.push((height, element));
     }
     items.push((22.0, blank(22.0)));
     items

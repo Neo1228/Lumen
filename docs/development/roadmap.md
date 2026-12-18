@@ -4,14 +4,7 @@ Open and unverified items based on the current tree and verification scope. Remo
 
 ## Agent and conversation
 
-- No diff-based edits with rollback; tool writes only check a per-file hash
-- No automatic context compaction; the 24-message cap remains
-- No cross-turn tool-result memory
-- No web fetch tool
-- No direct Anthropic or Gemini provider; only OpenGateway, Lumen Native, Codex CLI, Claude CLI, and Ollama adapters
-- No image attachments
-- No MCP resources or prompts; tool calls only
-- No real attachments or approvals stored in transcripts
+- Approval cards and file previews are not stored in transcripts; only tool notes and usage are
 - Provider errors still cross some boundaries as `ChatEvent::Error(String)` and are interpreted in state
 
 ## Secondary agent platform
@@ -26,7 +19,7 @@ Open and unverified items based on the current tree and verification scope. Remo
 
 - `sessions.json` is still fully rewritten; one-message save at 50k messages is about 107.9 ms
 - Sessions over 64 MiB still parse slowly
-- No viewer scrollbar and no 2x capture of a large-file viewer thumb; markdown preview stays capped at 1,200 lines
+- No viewer scrollbar or 2x capture of a large-file viewer thumb; markdown preview renders a windowed block set without a scroll thumb
 - Chat estimate reflects the code-wrap toggle, but a block entering the window can delay an update
 - Store load and save peak memory is still proportional to the whole store
 - Hit-target and text-primitive string allocations can be reduced further (some `Arc<str>` already applied)
@@ -34,21 +27,11 @@ Open and unverified items based on the current tree and verification scope. Remo
 - Automation schedules lack full IANA time-zone and DST precision
 - Some `lumen-state` APIs still return `Result<_, String>`
 - About 3,900 inline literals remain in view code
-- Duplicate `edit.gutter.*` keys need cleanup
 
 ## Editor and terminal
 
-- No multi-tab or split editors, no multi-cursor
-- No JSON or CSV structured views
-- No OSC 133 shell integration
-- No JPEG or PDF preview
-- No breadcrumbs
-- Terminal splits mirroring the active tab need refinement
-- Some terminal scrollback and editor click metrics are not tied to the new settings
-- Notification sound appears on the test button only; verify other paths
-- No reduced-motion preference support
-- Pressed-state painting is incomplete
-- Window height below 640 clips content
+- No PDF preview; JPEG, GIF and WebP show header metadata without pixel decoding
+- Terminal split focus and pane switching can still feel surprising when a pane is hidden
 - Vim 3-set Korean and some `H`/`M`/`L` wrapped-row details remain outside the corpus
 - DAP verified only with lldb-dap and debugpy; codelldb, dlv, and js-debug unverified
 - DAP function-key chords untested in a live window; some Debug panel hints are macOS-only
@@ -60,11 +43,12 @@ Open and unverified items based on the current tree and verification scope. Remo
 - Menu focus uses app-state requests rather than AccessKit tree focus
 - No `listbox` role on picker lists
 - Table and text-range semantics can be extended
-- Scene list has grown to 93, while the automatic pixel gate covers 17 scenes
+- Scene list has grown to 112, while the automatic pixel gate covers 36 scenes
 - macOS fullscreen, snap, inactive traffic lights, and some Finder drag-and-drop untested
 - macOS first-key jamo is covered by a repair layer; winit root fix needed. 3-set Korean, Chinese, and Japanese unverified
-- No macOS app menu (needs a new dependency)
-- No URL scheme or file association
+- No native macOS NSMenu app menu (needs a new dependency or unsafe AppKit calls); the app draws an in-window menu bar instead
+- URL scheme and file associations are declared in the macOS bundle and Linux desktop entry; a Windows installer that writes registry associations is still open
+- No Windows packaging script or installer
 
 ## Platform and security
 

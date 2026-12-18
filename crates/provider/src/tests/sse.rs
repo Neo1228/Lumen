@@ -43,7 +43,15 @@ fn parses_direct_payloads_and_preserves_line_parser() {
     assert!(parse_sse_line(": comment").delta.is_none());
     let usage =
         parse_sse_payload(r#"{"usage":{"prompt_tokens":3,"completion_tokens":4,"cost":0.5}}"#);
-    assert_eq!(usage.usage, Some((3, 4, 0.5)));
+    assert_eq!(
+        usage.usage,
+        Some(crate::wire::UsageNumbers {
+            input_tokens: 3,
+            output_tokens: 4,
+            cached_input_tokens: 0,
+            cost_usd: 0.5,
+        })
+    );
 }
 
 #[test]
@@ -191,6 +199,7 @@ fn deltas_accumulate_and_usage_and_done_are_reported() {
         Some(&ChatEvent::Usage {
             input_tokens: 2,
             output_tokens: 3,
+            cached_input_tokens: 0,
             cost_usd: 0.25
         })
     );
@@ -237,6 +246,7 @@ fn provider_streaming_bench() {
                 Role::Assistant
             },
             content: "x".repeat(2048),
+            images: Vec::new(),
         })
         .collect();
     let build = per_iter(

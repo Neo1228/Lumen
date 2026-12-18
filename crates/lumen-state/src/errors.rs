@@ -1,5 +1,7 @@
 //! Provider failure wording for the transcript: one plain sentence per cause, then the raw detail.
 
+use crate::i18n::Arg;
+
 /// HTTP status inside a provider error string (`API error: HTTP 402: ...`).
 fn http_status(raw: &str) -> Option<u16> {
     let at = raw.find("HTTP ")?;
@@ -12,27 +14,50 @@ fn http_status(raw: &str) -> Option<u16> {
 
 /// Text shown in an errored assistant message. `agent` is the provider label.
 pub(crate) fn friendly_error(raw: &str, agent: &str) -> String {
+    let language = crate::i18n::current();
+    friendly_error_in(language, raw, agent)
+}
+
+fn friendly_error_in(language: crate::Language, raw: &str, agent: &str) -> String {
     let lower = raw.to_ascii_lowercase();
     let status = http_status(raw);
     let lead = if status == Some(402)
         || lower.contains("usage_limit")
         || lower.contains("usage limit")
     {
-        format!("{agent} hit its usage limit. Check billing, then send your message again.")
+        crate::i18n::text_args(
+            language,
+            "state.status.usage_limit",
+            &[("agent", Arg::Str(agent))],
+        )
     } else if status == Some(429) || lower.contains("rate limit") || lower.contains("rate-limit") {
-        format!("{agent} is rate-limited. Wait a little and send your message again.")
+        crate::i18n::text_args(
+            language,
+            "state.status.rate_limited",
+            &[("agent", Arg::Str(agent))],
+        )
     } else if matches!(status, Some(401 | 403)) {
-        format!("{agent} is not signed in. Check the API key, then send your message again.")
+        crate::i18n::text_args(
+            language,
+            "state.status.not_signed_in",
+            &[("agent", Arg::Str(agent))],
+        )
     } else if matches!(status, Some(500..=599)) {
-        format!(
-            "{agent} couldn't respond because the service is busy. Pick another model, or wait a little and send again."
+        crate::i18n::text_args(
+            language,
+            "state.status.service_busy",
+            &[("agent", Arg::Str(agent))],
         )
     } else if lower.contains("cancelled") {
         return raw.to_owned();
     } else {
-        return format!(
-            "{agent} couldn't finish this response: {}.",
-            raw.trim_end_matches('.')
+        return crate::i18n::text_args(
+            language,
+            "state.status.response_failed",
+            &[
+                ("agent", Arg::Str(agent)),
+                ("detail", Arg::Str(raw.trim_end_matches('.'))),
+            ],
         );
     };
     format!("{lead}\n\n`{}`", raw.replace('`', "'"))

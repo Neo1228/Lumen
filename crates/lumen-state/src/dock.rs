@@ -71,6 +71,7 @@ impl State {
             self.bench
                 .split(TabKind::Terminal, PRIMARY_GROUP, DockEdge::Right);
             self.apply_active_tab();
+            self.adopt_split_terminal_pane();
         }
         self.status = StatusMessage::from(if self.dock().is_split() {
             "Split terminal open".to_owned()
@@ -97,7 +98,7 @@ impl State {
         let card_x = widths.rail + widths.sidebar;
         let card_w = (widths.main - if widths.inspector > 0.0 { 0.0 } else { 6.0 }).max(120.0);
         let card_y = lumen_core::layout::APP_HEADER_H;
-        let card_h = (self.viewport.1 - lumen_core::layout::APP_HEADER_H - 6.0).max(160.0);
+        let card_h = (self.content_height() - lumen_core::layout::APP_HEADER_H - 6.0).max(160.0);
         let body_h = (card_h - lumen_core::layout::STATUS_H).max(80.0);
         let mut geometry = self.dock().group_rects(
             DockRect {

@@ -586,11 +586,11 @@ impl Repl {
             };
             if let Some(decision) = decision {
                 if let Some(item) = pending.first() {
-                    self.state.decide_approval(item.id, decision);
+                    self.state.decide_approval(item.id, decision.clone());
                     self.last_approvals = self.state.pending_approvals().len();
                     self.send(&format!(
                         "[approval] {} #{}\r\n",
-                        decision_word(decision),
+                        decision_word(&decision),
                         item.id
                     ));
                 }
@@ -734,10 +734,11 @@ fn repl_loop(channel: RemoteChannel, data_dir: PathBuf, workspace: PathBuf) {
     }
 }
 
-fn decision_word(decision: ApprovalDecision) -> &'static str {
+fn decision_word(decision: &ApprovalDecision) -> &'static str {
     match decision {
         ApprovalDecision::Approve => "approved",
         ApprovalDecision::Deny => "denied",
+        ApprovalDecision::ApproveHunks(_) => "approved (selected hunks)",
     }
 }
 

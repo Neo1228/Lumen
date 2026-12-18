@@ -3,13 +3,189 @@
 //! Light/dark palettes are selected by a per-thread mode flag set from Lumen state (the UI
 //! builds and renders on one thread, and per-thread storage keeps parallel tests independent).
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::sync::LazyLock;
 
 use lumen_framework::Color;
 
 thread_local! {
     static DARK_MODE: Cell<bool> = const { Cell::new(true) };
+    static TERMINAL_COLORS: Cell<Option<lumen_terminal::terminal::TerminalColors>> =
+        const { Cell::new(None) };
+    static COMPACT_DENSITY: Cell<bool> = const { Cell::new(false) };
+    /// Active custom theme and the leaked tokens for it (clicked only when the file changes).
+    static CUSTOM: RefCell<(Option<crate::state::ThemeFile>, Option<&'static ThemeTokens>)> =
+        const { RefCell::new((None, None)) };
+}
+
+/// Set the app-wide compact density used by list and chrome rows.
+pub(crate) fn set_density(compact: bool) {
+    COMPACT_DENSITY.with(|cell| cell.set(compact));
+}
+
+pub(crate) fn compact_density() -> bool {
+    COMPACT_DENSITY.with(Cell::get)
+}
+
+/// Height chosen by the current density.
+pub(crate) fn dense(comfortable: f32, compact: f32) -> f32 {
+    if compact_density() {
+        compact
+    } else {
+        comfortable
+    }
+}
+
+/// Parse `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa` into a colour.
+fn parse_theme_color(text: &str) -> Option<Color> {
+    let trimmed = text.trim();
+    let hex = trimmed.strip_prefix('#').unwrap_or(trimmed);
+    if !(hex.len() == 3 || hex.len() == 4 || hex.len() == 6 || hex.len() == 8)
+        || !hex.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    let pair = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok();
+    let digit = |at: usize| {
+        u8::from_str_radix(&hex[at..at + 1], 16)
+            .ok()
+            .map(|v| v * 17)
+    };
+    match hex.len() {
+        3 | 4 => Some(Color::rgba(
+            digit(0)?,
+            digit(1)?,
+            digit(2)?,
+            if hex.len() == 4 { digit(3)? } else { 255 },
+        )),
+        _ => Some(Color::rgba(
+            pair(0)?,
+            pair(2)?,
+            pair(4)?,
+            if hex.len() == 8 { pair(6)? } else { 255 },
+        )),
+    }
+}
+
+/// Apply a custom theme file over the built-in dark/light tokens. Called from the view once a
+/// frame; identical themes cost one comparison and no allocation.
+pub(crate) fn set_custom_theme(theme: Option<&crate::state::ThemeFile>) {
+    CUSTOM.with(|cell| {
+        let mut cell = cell.borrow_mut();
+        let same = match (&cell.0, theme) {
+            (None, None) => true,
+            (Some(current), Some(next)) => current == next,
+            _ => false,
+        };
+        if same {
+            return;
+        }
+        let Some(theme) = theme else {
+            *cell = (None, None);
+            return;
+        };
+        let mut tokens = if theme.dark {
+            ThemeTokens::dark()
+        } else {
+            ThemeTokens::light()
+        };
+        for (key, value) in &theme.colors {
+            let Some(color) = parse_theme_color(value) else {
+                continue;
+            };
+            apply_token(&mut tokens, key, color);
+        }
+        let leaked: &'static ThemeTokens = Box::leak(Box::new(tokens));
+        *cell = (Some(theme.clone()), Some(leaked));
+    });
+}
+
+fn apply_token(tokens: &mut ThemeTokens, key: &str, color: Color) {
+    match key {
+        "background" => tokens.background = color,
+        "foreground" => tokens.foreground = color,
+        "card" => tokens.card = color,
+        "popover" => tokens.popover = color,
+        "popover_foreground" => tokens.popover_foreground = color,
+        "panel_surface" => tokens.panel_surface = color,
+        "panel_border" => tokens.panel_border = color,
+        "menu_border" => tokens.menu_border = color,
+        "primary" => tokens.primary = color,
+        "primary_foreground" => tokens.primary_foreground = color,
+        "secondary" => tokens.secondary = color,
+        "secondary_foreground" => tokens.secondary_foreground = color,
+        "muted_foreground" => tokens.muted_foreground = color,
+        "accent" => tokens.accent = color,
+        "accent_foreground" => tokens.accent_foreground = color,
+        "border" => tokens.border = color,
+        "input" => tokens.input = color,
+        "ring" => tokens.ring = color,
+        "destructive" => tokens.destructive = color,
+        "success" => tokens.success = color,
+        "warning_text" => tokens.warning_text = color,
+        "sidebar" => tokens.sidebar = color,
+        "sidebar_border" => tokens.sidebar_border = color,
+        "callout_note" => tokens.callout_note = color,
+        "worktree_sidebar" => tokens.worktree_sidebar = color,
+        "worktree_sidebar_foreground" => tokens.worktree_sidebar_foreground = color,
+        "worktree_sidebar_accent" => tokens.worktree_sidebar_accent = color,
+        "worktree_sidebar_border" => tokens.worktree_sidebar_border = color,
+        "worktree_sidebar_section_divider" => tokens.worktree_sidebar_section_divider = color,
+        "shell_frame" => tokens.shell_frame = color,
+        "split_divider" => tokens.split_divider = color,
+        "split_divider_hover" => tokens.split_divider_hover = color,
+        "tab_hover" => tokens.tab_hover = color,
+        "tab_inactive_foreground" => tokens.tab_inactive_foreground = color,
+        "tab_active_foreground" => tokens.tab_active_foreground = color,
+        "explorer_selected" => tokens.explorer_selected = color,
+        "explorer_hover" => tokens.explorer_hover = color,
+        "chat_canvas" => tokens.chat_canvas = color,
+        "chat_foreground" => tokens.chat_foreground = color,
+        "chat_foreground_strong" => tokens.chat_foreground_strong = color,
+        "chat_foreground_faint" => tokens.chat_foreground_faint = color,
+        "chat_user_surface" => tokens.chat_user_surface = color,
+        "chat_user_border" => tokens.chat_user_border = color,
+        "chat_code_surface" => tokens.chat_code_surface = color,
+        "chat_code_foreground" => tokens.chat_code_foreground = color,
+        "chat_code_border" => tokens.chat_code_border = color,
+        "chat_inline_code_surface" => tokens.chat_inline_code_surface = color,
+        "chat_inline_code_border" => tokens.chat_inline_code_border = color,
+        "chat_composer_surface" => tokens.chat_composer_surface = color,
+        "chat_composer_border" => tokens.chat_composer_border = color,
+        "chat_focus_ring" => tokens.chat_focus_ring = color,
+        "chat_unread" => tokens.chat_unread = color,
+        "diff_added_background" => tokens.diff_added_background = color,
+        "diff_removed_background" => tokens.diff_removed_background = color,
+        "code_keyword" => tokens.code_keyword = color,
+        "code_string" => tokens.code_string = color,
+        "code_number" => tokens.code_number = color,
+        "code_comment" => tokens.code_comment = color,
+        "code_function" => tokens.code_function = color,
+        "terminal_background" => tokens.terminal_background = color,
+        "terminal_foreground" => tokens.terminal_foreground = color,
+        _ => {}
+    }
+}
+
+/// Select the terminal colours for this thread's frame.
+pub(crate) fn set_terminal_colors(colors: lumen_terminal::terminal::TerminalColors) {
+    TERMINAL_COLORS.with(|slot| slot.set(Some(colors)));
+}
+
+fn active_terminal_colors() -> lumen_terminal::terminal::TerminalColors {
+    TERMINAL_COLORS.with(Cell::get).unwrap_or_default()
+}
+
+/// Terminal page background from the active scheme.
+pub(crate) fn terminal_bg() -> Color {
+    let (r, g, b) = active_terminal_colors().background;
+    Color::rgb(r, g, b)
+}
+
+/// Terminal default foreground from the active scheme.
+pub(crate) fn terminal_fg() -> Color {
+    let (r, g, b) = active_terminal_colors().foreground;
+    Color::rgb(r, g, b)
 }
 
 pub(crate) fn set_dark(dark: bool) {
@@ -295,6 +471,9 @@ static DARK_TOKENS: LazyLock<ThemeTokens> = LazyLock::new(ThemeTokens::dark);
 static LIGHT_TOKENS: LazyLock<ThemeTokens> = LazyLock::new(ThemeTokens::light);
 
 pub(crate) fn tokens() -> &'static ThemeTokens {
+    if let Some(custom) = CUSTOM.with(|cell| cell.borrow().1) {
+        return custom;
+    }
     if is_dark() {
         &DARK_TOKENS
     } else {

@@ -914,7 +914,13 @@ mod tests {
             });
             held
         };
-        assert_eq!(held, [true, false, true, false]);
+        let mut lengths = Vec::new();
+        let _ = split_store(text.as_bytes(), 100, usize::MAX, |element| {
+            lengths.push(element.len);
+            true
+        });
+        let expected: Vec<bool> = lengths.iter().map(|len| *len <= 1024).collect();
+        assert_eq!(held, expected);
         let _ = fs::remove_dir_all(&dir);
     }
     /// One session with enough messages for several batches, a `"messages"` text inside a string

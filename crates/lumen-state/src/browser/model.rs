@@ -1,10 +1,11 @@
 //! Browser panel state and command/result models.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use lumen_integrations::browser::{
-    BrowserStatus, ClearKind, ConsoleEntry, FindDirection, FindResult, NetworkEntry, PageState,
-    PageTarget,
+    BrowserLive, BrowserStatus, ClearKind, ConsoleEntry, DownloadNotice, FindDirection, FindResult,
+    NetworkEntry, PageCursor, PageState, PageTarget,
 };
 
 /// Default screenshot file name under the workspace directory.
@@ -46,6 +47,30 @@ pub struct BrowserUi {
     pub screenshot_png: Option<Vec<u8>>,
     pub screenshot_path: Option<PathBuf>,
     pub notice: Option<String>,
+    /// Live CDP bridge when the panel is attached for streaming and input.
+    pub live: Option<Arc<BrowserLive>>,
+    /// Last live snapshot revision copied into this state.
+    pub live_revision: u64,
+    /// Last snapshot notice applied, so repeated revisions do not overwrite local notices.
+    pub live_notice: Option<String>,
+    /// Last viewport size sent to the live page.
+    pub live_viewport: (f32, f32),
+    /// Current page load progress (0.0..=1.0).
+    pub load_progress: f32,
+    /// Recent download notices from the page.
+    pub downloads: Vec<DownloadNotice>,
+    /// Cursor shape under the last pointer move (CSS cursor mapped).
+    pub cursor: PageCursor,
+    /// IME composition text shown while composing in the page.
+    pub preedit: String,
+    /// Whether the page viewport owns keyboard input.
+    pub page_focused: bool,
+    /// Primary mouse button currently held on the page.
+    pub mouse_down: bool,
+    /// Frames replaced before the UI consumed them.
+    pub dropped_frames: u64,
+    /// Last live frame sequence the view was told about.
+    pub visible_frame_seq: u64,
 }
 
 impl Default for BrowserUi {
@@ -79,6 +104,18 @@ impl Default for BrowserUi {
             screenshot_png: None,
             screenshot_path: None,
             notice: None,
+            live: None,
+            live_revision: 0,
+            live_notice: None,
+            live_viewport: (0.0, 0.0),
+            load_progress: 0.0,
+            downloads: Vec::new(),
+            cursor: PageCursor::Default,
+            preedit: String::new(),
+            page_focused: false,
+            mouse_down: false,
+            dropped_frames: 0,
+            visible_frame_seq: 0,
         }
     }
 }
@@ -121,6 +158,63 @@ impl BrowserUi {
     /// The `reload` button turns into `stop` while a load is in flight.
     pub fn primary_load_label(&self) -> &'static str {
         if self.page.loading { "Stop" } else { "Reload" }
+    }
+
+    /// Letter shown in a page's favicon tile: first alphanumeric of the
+    /// title, else of the host, else `W`.
+    pub fn favicon_letter_for(&self, title: &str, url: &str) -> String {
+        if let Some(letter) = title
+            .trim()
+            .chars()
+            .find(|ch| ch.is_alphanumeric())
+            .and_then(|ch| ch.to_uppercase().next())
+        {
+            return letter.to_string();
+        }
+        let host = url
+            .split_once("://")
+            .map(|(_, rest)| rest)
+            .unwrap_or(url)
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or_default();
+        let host = host.strip_prefix("www.").unwrap_or(host);
+        host.chars()
+            .find(|ch| ch.is_alphanumeric())
+            .and_then(|ch| ch.to_uppercase().next())
+            .unwrap_or('W')
+            .to_string()
+    }
+
+    /// Letter shown in the panel header's favicon tile.
+    pub fn favicon_letter(&self) -> String {
+        let (title, url) = if !self.page.title.trim().is_empty() {
+            (self.page.title.as_str(), self.page.url.as_str())
+        } else if let Some(active) = self
+            .active_tab
+            .as_deref()
+            .and_then(|id| self.tabs.iter().find(|target| target.id == id))
+        {
+            (active.title.as_str(), active.url.as_str())
+        } else {
+            ("", self.page.url.as_str())
+        };
+        self.favicon_letter_for(title, url)
+    }
+
+    /// Latest live page frame (marking the pending slot consumed).
+    pub fn live_frame(&self) -> Option<(u64, Arc<[u8]>)> {
+        self.live.as_ref()?.shared().live_frame()
+    }
+
+    /// Most recent download notice, if any.
+    pub fn download_notice(&self) -> Option<&DownloadNotice> {
+        self.downloads.last()
+    }
+
+    /// Load progress as whole percent for the status text.
+    pub fn load_percent(&self) -> u32 {
+        (self.load_progress.clamp(0.0, 1.0) * 100.0).round() as u32
     }
 }
 

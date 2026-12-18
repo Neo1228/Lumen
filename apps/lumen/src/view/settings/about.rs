@@ -1,20 +1,20 @@
 //! About pane: version, build facts, update channel and the off-thread update check.
 
-use crate::state::{Lang, NO_CHANNEL, UpdateStatus};
+use crate::state::{Language, NO_CHANNEL, UpdateStatus};
 use crate::view::prelude::*;
 use crate::view::settings::fields::action_button;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_info_row,
 };
 
-fn pick(lang: Lang, en: &'static str, ko: &'static str) -> &'static str {
+fn pick(lang: Language, en: &'static str, ko: &'static str) -> &'static str {
     match lang {
-        Lang::En => en,
-        Lang::Ko => ko,
+        Language::En => en,
+        Language::Ko => ko,
     }
 }
 
-fn status_text(lang: Lang, status: &UpdateStatus, has_url: bool) -> String {
+fn status_text(lang: Language, status: &UpdateStatus, has_url: bool) -> String {
     match status {
         UpdateStatus::Idle => {
             if has_url {
@@ -35,19 +35,19 @@ fn status_text(lang: Lang, status: &UpdateStatus, has_url: bool) -> String {
             pick(lang, "Checking for updates…", "업데이트 확인 중…").to_owned()
         }
         UpdateStatus::UpToDate { latest, .. } => match lang {
-            Lang::En => format!("Lumen is up to date · newest release {latest}"),
-            Lang::Ko => format!("최신 버전입니다 · 최신 릴리스 {latest}"),
+            Language::En => format!("Lumen is up to date · newest release {latest}"),
+            Language::Ko => format!("최신 버전입니다 · 최신 릴리스 {latest}"),
         },
         UpdateStatus::Available { latest, url, .. } => {
             if url.is_empty() {
                 match lang {
-                    Lang::En => format!("Update available: Lumen {latest}"),
-                    Lang::Ko => format!("업데이트 있음: Lumen {latest}"),
+                    Language::En => format!("Update available: Lumen {latest}"),
+                    Language::Ko => format!("업데이트 있음: Lumen {latest}"),
                 }
             } else {
                 match lang {
-                    Lang::En => format!("Update available: Lumen {latest} · {url}"),
-                    Lang::Ko => format!("업데이트 있음: Lumen {latest} · {url}"),
+                    Language::En => format!("Update available: Lumen {latest} · {url}"),
+                    Language::Ko => format!("업데이트 있음: Lumen {latest} · {url}"),
                 }
             }
         }
@@ -61,7 +61,7 @@ pub(in crate::view) fn about_rows(state: &State, cols: SettingsCols, kp: &str) -
     } else {
         "release"
     };
-    let lang = state.settings_ui().prefs().lang;
+    let lang = state.lang();
     let url = state.releases_url();
     let has_url = !url.is_empty();
     let channel = if has_url {

@@ -16,6 +16,8 @@ pub enum NavOverlay {
     /// The dialog that adds and removes saved commands.
     QuickManage,
     Ports,
+    /// The workspace board listing every workspace with its state and quick actions.
+    Board,
 }
 
 /// Longest text any dialog field takes, in graphemes.

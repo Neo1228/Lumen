@@ -100,7 +100,7 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
             print!("{}", spec::completions(shell)?);
             Ok(0)
         }
-        "worktree" => worktree::run_worktree(&args[1..]),
+        "worktree" => worktree::run_worktree(&args[1..], data_dir),
         "file" => file::run_file(&args[1..], data_dir),
         "session" => session::run_session(&args[1..], data_dir),
         "--help" | "-h" | "help" => {

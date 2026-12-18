@@ -172,6 +172,7 @@ pub(crate) fn send_ollama(
         emit(ChatEvent::Usage {
             input_tokens,
             output_tokens,
+            cached_input_tokens: 0,
             cost_usd: 0.0,
         });
     }

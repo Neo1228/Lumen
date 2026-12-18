@@ -142,3 +142,19 @@ fn parse_args_accepts_edge_valid_values() {
     let o = parse_args_from((320.0, 200.0), &argv(&["--help"])).unwrap();
     assert!(o.help);
 }
+
+#[test]
+fn positional_launch_targets_are_accepted() {
+    let o = parse_args_from(
+        (320.0, 200.0),
+        &argv(&[
+            "/tmp/workspace",
+            "lumen://open?path=%2Ftmp%2Fa.rs&line=4",
+            "--window",
+        ]),
+    )
+    .expect("positional paths and URLs are desktop targets");
+    assert_eq!(o.size, (320.0, 200.0));
+    assert!(!o.headless());
+    assert!(parse_args_from((320.0, 200.0), &argv(&["--bogus"])).is_err());
+}

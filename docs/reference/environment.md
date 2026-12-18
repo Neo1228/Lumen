@@ -22,14 +22,18 @@ Runtime configuration read by Lumen processes and variables Lumen sets for child
 | `OPENGATEWAY_API_KEYS` | Comma, semicolon, or newline separated OpenGateway key rotation pool |
 | `LUMEN_OPENGATEWAY_BASE_URL` | Primary OpenGateway base URL |
 | `LUMEN_OPENGATEWAY_FALLBACK_URLS` | Comma, semicolon, or newline separated fallback base URLs |
-| `LUMEN_PROVIDER_CONFIG` | Path to provider JSON (`opengateway.base_url`, `api_keys`, `models`) |
+| `LUMEN_PROVIDER_CONFIG` | Path to provider JSON (`opengateway`, `anthropic` and `gemini` sections: `base_url`, `api_key`, `api_keys`, `models`) |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_API_KEYS` | Anthropic Messages API key or comma/semicolon/newline-separated pool |
+| `LUMEN_ANTHROPIC_BASE_URL` | Anthropic Messages API base URL override |
+| `GEMINI_API_KEY`, `GEMINI_API_KEYS` | Gemini generateContent API key or comma/semicolon/newline-separated pool |
+| `LUMEN_GEMINI_BASE_URL` | Gemini generateContent API base URL override |
 | `LUMEN_MODELS_FILE` | Explicit `models.yml` path |
 | `LUMEN_PROVIDER_RETRY_BASE_MS` | Retry backoff base in milliseconds (default 150) |
 | `LUMEN_NATIVE_MAX_TURNS` | Lumen Native model round trips per user message (1–200, default 6) |
-| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` | Checked by onboarding readiness detection when OpenGateway variables are absent |
+| `OPENAI_API_KEY` | Checked by onboarding readiness detection when OpenGateway variables are absent |
 | `XDG_CONFIG_HOME` | Base for `$XDG_CONFIG_HOME/lumen/models.yml` |
 
-`~/.omp/agent/.env` is read as a legacy key source for `OPENGATEWAY_API_KEY` and `OPENGATEWAY_API_KEYS`. `~/.omp/agent/models.yml` is the last model-list fallback.
+`~/.omp/agent/.env` is read as a legacy key source for the OpenGateway, Anthropic and Gemini key variables. `~/.omp/agent/models.yml` is the last model-list fallback.
 
 ## Network and integration security
 
@@ -83,7 +87,7 @@ These are used by opt-in test suites, headless QA, and diagnostics rather than n
 
 | Variable | Purpose |
 | --- | --- |
-| `LUMEN_CHROME_E2E` | Enable the ignored real-browser CDP test when set to `1` |
+| `LUMEN_CHROME_E2E` | Enable the ignored real-browser CDP tests (including the live stream/input test) when set to `1` |
 | `LUMEN_BENCH_STORE` | Headless persistence benchmark switch |
 | `LUMEN_RECORD_GOLDEN`, `LUMEN_GOLDEN_DUMP`, `LUMEN_GOLDEN_LIST` | Golden output harness controls |
 | `LUMEN_VIM_FAIL_DUMP` | Vim test failure dump path |

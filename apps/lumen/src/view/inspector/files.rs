@@ -212,7 +212,7 @@ pub(in crate::view) fn inspector_files_body(state: &State, width: f32, height: f
     let inline_extra = if new_inline.is_some() { 26.0 } else { 0.0 };
     let filter_h = if filter_open { 32.0 } else { 0.0 };
     let view_h = (height - 16.0 - filter_h - inline_extra).max(40.0);
-    let row_h = 26.0_f32;
+    let row_h = state.files_row_h();
     let visible = ((view_h / row_h).floor() as usize).max(1);
     let rows = state.file_rows();
     let start = state
@@ -344,7 +344,7 @@ fn inspector_file_row_with(
         let mut row_el = row()
             .button(dir_key, entry.path.clone())
             .checked(expanded)
-            .size(Size::Grow(1.0), Size::Fixed(26.0))
+            .size(Size::Grow(1.0), Size::Fixed(state.files_row_h()))
             .radius(RADIUS_SM)
             .padding(edges(indent, 2.0, 8.0, 2.0))
             .gap(4.0)
@@ -423,7 +423,7 @@ fn inspector_file_row_with(
     let mut row_el = row()
         .button(hover_key, entry.path.clone())
         .checked(active)
-        .size(Size::Grow(1.0), Size::Fixed(26.0))
+        .size(Size::Grow(1.0), Size::Fixed(state.files_row_h()))
         .radius(RADIUS_SM)
         .padding(edges(indent + 16.0, 4.0, 8.0, 4.0))
         .gap(4.0)

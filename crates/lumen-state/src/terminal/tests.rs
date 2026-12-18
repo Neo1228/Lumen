@@ -32,6 +32,20 @@ impl Drop for Dir {
     }
 }
 
+/// Poll the terminal until `cond` holds or the deadline passes.
+#[cfg(unix)]
+fn pump(state: &mut State, what: &str, mut cond: impl FnMut(&State) -> bool) {
+    let end = Instant::now() + Duration::from_secs(30);
+    loop {
+        state.poll_terminal_session();
+        if cond(state) {
+            return;
+        }
+        assert!(Instant::now() < end, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 pub(super) fn fresh_dir() -> Dir {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let dir = std::env::temp_dir().join(format!(
@@ -784,4 +798,102 @@ fn an_ime_composition_shows_at_the_cursor_and_commits_as_text() {
             .is_some_and(|view| view.preedit.is_empty())
     );
     h.wait_text("한");
+}
+
+#[test]
+#[cfg(unix)]
+fn split_pane_terminal_gets_its_own_shell_and_tab_list() {
+    use lumen_core::dock::{PRIMARY_GROUP, SplitAxis};
+    let dir = fresh_dir();
+    let mut state = State::new_with_data_dir(dir.0.clone());
+    state.set_terminal_shell("/bin/sh");
+    state.handle_resize(1400.0, 900.0);
+    state.open_terminal();
+    pump(&mut state, "the primary shell prompt", |state| {
+        state
+            .terminal_screen()
+            .is_some_and(|(lines, ..)| lines.iter().any(|line| !line.trim().is_empty()))
+    });
+    state.terminal_send(b"echo MAIN_ONLY\n");
+    pump(&mut state, "the primary shell output", |state| {
+        state
+            .terminal_screen()
+            .is_some_and(|(lines, ..)| lines.join("\n").contains("MAIN_ONLY"))
+    });
+    let group = PRIMARY_GROUP;
+    assert_eq!(state.term.group, group);
+    // Splitting the terminal moves the tab into its own pane with a fresh shell.
+    state.split_tab(TabKind::Terminal, SplitAxis::Horizontal);
+    pump(&mut state, "the split pane terminal", |state| {
+        state.term.group != PRIMARY_GROUP
+            && state
+                .terminal_screen()
+                .is_some_and(|(lines, ..)| lines.iter().any(|line| !line.trim().is_empty()))
+    });
+    assert_ne!(state.term.group, PRIMARY_GROUP);
+    // The split pane no longer mirrors the primary terminal's screen or tab list.
+    pump(&mut state, "the split prompt", |state| {
+        state
+            .terminal_screen()
+            .is_some_and(|(lines, ..)| lines.iter().any(|line| !line.trim().is_empty()))
+    });
+    state.terminal_send(b"echo SPLIT_ONLY\n");
+    pump(&mut state, "the split shell output", |state| {
+        state
+            .terminal_screen()
+            .is_some_and(|(lines, ..)| lines.join("\n").contains("SPLIT_ONLY"))
+    });
+    let lines = state
+        .terminal_screen()
+        .map(|s| s.0.join("\n"))
+        .unwrap_or_default();
+    assert!(lines.contains("SPLIT_ONLY"), "{lines}");
+    assert!(
+        !lines.contains("MAIN_ONLY"),
+        "the split starts its own shell: {lines}"
+    );
+    assert_eq!(
+        state.terminal_tab_count(),
+        1,
+        "the split pane has its own tab list"
+    );
+    assert!(
+        state
+            .terminal_tab_info()
+            .first()
+            .is_some_and(|tab| tab.active)
+    );
+    // Closing the terminal stops the split shell as well.
+    state.close_group_tab(state.term.group, &TabKind::Terminal);
+    assert!(state.term.session.is_none() || state.term.group == group);
+}
+
+#[test]
+fn terminal_palette_and_scrollback_preferences_round_trip() {
+    use lumen_terminal::terminal::TerminalPalette;
+    let dir = fresh_dir();
+    let mut state = State::new_with_data_dir(dir.0.clone());
+    state.set_terminal_palette(TerminalPalette::Ember);
+    state.set_terminal_scrollback(2_000);
+    assert_eq!(state.terminal_palette(), TerminalPalette::Ember);
+    assert_eq!(
+        state.terminal_colors().background,
+        TerminalPalette::Ember.colors().background
+    );
+    assert_eq!(state.settings_ui.prefs().terminal_scrollback(), 2_000);
+    let config = state.settings_ui.prefs().terminal_config();
+    assert_eq!(config.scrollback, Some(2_000));
+    assert_eq!(config.palette, TerminalPalette::Ember);
+    // The font preference feeds the grid metric estimates.
+    state.set_terminal_font_size(18.0);
+    let (cell_w, row_h) = state.terminal_metrics();
+    assert!(row_h > 20.0 && cell_w > 10.0, "{cell_w} {row_h}");
+    let stored = lumen_state_prefs_file(&dir.0);
+    assert!(stored.contains("ember"), "{stored}");
+    drop(state);
+    let _ = std::fs::remove_dir_all(&dir.0);
+}
+
+fn lumen_state_prefs_file(dir: &std::path::Path) -> String {
+    std::fs::read_to_string(dir.join(lumen_core::paths::PREFERENCES_FILE)).unwrap_or_default()
 }

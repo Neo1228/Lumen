@@ -61,7 +61,12 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         }
         state.handle_key(lumen_input::KeyInput::Enter);
     }),
+    ("editor-tabs", |state| state.scene_editor_tabs()),
+    ("editor-split", |state| state.scene_editor_split()),
+    ("editor-symbols", |state| state.scene_editor_symbols()),
+    ("editor-table", |state| state.scene_editor_table()),
     ("agents", |state| state.scene_multi_agent()),
+    ("browser-live", |state| state.scene_browser_live()),
     ("quick", |state| {
         state.open_quick_picker_query("provider");
         state.settle_background_jobs(Duration::from_secs(5));
@@ -77,6 +82,12 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("inbox", |state| state.open_inbox()),
     ("inbox-populated", |state| state.scene_inbox_items()),
+    ("stats", |state| state.scene_stats()),
+    ("history", |state| state.scene_history()),
+    ("artifacts", |state| state.scene_artifacts()),
+    ("skills", |state| state.scene_skills()),
+    ("settings-accounts", |state| state.scene_settings_accounts()),
+    ("toasts", |state| state.scene_toasts()),
     ("light", |state| state.set_theme(false)),
     ("settings-search", |state| {
         state.show_settings();
@@ -124,9 +135,11 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_nested_split();
     }),
     ("approval", |state| state.scene_approval()),
+    ("approval-diff", |state| state.scene_approval_diff()),
     ("approval-full", |state| state.scene_approval_full()),
     ("worker", |state| state.scene_worker_sheet()),
     ("context", |state| state.scene_context_menu()),
+    ("context-panel", |state| state.scene_context_panel()),
     ("scm", |state| state.scene_scm_panel()),
     ("scm-light", |state| {
         state.set_theme(false);
@@ -179,6 +192,7 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_workspaces();
     }),
     ("new-workspace", |state| state.scene_new_workspace()),
+    ("workspace-board", |state| state.scene_workspace_board()),
     ("cleanup", |state| state.scene_cleanup()),
     ("cleanup-confirm", |state| state.scene_cleanup_confirm()),
     ("quick-commands", |state| state.scene_quick_manage()),
@@ -212,6 +226,10 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     ("light-inbox", |state| {
         state.set_theme(false);
         state.scene_inbox_items();
+    }),
+    ("light-toasts", |state| {
+        state.set_theme(false);
+        state.scene_toasts();
     }),
     ("light-quick", |state| {
         state.set_theme(false);
@@ -293,6 +311,10 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_theme(false);
         state.scene_new_workspace();
     }),
+    ("light-workspace-board", |state| {
+        state.set_theme(false);
+        state.scene_workspace_board();
+    }),
     ("light-cleanup", |state| {
         state.set_theme(false);
         state.scene_cleanup();
@@ -325,6 +347,15 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_theme(false);
         state.show_settings_pane(crate::SettingsPane::About);
     }),
+    ("app-menu", |state| {
+        state.toggle_app_menu_title(crate::AppMenuId::File);
+    }),
+    ("app-menu-recent", |state| {
+        state.scene_app_menu_recent();
+    }),
+    ("about-dialog", |state| {
+        state.open_about_dialog();
+    }),
 ];
 
 impl State {
@@ -352,6 +383,86 @@ impl State {
 impl State {
     /// A 20,000-line file scrolled to line 15,000 (rows wrap, so by wrapped rows): the viewer builds
     /// the visible rows only and the scrollbar thumb sits about three quarters down. The text is synthetic, so the scene needs no file.
+    /// Open a workspace file for a scene and wait (bounded) until it lands in a tab.
+    fn scene_open_file(&mut self, path: &str) {
+        self.open_file(path);
+        for _ in 0..200 {
+            self.tick();
+            if self
+                .viewer
+                .as_ref()
+                .is_some_and(|viewer| viewer.path == path)
+            {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Two open buffers with a dirty dot on the edited one, README in front.
+    fn scene_editor_tabs(&mut self) {
+        self.scene_open_file("crates/framework/src/lib.rs");
+        self.scene_open_file("docs/guide/files.md");
+        self.switch_editor_tab(0);
+        self.enter_edit_mode();
+        self.handle_key(lumen_input::KeyInput::Text("// ".into()));
+        self.switch_editor_tab(1);
+    }
+
+    /// Two panes side by side with different buffers.
+    fn scene_editor_split(&mut self) {
+        self.scene_open_file("crates/framework/src/lib.rs");
+        self.scene_open_file("docs/guide/files.md");
+        self.switch_editor_tab(0);
+        self.toggle_split_editor();
+        self.split_show_path("docs/guide/files.md");
+        self.focus_split_pane();
+        for _ in 0..4 {
+            self.split_key_scroll(&lumen_input::KeyInput::Down);
+        }
+    }
+
+    /// The Go to Symbol overlay over a real source file.
+    fn scene_editor_symbols(&mut self) {
+        self.scene_open_file("crates/framework/src/lib.rs");
+        self.open_go_to_symbol();
+        self.handle_key(lumen_input::KeyInput::Text("ap".into()));
+    }
+
+    /// JSON shown as a table with its columns and rows.
+    fn scene_editor_table(&mut self) {
+        use crate::types::{FocusArea, ViewerState};
+        let lines = vec![
+            "[".to_owned(),
+            "  {\"name\": \"lumen-core\", \"kind\": \"lib\", \"lines\": 1820},".to_owned(),
+            "  {\"name\": \"lumen-editor\", \"kind\": \"lib\", \"lines\": 2410},".to_owned(),
+            "  {\"name\": \"lumen-state\", \"kind\": \"lib\", \"lines\": 3150},".to_owned(),
+            "  {\"name\": \"lumen\", \"kind\": \"bin\", \"lines\": 980}".to_owned(),
+            "]".to_owned(),
+        ];
+        self.viewer = Some(ViewerState {
+            rev: 1,
+            path: "crates.json".into(),
+            is_binary: false,
+            size: 240,
+            lines,
+            image_png: None,
+            encoding: None,
+            eol: None,
+            truncated: false,
+            search: String::new(),
+            search_matches: Vec::new(),
+            search_index: 0,
+            selected_line: None,
+        });
+        self.inspector_open = true;
+        self.viewer_preview = false;
+        self.set_focus(FocusArea::Viewer);
+        if !self.viewer_table_active() {
+            self.toggle_table_view();
+        }
+    }
+
     fn scene_viewer_large(&mut self) {
         use crate::types::{FocusArea, ViewerState};
         let lines = (1..=20_000)
@@ -428,7 +539,78 @@ impl State {
             inner.pending.push(PendingApproval {
                 id,
                 tool: "run_command".into(),
+                preview: None,
                 detail: "cargo test --offline --workspace -- --nocapture".into(),
+                owner: MAIN_TURN_OWNER,
+            });
+        }
+        self.simulate_turn(None);
+        self.status = StatusMessage::info("Waiting for approval");
+    }
+
+    pub(crate) fn scene_approval_diff(&mut self) {
+        self.scene_multi_agent();
+        use lumen_provider::{
+            ApprovalPreview, ChangeKind, ChangeKindLine, PreviewFile, PreviewHunk, PreviewLine,
+        };
+        let preview = ApprovalPreview {
+            files: vec![PreviewFile {
+                path: "crates/provider/src/native/fs_tools.rs".into(),
+                kind: ChangeKind::Modified,
+                base_hash: Some("0f1e2d3c4b5a69788796a5b4c3d2e1f0".into()),
+                added: 2,
+                removed: 1,
+                hunks: vec![PreviewHunk {
+                    id: "f0.h0".into(),
+                    header: "@@ -412,7 +412,8 @@ fn write_file(".into(),
+                    old_start: 412,
+                    old_count: 5,
+                    new_start: 412,
+                    new_count: 6,
+                    lines: vec![
+                        PreviewLine {
+                            kind: ChangeKindLine::Context,
+                            old: Some(412),
+                            new: Some(412),
+                            text: "let target = resolve_tool_path(root, path, allow_outside)?;"
+                                .into(),
+                        },
+                        PreviewLine {
+                            kind: ChangeKindLine::Removed,
+                            old: Some(413),
+                            new: None,
+                            text: "let bytes = content.as_bytes();".into(),
+                        },
+                        PreviewLine {
+                            kind: ChangeKindLine::Added,
+                            old: None,
+                            new: Some(413),
+                            text: "let bytes = content.as_bytes();".into(),
+                        },
+                        PreviewLine {
+                            kind: ChangeKindLine::Added,
+                            old: None,
+                            new: Some(414),
+                            text: "let hash = content_hash(bytes);".into(),
+                        },
+                        PreviewLine {
+                            kind: ChangeKindLine::Context,
+                            old: Some(414),
+                            new: Some(415),
+                            text: "match write_atomic(&target, bytes) {".into(),
+                        },
+                    ],
+                }],
+            }],
+            truncated: false,
+        };
+        if let Ok(mut inner) = self.approval.gate.inner.lock() {
+            let id = self.approval.gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+            inner.pending.push(PendingApproval {
+                id,
+                tool: "apply_patch".into(),
+                preview: Some(preview),
+                detail: "apply_patch 1 file section(s)".into(),
                 owner: MAIN_TURN_OWNER,
             });
         }
@@ -460,6 +642,7 @@ impl State {
             inner.pending.push(PendingApproval {
                 id,
                 tool: "plan_review".into(),
+                preview: None,
                 detail: "Edit 3 files in apps/lumen/src and run cargo test".into(),
                 owner: MAIN_TURN_OWNER,
             });
@@ -475,6 +658,39 @@ impl State {
 
     pub(crate) fn scene_context_menu(&mut self) {
         self.handle_context(700.0, 180.0, Some("session.0".into()));
+    }
+
+    /// The Context panel open over a seeded session with tool activity and usage.
+    pub(crate) fn scene_context_panel(&mut self) {
+        if let Some(session) = self.active_session_mut()
+            && !session
+                .messages
+                .iter()
+                .any(|msg| crate::model::is_compact_summary(&msg.text))
+        {
+            let mut pinned = crate::model::Msg::system(format!(
+                "{}\n- User: make the stream reconnect after silence\n- Assistant: updated stream.ts and backoff.ts",
+                crate::model::COMPACT_MARKER
+            ));
+            pinned.tokens = 320;
+            pinned.cached_tokens = 256;
+            pinned.cost_usd = 0.0012;
+            session.messages.insert(0, pinned);
+            session.updated = lumen_core::timeutil::now_secs();
+        }
+        self.open_context_panel();
+    }
+
+    pub(crate) fn scene_app_menu_recent(&mut self) {
+        if self.recent_workspaces.is_empty() {
+            self.recent_workspaces
+                .push(self.cwd.to_string_lossy().into_owned());
+        }
+        if self.recent_files.is_empty() {
+            self.recent_files.push("crates/framework/src/lib.rs".into());
+        }
+        self.toggle_app_menu_title(crate::AppMenuId::File);
+        self.app_menu_open_submenu(3);
     }
 
     pub(crate) fn scene_multi_agent(&mut self) {

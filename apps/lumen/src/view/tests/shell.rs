@@ -162,7 +162,8 @@ fn shell_status_bar_spans_global_bottom_band() {
         .lines()
         .find(|line| line.contains("key=inspector.close"))
         .expect("inspector close button");
-    assert!(inspector_line.contains(",6 "), "{inspector_line}");
+    // The 26px in-window menu bar shifts the 36px header down: close button y = 6 + 26.
+    assert!(inspector_line.contains(",32 "), "{inspector_line}");
 }
 
 #[test]

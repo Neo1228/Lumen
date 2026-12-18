@@ -2,8 +2,10 @@
 //! the base ref picker and the discard confirmation.
 
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
 use crate::state::{ScmAction, ScmArea, ScmConfirm, ScmField};
 use crate::theme_tokens::mix_alpha;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, text_width, wrap_to_width};
 use crate::view::theme::{
@@ -43,7 +45,7 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
     let mut menu = card(w, h)
         .key("scm.menu")
         .role("menu")
-        .label("More commit and remote actions");
+        .label(tr("scm.more_actions"));
     for (index, item) in items.iter().enumerate() {
         if index == 3 {
             menu = menu.child(
@@ -121,15 +123,17 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
     let default_row = picked;
     let h = 4.0 + 28.0 + 4.0 + (shown + usize::from(default_row)).max(1) as f32 * 26.0 + 4.0 + 2.0;
     state.report_scm_field_rect(ScmField::Filter, 16.0, y + 4.0, (w - 10.0).max(40.0), 28.0);
-    let mut menu = card(w, h)
-        .gap(0.0)
-        .child(scm_filter_field(state, w - 10.0, "Compare against…"));
+    let mut menu = card(w, h).gap(0.0).child(scm_filter_field(
+        state,
+        w - 10.0,
+        &tr("scm.compare_against"),
+    ));
     menu = menu.child(row().size(Size::Fixed(1.0), Size::Fixed(4.0)));
     if default_row {
         let hovered = is_hovered(state, "scm.base.default");
         menu = menu.child(
             row()
-                .button("scm.base.default", "Use the default branch")
+                .button("scm.base.default", tr("scm.use_default_branch"))
                 .size(Size::Fixed(w - 10.0), Size::Fixed(26.0))
                 .fill(if hovered {
                     t().accent
@@ -141,19 +145,19 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.scm_pick_base(None))
                 .child(
-                    El::text("Use the default branch", FS_SMALL, muted())
+                    El::text(tr("scm.use_default_branch"), FS_SMALL, muted())
                         .size(Size::Auto, Size::Fixed(16.0)),
                 ),
         );
     }
     if refs.is_empty() {
         let message = if state.scm().refs_loading() {
-            "Reading branches…"
+            tr("scm.reading_branches")
         } else {
-            "No matching branch"
+            tr("scm.no_matching_branch")
         };
         menu = menu.child(
-            El::text(message, FS_TINY, muted())
+            El::text(&message, FS_TINY, muted())
                 .size(Size::Fixed(w - 10.0), Size::Fixed(26.0))
                 .padding(edges(22.0, 5.0, 0.0, 0.0)),
         );
@@ -207,11 +211,7 @@ pub(super) fn confirm_card(state: &State, width: f32, y: f32) -> El {
     let (title, body, verb) = match confirm {
         ScmConfirm::Discard { area, paths } => {
             let n = paths.len();
-            let files = if n == 1 {
-                "1 file".to_owned()
-            } else {
-                format!("{n} files")
-            };
+            let files = tr_args("scm.file_count", &[("n", Arg::Usize(n))]);
             let mut names: Vec<&str> = paths
                 .iter()
                 .take(3)
@@ -222,29 +222,34 @@ pub(super) fn confirm_card(state: &State, width: f32, y: f32) -> El {
             }
             if *area == ScmArea::Untracked {
                 (
-                    "Delete untracked files?".to_owned(),
-                    format!(
-                        "{files} will be deleted permanently: {}. This cannot be undone.",
-                        names.join(", ")
+                    tr("scm.delete_untracked_confirm"),
+                    tr_args(
+                        "scm.delete_untracked_body",
+                        &[
+                            ("files", Arg::Str(&files)),
+                            ("names", Arg::Str(&names.join(", "))),
+                        ],
                     ),
-                    "Delete",
+                    tr("scm.delete"),
                 )
             } else {
                 (
-                    "Discard changes?".to_owned(),
-                    format!(
-                        "Changes to {files} will be lost: {}. This cannot be undone.",
-                        names.join(", ")
+                    tr("scm.discard_confirm"),
+                    tr_args(
+                        "scm.discard_body",
+                        &[
+                            ("files", Arg::Str(&files)),
+                            ("names", Arg::Str(&names.join(", "))),
+                        ],
                     ),
-                    "Discard",
+                    tr("scm.discard"),
                 )
             }
         }
         ScmConfirm::DiscardHunk { .. } => (
-            "Discard this hunk?".to_owned(),
-            "The hunk is removed from the file in your working tree. This cannot be undone."
-                .to_owned(),
-            "Discard",
+            tr("scm.discard_hunk_confirm"),
+            tr("scm.discard_hunk_body"),
+            tr("scm.discard"),
         ),
     };
     let w = (width - 24.0).max(160.0);
@@ -264,7 +269,7 @@ pub(super) fn confirm_card(state: &State, width: f32, y: f32) -> El {
         .padding(edges(12.0, 12.0, 12.0, 12.0))
         .gap(0.0)
         .child(
-            El::text(title, FS_SMALL + 1.0, fg_text())
+            El::text(&title, FS_SMALL + 1.0, fg_text())
                 .semibold()
                 .size(Size::Grow(1.0), Size::Fixed(18.0)),
         )
@@ -283,7 +288,7 @@ pub(super) fn confirm_card(state: &State, width: f32, y: f32) -> El {
                 .align(Align::Center)
                 .child(
                     row()
-                        .button("scm.confirm.cancel", "Cancel")
+                        .button("scm.confirm.cancel", tr("scm.cancel"))
                         .size(Size::Fixed(64.0), Size::Fixed(28.0))
                         .border(over(t().input, t().popover), 1.0)
                         .fill(if cancel_hover {
@@ -295,16 +300,16 @@ pub(super) fn confirm_card(state: &State, width: f32, y: f32) -> El {
                         .center()
                         .on_press(|s: &mut State| s.scm_cancel_confirm())
                         .child(
-                            El::text("Cancel", FS_TINY, fg_text())
+                            El::text(tr("scm.cancel"), FS_TINY, fg_text())
                                 .medium()
                                 .fit_content(),
                         ),
                 )
                 .child(
                     row()
-                        .button("scm.confirm.go", verb)
+                        .button("scm.confirm.go", &verb)
                         .size(
-                            Size::Fixed(text_width(verb, FS_TINY, true) + 28.0),
+                            Size::Fixed(text_width(&verb, FS_TINY, true) + 28.0),
                             Size::Fixed(28.0),
                         )
                         .fill(if go_hover {
@@ -316,7 +321,7 @@ pub(super) fn confirm_card(state: &State, width: f32, y: f32) -> El {
                         .center()
                         .on_press(|s: &mut State| s.scm_confirm())
                         .child(
-                            El::text(verb, FS_TINY, Color::rgb(255, 255, 255))
+                            El::text(&verb, FS_TINY, Color::rgb(255, 255, 255))
                                 .medium()
                                 .fit_content(),
                         ),

@@ -1,0 +1,878 @@
+//! Notification policy, in-app toast stack, quiet hours, inbox filters and desktop status.
+//!
+//! The inbox keeps the durable record; toasts are the transient in-app card stack. Native desktop
+//! banners go through [`os`] only when Lumen is in the background and the user's event, workspace,
+//! do-not-disturb and quiet-hours settings allow it. All host processes run on worker threads.
+
+mod os;
+
+use std::collections::HashSet;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+use lumen_core::timeutil::now_secs;
+use lumen_provider::ApprovalDecision;
+
+use crate::State;
+use crate::approvals::{MAIN_TURN_OWNER, PendingApproval};
+use crate::settings::NotifySound;
+use crate::status::StatusMessage;
+use crate::types::InboxEntry;
+use crate::util::shorten;
+
+/// Toasts kept at once; the oldest auto-dismissing card goes first.
+const TOAST_MAX: usize = 6;
+/// Cards an info toast (turn, agent, job, test) stays before it fades.
+const TOAST_TTL: Duration = Duration::from_secs(8);
+/// The test card fades a little sooner; it is only a confirmation.
+const TEST_TOAST_TTL: Duration = Duration::from_secs(5);
+
+/// Minutes since midnight for the default quiet-hours window (22:00 to 07:00).
+pub const QUIET_HOURS_DEFAULT_START: u16 = 22 * 60;
+pub const QUIET_HOURS_DEFAULT_END: u16 = 7 * 60;
+
+/// Inbox filter chips. `All` is the default and keeps row indices unchanged.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum InboxFilter {
+    #[default]
+    All,
+    Unread,
+    Turn,
+    Agent,
+    Approval,
+    Job,
+    Error,
+}
+
+impl InboxFilter {
+    pub const ALL: [Self; 7] = [
+        Self::All,
+        Self::Unread,
+        Self::Turn,
+        Self::Agent,
+        Self::Approval,
+        Self::Job,
+        Self::Error,
+    ];
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Unread => "unread",
+            Self::Turn => "turn",
+            Self::Agent => "agent",
+            Self::Approval => "approval",
+            Self::Job => "job",
+            Self::Error => "error",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Unread => "Unread",
+            Self::Turn => "Turns",
+            Self::Agent => "Agents",
+            Self::Approval => "Approvals",
+            Self::Job => "Jobs",
+            Self::Error => "Errors",
+        }
+    }
+
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim();
+        Self::ALL.into_iter().find(|filter| {
+            filter.key().eq_ignore_ascii_case(text) || filter.label().eq_ignore_ascii_case(text)
+        })
+    }
+
+    pub(crate) fn matches(self, entry: &InboxEntry) -> bool {
+        match self {
+            Self::All => true,
+            Self::Unread => !entry.read,
+            Self::Turn => entry.kind == "turn",
+            Self::Agent => entry.kind == "agent",
+            Self::Approval => entry.kind == "approval",
+            Self::Job => entry.kind == "job",
+            Self::Error => entry.kind == "error",
+        }
+    }
+}
+
+/// Kind of an in-app toast card and the inbox/resource event it mirrors.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ToastKind {
+    Turn,
+    Agent,
+    Approval,
+    Error,
+    Job,
+    Test,
+}
+
+impl ToastKind {
+    pub const fn kind(self) -> &'static str {
+        match self {
+            Self::Turn => "turn",
+            Self::Agent => "agent",
+            Self::Approval => "approval",
+            Self::Error => "error",
+            Self::Job => "job",
+            Self::Test => "test",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Turn => "Turn complete",
+            Self::Agent => "Agent finished",
+            Self::Approval => "Approval needed",
+            Self::Error => "Error",
+            Self::Job => "Background job",
+            Self::Test => "Notification",
+        }
+    }
+
+    pub fn from_kind(kind: &str) -> Self {
+        match kind {
+            "turn" => Self::Turn,
+            "agent" => Self::Agent,
+            "approval" => Self::Approval,
+            "error" => Self::Error,
+            "job" => Self::Job,
+            _ => Self::Test,
+        }
+    }
+
+    /// Approval and error cards wait for the user; the rest fade on their own.
+    pub const fn sticky(self) -> bool {
+        matches!(self, Self::Approval | Self::Error)
+    }
+
+    pub const fn ttl(self) -> Option<Duration> {
+        match self {
+            Self::Approval | Self::Error => None,
+            Self::Turn | Self::Agent | Self::Job => Some(TOAST_TTL),
+            Self::Test => Some(TEST_TOAST_TTL),
+        }
+    }
+
+    /// Repeated completions from the same workspace collapse into one card with a count.
+    const fn groupable(self) -> bool {
+        matches!(self, Self::Turn | Self::Agent | Self::Job)
+    }
+}
+
+/// One card in the toast stack.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Toast {
+    pub id: u64,
+    pub kind: ToastKind,
+    pub title: String,
+    pub body: String,
+    pub session_id: String,
+    /// Approval this card can approve, when it mirrors a pending tool call.
+    pub approval_id: Option<u64>,
+    pub created_at: Instant,
+    pub expires_at: Option<Instant>,
+    /// How many same-kind events from the same session this card represents.
+    pub count: u32,
+}
+
+impl Toast {
+    pub fn has_open_target(&self) -> bool {
+        !self.session_id.is_empty()
+    }
+
+    pub fn is_expired(&self, now: Instant) -> bool {
+        self.expires_at.is_some_and(|at| at <= now)
+    }
+}
+
+/// Why a desktop banner was not sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeliveryBlock {
+    GlobalOff,
+    EventOff,
+    WorkspaceMuted,
+    DoNotDisturb,
+    QuietHours,
+    WindowFocused,
+    Unsupported,
+}
+
+impl DeliveryBlock {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::GlobalOff => "Desktop notifications are off",
+            Self::EventOff => "This event is turned off",
+            Self::WorkspaceMuted => "This workspace is muted",
+            Self::DoNotDisturb => "Do not disturb is on",
+            Self::QuietHours => "Quiet hours are active",
+            Self::WindowFocused => "Lumen is in the foreground",
+            Self::Unsupported => "No native notification backend",
+        }
+    }
+}
+
+/// What a desktop notification attempt would do right now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeliveryDecision {
+    pub desktop: bool,
+    pub sound: bool,
+    pub blocked: Option<DeliveryBlock>,
+}
+
+/// What the Notifications settings card and the status tests read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotificationStatus {
+    pub platform: &'static str,
+    pub backend: &'static str,
+    pub desktop_supported: bool,
+    pub tool_available: bool,
+    pub sound_supported: bool,
+    pub badge_supported: bool,
+    pub badge_note: &'static str,
+    pub badge_count: usize,
+    pub permission_note: &'static str,
+    pub enabled: bool,
+    pub turn_enabled: bool,
+    pub agent_enabled: bool,
+    pub approval_enabled: bool,
+    pub error_enabled: bool,
+    pub job_enabled: bool,
+    pub sound_enabled: bool,
+    pub dnd: bool,
+    pub quiet_hours: bool,
+    pub quiet_hours_active: bool,
+    pub quiet_window: String,
+    pub workspace_muted: bool,
+    pub window_focused: bool,
+    pub desktop_ready: bool,
+    pub blocked_by: Option<DeliveryBlock>,
+    pub last_delivery: Option<String>,
+}
+
+/// One recorded delivery decision, for the status card.
+#[derive(Clone, Debug)]
+pub(crate) struct LastDelivery {
+    kind: &'static str,
+    delivered: bool,
+    blocked: Option<DeliveryBlock>,
+}
+
+/// Per-state notification data that is not persisted in the store or preferences.
+#[derive(Debug)]
+pub(crate) struct NotifyState {
+    toasts: Vec<Toast>,
+    next_toast_id: u64,
+    inbox_filter: InboxFilter,
+    /// Approval ids already announced, so a dismissed card is not raised again.
+    seen_approvals: HashSet<u64>,
+    window_focused: bool,
+    /// Local UTC offset captured at start for the quiet-hours schedule.
+    offset_minutes: i32,
+    /// Tests pin the wall-clock minutes since midnight here.
+    minutes_override: Option<u16>,
+    last_delivery: Option<LastDelivery>,
+}
+
+impl NotifyState {
+    pub(crate) fn new() -> Self {
+        Self {
+            toasts: Vec::new(),
+            next_toast_id: 1,
+            inbox_filter: InboxFilter::All,
+            seen_approvals: HashSet::new(),
+            window_focused: true,
+            offset_minutes: os::local_offset_minutes(),
+            minutes_override: None,
+            last_delivery: None,
+        }
+    }
+}
+
+/// Whether `minutes` since midnight falls inside the quiet window `start..end`.
+/// A window that crosses midnight (22:00 to 07:00) wraps through 00:00; `start == end` is off.
+pub fn minutes_in_quiet_window(start: u16, end: u16, minutes: u16) -> bool {
+    let (start, end, minutes) = (start % 1440, end % 1440, minutes % 1440);
+    if start == end {
+        return false;
+    }
+    if start < end {
+        minutes >= start && minutes < end
+    } else {
+        minutes >= start || minutes < end
+    }
+}
+
+/// Human quiet-hours window, e.g. `22:00 to 07:00`.
+pub fn format_quiet_window(start: u16, end: u16) -> String {
+    format!(
+        "{} to {}",
+        format_minutes_of_day(start),
+        format_minutes_of_day(end)
+    )
+}
+
+/// Format minutes since midnight as `HH:MM`.
+pub fn format_minutes_of_day(minutes: u16) -> String {
+    let minutes = minutes % 1440;
+    format!("{:02}:{:02}", minutes / 60, minutes % 60)
+}
+
+/// Parse `HH:MM` (or bare hours) into minutes since midnight.
+pub fn parse_minutes_of_day(text: &str) -> Option<u16> {
+    let text = text.trim();
+    let (hours, minutes) = match text.split_once(':') {
+        Some((hours, minutes)) => (hours.trim(), minutes.trim()),
+        None => (text, "0"),
+    };
+    let hours: u16 = hours.parse().ok()?;
+    let minutes: u16 = minutes.parse().ok()?;
+    if hours >= 24 || minutes >= 60 {
+        return None;
+    }
+    Some(hours * 60 + minutes)
+}
+
+/// Run a desktop banner off the UI thread. `sound` is honored on macOS; other backends play
+/// their own default or stay silent.
+pub(crate) fn deliver_desktop(title: &str, body: &str, sound: bool) {
+    os::deliver_desktop(title, body, sound);
+}
+
+/// Desktop processes and sounds are skipped under the test harness and test-support feature so
+/// tests stay hermetic and silent; policy decisions and toasts still run normally.
+pub(crate) fn host_delivery_allowed() -> bool {
+    !cfg!(any(test, feature = "test-support"))
+}
+
+impl State {
+    /// Keep the notification layer informed of window focus (from the host's focus event).
+    pub fn set_window_focused(&mut self, focused: bool) {
+        self.notify.window_focused = focused;
+    }
+
+    pub fn window_focused(&self) -> bool {
+        self.notify.window_focused
+    }
+
+    /// Frame used when the host does not report focus yet (tests, headless).
+    pub fn notify_window_focused(&self) -> bool {
+        self.notify.window_focused
+    }
+
+    /// Pin the wall-clock minutes used by quiet hours (view and state tests).
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_notify_clock_minutes(&mut self, minutes: Option<u16>) {
+        self.notify.minutes_override = minutes;
+    }
+
+    /// Minutes since local midnight right now (or the pinned test value).
+    pub fn local_minutes_now(&self) -> u16 {
+        if let Some(minutes) = self.notify.minutes_override {
+            return minutes % 1440;
+        }
+        let utc_minutes = (now_secs() / 60) as i64;
+        (utc_minutes + i64::from(self.notify.offset_minutes)).rem_euclid(1440) as u16
+    }
+
+    /// Whether the scheduled quiet hours are active right now.
+    pub fn quiet_hours_active(&self) -> bool {
+        let prefs = &self.settings_ui.prefs;
+        prefs.quiet_hours
+            && minutes_in_quiet_window(prefs.quiet_start, prefs.quiet_end, self.local_minutes_now())
+    }
+
+    /// Whether manual do-not-disturb is on.
+    pub fn dnd_active(&self) -> bool {
+        self.settings_ui.prefs.dnd
+    }
+
+    /// Decide whether a desktop banner for `kind` from `cwd` would be shown. `force_focus`
+    /// ignores the foreground rule (the explicit test button). Unread inbox entries and
+    /// in-app toasts are independent of this decision.
+    pub(crate) fn delivery_decision(
+        &self,
+        kind: &str,
+        cwd: &Path,
+        force_focus: bool,
+    ) -> DeliveryDecision {
+        let prefs = &self.settings_ui.prefs;
+        let blocked = if !self.notifications {
+            Some(DeliveryBlock::GlobalOff)
+        } else if !prefs.notifies_kind(kind) {
+            Some(DeliveryBlock::EventOff)
+        } else if self.is_workspace_muted(cwd) {
+            Some(DeliveryBlock::WorkspaceMuted)
+        } else if prefs.dnd {
+            Some(DeliveryBlock::DoNotDisturb)
+        } else if self.quiet_hours_active() {
+            Some(DeliveryBlock::QuietHours)
+        } else if !force_focus && self.notify.window_focused {
+            Some(DeliveryBlock::WindowFocused)
+        } else if !os::desktop_supported() {
+            Some(DeliveryBlock::Unsupported)
+        } else {
+            None
+        };
+        let sound_choice = prefs.notify_sound
+            && prefs.sound_for_kind(kind) != NotifySound::None
+            && os::sound_supported();
+        DeliveryDecision {
+            desktop: blocked.is_none(),
+            sound: blocked.is_none() && sound_choice,
+            blocked,
+        }
+    }
+
+    /// Delivery decision for an event kind against the active workspace.
+    pub fn notification_delivery_for(&self, kind: &str) -> DeliveryDecision {
+        self.delivery_decision(kind, &self.cwd, false)
+    }
+
+    /// Sound choice for `kind` when a delivered banner should play one.
+    pub(crate) fn delivery_sound_choice(
+        &self,
+        kind: &str,
+        decision: DeliveryDecision,
+    ) -> Option<NotifySound> {
+        decision
+            .sound
+            .then(|| self.settings_ui.prefs.sound_for_kind(kind))
+            .filter(|sound| *sound != NotifySound::None)
+    }
+
+    pub(crate) fn record_delivery(&mut self, kind: &'static str, decision: DeliveryDecision) {
+        self.notify.last_delivery = Some(LastDelivery {
+            kind,
+            delivered: decision.desktop,
+            blocked: decision.blocked,
+        });
+    }
+
+    /// Spawn the host banner on a worker thread so a slow notifier never blocks a frame.
+    pub(super) fn spawn_desktop_worker(
+        &self,
+        title: String,
+        body: String,
+        sound: Option<NotifySound>,
+    ) {
+        if !host_delivery_allowed() {
+            return;
+        }
+        let running = Arc::clone(&self.approval.hooks_running);
+        running.fetch_add(1, Ordering::SeqCst);
+        std::thread::spawn(move || {
+            deliver_desktop(&title, &body, false);
+            if let Some(sound) = sound {
+                crate::os::play_system_sound(sound);
+            }
+            running.fetch_sub(1, Ordering::SeqCst);
+        });
+    }
+
+    /// Evaluate policy, record it and deliver when allowed.
+    pub(crate) fn dispatch_desktop(
+        &mut self,
+        kind: &'static str,
+        cwd: &Path,
+        title: &str,
+        body: &str,
+        force_focus: bool,
+    ) -> DeliveryDecision {
+        let decision = self.delivery_decision(kind, cwd, force_focus);
+        self.record_delivery(kind, decision);
+        if decision.desktop {
+            let sound = self.delivery_sound_choice(kind, decision);
+            self.spawn_desktop_worker(title.to_owned(), body.to_owned(), sound);
+        }
+        decision
+    }
+
+    /// Capabilities and live state of notifications for the settings status card.
+    pub fn notification_status(&self) -> NotificationStatus {
+        let prefs = &self.settings_ui.prefs;
+        let decision = self.delivery_decision("turn", &self.cwd, false);
+        let (badge_supported, badge_note) = os::badge_support();
+        NotificationStatus {
+            platform: os::platform(),
+            backend: os::backend(),
+            desktop_supported: os::desktop_supported(),
+            tool_available: os::tool_available(),
+            sound_supported: os::sound_supported(),
+            badge_supported,
+            badge_note,
+            badge_count: self.badge_count(),
+            permission_note: os::permission_note(),
+            enabled: self.notifications,
+            turn_enabled: prefs.notify_turn,
+            agent_enabled: prefs.notify_agent,
+            approval_enabled: prefs.notify_approval,
+            error_enabled: prefs.notify_error,
+            job_enabled: prefs.notify_job,
+            sound_enabled: prefs.notify_sound,
+            dnd: prefs.dnd,
+            quiet_hours: prefs.quiet_hours,
+            quiet_hours_active: self.quiet_hours_active(),
+            quiet_window: format_quiet_window(prefs.quiet_start, prefs.quiet_end),
+            workspace_muted: self.workspace_muted(),
+            window_focused: self.notify.window_focused,
+            desktop_ready: decision.desktop,
+            blocked_by: decision.blocked,
+            last_delivery: self
+                .notify
+                .last_delivery
+                .as_ref()
+                .map(describe_last_delivery),
+        }
+    }
+
+    /// Unread count a dock/taskbar badge would show; 0 when nothing waits.
+    pub fn badge_count(&self) -> usize {
+        self.unread_count()
+    }
+
+    // ---- In-app toasts ----
+
+    pub fn toasts(&self) -> &[Toast] {
+        &self.notify.toasts
+    }
+
+    /// Add (or group into) a toast card and return its id.
+    pub fn push_toast(
+        &mut self,
+        kind: ToastKind,
+        title: &str,
+        body: &str,
+        session_id: &str,
+        approval_id: Option<u64>,
+    ) -> u64 {
+        let now = self.store.clock.now();
+        let expires_at = kind.ttl().map(|ttl| now + ttl);
+        if kind.groupable()
+            && let Some(index) = self.notify.toasts.iter().position(|toast| {
+                toast.kind == kind
+                    && toast.session_id == session_id
+                    && toast.approval_id == approval_id
+            })
+        {
+            let mut toast = self.notify.toasts.remove(index);
+            toast.count = toast.count.saturating_add(1);
+            toast.title = title.to_owned();
+            toast.body = body.to_owned();
+            toast.created_at = now;
+            toast.expires_at = expires_at;
+            let id = toast.id;
+            self.notify.toasts.insert(0, toast);
+            return id;
+        }
+        let id = self.notify.next_toast_id;
+        self.notify.next_toast_id = self.notify.next_toast_id.saturating_add(1);
+        self.notify.toasts.insert(
+            0,
+            Toast {
+                id,
+                kind,
+                title: title.to_owned(),
+                body: body.to_owned(),
+                session_id: session_id.to_owned(),
+                approval_id,
+                created_at: now,
+                expires_at,
+                count: 1,
+            },
+        );
+        self.trim_toasts();
+        id
+    }
+
+    fn trim_toasts(&mut self) {
+        while self.notify.toasts.len() > TOAST_MAX {
+            let index = self
+                .notify
+                .toasts
+                .iter()
+                .rposition(|toast| !toast.kind.sticky())
+                .unwrap_or_else(|| self.notify.toasts.len() - 1);
+            self.notify.toasts.remove(index);
+        }
+    }
+
+    pub fn dismiss_toast(&mut self, id: u64) -> bool {
+        let before = self.notify.toasts.len();
+        self.notify.toasts.retain(|toast| toast.id != id);
+        self.notify.toasts.len() != before
+    }
+
+    /// Jump to the session a toast came from and close the card.
+    pub fn open_toast(&mut self, id: u64) -> bool {
+        let Some(index) = self.notify.toasts.iter().position(|toast| toast.id == id) else {
+            return false;
+        };
+        let session_id = self.notify.toasts.remove(index).session_id;
+        if session_id.is_empty() {
+            self.open_inbox();
+            return true;
+        }
+        if let Some(session_index) = self
+            .sessions
+            .iter()
+            .position(|session| session.id == session_id)
+        {
+            self.select_session(session_index);
+        } else {
+            self.open_inbox();
+            self.status = StatusMessage::info("That session no longer exists");
+        }
+        true
+    }
+
+    /// Approve the tool call behind an approval toast (when one is pending) and close it.
+    pub fn approve_toast(&mut self, id: u64) -> bool {
+        let Some(index) = self.notify.toasts.iter().position(|toast| toast.id == id) else {
+            return false;
+        };
+        let toast = self.notify.toasts.remove(index);
+        if let Some(approval_id) = toast.approval_id {
+            self.decide_approval(approval_id, ApprovalDecision::Approve);
+        }
+        true
+    }
+
+    pub fn clear_toasts(&mut self) {
+        self.notify.toasts.clear();
+    }
+
+    /// Drop expired info cards. True when a card disappeared.
+    pub(crate) fn tick_toasts(&mut self) -> bool {
+        let now = self.store.clock.now();
+        let before = self.notify.toasts.len();
+        self.notify.toasts.retain(|toast| !toast.is_expired(now));
+        self.notify.toasts.len() != before
+    }
+
+    pub(crate) fn remove_approval_toasts(&mut self, approval_id: u64) {
+        self.notify
+            .toasts
+            .retain(|toast| toast.approval_id != Some(approval_id));
+    }
+
+    /// Announce newly pending tool approvals once and drop cards whose call was answered.
+    pub(crate) fn sync_approval_notifications(&mut self) -> bool {
+        let pending = self.pending_approvals();
+        let ids: HashSet<u64> = pending.iter().map(|item| item.id).collect();
+        self.notify.seen_approvals.retain(|id| ids.contains(id));
+        let fresh: Vec<PendingApproval> = pending
+            .into_iter()
+            .filter(|item| !self.notify.seen_approvals.contains(&item.id))
+            .collect();
+        for item in &fresh {
+            self.notify.seen_approvals.insert(item.id);
+        }
+        let before = self.notify.toasts.len();
+        self.notify.toasts.retain(|toast| {
+            toast
+                .approval_id
+                .is_none_or(|approval_id| ids.contains(&approval_id))
+        });
+        let mut changed = self.notify.toasts.len() != before;
+        for item in fresh {
+            self.record_approval_needed(&item);
+            changed = true;
+        }
+        changed
+    }
+
+    fn record_approval_needed(&mut self, pending: &PendingApproval) {
+        let active = self
+            .active_session()
+            .map(|session| session.id.clone())
+            .unwrap_or_default();
+        let session_id = if pending.owner == MAIN_TURN_OWNER {
+            active
+        } else {
+            self.agent_sessions
+                .get(&pending.owner)
+                .cloned()
+                .unwrap_or(active)
+        };
+        let cwd = self
+            .agent_workspaces
+            .get(&pending.owner)
+            .cloned()
+            .unwrap_or_else(|| self.cwd.clone());
+        let title = format!("Approval needed · {}", pending.tool);
+        let body = shorten(&pending.detail, 120);
+        self.push_inbox(&title, &body, "approval", &session_id);
+        self.push_toast(
+            ToastKind::Approval,
+            &title,
+            &body,
+            &session_id,
+            Some(pending.id),
+        );
+        let _ = self.dispatch_desktop("approval", &cwd, &title, &body, false);
+    }
+
+    /// Raise an error toast, inbox entry and (when allowed) desktop banner.
+    pub(crate) fn record_error(&mut self, title: &str, body: &str) {
+        let session_id = self
+            .active_session()
+            .map(|session| session.id.clone())
+            .unwrap_or_default();
+        let cwd = self.cwd.clone();
+        self.push_inbox(title, body, "error", &session_id);
+        self.push_toast(ToastKind::Error, title, body, &session_id, None);
+        let _ = self.dispatch_desktop("error", &cwd, title, body, false);
+    }
+
+    /// Raise a background-job completion toast and its inbox entry.
+    pub(crate) fn record_job_done(&mut self, title: &str, body: &str) {
+        let session_id = self
+            .active_session()
+            .map(|session| session.id.clone())
+            .unwrap_or_default();
+        let cwd = self.cwd.clone();
+        self.push_inbox(title, body, "job", &session_id);
+        self.push_toast(ToastKind::Job, title, body, &session_id, None);
+        let _ = self.dispatch_desktop("job", &cwd, title, body, false);
+    }
+
+    // ---- Inbox filters and actions ----
+
+    pub fn inbox_filter(&self) -> InboxFilter {
+        self.notify.inbox_filter
+    }
+
+    pub fn set_inbox_filter(&mut self, filter: InboxFilter) {
+        self.notify.inbox_filter = filter;
+        self.inbox_scroll = 0;
+    }
+
+    /// Inbox entries matching the active filter, with their index in the full inbox.
+    pub fn inbox_filtered(&self) -> Vec<(usize, &InboxEntry)> {
+        let filter = self.notify.inbox_filter;
+        self.inbox
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| filter.matches(entry))
+            .collect()
+    }
+
+    pub fn inbox_filter_count(&self, filter: InboxFilter) -> usize {
+        self.inbox
+            .iter()
+            .filter(|entry| filter.matches(entry))
+            .count()
+    }
+
+    /// Remove every read entry; returns how many were removed.
+    pub fn clear_read_inbox(&mut self) -> usize {
+        let before = self.inbox.len();
+        self.inbox.retain(|entry| !entry.read);
+        let removed = before - self.inbox.len();
+        if removed > 0 {
+            self.status = StatusMessage::info("Read notifications cleared");
+            self.save();
+        }
+        removed
+    }
+
+    /// Build the deterministic toasts scene: approval, grouped agents, job and error cards.
+    pub(crate) fn scene_toasts(&mut self) {
+        let session_id = self
+            .active_session()
+            .map(|session| session.id.clone())
+            .unwrap_or_default();
+        if let Ok(mut inner) = self.approval.gate.inner.lock() {
+            let id = self.approval.gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+            inner.pending.push(PendingApproval {
+                id,
+                tool: "run_command".into(),
+                preview: None,
+                detail: "cargo test --offline --workspace".into(),
+                owner: MAIN_TURN_OWNER,
+            });
+        }
+        let _ = self.sync_approval_notifications();
+        self.push_toast(
+            ToastKind::Agent,
+            "Worker #2 done",
+            "Implemented the fix and verified targeted tests.",
+            &session_id,
+            None,
+        );
+        self.push_toast(
+            ToastKind::Agent,
+            "Reviewer #1 done",
+            "Found one regression risk in the reconnect loop.",
+            &session_id,
+            None,
+        );
+        self.push_toast(
+            ToastKind::Job,
+            "Copy finished",
+            "Duplicated notes to archive · 12 items.",
+            &session_id,
+            None,
+        );
+        self.push_toast(
+            ToastKind::Error,
+            "Background command failed",
+            "git push could not reach the remote.",
+            &session_id,
+            None,
+        );
+    }
+}
+
+fn describe_last_delivery(last: &LastDelivery) -> String {
+    let outcome = if last.delivered {
+        "sent".to_owned()
+    } else if let Some(block) = last.blocked {
+        format!("suppressed · {}", block.label())
+    } else {
+        "suppressed".to_owned()
+    };
+    format!("{} · {outcome}", last.kind)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quiet_window_handles_same_day_and_midnight_wrap() {
+        assert!(minutes_in_quiet_window(22 * 60, 7 * 60, 23 * 60));
+        assert!(minutes_in_quiet_window(22 * 60, 7 * 60, 6 * 60));
+        assert!(!minutes_in_quiet_window(22 * 60, 7 * 60, 12 * 60));
+        assert!(minutes_in_quiet_window(9 * 60, 17 * 60, 9 * 60));
+        assert!(!minutes_in_quiet_window(9 * 60, 17 * 60, 17 * 60));
+        assert!(!minutes_in_quiet_window(600, 600, 600));
+    }
+
+    #[test]
+    fn minutes_of_day_format_and_parse() {
+        assert_eq!(format_minutes_of_day(22 * 60), "22:00");
+        assert_eq!(format_minutes_of_day(7 * 60 + 5), "07:05");
+        assert_eq!(parse_minutes_of_day("22:00"), Some(1320));
+        assert_eq!(parse_minutes_of_day("7:05"), Some(425));
+        assert_eq!(parse_minutes_of_day("7"), Some(420));
+        assert_eq!(parse_minutes_of_day("24:00"), None);
+        assert_eq!(parse_minutes_of_day("12:60"), None);
+    }
+
+    #[test]
+    fn toast_ttl_rules_keep_approvals_and_errors() {
+        assert!(ToastKind::Approval.sticky());
+        assert!(ToastKind::Error.sticky());
+        assert_eq!(ToastKind::Approval.ttl(), None);
+        assert_eq!(ToastKind::Error.ttl(), None);
+        assert!(ToastKind::Agent.ttl().is_some());
+        assert!(ToastKind::Job.ttl().is_some());
+    }
+}

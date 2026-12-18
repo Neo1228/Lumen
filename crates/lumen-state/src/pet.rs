@@ -184,7 +184,7 @@ impl State {
 
     /// Advance the animation frame while the pet is on screen and reacting to live work.
     pub(super) fn poll_pet(&mut self) -> bool {
-        if self.headless || !self.pet_shown() {
+        if self.headless || !self.pet_shown() || self.reduce_motion_effective() {
             return false;
         }
         let mood = self.pet_mood();

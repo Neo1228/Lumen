@@ -51,6 +51,7 @@ impl State {
         for slot in JOBS {
             changed |= slot.poll(self);
         }
+        changed |= self.sync_todos();
         changed
     }
 
@@ -84,7 +85,11 @@ impl State {
             self.external.last_queue_poll = Some(self.store.clock.now());
             changed |= self.poll_cli_queue();
         }
-        if !self.busy() && !self.turn.queue.is_empty() && self.drain_pending_prompt() {
+        if !self.busy()
+            && !self.context.compacting
+            && !self.turn.queue.is_empty()
+            && self.drain_pending_prompt()
+        {
             changed = true;
         }
         if queues_due && self.poll_companion_approvals() {

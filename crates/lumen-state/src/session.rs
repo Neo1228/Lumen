@@ -10,8 +10,7 @@ use lumen_core::timeutil::now_secs;
 
 use crate::State;
 use crate::model::{
-    COMPACT_MARKER, Msg, NEW_SESSION_TITLE, REWIND_BACKUP_LIMIT, RewindBackup, RoleKind, Session,
-    reply_excerpt,
+    Msg, NEW_SESSION_TITLE, REWIND_BACKUP_LIMIT, RewindBackup, RoleKind, Session, reply_excerpt,
 };
 use crate::status::StatusMessage;
 use crate::types::{FocusArea, PickerKind};
@@ -200,6 +199,8 @@ impl State {
         Some(new_title)
     }
 
+    /// Deterministic local compaction (the fallback when no model is available). The model-backed
+    /// `/compact` path lives in `slash_compact`.
     pub(super) fn compact_current(&mut self, focus: &str) -> bool {
         if self.busy() {
             self.stop();
@@ -213,22 +214,7 @@ impl State {
         }
         let keep = 4;
         let cut = total - keep;
-        let mut summary = String::from(COMPACT_MARKER);
-        summary.push('\n');
-        if !focus.trim().is_empty() {
-            summary.push_str("Focus: ");
-            summary.push_str(focus.trim());
-            summary.push('\n');
-        }
-        for msg in &session.messages[..cut] {
-            let who = match msg.role {
-                RoleKind::User => "User",
-                RoleKind::Assistant => "Assistant",
-                RoleKind::System => "System",
-            };
-            let line = msg.text.replace('\n', " ");
-            summary.push_str(&format!("- {who}: {}\n", shorten(&line, 180)));
-        }
+        let summary = crate::chat_compact::local_summary(&session.messages[..cut], focus);
         let mut next = Vec::with_capacity(keep + 1);
         next.push(Msg::system(summary));
         next.extend(session.messages[cut..].iter().cloned());
@@ -237,6 +223,7 @@ impl State {
         self.scroll_up = 0.0;
         self.chat_scroll_extra.set(0.0);
         self.status = StatusMessage::success("Compacted context");
+        self.context.invalidate();
         self.save();
         true
     }
@@ -418,7 +405,7 @@ impl State {
             if self.clipboard_set(&text) {
                 self.status = StatusMessage::success("Copied last answer");
             } else {
-                self.status = StatusMessage::error(crate::status::COPY_FAILED);
+                self.status = StatusMessage::error(crate::status::copy_failed());
             }
         } else {
             self.status = StatusMessage::info("Nothing to copy");
@@ -445,9 +432,9 @@ impl State {
             session.updated = now_secs();
         }
         self.status = StatusMessage::from(if changed {
-            "Undone"
+            crate::i18n::tr("state.status.undone")
         } else {
-            crate::status::NOTHING_TO_UNDO
+            crate::status::nothing_to_undo()
         });
         self.picker = PickerKind::None;
         self.save();
@@ -541,6 +528,7 @@ impl State {
         let removed = session.messages.split_off(index);
         session.updated = now_secs();
         let session_id = session.id.clone();
+        let active_id = session_id.clone();
         self.rewind_backups.push(RewindBackup {
             session_id,
             messages: removed,
@@ -551,7 +539,17 @@ impl State {
         self.draft = text;
         self.cursor = self.draft.len();
         self.picker = PickerKind::None;
-        self.status = StatusMessage::info("Rewound · /rewind restore brings it back");
+        let file_restore = self.checkpoints.request_message_rewind(&active_id, index);
+        match file_restore {
+            Ok(count) => {
+                self.status = StatusMessage::info(format!(
+                    "Rewound · confirm restoring {count} file(s) with /rewind confirm · /rewind restore brings the transcript back"
+                ));
+            }
+            Err(_) => {
+                self.status = StatusMessage::info("Rewound · /rewind restore brings it back");
+            }
+        }
         self.save();
         true
     }

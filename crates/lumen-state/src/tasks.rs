@@ -106,6 +106,7 @@ impl State {
                 TaskPoll::Lost => {
                     self.status =
                         StatusMessage::error(format!("Background command failed: {}", task.label));
+                    self.record_error("Background command failed", &task.label);
                     changed = true;
                 }
             }

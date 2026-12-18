@@ -285,3 +285,41 @@ fn gateway_config_debug_never_prints_api_keys() {
     assert!(!shown.contains("sk-canary"), "{shown}");
     assert_eq!(parsed.opengateway.api_keys.len(), 1);
 }
+
+#[test]
+fn parses_anthropic_and_gemini_provider_sections() {
+    let parsed = parse_provider_config(
+        r#"{
+            "anthropic": {
+                "base_url": "https://anthropic.internal/",
+                "api_keys": ["a1", "a2"],
+                "models": [{"id": "claude-custom", "name": "Custom"}]
+            },
+            "gemini": {
+                "base_url": "https://gemini.internal",
+                "api_key": "g1",
+                "models": [{"id": "gemini-custom"}]
+            }
+        }"#,
+    );
+    assert_eq!(
+        parsed.anthropic.base_url.as_deref(),
+        Some("https://anthropic.internal")
+    );
+    assert_eq!(
+        parsed.anthropic.api_keys,
+        vec!["a1".to_string(), "a2".to_string()]
+    );
+    assert_eq!(
+        parsed.anthropic.models,
+        Some(vec![("claude-custom".to_string(), "Custom".to_string())])
+    );
+    assert_eq!(parsed.gemini.api_keys, vec!["g1".to_string()]);
+    assert_eq!(
+        parsed.gemini.models,
+        Some(vec![(
+            "gemini-custom".to_string(),
+            "gemini-custom".to_string()
+        )])
+    );
+}

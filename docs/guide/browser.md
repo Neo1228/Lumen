@@ -1,6 +1,6 @@
 # Browser
 
-Lumen launches an installed Chrome or Chromium-family browser with a workspace-scoped profile and talks to it over the Chrome DevTools Protocol (CDP). The browser panel provides navigation, console and network inspection, device emulation, screenshots, history, and Design Mode annotations.
+Lumen launches an installed Chrome or Chromium-family browser with a workspace-scoped profile and talks to it over the Chrome DevTools Protocol (CDP). The browser panel is a live interactive view: the page streams frames into the pane and receives mouse, wheel, keyboard and IME input, with console and network logs updating as they happen. It also provides navigation, find in page, device emulation, downloads notices, screenshots, history, and Design Mode annotations.
 
 ## Launch requirements
 
@@ -44,12 +44,29 @@ Each workspace gets its own profile under `browser-profiles/<hash>` in the data 
 - Design Mode stores annotations in `design-annotations.json` keyed by workspace. Annotations can be formatted into a chat prompt with their selector, label, and note.
 - Browser history lives in `browser-history.json`, also keyed by workspace.
 
+## Live panel
+
+Opening the panel (`/browser panel` or navigating to a URL) attaches a persistent CDP connection to the active page:
+
+- **Frames** — the page streams PNG frames with `Page.startScreencast` at the pane's size and every frame is acknowledged with `Page.screencastFrameAck`. Only PNG is requested; JPEG is not decoded. The bridge holds one pending frame and the view holds one decoded image; a new frame replaces an unconsumed pending frame and counts it as dropped, so a slow consumer cannot grow memory.
+- **Input** — pointer move, primary/secondary click, double/triple click and wheel are forwarded with `Input.dispatchMouseEvent` in page-local pixels. Keys and modifier chords use `Input.dispatchKeyEvent`; printable ASCII text is sent as a key press, IME composition uses `Input.imeSetComposition` with a visible composition pill, and committed or non-ASCII text uses `Input.insertText`. Clicking the page focuses it; `Tab`, `Space`, `Enter` and `Escape` reach the page, and `Escape` closes an open find bar first. App shortcuts (command palette, quick open, settings, tab commands) still work.
+- **Cursor** — an injected script reports the CSS `cursor` under the pointer through a CDP binding; the host switches the I-beam, pointer, crosshair and resize cursors accordingly.
+- **Resize** — the page viewport follows the pane through `Emulation.setDeviceMetricsOverride` and a restarted screencast. An active device preset keeps its own dimensions until cleared.
+- **Loading** — frame/load lifecycle events drive a progress bar and a percentage badge; the reload button becomes **Stop** while a load is running.
+- **Title and favicon** — title changes come from a title observer binding and load queries. The header and tab list show a letter tile derived from the first alphanumeric character of the title, else the host.
+- **Find and logs** — the find bar highlights and cycles matches in the page over the live connection; console and network tabs update from the same event loop and stay bounded.
+- **Downloads** — page download start/progress events show a banner with the file name and percentage, with a Dismiss action; the notice clears on the next main-frame navigation.
+- **Reconnect** — a dropped socket is reported as disconnected and retried with bounded backoff; a dead DevTools port relaunches the browser once and shows the recovered status.
+- **Resource bounds** — one pending frame buffer is capped at 8 MiB, console/network logs keep the newest 200 entries, and waiting-response bookkeeping is capped and expires. Closing the panel stops the screencast.
+
 ## Limits and behavior
 
-- The client implements the minimal CDP subset needed for navigation, DOM inspection, screenshots, logs, emulation, and annotation; it is not a general browser automation runtime.
+- The client implements the minimal CDP subset needed for navigation, live frames, input, DOM inspection, screenshots, logs, emulation, downloads, and annotation; it is not a general browser automation runtime.
 - Console and network logs are bounded for display.
 - The browser profile is workspace-scoped but not shared between workspaces.
 - Clear cookies, storage, and cache only for the active workspace profile.
+- The live panel works on the active page target; switching tabs reattaches to the selected target.
+- Set `LUMEN_CHROME_E2E=1` and run the ignored `real_headless_chrome_live_e2e` test to exercise the live stream and input against a real headless browser.
 
 ## Related pages
 

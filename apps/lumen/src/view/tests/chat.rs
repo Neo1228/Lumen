@@ -91,6 +91,7 @@ fn markdown_tables_and_quotes_render_in_transcript() {
             tools: Vec::new(),
             error: false,
             tokens: 0,
+            cached_tokens: 0,
             cost_usd: 0.0,
         });
     }
@@ -232,6 +233,7 @@ fn message_row_actions_render_for_the_live_session_with_unique_keys() {
                 tools: Vec::new(),
                 error: false,
                 tokens: 0,
+                cached_tokens: 0,
                 cost_usd: 0.0,
             });
         }
@@ -261,6 +263,7 @@ fn transcript_lines_are_reported_where_they_are_drawn() {
             tools: Vec::new(),
             error: false,
             tokens: 0,
+            cached_tokens: 0,
             cost_usd: 0.0,
         });
     }
@@ -329,6 +332,7 @@ fn failed_turn_offers_retry_and_composer_shows_the_workspace_footer() {
                 tools: Vec::new(),
                 error,
                 tokens: 0,
+                cached_tokens: 0,
                 cost_usd: 0.0,
             });
         }

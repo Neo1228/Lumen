@@ -13,47 +13,34 @@ const ASK_TIMEOUT_SECS: u64 = 300;
 /// How long the headless loop sleeps between state ticks.
 const ASK_POLL: Duration = Duration::from_millis(25);
 
-pub(super) fn run_ask(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError> {
-    let Some((command, _)) = spec::find(&["ask".to_owned()]) else {
-        return Err("internal: the ask command is missing from the command table".into());
-    };
-    let parsed = spec::parse(command, args)?;
-    let json = parsed.has("--json");
-    let new_session = parsed.has("--new");
-    let workspace = parsed.value("--workspace").map(str::to_owned);
-    // Nobody is there to answer a prompt: `deny` refuses every tool call that writes or runs something,
-    // `auto` allows them all. The choice is explicit; the desktop's saved mode is never inherited.
-    let approvals = match parsed.value("--approvals").unwrap_or("deny") {
-        "auto" => ApprovalMode::Auto,
-        "deny" => ApprovalMode::Deny,
-        "ask" => {
-            return Err(invalid_argument(
-                "--approvals ask cannot work headlessly (nobody can answer); use deny or auto",
-            ));
-        }
-        other => {
-            return Err(invalid_argument(format!(
-                "--approvals expects auto or deny, got '{other}'"
-            )));
-        }
-    };
-    let prompt = parsed.positionals.join(" ");
-    if prompt.trim().is_empty() {
-        return Err(invalid_argument(format!(
-            "usage: lumen {}",
-            command.usage()
-        )));
-    }
+/// One headless prompt answer.
+pub(super) struct AskAnswer {
+    pub text: String,
+    pub error: bool,
+    pub failure: Option<String>,
+    pub json: serde_json::Value,
+}
+
+/// Run one prompt headlessly in a throwaway state, without printing. Used by `ask` and by
+/// `worktree create --prompt`.
+pub(super) fn ask_once(
+    prompt: &str,
+    workspace: Option<&Path>,
+    data_dir: Option<&Path>,
+    approvals: ApprovalMode,
+    new_session: bool,
+) -> Result<AskAnswer, CliError> {
     let mut state = state_with_data_dir(data_dir);
     state.set_external_polling(false);
     state.set_session_only_writer(true);
     state.set_approval_mode(approvals);
     if let Some(workspace) = workspace {
-        let path = std::path::PathBuf::from(workspace);
-        if !path.is_dir() {
-            return Err(format!("workspace is not a directory: {}", path.display()).into());
+        if !workspace.is_dir() {
+            return Err(format!("workspace is not a directory: {}", workspace.display()).into());
         }
-        state.set_headless_workspace(std::fs::canonicalize(&path).unwrap_or(path));
+        state.set_headless_workspace(
+            std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf()),
+        );
     }
     if new_session {
         state.new_session();
@@ -64,7 +51,7 @@ pub(super) fn run_ask(args: &[String], data_dir: Option<&Path>) -> Result<i32, C
         .unwrap_or(0);
     // The prompt is data (often pasted from an issue or a log): `!cmd` and `/cmd` text goes to the
     // model like any other, never to the shell or the app commands.
-    if !state.send_prompt_text(&prompt) {
+    if !state.send_prompt_text(prompt) {
         return Err(format!("prompt was not sent: {}", state.status()).into());
     }
     let deadline = Instant::now() + Duration::from_secs(ASK_TIMEOUT_SECS);
@@ -101,21 +88,70 @@ pub(super) fn run_ask(args: &[String], data_dir: Option<&Path>) -> Result<i32, C
             }
         })
         .unwrap_or_else(|| (String::new(), true));
+    let json = state.ask_result_json(&text, error);
+    Ok(AskAnswer {
+        text,
+        error,
+        failure,
+        json,
+    })
+}
+
+pub(super) fn run_ask(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError> {
+    let Some((command, _)) = spec::find(&["ask".to_owned()]) else {
+        return Err("internal: the ask command is missing from the command table".into());
+    };
+    let parsed = spec::parse(command, args)?;
+    let json = parsed.has("--json");
+    let new_session = parsed.has("--new");
+    let workspace = parsed.value("--workspace").map(str::to_owned);
+    // Nobody is there to answer a prompt: `deny` refuses every tool call that writes or runs something,
+    // `auto` allows them all. The choice is explicit; the desktop's saved mode is never inherited.
+    let approvals = match parsed.value("--approvals").unwrap_or("deny") {
+        "auto" => ApprovalMode::Auto,
+        "deny" => ApprovalMode::Deny,
+        "ask" => {
+            return Err(invalid_argument(
+                "--approvals ask cannot work headlessly (nobody can answer); use deny or auto",
+            ));
+        }
+        other => {
+            return Err(invalid_argument(format!(
+                "--approvals expects auto or deny, got '{other}'"
+            )));
+        }
+    };
+    let prompt = parsed.positionals.join(" ");
+    if prompt.trim().is_empty() {
+        return Err(invalid_argument(format!(
+            "usage: lumen {}",
+            command.usage()
+        )));
+    }
+    let workspace_path = workspace.map(std::path::PathBuf::from);
+    let answer = ask_once(
+        &prompt,
+        workspace_path.as_deref(),
+        data_dir,
+        approvals,
+        new_session,
+    )?;
     if json {
         println!(
             "{}",
-            serde_json::to_string_pretty(&state.ask_result_json(&text, error))
-                .map_err(|e| e.to_string())?
+            serde_json::to_string_pretty(&answer.json).map_err(|e| e.to_string())?
         );
     } else {
-        println!("{text}");
+        println!("{}", answer.text);
     }
-    if let Some(failure) = &failure {
+    if let Some(failure) = &answer.failure {
         eprintln!("lumen: the turn failed: {failure}");
     }
-    Ok(if error || failure.is_some() || text.is_empty() {
-        1
-    } else {
-        0
-    })
+    Ok(
+        if answer.error || answer.failure.is_some() || answer.text.is_empty() {
+            1
+        } else {
+            0
+        },
+    )
 }

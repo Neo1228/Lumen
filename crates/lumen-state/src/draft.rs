@@ -26,7 +26,7 @@ impl State {
 
     pub(super) fn draft_undo_action(&mut self) {
         if !self.edit_draft(|field| field.undo()) {
-            self.status = StatusMessage::info(crate::status::NOTHING_TO_UNDO);
+            self.status = StatusMessage::info(crate::status::nothing_to_undo());
             return;
         }
         self.focus_chat_after_history();
@@ -34,7 +34,7 @@ impl State {
 
     pub(super) fn draft_redo_action(&mut self) {
         if !self.edit_draft(|field| field.redo()) {
-            self.status = StatusMessage::info(crate::status::NOTHING_TO_REDO);
+            self.status = StatusMessage::info(crate::status::nothing_to_redo());
             return;
         }
         self.focus_chat_after_history();

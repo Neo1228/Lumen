@@ -1,5 +1,12 @@
 //! Hex encoding shared by Lumen's stores and `lumen_core::hash`.
 
+/// Lowercase SHA-256 of `bytes` as 64 hex characters, used for content-addressed stores.
+#[must_use]
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex_encode(&Sha256::digest(bytes))
+}
+
 /// Lowercase hex of `bytes`, two digits per byte, in one allocation.
 #[must_use]
 pub fn hex_encode(bytes: &[u8]) -> String {

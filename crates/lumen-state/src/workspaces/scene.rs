@@ -110,6 +110,20 @@ impl State {
         self.close_nav_overlay();
     }
 
+    /// The workspace board with seeded workspaces, a PR badge and a prompt typed.
+    pub(crate) fn scene_workspace_board(&mut self) {
+        self.isolate_nav_for_scene();
+        self.seed_scene_list();
+        self.open_board();
+        self.board_move(1);
+        self.board_focus_rows(false);
+        self.nav
+            .board
+            .prompt
+            .set_text("Review the login redirect change");
+        self.nav.board.prompt.move_doc_end(false);
+    }
+
     /// The workspace card context menu open on a non-main worktree.
     pub(crate) fn scene_ws_menu(&mut self) {
         self.scene_workspaces();

@@ -1,0 +1,673 @@
+//! Session history: a searchable, filterable list of every session with workspace and model
+//! attribution from the usage ledger, plus open, fork, delete, export and bulk actions.
+
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use lumen_core::session::fresh_session_id;
+use lumen_core::timeutil::now_secs;
+
+use crate::State;
+use crate::model::{RoleKind, Session};
+use crate::status::StatusMessage;
+use crate::types::{FocusArea, PickerKind};
+
+/// Data-directory subfolder for exported transcripts.
+const EXPORTS_DIR: &str = "exports";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum HistoryRange {
+    #[default]
+    Any,
+    Day,
+    Week,
+    Month,
+}
+
+impl HistoryRange {
+    pub const ALL: [Self; 4] = [Self::Any, Self::Day, Self::Week, Self::Month];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Any => "Any time",
+            Self::Day => "Last 24 hours",
+            Self::Week => "Last 7 days",
+            Self::Month => "Last 30 days",
+        }
+    }
+
+    pub const fn short_label(self) -> &'static str {
+        match self {
+            Self::Any => "All",
+            Self::Day => "24h",
+            Self::Week => "7d",
+            Self::Month => "30d",
+        }
+    }
+
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Any => Self::Day,
+            Self::Day => Self::Week,
+            Self::Week => Self::Month,
+            Self::Month => Self::Any,
+        }
+    }
+
+    fn since(self, now: u64) -> Option<u64> {
+        let secs = match self {
+            Self::Any => return None,
+            Self::Day => 86_400,
+            Self::Week => 7 * 86_400,
+            Self::Month => 30 * 86_400,
+        };
+        Some(now.saturating_sub(secs))
+    }
+}
+
+/// Workspace and model learned from the usage ledger for one session.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SessionMeta {
+    workspace: String,
+    model: String,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct HistoryState {
+    pub(crate) query: String,
+    pub(crate) workspace: Option<String>,
+    pub(crate) model: Option<String>,
+    pub(crate) errors_only: bool,
+    pub(crate) range: HistoryRange,
+    pub(crate) selected: HashSet<String>,
+    pub(crate) last_action: String,
+    meta: HashMap<String, SessionMeta>,
+    meta_loaded: bool,
+    confirm_delete: Option<Instant>,
+}
+
+/// One row of the Session history page.
+#[derive(Clone, Debug, PartialEq)]
+pub struct HistoryRow {
+    pub index: usize,
+    pub session_id: String,
+    pub title: String,
+    pub updated: u64,
+    pub workspace: String,
+    pub model: String,
+    pub tokens: u64,
+    pub cost: f64,
+    pub messages: usize,
+    pub errors: usize,
+    pub preview: String,
+    pub selected: bool,
+}
+
+impl HistoryRow {
+    pub fn has_errors(&self) -> bool {
+        self.errors > 0
+    }
+}
+
+impl State {
+    /// Reload workspace/model attribution from the usage ledger.
+    pub(crate) fn history_refresh(&mut self) {
+        self.stats_reload();
+        let mut meta: HashMap<String, SessionMeta> = HashMap::new();
+        for entry in &self.pages.stats.entries {
+            if entry.session_id.is_empty() {
+                continue;
+            }
+            let slot = meta.entry(entry.session_id.clone()).or_default();
+            if !entry.workspace.is_empty() {
+                slot.workspace.clone_from(&entry.workspace);
+            }
+            if !entry.model.is_empty() {
+                slot.model = entry.model_label();
+            }
+        }
+        let active_id = self.active_session().map(|session| session.id.clone());
+        let active_meta = SessionMeta {
+            workspace: self.cwd.display().to_string(),
+            model: self.model.clone(),
+        };
+        if let Some(id) = active_id {
+            meta.entry(id).or_insert(active_meta);
+        }
+        self.pages.history.meta = meta;
+        self.pages.history.meta_loaded = true;
+        let known: HashSet<String> = self
+            .sessions
+            .iter()
+            .map(|session| session.id.clone())
+            .collect();
+        self.pages.history.selected.retain(|id| known.contains(id));
+    }
+
+    fn history_ensure_loaded(&mut self) {
+        if !self.pages.history.meta_loaded {
+            self.history_refresh();
+        }
+    }
+
+    fn history_workspace_of(&self, session: &Session) -> String {
+        self.pages
+            .history
+            .meta
+            .get(&session.id)
+            .map(|meta| meta.workspace.clone())
+            .filter(|workspace| !workspace.is_empty())
+            .unwrap_or_else(|| "Unknown workspace".to_owned())
+    }
+
+    /// Workspace recorded for `session_id` by the usage ledger, when known.
+    pub(crate) fn history_session_workspace(&self, session_id: &str) -> Option<String> {
+        self.pages
+            .history
+            .meta
+            .get(session_id)
+            .map(|meta| meta.workspace.clone())
+            .filter(|workspace| !workspace.is_empty())
+    }
+
+    fn history_model_of(&self, session: &Session) -> String {
+        self.pages
+            .history
+            .meta
+            .get(&session.id)
+            .map(|meta| meta.model.clone())
+            .filter(|model| !model.is_empty())
+            .unwrap_or_else(|| "unknown".to_owned())
+    }
+
+    /// Distinct workspaces seen in the current session list (for the filter menu).
+    pub fn history_workspaces(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .sessions
+            .iter()
+            .map(|session| self.history_workspace_of(session))
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    /// Distinct models seen in the current session list (for the filter menu).
+    pub fn history_models(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .sessions
+            .iter()
+            .map(|session| self.history_model_of(session))
+            .collect();
+        out.sort();
+        out.dedup();
+        out
+    }
+
+    pub fn history_query(&self) -> &str {
+        &self.pages.history.query
+    }
+
+    pub fn history_workspace_filter(&self) -> Option<&str> {
+        self.pages.history.workspace.as_deref()
+    }
+
+    pub fn history_model_filter(&self) -> Option<&str> {
+        self.pages.history.model.as_deref()
+    }
+
+    pub fn history_errors_only(&self) -> bool {
+        self.pages.history.errors_only
+    }
+
+    pub fn history_range(&self) -> HistoryRange {
+        self.pages.history.range
+    }
+
+    pub fn history_selected_count(&self) -> usize {
+        self.pages.history.selected.len()
+    }
+
+    pub fn history_last_action(&self) -> &str {
+        &self.pages.history.last_action
+    }
+
+    /// Filter the session list. Rows keep the session order (newest first).
+    pub fn history_rows(&self) -> Vec<HistoryRow> {
+        let query = self.pages.history.query.trim().to_lowercase();
+        let workspace_filter = self.pages.history.workspace.as_deref();
+        let model_filter = self.pages.history.model.as_deref();
+        let errors_only = self.pages.history.errors_only;
+        let since = self.pages.history.range.since(now_secs());
+        self.sessions
+            .iter()
+            .enumerate()
+            .filter(|(_, session)| {
+                if since.is_some_and(|since| session.updated < since) {
+                    return false;
+                }
+                let workspace = self.history_workspace_of(session);
+                if workspace_filter.is_some_and(|want| want != workspace) {
+                    return false;
+                }
+                let model = self.history_model_of(session);
+                if model_filter.is_some_and(|want| want != model) {
+                    return false;
+                }
+                let errors = session.messages.iter().filter(|msg| msg.error).count();
+                if errors_only && errors == 0 {
+                    return false;
+                }
+                if query.is_empty() {
+                    return true;
+                }
+                session.title.to_lowercase().contains(&query)
+                    || session
+                        .messages
+                        .iter()
+                        .any(|msg| msg.text.to_lowercase().contains(&query))
+            })
+            .map(|(index, session)| {
+                let mut tokens = 0_u64;
+                let mut cost = 0.0_f64;
+                let mut errors = 0_usize;
+                for msg in &session.messages {
+                    tokens = tokens.saturating_add(msg.tokens);
+                    cost += msg.cost_usd;
+                    if msg.error {
+                        errors += 1;
+                    }
+                }
+                let preview = session
+                    .messages
+                    .iter()
+                    .rev()
+                    .find(|msg| !msg.text.trim().is_empty())
+                    .map(|msg| {
+                        let role = match msg.role {
+                            RoleKind::User => "You",
+                            RoleKind::Assistant => "Agent",
+                            RoleKind::System => "System",
+                        };
+                        let line = msg.text.lines().next().unwrap_or_default().trim();
+                        format!("{role}: {line}")
+                    })
+                    .unwrap_or_default();
+                HistoryRow {
+                    index,
+                    session_id: session.id.clone(),
+                    title: session.title.clone(),
+                    updated: session.updated,
+                    workspace: self.history_workspace_of(session),
+                    model: self.history_model_of(session),
+                    tokens,
+                    cost,
+                    messages: session.messages.len(),
+                    errors,
+                    preview,
+                    selected: self.pages.history.selected.contains(&session.id),
+                }
+            })
+            .collect()
+    }
+
+    pub fn history_set_query(&mut self, query: &str) {
+        self.pages.history.query = query.to_owned();
+    }
+
+    pub fn history_clear_query(&mut self) {
+        self.pages.history.query.clear();
+    }
+
+    pub fn history_cycle_workspace(&mut self) {
+        let options = self.history_workspaces();
+        self.pages.history.workspace = next_filter(self.pages.history.workspace.take(), &options);
+    }
+
+    pub fn history_cycle_model(&mut self) {
+        let options = self.history_models();
+        self.pages.history.model = next_filter(self.pages.history.model.take(), &options);
+    }
+
+    pub fn history_cycle_range(&mut self) {
+        self.pages.history.range = self.pages.history.range.next();
+    }
+
+    pub fn history_toggle_errors(&mut self) {
+        self.pages.history.errors_only = !self.pages.history.errors_only;
+    }
+
+    pub fn history_clear_filters(&mut self) {
+        self.history_ensure_loaded();
+        self.pages.history.query.clear();
+        self.pages.history.workspace = None;
+        self.pages.history.model = None;
+        self.pages.history.errors_only = false;
+        self.pages.history.range = HistoryRange::Any;
+    }
+
+    /// Open session `session_id` in the chat tab and close the page.
+    pub fn history_open(&mut self, session_id: &str) {
+        let Some(index) = self
+            .sessions
+            .iter()
+            .position(|session| session.id == session_id)
+        else {
+            self.status = StatusMessage::error("Session no longer exists");
+            return;
+        };
+        self.close_page();
+        self.select_session(index);
+    }
+
+    pub fn history_toggle_select(&mut self, session_id: &str) {
+        if self.pages.history.selected.contains(session_id) {
+            self.pages.history.selected.remove(session_id);
+        } else {
+            self.pages.history.selected.insert(session_id.to_owned());
+        }
+    }
+
+    /// Select every currently visible row; when all are selected, clear them.
+    pub fn history_select_all(&mut self) {
+        let rows = self.history_rows();
+        let all_selected = !rows.is_empty()
+            && rows
+                .iter()
+                .all(|row| self.pages.history.selected.contains(&row.session_id));
+        if all_selected {
+            for row in &rows {
+                self.pages.history.selected.remove(&row.session_id);
+            }
+        } else {
+            for row in rows {
+                self.pages.history.selected.insert(row.session_id);
+            }
+        }
+    }
+
+    pub fn history_clear_selection(&mut self) {
+        self.pages.history.selected.clear();
+    }
+
+    /// Fork session `session_id` into a new session at the top of the list, keeping the source.
+    pub fn history_fork(&mut self, session_id: &str) -> Option<String> {
+        let source = self
+            .sessions
+            .iter()
+            .find(|session| session.id == session_id)?
+            .clone();
+        self.counter = self.counter.saturating_add(1);
+        let fork_id = fresh_session_id(self.counter);
+        let title = format!("{} (fork)", shorten(&source.title, 48));
+        let fork = Session {
+            id: fork_id.clone(),
+            parent_id: Some(source.id.clone()),
+            title: title.clone(),
+            badge: source.badge,
+            badge_color: source.badge_color,
+            messages: source.messages,
+            updated: now_secs(),
+            unread: false,
+        };
+        self.sessions.insert(0, fork);
+        self.active = self.active.saturating_add(1);
+        if let Some(slot) = self.turn.slot_mut() {
+            slot.0 = slot.0.saturating_add(1);
+        }
+        if let Some(meta) = self.pages.history.meta.get(session_id).cloned() {
+            self.pages.history.meta.insert(fork_id, meta);
+        }
+        self.sync_open_tabs();
+        self.pages.history.last_action = format!("Forked {title}");
+        self.status = StatusMessage::success(format!("Forked session: {title}"));
+        self.save();
+        Some(title)
+    }
+
+    pub fn history_delete(&mut self, session_id: &str) {
+        let Some(index) = self
+            .sessions
+            .iter()
+            .position(|session| session.id == session_id)
+        else {
+            return;
+        };
+        self.delete_session_at(index);
+        self.pages.history.selected.remove(session_id);
+        self.pages.history.last_action = "Deleted 1 session".to_owned();
+    }
+
+    /// Delete every selected session, newest-index first so indices stay valid.
+    pub fn history_delete_selected(&mut self) -> usize {
+        let mut targets: Vec<usize> = self
+            .sessions
+            .iter()
+            .enumerate()
+            .filter(|(_, session)| self.pages.history.selected.contains(&session.id))
+            .map(|(index, _)| index)
+            .collect();
+        targets.sort_unstable_by(|a, b| b.cmp(a));
+        let count = targets.len();
+        for index in targets {
+            let id = self
+                .sessions
+                .get(index)
+                .map(|session| session.id.clone())
+                .unwrap_or_default();
+            if index < self.sessions.len() {
+                self.delete_session_at(index);
+            }
+            self.pages.history.selected.remove(&id);
+            self.pages.history.meta.remove(&id);
+        }
+        let message = format!(
+            "Deleted {count} session{}",
+            if count == 1 { "" } else { "s" }
+        );
+        self.pages.history.last_action = message.clone();
+        self.status = StatusMessage::info(message);
+        count
+    }
+
+    /// Export one session's transcript as Markdown under `<data dir>/exports/`.
+    pub fn history_export(&mut self, session_id: &str) -> bool {
+        let Some(session) = self
+            .sessions
+            .iter()
+            .find(|session| session.id == session_id)
+        else {
+            return false;
+        };
+        let path = self
+            .data_dir
+            .join(EXPORTS_DIR)
+            .join(format!("{}-transcript.md", slug_for(&session.title)));
+        let body = session_markdown(session);
+        let shown = path.display().to_string();
+        self.pages.history.last_action = format!("Exported {shown}");
+        self.spawn_task(
+            format!("Exporting to {shown}"),
+            move || {
+                path.parent()
+                    .map_or(Ok(()), fs::create_dir_all)
+                    .and_then(|()| lumen_core::fsutil::write_atomic(&path, &body))
+                    .map_err(|err| err.to_string())
+            },
+            move |s, written| match written {
+                Ok(()) => {
+                    s.status = StatusMessage::success(format!("Exported {shown}"));
+                }
+                Err(err) => {
+                    s.status = StatusMessage::error(format!("Export failed: {err}"));
+                }
+            },
+        );
+        true
+    }
+
+    /// Whether the bulk-delete button is armed for its confirming second press.
+    pub fn history_delete_selected_armed_state(&self) -> bool {
+        self.pages
+            .history
+            .confirm_delete
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(6))
+    }
+
+    /// First press arms the bulk delete; a second press within six seconds deletes the selection.
+    /// Returns true when the sessions were deleted.
+    pub fn history_delete_selected_armed(&mut self) -> bool {
+        if self.history_delete_selected_armed_state() {
+            self.pages.history.confirm_delete = None;
+            self.history_delete_selected();
+            true
+        } else {
+            self.pages.history.confirm_delete = Some(Instant::now());
+            self.pages.history.last_action =
+                "Press Delete selected again to remove the chosen sessions".to_owned();
+            false
+        }
+    }
+
+    /// Export every selected session, one Markdown file each.
+    pub fn history_export_selected(&mut self) -> usize {
+        let ids: Vec<String> = self
+            .sessions
+            .iter()
+            .filter(|session| self.pages.history.selected.contains(&session.id))
+            .map(|session| session.id.clone())
+            .collect();
+        let dir = self.data_dir.join(EXPORTS_DIR);
+        let mut files: Vec<(PathBuf, String)> = Vec::new();
+        for id in &ids {
+            if let Some(session) = self.sessions.iter().find(|s| &s.id == id) {
+                files.push((
+                    dir.join(format!("{}-transcript.md", slug_for(&session.title))),
+                    session_markdown(session),
+                ));
+            }
+        }
+        if files.is_empty() {
+            return 0;
+        }
+        let count = files.len();
+        let dir_owned = dir.clone();
+        self.spawn_task(
+            format!("Exporting {count} sessions"),
+            move || {
+                fs::create_dir_all(&dir_owned).map_err(|err| err.to_string())?;
+                for (path, body) in &files {
+                    lumen_core::fsutil::write_atomic(path, body.as_bytes())
+                        .map_err(|err| err.to_string())?;
+                }
+                Ok::<usize, String>(count)
+            },
+            move |s, written| match written {
+                Ok(n) => {
+                    s.pages.history.last_action = format!("Exported {n} sessions");
+                    s.status = StatusMessage::success(format!("Exported {n} sessions"));
+                }
+                Err(err) => {
+                    s.status = StatusMessage::error(format!("Export failed: {err}"));
+                }
+            },
+        );
+        count
+    }
+}
+
+fn next_filter(current: Option<String>, options: &[String]) -> Option<String> {
+    if options.is_empty() {
+        return None;
+    }
+    match current {
+        None => options.first().cloned(),
+        Some(value) => {
+            let at = options.iter().position(|option| *option == value);
+            match at {
+                Some(index) if index + 1 < options.len() => options.get(index + 1).cloned(),
+                _ => None,
+            }
+        }
+    }
+}
+
+fn shorten(text: &str, max: usize) -> String {
+    lumen_core::textutil::ellipsize(text, max)
+}
+
+fn slug_for(title: &str) -> String {
+    let slug: String = title
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let trimmed = slug.trim_matches('-');
+    if trimmed.is_empty() {
+        "session".to_owned()
+    } else {
+        trimmed.chars().take(48).collect()
+    }
+}
+
+fn session_markdown(session: &Session) -> String {
+    let mut out = format!("# {}\n\n", session.title);
+    for msg in &session.messages {
+        let who = match msg.role {
+            RoleKind::User => "User",
+            RoleKind::Assistant => "Assistant",
+            RoleKind::System => "System",
+        };
+        out.push_str(&format!("## {who}\n\n{}\n\n", msg.text));
+    }
+    out
+}
+
+impl State {
+    /// `/history [query]`: open the Session history page, optionally pre-filtered.
+    pub(crate) fn slash_history(&mut self, rest: &str) {
+        self.open_history_page();
+        let query = rest.trim();
+        if !query.is_empty() {
+            self.history_set_query(query);
+        }
+    }
+
+    /// Open the session history page and refresh its filters.
+    pub fn open_history_page(&mut self) {
+        self.exit_edit_mode();
+        self.picker = PickerKind::None;
+        self.picker_query.clear();
+        self.searching = false;
+        self.close_context_menu();
+        self.history_refresh();
+        self.pages.open(crate::pages::PageKind::History);
+        self.set_focus(FocusArea::Chat);
+        self.save();
+    }
+
+    /// Test hook: drop the cached ledger/attribution so the next page open reloads from disk.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn history_forget_cache(&mut self) {
+        self.pages.history.meta_loaded = false;
+        self.pages.stats.loaded = false;
+    }
+}
+
+/// Scene: filtered session history with workspace, model and error badges.
+impl State {
+    pub(crate) fn scene_history(&mut self) {
+        self.scene_usage_sessions();
+        if let Some(session) = self.sessions.first_mut() {
+            session.title = "Stream reconnect fix".to_owned();
+        }
+        self.open_history_page();
+    }
+}

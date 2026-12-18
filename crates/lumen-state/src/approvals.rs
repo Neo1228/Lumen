@@ -1,11 +1,11 @@
 //! Tool-approval gate shared by the main turn and subagents.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use lumen_provider::{ApprovalDecision, ApprovalHook, ApprovalRequest};
+use lumen_provider::{ApprovalDecision, ApprovalHook, ApprovalPreview, ApprovalRequest};
 
 use crate::State;
 use crate::status::StatusMessage;
@@ -41,6 +41,8 @@ pub struct PendingApproval {
     pub id: u64,
     pub tool: String,
     pub detail: String,
+    /// Structured diff preview for file-editing tools.
+    pub preview: Option<ApprovalPreview>,
     /// Subagent id that raised the request; `MAIN_TURN_OWNER` for the chat turn.
     pub(crate) owner: u32,
 }
@@ -102,6 +104,7 @@ impl ApprovalGate {
             id,
             tool: request.tool,
             detail: request.detail,
+            preview: request.preview,
             owner,
         });
         let deadline = Instant::now() + APPROVAL_TIMEOUT;
@@ -194,17 +197,112 @@ impl State {
     }
 
     pub fn decide_approval(&mut self, id: u64, decision: ApprovalDecision) {
-        let applied = self.approval.gate.decide(id, decision);
+        let applied = self.approval.gate.decide(id, decision.clone());
         self.approval.last_pending = self.approval.gate.pending_count();
+        self.approval.ui.denied.remove(&id);
+        self.approval.ui.layouts.remove(&id);
+        self.remove_approval_toasts(id);
         self.status = StatusMessage::from(if applied {
             match decision {
                 ApprovalDecision::Approve => format!("Approved tool call #{id}"),
                 ApprovalDecision::Deny => format!("Denied tool call #{id}"),
+                ApprovalDecision::ApproveHunks(ids) => {
+                    format!("Approved {} hunk(s) of tool call #{id}", ids.len())
+                }
             }
         } else {
             format!("Approval #{id} is no longer pending")
         });
         self.save();
+    }
+
+    /// True when the user toggled hunk `hunk_id` of approval `id` to denied.
+    pub fn approval_hunk_denied(&self, id: u64, hunk_id: &str) -> bool {
+        self.approval
+            .ui
+            .denied
+            .get(&id)
+            .is_some_and(|denied| denied.contains(hunk_id))
+    }
+
+    pub fn toggle_approval_hunk(&mut self, id: u64, hunk_id: &str) {
+        let denied = !self.approval_hunk_denied(id, hunk_id);
+        self.set_approval_hunk_denied(id, hunk_id, denied);
+    }
+
+    /// Mark one preview hunk approved or denied.
+    pub fn set_approval_hunk_denied(&mut self, id: u64, hunk_id: &str, denied: bool) {
+        let entry = self.approval.ui.denied.entry(id).or_default();
+        if denied {
+            entry.insert(hunk_id.to_owned());
+        } else {
+            entry.remove(hunk_id);
+        }
+        if entry.is_empty() {
+            self.approval.ui.denied.remove(&id);
+        }
+    }
+
+    /// Approve or deny every hunk of one preview file (used by per-file buttons).
+    pub fn set_approval_file(&mut self, id: u64, hunk_ids: &[String], approve: bool) {
+        if hunk_ids.is_empty() {
+            return;
+        }
+        let entry = self.approval.ui.denied.entry(id).or_default();
+        for hunk in hunk_ids {
+            if approve {
+                entry.remove(hunk);
+            } else {
+                entry.insert(hunk.clone());
+            }
+        }
+        if entry.is_empty() {
+            self.approval.ui.denied.remove(&id);
+        }
+    }
+
+    /// Split (`true`) or inline (`false`) layout of the approval diff card.
+    pub fn approval_layout_split(&self, id: u64) -> bool {
+        self.approval.ui.layouts.get(&id).copied().unwrap_or(false)
+    }
+
+    pub fn toggle_approval_layout(&mut self, id: u64) {
+        let entry = self.approval.ui.layouts.entry(id).or_insert(false);
+        *entry = !*entry;
+    }
+
+    /// Approve every hunk not toggled off; a partial selection becomes `ApproveHunks`.
+    pub fn approve_selected_approval(&mut self, id: u64) {
+        let pending = self
+            .approval
+            .gate
+            .pending()
+            .into_iter()
+            .find(|item| item.id == id);
+        let mut selected = Vec::new();
+        let mut total = 0usize;
+        let mut has_preview = false;
+        if let Some(item) = &pending
+            && let Some(preview) = &item.preview
+        {
+            has_preview = true;
+            for file in &preview.files {
+                for hunk in &file.hunks {
+                    total += 1;
+                    if !self.approval_hunk_denied(id, &hunk.id) {
+                        selected.push(hunk.id.clone());
+                    }
+                }
+            }
+        }
+        let decision = if selected.is_empty() && (has_preview || total > 0) {
+            ApprovalDecision::Deny
+        } else if selected.len() == total {
+            ApprovalDecision::Approve
+        } else {
+            ApprovalDecision::ApproveHunks(selected)
+        };
+        self.decide_approval(id, decision);
     }
 
     /// The hook a provider turn gets. `None` means exactly one thing: the user chose `Auto` and
@@ -253,6 +351,14 @@ pub(crate) struct ApprovalState {
     pub(crate) hook_tx: std::sync::mpsc::Sender<String>,
     pub(crate) hook_rx: std::sync::mpsc::Receiver<String>,
     pub(crate) hooks_running: Arc<std::sync::atomic::AtomicUsize>,
+    /// Per-approval card UI state: denied hunk ids and diff layout choice.
+    pub(crate) ui: ApprovalUi,
+}
+
+#[derive(Default)]
+pub(crate) struct ApprovalUi {
+    pub(crate) denied: HashMap<u64, HashSet<String>>,
+    pub(crate) layouts: HashMap<u64, bool>,
 }
 
 impl ApprovalState {
@@ -264,6 +370,7 @@ impl ApprovalState {
             hook_tx,
             hook_rx,
             hooks_running: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            ui: ApprovalUi::default(),
         }
     }
 }

@@ -17,9 +17,22 @@ impl State {
     }
 
     pub(super) fn slash_rewind(&mut self, rest: &str) {
+        let rest = rest.trim();
+        if let Some(arg) = rest.strip_prefix("files")
+            && (arg.is_empty() || arg.starts_with(' '))
+        {
+            self.slash_rewind_files(arg);
+            return;
+        }
         match rest {
             "restore" => {
                 self.restore_rewind();
+            }
+            "confirm" => {
+                self.slash_rewind_confirm();
+            }
+            "cancel" => {
+                self.slash_rewind_cancel();
             }
             "" => {
                 self.rewind_turns(1);
@@ -28,7 +41,10 @@ impl State {
                 Ok(back) if back > 0 => {
                     self.rewind_turns(back);
                 }
-                _ => self.status = StatusMessage::info("Usage: /rewind [n|restore]"),
+                _ => {
+                    self.status =
+                        StatusMessage::info("Usage: /rewind [n|restore|files [n]|confirm|cancel]")
+                }
             },
         }
     }
@@ -56,15 +72,87 @@ impl State {
     }
 
     pub(super) fn slash_compact(&mut self, rest: &str) {
-        let before = self.active_session().map(|s| s.messages.len()).unwrap_or(0);
-        if self.compact_current(rest) {
-            let after = self.active_session().map(|s| s.messages.len()).unwrap_or(0);
-            self.push_system(format!(
-                "Compacted session context: {before} → {after} messages"
-            ));
-        } else {
-            self.push_system("Nothing to compact (needs more than 6 messages)");
+        if self.busy() {
+            self.status = StatusMessage::info("Busy — stop or wait first");
+            return;
         }
+        if self.context.compacting {
+            self.status = StatusMessage::info("Compaction already running…");
+            return;
+        }
+        let focus = rest.trim().to_owned();
+        let before = self.active_session().map(|s| s.messages.len()).unwrap_or(0);
+        let Some(plan) = self
+            .active_session()
+            .and_then(|session| crate::chat_compact::manual_plan(&session.messages))
+        else {
+            self.push_system("Nothing to compact (needs more than 6 messages)");
+            return;
+        };
+        let spec = self
+            .providers
+            .find(&self.provider, &self.model)
+            .filter(|spec| spec.available)
+            .cloned();
+        let Some(spec) = spec else {
+            // No active model to summarize with: deterministic local fallback.
+            if self.compact_current(&focus) {
+                let after = self.active_session().map(|s| s.messages.len()).unwrap_or(0);
+                self.push_system(format!(
+                    "Compacted session context: {before} → {after} messages"
+                ));
+            } else {
+                self.push_system("Nothing to compact (needs more than 6 messages)");
+            }
+            return;
+        };
+        let Some(session_id) = self.active_session().map(|s| s.id.clone()) else {
+            return;
+        };
+        let removed = plan.cut;
+        let old = plan.old;
+        // Replace the old turns immediately with the pinned marker/placeholder so the transcript
+        // shrinks at once; the worker fills in the model summary when it lands.
+        if let Some(index) = self.sessions.iter().position(|s| s.id == session_id) {
+            let session = &mut self.sessions[index];
+            session.messages.drain(..removed);
+            session.messages.insert(
+                0,
+                crate::model::Msg::system(crate::chat_compact::pending_summary(removed)),
+            );
+            session.updated = now_secs();
+        }
+        self.context.invalidate();
+        self.scroll_up = 0.0;
+        self.chat_scroll_extra.set(0.0);
+        let provider = spec.provider.clone();
+        let model = spec.id.clone();
+        let effort = self.effort;
+        let cwd = self.cwd.clone();
+        let providers = std::sync::Arc::clone(&self.providers);
+        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let old_worker = old.clone();
+        let focus_worker = focus.clone();
+        self.context.compacting = true;
+        self.status = StatusMessage::working("Compacting context");
+        self.spawn_task(
+            "Compacting context",
+            move || {
+                let request = crate::chat_compact::summary_request(
+                    &provider,
+                    &model,
+                    effort,
+                    &cwd,
+                    &old_worker,
+                    &focus_worker,
+                    std::sync::Arc::clone(&cancel),
+                );
+                crate::chat_compact::summarize(&providers, &request, None)
+            },
+            move |state, result| {
+                apply_compaction_result(state, &session_id, &old, &focus, before, result);
+            },
+        );
     }
 
     pub(super) fn slash_terminal(&mut self, rest: &str) {
@@ -88,8 +176,23 @@ impl State {
             self.open_inbox();
         } else if arg == "clear" {
             self.clear_inbox();
+        } else if arg == "clear read" {
+            let removed = self.clear_read_inbox();
+            if removed == 0 {
+                self.push_system("No read notifications to clear");
+            }
         } else if arg == "read" || arg == "all" {
             self.mark_all_inbox_read();
+        } else if let Some(name) = arg.strip_prefix("filter ") {
+            match crate::InboxFilter::parse(name) {
+                Some(filter) => {
+                    self.set_inbox_filter(filter);
+                    self.open_inbox();
+                    self.status = StatusMessage::info(format!("Inbox filter: {}", filter.label()));
+                }
+                None => self
+                    .push_system("Inbox filters: all, unread, turn, agent, approval, job, error"),
+            }
         } else if let Some(index) = arg
             .strip_prefix("unread ")
             .and_then(|value| value.trim().parse::<usize>().ok())
@@ -106,7 +209,7 @@ impl State {
                 self.push_system("Inbox index out of range");
             }
         } else {
-            self.push_system("Usage: /inbox [read|unread <n>|clear]");
+            self.push_system("Usage: /inbox [read|unread <n>|clear|clear read|filter <name>|<n>]");
         }
     }
 
@@ -164,4 +267,69 @@ impl State {
             self.save();
         }
     }
+}
+
+fn apply_compaction_result(
+    state: &mut State,
+    session_id: &str,
+    old: &[crate::model::Msg],
+    focus: &str,
+    before: usize,
+    result: Result<crate::chat_compact::SummaryOutcome, String>,
+) {
+    state.context.compacting = false;
+    let Some(index) = state.sessions.iter().position(|s| s.id == session_id) else {
+        state.status = StatusMessage::info("Compaction stopped: session no longer exists");
+        return;
+    };
+    if !state.sessions[index]
+        .messages
+        .first()
+        .is_some_and(crate::chat_compact::is_pending_summary)
+    {
+        state.status = StatusMessage::info("Session changed while compacting; compaction skipped");
+        return;
+    }
+    let (text, outcome, local) = match result {
+        Ok(outcome) => (
+            crate::chat_compact::pinned_summary(&outcome.text),
+            outcome,
+            false,
+        ),
+        Err(_) => (
+            crate::chat_compact::local_summary(old, focus),
+            crate::chat_compact::SummaryOutcome::default(),
+            true,
+        ),
+    };
+    // Apply usage from the summary call to the session and the global totals.
+    let cost = if outcome.cost_usd > 0.0 {
+        outcome.cost_usd
+    } else {
+        state.selected_model().map_or(0.0, |model| {
+            model.model_info().pricing.cost_usd(
+                outcome.input_tokens,
+                outcome.cached_input_tokens,
+                outcome.output_tokens,
+            )
+        })
+    };
+    let tokens = outcome.input_tokens.saturating_add(outcome.output_tokens);
+    state.total_tokens = state.total_tokens.saturating_add(tokens);
+    state.total_cost += cost;
+    let session = &mut state.sessions[index];
+    let mut pinned = crate::model::Msg::system(text);
+    pinned.tokens = tokens;
+    pinned.cached_tokens = outcome.cached_input_tokens;
+    pinned.cost_usd = cost;
+    session.messages[0] = pinned;
+    session.updated = now_secs();
+    let after = session.messages.len();
+    state.context.invalidate();
+    state.status = StatusMessage::success(if local {
+        format!("Compacted session context locally: {before} → {after} messages")
+    } else {
+        format!("Compacted session context: {before} → {after} messages")
+    });
+    state.save();
 }

@@ -2,6 +2,9 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::PickerKind;
+use crate::state::i18n::Arg;
+use crate::theme_tokens::fg_u8;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::pickers::rows::picker_items;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width};
@@ -9,10 +12,13 @@ use crate::view::theme::{
     COMPOSER_H, FS_LABEL, FS_TINY, PICKER_CHROME_H, PICKER_ROW_GAP, PICKER_ROW_H, SCRIM_ALPHA, dim,
     divider, edges, fg_text, muted, over,
 };
-use crate::view::widgets::{fixed_label, hairline, keycap, modal_overlay, scrim, spacer};
+use crate::view::widgets::{
+    fixed_label, fixed_label_medium, hairline, is_hovered, keycap, modal_overlay, scrim, spacer,
+};
 use lumen_framework::{AccessInfo, Live};
 use lumen_provider::Effort;
 
+mod context;
 pub(super) mod rows;
 
 pub(super) fn picker_rows_cols(state: &State, _chat_w: f32) -> (usize, usize) {
@@ -30,6 +36,7 @@ pub(super) fn picker_rows_cols(state: &State, _chat_w: f32) -> (usize, usize) {
         PickerKind::Commands => (state.filtered_palette_commands().len().clamp(1, 10), 1),
         PickerKind::Quick => (state.picker().quick_results.len().clamp(1, 9), 1),
         PickerKind::Jump => (state.picker().jump_results.len().clamp(1, 10), 1),
+        PickerKind::Context => (state.context_panel_rows().len().clamp(1, 12), 1),
         PickerKind::None => (0, 1),
     }
 }
@@ -55,7 +62,7 @@ pub(super) fn picker_dialog_overlay(state: &State, width: f32, height: f32) -> O
     let panel = picker_row(state, dialog_w, dialog_w, total_h);
     let scrim_el = scrim(
         "picker.scrim",
-        "Close picker",
+        &tr("picker.close"),
         width,
         height,
         SCRIM_ALPHA,
@@ -118,15 +125,16 @@ pub(super) fn picker_total_height(state: &State, chat_w: f32, height: f32) -> f3
     desired.min(max_total)
 }
 
-fn picker_title(kind: PickerKind) -> &'static str {
+fn picker_title(kind: PickerKind) -> String {
     match kind {
-        PickerKind::Models => "Models",
-        PickerKind::Modes => "Harness mode",
-        PickerKind::Efforts => "Reasoning effort",
-        PickerKind::Commands => "Commands",
-        PickerKind::Quick => "Go to file",
-        PickerKind::Jump => "Jump",
-        PickerKind::None => "",
+        PickerKind::Models => tr("picker.title.models"),
+        PickerKind::Modes => tr("picker.title.modes"),
+        PickerKind::Efforts => tr("picker.title.efforts"),
+        PickerKind::Commands => tr("picker.title.commands"),
+        PickerKind::Context => tr("picker.title.context"),
+        PickerKind::Quick => tr("picker.title.quick"),
+        PickerKind::Jump => tr("picker.title.jump"),
+        PickerKind::None => String::new(),
     }
 }
 
@@ -162,7 +170,7 @@ pub(super) fn picker_row(state: &State, chat_w: f32, pane_w: f32, height: f32) -
     let panel_h = picker_panel_height(kind, shown_rows).min(outer_h);
     let header = picker_header_layout(
         state,
-        title,
+        &title,
         inner_w,
         total_items,
         max_rows,
@@ -171,13 +179,13 @@ pub(super) fn picker_row(state: &State, chat_w: f32, pane_w: f32, height: f32) -
     let mut panel = picker_panel_shell(state, chat_w, panel_h)
         .child(picker_query_row(
             state,
-            title,
+            &title,
             inner_w,
             query_filterable,
             &header,
         ))
         .child(hairline(divider(), 1.0));
-    panel = panel.child(picker_listbox(title, total_items, items));
+    panel = panel.child(picker_listbox(&title, total_items, items));
     picker_dock_row(panel, chat_w.max(pane_w), height)
 }
 
@@ -201,7 +209,7 @@ fn quick_open_row(
     panel_h: f32,
     max_rows: usize,
 ) -> El {
-    let placeholder = "Go to file (or #symbol)...";
+    let placeholder = tr("picker.placeholder.quick");
     let empty = state.picker().query.is_empty();
     let query_text = if empty {
         placeholder.to_owned()
@@ -217,7 +225,7 @@ fn quick_open_row(
     let header = row()
         .key("picker.query")
         .role("text")
-        .label(placeholder)
+        .label(placeholder.clone())
         .access(query_access(state))
         .size(Size::Grow(1.0), Size::Fixed(QUICK_HEADER_H))
         .padding(Edges::xy(12.0, 4.0))
@@ -237,7 +245,8 @@ fn quick_open_row(
                 .radius(0.75),
         );
     let (items, count) = picker_items(state, chat_w - 2.0 * QUICK_LIST_PAD - 2.0, max_rows);
-    let list = picker_listbox(picker_title(PickerKind::Quick), count, items)
+    let quick_title = picker_title(PickerKind::Quick);
+    let list = picker_listbox(&quick_title, count, items)
         .size(Size::Grow(1.0), Size::Grow(1.0))
         .padding(Edges::all(QUICK_LIST_PAD))
         .gap(0.0);
@@ -260,10 +269,15 @@ fn quick_footer() -> El {
         .gap(8.0)
         .align(Align::Center)
         .justify(Justify::End);
-    for (key, caption) in [("Enter", "Open"), ("Esc", "Close"), ("↑↓", "Move")] {
+    let captions = [
+        ("Enter", tr("picker.key.open")),
+        ("Esc", tr("picker.key.close")),
+        ("↑↓", tr("picker.key.move")),
+    ];
+    for (key, caption) in captions {
         footer = footer
             .child(keycap(key))
-            .child(fixed_label(caption, FS_TINY, muted(), 15.0));
+            .child(fixed_label(&caption, FS_TINY, muted(), 15.0));
     }
     footer
 }
@@ -310,24 +324,34 @@ fn picker_header_layout(
         .max(40.0);
     // Selection pickers (model, effort, harness) choose a value; file pickers open one.
     let verb = match state.picker().kind {
-        PickerKind::Models | PickerKind::Efforts | PickerKind::Modes => "choose",
-        PickerKind::Commands => "run",
-        _ => "open",
+        PickerKind::Models | PickerKind::Efforts | PickerKind::Modes => tr("picker.verb.choose"),
+        PickerKind::Commands => tr("picker.verb.run"),
+        _ => tr("picker.verb.open"),
     };
+    let pos = Arg::Usize(position);
+    let total = Arg::Usize(total_items);
+    let verb_arg = Arg::Str(verb.as_str());
     let mut candidates: Vec<String> = Vec::new();
     if total_items == 0 {
-        candidates.push("No matches · Esc close".to_owned());
-        candidates.push("No matches · Esc".to_owned());
+        candidates.push(tr("picker.hint.no_matches_close"));
+        candidates.push(tr("picker.hint.no_matches"));
     } else if show_position {
-        candidates.push(format!(
-            "{position}/{total_items} · ↑↓ select · Enter {verb} · Esc close"
+        candidates.push(tr_args(
+            "picker.hint.position_full",
+            &[("position", pos), ("total", total), ("verb", verb_arg)],
         ));
-        candidates.push(format!("{position}/{total_items} · ↑↓ Enter {verb} · Esc"));
-        candidates.push(format!("{position}/{total_items} · Enter {verb} · Esc"));
+        candidates.push(tr_args(
+            "picker.hint.position_mid",
+            &[("position", pos), ("total", total), ("verb", verb_arg)],
+        ));
+        candidates.push(tr_args(
+            "picker.hint.position_min",
+            &[("position", pos), ("total", total), ("verb", verb_arg)],
+        ));
     } else {
-        candidates.push(format!("↑↓ select · Enter {verb} · Esc close"));
-        candidates.push(format!("↑↓ Enter {verb} · Esc"));
-        candidates.push(format!("Enter {verb} · Esc"));
+        candidates.push(tr_args("picker.hint.full", &[("verb", verb_arg)]));
+        candidates.push(tr_args("picker.hint.mid", &[("verb", verb_arg)]));
+        candidates.push(tr_args("picker.hint.min", &[("verb", verb_arg)]));
     }
     let hint = candidates
         .iter()
@@ -348,10 +372,13 @@ fn picker_header_layout(
 /// The `listbox` that parents a picker's `option` rows. Its label carries the result count and is
 /// a polite live region, so a screen reader hears "Go to file, 4 results" as the query narrows.
 fn picker_listbox(title: &str, count: usize, items: Vec<El>) -> El {
-    let label = match count {
-        0 => format!("{title}, no results"),
-        1 => format!("{title}, 1 result"),
-        n => format!("{title}, {n} results"),
+    let label = if count == 0 {
+        tr_args("picker.listbox.no_results", &[("title", Arg::Str(title))])
+    } else {
+        tr_args(
+            "picker.listbox.results",
+            &[("title", Arg::Str(title)), ("n", Arg::Usize(count))],
+        )
     };
     col()
         .key("picker.list")
@@ -425,10 +452,10 @@ fn picker_query_row(
     }
     if query_filterable {
         let placeholder = match state.picker().kind {
-            PickerKind::Quick => "Go to file (or #symbol)...",
-            PickerKind::Jump => "Search sessions and workspaces…",
-            PickerKind::Models => "Search models…",
-            _ => "Search commands…",
+            PickerKind::Quick => tr("picker.placeholder.quick"),
+            PickerKind::Jump => tr("picker.placeholder.jump"),
+            PickerKind::Models => tr("picker.placeholder.models"),
+            _ => tr("picker.placeholder.commands"),
         };
         let query_text = if state.picker().query.is_empty() {
             placeholder.to_owned()
@@ -445,7 +472,7 @@ fn picker_query_row(
         let query = fit_text(&query_text, FS_LABEL, query_budget, false);
         header = header
             .role("text")
-            .label(placeholder)
+            .label(placeholder.clone())
             .access(query_access(state))
             .child(El::icon(icons::svg(AppIcon::Search), 13.0, muted()))
             .child(fixed_label(&query, FS_LABEL, query_color, 17.0))
@@ -461,6 +488,45 @@ fn picker_query_row(
             );
     }
     header = header.child(spacer());
+    if state.picker().kind == PickerKind::Models {
+        let name = state.account_active_name();
+        let count = state.accounts_profile_count();
+        let label = if count > 1 {
+            let shown = fit_text(&name, FS_TINY, 90.0, false);
+            tr_args(
+                "picker.account.label_count",
+                &[("name", Arg::Str(&shown)), ("count", Arg::Usize(count))],
+            )
+        } else {
+            let shown = fit_text(&name, FS_TINY, 100.0, false);
+            tr_args("picker.account.label", &[("name", Arg::Str(&shown))])
+        };
+        let key = "picker.account";
+        let hovered = is_hovered(state, key);
+        header = header.child(
+            row()
+                .button(
+                    key,
+                    tr_args("picker.account.switch_aria", &[("name", Arg::Str(&name))]),
+                )
+                .size(Size::Fixed(150.0), Size::Fixed(20.0))
+                .fill(if hovered {
+                    fg_u8(24)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .radius(6.0)
+                .padding(Edges::xy(6.0, 0.0))
+                .align(Align::Center)
+                .on_press(|s: &mut State| s.accounts_cycle_profile())
+                .child(fixed_label_medium(
+                    &label,
+                    FS_TINY,
+                    if hovered { fg_text() } else { muted() },
+                    15.0,
+                )),
+        );
+    }
     header.child(
         El::text(layout.hint.clone(), FS_TINY, muted())
             .size(Size::Fixed(layout.hint_w), Size::Fixed(15.0)),

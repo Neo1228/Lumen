@@ -36,7 +36,7 @@ impl<S: 'static> Runtime<S> {
     /// Seconds until the carets change phase, so a host can sleep until then
     /// (none: no caret is drawn).
     pub fn next_blink_in(&self) -> Option<f64> {
-        if self.scene.blinkers.is_empty() {
+        if self.scene.blinkers.is_empty() || self.reduce_motion {
             return None;
         }
         let into = (self.time - self.blink.since).max(0.0) % BLINK_SECS;
@@ -79,7 +79,10 @@ impl<S: 'static> Runtime<S> {
     /// Paint-only update: show or hide the carets of the retained scene when the phase flipped.
     /// True when the scene changed.
     pub(super) fn sync_blink(&mut self) -> bool {
-        if self.scene.blinkers.is_empty() || self.apply_blink_phase() == BlinkChange::None {
+        if self.scene.blinkers.is_empty()
+            || self.reduce_motion
+            || self.apply_blink_phase() == BlinkChange::None
+        {
             return false;
         }
         self.render_hash.set(None);
@@ -89,7 +92,7 @@ impl<S: 'static> Runtime<S> {
     }
 
     fn apply_blink_phase(&mut self) -> BlinkChange {
-        let hide = !blink_phase(self.time, self.blink.since);
+        let hide = !self.reduce_motion && !blink_phase(self.time, self.blink.since);
         if hide == self.blink.hidden {
             return BlinkChange::None;
         }

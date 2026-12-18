@@ -142,6 +142,7 @@ fn approval_gate_blocks_until_decision() {
             ApprovalRequest {
                 tool: "run_command".into(),
                 detail: "cargo test".into(),
+                preview: None,
             },
         )
     });
@@ -201,6 +202,7 @@ fn multi_agent_parsing_polling_and_cancel_work() {
     let _ = tx.send(ChatEvent::Usage {
         input_tokens: 10,
         output_tokens: 5,
+        cached_input_tokens: 4,
         cost_usd: 0.002,
     });
     assert!(state.tick());
@@ -259,6 +261,7 @@ fn cancelling_agent_denies_only_its_pending_approvals() {
             ApprovalRequest {
                 tool: "run_command".into(),
                 detail: "cargo test".into(),
+                preview: None,
             },
         )
     });
@@ -269,6 +272,7 @@ fn cancelling_agent_denies_only_its_pending_approvals() {
             ApprovalRequest {
                 tool: "write_file".into(),
                 detail: "a.txt".into(),
+                preview: None,
             },
         )
     });

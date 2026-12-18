@@ -82,6 +82,7 @@ impl TerminalSearch {
 impl State {
     /// Cmd+F: show the bar and focus the query (selecting what is in it).
     pub fn terminal_search_open(&mut self) {
+        self.sync_terminal_pane();
         let search = &mut self.term.search;
         search.open = true;
         search.focused = true;

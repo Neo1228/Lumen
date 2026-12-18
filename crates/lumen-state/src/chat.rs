@@ -16,9 +16,13 @@ use lumen_core::timeutil::now_secs;
 
 use crate::State;
 use crate::approvals::MAIN_TURN_OWNER;
+use crate::chat_compact::{
+    CompactionPlan, SummaryOutcome, local_summary, pinned_summary, summarize, summary_request,
+};
 use crate::chat_context::{
-    CONTEXT_TOKEN_BUDGET, build_context, compose_system_prompt, estimate_tokens, expand_mentions,
-    is_context_marker, marker_text,
+    base_system_prompt, build_context_for_model, compose_system_prompt,
+    estimate_messages_for_model, estimate_tokens_for_model, expand_mentions, is_context_marker,
+    marker_text,
 };
 use crate::model::{Msg, NEW_SESSION_TITLE, RoleKind};
 use crate::plugins::plugin_mcp_servers;
@@ -105,6 +109,59 @@ pub(super) struct TurnPrep {
     pub(super) base_system: String,
     pub(super) prompt: String,
     pub(super) cwd: PathBuf,
+    pub(super) images: Vec<lumen_provider::ImageAttachment>,
+    /// Skills and commands the user disabled on the Skills page.
+    pub(super) disabled_skills: Vec<String>,
+    /// Automatic compaction to summarize with the active model before this turn is sent.
+    pub(super) compaction: Option<CompactionPlan>,
+}
+
+/// Summarize the old turns, announce the pinned summary, then send the real turn.
+fn compact_before_turn(
+    providers: &ProviderRegistry,
+    request: &mut ChatRequest,
+    plan: &CompactionPlan,
+    emit: &mut dyn FnMut(ChatEvent),
+) -> bool {
+    emit(ChatEvent::Status("Compacting context…".to_string()));
+    let summary_request = summary_request(
+        &request.provider,
+        &request.model,
+        request.effort,
+        &request.cwd,
+        &plan.old,
+        "",
+        Arc::clone(&request.cancel),
+    );
+    let outcome = match summarize(providers, &summary_request, Some(&mut *emit)) {
+        Ok(outcome) => outcome,
+        Err(_) if request.cancel.load(std::sync::atomic::Ordering::SeqCst) => {
+            emit(ChatEvent::Error("cancelled".to_string()));
+            return false;
+        }
+        Err(error) => {
+            emit(ChatEvent::Status(format!(
+                "Compaction model failed ({error}); using a local summary"
+            )));
+            SummaryOutcome {
+                text: local_summary(&plan.old, ""),
+                ..SummaryOutcome::default()
+            }
+        }
+    };
+    let pinned = pinned_summary(&outcome.text);
+    emit(ChatEvent::Compacted {
+        summary: pinned.clone(),
+    });
+    request.messages.insert(
+        0,
+        ChatMessage {
+            role: Role::System,
+            content: pinned,
+            images: Vec::new(),
+        },
+    );
+    true
 }
 
 /// [`spawn_provider_turn`] for a chat prompt: `request.messages` holds the earlier conversation; the
@@ -115,10 +172,20 @@ pub(super) fn spawn_chat_turn(
     prep: TurnPrep,
 ) -> mpsc::Receiver<ChatEvent> {
     stream_events(move |emit| {
-        request.system = compose_system_prompt(&prep.base_system, &prep.cwd);
+        request.system = crate::skills::filter_disabled_skills(
+            compose_system_prompt(&prep.base_system, &prep.cwd),
+            &prep.cwd,
+            &prep.disabled_skills,
+        );
+        if let Some(plan) = &prep.compaction
+            && !compact_before_turn(&providers, &mut request, plan, emit)
+        {
+            return;
+        }
         request.messages.push(ChatMessage {
             role: Role::User,
             content: expand_mentions(&prep.prompt, &prep.cwd),
+            images: prep.images,
         });
         let _ = providers.send(&request, emit);
     })
@@ -162,7 +229,7 @@ fn mark_interrupted(msg: &mut Msg) {
 fn title_from_prompt(raw: &str) -> String {
     let line = raw.lines().next().unwrap_or(NEW_SESSION_TITLE).trim();
     if line.is_empty() {
-        NEW_SESSION_TITLE.into()
+        "Image".into()
     } else {
         shorten(line, 52)
     }
@@ -257,7 +324,8 @@ impl State {
 
     pub fn submit(&mut self) {
         let raw = self.draft.trim().to_owned();
-        if raw.is_empty() {
+        let has_images = !self.pending_images.is_empty();
+        if raw.is_empty() && !has_images {
             return;
         }
         if let Some(command) = raw.strip_prefix('!') {
@@ -290,6 +358,7 @@ impl State {
         }
         let draft_before = std::mem::take(&mut self.draft);
         let cursor_before = self.cursor;
+        let images_before = std::mem::take(&mut self.pending_images);
         self.cursor = 0;
         self.preedit.clear();
         self.clear_draft_history();
@@ -297,10 +366,11 @@ impl State {
             self.new_session();
         }
         let session_index = self.active_index();
-        if !self.start_chat(session_index, raw) {
-            // Nothing was sent: keep the text so the user can retry after fixing the model.
+        if !self.start_chat_with_images(session_index, raw, images_before.clone()) {
+            // Nothing was sent: keep the text and images so the user can retry.
             self.draft = draft_before;
             self.cursor = clamp_boundary(&self.draft, cursor_before);
+            self.pending_images = images_before;
             self.draft_dirty = true;
         }
     }
@@ -336,6 +406,10 @@ impl State {
 
     /// Show why a new turn cannot start now; true when it cannot.
     pub(super) fn refuse_new_turn(&mut self) -> bool {
+        if self.context.compacting {
+            self.status = StatusMessage::info("Compacting context…");
+            return true;
+        }
         match self.turn.admits() {
             Ok(()) => false,
             Err(Refusal::Busy) => {
@@ -351,6 +425,20 @@ impl State {
 
     /// Start a turn; returns false when nothing was sent (error already shown).
     pub(super) fn start_chat(&mut self, session_index: usize, raw: String) -> bool {
+        let images = std::mem::take(&mut self.pending_images);
+        let sent = self.start_chat_with_images(session_index, raw, images.clone());
+        if !sent {
+            self.pending_images = images;
+        }
+        sent
+    }
+
+    pub(super) fn start_chat_with_images(
+        &mut self,
+        session_index: usize,
+        raw: String,
+        images: Vec<lumen_provider::ImageAttachment>,
+    ) -> bool {
         if self.refuse_new_turn() {
             return false;
         }
@@ -370,38 +458,31 @@ impl State {
         let effort = self.effort;
         let mode = self.mode;
         let cwd = self.cwd.clone();
-        let base_system = format!(
-            "You are Lumen, a concise coding agent inside the Lumen native desktop app. Working directory: {}. Harness mode: {}. Inspect files before editing, keep changes minimal, and never reveal or request secrets.",
-            cwd.display(),
-            mode.label()
-        );
-
-        let budget = CONTEXT_TOKEN_BUDGET.saturating_sub(estimate_tokens(&raw));
-        let Some((history, placeholder_index)) =
-            self.sessions.get_mut(session_index).map(|session| {
-                if session.title == NEW_SESSION_TITLE {
-                    session.title = title_from_prompt(&raw);
-                }
-                // The note about what the window leaves out is redrawn every turn.
-                session.messages.retain(|msg| !is_context_marker(msg));
-                let context = build_context(&session.messages, budget);
-                if context.omitted > 0 {
-                    session.messages.insert(
-                        context.first_kept,
-                        Msg::system(marker_text(context.omitted)),
-                    );
-                }
-                let placeholder_index = session.messages.len() + 1;
-                session.messages.push(Msg::user(raw.clone()));
-                session.messages.push(Msg::assistant(""));
-                session.updated = now_secs();
-                (context.history, placeholder_index)
-            })
+        let base_system = base_system_prompt(&cwd, mode);
+        let model_budget = lumen_provider::input_budget(spec.context_window());
+        let memory_files = self.memory_files();
+        let estimate = |text: &str| estimate_tokens_for_model(&provider, &model, text);
+        let memory_tokens: usize = memory_files
+            .iter()
+            .map(|file| estimate(&file.text))
+            .sum::<usize>()
+            .saturating_add(memory_files.len() * 12);
+        // Images and fixed sections have no text estimate; reserve a conservative allowance.
+        let image_tokens = images.len().saturating_mul(1_024);
+        let fixed_tokens = estimate(&base_system)
+            .saturating_add(memory_tokens)
+            .saturating_add(estimate(&raw))
+            .saturating_add(image_tokens)
+            .saturating_add(128);
+        let history_budget = model_budget.saturating_sub(fixed_tokens).max(256);
+        let Some((history, placeholder_index, session_id, compaction)) =
+            self.prepare_chat_turn(session_index, &raw, history_budget, &provider, &model)
         else {
             self.push_assistant_error("Session no longer exists.");
             return false;
         };
         self.selection.current = None;
+        self.checkpoint_begin_turn(&session_id, placeholder_index, &cwd);
 
         let cancel = Arc::new(AtomicBool::new(false));
         let providers = Arc::clone(&self.providers);
@@ -422,6 +503,9 @@ impl State {
             base_system,
             prompt: raw,
             cwd: cwd.clone(),
+            images,
+            disabled_skills: self.disabled_skill_paths(),
+            compaction,
         };
         let rx = spawn_chat_turn(providers, request, prep);
         // `admits` held a moment ago and nothing ran in between.
@@ -436,6 +520,74 @@ impl State {
         self.chat_scroll_extra.set(0.0);
         self.save();
         true
+    }
+
+    fn prepare_chat_turn(
+        &mut self,
+        session_index: usize,
+        raw: &str,
+        history_budget: usize,
+        provider: &str,
+        model: &str,
+    ) -> Option<(Vec<ChatMessage>, usize, String, Option<CompactionPlan>)> {
+        self.sessions.get_mut(session_index).map(|session| {
+            if session.title == NEW_SESSION_TITLE {
+                session.title = title_from_prompt(raw);
+            }
+            // The note about what the window leaves out is redrawn every turn.
+            session.messages.retain(|msg| !is_context_marker(msg));
+            let mut compaction: Option<CompactionPlan> = None;
+            let estimated = estimate_messages_for_model(&session.messages, provider, model);
+            if estimated > history_budget
+                && let Some(plan) = crate::chat_compact::auto_plan(
+                    &session.messages,
+                    history_budget,
+                    &|text: &str| estimate_tokens_for_model(provider, model, text),
+                )
+            {
+                // Replace the oldest turns with a pinned placeholder; the worker fills the
+                // summary with the active model and emits `Compacted`.
+                let removed = plan.cut;
+                session.messages.drain(..removed);
+                session.messages.insert(
+                    0,
+                    Msg::system(crate::chat_compact::pending_summary(removed)),
+                );
+                compaction = Some(plan);
+            }
+            let (context, offset) = if compaction.is_some() {
+                (
+                    build_context_for_model(
+                        &session.messages[1..],
+                        history_budget,
+                        provider,
+                        model,
+                    ),
+                    1,
+                )
+            } else {
+                (
+                    build_context_for_model(&session.messages, history_budget, provider, model),
+                    0,
+                )
+            };
+            if context.omitted > 0 {
+                let at = (context.first_kept + offset).min(session.messages.len());
+                session
+                    .messages
+                    .insert(at, Msg::system(marker_text(context.omitted)));
+            }
+            let placeholder_index = session.messages.len() + 1;
+            session.messages.push(Msg::user(raw.to_owned()));
+            session.messages.push(Msg::assistant(""));
+            session.updated = now_secs();
+            (
+                context.history,
+                placeholder_index,
+                session.id.clone(),
+                compaction,
+            )
+        })
     }
 
     /// The provider error that ended the last turn, until the next turn starts or [`State::stop`]
@@ -465,6 +617,7 @@ impl State {
             self.turn.poll_stopping(Instant::now());
         }
         self.cancel_all_agents();
+        self.checkpoint_commit_turn();
         self.status = StatusMessage::success("Stopped");
         self.save();
     }
@@ -514,7 +667,7 @@ impl State {
     }
 
     pub(super) fn drain_pending_prompt(&mut self) -> bool {
-        if self.turn.admits().is_err() {
+        if self.context.compacting || self.turn.admits().is_err() {
             return false;
         }
         let Some(pending) = self.turn.queue.pop_front() else {

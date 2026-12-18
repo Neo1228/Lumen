@@ -25,6 +25,8 @@ pub struct WorkspacePr {
     /// Lower-case state (`open`, `draft`, `merged`, `closed`).
     pub state: String,
     pub url: String,
+    /// Check status reported by the forge (`passing`, `failing`, `pending`, ...); may be empty.
+    pub checks: String,
 }
 
 impl WorkspacePr {
@@ -33,6 +35,18 @@ impl WorkspacePr {
             number: status.number,
             state: status.state.to_ascii_lowercase(),
             url: status.url.clone(),
+            checks: status.checks.to_ascii_lowercase(),
+        }
+    }
+
+    /// Short CI summary (`checks passing`, `checks failing`, ...); empty when the forge has none.
+    #[must_use]
+    pub fn ci_label(&self) -> String {
+        let checks = self.checks.trim();
+        if checks.is_empty() {
+            String::new()
+        } else {
+            format!("CI {checks}")
         }
     }
 

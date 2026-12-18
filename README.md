@@ -77,7 +77,7 @@ Lumen is a desktop workspace built on its own retained UI framework and renderer
 Check out the repository into a local directory, then run:
 
 ```sh
-cd hearth
+cd lumen
 cargo run -p lumen
 ```
 
@@ -137,7 +137,7 @@ The workspace has 20 members with strictly downward dependencies.
 cargo test --workspace
 scripts/check.sh --quick          # fmt + clippy -D warnings
 scripts/check.sh                  # fmt, clippy, nextest, doctest, machete, deny
-scripts/regression_gate.sh check  # 17-scene pixel gate
+scripts/regression_gate.sh check  # 36-scene pixel gate
 scripts/capture.sh                # 2x screenshots
 scripts/check_docs.sh             # links, forbidden names, crate READMEs
 ```

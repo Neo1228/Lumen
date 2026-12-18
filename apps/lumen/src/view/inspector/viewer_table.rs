@@ -1,0 +1,199 @@
+//! JSON / CSV / TSV table view and the metadata card shown for image formats without an
+//! in-tree decoder (JPEG, GIF, WebP).
+
+use crate::theme_tokens::fg_u8;
+use crate::view::prelude::*;
+use crate::view::text::{format_bytes, shorten};
+use crate::view::theme::{
+    FS_CAPTION, FS_LABEL, FS_SMALL, RADIUS_XS, accent, divider, fg_text, muted, sidebar_surface,
+};
+
+const TABLE_ROW_H: f32 = 22.0;
+
+/// Grid of columns and rows scrolled by the viewer's own scroll offset.
+pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32) -> El {
+    let Some(viewer) = state.inspector().viewer else {
+        return col().size(Size::Grow(1.0), Size::Fixed(body_h));
+    };
+    let data = match state.viewer_table_data() {
+        Some(Ok(table)) => table,
+        Some(Err(err)) => {
+            return col()
+                .size(Size::Grow(1.0), Size::Fixed(body_h))
+                .padding(Edges::xy(14.0, 10.0))
+                .child(El::text(
+                    format!("Table view failed: {err}"),
+                    FS_SMALL,
+                    muted(),
+                ));
+        }
+        None => {
+            return col().size(Size::Grow(1.0), Size::Fixed(body_h));
+        }
+    };
+    let view_h = (body_h - 12.0).max(40.0);
+    let total_rows = 1 + data.rows.len();
+    let total_h = total_rows as f32 * TABLE_ROW_H + 20.0;
+    state.report_viewer_extent(&viewer.path, total_h, view_h);
+    let max_scroll = (total_h - view_h).max(0.0);
+    let scroll_top = state.scroll().viewer_scroll.clamp(0.0, max_scroll);
+    let inner_w = (width - 20.0).max(80.0);
+    // Columns share the width evenly, with a readable minimum; extra columns scroll off.
+    let col_count = data.columns.len().max(1);
+    let col_w = (inner_w / col_count as f32).clamp(72.0, 220.0);
+    let visible_cols = ((inner_w / col_w).floor() as usize).max(1).min(col_count);
+    let cell = |text: &str, w: f32, bold: bool, color: Color| -> El {
+        let el = El::text(shorten(text, 48), FS_CAPTION, color)
+            .size(Size::Fixed(w), Size::Fixed(TABLE_ROW_H));
+        if bold { el.medium() } else { el }
+    };
+    let first_row =
+        ((scroll_top / TABLE_ROW_H).floor().max(0.0) as usize).min(total_rows.saturating_sub(1));
+    let last_row = ((((scroll_top + view_h) / TABLE_ROW_H).ceil() as usize) + 2).min(total_rows);
+    let mut rows: Vec<El> = Vec::new();
+    for row_index in first_row..last_row {
+        let y = row_index as f32 * TABLE_ROW_H - scroll_top;
+        let mut line = row()
+            .key(format!("table.row.{row_index}"))
+            .size(Size::Fixed(inner_w), Size::Fixed(TABLE_ROW_H))
+            .absolute(0.0, y)
+            .padding(Edges::xy(4.0, 0.0))
+            .gap(0.0)
+            .align(Align::Center);
+        if row_index == 0 {
+            line = line.fill(fg_u8(28));
+            for column in data.columns.iter().take(visible_cols) {
+                line = line.child(cell(column, col_w - 8.0, true, fg_text()));
+            }
+        } else if let Some(values) = data.rows.get(row_index - 1) {
+            if row_index % 2 == 0 {
+                line = line.fill(fg_u8(12));
+            }
+            for (column, value) in values.iter().take(visible_cols).enumerate() {
+                line = line.child(
+                    El::text(
+                        shorten(value, 48),
+                        FS_CAPTION,
+                        if value.is_empty() { muted() } else { fg_text() },
+                    )
+                    .key(format!("table.cell.{}.{column}", row_index - 1))
+                    .size(Size::Fixed(col_w - 8.0), Size::Fixed(TABLE_ROW_H)),
+                );
+            }
+        }
+        rows.push(line);
+    }
+    let mut grid = col()
+        .key("table.body")
+        .role("table")
+        .label("Table view")
+        .size(Size::Fixed(inner_w), Size::Fixed(view_h))
+        .clip()
+        .children(rows);
+    if data.truncated {
+        grid = grid.child(
+            El::text(
+                format!(
+                    "Showing the first {} rows · toggle Raw for the whole file",
+                    data.rows.len()
+                ),
+                FS_CAPTION,
+                muted(),
+            )
+            .size(Size::Grow(1.0), Size::Fixed(20.0))
+            .padding(Edges::xy(6.0, 0.0)),
+        );
+    }
+    let extra_note = if col_count > visible_cols {
+        format!(" · {} of {col_count} columns", visible_cols)
+    } else {
+        String::new()
+    };
+    col()
+        .size(Size::Grow(1.0), Size::Fixed(body_h))
+        .padding(Edges::xy(0.0, 6.0))
+        .child(
+            row()
+                .key("table.summary")
+                .size(Size::Grow(1.0), Size::Fixed(18.0))
+                .padding(Edges::xy(10.0, 0.0))
+                .gap(6.0)
+                .align(Align::Center)
+                .child(
+                    El::text(
+                        format!(
+                            "{} columns · {} rows{}{}",
+                            col_count,
+                            data.rows.len(),
+                            extra_note,
+                            if data.truncated { " · truncated" } else { "" }
+                        ),
+                        FS_CAPTION,
+                        muted(),
+                    )
+                    .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                ),
+        )
+        .child(grid)
+}
+
+/// Metadata card for JPEG / GIF / WebP files: format, dimensions, detail and size, with an
+/// explanation that no image decoder is bundled for these formats.
+pub(in crate::view) fn viewer_image_metadata(
+    format: &str,
+    dimensions: Option<&str>,
+    detail: Option<&str>,
+    size: u64,
+    width: f32,
+    body_h: f32,
+) -> El {
+    let mut card = col()
+        .key("viewer.image.meta")
+        .role("img")
+        .label(format!("{format} image metadata"))
+        .size(
+            Size::Fixed((width - 32.0).clamp(120.0, 360.0)),
+            Size::Fixed(168.0),
+        )
+        .fill(sidebar_surface())
+        .border(divider(), 1.0)
+        .radius(RADIUS_XS)
+        .padding(Edges::xy(14.0, 12.0))
+        .gap(6.0);
+    card = card
+        .child(
+            El::text(format!("{format} image"), FS_LABEL, fg_text())
+                .medium()
+                .size(Size::Grow(1.0), Size::Fixed(22.0)),
+        )
+        .child(
+            El::text(
+                format!(
+                    "{} · {}{}",
+                    dimensions.map_or_else(|| "dimensions unknown".to_owned(), str::to_owned),
+                    format_bytes(size),
+                    detail.map_or_else(String::new, |d| format!(" · {d}"))
+                ),
+                FS_SMALL,
+                accent(),
+            )
+            .key("viewer.image.dims")
+            .size(Size::Grow(1.0), Size::Fixed(18.0)),
+        )
+        .child(
+            El::text(
+                "Pixels are not decoded in this build (no image decoder is bundled for this format). Metadata is read from the file header.",
+                FS_CAPTION,
+                muted(),
+            )
+            .size(Size::Grow(1.0), Size::Fixed(56.0)),
+        );
+    let card_w = (width - 32.0).clamp(120.0, 360.0);
+    let card_h = 168.0_f32.min((body_h - 16.0).max(60.0));
+    row()
+        .key("viewer.image.card")
+        .size(Size::Grow(1.0), Size::Fixed(body_h))
+        .center()
+        .padding(Edges::xy(16.0, 8.0))
+        .child(card.size(Size::Fixed(card_w), Size::Fixed(card_h)))
+}

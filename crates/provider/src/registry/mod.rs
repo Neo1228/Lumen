@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use crate::emit::{cancelled_message, is_cancelled};
 use crate::http::{BODY_RECV_TIMEOUT, CONNECT_TIMEOUT, new_agent, streaming_agent};
 use crate::types::{ChatEvent, ChatRequest, Effort, ModelSpec, ProviderError};
-use crate::{claude, codex, config, native, ollama, openai};
+use crate::{anthropic, claude, codex, config, gemini, native, ollama, openai};
 
 use self::retry::{
     DEFAULT_MAX_ATTEMPTS_PER_PAIR, FailureKind, RetryPlan, classify_error, delay_before_retry,
@@ -36,6 +36,7 @@ struct EmitState<'a> {
     emit: &'a mut dyn FnMut(ChatEvent),
     output_emitted: bool,
     buffered_error: Option<String>,
+    pricing: crate::model_table::ModelPricing,
 }
 
 impl EmitState<'_> {
@@ -59,6 +60,22 @@ impl EmitState<'_> {
                 self.output_emitted = true;
                 (self.emit)(event);
             }
+            ChatEvent::Usage {
+                input_tokens,
+                output_tokens,
+                cached_input_tokens,
+                cost_usd,
+            } if cost_usd <= 0.0 && self.pricing.is_priced() => {
+                let cost_usd =
+                    self.pricing
+                        .cost_usd(input_tokens, cached_input_tokens, output_tokens);
+                (self.emit)(ChatEvent::Usage {
+                    input_tokens,
+                    output_tokens,
+                    cached_input_tokens,
+                    cost_usd,
+                });
+            }
             other => (self.emit)(other),
         }
     }
@@ -68,6 +85,10 @@ pub struct ProviderRegistry {
     models: Vec<ModelSpec>,
     opengateway_keys: Vec<String>,
     opengateway_bases: Vec<String>,
+    anthropic_keys: Vec<String>,
+    anthropic_base: String,
+    gemini_keys: Vec<String>,
+    gemini_base: String,
     codex_path: Option<PathBuf>,
     claude_path: Option<PathBuf>,
     agent: ureq::Agent,
@@ -92,6 +113,8 @@ impl std::fmt::Debug for ProviderRegistry {
             .field("models", &self.models.len())
             .field("opengateway_keys", &self.opengateway_keys.len())
             .field("opengateway_bases", &self.opengateway_bases)
+            .field("anthropic_keys", &self.anthropic_keys.len())
+            .field("gemini_keys", &self.gemini_keys.len())
             .field("codex", &self.codex_path.is_some())
             .field("claude", &self.claude_path.is_some())
             .field("retry_base_ms", &self.retry_base_ms)
@@ -139,6 +162,8 @@ impl ProviderRegistry {
         models.extend(claude::models(&claude_path));
 
         models.extend(ollama::models());
+        models.extend(anthropic::models());
+        models.extend(gemini::models());
 
         let mut deduped: Vec<ModelSpec> = Vec::with_capacity(models.len());
         for spec in models {
@@ -162,6 +187,10 @@ impl ProviderRegistry {
             ),
             opengateway_keys: keys,
             opengateway_bases: bases,
+            anthropic_keys: config::direct_api_keys("anthropic"),
+            anthropic_base: config::direct_api_base("anthropic"),
+            gemini_keys: config::direct_api_keys("gemini"),
+            gemini_base: config::direct_api_base("gemini"),
             codex_path,
             claude_path,
             agent,
@@ -172,6 +201,21 @@ impl ProviderRegistry {
 
     pub fn models(&self) -> &[ModelSpec] {
         &self.models
+    }
+
+    /// Register an in-process fake model for tests. Not compiled into release builds.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn add_fake_model(&mut self, spec: ModelSpec, responder: crate::FakeResponder) {
+        let provider = spec.provider.clone();
+        let model = spec.id.clone();
+        if !self
+            .models
+            .iter()
+            .any(|existing| existing.provider == provider && existing.id == model)
+        {
+            self.models.push(spec);
+        }
+        crate::fake::install(&provider, &model, responder);
     }
 
     pub fn find(&self, provider: &str, model: &str) -> Option<&ModelSpec> {
@@ -231,11 +275,13 @@ impl ProviderRegistry {
             return Err(err);
         }
 
+        let pricing = spec.model_info().pricing;
         let (result, output_emitted, buffered_error) = {
             let mut state = EmitState {
                 emit,
                 output_emitted: false,
                 buffered_error: None,
+                pricing,
             };
             let result = self.dispatch(request, &mut state);
             (result, state.output_emitted, state.buffered_error.take())
@@ -250,8 +296,10 @@ impl ProviderRegistry {
             return Err(ProviderError::Cancelled);
         }
 
-        let retryable_provider =
-            matches!(request.provider.as_str(), "opengateway" | "lumen-native");
+        let retryable_provider = matches!(
+            request.provider.as_str(),
+            "opengateway" | "lumen-native" | "anthropic" | "gemini"
+        );
         if allow_fallback && retryable_provider && !output_emitted {
             let fallback = select_fallback(&self.models, &request.provider, &request.model)
                 .map(|candidate| (candidate.provider.clone(), candidate.id.clone()));
@@ -276,6 +324,10 @@ impl ProviderRegistry {
         request: &ChatRequest,
         state: &mut EmitState<'_>,
     ) -> Result<(), ProviderError> {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(result) = crate::fake::dispatch(request, &mut |event| state.handle(event)) {
+            return result;
+        }
         match request.provider.as_str() {
             "opengateway" => self.send_rotating(request, state, false),
             "lumen-native" => self.send_rotating(request, state, true),
@@ -304,6 +356,32 @@ impl ProviderRegistry {
             "ollama" => {
                 let mut forward = |event| state.handle(event);
                 ollama::send_ollama(&self.agent, request, &mut forward)
+            }
+            "anthropic" => {
+                let Some(key) = self.anthropic_keys.first() else {
+                    return Err(ProviderError::MissingKey("anthropic".to_string()));
+                };
+                let mut forward = |event| state.handle(event);
+                anthropic::send_anthropic_at(
+                    &self.stream_agent,
+                    &self.anthropic_base,
+                    key,
+                    request,
+                    &mut forward,
+                )
+            }
+            "gemini" => {
+                let Some(key) = self.gemini_keys.first() else {
+                    return Err(ProviderError::MissingKey("gemini".to_string()));
+                };
+                let mut forward = |event| state.handle(event);
+                gemini::send_gemini_at(
+                    &self.stream_agent,
+                    &self.gemini_base,
+                    key,
+                    request,
+                    &mut forward,
+                )
             }
             other => Err(ProviderError::UnsupportedProvider(other.to_string())),
         }

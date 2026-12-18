@@ -28,6 +28,7 @@ use lumen_framework::{Env, Runtime};
 
 mod a11y;
 mod agents_catalog;
+mod app_menu;
 mod bench;
 mod chat;
 mod chat_extras;
@@ -37,9 +38,11 @@ mod controls;
 mod dock;
 mod editor_chrome;
 mod editor_lsp;
+mod editor_tabs;
 mod forge;
 mod golden;
 mod inline;
+mod insights_pages;
 mod notes_onboarding;
 mod overlays;
 mod search;
@@ -163,5 +166,6 @@ fn note(name: &str, detail: &str, status: &str) -> crate::state::ToolNote {
         name: name.into(),
         detail: detail.into(),
         status: status.into(),
+        result: String::new(),
     }
 }

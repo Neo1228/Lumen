@@ -1,7 +1,10 @@
 use super::error::ToolError;
 use crate::config::truncate_chars;
 use crate::emit::{cancelled, check_cancel, fail, is_cancelled};
-use crate::native::approval::{check_tool_approval, execute_tool, plan_denial_detail, plan_denied};
+use crate::native::approval::{
+    execute_tool_traced, plan_denial_detail, plan_denied, preview_for_call, request_approval,
+    requires_approval,
+};
 use crate::native::defs::{approval_detail, arg_str, tool_definitions_for, tool_summary};
 use crate::native::fs_tools::ToolOutcome;
 use crate::native::stream;
@@ -9,7 +12,7 @@ use crate::native::tool_json::parse_tool_arguments;
 use crate::types::{
     ChatEvent, ChatMessage, ChatRequest, HarnessMode, ProviderError, Role, ToolActivity,
 };
-use crate::wire::{content_text, messages_json, reasoning_text, usage_tokens};
+use crate::wire::{content_text, messages_json, reasoning_text, usage_numbers};
 use lumen_common::ToolStatus;
 use serde_json::{Value, json};
 use std::fs;
@@ -21,6 +24,22 @@ const MAX_TURNS_LIMIT: usize = 200;
 const TASK_PROMPT_MAX_BYTES: usize = 32 * 1024;
 /// Characters of a subagent's report returned to the parent model.
 const TASK_RESULT_CHARS: usize = 16_000;
+
+/// Longest tool result kept in the transcript and replayed on later turns.
+const TOOL_RESULT_KEEP_CHARS: usize = 2_000;
+
+/// Bound a tool result for the persisted transcript, naming what was cut.
+fn bounded_tool_result(text: &str) -> String {
+    let total = text.chars().count();
+    if total <= TOOL_RESULT_KEEP_CHARS {
+        return text.to_owned();
+    }
+    let head: String = text.chars().take(TOOL_RESULT_KEEP_CHARS).collect();
+    format!(
+        "{head} … [{} characters truncated]",
+        total - TOOL_RESULT_KEEP_CHARS
+    )
+}
 
 /// `LUMEN_NATIVE_MAX_TURNS` (1..=200) or the default.
 pub(crate) fn max_turns() -> usize {
@@ -38,23 +57,26 @@ pub(crate) fn parse_max_turns(raw: Option<&str>) -> usize {
 struct Totals {
     input: u64,
     output: u64,
+    cached: u64,
     cost: f64,
 }
 
 impl Totals {
     fn add(&mut self, usage: &Value) {
-        let (input, output, cost) = usage_tokens(usage);
-        self.input += input;
-        self.output += output;
-        self.cost += cost;
+        let numbers = usage_numbers(usage);
+        self.input += numbers.input_tokens;
+        self.output += numbers.output_tokens;
+        self.cached += numbers.cached_input_tokens;
+        self.cost += numbers.cost_usd;
     }
 
     /// Emit the sum, unless the server reported no usage at all.
     fn emit(&self, emit: &mut dyn FnMut(ChatEvent)) {
-        if self.input > 0 || self.output > 0 || self.cost > 0.0 {
+        if self.input > 0 || self.output > 0 || self.cached > 0 || self.cost > 0.0 {
             emit(ChatEvent::Usage {
                 input_tokens: self.input,
                 output_tokens: self.output,
+                cached_input_tokens: self.cached,
                 cost_usd: self.cost,
             });
         }
@@ -70,7 +92,7 @@ struct PendingCall {
 }
 
 /// Start the MCP servers from the workspace config plus the host's extra servers.
-fn start_mcp(
+pub(crate) fn start_mcp(
     root: &std::path::Path,
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
@@ -219,11 +241,13 @@ fn run_task(
     sub.messages = vec![ChatMessage {
         role: Role::User,
         content: prompt.to_string(),
+        images: Vec::new(),
     }];
     let mut sub_text = String::new();
     let mut sub_error: Option<String> = None;
-    let mut usages: Vec<(u64, u64, f64)> = Vec::new();
+    let mut usages: Vec<(u64, u64, u64, f64)> = Vec::new();
     let result = {
+        let mut forwarded = Vec::new();
         let mut collect = |event: ChatEvent| match event {
             ChatEvent::Done { text } => sub_text = text,
             ChatEvent::Error(message) => {
@@ -234,23 +258,30 @@ fn run_task(
             ChatEvent::Usage {
                 input_tokens,
                 output_tokens,
+                cached_input_tokens,
                 cost_usd,
-            } => usages.push((input_tokens, output_tokens, cost_usd)),
+            } => usages.push((input_tokens, output_tokens, cached_input_tokens, cost_usd)),
+            ChatEvent::FileChange(change) => forwarded.push(change),
             _ => {}
         };
-        send_native_depth(
+        let result = send_native_depth(
             ctx.agent,
             ctx.base,
             ctx.key,
             &sub,
             &mut collect,
             ctx.depth + 1,
-        )
+        );
+        for change in forwarded {
+            emit(ChatEvent::FileChange(change));
+        }
+        result
     };
-    for (input_tokens, output_tokens, cost_usd) in usages {
+    for (input_tokens, output_tokens, cached_input_tokens, cost_usd) in usages {
         emit(ChatEvent::Usage {
             input_tokens,
             output_tokens,
+            cached_input_tokens,
             cost_usd,
         });
     }
@@ -284,6 +315,7 @@ fn run_call(
                 name: name.clone(),
                 detail: truncate_chars(&call.args_string, 160),
                 status: ToolStatus::Error,
+                result: bounded_tool_result(&detail),
             }));
             messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
             return;
@@ -296,29 +328,56 @@ fn run_call(
             name: name.clone(),
             detail: summary,
             status: ToolStatus::Denied,
+            result: bounded_tool_result(&detail),
         }));
         messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
         return;
     }
-    if let Err(detail) = check_tool_approval(
+    let preview = if request.mode == HarnessMode::Build
+        && requires_approval(name)
+        && request.approval.is_some()
+    {
+        match preview_for_call(ctx.root, request.mode, name, &args) {
+            Ok(preview) => preview,
+            Err(message) => {
+                emit(ChatEvent::Tool(ToolActivity {
+                    name: name.clone(),
+                    detail: summary,
+                    status: ToolStatus::Error,
+                    result: bounded_tool_result(&message),
+                }));
+                messages.push(json!({"role": "tool", "tool_call_id": id, "content": message}));
+                return;
+            }
+        }
+    } else {
+        None
+    };
+    let selection = match request_approval(
         request.mode,
         name,
-        &approval_detail(name, &args),
+        approval_detail(name, &args),
+        preview,
         request.approval.as_ref(),
     ) {
-        let detail = detail.to_string();
-        emit(ChatEvent::Tool(ToolActivity {
-            name: name.clone(),
-            detail: summary,
-            status: ToolStatus::Denied,
-        }));
-        messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
-        return;
-    }
+        Ok(selection) => selection,
+        Err(detail) => {
+            let detail = detail.to_string();
+            emit(ChatEvent::Tool(ToolActivity {
+                name: name.clone(),
+                detail: summary,
+                status: ToolStatus::Denied,
+                result: bounded_tool_result(&detail),
+            }));
+            messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
+            return;
+        }
+    };
     emit(ChatEvent::Tool(ToolActivity {
         name: name.clone(),
         detail: summary.clone(),
         status: ToolStatus::Running,
+        result: String::new(),
     }));
     let (result, status) = if name == "task" && ctx.depth == 0 {
         match run_task(&args, ctx, emit) {
@@ -331,7 +390,12 @@ fn run_call(
             Err(err) => (err.to_string(), ToolStatus::Error),
         }
     } else {
-        match execute_tool(ctx.root, request.mode, name, &args) {
+        let (outcome, changes) =
+            execute_tool_traced(ctx.root, request.mode, name, &args, selection.as_deref());
+        for change in changes {
+            emit(ChatEvent::FileChange(change));
+        }
+        match outcome {
             ToolOutcome::Done(text) => (text, ToolStatus::Done),
             ToolOutcome::Denied(text) => (text, ToolStatus::Denied),
             ToolOutcome::Error(text) => (text, ToolStatus::Error),
@@ -341,6 +405,7 @@ fn run_call(
         name: name.clone(),
         detail: summary,
         status,
+        result: bounded_tool_result(&result),
     }));
     messages.push(json!({"role": "tool", "tool_call_id": id, "content": result}));
 }
