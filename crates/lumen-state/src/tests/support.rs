@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use lumen_core::dock::{DockRect, PRIMARY_GROUP};
 use lumen_core::timeutil::now_secs;
+#[cfg(unix)]
 use lumen_terminal::terminal::TerminalSession;
 
 use crate::agents::*;
@@ -15,6 +16,7 @@ use crate::files::*;
 use crate::model::*;
 use crate::persist::*;
 use crate::sample::*;
+#[cfg(unix)]
 use crate::types::*;
 use crate::util::*;
 use crate::*;
