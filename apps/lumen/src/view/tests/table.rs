@@ -78,6 +78,7 @@ fn wide_table_gets_a_horizontal_scroller_in_the_transcript() {
             tools: Vec::new(),
             error: false,
             tokens: 0,
+            cached_tokens: 0,
             cost_usd: 0.0,
         });
     }
@@ -94,6 +95,7 @@ fn wide_table_gets_a_horizontal_scroller_in_the_transcript() {
             tools: Vec::new(),
             error: false,
             tokens: 0,
+            cached_tokens: 0,
             cost_usd: 0.0,
         });
     }
