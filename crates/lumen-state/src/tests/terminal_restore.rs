@@ -1,6 +1,9 @@
 //! Restoring the last terminal's scrollback reads and rewrites the terminal store (and probes a
 //! daemon socket): it runs on a worker and is applied from `tick`, never on the UI thread.
 
+use std::time::{Duration, Instant};
+
+use lumen_core::jobs::JobPoll;
 use lumen_terminal::terminal_store::{self, LiveTerminal};
 
 use super::support::*;
@@ -27,8 +30,15 @@ fn seed_store(state: &State) {
 
 fn gated_state(tag: &str) -> (State, TestDir) {
     let (mut state, dir) = fresh_state(tag);
+    // State startup already spawned a real restore job on the same data dir; let it finish
+    // before seeding the store, or it can overwrite the seeded snapshot after a restart.
+    if let Some(job) = state.term.restore_job.take() {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while matches!(job.poll(), JobPoll::Pending) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
     state.term.restored = None;
-    state.term.restore_job = None;
     seed_store(&state);
     state.term.restorer = gated_restore;
     (state, dir)
