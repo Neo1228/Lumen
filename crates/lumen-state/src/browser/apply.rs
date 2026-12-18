@@ -1,6 +1,8 @@
 //! Landing browser worker results into the panel state and the status line.
 
-use lumen_integrations::browser::{BrowserProfile, BrowserStatus};
+use lumen_integrations::browser::{
+    BrowserProfile, BrowserStatus, LiveSnapshot, find_device_preset,
+};
 
 use super::model::{BrowserFailure, BrowserResult, BrowserUi, DeviceChange};
 use crate::State;
@@ -96,6 +98,92 @@ pub(super) fn apply_success(state: &mut State, result: BrowserResult, announce: 
 
 pub(super) fn result_loading(ui: &BrowserUi) -> bool {
     ui.page.loading
+}
+
+/// Copy one live snapshot into the panel state. Returns true when the
+/// snapshot revision was new (the view needs a rebuild).
+pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> bool {
+    if snapshot.revision == state.browser_ui.live_revision {
+        return false;
+    }
+    let editing_address = state.fields.kb_focus.as_deref() == Some("browser.address");
+    let ui = &mut state.browser_ui;
+    ui.live_revision = snapshot.revision;
+    let status_changed = ui.status != snapshot.status;
+    if status_changed {
+        ui.status = snapshot.status.clone();
+        if ui.status.is_connected()
+            && let Some(port) = ui.status.port()
+            && state.browser_profile.as_ref().map(|profile| profile.port) != Some(port)
+        {
+            state.browser_profile = Some(BrowserProfile { port });
+        }
+        state.status = common::subject_status("Browser", ui.status.describe());
+        if matches!(
+            ui.status,
+            BrowserStatus::Disconnected { .. } | BrowserStatus::Unavailable { .. }
+        ) {
+            ui.mouse_down = false;
+        }
+    }
+    if !snapshot.url.is_empty() {
+        if !editing_address {
+            ui.address.clone_from(&snapshot.url);
+        }
+        ui.page.url.clone_from(&snapshot.url);
+    }
+    ui.page.title.clone_from(&snapshot.title);
+    ui.page.can_back = snapshot.can_back;
+    ui.page.can_forward = snapshot.can_forward;
+    ui.page.loading = snapshot.loading;
+    ui.load_progress = snapshot.progress.clamp(0.0, 1.0);
+    if snapshot.console != ui.console {
+        ui.console = snapshot.console;
+    }
+    if snapshot.network != ui.network {
+        ui.network = snapshot.network;
+    }
+    ui.downloads = snapshot.downloads;
+    ui.cursor = snapshot.cursor;
+    ui.dropped_frames = snapshot.dropped_frames;
+    if ui.preedit != snapshot.preedit {
+        ui.preedit.clone_from(&snapshot.preedit);
+    }
+    if let Some(find) = snapshot.find
+        && ui.find_result != find
+    {
+        ui.find_result = find;
+    }
+    if !snapshot.tabs.is_empty() {
+        ui.tabs = snapshot.tabs;
+    }
+    if snapshot.fell_back {
+        ui.active_tab = snapshot.active_tab.clone();
+        ui.notice = Some("Selected page closed; attached to another page".to_owned());
+    } else if ui.active_tab.is_none()
+        || !ui
+            .tabs
+            .iter()
+            .any(|target| ui.active_tab.as_deref() == Some(target.id.as_str()))
+    {
+        ui.active_tab = snapshot.active_tab.clone();
+    }
+    ui.active_tab = valid_active_tab(ui);
+    let device = snapshot
+        .device
+        .as_deref()
+        .and_then(find_device_preset)
+        .map(|preset| preset.id);
+    if ui.device != device {
+        ui.device = device;
+    }
+    if snapshot.notice != ui.live_notice {
+        ui.live_notice.clone_from(&snapshot.notice);
+        if let Some(notice) = snapshot.notice {
+            ui.notice = Some(notice);
+        }
+    }
+    true
 }
 
 pub(super) fn apply_failure(
