@@ -1,0 +1,312 @@
+//! Worktree creation and `/worktree` commands.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use super::*;
+use crate::State;
+use crate::status::StatusMessage;
+use crate::util::{expand_tilde, shorten, split_tokens};
+use lumen_core::timeutil::now_secs;
+
+/// Worker half of `/worktree new`: returns the new worktree path, or the message to show.
+pub(super) fn create_worktree(
+    cwd: &Path,
+    name: &str,
+    branch: &str,
+    timeout: Duration,
+) -> Result<String, String> {
+    let root_text = run_shell_in(
+        cwd,
+        &git_command(lumen_core::git::REV_PARSE_TOPLEVEL),
+        timeout,
+    )
+    // The message is the contract; git's own stderr adds nothing the user can act on here.
+    .map_err(|_not_a_repo| "Not inside a git repository".to_owned())?;
+    let root = PathBuf::from(root_text.trim());
+    let repo_name = root
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| "Cannot determine repository name".to_owned())?;
+    let dest = root
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join(format!("{repo_name}-{name}"));
+    if dest.exists() {
+        return Err(format!("Worktree path already exists: {}", dest.display()));
+    }
+    let branch = lumen_core::branch::BranchName::parse(branch)
+        .map_err(|_invalid| "Invalid worktree branch name".to_owned())?;
+    let dest_text = dest.to_string_lossy().into_owned();
+    run_shell_in(
+        cwd,
+        &git_command(&["worktree", "add", "-b", branch.as_str(), &dest_text]),
+        timeout,
+    )
+    .map_err(|err| format!("Git worktree add failed: {err}"))?;
+    lumen_workspace::worktree::copy_includes(&root, &dest);
+    Ok(dest_text)
+}
+
+/// Longest `--workspace-status` value accepted, in characters.
+const MAX_WORKSPACE_STATUS_CHARS: usize = 32;
+
+const WORKTREE_USAGE: &str = "Usage: /worktree new <name> [branch] · list · open <path> · remove <path> · rename <name> · current · set --comment <text> --workspace-status <status>";
+
+impl State {
+    pub(crate) fn handle_worktree_command(&mut self, rest: &str) {
+        let rest = rest.trim_start();
+        let parts: Vec<&str> = rest.split_whitespace().collect();
+        let Some(action) = parts.first().copied() else {
+            self.push_system(WORKTREE_USAGE);
+            return;
+        };
+        match action {
+            "current" => self.worktree_current(),
+            "set" | "checkpoint" => self.handle_worktree_set(&rest[action.len()..]),
+            "list" | "ls" => self.git_task(&["worktree", "list"], |s, result| match result {
+                Ok(text) => s.push_system(text),
+                Err(err) => s.push_system(format!("Git worktree list failed: {err}")),
+            }),
+            "open" | "switch" | "use" => self.worktree_open(rest[action.len()..].trim()),
+            "remove" | "rm" => self.worktree_remove(rest[action.len()..].trim()),
+            "rename" | "title" => self.worktree_rename(rest[action.len()..].trim()),
+            "new" | "create" | "add" => self.worktree_new(&parts),
+            other => {
+                if let Ok(path) = fs::canonicalize(expand_tilde(other))
+                    && path.is_dir()
+                {
+                    self.set_workspace(&path);
+                } else {
+                    self.push_system(WORKTREE_USAGE);
+                }
+            }
+        }
+    }
+
+    fn worktree_current(&mut self) {
+        let key = self.cwd.to_string_lossy().into_owned();
+        let meta = self.workspace_meta.get(&key).cloned().unwrap_or_default();
+        self.push_system(format!(
+            "Worktree: {}\nStatus: {}\nComment: {}",
+            key,
+            if meta.status.is_empty() {
+                "todo"
+            } else {
+                meta.status.as_str()
+            },
+            if meta.comment.is_empty() {
+                "(none)"
+            } else {
+                meta.comment.as_str()
+            }
+        ));
+    }
+
+    /// `path` as typed, resolved against the workspace when relative.
+    fn worktree_target(&self, raw_path: &str) -> PathBuf {
+        let target = expand_tilde(raw_path.trim_matches(['"', '\'']));
+        if target.is_absolute() {
+            target
+        } else {
+            self.cwd.join(target)
+        }
+    }
+
+    fn worktree_open(&mut self, raw_path: &str) {
+        if raw_path.trim_matches(['"', '\'']).is_empty() {
+            self.push_system("Usage: /worktree open <path>");
+            return;
+        }
+        let target = self.worktree_target(raw_path);
+        match fs::canonicalize(&target) {
+            Ok(path) if path.is_dir() => {
+                self.set_workspace(&path);
+            }
+            Ok(_) => self.push_system(format!("Not a directory: {}", target.display())),
+            Err(err) => self.push_system(format!("Could not open {}: {err}", target.display())),
+        }
+    }
+
+    fn worktree_rename(&mut self, raw_title: &str) {
+        let title = raw_title.trim().trim_matches(['"', '\'']);
+        if title.is_empty() {
+            self.push_system("Usage: /worktree rename <name>");
+            return;
+        }
+        let key = fs::canonicalize(&self.cwd)
+            .unwrap_or_else(|_| self.cwd.clone())
+            .to_string_lossy()
+            .into_owned();
+        self.set_workspace_title(&key, title);
+    }
+
+    fn worktree_remove(&mut self, raw_path: &str) {
+        if raw_path.trim_matches(['"', '\'']).is_empty() {
+            self.push_system("Usage: /worktree remove <path>");
+            return;
+        }
+        let target = self.worktree_target(raw_path);
+        let canonical = fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
+        if canonical.starts_with(fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone())) {
+            self.push_system("Cannot remove the active workspace · switch to another first");
+            return;
+        }
+        let path_str = target.to_string_lossy().into_owned();
+        let removed = path_str.clone();
+        self.git_task(
+            &["worktree", "remove", &path_str],
+            move |s, result| match result {
+                Ok(text) => {
+                    s.push_system(if text.trim().is_empty() {
+                        format!("Removed worktree {removed}")
+                    } else {
+                        text
+                    });
+                    s.save();
+                }
+                Err(err) => s.push_system(format!("Git worktree remove failed: {err}")),
+            },
+        );
+    }
+
+    /// `/worktree new <name> [branch]`: everything that touches git or copies files runs off the
+    /// UI thread; the task's result is the new worktree's path, or the message to report.
+    fn worktree_new(&mut self, parts: &[&str]) {
+        let Some(name) = parts.get(1).copied() else {
+            self.push_system("Usage: /worktree new <name> [branch]");
+            return;
+        };
+        if !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        {
+            self.push_system("Worktree name may only contain letters, digits, - _ and .");
+            return;
+        }
+        let branch = parts
+            .get(2)
+            .map(|b| (*b).to_owned())
+            .unwrap_or_else(|| format!("wt/{name}"));
+        let cwd = self.cwd.clone();
+        let timeout = self.shell_timeout;
+        let name = name.to_owned();
+        let work_name = name.clone();
+        let work_branch = branch.clone();
+        self.spawn_task(
+            format!("git worktree add {name}"),
+            move || create_worktree(&cwd, &work_name, &work_branch, timeout),
+            move |s, result| match result {
+                Ok(dest) => {
+                    s.new_session();
+                    let dest = PathBuf::from(dest);
+                    let path = fs::canonicalize(&dest).unwrap_or(dest);
+                    s.set_workspace(&path);
+                    if let Some(session) = s.active_session_mut() {
+                        session.title = format!("Worktree {name}");
+                        session.updated = now_secs();
+                    }
+                    s.status = StatusMessage::info(format!("Worktree {name} · {branch}"));
+                    s.push_system(format!(
+                        "Created worktree {} on branch {branch}",
+                        s.cwd.display()
+                    ));
+                    s.save();
+                }
+                Err(message) => s.push_system(message),
+            },
+        );
+    }
+
+    pub(crate) fn handle_worktree_set(&mut self, rest: &str) {
+        let tokens = split_tokens(rest);
+        let mut comment: Option<String> = None;
+        let mut status: Option<String> = None;
+        let mut free: Vec<String> = Vec::new();
+        let mut index = 0usize;
+        while index < tokens.len() {
+            match tokens[index].as_str() {
+                "--comment" | "-c" => {
+                    if let Some(value) = tokens.get(index + 1) {
+                        comment = Some(value.clone());
+                        index += 2;
+                        continue;
+                    }
+                    self.push_system("Usage: /worktree set --comment <text> [--workspace-status todo|in-progress|in-review|completed]");
+                    return;
+                }
+                "--workspace-status" | "--status" | "-s" => {
+                    if let Some(value) = tokens.get(index + 1) {
+                        let clean: String = value
+                            .trim()
+                            .to_ascii_lowercase()
+                            .chars()
+                            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+                            .take(MAX_WORKSPACE_STATUS_CHARS)
+                            .collect();
+                        if clean.is_empty() {
+                            self.push_system("Workspace status must be letters, digits, - or _");
+                            return;
+                        }
+                        status = Some(clean);
+                        index += 2;
+                        continue;
+                    }
+                    self.push_system(
+                        "Usage: /worktree set --comment <text> [--workspace-status <status>]",
+                    );
+                    return;
+                }
+                other => {
+                    free.push(other.to_owned());
+                    index += 1;
+                }
+            }
+        }
+        if comment.is_none() && !free.is_empty() {
+            comment = Some(free.join(" "));
+        }
+        if comment.is_none() && status.is_none() {
+            self.push_system("Usage: /worktree set --comment <text> [--workspace-status todo|in-progress|in-review|completed]");
+            return;
+        }
+        let key = self.cwd.to_string_lossy().into_owned();
+        let meta = self.workspace_meta.entry(key.clone()).or_default();
+        if let Some(text) = comment {
+            meta.comment = shorten(&text, 500);
+        }
+        if let Some(value) = status {
+            meta.status = value;
+        }
+        let meta = meta.clone();
+        self.status = StatusMessage::success(format!(
+            "Checkpoint {} · {}",
+            if meta.status.is_empty() {
+                "todo"
+            } else {
+                meta.status.as_str()
+            },
+            shorten(&meta.comment, 48)
+        ));
+        let current = self.cwd.clone();
+        let payload = serde_json::json!({
+            "event": "on_worktree_checkpoint",
+            "workspace": key,
+            "status": meta.status,
+            "comment": meta.comment,
+        })
+        .to_string();
+        self.run_event_hooks(&current, "on_worktree_checkpoint", payload);
+        self.push_system(format!(
+            "Checkpoint saved · {} · {}",
+            if meta.status.is_empty() {
+                "todo"
+            } else {
+                meta.status.as_str()
+            },
+            meta.comment
+        ));
+        self.save();
+    }
+}
