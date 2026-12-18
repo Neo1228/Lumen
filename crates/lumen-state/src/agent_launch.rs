@@ -670,7 +670,7 @@ impl State {
         self.status = StatusMessage::from(if ok {
             format!("Copied {name} install command")
         } else {
-            crate::status::COPY_FAILED.to_owned()
+            crate::status::copy_failed().to_owned()
         });
     }
 
