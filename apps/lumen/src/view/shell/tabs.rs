@@ -1,0 +1,355 @@
+//! Tab strip of a split group: tab pills with drag-and-drop, the overflow menu and the strip controls.
+
+use crate::icons::{self, AppIcon};
+use crate::tabs::TabKind;
+use crate::theme_tokens::fg_u8;
+use crate::view::prelude::*;
+use crate::view::text::{distribute_tab_widths, fit_text_exact, tab_desired_width, text_width};
+use crate::view::theme::{
+    ALPHA_HOVER_STRONG, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, dim, edges, fg_text, muted,
+    tab_active_for,
+};
+use crate::view::widgets::{fixed_label, is_hovered, spacer};
+
+pub(in crate::view) fn group_tab_meta(
+    state: &State,
+    kind: &TabKind,
+) -> Option<(String, String, AppIcon)> {
+    match kind {
+        TabKind::Settings => Some((
+            "Settings".to_owned(),
+            "settings".to_owned(),
+            AppIcon::Settings,
+        )),
+        TabKind::Inbox => Some(("Inbox".to_owned(), "inbox".to_owned(), AppIcon::Inbox)),
+        TabKind::Tasks => Some(("Tasks".to_owned(), "tasks".to_owned(), AppIcon::ListChecks)),
+        TabKind::PullRequest => Some((
+            "Pull Request".to_owned(),
+            "pull_request".to_owned(),
+            AppIcon::GitBranch,
+        )),
+        TabKind::Terminal => Some((
+            state.terminal_tab_label(),
+            "terminal".to_owned(),
+            AppIcon::Terminal,
+        )),
+        TabKind::Session(id) => state
+            .sessions()
+            .iter()
+            .find(|session| &session.id == id)
+            .map(|session| {
+                (
+                    session.title.clone(),
+                    format!("session.{id}"),
+                    AppIcon::MessageSquare,
+                )
+            }),
+    }
+}
+
+/// How many 88px pills (plus the `+N` chip and the two controls) fit in `width`.
+fn group_max_tabs(total_tabs: usize, width: f32) -> usize {
+    let mut max_tabs = 1usize;
+    for k in 1..=total_tabs {
+        let hidden_k = total_tabs.saturating_sub(k);
+        let overflow_k = if hidden_k > 0 {
+            (text_width(&format!("+{hidden_k}"), FS_TINY, false) + 14.0).max(26.0)
+        } else {
+            0.0
+        };
+        let hidden_flag = if hidden_k > 0 { 1.0 } else { 0.0 };
+        let children = k as f32 + hidden_flag + 3.0;
+        let gaps = (children - 1.0).max(0.0) * 6.0;
+        let overhead = 12.0 + 48.0 + overflow_k + gaps;
+        if k as f32 * 88.0 + overhead <= width {
+            max_tabs = k;
+        } else {
+            break;
+        }
+    }
+    max_tabs
+}
+
+pub(in crate::view) fn group_tab_strip(
+    state: &State,
+    group_id: u32,
+    width: f32,
+    model: &crate::tabs::TabModel,
+    base: Color,
+) -> El {
+    let max_tabs = group_max_tabs(model.tabs.len().max(1), width);
+    let (visible, hidden) = model.visible_window(&model.active, max_tabs);
+    let metas: Vec<(TabKind, String, String, AppIcon)> = visible
+        .iter()
+        .filter_map(|kind| {
+            group_tab_meta(state, kind)
+                .map(|(title, key_id, icon)| (kind.clone(), title, key_id, icon))
+        })
+        .collect();
+    let overflow_label = (hidden > 0).then(|| format!("+{hidden}"));
+    let overflow_w = overflow_label
+        .as_deref()
+        .map(|label| (text_width(label, FS_TINY, false) + 14.0).max(26.0))
+        .unwrap_or(0.0);
+    let hidden_flag = if hidden > 0 { 1.0 } else { 0.0 };
+    let gaps = (metas.len() as f32 + hidden_flag + 2.0) * 6.0;
+    let available = (width - 12.0 - 48.0 - overflow_w - gaps).max(0.0);
+    let desired: Vec<f32> = metas
+        .iter()
+        .map(|(kind, title, _, _)| tab_desired_width(title, &model.active == kind))
+        .collect();
+    let widths = distribute_tab_widths(&desired, available);
+    let mut strip = row()
+        .key(format!("tabs.group.{group_id}"))
+        .role("tablist")
+        .label("Tabs")
+        .size(
+            Size::Fixed(width),
+            Size::Fixed(crate::theme_tokens::TAB_STRIP_H - 1.0),
+        )
+        .fill(base)
+        .padding(edges(6.0, 0.0, 6.0, 0.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .clip();
+    for (index, (kind, raw_title, key_id, leading)) in metas.into_iter().enumerate() {
+        let tab_w = widths.get(index).copied().unwrap_or(88.0);
+        let pill = GroupTab {
+            group_id,
+            kind,
+            raw_title,
+            key_id,
+            leading,
+            tab_w,
+        };
+        strip = strip.child(group_tab_pill(state, model, base, pill));
+    }
+    if let Some(label) = overflow_label {
+        strip = strip.child(group_tab_overflow(
+            state, group_id, hidden, &label, overflow_w,
+        ));
+    }
+    let (axis_button, close_button) = group_strip_controls(state, group_id, model);
+    strip.child(spacer()).child(axis_button).child(close_button)
+}
+
+/// One visible tab of a split group's strip.
+struct GroupTab {
+    group_id: u32,
+    kind: TabKind,
+    raw_title: String,
+    key_id: String,
+    leading: AppIcon,
+    tab_w: f32,
+}
+
+fn group_tab_pill(state: &State, model: &crate::tabs::TabModel, base: Color, pill: GroupTab) -> El {
+    let GroupTab {
+        group_id,
+        kind,
+        raw_title,
+        key_id,
+        leading,
+        tab_w,
+    } = pill;
+    let active = model.active == kind;
+    let tab_key = format!("dock.{group_id}.tab.{key_id}");
+    let close_key = format!("dock.{group_id}.close.{key_id}");
+    let title = fit_text_exact(&raw_title, FS_SMALL, (tab_w - 54.0).max(0.0), active);
+    let hovered = is_hovered(state, &tab_key);
+    let close_hovered = is_hovered(state, &close_key);
+    let drag = state.tab_drag();
+    let dragging = drag.drag_group == group_id && drag.dragging == Some(&kind);
+    let drop_target = drag.drop_group == group_id && drag.drop_target == Some(&kind);
+    let mut tab = row()
+        .size(Size::Fixed(tab_w), Size::Fixed(crate::theme_tokens::PILL_H))
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(9.0, 0.0))
+        .align(Align::Center)
+        .gap(4.0)
+        .clip();
+    if active {
+        tab = tab.fill(tab_active_for(base));
+    } else if hovered || dragging || close_hovered {
+        tab = tab.fill(t().tab_hover);
+    }
+    if drop_target {
+        let bar_x = if drag.drag_group == group_id {
+            let from = model.tabs.iter().position(|t| Some(t) == drag.dragging);
+            let to = model.tabs.iter().position(|t| t == &kind);
+            match (from, to) {
+                (Some(from), Some(to)) if from < to => tab_w - 2.0,
+                _ => 0.0,
+            }
+        } else {
+            0.0
+        };
+        tab = tab.child(tab_drop_bar(bar_x));
+    }
+    let select_kind = kind.clone();
+    let close_kind = kind;
+    let close = (active || hovered || dragging || close_hovered).then(|| {
+        tab_close_button(
+            close_key,
+            &raw_title,
+            close_hovered,
+            active,
+            move |s: &mut State| s.close_group_tab(group_id, &close_kind),
+        )
+    });
+    tab.key(tab_key)
+        .role("tab")
+        .label(raw_title)
+        .checked(active)
+        .focusable(true)
+        .on_press(move |s: &mut State| s.select_group_tab(group_id, &select_kind))
+        .child(tab_label_row(leading, &title, active))
+        .child(close.unwrap_or_else(tab_close_placeholder))
+}
+
+/// The 2px insertion bar shown on the tab a dragged tab would land next to.
+pub(super) fn tab_drop_bar(bar_x: f32) -> El {
+    row()
+        .size(Size::Fixed(2.0), Size::Fixed(18.0))
+        .absolute(bar_x, 4.0)
+        .fill(t().primary)
+        .radius(1.0)
+}
+
+/// Icon and title of a tab pill.
+pub(super) fn tab_label_row(leading: AppIcon, title: &str, active: bool) -> El {
+    let foreground = if active {
+        t().tab_active_foreground
+    } else {
+        t().tab_inactive_foreground
+    };
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(crate::theme_tokens::PILL_H))
+        .padding(Edges::xy(0.0, 0.0))
+        .align(Align::Center)
+        .gap(4.0)
+        .child(El::icon(icons::svg(leading), 12.0, foreground))
+        .child(
+            El::text(title.to_owned(), FS_SMALL, foreground)
+                .then_if(active, El::medium)
+                .size(
+                    Size::Fixed(text_width(title, FS_SMALL, active) + 1.0),
+                    Size::Fixed(16.0),
+                ),
+        )
+}
+
+/// The 16px close glyph of a pill, revealed on hover, drag and for the active tab.
+pub(super) fn tab_close_button(
+    key: String,
+    raw_title: &str,
+    close_hovered: bool,
+    active: bool,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
+    row()
+        .key(key)
+        .size(Size::Fixed(16.0), Size::Fixed(16.0))
+        .radius(RADIUS_SM)
+        .center()
+        .role("button")
+        .label(format!("Close tab {raw_title}"))
+        .focusable(true)
+        .then_if(close_hovered, |el| {
+            el.fill(if t().dark {
+                Color::rgba(255, 255, 255, 26)
+            } else {
+                Color::rgba(0, 0, 0, 20)
+            })
+        })
+        .on_press(on_press)
+        .child(El::icon(
+            icons::svg(AppIcon::Close),
+            12.0,
+            if close_hovered {
+                fg_text()
+            } else if active {
+                muted()
+            } else {
+                dim()
+            },
+        ))
+}
+
+/// Keeps the pill's width stable while its close button is hidden.
+pub(super) fn tab_close_placeholder() -> El {
+    row().size(Size::Fixed(16.0), Size::Fixed(16.0))
+}
+
+/// The `+N` chip that cycles to the tabs hidden by the strip width.
+fn group_tab_overflow(
+    state: &State,
+    group_id: u32,
+    hidden: usize,
+    label: &str,
+    overflow_w: f32,
+) -> El {
+    let overflow_key = format!("dock.{group_id}.overflow");
+    let hovered = is_hovered(state, &overflow_key);
+    row()
+        .button(
+            overflow_key,
+            format!(
+                "Show {hidden} more tab{}",
+                if hidden == 1 { "" } else { "s" }
+            ),
+        )
+        .size(
+            Size::Fixed(overflow_w),
+            Size::Fixed(crate::theme_tokens::PILL_H),
+        )
+        .radius(RADIUS_MD)
+        .center()
+        .then_if(hovered, |el| el.fill(t().tab_hover))
+        .on_press(move |s: &mut State| s.cycle_group_tab(group_id, 1))
+        .child(fixed_label(label, FS_TINY, muted(), 15.0))
+}
+
+/// Toggle-orientation and close-pane buttons at the end of a group strip.
+fn group_strip_controls(state: &State, group_id: u32, model: &crate::tabs::TabModel) -> (El, El) {
+    let axis_icon = match state
+        .dock()
+        .parent_axis(group_id)
+        .unwrap_or(crate::dock::SplitAxis::Horizontal)
+    {
+        crate::dock::SplitAxis::Horizontal => AppIcon::Split,
+        crate::dock::SplitAxis::Vertical => AppIcon::LayoutPanelLeft,
+    };
+    let axis_key = format!("dock.{group_id}.axis");
+    let close_key = format!("dock.{group_id}.close_group");
+    let axis_hovered = is_hovered(state, &axis_key);
+    let close_hovered = is_hovered(state, &close_key);
+    let group_title = group_tab_meta(state, &model.active)
+        .map(|(title, _, _)| title)
+        .unwrap_or_else(|| "split pane".to_owned());
+    let axis = row()
+        .button(axis_key, "Toggle split orientation")
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .radius(RADIUS_SM)
+        .then_if(axis_hovered, |el| el.fill(fg_u8(ALPHA_HOVER_STRONG)))
+        .center()
+        .on_press(move |s: &mut State| s.toggle_group_axis(group_id))
+        .child(El::icon(
+            icons::svg(axis_icon),
+            13.0,
+            if axis_hovered { fg_text() } else { muted() },
+        ));
+    let close = row()
+        .button(close_key, format!("Close split pane: {group_title}"))
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .radius(RADIUS_SM)
+        .then_if(close_hovered, |el| el.fill(fg_u8(ALPHA_HOVER_STRONG)))
+        .center()
+        .on_press(move |s: &mut State| s.close_dock_group(group_id))
+        .child(El::icon(
+            icons::svg(AppIcon::Close),
+            13.0,
+            if close_hovered { fg_text() } else { muted() },
+        ));
+    (axis, close)
+}
