@@ -1,0 +1,534 @@
+//! One MCP server process over stdio: framing, handshake, requests with timeout and cancellation, and
+//! the messages a server may send on its own (pings, `tools/list_changed`).
+
+use super::error::McpError;
+use super::jsonrpc::RequestId;
+use crate::mcp::config::McpServerConfig;
+use crate::mcp::jsonrpc::{
+    Incoming, MAX_MESSAGE_BYTES, SUPPORTED_VERSIONS, encode_line, extract_tool_result,
+    initialize_params, initialized_notification, match_response, notification_message,
+    read_message, reply_to_server_request, request_message, tools_call_params, tools_list_params,
+};
+use crate::mcp::manager::{MAX_TOOL_PAGES, MAX_TOOLS, McpTool, parse_tool};
+use crate::mcp::redact::redact;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::io::{BufReader, Read, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+/// `npx`-style servers may download on first start: the handshake gets room.
+pub(super) const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(20);
+pub(super) const LIST_TIMEOUT: Duration = Duration::from_secs(10);
+pub(super) const CALL_TIMEOUT: Duration = Duration::from_secs(60);
+
+#[cfg(test)]
+thread_local! {
+    /// Lets a test shorten the call timeout on its own thread.
+    pub(super) static CALL_TIMEOUT_OVERRIDE: std::cell::Cell<Option<Duration>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+static ACTIVE_HELPERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(test)]
+struct HelperGuard;
+
+#[cfg(test)]
+impl Drop for HelperGuard {
+    fn drop(&mut self) {
+        ACTIVE_HELPERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+pub(super) fn active_helpers() -> usize {
+    ACTIVE_HELPERS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Spawn a named MCP helper thread; tests count live helpers.
+fn spawn_helper(
+    name: &str,
+    work: impl FnOnce() + Send + 'static,
+) -> std::io::Result<JoinHandle<()>> {
+    #[cfg(test)]
+    ACTIVE_HELPERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let result = thread::Builder::new()
+        .name(name.to_string())
+        .spawn(move || {
+            #[cfg(test)]
+            let _guard = HelperGuard;
+            work();
+        });
+    if result.is_err() {
+        #[cfg(test)]
+        ACTIVE_HELPERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    result
+}
+
+fn call_timeout() -> Duration {
+    #[cfg(test)]
+    if let Some(shorter) = CALL_TIMEOUT_OVERRIDE.with(std::cell::Cell::get) {
+        return shorter;
+    }
+    CALL_TIMEOUT
+}
+/// Messages queued between the reader thread and the client. A server that talks while nobody
+/// listens (a pooled idle server) blocks on its own stdout instead of growing this queue: each
+/// message may be [`MAX_MESSAGE_BYTES`].
+const INCOMING_QUEUE: usize = 64;
+/// Tail of the server's stderr kept for crash diagnostics.
+const STDERR_TAIL_BYTES: usize = 2048;
+/// Environment variables a server inherits besides its configured `env`: the set the MCP SDKs use for
+/// stdio servers (HOME, LOGNAME, PATH, SHELL, TERM, USER) plus locale, temp dir and time zone. Lumen's
+/// own API keys and tokens are not among them.
+const INHERITED_ENV: [&str; 10] = [
+    "HOME", "LOGNAME", "PATH", "SHELL", "TERM", "USER", "LANG", "LC_ALL", "TMPDIR", "TZ",
+];
+
+pub(super) struct McpClient {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    rx: Receiver<Result<Incoming, McpError>>,
+    reader: Option<JoinHandle<()>>,
+    stderr_reader: Option<JoinHandle<()>>,
+    stderr_tail: Arc<Mutex<Vec<u8>>>,
+    next_id: RequestId,
+    /// Values to hide from every message built from this server's output.
+    secrets: Vec<String>,
+    command: String,
+    /// Protocol revision the server picked in `initialize`.
+    pub(super) protocol_version: String,
+    /// The server declared the `tools` capability.
+    pub(super) offers_tools: bool,
+    tools_dirty: bool,
+}
+
+/// The environment of a server: the allow-list from Lumen's environment, then the configured `env`.
+pub(super) fn server_env(
+    configured: &std::collections::BTreeMap<String, String>,
+) -> Vec<(String, String)> {
+    let mut env: Vec<(String, String)> = std::env::vars()
+        .filter(|(name, _)| INHERITED_ENV.contains(&name.as_str()) || name.starts_with("LC_"))
+        .collect();
+    for (name, value) in configured {
+        env.retain(|(existing, _)| existing != name);
+        env.push((name.clone(), value.clone()));
+    }
+    env
+}
+
+impl McpClient {
+    pub(super) fn spawn(cwd: &Path, config: &McpServerConfig) -> Result<Self, McpError> {
+        let mut cmd = Command::new(&config.command);
+        cmd.args(&config.args).env_clear();
+        for (key, value) in server_env(&config.env) {
+            cmd.env(key, value);
+        }
+        cmd.current_dir(cwd)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            cmd.process_group(0);
+        }
+        let secrets: Vec<String> = config.env.values().cloned().collect();
+        let mut child = cmd.spawn().map_err(|err| {
+            redact(
+                &format!("failed to spawn '{}': {err}", config.command),
+                &secrets,
+            )
+        })?;
+        let (Some(stdin), Some(stdout), Some(stderr)) =
+            (child.stdin.take(), child.stdout.take(), child.stderr.take())
+        else {
+            crate::process::kill_child_tree(&mut child);
+            let _ = child.wait();
+            return Err(McpError::Message(
+                "MCP child pipes were not created".to_string(),
+            ));
+        };
+        let stderr_tail = Arc::new(Mutex::new(Vec::new()));
+        let tail = Arc::clone(&stderr_tail);
+        let (tx, rx) = mpsc::sync_channel::<Result<Incoming, McpError>>(INCOMING_QUEUE);
+        let reader = spawn_helper("lumen-mcp-reader", move || reader_loop(stdout, tx))
+            .map_err(|err| format!("failed to start MCP reader thread: {err}"));
+        let drain = spawn_helper("lumen-mcp-stderr", move || drain_stderr(stderr, &tail));
+        let (reader, drain) = match (reader, drain) {
+            (Ok(reader), Ok(drain)) => (reader, drain),
+            (reader, _) => {
+                drop(stdin);
+                crate::process::kill_child_tree(&mut child);
+                let _ = child.wait();
+                if let Ok(reader) = reader {
+                    join_for(reader, Duration::from_millis(300));
+                }
+                return Err(McpError::Message(
+                    "failed to start MCP reader threads".to_string(),
+                ));
+            }
+        };
+        Ok(Self {
+            child,
+            stdin: Some(stdin),
+            rx,
+            reader: Some(reader),
+            stderr_reader: Some(drain),
+            stderr_tail,
+            next_id: RequestId::new(1),
+            secrets,
+            command: config.command.clone(),
+            protocol_version: String::new(),
+            offers_tools: false,
+            tools_dirty: false,
+        })
+    }
+
+    /// `initialize` + `notifications/initialized`, negotiating the protocol revision.
+    pub(super) fn initialize(&mut self) -> Result<(), McpError> {
+        let result = self.request("initialize", initialize_params(), HANDSHAKE_TIMEOUT)?;
+        let version = result
+            .get("protocolVersion")
+            .and_then(Value::as_str)
+            .ok_or("initialize result has no protocolVersion")?;
+        if !SUPPORTED_VERSIONS.contains(&version) {
+            return Err(format!(
+                "server speaks MCP {version}; this client supports {}",
+                SUPPORTED_VERSIONS.join(", ")
+            )
+            .into());
+        }
+        self.protocol_version = version.to_string();
+        self.offers_tools = result
+            .pointer("/capabilities/tools")
+            .is_some_and(Value::is_object);
+        self.send(&initialized_notification())
+    }
+
+    fn send(&mut self, message: &Value) -> Result<(), McpError> {
+        let payload = serde_json::to_string(message)
+            .map_err(|err| format!("failed to encode MCP message: {err}"))?;
+        if payload.len() > MAX_MESSAGE_BYTES {
+            return Err(format!("MCP request exceeds {MAX_MESSAGE_BYTES} bytes").into());
+        }
+        let line = encode_line(&payload);
+        let stdin = self
+            .stdin
+            .as_mut()
+            .ok_or_else(|| "MCP stdin is closed".to_string())?;
+        Ok(stdin
+            .write_all(line.as_bytes())
+            .and_then(|()| stdin.flush())
+            .map_err(|err| self.exited_message(&format!("write failed: {err}")))?)
+    }
+
+    /// Is the process still running?
+    pub(super) fn is_alive(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    /// `tools/list_changed` arrived since the last call; clears the flag.
+    pub(super) fn take_tools_dirty(&mut self) -> bool {
+        std::mem::take(&mut self.tools_dirty)
+    }
+
+    /// Why a server went away, with the redacted tail of what it said on stderr.
+    fn exited_message(&mut self, what: &str) -> String {
+        let status = self
+            .child
+            .try_wait()
+            .ok()
+            .flatten()
+            .map(|status| format!(" ({status})"))
+            .unwrap_or_default();
+        let tail = self
+            .stderr_tail
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        let tail = String::from_utf8_lossy(&tail).trim().to_string();
+        let tail = if tail.is_empty() {
+            String::new()
+        } else {
+            format!("; stderr: {}", redact(&tail, &self.secrets))
+        };
+        format!("MCP server '{}' {what}{status}{tail}", self.command)
+    }
+
+    pub(super) fn request(
+        &mut self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+    ) -> Result<Value, McpError> {
+        let id = self.next_id.get();
+        self.next_id = RequestId::new(id.wrapping_add(1).max(1));
+        self.send(&request_message(id, method, params))?;
+        self.wait_for_response(id, method, timeout)
+    }
+
+    fn wait_for_response(
+        &mut self,
+        id: u64,
+        method: &str,
+        timeout: Duration,
+    ) -> Result<Value, McpError> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            match self.rx.recv_timeout(remaining) {
+                Ok(Ok(Incoming::Message(message))) => {
+                    if let Some(outcome) = match_response(&message, id) {
+                        return outcome.map_err(|err| {
+                            McpError::Message(redact(&err.to_string(), &self.secrets))
+                        });
+                    }
+                    self.handle_unsolicited(&message)?;
+                }
+                // The message that was set aside may have been our answer: do not wait out the timeout.
+                Ok(Ok(Incoming::Rejected(why))) => return Err(format!("{method}: {why}").into()),
+                Ok(Err(err)) => {
+                    return Err(McpError::Message(redact(&err.to_string(), &self.secrets)));
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    // Tell the server to stop (spec: cancellation); a late answer is ignored by id.
+                    let _ = self.send(&notification_message(
+                        "notifications/cancelled",
+                        json!({"requestId": id, "reason": "client timeout"}),
+                    ));
+                    return Err(format!(
+                        "MCP request '{method}' timed out after {}s",
+                        timeout.as_secs()
+                    )
+                    .into());
+                }
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err(McpError::Message(
+                        self.exited_message(&format!("exited during '{method}'")),
+                    ));
+                }
+            }
+        }
+    }
+
+    /// Requests and notifications the server sends while we wait for an answer.
+    fn handle_unsolicited(&mut self, message: &Value) -> Result<(), McpError> {
+        if let Some(reply) = reply_to_server_request(message) {
+            return self.send(&reply);
+        }
+        if message.get("method").and_then(Value::as_str) == Some("notifications/tools/list_changed")
+        {
+            self.tools_dirty = true;
+        }
+        Ok(())
+    }
+
+    pub(super) fn list_tools(&mut self) -> Result<Vec<McpTool>, McpError> {
+        let mut tools = Vec::new();
+        let mut cursor: Option<String> = None;
+        let mut seen_cursors = BTreeSet::new();
+        for _page in 0..MAX_TOOL_PAGES {
+            let result = self.request(
+                "tools/list",
+                tools_list_params(cursor.as_deref()),
+                LIST_TIMEOUT,
+            )?;
+            let Some(items) = result.get("tools").and_then(Value::as_array) else {
+                return Err(McpError::Message(
+                    "tools/list result missing tools array".to_string(),
+                ));
+            };
+            for item in items {
+                if tools.len() >= MAX_TOOLS {
+                    return Ok(tools);
+                }
+                if let Some(tool) = parse_tool(item) {
+                    tools.push(tool);
+                }
+            }
+            let next = result
+                .get("nextCursor")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|next| !next.is_empty())
+                .map(str::to_string);
+            let Some(next) = next else {
+                break;
+            };
+            if tools.len() >= MAX_TOOLS || !seen_cursors.insert(next.clone()) {
+                break;
+            }
+            cursor = Some(next);
+        }
+        Ok(tools)
+    }
+
+    pub(super) fn call_tool(
+        &mut self,
+        tool_name: &str,
+        arguments: &Value,
+    ) -> Result<String, McpError> {
+        let result = self.request(
+            "tools/call",
+            tools_call_params(tool_name, arguments),
+            call_timeout(),
+        )?;
+        extract_tool_result(&result)
+            .map_err(|err| McpError::Message(redact(&err.to_string(), &self.secrets)))
+    }
+
+    /// Redact `text` with this server's configured secrets.
+    pub(super) fn redacted(&self, text: &str) -> String {
+        redact(text, &self.secrets)
+    }
+}
+
+impl Drop for McpClient {
+    fn drop(&mut self) {
+        drop(self.stdin.take());
+        crate::process::kill_child_tree(&mut self.child);
+        let _ = self.child.wait();
+        if let Some(handle) = self.reader.take() {
+            let deadline = Instant::now() + Duration::from_millis(300);
+            while !handle.is_finished() && Instant::now() < deadline {
+                // A reader parked on a full queue only exits once the queue has room.
+                while self.rx.try_recv().is_ok() {}
+                thread::sleep(Duration::from_millis(10));
+            }
+            if handle.is_finished() {
+                let _ = handle.join();
+            }
+        }
+        if let Some(handle) = self.stderr_reader.take() {
+            join_for(handle, Duration::from_millis(300));
+        }
+    }
+}
+
+/// Wait up to `limit` for `handle`; a helper stuck on a descendant-held pipe is left detached.
+fn join_for(handle: JoinHandle<()>, limit: Duration) {
+    let deadline = Instant::now() + limit;
+    while !handle.is_finished() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(5));
+    }
+    if handle.is_finished() {
+        let _ = handle.join();
+    }
+}
+
+fn reader_loop(stdout: impl Read + Send + 'static, tx: SyncSender<Result<Incoming, McpError>>) {
+    let mut reader = BufReader::new(stdout);
+    loop {
+        match read_message(&mut reader) {
+            Ok(Some(incoming)) => {
+                if tx.send(Ok(incoming)).is_err() {
+                    break;
+                }
+            }
+            Ok(None) => break,
+            Err(err) => {
+                let _ = tx.send(Err(err));
+                break;
+            }
+        }
+    }
+}
+
+fn drain_stderr(mut stderr: impl Read, tail: &Mutex<Vec<u8>>) {
+    let mut chunk = [0u8; 1024];
+    while let Ok(read) = stderr.read(&mut chunk) {
+        if read == 0 {
+            break;
+        }
+        let mut tail = tail.lock().unwrap_or_else(PoisonError::into_inner);
+        tail.extend_from_slice(&chunk[..read]);
+        let excess = tail.len().saturating_sub(STDERR_TAIL_BYTES);
+        tail.drain(..excess);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Cursor;
+
+    /// A server that keeps talking while nobody reads must park on the full queue, not grow it.
+    #[test]
+    fn reader_parks_on_a_full_queue_and_loses_nothing() {
+        let total = INCOMING_QUEUE * 4;
+        let stream: String = (0..total)
+            .map(|n| {
+                encode_line(
+                    &json!({"jsonrpc": "2.0", "method": "ping", "params": {"n": n}}).to_string(),
+                )
+            })
+            .collect();
+        let (tx, rx) = mpsc::sync_channel(INCOMING_QUEUE);
+        let reader = thread::spawn(move || reader_loop(Cursor::new(stream.into_bytes()), tx));
+        // Fill the queue: once INCOMING_QUEUE messages have been received, the reader must be
+        // parked on the next send (the stream holds 4x that), not finished and not grown.
+        let mut seen = 0;
+        while seen < INCOMING_QUEUE {
+            let item = rx
+                .recv_timeout(Duration::from_secs(5))
+                .expect("reader parked early");
+            assert!(matches!(item, Ok(Incoming::Message(_))));
+            seen += 1;
+        }
+        assert!(
+            !reader.is_finished(),
+            "an unbounded queue would have swallowed the stream"
+        );
+        while let Ok(item) = rx.recv_timeout(Duration::from_secs(5)) {
+            assert!(matches!(item, Ok(Incoming::Message(_))));
+            seen += 1;
+        }
+        assert_eq!(seen, total);
+        assert!(reader.join().is_ok());
+    }
+    #[cfg(unix)]
+    #[test]
+    fn many_spawned_servers_drop_without_leaking_helpers_or_children() {
+        let baseline = active_helpers();
+        let config = McpServerConfig {
+            name: "soak".to_string(),
+            command: "/bin/sh".to_string(),
+            args: vec![
+                "-c".to_string(),
+                "sleep 600 & echo started; wait".to_string(),
+            ],
+            env: std::collections::BTreeMap::new(),
+            url: None,
+            headers: std::collections::BTreeMap::new(),
+        };
+        let mut pids = Vec::new();
+        for _ in 0..50 {
+            let client =
+                McpClient::spawn(Path::new("/tmp"), &config).unwrap_or_else(|err| panic!("{err}"));
+            pids.push(client.child.id());
+            drop(client);
+            assert_eq!(
+                active_helpers(),
+                baseline,
+                "helper thread outlived the client"
+            );
+        }
+        for pid in pids {
+            let alive = Command::new("kill")
+                .args(["-0", &pid.to_string()])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success());
+            assert!(!alive, "MCP child {pid} survived dropping its client");
+        }
+    }
+}
