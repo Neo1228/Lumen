@@ -1,0 +1,292 @@
+//! Plugin and runtime-extension commands.
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use lumen_core::jobs::{Job, JobPoll};
+
+use crate::State;
+use crate::status::StatusMessage;
+
+/// A write to `plugin-state.json` (or nothing, for a reload), run on a worker with the data dir.
+type PluginChange = Box<dyn FnOnce(&Path) -> Result<(), String> + Send>;
+
+/// Serializes writes to `plugin-state.json` (read, change one field, write back) across workers.
+static PLUGIN_STATE_WRITE: Mutex<()> = Mutex::new(());
+
+/// Plugins, automations and projects as one worker read them.
+pub(crate) struct LoadedExtensions {
+    plugins: Vec<lumen_workspace::plugins::Plugin>,
+    automations: lumen_workspace::automations::AutomationStore,
+    projects: lumen_workspace::projects::ProjectStore,
+}
+
+/// A read of the workspace's extensions running off the UI thread (see
+/// [`State::refresh_runtime_extensions_async`]).
+pub(crate) struct ExtensionsLoad {
+    job: Job<LoadedExtensions>,
+    /// The workspace the read was started for; a result for another workspace is dropped.
+    cwd: PathBuf,
+    /// `State::extensions_epoch` at the start; a plugin change since then makes the result stale.
+    epoch: u64,
+}
+
+fn load_extensions(cwd: &Path, data_dir: &Path) -> LoadedExtensions {
+    LoadedExtensions {
+        plugins: lumen_workspace::plugins::discover(cwd, data_dir),
+        automations: lumen_workspace::automations::load(data_dir),
+        projects: lumen_workspace::projects::load(data_dir),
+    }
+}
+
+pub(super) fn plugin_mcp_servers(
+    plugins: &[lumen_workspace::plugins::Plugin],
+) -> Vec<lumen_provider::McpServerConfig> {
+    lumen_workspace::plugins::mcp_servers(plugins)
+        .into_iter()
+        .map(|server| lumen_provider::McpServerConfig {
+            name: server.name,
+            command: server.command,
+            args: server.args,
+            env: server.env.into_iter().collect(),
+            url: None,
+            headers: Default::default(),
+        })
+        .collect()
+}
+
+impl State {
+    /// Read plugins, automations and projects here. Startup only: it runs before the first frame.
+    pub(super) fn refresh_runtime_extensions(&mut self) {
+        self.load_runtime_extensions();
+        if !self.headless {
+            self.start_terminal_restore();
+        }
+    }
+
+    /// Read plugins, automations and projects on the calling thread, without the terminal restore
+    /// job the desktop startup also starts (headless workspace setup).
+    pub(super) fn load_runtime_extensions(&mut self) {
+        let loaded = load_extensions(&self.cwd, &self.data_dir);
+        self.extensions_loaded(loaded);
+    }
+
+    fn extensions_loaded(&mut self, loaded: LoadedExtensions) {
+        self.plugins = loaded.plugins;
+        self.automations = loaded.automations;
+        self.projects = loaded.projects;
+    }
+
+    /// Read the extensions on a worker (workspace switch). Plugins belong to the workspace, so
+    /// the old workspace's list is dropped at once instead of staying live (its hooks and MCP
+    /// servers must not run in the new folder) until the read lands in [`Self::poll_extensions_load`].
+    pub(super) fn refresh_runtime_extensions_async(&mut self) {
+        if self.headless {
+            self.load_runtime_extensions();
+            return;
+        }
+        self.plugins.clear();
+        let cwd = self.cwd.clone();
+        let data_dir = self.data_dir.clone();
+        let (work_cwd, epoch) = (cwd.clone(), self.external.extensions_epoch);
+        self.external.extensions = Some(ExtensionsLoad {
+            job: Job::spawn(move || load_extensions(&work_cwd, &data_dir)),
+            cwd,
+            epoch,
+        });
+        self.start_terminal_restore();
+    }
+
+    /// Land a finished extensions read. A result for another workspace, or one a plugin change
+    /// overtook, is dropped and the read starts again. True when the lists changed.
+    pub(crate) fn poll_extensions_load(&mut self) -> bool {
+        let Some(load) = self.external.extensions.as_ref() else {
+            return false;
+        };
+        let polled = load.job.poll();
+        if matches!(polled, JobPoll::Pending) {
+            return false;
+        }
+        let Some(load) = self.external.extensions.take() else {
+            return false;
+        };
+        match polled {
+            JobPoll::Pending => false,
+            JobPoll::Lost => {
+                self.status = StatusMessage::error("Could not read the workspace plugins");
+                true
+            }
+            JobPoll::Done(loaded) => {
+                if load.cwd != self.cwd || load.epoch != self.external.extensions_epoch {
+                    self.refresh_runtime_extensions_async();
+                    return false;
+                }
+                self.extensions_loaded(loaded);
+                true
+            }
+        }
+    }
+
+    fn plugin_summary(&self) -> String {
+        lumen_workspace::plugins::summary(&self.plugins)
+    }
+
+    /// Read the plugins here and now. Headless tests and scene setup only: the app goes through
+    /// [`Self::change_plugins`], which keeps the disk off the UI thread.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) fn refresh_plugins(&mut self) {
+        self.external.extensions_epoch = self.external.extensions_epoch.wrapping_add(1);
+        self.plugins = lumen_workspace::plugins::discover(&self.cwd, &self.data_dir);
+        if self.plugins.iter().any(|plugin| plugin.changed) {
+            self.status = StatusMessage::from(lumen_workspace::plugins::PLUGIN_CHANGED_STATUS);
+        }
+    }
+
+    pub(super) fn plugin_manifest_hash(&self, id: &str) -> String {
+        self.plugins
+            .iter()
+            .find(|plugin| plugin.id == id)
+            .map(|plugin| plugin.manifest_hash.clone())
+            .unwrap_or_default()
+    }
+
+    /// Run `change` (a write to `plugin-state.json`, or nothing for a plain reload) and then
+    /// discover the plugins again, both on a worker. `done` words the status line from the plugins
+    /// found; a failed change shows its error and leaves the list as it was.
+    ///
+    /// Writes take [`PLUGIN_STATE_WRITE`]: two quick toggles each read the file, change one field
+    /// and write it back, and must not interleave.
+    fn change_plugins(
+        &mut self,
+        label: String,
+        change: impl FnOnce(&Path) -> Result<(), String> + Send + 'static,
+        done: impl FnOnce(&[lumen_workspace::plugins::Plugin]) -> String + 'static,
+    ) {
+        let (cwd, data_dir) = (self.cwd.clone(), self.data_dir.clone());
+        self.spawn_task(
+            label,
+            move || {
+                let _guard = PLUGIN_STATE_WRITE
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                change(&data_dir)?;
+                Ok(lumen_workspace::plugins::discover(&cwd, &data_dir))
+            },
+            move |s, result: Result<Vec<lumen_workspace::plugins::Plugin>, String>| {
+                // A read of the extensions that started earlier may hold the old state.
+                s.external.extensions_epoch = s.external.extensions_epoch.wrapping_add(1);
+                match result {
+                    Ok(plugins) if s.task_workspace_is_current() => {
+                        let text = done(&plugins);
+                        let changed = plugins.iter().any(|plugin| plugin.changed);
+                        s.plugins = plugins;
+                        s.status = StatusMessage::info(text);
+                        if changed {
+                            s.status = StatusMessage::from(
+                                lumen_workspace::plugins::PLUGIN_CHANGED_STATUS,
+                            );
+                        }
+                    }
+                    // The write landed, but this list belongs to the folder left behind; the
+                    // workspace switch already started the read for the new one.
+                    Ok(_) => s.status = StatusMessage::info("Plugin state updated"),
+                    Err(err) => s.status = StatusMessage::error(format!("Plugin error: {err}")),
+                }
+            },
+        );
+    }
+
+    pub fn toggle_plugin_trusted(&mut self, id: &str) {
+        let Some(plugin) = self.plugins.iter().find(|plugin| plugin.id == id) else {
+            return;
+        };
+        let next = !plugin.trusted;
+        let hash = self.plugin_manifest_hash(id);
+        let (work_id, shown) = (id.to_owned(), id.to_owned());
+        let verb = if next { "trusted" } else { "untrusted" };
+        self.change_plugins(
+            format!(
+                "Plugin {id}: {}",
+                if next { "trusting" } else { "untrusting" }
+            ),
+            move |data_dir| lumen_workspace::plugins::set_trusted(data_dir, &work_id, next, &hash),
+            move |_| format!("Plugin {shown} {verb}"),
+        );
+    }
+
+    pub fn toggle_plugin_enabled(&mut self, id: &str) {
+        let Some(plugin) = self.plugins.iter().find(|plugin| plugin.id == id) else {
+            return;
+        };
+        let next = !plugin.enabled;
+        let (work_id, shown) = (id.to_owned(), id.to_owned());
+        let verb = if next { "enabled" } else { "disabled" };
+        self.change_plugins(
+            format!(
+                "Plugin {id}: {}",
+                if next { "enabling" } else { "disabling" }
+            ),
+            move |data_dir| lumen_workspace::plugins::set_enabled(data_dir, &work_id, next),
+            move |_| format!("Plugin {shown} {verb}"),
+        );
+    }
+
+    pub(super) fn handle_plugins_command(&mut self, rest: &str) {
+        let trimmed = rest.trim();
+        if trimmed.is_empty() || trimmed == "list" {
+            let summary = self.plugin_summary();
+            self.push_system(&summary);
+            return;
+        }
+        let (sub, id) = trimmed
+            .split_once(char::is_whitespace)
+            .map(|(a, b)| (a, b.trim()))
+            .unwrap_or((trimmed, ""));
+        let (sub, id) = (sub.to_owned(), id.to_owned());
+        let known = self.plugins.iter().any(|plugin| plugin.id == id);
+        if matches!(sub.as_str(), "trust" | "enable" | "on") && !known {
+            self.status =
+                StatusMessage::error(format!("Plugin error: no plugin '{id}'; run /plugins list"));
+            return;
+        }
+        let hash = self.plugin_manifest_hash(&id);
+        let work_id = id.clone();
+        let work_sub = sub.clone();
+        let change: PluginChange = match sub.as_str() {
+            "trust" => Box::new(move |dir| {
+                lumen_workspace::plugins::set_trusted(dir, &work_id, true, &hash)
+            }),
+            "untrust" => {
+                Box::new(move |dir| lumen_workspace::plugins::set_trusted(dir, &work_id, false, ""))
+            }
+            "enable" | "on" => {
+                Box::new(move |dir| lumen_workspace::plugins::set_enabled(dir, &work_id, true))
+            }
+            "disable" | "off" => {
+                Box::new(move |dir| lumen_workspace::plugins::set_enabled(dir, &work_id, false))
+            }
+            "reload" => Box::new(|_| Ok(())),
+            other => {
+                self.status = StatusMessage::error(format!(
+                    "Plugin error: Unknown /plugin subcommand '{other}'. Use list|trust <id>|untrust <id>|enable <id>|disable <id>|reload"
+                ));
+                return;
+            }
+        };
+        let label = if sub == "reload" {
+            "Reloading plugins".to_owned()
+        } else {
+            format!("Plugin {id}: {sub}")
+        };
+        self.change_plugins(label, change, move |plugins| {
+            if work_sub == "reload" {
+                format!(
+                    "{} discovered",
+                    lumen_provider::count_noun(plugins.len(), "plugin", "plugins")
+                )
+            } else {
+                format!("Plugin state updated: {work_sub} {id}")
+            }
+        });
+    }
+}
