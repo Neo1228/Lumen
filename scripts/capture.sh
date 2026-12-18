@@ -46,6 +46,7 @@ capture settings-light           light-settings 1568x1005
 capture shortcuts-dark           shortcuts 1568x1005
 capture shortcuts-recording-dark shortcuts-recording 1568x1005
 capture inbox-dark               inbox-populated 1568x1005
+capture toasts-dark              toasts 1568x1005
 capture nested-dark              nested 1568x1005
 capture nested-light             nested-light 1568x1005
 capture quick-picker-dark        quick 1568x1005
@@ -53,6 +54,10 @@ capture viewer-dark              viewer 1568x1005
 # 20,000 wrapped lines scrolled to line 15,000: virtualized rows and the scrollbar thumb at 2x.
 capture viewer-large-dark        viewer-large 1568x1005
 capture editor-folds-dark        editor-folds 1568x1005
+capture editor-tabs-dark         editor-tabs 1568x1005
+capture editor-split-dark        editor-split 1568x1005
+capture editor-symbols-dark      editor-symbols 1568x1005
+capture editor-table-dark        editor-table 1568x1005
 capture context-menu-dark        context 1568x1005
 capture worker-sheet-dark        worker 1568x1005
 # Source Control tab and diff viewer (deterministic data, no repository read).
@@ -80,16 +85,23 @@ capture workspaces-dark          workspaces 1568x1005
 capture workspaces-light         workspaces-light 1568x1005
 capture workspaces-900           workspaces 900x640
 capture new-workspace-dark       new-workspace 1568x1005
+capture workspace-board-dark     workspace-board 1568x1005
+capture workspace-board-900      workspace-board 900x640
 capture cleanup-dark             cleanup 1568x1005
 capture cleanup-confirm-dark     cleanup-confirm 1568x1005
 capture quick-commands-dark      quick-commands 1568x1005
 capture quick-menu-dark          quick-menu 1568x1005
 capture ports-dark               ports 1568x1005
 capture status-segments-dark     status-segments 1568x1005
+capture app-menu-dark            app-menu 1568x1005
+capture app-menu-recent-dark     app-menu-recent 1568x1005
+capture about-dialog-dark        about-dialog 1568x1005
+capture browser-live-dark        browser-live 1568x1005
 
 # Light-theme counterparts, same frame as the dark captures above.
 capture home-light               light 1568x1005
 capture inbox-light              light-inbox 1568x1005
+capture toasts-light             light-toasts 1568x1005
 capture quick-picker-light       light-quick 1568x1005
 capture viewer-light             light-viewer 1568x1005
 capture shortcuts-light          light-shortcuts 1568x1005
@@ -100,13 +112,16 @@ capture settings-mobile-light    light-settings-mobile 1568x1005
 capture settings-privacy-light   light-settings-privacy 1568x1005
 capture settings-korean-light    light-settings-korean 1568x1005
 capture context-menu-light       light-context 1568x1005
+capture context-panel-dark       context-panel 1568x1005
 capture worker-sheet-light       light-worker 1568x1005
+capture approval-diff-dark      approval-diff 1568x1005
 capture approval-light           light-approval 1568x1005
 capture scm-menu-light           light-scm-menu 1568x1005
 capture scm-confirm-light        light-scm-confirm 1568x1005
 capture scm-diff-split-light     light-scm-diff-split 1568x1005
 capture search-light             light-search 1568x1005
 capture new-workspace-light      light-new-workspace 1568x1005
+capture workspace-board-light    light-workspace-board 1568x1005
 capture cleanup-light            light-cleanup 1568x1005
 capture cleanup-confirm-light    light-cleanup-confirm 1568x1005
 capture quick-commands-light     light-quick-commands 1568x1005
@@ -138,3 +153,9 @@ capture ports-900                ports 900x640
 capture home-wide                home 2400x1200
 capture settings-wide            settings 2400x1200
 capture scm-panel-wide           scm 2400x1200
+# Insights pages: usage and cost, session history, artifacts, skills and account profiles.
+capture stats-dark               stats 1568x1005
+capture history-dark             history 1568x1005
+capture artifacts-dark           artifacts 1568x1005
+capture skills-dark              skills 1568x1005
+capture settings-accounts-dark   settings-accounts 1568x1005
