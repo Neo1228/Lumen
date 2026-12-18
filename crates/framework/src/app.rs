@@ -56,6 +56,8 @@ pub struct AppSpec<S: 'static> {
     pub busy: Option<fn(&S) -> bool>,
     pub idle_poll: Option<fn(&S) -> Option<std::time::Duration>>,
     pub theme_dark: Option<fn(&S) -> bool>,
+    /// Accessibility preference: caret blink, spring motion and scroll smoothing are off.
+    pub reduce_motion: Option<fn(&S) -> bool>,
     /// UI zoom factor (1.0 = native), polled every frame; the window multiplies it into the
     /// display scale so every logical size grows or shrinks together.
     pub ui_zoom: Option<fn(&S) -> f32>,
@@ -119,10 +121,14 @@ pub struct AppSpec<S: 'static> {
     /// Like `on_pointer_down` with modifiers and a click count (see
     /// [`PointerDown`]). Called right after `on_pointer_down` when both are set.
     pub on_pointer_down_ext: Option<fn(&mut S, PointerDown)>,
+    /// Called for a middle-button press with the hit key under the pointer (tab close, etc.).
+    pub on_pointer_middle: Option<fn(&mut S, f32, f32, Option<String>)>,
     pub on_pointer_up: Option<fn(&mut S, f32, f32, Option<String>)>,
     pub on_context: Option<fn(&mut S, f32, f32, Option<String>)>,
     pub on_file_drop: Option<fn(&mut S, std::path::PathBuf)>,
     pub on_focus_change: Option<fn(&mut S, Option<&str>)>,
+    /// Called when the OS window gains or loses focus (foreground vs background).
+    pub on_window_focus: Option<fn(&mut S, bool)>,
     pub window_command: Option<fn(&mut S) -> Option<WindowCommand>>,
 }
 
@@ -170,6 +176,7 @@ impl<S: 'static> AppSpec<S> {
             busy: None,
             idle_poll: None,
             theme_dark: None,
+            reduce_motion: None,
             ui_zoom: None,
             wants_raw_tab: None,
             wants_raw_ctrl: None,
@@ -191,10 +198,12 @@ impl<S: 'static> AppSpec<S> {
             on_pointer_move_changed: None,
             on_pointer_down: None,
             on_pointer_down_ext: None,
+            on_pointer_middle: None,
             on_pointer_up: None,
             on_context: None,
             on_file_drop: None,
             on_focus_change: None,
+            on_window_focus: None,
             window_command: None,
         }
     }
@@ -226,6 +235,15 @@ impl<S: 'static> AppSpec<S> {
     /// Callback for pointer presses with modifiers and click count; see [`AppSpec::on_pointer_down_ext`].
     pub const fn on_pointer_down_ext(mut self, callback: fn(&mut S, PointerDown)) -> Self {
         self.on_pointer_down_ext = Some(callback);
+        self
+    }
+
+    /// Callback for middle-button presses with the hit key under the pointer.
+    pub const fn on_pointer_middle(
+        mut self,
+        callback: fn(&mut S, f32, f32, Option<String>),
+    ) -> Self {
+        self.on_pointer_middle = Some(callback);
         self
     }
 
@@ -327,6 +345,12 @@ impl<S: 'static> AppSpec<S> {
         self
     }
 
+    /// Follow the state's reduced-motion preference.
+    pub const fn reduce_motion(mut self, callback: fn(&S) -> bool) -> Self {
+        self.reduce_motion = Some(callback);
+        self
+    }
+
     /// Scale the whole UI by the factor the state asks for (clamped to 0.5..=3.0 by the window).
     pub const fn ui_zoom(mut self, callback: fn(&S) -> f32) -> Self {
         self.ui_zoom = Some(callback);
@@ -403,6 +427,12 @@ impl<S: 'static> AppSpec<S> {
     /// Callback when the focused element key changes (`None`: nothing focused).
     pub const fn on_focus_change(mut self, callback: fn(&mut S, Option<&str>)) -> Self {
         self.on_focus_change = Some(callback);
+        self
+    }
+
+    /// Callback when the OS window gains (`true`) or loses (`false`) focus.
+    pub const fn on_window_focus(mut self, callback: fn(&mut S, bool)) -> Self {
+        self.on_window_focus = Some(callback);
         self
     }
 
