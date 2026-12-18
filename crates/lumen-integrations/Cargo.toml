@@ -1,0 +1,25 @@
+[package]
+name = "lumen-integrations"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Third-party integrations: forge APIs, CDP browser control, updates and sleep inhibition."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "github", "linear", "jira", "cdp"]
+categories = ["api-bindings"]
+
+[lints]
+workspace = true
+
+[dependencies]
+lumen-common.workspace = true
+lumen-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+native-tls = "0.2"
+keepawake.workspace = true
+thiserror.workspace = true
