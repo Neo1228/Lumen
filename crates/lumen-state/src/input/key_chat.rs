@@ -108,6 +108,13 @@ impl State {
         } else {
             self.set_focus(FocusArea::Chat);
             self.set_focused_group(PRIMARY_GROUP);
+            // A pasted path (or file URL) to an image attaches it instead of inserting the path.
+            if text.chars().count() > 1 {
+                let candidate = text.trim().strip_prefix("file://").unwrap_or(text.trim());
+                if self.paste_image_path(candidate) {
+                    return;
+                }
+            }
             self.insert_draft(text);
         }
     }
@@ -233,7 +240,7 @@ impl State {
             self.status = StatusMessage::from(if self.clipboard_set(&content) {
                 "Copied file".to_owned()
             } else {
-                crate::status::COPY_FAILED.to_owned()
+                crate::status::copy_failed().to_owned()
             });
         } else if !self.composer_copy_selection() {
             self.copy_last();
@@ -249,7 +256,7 @@ impl State {
         } else if self.focus() == FocusArea::Viewer {
             self.status = StatusMessage::info("Enter edit mode to undo file edits");
         } else {
-            self.status = StatusMessage::info(crate::status::NOTHING_TO_UNDO);
+            self.status = StatusMessage::info(crate::status::nothing_to_undo());
         }
     }
 
@@ -260,7 +267,7 @@ impl State {
         {
             self.draft_redo_action();
         } else {
-            self.status = StatusMessage::info(crate::status::NOTHING_TO_REDO);
+            self.status = StatusMessage::info(crate::status::nothing_to_redo());
         }
     }
 }
