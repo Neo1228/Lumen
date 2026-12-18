@@ -137,8 +137,18 @@ fn inbox_header_buttons_mark_read_and_clear() {
 
 #[test]
 fn widen_button_toggles_the_inspector_width() {
-    let (_dir, mut state) = fresh("widen");
-    state.apply_scene("viewer");
+    let (dir, mut state) = fresh("widen");
+    let _ = std::fs::write(dir.join("note.rs"), "fn widen() {}\n");
+    *state.raw().cwd = dir.to_path_buf();
+    state.open_file("note.rs");
+    for _ in 0..400 {
+        if state.inspector().viewer.is_some() {
+            break;
+        }
+        state.tick();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(state.inspector().viewer.is_some(), "viewer did not open");
     let mut runtime = runtime_for(state, (1568.0, 1005.0));
     assert!(!runtime.state().panels().inspector_wide);
     let narrow = runtime.state().layout_widths().inspector;
