@@ -1,0 +1,40 @@
+[package]
+name = "lumen-framework"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Native GPU-rendered Rust UI framework with retained element runtime, layout, analytic springs and headless snapshot tooling."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "ui", "gpu", "framework", "headless"]
+categories = ["gui", "rendering"]
+
+[[example]]
+name = "forms"
+path = "starters/forms.rs"
+
+[[example]]
+name = "hello"
+path = "starters/hello.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+lumen-input.workspace = true
+unicode-segmentation.workspace = true
+lumen-ui.workspace = true
+lumen-render.workspace = true
+arboard.workspace = true
+pollster.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+wgpu.workspace = true
+winit.workspace = true
+accesskit.workspace = true
+accesskit_winit.workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
+accesskit_winit = { workspace = true, features = ["accesskit_unix", "async-io"] }
