@@ -1,0 +1,721 @@
+//! The Search tab of the right inspector: query with case,
+//! whole-word and regex toggles, include/exclude glob fields, replace with preview and
+//! per-match/per-file/all apply, and streaming results grouped by file with highlighted matches.
+
+use crate::state::{FieldBox, SearchField, SearchPhase, SearchRow};
+use crate::theme_tokens::mix_alpha;
+use crate::view::field::{FieldLook, key_rects, single_line_body};
+use crate::view::inspector::metrics::{
+    SEARCH_ACTION_W_PX, SEARCH_LINE_NO_W_PX, SEARCH_TOGGLE_ICON_W_PX,
+};
+use crate::view::inspector::source_control_field::field_fill;
+use crate::view::prelude::*;
+use crate::view::text::{fit_text, mono_width, text_width};
+use crate::view::theme::{
+    FS_CAPTION, FS_SMALL, FS_TINY, LINE_H_BODY, LINE_H_MICRO, LINE_H_SMALL, RADIUS_MD, RADIUS_SM,
+    dim, edges, fg_text, inspector_surface, muted, over,
+};
+use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, thumb_len};
+
+const FIELD_H: f32 = 28.0;
+const GLOB_H: f32 = 24.0;
+const TOGGLE_H: f32 = 24.0;
+const SUMMARY_H: f32 = 18.0;
+const FILE_ROW_H: f32 = 26.0;
+const MATCH_ROW_H: f32 = 22.0;
+const PREVIEW_ROW_H: f32 = 18.0;
+const PAD_X: f32 = 8.0;
+const ROW_INSET: f32 = 8.0;
+
+pub(in crate::view) fn inspector_search_body(state: &State, width: f32, height: f32) -> El {
+    let panel = state.search();
+    let inner_w = (width - PAD_X * 2.0).max(80.0);
+    let replace_h = if panel.replace_open {
+        FIELD_H + 4.0 + TOGGLE_H + 6.0
+    } else {
+        0.0
+    };
+    let top_h = 8.0
+        + FIELD_H
+        + 6.0
+        + TOGGLE_H
+        + 4.0
+        + GLOB_H
+        + 4.0
+        + GLOB_H
+        + 6.0
+        + SUMMARY_H
+        + replace_h
+        + 6.0;
+    let list_h = (height - top_h).max(60.0);
+    let mut body = col()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .fill(inspector_surface())
+        .padding(edges(PAD_X, 8.0, PAD_X, 0.0))
+        .gap(0.0);
+    body = body
+        .child(field(state, SearchField::Query, inner_w, FIELD_H))
+        .child(spacer_h(6.0))
+        .child(toggles_row(state, inner_w))
+        .child(spacer_h(4.0))
+        .child(field(state, SearchField::Include, inner_w, GLOB_H))
+        .child(spacer_h(4.0))
+        .child(field(state, SearchField::Exclude, inner_w, GLOB_H))
+        .child(spacer_h(6.0))
+        .child(summary_row(state, inner_w));
+    if panel.replace_open {
+        body = body
+            .child(spacer_h(6.0))
+            .child(field(state, SearchField::Replace, inner_w, FIELD_H))
+            .child(spacer_h(4.0))
+            .child(replace_row(state, inner_w));
+    }
+    body = body
+        .child(spacer_h(6.0))
+        .child(result_list(state, inner_w, list_h));
+    let widths = state.layout_widths();
+    let origin = (state.panels().viewport.0.max(1.0) - widths.inspector, 36.0);
+    let keys: [&str; 4] = SearchField::KEYS.map(|(key, _)| key);
+    let rects = key_rects(&body, &keys);
+    for (key, rect) in keys.into_iter().zip(rects) {
+        let Some((x, y, w, h)) = rect else {
+            continue;
+        };
+        state.report_field_box(
+            key,
+            FieldBox {
+                x: origin.0 + x + 1.0 + 8.0,
+                y: origin.1 + y + (h - LINE_H_SMALL) / 2.0,
+                w: (w - 18.0).max(24.0),
+                h: LINE_H_SMALL,
+                font: FS_TINY,
+            },
+        );
+    }
+    body
+}
+
+fn spacer_h(h: f32) -> El {
+    row().size(Size::Grow(1.0), Size::Fixed(h))
+}
+
+fn field(state: &State, field: SearchField, width: f32, height: f32) -> El {
+    let focused = state.search_focused_field() == Some(field);
+    let inner = state.search_field(field);
+    let committed = inner.text().to_owned();
+    let caret = inner.caret().min(committed.len());
+    let budget = (width - 18.0).max(24.0);
+    let body = single_line_body(
+        state,
+        field.key(),
+        inner,
+        focused,
+        field.placeholder(),
+        budget,
+        FieldLook {
+            font: FS_TINY,
+            color: fg_text(),
+            placeholder_color: dim(),
+            height: LINE_H_SMALL,
+        },
+        None,
+    );
+    row()
+        .key(field.key())
+        .role("textbox")
+        .label(field.label())
+        .focusable(true)
+        .access(
+            lumen_framework::AccessInfo::default()
+                .with_value(committed)
+                .with_selection(caret, caret),
+        )
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .fill(field_fill())
+        .border(
+            if focused {
+                t().ring
+            } else {
+                over(t().input, field_fill())
+            },
+            1.0,
+        )
+        .radius(RADIUS_MD)
+        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .align(Align::Center)
+        .on_press(move |s: &mut State| s.search_focus_field(field))
+        .child(body)
+}
+
+fn toggles_row(state: &State, width: f32) -> El {
+    let panel = state.search();
+    let replace_w = 70.0;
+    let chip_w = ((width - replace_w - 6.0) / 3.0).clamp(34.0, 46.0);
+    let mut row_el = row()
+        .size(Size::Fixed(width), Size::Fixed(TOGGLE_H))
+        .gap(4.0)
+        .align(Align::Center);
+    row_el = row_el
+        .child(chip(
+            state,
+            "search.toggle.case",
+            "Aa",
+            "Match case",
+            panel.case_sensitive,
+            chip_w,
+            |s: &mut State| s.search_toggle_case(),
+        ))
+        .child(chip(
+            state,
+            "search.toggle.word",
+            "ab",
+            "Match whole word",
+            panel.whole_word,
+            chip_w,
+            |s: &mut State| s.search_toggle_word(),
+        ))
+        .child(chip(
+            state,
+            "search.toggle.regex",
+            ".*",
+            "Use regular expression",
+            panel.use_regex,
+            chip_w,
+            |s: &mut State| s.search_toggle_regex(),
+        ))
+        .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
+        .child(pill(
+            state,
+            "search.toggle.replace",
+            "Replace",
+            "Toggle replace",
+            panel.replace_open,
+            replace_w,
+            |s: &mut State| s.search_toggle_replace(),
+        ));
+    row_el
+}
+
+fn chip(
+    state: &State,
+    key: &str,
+    text: &str,
+    label: &str,
+    active: bool,
+    width: f32,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    let hovered = is_hovered(state, key);
+    let fill = if active {
+        mix_alpha(t().primary, 24.0, 255)
+    } else if hovered {
+        t().accent
+    } else {
+        Color::TRANSPARENT
+    };
+    row()
+        .button(key, label)
+        .checked(active)
+        .focusable(true)
+        .size(Size::Fixed(width), Size::Fixed(TOGGLE_H))
+        .fill(fill)
+        .border(
+            if active {
+                over(t().ring, inspector_surface())
+            } else {
+                over(t().input, inspector_surface())
+            },
+            1.0,
+        )
+        .radius(RADIUS_SM)
+        .center()
+        .on_press(press)
+        .child(
+            El::mono(
+                text.to_owned(),
+                FS_TINY,
+                if active { fg_text() } else { muted() },
+            )
+            .size(
+                Size::Fixed(mono_width(text, FS_TINY) + 2.0),
+                Size::Fixed(15.0),
+            ),
+        )
+}
+
+fn pill(
+    state: &State,
+    key: &str,
+    text: &str,
+    label: &str,
+    active: bool,
+    width: f32,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    let hovered = is_hovered(state, key);
+    row()
+        .button(key, label)
+        .checked(active)
+        .focusable(true)
+        .size(Size::Fixed(width), Size::Fixed(TOGGLE_H))
+        .fill(if active {
+            mix_alpha(t().primary, 20.0, 255)
+        } else if hovered {
+            t().accent
+        } else {
+            Color::TRANSPARENT
+        })
+        .border(over(t().input, inspector_surface()), 1.0)
+        .radius(RADIUS_SM)
+        .center()
+        .on_press(press)
+        .child(
+            El::text(
+                fit_text(text, FS_TINY, width - 8.0, true),
+                FS_TINY,
+                if active { fg_text() } else { muted() },
+            )
+            .medium()
+            .fit_content(),
+        )
+}
+
+fn summary_row(state: &State, width: f32) -> El {
+    let panel = state.search();
+    let summary = panel.summary_line();
+    let color = match &panel.phase {
+        SearchPhase::Error(_) => t().destructive,
+        _ if panel.truncated() => t().warning_text,
+        _ => muted(),
+    };
+    let action_w = if panel.is_running() {
+        52.0
+    } else if !panel.query().is_empty() {
+        40.0
+    } else {
+        0.0
+    };
+    let mut line = row()
+        .size(Size::Fixed(width), Size::Fixed(SUMMARY_H))
+        .align(Align::Center)
+        .gap(4.0);
+    line = line.child(
+        El::text(
+            fit_text(&summary, FS_TINY, (width - action_w - 4.0).max(40.0), false),
+            FS_TINY,
+            color,
+        )
+        .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
+    );
+    if panel.is_running() {
+        line = line.child(
+            row()
+                .button("search.cancel", "Cancel search")
+                .focusable(true)
+                .size(Size::Fixed(52.0), Size::Fixed(18.0))
+                .radius(RADIUS_SM)
+                .center()
+                .on_press(|s: &mut State| s.search_cancel())
+                .child(El::text("Cancel", FS_TINY, muted()).medium().fit_content()),
+        );
+    } else if !panel.query().is_empty() {
+        line = line.child(
+            row()
+                .button("search.clear", "Clear search")
+                .focusable(true)
+                .size(Size::Fixed(40.0), Size::Fixed(18.0))
+                .radius(RADIUS_SM)
+                .center()
+                .on_press(|s: &mut State| s.search_clear())
+                .child(El::text("Clear", FS_TINY, muted()).medium().fit_content()),
+        );
+    }
+    line
+}
+
+fn replace_row(state: &State, width: f32) -> El {
+    let panel = state.search();
+    let undo_w = if panel.checkpoint_available() {
+        46.0
+    } else {
+        0.0
+    };
+    let preview_w = 54.0;
+    let all_w = 78.0;
+    let gap = 4.0;
+    let count = panel.match_count();
+    let mut line = row()
+        .size(Size::Fixed(width), Size::Fixed(TOGGLE_H))
+        .gap(gap)
+        .align(Align::Center)
+        .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)));
+    line = line.child(pill(
+        state,
+        "search.preview",
+        "Preview",
+        "Preview replacements",
+        panel.preview,
+        preview_w,
+        |s: &mut State| s.search_toggle_preview(),
+    ));
+    line = line.child(
+        row()
+            .button("search.replace.all", "Replace all matches")
+            .focusable(true)
+            .size(Size::Fixed(all_w), Size::Fixed(TOGGLE_H))
+            .fill(if count > 0 { t().primary } else { t().accent })
+            .radius(RADIUS_SM)
+            .center()
+            .on_press(|s: &mut State| s.search_apply_all())
+            .child(
+                El::text(
+                    "Replace all",
+                    FS_TINY,
+                    if count > 0 {
+                        t().primary_foreground
+                    } else {
+                        dim()
+                    },
+                )
+                .medium()
+                .fit_content(),
+            ),
+    );
+    if panel.checkpoint_available() {
+        line = line.child(pill(
+            state,
+            "search.undo",
+            "Undo",
+            "Undo replacements",
+            false,
+            undo_w,
+            |s: &mut State| s.search_undo_replace(),
+        ));
+    }
+    line
+}
+
+fn result_list(state: &State, width: f32, height: f32) -> El {
+    let rows = state.search_rows();
+    let panel = state.search();
+    let preview_on = panel.preview && panel.replace_open;
+    let mut total = 8.0_f32;
+    for row_item in &rows {
+        total += match row_item {
+            SearchRow::Match { m, .. } if preview_on => {
+                MATCH_ROW_H
+                    + if state.search_preview_for(m).is_some() {
+                        PREVIEW_ROW_H
+                    } else {
+                        0.0
+                    }
+            }
+            other => other.height(),
+        };
+    }
+    state.report_search_extent(total, height);
+    let scroll = panel.scroll().clamp(0.0, (total - height).max(0.0));
+    let mut list = col().size(Size::Fixed(width), Size::Fixed(height)).clip();
+    if rows.is_empty() {
+        let message = match &panel.phase {
+            SearchPhase::Running => "Searching…".to_owned(),
+            SearchPhase::Error(error) => format!("Search failed · {error}"),
+            SearchPhase::Cancelled => "Search cancelled".to_owned(),
+            SearchPhase::Done => "No matches".to_owned(),
+            SearchPhase::Idle => "Type to search the workspace".to_owned(),
+        };
+        let color = if matches!(panel.phase, SearchPhase::Error(_)) {
+            t().destructive
+        } else {
+            muted()
+        };
+        return list.child(
+            El::text(
+                fit_text(&message, FS_TINY, (width - 16.0).max(40.0), false),
+                FS_TINY,
+                color,
+            )
+            .size(Size::Fixed(width - 16.0), Size::Fixed(LINE_H_BODY))
+            .absolute(8.0, 10.0),
+        );
+    }
+    let mut y = 4.0_f32;
+    for item in &rows {
+        let h = match item {
+            SearchRow::File { .. } => FILE_ROW_H,
+            SearchRow::Match { m, .. } => {
+                MATCH_ROW_H
+                    + if preview_on && state.search_preview_for(m).is_some() {
+                        PREVIEW_ROW_H
+                    } else {
+                        0.0
+                    }
+            }
+        };
+        if y + h > scroll && y < scroll + height {
+            let el = match item {
+                SearchRow::File {
+                    path,
+                    count,
+                    collapsed,
+                } => file_row(state, path, *count, *collapsed, width),
+                SearchRow::Match { path, m } => {
+                    let preview = if preview_on {
+                        state.search_preview_for(m)
+                    } else {
+                        None
+                    };
+                    match_row(
+                        state,
+                        path,
+                        m.line,
+                        m.column,
+                        m.match_length,
+                        &m.line_content,
+                        m.display_column,
+                        m.display_length,
+                        preview,
+                        width,
+                        h,
+                    )
+                }
+            };
+            list = list.child(el.absolute(0.0, y - scroll));
+        }
+        y += h;
+    }
+    if total > height {
+        let track = (height - 16.0).max(1.0);
+        let thumb = thumb_len(track, height, total);
+        let travel = (total - height).max(1.0);
+        list = list.child(scroll_thumb(
+            ScrollThumb::Radix,
+            width - 10.0,
+            8.0,
+            track,
+            thumb,
+            (track - thumb) * (scroll / travel),
+        ));
+    }
+    list
+}
+
+fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32) -> El {
+    let key = format!("search.file.{path}");
+    let hovered = is_hovered(state, &key);
+    let replace_open = state.search().replace_open;
+    let action_w = if replace_open {
+        SEARCH_ACTION_W_PX
+    } else {
+        0.0
+    };
+    let inner_w = (width - ROW_INSET - action_w).max(40.0);
+    let count_text = count.to_string();
+    let count_w = text_width(&count_text, FS_TINY, false) + 2.0;
+    let name = fit_text(
+        path,
+        FS_SMALL,
+        (inner_w - count_w - SEARCH_ACTION_W_PX).max(30.0),
+        false,
+    );
+    let name_w = text_width(&name, FS_SMALL, true) + 2.0;
+    let path_text = path.to_string();
+    let toggle = row()
+        .button(key, path)
+        .checked(!collapsed)
+        .focusable(true)
+        .size(Size::Fixed(inner_w), Size::Fixed(22.0))
+        .fill(if hovered {
+            t().explorer_hover
+        } else {
+            Color::TRANSPARENT
+        })
+        .radius(RADIUS_SM)
+        .padding(edges(4.0, 0.0, 4.0, 0.0))
+        .gap(4.0)
+        .align(Align::Center)
+        .on_press(move |s: &mut State| s.search_toggle_file(&path_text))
+        .child(
+            El::mono(
+                if collapsed { "▸" } else { "▾" }.to_owned(),
+                FS_TINY,
+                muted(),
+            )
+            .size(
+                Size::Fixed(SEARCH_TOGGLE_ICON_W_PX),
+                Size::Fixed(LINE_H_MICRO),
+            ),
+        )
+        .child(
+            El::text(name, FS_SMALL, fg_text())
+                .medium()
+                .size(Size::Fixed(name_w), Size::Fixed(LINE_H_SMALL)),
+        )
+        .child(
+            El::text(count_text, FS_TINY, muted())
+                .size(Size::Fixed(count_w), Size::Fixed(LINE_H_MICRO)),
+        );
+    let mut row_el = row()
+        .size(Size::Fixed(width), Size::Fixed(FILE_ROW_H))
+        .padding(edges(ROW_INSET, 0.0, 2.0, 0.0))
+        .align(Align::Center)
+        .gap(2.0)
+        .child(toggle);
+    if replace_open {
+        let target = path.to_string();
+        row_el = row_el.child(
+            row()
+                .button(format!("search.replace.file.{path}"), "Replace in file")
+                .focusable(true)
+                .size(Size::Fixed(24.0), Size::Fixed(22.0))
+                .radius(RADIUS_SM)
+                .center()
+                .on_press(move |s: &mut State| s.search_apply_file(&target))
+                .child(El::text("↔", FS_SMALL, muted()).fit_content()),
+        );
+    }
+    row_el
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one row needs the match's line, column and preview"
+)]
+fn match_row(
+    state: &State,
+    path: &str,
+    line: u32,
+    column: u32,
+    _match_length: u32,
+    line_content: &str,
+    display_column: u32,
+    display_length: u32,
+    preview: Option<String>,
+    width: f32,
+    height: f32,
+) -> El {
+    let key = format!("search.match.{path}:{line}:{column}");
+    let hovered = is_hovered(state, &key);
+    let active = state.search_is_active(path, line, column);
+    let replace_open = state.search().replace_open;
+    let action_w = if replace_open {
+        SEARCH_ACTION_W_PX
+    } else {
+        0.0
+    };
+    let content_w = (width - ROW_INSET - 34.0 - action_w - 10.0).max(40.0);
+    let line_text = format!("{line}");
+    let line_w = SEARCH_LINE_NO_W_PX;
+    let open_path = path.to_string();
+    let label = format!("{path}:{line}");
+    let mut match_line = row()
+        .size(Size::Fixed(width - ROW_INSET), Size::Fixed(MATCH_ROW_H))
+        .padding(edges(4.0, 0.0, 2.0, 0.0))
+        .gap(4.0)
+        .align(Align::Center)
+        .child(
+            El::mono(line_text, FS_TINY, dim())
+                .size(Size::Fixed(line_w), Size::Fixed(LINE_H_MICRO)),
+        )
+        .child(highlighted_line(
+            line_content,
+            display_column,
+            display_length,
+            content_w,
+        ));
+    if replace_open {
+        let replace_path = path.to_string();
+        match_line = match_line.child(
+            row()
+                .button(
+                    format!("search.replace.match.{}:{}:{}", path, line, column),
+                    "Replace match",
+                )
+                .focusable(true)
+                .size(Size::Fixed(24.0), Size::Fixed(20.0))
+                .radius(RADIUS_SM)
+                .center()
+                .on_press(move |s: &mut State| {
+                    s.search_apply_match(&replace_path, line, column);
+                })
+                .child(El::text("↔", FS_SMALL, muted()).fit_content()),
+        );
+    }
+    let mut body = col()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .fill(if active {
+            t().explorer_selected
+        } else if hovered {
+            t().explorer_hover
+        } else {
+            Color::TRANSPARENT
+        })
+        .radius(RADIUS_SM)
+        .on_press(move |s: &mut State| s.search_open_match(&open_path, line, column))
+        .child(match_line);
+    if let Some(preview) = preview {
+        let text = format!("→ {preview}");
+        body = body.child(
+            El::text(
+                fit_text(&text, FS_TINY, (width - 46.0).max(40.0), false),
+                FS_TINY,
+                t().code_string,
+            )
+            .size(Size::Fixed(width - ROW_INSET), Size::Fixed(PREVIEW_ROW_H))
+            .padding(edges(38.0, 0.0, 4.0, 0.0)),
+        );
+    }
+    body
+}
+
+/// Split the match line into before / match / after segments at the match's char column and length.
+fn highlighted_line(content: &str, column: u32, length: u32, max_w: f32) -> El {
+    let byte_at = |index: usize| {
+        content
+            .char_indices()
+            .nth(index)
+            .map_or(content.len(), |(at, _)| at)
+    };
+    let start = column.saturating_sub(1) as usize;
+    let start_byte = byte_at(start);
+    let end_byte = byte_at(start.saturating_add(length as usize));
+    let before = content[..start_byte].to_owned();
+    let hit = content[start_byte..end_byte].to_owned();
+    let after = content[end_byte..].to_owned();
+    let mut row_el = row()
+        .size(Size::Fixed(max_w), Size::Fixed(LINE_H_SMALL))
+        .clip()
+        .align(Align::Center)
+        .gap(0.0);
+    if !before.is_empty() {
+        let w = mono_width(&before, FS_CAPTION).min(max_w) + 1.0;
+        row_el = row_el.child(
+            El::mono(before, FS_CAPTION, fg_text()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
+        );
+    }
+    if !hit.is_empty() {
+        let w = mono_width(&hit, FS_CAPTION).min(max_w) + 1.0;
+        row_el = row_el.child(
+            row()
+                .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL))
+                .fill(mix_alpha(t().warning_text, 42.0, 255))
+                .radius(2.0)
+                .align(Align::Center)
+                .child(
+                    El::mono(hit, FS_CAPTION, fg_text())
+                        .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
+                ),
+        );
+    }
+    if !after.is_empty() {
+        let w = mono_width(&after, FS_CAPTION).min(max_w) + 1.0;
+        row_el = row_el.child(
+            El::mono(after, FS_CAPTION, fg_text()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
+        );
+    }
+    row_el
+}
