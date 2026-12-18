@@ -1,0 +1,618 @@
+//! What a turn sends to the model besides the user's words: the context window, the workspace
+//! instructions file and `@file` attachments. Everything here is plain functions over text and
+//! paths, so a turn can run it on its worker thread instead of the UI thread.
+
+use std::collections::HashSet;
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use lumen_provider::{ChatMessage, Role};
+
+use crate::files::{is_secret_component, is_secret_path};
+use crate::model::{Msg, RoleKind, is_compact_summary};
+use crate::util::truncate_output;
+
+// ---- context window ----
+
+/// Estimated tokens of earlier conversation sent with each request. The estimate is characters
+/// divided by [`CHARS_PER_TOKEN`]; the budget is an explicit policy, not a message count, so a
+/// long transcript drops its oldest messages first and says so ([`marker_text`]).
+pub(crate) const CONTEXT_TOKEN_BUDGET: usize = 24_000;
+
+/// Rough characters per token for English prose and code.
+const CHARS_PER_TOKEN: usize = 4;
+
+/// Prefix of the transcript note that names how many earlier messages were left out.
+pub(crate) const CONTEXT_MARKER_PREFIX: &str = "Earlier messages not sent: ";
+
+pub(crate) fn estimate_tokens(text: &str) -> usize {
+    text.len().div_ceil(CHARS_PER_TOKEN)
+}
+
+/// The earlier conversation a request carries.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct Context {
+    pub(crate) history: Vec<ChatMessage>,
+    /// Messages that did not fit the budget (oldest first); never counts a compaction summary,
+    /// which is always kept.
+    pub(crate) omitted: usize,
+    /// Index in `messages` of the oldest kept message after the summaries (where the transcript
+    /// note goes); `messages.len()` when nothing is kept.
+    pub(crate) first_kept: usize,
+}
+
+/// The transcript note for `omitted` messages.
+pub(crate) fn marker_text(omitted: usize) -> String {
+    let noun = if omitted == 1 { "message" } else { "messages" };
+    format!(
+        "{CONTEXT_MARKER_PREFIX}{omitted} earlier {noun} do not fit the context window and are left out of requests. Use /compact to keep their substance."
+    )
+}
+
+pub(crate) fn is_context_marker(msg: &Msg) -> bool {
+    msg.role == RoleKind::System && msg.text.starts_with(CONTEXT_MARKER_PREFIX)
+}
+
+/// Pick what to send of `messages`: compaction summaries always, then the newest messages that
+/// fit `budget_tokens`. The newest message is always kept, however long.
+pub(crate) fn build_context(messages: &[Msg], budget_tokens: usize) -> Context {
+    let mut eligible: Vec<(usize, &Msg, Role)> = Vec::new();
+    for (index, msg) in messages.iter().enumerate() {
+        // Failed turns carry UI error copy, not model text; replaying them would feed the error
+        // sentence back as if the assistant had said it.
+        if msg.error {
+            continue;
+        }
+        let role = match msg.role {
+            RoleKind::User => Role::User,
+            RoleKind::Assistant if !msg.text.trim().is_empty() => Role::Assistant,
+            RoleKind::System if !msg.text.trim().is_empty() && is_compact_summary(&msg.text) => {
+                Role::System
+            }
+            _ => continue,
+        };
+        eligible.push((index, msg, role));
+    }
+    let pinned_cost: usize = eligible
+        .iter()
+        .filter(|(_, _, role)| *role == Role::System)
+        .map(|(_, msg, _)| estimate_tokens(&msg.text))
+        .sum();
+    let mut remaining = budget_tokens.saturating_sub(pinned_cost);
+    // Summaries are always kept; the rest is filled newest first until the budget is spent.
+    let mut keep: Vec<bool> = eligible
+        .iter()
+        .map(|(_, _, role)| *role == Role::System)
+        .collect();
+    let mut kept_any = false;
+    for (slot, (_, msg, role)) in eligible.iter().enumerate().rev() {
+        if *role == Role::System {
+            continue;
+        }
+        let cost = estimate_tokens(&msg.text);
+        // The newest message always goes, however long; older ones only while they fit.
+        if cost > remaining && kept_any {
+            // The window is contiguous: nothing older leapfrogs a dropped message.
+            break;
+        }
+        remaining = remaining.saturating_sub(cost);
+        keep[slot] = true;
+        kept_any = true;
+    }
+    let mut context = Context {
+        first_kept: messages.len(),
+        ..Context::default()
+    };
+    for (slot, (index, msg, role)) in eligible.iter().enumerate() {
+        if !keep[slot] {
+            context.omitted += 1;
+            continue;
+        }
+        if *role != Role::System {
+            context.first_kept = context.first_kept.min(*index);
+        }
+        context.history.push(ChatMessage {
+            role: *role,
+            content: msg.text.clone(),
+        });
+    }
+    context
+}
+
+// ---- workspace instructions ----
+
+/// Instruction files, in the order they win.
+const INSTRUCTION_FILES: [&str; 3] = ["AGENTS.md", "LUMEN.md", "CLAUDE.md"];
+
+/// Bytes read from an instructions file.
+const INSTRUCTION_BYTE_CAP: u64 = 64 * 1024;
+
+/// Characters of an instructions file that reach the system prompt.
+const INSTRUCTION_CHAR_CAP: usize = 8000;
+
+/// The text of the instructions file `name` in `root`, or `None`. Only a regular file that
+/// lives under the workspace counts: a symlink (to `~/.ssh/id_rsa`, say), a directory or a
+/// special file is ignored, and at most [`INSTRUCTION_BYTE_CAP`] bytes are read.
+fn read_instructions(root: &Path, name: &str) -> Option<String> {
+    let path = root.join(name);
+    if !fs::symlink_metadata(&path).ok()?.file_type().is_file() {
+        return None;
+    }
+    let inside = fs::canonicalize(&path)
+        .ok()
+        .zip(fs::canonicalize(root).ok())
+        .is_some_and(|(file, root)| file.starts_with(root));
+    if !inside {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(&path)
+        .ok()?
+        .take(INSTRUCTION_BYTE_CAP)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+pub(crate) fn compose_system_prompt(base: &str, cwd: &Path) -> String {
+    let mut prompt = base.to_owned();
+    for name in INSTRUCTION_FILES {
+        let Some(text) = read_instructions(cwd, name) else {
+            continue;
+        };
+        let trimmed = text.trim();
+        if !trimmed.is_empty() {
+            let bounded = truncate_output(trimmed, INSTRUCTION_CHAR_CAP);
+            prompt = format!("{prompt}\n\nWorkspace instructions from {name}:\n{bounded}");
+            break;
+        }
+    }
+    if let Some(index) = skills_index(cwd) {
+        prompt.push_str("\n\n");
+        prompt.push_str(&index);
+    }
+    prompt
+}
+
+// ---- skills and custom slash commands ----
+
+/// Most commands/skills read from one workspace.
+const MAX_CUSTOM_COMMANDS: usize = 64;
+const MAX_SKILLS: usize = 64;
+/// Bytes read from one command/skill file.
+const AGENT_FILE_BYTE_CAP: u64 = 64 * 1024;
+/// Characters of a command body sent as the prompt.
+const COMMAND_BODY_CHAR_CAP: usize = 32_000;
+/// Characters of a skill description shown in the system prompt.
+const SKILL_DESCRIPTION_CHAR_CAP: usize = 240;
+/// Bytes read from a SKILL.md for its front matter (the rest is read by the model when needed).
+const SKILL_METADATA_BYTE_CAP: u64 = 4 * 1024;
+/// Total size of the skills index appended to the system prompt.
+const SKILLS_INDEX_CHAR_CAP: usize = 4_000;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct CustomCommand {
+    pub(crate) name: String,
+    pub(crate) description: String,
+    pub(crate) argument_hint: String,
+    pub(crate) body: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct AgentSkill {
+    name: String,
+    description: String,
+    path: String,
+}
+
+/// Read a bounded regular file that resolves inside `base`. Links and escapes are ignored: these
+/// files become prompt instructions, so a symlink must not pull in arbitrary host files.
+fn read_agent_file_limited(base: &Path, path: &Path, limit: u64) -> Option<String> {
+    if !fs::symlink_metadata(path).ok()?.file_type().is_file() {
+        return None;
+    }
+    let inside = fs::canonicalize(path)
+        .ok()
+        .zip(fs::canonicalize(base).ok())
+        .is_some_and(|(file, base)| file.starts_with(base));
+    if !inside {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    fs::File::open(path)
+        .ok()?
+        .take(limit)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    Some(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+fn read_agent_file(base: &Path, path: &Path) -> Option<String> {
+    read_agent_file_limited(base, path, AGENT_FILE_BYTE_CAP)
+}
+
+/// Split YAML front matter (`---` ... `---`) from the markdown body. Only flat `key: value`
+/// pairs are read; other front matter is left alone.
+fn split_frontmatter(text: &str) -> (String, String) {
+    let (first, rest) = match text.split_once('\n') {
+        Some(pair) => pair,
+        None => return (String::new(), text.to_owned()),
+    };
+    if first.trim_end_matches('\r').trim() != "---" {
+        return (String::new(), text.to_owned());
+    }
+    let mut meta = String::new();
+    let mut body_start = 0usize;
+    let mut offset = 0usize;
+    for line in rest.split_inclusive('\n') {
+        offset += line.len();
+        if line.trim_end_matches(['\r', '\n']).trim() == "---" {
+            body_start = offset;
+            break;
+        }
+        meta.push_str(line);
+    }
+    if body_start == 0 {
+        return (String::new(), text.to_owned());
+    }
+    let body = rest.get(body_start..).unwrap_or("").trim_start().to_owned();
+    (meta, body)
+}
+
+fn frontmatter_value(meta: &str, key: &str) -> Option<String> {
+    for line in meta.lines() {
+        let Some((name, value)) = line.split_once(':') else {
+            continue;
+        };
+        if name.trim().eq_ignore_ascii_case(key) {
+            let value = value.trim();
+            let value = value
+                .strip_prefix('"')
+                .and_then(|v| v.strip_suffix('"'))
+                .or_else(|| value.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')))
+                .unwrap_or(value);
+            return Some(value.to_owned());
+        }
+    }
+    None
+}
+
+fn collect_command_files(
+    base: &Path,
+    dir: &Path,
+    prefix: &str,
+    depth: usize,
+    commands: &mut Vec<CustomCommand>,
+    seen: &mut HashSet<String>,
+) {
+    if depth > 2 || commands.len() >= MAX_CUSTOM_COMMANDS {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let mut children: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+    children.sort();
+    for child in children {
+        if commands.len() >= MAX_CUSTOM_COMMANDS {
+            return;
+        }
+        let Ok(meta) = fs::symlink_metadata(&child) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        let Some(name) = child.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        if meta.is_dir() {
+            if name.starts_with('.') {
+                continue;
+            }
+            let nested = format!("{prefix}{name}:");
+            collect_command_files(base, &child, &nested, depth + 1, commands, seen);
+            continue;
+        }
+        if !meta.is_file() || !name.to_ascii_lowercase().ends_with(".md") {
+            continue;
+        }
+        let stem = name.trim_end_matches(".md").trim_end_matches(".MD");
+        if stem.is_empty() {
+            continue;
+        }
+        let command_name = format!("{prefix}{stem}").to_ascii_lowercase();
+        if !seen.insert(command_name.clone()) {
+            continue;
+        }
+        let Some(text) = read_agent_file(base, &child) else {
+            continue;
+        };
+        let (front, body) = split_frontmatter(&text);
+        let body = truncate_output(body.trim(), COMMAND_BODY_CHAR_CAP);
+        let description = frontmatter_value(&front, "description").unwrap_or_default();
+        let argument_hint = frontmatter_value(&front, "argument-hint").unwrap_or_default();
+        commands.push(CustomCommand {
+            name: command_name,
+            description,
+            argument_hint,
+            body,
+        });
+    }
+}
+
+/// Slash commands defined by the workspace in `.claude/commands` (and `.agents/commands`), one
+/// markdown file per command; subdirectories namespace commands as `dir:name`.
+pub(crate) fn load_custom_commands(cwd: &Path) -> Vec<CustomCommand> {
+    let mut commands = Vec::new();
+    let mut seen = HashSet::new();
+    for relative in [".claude/commands", ".agents/commands"] {
+        let dir = cwd.join(relative);
+        let Ok(meta) = fs::symlink_metadata(&dir) else {
+            continue;
+        };
+        if !meta.is_dir() || meta.file_type().is_symlink() {
+            continue;
+        }
+        collect_command_files(&dir, &dir, "", 0, &mut commands, &mut seen);
+    }
+    commands
+}
+
+fn expand_placeholders(body: &str, args: &str, words: &[String]) -> (String, bool) {
+    let mut out = String::with_capacity(body.len());
+    let mut used = false;
+    let mut at = 0usize;
+    while let Some(offset) = body[at..].find('$') {
+        let start = at + offset;
+        out.push_str(&body[at..start]);
+        let rest = &body[start + 1..];
+        if let Some(after) = rest.strip_prefix("ARGUMENTS") {
+            out.push_str(args);
+            used = true;
+            at = body.len() - after.len();
+            continue;
+        }
+        let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+        if digits.is_empty() {
+            out.push('$');
+            at = start + 1;
+            continue;
+        }
+        let index = digits.parse::<usize>().unwrap_or(0);
+        if let Some(word) = index.checked_sub(1).and_then(|index| words.get(index)) {
+            out.push_str(word);
+        }
+        used = true;
+        at = start + 1 + digits.len();
+    }
+    out.push_str(&body[at..]);
+    (out, used)
+}
+
+/// Expand a custom slash command (`/name rest`) into the prompt to send. `None` when no command
+/// file matches; `Some(Err(..))` for an unusable command line.
+pub(crate) fn expand_custom_command(
+    cwd: &Path,
+    command: &str,
+    args: &str,
+) -> Option<Result<String, String>> {
+    let name = command.trim().trim_start_matches('/').to_ascii_lowercase();
+    if name.is_empty() {
+        return None;
+    }
+    let loaded = load_custom_commands(cwd);
+    let found = loaded.iter().find(|entry| entry.name == name)?;
+    if found.body.trim().is_empty() {
+        return Some(Err(format!("Command /{name} is empty")));
+    }
+    let trimmed_args = args.trim();
+    let words = if trimmed_args.is_empty() {
+        Vec::new()
+    } else {
+        match crate::slash::words::split_words(trimmed_args) {
+            Ok(words) => words,
+            Err(err) => return Some(Err(format!("/{name}: {err}"))),
+        }
+    };
+    let (mut prompt, used) = expand_placeholders(&found.body, trimmed_args, &words);
+    if !used && !trimmed_args.is_empty() {
+        prompt.push_str("\n\nArguments: ");
+        prompt.push_str(trimmed_args);
+    }
+    Some(Ok(prompt))
+}
+
+/// Skills are `SKILL.md` files under `.claude/skills` and `.agents/skills`; only the name and
+/// description are injected, and the model reads the body with `read_file` when a task matches.
+fn load_skills(cwd: &Path) -> Vec<AgentSkill> {
+    let mut skills: Vec<AgentSkill> = Vec::new();
+    let mut seen: HashSet<String> = HashSet::new();
+    for relative in [".claude/skills", ".agents/skills"] {
+        let base = cwd.join(relative);
+        let Ok(meta) = fs::symlink_metadata(&base) else {
+            continue;
+        };
+        if !meta.is_dir() || meta.file_type().is_symlink() {
+            continue;
+        }
+        let Ok(entries) = fs::read_dir(&base) else {
+            continue;
+        };
+        let mut dirs: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+        dirs.sort();
+        for dir in dirs {
+            if skills.len() >= MAX_SKILLS {
+                break;
+            }
+            let Ok(meta) = fs::symlink_metadata(&dir) else {
+                continue;
+            };
+            if !meta.is_dir() || meta.file_type().is_symlink() {
+                continue;
+            }
+            let Some(dir_name) = dir.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            let skill_file = dir.join("SKILL.md");
+            let Some(text) = read_agent_file_limited(&base, &skill_file, SKILL_METADATA_BYTE_CAP)
+            else {
+                continue;
+            };
+            let (front, body) = split_frontmatter(&text);
+            let name = frontmatter_value(&front, "name")
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or_else(|| dir_name.to_string());
+            let key = name.to_ascii_lowercase();
+            if !seen.insert(key) {
+                continue;
+            }
+            let description = frontmatter_value(&front, "description").unwrap_or_else(|| {
+                body.lines()
+                    .find(|line| {
+                        let trimmed = line.trim();
+                        !trimmed.is_empty() && !trimmed.starts_with('#')
+                    })
+                    .unwrap_or("")
+                    .to_owned()
+            });
+            let description: String = description
+                .replace('\n', " ")
+                .chars()
+                .take(SKILL_DESCRIPTION_CHAR_CAP)
+                .collect();
+            let path = format!("{relative}/{dir_name}/SKILL.md");
+            skills.push(AgentSkill {
+                name,
+                description: description.trim().to_owned(),
+                path,
+            });
+        }
+    }
+    skills
+}
+
+fn skills_index(cwd: &Path) -> Option<String> {
+    let skills = load_skills(cwd);
+    if skills.is_empty() {
+        return None;
+    }
+    let mut out = String::from(
+        "Available skills (when a task matches one, read its SKILL.md with read_file and follow it):",
+    );
+    for skill in skills {
+        if out.len() >= SKILLS_INDEX_CHAR_CAP {
+            out.push_str("\n- … more skills not listed");
+            break;
+        }
+        out.push_str("\n- ");
+        out.push_str(&skill.name);
+        if !skill.description.is_empty() {
+            out.push_str(": ");
+            out.push_str(&skill.description);
+        }
+        out.push_str(" [");
+        out.push_str(&skill.path);
+        out.push(']');
+    }
+    Some(out)
+}
+
+// ---- @file attachments ----
+
+/// Most `@path` attachments added to one prompt.
+const MAX_MENTION_ATTACHMENTS: usize = 4;
+
+/// Bytes read from one attached file.
+const ATTACH_BYTE_CAP: u64 = 128 * 1024;
+
+/// Characters of an attached file sent to the model.
+const ATTACH_CHAR_CAP: usize = 32_000;
+
+/// Extract the path from an `@path` token, ignoring wrapping and trailing punctuation.
+fn mention_path(token: &str) -> Option<&str> {
+    let token = token.trim_start_matches(['(', '[', '{', '"', '\'', '`', '<']);
+    let rest = token.strip_prefix('@')?;
+    let cleaned = rest.trim_end_matches([
+        ',', '.', ')', ']', '}', ':', ';', '!', '?', '"', '\'', '`', '>',
+    ]);
+    (!cleaned.is_empty()).then_some(cleaned)
+}
+
+pub(crate) fn expand_mentions(raw: &str, cwd: &Path) -> String {
+    let mut expanded = raw.to_owned();
+    let mut attached = 0usize;
+    let mut seen: HashSet<&str> = HashSet::new();
+    let root_canon = fs::canonicalize(cwd).ok();
+    for token in raw.split_whitespace() {
+        if attached >= MAX_MENTION_ATTACHMENTS {
+            break;
+        }
+        let Some(cleaned) = mention_path(token) else {
+            continue;
+        };
+        if !seen.insert(cleaned) {
+            continue;
+        }
+        let blocked = cleaned.split(['/', '\\']).any(is_secret_component);
+        if blocked {
+            expanded.push_str(&format!(
+                "\n\n[attached file @{cleaned}: blocked sensitive path]\n"
+            ));
+            continue;
+        }
+        let requested = if Path::new(cleaned).is_absolute() {
+            PathBuf::from(cleaned)
+        } else {
+            cwd.join(cleaned)
+        };
+        // Handles such as `@alice` are plain text: only attach paths that exist.
+        let Ok(path) = fs::canonicalize(&requested) else {
+            continue;
+        };
+        if let Some(root_canon) = &root_canon
+            && !path.starts_with(root_canon)
+        {
+            expanded.push_str(&format!(
+                "\n\n[attached file @{cleaned}: blocked outside workspace]\n"
+            ));
+            continue;
+        }
+        // The check above saw the name the user typed; a link can hide what it points at.
+        if let Some(root_canon) = &root_canon
+            && path.strip_prefix(root_canon).is_ok_and(is_secret_path)
+        {
+            expanded.push_str(&format!(
+                "\n\n[attached file @{cleaned}: blocked sensitive path]\n"
+            ));
+            continue;
+        }
+        if path.is_dir() {
+            expanded.push_str(&format!("\n\n[attached file @{cleaned}: is a directory]\n"));
+            continue;
+        }
+        let content = (|| -> Option<String> {
+            let file = fs::File::open(&path).ok()?;
+            let mut bytes = Vec::new();
+            file.take(ATTACH_BYTE_CAP).read_to_end(&mut bytes).ok()?;
+            Some(String::from_utf8_lossy(&bytes).into_owned())
+        })();
+        match content {
+            Some(content) => {
+                let content = truncate_output(&content, ATTACH_CHAR_CAP);
+                expanded.push_str(&format!(
+                    "\n\n[attached file @{cleaned}]\n```\n{content}\n```\n"
+                ));
+                attached += 1;
+            }
+            None => {
+                expanded.push_str(&format!("\n\n[attached file @{cleaned}: unreadable]\n"));
+            }
+        }
+    }
+    expanded
+}
+
+#[cfg(test)]
+mod tests;
