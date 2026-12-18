@@ -234,6 +234,8 @@ impl State {
             .map(|viewer| viewer.path.as_str())
             .filter(|path| !path.starts_with("git diff") && !path.starts_with("git status"))
             .unwrap_or_default();
+        let open_buffers = self.open_buffer_records();
+        let viewer_cursor = self.editor.as_ref().map_or(0, |editor| editor.cursor);
         Store {
             version: PERSIST_VERSION,
             sessions,
@@ -281,6 +283,8 @@ impl State {
             focus: Cow::Borrowed(focus),
             viewer_path: Cow::Borrowed(viewer_path),
             viewer_scroll: self.viewer_scroll,
+            open_buffers,
+            viewer_cursor,
             recent_files: Cow::Borrowed(&self.recent_files),
             recent_workspaces: Cow::Borrowed(&self.recent_workspaces),
             inbox: Cow::Borrowed(&self.inbox),
