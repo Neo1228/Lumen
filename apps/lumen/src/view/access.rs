@@ -65,7 +65,7 @@ fn picker_active_key(state: &State) -> Option<String> {
     let picker = state.picker();
     let index = picker.index;
     match picker.kind {
-        PickerKind::None => None,
+        PickerKind::None | PickerKind::Context => None,
         PickerKind::Quick => Some(format!("quick.{index}")),
         PickerKind::Jump => Some(format!("jump.{index}")),
         PickerKind::Modes => [HarnessMode::Plan, HarnessMode::Build, HarnessMode::Full]
@@ -123,7 +123,7 @@ pub(crate) fn wants_ime(state: &State) -> bool {
     }
     match state.picker().kind {
         PickerKind::Quick | PickerKind::Jump | PickerKind::Models | PickerKind::Commands => true,
-        PickerKind::Modes | PickerKind::Efforts => false,
+        PickerKind::Modes | PickerKind::Efforts | PickerKind::Context => false,
         PickerKind::None => state.input().searching || state.wants_text_input(),
     }
 }
@@ -142,7 +142,7 @@ pub(crate) fn ime_cursor_area(state: &State) -> Option<Rect> {
     match picker.kind {
         PickerKind::Quick | PickerKind::Jump => {
             let (width, height) = state.panels().viewport;
-            let (width, height) = (width.max(1.0), height.max(640.0));
+            let (width, height) = (width.max(1.0), height.max(1.0));
             let dialog_w = 660.0_f32.min(width * 0.9);
             let left = ((width - dialog_w) / 2.0).round();
             let top = (height * 0.2).round() - 6.0;
