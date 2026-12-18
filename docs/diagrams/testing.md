@@ -11,7 +11,7 @@ flowchart LR
   DOC --> MACHETE["cargo machete"]
   MACHETE --> DENY["cargo deny"]
   DENY --> GATE["scripts/check.sh --gate"]
-  GATE --> PIXEL["17-scene pixel / normalized tree"]
+  GATE --> PIXEL["36-scene pixel / normalized tree"]
   CLIPPY --> RD["RUSTDOCFLAGS=-D warnings cargo doc"]
   TEST --> JUNIT["JUnit artifact"]
 ```
@@ -21,7 +21,7 @@ flowchart LR
 ```mermaid
 flowchart TB
   U["Unit and module tests<br/>no tokio, top-level functions"] --> I["Integration and contract tests<br/>golden, oracle, corpus"]
-  I --> P["Pixel gate<br/>17 scenes at 2x"]
+  I --> P["Pixel gate<br/>36 scenes at 2x"]
   I --> S["Soak and leak tests<br/>10k ticks"]
   I --> F["Fuzz-style and boundary tests<br/>seeded random, adversarial input"]
   P --> O["Opt-in real tools<br/>rust-analyzer, lldb-dap, debugpy, Chrome, vim/less/top"]
