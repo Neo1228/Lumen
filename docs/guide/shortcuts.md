@@ -1,6 +1,8 @@
 # Shortcuts and keymap
 
-The keymap table (`crates/lumen-state/src/keymap/table.rs`) drives dispatch, `/keys`, palette shortcut labels, and the Shortcuts settings pane. Every default is listed in the [shortcuts reference](../reference/shortcuts.md).
+The keymap table (`crates/lumen-state/src/keymap/table.rs`) drives dispatch, `/keys`, palette shortcut labels, the in-window menu bar (File, Edit, View, Go, Window, Help), and the Shortcuts settings pane. Every default is listed in the [shortcuts reference](../reference/shortcuts.md).
+
+The menu bar is shown by default and can be hidden in **Settings → General → Menu bar**; the command palette (`Mod+K`) and chords keep working when it is hidden. Every menu row shows the effective chord from the keymap table and runs the same action as its chord or palette row.
 
 ## Common shortcuts
 
