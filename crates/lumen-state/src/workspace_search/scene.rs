@@ -1,0 +1,69 @@
+//! Deterministic workspace search scene for the headless renderer.
+
+use lumen_workspace::search::{SearchDone, SearchEngineKind, SearchFileResult, SearchMatch};
+
+use super::{ActiveMatch, ReplaceCheckpoint, ReplacedFile, SearchPanel, SearchPhase};
+use crate::State;
+use crate::git::InspectorTab;
+
+fn hit(line: u32, column: u32, length: u32, content: &str) -> SearchMatch {
+    SearchMatch {
+        line,
+        column,
+        match_length: length,
+        line_content: content.to_owned(),
+        display_column: column,
+        display_length: length,
+    }
+}
+
+impl State {
+    pub(crate) fn scene_search(&mut self) {
+        self.set_inspector_tab(InspectorTab::Search);
+        let mut panel = SearchPanel::default();
+        panel.query.set_text("retry");
+        panel.use_regex = true;
+        panel.replace_open = true;
+        panel.preview = true;
+        panel.replacement.set_text("backoff attempt");
+        panel.results = vec![
+            SearchFileResult {
+                path: "crates/provider/src/backoff.rs".into(),
+                matches: vec![hit(18, 12, 5, "    let delay = retry_delay(attempt);")],
+            },
+            SearchFileResult {
+                path: "crates/provider/src/retry.rs".into(),
+                matches: vec![
+                    hit(42, 8, 5, "    if retry_count < MAX {"),
+                    hit(67, 26, 5, "        schedule_next(retry_count);"),
+                ],
+            },
+        ];
+        panel.collapsed.insert("docs/retry.md".into());
+        panel.results.push(SearchFileResult {
+            path: "docs/retry.md".into(),
+            matches: vec![hit(7, 3, 5, "The retry loop backs off.")],
+        });
+        panel.results.sort_by(|a, b| a.path.cmp(&b.path));
+        panel.phase = SearchPhase::Done;
+        panel.summary = Some(SearchDone {
+            engine: SearchEngineKind::Ripgrep,
+            truncated: false,
+            error: None,
+        });
+        panel.active = Some(ActiveMatch {
+            path: "crates/provider/src/backoff.rs".into(),
+            line: 18,
+            column: 12,
+        });
+        panel.checkpoint = Some(ReplaceCheckpoint {
+            files: vec![ReplacedFile {
+                path: "crates/provider/src/backoff.rs".into(),
+                before: "    let delay = retry_delay(attempt);\n".into(),
+            }],
+            replacements: 1,
+        });
+        self.fields.kb_focus = Some(super::SearchField::Replace.key().to_owned());
+        self.search_panel = panel;
+    }
+}
