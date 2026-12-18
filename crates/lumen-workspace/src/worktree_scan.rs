@@ -48,13 +48,19 @@ pub struct Evidence {
 }
 
 /// Where a new worktree comes from.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CreateSpec {
     /// Directory suffix: the worktree lives at `<repo>-<name>`.
     pub name: String,
     pub branch: String,
     /// Branch or ref the new branch starts from.
     pub base: String,
+    /// Fetch the base ref from the repository's remote before branching.
+    pub fetch: bool,
+    /// Repository paths for a sparse checkout; empty checks out everything.
+    pub sparse: Vec<String>,
+    /// Extra include globs copied into the worktree (from the repository settings).
+    pub include_globs: Vec<String>,
 }
 
 /// What a new worktree gets beyond the checkout.
@@ -64,6 +70,12 @@ pub struct SetupSummary {
     pub include_entries: usize,
     /// Hooks of the repository's `on_worktree_created` event (run only when its hook file is trusted).
     pub hook_commands: usize,
+    /// Include globs from the repository settings.
+    pub include_globs: usize,
+    /// Sparse-checkout presets the repository settings offer.
+    pub sparse_presets: usize,
+    /// The repository settings carry a setup script.
+    pub setup_script: bool,
 }
 
 fn git(path: &Path, args: &[&str]) -> Result<(Option<i32>, String, String), WorkspaceError> {
@@ -288,9 +300,13 @@ pub fn setup_summary(root: &Path, hook_commands: usize) -> SetupSummary {
                 .filter(|line| !line.is_empty() && !line.starts_with('#'))
                 .count()
         });
+    let settings = crate::repo_config::load(root);
     SetupSummary {
         include_entries,
         hook_commands,
+        include_globs: settings.include_globs.len(),
+        sparse_presets: settings.sparse_presets.len(),
+        setup_script: !settings.setup_script.trim().is_empty(),
     }
 }
 
@@ -311,6 +327,17 @@ pub fn validate_spec(root: &Path, spec: &CreateSpec) -> Option<String> {
     if let Err(reason) = crate::worktree::validate_branch_name(&spec.branch) {
         return Some(reason.to_owned());
     }
+    if !spec.base.trim().is_empty() && !valid_base_ref(spec.base.trim()) {
+        return Some("Base branch is not a valid git ref".to_owned());
+    }
+    if spec.sparse.len() > crate::repo_config::MAX_PRESET_PATHS {
+        return Some("Too many sparse-checkout paths".to_owned());
+    }
+    for path in &spec.sparse {
+        if let Err(reason) = crate::repo_config::validates_sparse_path(path) {
+            return Some(format!("Sparse checkout: {reason}"));
+        }
+    }
     match crate::worktree::sibling_destination(root, &spec.name) {
         Some(dest) if dest.exists() => Some(format!("{} already exists", dest.display())),
         Some(_) => None,
@@ -318,8 +345,85 @@ pub fn validate_spec(root: &Path, spec: &CreateSpec) -> Option<String> {
     }
 }
 
+fn valid_base_ref(base: &str) -> bool {
+    if base.is_empty() || base.len() > 200 {
+        return false;
+    }
+    if base.starts_with('-') {
+        return false;
+    }
+    if base.chars().any(|ch| ch.is_whitespace() || ch.is_control()) {
+        return false;
+    }
+    if base.chars().any(|ch| "~^:?*[\\".contains(ch)) {
+        return false;
+    }
+    !base.contains("..") && !base.contains("@{") && !base.contains("//")
+}
+
+/// Fetch `base` from the repository's remote and return the ref to branch from (`<remote>/<branch>`
+/// when a remote-tracking branch exists, else `FETCH_HEAD`).
+///
+/// # Errors
+///
+/// Returns a message when there is no remote, the ref is invalid, or `git fetch` fails.
+pub fn fetch_base(root: &Path, base: &str) -> Result<String, WorkspaceError> {
+    let base = base.trim();
+    if base.is_empty() || base == "HEAD" {
+        return Err("fetching the base needs a branch or ref name".into());
+    }
+    if !valid_base_ref(base) {
+        return Err("Base branch is not a valid git ref".into());
+    }
+    let remotes_text = git_ok(root, &["remote"])?;
+    let remotes: Vec<&str> = remotes_text
+        .lines()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .collect();
+    if remotes.is_empty() {
+        return Err("No remote is configured to fetch from".into());
+    }
+    let default_remote = if remotes.contains(&"origin") {
+        "origin"
+    } else {
+        remotes[0]
+    };
+    let (remote, branch) = match base.split_once('/') {
+        Some((first, rest)) if remotes.contains(&first) && !rest.is_empty() => (first, rest),
+        _ => (default_remote, base),
+    };
+    git_ok(root, &["fetch", "--no-tags", "--quiet", remote, branch])
+        .map_err(|reason| format!("fetching {remote} {branch} failed: {reason}"))?;
+    let tracking = format!("refs/remotes/{remote}/{branch}");
+    if git_ok(root, &["rev-parse", "--verify", "--quiet", &tracking]).is_ok() {
+        Ok(format!("{remote}/{branch}"))
+    } else {
+        Ok("FETCH_HEAD".to_owned())
+    }
+}
+
+/// Apply a cone-mode sparse checkout to the worktree at `dest`.
+fn apply_sparse(dest: &Path, sparse: &[String]) -> Result<(), WorkspaceError> {
+    if sparse.is_empty() {
+        return Ok(());
+    }
+    for path in sparse {
+        crate::repo_config::validates_sparse_path(path)
+            .map_err(|reason| format!("Sparse checkout: {reason}"))?;
+    }
+    git_ok(dest, &["sparse-checkout", "init", "--cone"])
+        .map_err(|reason| format!("git sparse-checkout init failed: {reason}"))?;
+    let mut args = vec!["sparse-checkout", "set"];
+    args.extend(sparse.iter().map(String::as_str));
+    git_ok(dest, &args).map_err(|reason| format!("git sparse-checkout set failed: {reason}"))?;
+    Ok(())
+}
+
 /// Create the worktree for `spec` next to `root` and copy the `.worktreeinclude` files into it.
-/// A branch that already exists is checked out instead of created.
+/// A branch that already exists is checked out instead of created. With `spec.fetch`, the base
+/// ref is fetched from the remote first; with `spec.sparse`, only the listed paths are checked out;
+/// files matched by `spec.include_globs` are copied beside the `.worktreeinclude` entries.
 ///
 /// # Errors
 ///
@@ -331,24 +435,29 @@ pub fn create(root: &Path, spec: &CreateSpec) -> Result<PathBuf, WorkspaceError>
     let dest = crate::worktree::sibling_destination(root, &spec.name)
         .ok_or_else(|| "Cannot place a worktree next to this repository".to_owned())?;
     let dest_text = dest.to_string_lossy().into_owned();
+    let base_ref = if spec.fetch {
+        let wanted = if spec.base.trim().is_empty() {
+            default_base(root)
+        } else {
+            spec.base.trim().to_owned()
+        };
+        fetch_base(root, &wanted)?
+    } else {
+        spec.base.trim().to_owned()
+    };
     let reference = format!("refs/heads/{}", spec.branch);
     let exists = git_ok(root, &["rev-parse", "--verify", "--quiet", &reference]).is_ok();
     let args: Vec<&str> = if exists {
         vec!["worktree", "add", &dest_text, &spec.branch]
-    } else if spec.base.is_empty() {
+    } else if base_ref.is_empty() {
         vec!["worktree", "add", "-b", &spec.branch, &dest_text]
     } else {
-        vec![
-            "worktree",
-            "add",
-            "-b",
-            &spec.branch,
-            &dest_text,
-            &spec.base,
-        ]
+        vec!["worktree", "add", "-b", &spec.branch, &dest_text, &base_ref]
     };
     git_ok(root, &args).map_err(|reason| format!("git worktree add failed: {reason}"))?;
+    apply_sparse(&dest, &spec.sparse)?;
     crate::worktree::copy_includes(root, &dest);
+    crate::worktree::copy_globs(root, &dest, &spec.include_globs);
     Ok(fs::canonicalize(&dest).unwrap_or(dest))
 }
 
@@ -481,13 +590,139 @@ mod tests {
         );
     }
 
+    fn run_git(dir: &Path, args: &[&str]) {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(["-c", "user.name=Ada", "-c", "user.email=ada@test.local"])
+            .args([
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "init.defaultBranch=main",
+            ])
+            .args(args)
+            .output();
+        let output = output.expect("git runs");
+        assert!(
+            output.status.success(),
+            "git {args:?} in {}: {}",
+            dir.display(),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    fn git_out(dir: &Path, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .expect("git runs");
+        assert!(output.status.success(), "git {args:?}");
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    }
+
+    fn init_repo(root: &Path) {
+        assert!(fs::create_dir_all(root).is_ok());
+        run_git(root, &["init", "-q", "-b", "main"]);
+        assert!(fs::create_dir_all(root.join("docs")).is_ok());
+        assert!(fs::create_dir_all(root.join("src")).is_ok());
+        assert!(fs::write(root.join("docs/guide.md"), "guide\n").is_ok());
+        assert!(fs::write(root.join("src/lib.rs"), "pub fn x() {}\n").is_ok());
+        run_git(root, &["add", "."]);
+        run_git(root, &["commit", "-q", "-m", "first commit"]);
+    }
+
+    #[test]
+    fn create_applies_sparse_checkout_and_copies_include_globs() {
+        let dir = crate::test_dir::TestDir::new("scan-sparse");
+        let root = dir.join("repo");
+        init_repo(&root);
+        assert!(fs::write(root.join(".env.local"), "SECRET=1\n").is_ok());
+        assert!(fs::create_dir_all(root.join("config")).is_ok());
+        assert!(fs::write(root.join("config/local.toml"), "a = 1\n").is_ok());
+        let spec = CreateSpec {
+            name: "sparse".to_owned(),
+            branch: "wt/sparse".to_owned(),
+            base: "main".to_owned(),
+            sparse: vec!["docs".to_owned()],
+            include_globs: vec!["*.local".to_owned(), "config/*.toml".to_owned()],
+            ..CreateSpec::default()
+        };
+        let dest = create(&root, &spec).expect("worktree created");
+        assert!(
+            dest.join("docs/guide.md").exists(),
+            "selected path checked out"
+        );
+        assert!(
+            !dest.join("src/lib.rs").exists(),
+            "path outside the sparse selection stays out"
+        );
+        assert_eq!(
+            fs::read_to_string(dest.join(".env.local")).ok().as_deref(),
+            Some("SECRET=1\n")
+        );
+        assert_eq!(
+            fs::read_to_string(dest.join("config/local.toml"))
+                .ok()
+                .as_deref(),
+            Some("a = 1\n")
+        );
+        assert_eq!(
+            git_out(&dest, &["branch", "--show-current"]).trim(),
+            "wt/sparse"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn create_fetches_the_base_ref_and_reports_missing_remotes() {
+        let dir = crate::test_dir::TestDir::new("scan-fetch");
+        let root = dir.join("repo");
+        init_repo(&root);
+        let error = fetch_base(&root, "main").expect_err("no remote to fetch from");
+        assert!(error.to_string().contains("No remote"), "{error}");
+        let bare = dir.join("remote.git");
+        assert!(fs::create_dir_all(&bare).is_ok());
+        run_git(&bare, &["init", "-q", "--bare", "-b", "main"]);
+        let bare_text = bare.to_string_lossy().into_owned();
+        run_git(&root, &["remote", "add", "origin", &bare_text]);
+        run_git(&root, &["push", "-q", "-u", "origin", "main"]);
+        // Another clone moves main on the remote ahead of the local checkout.
+        let other = dir.join("other");
+        let other_text = other.to_string_lossy().into_owned();
+        run_git(&dir, &["clone", "-q", &bare_text, &other_text]);
+        assert!(fs::write(other.join("remote-only.txt"), "new\n").is_ok());
+        run_git(&other, &["add", "."]);
+        run_git(&other, &["commit", "-q", "-m", "remote change"]);
+        run_git(&other, &["push", "-q", "origin", "main"]);
+        let spec = CreateSpec {
+            name: "fetched".to_owned(),
+            branch: "wt/fetched".to_owned(),
+            base: "main".to_owned(),
+            fetch: true,
+            ..CreateSpec::default()
+        };
+        let dest = create(&root, &spec).expect("worktree created from fetched base");
+        assert_eq!(
+            fs::read_to_string(dest.join("remote-only.txt"))
+                .ok()
+                .as_deref(),
+            Some("new\n"),
+            "the worktree starts from the fetched remote commit"
+        );
+        assert_eq!(fetch_base(&root, "main").as_deref(), Ok("origin/main"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn spec_validation_names_the_problem() {
         let root = Path::new("/definitely/not/here/repo");
         let spec = |name: &str, branch: &str| CreateSpec {
             name: name.to_owned(),
             branch: branch.to_owned(),
-            base: String::new(),
+            ..CreateSpec::default()
         };
         assert_eq!(
             validate_spec(root, &spec("", "b")).as_deref(),
