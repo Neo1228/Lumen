@@ -48,6 +48,7 @@ impl State {
         self.cwd = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         if previous != self.cwd {
             self.invalidate_workspace_branch();
+            self.invalidate_todos();
             self.editor = None;
             self.clear_editor_history();
             self.edit_mode = false;
