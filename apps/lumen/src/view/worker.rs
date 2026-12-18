@@ -1,9 +1,11 @@
 //! Background-agent (worker) views: the sheet overlay with a run's output and the transcript row of a run.
 
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
 use crate::state::{AgentRun, RunState};
 use crate::theme_tokens::fg_u8;
 use crate::view::chat::blocks::build_markdown_items;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::agents::run_state_color;
 use crate::view::text::{fit_text, fit_text_owned, format_duration, format_tokens, text_width};
@@ -44,7 +46,10 @@ pub(super) fn worker_sheet_overlay(state: &State, card_w: f32, card_h: f32, body
     let sheet = col()
         .key("worker.sheet.panel")
         .role("dialog")
-        .label(format!("Subagent {title_raw}"))
+        .label(tr_args(
+            "chat.worker.aria",
+            &[("title", Arg::Str(&title_raw))],
+        ))
         .size(Size::Fixed(card_w), Size::Fixed(sheet_h))
         .absolute(0.0, top)
         .fill(sheet_fill)
@@ -65,7 +70,7 @@ pub(super) fn worker_sheet_overlay(state: &State, card_w: f32, card_h: f32, body
         .child(worker_sheet_output(state, output, card_w, sheet_h));
     let scrim_el = scrim(
         "worker.sheet.scrim",
-        "Dismiss subagent details",
+        &tr("chat.worker.dismiss"),
         card_w,
         card_h,
         SHEET_SCRIM_ALPHA,
@@ -81,15 +86,20 @@ fn worker_sheet_header(state: &State, run: &AgentRun, title_raw: &str, card_w: f
     let status_color = run_state_color(run.status);
     // `sayNativeChatSubagentStateHeading` + the elapsed/tokens tail of `NativeChatSubagentSheetHeader`.
     let state_word = match run.status {
-        RunState::Running => "Working",
-        RunState::Done => "Completed",
-        RunState::Failed => "Failed",
-        RunState::Cancelled => "Stopped",
+        RunState::Running => tr("chat.worker.state.working"),
+        RunState::Done => tr("chat.worker.state.completed"),
+        RunState::Failed => tr("chat.worker.state.failed"),
+        RunState::Cancelled => tr("chat.worker.state.stopped"),
     };
-    let meta_raw = format!(
-        "{state_word} · {} · {} tok",
-        format_duration(u64::from(run.elapsed())),
-        format_tokens(run.tokens)
+    let duration = format_duration(u64::from(run.elapsed()));
+    let tokens = format_tokens(run.tokens);
+    let meta_raw = tr_args(
+        "chat.worker.meta",
+        &[
+            ("state", Arg::Str(&state_word)),
+            ("duration", Arg::Str(&duration)),
+            ("tokens", Arg::Str(&tokens)),
+        ],
     );
     let active = run.status.is_active();
     let inner_w = (card_w - 2.0).max(120.0);
@@ -128,12 +138,12 @@ fn worker_sheet_header(state: &State, run: &AgentRun, title_raw: &str, card_w: f
                     row_el.child(
                         small_button_with_icon(
                             state,
-                            "Stop",
+                            &tr("chat.worker.stop"),
                             AppIcon::Stop,
                             &format!("worker.sheet.stop.{}", run.id),
                             66.0,
                         )
-                        .label("Stop subagent")
+                        .label(tr("chat.worker.stop_subagent"))
                         .on_press(move |s: &mut State| {
                             s.cancel_agent(id);
                         }),
@@ -141,7 +151,7 @@ fn worker_sheet_header(state: &State, run: &AgentRun, title_raw: &str, card_w: f
                 })
                 .child(
                     row()
-                        .button("worker.sheet.close", "Close subagent details")
+                        .button("worker.sheet.close", tr("chat.worker.close"))
                         .size(Size::Fixed(24.0), Size::Fixed(24.0))
                         .fill(if is_hovered(state, "worker.sheet.close") {
                             t().accent
@@ -232,11 +242,15 @@ pub(super) fn subagent_row(run: &AgentRun, chat_w: f32, state: &State) -> El {
     let stop_w = if active { 24.0 } else { 0.0 };
     let gaps = if active { 40.0 } else { 32.0 };
     let available = (chat_w - 12.0 - 6.0 - role_w - stop_w - gaps).max(60.0);
-    let meta = format!(
-        "{} · {} · {} tok",
-        run.status.label(),
-        format_duration(u64::from(run.elapsed())),
-        format_tokens(run.tokens)
+    let duration = format_duration(u64::from(run.elapsed()));
+    let tokens = format_tokens(run.tokens);
+    let meta = tr_args(
+        "chat.worker.meta",
+        &[
+            ("state", Arg::Str(run.status.label())),
+            ("duration", Arg::Str(&duration)),
+            ("tokens", Arg::Str(&tokens)),
+        ],
     );
     let meta_nat = (text_width(&meta, FS_TINY, false) + 1.0).min(126.0);
     let meta_budget = (available - 60.0).max(24.0).min(meta_nat);
@@ -265,7 +279,7 @@ pub(super) fn subagent_row(run: &AgentRun, chat_w: f32, state: &State) -> El {
     if active {
         row_el = row_el.child(
             row()
-                .button(stop_key, "Stop subagent")
+                .button(stop_key, tr("chat.worker.stop_subagent"))
                 .size(Size::Fixed(24.0), Size::Fixed(24.0))
                 .radius(RADIUS_SM)
                 .center()
