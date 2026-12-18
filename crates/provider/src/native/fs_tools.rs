@@ -1,0 +1,829 @@
+use super::error::ToolError;
+use crate::config::{truncate_bytes, truncate_chars};
+use crate::native::defs::{LIST_LIMIT, arg_str};
+use crate::native::paths::{is_secret_path, protected_write_target, resolve_tool_path};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::ffi::OsString;
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Largest read_file response (bytes) before truncation.
+const FILE_READ_LIMIT: usize = 65_536;
+/// Most directory entries list_dir reports before truncating.
+const MAX_LIST_ENTRIES: usize = 1_000;
+/// Largest file read_file accepts for a full rewrite or write_file content, in bytes.
+const MAX_FILE_CONTENT_BYTES: usize = 1_000_000;
+/// Largest file search_files scans, in bytes.
+const MAX_SEARCH_FILE_BYTES: u64 = 262_144;
+/// Longest search_files match line shown, in characters.
+const MAX_SEARCH_LINE_CHARS: usize = 200;
+/// Most search_files matches returned before truncation.
+const MAX_SEARCH_RESULTS: usize = 200;
+/// Longest path shown in a tool refusal message, in characters.
+const PATH_DISPLAY_CHARS: usize = 120;
+static TMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
+
+/// Write `contents` to a unique sibling temp file, fsync it, then rename it over `target`, so a
+/// crash leaves either the old file or the new one and never a truncated one.
+fn write_atomic(target: &Path, contents: &[u8]) -> std::io::Result<()> {
+    let parent = target
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let mut opened = None;
+    let mut tmp = PathBuf::new();
+    for _ in 0..16 {
+        let sequence = TMP_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        let mut name = OsString::from(".");
+        name.push(target.file_name().unwrap_or_default());
+        name.push(format!(".tmp-{}-{sequence}", std::process::id()));
+        let candidate = parent.join(name);
+        match fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => {
+                opened = Some(file);
+                tmp = candidate;
+                break;
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(err) => return Err(err),
+        }
+    }
+    let Some(mut file) = opened else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "could not create a unique temporary file",
+        ));
+    };
+    let outcome = (|| -> std::io::Result<()> {
+        file.write_all(contents)?;
+        if let Ok(meta) = fs::metadata(target) {
+            let _ = file.set_permissions(meta.permissions());
+        }
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&tmp, target)?;
+        sync_parent(target);
+        Ok(())
+    })();
+    if outcome.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    outcome
+}
+
+fn sync_parent(target: &Path) {
+    #[cfg(unix)]
+    if let Some(parent) = target.parent()
+        && let Ok(dir) = fs::File::open(if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        })
+    {
+        let _ = dir.sync_all();
+    }
+    #[cfg(not(unix))]
+    let _ = target;
+}
+/// Most lines a ranged `read_file` returns in one call.
+const READ_MAX_LINES: usize = 2_000;
+/// Longest single line a ranged `read_file` keeps before discarding the rest of that line.
+const READ_LINE_BYTES: usize = 8 * 1024;
+/// Default result cap for `glob`; larger values clamp to [`GLOB_MAX_LIMIT`].
+const GLOB_DEFAULT_RESULTS: usize = 200;
+const GLOB_MAX_LIMIT: usize = 1_000;
+/// Directories `glob` does not descend into unless the pattern names them; hidden directories are
+/// always skipped, like `search_files`.
+const SKIPPED_DIRS: [&str; 5] = ["target", "node_modules", "dist", "build", "vendor"];
+
+pub(super) enum ToolOutcome {
+    Done(String),
+    Denied(String),
+    Error(String),
+}
+
+pub(super) fn tool_list_dir(root: &Path, args: &Value, allow_outside: bool) -> ToolOutcome {
+    let path = arg_str(args, "path")
+        .filter(|p| !p.trim().is_empty())
+        .unwrap_or(".");
+    let target = match resolve_tool_path(root, path, allow_outside) {
+        Ok(p) => p,
+        Err(err) => return ToolOutcome::Error(err.to_string()),
+    };
+    let entries = match fs::read_dir(&target) {
+        Ok(iter) => iter,
+        Err(err) => return ToolOutcome::Error(format!("list_dir failed: {err}")),
+    };
+    let mut names: Vec<String> = Vec::new();
+    let mut truncated = false;
+    for entry in entries {
+        if names.len() >= MAX_LIST_ENTRIES {
+            truncated = true;
+            break;
+        }
+        match entry {
+            Ok(entry) => {
+                let name = entry.file_name().to_string_lossy().to_string();
+                match entry.file_type() {
+                    Ok(ft) if ft.is_dir() => names.push(format!("{name}/")),
+                    _ => names.push(name),
+                }
+            }
+            Err(err) => return ToolOutcome::Error(format!("list_dir failed: {err}")),
+        }
+    }
+    names.sort();
+    if truncated {
+        names.push("… [more entries truncated]".to_string());
+    }
+    if names.is_empty() {
+        return ToolOutcome::Done("(empty directory)".to_string());
+    }
+    ToolOutcome::Done(truncate_bytes(&names.join("\n"), LIST_LIMIT))
+}
+
+fn optional_line_arg(args: &Value, key: &str) -> Result<Option<usize>, ToolError> {
+    let Some(value) = args.get(key).filter(|value| !value.is_null()) else {
+        return Ok(None);
+    };
+    let Some(number) = value.as_u64() else {
+        return Err(format!("read_file {key} must be a positive integer").into());
+    };
+    if number == 0 {
+        return Err(format!("read_file {key} must be at least 1").into());
+    }
+    Ok(Some(usize::try_from(number).unwrap_or(usize::MAX)))
+}
+
+/// Read at most one line into `line` without letting an unterminated giant line grow the buffer:
+/// the rest of an over-long line is drained and dropped.
+fn read_bounded_line(reader: &mut impl BufRead, line: &mut Vec<u8>) -> std::io::Result<usize> {
+    line.clear();
+    let mut limited = reader.take(READ_LINE_BYTES as u64);
+    let read = limited.read_until(b'\n', line)?;
+    if read == 0 {
+        return Ok(0);
+    }
+    if line.last() != Some(&b'\n') && line.len() >= READ_LINE_BYTES {
+        drain_line_rest(reader)?;
+    }
+    Ok(read)
+}
+
+fn drain_line_rest(reader: &mut impl BufRead) -> std::io::Result<()> {
+    loop {
+        let available = reader.fill_buf()?;
+        if available.is_empty() {
+            return Ok(());
+        }
+        if let Some(position) = available.iter().position(|byte| *byte == b'\n') {
+            let consume = position + 1;
+            reader.consume(consume);
+            return Ok(());
+        }
+        let consume = available.len();
+        reader.consume(consume);
+    }
+}
+
+/// `read_file` with optional 1-based `offset` and `limit`. A ranged read streams the file so a
+/// large file can be inspected without loading it whole; lines are returned numbered.
+fn tool_read_file_range(
+    target: &Path,
+    path: &str,
+    offset: Option<usize>,
+    limit: Option<usize>,
+) -> ToolOutcome {
+    let offset = offset.unwrap_or(1);
+    let limit = limit.unwrap_or(READ_MAX_LINES).clamp(1, READ_MAX_LINES);
+    let file = match fs::File::open(target) {
+        Ok(file) => file,
+        Err(err) => return ToolOutcome::Error(format!("read_file failed: {err}")),
+    };
+    let mut reader = BufReader::new(file);
+    let mut line = Vec::new();
+    let mut out = String::new();
+    let mut number = 0usize;
+    let mut kept = 0usize;
+    let mut truncated = false;
+    loop {
+        match read_bounded_line(&mut reader, &mut line) {
+            Ok(0) => break,
+            Ok(_) => {}
+            Err(err) => return ToolOutcome::Error(format!("read_file failed: {err}")),
+        }
+        number = number.saturating_add(1);
+        if number < offset {
+            continue;
+        }
+        if kept >= limit {
+            truncated = true;
+            break;
+        }
+        let text = String::from_utf8_lossy(&line);
+        let text = text.trim_end_matches(['\n', '\r']);
+        let row = format!("{number:>5}| {text}\n");
+        if out.len().saturating_add(row.len()) > FILE_READ_LIMIT {
+            truncated = true;
+            break;
+        }
+        out.push_str(&row);
+        kept = kept.saturating_add(1);
+    }
+    if kept == 0 {
+        return ToolOutcome::Done(format!("(no content from line {offset} in {path})"));
+    }
+    if truncated {
+        out.push_str("… [truncated]\n");
+    }
+    ToolOutcome::Done(out)
+}
+
+pub(super) fn tool_read_file(root: &Path, args: &Value, allow_outside: bool) -> ToolOutcome {
+    let Some(path) = arg_str(args, "path").filter(|p| !p.trim().is_empty()) else {
+        return ToolOutcome::Error("read_file requires a non-empty path".to_string());
+    };
+    let offset = match optional_line_arg(args, "offset") {
+        Ok(value) => value,
+        Err(err) => return ToolOutcome::Error(err.to_string()),
+    };
+    let limit = match optional_line_arg(args, "limit") {
+        Ok(value) => value,
+        Err(err) => return ToolOutcome::Error(err.to_string()),
+    };
+    let target = match resolve_tool_path(root, path, allow_outside) {
+        Ok(p) => p,
+        Err(err) => return ToolOutcome::Error(err.to_string()),
+    };
+    if !allow_outside && is_secret_path(&target) {
+        return ToolOutcome::Denied(secret_refusal("read_file", path));
+    }
+    if offset.is_some() || limit.is_some() {
+        return tool_read_file_range(&target, path, offset, limit);
+    }
+    let file = match fs::File::open(&target) {
+        Ok(file) => file,
+        Err(err) => return ToolOutcome::Error(format!("read_file failed: {err}")),
+    };
+    let mut limited = file.take((FILE_READ_LIMIT as u64) + 1);
+    let mut bytes = Vec::new();
+    if let Err(err) = limited.read_to_end(&mut bytes) {
+        return ToolOutcome::Error(format!("read_file failed: {err}"));
+    }
+    let truncated = bytes.len() > FILE_READ_LIMIT;
+    if truncated {
+        bytes.truncate(FILE_READ_LIMIT);
+    }
+    let text = String::from_utf8_lossy(&bytes);
+    let mut out = text.into_owned();
+    if truncated {
+        out.push_str("\n… [truncated]");
+    }
+    ToolOutcome::Done(out)
+}
+
+fn secret_refusal(tool: &str, path: &str) -> String {
+    format!(
+        "{tool} refuses {}: it looks like a credentials file. Ask the user to paste what you need, or run in Full mode",
+        truncate_chars(path, PATH_DISPLAY_CHARS)
+    )
+}
+
+fn protected_refusal(tool: &str, protected: &str) -> String {
+    format!("{tool} refuses to modify {protected} inside the workspace")
+}
+
+/// Stable FNV-1a 64-bit content hash used as a lightweight edit snapshot anchor.
+pub(crate) fn content_hash(bytes: &[u8]) -> String {
+    let mut hash: u64 = 1469598103934665603;
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(1099511628211);
+    }
+    format!("{hash:016x}")
+}
+
+fn check_expected_hash(target: &Path, args: &Value, tool: &str) -> Result<(), ToolError> {
+    let Some(expected) = arg_str(args, "expected_hash").filter(|h| !h.trim().is_empty()) else {
+        return Ok(());
+    };
+    let metadata = fs::metadata(target)
+        .map_err(|err| format!("{tool} could not read current file for hash check: {err}"))?;
+    if metadata.len() > FILE_READ_LIMIT as u64 {
+        return Err(format!(
+            "{tool} could not hash {}: file exceeds {} bytes",
+            target.display(),
+            FILE_READ_LIMIT
+        )
+        .into());
+    }
+    let file = fs::File::open(target)
+        .map_err(|err| format!("{tool} could not read current file for hash check: {err}"))?;
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    file.take((FILE_READ_LIMIT as u64) + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|err| format!("{tool} could not read current file for hash check: {err}"))?;
+    if bytes.len() > FILE_READ_LIMIT {
+        return Err(format!(
+            "{tool} could not hash {}: file exceeds {FILE_READ_LIMIT} bytes",
+            target.display()
+        )
+        .into());
+    }
+    let actual = content_hash(&bytes);
+    if actual != expected.trim() {
+        return Err(format!(
+            "hash mismatch for {}: expected {expected}, actual {actual}",
+            target.display()
+        )
+        .into());
+    }
+    Ok(())
+}
+
+pub(super) fn tool_file_hash(root: &Path, args: &Value, allow_outside: bool) -> ToolOutcome {
+    let Some(path) = arg_str(args, "path").filter(|p| !p.trim().is_empty()) else {
+        return ToolOutcome::Error("file_hash requires a non-empty path".to_string());
+    };
+    let target = match resolve_tool_path(root, path, allow_outside) {
+        Ok(p) => p,
+        Err(err) => return ToolOutcome::Error(err.to_string()),
+    };
+    if !allow_outside && is_secret_path(&target) {
+        return ToolOutcome::Denied(secret_refusal("file_hash", path));
+    }
+    let metadata = match fs::metadata(&target) {
+        Ok(meta) if meta.is_file() => meta,
+        Ok(_) => return ToolOutcome::Error("file_hash target is not a file".to_string()),
+        Err(err) => return ToolOutcome::Error(format!("file_hash failed: {err}")),
+    };
+    if metadata.len() > MAX_FILE_CONTENT_BYTES as u64 {
+        return ToolOutcome::Error("file_hash refuses files over 1 MB".to_string());
+    }
+    let bytes = match fs::read(&target) {
+        Ok(bytes) => bytes,
+        Err(err) => return ToolOutcome::Error(format!("file_hash read failed: {err}")),
+    };
+    ToolOutcome::Done(format!(
+        "hash={} size={} path={}",
+        content_hash(&bytes),
+        bytes.len(),
+        target.display()
+    ))
+}
+
+pub(super) fn tool_write_file(root: &Path, args: &Value, allow_outside: bool) -> ToolOutcome {
+    let Some(path) = arg_str(args, "path").filter(|p| !p.trim().is_empty()) else {
+        return ToolOutcome::Error("write_file requires a non-empty path".to_string());
+    };
+    let Some(content) = arg_str(args, "content") else {
+        return ToolOutcome::Error("write_file requires string content".to_string());
+    };
+    if content.len() > MAX_FILE_CONTENT_BYTES {
+        return ToolOutcome::Error("write_file content exceeds 1 MB limit".to_string());
+    }
+    let target = match resolve_tool_path(root, path, allow_outside) {
+        Ok(p) => p,
+        Err(err) => return ToolOutcome::Error(err.to_string()),
+    };
+    if !allow_outside && let Some(protected) = protected_write_target(root, path, &target) {
+        return ToolOutcome::Denied(protected_refusal("write_file", &protected));
+    }
+    if arg_str(args, "expected_hash").is_some() && !target.exists() {
+        return ToolOutcome::Error(format!(
+            "hash mismatch for {}: file does not exist",
+            target.display()
+        ));
+    }
+    if let Err(err) = check_expected_hash(&target, args, "write_file") {
+        return ToolOutcome::Error(err.to_string());
+    }
+    if let Some(parent) = target.parent()
+        && !parent.exists()
+        && let Err(err) = fs::create_dir_all(parent)
+    {
+        return ToolOutcome::Error(format!("write_file failed to create dir: {err}"));
+    }
+    match write_atomic(&target, content.as_bytes()) {
+        Ok(()) => ToolOutcome::Done(format!(
+            "wrote {} bytes to {} hash={}",
+            content.len(),
+            target.display(),
+            content_hash(content.as_bytes())
+        )),
+        Err(err) => ToolOutcome::Error(format!("write_file failed: {err}")),
+    }
+}
+
+pub(super) fn tool_replace_in_file(root: &Path, args: &Value, allow_outside: bool) -> ToolOutcome {
+    let Some(path) = arg_str(args, "path").filter(|p| !p.trim().is_empty()) else {
+        return ToolOutcome::Error("replace_in_file requires a non-empty path".to_string());
+    };
+    let Some(old_text) = arg_str(args, "old_text") else {
+        return ToolOutcome::Error("replace_in_file requires string old_text".to_string());
+    };
+    let Some(new_text) = arg_str(args, "new_text") else {
+        return ToolOutcome::Error("replace_in_file requires string new_text".to_string());
+    };
+    if old_text.is_empty() {
+        return ToolOutcome::Error("replace_in_file old_text must not be empty".to_string());
+    }
+    if new_text.len() > MAX_FILE_CONTENT_BYTES {
+        return ToolOutcome::Error("replace_in_file new_text exceeds 1 MB limit".to_string());
+    }
+    let target = match resolve_tool_path(root, path, allow_outside) {
+        Ok(p) => p,
+        Err(err) => return ToolOutcome::Error(err.to_string()),
+    };
+    if !allow_outside && let Some(protected) = protected_write_target(root, path, &target) {
+        return ToolOutcome::Denied(protected_refusal("replace_in_file", &protected));
+    }
+    let metadata = match fs::metadata(&target) {
+        Ok(meta) if meta.is_file() => meta,
+        Ok(_) => return ToolOutcome::Error("replace_in_file target is not a file".to_string()),
+        Err(err) => return ToolOutcome::Error(format!("replace_in_file failed: {err}")),
+    };
+    if metadata.len() > MAX_FILE_CONTENT_BYTES as u64 {
+        return ToolOutcome::Error("replace_in_file refuses files over 1 MB".to_string());
+    }
+    let content = match fs::read_to_string(&target) {
+        Ok(text) => text,
+        Err(err) => return ToolOutcome::Error(format!("replace_in_file read failed: {err}")),
+    };
+    if let Err(err) = check_expected_hash(&target, args, "replace_in_file") {
+        return ToolOutcome::Error(err.to_string());
+    }
+    let occurrences = content.matches(old_text).count();
+    if occurrences == 0 {
+        return ToolOutcome::Error("replace_in_file old_text not found".to_string());
+    }
+    let replace_all = args
+        .get("replace_all")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    if occurrences > 1 && !replace_all {
+        return ToolOutcome::Error(format!(
+            "replace_in_file old_text matched {occurrences} times; add more context or set replace_all"
+        ));
+    }
+    let updated = if replace_all {
+        content.replace(old_text, new_text)
+    } else {
+        content.replacen(old_text, new_text, 1)
+    };
+    match write_atomic(&target, updated.as_bytes()) {
+        Ok(()) => ToolOutcome::Done(format!(
+            "replaced {} in {} ({} -> {} bytes) hash={}",
+            crate::count_noun(occurrences, "occurrence", "occurrences"),
+            target.display(),
+            content.len(),
+            updated.len(),
+            content_hash(updated.as_bytes())
+        )),
+        Err(err) => ToolOutcome::Error(format!("replace_in_file write failed: {err}")),
+    }
+}
+
+fn segment_matches(pattern: &str, name: &str) -> bool {
+    let pattern: Vec<char> = pattern.chars().collect();
+    let name: Vec<char> = name.chars().collect();
+    let (mut pi, mut ni) = (0usize, 0usize);
+    let mut star: Option<usize> = None;
+    let mut retry = 0usize;
+    while ni < name.len() {
+        if pi < pattern.len() && (pattern[pi] == '?' || pattern[pi] == name[ni]) {
+            pi += 1;
+            ni += 1;
+        } else if pi < pattern.len() && pattern[pi] == '*' {
+            star = Some(pi);
+            pi += 1;
+            retry = ni;
+        } else if let Some(star_at) = star {
+            retry += 1;
+            ni = retry;
+            pi = star_at + 1;
+        } else {
+            return false;
+        }
+    }
+    while pi < pattern.len() && pattern[pi] == '*' {
+        pi += 1;
+    }
+    pi == pattern.len()
+}
+
+fn glob_match(segments: &[&str], path: &[&str]) -> bool {
+    fn go(
+        pattern: &[&str],
+        path: &[&str],
+        pi: usize,
+        si: usize,
+        memo: &mut HashMap<(usize, usize), bool>,
+    ) -> bool {
+        if let Some(known) = memo.get(&(pi, si)) {
+            return *known;
+        }
+        let matched = if pi == pattern.len() {
+            si == path.len()
+        } else if pattern[pi] == "**" {
+            go(pattern, path, pi + 1, si, memo)
+                || (si < path.len() && go(pattern, path, pi, si + 1, memo))
+        } else {
+            si < path.len()
+                && segment_matches(pattern[pi], path[si])
+                && go(pattern, path, pi + 1, si + 1, memo)
+        };
+        memo.insert((pi, si), matched);
+        matched
+    }
+    go(segments, path, 0, 0, &mut HashMap::new())
+}
+
+fn glob_skips_dir(name: &str, pattern: &str) -> bool {
+    name.starts_with('.') || (SKIPPED_DIRS.contains(&name) && !pattern.contains(name))
+}
+
+struct GlobWalk<'a> {
+    base: &'a Path,
+    root: &'a Path,
+    pattern: &'a [&'a str],
+    pattern_text: &'a str,
+    allow_hidden: bool,
+    cap: usize,
+    out: Vec<String>,
+}
+
+impl GlobWalk<'_> {
+    fn visit(&mut self, dir: &Path, relative: &mut Vec<String>) {
+        if self.out.len() >= self.cap {
+            return;
+        }
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        let mut children: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+        children.sort();
+        for child in children {
+            if self.out.len() >= self.cap {
+                return;
+            }
+            let Ok(meta) = fs::symlink_metadata(&child) else {
+                continue;
+            };
+            if meta.file_type().is_symlink() {
+                continue;
+            }
+            let Some(name) = child.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            if meta.is_dir() {
+                if glob_skips_dir(name, self.pattern_text) {
+                    continue;
+                }
+                relative.push(name.to_string());
+                self.visit(&child, relative);
+                relative.pop();
+            } else if meta.is_file() {
+                if name.starts_with('.') && !self.allow_hidden {
+                    continue;
+                }
+                let mut candidate: Vec<&str> = relative.iter().map(String::as_str).collect();
+                candidate.push(name);
+                if glob_match(self.pattern, &candidate) {
+                    let display = child
+                        .strip_prefix(self.root)
+                        .or_else(|_| child.strip_prefix(self.base))
+                        .unwrap_or(&child)
+                        .to_string_lossy()
+                        .replace('\\', "/");
+                    self.out.push(display);
+                }
+            }
+        }
+    }
+}
+
+pub(super) fn tool_glob(root: &Path, args: &Value, allow_outside: bool) -> ToolOutcome {
+    let Some(pattern_text) = arg_str(args, "pattern").filter(|pattern| !pattern.trim().is_empty())
+    else {
+        return ToolOutcome::Error("glob requires a non-empty pattern".to_string());
+    };
+    if pattern_text.contains('\0') {
+        return ToolOutcome::Error("glob pattern contains NUL byte".to_string());
+    }
+    let normalized = pattern_text.trim().replace('\\', "/");
+    let pattern_segments: Vec<&str> = normalized
+        .split('/')
+        .filter(|segment| !segment.is_empty() && *segment != ".")
+        .collect();
+    if pattern_segments.is_empty() {
+        return ToolOutcome::Error("glob pattern is empty".to_string());
+    }
+    let base_arg = arg_str(args, "path")
+        .filter(|path| !path.trim().is_empty())
+        .unwrap_or(".");
+    let base = match resolve_tool_path(root, base_arg, allow_outside) {
+        Ok(path) => path,
+        Err(err) => return ToolOutcome::Error(err.to_string()),
+    };
+    match fs::metadata(&base) {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => return ToolOutcome::Error("glob path is not a directory".to_string()),
+        Err(err) => return ToolOutcome::Error(format!("glob failed: {err}")),
+    }
+    let max_results =
+        args.get("max_results")
+            .and_then(Value::as_u64)
+            .map_or(GLOB_DEFAULT_RESULTS, |value| {
+                usize::try_from(value)
+                    .unwrap_or(GLOB_MAX_LIMIT)
+                    .clamp(1, GLOB_MAX_LIMIT)
+            });
+    let allow_hidden = pattern_segments
+        .iter()
+        .any(|segment| segment.starts_with('.'));
+    let mut walk = GlobWalk {
+        base: &base,
+        root,
+        pattern: &pattern_segments,
+        pattern_text: &normalized,
+        allow_hidden,
+        cap: max_results.saturating_add(1),
+        out: Vec::new(),
+    };
+    walk.visit(&base, &mut Vec::new());
+    if walk.out.is_empty() {
+        return ToolOutcome::Done("(no matches)".to_string());
+    }
+    let mut text = walk
+        .out
+        .iter()
+        .take(max_results)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n");
+    if walk.out.len() > max_results {
+        text.push_str("\n… [more matches truncated]");
+    }
+    ToolOutcome::Done(truncate_bytes(&text, LIST_LIMIT))
+}
+
+fn search_file_contents(
+    root: &Path,
+    path: &Path,
+    query: &str,
+    ignore_case: bool,
+    max_results: usize,
+    allow_outside: bool,
+    out: &mut Vec<String>,
+) {
+    if out.len() >= max_results {
+        return;
+    }
+    // `symlink_metadata`: a link inside the workspace may point anywhere (`~/.ssh`, `/etc`); never follow it.
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return;
+    };
+    if meta.file_type().is_symlink() {
+        return;
+    }
+    if meta.is_dir() {
+        let Ok(entries) = fs::read_dir(path) else {
+            return;
+        };
+        let mut children: Vec<PathBuf> = entries.flatten().map(|entry| entry.path()).collect();
+        children.sort();
+        for child in children {
+            if out.len() >= max_results {
+                return;
+            }
+            let Some(name) = child.file_name().and_then(|n| n.to_str()) else {
+                continue;
+            };
+            if name.starts_with('.')
+                || matches!(
+                    name,
+                    "target" | "node_modules" | "dist" | "build" | "vendor"
+                )
+            {
+                continue;
+            }
+            search_file_contents(
+                root,
+                &child,
+                query,
+                ignore_case,
+                max_results,
+                allow_outside,
+                out,
+            );
+        }
+        return;
+    }
+    if !meta.is_file()
+        || meta.len() > MAX_SEARCH_FILE_BYTES
+        || (!allow_outside && is_secret_path(path))
+    {
+        return;
+    }
+    let Ok(bytes) = fs::read(path) else {
+        return;
+    };
+    if bytes.contains(&0) {
+        return;
+    }
+    let Ok(text) = String::from_utf8(bytes) else {
+        return;
+    };
+    let relative = path
+        .strip_prefix(root)
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| path.to_string_lossy().into_owned());
+    let needle = if ignore_case {
+        query.to_lowercase()
+    } else {
+        query.to_owned()
+    };
+    for (line_index, line) in text.lines().enumerate() {
+        if out.len() >= max_results {
+            return;
+        }
+        let haystack = if ignore_case {
+            line.to_lowercase()
+        } else {
+            line.to_owned()
+        };
+        if haystack.contains(&needle) {
+            out.push(format!(
+                "{relative}:{}: {}",
+                line_index + 1,
+                truncate_chars(line.trim(), MAX_SEARCH_LINE_CHARS)
+            ));
+        }
+    }
+}
+
+pub(super) fn tool_search_files(root: &Path, args: &Value, allow_outside: bool) -> ToolOutcome {
+    let Some(query) = arg_str(args, "query").filter(|q| !q.trim().is_empty()) else {
+        return ToolOutcome::Error("search_files requires a non-empty query".to_string());
+    };
+    let target_arg = arg_str(args, "path")
+        .filter(|p| !p.trim().is_empty())
+        .unwrap_or(".");
+    let target = match resolve_tool_path(root, target_arg, allow_outside) {
+        Ok(p) => p,
+        Err(err) => return ToolOutcome::Error(err.to_string()),
+    };
+    let ignore_case = args
+        .get("ignore_case")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let max_results = args
+        .get("max_results")
+        .and_then(Value::as_u64)
+        .unwrap_or(50)
+        .clamp(1, MAX_SEARCH_RESULTS as u64) as usize;
+    let mut matches = Vec::new();
+    search_file_contents(
+        root,
+        &target,
+        query,
+        ignore_case,
+        max_results,
+        allow_outside,
+        &mut matches,
+    );
+    if matches.is_empty() {
+        return ToolOutcome::Done("(no matches)".to_string());
+    }
+    ToolOutcome::Done(truncate_bytes(&matches.join("\n"), LIST_LIMIT))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn read_and_search_caps_stay_in_order() {
+        const {
+            assert!(FILE_READ_LIMIT > 0);
+            assert!(
+                FILE_READ_LIMIT <= MAX_FILE_CONTENT_BYTES,
+                "read cap must not exceed the content cap"
+            );
+            assert!(
+                MAX_SEARCH_FILE_BYTES >= FILE_READ_LIMIT as u64,
+                "search must be able to probe at least one read window"
+            );
+            assert!(MAX_LIST_ENTRIES > 0);
+            assert!(MAX_SEARCH_RESULTS <= MAX_LIST_ENTRIES);
+        }
+    }
+}
