@@ -513,6 +513,8 @@ mod send_native_loop {
                         output_tokens,
                         ..
                     } => format!("usage:{input_tokens}+{output_tokens}"),
+                    ChatEvent::Compacted { .. } => "compacted".to_string(),
+                    ChatEvent::FileChange(_) => "file_change".to_string(),
                     ChatEvent::Done { text } => format!("done:{text}"),
                     ChatEvent::Error(text) => format!("error:{text}"),
                 });
