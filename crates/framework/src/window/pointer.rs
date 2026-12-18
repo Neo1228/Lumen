@@ -128,6 +128,17 @@ impl<S: 'static> WindowState<S> {
         }
     }
 
+    /// Middle-button press: hand the hit key under the pointer to the app's middle-click hook.
+    pub(super) fn pointer_middle(&mut self) {
+        let (cx, cy) = self.cursor;
+        let hit = self.runtime.hit_at(cx, cy).and_then(|info| info.key);
+        let callback_hit = hit.filter(|key| key != "titlebar.drag");
+        if let Some(on_pointer_middle) = self.on_pointer_middle {
+            on_pointer_middle(self.runtime.state_mut_clean(), cx, cy, callback_hit);
+            self.runtime.mark_dirty();
+        }
+    }
+
     pub(super) fn pointer_down(&mut self) {
         self.sync_edge_cursor();
         if let Some(direction) = self.edge_resize
@@ -439,6 +450,9 @@ pub(super) fn cursor_kind_for(key: Option<&str>, role: Option<&str>, press: bool
         }
         if role.eq_ignore_ascii_case("crosshair") || role.eq_ignore_ascii_case("canvas") {
             return CursorKind::Crosshair;
+        }
+        if role.eq_ignore_ascii_case("link") || role.eq_ignore_ascii_case("pointer") {
+            return CursorKind::Pointer;
         }
     }
     if press {
