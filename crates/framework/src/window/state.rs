@@ -66,6 +66,7 @@ impl<S: 'static> WindowState<S> {
             busy: spec.busy,
             idle_poll: spec.idle_poll,
             theme_dark: spec.theme_dark,
+            reduce_motion: spec.reduce_motion,
             ui_zoom: spec.ui_zoom,
             zoom: 1.0,
             wants_raw_tab: spec.wants_raw_tab,
@@ -90,11 +91,13 @@ impl<S: 'static> WindowState<S> {
             on_pointer_move_changed: spec.on_pointer_move_changed,
             on_pointer_down: spec.on_pointer_down,
             on_pointer_down_ext: spec.on_pointer_down_ext,
+            on_pointer_middle: spec.on_pointer_middle,
             press_clicks: Default::default(),
             on_pointer_up: spec.on_pointer_up,
             on_context: spec.on_context,
             on_file_drop: spec.on_file_drop,
             on_focus_change: spec.on_focus_change,
+            on_window_focus: spec.on_window_focus,
             last_focus_sent: None,
             last_ime_area: None,
             preedit_active: false,
@@ -239,6 +242,10 @@ impl<S: 'static> WindowState<S> {
             if self.runtime.theme().dark != dark {
                 self.runtime.set_theme(dark);
             }
+        }
+        if let Some(reduce_motion) = self.reduce_motion {
+            let reduced = reduce_motion(self.runtime.state());
+            self.runtime.set_reduce_motion(reduced);
         }
     }
 
