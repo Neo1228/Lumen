@@ -3,11 +3,13 @@
 //! dot, branch, git facts and agent state. Pressing a card switches workspace.
 
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
 use crate::state::{
     GroupBy, ViewFilter, WORKSPACE_GROUP_H, WORKSPACE_HEADER_H, WORKSPACE_NOTE_H, WORKSPACE_ROW_H,
     WorkspaceLine, WorkspaceRowView, WorkspaceSection,
 };
 use crate::theme_tokens::fg_u8;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, fit_text_owned, text_width};
@@ -38,7 +40,7 @@ pub(in crate::view) fn workspaces_section(
     let mut list = col()
         .key("sidebar.workspaces")
         .role("list")
-        .label("Workspaces")
+        .label(tr("shell.workspaces.title"))
         .gap(0.0);
     let mut list_h = 0.0_f32;
     let mut flat = 0usize;
@@ -67,10 +69,13 @@ pub(in crate::view) fn workspaces_section(
     }
     out.push(list.size(Size::Grow(1.0), Size::Fixed(list_h)));
     if section.view.total == 0 {
-        out.push(note_row(empty_text(section), "workspaces.empty", None));
+        out.push(note_row(&empty_text(section), "workspaces.empty", None));
     } else if section.hidden > 0 {
         out.push(note_row(
-            &format!("{} more · collapse groups", section.hidden),
+            &tr_args(
+                "shell.workspaces.more",
+                &[("n", Arg::Usize(section.hidden))],
+            ),
             "workspaces.more",
             Some(|s: &mut State| s.toggle_all_workspace_groups()),
         ));
@@ -78,11 +83,11 @@ pub(in crate::view) fn workspaces_section(
     out
 }
 
-fn empty_text(section: &WorkspaceSection) -> &'static str {
+fn empty_text(section: &WorkspaceSection) -> String {
     match section.view.view {
-        ViewFilter::Active => "No workspaces match",
-        ViewFilter::Sleeping => "No sleeping workspaces",
-        ViewFilter::Archived => "No archived workspaces",
+        ViewFilter::Active => tr("shell.workspaces.empty_active"),
+        ViewFilter::Sleeping => tr("shell.workspaces.empty_sleeping"),
+        ViewFilter::Archived => tr("shell.workspaces.empty_archived"),
     }
 }
 
@@ -109,20 +114,20 @@ fn section_header(state: &State, section: &WorkspaceSection) -> El {
     let title_color = crate::theme_tokens::mix(muted(), sidebar_surface(), 80.0);
     let grouped = section.view.group_by == GroupBy::Repo;
     let group_label = if grouped {
-        "Show a flat list"
+        tr("shell.workspaces.show_flat")
     } else {
-        "Group by repository"
+        tr("shell.workspaces.group_repo")
     };
     row()
         .key("section.workspaces")
         .heading(2)
-        .label("Workspaces")
+        .label(tr("shell.workspaces.title"))
         .size(Size::Grow(1.0), Size::Fixed(WORKSPACE_HEADER_H))
         .padding(edges(8.0, 4.0, 4.0, 0.0))
         .align(Align::Center)
         .gap(2.0)
         .child(fixed_label_semibold(
-            "Workspaces",
+            &tr("shell.workspaces.title"),
             FS_SMALL,
             title_color,
             16.0,
@@ -136,7 +141,7 @@ fn section_header(state: &State, section: &WorkspaceSection) -> El {
                 nav_icons::LIST
             },
             "workspaces.group",
-            group_label,
+            &group_label,
             14.0,
             grouped,
             |s| s.toggle_workspace_group_by(),
@@ -152,9 +157,18 @@ fn section_header(state: &State, section: &WorkspaceSection) -> El {
         ))
         .child(ghost_svg_button(
             state,
+            nav_icons::BOARD,
+            "workspaces.board",
+            tr("shell.workspaces.board"),
+            14.0,
+            false,
+            |s| s.open_board(),
+        ))
+        .child(ghost_svg_button(
+            state,
             nav_icons::BRUSH_CLEANING,
             "workspaces.cleanup",
-            "Clean up workspaces",
+            tr("shell.workspaces.cleanup"),
             14.0,
             false,
             |s| s.open_cleanup(),
@@ -163,7 +177,7 @@ fn section_header(state: &State, section: &WorkspaceSection) -> El {
             state,
             icons::svg(AppIcon::Plus),
             "workspaces.new",
-            "New workspace",
+            tr("shell.workspaces.new"),
             14.0,
             false,
             |s| s.open_new_workspace(),
@@ -176,23 +190,23 @@ fn filter_row(state: &State, section: &WorkspaceSection) -> El {
     let chips = [
         (
             ViewFilter::Active,
-            "Active",
+            tr("shell.workspaces.filter_active"),
             "workspaces.view.active",
-            "Show active workspaces",
+            tr("shell.workspaces.show_active"),
             0usize,
         ),
         (
             ViewFilter::Sleeping,
-            "Sleeping",
+            tr("shell.workspaces.filter_sleeping"),
             "workspaces.view.sleeping",
-            "Show sleeping workspaces",
+            tr("shell.workspaces.show_sleeping"),
             view.sleeping,
         ),
         (
             ViewFilter::Archived,
-            "Archived",
+            tr("shell.workspaces.filter_archived"),
             "workspaces.view.archived",
-            "Show archived workspaces",
+            tr("shell.workspaces.show_archived"),
             view.archived,
         ),
     ];
@@ -206,14 +220,14 @@ fn filter_row(state: &State, section: &WorkspaceSection) -> El {
         let text = if count > 0 {
             format!("{name} {count}")
         } else {
-            name.to_owned()
+            name.clone()
         };
         let selected = view.view == filter;
         let hovered = is_hovered(state, key);
         let text_w = text_width(&text, FS_TINY, false);
         line = line.child(
             row()
-                .button(key, aria)
+                .button(key, &aria)
                 .checked(selected)
                 .size(Size::Fixed(text_w + 12.0), Size::Fixed(20.0))
                 .radius(RADIUS_SM)
@@ -253,19 +267,21 @@ fn group_header(
     );
     let root = group.root.clone();
     row()
-        .button(
-            key,
-            format!(
-                "{} {}, {} workspaces",
-                if group.collapsed {
-                    "Expand"
-                } else {
-                    "Collapse"
-                },
-                group.name,
-                group.total
-            ),
-        )
+        .button(key, {
+            let action = if group.collapsed {
+                tr("shell.workspaces.expand")
+            } else {
+                tr("shell.workspaces.collapse")
+            };
+            tr_args(
+                "shell.workspaces.group_aria",
+                &[
+                    ("action", Arg::Str(&action)),
+                    ("name", Arg::Str(&group.name)),
+                    ("n", Arg::Usize(group.total)),
+                ],
+            )
+        })
         .access(lumen_framework::AccessInfo::default().with_expanded(!group.collapsed))
         .size(Size::Grow(1.0), Size::Fixed(WORKSPACE_GROUP_H))
         .radius(RADIUS_SM)
@@ -308,14 +324,12 @@ fn status_color(row_view: &WorkspaceRowView) -> Color {
 
 fn agent_label(row_view: &WorkspaceRowView) -> Option<String> {
     if row_view.agents > 0 {
-        let noun = if row_view.agents == 1 {
-            "agent"
-        } else {
-            "agents"
-        };
-        Some(format!("{} {noun} running", row_view.agents))
+        Some(tr_args(
+            "shell.workspaces.agents_running",
+            &[("n", Arg::Usize(row_view.agents))],
+        ))
     } else if row_view.busy {
-        Some("Agent working".to_owned())
+        Some(tr("shell.workspaces.agent_working"))
     } else {
         None
     }
@@ -397,12 +411,12 @@ fn workspace_card(state: &State, index: usize, row_view: &WorkspaceRowView, inne
             .max(40.0);
     let title = fit_text(&row_view.name, 13.0, text_budget, row_view.active);
     let mut subtitle = if row_view.branch.is_empty() {
-        "detached HEAD".to_owned()
+        tr("shell.workspaces.detached")
     } else {
         row_view.branch.clone()
     };
     if row_view.missing {
-        subtitle = "folder missing".to_owned();
+        subtitle = tr("shell.workspaces.missing");
     }
     let agent = agent_label(row_view);
     if let Some(label) = &agent {
@@ -446,23 +460,33 @@ fn workspace_card(state: &State, index: usize, row_view: &WorkspaceRowView, inne
         .pr
         .as_ref()
         .map(|pr| {
-            format!(
-                ", PR {} {}",
-                pr_label.as_deref().unwrap_or_default(),
-                pr.state
+            tr_args(
+                "shell.workspaces.pr_aria",
+                &[
+                    ("label", Arg::Str(pr_label.as_deref().unwrap_or_default())),
+                    ("state", Arg::Str(&pr.state)),
+                ],
             )
         })
         .unwrap_or_default();
-    let label = format!(
-        "{}, {}{}{}",
-        row_view.name,
-        if row_view.branch.is_empty() {
-            "detached HEAD"
-        } else {
-            row_view.branch.as_str()
-        },
-        if row_view.active { ", current" } else { "" },
-        pr_aria,
+    let branch_label = if row_view.branch.is_empty() {
+        tr("shell.workspaces.detached")
+    } else {
+        row_view.branch.clone()
+    };
+    let current = if row_view.active {
+        tr("shell.workspaces.current")
+    } else {
+        String::new()
+    };
+    let label = tr_args(
+        "shell.workspaces.card_aria",
+        &[
+            ("name", Arg::Str(&row_view.name)),
+            ("branch", Arg::Str(&branch_label)),
+            ("current", Arg::Str(&current)),
+            ("pr", Arg::Str(&pr_aria)),
+        ],
     );
     let mut main = row()
         .button(open_key, label)
