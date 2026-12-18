@@ -64,6 +64,31 @@ impl PolicyEngine {
         }
     }
 
+    /// Evaluate a diff/patch touching several paths at once. Any blocked, outside or
+    /// malformed path denies the whole patch; an empty path list is malformed; an in-scope
+    /// patch asks for one per-call approval, matching single-file writes.
+    pub fn evaluate_patch(&self, agent: &AgentSpec, paths: &[String]) -> PolicyDecision {
+        if paths.is_empty() {
+            return deny("fs.path.invalid", "patch touches no paths");
+        }
+        for path in paths {
+            match check_path(agent, path, false) {
+                PathCheck::Allowed => {}
+                PathCheck::Blocked => return deny("fs.blocked", "path is explicitly blocked"),
+                PathCheck::Outside => {
+                    return deny("fs.write.deny", "path is outside write scope");
+                }
+                PathCheck::Malformed => {
+                    return deny("fs.path.invalid", "path is malformed or traverses upward");
+                }
+            }
+        }
+        ask(
+            "fs.write.approval",
+            "multi-file patch requires per-call approval",
+        )
+    }
+
     /// Broker-side redaction for any accidental credential-shaped value.
     pub fn redact_secret(&self, value: &str) -> String {
         if value.is_empty() {
@@ -335,6 +360,47 @@ mod tests {
             }),
             PolicyDecision::Deny {
                 rule: "fs.read.deny",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn patches_require_every_path_inside_write_scope() {
+        let engine = PolicyEngine;
+        let agent = agent();
+        assert!(matches!(
+            engine.evaluate_patch(&agent, &["notes/a.txt".into(), "out/b.txt".into()]),
+            PolicyDecision::Ask {
+                rule: "fs.write.approval",
+                ..
+            }
+        ));
+        assert!(matches!(
+            engine.evaluate_patch(&agent, &["notes/a.txt".into(), "secrets/b.txt".into()]),
+            PolicyDecision::Deny {
+                rule: "fs.blocked",
+                ..
+            }
+        ));
+        assert!(matches!(
+            engine.evaluate_patch(&agent, &["notes/a.txt".into(), "src/lib.rs".into()]),
+            PolicyDecision::Deny {
+                rule: "fs.write.deny",
+                ..
+            }
+        ));
+        assert!(matches!(
+            engine.evaluate_patch(&agent, &["notes/../secrets/key".into()]),
+            PolicyDecision::Deny {
+                rule: "fs.path.invalid",
+                ..
+            }
+        ));
+        assert!(matches!(
+            engine.evaluate_patch(&agent, &[]),
+            PolicyDecision::Deny {
+                rule: "fs.path.invalid",
                 ..
             }
         ));
