@@ -149,16 +149,18 @@ fn clear_screen_erases_history_and_the_row_and_slash_command_agree() {
     assert_eq!(session.history_len(), 0, "the scrollback is gone");
     assert!(!h.screen().contains("line5"), "{}", h.screen());
     assert_eq!(h.state.status, "Terminal cleared");
-    // Cmd+Shift+K clears too (Cmd+K stays the command palette).
-    h.state.terminal_send(b"");
-    assert!(h.state.handle_chord(lumen_input::Chord {
-        key: lumen_input::ChordKey::Char('k'),
-        mods: lumen_input::ChordMods {
-            shift: true,
-            alt: false,
-            cmd: true,
-        },
-    }));
+    // Cmd+Shift+K clears too on macOS (Cmd+K stays the command palette).
+    if cfg!(target_os = "macos") {
+        h.state.terminal_send(b"");
+        assert!(h.state.handle_chord(lumen_input::Chord {
+            key: lumen_input::ChordKey::Char('k'),
+            mods: lumen_input::ChordMods {
+                shift: true,
+                alt: false,
+                cmd: true,
+            },
+        }));
+    }
     h.state.handle_command("/terminal clear");
     assert_eq!(h.state.status, "Terminal cleared");
 }
