@@ -14,7 +14,7 @@ use crate::process::StreamingChild;
 use crate::types::{
     ChatEvent, ChatRequest, Effort, HarnessMode, ModelSpec, ProviderError, ToolActivity,
 };
-use crate::wire::{usage_tokens, value_f64};
+use crate::wire::{usage_numbers, value_f64};
 
 pub(crate) const PROVIDER_ID: &str = "claude-cli";
 const PROMPT_HISTORY: usize = 12;
@@ -270,6 +270,7 @@ impl ClaudeParser {
                         name,
                         detail: input_detail(block.get("input")),
                         status: ToolStatus::Running,
+                        result: String::new(),
                     }));
                 }
             }
@@ -331,6 +332,7 @@ impl ClaudeParser {
                         name,
                         detail: input_detail(block.get("input")),
                         status: ToolStatus::Running,
+                        result: String::new(),
                     }));
                 }
                 _ => {}
@@ -365,10 +367,8 @@ impl ClaudeParser {
                 .get("is_error")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            let detail = truncate_chars(
-                &tool_result_text(block.get("content").unwrap_or(&Value::Null)),
-                200,
-            );
+            let result_text = tool_result_text(block.get("content").unwrap_or(&Value::Null));
+            let detail = truncate_chars(&result_text, 200);
             emit(ChatEvent::Tool(ToolActivity {
                 name,
                 detail,
@@ -377,6 +377,7 @@ impl ClaudeParser {
                 } else {
                     ToolStatus::Done
                 },
+                result: truncate_chars(&result_text, 2_000),
             }));
         }
     }
@@ -384,19 +385,22 @@ impl ClaudeParser {
     fn parse_result(&mut self, value: &Value, emit: &mut dyn FnMut(ChatEvent)) {
         let usage = value.get("usage").filter(|u| u.is_object());
         if let Some(usage) = usage {
-            let (input_tokens, output_tokens, mut cost_usd) = usage_tokens(usage);
+            let numbers = usage_numbers(usage);
+            let mut cost_usd = numbers.cost_usd;
             if cost_usd == 0.0 {
                 cost_usd = value_f64(value.get("total_cost_usd"));
             }
             emit(ChatEvent::Usage {
-                input_tokens,
-                output_tokens,
+                input_tokens: numbers.input_tokens,
+                output_tokens: numbers.output_tokens,
+                cached_input_tokens: numbers.cached_input_tokens,
                 cost_usd,
             });
         } else if let Some(cost) = value.get("total_cost_usd") {
             emit(ChatEvent::Usage {
                 input_tokens: 0,
                 output_tokens: 0,
+                cached_input_tokens: 0,
                 cost_usd: value_f64(Some(cost)),
             });
         }
