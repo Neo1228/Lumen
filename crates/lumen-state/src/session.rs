@@ -1,0 +1,626 @@
+//! Session list operations: select, fork, compact, export, rewind.
+
+use std::collections::HashSet;
+use std::fs;
+use std::path::PathBuf;
+
+use lumen_core::dock::PRIMARY_GROUP;
+use lumen_core::tabs::TabKind;
+use lumen_core::timeutil::now_secs;
+
+use crate::State;
+use crate::model::{
+    COMPACT_MARKER, Msg, NEW_SESSION_TITLE, REWIND_BACKUP_LIMIT, RewindBackup, RoleKind, Session,
+    reply_excerpt,
+};
+use crate::status::StatusMessage;
+use crate::types::{FocusArea, PickerKind};
+use crate::util::shorten;
+use lumen_core::session::fresh_session_id;
+
+/// Data-directory subfolder for exported transcripts.
+const EXPORTS_DIR: &str = "exports";
+
+impl State {
+    pub fn filtered_sessions(&self) -> Vec<usize> {
+        let query = self.search.trim().to_lowercase();
+        if query.is_empty() {
+            return (0..self.sessions.len()).collect();
+        }
+        // Searching lowercases every message; reuse the answer until the query or transcript changes.
+        let fingerprint = lumen_core::session::sessions_shape(&self.sessions);
+        if let Some((cached_query, cached_fp, hits)) = self.search_cache.borrow().as_ref()
+            && *cached_fp == fingerprint
+            && *cached_query == query
+        {
+            return hits.clone();
+        }
+        let hits: Vec<usize> = self
+            .sessions
+            .iter()
+            .enumerate()
+            .filter(|(_, session)| {
+                session.title.to_lowercase().contains(&query)
+                    || session
+                        .messages
+                        .iter()
+                        .any(|m| m.text.to_lowercase().contains(&query))
+            })
+            .map(|(index, _)| index)
+            .collect();
+        *self.search_cache.borrow_mut() = Some((query, fingerprint, hits.clone()));
+        hits
+    }
+
+    pub fn select_session(&mut self, index: usize) {
+        if index < self.sessions.len() {
+            let left = self.active_session().map(|session| session.id.clone());
+            let entered = self.sessions[index].id.clone();
+            self.hydrate_session(&entered);
+            self.note_session_left(left, &entered);
+            self.active = index;
+            self.set_focused_group(PRIMARY_GROUP);
+            self.picker = PickerKind::None;
+            self.picker_query.clear();
+            self.scroll_up = 0.0;
+            self.chat_scroll_extra.set(0.0);
+            self.sidebar_scroll = 0;
+            self.set_focus(FocusArea::Chat);
+            self.bench
+                .show_in_primary(TabKind::Session(entered.clone()));
+            self.context_menu = None;
+            self.focused_seam = None;
+            self.preedit.clear();
+            self.code_wrap_blocks.clear();
+            self.chat_find_session_changed();
+            let session_id = self.sessions[index].id.clone();
+            self.selection.current = None;
+            self.sessions[index].unread = false;
+            for entry in &mut self.inbox {
+                if entry.session_id == session_id {
+                    entry.read = true;
+                }
+            }
+            self.sync_open_tabs();
+            self.save();
+        }
+    }
+
+    pub fn start_search(&mut self) {
+        self.searching = true;
+        self.search.clear();
+        self.picker = PickerKind::None;
+        self.set_focus(FocusArea::Chat);
+        self.set_focused_group(PRIMARY_GROUP);
+    }
+
+    /// Focus the session search without touching a query already typed (a press on the field).
+    pub fn focus_search(&mut self) {
+        if self.searching {
+            self.picker = PickerKind::None;
+            self.set_focus(FocusArea::Chat);
+            self.set_focused_group(PRIMARY_GROUP);
+        } else {
+            self.start_search();
+        }
+    }
+
+    /// Empty the search query and keep the field open for typing.
+    pub fn clear_search(&mut self) {
+        self.search.clear();
+        self.searching = true;
+        self.search_cache.borrow_mut().take();
+        self.set_focus(FocusArea::Chat);
+        self.set_focused_group(PRIMARY_GROUP);
+    }
+
+    pub fn new_session(&mut self) {
+        if self.busy() {
+            self.stop();
+        }
+        self.counter = self.counter.saturating_add(1);
+        let badge = (b'A' + ((self.counter % 26) as u8)) as char;
+        let session = Session {
+            id: fresh_session_id(self.counter),
+            parent_id: None,
+            title: NEW_SESSION_TITLE.into(),
+            badge: badge.to_string(),
+            badge_color: (self.counter % 5) as u8,
+            messages: Vec::new(),
+            updated: now_secs(),
+            unread: false,
+        };
+        let new_id = session.id.clone();
+        let left = self.active_session().map(|session| session.id.clone());
+        self.note_session_left(left, &new_id);
+        self.sessions.insert(0, session);
+        self.active = 0;
+        self.bench.show_in_primary(TabKind::Session(new_id.clone()));
+        self.sync_open_tabs();
+        self.searching = false;
+        self.search.clear();
+        self.picker = PickerKind::None;
+        self.scroll_up = 0.0;
+        self.chat_scroll_extra.set(0.0);
+        self.chat_find_session_changed();
+        self.status = StatusMessage::from(NEW_SESSION_TITLE);
+        self.save();
+    }
+
+    pub(super) fn fork_session(&mut self, title: Option<&str>) -> Option<String> {
+        self.fork_active(title, None)
+    }
+
+    /// Fork the active session keeping messages up to and including assistant message `index`.
+    /// False (and no change) when `index` is missing or not an assistant message.
+    pub fn fork_session_at(&mut self, index: usize) -> bool {
+        let is_assistant = self
+            .active_session()
+            .and_then(|session| session.messages.get(index))
+            .is_some_and(|message| message.role == RoleKind::Assistant);
+        is_assistant && self.fork_active(None, Some(index + 1)).is_some()
+    }
+
+    fn fork_active(&mut self, title: Option<&str>, keep: Option<usize>) -> Option<String> {
+        if self.busy() {
+            self.stop();
+        }
+        let mut source = self.active_session()?.clone();
+        if let Some(keep) = keep {
+            source.messages.truncate(keep);
+        }
+        self.counter = self.counter.saturating_add(1);
+        let new_title = title
+            .map(|t| shorten(t, 64))
+            .unwrap_or_else(|| format!("{} (fork)", shorten(&source.title, 48)));
+        let fork_id = fresh_session_id(self.counter);
+        let fork = Session {
+            id: fork_id.clone(),
+            parent_id: Some(source.id.clone()),
+            title: new_title.clone(),
+            badge: source.badge,
+            badge_color: source.badge_color,
+            messages: source.messages,
+            updated: now_secs(),
+            unread: false,
+        };
+        let left = self.active_session().map(|session| session.id.clone());
+        self.note_session_left(left, &fork_id);
+        self.sessions.insert(0, fork);
+        self.active = 0;
+        self.bench
+            .show_in_primary(TabKind::Session(fork_id.clone()));
+        self.sync_open_tabs();
+        self.scroll_up = 0.0;
+        self.chat_scroll_extra.set(0.0);
+        self.chat_find_session_changed();
+        self.set_focus(FocusArea::Chat);
+        self.status = StatusMessage::success(format!("Forked session: {new_title}"));
+        self.save();
+        Some(new_title)
+    }
+
+    pub(super) fn compact_current(&mut self, focus: &str) -> bool {
+        if self.busy() {
+            self.stop();
+        }
+        let Some(session) = self.active_session_mut() else {
+            return false;
+        };
+        let total = session.messages.len();
+        if total <= 6 {
+            return false;
+        }
+        let keep = 4;
+        let cut = total - keep;
+        let mut summary = String::from(COMPACT_MARKER);
+        summary.push('\n');
+        if !focus.trim().is_empty() {
+            summary.push_str("Focus: ");
+            summary.push_str(focus.trim());
+            summary.push('\n');
+        }
+        for msg in &session.messages[..cut] {
+            let who = match msg.role {
+                RoleKind::User => "User",
+                RoleKind::Assistant => "Assistant",
+                RoleKind::System => "System",
+            };
+            let line = msg.text.replace('\n', " ");
+            summary.push_str(&format!("- {who}: {}\n", shorten(&line, 180)));
+        }
+        let mut next = Vec::with_capacity(keep + 1);
+        next.push(Msg::system(summary));
+        next.extend(session.messages[cut..].iter().cloned());
+        session.messages = next;
+        session.updated = now_secs();
+        self.scroll_up = 0.0;
+        self.chat_scroll_extra.set(0.0);
+        self.status = StatusMessage::success("Compacted context");
+        self.save();
+        true
+    }
+
+    pub(super) fn session_tree_text(&self) -> String {
+        fn render(
+            parent: Option<&str>,
+            depth: usize,
+            active_index: usize,
+            sessions: &[Session],
+            seen: &mut HashSet<usize>,
+            out: &mut Vec<String>,
+        ) {
+            for (index, session) in sessions.iter().enumerate() {
+                if seen.contains(&index) {
+                    continue;
+                }
+                let is_root = match parent {
+                    None => {
+                        session.parent_id.is_none()
+                            || !sessions.iter().any(|other| {
+                                session
+                                    .parent_id
+                                    .as_deref()
+                                    .is_some_and(|pid| pid == other.id)
+                            })
+                    }
+                    Some(pid) => session.parent_id.as_deref() == Some(pid),
+                };
+                if !is_root {
+                    continue;
+                }
+                seen.insert(index);
+                let mark = if index == active_index { "*" } else { " " };
+                out.push(format!(
+                    "{}{mark} {}  {}  ({} msgs)",
+                    "  ".repeat(depth),
+                    session.id,
+                    shorten(&session.title, 48),
+                    session.messages.len()
+                ));
+                if !session.id.is_empty() {
+                    render(
+                        Some(session.id.as_str()),
+                        depth + 1,
+                        active_index,
+                        sessions,
+                        seen,
+                        out,
+                    );
+                }
+            }
+        }
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        render(
+            None,
+            0,
+            self.active_index(),
+            &self.sessions,
+            &mut seen,
+            &mut out,
+        );
+        if out.is_empty() {
+            "Session tree is empty.".into()
+        } else {
+            out.join("\n")
+        }
+    }
+
+    /// Write the active transcript as markdown. Without `target` it goes to `<data dir>/exports/`
+    /// (never the workspace, which would pollute `git status`); an explicit path is honoured.
+    pub(super) fn export_markdown(&mut self, target: &str) {
+        let Some(session) = self.active_session() else {
+            return;
+        };
+        let mut out = format!("# {}\n\n", session.title);
+        for msg in &session.messages {
+            let who = match msg.role {
+                RoleKind::User => "User",
+                RoleKind::Assistant => "Assistant",
+                RoleKind::System => "System",
+            };
+            out.push_str(&format!("## {who}\n\n{}\n\n", msg.text));
+        }
+        let slug: String = session
+            .title
+            .chars()
+            .map(|c| {
+                if c.is_alphanumeric() {
+                    c.to_ascii_lowercase()
+                } else {
+                    '-'
+                }
+            })
+            .collect();
+        let slug = slug.trim_matches('-');
+        let slug = if slug.is_empty() { "session" } else { slug };
+        let target = if target.trim().is_empty() {
+            String::new()
+        } else {
+            match crate::slash::words::one_path(target, "/export [path]") {
+                Ok(path) => path,
+                Err(message) => {
+                    self.push_system(message);
+                    return;
+                }
+            }
+        };
+        let target = target.as_str();
+        let path = if target.is_empty() {
+            self.data_dir
+                .join(EXPORTS_DIR)
+                .join(format!("{slug}-transcript.md"))
+        } else {
+            let given = PathBuf::from(target);
+            if given.is_absolute() {
+                given
+            } else {
+                self.cwd.join(given)
+            }
+        };
+        // The write (a long transcript, a slow disk) runs off the UI thread; the result is posted
+        // in the session that asked for it.
+        let shown = path.display().to_string();
+        self.spawn_task(
+            format!("Exporting to {shown}"),
+            move || {
+                path.parent()
+                    .map_or(Ok(()), fs::create_dir_all)
+                    .and_then(|()| lumen_core::fsutil::write_atomic(&path, &out))
+                    .map_err(|err| err.to_string())
+            },
+            move |s, written| {
+                match written {
+                    Ok(()) => s.push_system(format!("Exported {shown}")),
+                    Err(err) => s.push_system(format!("Export failed: {err}")),
+                }
+                s.status = StatusMessage::ready();
+            },
+        );
+    }
+
+    pub(super) fn clear_current(&mut self) {
+        if self.busy() {
+            self.stop();
+        }
+        if let Some(session) = self.active_session_mut() {
+            session.messages.clear();
+        }
+        self.selection.current = None;
+        self.status = StatusMessage::success("Cleared");
+        self.picker = PickerKind::None;
+        self.save();
+    }
+
+    /// Export the active transcript as markdown under `<data dir>/exports/` (composer button
+    /// and palette).
+    pub fn export_current(&mut self) {
+        self.picker = PickerKind::None;
+        self.export_markdown("");
+    }
+
+    pub(super) fn copy_last(&mut self) {
+        if self.copy_chat_selection() {
+            return;
+        }
+        let text = self
+            .active_session()
+            .and_then(|session| {
+                session
+                    .messages
+                    .iter()
+                    .rev()
+                    .find(|m| m.role == RoleKind::Assistant && !m.text.trim().is_empty())
+            })
+            .map(|m| m.text.clone());
+        if let Some(text) = text {
+            if self.clipboard_set(&text) {
+                self.status = StatusMessage::success("Copied last answer");
+            } else {
+                self.status = StatusMessage::error(crate::status::COPY_FAILED);
+            }
+        } else {
+            self.status = StatusMessage::info("Nothing to copy");
+        }
+    }
+
+    pub(super) fn undo_last(&mut self) {
+        if self.busy() {
+            self.stop();
+        }
+        let mut changed = false;
+        if let Some(session) = self.active_session_mut() {
+            if let Some(index) = session
+                .messages
+                .iter()
+                .rposition(|m| m.role == RoleKind::User)
+            {
+                session.messages.truncate(index);
+                changed = true;
+            } else if !session.messages.is_empty() {
+                session.messages.clear();
+                changed = true;
+            }
+            session.updated = now_secs();
+        }
+        self.status = StatusMessage::from(if changed {
+            "Undone"
+        } else {
+            crate::status::NOTHING_TO_UNDO
+        });
+        self.picker = PickerKind::None;
+        self.save();
+    }
+
+    /// Whether the code block `key` wraps long lines in the active session.
+    pub fn code_wrap(&self, key: &str) -> bool {
+        let active = self.active_session().map(|s| s.id.as_str()).unwrap_or("");
+        self.code_wrap_session == active && self.code_wrap_blocks.contains(key)
+    }
+
+    /// Changes whenever a toggle or a session switch changes which blocks wrap (cache key for
+    /// layouts that measure fenced blocks).
+    pub fn code_wrap_signature(&self) -> usize {
+        let active = self.active_session().map(|s| s.id.as_str()).unwrap_or("");
+        if self.code_wrap_session == active {
+            self.code_wrap_blocks.len() + 1
+        } else {
+            0
+        }
+    }
+
+    /// Flip line wrapping for the code block `key`; the set resets when the session changes.
+    pub fn toggle_code_wrap(&mut self, key: &str) {
+        let active = self
+            .active_session()
+            .map(|s| s.id.clone())
+            .unwrap_or_default();
+        if self.code_wrap_session != active {
+            self.code_wrap_blocks.clear();
+            self.code_wrap_session = active;
+        }
+        if !self.code_wrap_blocks.remove(key) {
+            self.code_wrap_blocks.insert(key.to_owned());
+        }
+    }
+
+    /// Quote message `index` of the active session into the composer, ready for the user's answer.
+    /// Returns false for a missing or empty message.
+    pub fn reply_to_message(&mut self, index: usize) -> bool {
+        let Some(message) = self.active_session().and_then(|s| s.messages.get(index)) else {
+            return false;
+        };
+        let excerpt = reply_excerpt(&message.text);
+        if excerpt.is_empty() {
+            return false;
+        }
+        let head = if message.role == RoleKind::User {
+            "> Replying to my earlier message:".to_owned()
+        } else {
+            format!(
+                "> Replying to the earlier message from {}:",
+                self.model_label()
+            )
+        };
+        let quoted: Vec<String> = excerpt
+            .lines()
+            .map(|line| {
+                if line.trim().is_empty() {
+                    ">".to_owned()
+                } else {
+                    format!("> {line}")
+                }
+            })
+            .collect();
+        let mut text = format!("{head}\n{}\n\n", quoted.join("\n"));
+        text.push_str(&self.draft);
+        self.cursor = text.len() - self.draft.len();
+        self.draft = text;
+        self.set_focus(FocusArea::Chat);
+        self.status = StatusMessage::info("Replying to message");
+        true
+    }
+
+    /// Rewind the active session to just before user message `index`: later messages move to the
+    /// rewind backup and the message text returns to the composer. False if `index` is not a user message.
+    pub fn rewind_to_message(&mut self, index: usize) -> bool {
+        if self.busy() {
+            self.stop();
+        }
+        let Some(session) = self.active_session_mut() else {
+            return false;
+        };
+        let Some(target) = session.messages.get(index) else {
+            return false;
+        };
+        if target.role != RoleKind::User {
+            return false;
+        }
+        let text = target.text.clone();
+        let removed = session.messages.split_off(index);
+        session.updated = now_secs();
+        let session_id = session.id.clone();
+        self.rewind_backups.push(RewindBackup {
+            session_id,
+            messages: removed,
+        });
+        if self.rewind_backups.len() > REWIND_BACKUP_LIMIT {
+            self.rewind_backups.remove(0);
+        }
+        self.draft = text;
+        self.cursor = self.draft.len();
+        self.picker = PickerKind::None;
+        self.status = StatusMessage::info("Rewound · /rewind restore brings it back");
+        self.save();
+        true
+    }
+
+    /// Rewind `back` user turns from the end (1 = the last user message).
+    pub(super) fn rewind_turns(&mut self, back: usize) -> bool {
+        let Some(session) = self.active_session() else {
+            return false;
+        };
+        let target = session
+            .messages
+            .iter()
+            .enumerate()
+            .rev()
+            .filter(|(_, m)| m.role == RoleKind::User)
+            .nth(back.saturating_sub(1))
+            .map(|(index, _)| index);
+        match target {
+            Some(index) => self.rewind_to_message(index),
+            None => {
+                self.status = StatusMessage::info("Nothing to rewind");
+                false
+            }
+        }
+    }
+
+    /// Put back the transcript removed by the latest rewind of the active session.
+    pub(super) fn restore_rewind(&mut self) -> bool {
+        let active = self
+            .active_session()
+            .map(|s| s.id.clone())
+            .unwrap_or_default();
+        let Some(position) = self
+            .rewind_backups
+            .iter()
+            .rposition(|backup| backup.session_id == active)
+        else {
+            self.status = StatusMessage::info("Nothing to restore");
+            return false;
+        };
+        let backup = self.rewind_backups.remove(position);
+        if let Some(session) = self.active_session_mut() {
+            session.messages.extend(backup.messages);
+            session.updated = now_secs();
+        }
+        self.draft.clear();
+        self.cursor = 0;
+        self.status = StatusMessage::info("Rewind restored");
+        self.save();
+        true
+    }
+
+    pub(super) fn delete_current(&mut self) {
+        if self.busy() {
+            self.stop();
+        }
+        if self.sessions.len() <= 1 {
+            self.clear_current();
+            return;
+        }
+        let index = self.active_index();
+        if index < self.sessions.len() {
+            let removed_id = self.sessions.remove(index).id;
+            self.bench.close(&TabKind::Session(removed_id));
+            self.active = index.min(self.sessions.len().saturating_sub(1));
+            self.select_center_chat();
+            self.status = StatusMessage::info("Session deleted");
+            self.picker = PickerKind::None;
+            self.save();
+        }
+    }
+}
