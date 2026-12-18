@@ -8,7 +8,7 @@
 
 Lumen is a desktop workspace built on its own retained UI framework and renderer. It brings agent chat, parallel sessions, file browsing and editing, terminal panes, Git, LSP and DAP tooling, a workspace browser, forge integrations, plugins, hooks, MCP, and a local companion app into one application. The same state runtime runs headlessly for PNG snapshots, accessibility trees, and input scripts.
 
-[![CI](https://github.com/Neo1228/lumen/actions/workflows/ci.yml/badge.svg)](https://github.com/Neo1228/lumen/actions/workflows/ci.yml)
+[![CI](https://github.com/Neo1228/Lumen/actions/workflows/ci.yml/badge.svg)](https://github.com/Neo1228/Lumen/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](#license)
 [![Rust](https://img.shields.io/badge/rust-1.100%2B-orange.svg)](https://www.rust-lang.org)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Linux-lightgrey.svg)](#current-scope)
