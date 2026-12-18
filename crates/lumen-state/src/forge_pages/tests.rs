@@ -18,7 +18,12 @@ fn temp_state(tag: &str) -> (State, PathBuf) {
         std::process::id()
     ));
     let _ = fs::remove_dir_all(&dir);
-    let _ = fs::create_dir_all(dir.join("workspace"));
+    let workspace = dir.join("workspace");
+    let _ = fs::create_dir_all(&workspace);
+    let _ = std::process::Command::new("git")
+        .args(["init", "-q"])
+        .current_dir(&workspace)
+        .status();
     let mut state = State::new_with_data_dir(dir.join("data"));
     state.set_workspace(&dir.join("workspace"));
     state.provider = "missing-provider".into();
