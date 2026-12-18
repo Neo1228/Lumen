@@ -1,0 +1,547 @@
+//! File-explorer visibility, git decorations, selection, drag-drop, inline inputs and filter.
+
+use std::collections::HashSet;
+
+use lumen_core::jobs::{Job, JobPoll};
+
+use super::super::git_status::{GitMark, read_git_status};
+use super::fs_ops::{work_create, work_move};
+use super::model::{
+    FILE_DRAG_SLOP, FileDrag, FileFilter, FileOp, FilePress, HISTORY_MAX, InlineEdit,
+    drop_dir_from_key, inline_field, join_rel, new_field, parent_of, sibling_ignored_heuristic,
+};
+use super::view::{FileInlineView, InlineMode, SelectMode};
+use crate::State;
+use crate::status::StatusMessage;
+use crate::types::FocusArea;
+
+impl State {
+    // ---- visibility and decorations ---------------------------------------------------------
+
+    pub fn file_show_dotfiles(&self) -> bool {
+        self.tree.explorer.visible.dotfiles
+    }
+
+    pub fn file_show_ignored(&self) -> bool {
+        self.tree.explorer.visible.ignored
+    }
+
+    /// Show or hide dotfiles.
+    pub fn toggle_file_dotfiles(&mut self) {
+        self.tree.explorer.visible.dotfiles = !self.tree.explorer.visible.dotfiles;
+        self.bump_file_tree();
+        self.file_rows_changed();
+        let shown = self.tree.explorer.visible.dotfiles;
+        self.status = StatusMessage::info(if shown {
+            "Showing dotfiles"
+        } else {
+            "Hiding dotfiles"
+        });
+    }
+
+    /// Show or hide git-ignored files.
+    pub fn toggle_file_ignored(&mut self) {
+        self.tree.explorer.visible.ignored = !self.tree.explorer.visible.ignored;
+        self.bump_file_tree();
+        self.file_rows_changed();
+        let shown = self.tree.explorer.visible.ignored;
+        self.status = StatusMessage::info(if shown {
+            "Showing git-ignored files"
+        } else {
+            "Hiding git-ignored files"
+        });
+    }
+
+    pub fn file_git_mark(&self, path: &str) -> Option<GitMark> {
+        self.tree.explorer.git.mark(path)
+    }
+
+    pub fn file_ignored(&self, path: &str) -> bool {
+        self.tree.explorer.git.is_ignored(path) || sibling_ignored_heuristic(path)
+    }
+
+    // ---- git status job ---------------------------------------------------------------------
+
+    pub(crate) fn start_file_git_job(&mut self) {
+        self.tree.explorer.git_epoch = self.tree.explorer.git_epoch.wrapping_add(1);
+        let epoch = self.tree.explorer.git_epoch;
+        let cwd = self.cwd.clone();
+        let timeout = self.shell_timeout;
+        self.tree.explorer.git_job =
+            Some((epoch, Job::spawn(move || read_git_status(&cwd, timeout))));
+    }
+
+    pub(crate) fn poll_file_git_status(&mut self) -> bool {
+        let Some((epoch, job)) = self.tree.explorer.git_job.as_ref() else {
+            return false;
+        };
+        let epoch = *epoch;
+        match job.poll() {
+            JobPoll::Pending => false,
+            JobPoll::Done(read) => {
+                self.tree.explorer.git_job = None;
+                if epoch == self.tree.explorer.git_epoch {
+                    self.tree.explorer.git = read;
+                    self.bump_file_tree();
+                    self.file_rows_changed();
+                    true
+                } else {
+                    false
+                }
+            }
+            JobPoll::Lost => {
+                self.tree.explorer.git_job = None;
+                false
+            }
+        }
+    }
+
+    // ---- selection --------------------------------------------------------------------------
+
+    /// Decode an explorer row element key (`file.<path>` / `dir.<path>`).
+    pub(crate) fn file_key_target(&self, key: &str) -> Option<(String, bool)> {
+        if let Some(path) = key.strip_prefix("file.") {
+            return Some((path.to_owned(), false));
+        }
+        key.strip_prefix("dir.").map(|path| (path.to_owned(), true))
+    }
+
+    pub fn file_selected_paths(&self) -> &[String] {
+        &self.tree.explorer.selected
+    }
+
+    pub fn file_is_selected(&self, path: &str) -> bool {
+        self.tree.explorer.selected.iter().any(|item| item == path)
+    }
+
+    pub fn file_cursor(&self) -> Option<&str> {
+        self.tree.explorer.cursor.as_deref()
+    }
+
+    pub fn file_drag_target(&self) -> Option<&str> {
+        self.tree
+            .explorer
+            .drag
+            .as_ref()
+            .and_then(|drag| drag.over.as_deref())
+    }
+
+    /// Selection targets for a context-menu action on `path`: the whole selection when the row is
+    /// part of a multi-selection, otherwise just the row.
+    pub fn file_menu_targets(&self, path: &str) -> Vec<String> {
+        let selected = &self.tree.explorer.selected;
+        if selected.len() > 1 && selected.iter().any(|item| item == path) {
+            selected.clone()
+        } else {
+            vec![path.to_owned()]
+        }
+    }
+
+    pub fn file_select(&mut self, path: &str, mode: SelectMode) {
+        let path = path.trim_matches('/').to_owned();
+        match mode {
+            SelectMode::Single => {
+                self.tree.explorer.selected = vec![path.clone()];
+                self.tree.explorer.anchor = Some(path.clone());
+                self.tree.explorer.cursor = Some(path);
+            }
+            SelectMode::Toggle => {
+                if let Some(index) = self
+                    .tree
+                    .explorer
+                    .selected
+                    .iter()
+                    .position(|item| *item == path)
+                {
+                    self.tree.explorer.selected.remove(index);
+                } else {
+                    self.tree.explorer.selected.push(path.clone());
+                }
+                self.tree.explorer.anchor = Some(path.clone());
+                self.tree.explorer.cursor = Some(path);
+            }
+            SelectMode::Range => {
+                let rows = self.file_rows();
+                let anchor = self
+                    .tree
+                    .explorer
+                    .anchor
+                    .clone()
+                    .or_else(|| self.tree.explorer.cursor.clone())
+                    .unwrap_or_else(|| path.clone());
+                let from = rows.iter().position(|row| row.path == anchor);
+                let to = rows.iter().position(|row| row.path == path);
+                if let (Some(from), Some(to)) = (from, to) {
+                    let (lo, hi) = if from <= to { (from, to) } else { (to, from) };
+                    self.tree.explorer.selected =
+                        rows[lo..=hi].iter().map(|row| row.path.clone()).collect();
+                } else {
+                    self.tree.explorer.selected = vec![path.clone()];
+                }
+                self.tree.explorer.cursor = Some(path);
+            }
+        }
+    }
+
+    pub fn file_select_all(&mut self) {
+        let paths: Vec<String> = self
+            .file_rows()
+            .iter()
+            .map(|row| row.path.clone())
+            .collect();
+        if paths.is_empty() {
+            return;
+        }
+        self.tree.explorer.cursor = paths.first().cloned();
+        self.tree.explorer.anchor = paths.first().cloned();
+        self.tree.explorer.selected = paths;
+    }
+
+    pub(super) fn clear_missing_selection(&mut self) {
+        let rows = self.file_rows();
+        let live: HashSet<&str> = rows.iter().map(|row| row.path.as_str()).collect();
+        self.tree
+            .explorer
+            .selected
+            .retain(|path| live.contains(path.as_str()));
+        if self
+            .tree
+            .explorer
+            .cursor
+            .as_deref()
+            .is_some_and(|cursor| !live.contains(cursor))
+        {
+            self.tree.explorer.cursor = self.tree.explorer.selected.last().cloned();
+        }
+        if self
+            .tree
+            .explorer
+            .anchor
+            .as_deref()
+            .is_some_and(|anchor| !live.contains(anchor))
+        {
+            self.tree.explorer.anchor = None;
+        }
+    }
+
+    // ---- pointer selection and drag-drop ----------------------------------------------------
+
+    pub(crate) fn file_row_pointer_down(
+        &mut self,
+        path: &str,
+        is_dir: bool,
+        cmd: bool,
+        shift: bool,
+        pos: (f32, f32),
+    ) {
+        let _ = is_dir;
+        self.set_focus(FocusArea::Files);
+        self.set_focused_group(lumen_core::dock::PRIMARY_GROUP);
+        self.tree.explorer.press = Some(FilePress {
+            path: path.to_owned(),
+            start: pos,
+        });
+        if cmd {
+            self.file_select(path, SelectMode::Toggle);
+            self.tree.explorer.suppress_activate = true;
+        } else if shift {
+            self.file_select(path, SelectMode::Range);
+            self.tree.explorer.suppress_activate = true;
+        } else {
+            // Keep a multi-selection when pressing one of its rows: a drag carries all of
+            // them; a plain click collapses to the row on release (see `file_row_pressed`).
+            if !(self.tree.explorer.selected.len() > 1 && self.file_is_selected(path)) {
+                self.file_select(path, SelectMode::Single);
+            }
+            self.tree.explorer.suppress_activate = false;
+        }
+    }
+
+    /// A row's press handler (pointer click or keyboard activation).
+    pub fn file_row_pressed(&mut self, path: &str, is_dir: bool) {
+        if std::mem::take(&mut self.tree.explorer.suppress_activate) {
+            return;
+        }
+        self.file_select(path, SelectMode::Single);
+        if is_dir {
+            self.toggle_dir(path);
+        } else {
+            self.open_file(path);
+        }
+    }
+
+    /// Pointer move while a row press may turn into a drag. True when the drag preview changed.
+    pub(crate) fn file_pointer_move(&mut self, x: f32, y: f32) -> bool {
+        if self.tree.explorer.drag.is_none()
+            && let Some(press) = self.tree.explorer.press.clone()
+            && (x - press.start.0).hypot(y - press.start.1) >= FILE_DRAG_SLOP
+        {
+            let paths =
+                if self.file_is_selected(&press.path) && self.tree.explorer.selected.len() > 1 {
+                    self.tree.explorer.selected.clone()
+                } else {
+                    vec![press.path.clone()]
+                };
+            self.tree.explorer.drag = Some(FileDrag { paths, over: None });
+            self.tree.explorer.suppress_activate = true;
+            self.tree.explorer.press = None;
+            self.files_update_drag_target();
+            return true;
+        }
+        if self.tree.explorer.drag.is_some() {
+            return self.files_update_drag_target();
+        }
+        false
+    }
+
+    /// Recompute the drop folder from the hovered row key.
+    pub(crate) fn files_update_drag_target(&mut self) -> bool {
+        let target = self.hovered.as_deref().and_then(drop_dir_from_key);
+        let target = target.filter(|dir| {
+            self.tree.explorer.drag.as_ref().is_some_and(|drag| {
+                !drag.paths.iter().any(|path| {
+                    path == dir || dir.starts_with(&format!("{path}/")) || parent_of(path) == *dir
+                })
+            })
+        });
+        let Some(drag) = self.tree.explorer.drag.as_mut() else {
+            return false;
+        };
+        if drag.over == target {
+            return false;
+        }
+        drag.over = target;
+        true
+    }
+
+    /// Pointer up: drop a dragged selection on the folder under the pointer.
+    pub(crate) fn file_pointer_up(&mut self, key: Option<&str>) {
+        self.tree.explorer.press = None;
+        let Some(mut drag) = self.tree.explorer.drag.take() else {
+            return;
+        };
+        if let Some(dir) = key.and_then(drop_dir_from_key) {
+            drag.over = Some(dir);
+        }
+        if let Some(dir) = drag.over {
+            self.move_file_paths(&drag.paths, &dir);
+        }
+    }
+
+    // ---- inline rename and create -----------------------------------------------------------
+
+    pub fn file_inline(&self) -> Option<FileInlineView> {
+        self.tree
+            .explorer
+            .inline
+            .as_ref()
+            .map(|inline| FileInlineView {
+                mode: inline.mode,
+                target: inline.target.clone(),
+                text: inline.field.text().to_owned(),
+            })
+    }
+
+    pub fn start_inline_rename(&mut self, path: &str) {
+        let path = path.trim_matches('/');
+        if path.is_empty() {
+            return;
+        }
+        let name = path.rsplit_once('/').map_or(path, |(_, name)| name);
+        self.tree.explorer.inline = Some(InlineEdit {
+            mode: InlineMode::Rename,
+            target: path.to_owned(),
+            field: inline_field(name),
+        });
+        self.tree.explorer.cursor = Some(path.to_owned());
+        self.tree.explorer.selected = vec![path.to_owned()];
+        self.focus_files_pane();
+        self.status = StatusMessage::info("Rename · Enter to confirm, Esc to cancel");
+    }
+
+    pub fn start_inline_new(&mut self, dir: &str, is_dir: bool) {
+        let dir = dir.trim_matches('/').to_owned();
+        self.tree.explorer.inline = Some(InlineEdit {
+            mode: if is_dir {
+                InlineMode::NewFolder
+            } else {
+                InlineMode::NewFile
+            },
+            target: dir.clone(),
+            field: inline_field(""),
+        });
+        self.focus_files_pane();
+        self.status = StatusMessage::info(if is_dir {
+            "New folder · Enter to create, Esc to cancel"
+        } else {
+            "New file · Enter to create, Esc to cancel"
+        });
+    }
+
+    pub fn cancel_inline(&mut self) {
+        if self.tree.explorer.inline.take().is_some() {
+            self.status = StatusMessage::info("Cancelled");
+        }
+    }
+
+    pub(super) fn inline_commit_error(&mut self, message: String, inline: InlineEdit) {
+        self.status = StatusMessage::error(message);
+        if self.tree.explorer.inline.is_none() {
+            self.tree.explorer.inline = Some(inline);
+        }
+    }
+
+    pub fn commit_inline(&mut self) {
+        let Some(inline) = self.tree.explorer.inline.take() else {
+            return;
+        };
+        let name = inline.field.text().trim().to_owned();
+        if name.is_empty()
+            || name == "."
+            || name == ".."
+            || name.contains('/')
+            || name.contains('\\')
+        {
+            self.inline_commit_error(format!("Invalid name: {name}"), inline);
+            return;
+        }
+        match inline.mode {
+            InlineMode::Rename => self.commit_inline_rename(inline, &name),
+            InlineMode::NewFile | InlineMode::NewFolder => self.commit_inline_new(inline, &name),
+        }
+    }
+
+    pub(super) fn commit_inline_rename(&mut self, inline: InlineEdit, name: &str) {
+        let parent = parent_of(&inline.target);
+        let to = join_rel(&parent, name);
+        if to == inline.target {
+            self.status = StatusMessage::info("Unchanged");
+            return;
+        }
+        let cwd = self.cwd.clone();
+        let from = inline.target.clone();
+        let (work_from, work_to) = (from.clone(), to.clone());
+        self.spawn_task(
+            format!("Renaming {from} to {to}"),
+            move || work_move(&cwd, &work_from, &work_to),
+            move |s, result| match result {
+                Ok(()) => {
+                    s.push_file_op(FileOp::Renamed {
+                        pairs: vec![(from.clone(), to.clone())],
+                    });
+                    if s.viewer.as_ref().is_some_and(|viewer| viewer.path == from) {
+                        s.close_viewer();
+                    }
+                    s.finish_tree_op(format!("Renamed {from} to {to}"), Some(&to));
+                }
+                Err(message) => s.status = StatusMessage::error(message),
+            },
+        );
+    }
+
+    pub(super) fn commit_inline_new(&mut self, inline: InlineEdit, name: &str) {
+        let is_dir = inline.mode == InlineMode::NewFolder;
+        let rel = join_rel(&inline.target, name);
+        let cwd = self.cwd.clone();
+        let work_rel = rel.clone();
+        let typed = name.to_owned();
+        self.spawn_task(
+            format!("Creating {rel}"),
+            move || work_create(&cwd, &work_rel, is_dir),
+            move |s, result| match result {
+                Ok(()) => {
+                    s.push_file_op(FileOp::Created {
+                        paths: vec![rel.clone()],
+                        is_dir,
+                    });
+                    s.finish_tree_op(format!("Created {rel}"), Some(&rel));
+                }
+                Err(message) => {
+                    let inline = InlineEdit {
+                        mode: inline.mode,
+                        target: inline.target.clone(),
+                        field: inline_field(&typed),
+                    };
+                    s.inline_commit_error(message, inline);
+                }
+            },
+        );
+    }
+
+    pub(super) fn push_file_op(&mut self, op: FileOp) {
+        self.tree.explorer.history.push(op);
+        if self.tree.explorer.history.len() > HISTORY_MAX {
+            self.tree.explorer.history.remove(0);
+        }
+        self.tree.explorer.future.clear();
+    }
+
+    pub(super) fn finish_tree_op(&mut self, done: String, select: Option<&str>) {
+        if !self.task_workspace_is_current() {
+            self.status = StatusMessage::from(format!("{done} (in the previous workspace)"));
+            return;
+        }
+        self.status = StatusMessage::success(done);
+        self.refresh_files();
+        if let Some(path) = select {
+            self.tree.explorer.cursor = Some(path.to_owned());
+            self.tree.explorer.selected = vec![path.to_owned()];
+        }
+    }
+
+    // ---- filter box -------------------------------------------------------------------------
+
+    pub fn file_filter_open(&self) -> bool {
+        self.tree.explorer.filter.is_some()
+    }
+
+    /// The filter text and whether the box has keyboard focus.
+    pub fn file_filter(&self) -> Option<(String, bool)> {
+        self.tree
+            .explorer
+            .filter
+            .as_ref()
+            .map(|filter| (filter.field.text().to_owned(), filter.focused))
+    }
+
+    pub fn toggle_file_filter(&mut self) {
+        if self.tree.explorer.filter.is_some() {
+            self.clear_file_filter();
+        } else {
+            self.open_file_filter();
+        }
+    }
+
+    pub fn open_file_filter(&mut self) {
+        self.tree.explorer.filter = Some(FileFilter {
+            field: new_field(""),
+            focused: true,
+        });
+        self.focus_files_pane();
+        self.bump_file_tree();
+        self.file_rows_changed();
+        self.status = StatusMessage::info("Filter files · Enter to apply, Esc to clear");
+    }
+
+    pub fn focus_file_filter(&mut self) {
+        if let Some(filter) = self.tree.explorer.filter.as_mut() {
+            filter.focused = true;
+        }
+    }
+
+    pub fn clear_file_filter(&mut self) {
+        self.tree.explorer.filter = None;
+        self.bump_file_tree();
+        self.file_rows_changed();
+    }
+
+    /// Filter text the tree flattens with (empty when the box is closed).
+    pub(crate) fn file_filter_query(&self) -> String {
+        self.tree
+            .explorer
+            .filter
+            .as_ref()
+            .map(|filter| filter.field.text().trim().to_lowercase())
+            .unwrap_or_default()
+    }
+}
