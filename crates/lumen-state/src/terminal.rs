@@ -23,7 +23,7 @@ use lumen_core::dock::PRIMARY_GROUP;
 use lumen_core::jobs::{Job, JobPoll};
 use lumen_core::tabs::TabKind;
 use lumen_core::timeutil::now_secs;
-use lumen_terminal::terminal::{DefaultColors, TerminalLink, TerminalSession};
+use lumen_terminal::terminal::{TerminalLink, TerminalPalette, TerminalSession};
 
 pub use self::actions::TerminalAction;
 pub use self::view::{GridRect, SearchBarView, TerminalGrid, TerminalView};
@@ -38,6 +38,104 @@ const TRANSCRIPT_LINES: usize = 20_000;
 const CLOSE_CONFIRM_WINDOW: Duration = Duration::from_secs(5);
 
 impl State {
+    /// The dock group whose terminal state should currently be synced into `self.term`.
+    ///
+    /// The focused group wins while it shows the terminal; otherwise the group whose active
+    /// tab is the terminal; otherwise the group that owns the terminal tab; primary last.
+    pub(super) fn active_terminal_group(&self) -> u32 {
+        let focused = self.focused_dock_group();
+        if self
+            .bench
+            .group(focused)
+            .is_some_and(|model| model.active == TabKind::Terminal)
+        {
+            return focused;
+        }
+        if let Some(group) = self.dock().leaf_groups().into_iter().find(|group| {
+            *group != PRIMARY_GROUP
+                && self
+                    .dock()
+                    .group(*group)
+                    .is_some_and(|model| model.active == TabKind::Terminal)
+        }) {
+            return group;
+        }
+        if self.center_tab() == CenterTab::Terminal {
+            return PRIMARY_GROUP;
+        }
+        self.bench
+            .group_of(&TabKind::Terminal)
+            .unwrap_or(self.term.group)
+    }
+
+    fn group_has_terminal_tab(&self, group: u32) -> bool {
+        self.bench
+            .group(group)
+            .is_some_and(|model| model.tabs.contains(&TabKind::Terminal))
+    }
+
+    /// Move the active pane's terminal state into `self.term`, stashing the previous owner's
+    /// state in `term_panes` while its pane still holds the terminal tab. This keeps per-pane
+    /// session and tab lists independent. The caller polls `sync_terminal_pane` before work.
+    pub(super) fn sync_terminal_pane(&mut self) {
+        let target = self.active_terminal_group();
+        if target == self.term.group {
+            return;
+        }
+        let old_group = self.term.group;
+        let mut next = self.term_panes.remove(&target).unwrap_or_default();
+        next.group = target;
+        std::mem::swap(&mut self.term, &mut next);
+        self.term.group = target;
+        next.group = old_group;
+        if self.group_has_terminal_tab(old_group) {
+            self.term_panes.insert(old_group, next);
+        } else {
+            next.shutdown();
+        }
+        // A pane that has never had a shell (new split) starts one once the terminal shows.
+        if self.term.session.is_none()
+            && self.term.tabs.is_empty()
+            && self.term.restored.is_none()
+            && self.center_tab() != CenterTab::Terminal
+            && self
+                .dock()
+                .group(target)
+                .is_some_and(|model| model.active == TabKind::Terminal)
+        {
+            // A pane restored from the previous run shows its saved screen until restarted.
+            let tab_id = format!("pane-{target}");
+            let snapshot = lumen_terminal::terminal_store::restore_all(&self.data_dir)
+                .into_iter()
+                .find(|snapshot| snapshot.tab_id == tab_id);
+            if snapshot.is_some() {
+                self.term.restored = snapshot;
+            } else {
+                let (rows, cols) = self.terminal_grid_size();
+                match self.spawn_configured_shell(rows, cols) {
+                    Ok(session) => {
+                        self.term.session = Some(session);
+                        self.term.grid = (rows, cols);
+                        self.term.dirty = true;
+                    }
+                    Err(err) => self.terminal_error = Some(err),
+                }
+            }
+        }
+    }
+
+    /// After a split moves the terminal into a new group, keep the running session there when
+    /// the old group no longer has a terminal tab (it was only a placeholder owner).
+    pub(super) fn adopt_split_terminal_pane(&mut self) {
+        let target = self.active_terminal_group();
+        if target == self.term.group || self.term_panes.contains_key(&target) {
+            return;
+        }
+        if !self.group_has_terminal_tab(self.term.group) {
+            self.term.group = target;
+        }
+    }
+
     /// A terminal tab closes by stopping its PTY, asking first only while a
     /// foreground command runs. Returns true when this close must wait for a second
     /// request (status explains); a repeat within five seconds proceeds.
@@ -51,6 +149,16 @@ impl State {
                 tab.session
                     .as_ref()
                     .is_some_and(TerminalSession::foreground_busy)
+            })
+            || self.term_panes.values().any(|pane| {
+                pane.session
+                    .as_ref()
+                    .is_some_and(TerminalSession::foreground_busy)
+                    || pane.tabs.iter().any(|tab| {
+                        tab.session
+                            .as_ref()
+                            .is_some_and(TerminalSession::foreground_busy)
+                    })
             });
         self.confirm_terminal_close(busy)
     }
@@ -99,7 +207,11 @@ impl State {
     /// stop the shell and its whole process tree (no detached daemon session).
     pub(super) fn release_terminal_if_closed(&mut self) {
         self.term.close_armed = None;
-        if self.terminal_tab_open() || (self.term.session.is_none() && self.term.tabs.is_empty()) {
+        if self.terminal_tab_open()
+            || (self.term.session.is_none()
+                && self.term.tabs.is_empty()
+                && self.term_panes.is_empty())
+        {
             return;
         }
         let (rows, cols) = self.term.grid;
@@ -118,9 +230,27 @@ impl State {
         self.term.cwd = Default::default();
         self.term.forget_restored();
         self.term.dirty = false;
+        for pane in self.term_panes.values_mut() {
+            pane.shutdown();
+        }
+        self.term_panes.clear();
+    }
+
+    /// Terminal cell width and row height from the font-size preference. The view measures the
+    /// real monospace advance; these estimates keep the PTY sized before the first frame and
+    /// when the terminal is hidden.
+    pub(super) fn terminal_metrics(&self) -> (f32, f32) {
+        let font = self.settings_ui.prefs().terminal_font_size();
+        ((font * 0.6).max(1.0), font + 6.5)
+    }
+
+    /// The named palette chosen in preferences.
+    pub fn terminal_palette(&self) -> TerminalPalette {
+        self.settings_ui.prefs().terminal_palette()
     }
 
     pub(super) fn terminal_grid_size(&self) -> (u16, u16) {
+        let (cell_w, row_h) = self.terminal_metrics();
         // The view knows exactly how many cells it drew; estimates are for before the first
         // frame and for tests without a view.
         if let Some(grid) = self.reported_terminal_grid() {
@@ -145,21 +275,20 @@ impl State {
             })
             .and_then(|group| self.dock_geometry_abs().group(group))
         {
-            let cols = (((rect.w - 44.0) / 7.5).floor() as u16).clamp(30, 240);
-            let rows = (((rect.h - 145.0) / 19.0).floor() as u16).clamp(6, 80);
+            let cols = (((rect.w - 44.0) / cell_w).floor() as u16).clamp(30, 240);
+            let rows = (((rect.h - 145.0) / row_h).floor() as u16).clamp(6, 80);
             return (rows, cols);
         }
         let widths = self.layout_widths();
         let main = widths.main.max(260.0);
         let card_w = (main - if widths.inspector > 0.0 { 0.0 } else { 6.0 }).max(320.0);
-        let card_h =
-            (self.viewport.1.max(640.0) - lumen_core::layout::APP_HEADER_H - 6.0).max(220.0);
+        let card_h = (self.content_height() - lumen_core::layout::APP_HEADER_H - 6.0).max(0.0);
         let body_h = (card_h - lumen_core::layout::STATUS_H).max(180.0);
         let lane_w = (card_w - 64.0)
             .clamp(360.0, lumen_core::layout::CHAT_MAX_WIDTH)
             .min((card_w - 32.0).max(0.0));
-        let cols = (((lane_w - 28.0) / 7.5).floor() as u16).clamp(30, 240);
-        let rows = (((body_h - 97.0) / 19.0).floor() as u16).clamp(6, 80);
+        let cols = (((lane_w - 28.0) / cell_w).floor() as u16).clamp(30, 240);
+        let rows = (((body_h - 97.0) / row_h).floor() as u16).clamp(6, 80);
         (rows, cols)
     }
 
@@ -177,6 +306,11 @@ impl State {
         let cursor = terminal.cursor();
         let cwd = self.cwd.to_string_lossy().into_owned();
         let data_dir = self.data_dir.clone();
+        let tab_id = if self.term.group == PRIMARY_GROUP {
+            "main".to_owned()
+        } else {
+            format!("pane-{}", self.term.group)
+        };
         let saved = {
             let store = self
                 .term
@@ -185,7 +319,7 @@ impl State {
             lumen_terminal::terminal_store::upsert_live(
                 store,
                 lumen_terminal::terminal_store::LiveTerminal {
-                    tab_id: "main",
+                    tab_id: &tab_id,
                     cwd: &cwd,
                     rows,
                     cols,
@@ -224,6 +358,7 @@ impl State {
     /// Start the shell when none runs, without touching any tab. False (with the reason in the
     /// status line) when it cannot start.
     pub(super) fn spawn_terminal_session(&mut self) -> bool {
+        self.sync_terminal_pane();
         if self.term.session.is_some() {
             return true;
         }
@@ -308,6 +443,7 @@ impl State {
 
     /// Open another terminal tab with its own shell, leaving the current tab running.
     pub fn terminal_new_tab(&mut self) -> bool {
+        self.sync_terminal_pane();
         if self.term.session.is_none() && self.term.tabs.iter().all(|tab| tab.session.is_none()) {
             let started = self.spawn_terminal_session();
             if started {
@@ -347,6 +483,7 @@ impl State {
 
     /// Activate terminal tab `index` (0-based, as shown in the strip).
     pub fn terminal_select_tab(&mut self, index: usize) {
+        self.sync_terminal_pane();
         let total = self.term.tab_count();
         let current = self.term.active_tab_index();
         if index >= total || index == current {
@@ -386,6 +523,7 @@ impl State {
 
     /// Close the active terminal tab; with one tab left this closes the terminal.
     pub fn terminal_close_active_tab(&mut self) {
+        self.sync_terminal_pane();
         let total = self.term.tab_count();
         if total <= 1 {
             self.terminal_close_command();
@@ -423,10 +561,15 @@ impl State {
                 session.kill();
             }
         }
+        for pane in self.term_panes.values_mut() {
+            pane.shutdown();
+        }
+        self.term_panes.clear();
         self.term.tab_index = 0;
     }
 
     pub fn terminal_restart(&mut self) {
+        self.sync_terminal_pane();
         if let Some(mut session) = self.term.session.take() {
             session.kill();
         }
@@ -448,6 +591,45 @@ impl State {
         self.mark_dirty();
     }
 
+    /// Jump to the previous (`older`) or next prompt marker from OSC 133 shell integration.
+    pub fn terminal_jump_prompt(&mut self, older: bool) -> bool {
+        self.sync_terminal_pane();
+        let moved = self
+            .term
+            .session
+            .as_mut()
+            .is_some_and(|session| session.jump_prompt(older));
+        if moved {
+            self.term.hover = None;
+            self.term.dirty = true;
+        }
+        moved
+    }
+
+    /// Copy the output of the last finished command (`C`..`D` OSC 133 marks) to the clipboard.
+    pub fn terminal_copy_last_output(&mut self) {
+        self.sync_terminal_pane();
+        let output = self
+            .term
+            .session
+            .as_ref()
+            .and_then(TerminalSession::last_command_output);
+        let Some(output) = output else {
+            self.status = StatusMessage::info("No finished command output yet");
+            return;
+        };
+        if output.is_empty() {
+            self.status = StatusMessage::info("Last command produced no output");
+            return;
+        }
+        let count = output.chars().count();
+        self.status = StatusMessage::from(if self.clipboard_set(&output) {
+            format!("Copied last command output ({count} characters)")
+        } else {
+            crate::status::copy_failed().to_owned()
+        });
+    }
+
     /// Scroll the terminal view through its history: positive rows go towards older output.
     /// True when the view moved (a redraw is due).
     pub fn terminal_scroll(&mut self, rows: i32) -> bool {
@@ -460,6 +642,7 @@ impl State {
     }
 
     pub(super) fn terminal_send(&mut self, bytes: &[u8]) {
+        self.sync_terminal_pane();
         if let Some(terminal) = self.term.session.as_mut() {
             terminal.write(bytes);
         }
@@ -489,6 +672,7 @@ impl State {
     /// The toolbar's copy button and the context menu: the whole terminal output (history and
     /// screen), or what is on the restored screen.
     pub fn terminal_copy(&mut self) {
+        self.sync_terminal_pane();
         let text = match self.term.session.as_ref() {
             Some(session) => session.transcript(TRANSCRIPT_LINES).join("\n"),
             None => self
@@ -500,7 +684,7 @@ impl State {
         self.status = StatusMessage::from(if ok {
             "Copied terminal output".to_owned()
         } else {
-            crate::status::COPY_FAILED.to_owned()
+            crate::status::copy_failed().to_owned()
         });
     }
 
@@ -518,7 +702,7 @@ impl State {
                 self.status = StatusMessage::from(if self.clipboard_set(&text) {
                     format!("Copied {count} characters")
                 } else {
-                    crate::status::COPY_FAILED.to_owned()
+                    crate::status::copy_failed().to_owned()
                 });
             }
             None => self.terminal_send(b"\x03"),
@@ -532,6 +716,7 @@ impl State {
 
     /// The "jump to bottom" chip: back to the live screen.
     pub fn terminal_jump_to_bottom(&mut self) {
+        self.sync_terminal_pane();
         if let Some(session) = self.term.session.as_mut() {
             session.scroll_to_bottom();
         }
@@ -575,6 +760,14 @@ impl State {
     /// clipboard, theme colours, focus) and snapshot it about once a second. True when the
     /// frame changes.
     pub(super) fn poll_terminal_session(&mut self) -> bool {
+        self.sync_terminal_pane();
+        if self.term.session.is_none()
+            && self.term.tabs.is_empty()
+            && self.term.restored.is_none()
+            && self.term.group != PRIMARY_GROUP
+        {
+            return false;
+        }
         // Inactive terminal tabs still need polling so an exited shell is reaped and its screen
         // refresh/exit state is kept current without a visible frame.
         for tab in &mut self.term.tabs {
@@ -595,17 +788,18 @@ impl State {
             self.term.dirty = true;
             changed = true;
         }
-        let colors = if self.theme_dark {
-            DefaultColors::DARK
-        } else {
-            DefaultColors::LIGHT
+        let colors = self.terminal_colors();
+        let defaults = lumen_terminal::terminal::DefaultColors {
+            foreground: colors.foreground,
+            background: colors.background,
         };
         let mut output = false;
         let focused = self.terminal_input_active();
         let sync_focus = self.term.focus_reported != Some(focused);
         self.term.focus_reported = Some(focused);
         if let Some(terminal) = self.term.session.as_mut() {
-            terminal.set_default_colors(colors);
+            terminal.set_default_colors(defaults);
+            terminal.set_colors(colors);
             if sync_focus {
                 terminal.report_focus(focused);
             }
@@ -677,11 +871,17 @@ impl State {
     }
 
     pub fn wants_raw_tab(&self) -> bool {
+        if self.browser_page_focused() {
+            return true;
+        }
         // Menus and pickers read Tab themselves (a menu closes, a list steps).
         self.edit_mode
             || self.terminal_input_active()
             || self.context_menu.is_some()
-            || matches!(self.nav_overlay(), crate::NavOverlay::QuickMenu)
+            || matches!(
+                self.nav_overlay(),
+                crate::NavOverlay::QuickMenu | crate::NavOverlay::Board
+            )
             || self.picker != PickerKind::None
     }
 
@@ -690,6 +890,9 @@ impl State {
     }
 
     pub fn wants_raw_escape(&self) -> bool {
+        if self.browser_wants_raw_escape() {
+            return true;
+        }
         self.edit_mode
             || self.terminal_input_active()
             || self.searching
@@ -716,9 +919,12 @@ impl State {
 pub(crate) fn restore_first_snapshot(
     data_dir: &Path,
 ) -> Option<lumen_terminal::terminal_store::TerminalSnapshot> {
-    lumen_terminal::terminal_store::restore_all(data_dir)
-        .into_iter()
-        .next()
+    let snapshots = lumen_terminal::terminal_store::restore_all(data_dir);
+    snapshots
+        .iter()
+        .find(|snapshot| snapshot.tab_id == "main")
+        .cloned()
+        .or_else(|| snapshots.into_iter().next())
 }
 
 /// One terminal tab that is not currently active: its shell and per-session state.
@@ -743,6 +949,8 @@ pub struct TerminalTabInfo {
 
 /// The embedded terminal session and its snapshot bookkeeping.
 pub(crate) struct TerminalState {
+    /// Dock group this terminal state belongs to (`PRIMARY_GROUP` for the centre pane).
+    pub(crate) group: u32,
     pub(crate) session: Option<TerminalSession>,
     /// Inactive terminal tabs (the active one lives in the fields below so the rest of the
     /// state keeps addressing `self.term.session`), in strip order without the active slot.
@@ -784,6 +992,7 @@ pub(crate) struct TerminalState {
 impl Default for TerminalState {
     fn default() -> Self {
         Self {
+            group: PRIMARY_GROUP,
             session: None,
             tabs: Vec::new(),
             tab_index: 0,
@@ -810,6 +1019,24 @@ impl Default for TerminalState {
 }
 
 impl TerminalState {
+    /// Stop every shell owned by this pane and drop its tabs.
+    pub(crate) fn shutdown(&mut self) {
+        if let Some(mut session) = self.session.take() {
+            session.kill();
+        }
+        for tab in self.tabs.drain(..) {
+            if let Some(mut session) = tab.session {
+                session.kill();
+            }
+        }
+        self.tab_index = 0;
+        self.title = None;
+        self.cwd = Default::default();
+        self.restored = None;
+        self.restore_job = None;
+        self.dirty = false;
+    }
+
     /// A shell owns the screen (or the terminal closed): drop the restored scrollback and any
     /// restore still running.
     pub(crate) fn forget_restored(&mut self) {
