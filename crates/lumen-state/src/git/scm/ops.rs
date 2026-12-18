@@ -688,7 +688,7 @@ impl State {
 
     pub fn scm_pull(&mut self) {
         self.scm.menu = None;
-        let steps = vec![git_step("Pull", &["pull", "--no-edit"])];
+        let steps = vec![git_step("Pull", &["pull", "--no-edit", "--no-rebase"])];
         let op = self.scm_op(ScmBusy::Pull, "git pull", steps, "Pulled", Effect::None);
         self.scm_queue(op);
     }
@@ -702,7 +702,7 @@ impl State {
 
     pub fn scm_sync(&mut self) {
         self.scm.menu = None;
-        let mut steps = vec![git_step("Pull", &["pull", "--no-edit"])];
+        let mut steps = vec![git_step("Pull", &["pull", "--no-edit", "--no-rebase"])];
         match self.push_steps(false) {
             Ok(push) => steps.extend(push),
             Err(reason) => {
@@ -907,7 +907,7 @@ impl State {
                 Err(reason) => self.scm_refuse(reason),
             },
             ScmAction::CommitSync => {
-                let mut then = vec![git_step("Pull", &["pull", "--no-edit"])];
+                let mut then = vec![git_step("Pull", &["pull", "--no-edit", "--no-rebase"])];
                 match self.push_steps(false) {
                     Ok(push) => then.extend(push),
                     Err(reason) => {
