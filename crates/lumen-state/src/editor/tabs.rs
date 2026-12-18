@@ -1,0 +1,1059 @@
+//! Open editor buffers: the tab strip's state, switching, closing, reopening, reordering, the
+//! recent-buffer list and the side-by-side split pane. The active buffer keeps living in the
+//! state's regular viewer/editor fields; inactive buffers rest here with their text, undo
+//! history, scroll and folds.
+
+use std::collections::HashMap;
+
+use lumen_core::textfield::TextField;
+use lumen_editor::editor::EditorState;
+use serde::{Deserialize, Serialize};
+
+use crate::State;
+use crate::editor::metrics::EditorMetrics;
+use crate::status::StatusMessage;
+use crate::types::{FocusArea, ViewerState};
+
+/// Closed buffers remembered for reopen.
+const CLOSED_BUFFERS_MAX: usize = 10;
+/// Recent buffer paths remembered for the recent list, separate from the file picker's list.
+const RECENT_BUFFERS_MAX: usize = 24;
+
+/// One tab as the view paints it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EditorTabInfo {
+    pub index: usize,
+    pub path: String,
+    pub title: String,
+    pub dirty: bool,
+    pub editing: bool,
+    pub active: bool,
+}
+
+/// A saved open buffer for session restore: path, scroll offset and caret byte offset.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub(crate) struct OpenBufferRecord {
+    #[serde(default)]
+    pub path: String,
+    #[serde(default)]
+    pub scroll: f32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursor: Option<usize>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub editing: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub active: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// `editor.tab.N` (not the close or dirty sub-keys) parsed as the tab index.
+fn parse_tab_key(key: &str) -> Option<usize> {
+    let rest = key.strip_prefix("editor.tab.")?;
+    if rest.contains('.') {
+        return None;
+    }
+    rest.parse().ok()
+}
+
+/// A buffer moved out of the foreground fields.
+pub(crate) struct StashedBuffer {
+    pub(crate) viewer: ViewerState,
+    pub(crate) editor: Option<EditorState>,
+    pub(crate) edit_mode: bool,
+    pub(crate) scroll: f32,
+    pub(crate) field: TextField,
+    pub(crate) folded_lines: Vec<usize>,
+    pub(crate) fold_path: String,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct PendingRestore {
+    scroll: f32,
+    cursor: Option<usize>,
+    editing: bool,
+}
+
+struct TabSlot {
+    id: u64,
+    path: String,
+    payload: Option<StashedBuffer>,
+}
+
+struct ClosedTab {
+    payload: StashedBuffer,
+    index: usize,
+}
+
+/// The second editor pane: a read-only view of a buffer beside the primary pane, with its own
+/// scroll offset.
+pub(crate) struct SplitPane {
+    pub(crate) viewer: ViewerState,
+    pub(crate) scroll: f32,
+    pub(crate) focused: bool,
+    /// Height the view last reported for the split body, for scroll limits.
+    pub(crate) view_h: std::cell::Cell<f32>,
+}
+
+/// Read-only view of the split pane for the view.
+#[derive(Clone, Copy, Debug)]
+pub struct SplitView<'a> {
+    pub path: &'a str,
+    pub lines: &'a [String],
+    pub scroll: f32,
+    pub focused: bool,
+}
+
+/// Every open buffer and the split pane.
+#[derive(Default)]
+pub(crate) struct EditorTabs {
+    slots: Vec<TabSlot>,
+    active: usize,
+    next_id: u64,
+    closed: Vec<ClosedTab>,
+    pub(crate) split: Option<SplitPane>,
+    /// Recently focused buffer paths, newest first.
+    recent_buffers: Vec<String>,
+    /// Saved scroll/caret to apply when a buffer finishes loading from a restored session.
+    pending_restore: HashMap<String, PendingRestore>,
+    /// Buffers still to reopen in order after a session restore.
+    restore_queue: Vec<OpenBufferRecord>,
+    /// The buffer the restored session wants in front once the queue drains.
+    restore_active: Option<String>,
+    /// True once `restore_queue` has been seeded.
+    restoring: bool,
+    /// Tab drag in progress: source index and the x where the press started.
+    tab_drag: Option<(usize, f32)>,
+}
+
+fn file_title(path: &str) -> String {
+    path.rsplit('/').next().unwrap_or(path).to_owned()
+}
+
+impl State {
+    /// Every open buffer, in tab order.
+    pub fn editor_tabs(&self) -> Vec<EditorTabInfo> {
+        let mut out = Vec::new();
+        for (index, slot) in self.tools.tabs.slots.iter().enumerate() {
+            if slot.id == 0 {
+                continue;
+            }
+            if slot.payload.is_none() {
+                let Some(viewer) = self.viewer.as_ref() else {
+                    continue;
+                };
+                out.push(EditorTabInfo {
+                    index,
+                    path: viewer.path.clone(),
+                    title: file_title(&viewer.path),
+                    dirty: self.editor.as_ref().is_some_and(|editor| editor.dirty),
+                    editing: self.edit_mode,
+                    active: index == self.tools.tabs.active,
+                });
+            } else if let Some(payload) = slot.payload.as_ref() {
+                out.push(EditorTabInfo {
+                    index,
+                    path: payload.viewer.path.clone(),
+                    title: file_title(&payload.viewer.path),
+                    dirty: payload.editor.as_ref().is_some_and(|editor| editor.dirty),
+                    editing: payload.edit_mode,
+                    active: false,
+                });
+            }
+        }
+        out
+    }
+
+    /// Index of the open buffer showing `path`.
+    pub fn editor_tab_for_path(&self, path: &str) -> Option<usize> {
+        for (index, slot) in self.tools.tabs.slots.iter().enumerate() {
+            if slot.id == 0 {
+                continue;
+            }
+            let slot_path = if slot.payload.is_none() {
+                self.viewer.as_ref().map(|viewer| viewer.path.as_str())
+            } else {
+                slot.payload.as_ref().map(|p| p.viewer.path.as_str())
+            };
+            if slot_path == Some(path) {
+                return Some(index);
+            }
+        }
+        None
+    }
+
+    /// Open tab showing a path as the user requested it (relative, "./x", or absolute under the
+    /// workspace).
+    pub(crate) fn editor_tab_for_request(&self, requested: &str) -> Option<usize> {
+        let trimmed = requested.trim();
+        if trimmed.is_empty() {
+            return None;
+        }
+        if let Some(index) = self.editor_tab_for_path(trimmed) {
+            return Some(index);
+        }
+        let target = if std::path::Path::new(trimmed).is_absolute() {
+            std::path::PathBuf::from(trimmed)
+        } else {
+            self.cwd.join(trimmed)
+        };
+        let target = std::fs::canonicalize(&target).ok()?;
+        for (index, slot) in self.tools.tabs.slots.iter().enumerate() {
+            if slot.id == 0 {
+                continue;
+            }
+            let path = if slot.payload.is_none() {
+                self.viewer.as_ref().map(|viewer| viewer.path.as_str())
+            } else {
+                slot.payload.as_ref().map(|p| p.viewer.path.as_str())
+            };
+            let Some(path) = path else {
+                continue;
+            };
+            let candidate = if std::path::Path::new(path).is_absolute() {
+                std::path::PathBuf::from(path)
+            } else {
+                self.cwd.join(path)
+            };
+            if std::fs::canonicalize(&candidate).ok().as_ref() == Some(&target) {
+                return Some(index);
+            }
+        }
+        None
+    }
+
+    /// Paths of recently focused buffers, newest first.
+    pub fn recent_buffers(&self) -> &[String] {
+        &self.tools.tabs.recent_buffers
+    }
+
+    pub(crate) fn remember_buffer(&mut self, path: &str) {
+        if path.is_empty() {
+            return;
+        }
+        self.tools.tabs.recent_buffers.retain(|entry| entry != path);
+        self.tools.tabs.recent_buffers.insert(0, path.to_owned());
+        self.tools.tabs.recent_buffers.truncate(RECENT_BUFFERS_MAX);
+    }
+
+    /// Before a freshly opened file becomes the active buffer: stash the current one in its tab
+    /// and add a new active slot. Called from the file-open landing path.
+    pub(crate) fn begin_opened_tab(&mut self) {
+        let active = self.tools.tabs.active;
+        let active_valid = self
+            .tools
+            .tabs
+            .slots
+            .get(active)
+            .is_some_and(|slot| slot.id != 0);
+        if active_valid && self.viewer.is_some() {
+            self.stash_active_buffer();
+        } else {
+            // No real tab yet (first file, or a viewer set directly): drop placeholders.
+            self.tools.tabs.slots.retain(|slot| slot.id != 0);
+            self.tools.tabs.active = 0;
+        }
+        self.lsp_close_editor();
+        self.editor = None;
+        self.edit_mode = false;
+        self.tools.field = TextField::default();
+        self.tools.bar = None;
+        self.tools.prompt = None;
+        self.tools.metrics = std::cell::RefCell::new(EditorMetrics::default());
+        self.tools.text_rev = self.tools.text_rev.wrapping_add(1);
+        self.tools.folded_lines.clear();
+        self.tools.fold_path.clear();
+        self.viewer_scroll = 0.0;
+    }
+
+    /// After the viewer fields were filled with a freshly read file: name the active slot and
+    /// apply restored scroll/caret, then note it in the recent list.
+    pub(crate) fn finish_opened_tab(&mut self) {
+        let Some(path) = self.viewer.as_ref().map(|viewer| viewer.path.clone()) else {
+            return;
+        };
+        self.tools.tabs.next_id = self.tools.tabs.next_id.saturating_add(1);
+        let id = self.tools.tabs.next_id;
+        // The new buffer takes the slot right after the previously active one, and becomes active.
+        let insert_at = if self.tools.tabs.slots.is_empty() {
+            0
+        } else {
+            (self.tools.tabs.active + 1).min(self.tools.tabs.slots.len())
+        };
+        self.tools.tabs.slots.insert(
+            insert_at,
+            TabSlot {
+                id,
+                path: path.clone(),
+                payload: None,
+            },
+        );
+        self.tools.tabs.active = insert_at;
+        if let Some(restore) = self.tools.tabs.pending_restore.remove(&path) {
+            if restore.editing {
+                self.enter_edit_mode();
+            }
+            if let Some(cursor) = restore.cursor
+                && let Some(editor) = self.editor.as_mut()
+            {
+                let cursor = lumen_core::textfield::boundary::floor(&editor.text, cursor);
+                editor.cursor = cursor;
+                editor.anchor = None;
+                self.tools.field = TextField::default();
+            }
+            let max = self.viewer_content_bound();
+            self.viewer_scroll = restore.scroll.max(0.0).clamp(0.0, max);
+            if restore.editing {
+                self.ensure_editor_caret_visible();
+            }
+        }
+        if self.tools.tabs.split.is_some() {
+            self.refresh_split_for_active();
+        }
+        self.sync_table_view_path();
+        self.remember_buffer(&path);
+    }
+
+    /// Copy the active viewer into the split pane when both show the same buffer.
+    fn refresh_split_for_active(&mut self) {
+        let Some(viewer) = self.viewer.as_ref() else {
+            return;
+        };
+        let Some(split) = self.tools.tabs.split.as_mut() else {
+            return;
+        };
+        if split.viewer.path == viewer.path {
+            let mut copy = viewer.clone();
+            copy.rev = copy.rev.wrapping_add(1);
+            copy.search.clear();
+            copy.search_matches.clear();
+            copy.search_index = 0;
+            split.viewer = copy;
+        }
+    }
+
+    fn stash_active_buffer(&mut self) {
+        let Some(viewer) = self.viewer.take() else {
+            return;
+        };
+        let active = self.tools.tabs.active;
+        if self.tools.tabs.slots.is_empty() {
+            self.tools.tabs.slots.push(TabSlot {
+                id: 0,
+                path: String::new(),
+                payload: None,
+            });
+            self.tools.tabs.active = 0;
+        }
+        let index = active.min(self.tools.tabs.slots.len() - 1);
+        if self.edit_mode && self.editor.is_some() {
+            self.lsp_close_editor();
+        }
+        let payload = StashedBuffer {
+            viewer,
+            editor: self.editor.take(),
+            edit_mode: self.edit_mode,
+            scroll: self.viewer_scroll,
+            field: std::mem::take(&mut self.tools.field),
+            folded_lines: std::mem::take(&mut self.tools.folded_lines),
+            fold_path: std::mem::take(&mut self.tools.fold_path),
+        };
+        self.tools.tabs.slots[index].path = payload.viewer.path.clone();
+        self.tools.tabs.slots[index].payload = Some(payload);
+        self.edit_mode = false;
+        self.viewer_scroll = 0.0;
+        self.tools.bar = None;
+        self.tools.metrics = std::cell::RefCell::new(EditorMetrics::default());
+        self.tools.text_rev = self.tools.text_rev.wrapping_add(1);
+    }
+
+    fn restore_buffer_into_active(&mut self, index: usize) -> bool {
+        let Some(payload) = self
+            .tools
+            .tabs
+            .slots
+            .get_mut(index)
+            .and_then(|slot| slot.payload.take())
+        else {
+            return false;
+        };
+        let path = payload.viewer.path.clone();
+        self.tools.tabs.active = index;
+        self.tools.tabs.slots[index].path = path;
+        self.viewer = Some(payload.viewer);
+        self.editor = payload.editor;
+        self.edit_mode = payload.edit_mode && self.editor.is_some();
+        self.viewer_scroll = payload.scroll;
+        self.tools.field = payload.field;
+        self.tools.folded_lines = payload.folded_lines;
+        self.tools.fold_path = payload.fold_path;
+        self.tools.metrics = std::cell::RefCell::new(EditorMetrics::default());
+        self.tools.text_rev = self.tools.text_rev.wrapping_add(1);
+        self.tools.bar = None;
+        self.tools.prompt = None;
+        self.tools.bracket_cache.set(None);
+        if self.edit_mode {
+            self.lsp_open_editor();
+        }
+        self.sync_table_view_path();
+        self.remember_buffer(&self.tools.tabs.slots[index].path.clone());
+        self.save();
+        true
+    }
+
+    /// Switch the foreground to the buffer at `index` in the tab strip.
+    pub fn switch_editor_tab(&mut self, index: usize) {
+        if index >= self.tools.tabs.slots.len() || index == self.tools.tabs.active {
+            return;
+        }
+        if self.tools.tabs.slots[index].id == 0 {
+            return;
+        }
+        if self.viewer.is_some() {
+            self.stash_active_buffer();
+            if !self.restore_buffer_into_active(index) {
+                return;
+            }
+        } else {
+            if !self.restore_buffer_into_active(index) {
+                return;
+            }
+        }
+        self.inspector_open = true;
+        self.viewer_preview = false;
+        self.set_focus(FocusArea::Viewer);
+        self.set_focused_group(lumen_core::dock::PRIMARY_GROUP);
+        if let Some(viewer) = self.viewer.as_ref() {
+            self.status = StatusMessage::info(format!("Viewing {}", viewer.path));
+        }
+    }
+
+    /// Close the tab at `index`. A dirty buffer asks first; the closed buffer can be reopened.
+    pub fn close_editor_tab(&mut self, index: usize) {
+        if index >= self.tools.tabs.slots.len() || self.tools.tabs.slots[index].id == 0 {
+            return;
+        }
+        let active = self.tools.tabs.active;
+        if index != active {
+            let dirty = self.tools.tabs.slots[index]
+                .payload
+                .as_ref()
+                .and_then(|payload| payload.editor.as_ref())
+                .is_some_and(|editor| editor.dirty);
+            if dirty {
+                // Bring it forward so the usual Save/Discard/Cancel prompt has one buffer to act on.
+                self.switch_editor_tab(index);
+                if self.editor.as_ref().is_some_and(|editor| editor.dirty) {
+                    self.guard_unsaved(crate::editor::PendingAction::CloseTab(index));
+                    return;
+                }
+            }
+            let removed = self.tools.tabs.slots.remove(index);
+            if let Some(payload) = removed.payload {
+                self.remember_closed(payload, index);
+            }
+            let active = if index < active {
+                active.saturating_sub(1)
+            } else {
+                active
+            };
+            self.tools.tabs.active = active.min(self.tools.tabs.slots.len().saturating_sub(1));
+            self.save();
+            return;
+        }
+        if self.guard_unsaved(crate::editor::PendingAction::CloseTab(index)) {
+            return;
+        }
+        self.close_active_tab_now();
+    }
+
+    fn close_active_tab_now(&mut self) {
+        let active = self
+            .tools
+            .tabs
+            .active
+            .min(self.tools.tabs.slots.len().saturating_sub(1));
+        if self.tools.tabs.slots.get(active).is_none() {
+            self.reset_editor_tabs();
+            return;
+        }
+        if self.edit_mode {
+            self.lsp_close_editor();
+        }
+        let removed = self.tools.tabs.slots.remove(active);
+        // The active slot holds the live buffer; move it into the closed stack.
+        let mut closed_now: Option<StashedBuffer> = removed.payload;
+        if let Some(viewer) = self.viewer.take() {
+            closed_now = Some(StashedBuffer {
+                viewer,
+                editor: self.editor.take(),
+                edit_mode: self.edit_mode,
+                scroll: self.viewer_scroll,
+                field: std::mem::take(&mut self.tools.field),
+                folded_lines: std::mem::take(&mut self.tools.folded_lines),
+                fold_path: std::mem::take(&mut self.tools.fold_path),
+            });
+        }
+        self.edit_mode = false;
+        self.viewer_scroll = 0.0;
+        self.tools.bar = None;
+        self.tools.prompt = None;
+        self.tools.metrics = std::cell::RefCell::new(EditorMetrics::default());
+        self.tools.text_rev = self.tools.text_rev.wrapping_add(1);
+        if let Some(payload) = closed_now {
+            self.remember_closed(payload, active);
+        }
+        self.tools.tabs.slots.retain(|slot| slot.id != 0);
+        if self.tools.tabs.slots.is_empty() {
+            self.reset_editor_tabs();
+            self.status = StatusMessage::info("Closed buffer");
+            self.save();
+            return;
+        }
+        let next = active.min(self.tools.tabs.slots.len() - 1);
+        self.tools.tabs.active = next;
+        self.restore_buffer_into_active(next);
+        if self.viewer.is_none() {
+            self.reset_editor_tabs();
+        }
+        self.status = StatusMessage::info("Closed buffer");
+        self.save();
+    }
+
+    fn remember_closed(&mut self, payload: StashedBuffer, index: usize) {
+        self.tools.tabs.closed.push(ClosedTab { payload, index });
+        if self.tools.tabs.closed.len() > CLOSED_BUFFERS_MAX {
+            self.tools.tabs.closed.remove(0);
+        }
+    }
+
+    /// Close the foreground buffer.
+    pub fn close_active_editor_tab(&mut self) {
+        let active = self.tools.tabs.active;
+        if self
+            .tools
+            .tabs
+            .slots
+            .get(active)
+            .is_some_and(|slot| slot.id != 0)
+        {
+            self.close_editor_tab(active);
+        } else {
+            self.close_viewer();
+        }
+    }
+
+    /// Bring back the most recently closed buffer in its tab position.
+    pub fn reopen_closed_buffer(&mut self) -> bool {
+        let Some(closed) = self.tools.tabs.closed.pop() else {
+            return false;
+        };
+        let path = closed.payload.viewer.path.clone();
+        // A buffer that is already open is just brought forward.
+        if let Some(index) = self.editor_tab_for_path(&path) {
+            self.switch_editor_tab(index);
+            return true;
+        }
+        if self.viewer.is_some() {
+            self.stash_active_buffer();
+        } else {
+            self.tools.tabs.slots.retain(|slot| slot.id != 0);
+        }
+        self.tools.tabs.next_id = self.tools.tabs.next_id.saturating_add(1);
+        let id = self.tools.tabs.next_id;
+        let index = closed.index.min(self.tools.tabs.slots.len());
+        self.tools.tabs.slots.insert(
+            index,
+            TabSlot {
+                id,
+                path: path.clone(),
+                payload: Some(closed.payload),
+            },
+        );
+        self.tools.tabs.active = index;
+        self.restore_buffer_into_active(index);
+        self.inspector_open = true;
+        self.set_focus(FocusArea::Viewer);
+        self.status = StatusMessage::info(format!("Reopened {path}"));
+        self.save();
+        true
+    }
+
+    /// Middle-click on a tab key (`editor.tab.N`) closes that buffer without switching to it.
+    pub fn handle_middle_click(&mut self, key: Option<&str>) -> bool {
+        let Some(rest) = key.and_then(|key| key.strip_prefix("editor.tab.")) else {
+            return false;
+        };
+        let Ok(index) = rest.parse::<usize>() else {
+            return false;
+        };
+        if self.editor_tabs().iter().any(|tab| tab.index == index) {
+            self.close_editor_tab(index);
+            return true;
+        }
+        false
+    }
+
+    /// Move the tab at `from` so it sits at index `to` (both clamped into the strip).
+    pub fn move_editor_tab(&mut self, from: usize, to: usize) -> bool {
+        let len = self.tools.tabs.slots.len();
+        if from >= len || len < 2 {
+            return false;
+        }
+        let to = to.min(len - 1);
+        if from == to || self.tools.tabs.slots[from].id == 0 {
+            return false;
+        }
+        let active_id = self
+            .tools
+            .tabs
+            .slots
+            .get(self.tools.tabs.active)
+            .map(|slot| slot.id);
+        let slot = self.tools.tabs.slots.remove(from);
+        self.tools.tabs.slots.insert(to, slot);
+        if let Some(active_id) = active_id
+            && let Some(index) = self
+                .tools
+                .tabs
+                .slots
+                .iter()
+                .position(|slot| slot.id == active_id)
+        {
+            self.tools.tabs.active = index;
+        }
+        self.save();
+        true
+    }
+
+    /// A press on a tab (`editor.tab.N`) may become a drag reorder.
+    pub(crate) fn editor_tab_drag_start(&mut self, key: Option<&str>, x: f32) {
+        let Some(index) = key.and_then(parse_tab_key) else {
+            self.tools.tabs.tab_drag = None;
+            return;
+        };
+        self.tools.tabs.tab_drag = Some((index, x));
+    }
+
+    /// While dragging, hovering over another tab moves the held tab to that position.
+    pub(crate) fn editor_tab_drag_over(&mut self, key: Option<&str>) {
+        let Some((from, start_x)) = self.tools.tabs.tab_drag else {
+            return;
+        };
+        let _ = start_x;
+        let Some(to) = key.and_then(parse_tab_key) else {
+            return;
+        };
+        if to == from || to >= self.tools.tabs.slots.len() {
+            return;
+        }
+        if self.move_editor_tab(from, to) {
+            self.tools.tabs.tab_drag = Some((to, start_x));
+        }
+    }
+
+    /// Release ends a tab drag.
+    pub(crate) fn editor_tab_drag_end(&mut self) {
+        self.tools.tabs.tab_drag = None;
+    }
+
+    /// History walk: focus the previous (`-1`) or next (`+1`) open buffer, wrapping around.
+    pub fn step_editor_tab(&mut self, step: i32) {
+        let count = self
+            .tools
+            .tabs
+            .slots
+            .iter()
+            .filter(|slot| slot.id != 0)
+            .count();
+        if count < 2 {
+            return;
+        }
+        let len = self.tools.tabs.slots.len();
+        let active = self.tools.tabs.active % len;
+        let mut index = active;
+        for _ in 0..len {
+            index = if step < 0 {
+                if index == 0 { len - 1 } else { index - 1 }
+            } else {
+                (index + 1) % len
+            };
+            if self.tools.tabs.slots[index].id != 0 {
+                self.switch_editor_tab(index);
+                return;
+            }
+        }
+    }
+
+    /// Drop every tab and buffer; used when leaving the viewer for the file list.
+    pub(crate) fn reset_editor_tabs(&mut self) {
+        self.tools.table_reset();
+        self.tools.tabs.slots.clear();
+        self.tools.tabs.active = 0;
+        self.tools.tabs.split = None;
+        self.tools.tabs.pending_restore.clear();
+        self.tools.tabs.restore_queue.clear();
+        self.tools.tabs.restoring = false;
+        self.tools.tabs.restore_active = None;
+    }
+
+    // ---- split pane --------------------------------------------------------------------------
+
+    /// Whether the split editor pane is open.
+    pub fn split_editor_open(&self) -> bool {
+        self.tools.tabs.split.is_some()
+    }
+
+    /// Split view for the side pane; `lines` follows the live buffer when both panes show the
+    /// same file.
+    pub fn split_editor_view(&self) -> Option<SplitView<'_>> {
+        let split = self.tools.tabs.split.as_ref()?;
+        let lines: &[String] = match self.viewer.as_ref() {
+            Some(viewer) if viewer.path == split.viewer.path => &viewer.lines,
+            _ => &split.viewer.lines,
+        };
+        Some(SplitView {
+            path: &split.viewer.path,
+            lines,
+            scroll: split.scroll,
+            focused: split.focused,
+        })
+    }
+
+    /// Open the split pane with the active buffer, or close it when already open.
+    pub fn toggle_split_editor(&mut self) {
+        if self.tools.tabs.split.is_some() {
+            self.tools.tabs.split = None;
+            self.status = StatusMessage::info("Split closed");
+            self.mark_dirty();
+            return;
+        }
+        let Some(viewer) = self.viewer.as_ref() else {
+            self.status = StatusMessage::info("No open file to split");
+            return;
+        };
+        let mut copy = viewer.clone();
+        copy.rev = copy.rev.wrapping_add(1);
+        copy.search.clear();
+        copy.search_matches.clear();
+        copy.search_index = 0;
+        copy.selected_line = None;
+        self.tools.tabs.split = Some(SplitPane {
+            viewer: copy,
+            scroll: self.viewer_scroll,
+            focused: false,
+            view_h: std::cell::Cell::new(0.0),
+        });
+        self.status = StatusMessage::info("Split editor: two panes");
+        self.mark_dirty();
+    }
+
+    /// Put another open buffer into the split pane; `None` when no buffer matches.
+    pub fn split_show_path(&mut self, path: &str) -> bool {
+        if self.split_editor_open()
+            && self
+                .viewer
+                .as_ref()
+                .is_some_and(|viewer| viewer.path == path)
+        {
+            self.focus_primary_pane();
+            return true;
+        }
+        let Some(index) = self.editor_tab_for_path(path) else {
+            return false;
+        };
+        let viewer = if index == self.tools.tabs.active {
+            self.viewer.clone()
+        } else {
+            self.tools.tabs.slots[index]
+                .payload
+                .as_ref()
+                .map(|payload| payload.viewer.clone())
+        };
+        let Some(mut viewer) = viewer else {
+            return false;
+        };
+        viewer.rev = viewer.rev.wrapping_add(1);
+        viewer.search.clear();
+        viewer.search_matches.clear();
+        viewer.search_index = 0;
+        viewer.selected_line = None;
+        match self.tools.tabs.split.as_mut() {
+            Some(split) => {
+                split.viewer = viewer;
+                split.scroll = 0.0;
+                split.focused = true;
+                split.view_h.set(0.0);
+            }
+            None => {
+                self.tools.tabs.split = Some(SplitPane {
+                    viewer,
+                    scroll: 0.0,
+                    focused: true,
+                    view_h: std::cell::Cell::new(0.0),
+                });
+            }
+        }
+        self.status = StatusMessage::info("Split pane switched buffer");
+        self.mark_dirty();
+        true
+    }
+
+    /// Cycle the split pane through the open buffers (next buffer in tab strip order).
+    pub fn cycle_split_buffer(&mut self) {
+        if self.tools.tabs.split.is_none() {
+            return;
+        }
+        let paths: Vec<String> = self
+            .editor_tabs()
+            .into_iter()
+            .map(|tab| tab.path)
+            .filter(|path| path != "git diff")
+            .collect();
+        if paths.len() < 2 {
+            return;
+        }
+        let current = self
+            .split_editor_view()
+            .map(|split| split.path.to_owned())
+            .unwrap_or_default();
+        if let Some(pos) = paths.iter().position(|path| *path == current) {
+            let next = &paths[(pos + 1) % paths.len()];
+            self.split_show_path(next);
+        }
+    }
+
+    /// Give the split pane keyboard scrolling.
+    pub fn focus_split_pane(&mut self) {
+        if let Some(split) = self.tools.tabs.split.as_mut() {
+            split.focused = true;
+            self.mark_dirty();
+        }
+    }
+
+    /// Give the primary pane keyboard scrolling.
+    pub fn focus_primary_pane(&mut self) {
+        if let Some(split) = self.tools.tabs.split.as_mut() {
+            split.focused = false;
+            self.mark_dirty();
+        }
+    }
+
+    /// Height the view reported for the split body.
+    pub fn report_split_view_height(&self, height: f32) {
+        if let Some(split) = self.tools.tabs.split.as_ref() {
+            split.view_h.set(height.max(1.0));
+        }
+    }
+
+    /// Largest scroll offset of the split pane.
+    pub fn max_split_scroll(&self) -> f32 {
+        let Some(split) = self.tools.tabs.split.as_ref() else {
+            return 0.0;
+        };
+        let lines = self.split_editor_view().map_or(0, |view| view.lines.len());
+        let row_h = lumen_core::layout::VIEWER_ROW_H;
+        let view_h = split.view_h.get();
+        let view_h = if view_h > 1.0 {
+            view_h
+        } else {
+            (self.viewport.1 - 120.0).max(80.0)
+        };
+        (lines as f32 * row_h - view_h).max(0.0)
+    }
+
+    /// Row height used by the split pane's plain rows.
+    pub fn split_row_height(&self) -> f32 {
+        lumen_core::layout::VIEWER_ROW_H
+    }
+
+    /// Scroll the split pane by `delta` pixels (positive scrolls down).
+    pub fn scroll_split_by(&mut self, delta: f32) -> bool {
+        if !self
+            .tools
+            .tabs
+            .split
+            .as_ref()
+            .is_some_and(|split| split.focused)
+        {
+            return false;
+        }
+        let max = self.max_split_scroll();
+        if let Some(split) = self.tools.tabs.split.as_mut() {
+            split.scroll = (split.scroll + delta).clamp(0.0, max);
+        }
+        self.mark_dirty();
+        true
+    }
+
+    /// Keys that scroll the split pane when it owns the keyboard.
+    pub(crate) fn split_key_scroll(&mut self, key: &lumen_input::KeyInput) -> bool {
+        use lumen_input::KeyInput;
+        let Some(split) = self.tools.tabs.split.as_ref() else {
+            return false;
+        };
+        if !split.focused || self.edit_mode || self.searching {
+            return false;
+        }
+        let row = self.split_row_height();
+        let view_h = {
+            let reported = split.view_h.get();
+            if reported > 1.0 {
+                reported
+            } else {
+                (self.viewport.1 - 120.0).max(80.0)
+            }
+        };
+        let page = ((view_h / row).floor() - 1.0).max(1.0) * row;
+        let max = self.max_split_scroll();
+        let next = match key {
+            KeyInput::Up => split.scroll - row,
+            KeyInput::Down => split.scroll + row,
+            KeyInput::PageUp => split.scroll - page,
+            KeyInput::PageDown => split.scroll + page,
+            KeyInput::Home => 0.0,
+            KeyInput::End => max,
+            _ => return false,
+        };
+        if let Some(split) = self.tools.tabs.split.as_mut() {
+            split.scroll = next.clamp(0.0, max);
+        }
+        self.mark_dirty();
+        true
+    }
+
+    /// Scroll the focused viewer pane (split when it has the keyboard, otherwise primary) by
+    /// `delta` pixels. Negative scrolls up, matching wheel deltas.
+    pub(crate) fn scroll_viewer_wheel(&mut self, delta: f32) {
+        if self
+            .tools
+            .tabs
+            .split
+            .as_ref()
+            .is_some_and(|split| split.focused)
+        {
+            let max = self.max_split_scroll();
+            if let Some(split) = self.tools.tabs.split.as_mut() {
+                split.scroll = (split.scroll - delta).clamp(0.0, max);
+            }
+            self.mark_dirty();
+            return;
+        }
+        let max = self.max_viewer_scroll();
+        self.viewer_scroll = (self.viewer_scroll - delta).clamp(0.0, max);
+        self.mark_dirty();
+    }
+
+    // ---- session restore ---------------------------------------------------------------------
+
+    /// Open buffers with their scroll and cursor positions for the session store.
+    pub(crate) fn open_buffer_records(&self) -> Vec<OpenBufferRecord> {
+        let mut out: Vec<OpenBufferRecord> = Vec::new();
+        let active = self.tools.tabs.active;
+        for (index, slot) in self.tools.tabs.slots.iter().enumerate() {
+            if slot.id == 0 {
+                continue;
+            }
+            if slot.payload.is_none() {
+                let Some(viewer) = self.viewer.as_ref() else {
+                    continue;
+                };
+                out.push(OpenBufferRecord {
+                    path: viewer.path.clone(),
+                    scroll: self.viewer_scroll.max(0.0),
+                    cursor: self.editor.as_ref().map(|editor| editor.cursor),
+                    editing: self.edit_mode && self.editor.is_some(),
+                    active: index == active,
+                });
+            } else if let Some(payload) = slot.payload.as_ref() {
+                out.push(OpenBufferRecord {
+                    path: payload.viewer.path.clone(),
+                    scroll: payload.scroll.max(0.0),
+                    cursor: payload.editor.as_ref().map(|editor| editor.cursor),
+                    editing: payload.edit_mode && payload.editor.is_some(),
+                    active: false,
+                });
+            }
+        }
+        out
+    }
+
+    /// Seed the restore queue from saved open buffers. The active buffer is opened last so it
+    /// ends up in front.
+    pub(crate) fn seed_restore_buffers(
+        &mut self,
+        records: Vec<OpenBufferRecord>,
+        active_cursor: Option<usize>,
+    ) {
+        let records: Vec<OpenBufferRecord> = records
+            .into_iter()
+            .filter(|record| !record.path.is_empty())
+            .collect();
+        if records.is_empty() {
+            if let Some(path) = self.viewer.as_ref().map(|viewer| viewer.path.clone()) {
+                self.tools.tabs.pending_restore.insert(
+                    path,
+                    PendingRestore {
+                        scroll: self.viewer_scroll.max(0.0),
+                        cursor: active_cursor.filter(|c| *c > 0),
+                        editing: false,
+                    },
+                );
+            }
+            return;
+        }
+        let active = records
+            .iter()
+            .find(|record| record.active)
+            .map(|record| record.path.clone());
+        self.tools.tabs.restore_active = active;
+        for record in &records {
+            let cursor = if record.active && record.cursor.is_none() {
+                active_cursor
+            } else {
+                record.cursor
+            };
+            self.tools.tabs.pending_restore.insert(
+                record.path.clone(),
+                PendingRestore {
+                    scroll: record.scroll,
+                    cursor: cursor.filter(|c| *c > 0),
+                    editing: record.editing,
+                },
+            );
+        }
+        self.tools.tabs.restore_queue = records;
+        self.tools.tabs.restoring = true;
+    }
+
+    /// Next buffer path to open for a restored session, if any.
+    pub(crate) fn take_restore_next(&mut self) -> Option<String> {
+        if self.tools.tabs.restore_queue.is_empty() {
+            if self.tools.tabs.restoring {
+                self.tools.tabs.restoring = false;
+                let wanted = self.tools.tabs.restore_active.take();
+                if let Some(path) = wanted
+                    && let Some(index) = self.editor_tab_for_path(&path)
+                    && index != self.tools.tabs.active
+                {
+                    self.switch_editor_tab(index);
+                }
+            }
+            return None;
+        }
+        let next = self.tools.tabs.restore_queue.remove(0);
+        Some(next.path)
+    }
+
+    /// True when a restored session seeded buffers to open.
+    pub(crate) fn has_restore_seed(&self) -> bool {
+        self.tools.tabs.restoring || !self.tools.tabs.restore_queue.is_empty()
+    }
+
+    /// True while a restored session still has buffers to open.
+    pub(crate) fn restoring_buffers(&self) -> bool {
+        self.tools.tabs.restoring || !self.tools.tabs.restore_queue.is_empty()
+    }
+}
