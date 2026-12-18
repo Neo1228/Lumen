@@ -177,6 +177,34 @@ pub fn finish_run(
     result
 }
 
+/// Record a run that was skipped for a reason other than the precheck (such as the workspace
+/// is sleeping or archived). Advances the dispatch cursor exactly like [`finish_run`] and
+/// releases the run lease.
+///
+/// # Errors
+///
+/// Returns the store or history write error.
+pub fn finish_run_skipped(
+    store: &mut AutomationStore,
+    automation: &Automation,
+    status: RunStatus,
+    detail: &str,
+    data_dir: &Path,
+    now_unix: u64,
+) -> Result<AutomationRun, String> {
+    store.data_dir = data_dir.to_path_buf();
+    let result = record_run(
+        store,
+        automation,
+        status,
+        detail.to_owned(),
+        data_dir,
+        now_unix,
+    );
+    cursor::release_lease(data_dir, &automation.id);
+    result
+}
+
 fn record_run(
     store: &mut AutomationStore,
     automation: &Automation,
