@@ -68,16 +68,23 @@ impl State {
             .active_session()
             .map(|session| session.messages.iter().map(|msg| msg.tokens).sum())
             .unwrap_or(0);
+        let session_cached: u64 = self
+            .active_session()
+            .map(|session| session.messages.iter().map(|msg| msg.cached_tokens).sum())
+            .unwrap_or(0);
         let session_cost: f64 = self
             .active_session()
             .map(|session| session.messages.iter().map(|msg| msg.cost_usd).sum::<f64>())
             .unwrap_or(0.0)
             // An empty sum is -0.0, which prints as "$-0.0000".
             + 0.0;
+        let context = self.context_summary();
         self.push_system(format!(
-            "Usage: this session {session_tokens} tokens · ${session_cost:.4} cost · all sessions {} tokens · ${:.4} cost · {} · effort {}",
+            "Usage: this session {session_tokens} tokens ({session_cached} cached) · ${session_cost:.4} cost · all sessions {} tokens · ${:.4} cost · context {} / {} · {} · effort {}", 
             self.total_tokens,
             self.total_cost,
+            crate::context_info::format_context_tokens(context.usage.used_tokens),
+            crate::context_info::format_context_tokens(context.usage.window_tokens),
             self.model_label(),
             self.effort.label()
         ));
