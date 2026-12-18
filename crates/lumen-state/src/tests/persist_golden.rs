@@ -36,10 +36,11 @@ fn populated() -> (State, TestDir) {
             title: "First".into(),
             badge: "A".into(),
             badge_color: 2,
-            messages: vec![
-                msg(RoleKind::User, "hello"),
-                msg(RoleKind::Assistant, "hi · ünïcode \"quoted\"\nline2"),
-            ],
+            messages: vec![msg(RoleKind::User, "hello"), {
+                let mut reply = msg(RoleKind::Assistant, "hi · ünïcode \"quoted\"\nline2");
+                reply.cached_tokens = 7;
+                reply
+            }],
             updated: 100,
             unread: false,
         },
@@ -153,6 +154,7 @@ fn golden_store_reloads_every_persisted_field() {
     state.save();
     let reloaded = reload(&dir);
     assert_eq!(reloaded.sessions.len(), 2);
+    assert_eq!(reloaded.sessions[0].messages[1].cached_tokens, 7);
     assert_eq!(reloaded.active, 1);
     assert_eq!(reloaded.model, state.model);
     assert_eq!(reloaded.total_tokens, 12_345);
@@ -177,4 +179,12 @@ fn golden_store_reloads_every_persisted_field() {
     assert_eq!(reloaded.draft, "unsent");
     assert_eq!(reloaded.cursor, 3);
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn legacy_messages_without_cached_tokens_load_as_zero() {
+    let legacy = r#"{"role":"Assistant","text":"hi","thought":"","thought_secs":null,"tools":[],"error":false,"tokens":12,"cost_usd":0.5}"#;
+    let msg: Msg = serde_json::from_str(legacy).expect("legacy message deserializes");
+    assert_eq!(msg.tokens, 12);
+    assert_eq!(msg.cached_tokens, 0);
 }
