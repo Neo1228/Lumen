@@ -154,6 +154,7 @@ impl Drop for HelperGuard {
 }
 
 #[cfg(test)]
+#[cfg(unix)]
 fn active_helpers() -> usize {
     ACTIVE_HELPERS.load(std::sync::atomic::Ordering::SeqCst)
 }
