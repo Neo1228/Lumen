@@ -15,7 +15,7 @@ const FILE_READ_LIMIT: usize = 65_536;
 /// Most directory entries list_dir reports before truncating.
 const MAX_LIST_ENTRIES: usize = 1_000;
 /// Largest file read_file accepts for a full rewrite or write_file content, in bytes.
-const MAX_FILE_CONTENT_BYTES: usize = 1_000_000;
+pub(super) const MAX_FILE_CONTENT_BYTES: usize = 1_000_000;
 /// Largest file search_files scans, in bytes.
 const MAX_SEARCH_FILE_BYTES: u64 = 262_144;
 /// Longest search_files match line shown, in characters.
@@ -28,7 +28,7 @@ static TMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 /// Write `contents` to a unique sibling temp file, fsync it, then rename it over `target`, so a
 /// crash leaves either the old file or the new one and never a truncated one.
-fn write_atomic(target: &Path, contents: &[u8]) -> std::io::Result<()> {
+pub(super) fn write_atomic(target: &Path, contents: &[u8]) -> std::io::Result<()> {
     let parent = target
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -103,7 +103,7 @@ const GLOB_MAX_LIMIT: usize = 1_000;
 /// always skipped, like `search_files`.
 const SKIPPED_DIRS: [&str; 5] = ["target", "node_modules", "dist", "build", "vendor"];
 
-pub(super) enum ToolOutcome {
+pub(crate) enum ToolOutcome {
     Done(String),
     Denied(String),
     Error(String),
@@ -379,115 +379,276 @@ pub(super) fn tool_file_hash(root: &Path, args: &Value, allow_outside: bool) -> 
     ))
 }
 
-pub(super) fn tool_write_file(root: &Path, args: &Value, allow_outside: bool) -> ToolOutcome {
+/// A file-writing tool's result plus the change record for checkpoints.
+pub(super) struct FileToolRun {
+    pub outcome: ToolOutcome,
+    pub change: Option<crate::types::FileChange>,
+}
+
+fn relative_for_change(root: &Path, target: &Path) -> Option<String> {
+    target
+        .strip_prefix(root)
+        .ok()
+        .map(|rel| rel.to_string_lossy().replace('\\', "/"))
+        .filter(|rel| !rel.is_empty() && !rel.starts_with('/'))
+        .filter(|rel| !rel.split('/').any(|part| part == ".."))
+}
+
+fn bounded_old_bytes(target: &Path) -> Option<Vec<u8>> {
+    let meta = fs::symlink_metadata(target).ok()?;
+    if !meta.is_file() || meta.len() > MAX_FILE_CONTENT_BYTES as u64 {
+        return None;
+    }
+    fs::read(target).ok()
+}
+
+fn file_change(
+    root: &Path,
+    target: &Path,
+    before: Option<Vec<u8>>,
+    after: Vec<u8>,
+    added: u32,
+    removed: u32,
+) -> Option<crate::types::FileChange> {
+    Some(crate::types::FileChange {
+        path: relative_for_change(root, target)?,
+        before,
+        after: Some(after),
+        added,
+        removed,
+    })
+}
+
+pub(super) fn run_write_file(root: &Path, args: &Value, allow_outside: bool) -> FileToolRun {
+    let fail = |text: String| FileToolRun {
+        outcome: ToolOutcome::Error(text),
+        change: None,
+    };
     let Some(path) = arg_str(args, "path").filter(|p| !p.trim().is_empty()) else {
-        return ToolOutcome::Error("write_file requires a non-empty path".to_string());
+        return fail("write_file requires a non-empty path".to_string());
     };
     let Some(content) = arg_str(args, "content") else {
-        return ToolOutcome::Error("write_file requires string content".to_string());
+        return fail("write_file requires string content".to_string());
     };
     if content.len() > MAX_FILE_CONTENT_BYTES {
-        return ToolOutcome::Error("write_file content exceeds 1 MB limit".to_string());
+        return fail("write_file content exceeds 1 MB limit".to_string());
     }
     let target = match resolve_tool_path(root, path, allow_outside) {
         Ok(p) => p,
-        Err(err) => return ToolOutcome::Error(err.to_string()),
+        Err(err) => return fail(err.to_string()),
     };
     if !allow_outside && let Some(protected) = protected_write_target(root, path, &target) {
-        return ToolOutcome::Denied(protected_refusal("write_file", &protected));
+        return FileToolRun {
+            outcome: ToolOutcome::Denied(protected_refusal("write_file", &protected)),
+            change: None,
+        };
     }
     if arg_str(args, "expected_hash").is_some() && !target.exists() {
-        return ToolOutcome::Error(format!(
+        return fail(format!(
             "hash mismatch for {}: file does not exist",
             target.display()
         ));
     }
     if let Err(err) = check_expected_hash(&target, args, "write_file") {
-        return ToolOutcome::Error(err.to_string());
+        return fail(err.to_string());
     }
+    let had_file = fs::symlink_metadata(&target).is_ok();
+    let before = bounded_old_bytes(&target);
+    let trackable = !had_file || before.is_some();
     if let Some(parent) = target.parent()
         && !parent.exists()
         && let Err(err) = fs::create_dir_all(parent)
     {
-        return ToolOutcome::Error(format!("write_file failed to create dir: {err}"));
+        return fail(format!("write_file failed to create dir: {err}"));
     }
     match write_atomic(&target, content.as_bytes()) {
-        Ok(()) => ToolOutcome::Done(format!(
-            "wrote {} bytes to {} hash={}",
-            content.len(),
-            target.display(),
-            content_hash(content.as_bytes())
-        )),
-        Err(err) => ToolOutcome::Error(format!("write_file failed: {err}")),
+        Ok(()) => {
+            let change = if trackable {
+                file_change(
+                    root,
+                    &target,
+                    before,
+                    content.as_bytes().to_vec(),
+                    content.lines().count() as u32,
+                    0,
+                )
+            } else {
+                None
+            };
+            FileToolRun {
+                outcome: ToolOutcome::Done(format!(
+                    "wrote {} bytes to {} hash={}",
+                    content.len(),
+                    target.display(),
+                    content_hash(content.as_bytes())
+                )),
+                change,
+            }
+        }
+        Err(err) => fail(format!("write_file failed: {err}")),
     }
 }
 
-pub(super) fn tool_replace_in_file(root: &Path, args: &Value, allow_outside: bool) -> ToolOutcome {
+struct Replacement {
+    target: PathBuf,
+    content: String,
+    updated: String,
+    occurrences: usize,
+}
+
+fn compute_replacement(
+    root: &Path,
+    args: &Value,
+    allow_outside: bool,
+) -> Result<Replacement, (ToolOutcome, String)> {
+    let err = |text: String| (ToolOutcome::Error(text.clone()), text);
     let Some(path) = arg_str(args, "path").filter(|p| !p.trim().is_empty()) else {
-        return ToolOutcome::Error("replace_in_file requires a non-empty path".to_string());
+        return Err(err("replace_in_file requires a non-empty path".to_string()));
     };
     let Some(old_text) = arg_str(args, "old_text") else {
-        return ToolOutcome::Error("replace_in_file requires string old_text".to_string());
+        return Err(err("replace_in_file requires string old_text".to_string()));
     };
     let Some(new_text) = arg_str(args, "new_text") else {
-        return ToolOutcome::Error("replace_in_file requires string new_text".to_string());
+        return Err(err("replace_in_file requires string new_text".to_string()));
     };
     if old_text.is_empty() {
-        return ToolOutcome::Error("replace_in_file old_text must not be empty".to_string());
+        return Err(err("replace_in_file old_text must not be empty".to_string()));
     }
     if new_text.len() > MAX_FILE_CONTENT_BYTES {
-        return ToolOutcome::Error("replace_in_file new_text exceeds 1 MB limit".to_string());
+        return Err(err(
+            "replace_in_file new_text exceeds 1 MB limit".to_string()
+        ));
     }
     let target = match resolve_tool_path(root, path, allow_outside) {
         Ok(p) => p,
-        Err(err) => return ToolOutcome::Error(err.to_string()),
+        Err(e) => return Err(err(e.to_string())),
     };
     if !allow_outside && let Some(protected) = protected_write_target(root, path, &target) {
-        return ToolOutcome::Denied(protected_refusal("replace_in_file", &protected));
+        let refusal = protected_refusal("replace_in_file", &protected);
+        return Err((ToolOutcome::Denied(refusal.clone()), refusal));
     }
     let metadata = match fs::metadata(&target) {
         Ok(meta) if meta.is_file() => meta,
-        Ok(_) => return ToolOutcome::Error("replace_in_file target is not a file".to_string()),
-        Err(err) => return ToolOutcome::Error(format!("replace_in_file failed: {err}")),
+        Ok(_) => return Err(err("replace_in_file target is not a file".to_string())),
+        Err(e) => return Err(err(format!("replace_in_file failed: {e}"))),
     };
     if metadata.len() > MAX_FILE_CONTENT_BYTES as u64 {
-        return ToolOutcome::Error("replace_in_file refuses files over 1 MB".to_string());
+        return Err(err("replace_in_file refuses files over 1 MB".to_string()));
     }
     let content = match fs::read_to_string(&target) {
         Ok(text) => text,
-        Err(err) => return ToolOutcome::Error(format!("replace_in_file read failed: {err}")),
+        Err(e) => return Err(err(format!("replace_in_file read failed: {e}"))),
     };
-    if let Err(err) = check_expected_hash(&target, args, "replace_in_file") {
-        return ToolOutcome::Error(err.to_string());
+    if let Err(e) = check_expected_hash(&target, args, "replace_in_file") {
+        return Err(err(e.to_string()));
     }
     let occurrences = content.matches(old_text).count();
     if occurrences == 0 {
-        return ToolOutcome::Error("replace_in_file old_text not found".to_string());
+        return Err(err("replace_in_file old_text not found".to_string()));
     }
     let replace_all = args
         .get("replace_all")
         .and_then(Value::as_bool)
         .unwrap_or(false);
     if occurrences > 1 && !replace_all {
-        return ToolOutcome::Error(format!(
+        return Err(err(format!(
             "replace_in_file old_text matched {occurrences} times; add more context or set replace_all"
-        ));
+        )));
     }
     let updated = if replace_all {
         content.replace(old_text, new_text)
     } else {
         content.replacen(old_text, new_text, 1)
     };
-    match write_atomic(&target, updated.as_bytes()) {
-        Ok(()) => ToolOutcome::Done(format!(
-            "replaced {} in {} ({} -> {} bytes) hash={}",
-            crate::count_noun(occurrences, "occurrence", "occurrences"),
-            target.display(),
-            content.len(),
-            updated.len(),
-            content_hash(updated.as_bytes())
-        )),
-        Err(err) => ToolOutcome::Error(format!("replace_in_file write failed: {err}")),
+    Ok(Replacement {
+        target,
+        content,
+        updated,
+        occurrences,
+    })
+}
+
+pub(super) fn run_replace_in_file(root: &Path, args: &Value, allow_outside: bool) -> FileToolRun {
+    let replacement = match compute_replacement(root, args, allow_outside) {
+        Ok(replacement) => replacement,
+        Err((outcome, _)) => {
+            return FileToolRun {
+                outcome,
+                change: None,
+            };
+        }
+    };
+    let before = Some(replacement.content.as_bytes().to_vec());
+    match write_atomic(&replacement.target, replacement.updated.as_bytes()) {
+        Ok(()) => {
+            let change = file_change(
+                root,
+                &replacement.target,
+                before,
+                replacement.updated.as_bytes().to_vec(),
+                1,
+                1,
+            );
+            FileToolRun {
+                outcome: ToolOutcome::Done(format!(
+                    "replaced {} in {} ({} -> {} bytes) hash={}",
+                    crate::count_noun(replacement.occurrences, "occurrence", "occurrences"),
+                    replacement.target.display(),
+                    replacement.content.len(),
+                    replacement.updated.len(),
+                    content_hash(replacement.updated.as_bytes())
+                )),
+                change,
+            }
+        }
+        Err(err) => FileToolRun {
+            outcome: ToolOutcome::Error(format!("replace_in_file write failed: {err}")),
+            change: None,
+        },
+    }
+}
+
+/// Preview for `write_file` or `replace_in_file`; never runs the tool.
+pub(super) fn preview_write_or_replace(
+    root: &Path,
+    tool: &str,
+    args: &Value,
+    allow_outside: bool,
+) -> Result<Option<crate::types::ApprovalPreview>, String> {
+    match tool {
+        "write_file" => {
+            let path = arg_str(args, "path")
+                .filter(|p| !p.trim().is_empty())
+                .ok_or_else(|| "write_file requires a non-empty path".to_string())?;
+            let content = arg_str(args, "content")
+                .ok_or_else(|| "write_file requires string content".to_string())?;
+            let target = resolve_tool_path(root, path, allow_outside).map_err(|e| e.to_string())?;
+            let before = bounded_old_bytes(&target).and_then(|bytes| String::from_utf8(bytes).ok());
+            let display = relative_for_change(root, &target).unwrap_or_else(|| path.to_owned());
+            if before.as_deref() == Some(content) {
+                return Ok(None);
+            }
+            Ok(Some(super::patch::single_file_preview(
+                &display,
+                before.as_deref(),
+                Some(content),
+            )))
+        }
+        "replace_in_file" => {
+            let replacement =
+                compute_replacement(root, args, allow_outside).map_err(|(_, message)| message)?;
+            let display = relative_for_change(root, &replacement.target)
+                .unwrap_or_else(|| arg_str(args, "path").unwrap_or("file").to_owned());
+            if replacement.content == replacement.updated {
+                return Ok(None);
+            }
+            Ok(Some(super::patch::single_file_preview(
+                &display,
+                Some(&replacement.content),
+                Some(&replacement.updated),
+            )))
+        }
+        _ => Ok(None),
     }
 }
 
