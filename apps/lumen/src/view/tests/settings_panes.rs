@@ -456,7 +456,11 @@ fn colour_theme_motion_and_sound_controls_work() {
     click(&mut runtime, "settings.motion.full");
     assert!(!runtime.state().reduce_motion_effective());
     click(&mut runtime, "settings.motion.system");
-    assert!(!runtime.state().reduce_motion_effective());
+    // "System" follows the host's accessibility setting, which a CI runner may have enabled.
+    assert_eq!(
+        runtime.state().settings_ui().prefs().reduce_motion,
+        crate::state::ReduceMotion::System
+    );
 
     let (_dir, mut state) = fresh("new-notification-sounds");
     state.show_settings_pane(SettingsPane::Notifications);
