@@ -1,0 +1,6 @@
+[term]
+color = "auto"
+
+[alias]
+# `cargo lint`: the same clippy invocation as scripts/check.sh and CI.
+lint = "clippy --workspace --all-targets -- -D warnings"
