@@ -1,0 +1,27 @@
+//! Code-editing backend: text buffer, Vim modal state, LSP client, external formatter runner, DAP framing and compiler diagnostics.
+//!
+//! No UI or `State` coupling. See the [crate layout](../../../docs/architecture/crates.md).
+
+#![warn(unreachable_pub)]
+#![warn(unused_qualifications, rust_2018_idioms)]
+#![warn(clippy::print_stdout)]
+#![warn(missing_debug_implementations, redundant_imports)]
+#![warn(
+    clippy::map_err_ignore,
+    clippy::clone_on_ref_ptr,
+    clippy::allow_attributes_without_reason
+)]
+
+/// Buffer size for reading child stdout/stderr pipes.
+pub(crate) const READ_CHUNK_BYTES: usize = 8 * 1024;
+
+pub mod brackets;
+pub mod dap;
+pub mod debug;
+pub mod diagnostics;
+pub mod editor;
+pub mod editor_tools;
+pub mod indent;
+pub mod lsp;
+pub mod search;
+pub mod vim;
