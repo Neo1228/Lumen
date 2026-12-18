@@ -34,6 +34,10 @@ impl State {
             PickerKind::Quick | PickerKind::Jump | PickerKind::Models | PickerKind::Commands
         ) {
             self.filter_picker_key(key);
+        } else if self.picker == PickerKind::Context {
+            if matches!(key, KeyInput::Escape | KeyInput::Enter) {
+                self.dismiss_picker();
+            }
         } else {
             self.choice_picker_key(&key);
         }
