@@ -1,0 +1,101 @@
+# Environment variables
+
+Runtime configuration read by Lumen processes and variables Lumen sets for child processes. Precedence between environment values and config files is documented in [Configuration and data directories](../getting-started/configuration.md).
+
+## Data and runtime paths
+
+| Variable | Purpose | Default when unset |
+| --- | --- | --- |
+| `LUMEN_HOME` | Override the data directory | Platform data directory (`$XDG_DATA_HOME/lumen/lumen`, `~/.lumen/lumen` on macOS, `%APPDATA%\lumen\lumen`, `~/.local/share/lumen/lumen`) |
+| `LUMEN_SEED_DATA` | Set `1`, `true`, `yes`, or `on` to seed the starter conversation on a fresh data directory. `0` forces clean | Clean |
+| `LUMEN_RELEASES_URL` | Release feed URL for **Check for updates** | `updates.json` `releases_url`, otherwise no update channel |
+| `LUMEN_PLUGIN_DIR` | Directory of the active plugin, set by Lumen for MCP servers declared by a plugin | Unset |
+| `LUMEN_WINDOW_DEBUG` | Any value enables window-host debug logging | Unset |
+| `LUMEN_FONT_CACHE` | `off` or `0` disables the font scan cache | Cache enabled |
+| `LUMEN_FONT_CACHE_DIR` | Directory for the font scan cache file | Platform cache directory (`~/Library/Caches/lumen` on macOS, `$XDG_CACHE_HOME/lumen` or `~/.cache/lumen` on Linux, `%LOCALAPPDATA%\lumen` on Windows) |
+
+## Provider configuration
+
+| Variable | Purpose |
+| --- | --- |
+| `OPENGATEWAY_API_KEY` | Single OpenGateway API key |
+| `OPENGATEWAY_API_KEYS` | Comma, semicolon, or newline separated OpenGateway key rotation pool |
+| `LUMEN_OPENGATEWAY_BASE_URL` | Primary OpenGateway base URL |
+| `LUMEN_OPENGATEWAY_FALLBACK_URLS` | Comma, semicolon, or newline separated fallback base URLs |
+| `LUMEN_PROVIDER_CONFIG` | Path to provider JSON (`opengateway.base_url`, `api_keys`, `models`) |
+| `LUMEN_MODELS_FILE` | Explicit `models.yml` path |
+| `LUMEN_PROVIDER_RETRY_BASE_MS` | Retry backoff base in milliseconds (default 150) |
+| `LUMEN_NATIVE_MAX_TURNS` | Lumen Native model round trips per user message (1–200, default 6) |
+| `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` | Checked by onboarding readiness detection when OpenGateway variables are absent |
+| `XDG_CONFIG_HOME` | Base for `$XDG_CONFIG_HOME/lumen/models.yml` |
+
+`~/.omp/agent/.env` is read as a legacy key source for `OPENGATEWAY_API_KEY` and `OPENGATEWAY_API_KEYS`. `~/.omp/agent/models.yml` is the last model-list fallback.
+
+## Network and integration security
+
+| Variable | Purpose |
+| --- | --- |
+| `LUMEN_ALLOW_INSECURE_HTTP` | Set `1` to allow non-loopback plain HTTP for OpenGateway base URLs and Jira base URLs |
+| `LUMEN_BROWSER`, `CHROME_PATH`, `CHROMIUM_PATH` | Explicit browser executable path |
+| `LINEAR_API_KEY` | Linear GraphQL API key |
+| `JIRA_BASE_URL` | Jira Cloud base URL (HTTPS required unless insecure HTTP is explicitly allowed) |
+| `JIRA_EMAIL` | Jira account email |
+| `JIRA_API_TOKEN`, `JIRA_TOKEN` | Jira API token |
+
+Non-loopback `http://` endpoints are ignored for credentialed providers unless `LUMEN_ALLOW_INSECURE_HTTP=1`. `gh` and `glab` use their own CLI credential stores.
+
+## Remote and companion
+
+| Variable | Purpose |
+| --- | --- |
+| `LUMEN_REMOTE_PASSWORD` | Fixed login password for `lumen remote`. Generated and stored in `remote_password` when unset |
+
+## Hook and event variables
+
+Set by Lumen when it runs hook or event commands.
+
+| Variable | Purpose |
+| --- | --- |
+| `LUMEN_NOTIFY_CMD` | Command that receives the turn/agent completion payload in addition to workspace hooks |
+| `LUMEN_EVENT` | Hook event name passed to hook commands |
+| `LUMEN_HOOK_EVENT` | Alternate hook event name variable |
+
+Hook commands receive a JSON payload on stdin. Secret-looking variables from Lumen's own environment are removed from hook processes.
+
+## Shell and network environment
+
+| Variable | Read by |
+| --- | --- |
+| `HOME`, `USERPROFILE` | Data, cache, and home paths |
+| `XDG_DATA_HOME`, `XDG_CACHE_HOME`, `XDG_CONFIG_HOME` | Platform paths |
+| `APPDATA`, `LOCALAPPDATA` | Windows paths |
+| `PATH` | Tool, language-server, debug-adapter, and browser discovery |
+| `SHELL`, `COMSPEC` | Default terminal shell |
+| `USER`, `LOGNAME` | Terminal and environment fallback |
+| `TZDIR` | Time-zone database override for automation schedules |
+| `TMPDIR` | Temporary directory for jobs and test fixtures |
+
+MCP stdio servers inherit only `HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM`, `USER`, `LANG`, `LC_ALL`, `TMPDIR`, `TZ`, and `LC_*`, plus the `env` block configured per server.
+
+## Test and diagnostic variables
+
+These are used by opt-in test suites, headless QA, and diagnostics rather than normal use.
+
+| Variable | Purpose |
+| --- | --- |
+| `LUMEN_CHROME_E2E` | Enable the ignored real-browser CDP test when set to `1` |
+| `LUMEN_BENCH_STORE` | Headless persistence benchmark switch |
+| `LUMEN_RECORD_GOLDEN`, `LUMEN_GOLDEN_DUMP`, `LUMEN_GOLDEN_LIST` | Golden output harness controls |
+| `LUMEN_VIM_FAIL_DUMP` | Vim test failure dump path |
+| `LUMEN_SOAK_REPORT` | Write a soak test report |
+| `LUMEN_RA_BIN`, `LUMEN_RA_ROOT` | Rust-analyzer binary and workspace root for the ignored LSP tests |
+| `LUMEN_DAP_BIN`, `LUMEN_DAP_RUSTC`, `LUMEN_DEBUGPY` | Adapter, compiler, and debugpy switches for ignored debug tests |
+| `LUMEN_CRASH_TEST_DIR` | Child-process crash recovery test data directory |
+| `LUMEN_STUB_GH_DIR`, `LUMEN_STUB_GLAB_DIR` | Stub CLI directories used by forge tests |
+
+## Related pages
+
+- [Configuration and data directories](../getting-started/configuration.md)
+- [File formats and data layout](file-formats.md)
+- [Security model](../architecture/security.md)
+- [Documentation index](../README.md)
