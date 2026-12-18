@@ -1,6 +1,7 @@
 //! Crate-level tests by area; module-local tests live beside their code.
 
 mod config;
+mod direct;
 mod http;
 mod parsing;
 mod registry;
