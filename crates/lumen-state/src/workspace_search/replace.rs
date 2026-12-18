@@ -1,0 +1,451 @@
+//! Replace in the search panel: per-match, per-file and all apply, each previewed from the match
+//! line, running off the UI thread, with an in-memory undo checkpoint holding the original text
+//! of every file it wrote.
+
+use std::fs;
+use std::path::{Component, Path, PathBuf};
+
+use lumen_core::jobs::{Job, JobPoll};
+use lumen_workspace::search::{
+    MAX_FILE_BYTES, SearchMatch, SearchOptions, replace_all_in_text, replace_match_in_text,
+};
+
+use crate::State;
+use crate::files::{is_secret_component, is_secret_path};
+use crate::status::StatusMessage;
+
+/// Most files one replace run may change.
+const MAX_REPLACE_FILES: usize = 500;
+/// Most original bytes one checkpoint keeps in memory.
+const MAX_CHECKPOINT_BYTES: usize = 16 * 1024 * 1024;
+
+/// One file's content before a replace run wrote it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplacedFile {
+    pub path: String,
+    pub before: String,
+}
+
+/// What apply wrote, kept so Undo can put every file back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplaceCheckpoint {
+    pub files: Vec<ReplacedFile>,
+    pub replacements: usize,
+}
+
+#[derive(Clone, Debug)]
+enum ReplaceTarget {
+    Match {
+        path: String,
+        line: u32,
+        column: u32,
+        length: u32,
+    },
+    File(String),
+    Paths(Vec<String>),
+}
+
+impl ReplaceTarget {
+    fn paths(&self) -> Vec<String> {
+        match self {
+            Self::Match { path, .. } => vec![path.clone()],
+            Self::File(path) => vec![path.clone()],
+            Self::Paths(paths) => paths.clone(),
+        }
+    }
+}
+
+#[derive(Debug)]
+struct ReplaceOutcome {
+    replacements: usize,
+    changed: Vec<ReplacedFile>,
+    restored: usize,
+    errors: Vec<String>,
+    stopped: bool,
+}
+
+impl ReplaceOutcome {
+    fn empty() -> Self {
+        Self {
+            replacements: 0,
+            changed: Vec::new(),
+            restored: 0,
+            errors: Vec::new(),
+            stopped: false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ReplaceKind {
+    Apply,
+    Undo,
+}
+
+pub(crate) struct ReplaceJob {
+    job: Job<ReplaceOutcome>,
+    kind: ReplaceKind,
+}
+
+impl std::fmt::Debug for ReplaceJob {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ReplaceJob")
+            .field("kind", &self.kind)
+            .finish()
+    }
+}
+
+/// Resolve a relative path to a file under `root`, refusing traversal, secrets and directories.
+fn resolve_file(root: &Path, relative: &str) -> Option<PathBuf> {
+    let normalized = relative.replace('\\', "/");
+    if normalized.is_empty() || is_secret_path(Path::new(&normalized)) {
+        return None;
+    }
+    if Path::new(&normalized).is_absolute() {
+        return None;
+    }
+    if Path::new(&normalized)
+        .components()
+        .any(|part| !matches!(part, Component::Normal(_)))
+    {
+        return None;
+    }
+    if normalized
+        .rsplit('/')
+        .next()
+        .is_some_and(is_secret_component)
+    {
+        return None;
+    }
+    let full = fs::canonicalize(root.join(&normalized)).ok()?;
+    if !full.starts_with(root) || !full.is_file() {
+        return None;
+    }
+    Some(full)
+}
+
+fn run_apply(
+    root: PathBuf,
+    options: SearchOptions,
+    target: ReplaceTarget,
+    replacement: String,
+) -> ReplaceOutcome {
+    let root = fs::canonicalize(&root).unwrap_or(root);
+    let mut outcome = ReplaceOutcome::empty();
+    let mut checkpoint_bytes = 0usize;
+    let paths = target.paths();
+    for path in paths {
+        if outcome.changed.len() >= MAX_REPLACE_FILES {
+            outcome.stopped = true;
+            break;
+        }
+        let Some(full) = resolve_file(&root, &path) else {
+            outcome.errors.push(format!(
+                "Skipped {path} (outside workspace, secret or unreadable)"
+            ));
+            continue;
+        };
+        let Ok(meta) = fs::metadata(&full) else {
+            outcome.errors.push(format!("Cannot inspect {path}"));
+            continue;
+        };
+        if meta.len() > MAX_FILE_BYTES {
+            outcome
+                .errors
+                .push(format!("Skipped {path} (larger than 5 MB)"));
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(&full) else {
+            outcome
+                .errors
+                .push(format!("Skipped {path} (not UTF-8 text)"));
+            continue;
+        };
+        if !outcome.changed.is_empty()
+            && checkpoint_bytes.saturating_add(text.len()) > MAX_CHECKPOINT_BYTES
+        {
+            outcome.stopped = true;
+            break;
+        }
+        let (new_text, count) = match &target {
+            ReplaceTarget::Match {
+                path: _,
+                line,
+                column,
+                length,
+            } => {
+                match replace_match_in_text(&text, &options, *line, *column, *length, &replacement)
+                {
+                    Ok((new_text, true)) => (new_text, 1),
+                    Ok((_, false)) => continue,
+                    Err(error) => {
+                        outcome.errors.push(format!("{path}: {error}"));
+                        continue;
+                    }
+                }
+            }
+            ReplaceTarget::File(_) | ReplaceTarget::Paths(_) => {
+                match replace_all_in_text(&text, &options, &replacement) {
+                    Ok((new_text, count)) if count > 0 => (new_text, count),
+                    Ok(_) => continue,
+                    Err(error) => {
+                        outcome.errors.push(format!("{path}: {error}"));
+                        continue;
+                    }
+                }
+            }
+        };
+        if new_text == text {
+            continue;
+        }
+        if lumen_core::fsutil::write_atomic(&full, new_text.as_bytes()).is_err() {
+            outcome.errors.push(format!("Cannot write {path}"));
+            continue;
+        }
+        checkpoint_bytes = checkpoint_bytes.saturating_add(text.len());
+        outcome.replacements += count;
+        outcome.changed.push(ReplacedFile { path, before: text });
+    }
+    outcome
+}
+
+fn run_undo(root: PathBuf, files: Vec<ReplacedFile>) -> ReplaceOutcome {
+    let root = fs::canonicalize(&root).unwrap_or(root);
+    let mut outcome = ReplaceOutcome::empty();
+    for file in files {
+        let Some(full) = resolve_file(&root, &file.path) else {
+            outcome.errors.push(format!(
+                "Skipped {} (outside workspace, secret or unreadable)",
+                file.path
+            ));
+            continue;
+        };
+        if lumen_core::fsutil::write_atomic(&full, file.before.as_bytes()).is_err() {
+            outcome.errors.push(format!("Cannot write {}", file.path));
+            continue;
+        }
+        outcome.restored += 1;
+    }
+    outcome
+}
+
+impl State {
+    /// Replace the one match at `path:line:column` (its length comes from the results).
+    pub fn search_apply_match(&mut self, path: &str, line: u32, column: u32) {
+        let length = self
+            .search_panel
+            .results
+            .iter()
+            .find(|file| file.path == path)
+            .and_then(|file| {
+                file.matches
+                    .iter()
+                    .find(|m| m.line == line && m.column == column)
+            })
+            .map(|m| m.match_length);
+        let Some(length) = length else {
+            self.status = StatusMessage::info("That match is no longer in the results");
+            return;
+        };
+        self.spawn_replace(ReplaceTarget::Match {
+            path: path.to_owned(),
+            line,
+            column,
+            length,
+        });
+    }
+
+    /// Replace every match in one result file.
+    pub fn search_apply_file(&mut self, path: &str) {
+        self.spawn_replace(ReplaceTarget::File(path.to_owned()));
+    }
+
+    /// Replace every match in every result file.
+    pub fn search_apply_all(&mut self) {
+        let paths: Vec<String> = self
+            .search_panel
+            .results
+            .iter()
+            .map(|file| file.path.clone())
+            .collect();
+        if paths.is_empty() {
+            self.status = StatusMessage::info("No matches to replace");
+            return;
+        }
+        self.spawn_replace(ReplaceTarget::Paths(paths));
+    }
+
+    /// Put back every file the last apply wrote. Uses the checkpoint before the replace.
+    pub fn search_undo_replace(&mut self) {
+        if self.search_panel.replace_job.is_some() {
+            self.status = StatusMessage::info("Replace is already running");
+            return;
+        }
+        let Some(checkpoint) = self.search_panel.checkpoint.clone() else {
+            self.status = StatusMessage::info(crate::status::NOTHING_TO_UNDO);
+            return;
+        };
+        let root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let files = checkpoint.files.clone();
+        self.search_panel.replace_job = Some(ReplaceJob {
+            job: Job::spawn(move || run_undo(root, files)),
+            kind: ReplaceKind::Undo,
+        });
+        self.status = StatusMessage::info("Restoring files…");
+    }
+
+    fn spawn_replace(&mut self, target: ReplaceTarget) {
+        if self.search_panel.replace_job.is_some() {
+            self.status = StatusMessage::info("Replace is already running");
+            return;
+        }
+        let options = self.search_options();
+        if options.query.trim().is_empty() {
+            self.status = StatusMessage::info("Nothing to replace");
+            return;
+        }
+        if let Err(error) = replace_all_in_text("", &options, "") {
+            self.status = StatusMessage::error(format!("Search failed: {error}"));
+            return;
+        }
+        let replacement = self.search_panel.replacement.text().to_owned();
+        let root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let count = match &target {
+            ReplaceTarget::Match { .. } => 1,
+            ReplaceTarget::File(path) => self
+                .search_panel
+                .results
+                .iter()
+                .find(|file| file.path == *path)
+                .map_or(0, |file| file.matches.len()),
+            ReplaceTarget::Paths(_) => self.search_panel.match_count(),
+        };
+        self.search_panel.replace_job = Some(ReplaceJob {
+            job: Job::spawn(move || run_apply(root, options, target, replacement)),
+            kind: ReplaceKind::Apply,
+        });
+        self.status = StatusMessage::info(format!("Replacing {count} matches…"));
+    }
+
+    /// Drain the replacement job; `true` when it finished.
+    pub(crate) fn poll_search_replace(&mut self) -> bool {
+        let Some(job) = self.search_panel.replace_job.as_ref() else {
+            return false;
+        };
+        let outcome = match job.job.poll() {
+            JobPoll::Pending => return false,
+            JobPoll::Done(outcome) => Some(outcome),
+            JobPoll::Lost => None,
+        };
+        let Some(job) = self.search_panel.replace_job.take() else {
+            return false;
+        };
+        let Some(outcome) = outcome else {
+            self.status = StatusMessage::error("Replace stopped unexpectedly");
+            return true;
+        };
+        match job.kind {
+            ReplaceKind::Apply => self.finish_apply(outcome),
+            ReplaceKind::Undo => self.finish_undo(outcome),
+        }
+        true
+    }
+
+    fn finish_apply(&mut self, outcome: ReplaceOutcome) {
+        let changed = outcome.changed.len();
+        if !outcome.changed.is_empty() {
+            self.search_panel.checkpoint = Some(ReplaceCheckpoint {
+                files: outcome.changed,
+                replacements: outcome.replacements,
+            });
+        }
+        let error = outcome.errors.first();
+        let mut text = if outcome.replacements == 0 {
+            "No matches replaced".to_owned()
+        } else {
+            format!(
+                "Replaced {} {} in {changed} {}",
+                outcome.replacements,
+                if outcome.replacements == 1 {
+                    "match"
+                } else {
+                    "matches"
+                },
+                if changed == 1 { "file" } else { "files" }
+            )
+        };
+        if outcome.stopped {
+            text.push_str(" · stopped at the checkpoint limit");
+        }
+        if let Some(error) = error {
+            if outcome.errors.len() > 1 {
+                text.push_str(&format!(" · {error} (+{} more)", outcome.errors.len() - 1));
+            } else {
+                text.push_str(&format!(" · {error}"));
+            }
+        }
+        self.status = if outcome.errors.is_empty() && outcome.replacements > 0 {
+            StatusMessage::success(text)
+        } else if outcome.replacements > 0 {
+            StatusMessage::info(text)
+        } else {
+            StatusMessage::error(text)
+        };
+        if outcome.replacements > 0 {
+            self.restart_search();
+        }
+    }
+
+    fn finish_undo(&mut self, outcome: ReplaceOutcome) {
+        if outcome.restored > 0 {
+            self.search_panel.checkpoint = None;
+        }
+        let mut text = if outcome.restored == 0 {
+            "Nothing restored".to_owned()
+        } else {
+            format!(
+                "Restored {} {}",
+                outcome.restored,
+                if outcome.restored == 1 {
+                    "file"
+                } else {
+                    "files"
+                }
+            )
+        };
+        if let Some(error) = outcome.errors.first() {
+            text.push_str(&format!(" · {error}"));
+        }
+        self.status = if outcome.errors.is_empty() && outcome.restored > 0 {
+            StatusMessage::success(text)
+        } else {
+            StatusMessage::error(text)
+        };
+        if outcome.restored > 0 {
+            self.restart_search();
+        }
+    }
+
+    /// The preview line for a match when preview is on: the displayed line with that match
+    /// replaced. `None` when preview is off, replace is closed, or the match no longer matches.
+    pub fn search_preview_for(&self, m: &SearchMatch) -> Option<String> {
+        if !self.search_panel.preview || !self.search_panel.replace_open {
+            return None;
+        }
+        let options = self.search_options();
+        if options.query.trim().is_empty() {
+            return None;
+        }
+        let replacement = self.search_panel.replacement.text();
+        let (text, replaced) = replace_match_in_text(
+            &m.line_content,
+            &options,
+            1,
+            m.display_column,
+            m.display_length,
+            replacement,
+        )
+        .ok()?;
+        replaced.then_some(text)
+    }
+}
