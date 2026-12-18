@@ -291,10 +291,6 @@ impl State {
         true
     }
 
-    fn page_view_h(&self) -> f32 {
-        layout::page_view_height(self.viewport.1.max(640.0))
-    }
-
     /// Farthest the Settings page scrolls, in pixels.
     pub(super) fn max_settings_scroll(&self) -> f32 {
         if let Some((content, view)) = self.extents.settings.get() {
