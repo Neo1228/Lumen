@@ -3,6 +3,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::PickerKind;
 use crate::theme_tokens::fg_u8;
+use crate::view::i18n::tr;
 use crate::view::pickers::picker_empty;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width};
@@ -28,6 +29,7 @@ pub(super) fn picker_items(state: &State, inner_w: f32, max_rows: usize) -> (Vec
         PickerKind::Commands => command_rows(state, inner_w, max_rows),
         PickerKind::Quick => quick_rows(state, inner_w, max_rows),
         PickerKind::Jump => jump_rows(state, inner_w, max_rows),
+        PickerKind::Context => super::context::context_rows(state, inner_w, max_rows),
         PickerKind::None => (Vec::new(), 0),
     }
 }
@@ -36,10 +38,7 @@ fn model_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) 
     let models = state.filtered_models();
     let count = models.len();
     if count == 0 {
-        return (
-            vec![picker_empty("No models match your search.", inner_w)],
-            0,
-        );
+        return (vec![picker_empty(&tr("picker.empty.models"), inner_w)], 0);
     }
     let start = picker_window_start(state, count, max_rows);
     let items = models
@@ -112,10 +111,7 @@ fn command_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize
     let commands = state.filtered_palette_commands();
     let count = commands.len();
     if count == 0 {
-        return (
-            vec![picker_empty("No commands match this search.", inner_w)],
-            0,
-        );
+        return (vec![picker_empty(&tr("picker.empty.commands"), inner_w)], 0);
     }
     let start = picker_window_start(state, count, max_rows);
     let items = commands
@@ -146,10 +142,10 @@ fn quick_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) 
     if count == 0 {
         return (
             vec![picker_empty(
-                if state.quick_indexing() {
-                    "Loading files..."
+                &if state.quick_indexing() {
+                    tr("picker.empty.loading")
                 } else {
-                    "No matching files."
+                    tr("picker.empty.files")
                 },
                 inner_w,
             )],
@@ -203,10 +199,7 @@ fn quick_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) 
 fn jump_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) {
     let count = state.picker().jump_results.len();
     if count == 0 {
-        return (
-            vec![picker_empty("No sessions or workspaces match.", inner_w)],
-            0,
-        );
+        return (vec![picker_empty(&tr("picker.empty.jump"), inner_w)], 0);
     }
     let start = picker_window_start(state, count, max_rows);
     let items = state
@@ -301,11 +294,12 @@ pub(in crate::view) fn model_row(
         state.settings().provider == model.provider && state.settings().model == model.id;
     let provider = model.provider.clone();
     let id = model.id.clone();
-    let suffix = if model.agentic && !model.label.to_lowercase().contains("agent") {
-        " · agent"
+    let agent_suffix = if model.agentic && !model.label.to_lowercase().contains("agent") {
+        tr("picker.model.agent")
     } else {
-        ""
+        String::new()
     };
+    let suffix = agent_suffix.as_str();
     let note_text = if model.available {
         model.provider_label.clone()
     } else {
