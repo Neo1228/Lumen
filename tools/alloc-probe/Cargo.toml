@@ -1,0 +1,17 @@
+# Out-of-workspace measurement harness. The counting global allocator needs
+# `unsafe`, which the workspace forbids, so this crate is its own workspace root.
+# Run: `scripts/alloc_probe.sh` (release, offline).
+[package]
+name = "alloc-probe"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+lumen-ui = { path = "../../crates/ui" }
+lumen-input = { path = "../../crates/input" }
+lumen-render = { path = "../../crates/render" }
+wgpu = "31"
+pollster = "1"
