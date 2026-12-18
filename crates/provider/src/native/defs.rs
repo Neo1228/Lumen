@@ -126,6 +126,43 @@ fn native_tool_definitions() -> Value {
         {
             "type": "function",
             "function": {
+                "name": "apply_patch",
+                "description": "Apply a diff-based edit atomically across one or more workspace files. Accepts a unified diff (`--- a/path`, `+++ b/path`, `@@ -a,b +c,d @@`; use /dev/null to create or delete), search/replace blocks (`*** Update File: path` with `<<<<<<< SEARCH` / ======= / `>>>>>>> REPLACE`, `*** Add File: path`, `*** Delete File: path`), or `edits`: an array of `{path, search/old_text, replace/new_text, replace_all?}` or `{path, blocks: [...]}`. Context matching tolerates indentation and whitespace drift. If any file fails, no file is written.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "patch": {"type": "string", "description": "Unified diff or search/replace block text."},
+                        "edits": {"type": "array", "description": "Array of per-file search/replace edits.", "items": {"type": "object"}},
+                        "path": {"type": "string", "description": "Single-file edit path when not passing patch or edits."},
+                        "old_text": {"type": "string", "description": "Existing text to replace (single-file mode)."},
+                        "new_text": {"type": "string", "description": "Replacement text (single-file mode)."},
+                        "replace_all": {"type": "boolean", "description": "Replace every occurrence (single-file mode)."}
+                    }
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "edit",
+                "description": "Edit one workspace file using a search/replace pair (`path` with `old_text`/`new_text` or `search`/`replace`, optional `blocks` array), or the same `patch` / `edits` forms as apply_patch. Matching tolerates whitespace drift; ambiguous matches fail with a clear message.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "description": "File path to edit."},
+                        "old_text": {"type": "string", "description": "Existing text to replace."},
+                        "new_text": {"type": "string", "description": "Replacement text."},
+                        "replace_all": {"type": "boolean", "description": "Replace every occurrence."},
+                        "blocks": {"type": "array", "description": "Search/replace blocks for one file.", "items": {"type": "object"}},
+                        "patch": {"type": "string", "description": "Unified diff or search/replace block text."},
+                        "edits": {"type": "array", "description": "Array of per-file search/replace edits.", "items": {"type": "object"}}
+                    }
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
                 "name": "search_files",
                 "description": "Search text files under the workspace for a literal query and return path:line matches.",
                 "parameters": {
@@ -169,17 +206,56 @@ fn native_tool_definitions() -> Value {
                     "required": ["command"]
                 }
             }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "web_fetch",
+                "description": "Fetch a public http:// or https:// URL and return its readable text (HTML scripts and styles removed). Private and loopback hosts are refused.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "url": {"type": "string", "description": "Absolute http or https URL to fetch."}
+                    },
+                    "required": ["url"]
+                }
+            }
+        },
+        {
+            "type": "function",
+            "function": {
+                "name": "todo",
+                "description": "Replace the visible task list for this workspace. Use it to plan multi-step work and keep each item's status current (pending, in_progress, completed).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "todos": {
+                            "type": "array",
+                            "description": "The full ordered task list (at most 50 items).",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "content": {"type": "string", "description": "Short task description."},
+                                    "status": {"type": "string", "enum": ["pending", "in_progress", "completed"], "description": "Task status."}
+                                },
+                                "required": ["content", "status"]
+                            }
+                        }
+                    },
+                    "required": ["todos"]
+                }
+            }
         }
     ])
 }
 
 #[cfg(test)]
-pub(super) fn tool_definitions(mcp_tools: &[Value]) -> Value {
+pub(crate) fn tool_definitions(mcp_tools: &[Value]) -> Value {
     tool_definitions_for(mcp_tools, true)
 }
 
 /// Tool list for one model turn. Subagent loops (`include_task == false`) cannot delegate again.
-pub(super) fn tool_definitions_for(mcp_tools: &[Value], include_task: bool) -> Value {
+pub(crate) fn tool_definitions_for(mcp_tools: &[Value], include_task: bool) -> Value {
     let mut defs = match native_tool_definitions() {
         Value::Array(items) => items,
         _ => Vec::new(),
@@ -213,7 +289,7 @@ pub(crate) fn escape_controls(text: &str) -> String {
 /// What the user is asked to approve: the complete command, every path, the start of every body that
 /// would be written, and the full MCP arguments, with control characters shown escaped. The one-line
 /// `tool_summary` is for the activity row and truncates; an approval must not.
-pub(super) fn approval_detail(name: &str, args: &Value) -> String {
+pub(crate) fn approval_detail(name: &str, args: &Value) -> String {
     const COMMAND_CHARS: usize = 4_000;
     const BODY_CHARS: usize = 600;
     const MCP_ARGS_CHARS: usize = 2_000;
@@ -260,6 +336,38 @@ pub(super) fn approval_detail(name: &str, args: &Value) -> String {
                 shown(arg_str(args, "new_text").unwrap_or(""), BODY_CHARS)
             )
         }
+        "apply_patch" | "edit" => {
+            if let Some(patch) = arg_str(args, "patch").or_else(|| arg_str(args, "diff")) {
+                format!("{name}:\n{}", shown(patch, BODY_CHARS))
+            } else if args.get("edits").is_some() {
+                format!(
+                    "{name} {} edits: {}",
+                    args.get("edits")
+                        .and_then(Value::as_array)
+                        .map_or(0, Vec::len),
+                    shown(&args.to_string(), BODY_CHARS)
+                )
+            } else if let Some(path) = arg_str(args, "path") {
+                format!(
+                    "{name} {}\n- {}\n+ {}",
+                    shown(path, 400),
+                    shown(
+                        arg_str(args, "old_text")
+                            .or_else(|| arg_str(args, "search"))
+                            .unwrap_or(""),
+                        BODY_CHARS
+                    ),
+                    shown(
+                        arg_str(args, "new_text")
+                            .or_else(|| arg_str(args, "replace"))
+                            .unwrap_or(""),
+                        BODY_CHARS
+                    )
+                )
+            } else {
+                format!("{name} {}", shown(&args.to_string(), BODY_CHARS))
+            }
+        }
         "task" => {
             let role = arg_str(args, "role").unwrap_or("scout");
             format!(
@@ -267,11 +375,19 @@ pub(super) fn approval_detail(name: &str, args: &Value) -> String {
                 shown(arg_str(args, "prompt").unwrap_or(""), MCP_ARGS_CHARS)
             )
         }
+        "web_fetch" => format!(
+            "web_fetch {}",
+            shown(
+                arg_str(args, "url").unwrap_or("(missing url)"),
+                MCP_ARGS_CHARS
+            )
+        ),
+        "todo" => format!("todo {}", shown(&args.to_string(), MCP_ARGS_CHARS)),
         other => escape_controls(&tool_summary(other, args)),
     }
 }
 
-pub(super) fn tool_summary(name: &str, args: &Value) -> String {
+pub(crate) fn tool_summary(name: &str, args: &Value) -> String {
     escape_controls(&tool_summary_raw(name, args))
 }
 
@@ -316,6 +432,25 @@ fn tool_summary_raw(name: &str, args: &Value) -> String {
             let path = arg_str(args, "path").unwrap_or("(missing path)");
             format!("replace_in_file {path}")
         }
+        "apply_patch" | "edit" => {
+            if let Some(patch) = arg_str(args, "patch").or_else(|| arg_str(args, "diff")) {
+                let files = patch
+                    .lines()
+                    .filter(|line| {
+                        line.starts_with("+++ ")
+                            || line.starts_with("*** Update File:")
+                            || line.starts_with("*** Add File:")
+                            || line.starts_with("*** Delete File:")
+                    })
+                    .count();
+                format!("{name} {files} file section(s)")
+            } else if let Some(edits) = args.get("edits").and_then(Value::as_array) {
+                format!("{name} {} edit(s)", edits.len())
+            } else {
+                let path = arg_str(args, "path").unwrap_or("(missing path)");
+                format!("{name} {path}")
+            }
+        }
         "search_files" => {
             let query = arg_str(args, "query").unwrap_or("(missing query)");
             format!(
@@ -339,10 +474,22 @@ fn tool_summary_raw(name: &str, args: &Value) -> String {
             let command = arg_str(args, "command").unwrap_or("(missing command)");
             format!("run_command {}", truncate_chars(command, SUMMARY_CHARS))
         }
+        "web_fetch" => {
+            let url = arg_str(args, "url").unwrap_or("(missing url)");
+            format!("web_fetch {}", truncate_chars(url, SUMMARY_CHARS))
+        }
+        "todo" => {
+            let count = args
+                .get("todos")
+                .or_else(|| args.get("items"))
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            format!("todo {count} items")
+        }
         other => truncate_chars(other, SUMMARY_SHORT_CHARS),
     }
 }
 
-pub(super) fn arg_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+pub(crate) fn arg_str<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     args.get(key).and_then(Value::as_str)
 }
