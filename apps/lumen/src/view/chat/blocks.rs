@@ -1,0 +1,447 @@
+//! Markdown block builders (heading, paragraph, list, quote) and the block index that lets a long document be built one window at a time.
+
+use crate::markdown::Block;
+use crate::view::chat::code_block::code_block_items;
+use crate::view::chat::inline::{
+    rich_line, rich_line_boundaries, rich_line_boundaries_weighted, rich_line_weighted,
+    wrap_inline_to_width,
+};
+use crate::view::chat::metrics::{
+    BLOCK_BORDER_INSET_PX, BLOCK_MARGIN_PX, BODY_LINE_HEIGHT_RATIO, HEADING_H1_EM, HEADING_H2_EM,
+    HEADING_H3_EM, HEADING_LINE_HEIGHT_RATIO, HEADING_MARGIN_PX, HEADING_WIDTH_RATIO,
+    LANE_INSET_PX, LANE_MIN_W_PX, LIST_ITEM_GAP_PX, LIST_MARKER_GAP_PX, LIST_MARKER_W_PX,
+    QUOTE_BAR_RADIUS_PX, QUOTE_BAR_W_PX, QUOTE_MARGIN_PX, QUOTE_PAD_Y_PX, QUOTE_TEXT_GAP_PX,
+    QUOTE_TEXT_INSET_PX, QUOTE_VERTICAL_INSET_PX,
+};
+use crate::view::chat::select::{self, Aligner, LineMeta};
+use crate::view::chat::table::table_items;
+use crate::view::prelude::*;
+use crate::view::text::text_width;
+use crate::view::theme::muted;
+use crate::view::widgets::blank;
+
+/// Inputs every markdown block builder shares.
+pub(super) struct MarkdownCtx<'a> {
+    pub(super) state: &'a State,
+    pub(super) chat_w: f32,
+    pub(super) body_size: f32,
+    pub(super) body_color: Color,
+    pub(super) lane_w: f32,
+    pub(super) line_h: f32,
+}
+
+fn markdown_ctx<'a>(
+    state: &'a State,
+    blocks_w: f32,
+    body_size: f32,
+    body_color: Color,
+) -> MarkdownCtx<'a> {
+    MarkdownCtx {
+        state,
+        chat_w: blocks_w,
+        body_size,
+        body_color,
+        lane_w: (blocks_w - LANE_INSET_PX).max(LANE_MIN_W_PX),
+        line_h: (body_size * BODY_LINE_HEIGHT_RATIO).ceil(),
+    }
+}
+
+/// Items of one block. `prev_margin` is the height of the last item before it (`None` at the
+/// top of the document); `block_seq` counts the fenced blocks seen so far.
+fn block_items(
+    ctx: &MarkdownCtx<'_>,
+    block: &Block,
+    block_index: usize,
+    block_seq: &mut usize,
+    prev_margin: Option<f32>,
+) -> Vec<(f32, El)> {
+    let margin = prev_margin.unwrap_or(0.0);
+    match block {
+        Block::Heading {
+            level,
+            text: heading,
+        } => heading_items(ctx, *level, heading, prev_margin.is_some()),
+        Block::Paragraph(paragraph) => paragraph_items(ctx, paragraph),
+        Block::Bullets(bullets) => {
+            let markers = vec!["•"; bullets.len()];
+            list_items(ctx, bullets, &markers, LIST_MARKER_W_PX)
+        }
+        Block::Ordered { start, items: list } => {
+            let markers: Vec<String> = (0..list.len()).map(|n| format!("{}.", start + n)).collect();
+            let marker_w = markers
+                .iter()
+                .map(|marker| text_width(marker, ctx.body_size, false).ceil())
+                .fold(LIST_MARKER_W_PX, f32::max);
+            list_items(ctx, list, &markers, marker_w)
+        }
+        Block::Quote(quote) => quote_items(ctx, quote, margin),
+        Block::Table { headers, rows } => table_items(ctx, headers, rows, block_index, margin),
+        Block::Code { lang, source } => {
+            // `my-3` margins collapse with the previous block's trailing margin.
+            let code = code_block_items(ctx, lang, source, *block_seq, margin);
+            *block_seq += 1;
+            code
+        }
+    }
+}
+
+pub(in crate::view) fn build_markdown_items(
+    state: &State,
+    blocks: &[Block],
+    chat_w: f32,
+    body_size: f32,
+    body_color: Color,
+) -> Vec<(f32, El)> {
+    let ctx = markdown_ctx(state, chat_w, body_size, body_color);
+    let mut items: Vec<(f32, El)> = Vec::new();
+    let mut block_seq = 0usize;
+    let starts = if select::enabled() {
+        crate::markdown::plain_message(blocks).1
+    } else {
+        Vec::new()
+    };
+    for (block_index, block) in blocks.iter().enumerate() {
+        let mark = select::mark();
+        let prev_margin = items.last().map(|item| item.0);
+        let block_items = block_items(&ctx, block, block_index, &mut block_seq, prev_margin);
+        select::shift(
+            mark,
+            items.len(),
+            starts.get(block_index).copied().unwrap_or(0),
+        );
+        items.extend(block_items);
+    }
+    items
+}
+
+/// Heights of a whole document laid out once, so a long one can be drawn a window at a time:
+/// the top of every block, plus what the next block's builder needs from the ones before it.
+pub(in crate::view) struct MarkdownIndex {
+    /// `blocks.len() + 1` offsets; the last is the content height.
+    tops: Vec<f32>,
+    /// Height of the last item at the end of each block (margin collapsing input).
+    tails: Vec<Option<f32>>,
+    /// Fenced blocks before each block (the `seq` of `code_block_items`).
+    seqs: Vec<usize>,
+}
+
+impl MarkdownIndex {
+    pub(in crate::view) fn total_height(&self) -> f32 {
+        self.tops.last().copied().unwrap_or(0.0)
+    }
+
+    /// Blocks overlapping `[top, bottom)` (at least the one containing `top` when any exist).
+    pub(in crate::view) fn blocks_in(&self, top: f32, bottom: f32) -> std::ops::Range<usize> {
+        let count = self.tails.len();
+        let first = self
+            .tops
+            .partition_point(|edge| *edge <= top)
+            .saturating_sub(1);
+        let first = first.min(count);
+        let end = self.tops.partition_point(|edge| *edge < bottom).min(count);
+        first..end.max(first)
+    }
+}
+
+/// Lay every block out once and keep only the heights.
+pub(in crate::view) fn index_markdown(
+    state: &State,
+    blocks: &[Block],
+    chat_w: f32,
+    body_size: f32,
+    body_color: Color,
+) -> MarkdownIndex {
+    let ctx = markdown_ctx(state, chat_w, body_size, body_color);
+    let mut index = MarkdownIndex {
+        tops: Vec::with_capacity(blocks.len() + 1),
+        tails: Vec::with_capacity(blocks.len()),
+        seqs: Vec::with_capacity(blocks.len()),
+    };
+    let (mut y, mut seq, mut tail) = (0.0_f32, 0usize, None);
+    for (block_index, block) in blocks.iter().enumerate() {
+        index.tops.push(y);
+        index.seqs.push(seq);
+        let items = block_items(&ctx, block, block_index, &mut seq, tail);
+        y += items.iter().map(|item| item.0).sum::<f32>();
+        tail = items.last().map(|item| item.0).or(tail);
+        index.tails.push(tail);
+    }
+    index.tops.push(y);
+    index
+}
+
+/// Items of `range` with the top of each block, built exactly as the whole-document pass did.
+pub(in crate::view) fn build_markdown_window(
+    state: &State,
+    blocks: &[Block],
+    index: &MarkdownIndex,
+    range: std::ops::Range<usize>,
+    chat_w: f32,
+    body_size: f32,
+    body_color: Color,
+) -> Vec<(f32, Vec<(f32, El)>)> {
+    let ctx = markdown_ctx(state, chat_w, body_size, body_color);
+    let mut out = Vec::with_capacity(range.len());
+    for block_index in range {
+        let Some(block) = blocks.get(block_index) else {
+            break;
+        };
+        let mut seq = index.seqs.get(block_index).copied().unwrap_or(0);
+        let tail = block_index
+            .checked_sub(1)
+            .and_then(|before| index.tails.get(before).copied().flatten());
+        let items = block_items(&ctx, block, block_index, &mut seq, tail);
+        out.push((index.tops.get(block_index).copied().unwrap_or(0.0), items));
+    }
+    out
+}
+
+/// Record a `rich_line`-drawn line (inline markers resolved per line, chips and weights).
+fn record_rich(
+    aligner: &mut Aligner,
+    (item, dy, h, dx): (usize, f32, f32, f32),
+    line: &str,
+    size: f32,
+) {
+    if !select::enabled() {
+        return;
+    }
+    let (plain, xl) = rich_line_boundaries(line, size);
+    if let Some((start, edges)) = aligner.line(&plain, &xl) {
+        select::record(LineMeta {
+            item,
+            dy,
+            h,
+            dx,
+            msg: 0,
+            start,
+            len: edges.len() - 1,
+            edges,
+        });
+    }
+}
+
+fn heading_items(
+    ctx: &MarkdownCtx<'_>,
+    level: u8,
+    heading: &str,
+    after_content: bool,
+) -> Vec<(f32, El)> {
+    let (body_size, body_color) = (ctx.body_size, ctx.body_color);
+    // native-chat-markdown.css:15-25: h1 1.2857em, h2 1.1429em, h3 1.0714em; h4+ stay at
+    // 1em. h1-h3 are `leading-tight` (1.25), h4+ keep the prose line height.
+    let (size_em, tight) = match level {
+        1 => (HEADING_H1_EM, true),
+        2 => (HEADING_H2_EM, true),
+        3 => (HEADING_H3_EM, true),
+        _ => (1.0, false),
+    };
+    let heading_size = body_size * size_em;
+    let heading_h = if tight {
+        (heading_size * HEADING_LINE_HEIGHT_RATIO).round()
+    } else {
+        ctx.line_h
+    };
+    let lines = wrap_inline_to_width(
+        heading,
+        heading_size,
+        ctx.lane_w * HEADING_WIDTH_RATIO,
+        (ctx.chat_w - BLOCK_BORDER_INSET_PX).max(ctx.lane_w * HEADING_WIDTH_RATIO),
+    );
+    let mut items = Vec::new();
+    // NativeChatMarkdown.tsx:163 HEADING_SPACING `mt-5 mb-2.5 first:mt-0`: margins
+    // collapse with the previous block's 10px bottom margin, so a heading adds 10px
+    // on top of it (20px total) and nothing when it opens the message.
+    if after_content {
+        items.push((HEADING_MARGIN_PX, blank(HEADING_MARGIN_PX)));
+    }
+    let mut aligner = Aligner::new(&crate::markdown::inline_plain(heading), false);
+    for line in lines {
+        if select::enabled() {
+            let (plain, xl) = rich_line_boundaries_weighted(&line, heading_size, true);
+            if let Some((start, edges)) = aligner.line(&plain, &xl) {
+                select::record(LineMeta {
+                    item: items.len(),
+                    dy: 0.0,
+                    h: heading_h,
+                    dx: 0.0,
+                    msg: 0,
+                    start,
+                    len: edges.len() - 1,
+                    edges,
+                });
+            }
+        }
+        items.push((
+            heading_h,
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(heading_h))
+                .align(Align::Center)
+                .child(rich_line_weighted(
+                    &line,
+                    heading_size,
+                    body_color,
+                    ctx.chat_w,
+                    true,
+                )),
+        ));
+    }
+    items.push((BLOCK_MARGIN_PX, blank(BLOCK_MARGIN_PX)));
+    items
+}
+
+fn paragraph_items(ctx: &MarkdownCtx<'_>, paragraph: &str) -> Vec<(f32, El)> {
+    let lines = wrap_inline_to_width(
+        paragraph,
+        ctx.body_size,
+        ctx.lane_w,
+        (ctx.chat_w - BLOCK_BORDER_INSET_PX).max(ctx.lane_w),
+    );
+    let mut items = Vec::with_capacity(lines.len() + 1);
+    let mut aligner = Aligner::new(&crate::markdown::inline_plain(paragraph), false);
+    for line in lines {
+        record_rich(
+            &mut aligner,
+            (items.len(), 0.0, ctx.line_h, 0.0),
+            &line,
+            ctx.body_size,
+        );
+        items.push((
+            ctx.line_h,
+            rich_line(&line, ctx.body_size, ctx.body_color, ctx.chat_w),
+        ));
+    }
+    items.push((BLOCK_MARGIN_PX, blank(BLOCK_MARGIN_PX)));
+    items
+}
+
+/// Bulleted and numbered lists: a `marker_w` marker cell, `gap-2`, then the wrapped item text.
+fn list_items<M: AsRef<str>>(
+    ctx: &MarkdownCtx<'_>,
+    bullets: &[String],
+    markers: &[M],
+    marker_w: f32,
+) -> Vec<(f32, El)> {
+    let inset = marker_w + LIST_MARKER_GAP_PX;
+    let (body_size, body_color, line_h) = (ctx.body_size, ctx.body_color, ctx.line_h);
+    let mut items = Vec::new();
+    let mut aligner = Aligner::new(
+        &bullets
+            .iter()
+            .map(|item| crate::markdown::inline_plain(item))
+            .collect::<Vec<_>>()
+            .join("\n"),
+        false,
+    );
+    for (item_index, item) in bullets.iter().enumerate() {
+        let lines = wrap_inline_to_width(
+            item,
+            body_size,
+            ctx.lane_w - inset,
+            (ctx.chat_w - 4.0 - inset).max(ctx.lane_w - inset),
+        );
+        for (i, line) in lines.into_iter().enumerate() {
+            let bullet = if i == 0 {
+                markers[item_index].as_ref()
+            } else {
+                " "
+            };
+            record_rich(
+                &mut aligner,
+                (items.len(), 0.0, line_h, inset),
+                &line,
+                body_size,
+            );
+            items.push((
+                line_h,
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(line_h))
+                    .gap(LIST_MARKER_GAP_PX)
+                    .align(Align::Start)
+                    .child(
+                        El::text(bullet, body_size, body_color)
+                            .size(Size::Fixed(marker_w), Size::Fixed(line_h)),
+                    )
+                    .child(rich_line(&line, body_size, body_color, ctx.chat_w - inset)),
+            ));
+        }
+        if item_index + 1 < bullets.len() {
+            // `space-y-0.75` between items (NativeChatMarkdown.tsx:190).
+            items.push((LIST_ITEM_GAP_PX, blank(LIST_ITEM_GAP_PX)));
+        }
+    }
+    items.push((BLOCK_MARGIN_PX, blank(BLOCK_MARGIN_PX)));
+    items
+}
+
+fn quote_items(ctx: &MarkdownCtx<'_>, quote: &str, prev_margin: f32) -> Vec<(f32, El)> {
+    let (body_size, line_h) = (ctx.body_size, ctx.line_h);
+    // `my-3 border-s-2 border-border/70 ps-3` (comment-markdown-element-renderers.tsx:321): the
+    // text sits 14px right of the block edge and the margins are 12px.
+    let text_w = (ctx.lane_w - QUOTE_TEXT_INSET_PX).max(40.0);
+    let lines = wrap_inline_to_width(
+        quote,
+        body_size,
+        text_w,
+        (ctx.chat_w - QUOTE_TEXT_INSET_PX).max(text_w),
+    );
+    let quote_h = lines.len() as f32 * line_h + QUOTE_VERTICAL_INSET_PX;
+    let top_up = (QUOTE_MARGIN_PX - prev_margin).max(0.0);
+    let quote_item = usize::from(top_up > 0.0);
+    let mut body_col = col()
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(quote_h - QUOTE_VERTICAL_INSET_PX),
+        )
+        .gap(0.0);
+    let mut aligner = Aligner::new(&crate::markdown::inline_plain(quote), false);
+    for (n, line) in lines.iter().enumerate() {
+        record_rich(
+            &mut aligner,
+            (
+                quote_item,
+                QUOTE_PAD_Y_PX + n as f32 * line_h,
+                line_h,
+                QUOTE_TEXT_INSET_PX,
+            ),
+            line,
+            body_size,
+        );
+    }
+    for line in lines {
+        body_col = body_col.child(rich_line(
+            &line,
+            body_size,
+            muted(),
+            ctx.chat_w - QUOTE_TEXT_INSET_PX,
+        ));
+    }
+    let border = t().border;
+    let quote_el = row()
+        .size(Size::Fixed(ctx.chat_w), Size::Fixed(quote_h))
+        .align(Align::Start)
+        .gap(QUOTE_TEXT_GAP_PX)
+        .padding(Edges::xy(0.0, QUOTE_PAD_Y_PX))
+        .child(
+            row()
+                .size(
+                    Size::Fixed(QUOTE_BAR_W_PX),
+                    Size::Fixed(quote_h - QUOTE_VERTICAL_INSET_PX),
+                )
+                .fill(Color::rgba(
+                    border.r,
+                    border.g,
+                    border.b,
+                    (f32::from(border.a) * 0.7) as u8,
+                ))
+                .radius(QUOTE_BAR_RADIUS_PX),
+        )
+        .child(body_col);
+    let mut items = Vec::new();
+    if top_up > 0.0 {
+        items.push((top_up, blank(top_up)));
+    }
+    items.push((quote_h, quote_el));
+    items.push((QUOTE_MARGIN_PX, blank(QUOTE_MARGIN_PX)));
+    items
+}
