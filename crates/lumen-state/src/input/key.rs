@@ -24,6 +24,12 @@ impl State {
         if self.modal_key(&key) {
             return;
         }
+        if self.browser_key(&key) {
+            return;
+        }
+        if self.app_menu_key(&key) {
+            return;
+        }
         if self.context_menu.is_some() && self.context_menu_key(&key) {
             return;
         }
@@ -31,6 +37,9 @@ impl State {
             return;
         }
         if self.agent_catalog_key(&key) {
+            return;
+        }
+        if self.page_key(&key) {
             return;
         }
         if self.seam_key(&key) {
@@ -47,6 +56,9 @@ impl State {
             return;
         }
         if self.files_key(&key) {
+            return;
+        }
+        if self.symbol_picker_key(&key) {
             return;
         }
         if self.handle_editor_key(&key) {
@@ -112,8 +124,12 @@ impl State {
         if self.keys_recording() {
             return self.record_chord(chord);
         }
+        self.app_menu_chord();
         if self.modal_open() {
             return false;
+        }
+        if self.browser_chord(chord) {
+            return true;
         }
         if self.agent_catalog_chord(chord) {
             return true;
@@ -146,6 +162,23 @@ impl State {
             return true;
         }
         let target = self.text_target();
+        // Fixed editor chords the editor owns: Go to Symbol and Split work in viewer and editor.
+        if chord.mods.cmd && !chord.mods.alt && chord.mods.shift && chord.key == ChordKey::Char('o')
+        {
+            self.open_go_to_symbol();
+            return true;
+        }
+        if chord.mods.cmd
+            && !chord.mods.alt
+            && !chord.mods.shift
+            && chord.key == ChordKey::Char('\\')
+        {
+            self.toggle_split_editor();
+            return true;
+        }
+        if target == TextTarget::Editor && !self.vim_mode && self.multi_editor_chord(chord) {
+            return true;
+        }
         if self.keymap_before(chord, target) {
             return true;
         }
@@ -198,6 +231,7 @@ impl State {
 
     pub fn on_focus_key(&mut self, key: Option<&str>) {
         self.fields.kb_focus = key.map(str::to_owned);
+        self.browser_focus_changed(key);
         self.nav_focus_key_changed(key);
         self.settings_focus_key_changed(key);
         if let Some(key) = key
