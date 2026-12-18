@@ -48,6 +48,7 @@ fn request() -> ChatRequest {
         messages: vec![ChatMessage {
             role: Role::User,
             content: "hi".into(),
+            images: Vec::new(),
         }],
         cancel: Arc::new(AtomicBool::new(false)),
         approval: None,
