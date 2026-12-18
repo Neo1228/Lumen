@@ -336,14 +336,32 @@ fn cmd_c_without_a_selection_interrupts_the_foreground_program() {
     );
 }
 
+/// Open the terminal search bar the way each platform's host delivers its shortcut:
+/// Cmd+F as a chord on macOS, Ctrl+Shift+F as a raw chord elsewhere (Ctrl+letter is the shell's).
+fn open_terminal_search(state: &mut State) -> bool {
+    if cfg!(target_os = "macos") {
+        state.handle_chord(Chord {
+            key: ChordKey::Char('f'),
+            mods: CMD,
+        })
+    } else {
+        state.handle_raw_chord(RawChord {
+            key: ChordKey::Char('f'),
+            mods: ChordMods {
+                shift: true,
+                alt: false,
+                cmd: false,
+            },
+            ctrl: true,
+        })
+    }
+}
+
 #[test]
 fn cmd_f_opens_search_enter_and_n_step_and_escape_closes() {
     let mut h = Harness::run(HISTORY);
     h.wait_text("ENDMARK");
-    assert!(h.state.handle_chord(Chord {
-        key: ChordKey::Char('f'),
-        mods: CMD,
-    }));
+    assert!(open_terminal_search(&mut h.state));
     assert_eq!(h.state.terminal_search_query(), Some(""));
     for ch in "line9".chars() {
         h.state.handle_key(KeyInput::Text(ch.to_string()));
@@ -388,11 +406,13 @@ fn cmd_f_opens_search_enter_and_n_step_and_escape_closes() {
         .filter(|cell| cell.highlight == lumen_terminal::terminal::Highlight::Current)
         .count();
     assert_eq!(marked, "line9".len(), "five cells of the current hit");
-    // Cmd+G steps too; Escape closes the bar and clears the highlights.
-    assert!(h.state.handle_chord(Chord {
-        key: ChordKey::Char('g'),
-        mods: CMD,
-    }));
+    // Cmd+G steps too on macOS; Escape closes the bar and clears the highlights.
+    if cfg!(target_os = "macos") {
+        assert!(h.state.handle_chord(Chord {
+            key: ChordKey::Char('g'),
+            mods: CMD,
+        }));
+    }
     h.state.handle_key(KeyInput::Escape);
     assert_eq!(h.state.terminal_search_query(), None);
     let view = h.state.terminal_view().expect("live");
@@ -660,8 +680,15 @@ fn closing_the_terminal_tab_stops_the_shell_and_leaves_no_process() {
     let mut background = 0u32;
     h.wait("the background pid", |h| {
         h.lines().iter().any(|line| {
-            line.strip_prefix("BGPID=")
-                .and_then(|pid| pid.trim().parse::<u32>().ok())
+            let start = line.find("BGPID=").map(|at| at + "BGPID=".len());
+            start
+                .and_then(|at| {
+                    let rest = &line[at..];
+                    let end = rest
+                        .find(|ch: char| !ch.is_ascii_digit())
+                        .unwrap_or(rest.len());
+                    rest[..end].parse::<u32>().ok()
+                })
                 .inspect(|pid| background = *pid)
                 .is_some()
         })
