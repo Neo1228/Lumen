@@ -1,0 +1,431 @@
+use crate::el::{El, HandlerKind, IconSpec, MAX_TREE_DEPTH, NodeKind};
+use crate::geometry::{Color, Position, Rect};
+use crate::scene::{HitTarget, IconPrimitive, ImagePrimitive, RectPrimitive, Scene, TextPrimitive};
+use crate::scroll::{Overflow, RoundedClip, scroll_layout};
+use crate::style::TextSpec;
+use std::cell::RefCell;
+use std::fmt::Write as _;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+mod flow;
+mod input;
+
+pub(crate) use flow::intrinsic_size;
+pub(crate) use input::FieldRender;
+
+static DEPTH_TRUNCATION_REPORTED: AtomicBool = AtomicBool::new(false);
+
+/// A view deeper than [`MAX_TREE_DEPTH`] loses the nodes below the cap. That is
+/// an authoring bug, so say so once per process (not per frame) on stderr.
+/// Not a `debug_assert!`: the deep-chain tests (and any generated tree) must
+/// keep laying out without aborting.
+fn report_depth_truncation() {
+    if !DEPTH_TRUNCATION_REPORTED.swap(true, Ordering::Relaxed) {
+        eprintln!(
+            "lumen-ui: view nested deeper than MAX_TREE_DEPTH ({MAX_TREE_DEPTH}); \
+             nodes below the cap are not laid out"
+        );
+    }
+}
+
+/// Whether a depth truncation has been reported in this process.
+#[cfg(test)]
+pub(crate) fn depth_truncation_reported() -> bool {
+    DEPTH_TRUNCATION_REPORTED.load(Ordering::Relaxed)
+}
+
+fn clip_intersection(a: Rect, b: Rect) -> Rect {
+    let x1 = a.x.max(b.x);
+    let y1 = a.y.max(b.y);
+    let x2 = (a.x + a.w).min(b.x + b.w);
+    let y2 = (a.y + a.h).min(b.y + b.h);
+    Rect::new(x1, y1, (x2 - x1).max(0.0), (y2 - y1).max(0.0))
+}
+
+/// Clip inherited from ancestors: an axis-aligned scissor plus an optional
+/// rounded outline (set by `clip_rounded` containers with a radius).
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct ClipState {
+    pub(crate) rect: Option<Rect>,
+    pub(crate) round: Option<RoundedClip>,
+}
+
+impl ClipState {
+    pub(crate) const NONE: Self = Self {
+        rect: None,
+        round: None,
+    };
+}
+
+/// Per-pass layout inputs: where animated children sit, and whether to write
+/// the debug tree text (only `--tree` dumps and tests read it).
+pub(crate) struct LayoutCx<'a> {
+    pub(crate) lookup_motion: &'a dyn Fn(&str) -> Option<[f32; 2]>,
+    pub(crate) lookup_scroll: &'a dyn Fn(&str) -> f32,
+    pub(crate) trace: bool,
+    /// Recycled `String`s for text primitives (see `build_scene_into`).
+    pub(crate) text_pool: &'a RefCell<Vec<String>>,
+    /// The window: anchored elements flip and shift to stay inside it.
+    pub(crate) viewport: Rect,
+    /// Editing state of the text input with this key.
+    pub(crate) lookup_field: &'a dyn Fn(&str) -> Option<FieldRender<'a>>,
+}
+
+/// What a node inherits from its parent.
+#[derive(Clone, Copy)]
+pub(crate) struct Inherit {
+    pub(crate) depth: usize,
+    pub(crate) clip: ClipState,
+    pub(crate) layer: u8,
+    /// Index in `Scene::hits` of the nearest ancestor that has a hit target.
+    pub(crate) parent: Option<u32>,
+}
+
+impl Inherit {
+    pub(crate) const ROOT: Self = Self {
+        depth: 0,
+        clip: ClipState::NONE,
+        layer: 0,
+        parent: None,
+    };
+}
+
+/// Where one node sits while it is laid out.
+#[derive(Clone, Copy)]
+struct Frame {
+    rect: Rect,
+    depth: usize,
+    clip: ClipState,
+    layer: u8,
+    parent: Option<u32>,
+}
+
+pub(crate) fn layout_node(
+    el: &El,
+    rect: Rect,
+    inherit: Inherit,
+    cx: &LayoutCx<'_>,
+    scene: &mut Scene,
+) {
+    let frame = Frame {
+        rect,
+        depth: inherit.depth,
+        clip: inherit.clip,
+        layer: el.style.layer.max(inherit.layer),
+        parent: inherit.parent,
+    };
+    push_paint(el, frame, scene);
+    let hit = push_hit(el, frame, scene);
+    let frame = Frame {
+        parent: hit.or(frame.parent),
+        ..frame
+    };
+    match &el.kind {
+        NodeKind::Input(spec) => input::push_input(el, spec, frame, hit, cx, scene),
+        NodeKind::Text(spec) => push_text(el, spec, frame, cx, scene),
+        NodeKind::Icon(spec) => push_icon(el, spec, frame, cx, scene),
+        NodeKind::Image(image) => push_image(el, image, frame, cx, scene),
+        NodeKind::Divider => push_divider(el, frame, cx, scene),
+        NodeKind::Container | NodeKind::AccessTree(_) => layout_container(el, frame, cx, scene),
+    }
+}
+
+/// The element's own fill and border.
+fn push_paint(el: &El, frame: Frame, scene: &mut Scene) {
+    let has_paint = !matches!(el.kind, NodeKind::Divider)
+        && (el.style.fill.is_some() || el.style.border_width > 0.0);
+    if !has_paint {
+        return;
+    }
+    let backdrop = matches!(el.style.position, Position::Backdrop { .. });
+    scene.rects.push(RectPrimitive {
+        rect: frame.rect,
+        radius: el.style.radius,
+        radii: el.style.radii,
+        fill: el.style.fill.unwrap_or(Color::TRANSPARENT),
+        border_width: el.style.border_width,
+        border_color: el.style.border.unwrap_or(Color::TRANSPARENT),
+        backdrop,
+        glass: el.style.glass && !backdrop,
+        clip: frame.clip.rect,
+        clip_round: frame.clip.round,
+        layer: frame.layer,
+    });
+    if el.style.blink {
+        mark_blinker(scene);
+    }
+}
+
+/// Register the rect just pushed as a blinking caret.
+pub(super) fn mark_blinker(scene: &mut Scene) {
+    if let Some(last) = scene.rects.len().checked_sub(1) {
+        scene.blinkers.push(last as u32);
+    }
+}
+
+/// A hit target for keyed, interactive or focusable elements. Returns its
+/// index in `scene.hits`.
+fn push_hit(el: &El, frame: Frame, scene: &mut Scene) -> Option<u32> {
+    let access_tree = matches!(el.kind, NodeKind::AccessTree(_));
+    if access_tree {
+        scene.has_access_tree = true;
+    }
+    if !access_tree && el.key.is_none() && el.handlers.is_empty() && !el.focusable {
+        return None;
+    }
+    let hit_rect = frame
+        .clip
+        .rect
+        .map(|c| clip_intersection(frame.rect, c))
+        .unwrap_or(frame.rect);
+    if hit_rect.w > 0.0 && hit_rect.h > 0.0 {
+        let key = el.key.clone().or_else(|| {
+            access_tree.then(|| Arc::from(format!("access-tree-{}", scene.hits.len())))
+        });
+        scene.hits.push(HitTarget {
+            key,
+            rect: hit_rect,
+            shape: frame.rect,
+            radii: el.style.corner_radii(),
+            press: el.handlers.iter().any(|h| h.kind == HandlerKind::Press),
+            focusable: el.focusable,
+            role: el.role.clone(),
+            label: el.label.clone(),
+            checked: el.checked,
+            layer: frame.layer,
+            clip: frame.clip.rect,
+            clip_round: frame.clip.round,
+            parent: frame.parent,
+            access: el.access.clone(),
+            access_tree,
+        });
+        return Some((scene.hits.len() - 1) as u32);
+    }
+    None
+}
+
+fn push_text(el: &El, spec: &TextSpec, frame: Frame, cx: &LayoutCx<'_>, scene: &mut Scene) {
+    let inner = frame.rect.inset(el.style.padding);
+    let mut content = cx.text_pool.borrow_mut().pop().unwrap_or_default();
+    content.clear();
+    content.push_str(&spec.content);
+    scene.texts.push(TextPrimitive {
+        rect: inner,
+        content,
+        size: spec.size,
+        color: spec.color,
+        mono: spec.mono,
+        weight: spec.weight,
+        italic: spec.italic,
+        wrap: spec.wrap,
+        max_lines: spec.max_lines,
+        ellipsis: spec.ellipsis,
+        clip: frame.clip.rect.map(|c| clip_intersection(inner, c)),
+        clip_round: frame.clip.round,
+        layer: frame.layer,
+    });
+    if cx.trace {
+        tree_prefix(scene, frame.depth);
+        let _ = write!(&mut scene.tree, "Text {:?}", spec.content);
+        write_node_meta(el, &mut scene.tree);
+        tree_rect(scene, frame.rect);
+    }
+}
+
+fn push_icon(el: &El, spec: &IconSpec, frame: Frame, cx: &LayoutCx<'_>, scene: &mut Scene) {
+    let inner = frame.rect.inset(el.style.padding);
+    let icon_clip = frame
+        .clip
+        .rect
+        .map(|c| clip_intersection(inner, c))
+        .unwrap_or(inner);
+    scene.icons.push(IconPrimitive {
+        rect: inner,
+        source: spec.source,
+        color: spec.color,
+        clip: Some(icon_clip),
+        clip_round: frame.clip.round,
+        layer: frame.layer,
+    });
+    if cx.trace {
+        tree_prefix(scene, frame.depth);
+        let mut preview_end = spec.source.len();
+        for (count, (index, _)) in spec.source.char_indices().enumerate() {
+            if count == 24 {
+                preview_end = index;
+                break;
+            }
+        }
+        let _ = write!(&mut scene.tree, "Icon \"{}\"", &spec.source[..preview_end]);
+        write_node_meta(el, &mut scene.tree);
+        tree_rect(scene, frame.rect);
+    }
+}
+
+fn push_image(
+    el: &El,
+    image: &Arc<crate::image::Image>,
+    frame: Frame,
+    cx: &LayoutCx<'_>,
+    scene: &mut Scene,
+) {
+    let inner = frame.rect.inset(el.style.padding);
+    scene.images.push(ImagePrimitive {
+        rect: inner,
+        image: Arc::clone(image),
+        clip: frame.clip.rect.map(|c| clip_intersection(inner, c)),
+        clip_round: frame.clip.round,
+        layer: frame.layer,
+    });
+    if cx.trace {
+        tree_prefix(scene, frame.depth);
+        let _ = write!(
+            &mut scene.tree,
+            "Image {}x{}",
+            image.width(),
+            image.height()
+        );
+        write_node_meta(el, &mut scene.tree);
+        tree_rect(scene, frame.rect);
+    }
+}
+
+fn push_divider(el: &El, frame: Frame, cx: &LayoutCx<'_>, scene: &mut Scene) {
+    let rect = frame.rect;
+    let line = Rect::new(rect.x, rect.y + (rect.h * 0.5).floor(), rect.w, 1.0);
+    scene.rects.push(RectPrimitive {
+        rect: line,
+        radius: 0.0,
+        radii: None,
+        fill: el.style.fill.unwrap_or(Color::rgba(148, 163, 184, 60)),
+        border_width: 0.0,
+        border_color: Color::TRANSPARENT,
+        backdrop: false,
+        glass: false,
+        clip: frame.clip.rect,
+        clip_round: frame.clip.round,
+        layer: frame.layer,
+    });
+    if cx.trace {
+        tree_prefix(scene, frame.depth);
+        scene.tree.push_str("Divider");
+        write_node_meta(el, &mut scene.tree);
+        tree_rect(scene, rect);
+    }
+}
+
+fn layout_container(el: &El, frame: Frame, cx: &LayoutCx<'_>, scene: &mut Scene) {
+    let Frame {
+        rect,
+        depth,
+        clip,
+        layer,
+        parent,
+    } = frame;
+    let descend = depth < MAX_TREE_DEPTH;
+    if cx.trace {
+        tree_prefix(scene, depth);
+        scene.tree.push_str("Container");
+        write_node_meta(el, &mut scene.tree);
+        tree_rect(scene, rect);
+    }
+    let child_clip = if el.style.clip_children {
+        ClipState {
+            rect: Some(
+                clip.rect
+                    .map(|c| clip_intersection(c, rect))
+                    .unwrap_or(rect),
+            ),
+            round: own_round(el, rect).or(clip.round),
+        }
+    } else {
+        clip
+    };
+    if !descend {
+        if !el.children.is_empty() {
+            report_depth_truncation();
+        }
+        return;
+    }
+    if el.style.overflow_x == Overflow::Scroll {
+        let requested = el.key.as_deref().map_or(0.0, |key| (cx.lookup_scroll)(key));
+        let laid = scroll_layout(el, rect, requested);
+        let mut region = laid.region;
+        region.layer = layer;
+        region.clip = clip.rect;
+        region.clip_round = clip.round;
+        let port_clip = ClipState {
+            rect: Some(
+                clip.rect
+                    .map(|c| clip_intersection(c, region.port))
+                    .unwrap_or(region.port),
+            ),
+            round: child_clip.round,
+        };
+        scene.scrolls.push(region);
+        let below = Inherit {
+            depth,
+            clip: port_clip,
+            layer,
+            parent,
+        };
+        flow::layout_children(el, rect, laid.content, below, cx, scene);
+        return;
+    }
+    let below = Inherit {
+        depth,
+        clip: child_clip,
+        layer,
+        parent,
+    };
+    flow::layout_children(el, rect, rect.inset(el.style.padding), below, cx, scene);
+}
+
+/// Rounded outline of `el` when it clips with `clip_rounded` and has a
+/// non-zero radius.
+fn own_round(el: &El, rect: Rect) -> Option<RoundedClip> {
+    if !el.style.clip_round {
+        return None;
+    }
+    let radii = el.style.corner_radii();
+    radii
+        .iter()
+        .any(|r| r.is_finite() && *r > 0.0)
+        .then_some(RoundedClip { rect, radii })
+}
+
+fn write_node_meta(el: &El, out: &mut String) {
+    if let Some(key) = &el.key {
+        let _ = write!(out, " key={key}");
+    }
+    if let Some(role) = &el.role {
+        let _ = write!(out, " role={role}");
+    }
+    if let Some(label) = &el.label {
+        let _ = write!(out, " label={label:?}");
+    }
+    if let Some(checked) = el.checked {
+        let _ = write!(out, " checked={checked}");
+    }
+    if el.focusable {
+        out.push_str(" focusable");
+    }
+    if el.handlers.iter().any(|h| h.kind == HandlerKind::Press) {
+        out.push_str(" on_press");
+    }
+}
+
+fn tree_prefix(scene: &mut Scene, depth: usize) {
+    for _ in 0..depth {
+        scene.tree.push_str("  ");
+    }
+}
+
+fn tree_rect(scene: &mut Scene, rect: Rect) {
+    let _ = writeln!(
+        scene.tree,
+        " [{:.0},{:.0} {:.0}x{:.0}]",
+        rect.x, rect.y, rect.w, rect.h
+    );
+}
