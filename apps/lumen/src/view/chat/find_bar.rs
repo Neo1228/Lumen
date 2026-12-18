@@ -2,6 +2,7 @@
 //! field, active/total count, previous/next and close.
 
 use crate::icons::AppIcon;
+use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width};
 use crate::view::theme::{FS_SMALL, FS_TINY, muted, over};
@@ -28,7 +29,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
     let mut field = row()
         .key("chat.find.field")
         .role("searchbox")
-        .label("Find in chat")
+        .label(tr("chat.find_in"))
         .focusable(true)
         .size(Size::Fixed(field_w), Size::Fixed(24.0))
         .padding(Edges::xy(6.0, 0.0))
@@ -45,7 +46,8 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
         .on_press(|s: &mut State| s.chat_find_focus());
     field = if bar.query.is_empty() {
         field.child(
-            El::text("Find in chat", FS_SMALL, muted()).size(Size::Fixed(140.0), Size::Fixed(16.0)),
+            El::text(tr("chat.find_in"), FS_SMALL, muted())
+                .size(Size::Fixed(140.0), Size::Fixed(16.0)),
         )
     } else {
         field.child(
@@ -68,7 +70,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
         row()
             .key("chat.find")
             .role("search")
-            .label("Chat find")
+            .label(tr("chat.find_title"))
             .size(Size::Fixed(width), Size::Fixed(FIND_H))
             .absolute(x, 8.0)
             .layer(2)
@@ -87,7 +89,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
                     state,
                     AppIcon::ArrowUp,
                     "chat.find.prev",
-                    "Previous match",
+                    &tr("chat.find_prev"),
                     12.0,
                     muted(),
                 )
@@ -98,7 +100,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
                     state,
                     AppIcon::ArrowDown,
                     "chat.find.next",
-                    "Next match",
+                    &tr("chat.find_next"),
                     12.0,
                     muted(),
                 )
@@ -109,7 +111,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
                     state,
                     AppIcon::Close,
                     "chat.find.close",
-                    "Close find",
+                    &tr("chat.find_close"),
                     12.0,
                     muted(),
                 )
