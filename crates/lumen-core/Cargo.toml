@@ -1,0 +1,28 @@
+[package]
+name = "lumen-core"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Lumen foundation: pure text, layout, tab, dock and workbench models plus shared filesystem and git helpers."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "text", "layout", "dock"]
+categories = ["gui"]
+
+[lints]
+workspace = true
+
+[dependencies]
+lumen-common.workspace = true
+serde.workspace = true
+unicode-segmentation.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[features]
+# Exposes inspection helpers (`SplitDock::layout/groups/secondary/root_axis`)
+# to other crates' tests. Additive; never enable in release builds.
+test-support = []
