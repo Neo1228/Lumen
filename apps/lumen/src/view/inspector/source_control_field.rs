@@ -4,6 +4,7 @@
 
 use crate::state::ScmField;
 use crate::theme_tokens::mix_alpha;
+use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::text_width;
 use crate::view::theme::{
@@ -221,7 +222,7 @@ pub(super) fn scm_filter_field(state: &State, width: f32, placeholder: &str) -> 
     row()
         .key(ScmField::Filter.key())
         .role("textbox")
-        .label("Filter branches")
+        .label(tr("scm.filter_branches"))
         .focusable(true)
         .size(Size::Fixed(width), Size::Fixed(28.0))
         .fill(field_fill())
