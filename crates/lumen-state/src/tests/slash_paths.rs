@@ -139,7 +139,7 @@ fn usage_never_prints_negative_zero_and_new_takes_a_title() {
     let text = last_system_text(&state);
     assert!(!text.contains("$-"), "{text}");
     assert!(
-        text.contains("this session 0 tokens · $0.0000 cost"),
+        text.contains("this session 0 tokens (0 cached) · $0.0000 cost"),
         "{text}"
     );
     state.handle_command("/new Release notes");
