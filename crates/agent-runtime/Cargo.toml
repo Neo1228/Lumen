@@ -1,0 +1,19 @@
+[package]
+name = "lumen-agent-runtime"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Local execution core for agent runs: scripted harness, sandbox boundary, approvals, tracing and cost."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "agent", "runtime", "sandbox"]
+categories = ["development-tools"]
+
+[lints]
+workspace = true
+
+[dependencies]
+lumen-agent-core.workspace = true
+lumen-agent-policy.workspace = true
