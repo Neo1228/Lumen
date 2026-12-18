@@ -316,7 +316,6 @@ fn a_failed_commit_reports_what_git_said() {
     write(&repo.0, "a.txt", "changed\n");
     git(&repo.0, &["add", "a.txt"]);
     // A hook that refuses: the panel must show its output, not pretend the commit happened.
-    let hook = repo.0.join(".git/hooks/pre-commit");
     write(
         &repo.0.join(".git/hooks"),
         "pre-commit",
@@ -325,6 +324,7 @@ fn a_failed_commit_reports_what_git_said() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
+        let hook = repo.0.join(".git/hooks/pre-commit");
         let _ = fs::set_permissions(&hook, fs::Permissions::from_mode(0o755));
     }
     open_panel(&mut state);
