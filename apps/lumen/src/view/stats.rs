@@ -1,0 +1,549 @@
+//! Stats page: usage and cost by day, model and session with native bar charts, a date-range
+//! filter and CSV export.
+
+use crate::state::{DayStat, ModelStat, StatsSnapshot};
+use crate::view::pages::{bar, pill_button};
+use crate::view::prelude::*;
+use crate::view::text::{fit_text, format_tokens};
+use crate::view::theme::{
+    FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, accent, cyan, dim, divider, fg_text, green, muted, red,
+};
+use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, spacer};
+
+const BLOCK_GAP: f32 = 12.0;
+const CARD_PAD: f32 = 14.0;
+const CARD_PAD_Y: f32 = 10.0;
+const CARD_GAP: f32 = 6.0;
+const CHART_CARD_H: f32 =
+    CARD_PAD_Y * 2.0 + CARD_TITLE_H + CHART_H + CHART_LABEL_H + 16.0 + CARD_GAP * 3.0;
+const CARD_TITLE_H: f32 = 22.0;
+const CHART_H: f32 = 116.0;
+const CHART_LABEL_H: f32 = 18.0;
+const SUMMARY_H: f32 = 84.0;
+const TOOLBAR_H: f32 = 38.0;
+const MODEL_ROW_H: f32 = 42.0;
+const SESSION_ROW_H: f32 = 44.0;
+
+fn line(text: impl Into<String>, size: f32, color: Color, h: f32) -> El {
+    El::text(text, size, color)
+        .fit_content()
+        .height(Size::Fixed(h))
+}
+
+fn card(key: String, width: f32, height: f32, rows: Vec<El>) -> El {
+    col()
+        .key(key)
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .fill(t().panel_surface)
+        .border(t().panel_border, 1.0)
+        .radius(10.0)
+        .padding(Edges::xy(CARD_PAD, CARD_PAD_Y))
+        .gap(CARD_GAP)
+        .children(rows)
+}
+
+pub(super) fn stats_body(state: &State, width: f32) -> (El, f32) {
+    let snapshot = state.stats_snapshot();
+    let mut blocks: Vec<El> = Vec::new();
+    let mut total = 0.0_f32;
+
+    blocks.push(toolbar(state, width, &snapshot));
+    total += TOOLBAR_H + BLOCK_GAP;
+
+    blocks.push(summary_row(width, &snapshot));
+    total += SUMMARY_H + BLOCK_GAP;
+
+    if snapshot.days.is_empty() {
+        let h = 120.0;
+        blocks.push(empty_card(width, h));
+        total += h + BLOCK_GAP;
+    } else {
+        blocks.push(daily_chart_card(width, &snapshot, CHART_CARD_H));
+        total += CHART_CARD_H + BLOCK_GAP;
+        blocks.push(cost_chart_card(width, &snapshot, CHART_CARD_H));
+        total += CHART_CARD_H + BLOCK_GAP;
+    }
+
+    let model_rows = snapshot.models.len().max(1);
+    let models_h = CARD_PAD_Y * 2.0 + CARD_TITLE_H + model_rows as f32 * (MODEL_ROW_H + CARD_GAP);
+    blocks.push(models_card(width, &snapshot, models_h));
+    total += models_h + BLOCK_GAP;
+
+    let session_rows = snapshot.sessions.len().clamp(1, 50);
+    let sessions_h =
+        CARD_PAD_Y * 2.0 + CARD_TITLE_H + session_rows as f32 * (SESSION_ROW_H + CARD_GAP);
+    blocks.push(sessions_card(width, &snapshot, sessions_h));
+    total += sessions_h + BLOCK_GAP + 8.0;
+
+    let body = col()
+        .key("stats.body")
+        .size(Size::Fixed(width), Size::Fixed(total))
+        .gap(BLOCK_GAP)
+        .children(blocks);
+    (body, total)
+}
+
+fn toolbar(state: &State, width: f32, snapshot: &StatsSnapshot) -> El {
+    let range = state.stats_range();
+    let export_note = if snapshot.turns == 0 {
+        "No turns in range".to_owned()
+    } else {
+        format!(
+            "{} turns · {} · ${}",
+            snapshot.turns,
+            format_tokens(snapshot.total_tokens()),
+            format_cost(snapshot.cost)
+        )
+    };
+    let export_key = "stats.export";
+    let export =
+        pill_button(state, "Export CSV", export_key, 96.0, false).on_press(|s: &mut State| {
+            s.export_stats_csv();
+        });
+    row()
+        .key("stats.toolbar")
+        .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
+        .align(Align::Center)
+        .gap(8.0)
+        .child(
+            pill_button(
+                state,
+                &format!("Range: {}", range.label()),
+                "stats.range",
+                158.0,
+                false,
+            )
+            .on_press(|s: &mut State| s.cycle_stats_range()),
+        )
+        .children(
+            crate::state::StatsRange::ALL
+                .iter()
+                .map(|option| {
+                    let option = *option;
+                    pill_button(
+                        state,
+                        option.short_label(),
+                        &format!("stats.range.{}", option.short_label()),
+                        48.0,
+                        option == range,
+                    )
+                    .on_press(move |s: &mut State| s.set_stats_range(option))
+                })
+                .collect::<Vec<_>>(),
+        )
+        .child(spacer())
+        .child(fixed_label(&export_note, FS_SMALL, muted(), 18.0))
+        .child(export)
+}
+
+fn summary_row(width: f32, snapshot: &StatsSnapshot) -> El {
+    let card_w = ((width - BLOCK_GAP * 3.0) / 4.0).max(90.0);
+    let items: [(&str, String, Color); 4] = [
+        ("Tokens", format_tokens(snapshot.total_tokens()), fg_text()),
+        (
+            "Cost",
+            format!("${}", format_cost(snapshot.cost)),
+            fg_text(),
+        ),
+        ("Turns", snapshot.turns.to_string(), fg_text()),
+        ("Sessions", snapshot.session_count.to_string(), fg_text()),
+    ];
+    let mut row_el = row()
+        .key("stats.summary")
+        .size(Size::Fixed(width), Size::Fixed(SUMMARY_H))
+        .gap(BLOCK_GAP);
+    for (index, (label, value, tone)) in items.into_iter().enumerate() {
+        row_el = row_el.child(
+            col()
+                .key(format!("stats.summary.{index}"))
+                .size(Size::Fixed(card_w), Size::Fixed(SUMMARY_H))
+                .fill(t().panel_surface)
+                .border(t().panel_border, 1.0)
+                .radius(10.0)
+                .padding(Edges::xy(14.0, 10.0))
+                .gap(4.0)
+                .child(fixed_label(label, FS_TINY, muted(), 16.0))
+                .child(fixed_label_semibold(&value, 20.0, tone, 28.0)),
+        );
+    }
+    row_el
+}
+
+fn empty_card(width: f32, height: f32) -> El {
+    card(
+        "stats.empty".to_owned(),
+        width,
+        height,
+        vec![
+            fixed_label_semibold("No usage recorded yet", FS_BODY, fg_text(), 22.0),
+            line(
+                "Send a message and the turn's tokens and cost appear here by day, model and session.",
+                FS_SMALL,
+                muted(),
+                18.0,
+            ),
+        ],
+    )
+}
+
+/// Days shown in the charts (newest window when the range has more).
+fn chart_days(snapshot: &StatsSnapshot) -> &[DayStat] {
+    let days = &snapshot.days;
+    if days.len() > 30 {
+        &days[days.len() - 30..]
+    } else {
+        days.as_slice()
+    }
+}
+
+fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
+    let inner_w = width - CARD_PAD * 2.0;
+    let days = chart_days(snapshot);
+    let chart_w = (inner_w - 56.0).max(120.0);
+    let count = days.len().max(1);
+    let gap = if count > 14 { 2.0 } else { 6.0 };
+    let bar_w = ((chart_w - gap * count.saturating_sub(1) as f32) / count as f32).max(3.0);
+    let max = snapshot.max_day_tokens().max(1) as f32;
+    let mut chart = row()
+        .key("stats.chart.tokens")
+        .size(Size::Fixed(inner_w), Size::Fixed(CHART_H))
+        .align(Align::End)
+        .gap(gap);
+    let mut labels = row()
+        .key("stats.chart.tokens.labels")
+        .size(Size::Fixed(inner_w), Size::Fixed(CHART_LABEL_H))
+        .align(Align::Center)
+        .gap(gap);
+    let label_every = count.div_ceil(6).max(1);
+    for (index, day) in days.iter().enumerate() {
+        let frac = (day.total_tokens() as f32 / max).clamp(0.0, 1.0);
+        let h = (frac * (CHART_H - 8.0)).max(if day.total_tokens() > 0 { 2.0 } else { 1.0 });
+        let color = if day.total_tokens() > 0 {
+            accent()
+        } else {
+            divider()
+        };
+        chart = chart.child(
+            col()
+                .size(Size::Fixed(bar_w), Size::Fixed(CHART_H))
+                .justify(Justify::End)
+                .align(Align::Center)
+                .child(bar(bar_w.min(28.0), h, color)),
+        );
+        let label = if index % label_every == 0 || index + 1 == count {
+            fit_text(&day.label, FS_TINY, bar_w.max(34.0), false)
+        } else {
+            String::new()
+        };
+        labels = labels.child(
+            row()
+                .size(Size::Fixed(bar_w), Size::Fixed(CHART_LABEL_H))
+                .justify(Justify::Center)
+                .child(line(label, FS_TINY, dim(), 16.0)),
+        );
+    }
+    let max_label = format!("peak {}", format_tokens(snapshot.max_day_tokens()));
+    card(
+        "stats.daily.tokens".to_owned(),
+        width,
+        height,
+        vec![
+            row()
+                .size(Size::Fixed(inner_w), Size::Fixed(CARD_TITLE_H))
+                .align(Align::Center)
+                .gap(8.0)
+                .child(fixed_label_semibold(
+                    "Tokens per day",
+                    FS_LABEL,
+                    fg_text(),
+                    20.0,
+                ))
+                .child(spacer())
+                .child(fixed_label(&max_label, FS_TINY, muted(), 16.0)),
+            chart,
+            labels,
+            line(
+                "Input + output + cached tokens per UTC day.",
+                FS_TINY,
+                dim(),
+                16.0,
+            ),
+        ],
+    )
+}
+
+fn cost_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
+    let inner_w = width - CARD_PAD * 2.0;
+    let days = chart_days(snapshot);
+    let count = days.len().max(1);
+    let gap = if count > 14 { 2.0 } else { 6.0 };
+    let bar_w = ((inner_w - gap * count.saturating_sub(1) as f32) / count as f32).max(3.0);
+    let max = snapshot.max_day_cost().max(f64::EPSILON) as f32;
+    let mut chart = row()
+        .key("stats.chart.cost")
+        .size(Size::Fixed(inner_w), Size::Fixed(CHART_H))
+        .align(Align::End)
+        .gap(gap);
+    for day in days {
+        let frac = (day.cost as f32 / max).clamp(0.0, 1.0);
+        let h = (frac * (CHART_H - 8.0)).max(if day.cost > 0.0 { 2.0 } else { 1.0 });
+        let color = if day.cost > 0.0 { green() } else { divider() };
+        chart = chart.child(
+            col()
+                .size(Size::Fixed(bar_w), Size::Fixed(CHART_H))
+                .justify(Justify::End)
+                .align(Align::Center)
+                .child(bar(bar_w.min(28.0), h, color)),
+        );
+    }
+    let peak = format!("peak ${}", format_cost(snapshot.max_day_cost()));
+    card(
+        "stats.daily.cost".to_owned(),
+        width,
+        height,
+        vec![
+            row()
+                .size(Size::Fixed(inner_w), Size::Fixed(CARD_TITLE_H))
+                .align(Align::Center)
+                .gap(8.0)
+                .child(fixed_label_semibold(
+                    "Cost per day",
+                    FS_LABEL,
+                    fg_text(),
+                    20.0,
+                ))
+                .child(spacer())
+                .child(fixed_label(&peak, FS_TINY, muted(), 16.0)),
+            chart,
+            row()
+                .size(Size::Fixed(inner_w), Size::Fixed(CHART_LABEL_H))
+                .align(Align::Center)
+                .child(line(
+                    format!(
+                        "{} to {}",
+                        days.first().map_or("", |d| d.label.as_str()),
+                        days.last().map_or("", |d| d.label.as_str())
+                    ),
+                    FS_TINY,
+                    dim(),
+                    16.0,
+                )),
+            line(
+                "USD reported by the provider (or its model price table).",
+                FS_TINY,
+                dim(),
+                16.0,
+            ),
+        ],
+    )
+}
+
+fn models_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
+    let inner_w = width - CARD_PAD * 2.0;
+    let max = snapshot.max_model_tokens().max(1) as f32;
+    let mut rows: Vec<El> = vec![
+        row()
+            .size(Size::Fixed(inner_w), Size::Fixed(CARD_TITLE_H))
+            .align(Align::Center)
+            .gap(8.0)
+            .child(fixed_label_semibold("By model", FS_LABEL, fg_text(), 20.0))
+            .child(spacer())
+            .child(fixed_label(
+                &format!(
+                    "{} model{}",
+                    snapshot.models.len(),
+                    if snapshot.models.len() == 1 { "" } else { "s" }
+                ),
+                FS_TINY,
+                muted(),
+                16.0,
+            )),
+    ];
+    if snapshot.models.is_empty() {
+        rows.push(line(
+            "No model usage in this range.",
+            FS_SMALL,
+            muted(),
+            24.0,
+        ));
+    } else {
+        for (index, model) in snapshot.models.iter().enumerate() {
+            rows.push(model_row(index, inner_w, model, max));
+        }
+    }
+    card("stats.models".to_owned(), width, height, rows)
+}
+
+fn model_row(index: usize, width: f32, model: &ModelStat, max: f32) -> El {
+    let bar_w = (width * 0.26).clamp(60.0, 220.0);
+    let fill_w = (bar_w * (model.total_tokens() as f32 / max)).clamp(2.0, bar_w);
+    let name = if model.provider.is_empty() {
+        model.label.clone()
+    } else {
+        format!("{} · {}", model.provider, model.label)
+    };
+    col()
+        .key(format!("stats.model.{index}"))
+        .size(Size::Fixed(width), Size::Fixed(MODEL_ROW_H))
+        .gap(3.0)
+        .child(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(20.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .child(fixed_label_medium(
+                    &fit_text(&name, FS_BODY, (width - bar_w - 150.0).max(80.0), false),
+                    FS_BODY,
+                    fg_text(),
+                    18.0,
+                ))
+                .child(spacer())
+                .child(fixed_label(
+                    &format!("{} tok", format_tokens(model.total_tokens())),
+                    FS_SMALL,
+                    fg_text(),
+                    17.0,
+                ))
+                .child(fixed_label(
+                    &format!("${}", format_cost(model.cost)),
+                    FS_SMALL,
+                    green(),
+                    17.0,
+                )),
+        )
+        .child(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(14.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .child(bar(bar_w, 8.0, divider()))
+                .child(bar(fill_w.min(bar_w), 8.0, accent()))
+                .child(fixed_label(
+                    &format!(
+                        "in {} · out {} · cached {} · {} turns",
+                        format_tokens(model.input),
+                        format_tokens(model.output),
+                        format_tokens(model.cached),
+                        model.turns
+                    ),
+                    FS_TINY,
+                    muted(),
+                    15.0,
+                )),
+        )
+}
+
+fn sessions_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
+    let inner_w = width - CARD_PAD * 2.0;
+    let mut rows: Vec<El> = vec![
+        row()
+            .size(Size::Fixed(inner_w), Size::Fixed(CARD_TITLE_H))
+            .align(Align::Center)
+            .gap(8.0)
+            .child(fixed_label_semibold(
+                "By session",
+                FS_LABEL,
+                fg_text(),
+                20.0,
+            ))
+            .child(spacer())
+            .child(fixed_label(
+                &format!("{} shown", snapshot.sessions.len().min(50)),
+                FS_TINY,
+                muted(),
+                16.0,
+            )),
+    ];
+    if snapshot.sessions.is_empty() {
+        rows.push(line("No sessions in this range.", FS_SMALL, muted(), 24.0));
+    } else {
+        for (index, session) in snapshot.sessions.iter().take(50).enumerate() {
+            let title = if session.title.trim().is_empty() {
+                "Untitled session".to_owned()
+            } else {
+                session.title.clone()
+            };
+            let title_w = (inner_w - 260.0).max(100.0);
+            let mut row_el = row()
+                .key(format!("stats.session.{index}"))
+                .size(Size::Fixed(inner_w), Size::Fixed(SESSION_ROW_H))
+                .align(Align::Center)
+                .gap(10.0)
+                .padding(Edges::xy(0.0, 0.0))
+                .child(
+                    col()
+                        .size(Size::Grow(1.0), Size::Fixed(36.0))
+                        .justify(Justify::Center)
+                        .gap(2.0)
+                        .child(fixed_label_medium(
+                            &fit_text(&title, FS_BODY, title_w, false),
+                            FS_BODY,
+                            fg_text(),
+                            18.0,
+                        ))
+                        .child(
+                            row()
+                                .size(Size::Grow(1.0), Size::Fixed(16.0))
+                                .gap(6.0)
+                                .align(Align::Center)
+                                .child(fixed_label(
+                                    &fit_text(&session.model, FS_TINY, title_w, false),
+                                    FS_TINY,
+                                    muted(),
+                                    15.0,
+                                ))
+                                .then_if(session.errors > 0, |el| {
+                                    el.child(fixed_label(
+                                        &format!(
+                                            "{} error{}",
+                                            session.errors,
+                                            if session.errors == 1 { "" } else { "s" }
+                                        ),
+                                        FS_TINY,
+                                        red(),
+                                        15.0,
+                                    ))
+                                }),
+                        ),
+                );
+            if session.output > 0 || session.input > 0 || session.cached > 0 {
+                row_el = row_el.child(fixed_label(
+                    &format!(
+                        "in {} · out {} · cached {}",
+                        format_tokens(session.input),
+                        format_tokens(session.output),
+                        format_tokens(session.cached)
+                    ),
+                    FS_TINY,
+                    cyan(),
+                    16.0,
+                ));
+            }
+            row_el = row_el
+                .child(fixed_label(
+                    &format!("{} tok", format_tokens(session.tokens)),
+                    FS_SMALL,
+                    fg_text(),
+                    17.0,
+                ))
+                .child(fixed_label(
+                    &format!("${}", format_cost(session.cost)),
+                    FS_SMALL,
+                    green(),
+                    17.0,
+                ));
+            rows.push(row_el);
+        }
+    }
+    card("stats.sessions".to_owned(), width, height, rows)
+}
+
+fn format_cost(cost: f64) -> String {
+    if cost == 0.0 {
+        "0.00".to_owned()
+    } else if cost < 0.01 {
+        format!("{cost:.4}")
+    } else {
+        format!("{cost:.2}")
+    }
+}
