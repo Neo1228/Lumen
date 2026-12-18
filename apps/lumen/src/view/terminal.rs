@@ -1,0 +1,1274 @@
+//! The terminal pane: toolbar, scrolled cell grid (coloured runs per row), cursor, search bar and hints.
+
+use lumen_state::{GridRect, SearchBarView, TerminalGrid, TerminalView};
+
+use crate::icons::{self, AppIcon};
+use crate::state::CenterTab;
+use crate::terminal::{CursorShape, Highlight, TerminalCell, Underline};
+use crate::view::chat::select::selection_fill;
+use crate::view::prelude::*;
+use crate::view::text::{fit_text, mod_key, mono_width, shorten, text_width};
+use crate::view::theme::{
+    ALPHA_SOFT, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, divider, edges, muted, over, red,
+};
+use crate::view::widgets::{
+    ScrollThumb, fixed_label, fixed_label_medium, hairline, icon_button, scroll_thumb,
+    small_button, spacer, thumb_len,
+};
+
+/// Terminal grid text size and row height from the preference (default 12.5px / 19px).
+fn terminal_font(state: &State) -> f32 {
+    state.settings_ui().prefs().terminal_font_size()
+}
+
+fn terminal_row_h(font_size: f32) -> f32 {
+    font_size + 6.5
+}
+const TERMINAL_TOOLBAR_H: f32 = 34.0;
+const TERMINAL_HINT_H: f32 = 24.0;
+/// Space left of the grid inside the card, and above/below it.
+const GRID_PAD_X: f32 = 12.0;
+const GRID_PAD_Y: f32 = 4.0;
+/// Scrollbar lane at the right edge of the card (`ScrollThumb::Sleek` is 12px).
+const LANE_W: f32 = 12.0;
+/// The card's own border. It is painted over the box edge and takes no layout space (the
+/// geometry test pins this), so it narrows what is usable but does not move children.
+const CARD_BORDER: f32 = 1.0;
+const SEARCH_W: f32 = 404.0;
+/// Lucide `case-sensitive` and `regex`, the find bar's option toggles.
+const CASE_SENSITIVE_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 15 4-8 4 8"/><path d="M4 13h6"/><circle cx="18" cy="12" r="3"/><path d="M21 9v6"/></svg>"#;
+const REGEX_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3v10"/><path d="m12.67 5.5 8.66 5"/><path d="m12.67 10.5 8.66-5"/><path d="M9 17a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2v-2z"/></svg>"#;
+const SEARCH_H: f32 = 34.0;
+
+/// Width of one terminal cell: the monospace advance of the grid font.
+pub(super) fn cell_width(font_size: f32) -> f32 {
+    mono_width("M", font_size)
+}
+
+pub(super) fn terminal_cell_color(rgb: (u8, u8, u8)) -> Color {
+    Color::rgb(rgb.0, rgb.1, rgb.2)
+}
+
+/// Resolved colours of a cell: reverse video swapped in, dimming, selection, search hits and
+/// hidden text applied. `bg` is `None` where the card's own background shows.
+pub(super) fn terminal_cell_colors(
+    cell: &TerminalCell,
+    default_fg: Color,
+) -> (Color, Option<Color>) {
+    let page = t().terminal_background;
+    let mut fg = cell.fg.map_or(default_fg, terminal_cell_color);
+    let mut bg = cell.bg.map(terminal_cell_color);
+    if cell.inverse {
+        let inv_fg = bg.unwrap_or(page);
+        bg = Some(cell.fg.map_or(default_fg, terminal_cell_color));
+        fg = inv_fg;
+    }
+    if cell.dim {
+        fg = over(Color::rgba(fg.r, fg.g, fg.b, 153), bg.unwrap_or(page));
+    }
+    if cell.selected {
+        bg = Some(over(selection_fill(), bg.unwrap_or(page)));
+    }
+    match cell.highlight {
+        Highlight::None => {}
+        Highlight::Found => {
+            bg = Some(over(Color::rgba(0xe7, 0xc5, 0x47, 90), bg.unwrap_or(page)));
+        }
+        Highlight::Current => {
+            bg = Some(over(Color::rgba(0xf0, 0x8a, 0x24, 200), bg.unwrap_or(page)));
+            fg = Color::rgb(0x10, 0x10, 0x10);
+        }
+    }
+    if cell.hidden {
+        fg = bg.unwrap_or(page);
+    }
+    (fg, bg)
+}
+
+/// Where and how the cursor is drawn on a row.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::view) struct CursorDraw {
+    pub(in crate::view) col: u16,
+    pub(in crate::view) shape: CursorShape,
+    /// The terminal has the keyboard; otherwise the cursor is an outline.
+    pub(in crate::view) focused: bool,
+}
+
+/// Cells that may share one text label and background rectangle.
+fn same_run(a: &TerminalCell, b: &TerminalCell, default_fg: Color) -> bool {
+    a.bold == b.bold
+        && a.italic == b.italic
+        && a.strike == b.strike
+        && a.underline == b.underline
+        && a.underline_color == b.underline_color
+        && a.link_hover == b.link_hover
+        && terminal_cell_colors(a, default_fg) == terminal_cell_colors(b, default_fg)
+}
+
+/// A horizontal line decoration `w` wide at `y`, as one rectangle.
+fn rule(x: f32, y: f32, w: f32, h: f32, color: Color) -> El {
+    row()
+        .size(Size::Fixed(w), Size::Fixed(h))
+        .fill(color)
+        .absolute(x, y)
+}
+
+/// Underline of the given style under a run `w` wide starting at `x`.
+fn underline_el(style: Underline, x: f32, w: f32, row_h: f32, color: Color) -> Vec<El> {
+    let base = row_h - 2.5;
+    match style {
+        Underline::None => Vec::new(),
+        Underline::Single => vec![rule(x, base, w, 1.2, color)],
+        Underline::Double => vec![
+            rule(x, base, w, 1.0, color),
+            rule(x, base - 3.0, w, 1.0, color),
+        ],
+        // Pixel waves: 3px steps alternating one pixel up and down.
+        Underline::Curly => (0..(w / 3.0).ceil() as usize)
+            .map(|step| {
+                let up = step % 2 == 0;
+                rule(
+                    x + step as f32 * 3.0,
+                    base - if up { 1.5 } else { 0.0 },
+                    3.0,
+                    1.0,
+                    color,
+                )
+            })
+            .collect(),
+        Underline::Dotted => (0..(w / 2.0).ceil() as usize)
+            .map(|step| rule(x + step as f32 * 2.0, base, 1.0, 1.0, color))
+            .collect(),
+        Underline::Dashed => (0..(w / 6.0).ceil() as usize)
+            .map(|step| {
+                rule(
+                    x + step as f32 * 6.0,
+                    base,
+                    (w - step as f32 * 6.0).min(4.0),
+                    1.0,
+                    color,
+                )
+            })
+            .collect(),
+    }
+}
+
+/// One screen row. Runs of equal style are single labels placed by column, so drift does not
+/// accumulate and a wide glyph (CJK, emoji) keeps the columns after it aligned.
+pub(super) fn terminal_row_el(
+    cells: &[TerminalCell],
+    cursor: Option<CursorDraw>,
+    font_size: f32,
+    row_h: f32,
+    max_cols: usize,
+    default_fg: Color,
+) -> El {
+    let mut out = row()
+        .size(Size::Grow(1.0), Size::Fixed(row_h))
+        .align(Align::Start)
+        .gap(0.0);
+    let adv = mono_width("M", font_size);
+    let visible = cells.len().min(max_cols);
+    let mut col = 0usize;
+    // One buffer for every run: a blank run (most of a row) leaves it for the next, a drawn
+    // run hands it to its label.
+    let mut text = String::new();
+    while col < visible {
+        let first = &cells[col];
+        let (fg, bg) = terminal_cell_colors(first, default_fg);
+        let start = col;
+        text.clear();
+        let mut blank = true;
+        while col < visible && (col == start || same_run(first, &cells[col], default_fg)) {
+            let cell = &cells[col];
+            if cell.width > 0 {
+                cell.push_to(&mut text);
+                blank &= cell.ch == ' ' && cell.marks.is_none();
+            }
+            col += 1;
+        }
+        let width = (col - start) as f32 * adv;
+        let x = start as f32 * adv;
+        let style = if first.link_hover && first.underline == Underline::None {
+            Underline::Single
+        } else {
+            first.underline
+        };
+        let decorated = style != Underline::None || first.strike;
+        if bg.is_none() && blank && !decorated {
+            continue;
+        }
+        let mut segment = row()
+            .size(Size::Fixed(width + 0.6), Size::Fixed(row_h))
+            .align(Align::Center)
+            .absolute(x, 0.0);
+        if let Some(bg) = bg {
+            segment = segment.fill(bg);
+        }
+        if !blank {
+            let mut label = El::mono(std::mem::take(&mut text), font_size, fg)
+                .size(Size::Fixed(width + 0.6), Size::Fixed(row_h));
+            if first.bold {
+                label = label.bold();
+            }
+            if first.italic {
+                label = label.italic();
+            }
+            segment = segment.child(label);
+        }
+        let line_color = first.underline_color.map_or(fg, terminal_cell_color);
+        for line in underline_el(style, 0.0, width, row_h, line_color) {
+            segment = segment.child(line);
+        }
+        if first.strike {
+            segment = segment.child(rule(0.0, row_h * 0.5, width, 1.0, fg));
+        }
+        out = out.child(segment);
+    }
+    if let Some(cursor) = cursor
+        && usize::from(cursor.col) < max_cols
+    {
+        out = out.child(cursor_el(cells, cursor, font_size, row_h, default_fg));
+    }
+    out
+}
+
+fn cursor_el(
+    cells: &[TerminalCell],
+    cursor: CursorDraw,
+    font_size: f32,
+    row_h: f32,
+    default_fg: Color,
+) -> El {
+    let adv = mono_width("M", font_size);
+    let cell = cells.get(usize::from(cursor.col));
+    let cells_wide = f32::from(cell.map_or(1, |cell| cell.width.max(1)));
+    let w = adv * cells_wide;
+    let x = f32::from(cursor.col) * adv;
+    let color = cell.map_or(default_fg, |cell| terminal_cell_colors(cell, default_fg).0);
+    let color = if color == t().terminal_background {
+        default_fg
+    } else {
+        color
+    };
+    let at = |el: El| el.absolute(x, 1.0);
+    match (cursor.shape, cursor.focused) {
+        (CursorShape::Block, true) => {
+            let mut text = String::new();
+            if let Some(cell) = cell {
+                cell.push_to(&mut text);
+            }
+            let mut block = row()
+                .size(Size::Fixed(w), Size::Fixed(row_h - 2.0))
+                .fill(color)
+                .center();
+            if !text.trim().is_empty() {
+                block = block.child(
+                    El::mono(text, font_size, t().terminal_background)
+                        .bold()
+                        .size(Size::Fixed(w), Size::Fixed(row_h - 2.0)),
+                );
+            }
+            at(block)
+        }
+        (CursorShape::Underline, true) => rule(x, row_h - 3.0, w, 2.0, color),
+        (CursorShape::Beam, true) => rule(x, 1.0, 2.0, row_h - 2.0, color),
+        // Unfocused (or HollowBlock): an outline that leaves the glyph readable.
+        _ => at(row()
+            .size(Size::Fixed(w), Size::Fixed(row_h - 2.0))
+            .border(color, 1.0)),
+    }
+}
+
+pub(super) fn terminal_body(state: &State, pane_w: f32, height: f32, origin: (f32, f32)) -> El {
+    let inner_w = (pane_w - 16.0).max(160.0);
+    let inner_h = (height - 16.0).max(100.0);
+    row()
+        .size(Size::Fixed(pane_w), Size::Fixed(height))
+        .padding(Edges::xy(8.0, 8.0))
+        .align(Align::Start)
+        .child(terminal_body_with(
+            state,
+            inner_w,
+            inner_h,
+            false,
+            "",
+            (origin.0 + 8.0, origin.1 + 8.0),
+        ))
+}
+
+/// The terminal card. `origin` is the card's top-left in window coordinates (the grid reports
+/// pointer geometry from it).
+pub(super) fn terminal_body_with(
+    state: &State,
+    chat_w: f32,
+    height: f32,
+    embedded: bool,
+    key_prefix: &str,
+    origin: (f32, f32),
+) -> El {
+    let split_mode =
+        embedded || (state.panels().split_terminal && state.panels().center_tab == CenterTab::Chat);
+    let card_h = height.max(100.0);
+    let mut card = col()
+        .button(format!("{key_prefix}terminal.body"), "Focus terminal")
+        .size(Size::Fixed(chat_w), Size::Fixed(card_h))
+        .fill(t().terminal_background)
+        .border(over(t().border, t().terminal_background), 1.0)
+        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+        .gap(0.0)
+        .clip()
+        .on_press(|s: &mut State| s.focus_terminal());
+    let live = state.terminal_view();
+    let exited = live.as_ref().is_some_and(|view| view.exit.is_some())
+        || (live.is_none() && state.terminal_screen().is_some_and(|screen| screen.3));
+    let title = live.as_ref().and_then(|view| view.title.clone());
+    card = card
+        .child(terminal_toolbar(
+            state,
+            embedded,
+            split_mode,
+            key_prefix,
+            title.as_deref(),
+        ))
+        .child(hairline(divider(), 1.0));
+    card = card.child(terminal_content(
+        state,
+        live.as_ref(),
+        chat_w,
+        card_h,
+        key_prefix,
+        origin,
+    ));
+    card = card.child(terminal_hint_row(
+        state,
+        live.as_ref(),
+        chat_w,
+        exited,
+        key_prefix,
+    ));
+    row()
+        .size(Size::Fixed(chat_w), Size::Fixed(height))
+        .align(Align::Start)
+        .child(spacer())
+        .child(card)
+        .child(spacer())
+}
+
+/// Title (standalone terminal only), search, copy, restart and close/back buttons.
+fn terminal_toolbar(
+    state: &State,
+    embedded: bool,
+    split_mode: bool,
+    key_prefix: &str,
+    title: Option<&str>,
+) -> El {
+    // The program's own title (`OSC 2`: the shell's cwd, vim's file) beats the generic name.
+    let label = title.map_or_else(
+        || "Terminal".to_owned(),
+        |title| fit_text(title, FS_SMALL, 360.0, false),
+    );
+    let tabs = state.terminal_tab_info();
+    let mut toolbar = row()
+        .size(Size::Grow(1.0), Size::Fixed(TERMINAL_TOOLBAR_H))
+        .padding(edges(12.0, 0.0, 6.0, 0.0))
+        .gap(6.0)
+        .align(Align::Center);
+    if !embedded && tabs.len() <= 1 {
+        toolbar = toolbar
+            .child(El::icon(icons::svg(AppIcon::Terminal), 14.0, muted()))
+            .child(fixed_label_medium(&label, FS_SMALL, muted(), 16.0));
+    } else if embedded && tabs.len() > 1 {
+        toolbar = toolbar.child(El::icon(icons::svg(AppIcon::Terminal), 14.0, muted()));
+    }
+    if tabs.len() > 1 {
+        for (index, tab) in tabs.iter().enumerate() {
+            let label = shorten(&tab.title, 18);
+            let w = (text_width(&label, FS_SMALL, false) + 18.0).clamp(44.0, 140.0);
+            let mut button = small_button(
+                state,
+                &label,
+                &format!("{key_prefix}terminal.tab.{index}"),
+                w,
+            )
+            .label(format!("Terminal tab: {}", tab.title))
+            .on_press(move |s: &mut State| {
+                s.focus_terminal();
+                s.terminal_select_tab(index);
+            });
+            if tab.active {
+                button = button
+                    .border(crate::theme_tokens::fg_u8(80), 1.0)
+                    .fill(crate::theme_tokens::fg_u8(ALPHA_SOFT));
+            }
+            toolbar = toolbar.child(button);
+        }
+    }
+    toolbar = toolbar
+        .child(
+            icon_button(
+                state,
+                AppIcon::Plus,
+                &format!("{key_prefix}terminal.new_tab"),
+                "New terminal tab",
+                12.0,
+                muted(),
+            )
+            .on_press(|s: &mut State| {
+                s.focus_terminal();
+                s.terminal_new_tab();
+            }),
+        )
+        .then_if(tabs.len() > 1, |row_el| {
+            row_el.child(
+                icon_button(
+                    state,
+                    AppIcon::Close,
+                    &format!("{key_prefix}terminal.close_tab"),
+                    "Close terminal tab",
+                    12.0,
+                    muted(),
+                )
+                .on_press(|s: &mut State| s.terminal_close_active_tab()),
+            )
+        })
+        .child(spacer());
+    toolbar
+        .child(crate::view::shell::popovers::quick_commands_button(
+            state, key_prefix,
+        ))
+        .child(
+            icon_button(
+                state,
+                AppIcon::Search,
+                &format!("{key_prefix}terminal.find"),
+                "Find in terminal",
+                13.0,
+                muted(),
+            )
+            .on_press(|s: &mut State| {
+                s.focus_terminal();
+                s.terminal_search_open();
+            }),
+        )
+        .child(
+            icon_button(
+                state,
+                AppIcon::Copy,
+                &format!("{key_prefix}terminal.copy"),
+                "Copy terminal output",
+                13.0,
+                muted(),
+            )
+            .on_press(|s: &mut State| s.terminal_copy()),
+        )
+        .child(
+            icon_button(
+                state,
+                AppIcon::Refresh,
+                &format!("{key_prefix}terminal.restart"),
+                "Restart terminal",
+                13.0,
+                muted(),
+            )
+            .on_press(|s: &mut State| s.terminal_restart()),
+        )
+        .then_if(!embedded, |row_el| {
+            row_el.child(
+                icon_button(
+                    state,
+                    AppIcon::Close,
+                    &format!("{key_prefix}terminal.chat"),
+                    if split_mode {
+                        "Close split"
+                    } else {
+                        "Back to chat"
+                    },
+                    13.0,
+                    muted(),
+                )
+                .on_press(move |s: &mut State| {
+                    if split_mode {
+                        s.toggle_split_terminal();
+                    } else {
+                        s.select_center_chat();
+                    }
+                }),
+            )
+        })
+}
+
+/// Rows the card shows between the toolbar and the hint row.
+fn grid_rows(card_h: f32, row_h: f32) -> u16 {
+    let free =
+        card_h - 2.0 * CARD_BORDER - TERMINAL_TOOLBAR_H - 1.0 - TERMINAL_HINT_H - 2.0 * GRID_PAD_Y;
+    (free / row_h).floor().max(4.0) as u16
+}
+
+/// Columns that fit between the left padding and the scrollbar lane.
+fn grid_cols(card_w: f32, font_size: f32) -> u16 {
+    let free = card_w - 2.0 * CARD_BORDER - GRID_PAD_X - LANE_W;
+    (free / cell_width(font_size)).floor().max(8.0) as u16
+}
+
+/// What fills the card under the toolbar: the error, the live grid, the restored screen or the
+/// not-started hint.
+fn terminal_content(
+    state: &State,
+    live: Option<&TerminalView>,
+    card_w: f32,
+    card_h: f32,
+    key_prefix: &str,
+    origin: (f32, f32),
+) -> El {
+    let font_size = terminal_font(state);
+    let row_h = terminal_row_h(font_size);
+    let region_h = card_h - 2.0 * CARD_BORDER - TERMINAL_TOOLBAR_H - 1.0 - TERMINAL_HINT_H;
+    let region = col()
+        .size(Size::Grow(1.0), Size::Fixed(region_h.max(0.0)))
+        .padding(edges(GRID_PAD_X, GRID_PAD_Y, 0.0, GRID_PAD_Y));
+    if let Some(error) = &state.inspector().terminal_error {
+        state.report_terminal_grid(None);
+        return region.child(
+            El::text(
+                fit_text(
+                    &format!("Terminal unavailable: {error}"),
+                    FS_BODY,
+                    (card_w - 28.0).max(80.0),
+                    false,
+                ),
+                FS_BODY,
+                red(),
+            )
+            .size(Size::Grow(1.0), Size::Fixed(32.0)),
+        );
+    }
+    let fg = t().terminal_foreground;
+    let Some(live) = live else {
+        state.report_terminal_grid(None);
+        return match state.terminal_screen() {
+            Some((lines, ..)) => {
+                let rows = usize::from(grid_rows(card_h, row_h));
+                let skip = lines.len().saturating_sub(rows);
+                let max_cols = usize::from(grid_cols(card_w, font_size));
+                let mut region = region;
+                for line in lines.iter().skip(skip) {
+                    let text: String = line.chars().take(max_cols).collect();
+                    region = region.child(row().size(Size::Grow(1.0), Size::Fixed(row_h)).child(
+                        El::mono(text, font_size, fg).size(Size::Grow(1.0), Size::Fixed(row_h)),
+                    ));
+                }
+                region
+            }
+            None => region.child(
+                El::text(
+                    "Terminal not started. Press Restart or use /terminal.",
+                    FS_BODY,
+                    muted(),
+                )
+                .size(Size::Grow(1.0), Size::Fixed(32.0)),
+            ),
+        };
+    };
+    let rows = grid_rows(card_h, row_h);
+    let cols = grid_cols(card_w, font_size);
+    let adv = cell_width(font_size);
+    let grid_w = f32::from(cols) * adv;
+    let grid_h = f32::from(rows) * row_h;
+    // Window position of cell (0, 0): card + toolbar + its hairline + padding.
+    let grid_x = origin.0 + GRID_PAD_X;
+    let grid_y = origin.1 + TERMINAL_TOOLBAR_H + 1.0 + GRID_PAD_Y;
+    let lane_x = origin.0 + card_w - CARD_BORDER - LANE_W;
+    let track = (live.snapshot.history > 0).then_some(GridRect {
+        x: lane_x,
+        y: grid_y,
+        w: LANE_W,
+        h: grid_h,
+    });
+    state.report_terminal_grid(Some(TerminalGrid {
+        x: grid_x,
+        y: grid_y,
+        cell_w: adv,
+        row_h,
+        rows,
+        cols,
+        track,
+    }));
+    let focused = state.terminal_has_focus();
+    let cursor_row = live.snapshot.cursor.map(|cursor| (cursor.row, cursor));
+    let mut grid = col()
+        .key(format!("{key_prefix}terminal.grid"))
+        .role("group")
+        .label("Terminal output")
+        .size(Size::Fixed(grid_w), Size::Fixed(grid_h))
+        .gap(0.0);
+    for (index, cells) in live
+        .snapshot
+        .cells
+        .iter()
+        .take(usize::from(rows))
+        .enumerate()
+    {
+        let cursor = cursor_row
+            .filter(|(row_index, _)| usize::from(*row_index) == index)
+            .map(|(_, cursor)| CursorDraw {
+                col: cursor.col,
+                shape: cursor.shape,
+                focused,
+            });
+        grid = grid.child(terminal_row_el(
+            cells,
+            cursor,
+            font_size,
+            row_h,
+            usize::from(cols),
+            fg,
+        ));
+    }
+    if !live.preedit.is_empty()
+        && let Some(cursor) = live.snapshot.cursor
+    {
+        // The IME composition sits on the cursor, underlined, until it commits.
+        let cells = crate::terminal::text_cells(&live.preedit).max(1);
+        let width = cells as f32 * adv;
+        grid = grid.child(
+            row()
+                .size(Size::Fixed(width + 0.6), Size::Fixed(row_h))
+                .absolute(f32::from(cursor.col) * adv, f32::from(cursor.row) * row_h)
+                .fill(t().terminal_background)
+                .child(
+                    El::mono(live.preedit.clone(), font_size, fg)
+                        .size(Size::Fixed(width + 0.6), Size::Fixed(row_h)),
+                )
+                .child(rule(0.0, row_h - 3.0, width, 1.2, fg)),
+        );
+    }
+    // Overlays are children of the region (not the grid) so they do not shift any row.
+    let mut region = region.child(grid);
+    if let Some((top, height)) = live.thumb {
+        let thumb_h = height * grid_h;
+        let thumb_h = thumb_h.max(thumb_len(grid_h, 1.0, 1.0).min(28.0));
+        region = region.child(
+            scroll_thumb(
+                ScrollThumb::Sleek,
+                card_w - CARD_BORDER - LANE_W - GRID_PAD_X,
+                0.0,
+                grid_h,
+                thumb_h,
+                top * grid_h,
+            )
+            .key(format!("{key_prefix}terminal.thumb"))
+            .role("scrollbar")
+            .label("Terminal scrollback position"),
+        );
+    }
+    if live.scrolled_back() {
+        region = region.child(jump_to_bottom(state, live, card_w, grid_h, key_prefix));
+    }
+    if let Some(bar) = &live.search {
+        region = region.child(search_bar(state, bar, card_w, key_prefix));
+    }
+    region
+}
+
+/// "Jump to bottom" chip at the lower right of the grid while the view is in the history.
+/// Overlay coordinates are relative to the region's content box (inside its padding).
+fn jump_to_bottom(
+    state: &State,
+    live: &TerminalView,
+    card_w: f32,
+    grid_h: f32,
+    key_prefix: &str,
+) -> El {
+    let key = format!("{key_prefix}terminal.jump");
+    let label = format!("{} rows below", live.snapshot.offset);
+    let width = text_width(&label, FS_SMALL, false) + 56.0;
+    let x = (card_w - GRID_PAD_X - LANE_W - width - 8.0).max(8.0);
+    let y = (grid_h - 32.0).max(0.0);
+    let hovered = crate::view::widgets::is_hovered(state, &key);
+    row()
+        .button(key, "Jump to bottom")
+        .size(Size::Fixed(width), Size::Fixed(26.0))
+        .absolute(x, y)
+        .layer(2)
+        .fill(if hovered {
+            over(t().accent, t().terminal_background)
+        } else {
+            over(t().card, t().terminal_background)
+        })
+        .border(over(t().border, t().terminal_background), 1.0)
+        .radius(13.0)
+        .padding(Edges::xy(10.0, 0.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .child(El::icon(
+            icons::svg(AppIcon::ArrowDown),
+            12.0,
+            t().foreground,
+        ))
+        .child(El::text(label, FS_SMALL, t().foreground).size(
+            Size::Fixed(
+                text_width(
+                    &format!("{} rows below", live.snapshot.offset),
+                    FS_SMALL,
+                    false,
+                ) + 2.0,
+            ),
+            Size::Fixed(16.0),
+        ))
+        .on_press(|s: &mut State| s.terminal_jump_to_bottom())
+}
+
+/// The find bar, floating at the top right of the grid (it never resizes the PTY).
+fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_prefix: &str) -> El {
+    let width = SEARCH_W.min(card_w - GRID_PAD_X - LANE_W - 16.0).max(180.0);
+    let x = (card_w - GRID_PAD_X - LANE_W - width - 8.0).max(8.0);
+    let page = t().terminal_background;
+    let field_w = (width - 12.0 - 5.0 * 28.0 - 88.0).max(60.0);
+    let query_shown = fit_text(&bar.query, FS_SMALL, field_w - 12.0, false);
+    let caret_x = if query_shown.chars().count() < bar.query.chars().count() {
+        None
+    } else {
+        let before: String = bar.query.chars().take(bar.caret).collect();
+        Some(text_width(&before, FS_SMALL, false))
+    };
+    let mut field = row()
+        .key(format!("{key_prefix}terminal.search.field"))
+        .role("searchbox")
+        .label("Find in terminal")
+        .size(Size::Fixed(field_w), Size::Fixed(24.0))
+        .padding(Edges::xy(6.0, 0.0))
+        .border(
+            if bar.focused {
+                t().primary
+            } else {
+                over(t().border, page)
+            },
+            1.0,
+        )
+        .radius(6.0)
+        .align(Align::Center);
+    field = if bar.query.is_empty() {
+        field.child(El::text("Find", FS_SMALL, muted()).size(Size::Fixed(40.0), Size::Fixed(16.0)))
+    } else {
+        field.child(
+            El::text(query_shown, FS_SMALL, t().foreground)
+                .size(Size::Fixed(field_w - 12.0), Size::Fixed(16.0)),
+        )
+    };
+    if bar.focused
+        && let Some(caret_x) = caret_x
+    {
+        field = field.child(rule(6.0 + caret_x, 4.0, 1.0, 16.0, t().foreground));
+    }
+    let summary = fit_text(&bar.summary, FS_TINY, 84.0, false);
+    row()
+        .key(format!("{key_prefix}terminal.search"))
+        .role("search")
+        .label("Terminal search")
+        .size(Size::Fixed(width), Size::Fixed(SEARCH_H))
+        .absolute(x, 4.0)
+        .layer(2)
+        .fill(over(t().card, page))
+        .border(over(t().border, page), 1.0)
+        .radius(8.0)
+        .padding(Edges::xy(6.0, 0.0))
+        .gap(4.0)
+        .align(Align::Center)
+        .child(field)
+        .child(
+            search_toggle(
+                state,
+                CASE_SENSITIVE_SVG,
+                &format!("{key_prefix}terminal.search.case"),
+                "Match case",
+                bar.case_sensitive,
+            )
+            .on_press(|s: &mut State| s.terminal_search_toggle_case()),
+        )
+        .child(
+            search_toggle(
+                state,
+                REGEX_SVG,
+                &format!("{key_prefix}terminal.search.regex"),
+                "Use regular expression",
+                bar.regex,
+            )
+            .on_press(|s: &mut State| s.terminal_search_toggle_regex()),
+        )
+        .child(El::text(summary, FS_TINY, muted()).size(Size::Fixed(84.0), Size::Fixed(14.0)))
+        .child(
+            icon_button(
+                state,
+                AppIcon::ArrowUp,
+                &format!("{key_prefix}terminal.search.prev"),
+                "Previous match",
+                12.0,
+                muted(),
+            )
+            .on_press(|s: &mut State| s.terminal_search_step(false)),
+        )
+        .child(
+            icon_button(
+                state,
+                AppIcon::ArrowDown,
+                &format!("{key_prefix}terminal.search.next"),
+                "Next match",
+                12.0,
+                muted(),
+            )
+            .on_press(|s: &mut State| s.terminal_search_step(true)),
+        )
+        .child(
+            icon_button(
+                state,
+                AppIcon::Close,
+                &format!("{key_prefix}terminal.search.close"),
+                "Close find",
+                12.0,
+                muted(),
+            )
+            .on_press(|s: &mut State| s.terminal_search_close()),
+        )
+}
+
+/// An option toggle of the find bar: a 24px icon button that keeps the accent fill while on.
+fn search_toggle(state: &State, svg: &'static str, key: &str, label: &str, on: bool) -> El {
+    let hovered = crate::view::widgets::is_hovered(state, key);
+    let filled = on || hovered;
+    row()
+        .button(key, label)
+        .checked(on)
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .fill(if filled {
+            t().accent
+        } else {
+            Color::TRANSPARENT
+        })
+        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+        .center()
+        .child(El::icon(
+            svg,
+            14.0,
+            if filled {
+                t().accent_foreground
+            } else {
+                muted()
+            },
+        ))
+}
+
+/// `text` cut from the left to fit `max_width`, so a long path keeps its last folders
+/// (`…/crates/lumen-state`).
+fn fit_path_tail(text: &str, size: f32, max_width: f32) -> String {
+    if text_width(text, size, false) <= max_width {
+        return text.to_owned();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    for start in 1..chars.len() {
+        let tail: String = std::iter::once('…')
+            .chain(chars[start..].iter().copied())
+            .collect();
+        if text_width(&tail, size, false) <= max_width {
+            return tail;
+        }
+    }
+    "…".to_owned()
+}
+
+/// Bottom row: key hints, or while the shell is gone how it ended with a Restart button.
+fn terminal_hint_row(
+    state: &State,
+    live: Option<&TerminalView>,
+    card_w: f32,
+    exited: bool,
+    key_prefix: &str,
+) -> El {
+    let hint_budget = (card_w - 28.0).max(80.0);
+    let key = mod_key();
+    if exited {
+        let how = live
+            .and_then(|view| view.exit.clone())
+            .unwrap_or_else(|| "exited".into());
+        let button_w = 72.0;
+        let text = fit_text(
+            &format!("Process {how} · Enter restarts · Esc returns to chat"),
+            FS_CAPTION,
+            (hint_budget - button_w - 8.0).max(60.0),
+            false,
+        );
+        return row()
+            .size(Size::Grow(1.0), Size::Fixed(TERMINAL_HINT_H))
+            .align(Align::Center)
+            .padding(Edges::xy(14.0, 0.0))
+            .gap(8.0)
+            .child(fixed_label(&text, FS_CAPTION, red(), 16.0))
+            .child(spacer())
+            .child(
+                small_button(
+                    state,
+                    "Restart",
+                    &format!("{key_prefix}terminal.restart.exit"),
+                    button_w,
+                )
+                .on_press(|s: &mut State| s.terminal_restart()),
+            );
+    }
+    let split = state.panels().center_tab == CenterTab::Chat;
+    // A live shell owns Esc (vim, less, fzf); only an exited one leaves to chat.
+    let (hint_full, hint_short) = if split {
+        (
+            format!(
+                "Terminal split · {key}F finds · {key}C copies a selection or sends Ctrl-C · {key}W closes the pane"
+            ),
+            format!("{key}F find · {key}C copy/Ctrl-C · {key}W close"),
+        )
+    } else {
+        (
+            format!(
+                "{key}F finds · {key}C copies a selection or sends Ctrl-C · {key}. sends Ctrl-C · {key}W closes the terminal"
+            ),
+            format!("{key}F find · {key}C copy · {key}W close"),
+        )
+    };
+    // The shell's directory takes the left of the row (up to 45%), the hint the rest.
+    let cwd = live
+        .and_then(|view| view.cwd.as_deref())
+        .map(|cwd| fit_path_tail(cwd, FS_TINY, hint_budget * 0.45));
+    let hint_budget = cwd.as_ref().map_or(hint_budget, |cwd| {
+        (hint_budget - text_width(cwd, FS_TINY, false) - 16.0).max(0.0)
+    });
+    let hint_text = if text_width(&hint_full, FS_TINY, false) <= hint_budget {
+        hint_full
+    } else {
+        hint_short
+    };
+    let hint = fit_text(&hint_text, FS_TINY, hint_budget, false);
+    let mut hint_row = row()
+        .size(Size::Grow(1.0), Size::Fixed(TERMINAL_HINT_H))
+        .align(Align::Center)
+        .padding(Edges::xy(14.0, 0.0));
+    if let Some(cwd) = cwd {
+        hint_row = hint_row
+            .child(fixed_label(&cwd, FS_TINY, t().foreground, 16.0))
+            .child(spacer());
+    }
+    if hint_budget >= 40.0 {
+        hint_row = hint_row.child(fixed_label(&hint, FS_TINY, muted(), 16.0));
+    }
+    hint_row
+}
+
+#[cfg(test)]
+mod tests {
+    use lumen_core::dock::SplitAxis;
+    use lumen_core::tabs::TabKind;
+    use lumen_framework::{Env, Runtime};
+
+    use super::*;
+    use crate::view::view;
+
+    fn laid_out(state: State, size: (f32, f32)) -> Runtime<State> {
+        let mut runtime = Runtime::new(state, view, size, Env::default());
+        runtime.frame(0.0);
+        runtime
+    }
+
+    fn assert_grid_matches(runtime: &Runtime<State>, key: &str) {
+        let grid = runtime
+            .state()
+            .reported_terminal_grid()
+            .expect("the terminal reported its grid");
+        let painted = runtime.presented(key).expect("grid element laid out");
+        assert!(
+            (painted.x - grid.x).abs() < 0.6 && (painted.y - grid.y).abs() < 0.6,
+            "{key}: painted at ({}, {}), reported ({}, {})",
+            painted.x,
+            painted.y,
+            grid.x,
+            grid.y
+        );
+        assert!((painted.w - f32::from(grid.cols) * grid.cell_w).abs() < 0.6);
+        assert!((painted.h - f32::from(grid.rows) * grid.row_h).abs() < 0.6);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_reported_grid_is_where_the_primary_terminal_is_painted() {
+        for size in [(1568.0, 1005.0), (1200.0, 800.0), (1000.0, 700.0)] {
+            let dir = std::env::temp_dir().join(format!("lumen-term-view-{}", std::process::id()));
+            let mut state = State::new_with_data_dir(dir.clone());
+            state.handle_resize(size.0, size.1);
+            assert!(state.seed_live_terminal(), "a PTY is available");
+            let runtime = laid_out(state, size);
+            assert_grid_matches(&runtime, "terminal.grid");
+            let grid = runtime.state().reported_terminal_grid().expect("grid");
+            assert!(grid.rows >= 4 && grid.cols >= 30, "{grid:?}");
+            let _ = std::fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn the_reported_grid_is_where_a_split_pane_terminal_is_painted() {
+        let dir =
+            std::env::temp_dir().join(format!("lumen-term-view-split-{}", std::process::id()));
+        let mut state = State::new_with_data_dir(dir.clone());
+        state.handle_resize(1400.0, 900.0);
+        state.split_tab(TabKind::Terminal, SplitAxis::Horizontal);
+        let runtime = laid_out(state, (1400.0, 900.0));
+        let grid_key = (1..8u32)
+            .map(|group| format!("dock.{group}.terminal.grid"))
+            .find(|key| runtime.presented(key).is_some())
+            .expect("a dock terminal grid is laid out");
+        assert_grid_matches(&runtime, &grid_key);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A real shell with 300 lines of history, laid out once.
+    #[cfg(unix)]
+    fn runtime_with_history(name: &str) -> (Runtime<State>, std::path::PathBuf) {
+        let dir =
+            std::env::temp_dir().join(format!("lumen-term-view-{name}-{}", std::process::id()));
+        let mut state = State::new_with_data_dir(dir.clone());
+        state.handle_resize(1400.0, 900.0);
+        state.open_terminal();
+        let mut runtime = Runtime::new(state, view, (1400.0, 900.0), Env::default());
+        runtime.frame(0.0);
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        let mut last_sent: Option<std::time::Instant> = None;
+        while std::time::Instant::now() < end {
+            runtime.state_mut().tick();
+            // Type once the shell has drawn its prompt, again if a slow profile ate the line.
+            let prompt_up = runtime
+                .state()
+                .terminal_screen()
+                .is_some_and(|(lines, ..)| lines.iter().any(|line| !line.trim().is_empty()));
+            if prompt_up
+                && last_sent.is_none_or(|at| at.elapsed() > std::time::Duration::from_secs(8))
+            {
+                // Typed, not pasted: a pasted newline would stay in a bracketed-paste prompt.
+                runtime
+                    .state_mut()
+                    .handle_key(lumen_framework::KeyInput::Text(
+                        "seq 1 300; echo DONE300".into(),
+                    ));
+                runtime
+                    .state_mut()
+                    .handle_key(lumen_framework::KeyInput::Enter);
+                last_sent = Some(std::time::Instant::now());
+            }
+            if runtime
+                .state()
+                .terminal_view()
+                .is_some_and(|view| view.snapshot.history > 100)
+            {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        eprintln!(
+            "SCREEN: {:?} sent={last_sent:?} {:?}",
+            runtime.state().terminal_screen().map(|s| s.0),
+            runtime.state().terminal_view().map(|v| v.snapshot.history)
+        );
+        (runtime, dir)
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn scrollbar_thumb_jump_chip_and_search_bar_sit_inside_the_card() {
+        let (mut runtime, dir) = runtime_with_history("overlays");
+        runtime.mark_dirty();
+        runtime.frame(0.0);
+        let grid = runtime.state().reported_terminal_grid().expect("grid");
+        let track = grid.track.expect("history gives a scrollbar track");
+        let state = runtime.state_mut();
+        state.handle_scroll_at(grid.x + 20.0, grid.y + 20.0, 19.0 * 5.0);
+        state.terminal_search_open();
+        state.handle_key(lumen_framework::KeyInput::Text("17".into()));
+        runtime.mark_dirty();
+        runtime.frame(0.0);
+        let card = runtime.presented("terminal.body").expect("card");
+        let inside = |key: &str| {
+            let rect = runtime
+                .presented(key)
+                .unwrap_or_else(|| panic!("{key} is laid out"));
+            assert!(
+                rect.x >= card.x - 0.5
+                    && rect.y >= card.y - 0.5
+                    && rect.x + rect.w <= card.x + card.w + 0.5
+                    && rect.y + rect.h <= card.y + card.h + 0.5,
+                "{key} {rect:?} escapes the card {card:?}"
+            );
+            rect
+        };
+        let thumb = inside("terminal.thumb");
+        assert!(
+            thumb.x >= track.x - 0.5 && thumb.x + thumb.w <= track.x + track.w + 0.5,
+            "thumb {thumb:?} sits in the reported track {track:?}"
+        );
+        assert!(thumb.y >= track.y - 0.5 && thumb.y + thumb.h <= track.y + track.h + 0.5);
+        let jump = inside("terminal.jump");
+        let grid_area = runtime.presented("terminal.grid").expect("grid");
+        assert!(
+            jump.y + jump.h <= grid_area.y + grid_area.h + 0.5,
+            "the chip floats over the grid"
+        );
+        let search = inside("terminal.search");
+        assert!(
+            search.x + search.w <= track.x + 0.5,
+            "the find bar stays left of the scrollbar"
+        );
+        assert!(search.y >= grid_area.y - 0.5);
+        // The option toggles sit inside the bar, between the field and the hit count.
+        let field = inside("terminal.search.field");
+        for key in ["terminal.search.case", "terminal.search.regex"] {
+            let toggle = inside(key);
+            assert!(
+                toggle.x >= field.x + field.w - 0.5
+                    && toggle.x + toggle.w <= search.x + search.w + 0.5
+                    && toggle.y >= search.y - 0.5
+                    && toggle.y + toggle.h <= search.y + search.h + 0.5,
+                "{key} {toggle:?} sits in the bar {search:?}"
+            );
+        }
+        assert!(field.w >= 120.0, "the query field keeps room: {field:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_long_directory_keeps_its_last_folders() {
+        let path = "~/Documents/lumen/crates/lumen-state/src/terminal";
+        assert_eq!(fit_path_tail(path, FS_TINY, 10_000.0), path);
+        let cut = fit_path_tail(path, FS_TINY, 120.0);
+        assert!(cut.starts_with('…') && cut.ends_with("terminal"), "{cut}");
+        assert!(text_width(&cut, FS_TINY, false) <= 120.0);
+        assert_eq!(fit_path_tail(path, FS_TINY, 1.0), "…");
+    }
+
+    #[test]
+    fn dim_inverse_selection_and_search_colours_compose() {
+        let default_fg = Color::rgb(200, 200, 200);
+        let plain = TerminalCell::default();
+        assert_eq!(terminal_cell_colors(&plain, default_fg), (default_fg, None));
+        let inverse = TerminalCell {
+            fg: Some((10, 20, 30)),
+            bg: Some((40, 50, 60)),
+            inverse: true,
+            ..TerminalCell::default()
+        };
+        assert_eq!(
+            terminal_cell_colors(&inverse, default_fg),
+            (Color::rgb(40, 50, 60), Some(Color::rgb(10, 20, 30)))
+        );
+        let hidden = TerminalCell {
+            bg: Some((1, 2, 3)),
+            hidden: true,
+            ..TerminalCell::default()
+        };
+        assert_eq!(
+            terminal_cell_colors(&hidden, default_fg).0,
+            Color::rgb(1, 2, 3)
+        );
+        let dim = TerminalCell {
+            dim: true,
+            ..TerminalCell::default()
+        };
+        assert_ne!(terminal_cell_colors(&dim, default_fg).0, default_fg);
+        let current = TerminalCell {
+            highlight: Highlight::Current,
+            ..TerminalCell::default()
+        };
+        let found = TerminalCell {
+            highlight: Highlight::Found,
+            ..TerminalCell::default()
+        };
+        assert_ne!(
+            terminal_cell_colors(&current, default_fg).1,
+            terminal_cell_colors(&found, default_fg).1
+        );
+    }
+
+    fn walk(el: &El, texts: &mut Vec<String>, nodes: &mut usize) {
+        *nodes += 1;
+        if let lumen_framework::NodeKind::Text(spec) = &el.kind {
+            texts.push(spec.content.clone());
+        }
+        for child in &el.children {
+            walk(child, texts, nodes);
+        }
+    }
+
+    fn describe(el: &El) -> (Vec<String>, usize) {
+        let (mut texts, mut nodes) = (Vec::new(), 0);
+        walk(el, &mut texts, &mut nodes);
+        (texts, nodes)
+    }
+
+    #[test]
+    fn rows_group_cells_into_runs_and_decorate_them() {
+        let default_fg = Color::rgb(200, 200, 200);
+        let cell = |ch: char| TerminalCell {
+            ch,
+            ..TerminalCell::default()
+        };
+        let mut cells: Vec<TerminalCell> = "abcdef".chars().map(cell).collect();
+        // Same style everywhere: one label, one node besides the row.
+        let (texts, nodes) = describe(&terminal_row_el(&cells, None, 12.5, 19.0, 6, default_fg));
+        assert_eq!(texts, ["abcdef"]);
+        let plain_nodes = nodes;
+        cells[2].underline = Underline::Curly;
+        cells[3].underline = Underline::Curly;
+        cells[4].strike = true;
+        let (texts, nodes) = describe(&terminal_row_el(&cells, None, 12.5, 19.0, 6, default_fg));
+        assert_eq!(
+            texts,
+            ["ab", "cd", "e", "f"],
+            "runs split where the decoration changes"
+        );
+        assert!(
+            nodes > plain_nodes + 4,
+            "curly underline and strike add rectangles ({nodes})"
+        );
+        let wide = TerminalCell {
+            ch: '한',
+            width: 2,
+            ..TerminalCell::default()
+        };
+        let spacer = TerminalCell {
+            width: 0,
+            ..TerminalCell::default()
+        };
+        let row_with_wide = [cell('a'), wide, spacer, cell('b')];
+        let (texts, _) = describe(&terminal_row_el(
+            &row_with_wide,
+            None,
+            12.5,
+            19.0,
+            4,
+            default_fg,
+        ));
+        assert_eq!(texts, ["a한b"], "the spacer cell adds no text");
+        // Blank default cells draw nothing at all.
+        let blank = vec![TerminalCell::default(); 10];
+        let (texts, nodes) = describe(&terminal_row_el(&blank, None, 12.5, 19.0, 10, default_fg));
+        assert!(texts.is_empty());
+        assert_eq!(nodes, 1, "only the row itself");
+        // A cursor adds exactly one node.
+        let cursor = CursorDraw {
+            col: 2,
+            shape: CursorShape::Beam,
+            focused: true,
+        };
+        let (_, nodes) = describe(&terminal_row_el(
+            &blank,
+            Some(cursor),
+            12.5,
+            19.0,
+            10,
+            default_fg,
+        ));
+        assert_eq!(nodes, 2);
+    }
+}
