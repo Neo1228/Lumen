@@ -1,0 +1,40 @@
+//! Portable provider configuration discovery.
+//!
+//! Deployment environment variables:
+//! - `LUMEN_PROVIDER_CONFIG`: path to a JSON provider config file.
+//! - `LUMEN_MODELS_FILE`: explicit path to `models.yml`.
+//! - `XDG_CONFIG_HOME`: optional base for `lumen/models.yml`.
+//! - `LUMEN_OPENGATEWAY_BASE_URL`: primary OpenGateway base URL.
+//! - `LUMEN_OPENGATEWAY_FALLBACK_URLS`: comma/newline/semicolon fallback URLs.
+//! - `OPENGATEWAY_API_KEYS`: comma/newline/semicolon separated API keys.
+//! - `OPENGATEWAY_API_KEY`: single API key.
+//! - `LUMEN_PROVIDER_RETRY_BASE_MS`: retry backoff base override for tests.
+
+/// Environment variable overriding Lumen's data directory.
+pub(crate) const LUMEN_HOME_ENV: &str = "LUMEN_HOME";
+/// Legacy environment variable honoured when `LUMEN_HOME` is unset.
+pub(crate) const HEARTH_LUMEN_HOME_ENV: &str = "HEARTH_LUMEN_HOME";
+
+mod gateway;
+mod models_yml;
+mod paths;
+mod provider_config;
+mod text;
+
+#[cfg(test)]
+mod tests;
+
+pub use gateway::config_problems;
+pub(crate) use gateway::{opengateway_bases, opengateway_keys};
+pub(crate) use models_yml::opengateway_models;
+pub(crate) use paths::find_on_path;
+pub use paths::{DataDirEnv, lumen_data_dir, lumen_data_dir_for};
+pub(crate) use text::{
+    DETAIL_TEXT_CHARS, ERROR_TEXT_CHARS, STDERR_TEXT_BYTES, build_prompt, truncate_bytes,
+    truncate_chars,
+};
+
+#[cfg(test)]
+pub(crate) use gateway::parse_dotenv;
+#[cfg(test)]
+pub(crate) use models_yml::{merge_with_fallback, parse_models_yml};
