@@ -4,11 +4,16 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+#[cfg(target_os = "macos")]
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use lumen_core::textfield::{Lines, TextField};
 use lumen_input::{Chord, ChordKey, KeyInput};
 
+use super::themes::ThemesUi;
 use super::{DoctorState, GitFacts, McpUi, MobileUi, Prefs, PrivacyUi};
 use crate::State;
 use crate::composer_field::field::edit_field_key;
@@ -200,11 +205,29 @@ pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
     ),
     entry(
         P::General,
+        "menu-bar",
+        "Menu bar",
+        "application menu file edit view go window help bar",
+    ),
+    entry(
+        P::General,
         "workdir",
         "Working directory",
         "cwd folder path workspace",
     ),
     entry(P::Appearance, "theme", "Theme", "dark light color mode"),
+    entry(
+        P::Appearance,
+        "colour-theme",
+        "Colour theme",
+        "custom themes json palette picker",
+    ),
+    entry(
+        P::Appearance,
+        "reduce-motion",
+        "Reduce motion",
+        "animation blink caret pet motion accessibility",
+    ),
     entry(
         P::Appearance,
         "ui-zoom",
@@ -324,6 +347,18 @@ pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "history lines buffer",
     ),
     entry(
+        P::Terminal,
+        "terminal-palette",
+        "Terminal palette",
+        "color scheme palette theme colours ansi background",
+    ),
+    entry(
+        P::Terminal,
+        "terminal-import",
+        "Import colour scheme",
+        "itermcolors alacritty ghostty kitty theme colours",
+    ),
+    entry(
         P::Git,
         "git-repository",
         "Repository",
@@ -347,6 +382,42 @@ pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "hooks",
         "Workspace hooks",
         "hooks.json trust events scripts",
+    ),
+    entry(
+        P::Repository,
+        "repo-default-base",
+        "Default base branch",
+        "repo.json base branch worktree start",
+    ),
+    entry(
+        P::Repository,
+        "repo-setup-script",
+        "Setup script",
+        "repo.json setup script timeout worktree",
+    ),
+    entry(
+        P::Repository,
+        "repo-setup-timeout",
+        "Setup timeout",
+        "repo.json timeout seconds setup",
+    ),
+    entry(
+        P::Repository,
+        "repo-include-globs",
+        "Include globs",
+        "repo.json include globs copy files",
+    ),
+    entry(
+        P::Repository,
+        "repo-settings-save",
+        "Repository settings file",
+        "repo.json save repository",
+    ),
+    entry(
+        P::Repository,
+        "repo-file-trust",
+        "Repository settings trust",
+        "repo.json trust setup script",
     ),
     entry(
         P::Repository,
@@ -392,9 +463,21 @@ pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
     ),
     entry(
         P::Notifications,
+        "notify-turn-sound",
+        "Turn complete sound",
+        "sound chime turn",
+    ),
+    entry(
+        P::Notifications,
         "notify-agent",
         "Agent complete",
         "worker reviewer scout notify",
+    ),
+    entry(
+        P::Notifications,
+        "notify-agent-sound",
+        "Agent complete sound",
+        "sound chime agent",
     ),
     entry(
         P::Notifications,
@@ -555,6 +638,16 @@ pub enum SettingsField {
     McpArgs,
     McpExtra,
     TerminalShell,
+    ColorSchemePath,
+    AccountName,
+    AccountBaseUrl,
+    AccountKeys,
+    AccountModel,
+    AccountModels,
+    RepoBase,
+    RepoScript,
+    RepoTimeout,
+    RepoGlobs,
 }
 
 impl SettingsField {
@@ -567,16 +660,43 @@ impl SettingsField {
             Self::McpArgs => "mcp-args",
             Self::McpExtra => "mcp-extra",
             Self::TerminalShell => "shell",
+            Self::ColorSchemePath => "colour-scheme",
+            Self::AccountName => "account-name",
+            Self::AccountBaseUrl => "account-base-url",
+            Self::AccountKeys => "account-keys",
+            Self::AccountModel => "account-model",
+            Self::AccountModels => "account-models",
+            Self::RepoBase => "repo-base",
+            Self::RepoScript => "repo-script",
+            Self::RepoTimeout => "repo-timeout",
+            Self::RepoGlobs => "repo-globs",
         }
     }
 
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 16] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
         Self::McpArgs,
         Self::McpExtra,
         Self::TerminalShell,
+        Self::ColorSchemePath,
+        Self::AccountName,
+        Self::AccountBaseUrl,
+        Self::AccountKeys,
+        Self::AccountModel,
+        Self::AccountModels,
+        Self::RepoBase,
+        Self::RepoScript,
+        Self::RepoTimeout,
+        Self::RepoGlobs,
+    ];
+
+    pub(crate) const REPO_FORM: [Self; 4] = [
+        Self::RepoBase,
+        Self::RepoScript,
+        Self::RepoTimeout,
+        Self::RepoGlobs,
     ];
 
     const MCP_FORM: [Self; 4] = [
@@ -584,6 +704,14 @@ impl SettingsField {
         Self::McpTarget,
         Self::McpArgs,
         Self::McpExtra,
+    ];
+
+    pub(crate) const ACCOUNT_FORM: [Self; 5] = [
+        Self::AccountName,
+        Self::AccountBaseUrl,
+        Self::AccountKeys,
+        Self::AccountModel,
+        Self::AccountModels,
     ];
 }
 
@@ -619,12 +747,18 @@ pub struct SettingsUi {
     pub(crate) git: GitFacts,
     pub(crate) mobile: MobileUi,
     pub(crate) privacy: PrivacyUi,
+    /// Custom colour themes read from the data dir.
+    pub(crate) themes: ThemesUi,
+    /// Cached OS Reduce Motion flag, filled on a background thread.
+    pub(crate) os_reduce_motion: Arc<AtomicBool>,
     /// Whether the view has a Shortcuts pane to show.
     shortcuts_available: bool,
 }
 
 impl SettingsUi {
     pub(crate) fn new(data_dir: &std::path::Path) -> Self {
+        let os_reduce_motion = Arc::new(AtomicBool::new(false));
+        probe_os_reduce_motion(Arc::clone(&os_reduce_motion));
         Self {
             prefs: Prefs::load(data_dir),
             pane: SettingsPane::General,
@@ -651,6 +785,8 @@ impl SettingsUi {
             git: GitFacts::default(),
             mobile: MobileUi::default(),
             privacy: PrivacyUi::default(),
+            themes: ThemesUi::load(data_dir),
+            os_reduce_motion,
             shortcuts_available: true,
         }
     }
@@ -997,14 +1133,25 @@ impl State {
                 }
             }
             KeyInput::Tab | KeyInput::BackTab => {
-                if let Some(at) = SettingsField::MCP_FORM.iter().position(|f| *f == field) {
-                    let count = SettingsField::MCP_FORM.len();
+                let group = if SettingsField::MCP_FORM.contains(&field) {
+                    SettingsField::MCP_FORM.as_slice()
+                } else if SettingsField::ACCOUNT_FORM.contains(&field) {
+                    SettingsField::ACCOUNT_FORM.as_slice()
+                } else if SettingsField::REPO_FORM.contains(&field) {
+                    SettingsField::REPO_FORM.as_slice()
+                } else {
+                    &[]
+                };
+                if let Some(at) = group.iter().position(|f| *f == field)
+                    && !group.is_empty()
+                {
+                    let count = group.len();
                     let next = if matches!(key, KeyInput::Tab) {
                         (at + 1) % count
                     } else {
                         (at + count - 1) % count
                     };
-                    self.settings_focus_field(SettingsField::MCP_FORM[next]);
+                    self.settings_focus_field(group[next]);
                 }
             }
             _ => {
@@ -1027,10 +1174,24 @@ impl State {
                 self.set_terminal_shell(&shell);
                 self.settings_blur();
             }
+            SettingsField::ColorSchemePath => {
+                let path = self.settings_ui.text(field).to_owned();
+                self.import_color_scheme(&path);
+                self.settings_blur();
+            }
             SettingsField::McpName
             | SettingsField::McpTarget
             | SettingsField::McpArgs
             | SettingsField::McpExtra => self.mcp_form_submit(),
+            SettingsField::AccountName
+            | SettingsField::AccountBaseUrl
+            | SettingsField::AccountKeys
+            | SettingsField::AccountModel
+            | SettingsField::AccountModels => self.accounts_save_form(),
+            SettingsField::RepoBase
+            | SettingsField::RepoScript
+            | SettingsField::RepoTimeout
+            | SettingsField::RepoGlobs => self.settings_repo_save(),
         }
     }
 
@@ -1043,7 +1204,16 @@ impl State {
                 }
                 self.settings_clear_query();
             }
-            SettingsField::TerminalShell => self.settings_blur(),
+            SettingsField::TerminalShell | SettingsField::ColorSchemePath => self.settings_blur(),
+            SettingsField::AccountName
+            | SettingsField::AccountBaseUrl
+            | SettingsField::AccountKeys
+            | SettingsField::AccountModel
+            | SettingsField::AccountModels => self.settings_blur(),
+            SettingsField::RepoBase
+            | SettingsField::RepoScript
+            | SettingsField::RepoTimeout
+            | SettingsField::RepoGlobs => self.settings_blur(),
             _ => self.mcp_form_close(),
         }
         true
@@ -1196,6 +1366,7 @@ impl State {
                 let shell = self.settings_ui.prefs.terminal_shell.clone();
                 self.settings_set_text(SettingsField::TerminalShell, &shell);
             }
+            SettingsPane::Agent => self.accounts_reload(),
             _ => {}
         }
     }
@@ -1204,4 +1375,28 @@ impl State {
     pub(crate) fn settings_note(&mut self, text: impl Into<String>) {
         self.status = StatusMessage::info(text.into());
     }
+}
+
+/// Ask the OS (macOS) for the Reduce Motion flag off the UI thread. Any other platform reads as
+/// full motion. Tests skip the process so they stay deterministic and fast.
+fn probe_os_reduce_motion(flag: Arc<AtomicBool>) {
+    #[cfg(target_os = "macos")]
+    if !cfg!(test) {
+        std::thread::spawn(move || {
+            let output = std::process::Command::new("defaults")
+                .args(["read", "com.apple.universalaccess", "reduceMotion"])
+                .output();
+            let Ok(output) = output else {
+                return;
+            };
+            let text = String::from_utf8_lossy(&output.stdout);
+            let value = text.trim();
+            let reduced = value == "1"
+                || value.eq_ignore_ascii_case("true")
+                || value.eq_ignore_ascii_case("yes");
+            flag.store(reduced, Ordering::Relaxed);
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = flag;
 }
