@@ -273,6 +273,9 @@ impl Drop for FileLock {
 
 #[cfg(unix)]
 fn pid_alive(pid: u32) -> bool {
+    if pid == 0 || i32::try_from(pid).is_err() {
+        return false;
+    }
     std::process::Command::new("kill")
         .arg("-0")
         .arg(pid.to_string())
