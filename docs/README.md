@@ -79,6 +79,7 @@ Exact tables generated from the command, slash, keymap, and settings tables.
 | [Platform support](development/platforms.md) | `docs/development/platforms.md` |
 | [Quality gates](development/quality-gates.md) | `docs/development/quality-gates.md` |
 | [Roadmap and open items](development/roadmap.md) | `docs/development/roadmap.md` |
+| [Repository workflow](development/repository-workflow.md) | `docs/development/repository-workflow.md` |
 | [Code and documentation style](development/style.md) | `docs/development/style.md` |
 | [Test strategy](development/testing.md) | `docs/development/testing.md` |
 
