@@ -693,3 +693,28 @@ fn dead_keys_compose_accents_and_a_cancelled_dead_key_leaves_nothing() {
     assert!(press(&mut rt, KeyInput::Backspace));
     assert_eq!(rt.state().name, "é");
 }
+
+#[test]
+fn reduced_motion_keeps_carets_solid_and_never_requests_blink_wakes() {
+    struct Caret;
+    fn caret_view(_: &Caret, _: &mut Cx<Caret>) -> El {
+        col().size_px(200.0, 40.0).child(
+            El::row()
+                .size_px(2.0, 16.0)
+                .fill(Color::rgb(250, 250, 250))
+                .absolute(10.0, 4.0)
+                .blink(),
+        )
+    }
+    let shown = |rt: &Runtime<Caret>| rt.scene().rects.iter().any(|r| r.fill.a > 0);
+    let mut rt = Runtime::new(Caret, caret_view, (200.0, 40.0), Env::default());
+    rt.frame(0.0);
+    rt.set_reduce_motion(true);
+    rt.frame(0.0);
+    assert!(rt.reduce_motion());
+    assert_eq!(rt.next_blink_in(), None);
+    rt.frame(0.54);
+    assert!(shown(&rt), "reduced motion keeps the caret visible");
+    rt.frame(3.0);
+    assert!(shown(&rt));
+}
