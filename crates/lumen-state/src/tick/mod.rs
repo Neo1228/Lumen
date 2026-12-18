@@ -1,0 +1,183 @@
+//! Per-frame polling of background jobs, queues and turn events.
+//!
+//! `State::tick` runs the ordered slots in [`jobs`]; `has_pending_io` and `settle_background_jobs`
+//! read the same registry. Each concern's landing code lives in its own module: [`io`] (scan, open
+//! and diagnostics results), [`queue`] (CLI queue) and [`turn`] (provider events).
+
+mod io;
+mod jobs;
+mod queue;
+#[cfg(test)]
+mod schedule_tests;
+mod turn;
+
+use std::time::{Duration, Instant};
+
+use crate::State;
+use crate::layout::TOOLTIP_DELAY;
+use crate::persist::{DRAFT_AUTOSAVE_DELAY, EXTERNAL_SESSION_POLL};
+use crate::status::{StatusKind, StatusMessage};
+
+use self::jobs::{JOBS, PendingJob};
+
+impl State {
+    /// Block until every settled background job finishes or `max` elapses. For scenes,
+    /// scripts and tests; the UI polls the jobs from `tick` instead. Long-lived streams and
+    /// timers are not waited on, and a job not in flight is never started by settling.
+    pub(crate) fn settle_background_jobs(&mut self, max: Duration) {
+        let deadline = Instant::now() + max;
+        loop {
+            let mut pending = false;
+            for slot in JOBS {
+                if slot.settle() && slot.is_pending(self) {
+                    pending = true;
+                    slot.poll(self);
+                }
+            }
+            if !pending || Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// True while any registered job or pending write is in flight.
+    pub fn has_pending_io(&self) -> bool {
+        JOBS.iter().any(|slot| slot.is_pending(self))
+    }
+
+    pub fn tick(&mut self) -> bool {
+        let mut changed = false;
+        for slot in JOBS {
+            changed |= slot.poll(self);
+        }
+        changed
+    }
+
+    /// Show the hover tooltip once the pointer rested long enough; hide it with the hover.
+    fn tick_tooltip(&mut self) -> bool {
+        let mut changed = false;
+        if self.hovered.is_some()
+            && !self.tooltip_shown
+            && self
+                .hover_since
+                .is_some_and(|since| since.elapsed() >= TOOLTIP_DELAY)
+        {
+            self.tooltip_shown = true;
+            changed = true;
+        }
+        if self.hovered.is_none() {
+            self.tooltip_shown = false;
+        }
+        changed
+    }
+
+    /// Queue files, companion approvals and external sessions: work other processes handed us.
+    fn poll_external_queues(&mut self) -> bool {
+        let mut changed = false;
+        // Queue files are stat-polled at the session-sync cadence, not every frame.
+        let queues_due = self
+            .external
+            .last_queue_poll
+            .is_none_or(|at| self.store.clock.since(at) >= EXTERNAL_SESSION_POLL);
+        if queues_due {
+            self.external.last_queue_poll = Some(self.store.clock.now());
+            changed |= self.poll_cli_queue();
+        }
+        if !self.busy() && !self.turn.queue.is_empty() && self.drain_pending_prompt() {
+            changed = true;
+        }
+        if queues_due && self.poll_companion_approvals() {
+            changed = true;
+        }
+        if self.poll_external_sessions() {
+            changed = true;
+        }
+        changed
+    }
+
+    /// Resize the terminal to its pane, pull its output and snapshot it about once a second.
+    fn poll_terminal(&mut self) -> bool {
+        self.poll_terminal_session()
+    }
+
+    fn poll_hook_failures(&mut self) -> bool {
+        let mut changed = false;
+        while let Ok(failure) = self.approval.hook_rx.try_recv() {
+            self.status = StatusMessage::from(failure);
+            changed = true;
+        }
+        changed
+    }
+
+    fn autosave_draft(&mut self) {
+        self.poll_draft_write();
+        if self.draft_dirty
+            && self.last_autosave.elapsed() >= DRAFT_AUTOSAVE_DELAY
+            && self.save_draft_in_background()
+        {
+            self.draft_dirty = false;
+            self.last_autosave = Instant::now();
+        }
+    }
+}
+
+/// A one-off status ("Scout #1 running", "Select all is available…") goes back to `Ready` after
+/// this long, unless work is still running.
+const STATUS_TTL: Duration = Duration::from_secs(8);
+
+impl State {
+    /// True when a stale status text was reset.
+    fn age_status(&mut self) -> bool {
+        if self.status_age.0 != self.status {
+            self.status_age = (self.status.clone(), Instant::now());
+            return false;
+        }
+        if self.status.kind() == StatusKind::Ready
+            || self.busy()
+            || self.active_agents() > 0
+            || self.status_age.1.elapsed() < STATUS_TTL
+        {
+            return false;
+        }
+        self.status = StatusMessage::ready();
+        self.status_age = (StatusMessage::ready(), Instant::now());
+        true
+    }
+
+    /// Test hook: pretend the current status was set `secs` ago.
+    #[cfg(test)]
+    pub(crate) fn backdate_status(&mut self, secs: u64) {
+        self.status_age = (
+            self.status.clone(),
+            Instant::now()
+                .checked_sub(Duration::from_secs(secs))
+                .unwrap_or_else(Instant::now),
+        );
+    }
+}
+
+/// Polling of work queued by other processes (CLI queue, companion approvals, schedules).
+pub(crate) struct ExternalPollState {
+    pub(crate) enabled: bool,
+    pub(crate) last_queue_poll: Option<Instant>,
+    pub(crate) last_automation_check: u64,
+    pub(crate) automation_cursor_minute: u64,
+    /// The workspace's plugins, automations and projects being read off the UI thread.
+    pub(crate) extensions: Option<crate::plugins::ExtensionsLoad>,
+    /// Bumped by every synchronous plugin refresh; an in-flight read started before it is stale.
+    pub(crate) extensions_epoch: u64,
+}
+
+impl Default for ExternalPollState {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            last_queue_poll: None,
+            last_automation_check: 0,
+            automation_cursor_minute: 0,
+            extensions: None,
+            extensions_epoch: 0,
+        }
+    }
+}
