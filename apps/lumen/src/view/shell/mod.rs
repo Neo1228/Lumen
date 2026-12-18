@@ -1,6 +1,7 @@
 //! Window chrome: rail, sidebar, header, tab strips, dock panes, status bar.
 
 pub(super) mod agents;
+pub(super) mod board;
 pub(super) mod dialogs;
 pub(super) mod dock;
 pub(super) mod header;
