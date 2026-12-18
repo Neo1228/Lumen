@@ -398,6 +398,27 @@ impl State {
         false
     }
 
+    fn restore_ui_prefs(&mut self, persisted: &Persisted) {
+        self.theme_dark = persisted.theme_dark;
+        self.draft = persisted.draft.clone().into_owned();
+        self.cursor = clamp_boundary(&self.draft, persisted.cursor);
+        self.sidebar_open = persisted.sidebar_open;
+        self.sidebar_width = persisted.sidebar_width.clamp(220.0, 500.0);
+        self.inspector_open = persisted.inspector_open;
+        self.inspector_width = persisted.inspector_width.clamp(220.0, 480.0);
+        self.inspector_wide = persisted.inspector_wide;
+        if let Some(tab) = crate::InspectorTab::parse(&persisted.inspector_tab) {
+            self.scm.tab = tab;
+        }
+        self.keys.zoom = if persisted.ui_zoom.is_finite() {
+            persisted
+                .ui_zoom
+                .clamp(crate::keymap::ZOOM_MIN, crate::keymap::ZOOM_MAX)
+        } else {
+            1.0
+        };
+    }
+
     fn apply_persisted(&mut self, mut persisted: Persisted) -> bool {
         if persisted.sessions.is_empty() {
             return false;
@@ -405,6 +426,7 @@ impl State {
         if let Some(note) = store::migrate(&mut persisted) {
             self.notices.push(note);
         }
+        self.restore_ui_prefs(&persisted);
         self.sessions = persisted.sessions;
         self.active = persisted.active.min(self.sessions.len().saturating_sub(1));
         if !persisted.provider.is_empty() && !persisted.model.is_empty() {
@@ -458,24 +480,6 @@ impl State {
             tabs
         };
         self.sample_data = persisted.sample_data;
-        self.theme_dark = persisted.theme_dark;
-        self.draft = persisted.draft.into_owned();
-        self.cursor = clamp_boundary(&self.draft, persisted.cursor);
-        self.sidebar_open = persisted.sidebar_open;
-        self.sidebar_width = persisted.sidebar_width.clamp(220.0, 500.0);
-        self.inspector_open = persisted.inspector_open;
-        self.inspector_width = persisted.inspector_width.clamp(220.0, 480.0);
-        self.inspector_wide = persisted.inspector_wide;
-        if let Some(tab) = crate::InspectorTab::parse(&persisted.inspector_tab) {
-            self.scm.tab = tab;
-        }
-        self.keys.zoom = if persisted.ui_zoom.is_finite() {
-            persisted
-                .ui_zoom
-                .clamp(crate::keymap::ZOOM_MIN, crate::keymap::ZOOM_MAX)
-        } else {
-            1.0
-        };
         let mut dock = persisted.dock.into_owned();
         if !dock.is_split() && persisted.split_terminal {
             dock.open_secondary(TabKind::Terminal, &mut primary);
@@ -506,6 +510,11 @@ impl State {
         if !persisted.viewer_path.is_empty() {
             self.tree.viewer_restore_path = persisted.viewer_path.into_owned();
             self.restore_scroll = Some(persisted.viewer_scroll.max(0.0));
+        }
+        if !persisted.open_buffers.is_empty() {
+            let cursor = (persisted.viewer_cursor > 0).then_some(persisted.viewer_cursor);
+            let buffers = persisted.open_buffers;
+            self.seed_restore_buffers(buffers, cursor);
         }
         // v0 -> v1 migration: assign stable ids + parent links when missing.
         let needs_ids = self.sessions.iter().any(|s| s.id.is_empty());
