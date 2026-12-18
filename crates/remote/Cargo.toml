@@ -1,0 +1,21 @@
+[package]
+name = "lumen-remote"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Native SSH remote access: transport, authentication, host keys, channel framing and lifecycle."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "ssh", "remote"]
+categories = ["network-programming"]
+
+[lints]
+workspace = true
+
+[dependencies]
+russh.workspace = true
+rand.workspace = true
+tokio.workspace = true
+thiserror.workspace = true
