@@ -961,19 +961,25 @@ fn terminal_hint_row(
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use lumen_core::dock::SplitAxis;
+    #[cfg(unix)]
     use lumen_core::tabs::TabKind;
+    #[cfg(unix)]
     use lumen_framework::{Env, Runtime};
 
     use super::*;
+    #[cfg(unix)]
     use crate::view::view;
 
+    #[cfg(unix)]
     fn laid_out(state: State, size: (f32, f32)) -> Runtime<State> {
         let mut runtime = Runtime::new(state, view, size, Env::default());
         runtime.frame(0.0);
         runtime
     }
 
+    #[cfg(unix)]
     fn assert_grid_matches(runtime: &Runtime<State>, key: &str) {
         let grid = runtime
             .state()
