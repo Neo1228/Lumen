@@ -6,6 +6,8 @@ use alacritty_terminal::term::cell::{Cell, Flags};
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
 
+use super::palette::TerminalColors;
+
 /// `(red, green, blue)`.
 pub type Rgb8 = (u8, u8, u8);
 
@@ -164,19 +166,34 @@ fn named_slot(named: NamedColor) -> usize {
 }
 
 /// RGB for palette `slot` honouring OSC 4/10/11 overrides, `None` for the terminal defaults.
-fn slot_rgb(slot: usize, colors: &Colors) -> Option<Rgb8> {
+fn slot_rgb(slot: usize, colors: &Colors, palette: TerminalColors) -> Option<Rgb8> {
     if let Some(Rgb { r, g, b }) = colors[slot] {
         return Some((r, g, b));
+    }
+    if slot < 16 {
+        return Some(palette.ansi[slot]);
     }
     u8::try_from(slot).ok().map(indexed_rgb)
 }
 
-/// Resolve a grid colour. The default foreground/background (and cursor) map to `None` so the
-/// view paints its theme colours.
+/// Resolve a grid colour with the default palette. The default foreground/background (and
+/// cursor) map to `None` so the view paints its theme colours.
+#[cfg(test)]
 pub(super) fn resolve_color(color: Color, colors: &Colors) -> Option<Rgb8> {
+    resolve_color_with(color, colors, TerminalColors::default())
+}
+
+/// Resolve a grid colour. The default foreground/background (and cursor) map to `None` so the
+/// view paints its theme colours; indexed colours below 16 follow the chosen palette unless
+/// the program overrode them with OSC 4.
+pub(super) fn resolve_color_with(
+    color: Color,
+    colors: &Colors,
+    palette: TerminalColors,
+) -> Option<Rgb8> {
     match color {
         Color::Spec(Rgb { r, g, b }) => Some((r, g, b)),
-        Color::Indexed(idx) => slot_rgb(usize::from(idx), colors),
+        Color::Indexed(idx) => slot_rgb(usize::from(idx), colors, palette),
         Color::Named(named) => {
             let base = match named {
                 NamedColor::Foreground
@@ -196,7 +213,7 @@ pub(super) fn resolve_color(color: Color, colors: &Colors) -> Option<Rgb8> {
                 NamedColor::DimWhite => NamedColor::White,
                 other => other,
             };
-            slot_rgb(named_slot(base), colors)
+            slot_rgb(named_slot(base), colors, palette)
         }
     }
 }
@@ -217,8 +234,13 @@ fn underline_of(flags: Flags) -> Underline {
     }
 }
 
-/// The cell as the view draws it. Selection, search and hover state are added by the caller.
-pub(super) fn terminal_cell_from(cell: &Cell, colors: &Colors) -> TerminalCell {
+/// The cell as the view draws it under `palette`. Selection, search and hover state are added
+/// by the caller.
+pub(super) fn terminal_cell_from(
+    cell: &Cell,
+    colors: &Colors,
+    palette: TerminalColors,
+) -> TerminalCell {
     let flags = cell.flags;
     let dim_named = matches!(
         cell.fg,
@@ -253,15 +275,15 @@ pub(super) fn terminal_cell_from(cell: &Cell, colors: &Colors) -> TerminalCell {
             cell.c
         },
         marks,
-        fg: resolve_color(cell.fg, colors),
-        bg: resolve_color(cell.bg, colors),
+        fg: resolve_color_with(cell.fg, colors, palette),
+        bg: resolve_color_with(cell.bg, colors, palette),
         bold: flags.contains(Flags::BOLD),
         dim: flags.contains(Flags::DIM) || dim_named,
         italic: flags.contains(Flags::ITALIC),
         underline: underline_of(flags),
         underline_color: cell
             .underline_color()
-            .and_then(|color| resolve_color(color, colors)),
+            .and_then(|color| resolve_color_with(color, colors, palette)),
         strike: flags.contains(Flags::STRIKEOUT),
         inverse: flags.contains(Flags::INVERSE),
         hidden: flags.contains(Flags::HIDDEN),
