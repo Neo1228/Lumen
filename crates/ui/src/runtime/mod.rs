@@ -1,0 +1,439 @@
+use crate::el::El;
+use crate::geometry::{Motion, Rect};
+use crate::layout::LayoutCx;
+use crate::scene::{Scene, build_scene_into};
+use crate::theme::{Theme, tok};
+use std::cell::{Cell, OnceCell, RefCell};
+use std::collections::HashMap;
+use std::marker::PhantomData;
+
+mod a11y;
+mod animate;
+mod blink;
+mod build;
+mod focus;
+mod input;
+pub(crate) mod pointer;
+mod scroll;
+mod spring;
+
+pub use focus::FOCUS_REQUEST_FRAMES;
+
+/// Longest slice of a frame, in seconds, that spring motion integrates in one step.
+pub const MOTION_STEP_MAX: f32 = 0.05;
+pub use scroll::{SCROLL_LINE_PX, ScrollKey};
+
+/// Host facts the runtime needs: the system appearance and the display scale.
+#[derive(Clone, Copy, Debug)]
+pub struct Env {
+    pub system_dark: bool,
+    pub scale: f32,
+}
+
+impl Default for Env {
+    fn default() -> Self {
+        Self {
+            system_dark: true,
+            scale: 1.0,
+        }
+    }
+}
+
+/// Context passed to the view function.
+pub struct Cx<S> {
+    pub theme: Theme,
+    _state: PhantomData<fn(&mut S)>,
+}
+
+impl<S> Cx<S> {
+    /// A context for `theme`.
+    #[must_use]
+    pub fn new(theme: Theme) -> Self {
+        Self {
+            theme,
+            _state: PhantomData,
+        }
+    }
+}
+
+impl<S> std::fmt::Debug for Cx<S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Cx").field("theme", &self.theme).finish()
+    }
+}
+
+/// A message for assistive technology that is not tied to an element
+/// ([`Runtime::announce`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Announcement {
+    pub text: String,
+    /// Interrupt what the screen reader is saying.
+    pub assertive: bool,
+}
+
+/// The view function: builds the element tree from the state.
+pub type ViewFn<S> = fn(&S, &mut Cx<S>) -> El;
+
+struct MotionTrack {
+    motion: Motion,
+    x: f32,
+    vx: f32,
+    y: f32,
+    vy: f32,
+    tx: f32,
+    ty: f32,
+    generation: u64,
+}
+
+struct FocusFrame {
+    from_layer: u8,
+    key: Option<String>,
+    visible: bool,
+}
+
+/// Retained UI runtime: runs the view, lays out the tree, keeps focus, hover, scroll,
+/// motion and text-editing state, and routes input to handlers over the state `S`.
+pub struct Runtime<S: 'static> {
+    state: S,
+    view: ViewFn<S>,
+    width: f32,
+    height: f32,
+    env: Env,
+    theme: Theme,
+    /// Bumped by `set_theme`; measurement keys on it so font/scale/theme
+    /// invalidations cannot serve stale widths.
+    theme_revision: u64,
+    tree: Option<El>,
+    /// Debug tree dump, built on first read after each scene rebuild (the
+    /// per-node text formatting is skipped on the hot path).
+    tree_text: OnceCell<String>,
+    scene: Scene,
+    /// [`Scene::render_hash`], computed on first read after each rebuild.
+    render_hash: Cell<Option<u64>>,
+    /// Text buffers recycled across scene rebuilds.
+    text_pool: RefCell<Vec<String>>,
+    /// Highest `layer` among `scene.hits` (lets hit tests stop early).
+    hit_max_layer: u8,
+    /// Seconds of real time summed over [`Runtime::frame`]: blink and animation clocks. Physics
+    /// steps are bounded separately ([`MOTION_STEP_MAX`]).
+    time: f64,
+    dirty: bool,
+    scene_dirty: bool,
+    scene_revision: u64,
+    motions: HashMap<String, MotionTrack>,
+    motion_generation: u64,
+    pressed: Option<String>,
+    hovered: Option<String>,
+    pointer: Option<(f32, f32)>,
+    focus_key: Option<String>,
+    focus_visible: bool,
+    /// Application focus request waiting for its target: key, rebuilds left.
+    pending_focus: Option<(String, u8)>,
+    /// A focus-by-id request waiting for its target to appear.
+    pending_focus_id: Option<(crate::TreeId, u8)>,
+    active_layer: u8,
+    focus_stack: Vec<FocusFrame>,
+    /// Horizontal scroll offsets by element key (clamped at layout).
+    scroll_x: HashMap<String, f32>,
+    scroll_drag: Option<scroll::ScrollDrag>,
+    scroll_hover: Option<String>,
+    /// Editing state of the text inputs by key.
+    fields: HashMap<String, input::FieldState>,
+    input_drag: Option<input::InputDrag>,
+    /// Where a dragged text would land: input key and byte offset.
+    drop_caret: Option<(String, usize)>,
+    /// Blinking carets of the retained scene and their clock.
+    blink: blink::Blinkers,
+    announcements: Vec<Announcement>,
+}
+
+impl<S: 'static> std::fmt::Debug for Runtime<S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Runtime")
+            .field("size", &(self.width, self.height))
+            .field("env", &self.env)
+            .field("dirty", &self.dirty)
+            .field("hits", &self.scene.hits.len())
+            .field("focus_key", &self.focus_key)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Sizes of the runtime's retained caches, for bounded-growth tests.
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CacheCounts {
+    pub(crate) text_pool: usize,
+    pub(crate) texts: usize,
+    pub(crate) rects: usize,
+    pub(crate) hits: usize,
+    pub(crate) motions: usize,
+    pub(crate) fields: usize,
+    pub(crate) scroll_x: usize,
+    pub(crate) focus_stack: usize,
+}
+
+fn sanitize_dimension(value: f32) -> f32 {
+    if value.is_finite() && value > 0.0 {
+        value
+    } else {
+        1.0
+    }
+}
+
+impl<S: 'static> Runtime<S> {
+    /// Build a runtime over `state` with the view `view` in a `size` (logical px) window,
+    /// and run the first layout.
+    pub fn new(state: S, view: ViewFn<S>, size: (f32, f32), env: Env) -> Self {
+        let mut env = env;
+        if !env.scale.is_finite() || env.scale <= 0.0 {
+            env.scale = 1.0;
+        }
+        let theme = tok::theme(env.system_dark);
+        let mut runtime = Self {
+            state,
+            view,
+            width: sanitize_dimension(size.0),
+            height: sanitize_dimension(size.1),
+            env,
+            theme,
+            theme_revision: 0,
+            tree: None,
+            tree_text: OnceCell::new(),
+            scene: Scene::default(),
+            render_hash: Cell::new(None),
+            text_pool: RefCell::default(),
+            hit_max_layer: 0,
+            time: 0.0,
+            dirty: true,
+            scene_dirty: true,
+            scene_revision: 0,
+            motions: HashMap::new(),
+            motion_generation: 0,
+            pressed: None,
+            hovered: None,
+            pointer: None,
+            focus_key: None,
+            focus_visible: false,
+            pending_focus: None,
+            pending_focus_id: None,
+            active_layer: 0,
+            focus_stack: Vec::new(),
+            scroll_x: HashMap::new(),
+            scroll_drag: None,
+            scroll_hover: None,
+            fields: HashMap::new(),
+            input_drag: None,
+            drop_caret: None,
+            blink: blink::Blinkers::default(),
+            announcements: Vec::new(),
+        };
+        runtime.commit();
+        runtime.rebuild_scene();
+        runtime
+    }
+
+    /// The app state.
+    pub const fn state(&self) -> &S {
+        &self.state
+    }
+
+    /// The app state for mutation; marks the view dirty.
+    pub const fn state_mut(&mut self) -> &mut S {
+        self.dirty = true;
+        &mut self.state
+    }
+
+    /// The app state for mutation without marking the view dirty (hosts that sync state in).
+    pub const fn state_mut_clean(&mut self) -> &mut S {
+        &mut self.state
+    }
+
+    /// Rebuild the view on the next frame.
+    pub const fn mark_dirty(&mut self) {
+        self.dirty = true;
+    }
+
+    /// Tell assistive technology something happened that is not a change of
+    /// an element ("3 results", "File saved"). Delivered with the next
+    /// accessibility update; at most the 16 newest are kept.
+    pub fn announce(&mut self, text: &str, assertive: bool) {
+        if text.trim().is_empty() {
+            return;
+        }
+        if self.announcements.len() == 16 {
+            self.announcements.remove(0);
+        }
+        self.announcements.push(Announcement {
+            text: text.to_owned(),
+            assertive,
+        });
+    }
+
+    /// Announcements queued since the last call (the host forwards them).
+    pub fn take_announcements(&mut self) -> Vec<Announcement> {
+        std::mem::take(&mut self.announcements)
+    }
+
+    /// Whether the view must be rebuilt on the next frame.
+    pub const fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    /// The scene of the last layout.
+    pub const fn scene(&self) -> &Scene {
+        &self.scene
+    }
+
+    /// Window size in logical px.
+    pub const fn size(&self) -> (f32, f32) {
+        (self.width, self.height)
+    }
+
+    /// The host environment.
+    pub const fn env(&self) -> Env {
+        self.env
+    }
+
+    /// The active theme.
+    pub const fn theme(&self) -> Theme {
+        self.theme
+    }
+
+    /// Measurement context of this runtime: scale and theme revision. Layout,
+    /// paint, hit testing and accessibility share one text-measure cache.
+    pub const fn text_measure_context(&self) -> (f32, u64) {
+        (self.env.scale, self.theme_revision)
+    }
+
+    /// Install this runtime's measurement context on the calling thread.
+    pub(super) fn sync_text_measure_context(&self) {
+        lumen_input::set_text_measure_context(self.env.scale, self.theme_revision);
+    }
+
+    /// Resize the window (logical px) and lay out again.
+    pub fn resize(&mut self, width: f32, height: f32) {
+        let width = sanitize_dimension(width);
+        let height = sanitize_dimension(height);
+        if width == self.width && height == self.height {
+            return;
+        }
+        self.width = width;
+        self.height = height;
+        self.rebuild_scene();
+    }
+
+    /// Switch to the dark or light theme.
+    pub fn set_theme(&mut self, dark: bool) {
+        if self.theme.dark == dark && self.env.system_dark == dark {
+            return;
+        }
+        self.theme = tok::theme(dark);
+        self.env.system_dark = dark;
+        self.theme_revision = self.theme_revision.wrapping_add(1);
+        self.dirty = true;
+        // Text measurement is shared with the renderer; font/scale/theme
+        // changes are explicit invalidation points.
+        lumen_input::invalidate_text_measure();
+    }
+
+    /// Update the display scale factor reported in [`Env`].
+    pub fn set_scale(&mut self, scale: f32) {
+        if scale.is_finite() && scale > 0.0 && scale != self.env.scale {
+            self.env.scale = scale;
+            self.dirty = true;
+            lumen_input::invalidate_text_measure();
+        }
+    }
+
+    /// Advance one frame. `dt` is the real time since the previous frame, however long: the
+    /// runtime clock (caret blink, [`Runtime::time`]) follows it, while spring motion integrates
+    /// at most [`MOTION_STEP_MAX`] of it so a long idle gap cannot make a transition jump.
+    /// Returns whether the scene changed.
+    pub fn frame(&mut self, dt: f32) -> bool {
+        let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
+        self.time += f64::from(dt);
+        self.start_blink_frame();
+        let was_dirty = self.dirty;
+        if was_dirty {
+            self.commit();
+        }
+        let moved = self.step_motions(dt.min(MOTION_STEP_MAX));
+        if was_dirty || moved {
+            self.rebuild_scene();
+        } else {
+            // A caret flip alone patches the retained scene: no view, no layout.
+            self.sync_blink();
+        }
+        std::mem::take(&mut self.scene_dirty)
+    }
+
+    /// Seconds of real time the runtime has been advanced by.
+    pub const fn time(&self) -> f64 {
+        self.time
+    }
+
+    /// Counter bumped whenever the scene changes (rebuild or caret blink patch).
+    pub const fn scene_revision(&self) -> u64 {
+        self.scene_revision
+    }
+
+    /// [`Scene::render_hash`] of the current scene (cached until the next
+    /// rebuild). A rebuild that changes nothing painted keeps the hash, so a
+    /// host can skip drawing it.
+    pub fn render_hash(&self) -> u64 {
+        if let Some(hash) = self.render_hash.get() {
+            return hash;
+        }
+        let hash = self.scene.render_hash();
+        self.render_hash.set(Some(hash));
+        hash
+    }
+
+    /// Indented dump of the laid-out element tree (kinds, keys, roles, rects).
+    pub fn tree_text(&self) -> &str {
+        self.tree_text.get_or_init(|| {
+            let Some(tree) = self.tree.as_ref() else {
+                return String::new();
+            };
+            let motions = &self.motions;
+            let scroll_x = &self.scroll_x;
+            let mut traced = Scene::default();
+            let cx = LayoutCx {
+                lookup_motion: &|key| motions.get(key).map(|track| [track.x, track.y]),
+                lookup_scroll: &|key| scroll_x.get(key).copied().unwrap_or(0.0),
+                trace: true,
+                text_pool: &RefCell::default(),
+                lookup_field: &|_| None,
+                viewport: Rect::new(0.0, 0.0, self.width.max(1.0), self.height.max(1.0)),
+            };
+            build_scene_into(tree, self.width, self.height, &cx, &mut traced);
+            traced.tree
+        })
+    }
+
+    /// Current sizes of the runtime's retained caches (bounded-growth tests).
+    #[cfg(test)]
+    pub(crate) fn cache_counts(&self) -> CacheCounts {
+        CacheCounts {
+            text_pool: self.text_pool.borrow().len(),
+            texts: self.scene.texts.len(),
+            rects: self.scene.rects.len(),
+            hits: self.scene.hits.len(),
+            motions: self.motions.len(),
+            fields: self.fields.len(),
+            scroll_x: self.scroll_x.len(),
+            focus_stack: self.focus_stack.len(),
+        }
+    }
+
+    /// Centre of the topmost hit target with `key` in the current scene, if any.
+    pub fn find(&self, key: &str) -> Option<(f32, f32)> {
+        self.presented(key).map(Rect::center)
+    }
+
+    /// Rect of the topmost hit target with `key` in the current scene (motion applied), if any.
+    pub fn presented(&self, key: &str) -> Option<Rect> {
+        self.top_hit_for_key(key).map(|hit| hit.rect)
+    }
+}
