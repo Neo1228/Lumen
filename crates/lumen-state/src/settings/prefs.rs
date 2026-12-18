@@ -3,11 +3,13 @@
 //! the store's byte-for-byte schema stays as it is.
 
 use std::path::Path;
+use std::sync::atomic::Ordering;
 
-use lumen_terminal::terminal::TerminalSession;
+use lumen_terminal::terminal::{TerminalConfig, TerminalPalette, TerminalSession};
 use serde::{Deserialize, Serialize};
 
 use crate::State;
+use crate::i18n::Arg;
 use crate::status::StatusMessage;
 
 const FILE: &str = lumen_core::paths::PREFERENCES_FILE;
@@ -27,24 +29,32 @@ pub const TERMINAL_SCROLLBACK_CHOICES: [u32; 3] = [2_000, 10_000, 50_000];
 const TERMINAL_SCROLLBACK_MIN: u32 = 100;
 const TERMINAL_SCROLLBACK_MAX: u32 = 200_000;
 
-/// Interface language of the Settings page.
+/// Interface language: follow the system locale, or force English or Korean.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Lang {
+    /// Follow the process locale (`LC_ALL`, `LC_MESSAGES`, `LANG`, `LANGUAGE`).
+    System,
     #[default]
     En,
     Ko,
 }
 
 impl Lang {
-    pub const ALL: [Self; 2] = [Self::En, Self::Ko];
+    pub const ALL: [Self; 3] = [Self::System, Self::En, Self::Ko];
 
     /// The language written in itself, as shown in the language switch.
     pub const fn native_name(self) -> &'static str {
         match self {
+            Self::System => "System",
             Self::En => "English",
             Self::Ko => "한국어",
         }
+    }
+
+    /// The concrete language this preference resolves to.
+    pub fn resolve(self) -> crate::Language {
+        crate::i18n::resolve(self)
     }
 }
 
@@ -68,21 +78,145 @@ impl Density {
     }
 }
 
+/// Sound played with a completion notification (macOS system sounds).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NotifySound {
+    None,
+    #[default]
+    Glass,
+    Ping,
+    Pop,
+    Submarine,
+    Tink,
+    Basso,
+    Blow,
+    Bottle,
+    Frog,
+    Funk,
+    Hero,
+    Morse,
+    Purr,
+    Sosumi,
+}
+
+impl NotifySound {
+    pub const ALL: [Self; 15] = [
+        Self::Glass,
+        Self::Ping,
+        Self::Pop,
+        Self::Submarine,
+        Self::Tink,
+        Self::Basso,
+        Self::Blow,
+        Self::Bottle,
+        Self::Frog,
+        Self::Funk,
+        Self::Hero,
+        Self::Morse,
+        Self::Purr,
+        Self::Sosumi,
+        Self::None,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::None => "None",
+            Self::Glass => "Glass",
+            Self::Ping => "Ping",
+            Self::Pop => "Pop",
+            Self::Submarine => "Submarine",
+            Self::Tink => "Tink",
+            Self::Basso => "Basso",
+            Self::Blow => "Blow",
+            Self::Bottle => "Bottle",
+            Self::Frog => "Frog",
+            Self::Funk => "Funk",
+            Self::Hero => "Hero",
+            Self::Morse => "Morse",
+            Self::Purr => "Purr",
+            Self::Sosumi => "Sosumi",
+        }
+    }
+
+    /// The macOS system sound file name, when a sound is chosen.
+    pub const fn file_stem(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            other => Some(other.label()),
+        }
+    }
+
+    pub fn next(self) -> Self {
+        let all = Self::ALL;
+        let at = all.iter().position(|sound| *sound == self).unwrap_or(0);
+        all[(at + 1) % all.len()]
+    }
+}
+
+/// How reduced motion is decided.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReduceMotion {
+    /// Follow the operating system setting (macOS Reduce Motion). Default.
+    #[default]
+    System,
+    /// Reduce motion regardless of the operating system.
+    Reduced,
+    /// Keep full motion regardless of the operating system.
+    Full,
+}
+
+impl ReduceMotion {
+    pub const ALL: [Self; 3] = [Self::System, Self::Reduced, Self::Full];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::System => "System",
+            Self::Reduced => "Reduced",
+            Self::Full => "Full",
+        }
+    }
+}
+
 /// An event a desktop notification can be raised for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotifyEvent {
     TurnComplete,
     AgentComplete,
+    ApprovalNeeded,
+    Error,
+    BackgroundJob,
 }
 
 impl NotifyEvent {
-    pub const ALL: [Self; 2] = [Self::TurnComplete, Self::AgentComplete];
+    pub const ALL: [Self; 5] = [
+        Self::TurnComplete,
+        Self::AgentComplete,
+        Self::ApprovalNeeded,
+        Self::Error,
+        Self::BackgroundJob,
+    ];
 
     /// The `kind` string the inbox stores for the event.
     pub const fn kind(self) -> &'static str {
         match self {
             Self::TurnComplete => "turn",
             Self::AgentComplete => "agent",
+            Self::ApprovalNeeded => "approval",
+            Self::Error => "error",
+            Self::BackgroundJob => "job",
+        }
+    }
+
+    /// Settings row title for the event.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::TurnComplete => "Turn complete",
+            Self::AgentComplete => "Agent complete",
+            Self::ApprovalNeeded => "Approval needed",
+            Self::Error => "Error",
+            Self::BackgroundJob => "Background job done",
         }
     }
 }
@@ -93,6 +227,18 @@ pub struct Prefs {
     pub lang: Lang,
     pub notify_turn: bool,
     pub notify_agent: bool,
+    /// Approval requests waiting on a tool call.
+    pub notify_approval: bool,
+    /// Errors: failed turns, failed file jobs and lost background commands.
+    pub notify_error: bool,
+    /// Long file operations finishing off the UI thread.
+    pub notify_job: bool,
+    /// Manual do-not-disturb switch.
+    pub dnd: bool,
+    /// Scheduled quiet hours in local time (silences banners and sound, not the inbox).
+    pub quiet_hours: bool,
+    pub quiet_start: u16,
+    pub quiet_end: u16,
     /// Indent width for files that show none (2, 4 or 8); 0 keeps each language's own default.
     pub indent_width: u8,
     /// Shell the terminal starts instead of the account's; empty means the account's shell.
@@ -109,8 +255,20 @@ pub struct Prefs {
     pub terminal_scrollback: u32,
     /// Copy a terminal mouse selection to the clipboard as soon as it is released.
     pub terminal_copy_on_select: bool,
+    /// Named terminal colour scheme (foreground, background and ANSI palette).
+    pub terminal_palette: TerminalPalette,
     /// Play a system sound with desktop notifications (macOS).
     pub notify_sound: bool,
+    /// Sound for a finished turn.
+    pub sound_turn: NotifySound,
+    /// Sound for a finished agent.
+    pub sound_agent: NotifySound,
+    /// Motion preference: follow the OS, or force reduced/full motion.
+    pub reduce_motion: ReduceMotion,
+    /// Active custom theme file id; empty uses the built-in dark/light theme.
+    pub theme_id: String,
+    /// Draw the in-window File, Edit, View, Go, Window and Help menu bar.
+    pub menu_bar: bool,
 }
 
 impl Default for Prefs {
@@ -119,6 +277,13 @@ impl Default for Prefs {
             lang: Lang::En,
             notify_turn: true,
             notify_agent: true,
+            notify_approval: true,
+            notify_error: true,
+            notify_job: true,
+            dnd: false,
+            quiet_hours: false,
+            quiet_start: crate::notify::QUIET_HOURS_DEFAULT_START,
+            quiet_end: crate::notify::QUIET_HOURS_DEFAULT_END,
             indent_width: 0,
             terminal_shell: String::new(),
             density: Density::Comfortable,
@@ -127,7 +292,13 @@ impl Default for Prefs {
             word_wrap: true,
             terminal_scrollback: 10_000,
             terminal_copy_on_select: false,
+            terminal_palette: TerminalPalette::Midnight,
             notify_sound: true,
+            sound_turn: NotifySound::Glass,
+            sound_agent: NotifySound::Hero,
+            reduce_motion: ReduceMotion::System,
+            theme_id: String::new(),
+            menu_bar: true,
         }
     }
 }
@@ -157,6 +328,9 @@ impl Prefs {
         match event {
             NotifyEvent::TurnComplete => self.notify_turn,
             NotifyEvent::AgentComplete => self.notify_agent,
+            NotifyEvent::ApprovalNeeded => self.notify_approval,
+            NotifyEvent::Error => self.notify_error,
+            NotifyEvent::BackgroundJob => self.notify_job,
         }
     }
 
@@ -170,6 +344,12 @@ impl Prefs {
     pub fn terminal_font_size(&self) -> f32 {
         self.terminal_font_size
             .clamp(TERMINAL_FONT_MIN, TERMINAL_FONT_MAX)
+    }
+
+    /// Compact density applies to lists and chrome across the app.
+    #[must_use]
+    pub fn is_compact(&self) -> bool {
+        self.density == Density::Compact
     }
 
     #[must_use]
@@ -187,6 +367,19 @@ impl Prefs {
         self.terminal_copy_on_select
     }
 
+    #[must_use]
+    pub fn terminal_palette(&self) -> TerminalPalette {
+        self.terminal_palette
+    }
+
+    /// Session options from the current preferences.
+    pub fn terminal_config(&self) -> TerminalConfig {
+        TerminalConfig {
+            scrollback: Some(self.terminal_scrollback() as usize),
+            palette: self.terminal_palette(),
+        }
+    }
+
     /// Whether a notification of inbox `kind` is wanted (kinds without a toggle always are).
     #[must_use]
     pub(crate) fn notifies_kind(&self, kind: &str) -> bool {
@@ -195,19 +388,42 @@ impl Prefs {
             .find(|event| event.kind() == kind)
             .is_none_or(|event| self.notifies(*event))
     }
+
+    /// Sound chosen for inbox `kind` (test and other kinds use the turn sound).
+    #[must_use]
+    pub fn sound_for_kind(&self, kind: &str) -> NotifySound {
+        match kind {
+            "agent" => self.sound_agent,
+            _ => self.sound_turn,
+        }
+    }
 }
 
 impl State {
     fn save_prefs(&mut self) {
         if let Err(err) = self.settings_ui.prefs.save(&self.data_dir) {
-            self.status = StatusMessage::error(format!("Could not save preferences: {err}"));
+            self.status = StatusMessage::error(crate::i18n::text_args(
+                self.lang(),
+                "state.prefs.save_failed",
+                &[("err", Arg::Str(&err))],
+            ));
         }
     }
 
     pub fn set_density(&mut self, density: Density) {
         self.settings_ui.prefs.density = density;
         self.save_prefs();
-        self.status = StatusMessage::info(format!("Density: {}", density.label()));
+        let value = match density {
+            Density::Comfortable => {
+                crate::i18n::text(self.lang(), "state.prefs.density.comfortable")
+            }
+            Density::Compact => crate::i18n::text(self.lang(), "state.prefs.density.compact"),
+        };
+        self.status = StatusMessage::info(crate::i18n::text_args(
+            self.lang(),
+            "state.prefs.density",
+            &[("value", Arg::Str(&value))],
+        ));
     }
 
     pub fn set_editor_font_size(&mut self, size: f32) {
@@ -216,7 +432,12 @@ impl State {
         // Row wrap depends on the text width, so the cached row index and marks are rebuilt.
         self.tools.metrics = std::cell::RefCell::new(crate::editor::EditorMetrics::default());
         self.save_prefs();
-        self.status = StatusMessage::info(format!("Editor font size: {size} px"));
+        let size_text = format!("{size}");
+        self.status = StatusMessage::info(crate::i18n::text_args(
+            self.lang(),
+            "state.prefs.editor_font",
+            &[("size", Arg::Str(&size_text))],
+        ));
     }
 
     pub fn step_editor_font_size(&mut self, delta: f32) {
@@ -229,7 +450,12 @@ impl State {
         let size = (size.clamp(TERMINAL_FONT_MIN, TERMINAL_FONT_MAX) * 2.0).round() / 2.0;
         self.settings_ui.prefs.terminal_font_size = size;
         self.save_prefs();
-        self.status = StatusMessage::info(format!("Terminal font size: {size} px"));
+        let size_text = format!("{size}");
+        self.status = StatusMessage::info(crate::i18n::text_args(
+            self.lang(),
+            "state.prefs.terminal_font",
+            &[("size", Arg::Str(&size_text))],
+        ));
     }
 
     pub fn step_terminal_font_size(&mut self, delta: f32) {
@@ -242,75 +468,228 @@ impl State {
         self.settings_ui.prefs.word_wrap = on;
         self.tools.metrics = std::cell::RefCell::new(crate::editor::EditorMetrics::default());
         self.save_prefs();
-        self.status = StatusMessage::info(if on { "Word wrap on" } else { "Word wrap off" });
+        let id = if on {
+            "state.prefs.word_wrap_on"
+        } else {
+            "state.prefs.word_wrap_off"
+        };
+        self.status = StatusMessage::info(crate::i18n::text(self.lang(), id));
     }
 
     pub fn set_terminal_scrollback(&mut self, rows: u32) {
         let rows = rows.clamp(TERMINAL_SCROLLBACK_MIN, TERMINAL_SCROLLBACK_MAX);
         self.settings_ui.prefs.terminal_scrollback = rows;
+        self.apply_terminal_preferences();
         self.save_prefs();
-        self.status = StatusMessage::info(format!("Terminal scrollback: {rows} rows"));
+        self.status = StatusMessage::info(crate::i18n::text_args(
+            self.lang(),
+            "state.prefs.scrollback",
+            &[("n", Arg::Usize(usize::try_from(rows).unwrap_or(0)))],
+        ));
+    }
+
+    pub fn set_terminal_palette(&mut self, palette: TerminalPalette) {
+        self.settings_ui.prefs.terminal_palette = palette;
+        self.apply_terminal_preferences();
+        self.save_prefs();
+        self.status = StatusMessage::info(format!("Terminal palette: {}", palette.label()));
     }
 
     pub fn set_terminal_copy_on_select(&mut self, on: bool) {
         self.settings_ui.prefs.terminal_copy_on_select = on;
         self.save_prefs();
-        self.status = StatusMessage::info(if on {
-            "Terminal copy on select on"
+        let id = if on {
+            "state.prefs.copy_on_select_on"
         } else {
-            "Terminal copy on select off"
-        });
+            "state.prefs.copy_on_select_off"
+        };
+        self.status = StatusMessage::info(crate::i18n::text(self.lang(), id));
     }
 
     pub fn set_notify_sound(&mut self, on: bool) {
         self.settings_ui.prefs.notify_sound = on;
         self.save_prefs();
-        self.status = StatusMessage::info(if on {
-            "Notification sounds on"
+        let id = if on {
+            "state.prefs.sounds_on"
         } else {
-            "Notification sounds off"
-        });
+            "state.prefs.sounds_off"
+        };
+        self.status = StatusMessage::info(crate::i18n::text(self.lang(), id));
     }
 
-    /// Play the system notification sound off the UI thread when sounds are enabled (macOS
-    /// `afplay`; other systems have no sound). `quiet` suppresses it for tests.
-    pub(crate) fn play_notification_sound(&self, quiet: bool) {
-        #[cfg(target_os = "macos")]
-        {
-            if quiet || !self.notifications || !self.settings_ui.prefs.notify_sound {
-                return;
-            }
-            if self
-                .muted_workspaces
-                .contains(&self.cwd.to_string_lossy().into_owned())
-            {
-                return;
-            }
-            std::thread::spawn(|| {
-                use std::process::{Command, Stdio};
-                let _ = Command::new("afplay")
-                    .arg("/System/Library/Sounds/Glass.aiff")
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status();
-            });
+    /// Sound chosen for the `kind` inbox event, honouring the sound toggle and mute list.
+    #[cfg(test)]
+    pub(crate) fn notification_sound_for(&self, kind: &str) -> Option<NotifySound> {
+        if !self.notifications || !self.settings_ui.prefs.notify_sound {
+            return None;
         }
-        #[cfg(not(target_os = "macos"))]
-        let _ = (quiet, self);
+        if self
+            .muted_workspaces
+            .contains(&self.cwd.to_string_lossy().into_owned())
+        {
+            return None;
+        }
+        let sound = self.settings_ui.prefs.sound_for_kind(kind);
+        (sound != NotifySound::None).then_some(sound)
+    }
+
+    /// Set the sound used for `event`.
+    pub fn set_notify_sound_choice(&mut self, event: NotifyEvent, sound: NotifySound) {
+        match event {
+            NotifyEvent::TurnComplete => self.settings_ui.prefs.sound_turn = sound,
+            NotifyEvent::AgentComplete => self.settings_ui.prefs.sound_agent = sound,
+            _ => return,
+        }
+        self.save_prefs();
+        self.status = StatusMessage::info(format!("{} sound: {}", event.label(), sound.label()));
+    }
+
+    /// Cycle the sound used for `event`.
+    pub fn cycle_notify_sound(&mut self, event: NotifyEvent) {
+        let current = self.settings_ui.prefs.sound_for_kind(event.kind());
+        self.set_notify_sound_choice(event, current.next());
+    }
+
+    /// In-app reduced-motion preference.
+    pub fn set_reduce_motion(&mut self, mode: ReduceMotion) {
+        self.settings_ui.prefs.reduce_motion = mode;
+        self.save_prefs();
+        self.status = StatusMessage::info(format!("Motion: {}", mode.label()));
+    }
+
+    /// Whether motion should be reduced right now: the in-app setting, or the OS setting.
+    #[must_use]
+    pub fn reduce_motion_effective(&self) -> bool {
+        match self.settings_ui.prefs.reduce_motion {
+            ReduceMotion::Reduced => true,
+            ReduceMotion::Full => false,
+            ReduceMotion::System => self.settings_ui.os_reduce_motion.load(Ordering::Relaxed),
+        }
+    }
+
+    /// Test hook: set the cached OS Reduce Motion flag.
+    #[cfg(test)]
+    pub(crate) fn set_os_reduce_motion(&mut self, reduced: bool) {
+        self.settings_ui
+            .os_reduce_motion
+            .store(reduced, Ordering::Relaxed);
+    }
+
+    /// The interface language preference as chosen in Settings.
+    pub fn language_pref(&self) -> Lang {
+        self.settings_ui.prefs.lang
+    }
+
+    /// The concrete interface language every view and status message uses.
+    pub fn lang(&self) -> crate::Language {
+        self.settings_ui.prefs.lang.resolve()
     }
 
     pub fn set_language(&mut self, lang: Lang) {
         self.settings_ui.prefs.lang = lang;
+        crate::i18n::set_current(lang.resolve());
         self.save_prefs();
+    }
+
+    /// Show or hide the in-window menu bar; persisted in `preferences.json`.
+    pub fn set_menu_bar(&mut self, on: bool) {
+        if self.settings_ui.prefs.menu_bar == on {
+            return;
+        }
+        self.settings_ui.prefs.menu_bar = on;
+        if !on {
+            self.close_app_menu();
+        }
+        self.save_prefs();
+        self.status = StatusMessage::info(if on {
+            "Menu bar shown"
+        } else {
+            "Menu bar hidden · command palette Cmd/Ctrl+K still available"
+        });
     }
 
     pub fn set_notify_event(&mut self, event: NotifyEvent, on: bool) {
         match event {
             NotifyEvent::TurnComplete => self.settings_ui.prefs.notify_turn = on,
             NotifyEvent::AgentComplete => self.settings_ui.prefs.notify_agent = on,
+            NotifyEvent::ApprovalNeeded => self.settings_ui.prefs.notify_approval = on,
+            NotifyEvent::Error => self.settings_ui.prefs.notify_error = on,
+            NotifyEvent::BackgroundJob => self.settings_ui.prefs.notify_job = on,
         }
+        self.status = StatusMessage::info(format!(
+            "{} notifications {}",
+            event.label(),
+            if on { "on" } else { "off" }
+        ));
         self.save_prefs();
+    }
+
+    pub fn set_notify_approval(&mut self, on: bool) {
+        self.set_notify_event(NotifyEvent::ApprovalNeeded, on);
+    }
+
+    pub fn set_notify_error(&mut self, on: bool) {
+        self.set_notify_event(NotifyEvent::Error, on);
+    }
+
+    pub fn set_notify_job(&mut self, on: bool) {
+        self.set_notify_event(NotifyEvent::BackgroundJob, on);
+    }
+
+    /// Manual do-not-disturb: silences desktop banners and sound, keeps the inbox.
+    pub fn set_dnd(&mut self, on: bool) {
+        self.settings_ui.prefs.dnd = on;
+        self.status = StatusMessage::info(if on {
+            "Do not disturb on"
+        } else {
+            "Do not disturb off"
+        });
+        self.save_prefs();
+    }
+
+    pub fn set_quiet_hours(&mut self, on: bool) {
+        self.settings_ui.prefs.quiet_hours = on;
+        self.status = StatusMessage::info(if on {
+            "Quiet hours on"
+        } else {
+            "Quiet hours off"
+        });
+        self.save_prefs();
+    }
+
+    /// Set both quiet-hours edges, in minutes since local midnight.
+    pub fn set_quiet_hours_range(&mut self, start: u16, end: u16) {
+        self.settings_ui.prefs.quiet_start = start % 1440;
+        self.settings_ui.prefs.quiet_end = end % 1440;
+        self.status = StatusMessage::info(format!(
+            "Quiet hours {} to {}",
+            crate::notify::format_minutes_of_day(self.settings_ui.prefs.quiet_start),
+            crate::notify::format_minutes_of_day(self.settings_ui.prefs.quiet_end)
+        ));
+        self.save_prefs();
+    }
+
+    pub fn set_quiet_start(&mut self, minutes: u16) {
+        let end = self.settings_ui.prefs.quiet_end;
+        self.set_quiet_hours_range(minutes, end);
+    }
+
+    pub fn set_quiet_end(&mut self, minutes: u16) {
+        let start = self.settings_ui.prefs.quiet_start;
+        self.set_quiet_hours_range(start, minutes);
+    }
+
+    /// Move one quiet-hours edge by `delta_minutes`, wrapping around midnight.
+    pub fn adjust_quiet_start(&mut self, delta_minutes: i32) {
+        let start = self.settings_ui.prefs.quiet_start;
+        let end = self.settings_ui.prefs.quiet_end;
+        self.set_quiet_hours_range(Self::wrap_day(start, delta_minutes), end);
+    }
+
+    pub fn adjust_quiet_end(&mut self, delta_minutes: i32) {
+        let start = self.settings_ui.prefs.quiet_start;
+        let end = self.settings_ui.prefs.quiet_end;
+        self.set_quiet_hours_range(start, Self::wrap_day(end, delta_minutes));
     }
 
     pub fn set_notify_turn(&mut self, on: bool) {
@@ -321,6 +700,10 @@ impl State {
         self.set_notify_event(NotifyEvent::AgentComplete, on);
     }
 
+    fn wrap_day(minutes: u16, delta: i32) -> u16 {
+        (i32::from(minutes) + delta).rem_euclid(1440) as u16
+    }
+
     /// Default indent width for files that show none: 0 (language default), 2, 4 or 8.
     pub fn set_indent_width(&mut self, width: u8) {
         if !matches!(width, 0 | 2 | 4 | 8) {
@@ -329,9 +712,13 @@ impl State {
         self.settings_ui.prefs.indent_width = width;
         self.save_prefs();
         self.status = StatusMessage::info(if width == 0 {
-            "Default indent: by language".to_owned()
+            crate::i18n::text(self.lang(), "state.prefs.indent_auto")
         } else {
-            format!("Default indent: {width} spaces (applies to files opened next)")
+            crate::i18n::text_args(
+                self.lang(),
+                "state.prefs.indent_width",
+                &[("n", Arg::Usize(usize::from(width)))],
+            )
         });
     }
 
@@ -340,15 +727,23 @@ impl State {
     pub fn set_terminal_shell(&mut self, shell: &str) {
         let shell = shell.trim();
         if !shell.is_empty() && !Path::new(shell).is_file() {
-            self.status = StatusMessage::error(format!("Shell not found: {shell}"));
+            self.status = StatusMessage::error(crate::i18n::text_args(
+                self.lang(),
+                "state.prefs.shell_missing",
+                &[("shell", Arg::Str(shell))],
+            ));
             return;
         }
         self.settings_ui.prefs.terminal_shell = shell.to_owned();
         self.save_prefs();
         self.status = StatusMessage::info(if shell.is_empty() {
-            "Terminal shell: account default (applies to the next terminal)".to_owned()
+            crate::i18n::text(self.lang(), "state.prefs.shell_default")
         } else {
-            format!("Terminal shell: {shell} (applies to the next terminal)")
+            crate::i18n::text_args(
+                self.lang(),
+                "state.prefs.shell_custom",
+                &[("shell", Arg::Str(shell))],
+            )
         });
     }
 
@@ -359,16 +754,54 @@ impl State {
         rows: u16,
         cols: u16,
     ) -> Result<TerminalSession, String> {
+        let config = self.settings_ui.prefs.terminal_config();
         let custom = self.settings_ui.prefs.terminal_shell.trim();
         if custom.is_empty() {
-            return TerminalSession::spawn_shell(&self.cwd, rows, cols);
+            return TerminalSession::spawn_shell_with(&self.cwd, rows, cols, config);
         }
         let args: &[&str] = if cfg!(target_os = "macos") {
             &["-l"]
         } else {
             &[]
         };
-        TerminalSession::spawn_with_args(&self.cwd, custom, args, rows, cols)
+        TerminalSession::spawn_with_args_config(&self.cwd, custom, args, rows, cols, config)
+    }
+
+    /// Push the palette and history length onto running shells so a preference change shows
+    /// immediately without restarting them.
+    pub(crate) fn apply_terminal_preferences(&self) {
+        let config = self.settings_ui.prefs.terminal_config();
+        let colors = self.terminal_colors();
+        if let Some(session) = self.term.session.as_ref() {
+            session.set_colors(colors);
+            if let Some(rows) = config.scrollback {
+                session.set_scrollback(rows);
+            }
+        }
+        for tab in &self.term.tabs {
+            if let Some(session) = tab.session.as_ref() {
+                session.set_colors(colors);
+                if let Some(rows) = config.scrollback {
+                    session.set_scrollback(rows);
+                }
+            }
+        }
+        for pane in self.term_panes.values() {
+            if let Some(session) = pane.session.as_ref() {
+                session.set_colors(colors);
+                if let Some(rows) = config.scrollback {
+                    session.set_scrollback(rows);
+                }
+            }
+            for tab in &pane.tabs {
+                if let Some(session) = tab.session.as_ref() {
+                    session.set_colors(colors);
+                    if let Some(rows) = config.scrollback {
+                        session.set_scrollback(rows);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -439,6 +872,48 @@ mod tests {
         assert!(state.settings_ui().prefs().word_wrap());
         state.set_word_wrap(false);
         assert!(!state.settings_ui().prefs().word_wrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn per_event_sounds_and_reduced_motion_persist_and_resolve() {
+        let (dir, mut state) = fresh("sound-motion");
+        assert_eq!(state.settings_ui().prefs().sound_turn, NotifySound::Glass);
+        assert_eq!(state.settings_ui().prefs().sound_agent, NotifySound::Hero);
+        state.cycle_notify_sound(NotifyEvent::TurnComplete);
+        assert_eq!(state.settings_ui().prefs().sound_turn, NotifySound::Ping);
+        state.set_notify_sound_choice(NotifyEvent::AgentComplete, NotifySound::Frog);
+        assert_eq!(
+            state.settings_ui().prefs().sound_for_kind("turn"),
+            NotifySound::Ping
+        );
+        assert_eq!(
+            state.settings_ui().prefs().sound_for_kind("agent"),
+            NotifySound::Frog
+        );
+        state.notifications = true;
+        assert_eq!(
+            state.notification_sound_for("turn"),
+            Some(NotifySound::Ping)
+        );
+        state.set_notify_sound(false);
+        assert_eq!(state.notification_sound_for("turn"), None);
+        state.set_notify_sound(true);
+
+        // System follows the cached OS flag; Reduced/Full override it.
+        assert!(!state.reduce_motion_effective());
+        state.set_os_reduce_motion(true);
+        assert!(state.reduce_motion_effective());
+        state.set_reduce_motion(ReduceMotion::Full);
+        assert!(!state.reduce_motion_effective());
+        state.set_reduce_motion(ReduceMotion::Reduced);
+        assert!(state.reduce_motion_effective());
+        state.set_reduce_motion(ReduceMotion::System);
+        drop(state);
+        let loaded = Prefs::load(&dir);
+        assert_eq!(loaded.sound_turn, NotifySound::Ping);
+        assert_eq!(loaded.sound_agent, NotifySound::Frog);
+        assert_eq!(loaded.reduce_motion, ReduceMotion::System);
+        assert!(!loaded.is_compact());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
