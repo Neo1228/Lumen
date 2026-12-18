@@ -1,0 +1,920 @@
+//! The diff viewer of the Source Control tab: a header with the file, the
+//! split/inline toggle and change navigation, then the rows of the diff drawn for the visible
+//! window only. Split mode puts the old file on the left and the new one on the right; inline
+//! mode stacks removed and added lines. Every row has a fixed height, so a diff of any size
+//! costs the same per frame.
+
+#[path = "diff_conflict.rs"]
+mod conflict_view;
+pub(super) use conflict_view::inspector_conflict;
+
+use std::fmt::Write as _;
+
+use super::source_control::{git_color, glyph_button};
+use super::source_control_field::scm_text_field;
+use super::source_control_icons as glyphs;
+use super::source_control_list::row_hovered;
+use crate::icons::{self, AppIcon};
+use crate::state::{
+    DRAFT_H, DiffLayout, DiffLoad, DiffRow, DiffSource, DiffView, FOLD_H, HUNK_H, LINE_H, LineKind,
+    NOTE_H, NoteSide, ScmField, ScmKind,
+};
+use crate::theme_tokens::{fg_u8, mix_alpha};
+use crate::view::chat::code::code_line_el_sized;
+use crate::view::inspector::metrics::{
+    CHIP_H_PX, CHIP_PAD_X_PX, COUNTER_PAD_X_PX, HEADER_GAP_PX, HEADER_ICON_PX, HEADER_PAD_LEFT_PX,
+    HEADER_PAD_RIGHT_PX, HEADER_ROW1_H_PX, HEADER_ROW2_GAP_PX, HEADER_ROW2_H_PX, NOTE_PAD_X_PX,
+    SUBTITLE_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX, TITLE_ROW_H_PX,
+};
+use crate::view::prelude::*;
+use crate::view::text::{file_lang, fit_text, mono_width, text_width, wrap_to_width};
+use crate::view::theme::{
+    FS_MICRO, FS_SMALL, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, dim,
+    divider_strong, edges, fg_text, inspector_surface, muted, over,
+};
+use crate::view::widgets::{
+    ScrollThumb, fixed_label, hairline, icon_button, is_hovered, scroll_thumb, spacer, thumb_len,
+};
+
+const HEADER_H: f32 = 64.0;
+const CODE_SIZE: f32 = 12.0;
+
+pub(super) fn inspector_diff(state: &State, width: f32, height: f32) -> El {
+    let Some(diff) = state.diff() else {
+        return col().size(Size::Fixed(width), Size::Fixed(height));
+    };
+    let summary_h = if diff.summary.is_empty() && !diff.truncated {
+        0.0
+    } else {
+        20.0
+    };
+    let body_h = (height - HEADER_H - 1.0 - summary_h).max(40.0);
+    let mut panel = col()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .fill(inspector_surface())
+        .clip()
+        .child(header(state, diff, width))
+        .child(hairline(divider_strong(), 1.0));
+    if summary_h > 0.0 {
+        let mut text = diff.summary.join(" · ");
+        if diff.truncated {
+            if !text.is_empty() {
+                text.push_str(" · ");
+            }
+            text.push_str("Diff cut at 8 MB · hunk actions are off");
+        }
+        panel = panel.child(
+            El::text(
+                fit_text(&text, FS_TINY, width - 24.0, false),
+                FS_TINY,
+                muted(),
+            )
+            .size(Size::Fixed(width), Size::Fixed(summary_h))
+            .padding(edges(12.0, 3.0, 12.0, 0.0)),
+        );
+    }
+    panel.child(body(state, diff, width, body_h))
+}
+
+fn header(state: &State, diff: &DiffView, width: f32) -> El {
+    let (dir, name) = diff
+        .path
+        .rsplit_once('/')
+        .map_or(("", diff.path.as_str()), |(d, n)| (d, n));
+    let source = diff.source.label();
+    let chip_w = text_width(&source, FS_MICRO, false) + CHIP_PAD_X_PX;
+    let name_budget = (width - 8.0 - 24.0 - 6.0 - chip_w - 12.0 - 8.0).max(40.0);
+    let shown = fit_text(name, TITLE_FS_PX, name_budget, true);
+    let name_w = text_width(&shown, TITLE_FS_PX, true) + 1.0;
+    let mut title = row()
+        .gap(HEADER_GAP_PX)
+        .align(Align::Center)
+        .size(Size::Grow(1.0), Size::Fixed(TITLE_ROW_H_PX))
+        .child(
+            El::text(shown, TITLE_FS_PX, fg_text())
+                .medium()
+                .size(Size::Fixed(name_w), Size::Fixed(TITLE_LINE_H_PX)),
+        );
+    let dir_budget = name_budget - name_w - HEADER_GAP_PX;
+    if !dir.is_empty() && dir_budget > 30.0 {
+        title = title.child(fixed_label(
+            &fit_text(dir, FS_TINY, dir_budget, false),
+            FS_TINY,
+            muted(),
+            SUBTITLE_LINE_H_PX,
+        ));
+    }
+    let row1 = row()
+        .size(Size::Fixed(width), Size::Fixed(HEADER_ROW1_H_PX))
+        .padding(edges(HEADER_PAD_LEFT_PX, 0.0, HEADER_PAD_RIGHT_PX, 0.0))
+        .gap(HEADER_GAP_PX)
+        .align(Align::Center)
+        .child(
+            icon_button(
+                state,
+                AppIcon::ChevronLeft,
+                "scm.diff.back",
+                "Back to Source Control",
+                HEADER_ICON_PX,
+                muted(),
+            )
+            .on_press(|s: &mut State| s.close_diff()),
+        )
+        .child(title)
+        .child(
+            row()
+                .size(Size::Fixed(chip_w), Size::Fixed(CHIP_H_PX))
+                .border(over(t().border, inspector_surface()), 1.0)
+                .radius(RADIUS_SM)
+                .center()
+                .child(El::text(source.clone(), FS_MICRO, muted()).size(
+                    Size::Fixed(text_width(&source, FS_MICRO, false) + 1.0),
+                    Size::Fixed(LINE_H_MICRO),
+                )),
+        );
+    let split = diff.layout == DiffLayout::Split;
+    let changes = diff.change_count();
+    let counter = match (diff.change_position(), changes) {
+        (_, 0) => "No changes".to_owned(),
+        (Some(at), n) => format!("{at} / {n}"),
+        (None, n) => format!("{n} change{}", if n == 1 { "" } else { "s" }),
+    };
+    let notes = state.scm().notes().count_for(&diff.path);
+    let file_action = match diff.source {
+        DiffSource::Staged => Some(("Unstage", "scm.diff.stage-file")),
+        DiffSource::Unstaged | DiffSource::Untracked => Some(("Stage", "scm.diff.stage-file")),
+        DiffSource::Branch(_) => None,
+    };
+    let mut row2 = row()
+        .size(Size::Fixed(width), Size::Fixed(HEADER_ROW2_H_PX))
+        .padding(edges(HEADER_PAD_LEFT_PX, 0.0, HEADER_PAD_RIGHT_PX, 0.0))
+        .gap(HEADER_ROW2_GAP_PX)
+        .align(Align::Center)
+        .child(
+            glyph_button(
+                state,
+                "scm.diff.layout",
+                if split { glyphs::ROWS } else { glyphs::COLUMNS },
+                if split {
+                    "Switch to inline diff"
+                } else {
+                    "Switch to side-by-side diff"
+                },
+                HEADER_ICON_PX,
+                muted(),
+            )
+            .on_press(|s: &mut State| s.diff_toggle_layout()),
+        )
+        .child(
+            icon_button(
+                state,
+                AppIcon::ArrowUp,
+                "scm.diff.prev",
+                "Previous change (Shift+F7)",
+                HEADER_ICON_PX,
+                if changes == 0 { dim() } else { muted() },
+            )
+            .on_press(|s: &mut State| s.diff_go_to_change(false)),
+        )
+        .child(
+            icon_button(
+                state,
+                AppIcon::ArrowDown,
+                "scm.diff.next",
+                "Next change (F7)",
+                HEADER_ICON_PX,
+                if changes == 0 { dim() } else { muted() },
+            )
+            .on_press(|s: &mut State| s.diff_go_to_change(true)),
+        )
+        .child({
+            let counter_w = text_width(&counter, FS_TINY, false) + COUNTER_PAD_X_PX;
+            El::text(counter, FS_TINY, muted())
+                .size(Size::Fixed(counter_w), Size::Fixed(LINE_H_SMALL))
+                .padding(edges(NOTE_PAD_X_PX, 0.0, 0.0, 0.0))
+        })
+        .child(
+            glyph_button(
+                state,
+                "scm.diff.wrap",
+                icons::svg(AppIcon::WrapText),
+                if diff.wrap {
+                    "Stop wrapping long lines"
+                } else {
+                    "Wrap long lines"
+                },
+                HEADER_ICON_PX,
+                if diff.wrap { fg_text() } else { muted() },
+            )
+            .on_press(|s: &mut State| s.diff_toggle_wrap()),
+        )
+        .child(
+            glyph_button(
+                state,
+                "scm.diff.full-file",
+                icons::svg(AppIcon::FileText),
+                if diff.full_file {
+                    "Show only changed hunks"
+                } else {
+                    "Show the whole file with unchanged lines folded"
+                },
+                HEADER_ICON_PX,
+                if diff.full_file { fg_text() } else { muted() },
+            )
+            .on_press(|s: &mut State| s.diff_toggle_full_file()),
+        )
+        .child(spacer());
+    if notes > 0 {
+        let text = notes.to_string();
+        let text_w = text_width(&text, FS_MICRO, false) + NOTE_PAD_X_PX;
+        row2 = row2
+            .child(El::icon(icons::svg(AppIcon::MessageSquare), 12.0, muted()))
+            .child(
+                El::text(text, FS_MICRO, muted())
+                    .size(Size::Fixed(text_w), Size::Fixed(LINE_H_MICRO)),
+            );
+    }
+    if let Some((label, key)) = file_action {
+        let hovered = is_hovered(state, key);
+        let w = text_width(label, FS_TINY, true) + 20.0;
+        row2 = row2.child(
+            row()
+                .button(key, format!("{label} file"))
+                .size(Size::Fixed(w), Size::Fixed(22.0))
+                .border(over(t().input, inspector_surface()), 1.0)
+                .fill(if hovered {
+                    mix_alpha(t().input, 50.0, t().input.a)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .radius(RADIUS_MD)
+                .center()
+                .on_press(|s: &mut State| s.diff_toggle_stage_file())
+                .child(El::text(label, FS_TINY, fg_text()).medium().size(
+                    Size::Fixed(text_width(label, FS_TINY, false) + 1.0),
+                    Size::Fixed(16.0),
+                )),
+        );
+    }
+    col()
+        .size(Size::Fixed(width), Size::Fixed(HEADER_H))
+        .child(row1)
+        .child(row2)
+}
+
+fn message(width: f32, height: f32, text: &str, detail: &str) -> El {
+    let mut body = col()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .padding(edges(16.0, 24.0, 16.0, 0.0))
+        .gap(4.0)
+        .child(
+            El::text(text, FS_SMALL, fg_text())
+                .medium()
+                .size(Size::Grow(1.0), Size::Fixed(18.0)),
+        );
+    for line in wrap_to_width(detail, FS_TINY, (width - 32.0).max(80.0), false)
+        .into_iter()
+        .take(8)
+    {
+        body =
+            body.child(El::text(line, FS_TINY, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)));
+    }
+    body
+}
+
+fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
+    diff.report_view_h(height);
+    match &diff.load {
+        DiffLoad::Loading => return message(width, height, "Loading diff…", ""),
+        DiffLoad::Empty => {
+            return message(
+                width,
+                height,
+                "No changes to show",
+                "This file has no differences in this view.",
+            );
+        }
+        DiffLoad::Binary => {
+            return message(
+                width,
+                height,
+                "Binary file",
+                "git reports the file as binary: there are no lines to show.",
+            );
+        }
+        DiffLoad::Failed(said) => return message(width, height, "Could not read the diff", said),
+        DiffLoad::Ready => {}
+    }
+    let mut canvas = col().size(Size::Fixed(width), Size::Fixed(height)).clip();
+    let scroll = diff.scroll.clamp(0.0, (diff.content_h() - height).max(0.0));
+    let char_w = mono_width("0", CODE_SIZE).max(1.0);
+    let gutter = (mono_width("0", 11.0).max(1.0) * diff.number_digits as f32 + 12.0).ceil();
+    let inline_budget = (width - (gutter * 2.0 + 16.0) - 8.0).max(20.0);
+    let half_w = ((width - 1.0) / 2.0).floor();
+    let half_budget = (half_w - gutter - 12.0).max(20.0);
+    let inline_cols = (inline_budget / char_w).floor().max(8.0) as usize;
+    let half_cols = (half_budget / char_w).floor().max(8.0) as usize;
+    diff.report_wrap_metrics(inline_cols, half_cols);
+    let measured_cols = match diff.layout {
+        DiffLayout::Inline => inline_cols,
+        DiffLayout::Split => half_cols,
+    };
+    // Use the columns the rows were measured with; a width change is laid out on the next tick.
+    let wrap = diff.wrap && diff.layout_cols > 0;
+    let cols = if wrap {
+        diff.layout_cols
+    } else {
+        measured_cols
+    };
+    let ctx = Ctx {
+        state,
+        diff,
+        width,
+        lang: file_lang(&diff.path),
+        char_w,
+        gutter,
+        cols,
+        wrap,
+        notes: state.scm().notes().for_path(&diff.path),
+    };
+    for index in diff.window(scroll, height) {
+        let y = diff.row_top(index) - scroll;
+        let el = match diff.rows[index] {
+            DiffRow::Hunk(h) => ctx.hunk_row(h),
+            DiffRow::Line(i) => ctx.inline_row(index, i),
+            DiffRow::Pair(a, b) => ctx.split_row(index, a, b),
+            DiffRow::Note(n) => ctx.note_card(n),
+            DiffRow::Draft => ctx.draft_card(),
+            DiffRow::Fold(start, end) => ctx.fold_row(start, end),
+        };
+        if matches!(diff.rows[index], DiffRow::Draft) {
+            let summary_h = if diff.summary.is_empty() && !diff.truncated {
+                0.0
+            } else {
+                20.0
+            };
+            state.report_scm_field_rect(
+                ScmField::Note,
+                16.0,
+                HEADER_H + 1.0 + summary_h + y + 27.0,
+                (width - 32.0).max(40.0),
+                46.0,
+            );
+        }
+        canvas = canvas.child(el.absolute(0.0, y));
+    }
+    let total = diff.content_h();
+    if total > height {
+        let track = (height - 16.0).max(1.0);
+        let thumb = thumb_len(track, height, total);
+        canvas = canvas.child(scroll_thumb(
+            ScrollThumb::Radix,
+            width - 12.0,
+            8.0,
+            track,
+            thumb,
+            (track - thumb) * (scroll / (total - height).max(1.0)),
+        ));
+    }
+    if state.scm().confirm().is_some() {
+        canvas = canvas.child(super::source_control_menus::confirm_card(state, width, 8.0));
+    }
+    canvas
+}
+
+struct Ctx<'a> {
+    state: &'a State,
+    diff: &'a DiffView,
+    width: f32,
+    lang: &'a str,
+    char_w: f32,
+    gutter: f32,
+    cols: usize,
+    wrap: bool,
+    notes: Vec<&'a crate::state::ReviewNote>,
+}
+
+impl Ctx<'_> {
+    fn added(&self) -> Color {
+        git_color(ScmKind::Added)
+    }
+
+    fn removed(&self) -> Color {
+        git_color(ScmKind::Deleted)
+    }
+
+    fn tint(&self, kind: Option<LineKind>) -> (Color, Color) {
+        let pct = if t().dark { 26.0 } else { 30.0 };
+        match kind {
+            Some(LineKind::Added) => (t().diff_added_background, mix_alpha(self.added(), pct, 255)),
+            Some(LineKind::Removed) => (
+                t().diff_removed_background,
+                mix_alpha(self.removed(), pct, 255),
+            ),
+            _ => (Color::TRANSPARENT, Color::TRANSPARENT),
+        }
+    }
+
+    /// Wrapped chunks of `line` when wrap is on; measured once and reused for the row height.
+    fn wrap_chunks(&self, line: Option<usize>) -> Option<Vec<String>> {
+        if !self.wrap {
+            return None;
+        }
+        Some(DiffView::chunks(&self.diff.lines[line?].text, self.cols))
+    }
+
+    /// The text of a line cut to `budget` px, or wrapped to the current column count.
+    fn code(&self, text: &str, wrapped: Option<Vec<String>>, budget: f32, kind: LineKind) -> El {
+        if self.wrap {
+            let chunks = wrapped.unwrap_or_else(|| DiffView::chunks(text, self.cols));
+            let height = chunks.len().max(1) as f32 * LINE_H;
+            let mut stack = col()
+                .size(Size::Fixed(budget), Size::Fixed(height))
+                .gap(0.0);
+            for chunk in chunks {
+                let el = if kind == LineKind::Meta {
+                    El::mono(chunk, 11.0, dim())
+                        .italic()
+                        .size(Size::Fixed(budget), Size::Fixed(LINE_H))
+                } else {
+                    code_line_el_sized(&chunk, self.lang, CODE_SIZE, LINE_H)
+                        .size(Size::Fixed(budget), Size::Fixed(LINE_H))
+                };
+                stack = stack.child(el);
+            }
+            return stack;
+        }
+        let expanded_storage;
+        let expanded = if text.contains('\t') {
+            expanded_storage = text.replace('\t', "    ");
+            expanded_storage.as_str()
+        } else {
+            text
+        };
+        let max = (budget / self.char_w).floor().max(1.0) as usize;
+        let shown: String = if expanded.chars().count() > max {
+            let mut cut: String = expanded.chars().take(max.saturating_sub(1)).collect();
+            cut.push('…');
+            cut
+        } else {
+            expanded.to_owned()
+        };
+        if kind == LineKind::Meta {
+            return El::mono(shown, 11.0, dim())
+                .italic()
+                .size(Size::Fixed(budget), Size::Fixed(LINE_H));
+        }
+        code_line_el_sized(&shown, self.lang, CODE_SIZE, LINE_H)
+            .size(Size::Fixed(budget), Size::Fixed(LINE_H))
+    }
+
+    fn number(&self, n: Option<u32>, bg: Color, height: f32) -> El {
+        let w = self.gutter;
+        let digits = self.diff.number_digits;
+        let mut shown = String::with_capacity(digits);
+        match n {
+            Some(n) => {
+                let _ = write!(shown, "{n:>digits$}", digits = digits);
+            }
+            None => shown.extend(std::iter::repeat_n(' ', digits)),
+        }
+        row()
+            .size(Size::Fixed(w), Size::Fixed(height))
+            .fill(bg)
+            .padding(edges(0.0, 0.0, 6.0, 0.0))
+            .justify(Justify::End)
+            .align(Align::Start)
+            .child(El::mono(shown, 11.0, dim()).size(Size::Auto, Size::Fixed(LINE_H)))
+    }
+
+    fn selected(&self, line: usize) -> bool {
+        self.diff.selected == Some(line)
+    }
+
+    fn row_shell(&self, index: usize, line: Option<usize>, height: f32) -> El {
+        let key = format!("scm.diff.row.{index}");
+        let mut shell = row()
+            .size(Size::Fixed(self.width), Size::Fixed(height))
+            .key(key);
+        if let Some(line) = line {
+            shell = shell.on_press(move |s: &mut State| s.diff_select_line(line));
+        }
+        shell
+    }
+
+    fn add_button(&self, index: usize, line: usize, x: f32) -> Option<El> {
+        let key = format!("scm.diff.row.{index}");
+        if !row_hovered(self.state, &key) {
+            return None;
+        }
+        let add_key = format!("{key}|add-note");
+        let hovered = is_hovered(self.state, &add_key);
+        Some(
+            row()
+                .button(add_key, "Add review note")
+                .size(Size::Fixed(14.0), Size::Fixed(14.0))
+                .fill(if hovered {
+                    t().primary
+                } else {
+                    mix_alpha(t().primary, 85.0, 255)
+                })
+                .radius(3.0)
+                .center()
+                .on_press(move |s: &mut State| s.note_open(line))
+                .child(El::icon(
+                    icons::svg(AppIcon::Plus),
+                    10.0,
+                    t().primary_foreground,
+                ))
+                .absolute(x, 3.0),
+        )
+    }
+
+    fn selection_bar(&self, line: usize, height: f32) -> Option<El> {
+        self.selected(line).then(|| {
+            row()
+                .size(Size::Fixed(2.0), Size::Fixed(height))
+                .fill(t().ring)
+                .absolute(0.0, 0.0)
+        })
+    }
+
+    fn inline_row(&self, index: usize, line_index: usize) -> El {
+        let line = &self.diff.lines[line_index];
+        let (bg, gutter_bg) = self.tint(Some(line.kind));
+        let text_x = self.gutter * 2.0 + 16.0;
+        let chunks = self.wrap_chunks(Some(line_index));
+        let height = chunks
+            .as_deref()
+            .map_or(LINE_H, |chunks| chunks.len().max(1) as f32 * LINE_H);
+        let marker = match line.kind {
+            LineKind::Added => "+",
+            LineKind::Removed => "−",
+            _ => " ",
+        };
+        let marker_color = match line.kind {
+            LineKind::Added => self.added(),
+            LineKind::Removed => self.removed(),
+            _ => dim(),
+        };
+        let mut el = self
+            .row_shell(index, Some(line_index), height)
+            .fill(bg)
+            .clip()
+            .child(self.number(line.old, gutter_bg, height))
+            .child(self.number(line.new, gutter_bg, height))
+            .child(
+                El::mono(marker, CODE_SIZE, marker_color)
+                    .size(Size::Fixed(16.0), Size::Fixed(LINE_H))
+                    .padding(edges(5.0, 0.0, 0.0, 0.0)),
+            )
+            .child(self.code(
+                &line.text,
+                chunks,
+                (self.width - text_x - 8.0).max(20.0),
+                line.kind,
+            ));
+        if line.kind != LineKind::Meta
+            && let Some(add) = self.add_button(index, line_index, 1.0)
+        {
+            el = el.child(add);
+        }
+        if let Some(bar) = self.selection_bar(line_index, height) {
+            el = el.child(bar);
+        }
+        el
+    }
+
+    fn half(
+        &self,
+        line_index: Option<usize>,
+        chunks: Option<Vec<String>>,
+        side: NoteSide,
+        w: f32,
+        height: f32,
+    ) -> El {
+        let Some(i) = line_index else {
+            // Nothing on this side: a filler, like Monaco's blank alignment rows.
+            return row()
+                .size(Size::Fixed(w), Size::Fixed(height))
+                .fill(fg_u8(6));
+        };
+        let line = &self.diff.lines[i];
+        let kind = match (side, line.kind) {
+            (NoteSide::Old, LineKind::Removed) | (NoteSide::New, LineKind::Added) => {
+                Some(line.kind)
+            }
+            _ => None,
+        };
+        let (bg, gutter_bg) = self.tint(kind);
+        let number = match side {
+            NoteSide::Old => line.old,
+            NoteSide::New => line.new,
+        };
+        row()
+            .size(Size::Fixed(w), Size::Fixed(height))
+            .fill(bg)
+            .clip()
+            .child(self.number(number, gutter_bg, height))
+            .child(
+                row()
+                    .size(
+                        Size::Fixed((w - self.gutter).max(10.0)),
+                        Size::Fixed(height),
+                    )
+                    .clip()
+                    .padding(edges(8.0, 0.0, 0.0, 0.0))
+                    .child(self.code(
+                        &line.text,
+                        chunks,
+                        (w - self.gutter - 12.0).max(20.0),
+                        line.kind,
+                    )),
+            )
+    }
+
+    fn split_row(&self, index: usize, left: Option<usize>, right: Option<usize>) -> El {
+        let half_w = ((self.width - 1.0) / 2.0).floor();
+        let line = right.or(left);
+        let left_chunks = self.wrap_chunks(left);
+        let right_chunks = self.wrap_chunks(right);
+        let row_height = |chunks: Option<&[String]>| {
+            chunks.map_or(LINE_H, |chunks| chunks.len().max(1) as f32 * LINE_H)
+        };
+        let height = row_height(left_chunks.as_deref()).max(row_height(right_chunks.as_deref()));
+        let mut el = self
+            .row_shell(index, line, height)
+            .child(self.half(left, left_chunks, NoteSide::Old, half_w, height))
+            .child(
+                row()
+                    .size(Size::Fixed(1.0), Size::Fixed(height))
+                    .fill(divider_strong()),
+            )
+            .child(self.half(
+                right,
+                right_chunks,
+                NoteSide::New,
+                self.width - half_w - 1.0,
+                height,
+            ));
+        let removed_only = right.is_none();
+        if let Some(l) = line.filter(|l| self.diff.lines[*l].kind != LineKind::Meta) {
+            let x = if removed_only { 1.0 } else { half_w + 2.0 };
+            if let Some(add) = self.add_button(index, l, x) {
+                el = el.child(add);
+            }
+        }
+        if let Some(bar) = line.and_then(|l| self.selection_bar(l, height)) {
+            el = el.child(bar);
+        }
+        el
+    }
+
+    fn fold_row(&self, start: usize, end: usize) -> El {
+        let count = end.saturating_sub(start);
+        let label = format!(
+            "⋯ {count} unchanged line{}",
+            if count == 1 { "" } else { "s" }
+        );
+        let key = format!("scm.diff.fold.{start}");
+        let hovered = is_hovered(self.state, &key);
+        let label_w = text_width(&label, FS_TINY, false) + 2.0;
+        row()
+            .button(key, label.clone())
+            .size(Size::Fixed(self.width), Size::Fixed(FOLD_H))
+            .fill(if hovered {
+                mix_alpha(t().accent, 60.0, 255)
+            } else {
+                mix_alpha(t().callout_note, 10.0, 255)
+            })
+            .align(Align::Center)
+            .on_press(move |s: &mut State| s.diff_expand_fold(start))
+            .child(
+                El::text(label, FS_TINY, muted())
+                    .medium()
+                    .size(Size::Fixed(label_w), Size::Fixed(16.0))
+                    .absolute(12.0, 4.0),
+            )
+    }
+
+    fn hunk_row(&self, hunk: usize) -> El {
+        let h = &self.diff.hunks[hunk];
+        let key = format!("scm.diff.hunk.{hunk}");
+        let mut actions = row().gap(4.0).align(Align::Center);
+        let mut actions_w = 0.0_f32;
+        if self.diff.hunk_actions_allowed() {
+            let small = |label: &'static str, suffix: &str, destructive: bool| {
+                let k = format!("{key}|{suffix}");
+                let hovered = is_hovered(self.state, &k);
+                let w = text_width(label, FS_MICRO, true) + 14.0;
+                let el = row()
+                    .button(k, label)
+                    .size(Size::Fixed(w), Size::Fixed(20.0))
+                    .border(over(t().input, inspector_surface()), 1.0)
+                    .fill(if hovered {
+                        mix_alpha(t().input, 50.0, t().input.a)
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .radius(RADIUS_SM)
+                    .center()
+                    .child(
+                        El::text(
+                            label,
+                            FS_MICRO,
+                            if destructive {
+                                t().destructive
+                            } else {
+                                fg_text()
+                            },
+                        )
+                        .medium()
+                        .size(
+                            Size::Fixed(text_width(label, FS_MICRO, false) + 1.0),
+                            Size::Fixed(LINE_H_MICRO),
+                        ),
+                    );
+                (el, w)
+            };
+            match self.diff.source {
+                DiffSource::Unstaged => {
+                    let (discard, w1) = small("Discard", "discard-hunk", true);
+                    let (stage, w2) = small("Stage", "stage-hunk", false);
+                    actions = actions
+                        .child(
+                            discard
+                                .on_press(move |s: &mut State| s.diff_request_discard_hunk(hunk)),
+                        )
+                        .child(stage.on_press(move |s: &mut State| s.diff_stage_hunk(hunk)));
+                    actions_w = w1 + w2 + 4.0;
+                }
+                DiffSource::Staged => {
+                    let (unstage, w) = small("Unstage", "unstage-hunk", false);
+                    actions = actions
+                        .child(unstage.on_press(move |s: &mut State| s.diff_unstage_hunk(hunk)));
+                    actions_w = w;
+                }
+                _ => {}
+            }
+        }
+        let counts = format!("+{} −{}", h.added, h.removed);
+        let counts_w = text_width(&counts, FS_MICRO, false) + 1.0;
+        let budget = (self.width - 16.0 - counts_w - actions_w - 16.0).max(30.0);
+        let max = (budget / mono_width("0", 11.0).max(1.0)).floor().max(4.0) as usize;
+        let header: String = if h.header.chars().count() > max {
+            let mut cut: String = h.header.chars().take(max - 1).collect();
+            cut.push('…');
+            cut
+        } else {
+            h.header.clone()
+        };
+        row()
+            .size(Size::Fixed(self.width), Size::Fixed(HUNK_H))
+            .fill(mix_alpha(t().callout_note, 12.0, 255))
+            .padding(edges(8.0, 0.0, 8.0, 0.0))
+            .gap(8.0)
+            .align(Align::Center)
+            .child(El::mono(header, 11.0, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)))
+            .child(
+                El::text(counts, FS_MICRO, muted())
+                    .size(Size::Fixed(counts_w), Size::Fixed(LINE_H_MICRO)),
+            )
+            .child(actions.size(Size::Fixed(actions_w), Size::Fixed(24.0)))
+    }
+
+    fn card_shell(&self, height: f32) -> El {
+        col()
+            .size(Size::Fixed(self.width - 16.0), Size::Fixed(height))
+            .fill(mix_alpha(t().muted_foreground, 10.0, 255))
+            .border(over(t().border, inspector_surface()), 1.0)
+            .radius(RADIUS_MD)
+            .padding(edges(8.0, 5.0, 8.0, 5.0))
+    }
+
+    fn note_card(&self, index: usize) -> El {
+        let Some(note) = self.notes.get(index) else {
+            return row().size(Size::Fixed(self.width), Size::Fixed(NOTE_H));
+        };
+        let id = note.id;
+        let mut place = match note.side {
+            NoteSide::Old => format!("Note · removed line {}", note.line),
+            NoteSide::New => format!("Note · line {}", note.line),
+        };
+        if note.sent {
+            place.push_str(" · Sent");
+        }
+        let first = note.body.lines().next().unwrap_or("");
+        let body = fit_text(first, FS_TINY + 0.5, self.width - 16.0 - 16.0 - 8.0, false);
+        let del_key = format!("scm.diff.note.{id}|note-delete");
+        let card = self
+            .card_shell(NOTE_H - 8.0)
+            .gap(2.0)
+            .child(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(16.0))
+                    .align(Align::Center)
+                    .child(
+                        El::text(place, FS_MICRO, muted())
+                            .size(Size::Grow(1.0), Size::Fixed(LINE_H_MICRO)),
+                    )
+                    .child(
+                        glyph_button(
+                            self.state,
+                            &del_key,
+                            glyphs::TRASH,
+                            "Delete note",
+                            11.0,
+                            muted(),
+                        )
+                        .size(Size::Fixed(18.0), Size::Fixed(16.0))
+                        .on_press(move |s: &mut State| s.note_delete(id)),
+                    ),
+            )
+            .child(
+                El::text(body, FS_TINY + 0.5, fg_text()).size(Size::Grow(1.0), Size::Fixed(16.0)),
+            );
+        row()
+            .size(Size::Fixed(self.width), Size::Fixed(NOTE_H))
+            .padding(edges(8.0, 4.0, 8.0, 4.0))
+            .child(card)
+    }
+
+    fn draft_card(&self) -> El {
+        let Some(draft) = self.diff.draft else {
+            return row().size(Size::Fixed(self.width), Size::Fixed(DRAFT_H));
+        };
+        let place = match draft.side {
+            NoteSide::Old => format!("Add note for the AI · removed line {}", draft.number),
+            NoteSide::New => format!("Add note for the AI · line {}", draft.number),
+        };
+        let inner = self.width - 16.0 - 16.0;
+        let empty = self
+            .state
+            .scm_field(ScmField::Note)
+            .text()
+            .trim()
+            .is_empty();
+        let add_hover = is_hovered(self.state, "scm.note.add") && !empty;
+        let cancel_hover = is_hovered(self.state, "scm.note.cancel");
+        let card = self
+            .card_shell(DRAFT_H - 8.0)
+            .gap(4.0)
+            .child(
+                El::text(place, FS_MICRO, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_MICRO)),
+            )
+            .child(scm_text_field(
+                self.state,
+                ScmField::Note,
+                inner,
+                46.0,
+                2,
+                "Write a note",
+                "Review note",
+            ))
+            .child(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(24.0))
+                    .gap(6.0)
+                    .justify(Justify::End)
+                    .align(Align::Center)
+                    .child(
+                        row()
+                            .button("scm.note.cancel", "Cancel")
+                            .size(Size::Fixed(56.0), Size::Fixed(24.0))
+                            .fill(if cancel_hover {
+                                t().accent
+                            } else {
+                                Color::TRANSPARENT
+                            })
+                            .radius(RADIUS_MD)
+                            .center()
+                            .on_press(|s: &mut State| s.note_cancel())
+                            .child(El::text("Cancel", FS_TINY, muted()).medium().fit_content()),
+                    )
+                    .child(
+                        row()
+                            .button("scm.note.add", "Add note")
+                            .size(Size::Fixed(68.0), Size::Fixed(24.0))
+                            .fill(if empty {
+                                mix_alpha(t().primary, 40.0, 255)
+                            } else if add_hover {
+                                mix_alpha(t().primary, 90.0, 255)
+                            } else {
+                                t().primary
+                            })
+                            .radius(RADIUS_MD)
+                            .center()
+                            .on_press(|s: &mut State| s.note_submit())
+                            .child(
+                                El::text("Add note", FS_TINY, t().primary_foreground)
+                                    .medium()
+                                    .fit_content(),
+                            ),
+                    ),
+            );
+        row()
+            .size(Size::Fixed(self.width), Size::Fixed(DRAFT_H))
+            .padding(edges(8.0, 4.0, 8.0, 4.0))
+            .child(card)
+    }
+}
