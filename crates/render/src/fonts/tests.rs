@@ -578,3 +578,30 @@ fn font_build_bench() {
         median(after)
     );
 }
+
+/// Korean UI text shapes with the embedded Pretendard face even when no system font covers
+/// Hangul: the font system here contains only the bundled faces.
+#[test]
+fn hangul_shapes_with_bundled_pretendard() {
+    let mut fonts = with_bundled(FontSystem::new_with_locale_and_db(
+        "en-US".to_owned(),
+        Database::new(),
+    ));
+    let text = "한국어 설정 검색";
+    let glyphs = shape(&mut fonts, text, 400, false, false);
+    assert!(!glyphs.is_empty(), "Korean text produced no glyphs");
+    let mut hangul = 0;
+    for (start, end, face, glyph_id) in &glyphs {
+        assert_ne!(*glyph_id, 0, "missing glyph for bytes {start}..{end}");
+        let covered = text.get(*start..*end).unwrap_or_default();
+        if covered.chars().all(char::is_whitespace) {
+            continue;
+        }
+        hangul += 1;
+        assert!(
+            face.starts_with("bundled:Pretendard"),
+            "Hangul bytes {start}..{end} ({covered:?}) shaped with {face} instead of the bundled Pretendard"
+        );
+    }
+    assert!(hangul >= 6, "expected Hangul glyphs, got {hangul}");
+}
