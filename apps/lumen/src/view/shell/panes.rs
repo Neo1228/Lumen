@@ -8,6 +8,7 @@ use crate::view::approval::{approval_card_height, approval_row};
 use crate::view::chat::{transcript_column_for, transcript_row};
 use crate::view::composer::{composer_row, composer_row_height};
 use crate::view::forge_pages::{pr_page, tasks_page};
+use crate::view::i18n::tr;
 use crate::view::inbox::inbox_page;
 use crate::view::pickers::{picker_is_dialog, picker_row, picker_total_height};
 use crate::view::prelude::*;
@@ -21,6 +22,7 @@ use crate::view::theme::{
     ALPHA_ROW_HOVER, FS_BODY, FS_CAPTION, canvas, center_surface, chat_canvas, dim, divider,
     frame_divider, header_surface, muted, over,
 };
+use crate::view::todo_panel::{todo_panel, todo_panel_height};
 use crate::view::widgets::{hairline, spacer};
 use crate::view::worker::worker_sheet_overlay;
 
@@ -224,18 +226,20 @@ pub(in crate::view) fn primary_pane_body(
         ),
         CenterTab::Terminal => {
             let widths = state.layout_widths();
+            let menu = crate::view::app_menu::menu_bar_height(state);
             terminal_body(
                 state,
                 pane_w,
                 pane_h,
                 (
                     widths.rail + widths.sidebar + pane_pos.0,
-                    crate::theme_tokens::APP_HEADER_H + pane_pos.1,
+                    menu + crate::theme_tokens::APP_HEADER_H + pane_pos.1,
                 ),
             )
         }
         CenterTab::Settings => {
             let widths = state.layout_widths();
+            let menu = crate::view::app_menu::menu_bar_height(state);
             settings_page(
                 state,
                 pane_w,
@@ -243,7 +247,7 @@ pub(in crate::view) fn primary_pane_body(
                 "",
                 (
                     widths.rail + widths.sidebar + pane_pos.0,
-                    crate::theme_tokens::APP_HEADER_H + 1.0 + pane_pos.1,
+                    menu + crate::theme_tokens::APP_HEADER_H + 1.0 + pane_pos.1,
                 ),
             )
         }
@@ -264,7 +268,7 @@ pub(in crate::view) fn group_pane(
     let active = model.active.clone();
     let active_surface = match &active {
         TabKind::Session(_) => chat_canvas(),
-        TabKind::Terminal => t().terminal_background,
+        TabKind::Terminal => crate::theme_tokens::terminal_bg(),
         TabKind::Settings | TabKind::Inbox | TabKind::Tasks | TabKind::PullRequest => canvas(),
     };
     // Strip uses the tab-group canvas; only the terminal body paints terminal_background.
@@ -288,7 +292,7 @@ pub(in crate::view) fn group_pane(
         row()
             .size(Size::Fixed(pane_w), Size::Fixed(body_h))
             .center()
-            .child(El::text("Empty pane", FS_BODY, muted()))
+            .child(El::text(tr("shell.panes.empty"), FS_BODY, muted()))
     } else {
         match active {
             TabKind::Terminal => {
@@ -306,9 +310,10 @@ pub(in crate::view) fn group_pane(
                             // Window position of the card: dock pane + tab strip (its hairline
                             // included) + the 8px pane padding.
                             let widths = state.layout_widths();
+                            let menu = crate::view::app_menu::menu_bar_height(state);
                             (
                                 widths.rail + widths.sidebar + pane_pos.0 + 8.0,
-                                crate::theme_tokens::APP_HEADER_H
+                                menu + crate::theme_tokens::APP_HEADER_H
                                     + pane_pos.1
                                     + crate::theme_tokens::TAB_STRIP_H
                                     + 8.0,
@@ -318,6 +323,7 @@ pub(in crate::view) fn group_pane(
             }
             TabKind::Settings => {
                 let widths = state.layout_widths();
+                let menu = crate::view::app_menu::menu_bar_height(state);
                 settings_page(
                     state,
                     pane_w,
@@ -325,7 +331,7 @@ pub(in crate::view) fn group_pane(
                     &pane_prefix,
                     (
                         widths.rail + widths.sidebar + pane_pos.0,
-                        crate::theme_tokens::APP_HEADER_H
+                        menu + crate::theme_tokens::APP_HEADER_H
                             + 1.0
                             + pane_pos.1
                             + crate::theme_tokens::TAB_STRIP_H
@@ -358,7 +364,11 @@ pub(in crate::view) fn group_session_body(
         return row()
             .size(Size::Fixed(pane_w), Size::Fixed(height))
             .center()
-            .child(El::text("Session not found", FS_BODY, muted()));
+            .child(El::text(
+                tr("shell.panes.session_missing"),
+                FS_BODY,
+                muted(),
+            ));
     };
     let lane_w = chat_lane_width(pane_w);
     let transcript_key = format!("chat.transcript.dock.{group_id}");
@@ -373,14 +383,14 @@ pub(in crate::view) fn group_session_body(
         .align(Align::Center)
         .child(El::icon(icons::svg(AppIcon::MessageSquare), 12.0, dim()))
         .child(
-            El::text("Read-only · open in primary to reply", FS_CAPTION, muted())
+            El::text(tr("shell.panes.readonly"), FS_CAPTION, muted())
                 .fit_content()
                 .height(Size::Fixed(16.0)),
         );
     col()
         .key(format!("chat.flow.dock.{group_id}"))
         .role("group")
-        .label("Chat (read-only)")
+        .label(tr("shell.panes.chat_readonly"))
         .size(Size::Fixed(pane_w), Size::Fixed(height))
         .fill(chat_canvas())
         .child(banner)
@@ -413,11 +423,12 @@ pub(in crate::view) fn chat_flow(
     pane_pos: (f32, f32),
 ) -> El {
     let composer_h = composer_row_height(state, chat_w, body_h);
-    let transcript_h = (body_h - approval_h - composer_h).max(120.0);
+    let todo_h = todo_panel_height(state);
+    let transcript_h = (body_h - approval_h - composer_h - todo_h).max(120.0);
     let mut flow = col()
         .key("chat.flow")
         .role("group")
-        .label("Chat")
+        .label(tr("shell.panes.chat"))
         .size(Size::Fixed(pane_w), Size::Fixed(body_h))
         .fill(chat_canvas())
         .on_press(|s: &mut State| s.focus_composer());
@@ -431,9 +442,12 @@ pub(in crate::view) fn chat_flow(
     if approval_h > 0.0 {
         flow = flow.child(approval_row(state, chat_w, approval_h));
     }
+    if todo_h > 0.0 {
+        flow = flow.child(todo_panel(state, chat_w));
+    }
     flow = flow.child(composer_row(state, chat_w, body_h));
     if state.picker().kind != PickerKind::None && picker_h > 0.0 {
-        let picker_y = (body_h - composer_h - approval_h - picker_h).max(0.0);
+        let picker_y = (body_h - composer_h - approval_h - todo_h - picker_h).max(0.0);
         flow = flow.child(
             picker_row(state, chat_w, pane_w, picker_h)
                 .absolute(0.0, picker_y)
