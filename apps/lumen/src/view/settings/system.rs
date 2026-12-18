@@ -122,7 +122,7 @@ pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
     let doctor = state.settings_ui().doctor();
     let diagnostics = if state.diagnostics_has_run() {
         match lang() {
-            crate::state::Lang::En => format!(
+            crate::state::Language::En => format!(
                 "{} finding{} · cargo check",
                 state.inspector().diagnostics.len(),
                 if state.inspector().diagnostics.len() == 1 {
@@ -131,7 +131,7 @@ pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
                     "s"
                 }
             ),
-            crate::state::Lang::Ko => {
+            crate::state::Language::Ko => {
                 format!(
                     "{}개 항목 · cargo check",
                     state.inspector().diagnostics.len()
