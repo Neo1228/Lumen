@@ -1,0 +1,23 @@
+//! Neutral shared leaf: tool-call status, bounded child-process helpers, trust and URL policy.
+//!
+//! Depends on no other first-party crate. See the [crate layout](../../../docs/architecture/crates.md).
+
+#![warn(unreachable_pub)]
+#![warn(unused_qualifications, rust_2018_idioms)]
+#![warn(clippy::print_stdout)]
+#![warn(missing_debug_implementations, redundant_imports)]
+#![warn(
+    clippy::map_err_ignore,
+    clippy::clone_on_ref_ptr,
+    clippy::allow_attributes_without_reason,
+    clippy::must_use_candidate,
+    clippy::return_self_not_must_use
+)]
+
+pub mod hash;
+pub mod proc;
+mod tool_status;
+pub mod trust;
+pub mod url_policy;
+
+pub use tool_status::ToolStatus;
