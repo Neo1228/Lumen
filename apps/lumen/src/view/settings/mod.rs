@@ -3,6 +3,7 @@
 //! the active pane and scrolls to the row a search result or deep link names.
 
 pub(super) mod about;
+pub(super) mod accounts;
 pub(super) mod agent;
 pub(super) mod extensions;
 pub(super) mod fields;
@@ -36,7 +37,7 @@ pub(super) fn settings_page(
     key_prefix: &str,
     origin: (f32, f32),
 ) -> El {
-    i18n::set_lang(state.settings_ui().prefs().lang);
+    i18n::set_lang(state.lang());
     rows::set_compact_density(
         state.settings_ui().prefs().density == crate::state::Density::Compact,
     );
@@ -123,7 +124,11 @@ fn pane_rows(state: &State, pane: SettingsPane, cols: SettingsCols, kp: &str) ->
     match pane {
         SettingsPane::General => general::general_rows(state, cols, kp),
         SettingsPane::Appearance => general::appearance_rows(state, cols, kp),
-        SettingsPane::Agent => agent::agent_rows(state, cols, kp),
+        SettingsPane::Agent => {
+            let mut rows = agent::agent_rows(state, cols, kp);
+            rows.extend(accounts::accounts_rows(state, cols, kp));
+            rows
+        }
         SettingsPane::Mcp => mcp::mcp_rows(state, cols, kp),
         SettingsPane::Plugins => extensions::plugins_rows(state, content_w, kp),
         SettingsPane::Automations => extensions::automations_rows(state, content_w, kp),
