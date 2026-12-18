@@ -271,11 +271,81 @@ fn links_in_line(line: &[Placed]) -> Vec<TerminalLink> {
         }
         if end > index + scheme_len {
             let target: String = text[index..end].iter().collect();
+            for slot in covered.iter_mut().take(end).skip(index) {
+                *slot = true;
+            }
             links.push(link_from(line, index, end, target));
         }
         index = end.max(index + 1);
     }
+    file_links_in_line(line, &covered, &mut links);
     links
+}
+
+/// Characters that delimit a path token in terminal output.
+fn path_stop(ch: char) -> bool {
+    ch.is_whitespace()
+        || ch.is_control()
+        || matches!(
+            ch,
+            '"' | '\'' | '`' | '<' | '>' | '|' | '\\' | '^' | '{' | '}'
+        )
+}
+
+/// Add `path:line` (and `path:line:column`) links, e.g. `crates/app.rs:42:7`.
+fn file_links_in_line(line: &[Placed], covered: &[bool], links: &mut Vec<TerminalLink>) {
+    let text: Vec<char> = line.iter().map(|placed| placed.glyph.ch).collect();
+    let mut index = 0;
+    while index < text.len() {
+        if covered[index] || path_stop(text[index]) || matches!(text[index], '(' | '[') {
+            index += 1;
+            continue;
+        }
+        let start = index;
+        while index < text.len() && !covered[index] && !path_stop(text[index]) {
+            index += 1;
+        }
+        let mut end = index;
+        while end > start
+            && matches!(
+                text[end - 1],
+                '.' | ',' | ';' | '!' | '?' | ')' | ']' | '*' | ':'
+            )
+        {
+            end -= 1;
+        }
+        if end > start && !covered[start..end].iter().any(|flag| *flag) {
+            let token: String = text[start..end].iter().collect();
+            if is_path_with_line(&token) {
+                links.push(link_from(line, start, end, token));
+            }
+        }
+    }
+}
+
+/// Whether `token` ends with `:line` or `:line:column` after a path-like prefix.
+fn is_path_with_line(token: &str) -> bool {
+    if token.contains("://") {
+        return false;
+    }
+    let mut rest = token;
+    let Some((prefix, last)) = rest.rsplit_once(':') else {
+        return false;
+    };
+    if last.is_empty() || !last.chars().all(|ch| ch.is_ascii_digit()) {
+        return false;
+    }
+    rest = prefix;
+    if let Some((prefix, middle)) = rest.rsplit_once(':')
+        && !middle.is_empty()
+        && middle.chars().all(|ch| ch.is_ascii_digit())
+    {
+        rest = prefix;
+    }
+    !rest.is_empty()
+        && (rest.contains('/') || rest.contains('.'))
+        && !rest.starts_with("://")
+        && rest.chars().all(|ch| !ch.is_whitespace())
 }
 
 /// Length of the URL scheme starting at `at`, matched case-insensitively.
