@@ -1,0 +1,548 @@
+//! Quick Open file index and fuzzy ranking for Lumen.
+//!
+//! The index is intentionally small and bounded. It prefers `git ls-files`
+//! when available, then falls back to a shallow directory walk. A second
+//! shallow pass collects ignored/dotfile entries (`.env`, `.github/...`).
+
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashSet};
+use std::fs;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use lumen_core::proc::{self, CaptureLimits, WaitOutcome};
+
+const MAX_GIT_OUTPUT_BYTES: usize = 2 * 1024 * 1024;
+const MAX_PRIMARY_PATHS: usize = 4000;
+const MAX_IGNORED_PATHS: usize = 250;
+const PRIMARY_MAX_DEPTH: usize = 8;
+const IGNORED_MAX_DEPTH: usize = 4;
+const GIT_TIMEOUT: Duration = Duration::from_secs(5);
+const GIT_OUTPUT_GRACE: Duration = Duration::from_millis(200);
+const GIT_MAX_REVPARSE_BYTES: usize = 4096;
+
+const SKIP_PRIMARY_DIRS: &[&str] = &[".git", "node_modules", "target", "dist", "build", "vendor"];
+const SKIP_IGNORED_DIRS: &[&str] = &[".git", "node_modules", "target"];
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct QuickIndex {
+    pub tracked: Vec<String>,
+    pub ignored: Vec<String>,
+}
+
+/// Build a bounded index under `root`.
+///
+/// Paths are relative, use `/` separators, and never start with `./`.
+pub fn build_index(root: &Path) -> QuickIndex {
+    let mut tracked = git_files(root).unwrap_or_else(|| walk_primary(root));
+    tracked.sort();
+    tracked.dedup();
+    tracked.truncate(MAX_PRIMARY_PATHS);
+
+    let tracked_set: HashSet<&str> = tracked.iter().map(String::as_str).collect();
+    let ignored = collect_ignored(root, &tracked_set);
+
+    QuickIndex { tracked, ignored }
+}
+
+/// Score a candidate path against a fuzzy query.
+///
+/// Filename matches score higher than parent-path matches. Multi-segment
+/// queries (`provider/sr`) match path segments in order. Returns `None` when
+/// no match exists.
+pub fn fuzzy_score(path: &str, query: &str) -> Option<i32> {
+    let query = PreparedQuery::new(query);
+    let mut scratch = String::new();
+    score_prepared(path, &query, &mut scratch)
+}
+
+/// Query normalised once per keystroke (`mem-reuse-collections`, `perf-profile-first` R9).
+struct PreparedQuery {
+    text: String,
+    /// Non-empty `/`-separated segments; only populated for multi-segment queries.
+    segments: Vec<String>,
+    ascii: bool,
+}
+
+impl PreparedQuery {
+    fn new(raw: &str) -> Self {
+        let text = normalize_query(raw);
+        let segments = if text.contains('/') {
+            text.split('/')
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let ascii = text.is_ascii();
+        Self {
+            text,
+            segments,
+            ascii,
+        }
+    }
+}
+
+/// Fill `scratch` with the normalised lowercase form of `path`: `\` -> `/`,
+/// leading `./` and `/` stripped. Returns the start offset of the result.
+fn lower_path_into(path: &str, scratch: &mut String) -> usize {
+    scratch.clear();
+    scratch.push_str(path);
+    if scratch.contains('\\') {
+        *scratch = scratch.replace('\\', "/");
+    }
+    scratch.make_ascii_lowercase();
+    let mut start = 0;
+    while scratch[start..].starts_with("./") {
+        start += 2;
+    }
+    while scratch[start..].starts_with('/') {
+        start += 1;
+    }
+    start
+}
+
+fn segments_of(path: &str) -> impl DoubleEndedIterator<Item = &str> {
+    path.split('/').filter(|s| !s.is_empty())
+}
+
+fn score_prepared(path: &str, query: &PreparedQuery, scratch: &mut String) -> Option<i32> {
+    if query.text.is_empty() {
+        return Some(0);
+    }
+    let start = lower_path_into(path, scratch);
+    let path_lower = &scratch[start..];
+    let filename = segments_of(path_lower).next_back()?;
+
+    if query.segments.is_empty() && !query.text.contains('/') {
+        // Every single-segment branch implies the query is a subsequence of
+        // the whole path: reject misses in one pass.
+        if !is_subsequence(path_lower, &query.text, query.ascii) {
+            return None;
+        }
+        return score_single(path_lower, filename, &query.text, query.ascii);
+    }
+
+    if query.segments.is_empty() {
+        return Some(0);
+    }
+    let total = segments_of(path_lower).count();
+    let last_path_segment = total.saturating_sub(1);
+    let mut score = 0_i32;
+    let mut remaining = segments_of(path_lower).enumerate();
+    for (qi, qseg) in query.segments.iter().enumerate() {
+        let is_last = qi + 1 == query.segments.len();
+        let found = remaining
+            .by_ref()
+            .find_map(|(pi, pseg)| score_segment(pseg, qseg, query.ascii).map(|s| (pi, s)));
+        let (pi, s) = found?;
+        score = score.saturating_add(s);
+        if pi == last_path_segment {
+            score = score.saturating_add(120);
+        }
+        if is_last && pi == last_path_segment {
+            score = score.saturating_add(180);
+        }
+    }
+    Some(score)
+}
+
+/// Heap key: greater is better (score, tracked before ignored, then path order).
+#[derive(PartialEq, Eq)]
+struct RankKey<'a> {
+    score: i32,
+    ignored: bool,
+    path: &'a str,
+}
+
+impl Ord for RankKey<'_> {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.score
+            .cmp(&other.score)
+            .then_with(|| other.ignored.cmp(&self.ignored))
+            .then_with(|| other.path.cmp(self.path))
+    }
+}
+
+impl PartialOrd for RankKey<'_> {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// Rank paths for `query`, returning at most `limit` paths.
+///
+/// An empty query lists recent entries that still exist in the index first,
+/// then tracked paths in stable order, then ignored paths. Non-empty queries
+/// use case-insensitive fuzzy matching with a recency bonus and a penalty for
+/// ignored paths.
+pub fn rank(index: &QuickIndex, query: &str, recent: &[String], limit: usize) -> Vec<String> {
+    if limit == 0 {
+        return Vec::new();
+    }
+    let query = PreparedQuery::new(query);
+    if query.text.is_empty() {
+        let known: HashSet<&str> = index
+            .tracked
+            .iter()
+            .chain(index.ignored.iter())
+            .map(String::as_str)
+            .collect();
+        let mut out = Vec::new();
+        let mut seen: HashSet<&str> = HashSet::new();
+        for entry in recent {
+            if out.len() >= limit {
+                break;
+            }
+            if known.contains(entry.as_str()) && seen.insert(entry.as_str()) {
+                out.push(entry.clone());
+            }
+        }
+        for entry in index.tracked.iter().chain(index.ignored.iter()) {
+            if out.len() >= limit {
+                break;
+            }
+            if seen.insert(entry.as_str()) {
+                out.push(entry.clone());
+            }
+        }
+        return out;
+    }
+
+    let recent_pos: std::collections::HashMap<&str, usize> = recent
+        .iter()
+        .enumerate()
+        .map(|(i, entry)| (entry.as_str(), i))
+        .collect();
+
+    // Bounded top-k: min-heap of the best `limit` keys (`mem-with-capacity`).
+    let mut heap: BinaryHeap<Reverse<RankKey<'_>>> =
+        BinaryHeap::with_capacity(limit.min(index.tracked.len() + index.ignored.len()) + 1);
+    let mut scratch = String::new();
+    for (list, ignored) in [(&index.tracked, false), (&index.ignored, true)] {
+        for path in list {
+            let Some(mut score) = score_prepared(path, &query, &mut scratch) else {
+                continue;
+            };
+            if ignored {
+                score = score.saturating_sub(120);
+            }
+            if let Some(pos) = recent_pos.get(path.as_str()) {
+                score = score.saturating_add(recency_bonus(*pos));
+            }
+            let key = RankKey {
+                score,
+                ignored,
+                path: path.as_str(),
+            };
+            if heap.len() < limit {
+                heap.push(Reverse(key));
+            } else if heap.peek().is_some_and(|worst| key > worst.0) {
+                heap.pop();
+                heap.push(Reverse(key));
+            }
+        }
+    }
+    let mut best = heap.into_vec();
+    best.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+    best.into_iter().map(|key| key.0.path.to_string()).collect()
+}
+
+fn recency_bonus(position: usize) -> i32 {
+    let pos = i32::try_from(position).unwrap_or(i32::MAX);
+    (220 - pos.saturating_mul(10)).max(40)
+}
+
+fn score_single(path_lower: &str, filename: &str, query: &str, ascii: bool) -> Option<i32> {
+    let length_penalty = i32::try_from(filename.chars().count()).unwrap_or(0) / 8;
+    let clean_filename = filename.trim_start_matches('.');
+
+    if clean_filename == query {
+        return Some(1000 - length_penalty);
+    }
+    if clean_filename.starts_with(query) {
+        return Some(820 - length_penalty);
+    }
+    if let Some(pos) = clean_filename.find(query) {
+        let pos = i32::try_from(pos).unwrap_or(0);
+        return Some(620 - pos.min(100) - length_penalty);
+    }
+    let dir_count = segments_of(path_lower).count().saturating_sub(1);
+    if segments_of(path_lower)
+        .take(dir_count)
+        .any(|segment| segment.starts_with(query))
+    {
+        return Some(420);
+    }
+    if segments_of(path_lower).any(|segment| segment.contains(query)) {
+        return Some(320);
+    }
+    if path_lower.contains(query) {
+        return Some(220);
+    }
+    if is_subsequence(filename, query, ascii) {
+        return Some(160);
+    }
+    // Caller verified the whole path is a subsequence of the query.
+    Some(90)
+}
+
+fn score_segment(segment: &str, query: &str, ascii: bool) -> Option<i32> {
+    if segment == query {
+        Some(500)
+    } else if segment.starts_with(query) {
+        Some(400)
+    } else if segment.contains(query) {
+        Some(320)
+    } else if is_subsequence(segment, query, ascii) {
+        Some(140)
+    } else {
+        None
+    }
+}
+
+/// `needle` must already be lowercase; `ascii` is `needle.is_ascii()`, which
+/// allows an exact byte scan (ASCII bytes never occur inside a multi-byte char).
+fn is_subsequence(haystack: &str, needle: &str, ascii: bool) -> bool {
+    if ascii {
+        let mut want = needle.bytes();
+        let mut next = want.next();
+        for got in haystack.bytes() {
+            match next {
+                Some(w) if w == got => next = want.next(),
+                Some(_) => {}
+                None => break,
+            }
+        }
+        return next.is_none();
+    }
+    let mut chars = haystack.chars();
+    'outer: for want in needle.chars() {
+        for got in chars.by_ref() {
+            if got == want {
+                continue 'outer;
+            }
+        }
+        return false;
+    }
+    true
+}
+
+fn normalize_query(query: &str) -> String {
+    query
+        .replace('\\', "/")
+        .trim()
+        .trim_start_matches("./")
+        .to_ascii_lowercase()
+}
+
+struct GitOutput {
+    bytes: Vec<u8>,
+    truncated: bool,
+}
+
+fn run_git_bounded(root: &Path, args: &[&str], max_bytes: usize) -> Option<GitOutput> {
+    let mut command = Command::new("git");
+    command
+        .arg("-C")
+        .arg(root)
+        .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = proc::spawn_group(&mut command).ok()?;
+    let captured = proc::capture(
+        &mut child,
+        CaptureLimits {
+            timeout: GIT_TIMEOUT,
+            max_bytes,
+            grace: GIT_OUTPUT_GRACE,
+            timeout_grace: GIT_OUTPUT_GRACE,
+        },
+    );
+    match captured.outcome {
+        WaitOutcome::Exited(status) if status.success() && !captured.incomplete => {
+            Some(GitOutput {
+                bytes: captured.stdout,
+                truncated: captured.stdout_truncated,
+            })
+        }
+        _ => None,
+    }
+}
+
+fn git_files(root: &Path) -> Option<Vec<String>> {
+    let toplevel = run_git_bounded(
+        root,
+        lumen_core::git::REV_PARSE_TOPLEVEL,
+        GIT_MAX_REVPARSE_BYTES,
+    )?;
+    if toplevel.truncated {
+        return None;
+    }
+    let reported = String::from_utf8_lossy(&toplevel.bytes).trim().to_owned();
+    if reported.is_empty() {
+        return None;
+    }
+    let reported_path = fs::canonicalize(&reported).ok()?;
+    let root_path = fs::canonicalize(root).ok()?;
+    if reported_path != root_path {
+        return None;
+    }
+    let output = run_git_bounded(
+        root,
+        &["ls-files", "--cached", "--others", "--exclude-standard"],
+        MAX_GIT_OUTPUT_BYTES,
+    )?;
+    let truncated = output.truncated;
+    let bytes = output.bytes.as_slice();
+    // Truncation may split a line or a UTF-8 character; drop the partial tail.
+    let text = String::from_utf8_lossy(bytes);
+    let valid_text = if truncated {
+        match text.rfind('\n') {
+            Some(index) => &text[..index],
+            None => "",
+        }
+    } else {
+        &text
+    };
+    let mut paths = Vec::new();
+    for line in valid_text.lines() {
+        if paths.len() >= MAX_PRIMARY_PATHS {
+            break;
+        }
+        if let Some(path) = clean_relative_path(line) {
+            if path
+                .split('/')
+                .any(|part| SKIP_PRIMARY_DIRS.contains(&part))
+            {
+                continue;
+            }
+            paths.push(path);
+        }
+    }
+    Some(paths)
+}
+
+fn clean_relative_path(raw: &str) -> Option<String> {
+    let path = raw.trim().replace('\\', "/");
+    let path = path.trim_start_matches("./");
+    if path.is_empty()
+        || path.starts_with('/')
+        || path.starts_with('"')
+        || path.split('/').any(|part| part == "..")
+    {
+        return None;
+    }
+    Some(path.to_string())
+}
+
+fn walk_primary(root: &Path) -> Vec<String> {
+    let mut paths = Vec::new();
+    walk_primary_dir(root, root, 1, &mut paths);
+    paths
+}
+
+fn walk_primary_dir(root: &Path, dir: &Path, depth: usize, out: &mut Vec<String>) {
+    if out.len() >= MAX_PRIMARY_PATHS || depth > PRIMARY_MAX_DEPTH {
+        return;
+    }
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(_) => return,
+    };
+    let mut children: Vec<_> = entries.filter_map(Result::ok).collect();
+    children.sort_by_key(|entry| entry.file_name());
+    for entry in children {
+        if out.len() >= MAX_PRIMARY_PATHS {
+            return;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        let path = entry.path();
+        let file_type = match entry.file_type() {
+            Ok(ft) => ft,
+            Err(_) => continue,
+        };
+        if file_type.is_symlink() {
+            continue;
+        }
+        let rel = match path.strip_prefix(root) {
+            Ok(rel) => rel.to_string_lossy().replace('\\', "/"),
+            Err(_) => continue,
+        };
+        if file_type.is_dir() {
+            if SKIP_PRIMARY_DIRS.contains(&name.as_str()) || name.starts_with('.') {
+                continue;
+            }
+            if depth < PRIMARY_MAX_DEPTH {
+                walk_primary_dir(root, &path, depth + 1, out);
+            }
+        } else if !name.starts_with('.') {
+            out.push(rel);
+        }
+    }
+}
+
+fn collect_ignored(root: &Path, tracked: &HashSet<&str>) -> Vec<String> {
+    let mut out = Vec::new();
+    collect_ignored_dir(root, root, 1, tracked, &mut out);
+    out.sort();
+    out.dedup();
+    out.truncate(MAX_IGNORED_PATHS);
+    out
+}
+
+fn collect_ignored_dir(
+    root: &Path,
+    dir: &Path,
+    depth: usize,
+    tracked: &HashSet<&str>,
+    out: &mut Vec<String>,
+) {
+    if out.len() >= MAX_IGNORED_PATHS || depth > IGNORED_MAX_DEPTH {
+        return;
+    }
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(_) => return,
+    };
+    let mut children: Vec<_> = entries.filter_map(Result::ok).collect();
+    children.sort_by_key(|entry| entry.file_name());
+    for entry in children {
+        if out.len() >= MAX_IGNORED_PATHS {
+            return;
+        }
+        let name = entry.file_name().to_string_lossy().to_string();
+        let path = entry.path();
+        let file_type = match entry.file_type() {
+            Ok(ft) => ft,
+            Err(_) => continue,
+        };
+        if file_type.is_symlink() {
+            continue;
+        }
+        let rel = match path.strip_prefix(root) {
+            Ok(rel) => rel.to_string_lossy().replace('\\', "/"),
+            Err(_) => continue,
+        };
+        if file_type.is_dir() {
+            if SKIP_IGNORED_DIRS.contains(&name.as_str()) {
+                continue;
+            }
+            if depth < IGNORED_MAX_DEPTH {
+                collect_ignored_dir(root, &path, depth + 1, tracked, out);
+            }
+            continue;
+        }
+        let hidden = name.starts_with('.') || rel.split('/').any(|part| part.starts_with('.'));
+        if hidden && !tracked.contains(rel.as_str()) && !out.contains(&rel) {
+            out.push(rel);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
