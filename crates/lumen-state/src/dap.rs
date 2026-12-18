@@ -115,6 +115,7 @@ impl State {
 
     /// Test hook: wait for every background adapter shutdown to finish.
     #[cfg(test)]
+    #[cfg(unix)]
     pub(crate) fn join_dap_shutdowns(&mut self) {
         for worker in self.dap.closing.drain(..) {
             let _ = worker.join();
