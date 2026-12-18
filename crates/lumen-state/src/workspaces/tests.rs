@@ -1,0 +1,800 @@
+//! Workspace list, dialogs, ports, quick commands and blame against real git repositories and a
+//! real terminal. Every wait ticks the state until the condition holds (no fixed sleeps).
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use lumen_input::KeyInput;
+
+use super::*;
+use crate::State;
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+const CEILING: Duration = Duration::from_secs(60);
+
+/// Tick until `done`; a hang fails the test instead of passing silently.
+fn wait_for(state: &mut State, mut done: impl FnMut(&State) -> bool) {
+    let end = Instant::now() + CEILING;
+    loop {
+        state.tick();
+        if done(state) {
+            return;
+        }
+        assert!(Instant::now() < end, "timed out waiting for the state");
+        std::thread::yield_now();
+    }
+}
+
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(tag: &str) -> Self {
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("lumen-nav-{tag}-{}-{n}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(&dir);
+        Self(std::fs::canonicalize(&dir).unwrap_or(dir))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=Ada", "-c", "user.email=ada@example.com"])
+        .args([
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "init.defaultBranch=main",
+        ])
+        .args(args)
+        .output();
+    match out {
+        Ok(out) => {
+            assert!(
+                out.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+            String::from_utf8_lossy(&out.stdout).into_owned()
+        }
+        Err(err) => panic!("cannot run git: {err}"),
+    }
+}
+
+/// A repository `<scratch>/repo` on `main` with one commit.
+fn repo(scratch: &Scratch) -> PathBuf {
+    let root = scratch.path().join("repo");
+    let _ = std::fs::create_dir_all(&root);
+    git(&root, &["init", "-q", "-b", "main"]);
+    assert!(std::fs::write(root.join("a.txt"), "one\ntwo\nthree\n").is_ok());
+    git(&root, &["add", "."]);
+    git(&root, &["commit", "-q", "-m", "first commit"]);
+    std::fs::canonicalize(&root).unwrap_or(root)
+}
+
+fn worktree(root: &Path, name: &str) -> PathBuf {
+    let dest = root
+        .parent()
+        .map(|parent| parent.join(format!("repo-{name}")))
+        .unwrap_or_default();
+    git(
+        root,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            &format!("wt/{name}"),
+            &dest.to_string_lossy(),
+        ],
+    );
+    std::fs::canonicalize(&dest).unwrap_or(dest)
+}
+
+fn live_state(scratch: &Scratch, cwd: &Path) -> State {
+    let mut state = State::new_with_data_dir(scratch.path().join("data"));
+    state.provider = "missing-provider".into();
+    state.model = "missing-model".into();
+    state.set_workspace(cwd);
+    state.enable_nav_scans();
+    state
+}
+
+fn text(state: &mut State, value: &str) {
+    state.handle_key(KeyInput::Text(value.to_owned()));
+}
+
+fn names(view: &WorkspaceListView) -> Vec<String> {
+    view.groups
+        .iter()
+        .flat_map(|group| group.rows.iter().map(|row| row.name.clone()))
+        .collect()
+}
+
+#[test]
+fn the_list_groups_worktrees_by_repository_and_marks_the_current_one() {
+    let scratch = Scratch::new("list");
+    let root = repo(&scratch);
+    let feat = worktree(&root, "feat");
+    let mut state = live_state(&scratch, &feat);
+    wait_for(&mut state, State::has_workspace_list);
+    let view = state.workspace_list_view();
+    assert_eq!(view.groups.len(), 1, "{view:?}");
+    assert_eq!(view.groups[0].name, "repo");
+    assert_eq!(view.groups[0].rows.len(), 2);
+    let active: Vec<&str> = view.groups[0]
+        .rows
+        .iter()
+        .filter(|row| row.active)
+        .map(|row| row.name.as_str())
+        .collect();
+    assert_eq!(active, ["repo-feat"]);
+    let main = view.groups[0].rows.iter().find(|row| row.main);
+    assert_eq!(main.map(|row| row.branch.as_str()), Some("main"));
+    // The sidebar plan accounts for the section it draws.
+    let section = state.workspace_section(900.0);
+    assert!(section.is_some_and(|section| section.height > 0.0 && !section.lines.is_empty()));
+}
+
+#[test]
+fn search_sort_group_and_fold_change_what_the_list_shows() {
+    let scratch = Scratch::new("filter");
+    let root = repo(&scratch);
+    let alpha = worktree(&root, "alpha");
+    let _zeta = worktree(&root, "zeta");
+    let mut state = live_state(&scratch, &root);
+    wait_for(&mut state, |s| s.workspace_list_view().total == 3);
+    state.cycle_workspace_sort();
+    assert_eq!(state.workspace_list_view().sort, SortBy::Name);
+    assert_eq!(
+        names(&state.workspace_list_view()),
+        ["repo", "repo-alpha", "repo-zeta"]
+    );
+    state.search = "zet".to_owned();
+    assert_eq!(names(&state.workspace_list_view()), ["repo-zeta"]);
+    state.search.clear();
+    state.toggle_workspace_group_by();
+    let flat = state.workspace_list_view();
+    assert_eq!(flat.group_by, GroupBy::None);
+    assert_eq!(flat.groups.len(), 1);
+    assert!(flat.groups[0].name.is_empty());
+    state.toggle_workspace_group_by();
+    let root_text = root.to_string_lossy().into_owned();
+    state.toggle_workspace_group(&root_text);
+    let folded = state.workspace_list_view();
+    assert!(folded.groups[0].collapsed && folded.groups[0].rows.is_empty());
+    assert_eq!(folded.total, 3, "a folded group still counts its rows");
+    // Clicking a row switches the workspace.
+    state.toggle_workspace_group(&root_text);
+    state.open_workspace_row(&alpha.to_string_lossy());
+    assert_eq!(state.cwd, alpha);
+}
+
+#[test]
+fn sleeping_and_archived_worktrees_leave_the_active_list_and_are_remembered() {
+    let scratch = Scratch::new("sleep");
+    let root = repo(&scratch);
+    let old = worktree(&root, "old");
+    let gone = worktree(&root, "gone");
+    let mut state = live_state(&scratch, &root);
+    wait_for(&mut state, |s| s.workspace_list_view().total == 3);
+    let old_text = old.to_string_lossy().into_owned();
+    let gone_text = gone.to_string_lossy().into_owned();
+    state.toggle_workspace_sleep(&old_text);
+    state.toggle_workspace_archive(&gone_text);
+    // The workspace the app is in and the main checkout cannot be hidden.
+    state.toggle_workspace_sleep(&root.to_string_lossy());
+    let active = state.workspace_list_view();
+    assert_eq!(names(&active), ["repo"], "{active:?}");
+    assert_eq!((active.sleeping, active.archived), (1, 1));
+    state.set_workspace_view(ViewFilter::Sleeping);
+    assert_eq!(names(&state.workspace_list_view()), ["repo-old"]);
+    state.set_workspace_view(ViewFilter::Archived);
+    assert_eq!(names(&state.workspace_list_view()), ["repo-gone"]);
+    // A fresh state with the same data dir remembers both.
+    let again = State::new_with_data_dir(scratch.path().join("data"));
+    assert!(again.nav.list.prefs.sleeping.contains(&old_text));
+    assert!(again.nav.list.prefs.archived.contains(&gone_text));
+    // Opening a sleeping worktree wakes it.
+    state.open_workspace_row(&old_text);
+    assert!(!state.nav.list.prefs.sleeping.contains(&old_text));
+}
+
+fn open_dialog_ready(state: &mut State) {
+    state.open_new_workspace();
+    wait_for(state, |s| {
+        s.new_workspace_view()
+            .is_some_and(|view| view.branch_count > 0 && !view.base.is_empty())
+    });
+}
+
+#[test]
+fn the_new_workspace_dialog_creates_a_worktree_with_includes_and_setup_hooks() {
+    let scratch = Scratch::new("create");
+    let root = repo(&scratch);
+    assert!(std::fs::write(root.join(".env"), "SECRET=1\n").is_ok());
+    assert!(std::fs::write(root.join(".worktreeinclude"), ".env\n").is_ok());
+    assert!(std::fs::create_dir_all(root.join(".lumen")).is_ok());
+    assert!(
+        std::fs::write(
+            root.join(".lumen/hooks.json"),
+            r#"{"on_worktree_created":["touch setup-ran"]}"#
+        )
+        .is_ok()
+    );
+    let mut state = live_state(&scratch, &root);
+    if let Some(pending) = lumen_workspace::hooks::pending_trust(&state.data_dir, &root) {
+        assert_eq!(
+            lumen_workspace::hooks::trust(&state.data_dir, &pending),
+            Ok(())
+        );
+    }
+    open_dialog_ready(&mut state);
+    let view = state.new_workspace_view();
+    assert_eq!(view.as_ref().map(|v| v.base.before.as_str()), Some("main"));
+    assert_eq!(
+        view.as_ref().map(|v| (v.include_entries, v.hook_commands)),
+        Some((1, 1))
+    );
+    // An empty name cannot be created and says why.
+    state.handle_key(KeyInput::Enter);
+    assert!(
+        state
+            .new_workspace_view()
+            .is_some_and(|v| v.error.as_deref() == Some("Name is required"))
+    );
+    text(&mut state, "login-fix");
+    // Tab: Name -> Base -> Prompt.
+    state.handle_key(KeyInput::Tab);
+    state.handle_key(KeyInput::Tab);
+    text(&mut state, "fix the login redirect");
+    state.handle_key(KeyInput::Enter);
+    assert!(state.new_workspace_view().is_some_and(|v| v.creating));
+    wait_for(&mut state, |s| s.nav_overlay() == NavOverlay::None);
+    let created = root
+        .parent()
+        .map(|p| p.join("repo-login-fix"))
+        .unwrap_or_default();
+    assert_eq!(
+        state.cwd,
+        std::fs::canonicalize(&created).unwrap_or(created.clone())
+    );
+    assert_eq!(
+        std::fs::read_to_string(created.join(".env"))
+            .ok()
+            .as_deref(),
+        Some("SECRET=1\n")
+    );
+    assert!(
+        created.join("setup-ran").exists(),
+        "the trusted setup hook ran in the worktree"
+    );
+    assert_eq!(
+        git(&created, &["branch", "--show-current"]).trim(),
+        "wt/login-fix"
+    );
+    assert_eq!(state.composer().draft, "fix the login redirect");
+    assert!(state.session_title().contains("login-fix"));
+    wait_for(&mut state, |s| {
+        names(&s.workspace_list_view()).contains(&"repo-login-fix".to_owned())
+    });
+}
+
+#[test]
+fn an_existing_directory_or_a_bad_name_blocks_creation_with_a_message() {
+    let scratch = Scratch::new("create-bad");
+    let root = repo(&scratch);
+    let _taken = worktree(&root, "taken");
+    let mut state = live_state(&scratch, &root);
+    open_dialog_ready(&mut state);
+    text(&mut state, "taken");
+    let problem = state.new_workspace_view().and_then(|view| view.problem);
+    assert!(
+        problem.is_some_and(|p| p.contains("already exists")),
+        "name collision"
+    );
+    state.handle_key(KeyInput::Escape);
+    assert_eq!(state.nav_overlay(), NavOverlay::None);
+    open_dialog_ready(&mut state);
+    text(&mut state, "bad name");
+    assert!(state.new_workspace_view().and_then(|v| v.problem).is_some());
+    state.handle_key(KeyInput::Enter);
+    assert!(
+        state
+            .new_workspace_view()
+            .is_some_and(|v| v.error.is_some() && !v.creating)
+    );
+}
+
+#[test]
+fn cleanup_lists_evidence_and_removes_only_what_was_confirmed() {
+    let scratch = Scratch::new("cleanup");
+    let root = repo(&scratch);
+    let merged = worktree(&root, "merged");
+    let dirty = worktree(&root, "dirty");
+    let ahead = worktree(&root, "ahead");
+    assert!(std::fs::write(dirty.join("scratch.txt"), "x").is_ok());
+    assert!(std::fs::write(ahead.join("new.txt"), "n").is_ok());
+    git(&ahead, &["add", "."]);
+    git(&ahead, &["commit", "-q", "-m", "ahead"]);
+    let mut state = live_state(&scratch, &root);
+    wait_for(&mut state, |s| s.workspace_list_view().total == 4);
+    state.open_cleanup();
+    let view = state.cleanup_view();
+    assert_eq!(
+        view.as_ref().map(|v| v.total),
+        Some(3),
+        "main stays out: {view:?}"
+    );
+    let view = view.unwrap_or_else(|| panic!("cleanup view"));
+    assert_eq!(
+        view.safe, 1,
+        "only the merged clean worktree is free to remove"
+    );
+    let tags = |name: &str| -> Vec<String> {
+        view.rows
+            .iter()
+            .find(|row| row.name == name)
+            .map(|row| row.tags.iter().map(|tag| tag.text.clone()).collect())
+            .unwrap_or_default()
+    };
+    assert!(tags("repo-merged").iter().any(|t| t == "Merged into main"));
+    assert!(tags("repo-merged").iter().any(|t| t == "Clean"));
+    assert!(tags("repo-dirty").iter().any(|t| t == "1 uncommitted"));
+    assert!(tags("repo-ahead").iter().any(|t| t == "Not merged"));
+    // `a` selects the safe one; Enter asks again; Escape steps back without deleting.
+    text(&mut state, "a");
+    assert_eq!(state.cleanup_view().map(|v| v.selected), Some(1));
+    state.handle_key(KeyInput::Enter);
+    assert_eq!(
+        state.cleanup_view().map(|v| v.phase),
+        Some(CleanupPhase::Confirm)
+    );
+    state.handle_key(KeyInput::Escape);
+    assert_eq!(
+        state.cleanup_view().map(|v| v.phase),
+        Some(CleanupPhase::Pick)
+    );
+    assert!(merged.exists());
+    state.handle_key(KeyInput::Enter);
+    state.handle_key(KeyInput::Enter);
+    wait_for(&mut state, |s| {
+        s.cleanup_view()
+            .is_some_and(|v| v.phase == CleanupPhase::Done)
+    });
+    assert!(!merged.exists(), "the confirmed worktree is gone");
+    assert!(
+        dirty.exists() && ahead.exists(),
+        "unselected worktrees stay"
+    );
+    assert!(
+        state
+            .cleanup_view()
+            .is_some_and(|v| v.results == ["Removed repo-merged"])
+    );
+    state.handle_key(KeyInput::Enter);
+    assert_eq!(state.nav_overlay(), NavOverlay::None);
+    wait_for(&mut state, |s| s.workspace_list_view().total == 3);
+}
+
+#[test]
+fn removing_a_worktree_with_uncommitted_work_needs_the_review_step_and_discards_it() {
+    let scratch = Scratch::new("cleanup-dirty");
+    let root = repo(&scratch);
+    let dirty = worktree(&root, "dirty");
+    assert!(std::fs::write(dirty.join("scratch.txt"), "x").is_ok());
+    let mut state = live_state(&scratch, &root);
+    wait_for(&mut state, |s| s.workspace_list_view().total == 2);
+    state.open_cleanup();
+    state.handle_key(KeyInput::Enter);
+    assert_eq!(
+        state.cleanup_view().map(|v| v.phase),
+        Some(CleanupPhase::Pick),
+        "nothing selected"
+    );
+    text(&mut state, " ");
+    state.handle_key(KeyInput::Enter);
+    let review = state.cleanup_view();
+    assert_eq!(review.as_ref().map(|v| v.discarding), Some(1));
+    state.handle_key(KeyInput::Enter);
+    wait_for(&mut state, |s| {
+        s.cleanup_view()
+            .is_some_and(|v| v.phase == CleanupPhase::Done)
+    });
+    assert!(!dirty.exists());
+}
+
+static OPENED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+fn record_open(url: &str) -> bool {
+    if let Ok(mut list) = OPENED.lock() {
+        list.push(url.to_owned());
+    }
+    true
+}
+
+#[test]
+fn ports_group_by_workspace_and_open_in_the_browser() {
+    let scratch = Scratch::new("ports");
+    let mut state = State::new_with_data_dir(scratch.path().join("data"));
+    state.set_workspace(scratch.path());
+    let other = PathBuf::from("/work/other");
+    state.seed_ports(vec![
+        (8080, 11, "java", &other),
+        (3000, 12, "node", scratch.path()),
+    ]);
+    let ports = state.ports_view();
+    assert_eq!(
+        ports
+            .iter()
+            .map(|p| (p.port, p.current))
+            .collect::<Vec<_>>(),
+        [(3000, true), (8080, false)],
+        "the workspace of the app lists first"
+    );
+    assert_eq!(state.port_count(), 2);
+    state.toggle_ports_panel();
+    assert_eq!(state.nav_overlay(), NavOverlay::Ports);
+    state.term.link_opener = record_open;
+    state.handle_key(KeyInput::Enter);
+    state.handle_key(KeyInput::Escape);
+    assert_eq!(state.nav_overlay(), NavOverlay::None);
+    let opened = OPENED.lock().map(|list| list.clone()).unwrap_or_default();
+    assert!(
+        opened.contains(&"http://localhost:3000".to_owned()),
+        "{opened:?}"
+    );
+}
+
+#[test]
+fn a_real_listener_in_the_workspace_shows_up_in_the_ports_scan() {
+    let scratch = Scratch::new("ports-live");
+    let Ok(listener) = std::net::TcpListener::bind("127.0.0.1:0") else {
+        return;
+    };
+    let Ok(addr) = listener.local_addr() else {
+        return;
+    };
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let mut state = live_state(&scratch, &cwd);
+    // The scan needs `lsof` (or `ss`); where neither exists there is nothing to assert.
+    let has_tool = Command::new("lsof").arg("-v").output().is_ok();
+    if !has_tool {
+        return;
+    }
+    state.refresh_ports();
+    wait_for(&mut state, |s| {
+        s.ports_view().iter().any(|p| p.port == addr.port())
+    });
+}
+
+#[test]
+fn quick_commands_are_saved_in_the_data_dir_and_typed_into_the_terminal() {
+    let scratch = Scratch::new("quick");
+    let mut state = State::new_with_data_dir(scratch.path().join("data"));
+    state.set_workspace(scratch.path());
+    // No command yet: the menu opens the manager instead of an empty list.
+    state.open_quick_menu();
+    assert_eq!(state.nav_overlay(), NavOverlay::QuickManage);
+    state.handle_key(KeyInput::Enter);
+    assert!(
+        state
+            .quick_manage_view()
+            .is_some_and(|v| v.error.as_deref() == Some("Command is required"))
+    );
+    // A failed add leaves the cursor on the command; go back to the label.
+    state.quick_manage_focus(QuickField::Label);
+    text(&mut state, "Sum");
+    state.handle_key(KeyInput::Tab);
+    text(&mut state, "echo QUICK_$((20+22))");
+    state.handle_key(KeyInput::Enter);
+    assert_eq!(state.quick_commands().len(), 1);
+    assert_eq!(state.quick_commands()[0].label, "Sum");
+    assert!(state.quick_commands()[0].enter);
+    let saved = std::fs::read_to_string(scratch.path().join("data/quick-commands.json"))
+        .unwrap_or_default();
+    assert!(saved.contains("echo QUICK_$((20+22))"), "{saved}");
+    state.handle_key(KeyInput::Escape);
+    assert_eq!(
+        State::new_with_data_dir(scratch.path().join("data"))
+            .quick_commands()
+            .len(),
+        1,
+        "a new run loads them"
+    );
+    #[cfg(unix)]
+    {
+        state.open_quick_menu();
+        assert_eq!(state.nav_overlay(), NavOverlay::QuickMenu);
+        state.handle_key(KeyInput::Enter);
+        assert_eq!(state.nav_overlay(), NavOverlay::None);
+        wait_for(&mut state, |s| {
+            s.terminal_screen()
+                .is_some_and(|(lines, ..)| lines.iter().any(|line| line.trim() == "QUICK_42"))
+        });
+    }
+    state.remove_quick_command(0);
+    assert!(state.quick_commands().is_empty());
+}
+
+#[test]
+fn blame_names_the_author_of_the_line_under_the_caret() {
+    let scratch = Scratch::new("blame");
+    let root = repo(&scratch);
+    let mut state = live_state(&scratch, &root);
+    state.store.clock.freeze();
+    state.open_file("a.txt");
+    wait_for(&mut state, |s| s.viewer.is_some());
+    state.enter_edit_mode();
+    state.tick();
+    state.store.clock.advance(Duration::from_millis(400));
+    wait_for(&mut state, |s| s.blame_chip().is_some());
+    let chip = state.blame_chip().unwrap_or_default();
+    assert!(chip.starts_with("Ada"), "{chip}");
+    assert!(chip.ends_with("first commit"), "{chip}");
+    // Without an editor the chip goes away.
+    state.exit_edit_mode();
+    state.close_viewer();
+    state.tick();
+    assert_eq!(state.blame_chip(), None);
+}
+
+#[test]
+fn tab_actions_close_others_close_all_and_move() {
+    use lumen_core::tabs::TabKind;
+    let scratch = Scratch::new("tabs");
+    let mut state = State::new_with_data_dir(scratch.path().join("data"));
+    state.show_settings();
+    state.open_inbox();
+    let primary = lumen_core::dock::PRIMARY_GROUP;
+    let before = state.tabs().tabs.clone();
+    assert!(before.len() >= 3, "{before:?}");
+    let (index, count) = state
+        .tab_position(primary, &TabKind::Inbox)
+        .unwrap_or((0, 0));
+    assert_eq!(count, before.len());
+    state.move_tab(primary, &TabKind::Inbox, -1);
+    assert_eq!(
+        state.tab_position(primary, &TabKind::Inbox).map(|p| p.0),
+        Some(index - 1)
+    );
+    state.close_other_tabs(primary, &TabKind::Inbox);
+    // The active session always keeps its tab, so it stays beside the one that was kept.
+    let active = state
+        .active_session()
+        .map(|s| TabKind::Session(s.id.clone()));
+    assert!(
+        state
+            .tabs()
+            .tabs
+            .iter()
+            .all(|tab| *tab == TabKind::Inbox || Some(tab.clone()) == active),
+        "{:?}",
+        state.tabs().tabs
+    );
+    assert!(state.tabs().tabs.contains(&TabKind::Inbox));
+    state.close_all_tabs(primary);
+    assert!(!state.tabs().tabs.is_empty(), "the strip never goes empty");
+    assert!(state.can_reopen_closed_tab());
+    state.reopen_closed_tab();
+    assert!(state.tabs().tabs.contains(&TabKind::Inbox));
+    state
+        .check_invariants()
+        .unwrap_or_else(|err| panic!("{err}"));
+}
+
+#[test]
+fn the_tab_menu_offers_the_strip_actions() {
+    let scratch = Scratch::new("tabmenu");
+    let mut state = State::new_with_data_dir(scratch.path().join("data"));
+    state.show_settings();
+    let labels: Vec<String> = state
+        .context_menu_entries("tab.settings")
+        .into_iter()
+        .map(|entry| entry.label)
+        .collect();
+    for wanted in [
+        "Close tab",
+        "Close other tabs",
+        "Close all tabs",
+        "Move left",
+        "Move right",
+        "Reopen closed tab",
+    ] {
+        assert!(
+            labels.iter().any(|label| label == wanted),
+            "{wanted} in {labels:?}"
+        );
+    }
+}
+
+#[test]
+fn usage_reads_in_tokens_and_dollars() {
+    let scratch = Scratch::new("usage");
+    let mut state = State::new_with_data_dir(scratch.path().join("data"));
+    state.total_tokens = 0;
+    assert_eq!(state.usage_label(), None);
+    state.total_tokens = 12_400;
+    state.total_cost = 0.0;
+    assert_eq!(state.usage_label().as_deref(), Some("12.4k tokens"));
+    state.total_cost = 0.034;
+    assert_eq!(state.usage_label().as_deref(), Some("12.4k tokens · $0.03"));
+}
+
+#[test]
+fn workspace_card_menu_offers_actions_and_renames_removes() {
+    use crate::menus::MenuAction;
+    let scratch = Scratch::new("ws-menu");
+    let root = repo(&scratch);
+    let feat = worktree(&root, "feat");
+    let other = worktree(&root, "other");
+    let mut state = live_state(&scratch, &root);
+    wait_for(&mut state, |s| s.workspace_list_view().total == 3);
+    let rows: Vec<WorkspaceRowView> = state
+        .workspace_list_view()
+        .groups
+        .into_iter()
+        .flat_map(|group| group.rows)
+        .collect();
+    let feat_index = rows
+        .iter()
+        .position(|row| row.name == "repo-feat")
+        .expect("feat row");
+    let main_index = rows.iter().position(|row| row.main).expect("main row");
+    let entries = state.context_menu_entries(&format!("ws.open.{feat_index}"));
+    let labels: Vec<&str> = entries.iter().map(|row| row.label.as_str()).collect();
+    assert_eq!(
+        labels,
+        [
+            "Open",
+            "Rename…",
+            "Copy Path",
+            "Open in Terminal",
+            "Sleep Workspace",
+            "Archive Workspace",
+            "Remove Workspace",
+        ]
+    );
+    assert!(
+        entries
+            .iter()
+            .find(|row| row.label == "Remove Workspace")
+            .is_some_and(|row| row.enabled)
+    );
+    let main_entries = state.context_menu_entries(&format!("ws.open.{main_index}"));
+    assert!(
+        main_entries
+            .iter()
+            .find(|row| row.label == "Remove Workspace")
+            .is_some_and(|row| !row.enabled)
+    );
+
+    // Rename prefills the command for the row and stores the new display name.
+    let feat_text = feat.to_string_lossy().into_owned();
+    state.rename_workspace_row(&feat_text);
+    assert_eq!(state.cwd, feat);
+    assert_eq!(state.draft, "/worktree rename repo-feat");
+    state.draft = "/worktree rename Login flow".into();
+    state.cursor = state.draft.len();
+    state.handle_key(KeyInput::Enter);
+    wait_for(&mut state, |s| {
+        s.workspace_list_view()
+            .groups
+            .iter()
+            .flat_map(|group| group.rows.iter())
+            .any(|row| row.name == "Login flow")
+    });
+    let reloaded = State::new_with_data_dir(scratch.path().join("data"));
+    assert_eq!(
+        reloaded
+            .nav
+            .list
+            .prefs
+            .titles
+            .get(&feat_text)
+            .map(String::as_str),
+        Some("Login flow")
+    );
+
+    // Sleep and archive toggle from the menu actions (the active workspace cannot sleep).
+    state.open_workspace_row(&root.to_string_lossy());
+    state.run_menu_action(MenuAction::ToggleWorkspaceSleep(feat_text.clone()));
+    assert!(state.nav.list.prefs.sleeping.contains(&feat_text));
+    state.run_menu_action(MenuAction::ToggleWorkspaceSleep(feat_text.clone()));
+    assert!(!state.nav.list.prefs.sleeping.contains(&feat_text));
+
+    // Remove deletes a clean, non-active worktree off the UI thread.
+    let other_text = other.to_string_lossy().into_owned();
+    state.run_menu_action(MenuAction::RemoveWorkspace(other_text.clone()));
+    wait_for(&mut state, |s| {
+        !other.exists() && s.workspace_list_view().total == 2
+    });
+    assert!(state.status.text().contains("Removed workspace"));
+}
+
+#[test]
+fn blame_chip_click_opens_git_show_in_the_viewer() {
+    let scratch = Scratch::new("blame-show");
+    let root = repo(&scratch);
+    let mut state = live_state(&scratch, &root);
+    state.store.clock.freeze();
+    state.open_file("a.txt");
+    wait_for(&mut state, |s| s.viewer.is_some());
+    state.enter_edit_mode();
+    state.tick();
+    state.store.clock.advance(Duration::from_millis(400));
+    wait_for(&mut state, |s| s.blame_chip().is_some());
+    state.open_blame_commit();
+    wait_for(&mut state, |s| {
+        s.viewer
+            .as_ref()
+            .is_some_and(|viewer| viewer.path.starts_with("git show "))
+    });
+    let viewer = state.viewer.as_ref().expect("commit viewer");
+    assert!(viewer.path.contains("git show"), "{}", viewer.path);
+    let text = viewer.lines.join("\n");
+    assert!(text.contains("first commit"), "{text}");
+}
+
+#[test]
+fn pr_cache_badge_rides_workspace_rows_and_hides_when_unknown() {
+    let scratch = Scratch::new("pr-badge");
+    let root = repo(&scratch);
+    let feat = worktree(&root, "feat");
+    let mut state = live_state(&scratch, &root);
+    wait_for(&mut state, |s| s.workspace_list_view().total == 2);
+    let rows = state.workspace_list_view();
+    assert!(
+        rows.groups
+            .iter()
+            .flat_map(|group| group.rows.iter())
+            .all(|row| row.pr.is_none())
+    );
+    state.nav.pr.seed(
+        &root,
+        &[lumen_integrations::forge::PrStatus {
+            number: 88,
+            title: "Feature".into(),
+            state: "OPEN".into(),
+            url: "https://example.test/pull/88".into(),
+            head_ref: "wt/feat".into(),
+            base_ref: "main".into(),
+            mergeable: "MERGEABLE".into(),
+            checks: String::new(),
+        }],
+    );
+    let rows = state.workspace_list_view();
+    let feat_row = rows
+        .groups
+        .iter()
+        .flat_map(|group| group.rows.iter())
+        .find(|row| row.path == feat.to_string_lossy())
+        .expect("feat row");
+    let pr = feat_row.pr.as_ref().expect("pr badge");
+    assert_eq!(
+        (pr.number, pr.label().as_str(), pr.state.as_str()),
+        (88, "#88", "open")
+    );
+    let main_row = rows
+        .groups
+        .iter()
+        .flat_map(|group| group.rows.iter())
+        .find(|row| row.main)
+        .expect("main row");
+    assert!(main_row.pr.is_none());
+}
