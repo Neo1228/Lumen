@@ -29,6 +29,50 @@ fn main() {
         print!("{}", lumen_cli::help_text());
         println!();
     }
+    let targets = match lumen_cli::open::parse_open_targets(&args) {
+        Ok(targets) => targets,
+        Err(err) => {
+            eprintln!("lumen: {err}");
+            std::process::exit(err.exit_code());
+        }
+    };
+    let headless = args.iter().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--snap" | "--tree" | "--script" | "--a11y" | "--help" | "-h"
+        )
+    });
+    // One desktop window per data directory: the holder opens targets; later launches queue
+    // them into the running window through the existing CLI queue and exit.
+    let _desktop_lock = if headless {
+        None
+    } else {
+        let data_dir = state::default_data_dir();
+        match lumen_cli::open::acquire_desktop_lock(&data_dir) {
+            Ok(Some(lock)) => {
+                if !targets.is_empty()
+                    && let Err(err) = lumen_cli::open::queue_open_targets(&data_dir, &targets)
+                {
+                    eprintln!("lumen: {err}");
+                    std::process::exit(1);
+                }
+                Some(lock)
+            }
+            Ok(None) => {
+                if !targets.is_empty()
+                    && let Err(err) = lumen_cli::open::queue_open_targets(&data_dir, &targets)
+                {
+                    eprintln!("lumen: {err}");
+                    std::process::exit(1);
+                }
+                return;
+            }
+            Err(err) => {
+                eprintln!("lumen: {err}");
+                std::process::exit(1);
+            }
+        }
+    };
     // Local-only crash records: a panic writes crash.json in the data directory (no telemetry).
     state::install_panic_hook();
     lumen_framework::run(
@@ -58,15 +102,20 @@ fn main() {
                 view::access::note_pointer();
                 state.handle_pointer_down_ext(down);
             })
+            .on_pointer_middle(|state, _x, _y, key| {
+                state.handle_middle_click(key.as_deref());
+            })
             .on_pointer_up(State::handle_pointer_up)
             .on_context(State::handle_context)
             .on_file_drop(|state, path| state.attach_dropped_path(&path))
             .on_focus_change(State::on_focus_key)
+            .on_window_focus(State::set_window_focused)
             .window_command(State::take_window_command)
             .on_tick(State::tick)
             .busy(State::wants_frames)
             .idle_poll(State::idle_poll_interval)
-            .theme_dark(|state| state.settings().theme_dark)
+            .theme_dark(State::theme_is_dark)
+            .reduce_motion(State::reduce_motion_effective)
             .ui_zoom(State::ui_zoom)
             .wants_raw_tab(State::wants_raw_tab)
             .wants_raw_ctrl(State::wants_raw_ctrl)
