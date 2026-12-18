@@ -146,8 +146,13 @@ fn two_quick_plugin_toggles_both_reach_the_state_file() {
     // one of two toggles fired back to back could be lost.
     for round in 0..8 {
         let (mut state, _dir) = fresh_state(&format!("plug-race-{round}"));
-        write_plugin(&state.cwd.clone(), "scout");
-        write_plugin(&state.cwd.clone(), "tracker");
+        if round % 2 == 0 {
+            write_plugin(&state.cwd.clone(), "scout");
+            write_plugin(&state.cwd.clone(), "tracker");
+        } else {
+            write_plugin(&state.cwd.clone(), "tracker");
+            write_plugin(&state.cwd.clone(), "scout");
+        }
         state.handle_command("/plugins reload");
         settle(&mut state);
         state.toggle_plugin_trusted("scout");
