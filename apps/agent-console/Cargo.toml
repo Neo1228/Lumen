@@ -1,0 +1,29 @@
+[package]
+name = "lumen-agent-console"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Native control-room shell for the Lumen agent runtime."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "agent", "console"]
+categories = ["gui", "development-tools"]
+
+[lints]
+workspace = true
+
+[dependencies]
+lumen-agent-core.workspace = true
+lumen-render.workspace = true
+lumen-agent-runtime.workspace = true
+lumen-ui.workspace = true
+pollster.workspace = true
+thiserror.workspace = true
+wgpu.workspace = true
+winit.workspace = true
+
+[[bin]]
+name = "lumen-agent-console"
+path = "src/main.rs"
