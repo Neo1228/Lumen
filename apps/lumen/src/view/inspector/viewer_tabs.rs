@@ -1,0 +1,380 @@
+//! Editor tab strip, breadcrumb trail, split pane shell and Go to Symbol overlay.
+
+use crate::state::{SplitView, SymbolRow};
+use crate::theme_tokens::fg_u8;
+use crate::view::prelude::*;
+use crate::view::text::{fit_text, mono_width, shorten, text_width};
+use crate::view::theme::{
+    FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_XS, accent, divider, fg_text, muted,
+    sidebar_surface,
+};
+
+/// Height of the tab strip row.
+pub(super) const TAB_STRIP_H: f32 = 26.0;
+/// Height of the breadcrumb row.
+pub(super) const BREADCRUMB_H: f32 = 20.0;
+/// Height of one pane's title row while split.
+const PANE_HEAD_H: f32 = 22.0;
+/// Rows the Go to Symbol overlay shows at once.
+const PICKER_ROWS: usize = 8;
+/// Width of one picker row.
+const PICKER_ROW_H: f32 = 22.0;
+
+/// The strip of open buffers: title, dirty dot, close button; click switches, drag reorders.
+pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El> {
+    let tabs = state.editor_tabs();
+    if tabs.len() < 2 {
+        return None;
+    }
+    let active = tabs.iter().find(|tab| tab.active).map(|tab| tab.index);
+    let mut strip = row()
+        .key("editor.tabs")
+        .role("tablist")
+        .label("Open buffers")
+        .size(Size::Grow(1.0), Size::Fixed(TAB_STRIP_H))
+        .fill(sidebar_surface())
+        .padding(Edges::xy(6.0, 2.0))
+        .gap(4.0)
+        .align(Align::Center);
+    let budget = (width - 12.0).max(80.0);
+    let mut used = 0.0_f32;
+    for tab in &tabs {
+        let label = shorten(&tab.title, 18);
+        let want = (text_width(&label, FS_SMALL, false) + 48.0).clamp(58.0, 150.0);
+        if used + want > budget && !tab.active && used > 60.0 {
+            continue;
+        }
+        used += want;
+        let index = tab.index;
+        let is_active = active == Some(index);
+        let mut cell = row()
+            .key(format!("editor.tab.{index}"))
+            .role("tab")
+            .label(format!(
+                "{}{}",
+                tab.title,
+                if tab.dirty { " (unsaved)" } else { "" }
+            ))
+            .size(Size::Fixed(want), Size::Fixed(TAB_STRIP_H - 4.0))
+            .padding(Edges::xy(8.0, 0.0))
+            .gap(5.0)
+            .radius(RADIUS_XS)
+            .align(Align::Center)
+            .button(format!("editor.tab.{index}"), format!("Show {}", tab.title))
+            .on_press(move |s: &mut State| s.switch_editor_tab(index));
+        if is_active {
+            cell = cell.fill(fg_u8(34)).border(fg_u8(80), 1.0);
+        }
+        cell = cell.child(
+            El::text(label, FS_SMALL, if is_active { fg_text() } else { muted() })
+                .size(Size::Grow(1.0), Size::Fixed(16.0)),
+        );
+        if tab.dirty {
+            cell = cell.child(
+                row()
+                    .key(format!("editor.tab.{index}.dirty"))
+                    .size(Size::Fixed(6.0), Size::Fixed(6.0))
+                    .radius(3.0)
+                    .fill(accent()),
+            );
+        }
+        let close_index = index;
+        cell = cell.child(
+            row()
+                .key(format!("editor.tab.{index}.close"))
+                .role("button")
+                .label(format!("Close {}", tab.title))
+                .button(
+                    format!("editor.tab.{index}.close"),
+                    format!("Close {}", tab.title),
+                )
+                .size(Size::Fixed(16.0), Size::Fixed(16.0))
+                .center()
+                .radius(3.0)
+                .child(El::text("×", FS_SMALL, muted()))
+                .on_press(move |s: &mut State| s.close_editor_tab(close_index)),
+        );
+        strip = strip.child(cell);
+    }
+    Some(strip)
+}
+
+/// Path segments and the enclosing symbol trail of the caret or viewed line.
+pub(in crate::view) fn viewer_breadcrumb_row(state: &State, width: f32) -> Option<El> {
+    state.inspector().viewer.as_ref()?;
+    let crumbs = state.breadcrumbs();
+    if crumbs.is_empty() {
+        return None;
+    }
+    let mut bar = row()
+        .key("viewer.breadcrumbs")
+        .role("navigation")
+        .label("Breadcrumbs")
+        .size(Size::Grow(1.0), Size::Fixed(BREADCRUMB_H))
+        .padding(Edges::xy(10.0, 0.0))
+        .gap(5.0)
+        .align(Align::Center)
+        .clip();
+    let mut remaining = (width - 20.0).max(40.0);
+    let last_index = crumbs.len().saturating_sub(1);
+    for (index, segment) in crumbs.iter().enumerate() {
+        let is_last = index == last_index;
+        let sep_w = if index == 0 { 0.0 } else { 9.0 };
+        if remaining < 24.0 {
+            break;
+        }
+        let text = shorten(segment, 22);
+        let text_w = (text_width(&text, FS_CAPTION, false) + 1.0).min(remaining - sep_w);
+        if index > 0 {
+            bar = bar.child(
+                El::text("›", FS_CAPTION, muted()).size(Size::Fixed(9.0), Size::Fixed(14.0)),
+            );
+        }
+        bar = bar.child(
+            El::text(text, FS_CAPTION, if is_last { fg_text() } else { muted() })
+                .size(Size::Fixed(text_w.max(8.0)), Size::Fixed(14.0)),
+        );
+        remaining -= text_w + sep_w + 5.0;
+    }
+    Some(bar)
+}
+
+/// Two panes side by side: the primary editor/viewer on the left, the split pane on the right.
+/// Each pane has a small title row that takes keyboard scrolling for that pane.
+pub(in crate::view) fn viewer_split_body(state: &State, width: f32, body_h: f32) -> El {
+    let divider_w = 1.0;
+    let pane_w = ((width - divider_w) / 2.0).floor().max(80.0);
+    let primary_w = (width - divider_w - pane_w).max(80.0);
+    let inner_h = (body_h - PANE_HEAD_H).max(40.0);
+    let primary_path = state
+        .inspector()
+        .viewer
+        .map(|viewer| viewer.path.clone())
+        .unwrap_or_default();
+    let split_focused = state.split_editor_view().is_some_and(|split| split.focused);
+    let primary_head = pane_head(&primary_path, !split_focused, "split.head.primary", |s| {
+        s.focus_primary_pane()
+    });
+    let split_head = pane_head(
+        state
+            .split_editor_view()
+            .map(|split| split.path)
+            .unwrap_or(""),
+        split_focused,
+        "split.head.split",
+        |s| s.focus_split_pane(),
+    );
+    let primary = col()
+        .key("split.pane.primary")
+        .size(Size::Fixed(primary_w), Size::Fixed(body_h))
+        .clip()
+        .child(primary_head)
+        .child(super::viewer::viewer_prompt_and_body(
+            state, primary_w, inner_h,
+        ));
+    let split = col()
+        .key("split.pane.secondary")
+        .size(Size::Fixed(pane_w), Size::Fixed(body_h))
+        .clip()
+        .child(split_head)
+        .child(match state.split_editor_view() {
+            Some(view) => split_code_body(state, &view, pane_w, inner_h),
+            None => col().size(Size::Fixed(pane_w), Size::Fixed(inner_h)),
+        });
+    row()
+        .key("split.body")
+        .size(Size::Grow(1.0), Size::Fixed(body_h))
+        .gap(0.0)
+        .child(primary)
+        .child(
+            col()
+                .key("split.divider")
+                .size(Size::Fixed(divider_w), Size::Fixed(body_h))
+                .fill(divider()),
+        )
+        .child(split)
+}
+
+fn pane_head(path: &str, focused: bool, key: &str, focus: fn(&mut State)) -> El {
+    let title = path.rsplit('/').next().unwrap_or(path);
+    row()
+        .key(key.to_owned())
+        .role("button")
+        .label(format!("Focus {title} pane"))
+        .button(key.to_owned(), format!("Focus {title} pane"))
+        .size(Size::Grow(1.0), Size::Fixed(PANE_HEAD_H))
+        .padding(Edges::xy(8.0, 0.0))
+        .gap(5.0)
+        .align(Align::Center)
+        .fill(if focused {
+            fg_u8(26)
+        } else {
+            sidebar_surface()
+        })
+        .child(
+            row()
+                .size(Size::Fixed(5.0), Size::Fixed(5.0))
+                .radius(2.5)
+                .fill(if focused { accent() } else { divider() }),
+        )
+        .child(
+            El::mono(
+                shorten(title, 24),
+                FS_CAPTION,
+                if focused { fg_text() } else { muted() },
+            )
+            .size(Size::Grow(1.0), Size::Fixed(14.0)),
+        )
+        .on_press(move |s: &mut State| focus(s))
+}
+
+/// Plain (unwrapped) code rows of the split pane, scrolled by the split pane's own offset.
+fn split_code_body(state: &State, view: &SplitView<'_>, width: f32, body_h: f32) -> El {
+    let row_h = state.split_row_height();
+    let view_h = (body_h - 8.0).max(20.0);
+    state.report_split_view_height(view_h);
+    let max_scroll = state.max_split_scroll();
+    let scroll_top = view.scroll.clamp(0.0, max_scroll);
+    let total = view.lines.len();
+    let first = (scroll_top / row_h).floor().max(0.0) as usize;
+    let visible = ((view_h / row_h).ceil() as usize + 2).max(1);
+    let mut lines = col()
+        .key("split.lines")
+        .size(Size::Fixed(width), Size::Fixed(view_h))
+        .clip();
+    let lang = crate::view::text::file_lang(view.path);
+    let mut any = false;
+    for index in first..(first + visible).min(total) {
+        let y = index as f32 * row_h - scroll_top;
+        if y + row_h <= 0.0 || y >= view_h {
+            continue;
+        }
+        any = true;
+        let line = &view.lines[index];
+        let number = format!("{:>4}", index + 1);
+        let mut text_row = row()
+            .key(format!("split.line.{index}"))
+            .size(Size::Fixed(width), Size::Fixed(row_h))
+            .absolute(0.0, y)
+            .padding(Edges::xy(8.0, 0.0))
+            .gap(0.0)
+            .align(Align::Start);
+        if view.scroll > 0.0 || state.split_editor_view().is_some() {
+            text_row =
+                text_row.button(format!("split.line.{index}"), format!("Line {}", index + 1));
+        }
+        text_row = text_row.child(
+            El::mono(number, FS_CAPTION, muted()).size(Size::Fixed(36.0), Size::Fixed(row_h)),
+        );
+        for (chunk, color) in crate::view::chat::code::highlight_code_line(line, lang) {
+            if chunk.is_empty() {
+                continue;
+            }
+            let w = mono_width(&chunk, 13.0) + 0.35;
+            text_row = text_row.child(
+                El::mono(chunk, 13.0, color).size(Size::Fixed(w.max(1.0)), Size::Fixed(row_h)),
+            );
+        }
+        lines = lines.child(text_row);
+    }
+    if !any && total == 0 {
+        lines = lines.child(
+            El::text("Empty file", FS_LABEL, muted())
+                .size(Size::Grow(1.0), Size::Fixed(24.0))
+                .padding(Edges::xy(10.0, 0.0)),
+        );
+    }
+    col()
+        .size(Size::Fixed(width), Size::Fixed(body_h))
+        .padding(Edges::xy(0.0, 4.0))
+        .child(lines)
+}
+
+/// The Go to Symbol overlay: query, count and at most eight matching rows.
+pub(in crate::view) fn viewer_symbol_picker(state: &State, width: f32, body_h: f32) -> Option<El> {
+    let picker = state.symbol_picker()?;
+    let panel_w = (width - 24.0).clamp(140.0, 400.0);
+    let visible = picker.rows.len().clamp(1, PICKER_ROWS);
+    let panel_h = 28.0 + visible as f32 * PICKER_ROW_H + 8.0;
+    let header = format!(
+        "Go to symbol · {}{}",
+        if picker.query.is_empty() {
+            "type to filter".to_owned()
+        } else {
+            picker.query.clone()
+        },
+        if picker.rows.len() != picker.all.len() {
+            format!(" · {}", picker.rows.len())
+        } else {
+            String::new()
+        }
+    );
+    let mut panel = col()
+        .key("symbol.picker")
+        .role("dialog")
+        .label("Go to symbol")
+        .size(
+            Size::Fixed(panel_w),
+            Size::Fixed(panel_h.min(body_h.max(40.0))),
+        )
+        .absolute(((width - panel_w) / 2.0).max(4.0), 10.0)
+        .fill(sidebar_surface())
+        .border(fg_u8(80), 1.0)
+        .radius(RADIUS_XS)
+        .padding(Edges::xy(6.0, 4.0))
+        .gap(0.0);
+    panel = panel.child(
+        El::text(
+            fit_text(&header, FS_SMALL, panel_w - 16.0, false),
+            FS_SMALL,
+            fg_text(),
+        )
+        .size(Size::Grow(1.0), Size::Fixed(20.0)),
+    );
+    let start = if picker.index >= visible {
+        picker.index + 1 - visible
+    } else {
+        0
+    };
+    for (offset, entry) in picker.rows.iter().skip(start).take(visible).enumerate() {
+        let index = start + offset;
+        let selected = index == picker.index;
+        let mut item = row()
+            .key(format!("symbol.row.{index}"))
+            .role("option")
+            .label(format!("{} · {}", entry.label, entry.detail))
+            .button(
+                format!("symbol.row.{index}"),
+                format!("Go to {}", entry.label),
+            )
+            .size(Size::Fixed(panel_w - 12.0), Size::Fixed(PICKER_ROW_H))
+            .padding(Edges::xy(6.0, 0.0))
+            .gap(6.0)
+            .radius(3.0)
+            .align(Align::Center);
+        if selected {
+            item = item.fill(fg_u8(44)).border(fg_u8(90), 1.0);
+        }
+        item = item
+            .child(
+                El::mono(entry.glyph.clone(), FS_CAPTION, accent())
+                    .size(Size::Fixed(14.0), Size::Fixed(16.0)),
+            )
+            .child(
+                El::text(
+                    shorten(&entry.label, 28),
+                    FS_SMALL,
+                    if selected { fg_text() } else { muted() },
+                )
+                .size(Size::Grow(1.0), Size::Fixed(16.0)),
+            )
+            .child(
+                El::mono(shorten(&entry.detail, 18), FS_TINY, muted())
+                    .size(Size::Fixed(120.0), Size::Fixed(16.0)),
+            );
+        let chosen: SymbolRow = entry.clone();
+        item = item.on_press(move |s: &mut State| s.jump_to_symbol(&chosen));
+        panel = panel.child(item);
+    }
+    Some(panel)
+}
