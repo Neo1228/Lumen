@@ -1,0 +1,87 @@
+use crate::window::WindowState;
+use std::time::{Duration, Instant};
+
+/// Earliest future wake deadline: keep `existing` when it is still ahead of `now`
+/// and earlier than the new `deadline`. A deadline already in the past (an input
+/// redraw arrived after the timer fell due, before the event loop woke for it)
+/// must not be kept: that would request an immediate extra redraw.
+pub(super) fn next_wake(existing: Option<Instant>, now: Instant, delay: Duration) -> Instant {
+    const MIN_POLL: Duration = Duration::from_millis(1);
+    const MAX_POLL: Duration = Duration::from_secs(3600);
+    let deadline = now + delay.clamp(MIN_POLL, MAX_POLL);
+    match existing {
+        Some(existing) if existing > now && existing < deadline => existing,
+        _ => deadline,
+    }
+}
+
+/// Delay until the next caret blink phase flip, or `None` when no caret needs
+/// the host to wake: no blinking caret, the window is occluded, or the window is
+/// not focused (a background window's caret does not blink, so waking for it is
+/// wasted work).
+pub(super) fn blink_wait(
+    occluded: bool,
+    focused: bool,
+    next_blink_in: Option<f64>,
+) -> Option<Duration> {
+    if occluded || !focused {
+        return None;
+    }
+    next_blink_in.map(|seconds| Duration::from_secs_f64(seconds.max(0.001)))
+}
+
+impl<S: 'static> WindowState<S> {
+    fn schedule_wake(&mut self, delay: Duration) {
+        let deadline = next_wake(self.wake_at, Instant::now(), delay);
+        self.wake_at = Some(deadline);
+    }
+
+    /// Wake for the next caret blink of a focused text input.
+    fn schedule_blink(&mut self) {
+        let wait = blink_wait(
+            self.occluded,
+            self.window_focused,
+            self.runtime.next_blink_in(),
+        );
+        if let Some(wait) = wait {
+            self.schedule_wake(wait);
+        }
+    }
+
+    pub(super) fn schedule_idle_poll(&mut self) {
+        self.schedule_blink();
+        match self
+            .idle_poll
+            .and_then(|idle_poll| idle_poll(self.runtime.state()))
+        {
+            Some(delay) => self.schedule_wake(delay),
+            None if self.runtime.next_blink_in().is_none() => self.wake_at = None,
+            None => {}
+        }
+    }
+
+    /// Poll at roughly frame rate while background work is pending, honoring
+    /// any faster idle_poll deadline. Avoids an unbounded redraw spin when
+    /// `busy` is true but no animation is changing the scene.
+    pub(super) fn schedule_active_poll(&mut self) {
+        let delay = self
+            .idle_poll
+            .and_then(|idle_poll| idle_poll(self.runtime.state()))
+            .map(|delay| delay.clamp(Duration::from_millis(1), Duration::from_millis(16)))
+            .unwrap_or(Duration::from_millis(16));
+        self.schedule_wake(delay);
+    }
+
+    pub(super) fn request_animation_frame(&mut self) {
+        if self.occluded {
+            if self.is_busy() {
+                self.schedule_active_poll();
+            } else {
+                self.schedule_idle_poll();
+            }
+        } else {
+            self.wake_at = None;
+            self.window.request_redraw();
+        }
+    }
+}
