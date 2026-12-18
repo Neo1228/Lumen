@@ -4,6 +4,10 @@
 use super::error::McpError;
 use super::jsonrpc::RequestId;
 use crate::mcp::config::McpServerConfig;
+use crate::mcp::content::{
+    MAX_PROMPTS, MAX_RESOURCES, McpPrompt, McpResource, extract_prompt_messages,
+    extract_resource_contents, parse_prompt, parse_resource,
+};
 use crate::mcp::jsonrpc::{
     Incoming, MAX_MESSAGE_BYTES, SUPPORTED_VERSIONS, encode_line, extract_tool_result,
     initialize_params, initialized_notification, match_response, notification_message,
@@ -112,6 +116,8 @@ pub(super) struct McpClient {
     pub(super) protocol_version: String,
     /// The server declared the `tools` capability.
     pub(super) offers_tools: bool,
+    pub(super) offers_resources: bool,
+    pub(super) offers_prompts: bool,
     tools_dirty: bool,
 }
 
@@ -198,6 +204,8 @@ impl McpClient {
             command: config.command.clone(),
             protocol_version: String::new(),
             offers_tools: false,
+            offers_resources: false,
+            offers_prompts: false,
             tools_dirty: false,
         })
     }
@@ -219,6 +227,12 @@ impl McpClient {
         self.protocol_version = version.to_string();
         self.offers_tools = result
             .pointer("/capabilities/tools")
+            .is_some_and(Value::is_object);
+        self.offers_resources = result
+            .pointer("/capabilities/resources")
+            .is_some_and(Value::is_object);
+        self.offers_prompts = result
+            .pointer("/capabilities/prompts")
             .is_some_and(Value::is_object);
         self.send(&initialized_notification())
     }
@@ -398,6 +412,110 @@ impl McpClient {
             call_timeout(),
         )?;
         extract_tool_result(&result)
+            .map_err(|err| McpError::Message(redact(&err.to_string(), &self.secrets)))
+    }
+
+    pub(super) fn list_resources(&mut self) -> Result<Vec<McpResource>, McpError> {
+        let mut resources = Vec::new();
+        let mut cursor: Option<String> = None;
+        let mut seen_cursors = BTreeSet::new();
+        for _page in 0..MAX_TOOL_PAGES {
+            let result = self.request(
+                "resources/list",
+                tools_list_params(cursor.as_deref()),
+                LIST_TIMEOUT,
+            )?;
+            let Some(items) = result.get("resources").and_then(Value::as_array) else {
+                return Err(McpError::Message(
+                    "resources/list result missing resources array".to_string(),
+                ));
+            };
+            for item in items {
+                if resources.len() >= MAX_RESOURCES {
+                    return Ok(resources);
+                }
+                if let Some(resource) = parse_resource(item) {
+                    resources.push(resource);
+                }
+            }
+            let next = result
+                .get("nextCursor")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|next| !next.is_empty())
+                .map(str::to_string);
+            let Some(next) = next else {
+                break;
+            };
+            if resources.len() >= MAX_RESOURCES || !seen_cursors.insert(next.clone()) {
+                break;
+            }
+            cursor = Some(next);
+        }
+        Ok(resources)
+    }
+
+    pub(super) fn read_resource(&mut self, uri: &str) -> Result<String, McpError> {
+        let result = self.request(
+            "resources/read",
+            crate::mcp::content::resources_read_params(uri),
+            LIST_TIMEOUT,
+        )?;
+        extract_resource_contents(&result)
+            .map_err(|err| McpError::Message(redact(&err.to_string(), &self.secrets)))
+    }
+
+    pub(super) fn list_prompts(&mut self) -> Result<Vec<McpPrompt>, McpError> {
+        let mut prompts = Vec::new();
+        let mut cursor: Option<String> = None;
+        let mut seen_cursors = BTreeSet::new();
+        for _page in 0..MAX_TOOL_PAGES {
+            let result = self.request(
+                "prompts/list",
+                tools_list_params(cursor.as_deref()),
+                LIST_TIMEOUT,
+            )?;
+            let Some(items) = result.get("prompts").and_then(Value::as_array) else {
+                return Err(McpError::Message(
+                    "prompts/list result missing prompts array".to_string(),
+                ));
+            };
+            for item in items {
+                if prompts.len() >= MAX_PROMPTS {
+                    return Ok(prompts);
+                }
+                if let Some(prompt) = parse_prompt(item) {
+                    prompts.push(prompt);
+                }
+            }
+            let next = result
+                .get("nextCursor")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|next| !next.is_empty())
+                .map(str::to_string);
+            let Some(next) = next else {
+                break;
+            };
+            if prompts.len() >= MAX_PROMPTS || !seen_cursors.insert(next.clone()) {
+                break;
+            }
+            cursor = Some(next);
+        }
+        Ok(prompts)
+    }
+
+    pub(super) fn get_prompt(
+        &mut self,
+        name: &str,
+        arguments: &std::collections::BTreeMap<String, String>,
+    ) -> Result<String, McpError> {
+        let result = self.request(
+            "prompts/get",
+            crate::mcp::content::prompts_get_params(name, arguments),
+            call_timeout(),
+        )?;
+        extract_prompt_messages(&result)
             .map_err(|err| McpError::Message(redact(&err.to_string(), &self.secrets)))
     }
 
