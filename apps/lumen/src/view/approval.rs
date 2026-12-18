@@ -1,18 +1,27 @@
 //! The tool-approval card above the composer: kind of request, compact and full layouts, answer buttons.
 
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
+use crate::theme_tokens::mix_alpha;
+use crate::view::i18n::{tr, tr_args};
+use crate::view::inspector::diff_preview;
 use crate::view::prelude::*;
+use crate::view::text::file_lang;
 use crate::view::text::{
     fit_text, humanize_tool, mono_width, text_width, wrap_code_line, wrap_to_width,
 };
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, RADIUS_LG, accent, accent_ink, dim, edges, fg_body, fg_text, muted,
+    FS_BODY, FS_MICRO, FS_SMALL, FS_TINY, RADIUS_LG, accent, accent_ink, dim, edges, fg_body,
+    fg_text, muted,
 };
 use crate::view::widgets::{
     blank, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, sized_label,
 };
 use lumen_framework::FontWeight;
-use lumen_provider::ApprovalDecision;
+use lumen_provider::{
+    ApprovalDecision, ApprovalPreview, ChangeKind, ChangeKindLine, PreviewFile, PreviewHunk,
+    PreviewLine,
+};
 
 /// What the pending approval asks about. A tool call's prompt reads as a quiet transcript row;
 /// plan reviews, sign-ins and prompts read off a terminal keep the full card with their own title
@@ -50,20 +59,28 @@ impl ApprovalKind {
     /// Card title; `tool` is the humanised tool name.
     pub(super) fn title(self, tool: &str) -> String {
         match self {
-            Self::Tool => format!("Allow {tool}?"),
-            Self::Plan => "Review proposed plan".to_owned(),
-            Self::SignIn => "Sign-in requested".to_owned(),
-            Self::Terminal => format!("{tool} is waiting for a choice in the terminal"),
-            Self::Question => format!("{tool} needs an answer"),
+            Self::Tool => tr_args("chat.approval.allow_tool", &[("tool", Arg::Str(tool))]),
+            Self::Plan => tr("chat.approval.review_plan"),
+            Self::SignIn => tr("chat.approval.sign_in_requested"),
+            Self::Terminal => tr_args("chat.approval.terminal_choice", &[("tool", Arg::Str(tool))]),
+            Self::Question => tr_args("chat.approval.needs_answer", &[("tool", Arg::Str(tool))]),
         }
     }
 
     /// Labels of the allow and the decline answer.
-    pub(super) fn answers(self) -> (&'static str, &'static str) {
+    pub(super) fn answers(self) -> (String, String) {
         match self {
-            Self::Plan => ("Approve plan", "Keep planning"),
-            Self::SignIn => ("Open sign-in page", "Decline"),
-            Self::Tool | Self::Terminal | Self::Question => ("Allow", "Deny"),
+            Self::Plan => (
+                tr("chat.approval.approve_plan"),
+                tr("chat.approval.keep_planning"),
+            ),
+            Self::SignIn => (
+                tr("chat.approval.open_sign_in"),
+                tr("chat.approval.decline"),
+            ),
+            Self::Tool | Self::Terminal | Self::Question => {
+                (tr("chat.approval.allow"), tr("chat.approval.deny"))
+            }
         }
     }
 }
@@ -115,6 +132,161 @@ pub(super) fn approval_detail_lines(
     lines
 }
 
+/// Preview rows shown in one approval card before the rest is folded.
+const PREVIEW_MAX_LINES: usize = 14;
+/// Preview files shown in one approval card.
+const PREVIEW_MAX_FILES: usize = 4;
+const PREVIEW_FILE_H: f32 = 22.0;
+const PREVIEW_NOTE_H: f32 = 18.0;
+
+enum PreviewItem<'a> {
+    File {
+        index: usize,
+        file: &'a PreviewFile,
+    },
+    Hunk {
+        hunk: &'a PreviewHunk,
+    },
+    Inline {
+        line: &'a PreviewLine,
+        digits: usize,
+        lang: &'a str,
+    },
+    Split {
+        left: Option<&'a PreviewLine>,
+        right: Option<&'a PreviewLine>,
+        digits: usize,
+        lang: &'a str,
+    },
+    Note(String),
+}
+
+fn preview_items<'a>(preview: &'a ApprovalPreview, split: bool) -> Vec<PreviewItem<'a>> {
+    let mut items = Vec::new();
+    let mut lines_left = PREVIEW_MAX_LINES;
+    let mut files_shown = 0usize;
+    let mut clipped = false;
+    for (index, file) in preview.files.iter().enumerate() {
+        if files_shown >= PREVIEW_MAX_FILES || lines_left == 0 {
+            clipped = true;
+            break;
+        }
+        files_shown += 1;
+        items.push(PreviewItem::File { index, file });
+        let lang = file_lang(&file.path);
+        for hunk in &file.hunks {
+            if lines_left == 0 {
+                clipped = true;
+                break;
+            }
+            items.push(PreviewItem::Hunk { hunk });
+            let digits = diff_preview::hunk_digits(hunk);
+            if split {
+                let pairs = diff_preview::split_pairs(hunk);
+                let total = pairs.len();
+                let shown = total.min(lines_left);
+                for (left, right) in pairs.into_iter().take(shown) {
+                    items.push(PreviewItem::Split {
+                        left,
+                        right,
+                        digits,
+                        lang,
+                    });
+                }
+                lines_left -= shown;
+                if shown < total {
+                    items.push(PreviewItem::Note(tr_args(
+                        "chat.approval.more_lines",
+                        &[("count", Arg::Usize(total - shown))],
+                    )));
+                    clipped = true;
+                }
+            } else {
+                let total = hunk.lines.len();
+                let shown = total.min(lines_left);
+                for line in hunk.lines.iter().take(shown) {
+                    items.push(PreviewItem::Inline { line, digits, lang });
+                }
+                lines_left -= shown;
+                if shown < total {
+                    items.push(PreviewItem::Note(tr_args(
+                        "chat.approval.more_lines",
+                        &[("count", Arg::Usize(total - shown))],
+                    )));
+                    clipped = true;
+                }
+            }
+        }
+    }
+    if files_shown < preview.files.len() {
+        let hidden = preview.files.len() - files_shown;
+        items.push(PreviewItem::Note(tr_args(
+            "chat.approval.more_files",
+            &[("count", Arg::Usize(hidden))],
+        )));
+    } else if clipped && lines_left == 0 {
+        items.push(PreviewItem::Note(tr("chat.approval.lines_hidden")));
+    }
+    if preview.truncated {
+        items.push(PreviewItem::Note(tr("chat.approval.preview_truncated")));
+    }
+    items
+}
+
+fn preview_items_h(items: &[PreviewItem<'_>]) -> f32 {
+    items
+        .iter()
+        .map(|item| match item {
+            PreviewItem::File { .. } => PREVIEW_FILE_H,
+            PreviewItem::Hunk { .. } => diff_preview::PREVIEW_HUNK_H,
+            PreviewItem::Inline { .. } | PreviewItem::Split { .. } => diff_preview::PREVIEW_LINE_H,
+            PreviewItem::Note(_) => PREVIEW_NOTE_H,
+        })
+        .sum()
+}
+
+fn preview_announce(preview: &ApprovalPreview, split: bool) -> Vec<String> {
+    let mut out = Vec::new();
+    for file in preview.files.iter().take(3) {
+        let kind = match file.kind {
+            ChangeKind::Added => tr("chat.approval.new_file"),
+            ChangeKind::Modified => tr("chat.approval.changed"),
+            ChangeKind::Deleted => tr("chat.approval.deleted"),
+        };
+        out.push(tr_args(
+            "chat.approval.kind_stats",
+            &[
+                ("kind", Arg::Str(&kind)),
+                ("path", Arg::Str(&file.path)),
+                (
+                    "added",
+                    Arg::Usize(usize::try_from(file.added).unwrap_or(0)),
+                ),
+                (
+                    "removed",
+                    Arg::Usize(usize::try_from(file.removed).unwrap_or(0)),
+                ),
+            ],
+        ));
+    }
+    if preview.files.len() > 3 {
+        out.push(tr_args(
+            "chat.approval.more_files",
+            &[("count", Arg::Usize(preview.files.len() - 3))],
+        ));
+    }
+    out.push(if split {
+        tr("chat.approval.split_diff")
+    } else {
+        tr("chat.approval.inline_diff")
+    });
+    out
+}
+
+fn mini_label_width(label: &str) -> f32 {
+    text_width(label, FS_MICRO, true) + 12.0
+}
+
 /// Geometry of the approval card (`native-chat-approval-card-frame.ts`): the gutter is `pt-2 pb-1`
 /// around a bordered card. Quiet (a tool call's prompt): `gap-1.5 px-2.5 pt-1.5 pb-2`, a `min-h-6`
 /// header, the request at `pl-5` in 12px/16px mono clamped to three lines, then a `h-6` action row.
@@ -137,6 +309,25 @@ pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
     };
     let full = approval_is_full(state);
     let extra = pending.len() > 1;
+    if let Some(preview) = &item.preview {
+        let split = state.approval_layout_split(item.id);
+        let items = preview_items(preview, split);
+        let preview_h = preview_items_h(&items);
+        let card_h = 2.0
+            + 7.0
+            + 9.0
+            + 24.0
+            + 6.0
+            + preview_h
+            + if extra { 6.0 + 20.0 } else { 0.0 }
+            + 6.0
+            + 24.0;
+        return ApprovalMetrics {
+            card_h,
+            outer_h: 8.0 + card_h + 4.0,
+            detail: preview_announce(preview, split),
+        };
+    }
     // Lumen borders paint without taking layout space, so the 1px border joins the insets.
     let card_h = if full {
         let width = (chat_w - 2.0 - 32.0).max(80.0);
@@ -257,9 +448,13 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
     };
     let id = item.id;
     let full = approval_is_full(state);
+    let has_preview = item.preview.is_some();
     let metrics = approval_metrics(state, chat_w);
     let extra = if pending.len() > 1 {
-        format!("{} more waiting", pending.len() - 1)
+        tr_args(
+            "chat.approval.more_waiting",
+            &[("n", Arg::Usize(pending.len() - 1))],
+        )
     } else {
         String::new()
     };
@@ -277,20 +472,40 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
         true,
     );
     let (allow_label, deny_label) = kind.answers();
+    let allow_label = if has_preview {
+        let any_denied = item.preview.as_ref().is_some_and(|preview| {
+            preview
+                .files
+                .iter()
+                .flat_map(|file| file.hunks.iter())
+                .any(|hunk| state.approval_hunk_denied(id, &hunk.id))
+        });
+        if any_denied {
+            tr("chat.approval.approve_selected")
+        } else {
+            allow_label.clone()
+        }
+    } else {
+        allow_label
+    };
     let approve = approval_option(
         state,
         format!("approval.approve.{id}"),
-        allow_label,
+        &allow_label,
         true,
         !full,
     )
     .on_press(move |s: &mut State| {
-        s.decide_approval(id, ApprovalDecision::Approve);
+        if has_preview {
+            s.approve_selected_approval(id);
+        } else {
+            s.decide_approval(id, ApprovalDecision::Approve);
+        }
     });
     let deny = approval_option(
         state,
         format!("approval.deny.{id}"),
-        deny_label,
+        &deny_label,
         false,
         !full,
     )
@@ -322,7 +537,22 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
         .border(t().border, 1.0)
         .radius(RADIUS_LG) // `rounded-lg`
         .gap(if full { 8.0 } else { 6.0 });
-    let card = if full {
+    let card = if let Some(preview) = &item.preview {
+        approval_card_preview(
+            card,
+            state,
+            chat_w,
+            id,
+            preview,
+            &metrics,
+            PreviewCard {
+                title_text: &title_text,
+                extra: &extra,
+                approve,
+                deny,
+            },
+        )
+    } else if full {
         approval_card_full(
             card,
             &metrics,
@@ -342,6 +572,254 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
         .justify(Justify::Center)
         .padding(edges(0.0, 8.0, 0.0, 4.0))
         .child(card)
+}
+
+struct PreviewCard<'a> {
+    title_text: &'a str,
+    extra: &'a str,
+    approve: El,
+    deny: El,
+}
+
+/// Approval card for a file-editing tool: real diff rows in inline or split layout, with
+/// per-file and per-hunk approve/deny toggles. The bottom buttons approve the selection or deny all.
+fn approval_card_preview(
+    mut card: El,
+    state: &State,
+    chat_w: f32,
+    id: u64,
+    preview: &ApprovalPreview,
+    metrics: &ApprovalMetrics,
+    parts: PreviewCard<'_>,
+) -> El {
+    let PreviewCard {
+        title_text,
+        extra,
+        approve,
+        deny,
+    } = parts;
+    let split = state.approval_layout_split(id);
+    let inner_w = (chat_w - 22.0).max(160.0);
+    let items = preview_items(preview, split);
+    let preview_h = preview_items_h(&items);
+    let layout_key = format!("approval.layout.{id}");
+    let layout_label = if split {
+        tr("chat.approval.inline")
+    } else {
+        tr("chat.approval.split")
+    };
+    let layout_button = diff_preview::mini_button(
+        layout_key.clone(),
+        &layout_label,
+        false,
+        false,
+        0.0,
+        is_hovered(state, &layout_key),
+    )
+    .on_press(move |s: &mut State| s.toggle_approval_layout(id));
+    let header_title = fit_text(title_text, FS_BODY, (inner_w - 90.0).max(80.0), true);
+    let header = row()
+        .size(Size::Grow(1.0), Size::Fixed(24.0))
+        .align(Align::Center)
+        .gap(6.0)
+        .child(
+            row()
+                .size(Size::Fixed(14.0), Size::Fixed(24.0))
+                .padding(edges(0.0, 5.0, 0.0, 0.0))
+                .child(shield_icon(dim(), 14.0)),
+        )
+        .child(
+            sized_label(
+                header_title,
+                FS_BODY,
+                fg_body(),
+                21.0,
+                FontWeight::Medium,
+                true,
+            )
+            .size(Size::Grow(1.0), Size::Fixed(20.0)),
+        )
+        .child(layout_button);
+    let mut body = col()
+        .size(Size::Fixed(inner_w), Size::Fixed(preview_h))
+        .gap(0.0)
+        .clip();
+    let editable = !preview.truncated;
+    for entry in items {
+        match entry {
+            PreviewItem::File { index, file } => {
+                let hunk_ids: Vec<String> = file.hunks.iter().map(|hunk| hunk.id.clone()).collect();
+                let all_denied = !hunk_ids.is_empty()
+                    && hunk_ids
+                        .iter()
+                        .all(|hunk| state.approval_hunk_denied(id, hunk));
+                let any_denied = hunk_ids
+                    .iter()
+                    .any(|hunk| state.approval_hunk_denied(id, hunk));
+                let kind_label = match file.kind {
+                    ChangeKind::Added => "new",
+                    ChangeKind::Modified => "modified",
+                    ChangeKind::Deleted => "deleted",
+                };
+                let counts = format!("+{} −{}", file.added, file.removed);
+                let mut file_row = row()
+                    .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_FILE_H))
+                    .fill(mix_alpha(t().foreground, 9.0, 255))
+                    .padding(edges(6.0, 0.0, 4.0, 0.0))
+                    .gap(6.0)
+                    .align(Align::Center)
+                    .child(
+                        El::text(
+                            fit_text(&file.path, FS_SMALL, (inner_w * 0.45).max(60.0), true),
+                            FS_SMALL,
+                            fg_text(),
+                        )
+                        .medium()
+                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                    )
+                    .child(
+                        El::text(kind_label, FS_MICRO, muted())
+                            .size(Size::Fixed(48.0), Size::Fixed(16.0)),
+                    )
+                    .child(
+                        El::text(counts, FS_MICRO, muted())
+                            .size(Size::Fixed(64.0), Size::Fixed(16.0)),
+                    );
+                if editable && !hunk_ids.is_empty() {
+                    let deny_key = format!("approval.file.{id}.{index}.deny");
+                    let allow_key = format!("approval.file.{id}.{index}.allow");
+                    let deny_ids = hunk_ids.clone();
+                    let allow_ids = hunk_ids.clone();
+                    let deny_btn = diff_preview::mini_button(
+                        deny_key.clone(),
+                        &tr("chat.approval.deny_file"),
+                        all_denied,
+                        true,
+                        0.0,
+                        is_hovered(state, &deny_key),
+                    )
+                    .on_press(move |s: &mut State| s.set_approval_file(id, &deny_ids, false));
+                    let allow_btn = diff_preview::mini_button(
+                        allow_key.clone(),
+                        &tr("chat.approval.allow_file"),
+                        !any_denied,
+                        false,
+                        0.0,
+                        is_hovered(state, &allow_key),
+                    )
+                    .on_press(move |s: &mut State| s.set_approval_file(id, &allow_ids, true));
+                    file_row = file_row.child(deny_btn).child(allow_btn);
+                }
+                body = body.child(file_row);
+            }
+            PreviewItem::Hunk { hunk } => {
+                let added = hunk
+                    .lines
+                    .iter()
+                    .filter(|line| line.kind == ChangeKindLine::Added)
+                    .count() as u32;
+                let removed = hunk
+                    .lines
+                    .iter()
+                    .filter(|line| line.kind == ChangeKindLine::Removed)
+                    .count() as u32;
+                let denied = state.approval_hunk_denied(id, &hunk.id);
+                let hunk_row = if editable {
+                    let skip_key = format!("approval.hunk.{id}.{}.skip", hunk.id);
+                    let allow_key = format!("approval.hunk.{id}.{}.allow", hunk.id);
+                    let skip_label = tr("chat.approval.skip");
+                    let allow_label = tr("chat.approval.allow");
+                    let skip_w = mini_label_width(&skip_label);
+                    let allow_w = mini_label_width(&allow_label);
+                    let action_w = skip_w + allow_w + 4.0;
+                    let hunk_id = hunk.id.clone();
+                    let skip = diff_preview::mini_button(
+                        skip_key.clone(),
+                        &skip_label,
+                        denied,
+                        true,
+                        0.0,
+                        is_hovered(state, &skip_key),
+                    )
+                    .on_press(move |s: &mut State| {
+                        s.set_approval_hunk_denied(id, &hunk_id, true);
+                    });
+                    let allow_id = hunk.id.clone();
+                    let allow = diff_preview::mini_button(
+                        allow_key.clone(),
+                        &allow_label,
+                        !denied,
+                        false,
+                        0.0,
+                        is_hovered(state, &allow_key),
+                    )
+                    .on_press(move |s: &mut State| {
+                        s.set_approval_hunk_denied(id, &allow_id, false);
+                    });
+                    let action = row()
+                        .size(
+                            Size::Fixed(action_w),
+                            Size::Fixed(diff_preview::PREVIEW_HUNK_H),
+                        )
+                        .gap(4.0)
+                        .align(Align::Center)
+                        .child(skip)
+                        .child(allow);
+                    diff_preview::hunk_header(
+                        inner_w,
+                        &hunk.header,
+                        added,
+                        removed,
+                        action,
+                        action_w,
+                    )
+                } else {
+                    diff_preview::hunk_header(inner_w, &hunk.header, added, removed, row(), 0.0)
+                };
+                body = body.child(hunk_row);
+            }
+            PreviewItem::Inline { line, digits, lang } => {
+                body = body.child(diff_preview::inline_row(state, line, inner_w, lang, digits));
+            }
+            PreviewItem::Split {
+                left,
+                right,
+                digits,
+                lang,
+            } => {
+                body = body.child(diff_preview::split_row(left, right, inner_w, lang, digits));
+            }
+            PreviewItem::Note(text) => {
+                body = body.child(
+                    El::text(
+                        fit_text(&text, FS_TINY, inner_w - 12.0, false),
+                        FS_TINY,
+                        muted(),
+                    )
+                    .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_NOTE_H))
+                    .padding(edges(6.0, 0.0, 0.0, 0.0)),
+                );
+            }
+        }
+    }
+    let mut col_body = col()
+        .size(Size::Grow(1.0), Size::Fixed(metrics.card_h - 2.0))
+        .gap(6.0)
+        .padding(edges(11.0, 7.0, 11.0, 9.0))
+        .child(header)
+        .child(body);
+    if !extra.is_empty() {
+        col_body = col_body.child(fixed_label(extra, FS_BODY, dim(), 20.0));
+    }
+    col_body = col_body.child(
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(24.0))
+            .gap(6.0)
+            .child(approve)
+            .child(deny),
+    );
+    card = card.child(col_body);
+    card
 }
 
 /// Full approval (plans, sign-ins, terminal prompts): 20px title, prose detail, tool line, and
@@ -377,13 +855,13 @@ fn approval_card_full(
     for line in &metrics.detail {
         content = content.child(fixed_label(line, FS_BODY, muted(), 20.0));
     }
-    let tool_label = "Tool: ";
+    let tool_label = tr("chat.approval.tool_prefix");
     let tool_name = humanize_tool(tool);
     content = content.child(blank(8.0)).child(
         row()
             .size(Size::Grow(1.0), Size::Fixed(20.0))
             .align(Align::Start)
-            .child(fixed_label_medium(tool_label, FS_BODY, fg_text(), 20.0))
+            .child(fixed_label_medium(&tool_label, FS_BODY, fg_text(), 20.0))
             .child(fixed_label(&tool_name, FS_BODY, muted(), 20.0)),
     );
     card = card.child(content);
