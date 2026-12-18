@@ -1,0 +1,693 @@
+//! Chrome around the editor text: the find / replace / go-to-line / rename bar, the footer with
+//! mode, position, format and problem counts, the problems list, and the hover and completion
+//! popups.
+
+use crate::state::{
+    BarAction, BarKind, BarView, CompletionView, EDITOR_BAR_H, EDITOR_FOOTER_H, HoverPopup,
+    PROBLEM_ROW_H, PROBLEM_ROWS, ProblemRow, SemanticClass, SemanticSpan,
+};
+use crate::theme_tokens::fg_u8;
+use crate::view::chat::code::highlight_code_line;
+use crate::view::inspector::metrics::COMPACT_BUTTON_PAD_X_PX;
+use crate::view::prelude::*;
+use crate::view::text::{fit_text, mono_width, text_width};
+use crate::view::theme::{
+    ALPHA_SOFT, FS_CAPTION, FS_SMALL, RADIUS_XS, accent, code_cmt, code_fn, code_kw, code_num,
+    code_str, code_text, divider, fg_text, muted,
+};
+use crate::view::widgets::{small_button, spacer};
+
+use super::viewer_editor_lsp::{layout, markdown_row, popup_shell, rows_height, rows_width};
+
+/// Colour of a semantic token class, using the existing syntax-highlighter palette.
+fn semantic_color(class: SemanticClass) -> Color {
+    match class {
+        SemanticClass::Keyword | SemanticClass::Operator => code_kw(),
+        SemanticClass::String => code_str(),
+        SemanticClass::Number => code_num(),
+        SemanticClass::Comment => code_cmt(),
+        SemanticClass::Function => code_fn(),
+        SemanticClass::Type => accent(),
+        SemanticClass::Variable => code_text(),
+    }
+}
+
+/// Non-selectable dim virtual text drawn out of flow at `x` (shared by inlay hints and inline
+/// values). Uses the editor's mono measure; no key or handler, so clicks and selections ignore it.
+pub(super) fn virtual_text_overlay(text: &str, x: f32, height: f32, size: f32) -> El {
+    let width = (mono_width(text, size) + 1.0).max(1.0);
+    El::mono(text.to_owned(), size, muted())
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .absolute(x, 0.0)
+}
+
+/// The code text of one wrapped row, with semantic tokens when the server sent any (else the
+/// built-in highlighter), plus inlay hints as non-selectable overlay text after their anchor
+/// column. Overlays are absolutely placed from the same mono measure so caret/column mapping and
+/// the row's flow layout are unchanged.
+pub(super) fn editor_line_code(
+    state: &State,
+    editing: bool,
+    line_index: usize,
+    chunk_info: (&str, (usize, usize), bool),
+    lang: &str,
+    size: f32,
+    height: f32,
+) -> El {
+    let (chunk, chunk_range, last_chunk) = chunk_info;
+    let mut out = row()
+        .size(Size::Grow(1.0), Size::Fixed(height))
+        .gap(0.0)
+        .align(Align::Start);
+    let spans: &[SemanticSpan] = if editing {
+        state.editor_semantic_tokens(line_index)
+    } else {
+        &[]
+    };
+    // Only editing rows with semantic tokens or overlays need the chunk as chars;
+    // a read-only viewer line would just allocate (and drop) a Vec<char> per frame.
+    let owned: Vec<char> = if editing {
+        chunk.chars().collect()
+    } else {
+        Vec::new()
+    };
+    let has_tokens = spans
+        .iter()
+        .any(|span| span.from < chunk_range.1 && span.to > chunk_range.0);
+    if !has_tokens {
+        for (text, color) in highlight_code_line(chunk, lang) {
+            if text.is_empty() {
+                continue;
+            }
+            let width = mono_width(&text, size) + 0.35;
+            out = out.child(
+                El::mono(text, size, color).size(Size::Fixed(width.max(1.0)), Size::Fixed(height)),
+            );
+        }
+    } else {
+        let mut colors = vec![code_text(); owned.len()];
+        for span in spans {
+            let from = span.from.saturating_sub(chunk_range.0).min(owned.len());
+            let to = span.to.saturating_sub(chunk_range.0).min(owned.len());
+            if from >= to {
+                continue;
+            }
+            let color = semantic_color(span.class);
+            for slot in &mut colors[from..to] {
+                *slot = color;
+            }
+        }
+        let mut at = 0usize;
+        while at < owned.len() {
+            let color = colors[at];
+            let start = at;
+            at += 1;
+            while at < owned.len() && colors[at] == color {
+                at += 1;
+            }
+            let run: String = owned[start..at].iter().collect();
+            let width = mono_width(&run, size) + 0.35;
+            out = out.child(
+                El::mono(run, size, color).size(Size::Fixed(width.max(1.0)), Size::Fixed(height)),
+            );
+        }
+    }
+    if editing {
+        for hint in state.editor_inlay_hints(line_index) {
+            if hint.col < chunk_range.0
+                || !(hint.col < chunk_range.1 || (last_chunk && hint.col <= chunk_range.1))
+            {
+                continue;
+            }
+            let offset = (hint.col - chunk_range.0).min(owned.len());
+            let prefix: String = owned[..offset].iter().collect();
+            let pad = if hint.padding_left { 2.0 } else { 0.0 };
+            out = out.child(virtual_text_overlay(
+                &hint.label,
+                mono_width(&prefix, size) + pad,
+                height,
+                size,
+            ));
+        }
+    }
+    if editing
+        && last_chunk
+        && let Some(value) = state.editor_inline_value(line_index)
+    {
+        out = out.child(virtual_text_overlay(
+            &value,
+            mono_width(chunk, size) + 6.0,
+            height,
+            size,
+        ));
+    }
+    out
+}
+
+/// Colour of a diagnostic by LSP severity (1 error, 2 warning, 3 information, 4 hint).
+pub(super) fn severity_color(severity: u8) -> Color {
+    match severity {
+        1 => t().destructive,
+        2 => t().warning_text,
+        3 => t().callout_note,
+        _ => muted(),
+    }
+}
+
+fn toggle(
+    state: &State,
+    label: &'static str,
+    key: &'static str,
+    help: &'static str,
+    on: bool,
+    action: BarAction,
+) -> El {
+    let width = (text_width(label, FS_SMALL, true) + COMPACT_BUTTON_PAD_X_PX).max(26.0);
+    let mut button = small_button(state, label, key, width)
+        .label(help)
+        .on_press(move |s: &mut State| s.bar_action(action));
+    if on {
+        button = button.border(fg_u8(80), 1.0).fill(fg_u8(ALPHA_SOFT));
+    }
+    button
+}
+
+fn input_box(
+    text: &str,
+    focused: bool,
+    placeholder: &str,
+    width: f32,
+    key: &'static str,
+    action: BarAction,
+) -> El {
+    let shown_budget = (width - 16.0).max(20.0);
+    let shown = if text.is_empty() && !focused {
+        fit_text(placeholder, FS_SMALL, shown_budget, false)
+    } else {
+        // The tail of the text stays visible, with a caret mark when this input has the focus.
+        let mut tail: String = text
+            .chars()
+            .rev()
+            .take(((shown_budget / 7.0) as usize).max(4))
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        if focused {
+            tail.push('\u{2502}');
+        }
+        tail
+    };
+    let color = if text.is_empty() && !focused {
+        muted()
+    } else {
+        fg_text()
+    };
+    row()
+        .button(key, placeholder)
+        .size(Size::Fixed(width), Size::Fixed(22.0))
+        .radius(RADIUS_XS)
+        .border(if focused { fg_u8(110) } else { fg_u8(50) }, 1.0)
+        .padding(Edges::xy(6.0, 0.0))
+        .align(Align::Center)
+        .child(El::mono(shown, 12.0, color).size(Size::Grow(1.0), Size::Fixed(16.0)))
+        .on_press(move |s: &mut State| s.bar_action(action))
+}
+
+/// One row standing in for a closed fold: its line count and the first hidden line's text.
+pub(super) fn fold_placeholder(lines: usize, first_line: &str) -> String {
+    format!("+-- {lines} lines: {first_line}")
+}
+
+/// The bar above the text: one row for find, go to line and rename, two for replace.
+pub(super) fn editor_bar(state: &State, view: &BarView, width: f32) -> El {
+    let bar = &view.bar;
+    let inner = (width - 20.0).max(120.0);
+    let mut first = row()
+        .size(Size::Grow(1.0), Size::Fixed(EDITOR_BAR_H))
+        .gap(6.0)
+        .align(Align::Center);
+    match bar.kind {
+        BarKind::GotoLine => {
+            first = first
+                .child(
+                    El::text("Go to line", FS_SMALL, muted())
+                        .size(Size::Fixed(64.0), Size::Fixed(16.0)),
+                )
+                .child(input_box(
+                    &bar.goto,
+                    true,
+                    "line or line:column",
+                    (inner - 140.0).clamp(80.0, 240.0),
+                    "bar.goto",
+                    BarAction::FocusQuery,
+                ));
+        }
+        BarKind::Rename => {
+            first = first
+                .child(
+                    El::text("Rename to", FS_SMALL, muted())
+                        .size(Size::Fixed(64.0), Size::Fixed(16.0)),
+                )
+                .child(input_box(
+                    &bar.query,
+                    true,
+                    "new name",
+                    (inner - 140.0).clamp(80.0, 240.0),
+                    "bar.rename",
+                    BarAction::FocusQuery,
+                ));
+        }
+        BarKind::Find | BarKind::Replace => {
+            let focused_query = bar.focus == crate::state::BarField::Query;
+            let count = match (view.current, view.total) {
+                _ if bar.error.is_some() => "invalid".to_owned(),
+                (_, 0) if bar.query.is_empty() => String::new(),
+                (_, 0) => "no match".to_owned(),
+                (Some(current), total) => {
+                    format!("{current} of {total}{}", if view.capped { "+" } else { "" })
+                }
+                (None, total) => format!("{total}{}", if view.capped { "+" } else { "" }),
+            };
+            let count_w = 62.0;
+            let field_w =
+                (inner - 3.0 * 30.0 - count_w - 2.0 * 26.0 - 7.0 * 6.0).clamp(60.0, 260.0);
+            first = first
+                .child(input_box(
+                    &bar.query,
+                    focused_query,
+                    "Find",
+                    field_w,
+                    "bar.query",
+                    BarAction::FocusQuery,
+                ))
+                .child(toggle(
+                    state,
+                    "Aa",
+                    "bar.case",
+                    "Match case",
+                    bar.options.case_sensitive,
+                    BarAction::ToggleCase,
+                ))
+                .child(toggle(
+                    state,
+                    "W",
+                    "bar.word",
+                    "Whole word",
+                    bar.options.whole_word,
+                    BarAction::ToggleWord,
+                ))
+                .child(toggle(
+                    state,
+                    ".*",
+                    "bar.regex",
+                    "Regular expression",
+                    bar.options.regex,
+                    BarAction::ToggleRegex,
+                ))
+                .child(
+                    El::text(
+                        count,
+                        FS_CAPTION,
+                        if bar.error.is_some() || (view.total == 0 && !bar.query.is_empty()) {
+                            t().destructive
+                        } else {
+                            muted()
+                        },
+                    )
+                    .size(Size::Fixed(count_w), Size::Fixed(16.0)),
+                )
+                .child(
+                    small_button(state, "\u{2191}", "bar.prev", 26.0)
+                        .label("Previous match")
+                        .on_press(|s: &mut State| s.bar_action(BarAction::Previous)),
+                )
+                .child(
+                    small_button(state, "\u{2193}", "bar.next", 26.0)
+                        .label("Next match")
+                        .on_press(|s: &mut State| s.bar_action(BarAction::Next)),
+                );
+        }
+    }
+    first = first.child(spacer()).child(
+        small_button(state, "\u{00d7}", "bar.close", 26.0)
+            .label("Close")
+            .on_press(|s: &mut State| s.bar_action(BarAction::Close)),
+    );
+    let mut bar_col = col()
+        .key("editor.bar")
+        .role("group")
+        .label(match bar.kind {
+            BarKind::Find => "Find in file",
+            BarKind::Replace => "Find and replace",
+            BarKind::GotoLine => "Go to line",
+            BarKind::Rename => "Rename symbol",
+        })
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(if bar.kind == BarKind::Replace {
+                EDITOR_BAR_H * 2.0 - 4.0
+            } else {
+                EDITOR_BAR_H
+            }),
+        )
+        .padding(Edges::xy(10.0, 0.0))
+        .fill(fg_u8(ALPHA_SOFT))
+        .child(first);
+    if bar.kind == BarKind::Replace {
+        let focused = bar.focus == crate::state::BarField::Replacement;
+        let field_w = (inner - 2.0 * 66.0 - 3.0 * 6.0).clamp(60.0, 260.0);
+        bar_col = bar_col.child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(EDITOR_BAR_H - 4.0))
+                .gap(6.0)
+                .align(Align::Center)
+                .child(input_box(
+                    &bar.replacement,
+                    focused,
+                    "Replace",
+                    field_w,
+                    "bar.replacement",
+                    BarAction::FocusReplacement,
+                ))
+                .child(
+                    small_button(state, "Replace", "bar.replace", 62.0)
+                        .on_press(|s: &mut State| s.bar_action(BarAction::Replace)),
+                )
+                .child(
+                    small_button(state, "All", "bar.replace_all", 40.0)
+                        .label("Replace all")
+                        .on_press(|s: &mut State| s.bar_action(BarAction::ReplaceAll)),
+                ),
+        );
+    }
+    bar_col
+}
+
+/// The line under the editor text.
+pub(super) fn editor_footer(state: &State, width: f32) -> Option<El> {
+    let footer = state.editor_footer()?;
+    let mut left = row()
+        .size(Size::Grow(1.0), Size::Fixed(EDITOR_FOOTER_H))
+        .gap(8.0)
+        .align(Align::Center);
+    if let Some(mode) = footer.mode {
+        let chip_w = text_width(mode, FS_CAPTION, true) + 12.0;
+        left = left.child(
+            row()
+                .size(Size::Fixed(chip_w), Size::Fixed(16.0))
+                .radius(RADIUS_XS)
+                .fill(fg_u8(46))
+                .center()
+                .child(
+                    El::text(mode, FS_CAPTION, fg_text())
+                        .medium()
+                        .size(Size::Fixed(chip_w - 6.0), Size::Fixed(14.0)),
+                ),
+        );
+    }
+    let right = format!(
+        "Ln {}, Col {} · {} · {} · {}",
+        footer.line, footer.column, footer.eol, footer.encoding, footer.indent
+    );
+    let right_w = (text_width(&right, FS_CAPTION, false) + 8.0).min(width * 0.6);
+    let problems_label = format!("\u{25cf} {}  \u{25cf} {}", footer.errors, footer.warnings);
+    let problems_w = text_width(&problems_label, FS_CAPTION, false) + 12.0;
+    let server_label = match (&footer.server, footer.indexing) {
+        (Some(server), true) => format!("{server}: indexing…"),
+        (Some(server), false) => server.clone(),
+        (None, _) => "no language server".to_owned(),
+    };
+    let server_w = (text_width(&server_label, FS_CAPTION, false) + 8.0).min(width * 0.25);
+    let command_w = (width
+        - 20.0
+        - right_w
+        - problems_w
+        - server_w
+        - 8.0 * 4.0
+        - footer
+            .mode
+            .map_or(0.0, |m| text_width(m, FS_CAPTION, true) + 12.0))
+    .max(30.0);
+    if !footer.command.is_empty() {
+        left = left.child(
+            El::mono(
+                fit_text(&footer.command, FS_CAPTION, command_w, true),
+                12.0,
+                fg_text(),
+            )
+            .size(Size::Fixed(command_w), Size::Fixed(16.0)),
+        );
+    } else {
+        left = left.child(spacer());
+    }
+    let problems = row()
+        .button("editor.problems", "Problems")
+        .label("Toggle problems list")
+        .size(Size::Fixed(problems_w), Size::Fixed(18.0))
+        .radius(RADIUS_XS)
+        .align(Align::Center)
+        .padding(Edges::xy(4.0, 0.0))
+        .child(
+            El::text(
+                problems_label,
+                FS_CAPTION,
+                if footer.errors > 0 {
+                    t().destructive
+                } else if footer.warnings > 0 {
+                    t().warning_text
+                } else {
+                    muted()
+                },
+            )
+            .size(Size::Fixed(problems_w - 8.0), Size::Fixed(14.0)),
+        )
+        .on_press(|s: &mut State| s.toggle_problems());
+    Some(
+        row()
+            .key("editor.footer")
+            .role("status")
+            .label("Editor status")
+            .size(Size::Grow(1.0), Size::Fixed(EDITOR_FOOTER_H))
+            .padding(Edges::xy(10.0, 0.0))
+            .gap(8.0)
+            .align(Align::Center)
+            .child(left)
+            .child(problems)
+            .child(
+                El::text(
+                    server_label,
+                    FS_CAPTION,
+                    if footer.indexing {
+                        t().warning_text
+                    } else {
+                        muted()
+                    },
+                )
+                .size(Size::Fixed(server_w), Size::Fixed(14.0)),
+            )
+            .child(
+                El::text(right, FS_CAPTION, muted()).size(Size::Fixed(right_w), Size::Fixed(14.0)),
+            ),
+    )
+}
+
+/// The problems list under the text (opened from the footer).
+pub(super) fn problems_panel(state: &State, width: f32) -> El {
+    let rows: Vec<ProblemRow> = state.editor_problems();
+    let mut panel = col()
+        .key("editor.problems.panel")
+        .role("list")
+        .label("Problems")
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(24.0 + rows.len().clamp(1, PROBLEM_ROWS) as f32 * PROBLEM_ROW_H),
+        )
+        .fill(fg_u8(ALPHA_SOFT))
+        .child(
+            El::text(format!("Problems · {}", rows.len()), FS_CAPTION, muted())
+                .size(Size::Grow(1.0), Size::Fixed(24.0))
+                .padding(Edges::xy(10.0, 4.0)),
+        );
+    if rows.is_empty() {
+        return panel.child(
+            El::text("No problems in this file", FS_CAPTION, muted())
+                .size(Size::Grow(1.0), Size::Fixed(PROBLEM_ROW_H))
+                .padding(Edges::xy(10.0, 3.0)),
+        );
+    }
+    for (index, problem) in rows.iter().take(PROBLEM_ROWS).enumerate() {
+        let position = format!("{}:{}", problem.line + 1, problem.column + 1);
+        let file_w = if problem.file.is_empty() {
+            0.0
+        } else {
+            (width * 0.28).clamp(60.0, 180.0)
+        };
+        let message_w = (width - 20.0 - 64.0 - 24.0 - file_w).max(40.0);
+        panel = panel.child(
+            row()
+                .button(
+                    format!("problem.{index}"),
+                    format!("Go to problem {}", index + 1),
+                )
+                .size(Size::Grow(1.0), Size::Fixed(PROBLEM_ROW_H))
+                .padding(Edges::xy(10.0, 0.0))
+                .gap(8.0)
+                .align(Align::Center)
+                .child(
+                    row()
+                        .size(Size::Fixed(8.0), Size::Fixed(8.0))
+                        .radius(4.0)
+                        .fill(severity_color(problem.severity)),
+                )
+                .child(El::mono(position, 12.0, muted()).size(Size::Fixed(56.0), Size::Fixed(16.0)))
+                .child(
+                    El::text(
+                        fit_text(&problem.message, FS_SMALL, message_w, false),
+                        FS_SMALL,
+                        fg_text(),
+                    )
+                    .size(Size::Fixed(message_w), Size::Fixed(16.0)),
+                )
+                .children((file_w > 0.0).then(|| {
+                    El::text(
+                        fit_text(&problem.file, FS_CAPTION, file_w, false),
+                        FS_CAPTION,
+                        muted(),
+                    )
+                    .size(Size::Fixed(file_w), Size::Fixed(14.0))
+                }))
+                .on_press(move |s: &mut State| s.jump_to_problem(index)),
+        );
+    }
+    panel
+}
+
+/// Wrap `text` to lines of at most `chars` characters (hover text is prose and code).
+fn wrap_lines(text: &str, chars: usize, max_lines: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let mut current = String::new();
+        for word in line.split_inclusive(' ') {
+            if current.chars().count() + word.chars().count() > chars && !current.is_empty() {
+                out.push(std::mem::take(&mut current));
+            }
+            current.push_str(word);
+        }
+        out.push(current);
+        if out.len() >= max_lines {
+            break;
+        }
+    }
+    out.truncate(max_lines);
+    out
+}
+
+/// Hover text in a box under the caret: Markdown drawn as code, headings, bullets and prose.
+pub(super) fn hover_popup(hover: &HoverPopup, width: f32, x: f32, y: f32) -> El {
+    let max_w = (width - 40.0).clamp(160.0, 520.0);
+    let rows = layout(&hover.blocks, max_w - 16.0, 14);
+    let w = (rows_width(&rows) + 24.0).clamp(120.0, (width - 20.0).max(120.0));
+    let h = rows_height(&rows) + 10.0;
+    let mut shell = popup_shell(w, h)
+        .key("editor.hover")
+        .role("tooltip")
+        .label("Hover")
+        .absolute(x.min((width - w - 8.0).max(0.0)), y);
+    for line in &rows {
+        shell = shell.child(markdown_row(line));
+    }
+    shell
+}
+
+/// The completion list under the word being completed.
+pub(super) fn completion_popup(view: &CompletionView, width: f32, x: f32, y: f32) -> El {
+    let w = (width - 24.0).clamp(160.0, 380.0);
+    let docs = view
+        .documentation
+        .as_deref()
+        .map(|d| wrap_lines(d, ((w - 16.0) / 6.5) as usize, 3))
+        .unwrap_or_default();
+    let h = view.rows.len() as f32 * 20.0
+        + 8.0
+        + if docs.is_empty() {
+            0.0
+        } else {
+            docs.len() as f32 * 15.0 + 8.0
+        };
+    let mut shell = popup_shell(w, h)
+        .key("editor.completion")
+        .role("listbox")
+        .label("Completions")
+        .absolute(x.min((width - w - 8.0).max(0.0)), y)
+        .padding(Edges::xy(4.0, 4.0));
+    for row_item in &view.rows {
+        let detail_w = (w * 0.38).min(140.0);
+        let label_w = w - 8.0 - 22.0 - detail_w - 8.0;
+        shell = shell.child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(20.0))
+                .radius(RADIUS_XS)
+                .fill(if row_item.selected {
+                    fg_u8(46)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .padding(Edges::xy(4.0, 0.0))
+                .gap(6.0)
+                .align(Align::Center)
+                .child(
+                    El::mono(row_item.kind.to_string(), 11.0, muted())
+                        .size(Size::Fixed(14.0), Size::Fixed(14.0)),
+                )
+                .child(
+                    El::mono(
+                        fit_text(&row_item.label, 12.0, label_w, true),
+                        12.0,
+                        fg_text(),
+                    )
+                    .size(Size::Fixed(label_w.max(20.0)), Size::Fixed(16.0)),
+                )
+                .child(
+                    El::text(
+                        fit_text(&row_item.detail, FS_CAPTION, detail_w, false),
+                        FS_CAPTION,
+                        muted(),
+                    )
+                    .size(Size::Fixed(detail_w), Size::Fixed(14.0)),
+                ),
+        );
+    }
+    for line in docs {
+        shell = shell.child(
+            El::text(line, FS_CAPTION, muted())
+                .size(Size::Grow(1.0), Size::Fixed(15.0))
+                .padding(Edges::xy(4.0, 0.0)),
+        );
+    }
+    shell
+}
+
+/// Underline segments of a diagnostic: a zigzag drawn with short bars (no curves in the scene).
+pub(super) fn squiggle(from_x: f32, to_x: f32, color: Color) -> Vec<El> {
+    let mut out = Vec::new();
+    let mut x = from_x;
+    let mut up = false;
+    while x < to_x && out.len() < 120 {
+        let w = 3.0_f32.min(to_x - x);
+        out.push(
+            row()
+                .size(Size::Fixed(w), Size::Fixed(1.5))
+                .fill(color)
+                .absolute(x, if up { 16.0 } else { 17.5 }),
+        );
+        x += 3.0;
+        up = !up;
+    }
+    out
+}
+
+/// A divider line under a bar or above the footer.
+pub(super) fn rule() -> El {
+    crate::view::widgets::hairline(divider(), 1.0)
+}

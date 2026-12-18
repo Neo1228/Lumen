@@ -1,0 +1,859 @@
+//! Body of the inspector's file viewer: line rows with gutter and diagnostics, wrapped or plain, and the edit-mode body.
+
+use std::cell::RefCell;
+use std::sync::Arc;
+
+use lumen_framework::Image;
+
+use super::debug::{DEBUG_PANEL_H, debug_panel};
+use crate::state::{EditPrompt, PromptChoice};
+use crate::theme_tokens::fg_u8;
+use crate::view::composer::selection_fill;
+use crate::view::inspector::viewer_editor::{
+    completion_popup, editor_bar, editor_footer, editor_line_code, fold_placeholder, hover_popup,
+    problems_panel, rule, severity_color, squiggle,
+};
+use crate::view::inspector::viewer_editor_lsp::{lsp_menu_popup, signature_popup};
+use crate::view::inspector::viewer_markdown::viewer_markdown_preview;
+use crate::view::prelude::*;
+use crate::view::text::{file_lang, fit_text, format_bytes, mono_width, shorten, text_width};
+use crate::view::theme::{
+    ALPHA_SOFT, FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_XS, accent, dim, divider, edges,
+    fg_text, muted, red, yellow,
+};
+use crate::view::widgets::{ScrollThumb, scroll_thumb, small_button, thumb_len};
+use lumen_core::textfield::code::{max_chars_for, wrap_code_line, wrap_code_line_count_with};
+/// Height of the unsaved/conflict banner above the editor.
+const PROMPT_H: f32 = 68.0;
+/// Most scrollbar markers drawn for one file (search hits and diagnostics).
+const MAX_SCROLL_MARKS: usize = 200;
+
+/// Buffer address, length, content sample and the decoded image.
+type ImageCacheEntry = (usize, usize, u64, Arc<Image>);
+
+thread_local! {
+    /// The last decoded viewer image, keyed by buffer address/length and a content sample so a
+    /// repaint does not decode the same PNG again and a reused allocation is not mistaken.
+    static VIEWER_IMAGE: RefCell<Option<ImageCacheEntry>> = const { RefCell::new(None) };
+}
+
+fn image_sample(png: &[u8]) -> u64 {
+    let mut hash: u64 = 1469598103934665603;
+    let mut push = |byte: u8| {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(1099511628211);
+    };
+    let head = png.len().min(64);
+    for byte in &png[..head] {
+        push(*byte);
+    }
+    let tail = png.len().saturating_sub(64).max(head);
+    for byte in &png[tail..] {
+        push(*byte);
+    }
+    hash ^ (png.len() as u64)
+}
+
+fn decoded_viewer_image(png: &[u8]) -> Option<Arc<Image>> {
+    let key = (png.as_ptr() as usize, png.len(), image_sample(png));
+    if let Some((ptr, len, sample, image)) = VIEWER_IMAGE.with(|cache| cache.borrow().clone())
+        && (ptr, len, sample) == key
+    {
+        return Some(image);
+    }
+    let image = lumen_framework::render::decode_png(png).ok()?;
+    VIEWER_IMAGE.with(|cache| {
+        *cache.borrow_mut() = Some((key.0, key.1, key.2, Arc::clone(&image)));
+    });
+    Some(image)
+}
+
+/// A PNG opened in the viewer: the picture scaled down to fit the pane, centred.
+fn viewer_image_body(png: &[u8], width: f32, body_h: f32) -> Option<El> {
+    let image = decoded_viewer_image(png)?;
+    let avail_w = (width - 32.0).max(40.0);
+    let avail_h = (body_h - 32.0).max(40.0);
+    let (iw, ih) = (image.width() as f32, image.height() as f32);
+    let scale = (avail_w / iw.max(1.0))
+        .min(avail_h / ih.max(1.0))
+        .clamp(0.01, 1.0);
+    let (w, h) = ((iw * scale).floor().max(1.0), (ih * scale).floor().max(1.0));
+    Some(
+        col()
+            .key("viewer.image")
+            .role("image")
+            .label("Image preview")
+            .size(Size::Grow(1.0), Size::Fixed(body_h))
+            .center()
+            .child(
+                El::image(image)
+                    .size(Size::Fixed(w), Size::Fixed(h))
+                    .radius(RADIUS_XS),
+            ),
+    )
+}
+
+pub(in crate::view) fn inspector_viewer_body(state: &State, width: f32, body_h: f32) -> El {
+    if let Some(prompt) = state.edit_prompt()
+        && state.inspector().viewer.is_some()
+    {
+        return col()
+            .size(Size::Grow(1.0), Size::Fixed(body_h))
+            .child(edit_prompt_banner(state, prompt, width))
+            .child(crate::view::widgets::hairline(divider(), 1.0))
+            .child(viewer_body_inner(
+                state,
+                width,
+                (body_h - PROMPT_H - 1.0).max(40.0),
+            ));
+    }
+    viewer_body_inner(state, width, body_h)
+}
+
+/// Banner with explicit choices when unsaved edits block an action or the file changed on disk.
+fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32) -> El {
+    let file = state
+        .inspector()
+        .editor
+        .map(|editor| {
+            let name = editor.path.rsplit('/').next().unwrap_or(&editor.path);
+            shorten(name, 28)
+        })
+        .unwrap_or_default();
+    let (message, buttons): (String, Vec<(&str, &str, PromptChoice)>) = match prompt {
+        EditPrompt::Unsaved(action) => (
+            format!(
+                "Unsaved changes in {file}. Save before you {}?",
+                action.label()
+            ),
+            vec![
+                ("Save", "prompt.save", PromptChoice::Save),
+                ("Discard", "prompt.discard", PromptChoice::Discard),
+                ("Cancel", "prompt.cancel", PromptChoice::Cancel),
+            ],
+        ),
+        EditPrompt::Conflict => (
+            format!("{file} changed on disk since you opened it."),
+            vec![
+                ("Overwrite", "prompt.overwrite", PromptChoice::Overwrite),
+                ("Reload", "prompt.reload", PromptChoice::Reload),
+                ("Keep editing", "prompt.cancel", PromptChoice::Cancel),
+            ],
+        ),
+    };
+    let mut buttons_row = row()
+        .size(Size::Grow(1.0), Size::Fixed(26.0))
+        .gap(6.0)
+        .align(Align::Center);
+    for (label, key, choice) in buttons {
+        let w = (text_width(label, FS_SMALL, false) + 24.0).max(54.0);
+        buttons_row = buttons_row.child(
+            small_button(state, label, key, w)
+                .border(fg_u8(60), 1.0)
+                .on_press(move |s: &mut State| s.resolve_edit_prompt(choice)),
+        );
+    }
+    col()
+        .key("editor.prompt")
+        .role("group")
+        .label("Unsaved changes")
+        .size(Size::Grow(1.0), Size::Fixed(PROMPT_H))
+        .fill(crate::theme_tokens::mix_alpha(t().callout_note, 12.0, 255))
+        .padding(Edges::xy(10.0, 8.0))
+        .gap(6.0)
+        .child(
+            El::text(
+                fit_text(&message, FS_SMALL, (width - 20.0).max(80.0), false),
+                FS_SMALL,
+                fg_text(),
+            )
+            .size(Size::Grow(1.0), Size::Fixed(16.0)),
+        )
+        .child(buttons_row)
+}
+
+fn viewer_body_inner(state: &State, width: f32, body_h: f32) -> El {
+    let Some(viewer) = state.inspector().viewer else {
+        return col().size(Size::Grow(1.0), Size::Fixed(body_h));
+    };
+    if state.note_split_active() {
+        return super::notes::notes_split_body(state, width, body_h);
+    }
+    if let Some(png) = viewer.image_png.as_deref()
+        && let Some(image) = viewer_image_body(png, width, body_h)
+    {
+        return image;
+    }
+    let lower_path = viewer.path.to_lowercase();
+    let markdown = lower_path.ends_with(".md") || lower_path.ends_with(".markdown");
+    if state.inspector().viewer_preview && markdown && !viewer.is_binary {
+        return viewer_markdown_preview(state, &viewer.lines, width, body_h);
+    }
+    if state.inspector().edit_mode && state.inspector().editor.is_some() {
+        return editor_body(state, width, body_h);
+    }
+    viewer_code_body(state, width, body_h)
+}
+
+/// The editor: bar on top, text, problems list and footer below.
+fn editor_body(state: &State, width: f32, body_h: f32) -> El {
+    let chrome = state.editor_chrome_height();
+    let mut body = col().size(Size::Fixed(width), Size::Fixed(body_h)).clip();
+    if let Some(bar) = state.editor_bar() {
+        body = body.child(editor_bar(state, &bar, width)).child(rule());
+    }
+    body = body.child(viewer_code_body(
+        state,
+        width,
+        (body_h - chrome - debug_height(state)).max(40.0),
+    ));
+    if state.debug_panel_open() {
+        body = body.child(rule()).child(debug_panel(state, width));
+    }
+    if state.problems_open() {
+        body = body.child(rule()).child(problems_panel(state, width));
+    }
+    if let Some(footer) = editor_footer(state, width) {
+        body = body.child(rule()).child(footer);
+    }
+    body
+}
+
+/// The gutter dot of a breakpoint: filled for a plain one, a smaller inner dot when it has a
+/// condition or hit count, a ring for a log point, a faint ring while the adapter has not placed it.
+fn breakpoint_marker(mark: crate::state::BpMark) -> El {
+    use crate::state::BpMark;
+    let dot = row()
+        .size(Size::Fixed(8.0), Size::Fixed(8.0))
+        .radius(4.0)
+        .absolute(32.0, 5.0);
+    match mark {
+        BpMark::Plain => dot.fill(t().destructive),
+        BpMark::Conditional => dot.fill(t().destructive).border(t().warning_text, 1.5),
+        BpMark::Log => dot.border(t().destructive, 1.5),
+        BpMark::Unverified => dot.border(muted(), 1.0),
+    }
+}
+
+/// Height of the Debug panel while it is open.
+fn debug_height(state: &State) -> f32 {
+    if state.debug_panel_open() {
+        DEBUG_PANEL_H
+    } else {
+        0.0
+    }
+}
+
+/// What decides a source line's tint.
+#[derive(Clone, Copy)]
+struct LineFlags {
+    has_match: bool,
+    current_match: bool,
+    selected_line: bool,
+    diff_line: bool,
+}
+
+/// The row shell of one source line: search-match, selected-line and diff tints.
+fn viewer_line_row(flags: LineFlags, line: &str, row_h: f32) -> El {
+    let LineFlags {
+        has_match,
+        current_match,
+        selected_line,
+        diff_line,
+    } = flags;
+    let line_row = row()
+        .size(Size::Grow(1.0), Size::Fixed(row_h))
+        .radius(RADIUS_XS)
+        .padding(Edges::xy(10.0, 0.0))
+        .gap(0.0)
+        .align(Align::Start);
+    if current_match {
+        line_row.fill(fg_u8(34)).border(fg_u8(76), 1.0)
+    } else if has_match {
+        line_row.fill(fg_u8(ALPHA_SOFT))
+    } else if selected_line {
+        line_row.fill(fg_u8(40)).border(fg_u8(160), 1.0)
+    } else if diff_line && line.starts_with('+') && !line.starts_with("+++") {
+        line_row.fill(t().diff_added_background)
+    } else if diff_line && line.starts_with('-') && !line.starts_with("---") {
+        line_row.fill(t().diff_removed_background)
+    } else if diff_line && line.starts_with("@@") {
+        line_row.fill(crate::theme_tokens::mix_alpha(t().callout_note, 12.0, 255))
+    } else {
+        line_row
+    }
+}
+
+/// Source view: numbered, wrapped, syntax-tinted rows for the visible window only.
+pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
+    let Some(viewer) = state.inspector().viewer else {
+        return col().size(Size::Grow(1.0), Size::Fixed(body_h));
+    };
+    let lang = file_lang(&viewer.path);
+    let prefs = state.settings_ui().prefs();
+    let font_size = prefs.editor_font_size();
+    let row_h = font_size + 7.0;
+    let wrap = prefs.word_wrap();
+    let max_chars = if wrap {
+        let measured = (((width - 24.0 - 40.0) / (font_size * 0.605)).max(16.0)) as usize;
+        // Keep the default 13px width on the shared helper's exact integer boundary.
+        if (font_size - 13.0).abs() < 0.01 {
+            max_chars_for(width)
+        } else {
+            measured
+        }
+    } else {
+        1_000_000
+    };
+    let editing = state.inspector().edit_mode && state.inspector().editor.is_some();
+    let folds = state.editor_folds();
+    let fold_end = |line: usize| {
+        folds
+            .iter()
+            .find(|(first, _)| *first == line)
+            .map(|(_, last)| *last)
+    };
+    // Lines that open an indentation block: a chevron in the gutter folds or unfolds them.
+    let foldable: Vec<usize> = state
+        .editor_fold_ranges()
+        .into_iter()
+        .map(|(first, _)| first)
+        .collect();
+    let marks = state.editor_marks();
+    let (show_numbers, relative_numbers) = if editing {
+        state.editor_number_mode()
+    } else {
+        (true, false)
+    };
+    // A buffer ending in a line break has one more (empty) row for the caret to sit on.
+    let extra_row = editing
+        && state
+            .inspector()
+            .editor
+            .is_some_and(|editor| editor.text.is_empty() || editor.text.ends_with('\n'));
+    let view_h = (body_h - 16.0).max(40.0);
+    let show_footer = viewer.truncated;
+    // Row counts come from the cached index: building a frame never walks the whole file.
+    let total_rows = state.viewer_total_rows(max_chars, extra_row);
+    let footer_h = if show_footer { 28.0 } else { 0.0 };
+    let total_h = total_rows as f32 * row_h + footer_h;
+    state.report_viewer_extent(&viewer.path, total_h, view_h);
+    let max_scroll = (total_h - view_h).max(0.0);
+    let scroll_top = state.scroll().viewer_scroll.clamp(0.0, max_scroll);
+    let mut children: Vec<El> = Vec::new();
+    let breakpoint_marks: Vec<(usize, crate::state::BpMark)> = if editing {
+        state.editor_breakpoint_marks()
+    } else {
+        Vec::new()
+    };
+    let stopped_line = if editing {
+        state.editor_debug_line()
+    } else {
+        None
+    };
+    let mut caret_anchor: Option<(f32, f32)> = None;
+    if viewer.lines.is_empty() && !extra_row {
+        children.push(
+            El::text("Empty file", FS_LABEL, muted())
+                .size(Size::Grow(1.0), Size::Fixed(26.0))
+                .padding(Edges::xy(14.0, 0.0)),
+        );
+    } else {
+        let first_visible = (scroll_top / row_h).ceil().max(0.0) as usize;
+        let last_visible = (((scroll_top + view_h) / row_h).floor().max(0.0) as usize)
+            .min(total_rows.saturating_sub(1));
+        let line_at = |index: usize| viewer.lines.get(index).map_or("", String::as_str);
+        let line_total = viewer.lines.len() + usize::from(extra_row);
+        // The lines on screen as (line, wrapped rows, first row), found from the row index.
+        let mut visible: Vec<(usize, usize, usize)> = Vec::new();
+        let (mut line_index, mut row_index) = state.viewer_line_at_row(first_visible);
+        let mut scratch = Vec::new();
+        while line_index < line_total && row_index <= last_visible {
+            if let Some(last) = fold_end(line_index) {
+                visible.push((line_index, 1, row_index));
+                row_index += 1;
+                line_index = last + 1;
+                continue;
+            }
+            let count = if wrap {
+                wrap_code_line_count_with(line_at(line_index), max_chars, &mut scratch).max(1)
+            } else {
+                1
+            };
+            visible.push((line_index, count, row_index));
+            row_index += count;
+            line_index += 1;
+        }
+        // Lines on screen, for the decorations the editor draws on them.
+        let decor = match (editing, visible.first(), visible.last()) {
+            (true, Some(first), Some(last)) => state.editor_decor(first.0..last.0 + 1),
+            (true, _, _) => state.editor_decor(0..1),
+            _ => Default::default(),
+        };
+        for (line_index, _count, row_index) in visible {
+            let line = line_at(line_index);
+            if let Some(last) = fold_end(line_index) {
+                if row_index < first_visible || row_index > last_visible {
+                    continue;
+                }
+                let placeholder = fold_placeholder(last - line_index + 1, line);
+                let number = if show_numbers {
+                    format!("{:>4}", line_index + 1)
+                } else {
+                    String::new()
+                };
+                let flags = LineFlags {
+                    has_match: viewer.search_matches.contains(&line_index),
+                    current_match: false,
+                    selected_line: viewer.selected_line == Some(line_index),
+                    diff_line: viewer.path.starts_with("git diff")
+                        || viewer.path.starts_with("diff "),
+                };
+                let mut line_row = viewer_line_row(flags, &placeholder, row_h).button(
+                    format!("fold.{line_index}"),
+                    format!("Unfold {} lines", last - line_index + 1),
+                );
+                if editing {
+                    line_row = line_row.key(format!("edit.{line_index}.0.0"));
+                }
+                line_row = line_row.on_press(move |s: &mut State| s.toggle_fold(line_index));
+                children.push(
+                    line_row
+                        .child(
+                            El::mono(number, FS_CAPTION, dim())
+                                .size(Size::Fixed(40.0), Size::Fixed(row_h)),
+                        )
+                        .child(El::mono(placeholder, font_size, muted())),
+                );
+                continue;
+            }
+            let mut chunk_start = 0usize;
+            let chunks = if wrap {
+                wrap_code_line(line, max_chars)
+            } else {
+                vec![line.to_owned()]
+            };
+            let chunk_count = chunks.len();
+            for (chunk_index, chunk) in chunks.into_iter().enumerate() {
+                let chunk_chars = chunk.chars().count();
+                let chunk_range = (chunk_start, chunk_start + chunk_chars);
+                chunk_start += chunk_chars;
+                let global_row = row_index + chunk_index;
+                if global_row < first_visible || global_row > last_visible {
+                    continue;
+                }
+                let number = if chunk_index == 0 && show_numbers {
+                    match (relative_numbers, marks) {
+                        (true, Some(marks)) if marks.caret.0 != line_index => {
+                            format!("{:>4}", marks.caret.0.abs_diff(line_index))
+                        }
+                        _ => format!("{:>4}", line_index + 1),
+                    }
+                } else {
+                    String::new()
+                };
+                let flags = LineFlags {
+                    has_match: viewer.search_matches.contains(&line_index),
+                    current_match: viewer.search_matches.get(viewer.search_index)
+                        == Some(&line_index),
+                    selected_line: viewer.selected_line == Some(line_index),
+                    diff_line: viewer.path.starts_with("git diff")
+                        || viewer.path.starts_with("diff "),
+                };
+                let breakpoint_here = if editing && chunk_index == 0 {
+                    breakpoint_marks
+                        .iter()
+                        .find(|(line, _)| *line == line_index)
+                        .map(|(_, mark)| *mark)
+                } else {
+                    None
+                };
+                let stopped_here = stopped_line == Some(line_index);
+                let mut line_row = viewer_line_row(flags, line, row_h);
+                if stopped_here {
+                    line_row = line_row.fill(t().warning_text.alpha(46));
+                }
+                if let Some(mark) = breakpoint_here {
+                    line_row = line_row.child(breakpoint_marker(mark));
+                }
+                if chunk_index == 0
+                    && foldable.contains(&line_index)
+                    && !folds.iter().any(|(f, _)| *f == line_index)
+                {
+                    let open = line_index;
+                    line_row = line_row.child(
+                        row()
+                            .button(
+                                format!("fold.{line_index}"),
+                                format!("Fold line {}", line_index + 1),
+                            )
+                            .size(Size::Fixed(12.0), Size::Fixed(14.0))
+                            .absolute(0.0, 2.0)
+                            .center()
+                            .child(El::text("▾", FS_TINY, muted()))
+                            .on_press(move |s: &mut State| s.toggle_fold(open)),
+                    );
+                }
+                if editing {
+                    // Clicks place the caret: the key carries the row's line and character range.
+                    line_row = line_row.key(format!(
+                        "edit.{line_index}.{}.{}",
+                        chunk_range.0, chunk_range.1
+                    ));
+                } else if chunk_index == 0 {
+                    line_row = line_row
+                        .button(
+                            format!("viewline.{line_index}"),
+                            format!("Select line {}", line_index + 1),
+                        )
+                        .on_press(move |s: &mut State| s.select_viewer_line(line_index));
+                }
+                let last_chunk = chunk_index + 1 == chunk_count;
+                if let Some(marks) = marks {
+                    line_row = editor_row_marks(
+                        line_row,
+                        RowGeom {
+                            chunk: &chunk,
+                            chunk_range,
+                            last_chunk,
+                            line_index,
+                            line_chars: line.chars().count(),
+                            font_size,
+                        },
+                        marks,
+                        &decor,
+                    );
+                    if marks.caret.0 == line_index
+                        && marks.caret.1 >= chunk_range.0
+                        && (marks.caret.1 < chunk_range.1
+                            || (last_chunk && marks.caret.1 <= chunk_range.1))
+                    {
+                        let upto: String =
+                            chunk.chars().take(marks.caret.1 - chunk_range.0).collect();
+                        let y = 8.0 + global_row as f32 * row_h - scroll_top + row_h;
+                        caret_anchor = Some((50.0 + mono_width(&upto, font_size), y));
+                    }
+                }
+                if let Some((_, severity)) = decor
+                    .gutter
+                    .iter()
+                    .find(|(l, _)| *l == line_index)
+                    .filter(|_| chunk_index == 0)
+                {
+                    line_row = line_row.child(
+                        row()
+                            .size(Size::Fixed(6.0), Size::Fixed(6.0))
+                            .radius(3.0)
+                            .fill(severity_color(*severity))
+                            .absolute(0.0, 7.0),
+                    );
+                }
+                children.push(
+                    line_row
+                        .child(
+                            El::mono(number, FS_CAPTION, dim())
+                                .key(format!("edit.gutter.{line_index}"))
+                                .button(
+                                    format!("edit.gutter.{line_index}"),
+                                    format!("Toggle breakpoint on line {}", line_index + 1),
+                                )
+                                .on_press(move |s: &mut State| s.toggle_breakpoint(line_index))
+                                .size(Size::Fixed(40.0), Size::Fixed(row_h)),
+                        )
+                        .child(editor_line_code(
+                            state,
+                            editing,
+                            line_index,
+                            (&chunk, chunk_range, last_chunk),
+                            lang,
+                            font_size,
+                            row_h,
+                        )),
+                );
+            }
+        }
+    }
+    if show_footer && scroll_top + view_h >= total_rows as f32 * row_h - 0.5 {
+        let message = if viewer.is_binary {
+            format!(
+                "Preview truncated: hex of the first bytes of {}.",
+                format_bytes(viewer.size)
+            )
+        } else {
+            format!(
+                "Preview truncated: first {} lines of {}.",
+                viewer.lines.len(),
+                format_bytes(viewer.size)
+            )
+        };
+        children.push(
+            El::text(
+                fit_text(&message, FS_CAPTION, (width - 28.0).max(80.0), false),
+                FS_CAPTION,
+                muted(),
+            )
+            .size(Size::Grow(1.0), Size::Fixed(28.0))
+            .padding(Edges::xy(14.0, 0.0)),
+        );
+    }
+    let mut overlays: Vec<El> = Vec::new();
+    // Scrollbar markers in the same 12px lane: search hits and diagnostics, without a minimap.
+    let mark_y = |line: usize| -> f32 {
+        if total_rows == 0 {
+            return 8.0;
+        }
+        let row = state
+            .viewer_row_for_line(line)
+            .min(total_rows.saturating_sub(1));
+        8.0 + (view_h - 4.0) * (row as f32 / total_rows as f32)
+    };
+    let mut marks: Vec<(f32, Color, String)> = Vec::new();
+    let current_match = viewer.search_matches.get(viewer.search_index).copied();
+    if !viewer.search_matches.is_empty() {
+        let stride = (viewer.search_matches.len() / MAX_SCROLL_MARKS).max(1);
+        for (index, line) in viewer.search_matches.iter().enumerate() {
+            if index % stride != 0 && current_match != Some(*line) {
+                continue;
+            }
+            let color = if current_match == Some(*line) {
+                t().warning_text
+            } else {
+                yellow()
+            };
+            marks.push((
+                mark_y(*line),
+                color,
+                format!("viewer.mark.search.{}", index),
+            ));
+        }
+    }
+    for diag in state.diagnostics_for(&viewer.path) {
+        let line = (diag.line as usize).saturating_sub(1);
+        let color = match diag.severity.as_str() {
+            "error" => red(),
+            "warning" => t().warning_text,
+            _ => accent(),
+        };
+        marks.push((
+            mark_y(line),
+            color,
+            format!("viewer.mark.diag.{}", diag.line),
+        ));
+        if marks.len() >= MAX_SCROLL_MARKS * 2 {
+            break;
+        }
+    }
+    for (y, color, key) in marks {
+        overlays.push(
+            row()
+                .key(key)
+                .size(Size::Fixed(3.0), Size::Fixed(3.0))
+                .radius(1.5)
+                .fill(color)
+                .absolute(width - 10.5, y),
+        );
+    }
+    if max_scroll > 0.0 {
+        // Sleek thumb in the 12px lane at the right edge, over the row track (`py-2` body).
+        let thumb_h = thumb_len(view_h, view_h, total_h);
+        let thumb_y = (view_h - thumb_h) * (scroll_top / max_scroll);
+        overlays.push(scroll_thumb(
+            ScrollThumb::Sleek,
+            width - 12.0,
+            8.0,
+            view_h,
+            thumb_h,
+            thumb_y,
+        ));
+    }
+    if let Some((x, y)) = caret_anchor {
+        if let Some(view) = state.editor_lsp_menu() {
+            overlays.push(lsp_menu_popup(&view, width, x, y));
+        } else if let Some(view) = state.editor_completion() {
+            overlays.push(completion_popup(&view, width, x, y));
+        } else if let Some(signature) = state.editor_signature() {
+            overlays.push(signature_popup(signature, width, x, y));
+        } else if let Some(hover) = state.editor_hover() {
+            overlays.push(hover_popup(hover, width, x, y));
+        }
+    }
+    if !wrap {
+        let widest = viewer
+            .lines
+            .iter()
+            .map(|line| line.chars().count())
+            .max()
+            .unwrap_or(0);
+        let content_w = 50.0 + widest as f32 * mono_width("M", font_size);
+        if content_w > width - 16.0 {
+            let inner = col()
+                .size(Size::Fixed(content_w), Size::Fixed(body_h))
+                .children(children);
+            let scroller = col()
+                .key("viewer.hscroll")
+                .scroll_x()
+                .scroll_content_width(content_w)
+                .size(Size::Fixed(width), Size::Fixed(body_h))
+                .clip()
+                .child(inner);
+            return col()
+                .size(Size::Grow(1.0), Size::Fixed(body_h))
+                .padding(edges(0.0, 8.0, 0.0, 8.0))
+                .child(scroller)
+                .children(overlays);
+        }
+    }
+    col()
+        .size(Size::Grow(1.0), Size::Fixed(body_h))
+        .padding(edges(0.0, 8.0, 0.0, 8.0))
+        .children(children)
+        .children(overlays)
+}
+
+/// Where one wrapped row sits inside its line.
+#[derive(Clone, Copy)]
+struct RowGeom<'a> {
+    chunk: &'a str,
+    chunk_range: (usize, usize),
+    last_chunk: bool,
+    line_index: usize,
+    line_chars: usize,
+    font_size: f32,
+}
+
+/// Selection highlight and caret of the editor on one wrapped row. `chunk_range` is the row's
+/// character range inside its line; positions use the same mono measure the click mapping does.
+fn editor_row_marks(
+    mut line_row: El,
+    geom: RowGeom<'_>,
+    marks: crate::state::EditorMarks,
+    decor: &crate::state::EditorDecor,
+) -> El {
+    let RowGeom {
+        chunk,
+        chunk_range,
+        last_chunk,
+        line_index,
+        line_chars,
+        font_size,
+    } = geom;
+    let x_at = |col: usize| -> f32 {
+        let upto: String = chunk
+            .chars()
+            .take(col.saturating_sub(chunk_range.0))
+            .collect();
+        40.0 + mono_width(&upto, font_size)
+    };
+    // Search matches, then the bracket pair, behind the selection and the text.
+    for span in decor.matches.iter().filter(|m| m.line == line_index) {
+        let (a, b) = (span.from.max(chunk_range.0), span.to.min(chunk_range.1));
+        if a < b {
+            let (left, right) = (x_at(a), x_at(b));
+            let mut mark = row()
+                .size(Size::Fixed((right - left).max(2.0)), Size::Fixed(18.0))
+                .radius(2.0)
+                .fill(if span.current {
+                    t().warning_text.alpha(110)
+                } else {
+                    t().warning_text.alpha(60)
+                })
+                .absolute(left, 1.0);
+            if span.current {
+                mark = mark.border(t().warning_text, 1.0);
+            }
+            line_row = line_row.child(mark);
+        }
+    }
+    if let Some((open, close)) = marks.brackets {
+        for (line, col) in [open, close] {
+            if line == line_index && col >= chunk_range.0 && col < chunk_range.1 {
+                line_row = line_row.child(
+                    row()
+                        .size(
+                            Size::Fixed(mono_width("m", font_size).max(7.0)),
+                            Size::Fixed(18.0),
+                        )
+                        .radius(2.0)
+                        .border(fg_u8(150), 1.0)
+                        .absolute(x_at(col), 1.0),
+                );
+            }
+        }
+    }
+    for span in decor.block_rows.iter().filter(|m| m.line == line_index) {
+        let (a, b) = (span.from.max(chunk_range.0), span.to.min(chunk_range.1));
+        let (left, right) = (x_at(a.min(chunk_range.1)), x_at(b.max(a)));
+        line_row = line_row.child(
+            row()
+                .size(
+                    Size::Fixed((right - left).max(mono_width("m", font_size) * 0.6)),
+                    Size::Fixed(20.0),
+                )
+                .fill(selection_fill())
+                .absolute(left, 0.0),
+        );
+    }
+    if let Some(((l1, c1), (l2, c2))) = marks.selection
+        && (l1..=l2).contains(&line_index)
+    {
+        let from = if line_index == l1 { c1 } else { 0 };
+        let to = if line_index == l2 { c2 } else { line_chars };
+        let a = from.max(chunk_range.0);
+        let b = to.min(chunk_range.1);
+        let continues = line_index < l2 && last_chunk;
+        if a < b || (continues && from <= chunk_range.1) {
+            let left = x_at(a.min(chunk_range.1));
+            let right = x_at(b.max(a)) + if continues { 6.0 } else { 0.0 };
+            line_row = line_row.child(
+                row()
+                    .size(Size::Fixed((right - left).max(2.0)), Size::Fixed(20.0))
+                    .fill(selection_fill())
+                    .absolute(left, 0.0),
+            );
+        }
+    }
+    for span in decor.squiggles.iter().filter(|m| m.line == line_index) {
+        let (a, b) = (span.from.max(chunk_range.0), span.to.min(chunk_range.1));
+        if a < b {
+            for bar in squiggle(x_at(a), x_at(b), severity_color(span.severity)) {
+                line_row = line_row.child(bar);
+            }
+        }
+    }
+    let (caret_line, caret_col) = marks.caret;
+    if marks.block_caret
+        && caret_line == line_index
+        && caret_col >= chunk_range.0
+        && caret_col < chunk_range.1
+    {
+        // Vim's Normal and Visual modes: a block over the character.
+        let width = mono_width(
+            &chunk
+                .chars()
+                .nth(caret_col - chunk_range.0)
+                .map_or_else(|| "m".to_owned(), |c| c.to_string()),
+            13.0,
+        )
+        .max(7.0);
+        return line_row.child(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(18.0))
+                .fill(fg_text().alpha(150))
+                .absolute(x_at(caret_col), 1.0)
+                .blink(),
+        );
+    }
+    if caret_line == line_index
+        && caret_col >= chunk_range.0
+        && (caret_col < chunk_range.1 || (last_chunk && caret_col <= chunk_range.1))
+    {
+        line_row = line_row.child(
+            row()
+                .size(Size::Fixed(1.5), Size::Fixed(16.0))
+                .fill(fg_text())
+                .absolute(x_at(caret_col), 2.0)
+                .blink(),
+        );
+    }
+    line_row
+}
