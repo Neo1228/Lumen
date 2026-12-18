@@ -19,6 +19,10 @@ pub(crate) fn sync_theme<S: 'static>(spec: &AppSpec<S>, runtime: &mut Runtime<S>
             runtime.set_theme(dark);
         }
     }
+    if let Some(reduce_motion) = spec.reduce_motion {
+        let reduced = reduce_motion(runtime.state());
+        runtime.set_reduce_motion(reduced);
+    }
 }
 
 /// Test-only entry to `pump_ticks` (the runtime's private drain boundary).
