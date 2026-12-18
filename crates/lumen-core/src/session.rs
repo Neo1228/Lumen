@@ -1,0 +1,462 @@
+//! Conversation model shared by the desktop app, the headless CLI and the remote server:
+//! sessions, messages, and the pure functions that fingerprint and merge session lists.
+//!
+//! No I/O beyond the clock; persistence stays with the caller.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+pub use lumen_common::ToolStatus;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RoleKind {
+    User,
+    Assistant,
+    System,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolNote {
+    pub name: String,
+    pub detail: String,
+    /// Wire form of [`ToolStatus`]; kept a string so saved sessions and providers stay compatible.
+    pub status: String,
+}
+
+impl ToolNote {
+    pub fn state(&self) -> ToolStatus {
+        ToolStatus::parse(&self.status)
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Msg {
+    pub role: RoleKind,
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub thought: String,
+    #[serde(default)]
+    pub thought_secs: Option<u32>,
+    #[serde(default)]
+    pub tools: Vec<ToolNote>,
+    #[serde(default)]
+    pub error: bool,
+    #[serde(default)]
+    pub tokens: u64,
+    #[serde(default)]
+    pub cost_usd: f64,
+}
+
+impl Msg {
+    fn with_role(role: RoleKind, text: impl Into<String>) -> Self {
+        Self {
+            role,
+            text: text.into(),
+            thought: String::new(),
+            thought_secs: None,
+            tools: Vec::new(),
+            error: false,
+            tokens: 0,
+            cost_usd: 0.0,
+        }
+    }
+
+    pub fn user(text: impl Into<String>) -> Self {
+        Self::with_role(RoleKind::User, text)
+    }
+
+    pub fn assistant(text: impl Into<String>) -> Self {
+        Self::with_role(RoleKind::Assistant, text)
+    }
+
+    pub fn system(text: impl Into<String>) -> Self {
+        Self::with_role(RoleKind::System, text)
+    }
+}
+
+/// Longest quote a reply carries.
+const REPLY_EXCERPT_MAX: usize = 500;
+
+/// The message's own words for a reply quote: fences and markdown markers dropped, capped with "…".
+pub fn reply_excerpt(text: &str) -> String {
+    let own = text
+        .lines()
+        .filter(|line| {
+            let t = line.trim_start();
+            !t.starts_with("```") && !t.starts_with("~~~")
+        })
+        .map(|line| {
+            let t = line.trim_start();
+            let t = t.trim_start_matches('#').trim_start();
+            let t = t.strip_prefix("> ").unwrap_or(t);
+            t.strip_prefix("- ")
+                .or_else(|| t.strip_prefix("* "))
+                .unwrap_or(t)
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let own = own.trim();
+    if own.chars().count() <= REPLY_EXCERPT_MAX {
+        return own.to_owned();
+    }
+    let cut: String = own.chars().take(REPLY_EXCERPT_MAX - 1).collect();
+    format!("{}…", cut.trim_end())
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Session {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub parent_id: Option<String>,
+    #[serde(default = "default_session_title")]
+    pub title: String,
+    #[serde(default)]
+    pub badge: String,
+    #[serde(default)]
+    pub badge_color: u8,
+    #[serde(default)]
+    pub messages: Vec<Msg>,
+    #[serde(default)]
+    pub updated: u64,
+    #[serde(default)]
+    pub unread: bool,
+}
+
+pub const NEW_SESSION_TITLE: &str = "New session";
+
+fn default_session_title() -> String {
+    NEW_SESSION_TITLE.to_owned()
+}
+
+/// First line of the system message that replaces compacted history.
+pub const COMPACT_MARKER: &str = "[Compacted earlier session context]";
+
+/// Marker written by earlier builds; still recognised when loading old sessions.
+const LEGACY_COMPACT_MARKER: &str = "[Compacted earlier conversation]";
+
+pub fn is_compact_summary(text: &str) -> bool {
+    text.starts_with(COMPACT_MARKER) || text.starts_with(LEGACY_COMPACT_MARKER)
+}
+
+fn fp_mix(hash: &mut u64, value: u64) {
+    *hash = (*hash ^ value).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    *hash ^= *hash >> 32;
+}
+
+/// Mix every byte of `text`, eight at a time: a mid-text edit must change the fingerprint
+/// (hashing only the ends missed equal-length edits) yet cost ~1 ns per 8 bytes.
+fn fp_mix_text(hash: &mut u64, text: &str) {
+    let bytes = text.as_bytes();
+    fp_mix(hash, bytes.len() as u64);
+    let (words, tail) = bytes.as_chunks::<8>();
+    for word in words {
+        fp_mix(hash, u64::from_le_bytes(*word));
+    }
+    if !tail.is_empty() {
+        let mut last = [0u8; 8];
+        last[..tail.len()].copy_from_slice(tail);
+        fp_mix(hash, u64::from_le_bytes(last));
+    }
+}
+
+/// Change detector for one session: one pass over its text at memory speed (~GB/s).
+pub fn session_fingerprint(session: &Session) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    fp_mix_text(&mut hash, &session.id);
+    fp_mix_text(&mut hash, &session.title);
+    fp_mix_text(&mut hash, &session.badge);
+    fp_mix_text(&mut hash, session.parent_id.as_deref().unwrap_or(""));
+    fp_mix(&mut hash, u64::from(session.badge_color));
+    fp_mix(&mut hash, session.updated);
+    fp_mix(&mut hash, u64::from(session.unread));
+    fp_mix(&mut hash, session.messages.len() as u64);
+    for msg in &session.messages {
+        fp_mix(&mut hash, msg.role as u64);
+        fp_mix_text(&mut hash, &msg.text);
+        fp_mix_text(&mut hash, &msg.thought);
+        fp_mix(&mut hash, u64::from(msg.thought_secs.unwrap_or(u32::MAX)));
+        fp_mix(&mut hash, u64::from(msg.error));
+        fp_mix(&mut hash, msg.tokens);
+        fp_mix(&mut hash, msg.cost_usd.to_bits());
+        fp_mix(&mut hash, msg.tools.len() as u64);
+        for tool in &msg.tools {
+            fp_mix_text(&mut hash, &tool.name);
+            fp_mix_text(&mut hash, &tool.detail);
+            fp_mix_text(&mut hash, &tool.status);
+        }
+    }
+    hash
+}
+
+/// Fingerprint of an ordered list from its sessions' own fingerprints.
+pub fn combine_fingerprints(fingerprints: &[u64]) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    fp_mix(&mut hash, fingerprints.len() as u64);
+    for fingerprint in fingerprints {
+        fp_mix(&mut hash, *fingerprint);
+    }
+    hash
+}
+
+/// Cheap O(messages) change key: counts and text lengths only. Enough for caches over
+/// data that only ever grows or is cut (search hits), never for deciding what to persist.
+pub fn sessions_shape(sessions: &[Session]) -> u64 {
+    let mut hash: u64 = 0x517c_c1b7_2722_0a95;
+    fp_mix(&mut hash, sessions.len() as u64);
+    for session in sessions {
+        fp_mix(&mut hash, session.title.len() as u64);
+        fp_mix(&mut hash, session.updated);
+        fp_mix(&mut hash, session.messages.len() as u64);
+        for msg in &session.messages {
+            fp_mix(&mut hash, msg.text.len() as u64);
+        }
+    }
+    hash
+}
+
+/// Three-way merge of sessions from another writer into `mem`.
+///
+/// `synced` holds each session's fingerprint at the last sync with the store.
+/// - Only on disk, never seen here: added, keeping the newest-first order by `updated`.
+/// - Only on disk, previously synced: deleted locally, stays deleted.
+/// - On both: unchanged locally takes the disk copy; changed only locally keeps ours;
+///   changed on both sides keeps the copy with more messages (ties: newer `updated`,
+///   then ours).
+/// - Only in memory, previously synced and unchanged: deleted elsewhere, removed.
+///
+/// Returns true when `mem` changed.
+pub fn merge_sessions(
+    mem: &mut Vec<Session>,
+    disk: Vec<Session>,
+    synced: &mut HashMap<String, u64>,
+) -> bool {
+    let mut changed = false;
+    let disk_ids: HashSet<&str> = disk.iter().map(|session| session.id.as_str()).collect();
+    let before = mem.len();
+    mem.retain(|session| {
+        if disk_ids.contains(session.id.as_str()) {
+            return true;
+        }
+        let untouched = synced.get(&session.id) == Some(&session_fingerprint(session));
+        !untouched
+    });
+    if mem.len() != before {
+        changed = true;
+    }
+    synced.retain(|id, _| mem.iter().any(|s| &s.id == id) || disk_ids.contains(id.as_str()));
+    let mut added: Vec<Session> = Vec::new();
+    for incoming in disk {
+        match mem.iter().position(|session| session.id == incoming.id) {
+            Some(index) => {
+                let ours = session_fingerprint(&mem[index]);
+                let theirs = session_fingerprint(&incoming);
+                if ours == theirs {
+                    continue;
+                }
+                let base = synced.get(&incoming.id).copied();
+                let local_untouched = base == Some(ours);
+                let disk_untouched = base == Some(theirs);
+                let take_disk = if local_untouched {
+                    true
+                } else if disk_untouched {
+                    false
+                } else {
+                    let (a, b) = (&mem[index], &incoming);
+                    (b.messages.len(), b.updated) > (a.messages.len(), a.updated)
+                };
+                if take_disk {
+                    mem[index] = incoming;
+                    changed = true;
+                }
+            }
+            None => {
+                if synced.contains_key(&incoming.id) {
+                    continue;
+                }
+                added.push(incoming);
+            }
+        }
+    }
+    if !added.is_empty() {
+        changed = true;
+        let mut floor = 0;
+        for session in added {
+            // Newest first: land before the first session that is strictly older.
+            let at = mem
+                .iter()
+                .skip(floor)
+                .position(|existing| existing.updated < session.updated)
+                .map_or(mem.len(), |offset| floor + offset);
+            mem.insert(at, session);
+            floor = at + 1;
+        }
+    }
+    changed
+}
+
+/// Session id unique across processes sharing a data dir: `s<counter>-<secs>-<nonce>`.
+pub fn fresh_session_id(counter: u64) -> String {
+    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let mut seed = Vec::with_capacity(16);
+    seed.extend_from_slice(&std::process::id().to_le_bytes());
+    seed.extend_from_slice(&nanos.to_le_bytes());
+    seed.extend_from_slice(&SEQUENCE.fetch_add(1, Ordering::Relaxed).to_le_bytes());
+    format!(
+        "s{counter}-{}-{:x}",
+        crate::timeutil::now_secs(),
+        crate::hash::fnv1a64(&seed) & 0xff_ffff
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn base(n: usize) -> Session {
+        Session {
+            id: "s".into(),
+            parent_id: None,
+            title: "t".into(),
+            badge: "A".into(),
+            badge_color: 0,
+            messages: (0..n).map(|i| Msg::user(format!("m{i}"))).collect(),
+            updated: 1,
+            unread: false,
+        }
+    }
+
+    #[test]
+    fn merge_sessions_conflict_keeps_longer_transcript() {
+        let mut synced = HashMap::from([("s".to_owned(), session_fingerprint(&base(1)))]);
+        let mut mem = vec![base(2)];
+        assert!(merge_sessions(&mut mem, vec![base(3)], &mut synced));
+        assert_eq!(mem[0].messages.len(), 3);
+        let mut mem = vec![base(4)];
+        assert!(!merge_sessions(&mut mem, vec![base(3)], &mut synced));
+        assert_eq!(mem[0].messages.len(), 4);
+    }
+
+    #[test]
+    fn merge_sessions_adds_new_newest_first_and_respects_local_delete() {
+        let mut older = base(1);
+        older.id = "old".into();
+        older.updated = 1;
+        let mut newer = base(1);
+        newer.id = "new".into();
+        newer.updated = 9;
+        let mut mem = vec![older.clone()];
+        let mut synced = HashMap::new();
+        assert!(merge_sessions(
+            &mut mem,
+            vec![older.clone(), newer.clone()],
+            &mut synced
+        ));
+        assert_eq!(mem[0].id, "new");
+        // Previously synced and absent here: a local deletion stays deleted.
+        let mut mem = vec![];
+        let mut synced = HashMap::from([("old".to_owned(), session_fingerprint(&older))]);
+        assert!(!merge_sessions(&mut mem, vec![older], &mut synced));
+        assert!(mem.is_empty());
+    }
+
+    #[test]
+    fn fingerprint_tracks_content_not_identity() {
+        assert_eq!(session_fingerprint(&base(2)), session_fingerprint(&base(2)));
+        assert_ne!(session_fingerprint(&base(2)), session_fingerprint(&base(3)));
+        let mut flagged = base(2);
+        flagged.unread = true;
+        assert_ne!(session_fingerprint(&base(2)), session_fingerprint(&flagged));
+    }
+
+    #[test]
+    fn fingerprint_sees_equal_length_edits_in_the_middle_of_text() {
+        let long = |c: char| {
+            let mut s = Session {
+                messages: vec![],
+                ..base(0)
+            };
+            let mut text = "a".repeat(200);
+            text.replace_range(100..101, &c.to_string());
+            s.messages.push(Msg::user(text));
+            let mut m = Msg::assistant("b".repeat(300));
+            m.thought = "t".repeat(300);
+            m.thought.replace_range(150..151, &c.to_string());
+            s.messages.push(m);
+            s
+        };
+        assert_ne!(
+            session_fingerprint(&long('x')),
+            session_fingerprint(&long('y'))
+        );
+        // Same two edits, one in the thought only.
+        let mut a = long('x');
+        let mut b = long('x');
+        b.messages[1].thought.replace_range(150..151, "z");
+        assert_ne!(session_fingerprint(&a), session_fingerprint(&b));
+        a.messages[0].text.replace_range(10..11, "q");
+        assert_ne!(session_fingerprint(&a), session_fingerprint(&long('x')));
+    }
+
+    #[test]
+    fn fingerprint_of_megabytes_is_fast() {
+        let mut session = base(0);
+        for i in 0..200 {
+            session
+                .messages
+                .push(Msg::assistant(format!("{i}{}", "x".repeat(25_000))));
+        }
+        let started = std::time::Instant::now();
+        let mut acc = 0u64;
+        for _ in 0..10 {
+            acc ^= session_fingerprint(&session);
+        }
+        let per_call = started.elapsed() / 10;
+        println!("fingerprint of ~5 MB: {per_call:?} ({acc:x})");
+        assert!(
+            per_call < std::time::Duration::from_millis(40),
+            "{per_call:?}"
+        );
+    }
+
+    #[test]
+    fn fresh_ids_are_unique_and_carry_the_counter() {
+        let a = fresh_session_id(7);
+        let b = fresh_session_id(7);
+        assert_ne!(a, b);
+        assert!(a.starts_with("s7-"));
+    }
+
+    #[test]
+    fn compact_summary_recognises_current_and_legacy_markers() {
+        assert!(is_compact_summary(&format!("{COMPACT_MARKER}\nrest")));
+        assert!(is_compact_summary("[Compacted earlier conversation]\nold"));
+        assert!(!is_compact_summary("plain"));
+    }
+
+    #[test]
+    fn reply_excerpt_strips_markup_and_caps_length() {
+        assert_eq!(
+            reply_excerpt("```rs\n# Title\n> quoted\n- item\n```"),
+            "Title\nquoted\nitem"
+        );
+        let long = "x".repeat(REPLY_EXCERPT_MAX + 50);
+        let excerpt = reply_excerpt(&long);
+        assert_eq!(excerpt.chars().count(), REPLY_EXCERPT_MAX);
+        assert!(excerpt.ends_with('…'));
+    }
+
+    #[test]
+    fn session_json_defaults_missing_fields() {
+        let session: Session = serde_json::from_str("{}").unwrap_or_else(|_| base(0));
+        assert_eq!(session.title, NEW_SESSION_TITLE);
+        assert!(session.messages.is_empty());
+    }
+}
