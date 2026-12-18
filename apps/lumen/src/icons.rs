@@ -195,9 +195,9 @@ pub(crate) fn tool_category(name: &str) -> ToolCategory {
         }
         "list" | "list_dir" | "ls" => ToolCategory::ListFiles,
         "search_web" | "web search" | "websearch" | "web_search" => ToolCategory::WebSearch,
-        "read_url_content" | "webfetch" => ToolCategory::WebFetch,
+        "read_url_content" | "webfetch" | "web_fetch" => ToolCategory::WebFetch,
         "task" | "agent" | "subagent" => ToolCategory::SubAgent,
-        "todowrite" | "update_plan" | "update_steps" => ToolCategory::TodoList,
+        "todo" | "todowrite" | "update_plan" | "update_steps" => ToolCategory::TodoList,
         // CATEGORY_BY_ROW_WORD `diff` plus EDIT_TOOL_NAMES, lowercased.
         "diff"
         | "edit"
