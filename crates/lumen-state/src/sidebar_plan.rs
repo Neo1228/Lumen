@@ -1,6 +1,6 @@
 //! What the sidebar shows at a given height; shared by the view (rendering) and the wheel clamp.
 
-use lumen_core::layout::{self, session_slots};
+use lumen_core::layout::{self, session_slots_sized};
 
 use crate::State;
 use crate::model::RoleKind;
@@ -29,23 +29,24 @@ impl State {
     /// Height of the sidebar column (and the rail beside it) for the current window: the one
     /// source for the view and for the scroll clamp.
     pub fn sidebar_height(&self) -> f32 {
-        layout::page_view_height(self.viewport.1.max(640.0)).max(200.0)
+        self.page_view_h().max(0.0)
     }
 
     fn agent_card_height(&self) -> f32 {
         let label = if !self.pending_approvals().is_empty() {
-            status::CARD_WAITING_FOR_APPROVAL
+            status::card_waiting_for_approval()
         } else if self.busy() {
-            status::CARD_THINKING
+            status::card_thinking()
         } else if self.active_agents() > 0 {
-            status::CARD_AGENTS_RUNNING
+            status::card_agents_running()
         } else if self.is_active() {
-            status::CARD_WORKING
+            status::card_working()
         } else {
-            status::READY
+            status::ready_text()
         };
-        let redundant = self.status.text().eq_ignore_ascii_case(status::READY)
-            || self.status.text().eq_ignore_ascii_case(label);
+        let ready = status::ready_text();
+        let redundant = self.status.text().eq_ignore_ascii_case(&ready)
+            || self.status.text().eq_ignore_ascii_case(&label);
         if !redundant || !self.diagnostics.is_empty() {
             AGENT_CARD_DETAIL_H
         } else {
@@ -104,6 +105,9 @@ impl State {
             0
         };
         let activity_block = if show_activity { 1 + activity_rows } else { 0 };
+        let compact_density = self.settings_ui.prefs.is_compact();
+        let agent_row_h = if compact_density { 38.0 } else { 46.0 };
+        let activity_row_h = if compact_density { 22.0 } else { 26.0 };
         let mut fixed_h = 32.0 + self.agent_card_height() + 8.0 + 8.0;
         if self.searching {
             fixed_h += 36.0;
@@ -112,10 +116,11 @@ impl State {
             fixed_h += 31.0;
         }
         if show_agents {
-            fixed_h += 42.0 + agent_rows as f32 * 46.0 + if show_detail { 84.0 } else { 0.0 };
+            fixed_h +=
+                42.0 + agent_rows as f32 * agent_row_h + if show_detail { 84.0 } else { 0.0 };
         }
         if show_activity {
-            fixed_h += 42.0 + activity_rows as f32 * 26.0;
+            fixed_h += 42.0 + activity_rows as f32 * activity_row_h;
         }
         // The workspace list sits above the agents: its header, lines and note row.
         let workspaces = self.workspace_section(height);
@@ -125,11 +130,24 @@ impl State {
         let workspace_children = workspaces.as_ref().map_or(0, |section| section.children());
         let base_children =
             6 + usize::from(has_checkpoint) + agent_block + activity_block + workspace_children;
-        let (session_slots, show_overflow) = session_slots(
+        let (row_h, overflow_h) = if compact_density {
+            (
+                layout::SIDEBAR_SESSION_ROW_H_COMPACT,
+                layout::SIDEBAR_OVERFLOW_ROW_H_COMPACT,
+            )
+        } else {
+            (
+                layout::SIDEBAR_SESSION_ROW_H,
+                layout::SIDEBAR_OVERFLOW_ROW_H,
+            )
+        };
+        let (session_slots, show_overflow) = session_slots_sized(
             self.filtered_sessions().len(),
             base_children,
             fixed_h,
             height,
+            row_h,
+            overflow_h,
         );
         SidebarPlan {
             max_agents,
