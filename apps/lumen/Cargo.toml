@@ -1,0 +1,40 @@
+[package]
+name = "lumen"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Lumen desktop application: native GPU coding-agent workspace."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "coding-agent", "desktop", "gpu"]
+categories = ["gui", "development-tools"]
+
+[lints]
+workspace = true
+
+[features]
+# `ssh` enables `lumen remote` (russh + aws-lc: ~30 s of the cold build).
+default = ["ssh"]
+ssh = ["lumen-cli/ssh"]
+
+[dependencies]
+lumen-framework.workspace = true
+lumen-cli.workspace = true
+lumen-core.workspace = true
+lumen-integrations.workspace = true
+lumen-state.workspace = true
+lumen-terminal.workspace = true
+lumen-provider.workspace = true
+unicode-segmentation.workspace = true
+
+[[bin]]
+name = "lumen"
+path = "src/main.rs"
+
+[dev-dependencies]
+accesskit.workspace = true
+lumen-state = { workspace = true, features = ["test-support"] }
+lumen-core = { workspace = true, features = ["test-support"] }
+roxmltree.workspace = true
