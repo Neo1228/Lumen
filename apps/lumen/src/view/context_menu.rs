@@ -9,7 +9,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{MenuCursor, MenuEntry};
-use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{dense, fg_u8};
 use crate::view::prelude::*;
 use crate::view::text::text_width;
 use crate::view::theme::{FS_BODY, MENU_SCRIM_ALPHA, RADIUS_MD};
@@ -17,10 +17,16 @@ use crate::view::widgets::{overlay_root, popover_surface, scrim};
 use lumen_framework::AccessInfo;
 
 /// `menuSeparatorVariants` default density: `h-px` with `my-[6px]`.
-const SEPARATOR_H: f32 = 13.0;
+fn separator_h() -> f32 {
+    dense(13.0, 9.0)
+}
 /// `menu-surface.ts` `p-[6px]` plus the 1px border folded into the padding.
-const PANEL_PAD: f32 = 7.0;
-const ROW_H: f32 = 26.0;
+fn panel_pad() -> f32 {
+    dense(7.0, 5.0)
+}
+fn row_h() -> f32 {
+    dense(26.0, 22.0)
+}
 const MENU_W: f32 = 208.0;
 /// Radix `alignOffset = -5` levels the first submenu row with its trigger.
 const SUB_ALIGN: f32 = -5.0;
@@ -28,7 +34,7 @@ const SUB_ALIGN: f32 = -5.0;
 pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
     let menu = state.input().context_menu?;
     let width = state.panels().viewport.0.max(1.0);
-    let height = state.panels().viewport.1.max(640.0);
+    let height = state.panels().viewport.1.max(1.0);
     let rows = state.context_menu_entries(menu.key.as_deref().unwrap_or(""));
     let cursor = state.input().context_menu_cursor;
     let x = menu.x.clamp(6.0, (width - MENU_W - 6.0).max(6.0));
@@ -77,18 +83,18 @@ fn parent_label(rows: &[MenuEntry], active: Option<usize>) -> String {
 
 fn panel_height(rows: &[MenuEntry]) -> f32 {
     let separators = rows.iter().filter(|row| row.separator_before).count() as f32;
-    2.0 * PANEL_PAD + rows.len() as f32 * ROW_H + separators * SEPARATOR_H
+    2.0 * panel_pad() + rows.len() as f32 * row_h() + separators * separator_h()
 }
 
 /// Distance from the panel top to the top of row `index`.
 fn row_top(rows: &[MenuEntry], index: usize) -> f32 {
-    rows.iter().take(index + 1).fold(PANEL_PAD, |top, row| {
+    rows.iter().take(index + 1).fold(panel_pad(), |top, row| {
         top + if row.separator_before {
-            SEPARATOR_H
+            separator_h()
         } else {
             0.0
         }
-    }) + index as f32 * ROW_H
+    }) + index as f32 * row_h()
 }
 
 fn panel(rows: &[MenuEntry], level: usize, cursor: MenuCursor<'_>, label: &str) -> El {
@@ -117,7 +123,7 @@ fn menu_separator() -> El {
         Color::rgba(0, 0, 0, 18)
     };
     col()
-        .size(Size::Grow(1.0), Size::Fixed(SEPARATOR_H))
+        .size(Size::Grow(1.0), Size::Fixed(separator_h()))
         .padding(Edges::xy(0.0, 6.0))
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)).fill(line))
 }
@@ -171,7 +177,7 @@ fn menu_row(
         })
         // Roving focus: with an active row only it is focusable; before the first key all are.
         .focusable(entry.enabled && active.is_none_or(|current| current == index))
-        .size(Size::Grow(1.0), Size::Fixed(ROW_H))
+        .size(Size::Grow(1.0), Size::Fixed(row_h()))
         .radius(RADIUS_MD)
         .padding(Edges::xy(10.0, 0.0))
         .align(Align::Center)
