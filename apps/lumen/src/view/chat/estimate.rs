@@ -8,8 +8,9 @@
 //!
 //! 1. **Shape** (width independent, scanned once per message text and memoised): the fixed
 //!    pixels of the message (toggles, spacing, actions, code rows), its wrapped runs (paragraphs,
-//!    list items, quotes, bubble lines: natural width in px from per-glyph advances of the
-//!    embedded font, CJK and Hangul counted at their own advance), fenced code blocks (row count,
+//!    list items, quotes, bubble lines: natural width in px from per-glyph advances; ASCII uses
+//!    the embedded table below, other glyphs measure through the same font system as the layout
+//!    so the host's fallback faces are counted at their own advance), fenced code blocks (row count,
 //!    widest row) and tables (cell widths). The scan mirrors `markdown::parse_blocks` and the
 //!    block builders in `blocks.rs`, `code_block.rs`, `table.rs`, `messages.rs`.
 //! 2. **Height at a width**: fixed part + wrapped runs at their lane (greedy word wrap: a run of
@@ -35,7 +36,7 @@ use crate::view::chat::metrics::{
     CODE_ROW_H_PX, INLINE_CODE_EXTRA_W_PX,
 };
 use crate::view::chat::table::{CELL_PAD_X, CELL_PAD_Y, CELL_SLACK, LINE_H as TABLE_ROW_LINE_H};
-use crate::view::text::{distribute_table_widths, wrap_code_line_count};
+use crate::view::text::{distribute_table_widths, text_width, wrap_code_line_count};
 use crate::view::theme::{FS_BODY as BODY, FS_LABEL as LABEL, FS_SMALL as SMALL};
 use crate::view::widgets::META_TOGGLE_H;
 use std::cell::RefCell;
@@ -55,12 +56,12 @@ const ASCII_13: [f32; 95] = [
     7.48, 2.92, 3.25, 7.04, 3.34, 11.15, 7.30, 7.32, 7.61, 7.61, 4.42, 6.63,
     4.26, 7.48, 6.97, 10.65, 7.10, 6.98, 6.78, 5.06, 3.43, 5.06, 6.80,
 ];
-/// Hangul syllable, CJK ideograph / kana, any other non-ASCII glyph; at 13 px.
-const HANGUL_13: f32 = 11.24;
-const WIDE_13: f32 = 13.0;
-const OTHER_13: f32 = 7.2;
-/// Monospace advance at 12 px (and of a CJK glyph in a code row).
+/// Monospace advance at 12 px (and of a CJK glyph in a code row): Menlo on macOS,
+/// embedded JetBrains Mono elsewhere.
+#[cfg(target_os = "macos")]
 const MONO_12: f32 = 7.225;
+#[cfg(not(target_os = "macos"))]
+const MONO_12: f32 = 7.2;
 const MONO_WIDE_12: f32 = 12.0;
 /// Inline `code` chip padding (`span_width`).
 const CHIP_PAD: f32 = INLINE_CODE_EXTRA_W_PX;
@@ -109,21 +110,49 @@ impl Ink {
     }
 }
 
+fn is_wide(ch: char) -> bool {
+    matches!(
+        u32::from(ch),
+        0x1100..=0x11ff
+            | 0x3130..=0x318f
+            | 0xac00..=0xd7a3
+            | 0x2e80..=0x9fff
+            | 0xf900..=0xfaff
+            | 0xfe30..=0xfe4f
+            | 0xff00..=0xff60
+            | 0xffe0..=0xffe6
+            | 0x1f300..=0x1faff
+            | 0x20000..=0x3ffff
+    )
+}
+
+/// Advance of a non-ASCII glyph at body size, measured once per thread through the same
+/// font system the layout uses. A host without a CJK fallback picks a different face (and
+/// different advance) than macOS; measuring here keeps the estimate matched to what is drawn.
+fn measured_advance(ch: char) -> f32 {
+    thread_local! {
+        static ADVANCES: RefCell<HashMap<char, f32>> = RefCell::new(HashMap::new());
+    }
+    ADVANCES.with(|cache| {
+        if let Some(width) = cache.borrow().get(&ch).copied() {
+            return width;
+        }
+        let mut buffer = [0u8; 4];
+        let width = text_width(ch.encode_utf8(&mut buffer), BODY, false);
+        cache.borrow_mut().insert(ch, width);
+        width
+    })
+}
+
 fn glyph(ch: char, scale: f32) -> (f32, bool) {
     let code = u32::from(ch);
-    match code {
-        0x20..=0x7e => (ASCII_13[(code - 0x20) as usize] * scale, false),
-        0..=0x1f | 0x7f => (0.0, false),
-        0x1100..=0x11ff | 0x3130..=0x318f | 0xac00..=0xd7a3 => (HANGUL_13 * scale, true),
-        0x2e80..=0x9fff
-        | 0xf900..=0xfaff
-        | 0xfe30..=0xfe4f
-        | 0xff00..=0xff60
-        | 0xffe0..=0xffe6
-        | 0x1f300..=0x1faff
-        | 0x20000..=0x3ffff => (WIDE_13 * scale, true),
-        _ => (OTHER_13 * scale, false),
+    if (0x20..=0x7e).contains(&code) {
+        return (ASCII_13[(code - 0x20) as usize] * scale, false);
     }
+    if code <= 0x1f || code == 0x7f {
+        return (0.0, false);
+    }
+    (measured_advance(ch) * scale, is_wide(ch))
 }
 
 /// Natural width of inline markdown at `size`: `` `code` `` spans are monospace chips, `*`
@@ -172,8 +201,7 @@ fn ink_words(text: &str, size: f32, mut words: Option<&mut Vec<f32>>) -> Ink {
                     word_start = out.px;
                 }
                 if mono {
-                    let (_, wide) = glyph(ch, 1.0);
-                    out.px += (if wide { MONO_WIDE_12 } else { MONO_12 }) * scale;
+                    out.px += (if is_wide(ch) { MONO_WIDE_12 } else { MONO_12 }) * scale;
                 } else {
                     let (width, wide) = glyph(ch, scale);
                     out.px += width;
@@ -197,10 +225,7 @@ fn mono_px(line: &str, size: f32) -> f32 {
     let scale = size / SMALL;
     line.chars()
         .take(8000)
-        .map(|ch| {
-            let (_, wide) = glyph(ch, 1.0);
-            (if wide { MONO_WIDE_12 } else { MONO_12 }) * scale
-        })
+        .map(|ch| (if is_wide(ch) { MONO_WIDE_12 } else { MONO_12 }) * scale)
         .sum()
 }
 
@@ -1037,10 +1062,21 @@ mod tests {
             let want = ASCII_13[usize::from(code - 0x20)];
             assert!((want - advance(ch, false)).abs() < 0.06, "{ch:?}: {want}");
         }
-        assert!((advance('가', false) - HANGUL_13).abs() < 0.06);
-        assert!((advance('漢', false) - WIDE_13).abs() < 0.06);
-        assert!((advance('é', false) - OTHER_13).abs() < 0.3);
         assert!((advance('0', true) - MONO_12).abs() < 0.02);
+        // Wide, Hangul and accented glyphs may come from the embedded Pretendard or from a
+        // system fallback (a host without a CJK face renders a different advance). The model
+        // measures them from the running font system, so check it agrees with the renderer and
+        // scales linearly instead of pinning one system font's metrics.
+        for (ch, wide) in [('가', true), ('漢', true), ('é', false), ('😀', true)] {
+            let measured = text_width(&ch.to_string(), BODY, false);
+            let (glyph_width, glyph_wide) = glyph(ch, 1.0);
+            assert!(
+                (glyph_width - measured).abs() < 0.01,
+                "{ch:?}: {glyph_width} vs {measured}"
+            );
+            assert!((glyph(ch, 2.0).0 - measured * 2.0).abs() < 0.12, "{ch:?}");
+            assert_eq!(glyph_wide, wide, "{ch:?}");
+        }
     }
 
     fn prose(words: usize) -> Msg {
