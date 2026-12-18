@@ -30,6 +30,17 @@ fn shell_with_background_job() -> (TerminalSession, u32) {
     shell_running(b"sleep 997 &\n")
 }
 
+/// The pid in a `BGPID=<pid>=END` line, which an interactive shell may prefix with its prompt.
+#[cfg(unix)]
+fn background_pid(line: &str) -> Option<u32> {
+    let start = line.find("BGPID=")? + "BGPID=".len();
+    let rest = &line[start..];
+    let end = rest
+        .find(|ch: char| !ch.is_ascii_digit())
+        .unwrap_or(rest.len());
+    rest[..end].parse::<u32>().ok()
+}
+
 /// Start a shell, send `start` (it must background a job) and return the
 /// session and the job's pid.
 #[cfg(unix)]
@@ -40,10 +51,7 @@ fn shell_running(start: &[u8]) -> (TerminalSession, u32) {
     let mut found = None;
     wait_for("the shell to print the background pid", || {
         session.poll();
-        found = session.lines().iter().find_map(|line| {
-            let rest = line.strip_prefix("BGPID=")?;
-            rest.strip_suffix("=END")?.trim().parse::<u32>().ok()
-        });
+        found = session.lines().iter().find_map(|line| background_pid(line));
         found.is_some()
     });
     let Some(pid) = found else {
