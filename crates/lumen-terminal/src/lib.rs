@@ -1,0 +1,22 @@
+//! Lumen terminal pane backend: PTY session, `alacritty_terminal` screen model, xterm input encoders and the on-disk snapshot store.
+//!
+//! The screen is parsed on the PTY reader thread under a fair lock, so a flood of output never costs the UI thread more than a snapshot; unchanged rows are shared, not copied. Scrollback is capped by bytes. Closing a terminal tab stops its shell tree; no detached sessions remain.
+//!
+//! See the [crate layout](../../../docs/architecture/crates.md).
+
+#![warn(unreachable_pub)]
+#![warn(unused_qualifications, rust_2018_idioms)]
+#![warn(clippy::print_stdout)]
+#![warn(missing_debug_implementations, redundant_imports)]
+#![warn(
+    clippy::map_err_ignore,
+    clippy::clone_on_ref_ptr,
+    clippy::allow_attributes_without_reason
+)]
+
+pub mod terminal;
+pub mod terminal_store;
+
+#[cfg(unix)]
+#[cfg(test)]
+mod testutil;
