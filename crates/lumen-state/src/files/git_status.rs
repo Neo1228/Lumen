@@ -1,0 +1,240 @@
+//! Git decorations for the file tree: one `git status --porcelain=v1` read on a worker.
+//!
+//! The read runs off the UI thread (a [`lumen_core::jobs::Job`]) and never touches `State`.
+//! Paths come back workspace-relative; a status on a file also decorates its parent folders
+//! with the dominant mark (deleted files do not decorate folders).
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// The decoration mark a row shows, in Git's one-letter vocabulary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum GitMark {
+    Modified,
+    Added,
+    Deleted,
+    Renamed,
+    Copied,
+    Untracked,
+}
+
+impl GitMark {
+    /// The one-letter badge drawn at the right of the row (`?` for an untracked file).
+    pub fn letter(self) -> &'static str {
+        match self {
+            Self::Modified => "M",
+            Self::Added => "A",
+            Self::Deleted => "D",
+            Self::Renamed => "R",
+            Self::Copied => "C",
+            Self::Untracked => "?",
+        }
+    }
+
+    /// Higher wins when a path and a folder carry several marks.
+    fn priority(self) -> u8 {
+        match self {
+            Self::Deleted => 5,
+            Self::Modified => 4,
+            Self::Added | Self::Untracked => 3,
+            Self::Renamed => 2,
+            Self::Copied => 1,
+        }
+    }
+
+    /// Whether the mark also decorates the folders above the path.
+    fn propagates(self) -> bool {
+        !matches!(self, Self::Deleted)
+    }
+}
+
+/// What one repository read found, keyed by workspace-relative path with `/` separators.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct GitRead {
+    pub(crate) marks: HashMap<String, GitMark>,
+    pub(crate) ignored: HashSet<String>,
+}
+
+impl GitRead {
+    pub(crate) fn mark(&self, path: &str) -> Option<GitMark> {
+        self.marks.get(path).copied()
+    }
+
+    /// True when `path` or one of its ancestor folders is ignored by `.gitignore`.
+    pub(crate) fn is_ignored(&self, path: &str) -> bool {
+        if self.ignored.is_empty() {
+            return false;
+        }
+        if self.ignored.contains(path) {
+            return true;
+        }
+        let mut rest = path;
+        while let Some((parent, _)) = rest.rsplit_once('/') {
+            if self.ignored.contains(parent) {
+                return true;
+            }
+            rest = parent;
+        }
+        false
+    }
+}
+
+/// Read git status for the workspace `cwd`. Failures (not a repository, no git) give an empty
+/// read: the tree simply shows no decorations.
+pub(crate) fn read_git_status(cwd: &Path, timeout: Duration) -> GitRead {
+    let top = git_text(cwd, "git rev-parse --show-toplevel", timeout);
+    let Ok(top) = top else {
+        return GitRead::default();
+    };
+    let top = PathBuf::from(top.trim());
+    let status_cmd = format!(
+        "{} git {} status --porcelain=v1 -z --ignored=matching --untracked-files=all",
+        lumen_core::git::READ_ENV,
+        lumen_core::git::SAFE_FLAGS
+    );
+    let Ok(status) = git_text(cwd, &status_cmd, timeout) else {
+        return GitRead::default();
+    };
+    parse_porcelain_v1_z(&status, relative_prefix(cwd, &top).as_deref())
+}
+
+/// The workspace path under the repository root, with a trailing `/`, or `None` at the root.
+fn relative_prefix(cwd: &Path, top: &Path) -> Option<String> {
+    let canonical_cwd = std::fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+    let canonical_top = std::fs::canonicalize(top).unwrap_or_else(|_| top.to_path_buf());
+    let rel = canonical_cwd.strip_prefix(&canonical_top).ok()?;
+    let text = rel.to_string_lossy().replace('\\', "/");
+    let text = text.trim_matches('/');
+    (!text.is_empty()).then(|| format!("{text}/"))
+}
+
+fn git_text(cwd: &Path, command: &str, timeout: Duration) -> Result<String, String> {
+    let (code, stdout, stderr) = lumen_provider::run_user_shell_bounded(cwd, command, timeout)?;
+    if code == Some(0) {
+        return Ok(stdout);
+    }
+    Err(if stderr.trim().is_empty() {
+        stdout
+    } else {
+        stderr
+    })
+}
+
+/// Parse `git status --porcelain=v1 -z --ignored=matching` output. `prefix` is the workspace
+/// folder under the repository root (`None` at the root); paths outside it are dropped and the
+/// rest are made workspace-relative.
+pub(crate) fn parse_porcelain_v1_z(out: &str, prefix: Option<&str>) -> GitRead {
+    let mut read = GitRead::default();
+    let mut tokens = out.split('\0').filter(|token| !token.is_empty()).peekable();
+    while let Some(token) = tokens.next() {
+        let bytes = token.as_bytes();
+        if bytes.len() < 4 || bytes[2] != b' ' {
+            continue;
+        }
+        let (x, y) = (bytes[0] as char, bytes[1] as char);
+        let mut path = token[3..].to_owned();
+        if x == 'R' || x == 'C' || y == 'R' || y == 'C' {
+            // Rename/copy entries carry the original path as the next token.
+            let _original = tokens.next();
+        }
+        let trimmed = path.trim_end_matches('/');
+        if x == '!' || y == '!' {
+            path = trimmed.to_owned();
+            if let Some(rel) = strip_prefix(&path, prefix) {
+                read.ignored.insert(rel);
+            }
+            continue;
+        }
+        let mark = match (x, y) {
+            ('?', _) | (_, '?') => GitMark::Untracked,
+            ('A', _) | (_, 'A') => GitMark::Added,
+            ('D', _) | (_, 'D') => GitMark::Deleted,
+            ('R', _) | (_, 'R') => GitMark::Renamed,
+            ('C', _) | (_, 'C') => GitMark::Copied,
+            _ => GitMark::Modified,
+        };
+        let path = trimmed.to_owned();
+        if let Some(rel) = strip_prefix(&path, prefix) {
+            put_mark(&mut read.marks, rel, mark);
+        }
+    }
+    propagate_folder_marks(&mut read.marks);
+    read
+}
+
+fn strip_prefix(path: &str, prefix: Option<&str>) -> Option<String> {
+    match prefix {
+        None => Some(path.to_owned()),
+        Some(prefix) => path.strip_prefix(prefix).map(str::to_owned),
+    }
+}
+
+fn put_mark(marks: &mut HashMap<String, GitMark>, path: String, mark: GitMark) {
+    match marks.get(&path).copied() {
+        Some(existing) if existing.priority() >= mark.priority() => {}
+        _ => {
+            marks.insert(path, mark);
+        }
+    }
+}
+
+/// Decorating a parent folder shows the dominant mark of the changed files under it.
+fn propagate_folder_marks(marks: &mut HashMap<String, GitMark>) {
+    let mut folders = Vec::new();
+    for (path, mark) in marks.iter() {
+        if !mark.propagates() {
+            continue;
+        }
+        let mut rest = path.as_str();
+        while let Some((parent, _)) = rest.rsplit_once('/') {
+            if !parent.is_empty() {
+                folders.push((parent.to_owned(), *mark));
+            }
+            rest = parent;
+        }
+    }
+    for (folder, mark) in folders {
+        put_mark(marks, folder, mark);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn porcelain_v1_z_parses_marks_renames_and_ignored_folders() {
+        let out = " M a.txt\0?? new.txt\0R  src/c.rs\0src/b.rs\0!! dist/\0!! ignored.tmp\0 M src/deep/d.rs\0";
+        let read = parse_porcelain_v1_z(out, None);
+        assert_eq!(read.mark("a.txt"), Some(GitMark::Modified));
+        assert_eq!(read.mark("new.txt"), Some(GitMark::Untracked));
+        assert_eq!(read.mark("new.txt").map(GitMark::letter), Some("?"));
+        assert_eq!(read.mark("src/c.rs"), Some(GitMark::Renamed));
+        assert_eq!(read.mark("src"), Some(GitMark::Modified));
+        assert_eq!(read.mark("src/deep"), Some(GitMark::Modified));
+        assert_eq!(read.mark("src/deep/d.rs"), Some(GitMark::Modified));
+        assert!(read.is_ignored("dist"));
+        assert!(read.is_ignored("dist/out.js"));
+        assert!(read.is_ignored("ignored.tmp"));
+        assert!(!read.is_ignored("src"));
+    }
+
+    #[test]
+    fn a_workspace_in_a_subfolder_only_shows_paths_below_it() {
+        let out = " M crates/pane/a.rs\0 M other/b.rs\0?? crates/pane/new.txt\0";
+        let read = parse_porcelain_v1_z(out, Some("crates/pane/"));
+        assert_eq!(read.mark("a.rs"), Some(GitMark::Modified));
+        assert_eq!(read.mark("new.txt"), Some(GitMark::Untracked));
+        assert_eq!(read.mark("b.rs"), None);
+        assert_eq!(read.mark("crates/pane/a.rs"), None);
+    }
+
+    #[test]
+    fn deleted_files_do_not_decorate_their_folders() {
+        let out = " D gone/x.rs\0";
+        let read = parse_porcelain_v1_z(out, None);
+        assert_eq!(read.mark("gone/x.rs"), Some(GitMark::Deleted));
+        assert_eq!(read.mark("gone"), None);
+    }
+}
