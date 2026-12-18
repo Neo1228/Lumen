@@ -24,7 +24,7 @@ sudo apt-get install -y libssl-dev pkg-config libx11-dev libxkbcommon-dev \
 Check out the repository into a local directory, then build:
 
 ```sh
-cd hearth
+cd lumen
 cargo build -p lumen
 ```
 
