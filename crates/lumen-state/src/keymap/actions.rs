@@ -80,6 +80,15 @@ impl State {
     fn run_action(&mut self, hit: Resolved) {
         let digit = hit.digit.map_or(0, usize::from);
         match hit.def.id {
+            "tab.selectByIndex" => self.select_tab_number(digit),
+            "workspace.selectByIndex" => self.select_session_number(digit),
+            id => self.run_keymap_action_id(id),
+        }
+    }
+
+    /// Run a keymap action by its table id, the same path chords and the menu bar use.
+    pub(crate) fn run_keymap_action_id(&mut self, id: &str) {
+        match id {
             "app.settings" => self.handle_key(KeyInput::OpenSettings),
             "palette.commands" => self.handle_key(KeyInput::CommandPalette),
             "palette.quickOpen" => self.handle_key(KeyInput::QuickOpen),
@@ -88,7 +97,13 @@ impl State {
             "sidebar.toggle" => self.handle_key(KeyInput::ToggleSidebar),
             "inspector.toggle" => self.handle_key(KeyInput::ToggleInspector),
             "run.stop" => self.handle_key(KeyInput::Stop),
-            "tab.close" => self.handle_key(KeyInput::CloseTab),
+            "tab.close" => {
+                if self.viewer.is_some() && self.focus() == FocusArea::Viewer {
+                    self.close_active_editor_tab();
+                } else {
+                    self.handle_key(KeyInput::CloseTab);
+                }
+            }
             "tab.next" => self.handle_key(KeyInput::NextTab),
             "tab.previous" => self.handle_key(KeyInput::PreviousTab),
             "zoom.in" => self.zoom_by(ZOOM_STEP),
@@ -99,8 +114,6 @@ impl State {
             "tab.rename" => self.rename_active_tab(),
             "tab.moveLeft" => self.move_active_tab(-1),
             "tab.moveRight" => self.move_active_tab(1),
-            "tab.selectByIndex" => self.select_tab_number(digit),
-            "workspace.selectByIndex" => self.select_session_number(digit),
             "workspace.previous" => self.step_session(-1),
             "workspace.next" => self.step_session(1),
             "history.back" => self.go_back_session(),
@@ -112,6 +125,8 @@ impl State {
             "chat.nextMessage" => self.step_chat_message(1),
             "terminal.splitRight" => self.execute_palette_command("split_terminal"),
             "terminal.splitDown" => self.execute_palette_command("split_vertical"),
+            "editor.gotoSymbol" => self.open_go_to_symbol(),
+            "editor.split" => self.toggle_split_editor(),
             _ => {}
         }
     }
@@ -148,6 +163,9 @@ impl State {
 
     /// Reopen the most recently closed tab that can still open.
     pub fn reopen_closed_tab(&mut self) {
+        if self.reopen_closed_buffer() {
+            return;
+        }
         while let Some(kind) = self.keys.closed_tabs.pop() {
             let gone = match &kind {
                 TabKind::Session(id) => !self.sessions.iter().any(|session| &session.id == id),
