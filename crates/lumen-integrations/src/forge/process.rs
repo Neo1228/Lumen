@@ -32,6 +32,7 @@ impl Drop for CaptureThreadGuard {
 }
 
 #[cfg(test)]
+#[cfg(unix)]
 fn capture_threads() -> usize {
     CAPTURE_THREADS.load(std::sync::atomic::Ordering::SeqCst)
 }
