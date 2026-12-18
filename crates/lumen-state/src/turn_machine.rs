@@ -1,0 +1,426 @@
+//! The chat turn as one state machine.
+//!
+//! A turn used to be spread over three fields that had to move together (`busy`, `streaming` and
+//! the event channel), so a code path that forgot one left the UI "busy" with nothing running or
+//! streaming into a message that was gone. Now the phase *owns* what belongs to it: only a live
+//! turn has a channel, a cancel flag and a streaming slot, so the impossible combinations cannot
+//! be built.
+//!
+//! ```text
+//!  Idle ──start──▶ Queued ──first event──▶ Streaming ◀──approval answered── AwaitingApproval
+//!   ▲  ▲              │                      │ ▲                                  ▲
+//!   │  │              │                      │ └──────── approval raised ─────────┘
+//!   │  │              └───────stop───────────┴──▶ Stopping ──provider ended / grace──▶ Idle
+//!   │  └─ acknowledge ─ Failed ◀──provider error── (Queued | Streaming | AwaitingApproval)
+//!   └──────────────── provider done ───────────────────────────────┘
+//! ```
+//!
+//! [`transition`] is the whole table; [`TurnMachine`] applies it. Every way of starting a turn
+//! (composer, CLI `ask`, the SSH remote, the CLI queue, the PWA) ends in [`TurnMachine::begin`], so
+//! they cannot disagree about whether a turn may start.
+
+use std::collections::VecDeque;
+#[cfg(test)]
+use std::path::Path;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::{Duration, Instant};
+
+use lumen_provider::ChatEvent;
+
+use crate::chat::PendingPrompt;
+
+/// How long a stopped turn may take to wind its provider down before the app stops waiting for it
+/// (the thread then ends on its own at its next event). While it winds down no new turn starts, so a
+/// cancelled tool call cannot overlap the next prompt's tool calls.
+pub(crate) const STOP_GRACE: Duration = Duration::from_millis(750);
+
+/// The phases of a turn, without their data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum PhaseKind {
+    /// No turn runs.
+    Idle,
+    /// Accepted and sent to the provider; nothing has come back yet.
+    Queued,
+    /// The provider is answering.
+    Streaming,
+    /// A tool call waits for the user's approval; the provider is parked.
+    AwaitingApproval,
+    /// Cancel was requested; the provider is winding down.
+    Stopping,
+    /// The last turn ended in a provider error (until the next turn starts).
+    Failed,
+}
+
+/// What can happen to a turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Event {
+    Start,
+    ProviderSpoke,
+    ApprovalRaised,
+    ApprovalResolved,
+    Stop,
+    Succeeded,
+    Errored,
+    Settled,
+    Acknowledge,
+}
+
+/// The transition table: the phase after `event`, or `None` when the event is not allowed there.
+pub(crate) fn transition(from: PhaseKind, event: Event) -> Option<PhaseKind> {
+    use Event::{
+        Acknowledge, ApprovalRaised, ApprovalResolved, Errored, ProviderSpoke, Settled, Start,
+        Stop, Succeeded,
+    };
+    use PhaseKind::{AwaitingApproval, Failed, Idle, Queued, Stopping, Streaming};
+    Some(match (from, event) {
+        (Idle | Failed, Start) => Queued,
+        (Queued | Streaming, ProviderSpoke) => Streaming,
+        (Queued | Streaming, ApprovalRaised) => AwaitingApproval,
+        (AwaitingApproval, ApprovalResolved) => Streaming,
+        (Queued | Streaming | AwaitingApproval, Stop) => Stopping,
+        (Queued | Streaming | AwaitingApproval | Stopping, Succeeded) => Idle,
+        (Queued | Streaming | AwaitingApproval, Errored) => Failed,
+        (Stopping, Errored | Settled) => Idle,
+        (Failed, Acknowledge) => Idle,
+        _ => return None,
+    })
+}
+
+/// A started turn: the provider's event stream, the flag that cancels it and the message it fills.
+pub(crate) struct Run {
+    /// `None` for a turn with no provider behind it (a scene painted for a screenshot).
+    pub(crate) rx: Option<Receiver<ChatEvent>>,
+    pub(crate) cancel: Arc<AtomicBool>,
+    pub(crate) started: Instant,
+    /// The workspace the turn runs in (its completion notice names it even if the user moved on).
+    pub(crate) cwd: PathBuf,
+    /// `(session index, message index)` of the reply being streamed.
+    pub(crate) slot: Option<(usize, usize)>,
+}
+
+impl Run {
+    pub(crate) fn new(
+        rx: Option<Receiver<ChatEvent>>,
+        cancel: Arc<AtomicBool>,
+        cwd: PathBuf,
+        slot: (usize, usize),
+    ) -> Self {
+        Self {
+            rx,
+            cancel,
+            started: Instant::now(),
+            cwd,
+            slot: Some(slot),
+        }
+    }
+}
+
+enum Phase {
+    Idle,
+    Queued(Run),
+    Streaming(Run),
+    AwaitingApproval(Run),
+    Stopping { run: Run, since: Instant },
+    Failed(String),
+}
+
+/// What stopping a turn hands back.
+#[derive(Debug)]
+pub(crate) struct Stopped {
+    /// The reply that was streaming, which the caller marks as stopped.
+    pub(crate) slot: Option<(usize, usize)>,
+}
+
+/// Why a turn could not start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Refusal {
+    /// A turn is running.
+    Busy,
+    /// The previous turn is still winding down.
+    Stopping,
+}
+
+/// The turn's phase plus the prompts waiting behind it.
+pub(crate) struct TurnMachine {
+    phase: Phase,
+    /// Prompts that arrived while a turn ran (CLI queue, PWA); the oldest goes first.
+    pub(crate) queue: VecDeque<PendingPrompt>,
+}
+
+impl Default for TurnMachine {
+    fn default() -> Self {
+        Self {
+            phase: Phase::Idle,
+            queue: VecDeque::new(),
+        }
+    }
+}
+
+impl std::fmt::Debug for TurnMachine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TurnMachine")
+            .field("phase", &self.kind())
+            .field("queued", &self.queue.len())
+            .finish()
+    }
+}
+
+impl TurnMachine {
+    pub(crate) fn kind(&self) -> PhaseKind {
+        match self.phase {
+            Phase::Idle => PhaseKind::Idle,
+            Phase::Queued(_) => PhaseKind::Queued,
+            Phase::Streaming(_) => PhaseKind::Streaming,
+            Phase::AwaitingApproval(_) => PhaseKind::AwaitingApproval,
+            Phase::Stopping { .. } => PhaseKind::Stopping,
+            Phase::Failed(_) => PhaseKind::Failed,
+        }
+    }
+
+    /// A turn is running (the composer shows Stop, session switches stop it first).
+    pub(crate) fn busy(&self) -> bool {
+        matches!(
+            self.phase,
+            Phase::Queued(_) | Phase::Streaming(_) | Phase::AwaitingApproval(_)
+        )
+    }
+
+    /// Whether a new turn may start now.
+    pub(crate) fn admits(&self) -> Result<(), Refusal> {
+        match (transition(self.kind(), Event::Start), self.kind()) {
+            (Some(_), _) => Ok(()),
+            (None, PhaseKind::Stopping) => Err(Refusal::Stopping),
+            (None, _) => Err(Refusal::Busy),
+        }
+    }
+
+    fn run(&self) -> Option<&Run> {
+        match &self.phase {
+            Phase::Queued(run) | Phase::Streaming(run) | Phase::AwaitingApproval(run) => Some(run),
+            Phase::Stopping { run, .. } => Some(run),
+            Phase::Idle | Phase::Failed(_) => None,
+        }
+    }
+
+    fn run_mut(&mut self) -> Option<&mut Run> {
+        match &mut self.phase {
+            Phase::Queued(run) | Phase::Streaming(run) | Phase::AwaitingApproval(run) => Some(run),
+            Phase::Stopping { run, .. } => Some(run),
+            Phase::Idle | Phase::Failed(_) => None,
+        }
+    }
+
+    /// The reply being streamed. Only a running turn has one.
+    pub(crate) fn slot(&self) -> Option<(usize, usize)> {
+        if self.busy() {
+            self.run().and_then(|run| run.slot)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn slot_mut(&mut self) -> Option<&mut (usize, usize)> {
+        if self.busy() {
+            self.run_mut().and_then(|run| run.slot.as_mut())
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn started(&self) -> Option<Instant> {
+        self.run().map(|run| run.started)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn cwd(&self) -> Option<&Path> {
+        self.run().map(|run| run.cwd.as_path())
+    }
+
+    /// The provider error that ended the last turn, until the next turn starts.
+    pub(crate) fn failure(&self) -> Option<&str> {
+        match &self.phase {
+            Phase::Failed(message) => Some(message),
+            _ => None,
+        }
+    }
+
+    fn step(&mut self, event: Event) -> bool {
+        transition(self.kind(), event).is_some()
+    }
+
+    /// Start a turn (`Idle`/`Failed` -> `Queued`).
+    pub(crate) fn begin(&mut self, run: Run) -> Result<(), Refusal> {
+        self.admits()?;
+        self.phase = Phase::Queued(run);
+        Ok(())
+    }
+
+    /// Take the event stream out to drain it; give it back with [`TurnMachine::restore_rx`].
+    pub(crate) fn take_rx(&mut self) -> Option<Receiver<ChatEvent>> {
+        self.run_mut().and_then(|run| run.rx.take())
+    }
+
+    pub(crate) fn restore_rx(&mut self, rx: Receiver<ChatEvent>) {
+        if let Some(run) = self.run_mut() {
+            run.rx = Some(rx);
+        }
+    }
+
+    /// The provider said something (`Queued` -> `Streaming`).
+    pub(crate) fn provider_spoke(&mut self) {
+        if matches!(self.phase, Phase::Queued(_))
+            && self.step(Event::ProviderSpoke)
+            && let Phase::Queued(run) = std::mem::replace(&mut self.phase, Phase::Idle)
+        {
+            self.phase = Phase::Streaming(run);
+        }
+    }
+
+    /// Follow the approval gate: `pending` is true while a tool call of this turn waits for the user.
+    /// True when the phase changed.
+    pub(crate) fn sync_approval(&mut self, pending: bool) -> bool {
+        let event = if pending {
+            Event::ApprovalRaised
+        } else {
+            Event::ApprovalResolved
+        };
+        if !self.step(event) {
+            return false;
+        }
+        self.phase = match std::mem::replace(&mut self.phase, Phase::Idle) {
+            Phase::Queued(run) | Phase::Streaming(run) if pending => Phase::AwaitingApproval(run),
+            Phase::AwaitingApproval(run) => Phase::Streaming(run),
+            other => other,
+        };
+        true
+    }
+
+    /// Cancel the running turn (`-> Stopping`): the cancel flag is set, the streaming slot is
+    /// handed back (the caller marks that reply stopped) and the channel stays to be drained
+    /// until the provider ends. `None` when no turn runs.
+    pub(crate) fn request_stop(&mut self, now: Instant) -> Option<Stopped> {
+        if !self.step(Event::Stop) {
+            return None;
+        }
+        let (Phase::Queued(mut run) | Phase::Streaming(mut run) | Phase::AwaitingApproval(mut run)) =
+            std::mem::replace(&mut self.phase, Phase::Idle)
+        else {
+            return None;
+        };
+        run.cancel.store(true, Ordering::SeqCst);
+        let slot = run.slot.take();
+        self.phase = Phase::Stopping { run, since: now };
+        Some(Stopped { slot })
+    }
+
+    /// Drain a stopping turn's channel and leave `Stopping` once the provider has ended (or the
+    /// grace period is over). True when the phase changed.
+    pub(crate) fn poll_stopping(&mut self, now: Instant) -> bool {
+        let Phase::Stopping { run, since } = &mut self.phase else {
+            return false;
+        };
+        let mut ended = now.saturating_duration_since(*since) >= STOP_GRACE;
+        match run.rx.as_ref() {
+            None => ended = true,
+            Some(rx) => loop {
+                match rx.try_recv() {
+                    Ok(ChatEvent::Done { .. } | ChatEvent::Error(_)) => {
+                        ended = true;
+                        break;
+                    }
+                    Ok(_) => {}
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => {
+                        ended = true;
+                        break;
+                    }
+                }
+            },
+        }
+        if ended && self.step(Event::Settled) {
+            self.phase = Phase::Idle;
+            return true;
+        }
+        false
+    }
+
+    /// The provider finished. `Ok` -> `Idle`; `Err(message)` -> `Failed` (a turn that was
+    /// already stopping just ends). Hands back the run so the caller can read its slot and
+    /// workspace.
+    pub(crate) fn finish(&mut self, outcome: Result<(), String>) -> Option<Run> {
+        let event = if outcome.is_ok() {
+            Event::Succeeded
+        } else {
+            Event::Errored
+        };
+        let next = transition(self.kind(), event)?;
+        let (run, failed) = match std::mem::replace(&mut self.phase, Phase::Idle) {
+            Phase::Queued(run) | Phase::Streaming(run) | Phase::AwaitingApproval(run) => {
+                (run, next == PhaseKind::Failed)
+            }
+            Phase::Stopping { run, .. } => (run, false),
+            other => {
+                self.phase = other;
+                return None;
+            }
+        };
+        if let (true, Err(message)) = (failed, outcome) {
+            self.phase = Phase::Failed(message);
+        }
+        Some(run)
+    }
+
+    /// Acknowledge a failed turn (`Failed` -> `Idle`).
+    pub(crate) fn acknowledge(&mut self) {
+        if self.step(Event::Acknowledge) {
+            self.phase = Phase::Idle;
+        }
+    }
+
+    /// Drop whatever runs, without waiting: the process is exiting or the session is gone. The one
+    /// way out of any phase that is not in the table; hands back the run to read what streamed.
+    pub(crate) fn abort(&mut self) -> Option<Run> {
+        match std::mem::replace(&mut self.phase, Phase::Idle) {
+            Phase::Queued(run) | Phase::Streaming(run) | Phase::AwaitingApproval(run) => {
+                run.cancel.store(true, Ordering::SeqCst);
+                Some(run)
+            }
+            Phase::Stopping { run, .. } => Some(run),
+            Phase::Idle | Phase::Failed(_) => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+impl TurnMachine {
+    /// The running turn's cancel flag.
+    pub(crate) fn cancel_flag(&self) -> Option<Arc<AtomicBool>> {
+        self.run().map(|run| Arc::clone(&run.cancel))
+    }
+}
+
+#[cfg(test)]
+impl crate::State {
+    pub(crate) fn turn_cancel_flag(&self) -> Arc<AtomicBool> {
+        self.turn.cancel_flag().unwrap_or_default()
+    }
+
+    /// Put the machine into a running turn that streams into `slot` and reads `rx` (tests that
+    /// script a provider with their own channel).
+    pub(crate) fn script_turn(&mut self, slot: (usize, usize), rx: Receiver<ChatEvent>) {
+        self.turn.abort();
+        let run = Run::new(
+            Some(rx),
+            Arc::new(AtomicBool::new(false)),
+            self.cwd.clone(),
+            slot,
+        );
+        let _ = self.turn.begin(run);
+    }
+}
