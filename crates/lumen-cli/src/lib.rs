@@ -8,7 +8,9 @@
 
 mod cli;
 mod error;
+pub mod open;
 mod prompt;
+
 #[cfg(feature = "ssh")]
 mod remote;
 
