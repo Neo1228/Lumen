@@ -456,6 +456,20 @@ mod rows {
             Scope::Editor,
             &["Mod+Alt+B"],
         ),
+        fixed(
+            "editor.gotoSymbol",
+            "Go to symbol in file",
+            Editor,
+            Scope::Editor,
+            &["Mod+Shift+O"],
+        ),
+        fixed(
+            "editor.split",
+            "Split editor",
+            Editor,
+            Scope::Editor,
+            &["Mod+\\"],
+        ),
         // Text
         fixed(
             "input.send",
