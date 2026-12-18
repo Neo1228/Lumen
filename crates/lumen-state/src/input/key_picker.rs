@@ -1,0 +1,132 @@
+//! Keys while a picker is open. Two shapes share the menu model (`crate::menu_nav`):
+//! filter lists (command palette, quick open, jump, models) type into a query and step a clamped
+//! list; choice lists (harness mode, reasoning effort) behave like menus (wrap, typeahead).
+
+use lumen_input::KeyInput;
+use lumen_provider::{Effort, HarnessMode};
+
+use crate::State;
+use crate::menu_nav::{NavConfig, NavItem, NavKey, NavOutcome};
+use crate::types::PickerKind;
+
+/// A row that only counts: filter lists have no typeahead, so labels are not needed.
+struct Plain;
+
+impl NavItem for Plain {
+    fn label(&self) -> &str {
+        ""
+    }
+}
+
+/// A row of a choice list, matched by its label.
+struct Choice(String);
+
+impl NavItem for Choice {
+    fn label(&self) -> &str {
+        &self.0
+    }
+}
+
+impl State {
+    pub(super) fn picker_key(&mut self, key: KeyInput) {
+        if matches!(
+            self.picker,
+            PickerKind::Quick | PickerKind::Jump | PickerKind::Models | PickerKind::Commands
+        ) {
+            self.filter_picker_key(key);
+        } else {
+            self.choice_picker_key(&key);
+        }
+    }
+
+    fn filter_picker_key(&mut self, key: KeyInput) {
+        match key {
+            KeyInput::Enter => self.picker_activate(),
+            KeyInput::Text(text) => {
+                let filtered: String = text.chars().filter(|c| !c.is_control()).collect();
+                let filtered = lumen_core::textutil::head(&filtered, 80).to_owned();
+                if !filtered.is_empty() {
+                    self.edit_picker_query(|field| field.insert(&filtered));
+                    self.picker_query_changed();
+                }
+            }
+            KeyInput::Backspace if !self.picker_query.is_empty() => {
+                self.edit_picker_query(|field| field.backspace());
+                self.picker_query_changed();
+            }
+            KeyInput::Undo | KeyInput::Redo => {
+                let redo = matches!(key, KeyInput::Redo);
+                let changed =
+                    self.edit_picker_query(|field| if redo { field.redo() } else { field.undo() });
+                if changed {
+                    self.picker_query_changed();
+                }
+            }
+            KeyInput::Escape => self.dismiss_picker(),
+            KeyInput::Up
+            | KeyInput::Down
+            | KeyInput::Home
+            | KeyInput::End
+            | KeyInput::PageUp
+            | KeyInput::PageDown
+            | KeyInput::Tab
+            | KeyInput::BackTab => {
+                let rows: Vec<Plain> = (0..self.picker_count()).map(|_| Plain).collect();
+                self.step_picker(&key, &rows, NavConfig::LIST);
+            }
+            _ => {}
+        }
+    }
+
+    fn choice_picker_key(&mut self, key: &KeyInput) {
+        let rows: Vec<Choice> = self
+            .picker_choice_labels()
+            .into_iter()
+            .map(Choice)
+            .collect();
+        self.step_picker(key, &rows, NavConfig::CHOICES);
+    }
+
+    /// Run `key` through the shared model against `rows`, keeping `picker_index` in step.
+    fn step_picker<I: NavItem>(&mut self, key: &KeyInput, rows: &[I], config: NavConfig) {
+        let now = self.store.clock.now();
+        for nav_key in NavKey::from_input(key) {
+            self.menu.picker_nav.follow(Some(self.picker_index));
+            match self.menu.picker_nav.press(nav_key, rows, config, now) {
+                NavOutcome::Moved => {
+                    if let Some(index) = self.menu.picker_nav.active() {
+                        self.picker_index = index;
+                    }
+                }
+                NavOutcome::Activate(index) => {
+                    self.picker_index = index;
+                    self.picker_activate();
+                    return;
+                }
+                NavOutcome::Close => {
+                    self.dismiss_picker();
+                    return;
+                }
+                NavOutcome::Unchanged | NavOutcome::OpenSub(_) | NavOutcome::CloseSub => {}
+            }
+        }
+    }
+
+    /// Labels of the rows of a choice picker, in row order.
+    fn picker_choice_labels(&self) -> Vec<String> {
+        match self.picker {
+            PickerKind::Modes => [HarnessMode::Plan, HarnessMode::Build, HarnessMode::Full]
+                .iter()
+                .map(|mode| mode.label().to_owned())
+                .collect(),
+            PickerKind::Efforts => self
+                .selected_model()
+                .map(|model| model.efforts.clone())
+                .unwrap_or_else(|| Effort::ALL.to_vec())
+                .iter()
+                .map(|effort| effort.label().to_owned())
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+}

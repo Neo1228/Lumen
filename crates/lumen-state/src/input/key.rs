@@ -1,0 +1,211 @@
+//! Keyboard input routing: `handle_key` hands each key to the first layer that owns it.
+//!
+//! Order (the key-routing table in `tests/key_routing.rs` pins it):
+//! 1. open context menu (`menus/session.rs`)
+//! 2. focused resize seam (arrows resize it)
+//! 3. picker (`key_picker.rs`: palette, quick open, jump, models, modes, efforts)
+//! 4. file editor (`editor/keys.rs`)
+//! 5. terminal passthrough (`key_terminal.rs`)
+//! 6. read-only split session (editing keys refused)
+//! 7. workspace keys: composer, tabs, scrolling, Escape chain (`key_chat.rs`)
+
+use lumen_input::{Chord, ChordKey, KeyInput};
+
+use crate::State;
+use crate::composer_field::TextTarget;
+use crate::status::StatusMessage;
+use crate::types::PickerKind;
+
+impl State {
+    pub fn handle_key(&mut self, key: KeyInput) {
+        if self.recording_key(&key) {
+            return;
+        }
+        if self.modal_key(&key) {
+            return;
+        }
+        if self.context_menu.is_some() && self.context_menu_key(&key) {
+            return;
+        }
+        if self.nav_overlay_open() && self.nav_key(&key) {
+            return;
+        }
+        if self.agent_catalog_key(&key) {
+            return;
+        }
+        if self.seam_key(&key) {
+            return;
+        }
+        if self.picker != PickerKind::None {
+            self.picker_key(key);
+            return;
+        }
+        if self.scm_key(&key) || self.diff_key(&key) {
+            return;
+        }
+        if self.search_panel_key(&key) {
+            return;
+        }
+        if self.files_key(&key) {
+            return;
+        }
+        if self.handle_editor_key(&key) {
+            return;
+        }
+        if self.terminal_input_active() && self.terminal_key(&key) {
+            return;
+        }
+        if self.settings_field_key(&key) {
+            return;
+        }
+        if self.readonly_split_refuses(&key) {
+            return;
+        }
+        self.workspace_key(key);
+    }
+
+    /// Arrow keys on a focused resize seam resize it.
+    fn seam_key(&mut self, key: &KeyInput) -> bool {
+        let Some(seam) = self.focused_seam else {
+            return false;
+        };
+        if !matches!(
+            key,
+            KeyInput::Left
+                | KeyInput::Right
+                | KeyInput::Up
+                | KeyInput::Down
+                | KeyInput::Home
+                | KeyInput::End
+        ) {
+            return false;
+        }
+        self.resize_focused_seam(seam, key);
+        true
+    }
+
+    /// Typing and editing keys on a read-only split session say so instead of editing.
+    fn readonly_split_refuses(&mut self, key: &KeyInput) -> bool {
+        if !self.focused_group_is_readonly_session()
+            || !matches!(
+                key,
+                KeyInput::Text(_)
+                    | KeyInput::Preedit(_)
+                    | KeyInput::Backspace
+                    | KeyInput::Delete
+                    | KeyInput::Newline
+                    | KeyInput::Enter
+                    | KeyInput::Undo
+                    | KeyInput::Redo
+            )
+        {
+            return false;
+        }
+        self.preedit.clear();
+        self.status = StatusMessage::info("Split session is read-only · open in primary to reply");
+        true
+    }
+
+    /// `AppSpec::on_chord`: keys with Shift/Alt/Cmd held. `true` consumes the key; `false` lets
+    /// it take the plain `KeyInput` path.
+    pub fn handle_chord(&mut self, chord: Chord) -> bool {
+        if self.keys_recording() {
+            return self.record_chord(chord);
+        }
+        if self.modal_open() {
+            return false;
+        }
+        if self.agent_catalog_chord(chord) {
+            return true;
+        }
+        if self.context_menu.is_some() || self.focused_seam.is_some() || self.nav_overlay_open() {
+            return false;
+        }
+        if self.scm_input_active() {
+            return self.scm_chord(chord);
+        }
+        if self.scm_global_chord(chord) {
+            return true;
+        }
+        if self.search_panel_chord(chord) {
+            return true;
+        }
+        if self.files_chord(chord) {
+            return true;
+        }
+        if chord.key == ChordKey::Char('b')
+            && chord.mods.cmd
+            && chord.mods.alt
+            && !chord.mods.shift
+            && self.edit_mode
+        {
+            self.toggle_breakpoint_at_caret();
+            return true;
+        }
+        if self.debug_function_chord(chord) {
+            return true;
+        }
+        let target = self.text_target();
+        if self.keymap_before(chord, target) {
+            return true;
+        }
+        self.target_chord(chord, target) || self.keymap_after(chord)
+    }
+
+    /// The focused text target's own chords (keymap actions come before or after this).
+    fn target_chord(&mut self, chord: Chord, target: TextTarget) -> bool {
+        match target {
+            TextTarget::Picker => self.picker_chord(chord),
+            TextTarget::PickerList => false,
+            TextTarget::Editor => self.editor_chord(chord),
+            TextTarget::Terminal => self.terminal_chord(chord),
+            TextTarget::SettingsField => self.settings_field_chord(chord),
+            TextTarget::Composer => {
+                let moves = matches!(
+                    chord.key,
+                    ChordKey::Left
+                        | ChordKey::Right
+                        | ChordKey::Up
+                        | ChordKey::Down
+                        | ChordKey::Home
+                        | ChordKey::End
+                );
+                if self.searching
+                    || self.focused_group_is_readonly_session()
+                    || (moves && !self.composer_has_arrows())
+                {
+                    return false;
+                }
+                self.composer_chord(chord)
+            }
+        }
+    }
+
+    fn picker_chord(&mut self, chord: Chord) -> bool {
+        let mods = chord.mods;
+        match chord.key {
+            ChordKey::Backspace if mods.alt && !mods.cmd => {
+                self.edit_picker_query(|field| field.delete_word_back());
+            }
+            ChordKey::Backspace if mods.cmd => {
+                self.edit_picker_query(|field| field.delete_to_line_start());
+            }
+            _ => return false,
+        }
+        self.picker_query_changed();
+        true
+    }
+
+    pub fn on_focus_key(&mut self, key: Option<&str>) {
+        self.fields.kb_focus = key.map(str::to_owned);
+        self.nav_focus_key_changed(key);
+        self.settings_focus_key_changed(key);
+        if let Some(key) = key
+            && key.starts_with("resize.")
+        {
+            self.focus_resize_seam(key);
+            return;
+        }
+        self.focused_seam = None;
+    }
+}

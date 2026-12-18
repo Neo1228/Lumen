@@ -1,0 +1,266 @@
+//! Keys no popup, editor or terminal claimed: the composer, session search, tab shortcuts,
+//! scrolling and the Escape chain.
+
+use lumen_core::dock::PRIMARY_GROUP;
+use lumen_core::tabs::TabKind;
+use lumen_input::KeyInput;
+
+use crate::State;
+use crate::status::StatusMessage;
+use crate::tabs::tab_id_from_kind;
+use crate::types::{CenterTab, FocusArea};
+use crate::util::pop_grapheme;
+
+/// What Escape closes or stops, first match wins (listed in precedence order). Menus, pickers,
+/// the file editor and a live terminal take Escape before this chain is consulted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EscapeTarget {
+    WorkerSheet,
+    ChatSelection,
+    Settings,
+    Inbox,
+    TerminalTab,
+    TerminalFocus,
+    Search,
+    Viewer,
+    FileJob,
+    StopRun,
+    ClearFilter,
+    Nothing,
+}
+
+impl State {
+    pub(super) fn workspace_key(&mut self, key: KeyInput) {
+        // The chat find bar owns every key while it is open (Esc closes it).
+        if self.chat_find_key(&key) {
+            return;
+        }
+        // A focused file viewer scrolls by whole rows.
+        if self.viewer_key_scroll(&key) {
+            return;
+        }
+        match key {
+            KeyInput::Text(text) => self.text_key(&text),
+            KeyInput::Preedit(text) => self.preedit = text,
+            KeyInput::Backspace => self.backspace_key(),
+            KeyInput::Delete => self.delete_key(),
+            KeyInput::Newline => {
+                if !self.searching {
+                    self.set_focus(FocusArea::Chat);
+                    self.insert_draft("\n");
+                }
+            }
+            KeyInput::CommandPalette => self.set_picker(crate::types::PickerKind::Commands),
+            KeyInput::CloseTab => self.close_tab_key(),
+            KeyInput::PreviousTab | KeyInput::BackTab => self.cycle_focused_tab(-1),
+            KeyInput::NextTab => self.cycle_focused_tab(1),
+            KeyInput::OpenSettings => self.show_settings(),
+            KeyInput::QuickOpen => self.open_quick_picker(),
+            KeyInput::JumpPalette => self.open_jump_picker(),
+            KeyInput::NewSession => self.new_session(),
+            KeyInput::ToggleSidebar => self.toggle_sidebar(),
+            KeyInput::ToggleInspector => self.toggle_inspector(),
+            KeyInput::Stop => self.stop(),
+            KeyInput::Enter => self.enter_key(),
+            KeyInput::Escape => self.escape_key(),
+            KeyInput::Up | KeyInput::Down => {
+                if self.composer_has_arrows() {
+                    self.composer_key(&key);
+                } else {
+                    self.scroll_active(if key == KeyInput::Up { 70.0 } else { -70.0 });
+                }
+            }
+            KeyInput::PageUp => self.scroll_active(320.0),
+            KeyInput::PageDown => self.scroll_active(-320.0),
+            KeyInput::Copy => self.copy_key(),
+            KeyInput::Left | KeyInput::Right | KeyInput::Home | KeyInput::End => {
+                if !self.searching {
+                    self.composer_key(&key);
+                }
+            }
+            KeyInput::Cut => {
+                if self.composer_has_arrows() {
+                    self.composer_key(&key);
+                } else {
+                    self.status = StatusMessage::info("Select text to cut");
+                }
+            }
+            KeyInput::Undo => self.undo_key(),
+            KeyInput::Redo => self.redo_key(),
+            KeyInput::SelectAll => {
+                if self.composer_has_arrows() {
+                    self.composer_key(&key);
+                } else {
+                    self.status = StatusMessage::info(
+                        "Select all is available in the composer and the file editor",
+                    );
+                }
+            }
+            KeyInput::Tab => self.cycle_mode(),
+            KeyInput::Paste => {}
+        }
+    }
+
+    fn text_key(&mut self, text: &str) {
+        self.preedit.clear();
+        if self.searching {
+            self.search.push_str(text);
+        } else {
+            self.set_focus(FocusArea::Chat);
+            self.set_focused_group(PRIMARY_GROUP);
+            self.insert_draft(text);
+        }
+    }
+
+    fn backspace_key(&mut self) {
+        if !self.preedit.is_empty() {
+            self.preedit.clear();
+        } else if self.searching {
+            pop_grapheme(&mut self.search);
+        } else {
+            self.set_focus(FocusArea::Chat);
+            self.set_focused_group(PRIMARY_GROUP);
+            self.backspace_draft();
+        }
+    }
+
+    fn delete_key(&mut self) {
+        if !self.preedit.is_empty() {
+            self.preedit.clear();
+        } else if !self.searching {
+            self.set_focus(FocusArea::Chat);
+            self.set_focused_group(PRIMARY_GROUP);
+            self.delete_draft();
+        }
+    }
+
+    /// Cmd/Ctrl+W: close the active tab of the focused pane.
+    fn close_tab_key(&mut self) {
+        let group = self.focused_dock_group();
+        if group == PRIMARY_GROUP {
+            let id = tab_id_from_kind(&self.tabs().active);
+            self.close_tab(&id);
+        } else if let Some(kind) = self
+            .dock()
+            .group(group)
+            .filter(|model| model.tabs.contains(&model.active))
+            .map(|model| model.active.clone())
+        {
+            self.close_group_tab(group, &kind);
+        }
+    }
+
+    fn cycle_focused_tab(&mut self, step: i32) {
+        let group = self.focused_dock_group();
+        if group == PRIMARY_GROUP {
+            self.cycle_tab(step);
+        } else {
+            self.cycle_group_tab(group, step);
+        }
+    }
+
+    fn enter_key(&mut self) {
+        if !self.preedit.is_empty() {
+            return;
+        }
+        if self.searching {
+            self.searching = false;
+        } else {
+            self.submit_from_composer();
+        }
+    }
+
+    pub(crate) fn escape_target(&self) -> EscapeTarget {
+        if self.worker_sheet.is_some() {
+            EscapeTarget::WorkerSheet
+        } else if self.has_chat_selection() {
+            EscapeTarget::ChatSelection
+        } else if self.center_tab() == CenterTab::Settings {
+            EscapeTarget::Settings
+        } else if self.center_tab() == CenterTab::Inbox {
+            EscapeTarget::Inbox
+        } else if self.center_tab() == CenterTab::Terminal {
+            EscapeTarget::TerminalTab
+        } else if self.focus() == FocusArea::Terminal {
+            EscapeTarget::TerminalFocus
+        } else if self.searching {
+            EscapeTarget::Search
+        } else if self.viewer.is_some() {
+            EscapeTarget::Viewer
+        } else if !self.file_jobs.is_empty() {
+            EscapeTarget::FileJob
+        } else if self.busy() || self.active_agents() > 0 {
+            EscapeTarget::StopRun
+        } else if !self.search.is_empty() {
+            // Enter left the filter applied; Esc drops it.
+            EscapeTarget::ClearFilter
+        } else {
+            EscapeTarget::Nothing
+        }
+    }
+
+    fn escape_key(&mut self) {
+        match self.escape_target() {
+            EscapeTarget::WorkerSheet => self.close_worker_sheet(),
+            EscapeTarget::ChatSelection => self.clear_chat_selection(),
+            EscapeTarget::Settings => self.close_settings(),
+            EscapeTarget::Inbox => {
+                self.close_special_tab(TabKind::Inbox);
+                self.save();
+            }
+            EscapeTarget::TerminalTab => self.select_center_chat(),
+            EscapeTarget::TerminalFocus => {
+                self.set_focus(FocusArea::Chat);
+                self.set_focused_group(PRIMARY_GROUP);
+            }
+            EscapeTarget::Search => {
+                self.searching = false;
+                self.search.clear();
+            }
+            EscapeTarget::Viewer => self.close_viewer(),
+            EscapeTarget::FileJob => {
+                self.cancel_file_jobs();
+            }
+            EscapeTarget::StopRun => self.stop(),
+            EscapeTarget::ClearFilter => self.search.clear(),
+            EscapeTarget::Nothing => self.preedit.clear(),
+        }
+    }
+
+    fn copy_key(&mut self) {
+        if self.focus() == FocusArea::Viewer && self.viewer.is_some() {
+            let content = self.viewer_content();
+            self.status = StatusMessage::from(if self.clipboard_set(&content) {
+                "Copied file".to_owned()
+            } else {
+                crate::status::COPY_FAILED.to_owned()
+            });
+        } else if !self.composer_copy_selection() {
+            self.copy_last();
+        }
+    }
+
+    fn undo_key(&mut self) {
+        if self.focus() == FocusArea::Chat
+            && self.center_tab() == CenterTab::Chat
+            && !self.searching
+        {
+            self.draft_undo_action();
+        } else if self.focus() == FocusArea::Viewer {
+            self.status = StatusMessage::info("Enter edit mode to undo file edits");
+        } else {
+            self.status = StatusMessage::info(crate::status::NOTHING_TO_UNDO);
+        }
+    }
+
+    fn redo_key(&mut self) {
+        if self.focus() == FocusArea::Chat
+            && self.center_tab() == CenterTab::Chat
+            && !self.searching
+        {
+            self.draft_redo_action();
+        } else {
+            self.status = StatusMessage::info(crate::status::NOTHING_TO_REDO);
+        }
+    }
+}
