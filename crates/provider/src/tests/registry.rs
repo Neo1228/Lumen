@@ -21,6 +21,7 @@ fn test_request(provider: &str, model: &str) -> ChatRequest {
         messages: vec![ChatMessage {
             role: Role::User,
             content: "Say OK".to_string(),
+            images: Vec::new(),
         }],
         cancel: Arc::new(AtomicBool::new(false)),
         approval: None,
@@ -89,6 +90,7 @@ fn live_opengateway_chat() {
     request.messages = vec![ChatMessage {
         role: Role::User,
         content: "Reply with exactly one word: OK".to_string(),
+        images: Vec::new(),
     }];
     let mut events = Vec::new();
     let result = registry.send(&request, &mut |event| events.push(event));
@@ -153,6 +155,7 @@ fn live_lumen_native_tool_loop() {
         messages: vec![ChatMessage {
             role: Role::User,
             content: "You must call list_dir on '.' first. Then answer with only the file names joined by commas.".to_string(),
+            images: Vec::new(),
         }],
         cancel: Arc::new(AtomicBool::new(false)),
         approval: None,
