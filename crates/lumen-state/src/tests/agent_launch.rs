@@ -2,12 +2,17 @@
 //! session resume and catalog keyboard handling.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+#[cfg(unix)]
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
+#[cfg(unix)]
 use std::time::Duration;
 
 use super::support::*;
 use crate::*;
 
+#[cfg(unix)]
 fn installed(path: &Path, version: &str) -> AgentCliStatus {
     AgentCliStatus::Installed {
         path: path.to_string_lossy().into_owned(),
