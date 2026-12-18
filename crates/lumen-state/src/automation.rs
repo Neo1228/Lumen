@@ -53,6 +53,41 @@ impl State {
             return Err("another automation is still running its precheck".into());
         }
         let automation = lumen_workspace::automations::begin_run(&self.automations, selector)?;
+        if let Some(kind) = crate::workspaces::hidden_kind_for(
+            &self.data_dir,
+            std::path::Path::new(&automation.workspace),
+        ) {
+            let (status, detail) = match kind {
+                crate::workspaces::HiddenKind::Sleeping => (
+                    RunStatus::SkippedSleeping,
+                    format!(
+                        "workspace {} is sleeping; wake it to run this automation",
+                        automation.workspace
+                    ),
+                ),
+                crate::workspaces::HiddenKind::Archived => (
+                    RunStatus::SkippedArchived,
+                    format!(
+                        "workspace {} is archived; restore it to run this automation",
+                        automation.workspace
+                    ),
+                ),
+            };
+            let run = lumen_workspace::automations::finish_run_skipped(
+                &mut self.automations,
+                &automation,
+                status,
+                &detail,
+                &self.data_dir,
+                now_secs(),
+            )?;
+            return Ok(format!(
+                "Automation {} · {} · workspace {}",
+                run.automation_id,
+                run.status,
+                kind.label()
+            ));
+        }
         if automation.precheck.trim().is_empty() {
             let outcome = lumen_workspace::automations::run_precheck(&automation);
             return self.finish_automation(&automation, outcome);
