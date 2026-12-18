@@ -417,3 +417,102 @@ fn viewer_honours_word_wrap_and_editor_font_size() {
     let line = node(&body, "viewline.0").expect("line row");
     assert!(matches!(line.style.height, Size::Fixed(h) if (h - 27.0).abs() < 0.01));
 }
+
+#[test]
+fn colour_theme_motion_and_sound_controls_work() {
+    let (dir, mut state) = fresh("new-settings-controls");
+    let themes = dir.to_path_buf().join("themes");
+    std::fs::create_dir_all(&themes).expect("themes dir");
+    std::fs::write(
+        themes.join("moss.json"),
+        r##"{"name":"Moss","dark":true,"colors":{"background":"#102010","foreground":"#e6f0e6"}}"##,
+    )
+    .expect("theme file");
+    state.tick();
+    state.show_settings_pane(SettingsPane::Appearance);
+    state.handle_resize(1512.0, 1800.0);
+    let mut runtime = runtime_at(state, 1512.0, 1800.0);
+    click(&mut runtime, "settings.theme.next");
+    assert_eq!(runtime.state().settings_ui().prefs().theme_id, "moss");
+    assert_eq!(
+        runtime
+            .state()
+            .active_theme()
+            .map(|theme| theme.name.as_str()),
+        Some("Moss")
+    );
+    runtime.frame(0.0);
+    assert!(runtime.tree_text().contains("\"Moss\""));
+    click(&mut runtime, "settings.theme.prev");
+    assert_eq!(runtime.state().settings_ui().prefs().theme_id, "");
+    assert!(runtime.state().theme_is_dark());
+
+    assert_eq!(
+        runtime.state().settings_ui().prefs().reduce_motion,
+        crate::state::ReduceMotion::System
+    );
+    click(&mut runtime, "settings.motion.reduced");
+    assert!(runtime.state().reduce_motion_effective());
+    click(&mut runtime, "settings.motion.full");
+    assert!(!runtime.state().reduce_motion_effective());
+    click(&mut runtime, "settings.motion.system");
+    assert!(!runtime.state().reduce_motion_effective());
+
+    let (_dir, mut state) = fresh("new-notification-sounds");
+    state.show_settings_pane(SettingsPane::Notifications);
+    state.handle_resize(1512.0, 2000.0);
+    let mut runtime = runtime_at(state, 1512.0, 2000.0);
+    click(&mut runtime, "settings.notify.soundturn");
+    assert_eq!(
+        runtime.state().settings_ui().prefs().sound_turn,
+        crate::state::NotifySound::Ping
+    );
+    click(&mut runtime, "settings.notify.soundagent");
+    assert_eq!(
+        runtime.state().settings_ui().prefs().sound_agent,
+        crate::state::NotifySound::Morse
+    );
+}
+
+#[test]
+fn terminal_import_field_reads_a_colour_scheme_file() {
+    let (dir, mut state) = fresh("terminal-import");
+    let source = dir.to_path_buf().join("Ocean.itermcolors");
+    std::fs::write(
+        &source,
+        r##"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>Background Color</key><dict>
+<key>Red Component</key><real>0.1</real>
+<key>Green Component</key><real>0.2</real>
+<key>Blue Component</key><real>0.3</real>
+</dict>
+<key>Foreground Color</key><dict>
+<key>Red Component</key><real>0.9</real>
+<key>Green Component</key><real>0.9</real>
+<key>Blue Component</key><real>0.9</real>
+</dict>
+<key>Ansi 1 Color</key><dict>
+<key>Red Component</key><real>1.0</real>
+<key>Green Component</key><real>0.0</real>
+<key>Blue Component</key><real>0.0</real>
+</dict>
+</dict></plist>
+"##,
+    )
+    .expect("scheme file");
+    state.show_settings_pane(SettingsPane::Terminal);
+    state.handle_resize(1512.0, 2000.0);
+    let mut runtime = runtime_at(state, 1512.0, 2000.0);
+    click(&mut runtime, "settings.field.colour-scheme");
+    let path = source.to_string_lossy().into_owned();
+    for ch in path.chars() {
+        runtime
+            .state_mut()
+            .handle_key(lumen_framework::KeyInput::Text(ch.to_string()));
+    }
+    runtime.frame(0.0);
+    click(&mut runtime, "settings.terminal.import");
+    assert_eq!(runtime.state().custom_themes().len(), 1);
+    assert_eq!(runtime.state().custom_themes()[0].theme.name, "Ocean");
+}
