@@ -1,0 +1,630 @@
+//! Settings navigation: the left sidebar (back button, search, pane list or search results) and
+//! the page header with its breadcrumb.
+
+use crate::icons::{self, AppIcon};
+use crate::state::{SettingsField, SettingsGroup, SettingsPane};
+use crate::theme_tokens::{fg_u8, mix};
+use crate::view::field::{FieldLook, single_line_body};
+use crate::view::prelude::*;
+use crate::view::settings::fields::field_key;
+use crate::view::settings::i18n::tr;
+use crate::view::text::{fit_text, text_width};
+use crate::view::theme::{
+    FS_BODY, FS_SMALL, RADIUS_MD, dim, divider, edges, fg_text, muted, sidebar_surface,
+};
+use crate::view::widgets::{
+    ScrollThumb, fixed_label, fixed_label_medium, icon_button, is_hovered, scroll_thumb, thumb_len,
+};
+
+/// Width of the settings sidebar (`w-64`).
+pub(in crate::view) const SIDEBAR_W: f32 = 256.0;
+/// Page header height (`h-12`).
+pub(in crate::view) const HEADER_H: f32 = 48.0;
+/// Panes narrower than this hide the sidebar behind the header's navigation button.
+pub(in crate::view) const NARROW_W: f32 = 720.0;
+const ITEM_H: f32 = 32.0;
+const RESULT_H: f32 = 46.0;
+
+const SMARTPHONE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>"#;
+const SHIELD_CHECK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>"#;
+const INFO: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>"#;
+const KEYBOARD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></svg>"#;
+const PALETTE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/></svg>"#;
+
+/// lucide glyph for each pane.
+fn pane_icon(pane: SettingsPane) -> &'static str {
+    match pane {
+        SettingsPane::General => icons::svg(AppIcon::Settings),
+        SettingsPane::Appearance => PALETTE,
+        SettingsPane::Agent => icons::svg(AppIcon::Bot),
+        SettingsPane::Mcp => icons::svg(AppIcon::Server),
+        SettingsPane::Plugins => icons::svg(AppIcon::Plug),
+        SettingsPane::Automations => icons::svg(AppIcon::History),
+        SettingsPane::Editor => icons::svg(AppIcon::FileCode),
+        SettingsPane::Terminal => icons::svg(AppIcon::SquareTerminal),
+        SettingsPane::Git => icons::svg(AppIcon::GitBranch),
+        SettingsPane::Projects => icons::svg(AppIcon::Folder),
+        SettingsPane::Repository => icons::svg(AppIcon::GitFork),
+        SettingsPane::Notifications => icons::svg(AppIcon::Inbox),
+        SettingsPane::Shortcuts => KEYBOARD,
+        SettingsPane::Mobile => SMARTPHONE,
+        SettingsPane::Privacy => SHIELD_CHECK,
+        SettingsPane::Advanced => icons::svg(AppIcon::Wrench),
+        SettingsPane::About => INFO,
+    }
+}
+
+/// Sidebar foreground at `percent` over the sidebar surface.
+fn side_fg(percent: f32) -> Color {
+    mix(t().worktree_sidebar_foreground, sidebar_surface(), percent)
+}
+
+/// The panes the sidebar lists (Shortcuts only when the view has that pane).
+fn panes_in(group: SettingsGroup, shortcuts: bool) -> Vec<SettingsPane> {
+    SettingsPane::ALL
+        .into_iter()
+        .filter(|pane| pane.group() == group && (shortcuts || *pane != SettingsPane::Shortcuts))
+        .collect()
+}
+
+fn nav_item(state: &State, key_prefix: &str, pane: SettingsPane, active: bool, width: f32) -> El {
+    let key = format!("{key_prefix}settings.nav.{}", pane.slug());
+    let hovered = is_hovered(state, &key);
+    let title = tr(pane.title()).into_owned();
+    let tone = if active { fg_text() } else { side_fg(80.0) };
+    let fill = if active {
+        t().worktree_sidebar_accent
+    } else if hovered {
+        mix(t().worktree_sidebar_accent, sidebar_surface(), 70.0)
+    } else {
+        Color::TRANSPARENT
+    };
+    let label = fit_text(&title, FS_BODY, width - 24.0 - 16.0 - 8.0, false);
+    row()
+        .button(key, title)
+        .size(Size::Fixed(width), Size::Fixed(ITEM_H))
+        .fill(fill)
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(12.0, 0.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .on_press(move |s: &mut State| s.settings_select_pane(pane))
+        .child(El::icon(
+            pane_icon(pane),
+            16.0,
+            if active { fg_text() } else { side_fg(65.0) },
+        ))
+        .child(if active {
+            fixed_label_medium(&label, FS_BODY, tone, 20.0)
+        } else {
+            fixed_label(&label, FS_BODY, tone, 20.0)
+        })
+}
+
+/// The pane list: group headings over their items.
+fn pane_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
+    let ui = state.settings_ui();
+    let mut out = Vec::new();
+    let mut height = 0.0;
+    let mut first = true;
+    for group in SettingsGroup::ALL {
+        let panes = panes_in(group, ui.shortcuts_available());
+        if panes.is_empty() {
+            continue;
+        }
+        if !first {
+            out.push(row().size(Size::Fixed(width), Size::Fixed(20.0)));
+            height += 20.0;
+        }
+        first = false;
+        if let Some(title) = group.title() {
+            // `px-3 text-xs font-medium` at 65% of the sidebar foreground, then `space-y-1`.
+            let label = tr(title).into_owned();
+            out.push(
+                row()
+                    .size(Size::Fixed(width), Size::Fixed(16.0))
+                    .padding(Edges::xy(12.0, 0.0))
+                    .child(fixed_label_medium(&label, 12.0, side_fg(65.0), 16.0)),
+            );
+            out.push(row().size(Size::Fixed(width), Size::Fixed(4.0)));
+            height += 20.0;
+        }
+        for (index, pane) in panes.iter().enumerate() {
+            if index > 0 {
+                out.push(row().size(Size::Fixed(width), Size::Fixed(2.0)));
+                height += 2.0;
+            }
+            out.push(nav_item(
+                state,
+                key_prefix,
+                *pane,
+                ui.pane() == *pane,
+                width,
+            ));
+            height += ITEM_H;
+        }
+    }
+    (out, height)
+}
+
+/// Byte-level mask of a title: which characters matched any query term (case-insensitive).
+fn match_mask(text: &str, query: &str) -> Option<Vec<bool>> {
+    let lower = text.to_lowercase();
+    let terms: Vec<String> = query
+        .split_whitespace()
+        .map(str::to_lowercase)
+        .filter(|term| !term.is_empty())
+        .collect();
+    if terms.is_empty() || lower.len() != text.len() {
+        return None;
+    }
+    let mut marked = vec![false; text.len()];
+    for term in &terms {
+        for (at, _) in lower.match_indices(term.as_str()) {
+            for slot in &mut marked[at..at + term.len()] {
+                *slot = true;
+            }
+        }
+    }
+    marked.iter().any(|&on| on).then_some(marked)
+}
+
+/// A result title with the matched query terms highlighted.
+fn highlight_title(
+    title: &str,
+    query: &str,
+    max_w: f32,
+    color: Color,
+    h: f32,
+    selected: bool,
+) -> El {
+    let shown = fit_text(title, FS_BODY, max_w, false);
+    let Some(marked) = match_mask(&shown, query) else {
+        return fixed_label(&shown, FS_BODY, color, h);
+    };
+    let mut out = row()
+        .size(Size::Fixed(max_w), Size::Fixed(h))
+        .align(Align::Center)
+        .gap(0.0);
+    let mut chars = shown.char_indices().peekable();
+    let mut segments: Vec<(usize, usize, bool)> = Vec::new();
+    while let Some((at, _)) = chars.next() {
+        let on = marked[at];
+        let mut end = at + shown[at..].chars().next().map_or(0, char::len_utf8);
+        while let Some(&(next_at, _)) = chars.peek() {
+            if marked[next_at] != on {
+                break;
+            }
+            chars.next();
+            end = next_at + shown[next_at..].chars().next().map_or(0, char::len_utf8);
+        }
+        segments.push((at, end, on));
+    }
+    for (from, to, on) in segments {
+        let text = &shown[from..to];
+        let w = text_width(text, FS_BODY, false) + 1.0;
+        let label = El::text(text.to_owned(), FS_BODY, color).size(Size::Fixed(w), Size::Fixed(h));
+        if on {
+            out = out.child(
+                row()
+                    .size(Size::Fixed(w), Size::Fixed(h))
+                    .fill(crate::theme_tokens::mix_alpha(
+                        if selected {
+                            fg_text()
+                        } else {
+                            t().warning_text
+                        },
+                        if selected { 46.0 } else { 64.0 },
+                        255,
+                    ))
+                    .radius(3.0)
+                    .align(Align::Center)
+                    .child(label),
+            );
+        } else {
+            out = out.child(label);
+        }
+    }
+    out
+}
+
+/// One match in the results list.
+fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Option<El> {
+    let ui = state.settings_ui();
+    let hits = ui.results();
+    let hit = hits.get(index)?;
+    let selected = index == ui.result_index();
+    let key = format!("{key_prefix}settings.result.{index}");
+    let hovered = is_hovered(state, &key);
+    let title = tr(hit.entry.title).into_owned();
+    let context = tr(hit.entry.pane.title()).into_owned();
+    let keycap_w = if selected { 26.0 } else { 0.0 };
+    let text_w = width - 24.0 - 16.0 - 8.0 - keycap_w - if selected { 8.0 } else { 0.0 };
+    let fill = if selected {
+        t().worktree_sidebar_accent
+    } else if hovered {
+        mix(t().worktree_sidebar_accent, sidebar_surface(), 60.0)
+    } else {
+        Color::TRANSPARENT
+    };
+    Some(
+        row()
+            .button(key, format!("{title}, {context}"))
+            .size(Size::Fixed(width), Size::Fixed(RESULT_H))
+            .fill(fill)
+            .radius(RADIUS_MD)
+            .padding(Edges::xy(12.0, 0.0))
+            .align(Align::Center)
+            .gap(8.0)
+            .on_press(move |s: &mut State| s.settings_activate_result(index))
+            .child(El::icon(
+                pane_icon(hit.entry.pane),
+                16.0,
+                if selected { fg_text() } else { side_fg(80.0) },
+            ))
+            .child(
+                col()
+                    .size(Size::Grow(1.0), Size::Fixed(34.0))
+                    .justify(Justify::Center)
+                    .child(highlight_title(
+                        &title,
+                        ui.query(),
+                        text_w,
+                        if selected { fg_text() } else { side_fg(85.0) },
+                        18.0,
+                        selected,
+                    ))
+                    .child(fixed_label(
+                        &fit_text(&context, 12.0, text_w, false),
+                        12.0,
+                        side_fg(65.0),
+                        16.0,
+                    )),
+            )
+            .then_if(selected, |el| {
+                el.child(
+                    row()
+                        .size(Size::Fixed(keycap_w), Size::Fixed(20.0))
+                        .fill(fg_u8(20))
+                        .radius(4.0)
+                        .center()
+                        .child(fixed_label("↵", FS_SMALL, muted(), 16.0)),
+                )
+            }),
+    )
+}
+
+/// The results of the current query, or the empty-state with its clear button.
+fn results_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
+    let ui = state.settings_ui();
+    let hits = ui.results();
+    let mut out = Vec::new();
+    let mut height = 0.0;
+    if hits.is_empty() {
+        let message = match crate::view::settings::i18n::lang() {
+            crate::state::Lang::En => format!("No settings match “{}”", ui.query().trim()),
+            crate::state::Lang::Ko => format!("“{}”와 일치하는 설정이 없습니다", ui.query().trim()),
+        };
+        let shown = fit_text(&message, FS_BODY, width - 24.0, false);
+        out.push(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(44.0))
+                .padding(Edges::xy(12.0, 0.0))
+                .center()
+                .child(fixed_label(&shown, FS_BODY, side_fg(75.0), 20.0)),
+        );
+        out.push(
+            row()
+                .button(
+                    format!("{key_prefix}settings.search.reset"),
+                    tr("Clear search").into_owned(),
+                )
+                .size(Size::Fixed(width), Size::Fixed(ITEM_H))
+                .center()
+                .radius(RADIUS_MD)
+                .on_press(|s: &mut State| s.settings_clear_query())
+                .child(fixed_label_medium(
+                    &tr("Clear search"),
+                    FS_SMALL,
+                    muted(),
+                    16.0,
+                )),
+        );
+        return (out, 44.0 + ITEM_H);
+    }
+    for index in 0..hits.len() {
+        if let Some(item) = result_row(state, key_prefix, index, width) {
+            if index > 0 {
+                out.push(row().size(Size::Fixed(width), Size::Fixed(2.0)));
+                height += 2.0;
+            }
+            out.push(item);
+            height += RESULT_H;
+        }
+    }
+    let hidden = ui.hidden_results();
+    if hidden > 0 {
+        let text = match crate::view::settings::i18n::lang() {
+            crate::state::Lang::En => format!("{hidden} more · keep typing to narrow"),
+            crate::state::Lang::Ko => format!("{hidden}개 더 있음 · 계속 입력해 좁히세요"),
+        };
+        out.push(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(28.0))
+                .padding(edges(12.0, 8.0, 12.0, 0.0))
+                .child(fixed_label(
+                    &fit_text(&text, FS_SMALL, width - 24.0, false),
+                    FS_SMALL,
+                    side_fg(65.0),
+                    16.0,
+                )),
+        );
+        height += 28.0;
+    }
+    (out, height)
+}
+
+/// The search box: magnifier, typed text with its caret, clear button.
+fn search_field(state: &State, key_prefix: &str, width: f32) -> El {
+    let field = SettingsField::Search;
+    let focused = state.settings_ui().focus() == Some(field);
+    let key = field_key(key_prefix, field);
+    let placeholder = tr("Search settings").into_owned();
+    let inner = state.settings_ui().field(field);
+    let has_text = inner.is_some_and(|f| !f.is_empty());
+    let clear_w = if has_text { 28.0 } else { 0.0 };
+    let budget = (width - 16.0 - 16.0 - 8.0 - clear_w - 4.0).max(24.0);
+    let hovered = is_hovered(state, &key);
+    let committed = state.settings_ui().query().to_owned();
+    let caret = inner.map_or(0, |f| f.caret().min(committed.len()));
+    let body = match inner {
+        Some(inner) => single_line_body(
+            state,
+            &key,
+            inner,
+            focused,
+            &placeholder,
+            budget,
+            FieldLook {
+                font: FS_BODY,
+                color: if has_text { fg_text() } else { side_fg(60.0) },
+                placeholder_color: side_fg(60.0),
+                height: 18.0,
+            },
+            None,
+        ),
+        None => row().size(Size::Fixed(budget), Size::Fixed(18.0)),
+    };
+    row()
+        .key(key)
+        .role("text")
+        .label(placeholder)
+        .focusable(true)
+        .access(
+            lumen_framework::AccessInfo::default()
+                .with_value(committed)
+                .with_selection(caret, caret),
+        )
+        .size(Size::Fixed(width), Size::Fixed(ITEM_H))
+        .fill(if hovered && !focused {
+            fg_u8(22)
+        } else {
+            fg_u8(13)
+        })
+        .border(
+            if focused {
+                t().ring
+            } else {
+                Color::TRANSPARENT
+            },
+            1.0,
+        )
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(8.0, 0.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .on_press(|s: &mut State| s.settings_focus_field(SettingsField::Search))
+        .child(El::icon(icons::svg(AppIcon::Search), 16.0, side_fg(65.0)))
+        .child(body)
+        .then_if(has_text, |el| {
+            let key = format!("{key_prefix}settings.search.clear");
+            let hovered = is_hovered(state, &key);
+            el.child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
+                .child(
+                    row()
+                        .button(key, tr("Clear search").into_owned())
+                        .size(Size::Fixed(20.0), Size::Fixed(20.0))
+                        .radius(6.0)
+                        .fill(if hovered {
+                            fg_u8(22)
+                        } else {
+                            Color::TRANSPARENT
+                        })
+                        .center()
+                        .on_press(|s: &mut State| s.settings_clear_query())
+                        .child(El::icon(
+                            icons::svg(AppIcon::Close),
+                            12.0,
+                            if hovered { fg_text() } else { muted() },
+                        )),
+                )
+        })
+}
+
+/// The whole sidebar, `width` x `height`.
+pub(in crate::view) fn settings_sidebar(
+    state: &State,
+    key_prefix: &str,
+    width: f32,
+    height: f32,
+) -> El {
+    let inner_w = width - 24.0;
+    let back_key = format!("{key_prefix}settings.back");
+    let back_hover = is_hovered(state, &back_key);
+    let back = row()
+        .size(Size::Fixed(width), Size::Fixed(HEADER_H))
+        .padding(Edges::xy(12.0, 8.0))
+        .child(
+            row()
+                .button(back_key, tr("Back to app").into_owned())
+                .size(Size::Fixed(inner_w), Size::Fixed(ITEM_H))
+                .fill(if back_hover {
+                    fg_u8(22)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .radius(RADIUS_MD)
+                .padding(Edges::xy(10.0, 0.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .on_press(|s: &mut State| s.settings_back())
+                .child(El::icon(
+                    icons::svg(AppIcon::ArrowLeft),
+                    16.0,
+                    if back_hover { fg_text() } else { side_fg(80.0) },
+                ))
+                .child(fixed_label(
+                    &fit_text(&tr("Back to app"), FS_BODY, inner_w - 40.0, false),
+                    FS_BODY,
+                    if back_hover { fg_text() } else { side_fg(80.0) },
+                    20.0,
+                )),
+        );
+    // `px-3 pt-1 pb-3` around the search box.
+    let search = row()
+        .size(Size::Fixed(width), Size::Fixed(ITEM_H + 16.0))
+        .padding(edges(12.0, 4.0, 12.0, 12.0))
+        .child(search_field(state, key_prefix, inner_w));
+    let searching = !state.settings_ui().query().trim().is_empty();
+    let (items, content_h) = if searching {
+        results_list(state, key_prefix, inner_w)
+    } else {
+        pane_list(state, key_prefix, inner_w)
+    };
+    // `pt-3 pb-4` around the list; it scrolls under the search box.
+    let view_h = (height - HEADER_H - ITEM_H - 16.0).max(40.0);
+    let total_h = content_h + 12.0 + 16.0;
+    state.settings_ui().report_nav_extent(total_h, view_h);
+    let offset = state
+        .settings_ui()
+        .nav_scroll()
+        .clamp(0.0, (total_h - view_h).max(0.0));
+    let list = col()
+        .key(format!("{key_prefix}settings.sidebar"))
+        .size(Size::Fixed(inner_w), Size::Fixed(total_h))
+        .padding(edges(0.0, 12.0, 0.0, 16.0))
+        .children(items)
+        .absolute(12.0, -offset);
+    let mut viewport = col()
+        .size(Size::Fixed(width), Size::Fixed(view_h))
+        .clip()
+        .child(list);
+    if total_h > view_h {
+        let thumb_h = thumb_len(view_h, view_h, total_h);
+        let thumb_y = (view_h - thumb_h) * (offset / (total_h - view_h));
+        viewport = viewport.child(scroll_thumb(
+            ScrollThumb::Sleek,
+            width - 12.0,
+            0.0,
+            view_h,
+            thumb_h,
+            thumb_y,
+        ));
+    }
+    col()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .fill(t().worktree_sidebar)
+        .child(back)
+        .child(search)
+        .child(viewport)
+}
+
+/// The page header: optional navigation button, `Settings > Pane` breadcrumb, close button.
+pub(in crate::view) fn settings_header(
+    state: &State,
+    key_prefix: &str,
+    width: f32,
+    narrow: bool,
+    scrolled: bool,
+) -> El {
+    let pane = state.settings_ui().pane();
+    let title = tr(pane.title()).into_owned();
+    let root = tr("Settings").into_owned();
+    let mut bar = row()
+        .size(Size::Fixed(width), Size::Fixed(HEADER_H - 1.0))
+        .padding(Edges::xy(if narrow { 12.0 } else { 16.0 }, 0.0))
+        .align(Align::Center)
+        .gap(8.0);
+    if narrow {
+        bar = bar.child(
+            icon_button(
+                state,
+                AppIcon::SidebarToggle,
+                &format!("{key_prefix}settings.nav.toggle"),
+                "Show settings navigation",
+                16.0,
+                muted(),
+            )
+            .on_press(|s: &mut State| s.settings_toggle_nav()),
+        );
+    }
+    let crumb_budget = (width - 32.0 - 24.0 - 40.0 - if narrow { 36.0 } else { 0.0 }).max(60.0);
+    let root_w = text_width(&root, FS_BODY, false);
+    bar = bar
+        .child(fixed_label(&root, FS_BODY, muted(), 20.0))
+        .child(El::icon(icons::svg(AppIcon::ChevronRight), 14.0, dim()))
+        .child(
+            El::text(
+                fit_text(
+                    &title,
+                    FS_BODY,
+                    (crumb_budget - root_w - 22.0).max(40.0),
+                    false,
+                ),
+                FS_BODY,
+                fg_text(),
+            )
+            .medium()
+            .size(Size::Grow(1.0), Size::Fixed(20.0)),
+        )
+        .child(
+            icon_button(
+                state,
+                AppIcon::Close,
+                &format!("{key_prefix}settings.close"),
+                "Close settings",
+                16.0,
+                muted(),
+            )
+            .on_press(|s: &mut State| s.settings_back()),
+        );
+    let line = row()
+        .size(Size::Fixed(width), Size::Fixed(1.0))
+        .fill(if scrolled {
+            divider()
+        } else {
+            Color::TRANSPARENT
+        });
+    col()
+        .size(Size::Fixed(width), Size::Fixed(HEADER_H))
+        .child(bar)
+        .child(line)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::match_mask;
+
+    #[test]
+    fn query_terms_mark_every_case_insensitive_hit() {
+        let mask = match_mask("Editor font size", "font size").expect("matches");
+        let marked: String = "Editor font size"
+            .char_indices()
+            .filter(|&(at, _)| mask[at])
+            .map(|(_, ch)| ch)
+            .collect();
+        assert_eq!(marked, "fontsize");
+        assert_eq!(match_mask("Editor font size", "zzz"), None);
+        assert_eq!(match_mask("Editor font size", ""), None);
+    }
+}
