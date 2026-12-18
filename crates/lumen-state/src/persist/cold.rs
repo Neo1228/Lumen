@@ -1,0 +1,418 @@
+//! Cold transcripts: a long session nobody is looking at leaves memory and comes back on demand.
+//!
+//! `sessions.json` keeps its format and still holds every message. Only the in-memory copy
+//! changes: an idle session with at least [`COLD_MIN_MESSAGES`] messages is written to a spill
+//! file (`<data dir>/transcripts/<pid>/`, the JSON the save already cached), its `messages` are
+//! emptied (a "stub": the title, badge, unread flag and `updated` stay), and the save splices the
+//! spill file's text into the store instead of encoding the messages. Selecting the session, any
+//! change to its stub, an external store merge or a missing spill file loads it back.
+//!
+//! What a stub changes for readers: `Session::messages` is empty and `State::cold_message_count`
+//! has the real count. Quick-open shows `State::cold_preview`; the sidebar search matches a cold
+//! session by its title only. The 24-message model context never reads a cold session: only the
+//! active one is sent.
+
+use std::fs;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+
+use lumen_core::fsutil::ensure_private_dir;
+use lumen_core::session::{Msg, Session, ToolNote, session_fingerprint};
+use lumen_core::textutil::fnv1a64;
+use lumen_core::timeutil::now_secs;
+
+use super::store::{JsonText, Spill};
+use super::{Persisted, read_persisted};
+use crate::State;
+use crate::status::StatusMessage;
+use crate::util::shorten;
+
+/// Sessions shorter than this stay in memory whatever their age.
+pub(crate) const COLD_MIN_MESSAGES: usize = 2_000;
+
+/// A session untouched for this long (seconds) may leave memory.
+pub(crate) const COLD_IDLE_SECS: u64 = 120;
+
+/// The eviction pass runs at most this often.
+pub(super) const COLD_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Directory of the spill files of every process using this data folder.
+const SPILL_DIR: &str = "transcripts";
+
+/// Spill folders of other processes this old (seconds) are removed: their process is long gone.
+const STALE_SPILL_SECS: u64 = 24 * 60 * 60;
+
+impl State {
+    /// Real message count of a cold session (its stub holds none); `None` when it is in memory.
+    pub fn cold_message_count(&self, id: &str) -> Option<usize> {
+        self.store
+            .sessions_cache
+            .borrow()
+            .spill_of(id)
+            .map(|spill| spill.messages)
+    }
+
+    /// Last message of a cold session, shortened; `None` when it is in memory.
+    pub fn cold_preview(&self, id: &str) -> Option<String> {
+        self.store
+            .sessions_cache
+            .borrow()
+            .spill_of(id)
+            .map(|spill| spill.preview.clone())
+    }
+
+    /// True when the session's messages are not in memory.
+    pub fn is_cold(&self, id: &str) -> bool {
+        self.store.sessions_cache.borrow().spill_of(id).is_some()
+    }
+
+    /// Bytes the transcripts hold in memory: messages (structs and text), the serialized blobs
+    /// the save reuses and the assembled array. Capacity based, so it includes slack.
+    pub fn resident_transcript_bytes(&self) -> usize {
+        let messages: usize = self.sessions.iter().map(session_heap_bytes).sum();
+        messages + self.store.sessions_cache.borrow().resident_bytes()
+    }
+
+    fn spill_dir(&self) -> PathBuf {
+        self.data_dir.join(SPILL_DIR).join(&self.store.spill_subdir)
+    }
+
+    fn spill_path(&self, id: &str, fingerprint: u64) -> PathBuf {
+        self.spill_dir().join(format!(
+            "{:016x}-{fingerprint:016x}.json",
+            fnv1a64(id.as_bytes())
+        ))
+    }
+
+    /// Move idle long sessions out of memory. Runs from `tick`, at most every
+    /// [`COLD_CHECK_INTERVAL`], on desktop builds only; nothing happens while a turn, a task, an
+    /// agent, a queued prompt or a save is in progress.
+    pub(crate) fn evict_cold_transcripts_due(&mut self) {
+        if self.store.save_debounce.is_zero() || self.store.session_only_writer {
+            return;
+        }
+        let due = self
+            .store
+            .last_cold_check
+            .get()
+            .is_none_or(|at| self.store.clock.since(at) >= COLD_CHECK_INTERVAL);
+        if !due {
+            return;
+        }
+        self.store.last_cold_check.set(Some(self.store.clock.now()));
+        self.reconcile_cold();
+        self.evict_cold_transcripts(COLD_MIN_MESSAGES, COLD_IDLE_SECS);
+    }
+
+    /// Evict every idle session with at least `min_messages` messages. Returns how many left
+    /// memory.
+    pub(crate) fn evict_cold_transcripts(&mut self, min_messages: usize, idle_secs: u64) -> usize {
+        let quiet = !self.busy()
+            && self.tasks.is_empty()
+            && self.active_agents() == 0
+            && self.turn.queue.is_empty()
+            && self.file_jobs.is_empty()
+            && self.store.save_requested.is_none()
+            && self.store.writer.as_ref().is_none_or(|w| !w.in_flight);
+        if !quiet {
+            return 0;
+        }
+        let now = now_secs();
+        let active = self.active_index();
+        let candidates: Vec<usize> = self
+            .sessions
+            .iter()
+            .enumerate()
+            .filter(|(index, session)| {
+                *index != active
+                    && session.messages.len() >= min_messages
+                    && now.saturating_sub(session.updated) >= idle_secs
+            })
+            .map(|(index, _)| index)
+            .collect();
+        let mut evicted = 0;
+        for index in candidates {
+            evicted += usize::from(self.evict_one(index));
+        }
+        if evicted > 0 {
+            self.sweep_stale_spills();
+            self.search_cache.borrow_mut().take();
+        }
+        evicted
+    }
+
+    fn evict_one(&mut self, index: usize) -> bool {
+        let Some(session) = self.sessions.get(index) else {
+            return false;
+        };
+        let id = session.id.clone();
+        let fingerprint = session_fingerprint(session);
+        let (path, len) = {
+            let cache = self.store.sessions_cache.borrow();
+            // Only a transcript the cache holds exactly as it is now: nothing unsaved.
+            let Some((cached, raw)) = cache.session(&id) else {
+                return false;
+            };
+            if cached != fingerprint {
+                return false;
+            }
+            let path = self.spill_path(&id, fingerprint);
+            let Some(dir) = path.parent() else {
+                return false;
+            };
+            if ensure_private_dir(dir).is_err() || write_spill(&path, raw.as_str()).is_err() {
+                return false;
+            }
+            (path, raw.byte_len())
+        };
+        let Some(session) = self.sessions.get_mut(index) else {
+            return false;
+        };
+        let preview = session
+            .messages
+            .iter()
+            .rev()
+            .find(|message| !message.text.trim().is_empty())
+            .map(|message| shorten(&message.text.replace('\n', " "), 64))
+            .unwrap_or_default();
+        let messages = session.messages.len();
+        session.messages = Vec::new();
+        let stub = session_fingerprint(session);
+        self.store.sessions_cache.borrow_mut().mark_spilled(
+            &id,
+            Spill {
+                path,
+                len,
+                stub,
+                messages,
+                preview,
+            },
+        );
+        true
+    }
+
+    /// Remove spill folders other processes left behind (older than a day).
+    fn sweep_stale_spills(&self) {
+        let own = self.spill_dir();
+        let own_pid = format!("{}-", std::process::id());
+        let Ok(entries) = fs::read_dir(self.data_dir.join(SPILL_DIR)) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            // Another live state in this process keeps its own folder; only older folders of
+            // other (or long-gone) processes are swept.
+            if path
+                .file_name()
+                .and_then(std::ffi::OsStr::to_str)
+                .is_some_and(|name| name.starts_with(&own_pid))
+            {
+                continue;
+            }
+            let age = entry
+                .metadata()
+                .and_then(|meta| meta.modified())
+                .ok()
+                .and_then(|time| time.elapsed().ok())
+                .map_or(0, |elapsed| elapsed.as_secs());
+            if path != own && age >= STALE_SPILL_SECS {
+                let _ = fs::remove_dir_all(&path);
+            }
+        }
+    }
+
+    /// Delete this process's spill files (exit).
+    pub(super) fn remove_spill_dir(&self) {
+        let dir = self.spill_dir();
+        if dir.is_dir() {
+            let _ = fs::remove_dir_all(&dir);
+            // Leaves the shared folder only when no other process still uses it.
+            let _ = fs::remove_dir(self.data_dir.join(SPILL_DIR));
+        }
+    }
+
+    /// Bring the cold entries in line with the sessions: drop those whose session is gone and
+    /// load back a transcript whose stub was touched or whose file went missing. Called before a
+    /// save and from the eviction pass.
+    pub(crate) fn reconcile_cold(&mut self) {
+        let ids = self.store.sessions_cache.borrow().spilled_ids();
+        for id in ids {
+            let Some(index) = self.sessions.iter().position(|session| session.id == id) else {
+                self.drop_cold_entry(&id);
+                continue;
+            };
+            let sound = {
+                let cache = self.store.sessions_cache.borrow();
+                cache
+                    .untouched_spilled_fingerprint(&self.sessions[index])
+                    .is_some()
+                    && cache
+                        .spill_of(&id)
+                        .is_some_and(|spill| spill_file_len(&spill.path) == Some(spill.len))
+            };
+            if !sound {
+                self.hydrate_session(&id);
+            }
+        }
+    }
+
+    pub(super) fn drop_cold_entry(&mut self, id: &str) {
+        let spill = self.store.sessions_cache.borrow().spill_of(id).cloned();
+        if let Some(spill) = spill {
+            let _ = fs::remove_file(&spill.path);
+        }
+        self.store.sessions_cache.borrow_mut().forget(id);
+    }
+
+    /// Load a cold session's messages back. True when it was cold. Messages appended to the stub
+    /// since the eviction stay after the loaded ones. A missing spill file falls back to the
+    /// session in the store; when both are gone the stub stays and the save is refused (it never
+    /// writes a transcript without its messages).
+    pub(crate) fn hydrate_session(&mut self, id: &str) -> bool {
+        let Some(spill) = self.store.sessions_cache.borrow().spill_of(id).cloned() else {
+            return false;
+        };
+        let Some(index) = self.sessions.iter().position(|session| session.id == id) else {
+            self.drop_cold_entry(id);
+            return true;
+        };
+        let untouched = session_fingerprint(&self.sessions[index]) == spill.stub;
+        let from_spill = fs::read_to_string(&spill.path)
+            .ok()
+            .filter(|text| text.len() == spill.len)
+            .and_then(|text| {
+                let loaded = serde_json::from_str::<Session>(&text).ok()?;
+                Some((loaded.messages, text))
+            });
+        let (mut loaded, text) = match from_spill {
+            Some((messages, text)) => (messages, Some(text)),
+            None => match messages_from_store(self, id) {
+                Some(messages) => (messages, None),
+                None => {
+                    self.status = StatusMessage::error(format!(
+                        "The transcript of \"{}\" could not be read back; it was not changed on disk",
+                        self.sessions[index].title
+                    ));
+                    return true;
+                }
+            },
+        };
+        let session = &mut self.sessions[index];
+        loaded.append(&mut session.messages);
+        session.messages = loaded;
+        let mut cache = self.store.sessions_cache.borrow_mut();
+        match text.filter(|_| untouched) {
+            Some(text) => cache.restore_resident(id, JsonText::new(text)),
+            None => cache.forget(id),
+        }
+        drop(cache);
+        let _ = fs::remove_file(&spill.path);
+        self.search_cache.borrow_mut().take();
+        true
+    }
+
+    /// Load every cold session back (tests comparing a whole-value encoding).
+    #[cfg(test)]
+    pub(crate) fn hydrate_all_cold(&mut self) {
+        let ids = self.store.sessions_cache.borrow().spilled_ids();
+        for id in ids {
+            self.hydrate_session(&id);
+        }
+    }
+
+    /// Load the active session back if something activated it without `select_session`.
+    pub(crate) fn hydrate_active_cold(&mut self) {
+        let Some(id) = self.active_session().map(|session| session.id.clone()) else {
+            return;
+        };
+        self.hydrate_session(&id);
+    }
+}
+
+fn spill_file_len(path: &Path) -> Option<usize> {
+    usize::try_from(fs::metadata(path).ok()?.len()).ok()
+}
+
+/// Write a spill file without fsync: it is a rebuildable copy of the cached JSON in a private
+/// directory (a torn file fails the length check and is rebuilt from the store), so evicting a
+/// long transcript must not stall the UI thread on a disk sync.
+fn write_spill(path: &Path, text: &str) -> std::io::Result<()> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path)?;
+    file.write_all(text.as_bytes())?;
+    file.flush()
+}
+
+/// The messages of session `id` as the store on disk has them.
+fn messages_from_store(state: &State, id: &str) -> Option<Vec<Msg>> {
+    let persisted: Persisted = read_persisted(&state.store.path)?;
+    persisted
+        .sessions
+        .into_iter()
+        .find(|session| session.id == id)
+        .map(|session| session.messages)
+}
+
+/// Heap bytes one session's messages hold (capacity, not length).
+fn session_heap_bytes(session: &Session) -> usize {
+    let per_message: usize = session
+        .messages
+        .iter()
+        .map(|msg| {
+            msg.text.capacity()
+                + msg.thought.capacity()
+                + msg.tools.capacity() * size_of::<ToolNote>()
+                + msg
+                    .tools
+                    .iter()
+                    .map(|tool| {
+                        tool.name.capacity() + tool.detail.capacity() + tool.status.capacity()
+                    })
+                    .sum::<usize>()
+        })
+        .sum();
+    session.messages.capacity() * size_of::<Msg>() + per_message
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    #[allow(
+        clippy::assertions_on_constants,
+        reason = "these assertions pin the relationships between compile-time constants"
+    )]
+    fn cold_thresholds_and_store_caps_stay_consistent() {
+        assert!(COLD_MIN_MESSAGES > 0);
+        assert!((COLD_IDLE_SECS as u128) > 0);
+        assert!(
+            COLD_CHECK_INTERVAL < Duration::from_secs(COLD_IDLE_SECS),
+            "eviction polling must run faster than the idle threshold"
+        );
+        assert!(
+            crate::persist::SAVE_DEBOUNCE < Duration::from_secs(COLD_IDLE_SECS),
+            "an idle session must have finished saving before it can go cold"
+        );
+        assert!(
+            STALE_SPILL_SECS > COLD_IDLE_SECS,
+            "another process's spill folder must outlive a cold idle window"
+        );
+        assert!(
+            crate::persist::MAX_DRAFT_BYTES < crate::persist::MAX_STORE_BYTES,
+            "the draft sidecar cap must stay below the session store cap"
+        );
+        assert!(
+            (crate::persist::LOG_THROTTLE_BYTES as u64) < crate::persist::LOG_ROTATE_BYTES,
+            "throttle threshold must be below the rotation size"
+        );
+        assert!(crate::persist::LOG_ROTATE_BYTES < crate::persist::MAX_STORE_BYTES);
+    }
+}
