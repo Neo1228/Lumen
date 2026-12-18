@@ -2,6 +2,7 @@
 
 pub(super) mod debug;
 pub(super) mod diff;
+pub(super) mod diff_preview;
 pub(super) mod files;
 pub(super) mod metrics;
 pub(super) mod notes;
@@ -16,6 +17,8 @@ pub(super) mod viewer_editor;
 pub(super) mod viewer_editor_lsp;
 pub(super) mod viewer_header;
 pub(super) mod viewer_markdown;
+pub(super) mod viewer_table;
+pub(super) mod viewer_tabs;
 
 use crate::view::inspector::files::{
     inspector_files_body, inspector_files_header, inspector_path_row,
