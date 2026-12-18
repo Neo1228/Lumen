@@ -157,9 +157,23 @@ impl Role {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageAttachment {
+    /// Display name shown in the composer chip (file name, or "pasted image").
+    #[serde(default)]
+    pub name: String,
+    /// MIME type (`image/png`, `image/jpeg`, `image/gif` or `image/webp`).
+    pub media_type: String,
+    /// Standard padded base64 of the image bytes.
+    pub data: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatMessage {
     pub role: Role,
     pub content: String,
+    /// Inline images sent with this message as vision content blocks.
+    #[serde(default)]
+    pub images: Vec<ImageAttachment>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -167,6 +181,19 @@ pub struct ToolActivity {
     pub name: String,
     pub detail: String,
     pub status: ToolStatus,
+    /// Bounded tool output when the call finished (`""` while running or unknown).
+    pub result: String,
+}
+
+/// One workspace file changed by an agent tool: bytes before and after (`None` means absent).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileChange {
+    /// Workspace-relative path with `/` separators.
+    pub path: String,
+    pub before: Option<Vec<u8>>,
+    pub after: Option<Vec<u8>>,
+    pub added: u32,
+    pub removed: u32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -175,9 +202,18 @@ pub enum ChatEvent {
     Thought(String),
     Delta(String),
     Tool(ToolActivity),
+    /// A file tool call completed and changed a workspace file.
+    FileChange(FileChange),
+    /// A context compaction finished with `summary`; hosts that showed a pinned placeholder
+    /// replace it with the summary. Providers do not emit this event.
+    Compacted {
+        summary: String,
+    },
     Usage {
         input_tokens: u64,
         output_tokens: u64,
+        /// Prompt tokens served from the provider's cache (included in `input_tokens`).
+        cached_input_tokens: u64,
         cost_usd: f64,
     },
     Done {
@@ -198,16 +234,110 @@ pub struct ModelSpec {
     pub agentic: bool,
 }
 
+impl ModelSpec {
+    /// In-tree context window for this model (tokens).
+    pub fn context_window(&self) -> usize {
+        crate::model_table::context_window(&self.provider, &self.id)
+    }
+
+    /// In-tree tokenizer family and prices for this model.
+    pub fn model_info(&self) -> crate::model_table::ModelInfo {
+        crate::model_table::model_info(&self.provider, &self.id)
+    }
+}
+
+/// Kind of file change in an approval preview.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChangeKind {
+    Added,
+    Modified,
+    Deleted,
+}
+
+/// A line of a preview hunk.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreviewLine {
+    pub kind: ChangeKindLine,
+    pub old: Option<u32>,
+    pub new: Option<u32>,
+    pub text: String,
+}
+
+/// Which side of a preview hunk a line belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ChangeKindLine {
+    Context,
+    Added,
+    Removed,
+}
+
+/// One hunk of an approval preview. `id` is stable for one preview (`f0.h1`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreviewHunk {
+    pub id: String,
+    pub header: String,
+    pub old_start: u32,
+    pub old_count: u32,
+    pub new_start: u32,
+    pub new_count: u32,
+    pub lines: Vec<PreviewLine>,
+}
+
+/// One file of an approval preview.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PreviewFile {
+    pub path: String,
+    pub kind: ChangeKind,
+    /// Content hash of the file the preview was computed from (`None` when it does not exist).
+    pub base_hash: Option<String>,
+    pub added: u32,
+    pub removed: u32,
+    pub hunks: Vec<PreviewHunk>,
+}
+
+/// Structured diff shown in an approval card and used for per-file/per-hunk decisions.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApprovalPreview {
+    pub files: Vec<PreviewFile>,
+    /// Preview lines were capped; apply still uses the full patch.
+    pub truncated: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApprovalRequest {
     pub tool: String,
     pub detail: String,
+    pub preview: Option<ApprovalPreview>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ApprovalDecision {
     Approve,
     Deny,
+    /// Approve only the listed preview hunk ids (`f{file}.h{hunk}`).
+    ApproveHunks(Vec<String>),
+}
+
+impl ApprovalDecision {
+    /// Whether the decision allows a tool call to run at all.
+    #[must_use]
+    pub fn is_approved(&self) -> bool {
+        match self {
+            Self::Approve => true,
+            Self::Deny => false,
+            Self::ApproveHunks(ids) => !ids.is_empty(),
+        }
+    }
+
+    /// Whether selected hunk `id` is approved. `Approve` approves every hunk.
+    #[must_use]
+    pub fn allows_hunk(&self, id: &str) -> bool {
+        match self {
+            Self::Approve => true,
+            Self::Deny => false,
+            Self::ApproveHunks(ids) => ids.iter().any(|selected| selected == id),
+        }
+    }
 }
 
 pub type ApprovalHook = Arc<dyn Fn(ApprovalRequest) -> ApprovalDecision + Send + Sync>;
