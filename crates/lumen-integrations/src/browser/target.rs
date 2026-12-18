@@ -1,0 +1,267 @@
+//! Page-target discovery through the DevTools `/json/list` endpoint.
+
+use crate::error::IntegrationsError;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::error::ResultExt;
+use crate::http;
+
+/// One entry of `/json/list`; every field is optional on the wire.
+#[derive(Deserialize)]
+struct Target {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    url: Option<String>,
+    id: Option<String>,
+    #[serde(rename = "webSocketDebuggerUrl")]
+    ws_url: Option<String>,
+    title: Option<String>,
+}
+
+struct Page {
+    url: String,
+    ws_url: String,
+    title: String,
+}
+
+/// One open page target of the browser.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PageTarget {
+    pub id: String,
+    pub url: String,
+    pub title: String,
+    pub ws_url: String,
+}
+
+/// Every page tab currently open on the browser at `port` (non-devtools pages
+/// first, in the browser's order).
+pub fn list_pages(port: u16) -> Result<Vec<PageTarget>, IntegrationsError> {
+    let list = fetch_list(port)?;
+    let mut targets: Vec<PageTarget> = list
+        .into_iter()
+        .filter_map(|value| serde_json::from_value::<Target>(value).ok())
+        .filter(|target| target.kind.as_deref() == Some("page"))
+        .filter_map(|target| {
+            let id = target.id?;
+            let ws_url = target
+                .ws_url
+                .unwrap_or_else(|| format!("ws://127.0.0.1:{port}/devtools/page/{id}"));
+            Some(PageTarget {
+                id,
+                url: target.url.unwrap_or_default(),
+                title: target.title.unwrap_or_default(),
+                ws_url,
+            })
+        })
+        .collect();
+    targets.sort_by_key(|target| target.url.starts_with("devtools://"));
+    Ok(targets)
+}
+
+/// WebSocket URL of the page target with `id`.
+pub(super) fn page_ws_url(port: u16, id: &str) -> Result<String, IntegrationsError> {
+    let id = id.trim();
+    if id.is_empty() {
+        return Err("page target id must not be empty".to_owned().into());
+    }
+    list_pages(port)?
+        .into_iter()
+        .find(|target| target.id == id)
+        .map(|target| target.ws_url)
+        .ok_or_else(|| format!("no page target {id} on DevTools port {port}"))
+        .map_err(IntegrationsError::from)
+}
+
+/// Websocket URL of the best page target on `port`: the one whose URL contains
+/// `url_hint`, else the first page that is not a `devtools://` window.
+/// Overall budget for one DevTools `/json/list` request.
+const LIST_TIMEOUT: Duration = Duration::from_secs(5);
+/// TCP connect budget for `/json/list` on loopback.
+const LIST_CONNECT_TIMEOUT: Duration = Duration::from_millis(800);
+
+pub(super) fn find_page_ws_url(
+    port: u16,
+    url_hint: Option<&str>,
+) -> Result<String, IntegrationsError> {
+    select_page(fetch_list(port)?, port, url_hint)
+}
+
+/// Title of the page [`find_page_ws_url`] would pick, once the browser has one: Chrome reports
+/// the URL itself as the title until the document has loaded, and that is not a title.
+pub(super) fn page_title(port: u16, url_hint: Option<&str>) -> Option<String> {
+    let list = fetch_list(port).ok()?;
+    title_of(list, port, url_hint)
+}
+
+fn fetch_list(port: u16) -> Result<Vec<Value>, IntegrationsError> {
+    let url = format!("http://127.0.0.1:{port}/json/list");
+    let agent = http::agent(LIST_TIMEOUT, LIST_CONNECT_TIMEOUT);
+    let mut response = agent
+        .get(&url)
+        .call()
+        .ctx(format_args!("failed to query {url}"))?;
+    let status = response.status().as_u16();
+    let body = http::read_text(&mut response).ctx(format_args!("failed to read {url}"))?;
+    if !(200..300).contains(&status) {
+        return Err(format!("DevTools endpoint {url} returned HTTP {status}: {body}").into());
+    }
+    serde_json::from_str(&body).ctx(format_args!("invalid DevTools target list from {url}"))
+}
+
+fn select_page(
+    list: Vec<Value>,
+    port: u16,
+    url_hint: Option<&str>,
+) -> Result<String, IntegrationsError> {
+    chosen_page(list, port, url_hint).map(|page| page.ws_url)
+}
+
+fn title_of(list: Vec<Value>, port: u16, url_hint: Option<&str>) -> Option<String> {
+    let page = chosen_page(list, port, url_hint).ok()?;
+    let title = page.title.trim();
+    (!title.is_empty() && title != page.url).then(|| title.to_owned())
+}
+
+fn chosen_page(
+    list: Vec<Value>,
+    port: u16,
+    url_hint: Option<&str>,
+) -> Result<Page, IntegrationsError> {
+    let pages: Vec<Page> = list
+        .into_iter()
+        .filter_map(|value| serde_json::from_value::<Target>(value).ok())
+        .filter(|target| target.kind.as_deref() == Some("page"))
+        .filter_map(|target| {
+            let ws_url = target.ws_url.or_else(|| {
+                target
+                    .id
+                    .map(|id| format!("ws://127.0.0.1:{port}/devtools/page/{id}"))
+            })?;
+            Some(Page {
+                url: target.url.unwrap_or_default(),
+                ws_url,
+                title: target.title.unwrap_or_default(),
+            })
+        })
+        .collect();
+    let hinted = url_hint
+        .map(str::trim)
+        .filter(|hint| !hint.is_empty())
+        .and_then(|hint| pages.iter().find(|page| page.url.contains(hint)));
+    let chosen = hinted
+        .or_else(|| {
+            pages
+                .iter()
+                .find(|page| !page.url.starts_with("devtools://"))
+        })
+        .or(pages.first())
+        .ok_or_else(|| format!("no page target found on DevTools port {port}"))?;
+    Ok(Page {
+        url: chosen.url.clone(),
+        ws_url: chosen.ws_url.clone(),
+        title: chosen.title.clone(),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `select_page` on a JSON document; a non-array document is an error.
+    fn select(body: &str, port: u16, hint: Option<&str>) -> Result<String, String> {
+        let list: Vec<Value> = serde_json::from_str(body).map_err(|err| err.to_string())?;
+        Ok(select_page(list, port, hint)?)
+    }
+
+    const LIST: &str = r#"[
+        {"type":"background_page","url":"chrome-extension://x","webSocketDebuggerUrl":"ws://h:1/ext"},
+        {"type":"page","url":"devtools://devtools/bundled/inspector.html","id":"D1"},
+        {"type":"page","url":"http://example.test/app","title":"App","webSocketDebuggerUrl":"ws://h:1/app"},
+        {"type":"page","url":"http://other.test/","id":"O1"},
+        null, "junk", {"type":"page","url":"no-socket-no-id"}
+    ]"#;
+
+    #[test]
+    fn hint_selects_matching_page_else_first_non_devtools_page() {
+        assert_eq!(
+            select(LIST, 9, Some("other.test")).as_deref(),
+            Ok("ws://127.0.0.1:9/devtools/page/O1")
+        );
+        assert_eq!(
+            select(LIST, 9, Some(" example.test ")).as_deref(),
+            Ok("ws://h:1/app")
+        );
+        // Unmatched or blank hints fall back to the first non-devtools page.
+        for hint in [None, Some(""), Some("nope.test")] {
+            assert_eq!(select(LIST, 9, hint).as_deref(), Ok("ws://h:1/app"));
+        }
+    }
+
+    #[test]
+    fn a_title_is_only_reported_once_the_page_has_one() {
+        let title = |body: &str, hint: Option<&str>| {
+            let list: Vec<Value> = serde_json::from_str(body).unwrap_or_default();
+            title_of(list, 9, hint)
+        };
+        assert_eq!(title(LIST, None).as_deref(), Some("App"));
+        // Chrome reports the URL as the title while the document is still loading.
+        let loading =
+            r#"[{"type":"page","url":"http://a.test/","title":"http://a.test/","id":"A"}]"#;
+        assert_eq!(title(loading, None), None);
+        let blank = r#"[{"type":"page","url":"http://a.test/","title":"  ","id":"A"}]"#;
+        assert_eq!(title(blank, None), None);
+        assert_eq!(title("[]", None), None);
+    }
+
+    #[test]
+    fn page_targets_parse_from_the_devtools_list() {
+        let list: Vec<Value> = serde_json::from_str(
+            r#"[
+                {"type":"background_page","url":"chrome-extension://x","id":"B1"},
+                {"type":"page","url":"devtools://x","id":"D1","title":"DevTools","webSocketDebuggerUrl":"ws://h:1/d"},
+                {"type":"page","url":"http://example.test/app","id":"A1","title":"App","webSocketDebuggerUrl":"ws://h:1/app"},
+                {"type":"page","url":"http://other.test/","id":"O1"},
+                null, "junk", {"type":"page","url":"no-socket-no-id"}
+            ]"#,
+        )
+        .unwrap_or_default();
+        let pages: Vec<PageTarget> = list
+            .into_iter()
+            .filter_map(|value| serde_json::from_value::<Target>(value).ok())
+            .filter(|target| target.kind.as_deref() == Some("page"))
+            .filter_map(|target| {
+                let id = target.id?;
+                Some(PageTarget {
+                    id,
+                    url: target.url.unwrap_or_default(),
+                    title: target.title.unwrap_or_default(),
+                    ws_url: target.ws_url.unwrap_or_else(|| "ws://fallback".to_owned()),
+                })
+            })
+            .collect();
+        assert_eq!(pages.len(), 3);
+        assert_eq!(pages[1].id, "A1");
+        assert_eq!(pages[1].title, "App");
+        assert_eq!(pages[1].url, "http://example.test/app");
+        assert_eq!(pages[2].ws_url, "ws://fallback");
+    }
+
+    #[test]
+    fn devtools_only_lists_still_resolve_and_empty_lists_fail() {
+        let only = r#"[{"type":"page","url":"devtools://x","id":"D1"}]"#;
+        assert_eq!(
+            select(only, 5, None).as_deref(),
+            Ok("ws://127.0.0.1:5/devtools/page/D1")
+        );
+        let err = select(r#"[{"type":"worker","id":"W"}]"#, 5, None);
+        assert_eq!(
+            err,
+            Err("no page target found on DevTools port 5".to_owned())
+        );
+        assert!(select("{}", 5, None).is_err());
+        assert!(select("not json", 5, None).is_err());
+    }
+}
