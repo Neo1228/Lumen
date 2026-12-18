@@ -49,11 +49,12 @@ pub(crate) fn process_sse_payload(
         state.text.push_str(&delta);
         emit(ChatEvent::Delta(delta));
     }
-    if let Some((input_tokens, output_tokens, cost_usd)) = chunk.usage {
+    if let Some(usage) = chunk.usage {
         emit(ChatEvent::Usage {
-            input_tokens,
-            output_tokens,
-            cost_usd,
+            input_tokens: usage.input_tokens,
+            output_tokens: usage.output_tokens,
+            cached_input_tokens: usage.cached_input_tokens,
+            cost_usd: usage.cost_usd,
         });
     }
     state.done |= chunk.done;
