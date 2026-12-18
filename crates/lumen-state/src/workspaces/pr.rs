@@ -1,0 +1,252 @@
+//! Pull-request badges for workspace cards: the open PR (or MR) whose head branch matches a
+//! worktree branch, fetched per repository off the UI thread through the forge layer and cached
+//! until it ages out. A branch with no known open PR simply has no badge.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use lumen_core::jobs::{Job, JobPoll};
+use lumen_integrations::forge::{
+    ForgeKind, PrStatus, detect_remote, github_pr_list, gitlab_pr_list,
+};
+
+use crate::State;
+
+/// How long a repository's open-PR list stays fresh before another fetch is allowed.
+const PR_TTL: Duration = Duration::from_secs(300);
+/// Most open pull requests requested per repository.
+const PR_LIMIT: usize = 50;
+
+/// The badge data one workspace card draws: the open request on its branch.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkspacePr {
+    pub number: u64,
+    /// Lower-case state (`open`, `draft`, `merged`, `closed`).
+    pub state: String,
+    pub url: String,
+}
+
+impl WorkspacePr {
+    fn from_status(status: &PrStatus) -> Self {
+        Self {
+            number: status.number,
+            state: status.state.to_ascii_lowercase(),
+            url: status.url.clone(),
+        }
+    }
+
+    /// Short badge text (`#42`) and whether it is a draft (muted).
+    pub fn label(&self) -> String {
+        format!("#{}", self.number)
+    }
+
+    pub fn is_draft(&self) -> bool {
+        self.state == "draft"
+    }
+}
+
+type RepoBranches = HashMap<String, WorkspacePr>;
+
+/// One scan: each repository path with the pull requests found for its branches.
+type PrScan = Vec<(PathBuf, Vec<PrStatus>)>;
+
+#[derive(Debug, Default)]
+pub(crate) struct PrCache {
+    /// Open requests per repository root, keyed by head branch.
+    repos: HashMap<String, RepoBranches>,
+    /// When each repository was last requested (successful or not), so failures wait a full TTL.
+    attempted: HashMap<String, Instant>,
+    job: Option<Job<PrScan>>,
+}
+
+/// Fetch the open requests of one repository; a missing remote, unsupported forge or missing CLI
+/// gives an empty list, never an error the UI would show.
+fn fetch_repo(root: &Path) -> Vec<PrStatus> {
+    let Some(remote) = detect_remote(root) else {
+        return Vec::new();
+    };
+    match remote.kind {
+        ForgeKind::GitHub => github_pr_list(root, PR_LIMIT).unwrap_or_default(),
+        ForgeKind::GitLab => gitlab_pr_list(root, PR_LIMIT).unwrap_or_default(),
+        _ => Vec::new(),
+    }
+}
+
+impl PrCache {
+    /// The open request whose head branch is `branch` in the repo at `root`.
+    pub(crate) fn badge_for(&self, root: &Path, branch: &str) -> Option<WorkspacePr> {
+        if branch.is_empty() {
+            return None;
+        }
+        self.repos
+            .get(&root.to_string_lossy().into_owned())?
+            .get(branch)
+            .cloned()
+    }
+
+    /// Scenes: store one repository's open requests without asking the forge CLI.
+    pub(crate) fn seed(&mut self, root: &Path, prs: &[PrStatus]) {
+        let _ = self.store_repo(root, prs);
+    }
+
+    /// Store a repository's open requests; true when the cached badges changed.
+    fn store_repo(&mut self, root: &Path, prs: &[PrStatus]) -> bool {
+        let branches: RepoBranches = prs
+            .iter()
+            .filter(|pr| !pr.head_ref.is_empty())
+            .map(|pr| (pr.head_ref.clone(), WorkspacePr::from_status(pr)))
+            .collect();
+        let key = root.to_string_lossy().into_owned();
+        if self.repos.get(&key) == Some(&branches) {
+            return false;
+        }
+        self.repos.insert(key, branches);
+        true
+    }
+
+    /// Poll the in-flight fetch and start another for any repository whose cache is stale.
+    pub(crate) fn poll(&mut self, roots: &[PathBuf], live: bool) -> bool {
+        let mut changed = false;
+        if let Some(job) = self.job.take() {
+            match job.poll() {
+                JobPoll::Pending => self.job = Some(job),
+                JobPoll::Done(results) => {
+                    for (root, prs) in results {
+                        changed |= self.store_repo(&root, &prs);
+                    }
+                }
+                JobPoll::Lost => {}
+            }
+        }
+        let keys: HashSet<String> = roots
+            .iter()
+            .map(|root| root.to_string_lossy().into_owned())
+            .collect();
+        self.repos.retain(|key, _| keys.contains(key));
+        self.attempted.retain(|key, _| keys.contains(key));
+        if !live || self.job.is_some() {
+            return changed;
+        }
+        let now = Instant::now();
+        let due: Vec<PathBuf> = roots
+            .iter()
+            .filter(|root| {
+                let key = root.to_string_lossy().into_owned();
+                self.attempted
+                    .get(&key)
+                    .is_none_or(|at| now.duration_since(*at) >= PR_TTL)
+            })
+            .cloned()
+            .collect();
+        if due.is_empty() {
+            return changed;
+        }
+        for root in &due {
+            self.attempted
+                .insert(root.to_string_lossy().into_owned(), now);
+        }
+        self.job = Some(Job::spawn(move || {
+            due.into_iter()
+                .map(|root| {
+                    let prs = fetch_repo(&root);
+                    (root, prs)
+                })
+                .collect()
+        }));
+        changed
+    }
+
+    pub(crate) fn pending(&self) -> bool {
+        self.job.is_some()
+    }
+}
+
+impl State {
+    /// Poll the cached workspace PR badges; true when a fetch landed new data.
+    pub(super) fn poll_prs(&mut self) -> bool {
+        let roots: Vec<PathBuf> = self
+            .nav
+            .list
+            .repos
+            .iter()
+            .map(|repo| repo.root.clone())
+            .collect();
+        self.nav.pr.poll(&roots, self.nav.live)
+    }
+
+    pub(super) fn prs_pending(&self) -> bool {
+        self.nav.pr.pending()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn pr(number: u64, branch: &str, state: &str) -> PrStatus {
+        PrStatus {
+            number,
+            title: "Change".into(),
+            state: state.into(),
+            url: format!("https://example.test/pull/{number}"),
+            head_ref: branch.into(),
+            base_ref: "main".into(),
+            mergeable: "MERGEABLE".into(),
+            checks: String::new(),
+        }
+    }
+
+    #[test]
+    fn cache_matches_branch_and_hides_unknown_branches() {
+        let mut cache = PrCache::default();
+        let root = Path::new("/work/atlas");
+        cache.seed(
+            root,
+            &[
+                pr(42, "wt/feature-login", "OPEN"),
+                pr(7, "draft/x", "DRAFT"),
+            ],
+        );
+        let open = cache.badge_for(root, "wt/feature-login").expect("open pr");
+        assert_eq!(
+            (open.number, open.label().as_str(), open.state.as_str()),
+            (42, "#42", "open")
+        );
+        assert!(!open.is_draft());
+        let draft = cache.badge_for(root, "draft/x").expect("draft pr");
+        assert!(draft.is_draft());
+        assert_eq!(cache.badge_for(root, "wt/unknown"), None);
+        assert_eq!(cache.badge_for(root, ""), None);
+        assert_eq!(
+            cache.badge_for(Path::new("/work/other"), "wt/feature-login"),
+            None
+        );
+    }
+
+    #[test]
+    fn repositories_that_left_the_workspace_list_are_forgotten() {
+        let mut cache = PrCache::default();
+        let atlas = Path::new("/work/atlas");
+        let other = Path::new("/work/other");
+        cache.seed(atlas, &[pr(1, "main", "OPEN")]);
+        cache.seed(other, &[pr(2, "main", "OPEN")]);
+        assert!(cache.badge_for(atlas, "main").is_some());
+        assert!(cache.badge_for(other, "main").is_some());
+        cache.poll(&[atlas.to_path_buf()], false);
+        assert!(cache.badge_for(atlas, "main").is_some());
+        assert!(cache.badge_for(other, "main").is_none());
+        assert!(!cache.repos.contains_key("/work/other"));
+        cache.poll(&[], false);
+        assert!(cache.repos.is_empty());
+    }
+
+    #[test]
+    fn scenes_do_not_spawn_pr_fetches() {
+        let mut cache = PrCache::default();
+        let roots = vec![PathBuf::from("/work/atlas")];
+        assert!(!cache.poll(&roots, false));
+        assert!(!cache.pending());
+        assert!(!cache.poll(&[], false));
+    }
+}

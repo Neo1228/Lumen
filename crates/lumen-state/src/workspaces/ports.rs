@@ -1,0 +1,188 @@
+//! The ports panel: listening TCP ports owned by processes that run in the app's workspaces,
+//! scanned on a worker, listed in a popover and summarised by a status-bar segment.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use lumen_core::jobs::{Job, JobPoll};
+use lumen_input::KeyInput;
+use lumen_workspace::ports::{self, WorkspacePort};
+
+use super::dialog::NavOverlay;
+use crate::State;
+
+/// How often the scan repeats while the app is open.
+const PORT_INTERVAL: Duration = Duration::from_secs(6);
+
+/// A listening port as the panel draws it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PortView {
+    pub port: u16,
+    pub pid: u32,
+    pub process: String,
+    pub address: String,
+    /// Directory name of the workspace the process runs in.
+    pub workspace: String,
+    /// The port belongs to the workspace the app is in.
+    pub current: bool,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct PortsState {
+    found: Vec<WorkspacePort>,
+    job: Option<Job<Vec<WorkspacePort>>>,
+    last: Option<Instant>,
+    refresh: bool,
+    cursor: usize,
+}
+
+impl PortsState {
+    /// Scenes: forget a scan in flight so it cannot replace seeded data.
+    pub(super) fn abandon_scan(&mut self) {
+        self.job = None;
+        self.refresh = false;
+    }
+}
+
+impl State {
+    /// Workspaces whose processes count: the one the app is in and every listed worktree.
+    fn port_workspaces(&self) -> Vec<PathBuf> {
+        let mut paths = vec![self.cwd.clone()];
+        paths.extend(
+            self.nav
+                .list
+                .repos
+                .iter()
+                .flat_map(|repo| repo.items.iter().map(|item| item.entry.path.clone())),
+        );
+        paths.sort();
+        paths.dedup();
+        paths
+    }
+
+    pub(super) fn poll_ports(&mut self) -> bool {
+        let mut changed = false;
+        if let Some(job) = self.nav.ports.job.take() {
+            match job.poll() {
+                JobPoll::Pending => self.nav.ports.job = Some(job),
+                JobPoll::Done(found) => {
+                    changed = found != self.nav.ports.found;
+                    self.nav.ports.found = found;
+                    let last = self.nav.ports.found.len().saturating_sub(1);
+                    self.nav.ports.cursor = self.nav.ports.cursor.min(last);
+                }
+                JobPoll::Lost => {}
+            }
+        }
+        let due = self.nav.ports.refresh
+            || self
+                .nav
+                .ports
+                .last
+                .is_none_or(|at| at.elapsed() >= PORT_INTERVAL);
+        if self.nav.live && self.nav.ports.job.is_none() && due {
+            let workspaces = self.port_workspaces();
+            self.nav.ports.refresh = false;
+            self.nav.ports.last = Some(Instant::now());
+            self.nav.ports.job = Some(Job::spawn(move || ports::scan(&workspaces)));
+        }
+        changed
+    }
+
+    pub(super) fn ports_pending(&self) -> bool {
+        self.nav.ports.job.is_some()
+    }
+
+    /// Ports to list, workspace of the app first.
+    pub fn ports_view(&self) -> Vec<PortView> {
+        let current_ws = self.cwd.as_path();
+        let mut rows: Vec<PortView> = self
+            .nav
+            .ports
+            .found
+            .iter()
+            .map(|entry| PortView {
+                port: entry.listener.port,
+                pid: entry.listener.pid,
+                process: entry.listener.process.clone(),
+                address: entry.listener.address.clone(),
+                workspace: dir_name(&entry.workspace),
+                current: current_ws.starts_with(&entry.workspace),
+            })
+            .collect();
+        rows.sort_by_key(|row| (!row.current, row.port));
+        rows
+    }
+
+    /// Number of listening ports (the status-bar segment's number).
+    pub fn port_count(&self) -> usize {
+        self.nav.ports.found.len()
+    }
+
+    /// The highlighted row of the panel.
+    pub fn ports_cursor(&self) -> usize {
+        self.nav.ports.cursor
+    }
+
+    pub fn toggle_ports_panel(&mut self) {
+        if self.nav.overlay == NavOverlay::Ports {
+            self.close_nav_overlay();
+        } else {
+            self.nav.ports.refresh = true;
+            self.nav.ports.cursor = 0;
+            self.nav.overlay = NavOverlay::Ports;
+        }
+    }
+
+    /// Scan again now.
+    pub fn refresh_ports(&mut self) {
+        self.nav.ports.refresh = true;
+    }
+
+    /// Open `http://localhost:<port>` in the browser.
+    pub fn open_port(&mut self, port: u16) {
+        self.terminal_open_link(&format!("http://localhost:{port}"));
+    }
+
+    pub(super) fn ports_key(&mut self, key: &KeyInput) {
+        let rows = self.ports_view();
+        match key {
+            KeyInput::Escape => self.close_nav_overlay(),
+            KeyInput::Up => self.nav.ports.cursor = self.nav.ports.cursor.saturating_sub(1),
+            KeyInput::Down => {
+                self.nav.ports.cursor =
+                    (self.nav.ports.cursor + 1).min(rows.len().saturating_sub(1));
+            }
+            KeyInput::Enter => {
+                if let Some(row) = rows.get(self.nav.ports.cursor) {
+                    self.open_port(row.port);
+                }
+            }
+            KeyInput::Text(text) if text == "r" => self.refresh_ports(),
+            _ => {}
+        }
+    }
+
+    /// Replace the scanned ports (scenes and tests; a live scan overwrites them).
+    pub(crate) fn seed_ports(&mut self, found: Vec<(u16, u32, &str, &Path)>) {
+        self.nav.ports.found = found
+            .into_iter()
+            .map(|(port, pid, process, workspace)| WorkspacePort {
+                listener: ports::Listener {
+                    port,
+                    pid,
+                    process: process.to_owned(),
+                    address: "127.0.0.1".to_owned(),
+                },
+                workspace: workspace.to_path_buf(),
+            })
+            .collect();
+    }
+}
+
+fn dir_name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
