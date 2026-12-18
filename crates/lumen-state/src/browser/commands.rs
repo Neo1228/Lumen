@@ -34,7 +34,7 @@ impl State {
         match sub {
             "panel" | "show" => {
                 self.browser_show_panel();
-                self.browser_run(BrowserOp::Refresh, false, None);
+                self.browser_refresh();
             }
             "open" => {
                 if args.is_empty() {
@@ -46,22 +46,44 @@ impl State {
             "state" | "status" => self.browser_refresh_announced(),
             "tabs" | "pages" => self.browser_tabs_refresh(),
             "back" => {
-                if self.browser_ui.page.can_back {
-                    self.browser_ui.page.loading = true;
+                if self.browser_ui.open && self.browser_ui.live.is_some() {
+                    self.browser_back();
+                    self.push_system("Went back");
+                } else {
+                    if self.browser_ui.page.can_back {
+                        self.browser_ui.page.loading = true;
+                    }
+                    self.browser_run(BrowserOp::Back, true, None);
                 }
-                self.browser_run(BrowserOp::Back, true, None);
             }
             "forward" => {
-                if self.browser_ui.page.can_forward {
-                    self.browser_ui.page.loading = true;
+                if self.browser_ui.open && self.browser_ui.live.is_some() {
+                    self.browser_forward();
+                    self.push_system("Went forward");
+                } else {
+                    if self.browser_ui.page.can_forward {
+                        self.browser_ui.page.loading = true;
+                    }
+                    self.browser_run(BrowserOp::Forward, true, None);
                 }
-                self.browser_run(BrowserOp::Forward, true, None);
             }
             "reload" => {
-                self.browser_ui.page.loading = true;
-                self.browser_run(BrowserOp::Reload(true), true, None);
+                if self.browser_ui.open && self.browser_ui.live.is_some() {
+                    self.browser_reload();
+                    self.push_system("Reloaded");
+                } else {
+                    self.browser_ui.page.loading = true;
+                    self.browser_run(BrowserOp::Reload(true), true, None);
+                }
             }
-            "stop" => self.browser_run(BrowserOp::Stop, true, None),
+            "stop" => {
+                if self.browser_ui.open && self.browser_ui.live.is_some() {
+                    self.browser_stop();
+                    self.push_system("Stopped loading");
+                } else {
+                    self.browser_run(BrowserOp::Stop, true, None);
+                }
+            }
             "find" => {
                 if args.is_empty() {
                     self.browser_find_open();
