@@ -1,0 +1,76 @@
+//! Local plugin manifest support for Lumen.
+//!
+//! Discovers `lumen-plugin.json` manifests from the repo and the app data
+//! directory, tracks trust/enable state in `plugin-state.json`, and resolves
+//! declared commands, hooks, and MCP servers. Plugin code is never executed.
+//!
+//! Concerns: `manifest` parsing and validation, `discover` directory scan,
+//! `trust` persisted trust/enable state, `resolve` aliases, hooks and MCP
+//! servers of active plugins, [`summary`] the `/plugin` text.
+
+mod discover;
+mod manifest;
+mod resolve;
+mod summary;
+#[cfg(test)]
+mod test_support;
+mod trust;
+
+use std::path::PathBuf;
+
+pub use discover::{discover, problems};
+pub use resolve::{hook_commands, mcp_servers, resolve_alias};
+pub use summary::summary;
+pub use trust::{set_enabled, set_trusted};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginCommand {
+    pub alias: String,
+    pub command: String,
+    pub description: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginMcpServer {
+    pub name: String,
+    pub command: String,
+    pub args: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PluginManifest {
+    pub name: String,
+    pub version: String,
+    pub description: String,
+    pub commands: Vec<PluginCommand>,
+    pub hooks: Vec<(String, Vec<String>)>,
+    pub mcp: Vec<PluginMcpServer>,
+    pub permissions: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Plugin {
+    pub id: String,
+    pub manifest: PluginManifest,
+    pub dir: PathBuf,
+    pub trusted: bool,
+    pub enabled: bool,
+    pub source: String,
+    /// SHA-256 of the manifest, the rest of the plugin directory and (repo plugins) the repository path;
+    /// trust is only valid for this exact content in this place.
+    pub manifest_hash: String,
+    /// Trusted once, but the manifest differs (or predates hash tracking): untrusted until re-trusted.
+    pub changed: bool,
+}
+
+/// Status shown when a previously trusted plugin no longer matches its trusted manifest.
+pub const PLUGIN_CHANGED_STATUS: &str =
+    "Plugin changed since it was trusted; review and trust again";
+
+impl Plugin {
+    /// Trusted and enabled: only active plugins contribute commands, hooks and MCP servers.
+    fn is_active(&self) -> bool {
+        self.trusted && self.enabled
+    }
+}
