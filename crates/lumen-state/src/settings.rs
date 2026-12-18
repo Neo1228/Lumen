@@ -5,7 +5,9 @@ mod mcp;
 mod mobile;
 mod nav;
 mod prefs;
+mod repo;
 mod system;
+mod themes;
 
 pub use mcp::{McpEntry, McpForm, McpTransport, McpUi, WorkspaceMcpTrust, quote_word, split_words};
 pub use mobile::MobileUi;
@@ -14,12 +16,18 @@ pub use nav::{
     SettingsHit, SettingsPane, SettingsUi, search_settings,
 };
 pub use prefs::{
-    Density, EDITOR_FONT_DEFAULT, EDITOR_FONT_MAX, EDITOR_FONT_MIN, Lang, NotifyEvent, Prefs,
-    TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MAX, TERMINAL_FONT_MIN, TERMINAL_SCROLLBACK_CHOICES,
+    Density, EDITOR_FONT_DEFAULT, EDITOR_FONT_MAX, EDITOR_FONT_MIN, Lang, NotifyEvent, NotifySound,
+    Prefs, ReduceMotion, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MAX, TERMINAL_FONT_MIN,
+    TERMINAL_SCROLLBACK_CHOICES,
 };
 pub use system::{DoctorState, GitFacts, PrivacyUi, ToolProbe};
 #[cfg(test)]
 pub(crate) use system::{doctor_script as doctor_script_for_test, parse_doctor};
+pub use themes::{
+    LoadedTheme, TerminalScheme, TerminalSchemeColors, ThemeFile, parse_alacritty_toml,
+    parse_alacritty_yaml, parse_ghostty_conf, parse_hex_rgba, parse_itermcolors, parse_kitty_conf,
+    parse_terminal_scheme,
+};
 
 use lumen_provider::{Effort, HarnessMode};
 
@@ -29,6 +37,7 @@ use lumen_terminal::terminal::TerminalSession;
 
 use crate::State;
 use crate::approvals::ApprovalMode;
+use crate::i18n::Arg;
 use crate::status::StatusMessage;
 use crate::types::{CenterTab, PickerKind};
 
@@ -104,7 +113,11 @@ impl State {
 
     pub fn select_model(&mut self, provider: &str, model: &str) {
         let Some(spec) = self.providers.find(provider, model) else {
-            self.status = StatusMessage::error(format!("Unknown model: {provider}/{model}"));
+            self.status = StatusMessage::error(crate::i18n::text_args(
+                self.lang(),
+                "state.settings.unknown_model",
+                &[("provider", Arg::Str(provider)), ("model", Arg::Str(model))],
+            ));
             return;
         };
         self.provider = spec.provider.clone();
@@ -117,9 +130,23 @@ impl State {
             };
         }
         self.status = StatusMessage::from(if spec.available {
-            format!("{} · {}", spec.provider_label, spec.label)
+            crate::i18n::text_args(
+                self.lang(),
+                "state.settings.model_selected",
+                &[
+                    ("provider", Arg::Str(&spec.provider_label)),
+                    ("model", Arg::Str(&spec.label)),
+                ],
+            )
         } else {
-            format!("Unavailable: {} · {}", spec.provider_label, spec.note)
+            crate::i18n::text_args(
+                self.lang(),
+                "state.settings.unavailable",
+                &[
+                    ("provider", Arg::Str(&spec.provider_label)),
+                    ("note", Arg::Str(&spec.note)),
+                ],
+            )
         });
         self.picker = PickerKind::None;
         self.save();
@@ -132,12 +159,19 @@ impl State {
             .unwrap_or(true);
         if allowed {
             self.effort = effort;
-            self.status = StatusMessage::info(format!("Effort: {}", effort.label()));
+            self.status = StatusMessage::info(crate::i18n::text_args(
+                self.lang(),
+                "state.settings.effort",
+                &[("value", Arg::Str(effort.label()))],
+            ));
         } else {
-            self.status = StatusMessage::info(format!(
-                "Effort {} is not supported by {}",
-                effort.label(),
-                self.model_label()
+            self.status = StatusMessage::info(crate::i18n::text_args(
+                self.lang(),
+                "state.settings.effort_unsupported",
+                &[
+                    ("value", Arg::Str(effort.label())),
+                    ("model", Arg::Str(&self.model_label())),
+                ],
             ));
         }
         self.picker = PickerKind::None;
@@ -146,7 +180,11 @@ impl State {
 
     pub fn select_mode(&mut self, mode: HarnessMode) {
         self.mode = mode;
-        self.status = StatusMessage::info(format!("Mode: {}", mode.label()));
+        self.status = StatusMessage::info(crate::i18n::text_args(
+            self.lang(),
+            "state.settings.mode",
+            &[("value", Arg::Str(mode.label()))],
+        ));
         self.picker = PickerKind::None;
         self.save();
     }
@@ -189,20 +227,32 @@ impl State {
             KeepAwakeMode::Always => KeepAwakeMode::Off,
         };
         self.sync_keepawake();
-        self.status = StatusMessage::info(format!("Keep awake: {}", self.keepawake_mode.label()));
+        self.status = StatusMessage::info(crate::i18n::text_args(
+            self.lang(),
+            "state.settings.keep_awake",
+            &[("value", Arg::Str(self.keepawake_mode.label()))],
+        ));
         self.save();
     }
 
     pub fn set_keepawake_mode(&mut self, mode: KeepAwakeMode) {
         self.keepawake_mode = mode;
         self.sync_keepawake();
-        self.status = StatusMessage::info(format!("Keep awake: {}", mode.label()));
+        self.status = StatusMessage::info(crate::i18n::text_args(
+            self.lang(),
+            "state.settings.keep_awake",
+            &[("value", Arg::Str(mode.label()))],
+        ));
         self.save();
     }
 
     pub fn set_approval_mode(&mut self, mode: ApprovalMode) {
         self.approval_mode = mode;
-        self.status = StatusMessage::info(format!("Approvals: {}", mode.label()));
+        self.status = StatusMessage::info(crate::i18n::text_args(
+            self.lang(),
+            "state.settings.approvals",
+            &[("value", Arg::Str(mode.label()))],
+        ));
         self.save();
     }
 
@@ -218,7 +268,11 @@ impl State {
         if let Some(mode) = KeepAwakeMode::parse(rest) {
             self.keepawake_mode = mode;
             self.sync_keepawake();
-            self.status = StatusMessage::info(format!("Keep awake: {}", mode.label()));
+            self.status = StatusMessage::info(crate::i18n::text_args(
+                self.lang(),
+                "state.settings.keep_awake",
+                &[("value", Arg::Str(mode.label()))],
+            ));
             self.save();
         } else {
             self.push_system("Usage: /keepawake <off|busy|always>");
@@ -227,64 +281,128 @@ impl State {
 
     pub fn set_notifications(&mut self, enabled: bool) {
         self.notifications = enabled;
-        self.status = StatusMessage::info(format!(
-            "Notifications {}",
-            if self.notifications { "on" } else { "off" }
-        ));
+        let id = if self.notifications {
+            "state.settings.notifications_on"
+        } else {
+            "state.settings.notifications_off"
+        };
+        self.status = StatusMessage::info(crate::i18n::text(self.lang(), id));
         self.save();
     }
 
     pub fn set_vim_mode(&mut self, enabled: bool) {
         self.vim_mode = enabled;
-        self.status =
-            StatusMessage::info(format!("Vim mode {}", if enabled { "on" } else { "off" }));
+        let id = if enabled {
+            "state.settings.vim_on"
+        } else {
+            "state.settings.vim_off"
+        };
+        self.status = StatusMessage::info(crate::i18n::text(self.lang(), id));
         self.save();
     }
 
     pub fn set_format_on_save(&mut self, enabled: bool) {
         self.format_on_save = enabled;
-        self.status = StatusMessage::info(format!(
-            "Format on save {}",
-            if enabled { "on" } else { "off" }
-        ));
+        let id = if enabled {
+            "state.settings.format_on_save_on"
+        } else {
+            "state.settings.format_on_save_off"
+        };
+        self.status = StatusMessage::info(crate::i18n::text(self.lang(), id));
         self.save();
     }
 
     pub(super) fn handle_notify_command(&mut self, rest: &str) {
-        let rest = rest.trim().to_ascii_lowercase();
+        let raw = rest.trim();
+        let rest = raw.to_ascii_lowercase();
         if rest.is_empty() {
-            self.push_system(format!(
-                "Desktop notifications: {} · usage: /notify on|off",
-                if self.notifications { "on" } else { "off" }
-            ));
+            let usage = {
+                let prefs = &self.settings_ui.prefs;
+                format!(
+                    "Desktop notifications: {} · Do not disturb: {} · Quiet hours: {} ({}) · usage: /notify on|off|dnd [on|off]|quiet [on|off|HH:MM-HH:MM]|mute [path]|unmute [path]",
+                    if self.notifications { "on" } else { "off" },
+                    if prefs.dnd { "on" } else { "off" },
+                    if prefs.quiet_hours { "on" } else { "off" },
+                    crate::notify::format_quiet_window(prefs.quiet_start, prefs.quiet_end),
+                )
+            };
+            self.push_system(usage);
             return;
         }
-        match rest.as_str() {
+        let (head_raw, tail) = raw
+            .split_once(char::is_whitespace)
+            .map_or((raw, ""), |(head, tail)| (head, tail.trim()));
+        let head = head_raw.to_ascii_lowercase();
+        match head.as_str() {
             "on" | "true" | "1" => {
                 self.notifications = true;
-                self.status = StatusMessage::info("Notifications on");
+                self.status = StatusMessage::info(crate::i18n::text(self.lang(), "state.settings.notifications_on"));
                 self.save();
             }
             "off" | "false" | "0" => {
                 self.notifications = false;
-                self.status = StatusMessage::info("Notifications off");
+                self.status = StatusMessage::info(crate::i18n::text(self.lang(), "state.settings.notifications_off"));
                 self.save();
+            }
+            "dnd" => {
+                let on = match tail.to_ascii_lowercase().as_str() {
+                    "" => !self.settings_ui.prefs.dnd,
+                    "on" | "true" | "1" => true,
+                    "off" | "false" | "0" => false,
+                    _ => {
+                        self.push_system("Usage: /notify dnd [on|off]");
+                        return;
+                    }
+                };
+                self.set_dnd(on);
+            }
+            "quiet" => {
+                let arg = tail.to_ascii_lowercase();
+                if arg.is_empty() {
+                    self.set_quiet_hours(!self.settings_ui.prefs.quiet_hours);
+                } else if matches!(arg.as_str(), "on" | "true" | "1") {
+                    self.set_quiet_hours(true);
+                } else if matches!(arg.as_str(), "off" | "false" | "0") {
+                    self.set_quiet_hours(false);
+                } else if let Some((start, end)) = tail.split_once('-')
+                    && let (Some(start), Some(end)) = (
+                        crate::notify::parse_minutes_of_day(start),
+                        crate::notify::parse_minutes_of_day(end),
+                    )
+                {
+                    self.set_quiet_hours_range(start, end);
+                    self.set_quiet_hours(true);
+                } else {
+                    self.push_system("Usage: /notify quiet [on|off|HH:MM-HH:MM]");
+                }
             }
             "mute" => {
-                let key = self.cwd.to_string_lossy().into_owned();
-                if !self.muted_workspaces.contains(&key) {
-                    self.muted_workspaces.push(key);
+                if tail.is_empty() {
+                    let key = self.cwd.to_string_lossy().into_owned();
+                    if !self.muted_workspaces.contains(&key) {
+                        self.muted_workspaces.push(key);
+                    }
+                    self.status = StatusMessage::info(crate::i18n::text(self.lang(), "state.settings.workspace_muted"));
+                    self.save();
+                } else {
+                    let path = raw[head_raw.len()..].trim().to_owned();
+                    self.set_workspace_muted_path(&path, true);
                 }
-                self.status = StatusMessage::info("Workspace muted");
-                self.save();
             }
             "unmute" => {
-                let key = self.cwd.to_string_lossy().into_owned();
-                self.muted_workspaces.retain(|entry| entry != &key);
-                self.status = StatusMessage::info("Workspace unmuted");
-                self.save();
+                if tail.is_empty() {
+                    let key = self.cwd.to_string_lossy().into_owned();
+                    self.muted_workspaces.retain(|entry| entry != &key);
+                    self.status = StatusMessage::info(crate::i18n::text(self.lang(), "state.settings.workspace_unmuted"));
+                    self.save();
+                } else {
+                    let path = raw[head_raw.len()..].trim().to_owned();
+                    self.set_workspace_muted_path(&path, false);
+                }
             }
-            _ => self.push_system("Usage: /notify on|off|mute|unmute"),
+            _ => self.push_system(
+                "Usage: /notify on|off|dnd [on|off]|quiet [on|off|HH:MM-HH:MM]|mute [path]|unmute [path]",
+            ),
         }
     }
 
@@ -294,7 +412,11 @@ impl State {
             HarnessMode::Build => HarnessMode::Full,
             HarnessMode::Full => HarnessMode::Plan,
         };
-        self.status = StatusMessage::info(format!("Mode: {}", self.mode.label()));
+        self.status = StatusMessage::info(crate::i18n::text_args(
+            self.lang(),
+            "state.settings.mode",
+            &[("value", Arg::Str(self.mode.label()))],
+        ));
         self.picker = PickerKind::None;
         self.save();
     }
@@ -316,11 +438,16 @@ impl State {
 
     pub fn set_theme(&mut self, dark: bool) {
         self.theme_dark = dark;
-        self.status = StatusMessage::from(if dark {
-            "Theme: dark".to_owned()
+        if !self.settings_ui.prefs.theme_id.is_empty() {
+            self.settings_ui.prefs.theme_id.clear();
+            let _ = self.settings_ui.prefs.save(&self.data_dir);
+        }
+        let id = if dark {
+            "state.settings.theme_dark"
         } else {
-            "Theme: light".to_owned()
-        });
+            "state.settings.theme_light"
+        };
+        self.status = StatusMessage::from(crate::i18n::text(self.lang(), id));
         self.save();
     }
 
