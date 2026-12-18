@@ -1,398 +1,943 @@
-//! Single-owner local StageText runtime. The caller, host clock and private store
-//! are trusted. This SDK is not a sandbox for plugins or for other local processes.
-//! A Store owns the interprocess writer lock until dropped. Keep its lifetime short.
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-compile_error!("This release requires macOS or Linux file-descriptor semantics.");
+//! Local execution core for the HEARTH agent platform.
+//!
+//! This crate is intentionally self-contained: a headless harness proposes a
+//! tool call; the platform evaluates policy, enforces the sandbox boundary,
+//! asks for approval when required, records a trace and an exact cost, and
+//! keeps the run recoverable. No provider or network is contacted by this
+//! local demo.
 
-mod files;
-mod journal;
-#[cfg(test)]
-mod tests;
-
-use files::Files;
 use hearth_core::{
-    Fact, Instance, Invalid, Observation, Proposal, Reason, Receipt, State, hex, note,
+    AgentFramework, AgentId, AgentSpec, ApprovalId, ApprovalRequest, Capability, CostRecord,
+    Discovery, Error, PolicyDecision, RegistryCard, Result, Run, RunId, RunStatus, SandboxProfile,
+    Session, SessionId, ToolCall, ToolKind, ToolOutcome, TraceEvent, TraceKind, Usd, Workspace,
+    WorkspaceId,
 };
-pub use journal::MAX_RUNS;
-use rusqlite::Connection;
-use serde::Serialize;
-use std::{
-    io,
-    path::{Path, PathBuf},
-    time::{SystemTime, UNIX_EPOCH},
-};
-use thiserror::Error;
+use hearth_policy::PolicyEngine;
 
-#[derive(Debug, Error)]
-#[non_exhaustive]
-pub enum Error {
-    #[error(transparent)]
-    Invalid(#[from] Invalid),
-    #[error("storage I/O failure: {0}")]
-    Io(#[from] io::Error),
-    #[error("journal operation failed; check the saved state before retrying")]
-    Journal(#[from] rusqlite::Error),
-    #[error("journal encoding failure")]
-    Json(#[from] serde_json::Error),
-    #[error("secure randomness unavailable")]
-    Random(#[from] getrandom::Error),
-    #[error("another owner operation is in progress")]
-    Busy,
-    #[error("invalid store location, identity, owner or permissions")]
-    UnsafeStore,
-    #[error("unsupported or inconsistent journal; no automatic repair")]
-    Corrupt,
-    #[error("unknown run")]
-    NotFound,
-    #[error("the digest does not match the reviewed proposal")]
-    WrongDigest,
-    #[error("operation refused in state {0:?}")]
-    WrongState(State),
-    #[error("store quota reached; use a fresh store, retaining prior evidence")]
-    Quota,
-    #[error("invalid or regressing host clock")]
-    Clock,
-    #[error("commit outcome uncertain; inspect the run and recover only a recorded intent")]
-    Pending(#[source] Box<Error>),
+#[derive(Clone, Debug, Default)]
+pub struct DemoHarness;
+
+impl DemoHarness {
+    /// Deterministic plan used by the local control room. The plan exercises
+    /// allow, allowed egress, approval, blocked egress, and completion.
+    pub fn call_at(&self, turn: u32, skill: &str) -> Option<ToolCall> {
+        match turn {
+            0 => Some(ToolCall::ReadFile {
+                path: "README.md".into(),
+            }),
+            1 => Some(ToolCall::HttpGet {
+                url: format!("https://docs.internal/{}", sanitize_skill(skill)),
+            }),
+            2 => Some(ToolCall::WriteFile {
+                path: "notes/result.txt".into(),
+                content: format!("verified result for {skill}\n"),
+            }),
+            3 => Some(ToolCall::HttpGet {
+                url: "https://evil.example/exfil".into(),
+            }),
+            4 => Some(ToolCall::HttpGet {
+                url: "https://api.ads.internal/metrics".into(),
+            }),
+            _ => None,
+        }
+    }
 }
 
-pub type Result<T> = std::result::Result<T, Error>;
-
-fn random_id() -> Result<String> {
-    let mut bytes = [0u8; 16];
-    getrandom::fill(&mut bytes)?;
-    Ok(hex(&bytes))
+fn sanitize_skill(skill: &str) -> String {
+    skill
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+        .collect::<String>()
 }
 
-fn now() -> Result<u64> {
-    Ok(SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_err(|_| Error::Clock)?
-        .as_secs())
-}
+#[derive(Clone, Debug, Default)]
+pub struct SandboxExecutor;
 
-fn current_time(r: &Receipt) -> Result<u64> {
-    let at = now()?;
-    if at < r.entries.last().ok_or(Error::Corrupt)?.at {
-        return Err(Error::Clock);
-    }
-    Ok(at)
-}
-
-/// This preview contains the original bytes. Use export() for metadata-only evidence.
-#[derive(Debug, Serialize)]
-pub struct Preview {
-    pub run_id: String,
-    pub proposal_digest: String,
-    pub state: State,
-    pub tip: String,
-    pub destination: PathBuf,
-    pub proposal: Proposal,
-    pub content: String,
-    pub valid_at_read: bool,
-}
-
-/// Minimal discovery data for when a response was lost after commit.
-/// This historical state does not replace a fresh clock and content check.
-#[derive(Clone, Debug, Serialize)]
-pub struct RunSummary {
-    pub run_id: String,
-    pub state: State,
-    pub created_at: u64,
-    pub expires_at: u64,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Verdict {
-    Verified,
-    ObservedMatch,
-    Refuted,
-    Unverified,
-}
-
-/// The terminal record is historical. The verdict describes evidence available now.
-#[derive(Clone, Debug, Serialize)]
-pub struct Verification {
-    pub state: State,
-    pub verdict: Verdict,
-    pub reason: Option<Reason>,
-    pub observation: Option<Observation>,
-}
-
-/// The database closes before the advisory lock is released. A dead process
-/// drops both handles. Contention fails closed rather than waiting indefinitely.
-pub struct Store {
-    db: Connection,
-    instance: Instance,
-    files: Files,
-}
-
-impl Store {
-    /// Make a new store. Refuses to repurpose even an empty existing directory.
-    pub fn init(path: impl AsRef<Path>) -> Result<Self> {
-        Self::attach(path.as_ref(), true)
-    }
-    /// Only open a valid, private store of this exact application and schema version.
-    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        Self::attach(path.as_ref(), false)
-    }
-
-    fn attach(path: &Path, create: bool) -> Result<Self> {
-        let files = Files::attach(path, create)?;
-        let (db, instance) = journal::connect(&files, create)?;
-        Ok(Self {
-            db,
-            instance,
-            files,
-        })
-    }
-
-    pub fn instance(&self) -> &Instance {
-        &self.instance
-    }
-
-    /// Store an immutable snapshot. A proposal is neither permission nor an instruction to run.
-    pub fn propose(&mut self, target: &str, bytes: &[u8], ttl: u64) -> Result<Receipt> {
-        note(bytes)?;
-        if target.len() > 52 {
-            return Err(Invalid::Target.into());
-        }
-        let tx = journal::begin(&mut self.db)?;
-        self.files.check_instance(&self.instance)?;
-        let p = Proposal::new(
-            self.instance.clone(),
-            random_id()?,
-            target.to_string(),
-            bytes,
-            now()?,
-            ttl,
-        )?;
-        let r = Receipt::start(p)?;
-        journal::insert(&tx, &r, bytes)?;
-        tx.commit()?;
-        Ok(r)
-    }
-
-    /// Newest proposals first. Never projects a payload or target into the list.
-    pub fn list(&self) -> Result<Vec<RunSummary>> {
-        self.files.check_instance(&self.instance)?;
-        let ids = journal::ids(&self.db)?;
-        let mut summaries = Vec::with_capacity(ids.len());
-        for run_id in ids {
-            let (r, _) = journal::load(&self.db, &self.instance, &run_id)?;
-            summaries.push(RunSummary {
-                run_id,
-                state: r.state()?,
-                created_at: r.proposal.created_at,
-                expires_at: r.proposal.expires_at,
-            });
-        }
-        Ok(summaries)
-    }
-
-    pub fn show(&self, id: &str) -> Result<Preview> {
-        self.files.check_instance(&self.instance)?;
-        let (r, body) = journal::load(&self.db, &self.instance, id)?;
-        let valid_at_read = matches!(r.state()?, State::Proposed | State::Approved)
-            && current_time(&r)? < r.proposal.expires_at;
-        Ok(Preview {
-            run_id: r.proposal.run_id.clone(),
-            state: r.state()?,
-            tip: r.tip().to_string(),
-            proposal_digest: r.proposal_digest,
-            destination: self.files.destination(&r.proposal),
-            proposal: r.proposal,
-            content: String::from_utf8(body).map_err(|_| Error::Corrupt)?,
-            valid_at_read,
-        })
-    }
-
-    /// A digest binds a precise review. It is public, not an authentication credential.
-    pub fn approve(&mut self, id: &str, digest: &str) -> Result<Receipt> {
-        self.decide(id, digest, true)
-    }
-    /// Withdrawal is permitted up to (but not after) the consumption fence.
-    pub fn reject(&mut self, id: &str, digest: &str) -> Result<Receipt> {
-        self.decide(id, digest, false)
-    }
-
-    fn decide(&mut self, id: &str, digest: &str, approve: bool) -> Result<Receipt> {
-        let tx = journal::begin(&mut self.db)?;
-        self.files.check_instance(&self.instance)?;
-        let (mut r, _) = journal::load(&tx, &self.instance, id)?;
-        if digest != r.proposal_digest {
-            return Err(Error::WrongDigest);
-        }
-        let state = r.state()?;
-        if !(state == State::Proposed || state == State::Approved && !approve) {
-            return Err(Error::WrongState(state));
-        }
-        // Sample time *after* acquiring the SQLite write lock and loading the snapshot.
-        let at = current_time(&r)?;
-        let fact = if at >= r.proposal.expires_at {
-            Fact::Expired
-        } else if approve {
-            Fact::Approved {
-                digest: digest.into(),
-            }
-        } else {
-            Fact::Rejected {
-                digest: digest.into(),
-            }
-        };
-        r.append(at, fact)?;
-        journal::save_last(&tx, &r)?;
-        tx.commit()?;
-        Ok(r)
-    }
-
-    fn claim(&mut self, id: &str) -> Result<(Receipt, Vec<u8>)> {
-        let tx = journal::begin(&mut self.db)?;
-        self.files.check_instance(&self.instance)?;
-        let (mut r, body) = journal::load(&tx, &self.instance, id)?;
-        if r.state()? != State::Approved {
-            return Err(Error::WrongState(r.state()?));
-        }
-        let at = current_time(&r)?;
-        let fact = if at >= r.proposal.expires_at {
-            Fact::Expired
-        } else {
-            Fact::Intent {
-                grant_tip: r.tip().to_owned(),
-            }
-        };
-        r.append(at, fact)?;
-        journal::save_last(&tx, &r)?;
-        tx.commit()
-            .map_err(|e| Error::Pending(Box::new(e.into())))?;
-        Ok((r, body))
-    }
-
-    /// Consumes the grant at most once. A non-successful receipt is a real outcome,
-    /// not permission to call apply() again. Inspect its state before reporting success.
-    pub fn apply(&mut self, id: &str) -> Result<Receipt> {
-        let (r, body) = self.claim(id)?;
-        if r.state()? == State::Expired {
-            return Ok(r);
-        }
-        #[cfg(test)]
-        tests::checkpoint(&r, "intent");
-        let fact = self.create_output(&r, &body);
-        self.finish(&r, fact)
-            .map_err(|err| Error::Pending(Box::new(err)))
-    }
-
-    fn create_output(&self, r: &Receipt, body: &[u8]) -> Fact {
-        let p = &r.proposal;
-        if self.files.prepare(p, body).is_err() {
-            return Fact::Unknown(Reason::Interrupted);
-        }
-        #[cfg(test)]
-        tests::checkpoint(r, "prepared");
-        if self.files.check_instance(&p.instance).is_err() {
-            return Fact::Unknown(Reason::Namespace);
-        }
-        // The last pre-publication check. An expiry discovered after a crash never
-        // replaces actual observation: this branch knows linkat was not attempted.
-        match current_time(r) {
-            Ok(at) if at >= p.expires_at => return Fact::Expired,
-            Err(_) => return Fact::Unknown(Reason::Interrupted),
-            _ => {}
-        }
-        match self.files.publish(p) {
-            Err(Error::Io(e)) if e.kind() == io::ErrorKind::AlreadyExists => return Fact::Conflict,
-            Err(_) => return Fact::Unknown(Reason::Inaccessible),
-            Ok(()) => {}
-        }
-        #[cfg(test)]
-        tests::checkpoint(r, "published");
-        self.observe_result(p, false)
-    }
-
-    fn observe_result(&self, p: &Proposal, recovered: bool) -> Fact {
-        if self.files.sync_stage().is_err() {
-            return Fact::Unknown(Reason::Sync);
-        }
-        match self.files.observe(p) {
-            Ok(o) if recovered => Fact::ObservedMatch(o),
-            Ok(o) => Fact::Verified(o),
-            Err(reason @ (Reason::Digest | Reason::Metadata)) => Fact::Refuted(reason),
-            Err(reason) => Fact::Unknown(reason),
-        }
-    }
-
-    fn finish(&mut self, expected: &Receipt, fact: Fact) -> Result<Receipt> {
-        let tx = journal::begin(&mut self.db)?;
-        let (mut r, _) = journal::load(&tx, &self.instance, &expected.proposal.run_id)?;
-        if r.state()? != State::Intent || r.tip() != expected.tip() {
-            return Err(Error::Corrupt);
-        }
-        r.append(current_time(&r)?, fact)?;
-        journal::save_last(&tx, &r)?;
-        tx.commit()?;
-        Ok(r)
-    }
-
-    /// Observe only. Missing or unrelated destinations never trigger a second write.
-    pub fn recover(&mut self, id: &str) -> Result<Receipt> {
-        let r = self.export(id)?;
-        if r.state()? != State::Intent {
-            return Err(Error::WrongState(r.state()?));
-        }
-        let fact = self.observe_result(&r.proposal, true);
-        self.finish(&r, fact)
-            .map_err(|err| Error::Pending(Box::new(err)))
-    }
-
-    pub fn export(&self, id: &str) -> Result<Receipt> {
-        self.files.check_instance(&self.instance)?;
-        Ok(journal::load(&self.db, &self.instance, id)?.0)
-    }
-
-    /// Re-read both names, inode, permissions and actual bytes. Never infer that
-    /// an unrelated file of equal content proves the reviewed operation succeeded.
-    pub fn verify(&self, id: &str) -> Result<Verification> {
-        let r = self.export(id)?;
-        let state = r.state()?;
-        let mut v = Verification {
-            state,
-            verdict: Verdict::Unverified,
-            reason: None,
-            observation: None,
-        };
-        let expected = match &r.entries.last().ok_or(Error::Corrupt)?.fact {
-            Fact::Verified(o) | Fact::ObservedMatch(o) => o,
-            Fact::Refuted(reason) => {
-                v.verdict = Verdict::Refuted;
-                v.reason = Some(*reason);
-                return Ok(v);
-            }
-            Fact::Unknown(reason) => {
-                v.reason = Some(*reason);
-                return Ok(v);
-            }
-            _ => return Ok(v),
-        };
-        match self.files.observe(&r.proposal) {
-            Ok(o) => {
-                v.verdict = if &o != expected {
-                    v.reason = Some(Reason::Metadata);
-                    Verdict::Refuted
-                } else if state == State::Verified {
-                    Verdict::Verified
+impl SandboxExecutor {
+    /// Defense in depth: even if policy is bypassed, the sandbox refuses out-of-scope
+    /// filesystem or network operations.
+    pub fn execute(&self, agent: &AgentSpec, call: &ToolCall) -> Result<ToolOutcome> {
+        match call {
+            ToolCall::ReadFile { path } => {
+                if path_in_scope(agent, path, true) {
+                    Ok(ToolOutcome::Verified("read simulated inside workspace"))
                 } else {
-                    Verdict::ObservedMatch
-                };
-                v.observation = Some(o);
-            }
-            Err(reason) => {
-                v.reason = Some(reason);
-                if matches!(reason, Reason::Digest | Reason::Metadata) {
-                    v.verdict = Verdict::Refuted;
+                    Err(Error::Scope)
                 }
             }
+            ToolCall::WriteFile { path, .. } => {
+                if path_in_scope(agent, path, false) {
+                    Ok(ToolOutcome::Verified("write simulated inside workspace"))
+                } else {
+                    Err(Error::Scope)
+                }
+            }
+            ToolCall::HttpGet { url } => {
+                let Some(host) = host_of(url) else {
+                    return Err(Error::Scope);
+                };
+                if agent
+                    .sandbox
+                    .net_allow
+                    .iter()
+                    .any(|p| domain_matches(&host, p))
+                {
+                    Ok(ToolOutcome::Verified("egress simulated inside allowlist"))
+                } else {
+                    Err(Error::Scope)
+                }
+            }
+            ToolCall::Shell { .. } => Ok(ToolOutcome::Verified("shell simulated and fenced")),
+            ToolCall::SecretRead { .. } => Ok(ToolOutcome::Denied),
+            ToolCall::Unknown { .. } => Ok(ToolOutcome::Denied),
         }
-        Ok(v)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct PendingCall {
+    pub approval_id: ApprovalId,
+    pub run_id: RunId,
+    pub call: ToolCall,
+    pub decision: PolicyDecision,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StepOutcome {
+    Executed(ToolOutcome),
+    Waiting(ApprovalId),
+    Denied,
+    Completed,
+    Noop,
+}
+
+#[derive(Clone, Debug)]
+pub struct Platform {
+    pub workspaces: Vec<Workspace>,
+    pub agents: Vec<AgentSpec>,
+    pub sessions: Vec<Session>,
+    pub runs: Vec<Run>,
+    pub approvals: Vec<ApprovalRequest>,
+    pub pending: Vec<PendingCall>,
+    pub traces: Vec<TraceEvent>,
+    pub costs: Vec<CostRecord>,
+    pub registry: Vec<RegistryCard>,
+    pub policy: PolicyEngine,
+    pub sandbox: SandboxExecutor,
+    pub harness: DemoHarness,
+    pub stopped: bool,
+    next_workspace: u64,
+    next_agent: u64,
+    next_session: u64,
+    next_run: u64,
+    next_approval: u64,
+    next_trace: u64,
+}
+
+impl Platform {
+    pub fn seeded() -> Self {
+        let mut platform = Self {
+            workspaces: Vec::new(),
+            agents: Vec::new(),
+            sessions: Vec::new(),
+            runs: Vec::new(),
+            approvals: Vec::new(),
+            pending: Vec::new(),
+            traces: Vec::new(),
+            costs: Vec::new(),
+            registry: Vec::new(),
+            policy: PolicyEngine,
+            sandbox: SandboxExecutor,
+            harness: DemoHarness,
+            stopped: false,
+            next_workspace: 1,
+            next_agent: 1,
+            next_session: 1,
+            next_run: 1,
+            next_approval: 1,
+            next_trace: 1,
+        };
+        platform.add_workspace("Ads Production", Usd(5_000_000));
+        platform.add_workspace("Commerce Production", Usd(5_000_000));
+        platform.add_workspace("Internal Tools", Usd(3_000_000));
+
+        platform.add_agent(
+            1,
+            "Clamp Copywriter",
+            AgentFramework::ClaudeCode,
+            &["ad-copy", "review"],
+            "workspaces/ads/clamp-copywriter",
+            &["README.md", "campaigns/"],
+            &["notes/", "out/"],
+            &["docs.internal", "api.ads.internal"],
+        );
+        platform.add_agent(
+            1,
+            "Creative Codex",
+            AgentFramework::Codex,
+            &["ad-copy", "image-brief"],
+            "workspaces/ads/creative-codex",
+            &["README.md", "campaigns/"],
+            &["notes/", "out/"],
+            &["docs.internal", "api.ads.internal"],
+        );
+        platform.add_agent(
+            2,
+            "Checkout Ops",
+            AgentFramework::Codex,
+            &["commerce-ops", "refund"],
+            "workspaces/commerce/checkout-ops",
+            &["README.md", "src/"],
+            &["notes/", "out/"],
+            &["docs.internal", "api.commerce.internal"],
+        );
+        platform.add_agent(
+            3,
+            "Platform Oncall",
+            AgentFramework::OpenCode,
+            &["internal-tools", "oncall"],
+            "workspaces/internal/platform-oncall",
+            &["README.md", "src/"],
+            &["notes/"],
+            &["docs.internal", "api.internal"],
+        );
+        platform.add_agent(
+            3,
+            "Audit Native",
+            AgentFramework::Native,
+            &["audit", "policy"],
+            "workspaces/internal/audit-native",
+            &["README.md", "policies/"],
+            &["notes/"],
+            &["docs.internal"],
+        );
+        platform
+    }
+
+    /// Seeded platform with one real run paused at a pending write approval.
+    pub fn demo() -> Self {
+        let mut platform = Self::seeded();
+        let Ok(run_id) = platform.start_demo_run(WorkspaceId(1), AgentId(1), "ad-copy") else {
+            return platform;
+        };
+        for _ in 0..4 {
+            match platform.step_run(run_id) {
+                Ok(StepOutcome::Waiting(_)) => break,
+                Ok(StepOutcome::Executed(_)) | Ok(StepOutcome::Denied) => {}
+                Ok(StepOutcome::Completed) | Ok(StepOutcome::Noop) | Err(_) => break,
+            }
+        }
+        platform
+    }
+
+    fn add_workspace(&mut self, name: &str, max_cost_usd: Usd) {
+        let id = WorkspaceId(self.next_workspace);
+        self.next_workspace = self.next_workspace.saturating_add(1);
+        self.workspaces.push(Workspace {
+            id,
+            name: name.to_owned(),
+            max_cost_usd,
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn add_agent(
+        &mut self,
+        workspace_id: u64,
+        name: &str,
+        framework: AgentFramework,
+        capabilities: &[&str],
+        root: &str,
+        fs_read: &[&str],
+        fs_write: &[&str],
+        net_allow: &[&str],
+    ) {
+        let id = AgentId(self.next_agent);
+        self.next_agent = self.next_agent.saturating_add(1);
+        let spec = AgentSpec {
+            id,
+            workspace_id: WorkspaceId(workspace_id),
+            name: name.to_owned(),
+            framework,
+            capabilities: capabilities.iter().map(|c| Capability::from(*c)).collect(),
+            sandbox: SandboxProfile {
+                workspace_root: root.to_owned(),
+                fs_read: fs_read.iter().map(|s| (*s).to_owned()).collect(),
+                fs_write: fs_write.iter().map(|s| (*s).to_owned()).collect(),
+                blocked_paths: vec![".env".into(), "secrets/".into()],
+                net_allow: net_allow.iter().map(|s| (*s).to_owned()).collect(),
+                timeout_ms: 30_000,
+                max_cost_usd: Usd(500_000),
+            },
+        };
+        self.registry.push(RegistryCard::from(&spec));
+        self.agents.push(spec);
+    }
+
+    pub fn workspace(&self, id: WorkspaceId) -> Option<&Workspace> {
+        self.workspaces.iter().find(|w| w.id == id)
+    }
+
+    pub fn agent(&self, id: AgentId) -> Option<&AgentSpec> {
+        self.agents.iter().find(|a| a.id == id)
+    }
+
+    pub fn run(&self, id: RunId) -> Option<&Run> {
+        self.runs.iter().find(|r| r.id == id)
+    }
+
+    pub fn session(&self, id: SessionId) -> Option<&Session> {
+        self.sessions.iter().find(|s| s.id == id)
+    }
+
+    pub fn discover(&self, query: Discovery<'_>) -> Vec<&RegistryCard> {
+        self.registry
+            .iter()
+            .filter(|card| query.matches(card))
+            .collect()
+    }
+
+    pub fn workspace_cost(&self, workspace_id: WorkspaceId) -> Usd {
+        self.costs
+            .iter()
+            .filter(|c| c.workspace_id == workspace_id)
+            .fold(Usd(0), |acc, c| Usd(acc.0.saturating_add(c.cost_usd.0)))
+    }
+
+    pub fn total_cost(&self) -> Usd {
+        self.costs
+            .iter()
+            .fold(Usd(0), |acc, c| Usd(acc.0.saturating_add(c.cost_usd.0)))
+    }
+
+    pub fn agent_cost(&self, agent_id: AgentId) -> Usd {
+        self.costs
+            .iter()
+            .filter(|c| c.agent_id == agent_id)
+            .fold(Usd(0), |acc, c| Usd(acc.0.saturating_add(c.cost_usd.0)))
+    }
+
+    pub fn start_demo_run(
+        &mut self,
+        workspace_id: WorkspaceId,
+        agent_id: AgentId,
+        skill: &str,
+    ) -> Result<RunId> {
+        if self.stopped {
+            return Err(Error::Stopped);
+        }
+        let Some(agent) = self.agent(agent_id) else {
+            return Err(Error::NotFound);
+        };
+        if agent.workspace_id != workspace_id {
+            return Err(Error::Scope);
+        }
+        if skill.is_empty() || !agent.capabilities.iter().any(|c| c.0 == skill) {
+            return Err(Error::Scope);
+        }
+        if self.workspace(workspace_id).is_none() {
+            return Err(Error::NotFound);
+        }
+        let session_id = SessionId(self.next_session);
+        self.next_session = self.next_session.saturating_add(1);
+        let run_id = RunId(self.next_run);
+        self.next_run = self.next_run.saturating_add(1);
+        self.sessions.push(Session {
+            id: session_id,
+            workspace_id,
+            agent_id,
+            skill: Capability::from(skill),
+            delegated_by: None,
+            memory: Vec::new(),
+        });
+        self.runs.push(Run {
+            id: run_id,
+            session_id,
+            workspace_id,
+            agent_id,
+            status: RunStatus::Running,
+            turns: 0,
+        });
+        self.trace(workspace_id, run_id, agent_id, 0, TraceKind::Started);
+        Ok(run_id)
+    }
+
+    pub fn step_run(&mut self, run_id: RunId) -> Result<StepOutcome> {
+        if self.stopped {
+            return Err(Error::Stopped);
+        }
+        let Some(run_index) = self.runs.iter().position(|r| r.id == run_id) else {
+            return Err(Error::NotFound);
+        };
+        let run = self.runs[run_index].clone();
+        if run.status != RunStatus::Running {
+            if run.status == RunStatus::AwaitingApproval {
+                return Ok(StepOutcome::Noop);
+            }
+            return Err(Error::Inactive(run.status));
+        }
+        let Some(session) = self.session(run.session_id).cloned() else {
+            return Err(Error::NotFound);
+        };
+        let Some(agent) = self.agent(run.agent_id).cloned() else {
+            return Err(Error::NotFound);
+        };
+        let Some(call) = self.harness.call_at(run.turns, &session.skill.0) else {
+            self.finish_run(run_index, RunStatus::Completed);
+            return Ok(StepOutcome::Completed);
+        };
+        let decision = self.policy.evaluate(&agent, &call);
+        match decision {
+            PolicyDecision::Allow { .. } => {
+                let outcome = match self.sandbox.execute(&agent, &call) {
+                    Ok(outcome) => outcome,
+                    Err(_) => ToolOutcome::Denied,
+                };
+                self.trace(
+                    run.workspace_id,
+                    run_id,
+                    run.agent_id,
+                    run.turns,
+                    TraceKind::Tool {
+                        tool: call.kind(),
+                        decision,
+                        outcome,
+                    },
+                );
+                if matches!(outcome, ToolOutcome::Verified(_)) {
+                    self.push_memory(run.session_id, call.kind());
+                }
+                self.charge_and_advance(run_index);
+                Ok(StepOutcome::Executed(outcome))
+            }
+            PolicyDecision::Ask { .. } => {
+                let approval_id = ApprovalId(self.next_approval);
+                self.next_approval = self.next_approval.saturating_add(1);
+                let kind = call.kind();
+                self.approvals.push(ApprovalRequest {
+                    id: approval_id,
+                    workspace_id: run.workspace_id,
+                    agent_id: run.agent_id,
+                    run_id,
+                    turn: run.turns,
+                    tool: kind,
+                    decision,
+                    summary: format!("{} on run {} (turn {})", kind.name(), run_id, run.turns),
+                });
+                self.pending.push(PendingCall {
+                    approval_id,
+                    run_id,
+                    call,
+                    decision,
+                });
+                self.runs[run_index].status = RunStatus::AwaitingApproval;
+                self.trace(
+                    run.workspace_id,
+                    run_id,
+                    run.agent_id,
+                    run.turns,
+                    TraceKind::Tool {
+                        tool: kind,
+                        decision,
+                        outcome: ToolOutcome::Pending(approval_id),
+                    },
+                );
+                Ok(StepOutcome::Waiting(approval_id))
+            }
+            PolicyDecision::Deny { .. } => {
+                self.trace(
+                    run.workspace_id,
+                    run_id,
+                    run.agent_id,
+                    run.turns,
+                    TraceKind::Tool {
+                        tool: call.kind(),
+                        decision,
+                        outcome: ToolOutcome::Denied,
+                    },
+                );
+                self.charge_and_advance(run_index);
+                Ok(StepOutcome::Denied)
+            }
+        }
+    }
+
+    pub fn approve(&mut self, approval_id: ApprovalId) -> Result<ToolOutcome> {
+        if self.stopped {
+            return Err(Error::Stopped);
+        }
+        let Some(pending_index) = self
+            .pending
+            .iter()
+            .position(|p| p.approval_id == approval_id)
+        else {
+            return Err(Error::InvalidApproval);
+        };
+        let pending = self.pending.remove(pending_index);
+        let Some(approval_index) = self.approvals.iter().position(|a| a.id == approval_id) else {
+            return Err(Error::InvalidApproval);
+        };
+        self.approvals.remove(approval_index);
+        let Some(run_index) = self.runs.iter().position(|r| r.id == pending.run_id) else {
+            return Err(Error::NotFound);
+        };
+        if self.runs[run_index].status != RunStatus::AwaitingApproval {
+            return Err(Error::InvalidApproval);
+        }
+        let run = self.runs[run_index].clone();
+        let Some(agent) = self.agent(run.agent_id).cloned() else {
+            return Err(Error::NotFound);
+        };
+        let outcome = match self.sandbox.execute(&agent, &pending.call) {
+            Ok(outcome) => outcome,
+            Err(_) => return Err(Error::Scope),
+        };
+        self.trace(
+            run.workspace_id,
+            run.id,
+            run.agent_id,
+            run.turns,
+            TraceKind::Approved(approval_id),
+        );
+        self.trace(
+            run.workspace_id,
+            run.id,
+            run.agent_id,
+            run.turns,
+            TraceKind::Tool {
+                tool: pending.call.kind(),
+                decision: pending.decision,
+                outcome,
+            },
+        );
+        if matches!(outcome, ToolOutcome::Verified(_)) {
+            self.push_memory(run.session_id, pending.call.kind());
+        }
+        self.runs[run_index].status = RunStatus::Running;
+        self.charge_and_advance(run_index);
+        Ok(outcome)
+    }
+
+    pub fn reject(&mut self, approval_id: ApprovalId) -> Result<()> {
+        let Some(pending_index) = self
+            .pending
+            .iter()
+            .position(|p| p.approval_id == approval_id)
+        else {
+            return Err(Error::InvalidApproval);
+        };
+        let pending = self.pending.remove(pending_index);
+        let Some(approval_index) = self.approvals.iter().position(|a| a.id == approval_id) else {
+            return Err(Error::InvalidApproval);
+        };
+        self.approvals.remove(approval_index);
+        let Some(run_index) = self.runs.iter().position(|r| r.id == pending.run_id) else {
+            return Err(Error::NotFound);
+        };
+        let run = self.runs[run_index].clone();
+        self.trace(
+            run.workspace_id,
+            run.id,
+            run.agent_id,
+            run.turns,
+            TraceKind::Rejected(approval_id),
+        );
+        self.trace(
+            run.workspace_id,
+            run.id,
+            run.agent_id,
+            run.turns,
+            TraceKind::Tool {
+                tool: pending.call.kind(),
+                decision: pending.decision,
+                outcome: ToolOutcome::Rejected,
+            },
+        );
+        self.runs[run_index].status = RunStatus::Running;
+        self.charge_and_advance(run_index);
+        Ok(())
+    }
+
+    pub fn cancel_run(&mut self, run_id: RunId) -> Result<()> {
+        let Some(run_index) = self.runs.iter().position(|r| r.id == run_id) else {
+            return Err(Error::NotFound);
+        };
+        if !self.runs[run_index].status.active() {
+            return Err(Error::Inactive(self.runs[run_index].status));
+        }
+        let run = self.runs[run_index].clone();
+        self.runs[run_index].status = RunStatus::Cancelled;
+        self.approvals.retain(|a| a.run_id != run_id);
+        self.pending.retain(|p| p.run_id != run_id);
+        self.trace(
+            run.workspace_id,
+            run_id,
+            run.agent_id,
+            run.turns,
+            TraceKind::Finished(RunStatus::Cancelled),
+        );
+        Ok(())
+    }
+
+    pub fn emergency_stop(&mut self) {
+        self.stopped = true;
+        let active: Vec<usize> = self
+            .runs
+            .iter()
+            .enumerate()
+            .filter(|(_, run)| run.status.active())
+            .map(|(index, _)| index)
+            .collect();
+        for index in active {
+            let run = self.runs[index].clone();
+            self.runs[index].status = RunStatus::Stopped;
+            self.trace(
+                run.workspace_id,
+                run.id,
+                run.agent_id,
+                run.turns,
+                TraceKind::Finished(RunStatus::Stopped),
+            );
+        }
+        self.approvals.clear();
+        self.pending.clear();
+    }
+
+    pub fn resume_after_stop(&mut self) {
+        self.stopped = false;
+    }
+
+    fn push_memory(&mut self, session_id: SessionId, kind: ToolKind) {
+        if let Some(session) = self.sessions.iter_mut().find(|s| s.id == session_id)
+            && session.memory.len() < 32
+        {
+            session.memory.push(kind);
+        }
+    }
+
+    fn finish_run(&mut self, run_index: usize, status: RunStatus) {
+        let run = self.runs[run_index].clone();
+        self.runs[run_index].status = status;
+        self.trace(
+            run.workspace_id,
+            run.id,
+            run.agent_id,
+            run.turns,
+            TraceKind::Finished(status),
+        );
+    }
+
+    fn charge_and_advance(&mut self, run_index: usize) {
+        let run = self.runs[run_index].clone();
+        let Some(agent_max_cost) = self
+            .agent(run.agent_id)
+            .map(|agent| agent.sandbox.max_cost_usd.0)
+        else {
+            self.finish_run(run_index, RunStatus::Failed);
+            return;
+        };
+        let input_tokens = 1_200_u64.saturating_add(u64::from(run.turns).saturating_mul(50));
+        let output_tokens = 400_u64;
+        let cost = Usd(1_800_u64.saturating_add(u64::from(run.turns).saturating_mul(200)));
+        self.costs.push(CostRecord {
+            workspace_id: run.workspace_id,
+            agent_id: run.agent_id,
+            run_id: run.id,
+            turn: run.turns,
+            input_tokens,
+            output_tokens,
+            cost_usd: cost,
+        });
+        self.runs[run_index].turns = self.runs[run_index].turns.saturating_add(1);
+        let workspace_limit = self
+            .workspace(run.workspace_id)
+            .map_or(agent_max_cost, |w| w.max_cost_usd.0);
+        let limit = workspace_limit.min(agent_max_cost);
+        if self.workspace_cost(run.workspace_id).0 > limit {
+            self.finish_run(run_index, RunStatus::BudgetExceeded);
+            return;
+        }
+        let next_turn = self.runs[run_index].turns;
+        let skill = self
+            .session(run.session_id)
+            .map_or_else(String::new, |s| s.skill.0.clone());
+        if self.harness.call_at(next_turn, &skill).is_none() {
+            self.finish_run(run_index, RunStatus::Completed);
+        }
+    }
+
+    fn trace(
+        &mut self,
+        workspace_id: WorkspaceId,
+        run_id: RunId,
+        agent_id: AgentId,
+        turn: u32,
+        kind: TraceKind,
+    ) {
+        let sequence = self.next_trace;
+        self.next_trace = self.next_trace.saturating_add(1);
+        self.traces.push(TraceEvent {
+            sequence,
+            workspace_id,
+            run_id,
+            agent_id,
+            turn,
+            kind,
+        });
+    }
+}
+
+fn path_in_scope(agent: &AgentSpec, raw: &str, read: bool) -> bool {
+    if raw.is_empty() || raw.contains('\0') || raw.contains('\\') {
+        return false;
+    }
+    let root = agent.sandbox.workspace_root.trim_matches('/');
+    let path = raw.strip_prefix("./").unwrap_or(raw);
+    if path.starts_with('/') {
+        return false;
+    }
+    let relative = if root.is_empty() {
+        path
+    } else if path == root {
+        return false;
+    } else if let Some(rest) = path
+        .strip_prefix(root)
+        .and_then(|rest| rest.strip_prefix('/'))
+    {
+        rest
+    } else {
+        path
+    };
+    let mut parts = Vec::new();
+    for component in relative.split('/') {
+        match component {
+            "" | "." => {}
+            ".." => return false,
+            other => parts.push(other),
+        }
+    }
+    if parts.is_empty() {
+        return false;
+    }
+    let relative = parts.join("/");
+    if agent
+        .sandbox
+        .blocked_paths
+        .iter()
+        .any(|p| path_matches(&relative, p))
+    {
+        return false;
+    }
+    let scope = if read {
+        &agent.sandbox.fs_read
+    } else {
+        &agent.sandbox.fs_write
+    };
+    scope.iter().any(|p| path_matches(&relative, p))
+}
+
+fn path_matches(path: &str, pattern: &str) -> bool {
+    let pattern = pattern.trim().trim_matches('/');
+    if pattern.is_empty() || pattern == "." {
+        return true;
+    }
+    if let Some(prefix) = pattern.strip_suffix('/') {
+        path.starts_with(&format!("{prefix}/"))
+    } else {
+        path == pattern || path.starts_with(&format!("{pattern}/"))
+    }
+}
+
+fn host_of(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("https") && !scheme.eq_ignore_ascii_case("http") {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let host_port = authority.rsplit('@').next()?;
+    let host = if let Some(stripped) = host_port.strip_prefix('[') {
+        stripped.split_once(']')?.0
+    } else {
+        host_port.split(':').next()?
+    };
+    if host.is_empty() || host.contains(char::is_whitespace) {
+        return None;
+    }
+    Some(host.to_ascii_lowercase())
+}
+
+fn domain_matches(host: &str, pattern: &str) -> bool {
+    let pattern = pattern.trim().to_ascii_lowercase();
+    if let Some(suffix) = pattern.strip_prefix("*.") {
+        host.len() > suffix.len() + 1 && host.ends_with(&format!(".{suffix}"))
+    } else {
+        host == pattern
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seeded_registry_discovers_cross_framework_agents() {
+        let platform = Platform::seeded();
+        let ads = platform.discover(Discovery {
+            capability: Some("ad-copy"),
+            framework: None,
+        });
+        assert_eq!(ads.len(), 2);
+        assert!(
+            ads.iter()
+                .any(|c| c.framework == AgentFramework::ClaudeCode)
+        );
+        assert!(ads.iter().any(|c| c.framework == AgentFramework::Codex));
+        let native = platform.discover(Discovery {
+            capability: None,
+            framework: Some(AgentFramework::Native),
+        });
+        assert_eq!(native.len(), 1);
+    }
+
+    #[test]
+    fn demo_run_waits_for_write_approval_and_then_completes() {
+        let mut platform = Platform::demo();
+        assert_eq!(platform.approvals.len(), 1);
+        let approval = match platform.approvals.first() {
+            Some(a) => a.id,
+            None => return,
+        };
+        let outcome = platform.approve(approval);
+        assert!(matches!(outcome, Ok(ToolOutcome::Verified(_))));
+        assert!(platform.approvals.is_empty());
+        assert!(matches!(
+            platform.approve(approval),
+            Err(Error::InvalidApproval)
+        ));
+        let Some(run_id) = platform.runs.first().map(|r| r.id) else {
+            return;
+        };
+        for _ in 0..3 {
+            let _ = platform.step_run(run_id);
+        }
+        let status = platform.run(run_id).map(|r| r.status);
+        assert!(matches!(status, Some(RunStatus::Completed)));
+        assert!(platform.traces.iter().any(|t| matches!(
+            t.kind,
+            TraceKind::Tool {
+                decision: PolicyDecision::Deny {
+                    rule: "net.deny",
+                    ..
+                },
+                outcome: ToolOutcome::Denied,
+                ..
+            }
+        )));
+        assert!(platform.total_cost().0 > 0);
+        assert!(platform.workspace_cost(WorkspaceId(1)).0 > 0);
+    }
+
+    #[test]
+    fn rejecting_an_approval_records_no_write_and_allows_next_step() {
+        let mut platform = Platform::demo();
+        let Some(approval) = platform.approvals.first().map(|a| a.id) else {
+            return;
+        };
+        assert!(platform.reject(approval).is_ok());
+        assert!(platform.approvals.is_empty());
+        assert!(
+            platform
+                .traces
+                .iter()
+                .any(|t| matches!(t.kind, TraceKind::Rejected(_)))
+        );
+        assert!(platform.traces.iter().any(|t| matches!(
+            t.kind,
+            TraceKind::Tool {
+                outcome: ToolOutcome::Rejected,
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn sandbox_blocks_out_of_scope_egress_even_without_policy() {
+        let platform = Platform::seeded();
+        let Some(agent) = platform.agent(AgentId(1)).cloned() else {
+            return;
+        };
+        let sandbox = SandboxExecutor;
+        assert!(matches!(
+            sandbox.execute(
+                &agent,
+                &ToolCall::HttpGet {
+                    url: "https://evil.example/x".into()
+                }
+            ),
+            Err(Error::Scope)
+        ));
+        assert!(matches!(
+            sandbox.execute(
+                &agent,
+                &ToolCall::ReadFile {
+                    path: ".env".into()
+                }
+            ),
+            Err(Error::Scope)
+        ));
+        assert!(matches!(
+            sandbox.execute(
+                &agent,
+                &ToolCall::HttpGet {
+                    url: "https://docs.internal/x".into()
+                }
+            ),
+            Ok(ToolOutcome::Verified(_))
+        ));
+    }
+
+    #[test]
+    fn cancel_and_emergency_stop_stop_active_runs() {
+        let mut platform = Platform::seeded();
+        let Ok(run_id) = platform.start_demo_run(WorkspaceId(1), AgentId(1), "ad-copy") else {
+            return;
+        };
+        assert!(platform.cancel_run(run_id).is_ok());
+        assert!(matches!(
+            platform.run(run_id).map(|r| r.status),
+            Some(RunStatus::Cancelled)
+        ));
+        let Ok(run_two) = platform.start_demo_run(WorkspaceId(2), AgentId(3), "commerce-ops")
+        else {
+            return;
+        };
+        platform.emergency_stop();
+        assert!(matches!(
+            platform.run(run_two).map(|r| r.status),
+            Some(RunStatus::Stopped)
+        ));
+        assert!(matches!(
+            platform.start_demo_run(WorkspaceId(1), AgentId(1), "ad-copy"),
+            Err(Error::Stopped)
+        ));
+        platform.resume_after_stop();
+        assert!(
+            platform
+                .start_demo_run(WorkspaceId(1), AgentId(1), "ad-copy")
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn scope_checks_reject_wrong_workspace_and_unknown_skill() {
+        let mut platform = Platform::seeded();
+        assert!(matches!(
+            platform.start_demo_run(WorkspaceId(2), AgentId(1), "ad-copy"),
+            Err(Error::Scope)
+        ));
+        assert!(matches!(
+            platform.start_demo_run(WorkspaceId(1), AgentId(1), "nope"),
+            Err(Error::Scope)
+        ));
     }
 }
