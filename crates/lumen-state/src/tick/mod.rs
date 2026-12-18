@@ -167,6 +167,8 @@ pub(crate) struct ExternalPollState {
     pub(crate) extensions: Option<crate::plugins::ExtensionsLoad>,
     /// Bumped by every synchronous plugin refresh; an in-flight read started before it is stale.
     pub(crate) extensions_epoch: u64,
+    /// Lock order of the newest landed plugin change; an older snapshot landing late is dropped.
+    pub(crate) plugin_snapshot_seq: u64,
 }
 
 impl Default for ExternalPollState {
@@ -178,6 +180,7 @@ impl Default for ExternalPollState {
             automation_cursor_minute: 0,
             extensions: None,
             extensions_epoch: 0,
+            plugin_snapshot_seq: 0,
         }
     }
 }
