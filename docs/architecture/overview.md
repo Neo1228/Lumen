@@ -37,7 +37,7 @@ See [data-flow.md](data-flow.md) for the step-by-step flow.
 | Status bar | 23px. Model, mode, approval policy, usage, branch, host |
 | Overlays | Command palette, Quick Open, Jump, context menus, approval cards, worker sheet, pet |
 
-Geometry constants are shared between `crates/lumen-core/src/layout.rs` and the view's `metrics.rs` modules. `scripts/regression_gate.sh` compares 17 scenes at 2x as PNG hashes.
+Geometry constants are shared between `crates/lumen-core/src/layout.rs` and the view's `metrics.rs` modules. `scripts/regression_gate.sh` compares 36 scenes at 2x as PNG hashes.
 
 ## State model
 
@@ -87,7 +87,7 @@ See [accessibility-ime.md](accessibility-ime.md) for details.
 
 ## Platforms and quality
 
-macOS is the verified shipping target. Windows and Linux are type-checked only; the interactive window, input, and GPU paths are not verified there. Tests comprise 2,652 `cargo-nextest` items, a 17-scene pixel gate, a 5,533-case Vim corpus, soak and leak tests, and an opt-in real-tool suite.
+macOS is the verified shipping target. Windows and Linux are type-checked only; the interactive window, input, and GPU paths are not verified there. Tests comprise 2,892 `cargo-nextest` items, a 36-scene pixel gate, a 5,533-case Vim corpus, soak and leak tests, and an opt-in real-tool suite.
 
 - [../development/testing.md](../development/testing.md)
 - [../development/quality-gates.md](../development/quality-gates.md)
