@@ -16,12 +16,14 @@
 | --- | --- | --- |
 | Hooks | `.lumen/hooks.json` | `hooks:<canonical workspace path>` |
 | Workspace MCP | `.lumen/mcp.json`, `mcp.json` | `mcp:<canonical workspace path>` |
+| Repository settings | `.lumen/repo.json` | `repo-trust.json`, keyed by canonical repository root and file SHA-256 |
 
 - Paths are canonical: symlinks and `..` are resolved. A look-alike path or a symlink to a trusted workspace gets no trust of its own.
 - The grant stores the SHA-256 of the file contents. Editing the file (such as a `git pull` that changes a hook) revokes trust and prompts again.
 - `read` returns the verified bytes, so parsing uses exactly what was trusted with no check-then-read race.
 - Grants live in `<data dir>/workspace-trust.json`, mode 0600, rewritten atomically under a lock. Max 1 MiB, lock wait 3 s, stale lock 20 s.
 - Manage with `/hooks trust|untrust` and `/mcp trust|untrust`. Default is `Ask`.
+- `.lumen/repo.json` trust is separate: its setup script runs only after the user trusts the exact bytes from **Settings → Repository** or `lumen worktree trust --repo PATH`; edits withdraw the grant. Repository settings grants live in `<data dir>/repo-trust.json` (0600, atomic), keyed by the canonical repository root and bound to the SHA-256 of the file.
 
 ### Plugin trust
 
