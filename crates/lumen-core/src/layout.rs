@@ -2,6 +2,8 @@
 
 pub const APP_HEADER_H: f32 = 36.0;
 pub const STATUS_H: f32 = 23.0;
+/// In-window menu bar height above the header while shown.
+pub const MENU_BAR_H: f32 = 26.0;
 pub const RAIL_W: f32 = 40.0;
 pub const LEFT_SIDEBAR_MIN: f32 = 220.0;
 pub const LEFT_SIDEBAR_MAX: f32 = 500.0;
@@ -16,6 +18,9 @@ pub const SIDEBAR_GAP: f32 = 4.0;
 /// Session row and "N more" row heights in the sidebar.
 pub const SIDEBAR_SESSION_ROW_H: f32 = 38.0;
 pub const SIDEBAR_OVERFLOW_ROW_H: f32 = 28.0;
+/// Compact-density sidebar row heights.
+pub const SIDEBAR_SESSION_ROW_H_COMPACT: f32 = 32.0;
+pub const SIDEBAR_OVERFLOW_ROW_H_COMPACT: f32 = 24.0;
 /// Fixed sidebar chrome counted next to the section blocks (header rows and padding).
 pub const SIDEBAR_CHROME_H: f32 = 26.0;
 /// Most session rows the sidebar ever shows at once.
@@ -29,6 +34,8 @@ pub const PAGE_HAIRLINE_H: f32 = 1.0;
 
 /// File-tree row height in the inspector; one wheel step moves one row.
 pub const FILES_ROW_H: f32 = 26.0;
+/// File-tree row height under compact density.
+pub const FILES_ROW_H_COMPACT: f32 = 22.0;
 
 /// Wheel step of the Inbox page, in pixels per `inbox_scroll` unit.
 pub const INBOX_SCROLL_STEP: f32 = 28.0;
@@ -111,6 +118,25 @@ pub fn session_slots(
     fixed_h: f32,
     height: f32,
 ) -> (usize, bool) {
+    session_slots_sized(
+        session_count,
+        base_children,
+        fixed_h,
+        height,
+        SIDEBAR_SESSION_ROW_H,
+        SIDEBAR_OVERFLOW_ROW_H,
+    )
+}
+
+/// [`session_slots`] with the row heights chosen by the current density.
+pub fn session_slots_sized(
+    session_count: usize,
+    base_children: usize,
+    fixed_h: f32,
+    height: f32,
+    session_row_h: f32,
+    overflow_row_h: f32,
+) -> (usize, bool) {
     let max_slots = session_count.min(SIDEBAR_MAX_SLOTS);
     let mut session_slots = 1usize;
     let mut show_overflow = false;
@@ -120,12 +146,8 @@ pub fn session_slots(
             let children = base_children + slots + usize::from(overflow);
             let total = SIDEBAR_CHROME_H
                 + fixed_h
-                + slots as f32 * SIDEBAR_SESSION_ROW_H
-                + if overflow {
-                    SIDEBAR_OVERFLOW_ROW_H
-                } else {
-                    0.0
-                }
+                + slots as f32 * session_row_h
+                + if overflow { overflow_row_h } else { 0.0 }
                 + (children - 1) as f32 * SIDEBAR_GAP;
             if total <= height {
                 session_slots = slots;
