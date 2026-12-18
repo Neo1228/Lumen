@@ -32,6 +32,14 @@ impl State {
             return self.vim_chord(chord);
         }
         let (shift, alt, cmd) = (mods.shift, mods.alt, mods.cmd);
+        if cmd && !alt && !shift && chord.key == ChordKey::Char('d') {
+            self.multi_select_next_occurrence();
+            return true;
+        }
+        if cmd && alt && !shift && matches!(chord.key, ChordKey::Up | ChordKey::Down) {
+            self.multi_add_cursor_vertical(chord.key == ChordKey::Down);
+            return true;
+        }
         let handled = self.edit_buffer(|field| match chord.key {
             ChordKey::Left | ChordKey::Right => {
                 let right = chord.key == ChordKey::Right;
@@ -168,14 +176,20 @@ impl State {
                 return true;
             }
             KeyInput::Undo => {
+                if self.multi_undo(false) {
+                    return true;
+                }
                 if self.edit_buffer(|field| field.undo()) != Some(true) {
-                    self.status = StatusMessage::info(crate::status::NOTHING_TO_UNDO);
+                    self.status = StatusMessage::info(crate::status::nothing_to_undo());
                 }
                 return true;
             }
             KeyInput::Redo => {
+                if self.multi_undo(true) {
+                    return true;
+                }
                 if self.edit_buffer(|field| field.redo()) != Some(true) {
-                    self.status = StatusMessage::info(crate::status::NOTHING_TO_REDO);
+                    self.status = StatusMessage::info(crate::status::nothing_to_redo());
                 }
                 return true;
             }
@@ -194,7 +208,7 @@ impl State {
                         self.status = StatusMessage::success("Cut editor selection");
                     }
                     Some(_) => {
-                        self.status = StatusMessage::info(crate::status::CLIPBOARD_SELECTION_KEPT)
+                        self.status = StatusMessage::info(crate::status::clipboard_selection_kept())
                     }
                     None => self.status = StatusMessage::error("Nothing selected to cut"),
                 }
@@ -217,7 +231,7 @@ impl State {
                 self.status = StatusMessage::from(if self.clipboard_set(&text) {
                     format!("Copied {what}")
                 } else {
-                    crate::status::COPY_FAILED.to_owned()
+                    crate::status::copy_failed().to_owned()
                 });
                 return true;
             }
@@ -230,6 +244,9 @@ impl State {
     }
 
     pub(super) fn handle_plain_editor_key(&mut self, key: &KeyInput) -> bool {
+        if self.multi_editor_key(key) {
+            return true;
+        }
         match key {
             KeyInput::Text(text) => {
                 self.note_edit_time();
