@@ -13,10 +13,15 @@ fn numbered(count: usize) -> Vec<String> {
 }
 
 fn keyed_rows(body: &El, prefix: &str) -> usize {
-    body.children
-        .iter()
-        .filter(|child| child.key.as_deref().is_some_and(|k| k.starts_with(prefix)))
-        .count()
+    let mut count = usize::from(
+        body.key
+            .as_deref()
+            .is_some_and(|key| key.starts_with(prefix)),
+    );
+    for child in &body.children {
+        count += keyed_rows(child, prefix);
+    }
+    count
 }
 
 fn find_node<'a>(el: &'a El, test: &dyn Fn(&El) -> bool) -> Option<&'a El> {
@@ -234,8 +239,20 @@ fn a_twenty_thousand_line_markdown_preview_builds_only_the_window() {
         body = std::hint::black_box(inspector_viewer_body(&state, width, body_h));
     }
     let each = started.elapsed() / 10;
+    // Breadcrumbs name the path and the enclosing heading, not the preview window itself.
+    fn preview_texts(el: &El, out: &mut Vec<String>) {
+        if el.key.as_deref() == Some("viewer.breadcrumbs") {
+            return;
+        }
+        if let lumen_framework::NodeKind::Text(spec) = &el.kind {
+            out.push(spec.content.clone());
+        }
+        for child in &el.children {
+            preview_texts(child, out);
+        }
+    }
     let mut texts = Vec::new();
-    texts_of(&body, &mut texts);
+    preview_texts(&body, &mut texts);
     let shown = texts.concat();
     let numbers = section_numbers(&shown);
     let (low, high) = (
@@ -256,7 +273,7 @@ fn a_twenty_thousand_line_markdown_preview_builds_only_the_window() {
     *state.raw().viewer_scroll = 1.0e9;
     let body = inspector_viewer_body(&state, width, body_h);
     let mut texts = Vec::new();
-    texts_of(&body, &mut texts);
+    preview_texts(&body, &mut texts);
     assert!(
         texts.concat().contains("Section 1818"),
         "{:?}",
