@@ -88,8 +88,8 @@ fn pairing_qr_row(matrix: &qr::QrCode, url: &str, cols: SettingsCols, kp: &str) 
         }
     }
     let description = match lang() {
-        crate::state::Lang::En => "Scan with the phone to open the pairing address.".to_owned(),
-        crate::state::Lang::Ko => "휴대폰으로 스캔해 연결 주소를 엽니다.".to_owned(),
+        crate::state::Language::En => "Scan with the phone to open the pairing address.".to_owned(),
+        crate::state::Language::Ko => "휴대폰으로 스캔해 연결 주소를 엽니다.".to_owned(),
     };
     let desc_w = if cols.stacked {
         (cols.content_w - 16.0).max(80.0)
@@ -133,13 +133,13 @@ fn device_row(
     let ago = short_time_ago(last_seen, now);
     let seen = if last_seen == 0 || ago == "now" {
         match lang() {
-            crate::state::Lang::En => "active just now".to_owned(),
-            crate::state::Lang::Ko => "방금 사용".to_owned(),
+            crate::state::Language::En => "active just now".to_owned(),
+            crate::state::Language::Ko => "방금 사용".to_owned(),
         }
     } else {
         match lang() {
-            crate::state::Lang::En => format!("last seen {ago} ago"),
-            crate::state::Lang::Ko => format!("{ago} 전 마지막 접속"),
+            crate::state::Language::En => format!("last seen {ago} ago"),
+            crate::state::Language::Ko => format!("{ago} 전 마지막 접속"),
         }
     };
     row()
@@ -178,8 +178,8 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
     };
     let status = if running {
         match (mobile.pair_url(), lang()) {
-            (Some(url), crate::state::Lang::En) => format!("Listening · {url}"),
-            (Some(url), crate::state::Lang::Ko) => format!("수신 중 · {url}"),
+            (Some(url), crate::state::Language::En) => format!("Listening · {url}"),
+            (Some(url), crate::state::Language::Ko) => format!("수신 중 · {url}"),
             (None, _) => tr("Not found").into_owned(),
         }
     } else if let Some(error) = mobile.error() {
@@ -232,10 +232,10 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 (
                     grouped(code),
                     match lang() {
-                        crate::state::Lang::En => format!(
+                        crate::state::Language::En => format!(
                             "Type this code on the phone. It works once, for {minutes} more min."
                         ),
-                        crate::state::Lang::Ko => {
+                        crate::state::Language::Ko => {
                             format!(
                                 "휴대폰에 이 코드를 입력하세요. 한 번만, {minutes}분 더 쓸 수 있습니다."
                             )
@@ -246,10 +246,10 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             None => (
                 "— — —".to_owned(),
                 match lang() {
-                    crate::state::Lang::En => {
+                    crate::state::Language::En => {
                         "Used or expired. Press New code for another.".to_owned()
                     }
-                    crate::state::Lang::Ko => {
+                    crate::state::Language::Ko => {
                         "사용했거나 만료되었습니다. 새 코드를 누르세요.".to_owned()
                     }
                 },
@@ -328,8 +328,8 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         settings_info_row(
             "Paired devices",
             match lang() {
-                crate::state::Lang::En => format!("{} paired", mobile.devices().len()),
-                crate::state::Lang::Ko => format!("{}개 연결됨", mobile.devices().len()),
+                crate::state::Language::En => format!("{} paired", mobile.devices().len()),
+                crate::state::Language::Ko => format!("{}개 연결됨", mobile.devices().len()),
             },
         ),
     ));
@@ -346,8 +346,8 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
     if mobile.devices().is_empty() {
         rows.push(muted_line(
             match lang() {
-                crate::state::Lang::En => "No phone is paired yet.".to_owned(),
-                crate::state::Lang::Ko => "연결된 휴대폰이 없습니다.".to_owned(),
+                crate::state::Language::En => "No phone is paired yet.".to_owned(),
+                crate::state::Language::Ko => "연결된 휴대폰이 없습니다.".to_owned(),
             },
             cols.content_w - 32.0,
         ));
