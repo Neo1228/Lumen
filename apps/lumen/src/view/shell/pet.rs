@@ -49,11 +49,17 @@ pub(in crate::view) fn pet_overlay(state: &State, width: f32, height: f32) -> Op
     let mood = state.pet_mood();
     let frame = state.pet_frame();
     let hovered = is_hovered(state, "pet.overlay");
+    let reduced = state.reduce_motion_effective();
     // Running alternates the feet and lifts on odd frames; waiting bobs gently; hover jumps.
-    let (bob, stride) = match mood {
-        PetMood::Running => ((frame % 2) as f32, (frame % 2) as f32),
-        PetMood::Waiting => ((frame % 2) as f32 * 1.5, 0.0),
-        PetMood::Idle | PetMood::Review => (0.0, 0.0),
+    // Reduced motion keeps the pet still.
+    let (bob, stride) = if reduced {
+        (0.0, 0.0)
+    } else {
+        match mood {
+            PetMood::Running => ((frame % 2) as f32, (frame % 2) as f32),
+            PetMood::Waiting => ((frame % 2) as f32 * 1.5, 0.0),
+            PetMood::Idle | PetMood::Review => (0.0, 0.0),
+        }
     };
     let jump = if hovered { 4.0 } else { 0.0 };
     let lift = bob + jump;
