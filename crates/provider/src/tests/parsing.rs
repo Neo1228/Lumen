@@ -22,7 +22,9 @@ fn openai_sse_line_parsing() {
     let usage = super::sse::parse_sse_line(
         r#"data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":7,"cost":0.0025}}"#,
     );
-    assert!(matches!(usage.usage, Some((12, 7, cost)) if (cost - 0.0025).abs() < 1e-9));
+    assert!(
+        matches!(usage.usage, Some(u) if u.input_tokens == 12 && u.output_tokens == 7 && (u.cost_usd - 0.0025).abs() < 1e-9)
+    );
 
     let done = super::sse::parse_sse_line("data: [DONE]");
     assert!(done.done);
@@ -166,7 +168,7 @@ fn claude_event_stream_parsing() {
     );
     assert!(events.iter().any(|e| matches!(
         e,
-        ChatEvent::Usage { input_tokens: 30, output_tokens: 9, cost_usd } if (*cost_usd - 0.0125).abs() < 1e-9
+        ChatEvent::Usage { input_tokens: 30, output_tokens: 9, cost_usd, .. } if (*cost_usd - 0.0125).abs() < 1e-9
     )));
     assert!(matches!(events.last(), Some(ChatEvent::Done { text }) if text == "Hello world"));
     assert!(parser.done_emitted);
