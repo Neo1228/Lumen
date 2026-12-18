@@ -96,16 +96,15 @@ fn platform_copy(path: &str) -> Result<(), IntegrationsError> {
     if status.success() {
         Ok(())
     } else {
-        Err(format!(
-            "powershell could not copy image to clipboard ({status})"
-        )
-        .into())
+        Err(format!("powershell could not copy image to clipboard ({status})").into())
     }
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 fn platform_copy(_path: &str) -> Result<(), IntegrationsError> {
-    Err("clipboard image copy is not supported on this platform".to_owned().into())
+    Err("clipboard image copy is not supported on this platform"
+        .to_owned()
+        .into())
 }
 
 /// Copy the PNG at `path` to the system clipboard as an image.
