@@ -97,6 +97,7 @@ pub(crate) const JOBS: &[JobSlot] = &[
     slot("evict_cold", &[], &[], None, evict_cold, false),
     slot("keepawake", &[], &[], None, keepawake, false),
     slot("status_age", &[], &[], None, age_status, false),
+    slot("toasts", &[], &["poll_toasts"], None, poll_toasts, false),
     slot("tooltip", &[], &[], None, tooltip, false),
     slot(
         "external_queues",
@@ -353,6 +354,7 @@ pub(crate) const JOBS: &[JobSlot] = &[
         "nav",
         &[
             "CreateState.branches_job",
+            "CreateState.link_job",
             "CreateState.run",
             "CreateRun.job",
             "ListState.job",
@@ -364,6 +366,7 @@ pub(crate) const JOBS: &[JobSlot] = &[
         &[
             "poll_nav",
             "poll_create",
+            "poll_prompt_queue",
             "poll_cleanup",
             "poll_workspace_list",
             "poll_ports",
@@ -382,7 +385,16 @@ pub(crate) const JOBS: &[JobSlot] = &[
         poll_settings_ui,
         false,
     ),
+    slot(
+        "browser",
+        &[],
+        &["browser_poll"],
+        Some(browser_pending),
+        browser_poll,
+        false,
+    ),
     slot("pet", &[], &["poll_pet"], None, poll_pet, false),
+    slot("themes", &[], &["poll_themes"], None, poll_themes, false),
     slot(
         "autosave_draft",
         &["PersistState.draft_write"],
@@ -427,6 +439,10 @@ fn age_status(state: &mut State) -> bool {
 
 fn tooltip(state: &mut State) -> bool {
     state.tick_tooltip()
+}
+
+fn poll_toasts(state: &mut State) -> bool {
+    state.tick_toasts()
 }
 
 fn autosave_draft(state: &mut State) -> bool {
@@ -544,6 +560,18 @@ fn poll_settings_ui(state: &mut State) -> bool {
 
 fn poll_pet(state: &mut State) -> bool {
     state.poll_pet()
+}
+
+fn browser_poll(state: &mut State) -> bool {
+    state.browser_poll()
+}
+
+fn browser_pending(state: &State) -> bool {
+    state.browser_live_pending()
+}
+
+fn poll_themes(state: &mut State) -> bool {
+    state.poll_themes()
 }
 
 fn poll_save(state: &mut State) -> bool {
@@ -780,7 +808,7 @@ mod tests {
             .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
             .filter(|word| !word.is_empty())
             .collect();
-        if words.contains(&"Sender") {
+        if words.contains(&"Sender") || words.contains(&"bool") {
             return false;
         }
         words
