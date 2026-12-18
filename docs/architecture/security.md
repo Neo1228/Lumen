@@ -1,0 +1,141 @@
+# Security model
+
+## Principles
+
+1. Default deny: unknown tools, ambiguous paths, and non-allowlisted hosts are rejected.
+2. Explicit trust: repository files that run programs (hooks, MCP servers, plugins) require a user trust grant bound to the target path and content hash.
+3. Private by default: secret files are 0600, the data directory is 0700, and writes are atomic.
+4. Loopback by default: the companion server, daemon, and SSH server bind to local loopback unless explicitly opted out.
+5. Credentials stay out of logs: API keys and tokens travel only in request headers and never appear in logs or `Debug` output.
+
+## Trust gates
+
+`lumen_common::trust` gates workspace hooks and MCP configuration.
+
+| Target | File | Grant key |
+| --- | --- | --- |
+| Hooks | `.lumen/hooks.json` | `hooks:<canonical workspace path>` |
+| Workspace MCP | `.lumen/mcp.json`, `mcp.json` | `mcp:<canonical workspace path>` |
+
+- Paths are canonical: symlinks and `..` are resolved. A look-alike path or a symlink to a trusted workspace gets no trust of its own.
+- The grant stores the SHA-256 of the file contents. Editing the file (such as a `git pull` that changes a hook) revokes trust and prompts again.
+- `read` returns the verified bytes, so parsing uses exactly what was trusted with no check-then-read race.
+- Grants live in `<data dir>/workspace-trust.json`, mode 0600, rewritten atomically under a lock. Max 1 MiB, lock wait 3 s, stale lock 20 s.
+- Manage with `/hooks trust|untrust` and `/mcp trust|untrust`. Default is `Ask`.
+
+### Plugin trust
+
+- `.lumen/plugins/<name>/lumen-plugin.json` or `<data dir>/plugins/<name>/`.
+- Fingerprint: manifest SHA-256 plus the rest of the plugin directory, plus the repository path for repository plugins.
+- Trust and enabling are separate. Only active plugins contribute command aliases, hooks, and MCP servers.
+- Manage with `/plugin trust|enable|disable|reload`.
+
+## Tool approval
+
+| Policy | Behavior |
+| --- | --- |
+| `ask` (default) | Per-call approval card for mutating tools such as writes and shell execution |
+| `auto` | Mutating tools run without asking |
+| `deny` | Mutating tools are denied |
+
+- Switch with `/approvals auto|ask|deny`; stored as a deliberate choice from store version 4. The old `auto` default in earlier stores resets to `ask`.
+- Modes: `Plan` (read and search only), `Build` (workspace tools), `Full` (unrestricted).
+- `Stop` denies all pending approval requests.
+- `lumen ask` is non-interactive and defaults to `--approvals deny`. `--approvals auto` allows every tool call for that invocation.
+- When the sandbox refuses an approved call, the approval is recorded as `Denied` rather than consumed and left `AwaitingApproval` forever.
+
+## Policy engine and scope checks
+
+`lumen-agent-policy` is a pure engine with no file, network, or credential access. The runtime enforces its decision and fails closed if evaluation fails.
+
+| Call | Decision |
+| --- | --- |
+| `SecretRead` | Always deny |
+| `Unknown` | Always deny |
+| `Shell` | Empty command denied; otherwise per-call approval |
+| `ReadFile` | Allow inside read scope; deny blocked, outside, or malformed paths |
+| `WriteFile` | Ask inside write scope; deny otherwise |
+| `HttpGet` | Allow allowlisted hosts only |
+
+- Blocked paths compare case-insensitively (`.ENV`).
+- URL checks parse the host the way a WHATWG client connects, blocking parser-disagreement bypasses such as `http://evil.test\@allowed.host/`.
+- Path comparison is lexical. Symlink resolution belongs to the runtime or OS sandbox; the scripted harness simulates I/O.
+- `redact_secret` replaces credential-shaped values with `[REDACTED]`.
+- Built-in `write_file`/`replace_in_file` perform an `expected_hash` optimistic concurrency check. Shell commands use a scrubbed environment, workspace cwd, 20 s timeout, and output caps. `.git` writes are blocked outside `Full`.
+
+## Path confinement
+
+- File commands (`/newfile`, `/newdir`, `/mv`, `/rm [-r]`, `/undelete`) and `:w <file>` reject paths outside the workspace.
+- `/export` defaults to the data directory's `exports/`.
+- `.worktreeinclude` accepts relative paths only and ignores `.git`.
+- Notes stay inside workspace `.lumen/notes/`.
+
+## Credentials and transport
+
+### URL transport policy
+
+`lumen_common::url_policy::transport_problem` checks base URLs that receive API keys or tokens.
+
+- `https://` allowed.
+- `http://` allowed only for loopback (`localhost`, `127.0.0.0/8`, `::1`).
+- Non-loopback `http://` requires `LUMEN_ALLOW_INSECURE_HTTP=1` (or `true`/`yes`).
+- Other schemes and missing schemes are rejected.
+
+### Secret files
+
+| File | Protection |
+| --- | --- |
+| Remote host key, password, `authorized_keys` | 0600, owner-only from temp-file creation. Loading rejects group/other-readable permissions |
+| Companion device tokens | Stored as SHA-256 hashes, constant-time compare, one-time migration from legacy FNV form |
+| MCP, gateway, remote config | `Debug` output masks secrets |
+| Editor temp files | `.lumen-edit-<pid>-<nanos>-<counter>.tmp` then atomic replace |
+| Session store, settings, hook trust, plugin state | `write_private`/`write_atomic` |
+
+## Companion server (PWA)
+
+Shared HTTP surface of `lumen companion` and `lumen serve`.
+
+| Item | Rule |
+| --- | --- |
+| Default bind | `127.0.0.1:7341` |
+| Non-loopback bind | Requires `--insecure-http`; otherwise refused with SSH-tunnel and TLS-proxy guidance |
+| Pairing | One-time six-digit code printed at startup. Exchanged via `POST /api/pair` JSON body; never in a URL query |
+| Pairing code lifetime | Short TTL from startup (minutes constant); burned on success |
+| Brute-force guard | Max 10 failures per 60 s window, max 30 total; then the code is burned and requests get 429 |
+| Device token | At most 256 bytes; cookie `lumen_device`, `HttpOnly; SameSite=Strict; Path=/`, `Max-Age=30 days`, no `Domain` |
+| TLS proxy | Cookie gains `Secure` with `--tls-proxy` or `X-Forwarded-Proto: https` |
+| CSRF | A state-changing request with `Origin` must match `Host`; otherwise 403 |
+| Basic auth | Only on loopback or with `--insecure-http` |
+| Security headers | `nosniff`, CSP, frame denial |
+| Error responses | 500 body leaks no paths or internals; oversized headers close with 431 |
+
+- `/pair` serves the page without any code in the URL. Device list and revoke APIs never expose `token_hash`.
+- The event stream re-requests every 2 s with `Last-Event-ID` for partial resume.
+- TLS terminates at a reverse proxy or `tailscale serve`. See [companion-tls.md](companion-tls.md).
+- `lumen serve` holds `serve.lock` (one per data directory) and defaults approval to `ask`. Run it instead of the desktop app on the same data directory.
+
+## Remote SSH server
+
+`lumen remote` (`lumen-remote`).
+
+- Default bind `127.0.0.1:2222`; network exposure requires an explicit `--bind`.
+- Creates and keeps an Ed25519 host key in the data directory. Existing keys must be 0600.
+- Auth: public keys from `authorized_keys` or a generated data-directory password (fixed by `LUMEN_REMOTE_PASSWORD`). An empty password means no password and never allows a blank login.
+- `authorized_keys` options (`from=`, `command=`) are accepted but not enforced.
+- The REPL handles an allowlist only. `!cmd` lines and unlisted slash commands are refused, never forwarded to the model or a shell.
+- Channel queues are bounded (output 256 chunks, input 1024).
+- Unauthenticated connections share a 24 h inactivity timeout.
+
+## Local data and contention
+
+- No telemetry or remote reporting. Crash records stay in `<data dir>/crash.json`.
+- `sessions.lock`, `workspace-trust.json`, and `plugin-state.lock` coordinate concurrent writers.
+- Corrupt files leave a `.corrupt` copy before overwrite.
+
+## Open risks and unverified areas
+
+- Some `lumen-state` APIs still return `Result<_, String>`.
+- Remote `authorized_keys` options are not enforced; unauthenticated connections share a timeout.
+- Policy path checks are lexical and do not resolve symlinks.
+- Real TLS proxy and real-device PWA end-to-end tests are missing; `Secure` cookie flags were checked with curl.
+- Windows and Linux permission and sandbox paths are not verified at runtime.
