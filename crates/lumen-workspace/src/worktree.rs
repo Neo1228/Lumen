@@ -109,6 +109,77 @@ pub fn copy_includes(root: &Path, dest: &Path) {
     }
 }
 
+/// Copy repository files matched by the include globs of `.lumen/repo.json` into `dest`.
+/// Symlinks, `.git`, `target` and `node_modules` are skipped, existing files are never
+/// overwritten, and at most 500 files are copied.
+pub fn copy_globs(root: &Path, dest: &Path, patterns: &[String]) {
+    if patterns.is_empty() || !root.is_dir() || !dest.is_dir() {
+        return;
+    }
+    let mut copied = 0usize;
+    copy_glob_dir(root, root, dest, patterns, &mut copied, 0);
+}
+
+fn copy_glob_dir(
+    root: &Path,
+    dir: &Path,
+    dest: &Path,
+    patterns: &[String],
+    copied: &mut usize,
+    depth: usize,
+) {
+    if *copied >= MAX_COPIED_FILES || depth > 24 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        if *copied >= MAX_COPIED_FILES {
+            break;
+        }
+        let name = entry.file_name();
+        if name == ".git" || name == "target" || name == "node_modules" {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() {
+            continue;
+        }
+        if meta.is_dir() {
+            copy_glob_dir(root, &path, dest, patterns, copied, depth + 1);
+            continue;
+        }
+        if !meta.is_file() {
+            continue;
+        }
+        let Ok(relative) = path.strip_prefix(root) else {
+            continue;
+        };
+        let relative_text = relative
+            .components()
+            .map(|part| part.as_os_str().to_string_lossy())
+            .collect::<Vec<_>>()
+            .join("/");
+        if !crate::search::glob::matches_any(patterns, &relative_text) {
+            continue;
+        }
+        let target = dest.join(relative);
+        if target.exists() || has_symlink_component(dest, relative) {
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            let _ = fs::create_dir_all(parent);
+        }
+        if fs::copy(&path, &target).is_ok() {
+            *copied += 1;
+        }
+    }
+}
+
 /// Is any directory on the way from `root` to `root/relative` (or the entry itself) a symbolic link?
 fn has_symlink_component(root: &Path, relative: &Path) -> bool {
     let mut current = root.to_path_buf();
