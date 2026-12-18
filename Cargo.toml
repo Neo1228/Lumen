@@ -7,7 +7,7 @@ edition = "2024"
 rust-version = "1.100"
 version = "0.1.0"
 publish = false
-repository = "https://github.com/Neo1228/hearth"
+repository = "https://github.com/Neo1228/lumen"
 readme = "README.md"
 license = "MIT OR Apache-2.0"
 
