@@ -1,0 +1,395 @@
+//! The workspace board: a wide modal board listing every workspace of every repository with its
+//! agent state, branch, pull request and CI status, last activity and quick actions.
+
+use crate::state::{BoardRowView, FieldBox};
+use crate::theme_tokens::fg_u8;
+use crate::view::field::{FieldLook, single_line_body};
+use crate::view::prelude::*;
+use crate::view::text::fit_text;
+use crate::view::theme::{
+    ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, RADIUS_MD, SCRIM_ALPHA, cyan, dim,
+    fg_body, fg_text, green, muted, over, red, yellow,
+};
+use crate::view::widgets::{
+    dialog_surface, fixed_label, fixed_label_semibold, is_hovered, modal_overlay, scrim,
+    small_button,
+};
+
+const BOARD_W: f32 = 920.0;
+const BOARD_PAD: f32 = 20.0;
+const BOARD_GAP: f32 = 10.0;
+const BOARD_ROW_H: f32 = 46.0;
+const BOARD_TITLE_H: f32 = 44.0;
+const BOARD_PROMPT_H: f32 = 36.0;
+const BOARD_ERROR_H: f32 = 24.0;
+const ACTION_OPEN_W: f32 = 52.0;
+const ACTION_PROMPT_W: f32 = 60.0;
+const ACTION_SLEEP_W: f32 = 58.0;
+const COL_AGENT_W: f32 = 104.0;
+const COL_PR_W: f32 = 110.0;
+const COL_ACTIVITY_W: f32 = 74.0;
+const PROMPT_LABEL_W: f32 = 64.0;
+
+fn checks_color(ci: &str) -> Color {
+    let lower = ci.to_ascii_lowercase();
+    if lower.contains("pass") || lower.contains("success") {
+        green()
+    } else if lower.contains("fail") || lower.contains("error") {
+        red()
+    } else {
+        yellow()
+    }
+}
+
+fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El {
+    let row_key = format!("board.row.{index}");
+    let hovered = is_hovered(state, &row_key);
+    let actions_w = ACTION_OPEN_W + ACTION_PROMPT_W + ACTION_SLEEP_W + 8.0;
+    let fixed_w = actions_w + COL_AGENT_W + COL_PR_W + COL_ACTIVITY_W + 4.0 * 8.0;
+    let name_w = (inner - fixed_w - 16.0).max(100.0);
+    let name = fit_text(&card.name, 13.0, name_w, true);
+    let mut tags = Vec::new();
+    if card.active {
+        tags.push("current".to_owned());
+    }
+    if card.main {
+        tags.push("main".to_owned());
+    }
+    if card.archived {
+        tags.push("archived".to_owned());
+    } else if card.sleeping {
+        tags.push("sleeping".to_owned());
+    }
+    if card.dirty > 0 {
+        tags.push(format!("●{}", card.dirty));
+    }
+    if card.ahead > 0 {
+        tags.push(format!("↑{}", card.ahead));
+    }
+    if card.behind > 0 {
+        tags.push(format!("↓{}", card.behind));
+    }
+    let branch = if card.branch.is_empty() {
+        "detached HEAD".to_owned()
+    } else {
+        card.branch.clone()
+    };
+    let subtitle = if tags.is_empty() {
+        format!("{branch} · {}", card.repo)
+    } else {
+        format!("{branch} · {} · {}", card.repo, tags.join(" "))
+    };
+    let subtitle = fit_text(&subtitle, FS_CAPTION, name_w, false);
+    let agent_color = if card.agent_busy { cyan() } else { muted() };
+    let path = card.path.clone();
+    let path2 = card.path.clone();
+    let path3 = card.path.clone();
+    let close_path = card.path.clone();
+    let (sleep_label, sleep_key) = if card.archived {
+        ("Restore", format!("board.restore.{index}"))
+    } else if card.sleeping {
+        ("Wake", format!("board.wake.{index}"))
+    } else {
+        ("Sleep", format!("board.sleep.{index}"))
+    };
+    let open = small_button(state, "Open", &format!("board.open.{index}"), ACTION_OPEN_W).on_press(
+        move |s: &mut State| {
+            s.board_select_path(&path);
+            s.board_open_path(&path);
+        },
+    );
+    let prompt = small_button(
+        state,
+        "Prompt",
+        &format!("board.prompt.{index}"),
+        ACTION_PROMPT_W,
+    )
+    .on_press(move |s: &mut State| {
+        s.board_select_path(&path2);
+        s.board_run_prompt_path(&path2);
+    });
+    let sleep = small_button(state, sleep_label, &sleep_key, ACTION_SLEEP_W).on_press(
+        move |s: &mut State| {
+            s.board_select_path(&path3);
+            s.board_sleep_path(&path3);
+        },
+    );
+    let mut pr_col = col()
+        .size(Size::Fixed(COL_PR_W), Size::Fixed(30.0))
+        .gap(0.0);
+    if let Some(pr) = &card.pr {
+        let pr_color = match pr.state.as_str() {
+            "draft" => muted(),
+            "merged" => cyan(),
+            "closed" => dim(),
+            _ => green(),
+        };
+        pr_col = pr_col
+            .child(fixed_label(
+                &format!("{} {}", pr.label(), pr.state),
+                FS_TINY,
+                pr_color,
+                14.0,
+            ))
+            .child(fixed_label(
+                &fit_text(&card.ci, FS_TINY, COL_PR_W, false),
+                FS_TINY,
+                if card.ci.is_empty() {
+                    muted()
+                } else {
+                    checks_color(&card.ci)
+                },
+                14.0,
+            ));
+    } else {
+        pr_col = pr_col.child(fixed_label("no PR", FS_TINY, dim(), 14.0));
+    }
+    let list_label = format!(
+        "{}, {}, {}, {}, {}, {}, {}",
+        card.name,
+        card.branch,
+        card.repo,
+        card.agent_state,
+        card.activity_label,
+        sleep_label,
+        card.path
+    );
+    row()
+        .key(format!("board.card.{index}"))
+        .size(Size::Grow(1.0), Size::Fixed(BOARD_ROW_H))
+        .radius(RADIUS_MD)
+        .fill(if card.cursor {
+            fg_u8(23)
+        } else if hovered {
+            fg_u8(ALPHA_HOVER)
+        } else {
+            Color::TRANSPARENT
+        })
+        .align(Align::Center)
+        .child(
+            row()
+                .button(row_key, list_label)
+                .role("listitem")
+                .checked(card.active)
+                .focusable(false)
+                .size(Size::Grow(1.0), Size::Grow(1.0))
+                .padding(Edges::xy(8.0, 0.0))
+                .gap(8.0)
+                .align(Align::Center)
+                .on_press(move |s: &mut State| {
+                    s.board_select_path(&close_path);
+                })
+                .child(
+                    col()
+                        .size(Size::Fixed(name_w), Size::Fixed(32.0))
+                        .gap(1.0)
+                        .child(fixed_label_semibold(&name, 13.0, fg_text(), 18.0))
+                        .child(fixed_label(&subtitle, FS_CAPTION, muted(), 15.0)),
+                )
+                .child(
+                    row()
+                        .size(Size::Fixed(COL_AGENT_W), Size::Fixed(24.0))
+                        .align(Align::Center)
+                        .child(fixed_label(
+                            &fit_text(&card.agent_state, FS_CAPTION, COL_AGENT_W, false),
+                            FS_CAPTION,
+                            agent_color,
+                            16.0,
+                        )),
+                )
+                .child(pr_col)
+                .child(
+                    row()
+                        .size(Size::Fixed(COL_ACTIVITY_W), Size::Fixed(24.0))
+                        .align(Align::Center)
+                        .child(fixed_label(
+                            &fit_text(&card.activity_label, FS_CAPTION, COL_ACTIVITY_W, false),
+                            FS_CAPTION,
+                            muted(),
+                            16.0,
+                        )),
+                )
+                .child(
+                    row()
+                        .size(Size::Fixed(actions_w), Size::Fixed(32.0))
+                        .gap(4.0)
+                        .align(Align::Center)
+                        .child(open)
+                        .child(prompt)
+                        .child(sleep),
+                ),
+        )
+}
+
+pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> Option<El> {
+    let view = state.board_view()?;
+    let panel_w = BOARD_W.min(width - 48.0);
+    let inner = panel_w - 2.0 * BOARD_PAD - 2.0;
+    let mut blocks: Vec<(El, f32)> = Vec::new();
+    let mut heights: Vec<f32> = Vec::new();
+    let push = |blocks: &mut Vec<(El, f32)>, heights: &mut Vec<f32>, el: El, h: f32| {
+        blocks.push((el, h));
+        heights.push(h);
+    };
+    let description = if view.scanning {
+        "Scanning workspaces…".to_owned()
+    } else if view.total == 0 {
+        "No workspaces yet · open a git repository to start".to_owned()
+    } else {
+        format!(
+            "{} workspaces · agent, branch, PR and CI, last activity · Enter opens, Tab switches to rows",
+            view.total
+        )
+    };
+    let description = fit_text(&description, FS_BODY, inner, false);
+    push(
+        &mut blocks,
+        &mut heights,
+        col()
+            .size(Size::Grow(1.0), Size::Fixed(BOARD_TITLE_H))
+            .gap(4.0)
+            .child(fixed_label_semibold(
+                "Workspace board",
+                18.0,
+                fg_text(),
+                22.0,
+            ))
+            .child(fixed_label(&description, FS_BODY, muted(), 18.0)),
+        BOARD_TITLE_H,
+    );
+    let shown = view.rows.len().max(1);
+    let rows_h = BOARD_ROW_H * shown as f32;
+    let mut list = col()
+        .key("board.list")
+        .role("list")
+        .label("Workspaces")
+        .size(Size::Grow(1.0), Size::Fixed(rows_h))
+        .gap(0.0);
+    if view.rows.is_empty() {
+        list = list.child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(BOARD_ROW_H))
+                .padding(Edges::xy(8.0, 0.0))
+                .align(Align::Center)
+                .child(fixed_label("No workspaces to show", FS_BODY, muted(), 18.0)),
+        );
+    }
+    for (index, row) in view.rows.iter().enumerate() {
+        list = list.child(board_row(state, view.offset + index, row, inner));
+    }
+    push(&mut blocks, &mut heights, list, rows_h);
+    if let Some(error) = view.error.as_deref() {
+        let text = fit_text(error, FS_SMALL, inner, false);
+        push(
+            &mut blocks,
+            &mut heights,
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(BOARD_ERROR_H))
+                .align(Align::Center)
+                .child(fixed_label(&text, FS_SMALL, red(), 16.0)),
+            BOARD_ERROR_H,
+        );
+    }
+    let field_w = (inner - PROMPT_LABEL_W - 8.0 - 100.0 - 22.0).max(120.0);
+    let prompt_focus = !view.rows_focus;
+    let field = state.field_by_key("board.prompt");
+    let body = field.map_or_else(
+        || row().size(Size::Fixed(field_w), Size::Fixed(18.0)),
+        |field| {
+            single_line_body(
+                state,
+                "board.prompt",
+                field,
+                prompt_focus,
+                "Ask the selected workspace to do something",
+                field_w,
+                FieldLook {
+                    font: FS_BODY,
+                    color: if field.is_empty() { dim() } else { fg_text() },
+                    placeholder_color: dim(),
+                    height: 18.0,
+                },
+                None,
+            )
+        },
+    );
+    let prompt_row = row()
+        .size(Size::Grow(1.0), Size::Fixed(BOARD_PROMPT_H))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(
+            row()
+                .size(Size::Fixed(PROMPT_LABEL_W), Size::Fixed(16.0))
+                .align(Align::Center)
+                .child(fixed_label_semibold("Prompt", FS_SMALL, fg_body(), 16.0)),
+        )
+        .child(
+            row()
+                .button(
+                    "board.prompt",
+                    "Prompt for the selected workspace".to_owned(),
+                )
+                .role("text")
+                .size(Size::Fixed(field_w + 22.0), Size::Fixed(32.0))
+                .radius(RADIUS_MD)
+                .fill(t().background)
+                .border(
+                    over(
+                        if prompt_focus { t().ring } else { t().input },
+                        t().background,
+                    ),
+                    1.0,
+                )
+                .padding(Edges::xy(10.0, 0.0))
+                .align(Align::Center)
+                .on_press(|s: &mut State| s.board_focus_rows(false))
+                .child(body),
+        )
+        .child(
+            small_button(state, "Run prompt", "board.run", 88.0)
+                .on_press(|s: &mut State| s.board_run_selected_prompt()),
+        )
+        .child(
+            small_button(state, "Close", "board.close", 56.0)
+                .on_press(|s: &mut State| s.close_nav_overlay()),
+        );
+    push(&mut blocks, &mut heights, prompt_row, BOARD_PROMPT_H);
+    let panel = dialog_surface("board.panel")
+        .padding(Edges::all(BOARD_PAD))
+        .gap(BOARD_GAP);
+    let (content, count) = (heights.iter().sum::<f32>(), blocks.len());
+    let mut panel = panel;
+    for (block, _) in blocks {
+        panel = panel.child(block);
+    }
+    let panel_h = 2.0 * BOARD_PAD + content + BOARD_GAP * count.saturating_sub(1) as f32 + 2.0;
+    let left = ((width - panel_w) / 2.0).round().max(8.0);
+    let top = ((height - panel_h) / 2.0).round().max(16.0);
+    let prompt_index = heights.len() - 1;
+    let content_before: f32 = heights.iter().take(prompt_index).sum();
+    let prompt_y = top + BOARD_PAD + 1.0 + content_before + BOARD_GAP * prompt_index as f32;
+    state.report_field_box(
+        "board.prompt",
+        FieldBox {
+            x: left + BOARD_PAD + 1.0 + PROMPT_LABEL_W + 8.0 + 1.0 + 10.0,
+            y: prompt_y + (BOARD_PROMPT_H - 18.0) / 2.0,
+            w: field_w,
+            h: 18.0,
+            font: FS_BODY,
+        },
+    );
+    let scrim_el = scrim(
+        "board.scrim",
+        "Close workspace board",
+        width,
+        height,
+        SCRIM_ALPHA,
+        |s: &mut State| s.close_nav_overlay(),
+    );
+    let panel_el = panel
+        .role("dialog")
+        .label("Workspace board".to_owned())
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
+        .absolute(left, top);
+    Some(modal_overlay(width, height, scrim_el, panel_el))
+}
