@@ -86,10 +86,11 @@ cat > "$APPDIR/lumen.desktop" <<DESKTOP
 Type=Application
 Name=Lumen
 Comment=Native coding-agent workspace
-Exec=lumen
+Exec=lumen %F
 Icon=lumen
 Terminal=false
 Categories=Development;IDE;TextEditor;
+MimeType=inode/directory;text/plain;text/markdown;application/json;x-scheme-handler/lumen;
 StartupWMClass=Lumen
 X-AppVersion=$VERSION
 DESKTOP
