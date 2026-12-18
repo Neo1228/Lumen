@@ -7,27 +7,40 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use lumen_provider::{ChatMessage, Role};
+use lumen_provider::{ChatMessage, HarnessMode, Role};
+#[cfg(test)]
+use lumen_provider::{ModelFamily, estimate_for_family};
 
 use crate::files::{is_secret_component, is_secret_path};
-use crate::model::{Msg, RoleKind, is_compact_summary};
+use crate::model::{Msg, RoleKind, ToolNote, is_compact_summary};
 use crate::util::truncate_output;
 
 // ---- context window ----
 
-/// Estimated tokens of earlier conversation sent with each request. The estimate is characters
-/// divided by [`CHARS_PER_TOKEN`]; the budget is an explicit policy, not a message count, so a
-/// long transcript drops its oldest messages first and says so ([`marker_text`]).
+/// Fallback budget for callers without a model (legacy tests and unknown models). Requests use
+/// the selected model's context window minus the output reserve ([`lumen_provider::input_budget`]).
+#[cfg(test)]
 pub(crate) const CONTEXT_TOKEN_BUDGET: usize = 24_000;
 
-/// Rough characters per token for English prose and code.
-const CHARS_PER_TOKEN: usize = 4;
+/// Most tool calls replayed from one assistant turn.
+const TOOL_REPLAY_MAX_TOOLS: usize = 8;
+/// Characters of one tool result replayed across turns.
+const TOOL_REPLAY_RESULT_CHARS: usize = 800;
+/// Characters of the whole replayed tool block for one turn.
+const TOOL_REPLAY_BLOCK_CHARS: usize = 4_000;
 
 /// Prefix of the transcript note that names how many earlier messages were left out.
 pub(crate) const CONTEXT_MARKER_PREFIX: &str = "Earlier messages not sent: ";
 
+/// Generic token estimate (no model known), see [`lumen_provider::estimate_tokens`].
+#[cfg(test)]
 pub(crate) fn estimate_tokens(text: &str) -> usize {
-    text.len().div_ceil(CHARS_PER_TOKEN)
+    estimate_for_family(ModelFamily::Generic, text)
+}
+
+/// Model-family token estimate for `(provider, id)`.
+pub(crate) fn estimate_tokens_for_model(provider: &str, model: &str, text: &str) -> usize {
+    lumen_provider::estimate_tokens(provider, model, text)
 }
 
 /// The earlier conversation a request carries.
@@ -40,6 +53,62 @@ pub(crate) struct Context {
     /// Index in `messages` of the oldest kept message after the summaries (where the transcript
     /// note goes); `messages.len()` when nothing is kept.
     pub(crate) first_kept: usize,
+    /// Estimated tokens of `history` (tool activity included).
+    pub(crate) used_tokens: usize,
+}
+
+/// Truncate `text` to `max_chars` characters, appending the omitted count so the model knows a
+/// result was cut.
+fn truncate_with_note(text: &str, max_chars: usize) -> String {
+    let total = text.chars().count();
+    if total <= max_chars {
+        return text.to_owned();
+    }
+    let head: String = text.chars().take(max_chars).collect();
+    format!("{head} … [{} characters truncated]", total - max_chars)
+}
+
+/// Bounded transcript of the tool calls and results of one assistant message, replayed in later
+/// turns so the model can see what it already ran.
+pub(crate) fn tool_activity_block(tools: &[ToolNote]) -> String {
+    let mut out = String::new();
+    let mut shown = 0usize;
+    for tool in tools {
+        if shown >= TOOL_REPLAY_MAX_TOOLS || out.len() >= TOOL_REPLAY_BLOCK_CHARS {
+            break;
+        }
+        let result = if tool.result.trim().is_empty() {
+            "(no result recorded)".to_string()
+        } else {
+            truncate_with_note(tool.result.trim(), TOOL_REPLAY_RESULT_CHARS)
+        };
+        let detail = if tool.detail.trim().is_empty() {
+            String::new()
+        } else {
+            format!(" {}", truncate_with_note(tool.detail.trim(), 160))
+        };
+        let line = format!(
+            "- {}{} [{}]: {}\n",
+            tool.name,
+            detail,
+            tool.status,
+            result.replace('\n', " "),
+        );
+        if out.len() + line.len() > TOOL_REPLAY_BLOCK_CHARS {
+            let remaining = TOOL_REPLAY_BLOCK_CHARS.saturating_sub(out.len());
+            if remaining > 0 {
+                out.push_str(&truncate_with_note(&line, remaining.min(200)));
+            }
+            out.push_str("- … more tool activity truncated\n");
+            break;
+        }
+        out.push_str(&line);
+        shown += 1;
+    }
+    if shown == 0 {
+        return String::new();
+    }
+    format!("\n\n[Tool activity from this turn (results may be truncated)]\n{out}[/Tool activity]")
 }
 
 /// The transcript note for `omitted` messages.
@@ -56,7 +125,52 @@ pub(crate) fn is_context_marker(msg: &Msg) -> bool {
 
 /// Pick what to send of `messages`: compaction summaries always, then the newest messages that
 /// fit `budget_tokens`. The newest message is always kept, however long.
+#[cfg(test)]
 pub(crate) fn build_context(messages: &[Msg], budget_tokens: usize) -> Context {
+    build_context_with(messages, budget_tokens, &estimate_tokens)
+}
+
+/// [`build_context`] using the selected model family's token estimator.
+pub(crate) fn build_context_for_model(
+    messages: &[Msg],
+    budget_tokens: usize,
+    provider: &str,
+    model: &str,
+) -> Context {
+    build_context_with(messages, budget_tokens, &|text| {
+        estimate_tokens_for_model(provider, model, text)
+    })
+}
+
+/// The text a non-error transcript message contributes when replayed to the model (tool activity
+/// included). `None` for rows the model never sees.
+pub(crate) fn replay_content(msg: &Msg) -> String {
+    if msg.tools.is_empty() {
+        msg.text.clone()
+    } else {
+        format!("{}{}", msg.text, tool_activity_block(&msg.tools))
+    }
+}
+
+/// Estimated tokens of all replayable history for `(provider, model)`.
+pub(crate) fn estimate_messages_for_model(messages: &[Msg], provider: &str, model: &str) -> usize {
+    messages
+        .iter()
+        .filter(|msg| !msg.error)
+        .filter(|msg| match msg.role {
+            RoleKind::User => true,
+            RoleKind::Assistant => !msg.text.trim().is_empty() || !msg.tools.is_empty(),
+            RoleKind::System => !msg.text.trim().is_empty() && is_compact_summary(&msg.text),
+        })
+        .map(|msg| estimate_tokens_for_model(provider, model, &replay_content(msg)))
+        .sum()
+}
+
+fn build_context_with(
+    messages: &[Msg],
+    budget_tokens: usize,
+    estimate: &dyn Fn(&str) -> usize,
+) -> Context {
     let mut eligible: Vec<(usize, &Msg, Role)> = Vec::new();
     for (index, msg) in messages.iter().enumerate() {
         // Failed turns carry UI error copy, not model text; replaying them would feed the error
@@ -66,7 +180,9 @@ pub(crate) fn build_context(messages: &[Msg], budget_tokens: usize) -> Context {
         }
         let role = match msg.role {
             RoleKind::User => Role::User,
-            RoleKind::Assistant if !msg.text.trim().is_empty() => Role::Assistant,
+            RoleKind::Assistant if !msg.text.trim().is_empty() || !msg.tools.is_empty() => {
+                Role::Assistant
+            }
             RoleKind::System if !msg.text.trim().is_empty() && is_compact_summary(&msg.text) => {
                 Role::System
             }
@@ -74,10 +190,11 @@ pub(crate) fn build_context(messages: &[Msg], budget_tokens: usize) -> Context {
         };
         eligible.push((index, msg, role));
     }
+    let content_of = replay_content;
     let pinned_cost: usize = eligible
         .iter()
         .filter(|(_, _, role)| *role == Role::System)
-        .map(|(_, msg, _)| estimate_tokens(&msg.text))
+        .map(|(_, msg, _)| estimate(&msg.text))
         .sum();
     let mut remaining = budget_tokens.saturating_sub(pinned_cost);
     // Summaries are always kept; the rest is filled newest first until the budget is spent.
@@ -90,7 +207,7 @@ pub(crate) fn build_context(messages: &[Msg], budget_tokens: usize) -> Context {
         if *role == Role::System {
             continue;
         }
-        let cost = estimate_tokens(&msg.text);
+        let cost = estimate(&content_of(msg));
         // The newest message always goes, however long; older ones only while they fit.
         if cost > remaining && kept_any {
             // The window is contiguous: nothing older leapfrogs a dropped message.
@@ -112,28 +229,60 @@ pub(crate) fn build_context(messages: &[Msg], budget_tokens: usize) -> Context {
         if *role != Role::System {
             context.first_kept = context.first_kept.min(*index);
         }
+        let content = content_of(msg);
+        context.used_tokens = context.used_tokens.saturating_add(estimate(&content));
         context.history.push(ChatMessage {
             role: *role,
-            content: msg.text.clone(),
+            content,
+            images: Vec::new(),
         });
     }
     context
 }
 
+/// Base system prompt sent with every chat turn (memory and skills are appended separately).
+pub(crate) fn base_system_prompt(cwd: &Path, mode: HarnessMode) -> String {
+    format!(
+        "You are Lumen, a concise coding agent inside the Lumen native desktop app. Working directory: {}. Harness mode: {}. Inspect files before editing, keep changes minimal, and never reveal or request secrets.",
+        cwd.display(),
+        mode.label()
+    )
+}
+
 // ---- workspace instructions ----
 
-/// Instruction files, in the order they win.
-const INSTRUCTION_FILES: [&str; 3] = ["AGENTS.md", "LUMEN.md", "CLAUDE.md"];
+/// Project memory file names, in load order inside one directory.
+const INSTRUCTION_FILES: [&str; 3] = ["LUMEN.md", "AGENTS.md", "CLAUDE.md"];
 
 /// Bytes read from an instructions file.
 const INSTRUCTION_BYTE_CAP: u64 = 64 * 1024;
 
-/// Characters of an instructions file that reach the system prompt.
+/// Characters of one instructions file that reach the system prompt.
 const INSTRUCTION_CHAR_CAP: usize = 8000;
 
+/// Characters all project memory files together may contribute to the system prompt.
+const MEMORY_TOTAL_CHAR_CAP: usize = 16_000;
+
+/// One project memory file found in the workspace or one of its parents up to the repo root.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MemoryFile {
+    /// File name (`AGENTS.md`, `LUMEN.md`, `CLAUDE.md`).
+    pub(crate) name: String,
+    /// Path relative to the repository root (or the file name outside a repository).
+    pub(crate) display: String,
+    /// Full path on disk (shown in the Context panel).
+    pub(crate) path: String,
+    /// Bounded text included in the system prompt.
+    pub(crate) text: String,
+    /// True when the file was cut at the per-file or total cap.
+    pub(crate) truncated: bool,
+    /// Bytes in the source file (bounded read may be smaller).
+    pub(crate) bytes: usize,
+}
+
 /// The text of the instructions file `name` in `root`, or `None`. Only a regular file that
-/// lives under the workspace counts: a symlink (to `~/.ssh/id_rsa`, say), a directory or a
-/// special file is ignored, and at most [`INSTRUCTION_BYTE_CAP`] bytes are read.
+/// lives under `root` counts: a symlink (to `~/.ssh/id_rsa`, say), a directory or a special
+/// file is ignored, and at most [`INSTRUCTION_BYTE_CAP`] bytes are read.
 fn read_instructions(root: &Path, name: &str) -> Option<String> {
     let path = root.join(name);
     if !fs::symlink_metadata(&path).ok()?.file_type().is_file() {
@@ -155,18 +304,100 @@ fn read_instructions(root: &Path, name: &str) -> Option<String> {
     Some(String::from_utf8_lossy(&bytes).into_owned())
 }
 
-pub(crate) fn compose_system_prompt(base: &str, cwd: &Path) -> String {
-    let mut prompt = base.to_owned();
-    for name in INSTRUCTION_FILES {
-        let Some(text) = read_instructions(cwd, name) else {
-            continue;
-        };
-        let trimmed = text.trim();
-        if !trimmed.is_empty() {
-            let bounded = truncate_output(trimmed, INSTRUCTION_CHAR_CAP);
-            prompt = format!("{prompt}\n\nWorkspace instructions from {name}:\n{bounded}");
+/// Nearest ancestor with a `.git` directory or worktree pointer; `cwd` itself when outside a
+/// repository (so no unrelated parent directory is read).
+fn repo_root_for(cwd: &Path) -> PathBuf {
+    let mut dir = Some(cwd);
+    while let Some(current) = dir {
+        if current.join(".git").exists() {
+            return current.to_path_buf();
+        }
+        dir = current.parent();
+    }
+    cwd.to_path_buf()
+}
+
+/// Directories from the repository root down to the workspace, plus any extra workspace parents
+/// up to and including the root. An outside-repository workspace only reads itself.
+fn memory_dirs(cwd: &Path) -> Vec<PathBuf> {
+    let root = repo_root_for(cwd);
+    let mut chain = vec![cwd.to_path_buf()];
+    let mut current = cwd.parent();
+    while let Some(parent) = current {
+        chain.push(parent.to_path_buf());
+        if parent == root {
             break;
         }
+        if parent.parent().is_none() {
+            break;
+        }
+        current = parent.parent();
+    }
+    if root == cwd {
+        chain.truncate(1);
+    } else if chain.last() != Some(&root) {
+        // `root` was not an ancestor after canonicalization differences: stay with the workspace.
+        chain.truncate(1);
+    }
+    chain.reverse();
+    chain
+}
+
+/// Bounded project memory files from the repository root down to the workspace (inclusive).
+/// LUMEN.md, AGENTS.md and CLAUDE.md are all read when present; symlinks and escapes are ignored.
+pub(crate) fn load_memory_files(cwd: &Path) -> Vec<MemoryFile> {
+    let cwd = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+    let root = repo_root_for(&cwd);
+    let mut files = Vec::new();
+    let mut remaining = MEMORY_TOTAL_CHAR_CAP;
+    for dir in memory_dirs(&cwd) {
+        for name in INSTRUCTION_FILES {
+            if remaining == 0 {
+                return files;
+            }
+            let Some(text) = read_instructions(&dir, name) else {
+                continue;
+            };
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let path = dir.join(name);
+            let display = path
+                .strip_prefix(&root)
+                .ok()
+                .and_then(|relative| relative.to_str())
+                .map(|relative| relative.replace('\\', "/"))
+                .unwrap_or_else(|| name.to_owned());
+            let total_chars = trimmed.chars().count();
+            let cap = INSTRUCTION_CHAR_CAP.min(remaining);
+            let truncated = total_chars > cap;
+            let bounded = if truncated {
+                truncate_output(trimmed, cap)
+            } else {
+                trimmed.to_owned()
+            };
+            remaining = remaining.saturating_sub(bounded.chars().count());
+            files.push(MemoryFile {
+                name: name.to_owned(),
+                display,
+                path: path.to_string_lossy().into_owned(),
+                text: bounded,
+                truncated,
+                bytes: text.len(),
+            });
+        }
+    }
+    files
+}
+
+pub(crate) fn compose_system_prompt(base: &str, cwd: &Path) -> String {
+    let mut prompt = base.to_owned();
+    for file in load_memory_files(cwd) {
+        prompt = format!(
+            "{prompt}\n\nWorkspace instructions from {}:\n{}",
+            file.display, file.text
+        );
     }
     if let Some(index) = skills_index(cwd) {
         prompt.push_str("\n\n");
