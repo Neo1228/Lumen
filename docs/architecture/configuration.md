@@ -90,7 +90,9 @@ Under `opengateway:`, a list of `- id:` and `- name:`. Search order: `LUMEN_MODE
 
 ### Hooks
 
-`.lumen/hooks.json` (flat or a `hooks` object). Events: `on_turn_complete`, `on_agent_complete`, `on_worktree_checkpoint`, `on_git_output`. 3 s limit, 4 KiB output, JSON stdin. Runs after trust.
+`.lumen/hooks.json` (flat or a `hooks` object). Events: `on_turn_complete`, `on_agent_complete`, `on_worktree_checkpoint`, `on_git_output`, `on_worktree_created`. Each entry is a command string or `{ "command": "…", "timeoutSeconds": N }` (1–3600); default timeout is 3 s, or 300 s for `on_worktree_created`. 4 KiB output per stream, JSON stdin. Runs after trust.
+
+`.lumen/repo.json` holds per-repository workspace creation settings (`defaultBase`, `setupScript`, `setupTimeoutSeconds`, `includeGlobs`, `sparsePresets`). Its setup script runs only after the file is trusted for its exact bytes; grants live in `<data dir>/repo-trust.json`.
 
 ## CLI
 
@@ -101,7 +103,7 @@ Under `opengateway:`, a list of `- id:` and `- name:`. Search order: `LUMEN_MODE
 | `ask [--workspace DIR] [--new] [--approvals auto\|deny] [--json] <prompt>` | `run`, `send` | Run one prompt headlessly |
 | `session send [--workspace DIR] [--json] <prompt>` | — | Queue a prompt for the running desktop app |
 | `file open [--workspace DIR] [--json] <path>` | — | Read a workspace file and queue it for the desktop app |
-| `worktree list\|create\|remove` | — | Manage git worktrees |
+| `worktree list\|create\|remove\|sleep\|archive\|settings\|trust` | — | Manage git worktrees and repository settings |
 | `remote [--bind ADDR] [--workspace DIR]` | — | SSH REPL server (default `127.0.0.1:2222`, needs `ssh` feature) |
 | `companion [--bind ADDR] [--workspace DIR] [--insecure-http] [--tls-proxy]` | — | Companion PWA HTTP server (default `127.0.0.1:7341`) |
 | `serve` | — | Headless daemon: agent runs, queues, companion web app |
