@@ -1,8 +1,10 @@
 //! Agent cards, rows and detail panel of the sidebar, and the colours that mark run and tool status.
 
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
 use crate::state::{AgentRole, AgentRun, RoleKind, RunState};
 use crate::theme_tokens::fg_u8;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{
     fit_text, fit_text_owned, format_duration, mono_width, shorten, text_width,
@@ -22,25 +24,26 @@ pub(in crate::view) const AGENT_CARD_TITLE_H: f32 = 24.0;
 
 pub(in crate::view) const AGENT_CARD_DETAIL_H: f32 = 44.0;
 
-pub(in crate::view) fn agent_card_label(state: &State) -> (&'static str, Color) {
+pub(in crate::view) fn agent_card_label(state: &State) -> (String, Color) {
     if !state.pending_approvals().is_empty() {
-        ("Waiting for approval", yellow())
+        (tr("shell.agents.waiting"), yellow())
     } else if state.busy() {
-        ("Thinking", yellow())
+        (tr("shell.agents.thinking"), yellow())
     } else if state.active_agents() > 0 {
-        ("Agents running", cyan())
+        (tr("shell.agents.running"), cyan())
     } else if state.is_active() {
-        ("Working", yellow())
+        (tr("shell.agents.working"), yellow())
     } else {
-        ("Ready", green())
+        (tr("shell.agents.ready"), green())
     }
 }
 
 /// Status line under "Main agent" only renders when it adds information.
 pub(in crate::view) fn agent_card_has_detail(state: &State) -> bool {
     let (label, _) = agent_card_label(state);
+    let ready = tr("shell.agents.ready");
     let redundant =
-        state.status().eq_ignore_ascii_case("ready") || state.status().eq_ignore_ascii_case(label);
+        state.status().eq_ignore_ascii_case(&ready) || state.status().eq_ignore_ascii_case(&label);
     !redundant || !state.inspector().diagnostics.is_empty()
 }
 
@@ -56,15 +59,18 @@ pub(in crate::view) fn agent_card(state: &State, width: f32) -> El {
     let (state_label, state_color) = agent_card_label(state);
     let diag_count = state.inspector().diagnostics.len();
     let inner_w = (width - 32.0).max(80.0);
-    let title_w = text_width("Main agent", 14.0, true) + 1.0;
+    let main_label = tr("shell.agents.main");
+    let title_w = text_width(&main_label, 14.0, true) + 1.0;
     let label_budget = (inner_w - title_w - 6.0).max(40.0);
-    let state_label = fit_text(state_label, FS_CAPTION, label_budget, false);
-    let diag_label = (diag_count > 0).then(|| format!("{diag_count} diag"));
+    let state_label = fit_text(&state_label, FS_CAPTION, label_budget, false);
+    let diag_label =
+        (diag_count > 0).then(|| tr_args("shell.agents.diag", &[("n", Arg::Usize(diag_count))]));
     let diag_w = diag_label
         .as_deref()
         .map(|label| text_width(label, FS_TINY, false) + 1.0 + 6.0)
         .unwrap_or(0.0);
-    let status_text = if state.status().eq_ignore_ascii_case("ready")
+    let ready_label = tr("shell.agents.ready");
+    let status_text = if state.status().eq_ignore_ascii_case(&ready_label)
         || state.status().eq_ignore_ascii_case(&state_label)
     {
         String::new()
@@ -86,7 +92,7 @@ pub(in crate::view) fn agent_card(state: &State, width: f32) -> El {
                 .align(Align::Center)
                 .gap(6.0)
                 .child(sized_label(
-                    "Main agent",
+                    &main_label,
                     14.0,
                     fg_text(),
                     19.0,
@@ -136,7 +142,10 @@ pub(in crate::view) fn agent_row(state: &State, run: &AgentRun, selected: bool, 
         )
         .role("listitem")
         .checked(selected)
-        .size(Size::Grow(1.0), Size::Fixed(46.0))
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(crate::theme_tokens::dense(46.0, 38.0)),
+        )
         .radius(RADIUS_LG)
         .padding(Edges::xy(8.0, 4.0))
         .gap(8.0)
@@ -154,7 +163,7 @@ pub(in crate::view) fn agent_row(state: &State, run: &AgentRun, selected: bool, 
         let stop_key = format!("agent.stop.{}", run.id);
         let stop_hovered = is_hovered(state, &stop_key);
         row()
-            .button(stop_key, "Stop agent")
+            .button(stop_key, tr("shell.agents.stop"))
             .size(Size::Fixed(26.0), Size::Fixed(26.0))
             .fill(if stop_hovered {
                 fg_u8(34)
@@ -215,21 +224,28 @@ pub(in crate::view) fn agent_row(state: &State, run: &AgentRun, selected: bool, 
 }
 
 pub(in crate::view) fn agent_detail(run: &AgentRun, width: f32) -> El {
+    let empty_preview = tr("shell.agents.no_output");
     let preview = run
         .output
         .lines()
         .map(str::trim)
         .find(|line| !line.is_empty())
         .unwrap_or(if run.detail.is_empty() {
-            "No output yet"
+            empty_preview.as_str()
         } else {
             &run.detail
         });
     let inner_w = (width - 36.0).max(80.0);
-    let meta = format!(
-        "{} · {} tok",
-        format_duration(u64::from(run.elapsed())),
-        run.tokens
+    let duration = format_duration(u64::from(run.elapsed()));
+    let meta = tr_args(
+        "shell.agents.meta",
+        &[
+            ("duration", Arg::Str(&duration)),
+            (
+                "tokens",
+                Arg::Usize(usize::try_from(run.tokens).unwrap_or(0)),
+            ),
+        ],
     );
     let meta_w = text_width(&meta, FS_TINY, false);
     let heading = fit_text(
@@ -273,7 +289,10 @@ pub(in crate::view) fn activity_row(tool: &crate::state::ToolNote, width: f32) -
         false,
     );
     row()
-        .size(Size::Grow(1.0), Size::Fixed(26.0))
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(crate::theme_tokens::dense(26.0, 22.0)),
+        )
         .padding(Edges::xy(8.0, 0.0))
         .gap(8.0)
         .align(Align::Center)
