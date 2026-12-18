@@ -1,9 +1,9 @@
 //! Git and Repository panes: what git says about the workspace, and the per-workspace trust,
 //! mute and checkpoint settings.
 
-use crate::state::WorkspaceMcpTrust;
+use crate::state::{SettingsField, WorkspaceMcpTrust};
 use crate::view::prelude::*;
-use crate::view::settings::fields::action_button;
+use crate::view::settings::fields::{action_button, text_field};
 use crate::view::settings::i18n::{count, lang, tr};
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_info_row,
@@ -43,11 +43,11 @@ pub(super) fn git_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         .workspace_branch()
         .unwrap_or_else(|| tr("Not inside a git repository").into_owned());
     let (worktrees, changed) = match lang() {
-        crate::state::Lang::En => (
+        crate::state::Language::En => (
             count(git.worktrees(), "worktree", "worktrees", "개"),
             count(git.changed(), "changed file", "changed files", "개"),
         ),
-        crate::state::Lang::Ko => (
+        crate::state::Language::Ko => (
             format!("워크트리 {}개", git.worktrees()),
             format!("변경된 파일 {}개", git.changed()),
         ),
@@ -145,19 +145,43 @@ fn trust_row(state: &State, kp: &str, cols: SettingsCols, spec: &TrustSpec) -> E
     )
 }
 
+fn repo_field_row(
+    state: &State,
+    cols: SettingsCols,
+    kp: &str,
+    title: &str,
+    description: &str,
+    field: SettingsField,
+    placeholder: &str,
+) -> El {
+    let width = if cols.stacked {
+        (cols.content_w - 8.0).max(120.0)
+    } else {
+        232.0
+    };
+    settings_action_row(
+        cols,
+        title,
+        description,
+        vec![text_field(state, kp, field, placeholder, width)],
+    )
+}
+
 pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let git = state.settings_ui().git();
     let include = match git.include_entries() {
         Some(n) => match lang() {
-            crate::state::Lang::En => format!(
+            crate::state::Language::En => format!(
                 ".worktreeinclude lists {n} {} copied into new worktrees",
                 if n == 1 { "path" } else { "paths" }
             ),
-            crate::state::Lang::Ko => format!(".worktreeinclude: 새 워크트리에 복사할 경로 {n}개"),
+            crate::state::Language::Ko => {
+                format!(".worktreeinclude: 새 워크트리에 복사할 경로 {n}개")
+            }
         },
         None => match lang() {
-            crate::state::Lang::En => "No .worktreeinclude file".to_owned(),
-            crate::state::Lang::Ko => ".worktreeinclude 파일 없음".to_owned(),
+            crate::state::Language::En => "No .worktreeinclude file".to_owned(),
+            crate::state::Language::Ko => ".worktreeinclude 파일 없음".to_owned(),
         },
     };
     let checkpoint = match state
@@ -177,12 +201,113 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             }
         }
         None => match lang() {
-            crate::state::Lang::En => "None yet · set one with /worktree set --comment".to_owned(),
-            crate::state::Lang::Ko => "아직 없음 · /worktree set --comment 로 설정".to_owned(),
+            crate::state::Language::En => {
+                "None yet · set one with /worktree set --comment".to_owned()
+            }
+            crate::state::Language::Ko => "아직 없음 · /worktree set --comment 로 설정".to_owned(),
         },
     };
+    let repo_root = git.repo_root().to_owned();
+    let repo_file = if repo_root.is_empty() {
+        ".lumen/repo.json".to_owned()
+    } else {
+        format!("{repo_root}/.lumen/repo.json")
+    };
     vec![
+        settings_group_marker("Repository settings"),
+        anchored(
+            state,
+            kp,
+            "repo-default-base",
+            repo_field_row(
+                state,
+                cols,
+                kp,
+                "Default base branch",
+                "Branch or ref new worktrees start from; empty asks Git.",
+                SettingsField::RepoBase,
+                "main",
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "repo-setup-script",
+            repo_field_row(
+                state,
+                cols,
+                kp,
+                "Setup script",
+                "Shell command run inside each new worktree once this file is trusted.",
+                SettingsField::RepoScript,
+                "npm ci",
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "repo-setup-timeout",
+            repo_field_row(
+                state,
+                cols,
+                kp,
+                "Setup timeout",
+                "Seconds the setup script may run before it is stopped.",
+                SettingsField::RepoTimeout,
+                "300",
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "repo-include-globs",
+            repo_field_row(
+                state,
+                cols,
+                kp,
+                "Include globs",
+                "Comma-separated globs of extra files copied into new worktrees.",
+                SettingsField::RepoGlobs,
+                ".env*, config/*.toml",
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "repo-settings-save",
+            settings_action_row(
+                cols,
+                "Repository settings file",
+                &fit_text(&repo_file, FS_LABEL, budget(cols), false),
+                vec![action_button(
+                    state,
+                    kp,
+                    "repo.settings.save",
+                    "Save settings",
+                    |s| s.settings_repo_save(),
+                )],
+            ),
+        ),
         settings_group_marker("Trust"),
+        anchored(
+            state,
+            kp,
+            "repo-file-trust",
+            trust_row(
+                state,
+                kp,
+                cols,
+                &TrustSpec {
+                    title: "Repository settings",
+                    id: "repo.file",
+                    status: git.repo_trust(),
+                    absent: "No .lumen/repo.json in this repository",
+                    detail: "its setup script runs in new worktrees",
+                    trust: State::repo_settings_trust_workspace,
+                    untrust: State::repo_settings_untrust_workspace,
+                },
+            ),
+        ),
         anchored(
             state,
             kp,
