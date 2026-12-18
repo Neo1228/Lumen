@@ -1,0 +1,17 @@
+[package]
+name = "lumen-input"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Host-independent input events, key chords, cursor kinds and clipboard/text-measure host services."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "input", "keyboard", "events"]
+categories = ["gui"]
+
+[lints]
+workspace = true
+
+[dependencies]
