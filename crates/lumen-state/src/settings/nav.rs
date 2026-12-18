@@ -1,0 +1,1207 @@
+//! Settings navigation: the panes, the search catalogue with its anchors, the focused text field
+//! and the keys that edit it. The view reads [`SettingsUi`] through `State::settings_ui` and sends
+//! every change back through the `State::settings_*` methods.
+
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+use lumen_core::textfield::{Lines, TextField};
+use lumen_input::{Chord, ChordKey, KeyInput};
+
+use super::{DoctorState, GitFacts, McpUi, MobileUi, Prefs, PrivacyUi};
+use crate::State;
+use crate::composer_field::field::edit_field_key;
+use crate::status::StatusMessage;
+use crate::types::CenterTab;
+
+/// How long the row a search result opened stays highlighted.
+const HIGHLIGHT: Duration = Duration::from_secs(3);
+/// How long a destructive button stays armed for its confirming second press.
+const CONFIRM_WINDOW: Duration = Duration::from_secs(6);
+/// Longest text a settings field accepts.
+const FIELD_MAX_CHARS: usize = 400;
+/// Search results shown at once.
+pub const SEARCH_RESULT_LIMIT: usize = 12;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SettingsPane {
+    General,
+    Appearance,
+    Agent,
+    Mcp,
+    Plugins,
+    Automations,
+    Editor,
+    Terminal,
+    Git,
+    Projects,
+    Repository,
+    Notifications,
+    Shortcuts,
+    Mobile,
+    Privacy,
+    Advanced,
+    About,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsGroup {
+    Top,
+    Agents,
+    Workspace,
+    App,
+}
+
+impl SettingsGroup {
+    pub const ALL: [Self; 4] = [Self::Top, Self::Agents, Self::Workspace, Self::App];
+
+    /// The group's heading; the first group has none.
+    pub const fn title(self) -> Option<&'static str> {
+        match self {
+            Self::Top => None,
+            Self::Agents => Some("Agents"),
+            Self::Workspace => Some("Workspace"),
+            Self::App => Some("App"),
+        }
+    }
+}
+
+impl SettingsPane {
+    /// Every pane in sidebar order.
+    pub const ALL: [Self; 17] = [
+        Self::General,
+        Self::Appearance,
+        Self::Agent,
+        Self::Mcp,
+        Self::Plugins,
+        Self::Automations,
+        Self::Editor,
+        Self::Terminal,
+        Self::Git,
+        Self::Projects,
+        Self::Repository,
+        Self::Notifications,
+        Self::Shortcuts,
+        Self::Mobile,
+        Self::Privacy,
+        Self::Advanced,
+        Self::About,
+    ];
+
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::General => "General",
+            Self::Appearance => "Appearance",
+            Self::Agent => "Chat & agent",
+            Self::Mcp => "MCP servers",
+            Self::Plugins => "Plugins",
+            Self::Automations => "Automations",
+            Self::Editor => "Editor",
+            Self::Terminal => "Terminal",
+            Self::Git => "Git",
+            Self::Projects => "Projects",
+            Self::Repository => "Repository",
+            Self::Notifications => "Notifications",
+            Self::Shortcuts => "Shortcuts",
+            Self::Mobile => "Mobile",
+            Self::Privacy => "Privacy",
+            Self::Advanced => "Advanced",
+            Self::About => "About",
+        }
+    }
+
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::General => "general",
+            Self::Appearance => "appearance",
+            Self::Agent => "agent",
+            Self::Mcp => "mcp",
+            Self::Plugins => "plugins",
+            Self::Automations => "automations",
+            Self::Editor => "editor",
+            Self::Terminal => "terminal",
+            Self::Git => "git",
+            Self::Projects => "projects",
+            Self::Repository => "repository",
+            Self::Notifications => "notifications",
+            Self::Shortcuts => "shortcuts",
+            Self::Mobile => "mobile",
+            Self::Privacy => "privacy",
+            Self::Advanced => "advanced",
+            Self::About => "about",
+        }
+    }
+
+    /// The pane named `text` (its slug or title, any case).
+    pub fn parse(text: &str) -> Option<Self> {
+        let text = text.trim();
+        Self::ALL.into_iter().find(|pane| {
+            pane.slug().eq_ignore_ascii_case(text) || pane.title().eq_ignore_ascii_case(text)
+        })
+    }
+
+    pub const fn group(self) -> SettingsGroup {
+        match self {
+            Self::General | Self::Appearance => SettingsGroup::Top,
+            Self::Agent | Self::Mcp | Self::Plugins | Self::Automations => SettingsGroup::Agents,
+            Self::Editor | Self::Terminal | Self::Git | Self::Projects | Self::Repository => {
+                SettingsGroup::Workspace
+            }
+            Self::Notifications
+            | Self::Shortcuts
+            | Self::Mobile
+            | Self::Privacy
+            | Self::Advanced
+            | Self::About => SettingsGroup::App,
+        }
+    }
+}
+
+/// One searchable setting: the pane it lives on and the row anchor the view gives that row.
+#[derive(Clone, Copy, Debug)]
+pub struct SettingsEntry {
+    pub pane: SettingsPane,
+    pub anchor: &'static str,
+    pub title: &'static str,
+    pub keywords: &'static str,
+}
+
+const fn entry(
+    pane: SettingsPane,
+    anchor: &'static str,
+    title: &'static str,
+    keywords: &'static str,
+) -> SettingsEntry {
+    SettingsEntry {
+        pane,
+        anchor,
+        title,
+        keywords,
+    }
+}
+
+use SettingsPane as P;
+
+/// Every setting the search finds. A view test renders each pane and checks that each entry's
+/// anchor exists there, so this list cannot drift from the rows.
+pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
+    entry(
+        P::General,
+        "language",
+        "Language",
+        "locale korean english 한국어 i18n",
+    ),
+    entry(
+        P::General,
+        "keepawake",
+        "Keep computer awake",
+        "sleep caffeinate power lid",
+    ),
+    entry(
+        P::General,
+        "workdir",
+        "Working directory",
+        "cwd folder path workspace",
+    ),
+    entry(P::Appearance, "theme", "Theme", "dark light color mode"),
+    entry(
+        P::Appearance,
+        "ui-zoom",
+        "UI zoom",
+        "scale magnify size percentage",
+    ),
+    entry(
+        P::Appearance,
+        "density",
+        "Density",
+        "compact comfortable spacing",
+    ),
+    entry(
+        P::Appearance,
+        "sidebar",
+        "Sidebar",
+        "rail sessions show hide left",
+    ),
+    entry(
+        P::Appearance,
+        "inspector",
+        "Inspector",
+        "files panel right show hide",
+    ),
+    entry(
+        P::Appearance,
+        "inspector-wide",
+        "Wide inspector",
+        "files panel width",
+    ),
+    entry(P::Agent, "model", "Model", "provider llm default"),
+    entry(
+        P::Agent,
+        "effort",
+        "Reasoning effort",
+        "thinking low medium high",
+    ),
+    entry(P::Agent, "mode", "Mode", "plan build full harness"),
+    entry(
+        P::Agent,
+        "approval",
+        "Approval policy",
+        "tools ask auto deny permissions",
+    ),
+    entry(
+        P::Mcp,
+        "mcp-servers",
+        "MCP servers",
+        "model context protocol tools list",
+    ),
+    entry(
+        P::Mcp,
+        "mcp-add",
+        "Add MCP server",
+        "new create command url stdio http",
+    ),
+    entry(
+        P::Mcp,
+        "mcp-workspace",
+        "Workspace MCP servers",
+        "trust untrust repository mcp.json",
+    ),
+    entry(
+        P::Plugins,
+        "plugins",
+        "Plugins",
+        "extensions trust enable disable",
+    ),
+    entry(
+        P::Automations,
+        "automations",
+        "Automations",
+        "schedule cron run history",
+    ),
+    entry(P::Editor, "vim", "Editor keybindings", "vim motions modal"),
+    entry(
+        P::Editor,
+        "font-size",
+        "Editor font size",
+        "text size pixels typography",
+    ),
+    entry(
+        P::Editor,
+        "word-wrap",
+        "Word wrap",
+        "wrap lines horizontal scroll",
+    ),
+    entry(
+        P::Editor,
+        "format-on-save",
+        "Format on save",
+        "formatter rustfmt prettier save",
+    ),
+    entry(
+        P::Editor,
+        "indent",
+        "Default indentation",
+        "tab size spaces width",
+    ),
+    entry(P::Terminal, "shell", "Shell", "zsh bash fish program login"),
+    entry(
+        P::Terminal,
+        "terminal-font",
+        "Terminal font size",
+        "text size pixels typography",
+    ),
+    entry(
+        P::Terminal,
+        "terminal",
+        "Terminal session",
+        "open restart pty",
+    ),
+    entry(
+        P::Terminal,
+        "scrollback",
+        "Scrollback",
+        "history lines buffer",
+    ),
+    entry(
+        P::Git,
+        "git-repository",
+        "Repository",
+        "branch remote origin root",
+    ),
+    entry(
+        P::Git,
+        "git-identity",
+        "Git identity",
+        "user name email author",
+    ),
+    entry(P::Git, "git-worktrees", "Worktrees", "linked worktree list"),
+    entry(
+        P::Projects,
+        "projects",
+        "Projects",
+        "multi repo workspace group",
+    ),
+    entry(
+        P::Repository,
+        "hooks",
+        "Workspace hooks",
+        "hooks.json trust events scripts",
+    ),
+    entry(
+        P::Repository,
+        "repo-mcp",
+        "Workspace MCP trust",
+        "mcp.json trust",
+    ),
+    entry(
+        P::Repository,
+        "repo-notifications",
+        "Mute this workspace",
+        "notifications mute silent",
+    ),
+    entry(
+        P::Repository,
+        "worktreeinclude",
+        "Worktree include file",
+        "worktreeinclude copy ignored",
+    ),
+    entry(
+        P::Repository,
+        "checkpoint",
+        "Checkpoint",
+        "status comment note todo",
+    ),
+    entry(
+        P::Notifications,
+        "notifications",
+        "Desktop notifications",
+        "alerts banner",
+    ),
+    entry(
+        P::Notifications,
+        "notify-sound",
+        "Notification sounds",
+        "sound audio alert chime",
+    ),
+    entry(
+        P::Notifications,
+        "notify-turn",
+        "Turn complete",
+        "reply finished notify",
+    ),
+    entry(
+        P::Notifications,
+        "notify-agent",
+        "Agent complete",
+        "worker reviewer scout notify",
+    ),
+    entry(
+        P::Notifications,
+        "notify-test",
+        "Send a test notification",
+        "test delivery try",
+    ),
+    entry(
+        P::Notifications,
+        "notify-muted",
+        "Muted workspaces",
+        "mute unmute silent",
+    ),
+    entry(
+        P::Shortcuts,
+        "shortcuts",
+        "Keyboard shortcuts",
+        "keys keybindings chords hotkeys",
+    ),
+    entry(
+        P::Mobile,
+        "companion",
+        "Mobile companion",
+        "phone pwa server start stop",
+    ),
+    entry(
+        P::Mobile,
+        "pairing",
+        "Pairing code",
+        "pair code url connect",
+    ),
+    entry(
+        P::Mobile,
+        "pairing-qr",
+        "Pairing QR code",
+        "scan qr code phone camera",
+    ),
+    entry(
+        P::Mobile,
+        "devices",
+        "Paired devices",
+        "revoke phone remove",
+    ),
+    entry(
+        P::Privacy,
+        "telemetry",
+        "Telemetry",
+        "analytics tracking crash reports",
+    ),
+    entry(
+        P::Privacy,
+        "data-dir",
+        "Data directory",
+        "storage folder location size",
+    ),
+    entry(
+        P::Privacy,
+        "clear-history",
+        "Clear session history",
+        "delete sessions chats",
+    ),
+    entry(
+        P::Privacy,
+        "clear-inbox",
+        "Clear notifications",
+        "inbox delete",
+    ),
+    entry(
+        P::Privacy,
+        "clear-recents",
+        "Clear recent files",
+        "recent workspaces forget",
+    ),
+    entry(
+        P::Privacy,
+        "forget-trust",
+        "Forget workspace trust",
+        "hooks mcp revoke grants",
+    ),
+    entry(
+        P::Advanced,
+        "diagnostics",
+        "Diagnostics",
+        "cargo check problems errors",
+    ),
+    entry(
+        P::Advanced,
+        "doctor",
+        "Environment doctor",
+        "git gh rust-analyzer lldb-dap shell ssh tools",
+    ),
+    entry(P::About, "version", "Version", "build release lumen"),
+];
+
+/// A matching catalogue entry with its rank.
+#[derive(Clone, Copy, Debug)]
+pub struct SettingsHit {
+    pub entry: &'static SettingsEntry,
+}
+
+/// Entries matching every word of `query`, best first: a title that starts with a word beats a
+/// word inside the title, which beats a keyword, which beats the pane name.
+pub fn search_settings(query: &str, shortcuts_available: bool) -> Vec<SettingsHit> {
+    let terms: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    if terms.is_empty() {
+        return Vec::new();
+    }
+    let mut scored: Vec<(u32, usize, &'static SettingsEntry)> = Vec::new();
+    for (index, entry) in SETTINGS_ENTRIES.iter().enumerate() {
+        if entry.pane == SettingsPane::Shortcuts && !shortcuts_available {
+            continue;
+        }
+        let title = entry.title.to_lowercase();
+        let pane = entry.pane.title().to_lowercase();
+        let mut score = 0;
+        let mut all = true;
+        for term in &terms {
+            let rank = if title.starts_with(term.as_str()) {
+                0
+            } else if title
+                .split_whitespace()
+                .any(|word| word.starts_with(term.as_str()))
+            {
+                1
+            } else if title.contains(term.as_str()) {
+                2
+            } else if entry
+                .keywords
+                .split_whitespace()
+                .any(|word| word.starts_with(term.as_str()))
+            {
+                4
+            } else if pane.contains(term.as_str()) {
+                6
+            } else {
+                all = false;
+                break;
+            };
+            score += rank;
+        }
+        if all {
+            scored.push((score, index, entry));
+        }
+    }
+    scored.sort_by_key(|&(score, index, _)| (score, index));
+    scored
+        .into_iter()
+        .map(|(_, _, entry)| SettingsHit { entry })
+        .collect()
+}
+
+/// A text field of the Settings page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum SettingsField {
+    Search,
+    McpName,
+    McpTarget,
+    McpArgs,
+    McpExtra,
+    TerminalShell,
+}
+
+impl SettingsField {
+    /// Stable id the view puts in the field's key (`settings.field.<slug>`).
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::Search => "search",
+            Self::McpName => "mcp-name",
+            Self::McpTarget => "mcp-target",
+            Self::McpArgs => "mcp-args",
+            Self::McpExtra => "mcp-extra",
+            Self::TerminalShell => "shell",
+        }
+    }
+
+    pub const ALL: [Self; 6] = [
+        Self::Search,
+        Self::McpName,
+        Self::McpTarget,
+        Self::McpArgs,
+        Self::McpExtra,
+        Self::TerminalShell,
+    ];
+
+    const MCP_FORM: [Self; 4] = [
+        Self::McpName,
+        Self::McpTarget,
+        Self::McpArgs,
+        Self::McpExtra,
+    ];
+}
+
+/// A destructive Settings action that needs a second press.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Confirm {
+    ClearHistory,
+    ClearInbox,
+    ClearRecents,
+    ForgetTrust,
+    McpRemove(String),
+}
+
+/// Everything the Settings page remembers between frames.
+#[derive(Debug)]
+pub struct SettingsUi {
+    pub(crate) prefs: Prefs,
+    pane: SettingsPane,
+    result_index: usize,
+    nav_open: bool,
+    focus: Option<SettingsField>,
+    fields: HashMap<SettingsField, TextField>,
+    /// Row anchor the view should scroll to; the view reports its position through `anchor_at`.
+    pending_anchor: Option<&'static str>,
+    resolved_scroll: Cell<Option<f32>>,
+    nav_scroll: f32,
+    /// Content and visible height of the sidebar list, reported by the view.
+    nav_extent: Cell<(f32, f32)>,
+    highlight: Option<(&'static str, Instant)>,
+    pub(crate) confirm: Option<(Confirm, Instant)>,
+    pub(crate) mcp: McpUi,
+    pub(crate) doctor: DoctorState,
+    pub(crate) git: GitFacts,
+    pub(crate) mobile: MobileUi,
+    pub(crate) privacy: PrivacyUi,
+    /// Whether the view has a Shortcuts pane to show.
+    shortcuts_available: bool,
+}
+
+impl SettingsUi {
+    pub(crate) fn new(data_dir: &std::path::Path) -> Self {
+        Self {
+            prefs: Prefs::load(data_dir),
+            pane: SettingsPane::General,
+            result_index: 0,
+            nav_open: false,
+            focus: None,
+            fields: SettingsField::ALL
+                .iter()
+                .map(|field| {
+                    (
+                        *field,
+                        TextField::new(Lines::Single).with_limit(FIELD_MAX_CHARS),
+                    )
+                })
+                .collect(),
+            pending_anchor: None,
+            resolved_scroll: Cell::new(None),
+            nav_scroll: 0.0,
+            nav_extent: Cell::new((0.0, 0.0)),
+            highlight: None,
+            confirm: None,
+            mcp: McpUi::default(),
+            doctor: DoctorState::default(),
+            git: GitFacts::default(),
+            mobile: MobileUi::default(),
+            privacy: PrivacyUi::default(),
+            shortcuts_available: true,
+        }
+    }
+
+    pub const fn prefs(&self) -> &Prefs {
+        &self.prefs
+    }
+
+    pub const fn pane(&self) -> SettingsPane {
+        self.pane
+    }
+
+    pub fn query(&self) -> &str {
+        self.text(SettingsField::Search)
+    }
+
+    pub const fn result_index(&self) -> usize {
+        self.result_index
+    }
+
+    /// True while the navigation list replaces the page (narrow panes).
+    pub const fn nav_open(&self) -> bool {
+        self.nav_open
+    }
+
+    pub const fn focus(&self) -> Option<SettingsField> {
+        self.focus
+    }
+
+    pub fn text(&self, field: SettingsField) -> &str {
+        self.fields.get(&field).map_or("", TextField::text)
+    }
+
+    /// The editing state of `field` (caret, selection, preedit, undo).
+    pub fn field(&self, field: SettingsField) -> Option<&TextField> {
+        self.fields.get(&field)
+    }
+
+    pub(crate) fn field_mut(&mut self, field: SettingsField) -> Option<&mut TextField> {
+        self.fields.get_mut(&field)
+    }
+
+    /// IME composition in the focused field, drawn at its caret.
+    pub fn preedit(&self) -> &str {
+        self.focus
+            .and_then(|field| self.fields.get(&field))
+            .map_or("", TextField::preedit)
+    }
+
+    pub const fn pending_anchor(&self) -> Option<&'static str> {
+        self.pending_anchor
+    }
+
+    /// The view found the pending anchor's row `y` pixels down the page.
+    pub fn anchor_at(&self, y: f32) {
+        self.resolved_scroll.set(Some(y));
+    }
+
+    pub const fn nav_scroll(&self) -> f32 {
+        self.nav_scroll
+    }
+
+    /// The view reports the sidebar list's content and visible height.
+    pub fn report_nav_extent(&self, content_h: f32, view_h: f32) {
+        if content_h.is_finite() && view_h.is_finite() {
+            self.nav_extent.set((content_h, view_h));
+        }
+    }
+
+    pub fn highlighted(&self, anchor: &str) -> bool {
+        self.highlight.is_some_and(|(shown, _)| shown == anchor)
+    }
+
+    pub fn confirm_armed(&self, action: &Confirm) -> bool {
+        self.confirm
+            .as_ref()
+            .is_some_and(|(armed, _)| armed == action)
+    }
+
+    pub const fn mcp(&self) -> &McpUi {
+        &self.mcp
+    }
+
+    pub const fn doctor(&self) -> &DoctorState {
+        &self.doctor
+    }
+
+    pub const fn git(&self) -> &GitFacts {
+        &self.git
+    }
+
+    pub const fn mobile(&self) -> &MobileUi {
+        &self.mobile
+    }
+
+    pub const fn privacy(&self) -> &PrivacyUi {
+        &self.privacy
+    }
+
+    pub fn results(&self) -> Vec<SettingsHit> {
+        let mut hits = search_settings(self.query(), self.shortcuts_available);
+        hits.truncate(SEARCH_RESULT_LIMIT);
+        hits
+    }
+
+    /// Matches past the shown limit.
+    pub fn hidden_results(&self) -> usize {
+        search_settings(self.query(), self.shortcuts_available)
+            .len()
+            .saturating_sub(SEARCH_RESULT_LIMIT)
+    }
+
+    pub const fn shortcuts_available(&self) -> bool {
+        self.shortcuts_available
+    }
+}
+
+impl State {
+    pub fn settings_ui(&self) -> &SettingsUi {
+        &self.settings_ui
+    }
+
+    /// The view says whether it has a Shortcuts pane (it is built in the app crate).
+    pub fn settings_set_shortcuts_available(&mut self, available: bool) {
+        self.settings_ui.shortcuts_available = available;
+    }
+
+    /// Open Settings on `pane`.
+    pub fn show_settings_pane(&mut self, pane: SettingsPane) {
+        self.show_settings();
+        self.settings_select_pane(pane);
+    }
+
+    /// Open Settings on `pane` and scroll to the row `anchor`.
+    pub fn show_settings_anchor(&mut self, pane: SettingsPane, anchor: &'static str) {
+        self.show_settings_pane(pane);
+        self.settings_ui.pending_anchor = Some(anchor);
+        self.settings_ui.highlight = Some((anchor, self.store.clock.now()));
+    }
+
+    pub fn settings_select_pane(&mut self, pane: SettingsPane) {
+        let ui = &mut self.settings_ui;
+        ui.pane = pane;
+        if let Some(query) = ui.field_mut(SettingsField::Search) {
+            query.set_text("");
+        }
+        ui.result_index = 0;
+        ui.nav_open = false;
+        ui.focus = None;
+        ui.pending_anchor = None;
+        ui.highlight = None;
+        ui.confirm = None;
+        ui.mcp.form = None;
+        self.settings_scroll = 0.0;
+        self.enter_settings_pane(pane);
+    }
+
+    /// Back button: leave Settings for the app.
+    pub fn settings_back(&mut self) {
+        self.settings_ui.focus = None;
+        self.close_settings();
+    }
+
+    /// The pointer is over the sidebar list (the wheel scrolls it, not the page).
+    pub(crate) fn settings_nav_hovered(&self) -> bool {
+        self.hovered.as_deref().is_some_and(|key| {
+            key.contains("settings.nav.")
+                || key.contains("settings.result.")
+                || key.contains("settings.sidebar")
+        }) && !self
+            .hovered
+            .as_deref()
+            .is_some_and(|key| key.contains("settings.nav.toggle"))
+    }
+
+    /// Wheel over the sidebar list: scroll it. `delta` is positive towards the top.
+    pub(crate) fn scroll_settings_nav(&mut self, delta: f32) {
+        if !delta.is_finite() {
+            return;
+        }
+        let (content, view) = self.settings_ui.nav_extent.get();
+        let max = (content - view).max(0.0);
+        self.settings_ui.nav_scroll = (self.settings_ui.nav_scroll - delta).clamp(0.0, max);
+    }
+
+    pub fn settings_toggle_nav(&mut self) {
+        self.settings_ui.nav_open = !self.settings_ui.nav_open;
+    }
+
+    pub fn settings_set_query(&mut self, query: &str) {
+        if let Some(field) = self.settings_ui.field_mut(SettingsField::Search) {
+            field.set_text(query);
+        }
+        self.settings_ui.result_index = 0;
+        self.settings_ui.nav_scroll = 0.0;
+    }
+
+    pub fn settings_clear_query(&mut self) {
+        self.settings_set_query("");
+    }
+
+    pub fn settings_activate_result(&mut self, index: usize) {
+        let hits = self.settings_ui.results();
+        let Some(hit) = hits.get(index) else {
+            return;
+        };
+        let (pane, anchor) = (hit.entry.pane, hit.entry.anchor);
+        self.settings_select_pane(pane);
+        self.settings_ui.pending_anchor = Some(anchor);
+        self.settings_ui.highlight = Some((anchor, self.store.clock.now()));
+        if anchor == "mcp-add" {
+            self.mcp_form_open(None);
+        }
+    }
+
+    pub fn settings_focus_field(&mut self, field: SettingsField) {
+        self.settings_ui.focus = Some(field);
+        if let Some(inner) = self.settings_ui.field_mut(field) {
+            inner.set_preedit("");
+        }
+    }
+
+    pub fn settings_blur(&mut self) {
+        self.settings_ui.focus = None;
+    }
+
+    /// The editing state of a settings text field.
+    pub(crate) fn settings_field(&self, field: SettingsField) -> Option<&TextField> {
+        self.settings_ui.field(field)
+    }
+
+    pub(crate) fn settings_field_mut(&mut self, field: SettingsField) -> Option<&mut TextField> {
+        self.settings_ui.field_mut(field)
+    }
+
+    /// Replace the text of `field` (tests and the MCP form prefill).
+    pub(crate) fn settings_set_text(&mut self, field: SettingsField, text: &str) {
+        if field == SettingsField::Search {
+            self.settings_set_query(text);
+        } else if let Some(inner) = self.settings_ui.field_mut(field) {
+            inner.set_text(text);
+            inner.move_doc_end(false);
+        }
+    }
+
+    /// First press arms `action`, the second (within the window) performs it. True when it
+    /// should run now.
+    pub(crate) fn settings_confirm(&mut self, action: Confirm) -> bool {
+        if self.settings_ui.confirm_armed(&action) {
+            self.settings_ui.confirm = None;
+            return true;
+        }
+        self.settings_ui.confirm = Some((action, self.store.clock.now()));
+        false
+    }
+
+    pub fn settings_cancel_confirm(&mut self) {
+        self.settings_ui.confirm = None;
+    }
+
+    /// Keyboard focus moved to `key` (`None`: nowhere). A text field that no longer holds focus
+    /// stops taking text.
+    pub(crate) fn settings_focus_key_changed(&mut self, key: Option<&str>) {
+        let landed = key.and_then(|key| {
+            SettingsField::ALL.into_iter().find(|field| {
+                let wanted = format!("settings.field.{}", field.slug());
+                key == wanted || key.ends_with(&format!(".{wanted}"))
+            })
+        });
+        if let Some(field) = landed {
+            if self.settings_ui.focus != Some(field) {
+                self.settings_focus_field(field);
+            }
+            return;
+        }
+        if self.settings_ui.focus.is_some() {
+            self.settings_blur();
+        }
+    }
+
+    /// Whether a Settings tab is showing (the centre or the active tab of a dock pane).
+    fn settings_visible(&self) -> bool {
+        use lumen_core::tabs::TabKind;
+        self.center_tab() == CenterTab::Settings
+            || self.dock().leaf_groups().into_iter().any(|group| {
+                self.dock()
+                    .group(group)
+                    .is_some_and(|model| model.active == TabKind::Settings)
+            })
+    }
+
+    /// A settings text field owns the keyboard.
+    pub(crate) fn settings_field_active(&self) -> bool {
+        self.settings_ui.focus.is_some() && self.settings_visible()
+    }
+
+    fn edit_settings_field(&mut self, edit: impl FnOnce(&mut TextField)) -> bool {
+        let Some(field) = self.settings_ui.focus else {
+            return false;
+        };
+        let Some(inner) = self.settings_ui.field_mut(field) else {
+            return false;
+        };
+        let before = inner.revision();
+        edit(inner);
+        let changed = inner.revision() != before;
+        if changed && field == SettingsField::Search {
+            self.settings_ui.result_index = 0;
+            self.settings_ui.nav_scroll = 0.0;
+        }
+        changed
+    }
+
+    /// Keys while a settings field has focus. True when the key was consumed (all editing and
+    /// caret keys are: they must not reach the composer).
+    pub(crate) fn settings_field_key(&mut self, key: &KeyInput) -> bool {
+        let Some(field) = self.settings_ui.focus else {
+            return false;
+        };
+        if !self.settings_field_active() {
+            return false;
+        }
+        match key {
+            KeyInput::Enter => {
+                if self
+                    .settings_ui
+                    .field(field)
+                    .is_some_and(|inner| !inner.preedit().is_empty())
+                {
+                    return true;
+                }
+                self.settings_field_enter(field);
+            }
+            KeyInput::Escape => return self.settings_field_escape(field),
+            KeyInput::Up | KeyInput::Down if field == SettingsField::Search => {
+                let count = self.settings_ui.results().len();
+                if count > 0 {
+                    let step = if matches!(key, KeyInput::Up) {
+                        count - 1
+                    } else {
+                        1
+                    };
+                    self.settings_ui.result_index = (self.settings_ui.result_index + step) % count;
+                }
+            }
+            KeyInput::Tab | KeyInput::BackTab => {
+                if let Some(at) = SettingsField::MCP_FORM.iter().position(|f| *f == field) {
+                    let count = SettingsField::MCP_FORM.len();
+                    let next = if matches!(key, KeyInput::Tab) {
+                        (at + 1) % count
+                    } else {
+                        (at + count - 1) % count
+                    };
+                    self.settings_focus_field(SettingsField::MCP_FORM[next]);
+                }
+            }
+            _ => {
+                self.edit_settings_field(|inner| {
+                    edit_field_key(inner, key);
+                });
+            }
+        }
+        true
+    }
+
+    fn settings_field_enter(&mut self, field: SettingsField) {
+        match field {
+            SettingsField::Search => {
+                let index = self.settings_ui.result_index;
+                self.settings_activate_result(index);
+            }
+            SettingsField::TerminalShell => {
+                let shell = self.settings_ui.text(field).to_owned();
+                self.set_terminal_shell(&shell);
+                self.settings_blur();
+            }
+            SettingsField::McpName
+            | SettingsField::McpTarget
+            | SettingsField::McpArgs
+            | SettingsField::McpExtra => self.mcp_form_submit(),
+        }
+    }
+
+    fn settings_field_escape(&mut self, field: SettingsField) -> bool {
+        match field {
+            SettingsField::Search => {
+                if self.settings_ui.query().is_empty() {
+                    self.settings_blur();
+                    return false;
+                }
+                self.settings_clear_query();
+            }
+            SettingsField::TerminalShell => self.settings_blur(),
+            _ => self.mcp_form_close(),
+        }
+        true
+    }
+
+    /// Chords while a settings field has focus: paste and the delete-line/word shortcuts edit
+    /// the field. Every other chord is consumed unless the app owns it.
+    pub(crate) fn settings_field_chord(&mut self, chord: Chord) -> bool {
+        let mods = chord.mods;
+        let (shift, alt, cmd) = (mods.shift, mods.alt, mods.cmd);
+        match chord.key {
+            ChordKey::Char('v') if cmd => {
+                if let Some(text) = self.clipboard.text() {
+                    let line: String = text
+                        .lines()
+                        .next()
+                        .unwrap_or_default()
+                        .chars()
+                        .filter(|c| !c.is_control())
+                        .collect();
+                    self.edit_settings_field(|inner| {
+                        inner.insert(&line);
+                    });
+                }
+                true
+            }
+            ChordKey::Backspace if cmd => {
+                self.edit_settings_field(|inner| {
+                    inner.delete_to_line_start();
+                });
+                true
+            }
+            ChordKey::Backspace if alt => {
+                self.edit_settings_field(|inner| {
+                    inner.delete_word_back();
+                });
+                true
+            }
+            ChordKey::Delete if alt => {
+                self.edit_settings_field(|inner| {
+                    inner.delete_word_forward();
+                });
+                true
+            }
+            ChordKey::Left
+            | ChordKey::Right
+            | ChordKey::Up
+            | ChordKey::Down
+            | ChordKey::Home
+            | ChordKey::End => {
+                let right = matches!(chord.key, ChordKey::Right | ChordKey::End | ChordKey::Down);
+                let line = matches!(chord.key, ChordKey::Home | ChordKey::End);
+                self.edit_settings_field(|inner| {
+                    inner.set_preedit("");
+                    match (cmd, alt, line, right) {
+                        (true, _, _, true) => inner.move_line_end(shift),
+                        (true, _, _, false) => inner.move_line_start(shift),
+                        (_, true, _, true) => inner.move_word_right(shift),
+                        (_, true, _, false) => inner.move_word_left(shift),
+                        (_, _, _, true) => inner.move_right(shift),
+                        (_, _, _, false) => inner.move_left(shift),
+                    }
+                });
+                true
+            }
+            ChordKey::Char('a') if cmd => {
+                self.edit_settings_field(|inner| inner.select_all());
+                true
+            }
+            ChordKey::Char('c') if cmd => {
+                if let Some(text) = self
+                    .settings_ui
+                    .focus
+                    .and_then(|field| self.settings_ui.field(field))
+                    .and_then(|inner| inner.copy().map(str::to_owned))
+                {
+                    self.clipboard_set(&text);
+                }
+                true
+            }
+            ChordKey::Char('x') if cmd => {
+                if let Some(text) = self
+                    .settings_ui
+                    .focus
+                    .and_then(|field| self.settings_ui.field(field))
+                    .and_then(|inner| inner.copy().map(str::to_owned))
+                {
+                    self.clipboard_set(&text);
+                    self.edit_settings_field(|inner| {
+                        inner.cut();
+                    });
+                }
+                true
+            }
+            ChordKey::Char('z') if cmd => {
+                if shift {
+                    self.edit_settings_field(|inner| {
+                        inner.redo();
+                    });
+                } else {
+                    self.edit_settings_field(|inner| {
+                        inner.undo();
+                    });
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Per-frame upkeep: apply a scroll the view resolved, expire the highlight and the armed
+    /// confirmation. True when something visible changed.
+    pub(crate) fn poll_settings_ui(&mut self) -> bool {
+        let mut changed = false;
+        let now = self.store.clock.now();
+        if let Some(y) = self.settings_ui.resolved_scroll.take()
+            && self.settings_ui.pending_anchor.take().is_some()
+        {
+            self.settings_scroll = (y - 16.0).max(0.0).min(self.max_settings_scroll());
+            changed = true;
+        }
+        if self
+            .settings_ui
+            .highlight
+            .is_some_and(|(_, since)| now.saturating_duration_since(since) >= HIGHLIGHT)
+        {
+            self.settings_ui.highlight = None;
+            changed = true;
+        }
+        if self
+            .settings_ui
+            .confirm
+            .as_ref()
+            .is_some_and(|(_, since)| now.saturating_duration_since(*since) >= CONFIRM_WINDOW)
+        {
+            self.settings_ui.confirm = None;
+            changed = true;
+        }
+        changed |= self.poll_settings_mobile();
+        changed
+    }
+
+    fn enter_settings_pane(&mut self, pane: SettingsPane) {
+        match pane {
+            SettingsPane::Mcp => self.mcp_reload(),
+            SettingsPane::Git | SettingsPane::Repository => self.refresh_git_facts(),
+            SettingsPane::Privacy => self.refresh_data_size(),
+            SettingsPane::Mobile => self.mobile_refresh_devices(),
+            SettingsPane::Terminal => {
+                let shell = self.settings_ui.prefs.terminal_shell.clone();
+                self.settings_set_text(SettingsField::TerminalShell, &shell);
+            }
+            _ => {}
+        }
+    }
+
+    /// Short note for the status line.
+    pub(crate) fn settings_note(&mut self, text: impl Into<String>) {
+        self.status = StatusMessage::info(text.into());
+    }
+}
