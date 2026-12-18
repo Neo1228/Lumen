@@ -1,0 +1,28 @@
+//! Workspace-level services with no `State` coupling: fuzzy file index (`quick`), git-worktree projects, plugin discovery and trust, event hooks, search and scheduled automations.
+//!
+//! See the [crate layout](../../../docs/architecture/crates.md).
+
+#![warn(unreachable_pub)]
+#![warn(unused_qualifications, rust_2018_idioms)]
+#![warn(clippy::print_stdout)]
+#![warn(missing_debug_implementations, redundant_imports)]
+#![warn(
+    clippy::map_err_ignore,
+    clippy::clone_on_ref_ptr,
+    clippy::allow_attributes_without_reason
+)]
+
+mod error;
+pub use error::WorkspaceError;
+pub mod automations;
+pub mod hooks;
+pub mod plugins;
+pub mod ports;
+pub mod projects;
+pub mod quick;
+pub mod search;
+pub mod worktree;
+pub mod worktree_scan;
+
+#[cfg(test)]
+mod test_dir;
