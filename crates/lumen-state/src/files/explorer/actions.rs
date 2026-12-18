@@ -241,7 +241,7 @@ impl State {
 
     pub fn undo_file_op(&mut self) {
         let Some(op) = self.tree.explorer.history.last().cloned() else {
-            self.status = StatusMessage::info(crate::status::NOTHING_TO_UNDO);
+            self.status = StatusMessage::info(crate::status::nothing_to_undo());
             return;
         };
         self.replay_file_op(op, false);
@@ -249,7 +249,7 @@ impl State {
 
     pub fn redo_file_op(&mut self) {
         let Some(op) = self.tree.explorer.future.last().cloned() else {
-            self.status = StatusMessage::info(crate::status::NOTHING_TO_REDO);
+            self.status = StatusMessage::info(crate::status::nothing_to_redo());
             return;
         };
         self.replay_file_op(op, true);
