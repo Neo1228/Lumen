@@ -4,7 +4,7 @@
 //! cancellation flag. Results stream as `SearchEvent::Matches` chunks so the UI can show them
 //! while the scan runs; `SearchEvent::Done` closes the scan with an honest truncation flag.
 
-mod glob;
+pub(crate) mod glob;
 mod rg;
 mod walker;
 
