@@ -1,0 +1,18 @@
+[package]
+name = "lumen-agent-policy"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Default-deny policy evaluation for agent tool calls."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "agent", "policy", "security"]
+categories = ["development-tools"]
+
+[lints]
+workspace = true
+
+[dependencies]
+lumen-agent-core.workspace = true
