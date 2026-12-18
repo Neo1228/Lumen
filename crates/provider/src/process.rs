@@ -43,6 +43,7 @@ impl Drop for ActiveThreadGuard {
 }
 
 #[cfg(test)]
+#[cfg(unix)]
 pub(crate) fn active_threads() -> usize {
     ACTIVE_THREADS.load(Ordering::SeqCst)
 }
