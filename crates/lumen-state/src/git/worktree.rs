@@ -52,7 +52,7 @@ pub(super) fn create_worktree(
 /// Longest `--workspace-status` value accepted, in characters.
 const MAX_WORKSPACE_STATUS_CHARS: usize = 32;
 
-const WORKTREE_USAGE: &str = "Usage: /worktree new <name> [branch] · list · open <path> · remove <path> · rename <name> · current · set --comment <text> --workspace-status <status>";
+const WORKTREE_USAGE: &str = "Usage: /worktree new <name> [branch] · list · open <path> · remove <path> · rename <name> · current · board · set --comment <text> --workspace-status <status>";
 
 impl State {
     pub(crate) fn handle_worktree_command(&mut self, rest: &str) {
@@ -72,6 +72,7 @@ impl State {
             "open" | "switch" | "use" => self.worktree_open(rest[action.len()..].trim()),
             "remove" | "rm" => self.worktree_remove(rest[action.len()..].trim()),
             "rename" | "title" => self.worktree_rename(rest[action.len()..].trim()),
+            "board" | "dashboard" => self.open_board(),
             "new" | "create" | "add" => self.worktree_new(&parts),
             other => {
                 if let Ok(path) = fs::canonicalize(expand_tilde(other))
