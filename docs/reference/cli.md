@@ -15,8 +15,20 @@ Usage: lumen [command] [flags]
 | Exit codes | `0` success, `1` command ran and failed or answer was an error, `2` usage error |
 | JSON output | With `--json`, success and errors are one JSON document on stdout. Errors have `{"error":{"code":...,"message":...}}` |
 | Error format | `lumen: error: <code>: <message>` on stderr |
-| No command | Opens the desktop app |
+| No command | Opens the desktop app (with optional path or `lumen://open` URL targets) |
 | Completions | `lumen completions bash`, `zsh`, or `fish` |
+
+## Opening paths and URLs
+
+```text
+lumen <path> [<path>...]
+lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
+```
+
+- A folder opens as the workspace; a file opens in the nearest ancestor workspace (`.git`, `.lumen`, or `Cargo.toml`, else the file's parent) and reveals `line` when given.
+- `path` is percent-decoded. Relative paths resolve from the launch directory, `~` expands to the home directory, and `file://` prefixes inside `path` are accepted. `line` must be 1 or greater.
+- Launch targets are parsed before headless flags; `--scene`, `--snap`, `--script`, `--tree`, `--size`, `--scale`, and `--at` and their values are skipped as framework flags.
+- The first desktop window per data directory holds `desktop.lock`. A later launch with targets forwards them to the running window through `cli-queue.json` (`cli-queue.lock`) and exits 0; with no targets it exits without opening a second window. A missing path exits 1; a malformed URL exits 2.
 
 ## Commands
 
@@ -78,11 +90,15 @@ lumen ask [--workspace DIR] [--new] [--approvals auto|deny] [--json] <prompt>
 
 | Subcommand | Flags | Description |
 | --- | --- | --- |
-| `worktree list` | `--repo PATH`, `--json` | List Git worktrees as porcelain entries |
-| `worktree create` | `--repo PATH`, `--name NAME`, `--branch B`, `--base REF`, `--json` | Create a worktree next to the repository. Default branch is the name; base is the start point |
+| `worktree list` | `--repo PATH`, `--json` | List Git worktrees as porcelain entries with sleeping/archived state in JSON and `[sleeping]`/`[archived]` tags in text |
+| `worktree create` | `--repo PATH`, `--name NAME`, `--branch B`, `--base REF`, `--fetch`, `--sparse PRESET\|PATHS`, `--link ITEM`, repeatable `--prompt TEXT`, `--setup-script CMD`, `--setup-timeout SECONDS`, `--no-setup`, `--json` | Create a worktree next to the repository |
 | `worktree remove` | `--repo PATH`, `--name NAME`, `--path DIR`, `--delete-branch`, `-f`/`--force`, `--json` | Remove a linked worktree. `--force` allows removal with local changes |
+| `worktree sleep` | `--repo PATH`, `--name NAME`, `--path DIR`, `--wake`, `--json` | Sleep a linked worktree, or wake it with `--wake` |
+| `worktree archive` | `--repo PATH`, `--name NAME`, `--path DIR`, `--restore`, `--json` | Archive a linked worktree, or restore it with `--restore` |
+| `worktree settings` | `--repo PATH`, `--base REF`, `--setup-script CMD`, `--setup-timeout SECONDS`, `--include-globs LIST`, `--json` | Read or update `.lumen/repo.json` |
+| `worktree trust` | `--repo PATH`, `--hooks`, `--untrust`, `--json` | Trust or untrust `.lumen/repo.json` (or `.lumen/hooks.json` with `--hooks`) |
 
-`--repo` defaults to the current directory. `worktree create` also copies `.worktreeinclude` entries. Invalid branch names, existing destinations, and Git failures exit with code 1; bad arguments exit with code 2.
+`--repo` defaults to the current directory. `worktree create` copies `.worktreeinclude` entries and `includeGlobs` from `.lumen/repo.json`, uses `defaultBase` when `--base` is omitted, applies sparse-checkout presets or comma-separated paths, and runs trusted `on_worktree_created` hooks plus the trusted repository setup script (or an explicit `--setup-script`, bounded by `--setup-timeout`); `--no-setup` skips setup. `--fetch` fetches the base ref from the remote first. `--link` reads an issue or pull request (`#42`, a forge URL or `owner/repo#42`) and fills the name, branch, base and prompt; with `--prompt` flags, prompts run headlessly in order after creation, otherwise the linked prompt is printed or returned in JSON. Invalid branch names, existing destinations, and Git failures exit with code 1; bad arguments exit with code 2. `worktree sleep` and `worktree archive` update `workspace-nav.json` in the data directory, so automations skip hidden workspaces.
 
 ### `remote`
 
@@ -152,7 +168,8 @@ When no subcommand is present, the application host adds its own flags.
 | `--scale N` | number | Snapshot scale (default 1) |
 | `--at SECONDS` | number | Advance animation clock before snapshot (maximum 86,400) |
 | `--window` | — | Open a native window (default) |
-| `-h`, `--help` | — | Print CLI subcommands, then framework flags |
+| `-h`, `--help` | — | Print subcommands, then framework flags |
+| `<path>` / `lumen://open?...` | positional | Launch target opened by the running or new desktop window; see [Opening paths and URLs](#opening-paths-and-urls) |
 
 Headless mode (`--snap`, `--tree`, `--script`, `--a11y`, `--help`) needs no display server.
 
