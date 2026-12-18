@@ -1,6 +1,7 @@
 //! Dock layout of the main area: pane placement, the draggable seams and the drop-target overlay.
 
 use crate::theme_tokens::fg_u8;
+use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::theme::{FS_SMALL, RADIUS_MD, RADIUS_XS, fg_text};
 use crate::view::widgets::is_hovered;
@@ -51,7 +52,7 @@ pub(super) fn dock_seam(state: &State, seam: &crate::dock::DockSeam) -> El {
         crate::dock::SplitAxis::Horizontal => col()
             .key(key)
             .role("separator")
-            .label("Resize split columns")
+            .label(tr("shell.dock.resize_cols"))
             .focusable(true)
             .size(Size::Fixed(seam.rect.w), Size::Fixed(seam.rect.h))
             .absolute(seam.rect.x, seam.rect.y)
@@ -74,7 +75,7 @@ pub(super) fn dock_seam(state: &State, seam: &crate::dock::DockSeam) -> El {
         crate::dock::SplitAxis::Vertical => row()
             .key(key)
             .role("separator")
-            .label("Resize split rows")
+            .label(tr("shell.dock.resize_rows"))
             .focusable(true)
             .size(Size::Fixed(seam.rect.w), Size::Fixed(seam.rect.h))
             .absolute(seam.rect.x, seam.rect.y)
@@ -144,7 +145,7 @@ pub(super) fn dock_drop_overlay(
         .radius(RADIUS_MD)
         .center();
     if is_edge {
-        overlay = overlay.child(El::text("Split here", FS_SMALL, fg_text()));
+        overlay = overlay.child(El::text(tr("shell.dock.split_here"), FS_SMALL, fg_text()));
     }
     Some(overlay)
 }
