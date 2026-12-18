@@ -22,10 +22,15 @@ mod lsp_edit;
 mod lsp_menu;
 mod lsp_more;
 mod lsp_servers;
+mod media;
 pub(crate) mod metrics;
+mod multi;
+mod outline;
 mod pointer;
 mod problems;
 mod save;
+mod table_view;
+mod tabs;
 mod vim;
 
 pub use debug::{
@@ -46,6 +51,9 @@ pub use lumen_editor::lsp::markdown::{
     layout as layout_markdown,
 };
 pub(crate) use metrics::EditorMetrics;
+pub use outline::{SymbolPicker, SymbolRow};
+pub(crate) use tabs::OpenBufferRecord;
+pub use tabs::{EditorTabInfo, SplitView};
 
 /// Largest file the in-app editor opens or reloads; bigger ones stay read-only in the viewer
 /// (and never reach a language server).
@@ -160,6 +168,8 @@ impl State {
         editor.cursor = caret;
         if changed {
             editor.dirty = editor.text != editor.original_text;
+            self.tools.multi.clear();
+            self.multi_undo_reset();
         }
         self.tools.field = field;
         self.sync_editor_view(changed);
@@ -344,11 +354,13 @@ impl State {
                     if a <= b { (a, b) } else { (b, a) }
                 })
         });
+        let extra = self.editor_extra_carets();
         Some(EditorMarks {
             caret,
             selection,
             brackets: self.bracket_marks(),
             block_caret,
+            extra,
         })
     }
 }
@@ -365,12 +377,22 @@ pub(crate) fn editor_plain_lines(text: &str) -> Vec<String> {
 impl State {}
 
 /// Width of editor text in the code font (13 px mono), as the view paints it.
+#[cfg(test)]
 pub(super) fn editor_measure(text: &str) -> f32 {
-    lumen_input::measure_text(text, 13.0, true, false)
+    editor_measure_at(text, crate::settings::EDITOR_FONT_DEFAULT)
 }
 
+/// Width of editor text in the code font at `font_size` px.
+#[cfg(test)]
+pub(crate) fn editor_measure_at(text: &str, font_size: f32) -> f32 {
+    lumen_input::measure_text(text, font_size, true, false)
+}
+
+/// One extra caret with its optional selection endpoints.
+pub(crate) type CaretSpan = ((usize, usize), Option<((usize, usize), (usize, usize))>);
+
 /// Caret and selection of the editor as (line, character column) pairs.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EditorMarks {
     pub caret: (usize, usize),
     /// Ordered selection endpoints.
@@ -379,6 +401,8 @@ pub struct EditorMarks {
     pub brackets: Option<((usize, usize), (usize, usize))>,
     /// Vim's Normal and Visual modes draw the caret as a block over the character.
     pub block_caret: bool,
+    /// Extra multi-cursor carets and selections as (caret, selection) line/column pairs.
+    pub extra: Vec<CaretSpan>,
 }
 
 /// What a dirty or conflicting editor is waiting for the user to decide.
@@ -399,6 +423,8 @@ pub enum PendingAction {
     CloseViewer,
     /// Leave edit mode (Esc).
     LeaveEdit,
+    /// Close the editor buffer at this tab index.
+    CloseTab(usize),
 }
 
 impl PendingAction {
@@ -408,6 +434,7 @@ impl PendingAction {
             Self::Open(path) => format!("open {}", path_label(path)),
             Self::CloseViewer => "go back".to_owned(),
             Self::LeaveEdit => "leave".to_owned(),
+            Self::CloseTab(_) => "close the buffer".to_owned(),
         }
     }
 }
@@ -429,6 +456,8 @@ type BracketCache = ((usize, u64), Option<((usize, usize), (usize, usize))>);
 pub(crate) struct EditorToolsState {
     /// The press being handled held Cmd (Ctrl elsewhere): a click that goes to the definition.
     pub(crate) cmd_click: bool,
+    /// The press being handled held Alt: a click that adds an edit cursor.
+    pub(crate) alt_click: bool,
     /// Bracket pair next to the caret, cached per (caret, text revision).
     pub(crate) bracket_cache: std::cell::Cell<Option<BracketCache>>,
     /// Command of the connected language server.
@@ -491,12 +520,21 @@ pub(crate) struct EditorToolsState {
     pub(crate) debug: debug::DebugState,
     pub(crate) format_runner: FormatRunner,
     pub(crate) tool_timeout: Duration,
+    /// Open editor buffers, their tab order and the split pane.
+    pub(crate) tabs: tabs::EditorTabs,
+    /// Extra edit cursors and their snapshot undo stack.
+    pub(crate) multi: multi::MultiState,
+    /// Go to Symbol picker and the cached outline scan.
+    pub(crate) outline: outline::OutlineUi,
+    /// Raw / table view state for JSON, CSV and TSV files.
+    pub(crate) table: table_view::TableUi,
 }
 
 impl EditorToolsState {
     pub(crate) fn new() -> Self {
         Self {
             cmd_click: false,
+            alt_click: false,
             bracket_cache: std::cell::Cell::new(None),
             lsp_command: None,
             lsp_encoding: lumen_editor::lsp::PositionEncoding::default(),
@@ -540,6 +578,10 @@ impl EditorToolsState {
             debug: debug::DebugState::default(),
             format_runner: lumen_editor::editor_tools::format_text,
             tool_timeout: TOOL_TIMEOUT,
+            tabs: tabs::EditorTabs::default(),
+            multi: multi::MultiState::default(),
+            outline: outline::OutlineUi::default(),
+            table: table_view::TableUi::default(),
         }
     }
 }
