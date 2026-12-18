@@ -22,6 +22,9 @@ impl State {
     /// shows: a sidebar or seam drag, a tab-drag drop preview, or the pointer-anchored
     /// tooltip. A pointer drifting over one target returns false and costs no rebuild.
     pub fn handle_pointer_move(&mut self, x: f32, y: f32) -> bool {
+        if let Some(changed) = self.browser_pointer_move(x, y) {
+            return changed;
+        }
         let terminal_changed = self.terminal_pointer_move(x, y);
         let file_drag_changed = self.file_pointer_move(x, y);
         if self.terminal_dragging() {
@@ -170,8 +173,12 @@ impl State {
     /// extends the selection in the composer, editor and transcript; double and triple clicks
     /// select a word / line or paragraph. Register this instead of `handle_pointer_down`.
     pub fn handle_pointer_down_ext(&mut self, down: lumen_input::PointerDown) {
+        if self.browser_pointer_down(&down) {
+            return;
+        }
         let clicks = down.clicks.clamp(1, 3);
         self.tools.cmd_click = down.mods.cmd;
+        self.tools.alt_click = down.mods.alt;
         self.terminal_pointer_down(down.x, down.y, down.mods, clicks);
         self.pointer_down(
             down.x,
@@ -201,6 +208,7 @@ impl State {
         }
         self.pointer = (x, y);
         self.focused_seam = None;
+        self.editor_tab_drag_start(key.as_deref(), x);
         if self.center_tab() == CenterTab::Chat {
             // Count only presses that land on transcript text, so the composer keeps its own count.
             let count = if shift || self.selectable_text_at(x, y) {
@@ -297,7 +305,11 @@ impl State {
     }
 
     pub fn handle_pointer_up(&mut self, x: f32, y: f32, key: Option<String>) {
+        if self.browser_pointer_up(x, y) {
+            return;
+        }
         self.terminal_pointer_up(x, y);
+        self.editor_tab_drag_end();
         self.file_pointer_up(key.as_deref());
         self.selection_pointer_up();
         self.field_pointer_up();
@@ -412,6 +424,9 @@ impl State {
         if !delta.is_finite() {
             return;
         }
+        if self.browser_wheel(x, y, delta) {
+            return;
+        }
         if self.worker_sheet.is_some() {
             let max = self.max_worker_sheet_scroll();
             self.worker_sheet_scroll = (self.worker_sheet_scroll - delta).clamp(0.0, max);
@@ -432,6 +447,13 @@ impl State {
             self.scroll_sidebar(delta);
             return;
         }
+        if self.pages.open.is_some()
+            && x > left_total
+            && (widths.inspector <= 0.0 || x < self.viewport.0 - widths.inspector)
+        {
+            self.scroll_page(delta);
+            return;
+        }
         if x >= self.viewport.0 - widths.inspector && widths.inspector > 0.0 {
             if self.search_wheel(delta) {
                 return;
@@ -440,11 +462,9 @@ impl State {
                 return;
             }
             if self.viewer.is_some() {
-                let max = self.max_viewer_scroll();
-                self.viewer_scroll = (self.viewer_scroll - delta).clamp(0.0, max);
-                self.mark_dirty();
+                self.scroll_viewer_wheel(delta);
             } else {
-                let steps = (delta.abs() / lumen_core::layout::FILES_ROW_H).ceil() as usize;
+                let steps = (delta.abs() / self.files_row_h()).ceil() as usize;
                 let max = self.max_files_scroll();
                 if delta >= 0.0 {
                     self.files_scroll =
