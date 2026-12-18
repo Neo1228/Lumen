@@ -1,0 +1,208 @@
+//! Bundled fonts and the single process-wide [`FontSystem`].
+//!
+//! Measuring and rendering must shape with identical fonts, and building a
+//! `FontSystem` (system font scan + per-weight face matching) is the most
+//! expensive step of a cold start, so there is exactly one, shared by
+//! [`crate::text`] and the [`crate::Renderer`]. Two things keep that start cheap
+//! without changing which face is ever picked:
+//!
+//! * the system scan is reloaded from [`scan_cache`] when no font file changed;
+//! * every system face's data is mapped once up front, on up to eight threads when the
+//!   scan comes from the cache ([`share_face_data`]; [`warm_face_data`] on one thread
+//!   otherwise; a cold start measured 117 -> 14 ms in `font_build_bench`, release).
+//!   cosmic-text decides each face's eligibility for a requested weight by
+//!   opening the face's file (`FontMatchKey::new`), once per face and distinct
+//!   weight, unless the file is already mapped; with ~1,000 faces that is
+//!   ~200 ms per weight.
+
+mod scan_cache;
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, Once, OnceLock, PoisonError};
+
+use glyphon::fontdb::{Database, FaceInfo, Source, Weight};
+use glyphon::{Family, FontSystem};
+
+const GEIST_REGULAR: &[u8] = include_bytes!("../../../../assets/fonts/Geist-Regular.ttf");
+const GEIST_BOLD: &[u8] = include_bytes!("../../../../assets/fonts/Geist-Bold.ttf");
+const PRETENDARD: &[u8] = include_bytes!("../../../../assets/fonts/PretendardVariable.ttf");
+const JETBRAINS_MONO: &[u8] = include_bytes!("../../../../assets/fonts/JetBrainsMono-Regular.ttf");
+
+#[cfg(target_os = "macos")]
+const MONO_FAMILY: &str = "Menlo";
+#[cfg(not(target_os = "macos"))]
+const MONO_FAMILY: &str = "JetBrains Mono";
+
+const SANS_FAMILY: &str = "Geist";
+
+/// The UI font family for proportional or monospaced text.
+pub(crate) fn family(mono: bool) -> Family<'static> {
+    Family::Name(if mono { MONO_FAMILY } else { SANS_FAMILY })
+}
+
+/// A `FontSystem` with the system fonts only: reloaded from the scan cache when it
+/// is current, else scanned (and cached for the next start).
+fn system_fonts() -> FontSystem {
+    let inputs = scan_cache::ScanInputs::system(scan_cache::home_dir().as_deref());
+    let Some(path) = scan_cache::cache_file().filter(|_| !inputs.is_empty()) else {
+        return FontSystem::new();
+    };
+    // Fingerprint first: a font installed during the scan then invalidates the
+    // cache written below instead of being missed by it.
+    let fingerprint = scan_cache::fingerprint(&inputs);
+    if let Some(scan) = scan_cache::load(&path, fingerprint) {
+        return from_scan(scan);
+    }
+    let fonts = FontSystem::new();
+    scan_cache::store(&path, fingerprint, fonts.locale(), fonts.db());
+    fonts
+}
+
+/// `FontSystem::new()` without the scan: same generic-family defaults, same
+/// platform fallback, locale captured when the scan was cached.
+fn from_scan(scan: scan_cache::CachedScan) -> FontSystem {
+    let mut faces = scan.faces;
+    share_face_data(&mut faces, &scan.locale);
+    let mut db = Database::new();
+    for face in faces {
+        db.push_face_info(face);
+    }
+    // The generic family names `FontSystem::new()` installs before it builds the system.
+    db.set_monospace_family("Noto Sans Mono");
+    db.set_sans_serif_family("Open Sans");
+    db.set_serif_family("DejaVu Serif");
+    FontSystem::new_with_locale_and_db(scan.locale, db)
+}
+
+/// Map every font file once, spread over a few threads, and point each face at the
+/// shared mapping. This is [`warm_face_data`] for a face list that is not a
+/// `FontSystem` yet: the ~500 files are opened and parsed on all cores instead of
+/// one, and the real `FontSystem` is then built from faces that already own their
+/// data, so its own scan of the monospace faces reads memory only. Each worker
+/// maps whole files (every face of a file in one shard), so no file is mapped twice.
+/// Faces and their order are unchanged; only `source` differs.
+fn share_face_data(faces: &mut [FaceInfo], locale: &str) {
+    let mut by_path: HashMap<PathBuf, usize> = HashMap::new();
+    let mut shards: Vec<Database> = Vec::new();
+    let workers = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .clamp(1, 8);
+    shards.resize_with(workers, Database::new);
+    for face in faces.iter() {
+        let (Source::File(path) | Source::SharedFile(path, _)) = &face.source else {
+            continue;
+        };
+        if by_path.contains_key(path) {
+            continue;
+        }
+        let shard = by_path.len() % workers;
+        by_path.insert(path.clone(), shard);
+        if let Some(db) = shards.get_mut(shard) {
+            db.push_face_info(face.clone());
+        }
+    }
+    let mapped: HashMap<PathBuf, Source> = std::thread::scope(|scope| {
+        let handles: Vec<_> = shards
+            .into_iter()
+            .map(|db| {
+                scope.spawn(move || {
+                    let mut fonts = FontSystem::new_with_locale_and_db(locale.to_owned(), db);
+                    warm_face_data(&mut fonts);
+                    fonts
+                        .db()
+                        .faces()
+                        .filter_map(|face| match &face.source {
+                            Source::SharedFile(path, _) => {
+                                Some((path.clone(), face.source.clone()))
+                            }
+                            Source::File(_) | Source::Binary(_) => None,
+                        })
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .filter_map(|handle| handle.join().ok())
+            .flatten()
+            .collect()
+    });
+    for face in faces {
+        if let Source::File(path) = &face.source
+            && let Some(source) = mapped.get(path)
+        {
+            face.source = source.clone();
+        }
+    }
+}
+
+/// Map every font file that is not mapped yet (via the first face of each file).
+/// `get_font` swaps a face's `Source::File` for a shared mapping, after which
+/// cosmic-text's per-weight eligibility check reads it from memory instead of
+/// opening the file. Faces already `Source::SharedFile` (mapped by
+/// [`share_face_data`] when the scan came from the cache) are skipped: calling
+/// `get_font` on them would parse the face again and throw the `Font` away.
+fn warm_face_data(fonts: &mut FontSystem) {
+    let mut seen = HashSet::new();
+    let first_per_file: Vec<_> = fonts
+        .db()
+        .faces()
+        .filter_map(|face| match &face.source {
+            Source::File(path) => seen.insert(path.clone()).then_some(face.id),
+            Source::SharedFile(..) | Source::Binary(_) => None,
+        })
+        .collect();
+    for id in first_per_file {
+        let _ = fonts.get_font(id, Weight::NORMAL);
+    }
+}
+
+fn build() -> FontSystem {
+    let mut fonts = system_fonts();
+    let db = fonts.db_mut();
+    for data in [GEIST_REGULAR, GEIST_BOLD, PRETENDARD, JETBRAINS_MONO] {
+        db.load_font_source(Source::Binary(Arc::new(data)));
+    }
+    db.set_sans_serif_family(SANS_FAMILY);
+    db.set_monospace_family(MONO_FAMILY);
+    warm_face_data(&mut fonts);
+    fonts
+}
+
+fn shared() -> &'static Mutex<FontSystem> {
+    static FONTS: OnceLock<Mutex<FontSystem>> = OnceLock::new();
+    FONTS.get_or_init(|| Mutex::new(build()))
+}
+
+/// Lock the shared font system. Never hold the guard across a call that may
+/// lock it again (`measure_text*`). A panic while holding the lock poisons
+/// the mutex; the font system is a cache of immutable facts, so it keeps serving.
+pub(crate) fn font_system() -> MutexGuard<'static, FontSystem> {
+    shared().lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Start building the font system on a background thread. Hosts call this first
+/// thing so the scan overlaps window and GPU setup; the first `font_system()`
+/// caller then waits only for what is left. Repeat calls do not spawn more threads.
+pub fn prewarm_fonts() {
+    static PREWARM: Once = Once::new();
+    PREWARM.call_once(|| {
+        #[cfg(test)]
+        PREWARM_SPAWNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let _ = std::thread::Builder::new()
+            .name("lumen-fonts".into())
+            .spawn(|| drop(font_system()));
+    });
+}
+
+#[cfg(test)]
+static PREWARM_SPAWNS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+#[cfg(test)]
+pub(super) fn prewarm_spawns() -> u32 {
+    PREWARM_SPAWNS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(test)]
+mod tests;
