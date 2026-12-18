@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Lumen Companion</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.svg">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:#0b0b0c;color:#e8e8ea;font:15px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;-webkit-font-smoothing:antialiased}
+main{max-width:680px;margin:0 auto;padding:16px 16px 64px;display:grid;gap:14px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:env(safe-area-inset-top)}
+h1{font-size:16px;letter-spacing:.14em;text-transform:uppercase;margin:0;font-weight:600}
+.badge{font-size:11px;padding:2px 8px;border:1px solid #2c2c30;border-radius:999px;color:#a1a1aa}
+.card{min-width:0;background:#141416;border:1px solid #232327;border-radius:14px;padding:14px;display:grid;gap:10px}
+label{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:#8a8a93}
+input,textarea,button{font:inherit;color:inherit}
+input,textarea{width:100%;background:#0e0e10;border:1px solid #2a2a2f;border-radius:10px;padding:10px 12px;outline:none}
+input:focus,textarea:focus{border-color:#71717a}
+textarea{min-height:96px;resize:vertical}
+button{background:#e8e8ea;color:#0b0b0c;border:0;border-radius:10px;padding:10px 14px;font-weight:600;cursor:pointer;min-height:44px}
+button:disabled{opacity:.5}
+button.secondary{background:transparent;color:#e8e8ea;border:1px solid #2a2a2f}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.grow{flex:1}
+.session{border:1px solid #232327;border-radius:10px;padding:10px;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.session>span{min-width:0;overflow-wrap:anywhere}
+.session>span.role{flex:none}
+.session>button{flex:none}
+#sessions,#transcript,#approvals,#devices{display:grid;gap:8px;min-width:0}
+.muted{color:#8a8a93;font-size:12px}
+.approval{border:1px solid #3a3320;border-radius:10px;padding:10px;display:grid;gap:8px}
+.detail{margin:0;padding:8px;background:#0e0e10;border:1px solid #2a2a2f;border-radius:8px;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:12px}
+.session.error{border:2px solid #f87171;background:#2a1214;color:#ffe4e6}
+.session.error .role{color:#fecaca;font-weight:700}
+.session.error .role::before{content:"\26A0\FE0E ";}
+.status{font-size:12px;color:#a1a1aa;min-height:18px}
+@media(min-width:720px){main{padding-top:32px}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>Lumen</h1><span class="badge" id="status">idle</span></header>
+<section class="card">
+<label for="session">Session</label>
+<input id="session" value="main" autocomplete="off" autocapitalize="off" spellcheck="false">
+<label for="text">Reply</label>
+<textarea id="text" placeholder="Message Lumen…"></textarea>
+<div class="row"><button id="send" class="grow">Send</button></div>
+<div class="status" id="msg"></div>
+</section>
+<section class="card">
+<label>Sessions</label>
+<div id="sessions" class="muted">No sessions yet.</div>
+</section>
+<section class="card">
+<label>Live transcript <span class="muted" id="transcript-session"></span></label>
+<div id="transcript" class="muted">Select a session to follow it read-only.</div>
+</section>
+<section class="card">
+<label>Approvals</label>
+<div id="approvals" class="muted">No pending approvals.</div>
+</section>
+<section class="card">
+<label>Paired devices</label>
+<div id="devices" class="muted">No paired devices.</div>
+</section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+async function api(path, opts) {
+  const init = Object.assign({ headers: { 'content-type': 'application/json' } }, opts || {});
+  const res = await fetch(path, init);
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    // A revoked or expired device: leave at once, do not keep polling.
+    location.replace('/pair');
+    throw new Error('HTTP 401');
+  }
+  if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
+  return data;
+}
+function esc(value) {
+  return String(value).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function renderState(state) {
+  $('status').textContent = state.status || 'idle';
+  const sessions = Array.isArray(state.sessions) ? state.sessions : [];
+  $('sessions').innerHTML = sessions.length ? sessions.map((item) => {
+    const id = item.id || item.session || item.name || '';
+    const title = item.title || id;
+    return '<div class="session"><span>' + esc(title) + '</span><button class="secondary" data-open="' + esc(id) + '">Open</button></div>';
+  }).join('') : 'No sessions yet.';
+  const sessionInput = $('session');
+  if (sessions.length && sessionInput && (!sessionInput.value.trim() || sessionInput.value.trim() === 'main')) {
+    sessionInput.value = sessions[0].id || sessions[0].session || sessions[0].name || '';
+  }
+  const approvals = Array.isArray(state.approvals) ? state.approvals : [];
+  $('approvals').innerHTML = approvals.length ? approvals.map((item) => {
+    const id = item.id;
+    const title = item.title || item.tool || ('Approval ' + id);
+    // What the tool will do, in full: approving by tool name alone would be approving blind.
+    const detail = item.detail ? '<pre class="detail">' + esc(item.detail) + '</pre>' : '<div class="muted">No details were provided: deny unless you started this.</div>';
+    return '<div class="approval"><b>' + esc(title) + ' #' + esc(id) + '</b>' + detail + '<span class="row"><button data-approve="' + esc(id) + '">Approve</button><button class="secondary" data-deny="' + esc(id) + '">Deny</button></span></div>';
+  }).join('') : 'No pending approvals.';
+  document.querySelectorAll('[data-open]').forEach((el) => el.addEventListener('click', () => openSession(el.getAttribute('data-open'))));
+  document.querySelectorAll('[data-approve]').forEach((el) => el.addEventListener('click', () => decide(Number(el.getAttribute('data-approve')), 'approve')));
+  document.querySelectorAll('[data-deny]').forEach((el) => el.addEventListener('click', () => decide(Number(el.getAttribute('data-deny')), 'deny')));
+}
+async function refresh() {
+  try { renderState(await api('/api/state')); }
+  catch (_) {}
+}
+async function sendReply() {
+  const session = $('session').value.trim();
+  const text = $('text').value.trim();
+  if (!session) { $('msg').textContent = 'Session required'; return; }
+  if (!text) return;
+  $('send').disabled = true;
+  try {
+    await api('/api/reply', { method: 'POST', body: JSON.stringify({ session, text }) });
+    $('text').value = '';
+    $('msg').textContent = 'Sent';
+  } catch (err) { $('msg').textContent = err.message; }
+  finally { $('send').disabled = false; }
+}
+async function decide(id, decision) {
+  try {
+    await api('/api/approval', { method: 'POST', body: JSON.stringify({ id, decision }) });
+    refresh();
+  } catch (err) { $('msg').textContent = err.message; }
+}
+async function openSession(id) {
+  try {
+    $('session').value = id;
+    follow(id);
+    await api('/api/open', { method: 'POST', body: JSON.stringify({ id }) });
+    $('msg').textContent = 'Open requested';
+  } catch (err) { $('msg').textContent = err.message; }
+}
+let followed = '';
+async function follow(id) {
+  if (!id || id === followed) return;
+  followed = id;
+  $('transcript-session').textContent = '· ' + id;
+  try {
+    const data = await api('/api/transcript?session=' + encodeURIComponent(id) + '&limit=50');
+    const messages = Array.isArray(data.messages) ? data.messages : [];
+    $('transcript').innerHTML = messages.length ? messages.map((m) =>
+      m.error === true
+        ? '<div class="session error" role="alert"><span class="role">' + esc((m.role || 'error') + ' error') + '</span><span>' + esc(m.text || '') + '</span></div>'
+        : '<div class="session"><span class="muted role">' + esc(m.role || '') + '</span><span>' + esc(m.text || '') + '</span></div>'
+    ).join('') : 'No messages yet.';
+  } catch (err) { $('transcript').textContent = err.message; }
+}
+async function refreshDevices() {
+  try {
+    const data = await api('/api/devices');
+    const devices = Array.isArray(data.devices) ? data.devices : [];
+    $('devices').innerHTML = devices.length ? devices.map((d) =>
+      '<div class="session"><span>' + esc(d.name || d.id) + '</span><button class="secondary" data-revoke="' + esc(d.id) + '">Revoke</button></div>'
+    ).join('') : 'No paired devices.';
+    document.querySelectorAll('[data-revoke]').forEach((el) => el.addEventListener('click', async () => {
+      if (!confirm('Revoke this device? It will need to pair again.')) return;
+      try { await api('/api/devices/' + encodeURIComponent(el.getAttribute('data-revoke')), { method: 'DELETE' }); refreshDevices(); }
+      catch (err) { $('msg').textContent = err.message; }
+    }));
+  } catch (err) { $('devices').textContent = err.message; }
+}
+function connectEvents() {
+  if (!('EventSource' in window)) return;
+  const events = new EventSource('/api/events');
+  // The server sends only the keys that changed since the id this page last got (Last-Event-ID
+  // is sent by the browser on every reconnect), so merge them into what is already shown.
+  let latest = {};
+  events.addEventListener('state', (event) => {
+    try { latest = Object.assign(latest, JSON.parse(event.data)); renderState(latest); } catch (_) {}
+    if (followed) { followed = ''; follow($('session').value.trim()); }
+    refreshDevices();
+  });
+  // A 401 answer to the stream makes EventSource give up (readyState CLOSED, no retry): probe
+  // once so api() sends the page to /pair instead of leaving it silently stale.
+  events.addEventListener('error', () => {
+    if (events.readyState === EventSource.CLOSED) refresh();
+  });
+}
+$('send').addEventListener('click', sendReply);
+$('text').addEventListener('keydown', (event) => {
+  if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') sendReply();
+});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+refresh();
+refreshDevices();
+connectEvents();
+setInterval(() => { if (!document.hidden) refresh(); }, 15000);
+// Back in the foreground: one state request (throttled) detects a revoked device at once.
+let lastVisibleCheck = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) return;
+  const now = Date.now();
+  if (now - lastVisibleCheck < 2000) return;
+  lastVisibleCheck = now;
+  refresh();
+  refreshDevices();
+});
+</script>
+</body>
+</html>
