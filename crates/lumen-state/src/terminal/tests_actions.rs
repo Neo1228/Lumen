@@ -77,6 +77,7 @@ fn the_context_menu_follows_the_selection_and_the_link_under_the_pointer() {
             "Reset terminal",
             "Set title…",
             "Copy terminal output",
+            "Copy last command output",
             "Restart terminal",
         ]
     );
@@ -338,4 +339,81 @@ fn copy_on_select_copies_on_release_when_enabled() {
     h.release(row, 0);
     let copied = h.clipboard.0.borrow().last().cloned().unwrap_or_default();
     assert!(copied.contains("alpha beta"), "{copied:?}");
+}
+
+#[test]
+fn osc133_marks_enable_prompt_navigation_and_copy_last_command_output() {
+    let script = "printf '\\033]133;A\\007$ \\033]133;B\\007echo hi\\n'; \
+        printf '\\033]133;C\\007'; i=1; while [ $i -le 20 ]; do echo line$i; i=$((i+1)); done; \
+        printf '\\033]133;D;0\\007'; printf '\\033]133;A\\007$ \\033]133;B\\007'; \
+        sh -c 'echo hello; echo world; exit 3'; \
+        printf '\\033]133;D;3\\007'; sleep 60";
+    let mut h = Harness::run(script);
+    h.wait("the marks and the command output", |h| {
+        h.state
+            .term
+            .session
+            .as_ref()
+            .is_some_and(|s| s.commands().len() == 2 && h.screen().contains("hello"))
+    });
+    // Exit badges reach the view snapshot.
+    let view = h.state.terminal_view().expect("view");
+    assert!(
+        view.snapshot
+            .exit_badges
+            .iter()
+            .any(|badge| badge.exit == 3 && badge.failed),
+        "badges: {:?}",
+        view.snapshot.exit_badges
+    );
+    // Context menu action copies the newest finished command output.
+    let board = Board::default();
+    h.state.set_clipboard_backend(Box::new(board.clone()));
+    let (x, y) = at(3, 3);
+    h.state.handle_context(x, y, Some("terminal.body".into()));
+    assert!(enabled(&h, "Copy last command output"));
+    run_row(&mut h, "Copy last command output");
+    let copied = board.0.borrow().clone().unwrap_or_default();
+    assert!(
+        copied.contains("hello") && copied.contains("world"),
+        "{copied:?}"
+    );
+    assert!(!copied.contains("line20"), "{copied:?}");
+    // Cmd+Up jumps to the previous prompt mark in the history; Cmd+Down returns.
+    let before = h.state.term.session.as_ref().expect("live").view_offset();
+    assert!(h.state.handle_chord(lumen_input::Chord {
+        key: lumen_input::ChordKey::Up,
+        mods: CMD,
+    }));
+    let after = h.state.term.session.as_ref().expect("live").view_offset();
+    assert!(
+        after > before,
+        "previous prompt scrolls back: {after} vs {before}"
+    );
+    assert!(h.state.handle_chord(lumen_input::Chord {
+        key: lumen_input::ChordKey::Down,
+        mods: CMD,
+    }));
+    let back = h.state.term.session.as_ref().expect("live").view_offset();
+    assert!(back < after || back == 0);
+}
+
+#[test]
+fn a_printed_file_line_path_opens_the_viewer_at_that_line() {
+    let mut h = Harness::run("printf 'crates/app.rs:12:4: error here\\n'; sleep 60");
+    h.wait("the path output", |h| {
+        h.screen().contains("crates/app.rs:12:4")
+    });
+    let row = h
+        .lines()
+        .iter()
+        .position(|line| line.contains("crates/app.rs:12:4"))
+        .and_then(|row| u16::try_from(row).ok())
+        .expect("path row");
+    h.click(row, 3, 1, CMD);
+    assert!(
+        h.state.status.contains("Opening") || h.state.viewer.is_some(),
+        "status: {}",
+        h.state.status
+    );
 }
