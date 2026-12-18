@@ -6,8 +6,10 @@ use std::borrow::Cow;
 use super::source_control::{git_color, glyph_button};
 use super::source_control_icons as glyphs;
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
 use crate::state::{DiffSource, ScmArea, ScmEntry, ScmKind, ScmRow};
 use crate::theme_tokens::mix_alpha;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width};
 use crate::view::theme::{
@@ -51,12 +53,12 @@ pub(super) fn file_list(state: &State, width: f32, height: f32) -> El {
     let mut list = col().size(Size::Fixed(width), Size::Fixed(height)).clip();
     if rows.is_empty() {
         let message = if state.scm().is_loading() {
-            "Reading the repository…"
+            tr("scm.reading_repo")
         } else {
-            "No changes"
+            tr("scm.no_changes")
         };
         return list.child(
-            El::text(message, FS_TINY, muted())
+            El::text(&message, FS_TINY, muted())
                 .size(Size::Fixed(width - 24.0), Size::Fixed(18.0))
                 .absolute(24.0, 12.0),
         );
@@ -80,7 +82,7 @@ pub(super) fn file_list(state: &State, width: f32, height: f32) -> El {
                 } => dir_row(state, width, *area, path, *depth, *collapsed),
                 ScmRow::Entry { entry, depth } => entry_row(state, width, entry, open, *depth),
                 ScmRow::More { hidden, .. } => El::text(
-                    format!("{hidden} more files are not listed"),
+                    tr_args("scm.more_files", &[("n", Arg::Usize(*hidden))]),
                     FS_TINY,
                     muted(),
                 )
@@ -119,7 +121,7 @@ fn section_header(state: &State, width: f32, area: ScmArea, count: usize, collap
         .gap(0.0)
         .align(Align::Center)
         .size(Size::Auto, Size::Fixed(24.0));
-    let action = |suffix: &str, glyph: &'static str, label: &'static str| {
+    let action = |suffix: &str, glyph: &'static str, label: &str| {
         glyph_button(
             state,
             &format!("{key}|{suffix}"),
@@ -132,36 +134,52 @@ fn section_header(state: &State, width: f32, area: ScmArea, count: usize, collap
     match area {
         ScmArea::Staged => {
             actions = actions.child(
-                action("unstage-all", icons::svg(AppIcon::Minus), "Unstage all")
-                    .on_press(|s: &mut State| s.scm_unstage_all()),
+                action(
+                    "unstage-all",
+                    icons::svg(AppIcon::Minus),
+                    &tr("scm.action.unstage_all"),
+                )
+                .on_press(|s: &mut State| s.scm_unstage_all()),
             );
         }
         ScmArea::Changes => {
             actions = actions
                 .child(
-                    action("discard-all", glyphs::UNDO, "Discard all")
+                    action("discard-all", glyphs::UNDO, &tr("scm.action.discard_all"))
                         .on_press(|s: &mut State| s.scm_request_discard_area(ScmArea::Changes)),
                 )
                 .child(
-                    action("stage-all", icons::svg(AppIcon::Plus), "Stage all")
-                        .on_press(|s: &mut State| s.scm_stage_area(ScmArea::Changes)),
+                    action(
+                        "stage-all",
+                        icons::svg(AppIcon::Plus),
+                        &tr("scm.action.stage_all"),
+                    )
+                    .on_press(|s: &mut State| s.scm_stage_area(ScmArea::Changes)),
                 );
         }
         ScmArea::Untracked => {
             actions = actions
                 .child(
-                    action("delete-all", glyphs::TRASH, "Delete all untracked files")
+                    action("delete-all", glyphs::TRASH, &tr("scm.action.delete_all"))
                         .on_press(|s: &mut State| s.scm_request_discard_area(ScmArea::Untracked)),
                 )
                 .child(
-                    action("stage-all", icons::svg(AppIcon::Plus), "Stage all")
-                        .on_press(|s: &mut State| s.scm_stage_area(ScmArea::Untracked)),
+                    action(
+                        "stage-all",
+                        icons::svg(AppIcon::Plus),
+                        &tr("scm.action.stage_all"),
+                    )
+                    .on_press(|s: &mut State| s.scm_stage_area(ScmArea::Untracked)),
                 );
         }
         ScmArea::Conflicts => {
             actions = actions.child(
-                action("stage-all", icons::svg(AppIcon::Plus), "Stage all")
-                    .on_press(|s: &mut State| s.scm_stage_area(ScmArea::Conflicts)),
+                action(
+                    "stage-all",
+                    icons::svg(AppIcon::Plus),
+                    &tr("scm.action.stage_all"),
+                )
+                .on_press(|s: &mut State| s.scm_stage_area(ScmArea::Conflicts)),
             );
         }
         ScmArea::Branch => {}
@@ -244,7 +262,10 @@ fn dir_row(
     let indent = 10.0 + depth as f32 * 12.0;
     let label_path = path.to_owned();
     row()
-        .button(key, format!("Directory {path}"))
+        .button(
+            key,
+            tr_args("scm.directory_aria", &[("path", Arg::Str(path))]),
+        )
         .checked(!collapsed)
         .size(Size::Fixed(width), Size::Fixed(crate::state::ROW_H))
         .padding(edges(indent, 0.0, 8.0, 0.0))
@@ -299,9 +320,9 @@ fn entry_row(
         if can_discard {
             let untracked = entry.area == ScmArea::Untracked;
             let (glyph, label, suffix) = if untracked {
-                (glyphs::TRASH, "Delete untracked file", "delete")
+                (glyphs::TRASH, tr("scm.action.delete"), "delete")
             } else {
-                (glyphs::UNDO, "Discard changes", "discard")
+                (glyphs::UNDO, tr("scm.action.discard"), "discard")
             };
             let (area, path) = (entry.area, entry.path.clone());
             right_parts.push((
@@ -309,7 +330,7 @@ fn entry_row(
                     state,
                     &format!("{key}|{suffix}"),
                     glyph,
-                    label,
+                    &label,
                     14.0,
                     muted(),
                 )
@@ -325,7 +346,7 @@ fn entry_row(
                         state,
                         &format!("{key}|unstage"),
                         icons::svg(AppIcon::Minus),
-                        "Unstage",
+                        &tr("scm.action.unstage"),
                         14.0,
                         muted(),
                     )
@@ -340,7 +361,7 @@ fn entry_row(
                         state,
                         &format!("{key}|stage"),
                         icons::svg(AppIcon::Plus),
-                        "Stage",
+                        &tr("scm.action.stage"),
                         14.0,
                         muted(),
                     )
@@ -490,9 +511,9 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
     let total_text_w = text_width(&total_text, FS_TINY, false) + 1.0;
     let toggle_hover = is_hovered(state, "scm.notes.toggle");
     let send_label = if unsent > 0 {
-        format!("Send ({unsent})")
+        tr_args("scm.send_n", &[("n", Arg::Usize(unsent))])
     } else {
-        "Sent".to_owned()
+        tr("scm.sent")
     };
     let send_w = text_width(&send_label, FS_TINY, true) + 18.0;
     let send_text_w = text_width(&send_label, FS_TINY, false) + 1.0;
@@ -504,7 +525,7 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
         .align(Align::Center)
         .child(
             row()
-                .button("scm.notes.toggle", "Review notes")
+                .button("scm.notes.toggle", tr("scm.review_notes"))
                 .checked(open)
                 .size(Size::Grow(1.0), Size::Fixed(24.0))
                 .fill(if toggle_hover {
@@ -518,12 +539,18 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.scm_toggle_notes_shelf())
                 .child(
-                    El::text("REVIEW NOTES", FS_SMALL, mix_alpha(fg_text(), 70.0, 255))
-                        .semibold()
-                        .size(
-                            Size::Fixed(text_width("REVIEW NOTES", FS_SMALL, true) + 2.0),
-                            Size::Fixed(16.0),
+                    El::text(
+                        tr("scm.review_notes_upper"),
+                        FS_SMALL,
+                        mix_alpha(fg_text(), 70.0, 255),
+                    )
+                    .semibold()
+                    .size(
+                        Size::Fixed(
+                            text_width(&tr("scm.review_notes_upper"), FS_SMALL, true) + 2.0,
                         ),
+                        Size::Fixed(16.0),
+                    ),
                 )
                 .child(
                     El::text(total_text, FS_TINY, muted())
@@ -546,7 +573,7 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
                 state,
                 AppIcon::Copy,
                 "scm.notes.copy",
-                "Copy unsent notes",
+                &tr("scm.copy_notes"),
                 12.0,
                 muted(),
             )
@@ -554,7 +581,7 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
         )
         .child(
             row()
-                .button("scm.notes.send", "Send notes to the agent")
+                .button("scm.notes.send", tr("scm.send_notes"))
                 .size(Size::Fixed(send_w), Size::Fixed(24.0))
                 .border(
                     crate::view::theme::over(t().input, inspector_surface()),
@@ -570,7 +597,7 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
                 .on_press(|s: &mut State| s.notes_send())
                 .child(
                     El::text(
-                        send_label,
+                        &send_label,
                         FS_TINY,
                         if unsent > 0 { fg_text() } else { muted() },
                     )
@@ -589,7 +616,7 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
         if total > SHELF_ROWS {
             shelf = shelf.child(
                 El::text(
-                    format!("{} more notes", total - SHELF_ROWS),
+                    tr_args("scm.more_notes", &[("n", Arg::Usize(total - SHELF_ROWS))]),
                     FS_TINY,
                     muted(),
                 )
@@ -617,7 +644,8 @@ fn note_row(state: &State, width: f32, note: &crate::state::ReviewNote) -> El {
     let chip_text_w = text_width(&chip, 10.0, false) + 1.0;
     let chip_w = chip_text_w + 9.0;
     let id = note.id;
-    let tag = if note.sent { "Sent · " } else { "" };
+    let sent_tag = tr("scm.sent_tag");
+    let tag = if note.sent { sent_tag.as_str() } else { "" };
     let budget = (width - 16.0 - chip_w - 8.0 - 36.0).max(40.0);
     let body = if note.body.contains('\n') {
         Cow::Owned(note.body.replace('\n', " "))
@@ -628,7 +656,13 @@ fn note_row(state: &State, width: f32, note: &crate::state::ReviewNote) -> El {
     let mut el = row()
         .button(
             key.clone(),
-            format!("Note on {} line {}", note.path, note.line),
+            tr_args(
+                "scm.note_aria",
+                &[
+                    ("path", Arg::Str(&note.path)),
+                    ("line", Arg::I64(i64::from(note.line))),
+                ],
+            ),
         )
         .size(Size::Fixed(width), Size::Fixed(NOTE_ROW_H))
         .padding(edges(16.0, 0.0, 8.0, 0.0))
@@ -655,7 +689,7 @@ fn note_row(state: &State, width: f32, note: &crate::state::ReviewNote) -> El {
                 state,
                 &format!("{key}|note-delete"),
                 glyphs::TRASH,
-                "Delete note",
+                &tr("scm.action.note_delete"),
                 12.0,
                 muted(),
             )
