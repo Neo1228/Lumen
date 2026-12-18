@@ -1,0 +1,299 @@
+//! Pairing: exchange the one-time code (POST body only) for a device token.
+
+use serde::Serialize;
+use std::time::{Duration, Instant};
+
+use super::session_cookie;
+use super::token::{constant_time_eq, issue_device};
+use crate::pwa::assets;
+use crate::pwa::http::url::query_param;
+use crate::pwa::http::{Header, Headers, HttpError, Request, Response};
+use crate::pwa::inner::Inner;
+use crate::pwa::store::{AddError, lock, sanitize_name};
+
+const MAX_PAIR_FAILURES: u32 = 10;
+/// How long the pairing code printed at start-up works. A code is typed within a minute or two; one
+/// that lives for days (a log, a screenshot, a shell history) is a standing key to the machine.
+pub(crate) const PAIRING_TTL: Duration = Duration::from_secs(crate::pwa::PAIRING_TTL_MINUTES * 60);
+/// Wrong guesses in total (across windows) after which the code is burned. The window limit alone lets
+/// an attacker try 10 codes a minute for as long as the code lives.
+const MAX_TOTAL_FAILURES: u32 = 30;
+const PAIR_FAILURE_WINDOW: Duration = Duration::from_secs(60);
+const DEFAULT_DEVICE_NAME: &str = "Mobile device";
+
+/// Failed-attempt counter over a sliding window; stops code brute-forcing.
+#[derive(Debug)]
+pub(crate) struct PairFailures {
+    count: u32,
+    total: u32,
+    since: Instant,
+}
+
+impl PairFailures {
+    pub(crate) fn new(now: Instant) -> Self {
+        Self {
+            count: 0,
+            total: 0,
+            since: now,
+        }
+    }
+
+    /// True while another attempt is allowed; an expired window starts over.
+    fn allows(&mut self, now: Instant) -> bool {
+        if now.saturating_duration_since(self.since) >= PAIR_FAILURE_WINDOW {
+            self.reset(now);
+        }
+        self.count < MAX_PAIR_FAILURES
+    }
+
+    /// Count a wrong guess; true when the code has now had too many guesses and must be burned.
+    fn record_failure(&mut self) -> bool {
+        self.count = self.count.saturating_add(1);
+        self.total = self.total.saturating_add(1);
+        self.total >= MAX_TOTAL_FAILURES
+    }
+
+    fn reset(&mut self, now: Instant) {
+        self.count = 0;
+        self.since = now;
+    }
+}
+
+/// `{"device_id":..,"ok":true,"token":..}`, fields in key order.
+#[derive(Serialize)]
+struct PairedBody<'a> {
+    device_id: &'a str,
+    ok: bool,
+    token: &'a str,
+}
+
+fn wants_json(headers: &Headers) -> bool {
+    headers.first(Header::Accept).is_some_and(|value| {
+        value
+            .as_bytes()
+            .windows(super::super::http::JSON_MEDIA_TYPE.len())
+            .any(|window| {
+                window.eq_ignore_ascii_case(super::super::http::JSON_MEDIA_TYPE.as_bytes())
+            })
+    })
+}
+
+pub(crate) fn handle_pair_page() -> Response {
+    assets::PAIR.response()
+}
+
+/// `POST /api/pair` with `{"code":"123456","name":"Phone"}`. The code never appears in a URL,
+/// so it cannot leak into history, access logs, `Referer` headers or the service-worker cache.
+pub(crate) fn handle_pair(inner: &Inner, req: &Request) -> Result<Response, HttpError> {
+    let wants_json = wants_json(&req.headers);
+    let media_type = req
+        .headers
+        .first(Header::ContentType)
+        .and_then(|content_type| content_type.split(';').next())
+        .map(str::trim)
+        .unwrap_or("");
+    let (code, name) = if media_type.eq_ignore_ascii_case(super::super::http::JSON_MEDIA_TYPE) {
+        let value: serde_json::Value = serde_json::from_slice(&req.body)
+            .map_err(|_invalid| HttpError::bad_request("invalid json"))?;
+        let code = value
+            .get("code")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| HttpError::new(403, "invalid pairing code"))?
+            .to_owned();
+        let name = value
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .map(sanitize_name)
+            .unwrap_or_default();
+        (code, name)
+    } else if media_type.eq_ignore_ascii_case("application/x-www-form-urlencoded") {
+        let body = std::str::from_utf8(&req.body)
+            .map_err(|_invalid| HttpError::bad_request("invalid form encoding"))?;
+        let code = query_param(body, "code")
+            .ok_or_else(|| HttpError::new(403, "invalid pairing code"))?
+            .into_owned();
+        let name = query_param(body, "name")
+            .map(|raw| sanitize_name(&raw))
+            .unwrap_or_default();
+        (code, name)
+    } else {
+        return Err(HttpError::new(415, super::super::http::CONTENT_TYPE_ERROR));
+    };
+    let name = if name.is_empty() {
+        DEFAULT_DEVICE_NAME.to_owned()
+    } else {
+        name
+    };
+
+    if !lock(&inner.pair_failures).allows(Instant::now()) {
+        return Err(HttpError::new(429, "too many pairing attempts"));
+    }
+    let mut pairing = lock(&inner.pairing);
+    let Some(expected) = pairing.as_deref() else {
+        return Err(HttpError::new(403, "pairing code already used"));
+    };
+    if Instant::now().saturating_duration_since(*lock(&inner.pairing_issued)) > PAIRING_TTL {
+        *pairing = None;
+        return Err(HttpError::new(
+            403,
+            "pairing code expired; restart `lumen companion` for a new one",
+        ));
+    }
+    if !constant_time_eq(code.as_bytes(), expected.as_bytes()) {
+        if lock(&inner.pair_failures).record_failure() {
+            *pairing = None;
+        }
+        return Err(HttpError::new(403, "invalid pairing code"));
+    }
+
+    let (token, device) = issue_device(&name);
+    let device_id = device.id.clone();
+    inner.devices.add(device).map_err(|err| match err {
+        AddError::Full => HttpError::new(403, "too many paired devices"),
+        AddError::Persist(message) => HttpError::internal(message),
+    })?;
+    // The code is single-use: only a stored device consumes it.
+    *pairing = None;
+    drop(pairing);
+    lock(&inner.pair_failures).reset(Instant::now());
+
+    let cookie = session_cookie(&token, inner.cookies_secure(&req.headers));
+    Ok(if wants_json {
+        Response::json(
+            200,
+            &PairedBody {
+                device_id: &device_id,
+                ok: true,
+                token: &token,
+            },
+        )
+        .with_header("Set-Cookie", cookie)
+    } else {
+        Response {
+            status: 302,
+            content_type: "text/plain; charset=utf-8",
+            headers: vec![
+                ("Location", "/".into()),
+                ("Set-Cookie", cookie.into()),
+                ("Cache-Control", "no-store".into()),
+            ],
+            body: Vec::new().into(),
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(base: Instant, secs: u64) -> Instant {
+        base + Duration::from_secs(secs)
+    }
+
+    #[test]
+    fn blocks_after_the_failure_cap_until_the_window_expires() {
+        let base = Instant::now();
+        let mut failures = PairFailures::new(base);
+        for _ in 0..MAX_PAIR_FAILURES {
+            assert!(failures.allows(at(base, 1)));
+            let _ = failures.record_failure();
+        }
+        assert!(!failures.allows(at(base, 2)), "cap reached");
+        assert!(!failures.allows(at(base, 59)));
+        assert!(failures.allows(at(base, 60)), "window expired");
+    }
+
+    #[test]
+    fn success_resets_the_counter() {
+        let base = Instant::now();
+        let mut failures = PairFailures::new(base);
+        for _ in 0..MAX_PAIR_FAILURES {
+            let _ = failures.record_failure();
+        }
+        failures.reset(at(base, 5));
+        assert!(failures.allows(at(base, 6)));
+    }
+
+    fn inner(tag: &str) -> (Inner, crate::test_dir::TestDir) {
+        let dir = crate::test_dir::TestDir::new(&format!("pairing-{tag}"))
+            .unwrap_or_else(|e| panic!("{e}"));
+        let config = crate::pwa::CompanionConfig {
+            bind: "127.0.0.1:0".into(),
+            data_dir: dir.to_path_buf(),
+            workspace: dir.to_path_buf(),
+            insecure_http: false,
+            tls_proxy: false,
+        };
+        (Inner::new(config, "123456".into()), dir)
+    }
+
+    fn pair(inner: &Inner, code: &str) -> Result<Response, HttpError> {
+        let req = Request {
+            method: crate::pwa::http::Method::Post,
+            target: "/api/pair".into(),
+            headers: Headers::default()
+                .with(Header::Accept, crate::pwa::http::JSON_MEDIA_TYPE)
+                .with(Header::ContentType, crate::pwa::http::JSON_MEDIA_TYPE),
+            body: serde_json::to_vec(&serde_json::json!({"code": code, "name": "Test phone"}))
+                .unwrap_or_default(),
+        };
+        handle_pair(inner, &req)
+    }
+
+    #[test]
+    fn a_pairing_code_expires_even_when_correct() {
+        let (inner, _dir) = inner("expiry");
+        let issued = Instant::now().checked_sub(PAIRING_TTL + Duration::from_secs(1));
+        let Some(issued) = issued else {
+            return; // a clock too young to subtract from: nothing to test on this host
+        };
+        *lock(&inner.pairing_issued) = issued;
+        let err = pair(&inner, "123456").err().map(|e| (e.status, e.message));
+        assert!(
+            matches!(&err, Some((403, message)) if message.contains("expired")),
+            "{err:?}"
+        );
+        // The expired code stays dead; a fresh server start issues a new one.
+        let again = pair(&inner, "123456").err().map(|e| e.status);
+        assert_eq!(again, Some(403));
+        assert!(lock(&inner.pairing).is_none());
+    }
+
+    #[test]
+    fn a_fresh_correct_code_pairs_once() {
+        let (inner, _dir) = inner("once");
+        assert!(pair(&inner, "123456").is_ok());
+        assert_eq!(
+            pair(&inner, "123456").err().map(|e| e.status),
+            Some(403),
+            "single use"
+        );
+    }
+
+    #[test]
+    fn thirty_wrong_guesses_burn_the_code_even_across_rate_limit_windows() {
+        let (inner, _dir) = inner("burn");
+        for attempt in 0..MAX_TOTAL_FAILURES {
+            // Slide the rate-limit window so only the total counter can stop the guesser.
+            lock(&inner.pair_failures).reset(Instant::now());
+            let _ = pair(&inner, &format!("{attempt:06}"));
+        }
+        lock(&inner.pair_failures).reset(Instant::now());
+        // Even the right code no longer works: it was burned by the guessing.
+        let err = pair(&inner, "123456").err().map(|e| e.message);
+        assert!(
+            err.as_deref().is_some_and(|m| m.contains("already used")),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn accept_header_detection_is_case_insensitive() {
+        let with = |value: &str| Headers::default().with(Header::Accept, value);
+        assert!(wants_json(&with("application/json")));
+        assert!(wants_json(&with("text/html, Application/JSON;q=0.9")));
+        assert!(!wants_json(&with("text/html")));
+        assert!(!wants_json(&with("application/jso")));
+        assert!(!wants_json(&Headers::default()));
+    }
+}
