@@ -1,0 +1,350 @@
+//! Split dock: panes, groups and tab moves.
+
+use lumen_core::dock::{DockEdge, DockGeometry, DockRect, PRIMARY_GROUP, SplitAxis};
+use lumen_core::tabs::TabKind;
+
+use crate::State;
+use crate::drag::Drag;
+use crate::status::StatusMessage;
+use crate::tabs::{parse_dock_tab_key, tab_id_from_kind};
+use crate::types::{FocusArea, PickerKind};
+
+pub(super) const MIN_SPLIT_PANE_W: f32 = 320.0;
+
+pub(super) const MIN_SPLIT_PANE_H: f32 = 180.0;
+
+impl State {
+    /// Focus a pane; ignored when it does not exist.
+    pub(super) fn set_focused_group(&mut self, group: u32) {
+        self.bench.focus_group(group);
+    }
+
+    /// The focused pane (the primary one when the focused pane went away).
+    pub(super) fn focused_dock_group(&self) -> u32 {
+        self.bench.focused_group()
+    }
+
+    pub(super) fn focused_group_is_readonly_session(&self) -> bool {
+        let group = self.focused_dock_group();
+        group != PRIMARY_GROUP
+            && self
+                .dock()
+                .group(group)
+                .is_some_and(|model| matches!(model.active, TabKind::Session(_)))
+    }
+
+    pub(super) fn start_spawn_prompt(&mut self) {
+        self.picker = PickerKind::None;
+        self.searching = false;
+        self.set_focus(FocusArea::Chat);
+        self.set_focused_group(PRIMARY_GROUP);
+        self.clear_draft_history();
+        self.draft = "/spawn scout ".into();
+        self.cursor = self.draft.len();
+    }
+
+    pub fn toggle_split_terminal(&mut self) {
+        let terminal_group = self.dock().leaf_groups().into_iter().find(|group| {
+            *group != PRIMARY_GROUP
+                && self.dock().group(*group).is_some_and(|model| {
+                    model.active == TabKind::Terminal
+                        || (!model.tabs.is_empty()
+                            && model.tabs.iter().all(|tab| *tab == TabKind::Terminal))
+                })
+        });
+        if let Some(group) = terminal_group {
+            if self.terminal_close_needs_confirm() {
+                return;
+            }
+            self.bench.merge_group(group);
+            self.apply_active_tab();
+            self.release_terminal_if_closed();
+            self.normalize_terminal_focus();
+        } else {
+            if let Err(reason) = self.split_target_fits(PRIMARY_GROUP, SplitAxis::Horizontal) {
+                self.status = StatusMessage::from(reason);
+                return;
+            }
+            if !self.ensure_terminal_session() {
+                return;
+            }
+            self.bench
+                .split(TabKind::Terminal, PRIMARY_GROUP, DockEdge::Right);
+            self.apply_active_tab();
+        }
+        self.status = StatusMessage::from(if self.dock().is_split() {
+            "Split terminal open".to_owned()
+        } else {
+            "Split terminal closed".to_owned()
+        });
+        self.save();
+    }
+
+    pub fn dock_geometry_local(&self, card_w: f32, body_h: f32) -> DockGeometry {
+        self.dock().group_rects(
+            DockRect {
+                x: 0.0,
+                y: 0.0,
+                w: card_w,
+                h: body_h,
+            },
+            lumen_core::layout::PANE_CARD_GAP,
+        )
+    }
+
+    pub(super) fn dock_geometry_abs(&self) -> DockGeometry {
+        let widths = self.layout_widths();
+        let card_x = widths.rail + widths.sidebar;
+        let card_w = (widths.main - if widths.inspector > 0.0 { 0.0 } else { 6.0 }).max(120.0);
+        let card_y = lumen_core::layout::APP_HEADER_H;
+        let card_h = (self.viewport.1 - lumen_core::layout::APP_HEADER_H - 6.0).max(160.0);
+        let body_h = (card_h - lumen_core::layout::STATUS_H).max(80.0);
+        let mut geometry = self.dock().group_rects(
+            DockRect {
+                x: 0.0,
+                y: 0.0,
+                w: card_w,
+                h: body_h,
+            },
+            lumen_core::layout::PANE_CARD_GAP,
+        );
+        for (_, rect) in &mut geometry.groups {
+            rect.x += card_x;
+            rect.y += card_y;
+        }
+        for seam in &mut geometry.seams {
+            seam.rect.x += card_x;
+            seam.rect.y += card_y;
+            seam.node_rect.x += card_x;
+            seam.node_rect.y += card_y;
+        }
+        geometry
+    }
+
+    pub(super) fn split_source_blocked(&self, tab: &TabKind, target_group: u32) -> bool {
+        if self.bench.group_of(tab) != Some(target_group) {
+            return false;
+        }
+        self.bench
+            .group(target_group)
+            .is_none_or(|model| model.tabs.len() <= 1)
+    }
+
+    pub(super) fn split_target_fits(
+        &self,
+        target_group: u32,
+        axis: SplitAxis,
+    ) -> Result<(), &'static str> {
+        let gap = lumen_core::layout::PANE_CARD_GAP;
+        let Some(rect) = self.dock_geometry_abs().group(target_group) else {
+            return Err("Target pane not found");
+        };
+        match axis {
+            SplitAxis::Horizontal if rect.w < MIN_SPLIT_PANE_W * 2.0 + gap => {
+                Err("Pane too narrow to split horizontally")
+            }
+            SplitAxis::Vertical if rect.h < MIN_SPLIT_PANE_H * 2.0 + gap => {
+                Err("Pane too short to split vertically")
+            }
+            _ => Ok(()),
+        }
+    }
+
+    pub(crate) fn open_tab_in_split(&mut self, tab: TabKind, axis: SplitAxis) {
+        let edge = match axis {
+            SplitAxis::Horizontal => DockEdge::Right,
+            SplitAxis::Vertical => DockEdge::Bottom,
+        };
+        self.open_tab_in_split_at(tab, PRIMARY_GROUP, edge);
+    }
+
+    pub(crate) fn open_tab_in_split_at(&mut self, tab: TabKind, target_group: u32, edge: DockEdge) {
+        if self.split_source_blocked(&tab, target_group) {
+            self.status = StatusMessage::error("Cannot split a single-tab pane by itself");
+            return;
+        }
+        if let Err(reason) = self.split_target_fits(target_group, edge.axis()) {
+            self.status = StatusMessage::from(reason);
+            return;
+        }
+        if tab == TabKind::Terminal && !self.ensure_terminal_session() {
+            return;
+        }
+        if self.bench.split(tab, target_group, edge).is_none() {
+            self.status = StatusMessage::error("Could not split pane");
+            return;
+        }
+        self.drag = Drag::None;
+        self.apply_active_tab();
+        self.status = StatusMessage::from(match edge {
+            DockEdge::Left | DockEdge::Right => "Opened split pane horizontally".to_owned(),
+            DockEdge::Top | DockEdge::Bottom => "Opened split pane vertically".to_owned(),
+        });
+        self.save();
+    }
+
+    pub fn split_tab_by_key(&mut self, key: &str, axis: SplitAxis) {
+        let Some((group, tab)) = parse_dock_tab_key(key) else {
+            return;
+        };
+        let edge = match axis {
+            SplitAxis::Horizontal => DockEdge::Right,
+            SplitAxis::Vertical => DockEdge::Bottom,
+        };
+        self.open_tab_in_split_at(tab, group, edge);
+    }
+
+    pub fn toggle_group_axis(&mut self, group: u32) {
+        let Some((split_id, current_axis)) = self.dock().parent_split(group) else {
+            return;
+        };
+        let next_axis = match current_axis {
+            SplitAxis::Horizontal => SplitAxis::Vertical,
+            SplitAxis::Vertical => SplitAxis::Horizontal,
+        };
+        let gap = lumen_core::layout::PANE_CARD_GAP;
+        let geometry = self.dock_geometry_abs();
+        if let Some(seam) = geometry.seam(split_id) {
+            let fits = match next_axis {
+                SplitAxis::Horizontal => seam.node_rect.w >= MIN_SPLIT_PANE_W * 2.0 + gap,
+                SplitAxis::Vertical => seam.node_rect.h >= MIN_SPLIT_PANE_H * 2.0 + gap,
+            };
+            if !fits {
+                self.status = StatusMessage::from(match next_axis {
+                    SplitAxis::Horizontal => "Node too narrow to split horizontally".to_owned(),
+                    SplitAxis::Vertical => "Node too short to split vertically".to_owned(),
+                });
+                return;
+            }
+        }
+        if self.bench.toggle_axis(group).is_some() {
+            self.status = StatusMessage::info("Split orientation toggled");
+            self.save();
+        }
+    }
+
+    pub(super) fn toggle_split_axis(&mut self) {
+        self.toggle_group_axis(PRIMARY_GROUP);
+    }
+
+    pub fn request_window_command(&mut self, command: lumen_input::WindowCommand) {
+        self.pending_window_command = Some(command);
+    }
+
+    pub fn take_window_command(&mut self) -> Option<lumen_input::WindowCommand> {
+        self.pending_window_command.take()
+    }
+
+    fn group_has_terminal(&self, group: u32) -> bool {
+        self.dock()
+            .group(group)
+            .is_some_and(|model| model.tabs.contains(&TabKind::Terminal))
+    }
+
+    pub(super) fn close_split_dock(&mut self) {
+        let has_terminal = self
+            .dock()
+            .leaf_groups()
+            .into_iter()
+            .any(|group| group != PRIMARY_GROUP && self.group_has_terminal(group));
+        if has_terminal && self.terminal_close_needs_confirm() {
+            return;
+        }
+        self.bench.merge_all();
+        self.apply_active_tab();
+        self.release_terminal_if_closed();
+        self.normalize_terminal_focus();
+        self.status = StatusMessage::info("Split terminal closed");
+        self.save();
+    }
+
+    /// Close a split pane with its tabs: the tabs close, they are not merged
+    /// into the primary strip). When the pane had focus, focus moves to the neighbour that takes
+    /// its place; closing another pane leaves focus alone.
+    pub fn close_dock_group(&mut self, group: u32) {
+        if group == PRIMARY_GROUP {
+            return;
+        }
+        if self.group_has_terminal(group) && self.terminal_close_needs_confirm() {
+            return;
+        }
+        if self.bench.close_group(group) {
+            self.apply_active_tab();
+            self.release_terminal_if_closed();
+            self.normalize_terminal_focus();
+            self.save();
+        }
+    }
+
+    pub fn select_group_tab(&mut self, group: u32, kind: &TabKind) {
+        if self.bench.select(group, kind) {
+            if group == PRIMARY_GROUP {
+                self.apply_active_tab();
+            }
+            if *kind == TabKind::Terminal {
+                self.set_focus(FocusArea::Terminal);
+            } else if self.focus() == FocusArea::Terminal {
+                self.set_focus(FocusArea::Chat);
+            }
+            self.save();
+        }
+    }
+
+    pub fn cycle_group_tab(&mut self, group: u32, delta: i32) {
+        let next_tab = {
+            let Some(model) = self.bench.group(group) else {
+                return;
+            };
+            let len = model.tabs.len();
+            if len <= 1 {
+                return;
+            }
+            let Some(current) = model.tabs.iter().position(|tab| *tab == model.active) else {
+                return;
+            };
+            let next = ((current as i32 + delta).rem_euclid(len as i32)) as usize;
+            model.tabs.get(next).cloned()
+        };
+        if let Some(kind) = next_tab {
+            self.select_group_tab(group, &kind);
+        }
+    }
+
+    pub fn close_group_tab(&mut self, group: u32, kind: &TabKind) {
+        if group == PRIMARY_GROUP {
+            // Same path as Cmd+W so the last-tab rule is identical everywhere.
+            if self.tabs().tabs.contains(kind) {
+                self.close_tab(&tab_id_from_kind(kind));
+            }
+            return;
+        }
+        if *kind == TabKind::Terminal && self.terminal_close_needs_confirm() {
+            return;
+        }
+        if self.bench.close_in(group, kind).removed {
+            self.note_tab_closed(kind.clone());
+            self.release_terminal_if_closed();
+            self.normalize_terminal_focus();
+            self.save();
+        }
+    }
+
+    pub fn move_tab_to_group(&mut self, kind: &TabKind, target_group: u32) {
+        let source_group = self.bench.group_of(kind);
+        if source_group == Some(PRIMARY_GROUP)
+            && target_group != PRIMARY_GROUP
+            && self.tabs().tabs.len() <= 1
+        {
+            self.status =
+                StatusMessage::error("Cannot move the only primary tab into a split pane");
+            return;
+        }
+        if self.bench.move_to(kind, target_group) {
+            if source_group == Some(PRIMARY_GROUP) || target_group == PRIMARY_GROUP {
+                self.apply_active_tab();
+            }
+            self.normalize_terminal_focus();
+            self.save();
+        }
+    }
+}
