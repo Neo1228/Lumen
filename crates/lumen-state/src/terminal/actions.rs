@@ -1,0 +1,346 @@
+//! Terminal commands with more than one way in: the right-click menu, `/terminal`, a chord, a
+//! dropped file.
+
+use std::path::Path;
+
+use lumen_terminal::terminal::{TerminalSession, quote_path};
+
+use super::pointer::grid_cell;
+use crate::State;
+use crate::menus::{MenuAction, MenuEntry};
+use crate::status::StatusMessage;
+use crate::types::{FocusArea, PickerKind};
+use lumen_core::tabs::TabKind;
+
+/// Longest custom title kept, in chars.
+const MAX_TITLE_CHARS: usize = 40;
+
+/// Rows of the terminal's context menu that the shared menu actions do not already cover.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TerminalAction {
+    Copy,
+    Paste,
+    SelectAll,
+    /// The link under the pointer when the menu opened.
+    OpenLink(String),
+    CopyLink(String),
+    Find,
+    Clear,
+    Reset,
+    SetTitle,
+}
+
+fn row(label: &str, action: MenuAction, enabled: bool, separator_before: bool) -> MenuEntry {
+    MenuEntry {
+        label: label.to_owned(),
+        action,
+        separator_before,
+        destructive: false,
+        enabled,
+        submenu: Vec::new(),
+    }
+}
+
+impl State {
+    /// Rows of the menu opened on the terminal body (copy, select all, paste, clear screen,
+    /// reset terminal) plus Lumen's own.
+    pub(crate) fn terminal_context_entries(&self) -> Vec<MenuEntry> {
+        let session = self.term.session.as_ref();
+        let live = session.is_some_and(|session| !session.exited);
+        let selected = session.is_some_and(TerminalSession::has_selection);
+        let has_output = self
+            .terminal_screen()
+            .is_some_and(|(lines, ..)| lines.iter().any(|line| !line.trim().is_empty()));
+        let action = |action| MenuAction::Terminal(action);
+        let mut rows = vec![
+            row("Copy", action(TerminalAction::Copy), selected, false),
+            row("Paste", action(TerminalAction::Paste), live, false),
+            row(
+                "Select All",
+                action(TerminalAction::SelectAll),
+                session.is_some(),
+                false,
+            ),
+        ];
+        if let Some(link) = &self.term.context_link {
+            rows.push(row(
+                "Open link",
+                action(TerminalAction::OpenLink(link.clone())),
+                true,
+                true,
+            ));
+            rows.push(row(
+                "Copy link",
+                action(TerminalAction::CopyLink(link.clone())),
+                true,
+                false,
+            ));
+        }
+        rows.push(row(
+            "Find…",
+            action(TerminalAction::Find),
+            session.is_some(),
+            true,
+        ));
+        rows.push(row(
+            "Clear screen",
+            action(TerminalAction::Clear),
+            live,
+            false,
+        ));
+        rows.push(row(
+            "Reset terminal",
+            action(TerminalAction::Reset),
+            live,
+            false,
+        ));
+        rows.push(row(
+            "Set title…",
+            action(TerminalAction::SetTitle),
+            true,
+            true,
+        ));
+        rows.push(row(
+            "Copy terminal output",
+            MenuAction::CopyTerminalOutput,
+            has_output,
+            false,
+        ));
+        rows.push(row(
+            "Restart terminal",
+            MenuAction::RestartTerminal,
+            true,
+            false,
+        ));
+        rows
+    }
+
+    /// The context menu opened at window (`x`, `y`): remember the link under the pointer so the
+    /// menu can offer it.
+    pub(crate) fn terminal_context_opened(&mut self, x: f32, y: f32, key: Option<&str>) {
+        self.term.context_link = None;
+        if !key.is_some_and(|key| key.contains("terminal.")) {
+            return;
+        }
+        let Some(grid) = self.reported_terminal_grid() else {
+            return;
+        };
+        if !grid.area().contains(x, y) {
+            return;
+        }
+        let hit = grid_cell(&grid, x, y);
+        let (Ok(row), Some(session)) = (u16::try_from(hit.row), self.term.session.as_ref()) else {
+            return;
+        };
+        self.term.context_link = session.link_at(row, hit.col).map(|link| link.target);
+    }
+
+    pub(crate) fn run_terminal_action(&mut self, action: TerminalAction) {
+        match action {
+            TerminalAction::Copy => self.terminal_copy_selection(),
+            TerminalAction::Paste => self.terminal_paste_clipboard(),
+            TerminalAction::SelectAll => self.terminal_select_all(),
+            TerminalAction::OpenLink(target) => self.terminal_open_link(&target),
+            TerminalAction::CopyLink(target) => {
+                self.status = StatusMessage::from(if self.clipboard_set(&target) {
+                    "Copied link".to_owned()
+                } else {
+                    crate::status::COPY_FAILED.to_owned()
+                });
+            }
+            TerminalAction::Find => {
+                self.focus_terminal();
+                self.terminal_search_open();
+            }
+            TerminalAction::Clear => self.terminal_clear(),
+            TerminalAction::Reset => self.terminal_reset_modes(),
+            TerminalAction::SetTitle => {
+                let current = self.term.title.clone().unwrap_or_default();
+                self.prefill_composer(&format!("/terminal rename {current}"));
+            }
+        }
+    }
+
+    /// Copy the selection (the menu's Copy row; Cmd+C also interrupts, see
+    /// [`Self::terminal_copy_or_interrupt`]).
+    fn terminal_copy_selection(&mut self) {
+        let Some(text) = self
+            .term
+            .session
+            .as_ref()
+            .and_then(TerminalSession::selected_text)
+        else {
+            self.status = StatusMessage::info("Nothing selected");
+            return;
+        };
+        let count = text.chars().count();
+        self.status = StatusMessage::from(if self.clipboard_set(&text) {
+            format!("Copied {count} characters")
+        } else {
+            crate::status::COPY_FAILED.to_owned()
+        });
+    }
+
+    /// Paste the clipboard into the shell (bracketed when the program asked for it).
+    pub fn terminal_paste_clipboard(&mut self) {
+        let Some(text) = self.clipboard.text().filter(|text| !text.is_empty()) else {
+            self.status = StatusMessage::info("Clipboard is empty");
+            return;
+        };
+        match self.term.session.as_mut().filter(|session| !session.exited) {
+            Some(session) => session.paste(&text),
+            None => self.status = StatusMessage::error("Terminal is not running"),
+        }
+    }
+
+    /// Erase the screen and the scrollback; a shell at its prompt redraws it.
+    pub fn terminal_clear(&mut self) {
+        let Some(session) = self.term.session.as_mut().filter(|session| !session.exited) else {
+            self.status = StatusMessage::error("Terminal is not running");
+            return;
+        };
+        session.clear();
+        self.term.hover = None;
+        self.term.dirty = true;
+        self.status = StatusMessage::info("Terminal cleared");
+        self.refresh_terminal_search(true);
+    }
+
+    /// Switch off the input modes a crashed program left on, keeping the shell and its text.
+    pub fn terminal_reset_modes(&mut self) {
+        let Some(session) = self.term.session.as_mut().filter(|session| !session.exited) else {
+            self.status = StatusMessage::error("Terminal is not running");
+            return;
+        };
+        session.reset_input_modes();
+        self.term.pointer.drag = None;
+        self.term.hover = None;
+        self.status = StatusMessage::info("Terminal input modes reset");
+    }
+
+    /// `/terminal rename <title>`: name the terminal tab. An empty title restores "Terminal".
+    pub fn terminal_set_title(&mut self, title: &str) {
+        let title: String = title
+            .chars()
+            .filter(|ch| !ch.is_control())
+            .collect::<String>()
+            .trim()
+            .chars()
+            .take(MAX_TITLE_CHARS)
+            .collect();
+        if title.is_empty() {
+            self.term.title = None;
+            self.status = StatusMessage::info("Terminal title cleared");
+        } else {
+            self.status = StatusMessage::info(format!("Terminal renamed to {title}"));
+            self.term.title = Some(title);
+        }
+        self.mark_dirty();
+    }
+
+    /// The terminal tab's label: the name the user set, else "Terminal".
+    pub fn terminal_tab_label(&self) -> String {
+        self.term
+            .title
+            .clone()
+            .unwrap_or_else(|| "Terminal".to_owned())
+    }
+
+    /// A file dropped on the window while the terminal has the keyboard types its path (quoted)
+    /// at the prompt instead of attaching it to the composer. True when it was typed.
+    pub(crate) fn terminal_drop_path(&mut self, path: &Path) -> bool {
+        if !self.terminal_input_active() || self.terminal_exited() {
+            return false;
+        }
+        let typed = format!("{} ", quote_path(&path.to_string_lossy()));
+        self.terminal_send(typed.as_bytes());
+        self.status = StatusMessage::info("Dropped path typed in the terminal");
+        true
+    }
+
+    /// The `/terminal` words that act on a running terminal. False for anything else.
+    pub(crate) fn terminal_subcommand(&mut self, rest: &str) -> bool {
+        let (word, argument) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+        match word {
+            "clear" if argument.is_empty() => self.terminal_clear(),
+            "reset" if argument.is_empty() => self.terminal_reset_modes(),
+            "rename" => self.terminal_set_title(argument),
+            "new" if argument.is_empty() => {
+                self.terminal_new_tab();
+            }
+            "next" if argument.is_empty() => self.terminal_cycle_tab(1),
+            "prev" | "previous" if argument.is_empty() => self.terminal_cycle_tab(-1),
+            "tab" => match argument.trim() {
+                "new" => {
+                    self.terminal_new_tab();
+                }
+                "next" => self.terminal_cycle_tab(1),
+                "prev" | "previous" => self.terminal_cycle_tab(-1),
+                "close" => self.terminal_close_active_tab(),
+                _ => return false,
+            },
+            "cwd" if argument.is_empty() => {
+                self.status = match self.terminal_cwd_label() {
+                    Some(cwd) => StatusMessage::info(format!("Terminal directory: {cwd}")),
+                    None => StatusMessage::info("Terminal directory not known yet"),
+                };
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// Run `program` with `args` and `env` in the terminal tab (a CLI the app launches for the
+    /// user): the tab is shown, a shell or program already running there is stopped and
+    /// replaced, and `title` names the tab until the next restart. The program's exit shows
+    /// like a shell's ([`Self::terminal_exit_info`]).
+    pub fn open_terminal_program(
+        &mut self,
+        program: &str,
+        args: &[String],
+        env: &[(String, String)],
+        title: &str,
+    ) -> Result<(), String> {
+        let (rows, cols) = self.terminal_grid_size();
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let env: Vec<(&str, &str)> = env
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
+        let session =
+            match TerminalSession::spawn_with_env(&self.cwd, program, &args, &env, rows, cols) {
+                Ok(session) => session,
+                Err(err) => {
+                    self.terminal_error = Some(err.clone());
+                    self.status = StatusMessage::error(format!("Terminal failed: {err}"));
+                    return Err(err);
+                }
+            };
+        self.exit_edit_mode();
+        self.bench.show_in_primary(TabKind::Terminal);
+        self.picker = PickerKind::None;
+        self.searching = false;
+        if let Some(mut old) = self.term.session.replace(session) {
+            old.kill();
+        }
+        self.term.forget_restored();
+        self.terminal_error = None;
+        self.term.grid = (rows, cols);
+        self.term.dirty = true;
+        self.term.hover = None;
+        self.term.pointer = Default::default();
+        self.term.title = (!title.trim().is_empty()).then(|| title.trim().to_owned());
+        self.set_focus(FocusArea::Terminal);
+        self.status = StatusMessage::info(format!("Terminal: {program}"));
+        self.mark_dirty();
+        Ok(())
+    }
+
+    /// How the program in the terminal ended, once it has.
+    pub fn terminal_exit_info(&self) -> Option<&lumen_terminal::terminal::ExitInfo> {
+        self.term
+            .session
+            .as_ref()
+            .and_then(TerminalSession::exit_info)
+    }
+}
