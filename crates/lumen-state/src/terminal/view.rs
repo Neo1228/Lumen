@@ -1,0 +1,185 @@
+//! What the view reads and reports back for the terminal: the geometry of the drawn grid and
+//! the frame model (snapshot, exit banner, search bar, scroll position).
+
+use std::cell::Cell;
+
+use lumen_terminal::terminal::{Overlay, Snapshot};
+
+use super::TerminalState;
+use crate::State;
+
+/// An axis-aligned rectangle in window coordinates.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GridRect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl GridRect {
+    pub fn contains(&self, x: f32, y: f32) -> bool {
+        x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
+    }
+}
+
+/// Where the view drew the terminal grid this frame; pointer input is mapped to cells through
+/// it, and the PTY is sized from `rows` x `cols`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct TerminalGrid {
+    /// Top-left of cell (0, 0).
+    pub x: f32,
+    pub y: f32,
+    pub cell_w: f32,
+    pub row_h: f32,
+    pub rows: u16,
+    pub cols: u16,
+    /// The scrollbar track, when one is drawn.
+    pub track: Option<GridRect>,
+}
+
+impl TerminalGrid {
+    pub(super) fn area(&self) -> GridRect {
+        GridRect {
+            x: self.x,
+            y: self.y,
+            w: self.cell_w * f32::from(self.cols),
+            h: self.row_h * f32::from(self.rows),
+        }
+    }
+}
+
+/// The search bar as drawn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SearchBarView {
+    pub query: String,
+    /// Caret position in chars.
+    pub caret: usize,
+    /// The query field has the keyboard (otherwise `n`/`N` step through hits).
+    pub focused: bool,
+    /// The `Aa` toggle is on: hits must match case.
+    pub case_sensitive: bool,
+    /// The `.*` toggle is on: the query is a regular expression.
+    pub regex: bool,
+    /// `3 of 12`, `No matches`, `1000+ matches`, or empty while the query is empty.
+    pub summary: String,
+}
+
+/// One frame of a live terminal.
+#[derive(Clone, Debug)]
+pub struct TerminalView {
+    pub snapshot: Snapshot,
+    /// How the shell ended (`exited with code 2`), once it has.
+    pub exit: Option<String>,
+    pub search: Option<SearchBarView>,
+    /// The name the user gave the terminal, else the window title the program set (OSC 0/2).
+    pub title: Option<String>,
+    /// The shell's working directory (`~/work/app`), once known.
+    pub cwd: Option<String>,
+    /// IME composition to draw at the cursor (empty when none).
+    pub preedit: String,
+    /// Scrollbar thumb as fractions of the track: `(top, height)`; `None` without history.
+    pub thumb: Option<(f32, f32)>,
+}
+
+impl TerminalView {
+    /// The view is scrolled into the history (the "jump to bottom" button shows).
+    pub fn scrolled_back(&self) -> bool {
+        self.snapshot.offset > 0
+    }
+}
+
+/// Fractions `(top, height)` of the scrollbar thumb for a view `offset` rows back in `history`
+/// rows above a screen of `rows`.
+pub(super) fn thumb_fractions(offset: usize, history: usize, rows: u16) -> Option<(f32, f32)> {
+    if history == 0 {
+        return None;
+    }
+    let total = (history + usize::from(rows)) as f32;
+    let height = (f32::from(rows) / total).clamp(0.04, 1.0);
+    let top_row = (history - offset.min(history)) as f32;
+    let top = (top_row / total).min(1.0 - height);
+    Some((top, height))
+}
+
+impl State {
+    /// The view reports where it drew the terminal grid (`None`: no terminal drawn this frame).
+    pub fn report_terminal_grid(&self, grid: Option<TerminalGrid>) {
+        self.term.grid_report.set(grid);
+    }
+
+    /// The grid the view reported for the last frame.
+    pub fn reported_terminal_grid(&self) -> Option<TerminalGrid> {
+        self.term.grid_report.get()
+    }
+
+    /// The live terminal for this frame, `None` without a session (a restored snapshot or the
+    /// error is drawn from [`State::terminal_screen`]).
+    pub fn terminal_view(&self) -> Option<TerminalView> {
+        let session = self.term.session.as_ref()?;
+        let search = &self.term.search;
+        let overlay = Overlay {
+            matches: &search.matches,
+            current: search.current,
+            hover: self.term.hover.as_ref(),
+        };
+        let snapshot = session.snapshot(&overlay);
+        let thumb = thumb_fractions(snapshot.offset, snapshot.history, snapshot.rows);
+        Some(TerminalView {
+            title: self
+                .term
+                .title
+                .clone()
+                .or_else(|| session.title().filter(|title| !title.trim().is_empty())),
+            cwd: self.terminal_cwd_label(),
+            preedit: self.term.preedit.clone(),
+            thumb,
+            exit: session.exited.then(|| {
+                session
+                    .exit_info()
+                    .map_or_else(|| "exited".into(), |info| info.describe())
+            }),
+            search: search.open.then(|| search.bar()),
+            snapshot,
+        })
+    }
+}
+
+impl TerminalState {
+    /// A fresh slot for the per-frame grid report.
+    pub(super) fn new_grid_report() -> Cell<Option<TerminalGrid>> {
+        Cell::new(None)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn thumb_tracks_the_view_position() {
+        assert_eq!(thumb_fractions(0, 0, 24), None, "no history, no thumb");
+        let (top, height) = thumb_fractions(0, 976, 24).unwrap_or_default();
+        assert!((height - 0.024).abs() < 0.02 && top > 0.9, "{top} {height}");
+        let (top, _) = thumb_fractions(976, 976, 24).unwrap_or_default();
+        assert_eq!(top, 0.0, "scrolled to the oldest row: thumb at the top");
+        let (_, height) = thumb_fractions(0, 100_000, 24).unwrap_or_default();
+        assert!(height >= 0.04, "the thumb stays grabbable");
+    }
+
+    #[test]
+    fn grid_area_and_hit_test() {
+        let grid = TerminalGrid {
+            x: 10.0,
+            y: 20.0,
+            cell_w: 8.0,
+            row_h: 19.0,
+            rows: 3,
+            cols: 4,
+            track: None,
+        };
+        let area = grid.area();
+        assert_eq!((area.w, area.h), (32.0, 57.0));
+        assert!(area.contains(10.0, 20.0) && !area.contains(42.0, 20.0));
+    }
+}
