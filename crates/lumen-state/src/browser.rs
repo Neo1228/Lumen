@@ -7,6 +7,8 @@
 mod actions;
 mod apply;
 mod commands;
+mod input;
+mod layout;
 mod model;
 mod ops;
 #[cfg(test)]
