@@ -1,0 +1,412 @@
+//! The Inbox page: notification rows with read/clear actions.
+
+use crate::icons::{self, AppIcon};
+use crate::state::ScrollRegion;
+use crate::theme_tokens::fg_u8;
+use crate::view::page::{page_column, scrollable_page};
+use crate::view::prelude::*;
+use crate::view::text::{fit_text, short_time_ago, text_width, wrap_to_width};
+use crate::view::theme::{
+    FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, cyan, dim, divider, edges, fg_text, muted,
+};
+use crate::view::widgets::{
+    blank, fixed_label, fixed_label_semibold, hairline, is_hovered, sized_label, small_button,
+    spacer,
+};
+use lumen_framework::FontWeight;
+
+pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &str) -> El {
+    let (mut page, content_w) = page_column(state, main_w, height);
+    let unread = state.unread_count();
+    let summary = if unread == 0 {
+        "No unread".to_owned()
+    } else {
+        format!("{unread} unread")
+    };
+    page = page
+        .child(
+            row()
+                .key(format!("{key_prefix}inbox.title"))
+                .heading(1)
+                .label("Inbox")
+                .size(Size::Grow(1.0), Size::Fixed(44.0))
+                .align(Align::Center)
+                .gap(10.0)
+                .padding(Edges::xy(4.0, 0.0))
+                .child(fixed_label_semibold("Inbox", 24.0, fg_text(), 30.0))
+                .child(spacer())
+                .child(
+                    El::text(
+                        summary,
+                        FS_LABEL,
+                        // The raw link blue is dark on black: lift it toward the foreground (dark only).
+                        if unread > 0 {
+                            crate::theme_tokens::mix(
+                                cyan(),
+                                t().foreground,
+                                if t().dark { 60.0 } else { 100.0 },
+                            )
+                        } else {
+                            dim()
+                        },
+                    )
+                    .medium()
+                    .fit_content()
+                    .height(Size::Fixed(17.0)),
+                )
+                .child(if state.inbox().is_empty() || unread == 0 {
+                    row().size(Size::Fixed(0.0), Size::Fixed(0.0))
+                } else {
+                    small_button(
+                        state,
+                        "Mark all read",
+                        &format!("{key_prefix}inbox.readall"),
+                        96.0,
+                    )
+                    .on_press(|s: &mut State| s.mark_all_inbox_read())
+                })
+                .child(if state.inbox().is_empty() {
+                    row().size(Size::Fixed(0.0), Size::Fixed(0.0))
+                } else {
+                    small_button(state, "Clear", &format!("{key_prefix}inbox.clear"), 54.0)
+                        .on_press(|s: &mut State| s.clear_inbox())
+                }),
+        )
+        .child(hairline(divider(), 1.0));
+    if state.inbox().is_empty() {
+        page = page.child(
+            col()
+                .size(Size::Grow(1.0), Size::Fixed(240.0))
+                .center()
+                // ActivityInboxEmpty.tsx:16 `flex-col items-center gap-1.5 px-6 py-10 text-center`:
+                // 20px muted glyph, 13px medium title, 12px/19.5px muted detail.
+                .gap(6.0)
+                .child(El::icon(icons::svg(AppIcon::CheckCheck), 20.0, muted()))
+                .child(
+                    El::text("You’re all caught up", FS_BODY, fg_text())
+                        .medium()
+                        .fit_content()
+                        .height(Size::Fixed(19.5)),
+                )
+                .children(
+                    wrap_to_width(
+                        "Agents waiting on you, bots with tasks for you and finished work show up here. Running agents stay on their workspace cards.",
+                        FS_SMALL,
+                        360.0,
+                        false,
+                    )
+                    .into_iter()
+                    .map(|line| {
+                        El::text(line, FS_SMALL, muted())
+                            .fit_content()
+                            .height(Size::Fixed(19.5))
+                    }),
+                ),
+        );
+        let viewport = scrollable_page(
+            state,
+            Some(ScrollRegion::Inbox),
+            page,
+            state.scroll().inbox_scroll as f32 * INBOX_SCROLL_STEP,
+            content_w,
+            height,
+            main_w,
+        );
+        return row()
+            .size(Size::Fixed(main_w), Size::Fixed(height))
+            .align(Align::Start)
+            .justify(Justify::Center)
+            .child(viewport);
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    // `scrollable_page` measures direct children, so the rows live in one list column whose
+    // fixed height is their exact sum (the page's scroll extent is unchanged).
+    let mut list = col()
+        .key(format!("{key_prefix}inbox.list"))
+        .role("list")
+        .label("Inbox notifications")
+        .gap(0.0);
+    let mut list_h = 0.0_f32;
+    for (index, entry) in state.inbox().iter().enumerate() {
+        let row_el = inbox_row(state, index, entry, content_w, key_prefix, now);
+        list_h += match row_el.style.height {
+            Size::Fixed(h) => h + INBOX_ROW_SPACER_H,
+            _ => INBOX_ROW_SPACER_H,
+        };
+        list = list.child(row_el).child(blank(INBOX_ROW_SPACER_H));
+    }
+    page = page.child(list.size(Size::Grow(1.0), Size::Fixed(list_h)));
+    let viewport = scrollable_page(
+        state,
+        Some(ScrollRegion::Inbox),
+        page,
+        state.scroll().inbox_scroll as f32 * INBOX_SCROLL_STEP,
+        content_w,
+        height,
+        main_w,
+    );
+    row()
+        .size(Size::Fixed(main_w), Size::Fixed(height))
+        .align(Align::Start)
+        .justify(Justify::Center)
+        .child(viewport)
+}
+
+/// Inbox row card: a borderless `rounded-lg` card with
+/// `px-1.5 py-1.5`; a 16px avatar slot and a `gap-0.5` column of title (13px/20px, semibold unread,
+/// medium read, full colour either way) with the age at its end (`text-xs font-medium` at 60%),
+/// a two-line 13px preview at 80%, then an 11px muted context line. Hover paints the sidebar card
+/// wash; read toggle and Clear are the hover action pill that covers the age (`top-1 right-1.5`,
+/// 20px ghost buttons in a `rounded-lg` bordered `p-px` pill).
+pub(super) fn inbox_row(
+    state: &State,
+    index: usize,
+    entry: &crate::state::InboxEntry,
+    content_w: f32,
+    key_prefix: &str,
+    now: u64,
+) -> El {
+    let kind = if entry.kind.is_empty() {
+        "event"
+    } else {
+        entry.kind.as_str()
+    };
+    let row_key = format!("{key_prefix}inbox.entry.{index}");
+    let toggle_key = format!("{key_prefix}inbox.toggle.{index}");
+    let clear_key = format!("{key_prefix}inbox.clear.{index}");
+    let row_hovered = is_hovered(state, &row_key)
+        || is_hovered(state, &toggle_key)
+        || is_hovered(state, &clear_key);
+    let toggle_hovered = is_hovered(state, &toggle_key);
+    let clear_hovered = is_hovered(state, &clear_key);
+    let inner_w = (content_w - INBOX_PAD * 2.0).max(60.0);
+    let text_w = (inner_w - 16.0 - 6.0).max(40.0);
+    let (column, column_h) = inbox_text_column(state, entry, kind, text_w, now, row_hovered);
+    let row_h = INBOX_PAD * 2.0 + column_h;
+    let avatar_icon = if kind == "agent" {
+        AppIcon::Bot
+    } else {
+        AppIcon::MessageSquare
+    };
+    let pill = inbox_action_pill(
+        entry,
+        index,
+        inner_w,
+        row_hovered,
+        (toggle_key, toggle_hovered),
+        (clear_key, clear_hovered),
+    );
+    row()
+        .button(
+            row_key,
+            format!(
+                "{} ({})",
+                entry.title,
+                if entry.read { "read" } else { "unread" }
+            ),
+        )
+        .role("listitem")
+        .size(Size::Grow(1.0), Size::Fixed(row_h))
+        .radius(RADIUS_LG)
+        .padding(Edges::all(INBOX_PAD))
+        .gap(6.0)
+        .align(Align::Start)
+        .fill(if row_hovered {
+            fg_u8(if t().dark { 14 } else { 11 })
+        } else {
+            Color::TRANSPARENT
+        })
+        .on_press(move |s: &mut State| s.select_inbox_entry(index))
+        .child(
+            row()
+                .size(Size::Fixed(16.0), Size::Fixed(20.0))
+                .padding(edges(0.0, 2.0, 0.0, 0.0))
+                .child(El::icon(icons::svg(avatar_icon), 16.0, muted())),
+        )
+        .child(column)
+        .child(pill)
+}
+
+use lumen_core::layout::{
+    INBOX_ROW_GAP as INBOX_GAP, INBOX_ROW_PAD as INBOX_PAD, INBOX_ROW_SPACER_H, INBOX_SCROLL_STEP,
+    inbox_row_height,
+};
+
+/// Title + age, up to two preview lines and the context line; returns the column and its height.
+fn inbox_text_column(
+    state: &State,
+    entry: &crate::state::InboxEntry,
+    kind: &str,
+    text_w: f32,
+    now: u64,
+    row_hovered: bool,
+) -> (El, f32) {
+    let age = short_time_ago(entry.ts, now);
+    let age_w = text_width(&age, FS_SMALL, true);
+    let title = fit_text(
+        &entry.title,
+        FS_BODY,
+        (text_w - age_w - 8.0).max(40.0),
+        !entry.read,
+    );
+    let mut preview_lines = if entry.body.trim().is_empty() {
+        Vec::new()
+    } else {
+        wrap_to_width(entry.body.trim(), FS_BODY, text_w, false)
+    };
+    if preview_lines.len() > 2 {
+        let rest = preview_lines.split_off(1).join(" ");
+        preview_lines.push(fit_text(&rest, FS_BODY, text_w, false));
+    }
+    let context = state
+        .sessions()
+        .iter()
+        .find(|session| !entry.session_id.is_empty() && session.id == entry.session_id)
+        .map_or(kind, |session| session.title.as_str());
+    let context = fit_text(context, FS_TINY, (text_w - 12.0 - 6.0).max(40.0), false);
+    // The same height `max_inbox_scroll` uses, so the page and its scroll range agree.
+    let column_h = inbox_row_height(preview_lines.len()) - INBOX_PAD * 2.0;
+    let title_row = row()
+        .size(Size::Grow(1.0), Size::Fixed(20.0))
+        .gap(8.0)
+        .align(Align::Start)
+        .child(sized_label(
+            title,
+            FS_BODY,
+            fg_text(),
+            20.0,
+            if entry.read {
+                FontWeight::Medium
+            } else {
+                FontWeight::SemiBold
+            },
+            !entry.read,
+        ))
+        .child(spacer())
+        .child(
+            El::text(
+                age,
+                FS_SMALL,
+                if row_hovered {
+                    Color::TRANSPARENT
+                } else {
+                    fg_u8(153)
+                },
+            )
+            .medium()
+            .size(Size::Fixed(age_w + 1.0), Size::Fixed(20.0)),
+        );
+    let mut column = col()
+        .size(Size::Grow(1.0), Size::Fixed(column_h))
+        .gap(INBOX_GAP)
+        .child(title_row);
+    for line in &preview_lines {
+        column = column.child(fixed_label(line, FS_BODY, fg_u8(204), 20.0));
+    }
+    column = column.child(
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(2.0 + 16.5))
+            .padding(edges(0.0, 2.0, 0.0, 0.0))
+            .gap(6.0)
+            .align(Align::Center)
+            .child(El::icon(icons::svg(AppIcon::MessageSquare), 12.0, muted()))
+            .child(fixed_label(&context, FS_TINY, muted(), 16.5)),
+    );
+    (column, column_h)
+}
+
+/// The hover action pill: always laid out, but its buttons carry no key, focus or press handler
+/// until the row is hovered. `RowAction`s: read/unread, then clear, 20px ghost buttons `gap-0.5` in a `p-px` pill.
+fn inbox_action_pill(
+    entry: &crate::state::InboxEntry,
+    index: usize,
+    inner_w: f32,
+    pill_visible: bool,
+    (toggle_key, toggle_hovered): (String, bool),
+    (clear_key, clear_hovered): (String, bool),
+) -> El {
+    let toggle_label = if entry.read {
+        "Mark unread"
+    } else {
+        "Mark read"
+    };
+    let pill_w = 20.0 * 2.0 + 2.0 + 2.0 + 2.0;
+    row()
+        .size(Size::Fixed(pill_w), Size::Fixed(24.0))
+        .absolute(inner_w - pill_w, 4.0 - INBOX_PAD)
+        .padding(Edges::all(1.0))
+        .gap(2.0)
+        .fill(if pill_visible {
+            t().popover
+        } else {
+            Color::TRANSPARENT
+        })
+        .border(
+            if pill_visible {
+                t().border
+            } else {
+                Color::TRANSPARENT
+            },
+            1.0,
+        )
+        .radius(RADIUS_LG)
+        .child(pill_button(
+            toggle_key,
+            || format!("{toggle_label}: {}", entry.title),
+            if entry.read {
+                AppIcon::MarkUnread
+            } else {
+                AppIcon::Check
+            },
+            toggle_hovered,
+            pill_visible,
+            move |s: &mut State| s.toggle_inbox_unread(index),
+        ))
+        .child(pill_button(
+            clear_key,
+            || format!("Clear: {}", entry.title),
+            AppIcon::Close,
+            clear_hovered,
+            pill_visible,
+            move |s: &mut State| {
+                s.clear_inbox_entry(index);
+            },
+        ))
+}
+
+/// One 20px hover action of the inbox row pill; the label is only built when the pill shows.
+fn pill_button(
+    key: String,
+    label: impl FnOnce() -> String,
+    icon: AppIcon,
+    filled: bool,
+    pill_visible: bool,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    let base = if pill_visible {
+        row().button(key, label()).on_press(press)
+    } else {
+        row()
+    };
+    base.size(Size::Fixed(20.0), Size::Fixed(20.0))
+        .fill(if pill_visible && filled {
+            t().accent
+        } else {
+            Color::TRANSPARENT
+        })
+        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+        .center()
+        .child(El::icon(
+            icons::svg(icon),
+            14.0,
+            if !pill_visible {
+                Color::TRANSPARENT
+            } else if filled {
+                t().accent_foreground
+            } else {
+                fg_text()
+            },
+        ))
+}
