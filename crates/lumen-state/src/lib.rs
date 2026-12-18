@@ -1,0 +1,777 @@
+//! Lumen application state: sessions, persistence, slash commands, provider requests, background event polling, and keyboard/scroll input.
+//!
+//! See the [crate layout](../../../docs/architecture/crates.md).
+
+#![warn(unreachable_pub)]
+#![warn(unused_qualifications, rust_2018_idioms)]
+#![warn(clippy::print_stdout)]
+#![warn(missing_debug_implementations)]
+#![warn(
+    clippy::too_many_lines,
+    clippy::map_err_ignore,
+    clippy::clone_on_ref_ptr,
+    clippy::allow_attributes_without_reason
+)]
+
+mod agent_launch;
+mod agent_launch_detect;
+mod agent_launch_sessions;
+mod agents;
+mod approvals;
+mod automation;
+mod browser;
+mod chat;
+mod chat_context;
+mod chat_extras;
+mod clipboard;
+mod clock;
+mod common;
+mod composer_field;
+mod crash;
+mod dap;
+mod dock;
+mod draft;
+mod drag;
+mod editor;
+mod errors;
+mod extents;
+mod file_jobs;
+mod file_trash;
+mod files;
+mod forge;
+mod forge_pages;
+mod git;
+mod hooks_trust;
+mod host;
+mod inbox;
+mod input;
+mod keymap;
+mod layout;
+mod lsp;
+mod menu_nav;
+mod menus;
+mod model;
+mod notes;
+mod onboarding;
+mod os;
+mod palette;
+mod persist;
+mod pet;
+mod plugins;
+mod projects;
+mod reads;
+mod report;
+mod sample;
+mod scenes;
+mod selection;
+mod session;
+mod session_nav;
+mod settings;
+mod sidebar_plan;
+mod slash;
+mod status;
+pub use status::{StatusKind, StatusMessage};
+mod tabs;
+mod tasks;
+mod terminal;
+mod tick;
+mod turn_machine;
+mod types;
+mod updates;
+mod util;
+mod workspace;
+mod workspace_info;
+mod workspace_search;
+mod workspaces;
+
+#[cfg(any(test, feature = "test-support"))]
+mod test_hooks;
+#[cfg(any(test, feature = "test-support"))]
+pub use self::test_hooks::RawFields;
+#[cfg(test)]
+mod tests;
+
+pub use self::agent_launch::{
+    AGENT_CATALOG_FILE, AgentCli, AgentFailure, AgentField, QUICK_FAILURE_WINDOW,
+};
+pub use self::agent_launch_detect::{AGENT_CLIS, AgentCliSpec, AgentCliStatus, agent_spec};
+pub use self::agent_launch_sessions::{AgentSessionEntry, discover_agent_sessions};
+pub use self::agents::AgentRole;
+pub use self::agents::AgentRun;
+pub use self::agents::RunState;
+pub use self::approvals::ApprovalMode;
+pub use self::browser::{BrowserClearKind, BrowserLogTab, BrowserUi};
+pub use self::chat_extras::{
+    COPY_FEEDBACK_TTL, ChatFindBarView, ChatFindMatch, draft_mentions, mention_spans,
+};
+pub use self::clipboard::Clipboard;
+pub use self::composer_field::field::{
+    FieldBox, FieldDisplay, field_display, index_at_x, line_scroll,
+};
+pub use self::composer_field::{
+    COMPOSER_FONT_PX, COMPOSER_FOOTER_CHIP_H, COMPOSER_FOOTER_H, COMPOSER_FOOTER_MT,
+    COMPOSER_LINE_H, ComposerGeometry, ComposerPaint, FIELD_PAD_Y, TEXT_INSET_X, chat_lane_width,
+    composer_measure,
+};
+pub use self::crash::{CrashReport, install_panic_hook};
+pub use self::editor::{
+    BarAction, BarField, BarKind, BarView, BpMark, BpRow, BpSpec, COMPLETION_ROWS, Category,
+    CompletionRow, CompletionView, ConsoleLine, DebugView, EDITOR_BAR_H, EDITOR_FOOTER_H,
+    EditPrompt, EditorBar, EditorDecor, EditorFooter, EditorMarks, Frame, FunctionBp, HoverPopup,
+    InlayHintSpan, LineSpan, LspMenuRow, LspMenuView, MENU_ROWS, MdBlock, MdLine, MdLineKind,
+    MdSpan, MdStyle, PROBLEM_ROW_H, PROBLEM_ROWS, PendingAction, Phase, ProblemRow, PromptChoice,
+    Section, SemanticClass, SemanticSpan, SignaturePopup, Squiggle, ThreadRow, VarRow, WatchRow,
+    layout_markdown,
+};
+pub use self::extents::ScrollRegion;
+pub use self::files::{FileInlineView, FileTreeEntry, GitMark, InlineMode, OpenInApp, SelectMode};
+pub use self::forge_pages::{
+    ChecksPanel, PrPage, TaskKindFilter, TaskSourceFilter, TaskStateFilter, TasksPage,
+};
+pub use self::git::{
+    BranchCompare, CONFLICT_HEAD_H, CONFLICT_LINE_H, ConflictBlock, ConflictChoice, ConflictLoad,
+    ConflictRow, ConflictView, DRAFT_H, DiffLayout, DiffLine, DiffLoad, DiffRow, DiffSource,
+    DiffView, DraftAnchor, FOLD_H, HUNK_H, InspectorTab, LINE_H, LineKind, NOTE_H, NoteSide,
+    NoticeKind, PrimaryKind, ROW_H, ReviewNote, ReviewNotes, SECTION_H, ScmAction, ScmArea,
+    ScmBusy, ScmConfirm, ScmEntry, ScmField, ScmKind, ScmLoad, ScmMenu, ScmMenuItem, ScmNotice,
+    ScmPrimary, ScmRow, ScmSnapshot, ScmState,
+};
+pub use self::keymap::{
+    ACTIONS as KEYMAP_ACTIONS, KEYBINDINGS_FILE, Keymap, ShortcutGroup, ShortcutRow,
+};
+pub use self::menu_nav::MenuCursor;
+pub use self::menus::{MenuAction, MenuEntry};
+pub use self::model::Msg;
+pub use self::model::RoleKind;
+pub use self::model::Session;
+pub use self::model::ToolNote;
+pub use self::notes::NoteEntry;
+pub use self::onboarding::{OnboardingState, OnboardingStep, ProviderCheck};
+pub use self::os::shift_prefix;
+pub use self::persist::SaveStatus;
+pub use self::pet::PetMood;
+pub use self::reads::{
+    ComposerView, ExtensionsView, InputView, InspectorView, PanelsView, PickerView, ScrollView,
+    SettingsView, TabDragView,
+};
+pub use self::scenes::SCENES;
+pub use self::selection::{SelectableLine, TextPos};
+pub use self::settings::{
+    Confirm, Density, DoctorState, EDITOR_FONT_DEFAULT, EDITOR_FONT_MAX, EDITOR_FONT_MIN, GitFacts,
+    Lang, McpEntry, McpForm, McpTransport, McpUi, MobileUi, NotifyEvent, Prefs, PrivacyUi,
+    SEARCH_RESULT_LIMIT, SETTINGS_ENTRIES, SettingsEntry, SettingsField, SettingsGroup,
+    SettingsHit, SettingsPane, SettingsUi, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MAX,
+    TERMINAL_FONT_MIN, TERMINAL_SCROLLBACK_CHOICES, ToolProbe, WorkspaceMcpTrust, quote_word,
+    search_settings, split_words,
+};
+pub use self::sidebar_plan::SidebarPlan;
+pub use self::terminal::{
+    GridRect, SearchBarView, TerminalAction, TerminalGrid, TerminalTabInfo, TerminalView,
+};
+pub use self::types::CenterTab;
+pub use self::types::DragKind;
+pub use self::types::InboxEntry;
+pub use self::types::LayoutWidths;
+pub use self::types::PickerKind;
+pub use self::types::WorkspaceMeta;
+pub use self::updates::{NO_CHANNEL, UpdateStatus};
+pub use self::workspace_info::is_detached_head;
+pub use self::workspace_search::{
+    ActiveMatch, ReplaceCheckpoint, ReplacedFile, SearchField, SearchPhase, SearchRow,
+};
+pub use self::workspaces::{
+    CLEANUP_ROWS, CleanupPhase, CleanupRowView, CleanupView, CreateField, EvidenceTag,
+    EvidenceTone, FieldView, GroupBy, MAX_QUICK_COMMANDS, NavOverlay, NewWorkspaceView, PortView,
+    QuickCommand, QuickField, QuickManageView, SortBy, TabAction, ViewFilter, WORKSPACE_GROUP_H,
+    WORKSPACE_HEADER_H, WORKSPACE_NOTE_H, WORKSPACE_ROW_H, WorkspaceGroupView, WorkspaceLine,
+    WorkspaceListView, WorkspacePr, WorkspaceRowView, WorkspaceSection,
+};
+pub use lumen_integrations::forge::{ForgeTask, TaskKind};
+
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use lumen_editor::diagnostics::Diagnostic;
+use lumen_provider::{Effort, HarnessMode, ModelSpec, ProviderRegistry};
+
+use lumen_core::dock::PRIMARY_GROUP;
+use lumen_core::jobs::Job;
+use lumen_core::timeutil::now_secs;
+use lumen_core::workbench::Workbench;
+use lumen_integrations::keepawake::{KeepAwakeGuard, KeepAwakeMode};
+
+use crate::approvals::ApprovalState;
+use crate::chat::MarkdownCache;
+use crate::clipboard::SystemClipboard;
+use crate::dap::DapState;
+use crate::drag::Drag;
+use crate::editor::EditorToolsState;
+use crate::files::{FileTreeState, GrepJob};
+use crate::lsp::DiagState;
+use crate::menus::MenuSession;
+use crate::model::{NEW_SESSION_TITLE, RewindBackup};
+use crate::palette::QuickJob;
+use crate::persist::{PersistState, default_inspector_width, default_sidebar_width};
+use crate::sample::seed_sample_data;
+use crate::terminal::TerminalState;
+use crate::tick::ExternalPollState;
+use crate::turn_machine::TurnMachine;
+use crate::types::{ContextMenuState, FocusArea, FocusedSeam, JumpEntry, ViewerState};
+use crate::util::{home_dir, tilde_display};
+
+pub const DEFAULT_SIZE: (f32, f32) = (1568.0, 1005.0);
+
+pub const SETTINGS_TAB: &str = "__settings__";
+
+pub const INBOX_TAB: &str = "__inbox__";
+
+pub const TASKS_TAB: &str = "__tasks__";
+
+pub const PULL_REQUEST_TAB: &str = "__pull_request__";
+
+/// Model the app starts with until the registry says otherwise.
+const DEFAULT_PROVIDER: &str = "opengateway";
+
+const DEFAULT_MODEL: &str = "deepseek/deepseek-v4.1-flash-eco";
+
+pub struct State {
+    pub(crate) sessions: Vec<Session>,
+    pub(crate) active: usize,
+    pub(crate) draft: String,
+    pub(crate) cursor: usize,
+    pub(crate) preedit: String,
+    pub(crate) search: String,
+    pub(crate) searching: bool,
+    pub(crate) picker: PickerKind,
+    pub(crate) picker_index: usize,
+    providers: Arc<ProviderRegistry>,
+    pub(crate) provider: String,
+    pub(crate) model: String,
+    pub(crate) effort: Effort,
+    pub(crate) mode: HarnessMode,
+    pub(crate) status: StatusMessage,
+    /// The status line last seen by `tick` and when it first appeared (ages back to `Ready`).
+    status_age: (StatusMessage, Instant),
+    pub(crate) info: workspace_info::WorkspaceInfo,
+    pub(crate) selection: selection::SelectionState,
+    pub(crate) scroll_up: f32,
+    chat_scroll_extra: Cell<f32>,
+    pub(crate) chat_extras: chat_extras::ChatExtras,
+    /// Code blocks whose lines wrap, keyed by view-chosen block key; owned by `code_wrap_session`, never persisted.
+    code_wrap_blocks: HashSet<String>,
+    code_wrap_session: String,
+    /// Transcripts removed by `/rewind`, newest last, so a rewind can be restored.
+    rewind_backups: Vec<RewindBackup>,
+    /// Measured (content, visible) height of the worker sheet output, set by the view; 0 until reported.
+    worker_sheet_metrics: Cell<(f32, f32)>,
+    extents: extents::ScrollExtents,
+    transcript_last_total: Cell<f32>,
+    transcript_last_view: Cell<f32>,
+    transcript_last_session: RefCell<String>,
+    pub(crate) viewport: (f32, f32),
+    pub(crate) sidebar_open: bool,
+    pub(crate) inspector_open: bool,
+    pub(crate) inspector_wide: bool,
+    pub(crate) sidebar_width: f32,
+    inspector_width: f32,
+    pub(crate) pointer: (f32, f32),
+    pub(crate) sidebar_scroll: usize,
+    /// The pointer drag in progress: a resize or a carried tab.
+    pub(crate) drag: Drag,
+    /// Every tab, pane and focus fact in one value; the centre view is derived from it.
+    pub(crate) bench: Workbench,
+    focused_seam: Option<FocusedSeam>,
+    pending_window_command: Option<lumen_input::WindowCommand>,
+    pub(crate) context_menu: Option<ContextMenuState>,
+    pub(crate) menu: MenuSession,
+    pub(crate) clipboard: Box<dyn Clipboard>,
+    pub(crate) worker_sheet: Option<u32>,
+    pub(crate) worker_sheet_scroll: f32,
+    pub(crate) files_scroll: usize,
+    pub(crate) viewer: Option<ViewerState>,
+    pub(crate) viewer_scroll: f32,
+    pub(crate) viewer_preview: bool,
+    pub(crate) agents: Vec<AgentRun>,
+    pub(crate) selected_agent: Option<u32>,
+    agent_sessions: HashMap<u32, String>,
+    agent_workspaces: HashMap<u32, PathBuf>,
+    /// External CLI agent catalog: detection, launch settings, sessions and failures.
+    agent_launch: agent_launch::AgentLaunchState,
+    pub(crate) approval_mode: ApprovalMode,
+    pub(crate) keepawake_mode: KeepAwakeMode,
+    keepawake_guard: Option<KeepAwakeGuard>,
+    pub(crate) notifications: bool,
+    pub(crate) sample_data: bool,
+    /// A headless state (CLI, remote, daemon): desktop-only startup and tick work stays off.
+    headless: bool,
+    pub(crate) theme_dark: bool,
+    pub(crate) hovered: Option<String>,
+    hover_since: Option<Instant>,
+    tooltip_shown: bool,
+    pub(crate) settings_scroll: f32,
+    /// Settings page navigation, search, preferences and the state of its panes.
+    pub(crate) settings_ui: SettingsUi,
+    pub(crate) inbox_scroll: usize,
+    /// Tasks page, pull/merge request page and checks panel.
+    pub(crate) forge: forge_pages::ForgeUi,
+    pub(crate) expanded_details: HashSet<String>,
+    pub(crate) vim_mode: bool,
+    pub(crate) format_on_save: bool,
+    pub(crate) lsp_diagnostics: Vec<lumen_editor::editor_tools::LspDiagnostic>,
+    search_cache: RefCell<Option<(String, u64, Vec<usize>)>>,
+    /// Slow commands (git, shell, forge, browser) running off the UI thread.
+    tasks: Vec<tasks::Task>,
+    /// Issuer of the task continuation that is running right now, if any.
+    task_origin: Option<tasks::TaskOrigin>,
+    /// Automation precheck running off the UI thread, with the automation it belongs to.
+    automation_job: Option<(
+        Job<Result<(), String>>,
+        lumen_workspace::automations::Automation,
+    )>,
+    quick_job: Option<QuickJob>,
+    grep_job: Option<GrepJob>,
+    /// Workspace search panel: fields, streaming results, replace checkpoint.
+    search_panel: workspace_search::SearchPanel,
+    index_runner: fn(&Path) -> lumen_workspace::quick::QuickIndex,
+    browser_profile: Option<lumen_integrations::browser::BrowserProfile>,
+    /// Browser panel state (address bar, tabs, find, logs, device).
+    pub(crate) browser_ui: BrowserUi,
+    pub(crate) editor: Option<lumen_editor::editor::EditorState>,
+    pub(crate) edit_mode: bool,
+    pub(crate) plugins: Vec<lumen_workspace::plugins::Plugin>,
+    pub(crate) automations: lumen_workspace::automations::AutomationStore,
+    pub(crate) projects: lumen_workspace::projects::ProjectStore,
+    data_dir: PathBuf,
+    /// Markdown notes in the workspace `.lumen/notes` folder.
+    notes: notes::NotesState,
+    /// First-run onboarding card and its seen marker.
+    onboarding: OnboardingState,
+    /// Update check state for the About pane.
+    updates: updates::UpdatesState,
+    /// Crash record left by the previous run, shown on this start until dismissed.
+    pub(crate) crash_report: Option<CrashReport>,
+    pub(crate) picker_query: String,
+    pub(crate) quick_results: Vec<String>,
+    pub(crate) jump_results: Vec<JumpEntry>,
+    quick_index: lumen_workspace::quick::QuickIndex,
+    quick_root: Option<PathBuf>,
+    quick_refresh_attempted: bool,
+    recent_files: Vec<String>,
+    recent_workspaces: Vec<String>,
+    pub(crate) inbox: Vec<InboxEntry>,
+    muted_workspaces: Vec<String>,
+    workspace_meta: HashMap<String, WorkspaceMeta>,
+    restore_scroll: Option<f32>,
+    draft_dirty: bool,
+    pub(crate) fields: composer_field::FieldAux,
+    last_autosave: Instant,
+    pub(crate) terminal_error: Option<String>,
+    pub(crate) diagnostics: Vec<Diagnostic>,
+    dap: DapState,
+    session_nav: session_nav::SessionNav,
+    /// Workspace list, new-workspace and cleanup dialogs, ports, quick commands, blame.
+    nav: workspaces::NavState,
+    /// Desktop pet feature gate, visibility and animation frame.
+    pet: pet::PetState,
+    /// Keymap, shortcut recording, closed-tab stack and UI zoom.
+    keys: keymap::KeyState,
+    /// Bound for git and worktree helper commands run in the workspace ([`git::WORKSPACE_SHELL_TIMEOUT`]).
+    pub(crate) shell_timeout: Duration,
+    external: ExternalPollState,
+    /// Fingerprint of the hook file the user was last told about (see `hooks_trust`).
+    hooks_announced: Option<String>,
+    mcp_announced: Option<String>,
+    /// Long file operations in flight (delete, copy), cancellable.
+    file_jobs: Vec<file_jobs::FileJob>,
+    /// Where `/rm` moves files; `None` when this system has no trash.
+    trash_dir: Option<PathBuf>,
+    /// The last path `/rm` moved to the trash (`/undelete` puts it back).
+    last_trashed: Option<file_trash::Trashed>,
+    /// A permanent delete waiting for its second `/rm` (path, when it was asked for).
+    delete_armed: Option<(PathBuf, Instant)>,
+    /// Things startup repaired or migrated that the user should read (shown as a system note once
+    /// the first session exists).
+    notices: Vec<String>,
+    approval: ApprovalState,
+    tree: FileTreeState,
+    store: PersistState,
+    diag: DiagState,
+    turn: TurnMachine,
+    term: TerminalState,
+    tools: EditorToolsState,
+    scm: ScmState,
+    markdown_cache: MarkdownCache,
+    pub(crate) cwd: PathBuf,
+    pub(crate) total_tokens: u64,
+    pub(crate) total_cost: f64,
+    counter: u64,
+    agent_counter: u32,
+}
+
+/// A summary for diagnostics: `State` owns threads, channels and a PTY that have no useful `Debug`.
+impl std::fmt::Debug for State {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("State")
+            .field("sessions", &self.sessions.len())
+            .field("active", &self.active)
+            .field("busy", &self.busy())
+            .field("status", &self.status)
+            .field("cwd", &self.cwd)
+            .field("agents", &self.agents.len())
+            .finish_non_exhaustive()
+    }
+}
+
+fn sample_data_flag_enabled(raw: Option<&str>) -> bool {
+    matches!(
+        raw.map(|value| value.trim().to_ascii_lowercase())
+            .as_deref(),
+        Some("1" | "true" | "yes" | "on")
+    )
+}
+
+pub fn default_data_dir() -> PathBuf {
+    lumen_provider::lumen_data_dir()
+}
+
+impl State {
+    /// Opens the store in the default data dir (reads and merges the persisted sessions);
+    /// deliberately not `Default`, which would hide that disk read.
+    #[allow(
+        clippy::new_without_default,
+        reason = "`new` reads and merges the stored sessions; `Default` would hide that disk read"
+    )]
+    pub fn new() -> Self {
+        Self::new_with_data_dir(default_data_dir())
+    }
+
+    /// The desktop app's state: [`State::new`] with saves coalesced and written from `tick`
+    /// (and on drop) instead of synchronously at every request.
+    pub fn desktop() -> Self {
+        let mut state = Self::new();
+        state.store.save_debounce = persist::SAVE_DEBOUNCE;
+        // Only the desktop app starts language servers by itself.
+        state.tools.lsp_auto = true;
+        state.enable_nav_scans();
+        state.arm_first_run_onboarding();
+        state
+    }
+
+    /// Enable or disable external queues (CLI queue, companion approvals, and
+    /// scheduled automations) while ticking this state. Headless one-shot CLI
+    /// runs disable it so they never consume desktop work.
+    pub fn set_external_polling(&mut self, enabled: bool) {
+        self.external.enabled = enabled;
+    }
+
+    /// Mark this state as a headless writer that only persists sessions. Its saves merge
+    /// into the shared store instead of replacing desktop settings, drafts and tabs.
+    pub fn set_session_only_writer(&mut self, enabled: bool) {
+        self.store.session_only_writer = enabled;
+    }
+
+    pub fn new_with_data_dir(data_dir: PathBuf) -> Self {
+        Self::open(data_dir, false)
+    }
+
+    /// Opens the store for a headless run (CLI, SSH remote, daemon). Same sessions and saved
+    /// settings as [`State::new`], but desktop-only startup is skipped: no file-tree scan or git
+    /// status job, no terminal restore, no notes/draft/viewer restore, and tick skips the desktop
+    /// panels (workspace footer, notes, pet). Those jobs would otherwise delay the first prompt.
+    pub fn headless() -> Self {
+        Self::headless_with_data_dir(default_data_dir())
+    }
+
+    /// [`State::headless`] for an explicit data directory.
+    pub fn headless_with_data_dir(data_dir: PathBuf) -> Self {
+        Self::open(data_dir, true)
+    }
+
+    fn open(data_dir: PathBuf, headless: bool) -> Self {
+        let mut state = Self::blank(data_dir);
+        state.headless = headless;
+        if !state.load() {
+            state.seed_first_run();
+        }
+        state.finish_startup();
+        state
+    }
+
+    /// Every field at its default, nothing read from disk but the provider registry.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one initialiser per field; a split would only move the list"
+    )]
+    fn blank(data_dir: PathBuf) -> Self {
+        let providers = Arc::new(ProviderRegistry::discover());
+        let persist_path = data_dir.join(lumen_core::paths::SESSIONS_FILE);
+        let log_path = data_dir.join(lumen_core::paths::SESSIONS_LOG_FILE);
+        Self {
+            sessions: Vec::new(),
+            active: 0,
+            draft: String::new(),
+            cursor: 0,
+            preedit: String::new(),
+            search: String::new(),
+            searching: false,
+            picker: PickerKind::None,
+            picker_index: 0,
+            providers,
+            provider: DEFAULT_PROVIDER.into(),
+            model: DEFAULT_MODEL.into(),
+            effort: Effort::High,
+            mode: HarnessMode::Build,
+            status: StatusMessage::ready(),
+            status_age: (StatusMessage::ready(), Instant::now()),
+            info: workspace_info::WorkspaceInfo::default(),
+            selection: selection::SelectionState::default(),
+            scroll_up: 0.0,
+            chat_scroll_extra: Cell::new(0.0),
+            chat_extras: chat_extras::ChatExtras::default(),
+            code_wrap_blocks: HashSet::new(),
+            code_wrap_session: String::new(),
+            rewind_backups: Vec::new(),
+            worker_sheet_metrics: Cell::new((0.0, 0.0)),
+            extents: extents::ScrollExtents::default(),
+            transcript_last_total: Cell::new(0.0),
+            transcript_last_view: Cell::new(0.0),
+            transcript_last_session: RefCell::new(String::new()),
+            viewport: DEFAULT_SIZE,
+            sidebar_open: true,
+            inspector_open: true,
+            inspector_wide: false,
+            sidebar_width: default_sidebar_width(),
+            inspector_width: default_inspector_width(),
+            pointer: (0.0, 0.0),
+            sidebar_scroll: 0,
+            drag: Drag::None,
+            bench: Workbench::empty(),
+            focused_seam: None,
+            pending_window_command: None,
+            context_menu: None,
+            menu: MenuSession::default(),
+            clipboard: Box::new(SystemClipboard),
+            worker_sheet: None,
+            worker_sheet_scroll: 0.0,
+            files_scroll: 0,
+            viewer: None,
+            viewer_scroll: 0.0,
+            viewer_preview: false,
+            agents: Vec::new(),
+            selected_agent: None,
+            agent_sessions: HashMap::new(),
+            agent_workspaces: HashMap::new(),
+            agent_launch: agent_launch::AgentLaunchState::new(&data_dir),
+            approval_mode: ApprovalMode::Ask,
+            keepawake_mode: KeepAwakeMode::Busy,
+            keepawake_guard: None,
+            notifications: false,
+            sample_data: false,
+            headless: false,
+            theme_dark: true,
+            hovered: None,
+            hover_since: None,
+            tooltip_shown: false,
+            settings_scroll: 0.0,
+            settings_ui: SettingsUi::new(&data_dir),
+            inbox_scroll: 0,
+            forge: forge_pages::ForgeUi::default(),
+            expanded_details: HashSet::new(),
+            vim_mode: false,
+            format_on_save: false,
+            lsp_diagnostics: Vec::new(),
+            search_cache: RefCell::new(None),
+            tasks: Vec::new(),
+            task_origin: None,
+            automation_job: None,
+            quick_job: None,
+            grep_job: None,
+            search_panel: workspace_search::SearchPanel::default(),
+            index_runner: lumen_workspace::quick::build_index,
+            browser_profile: None,
+            browser_ui: BrowserUi::default(),
+            editor: None,
+            edit_mode: false,
+            plugins: Vec::new(),
+            automations: lumen_workspace::automations::AutomationStore::default(),
+            projects: lumen_workspace::projects::ProjectStore::default(),
+            data_dir: data_dir.clone(),
+            notes: notes::NotesState::default(),
+            onboarding: OnboardingState::load(&data_dir),
+            updates: updates::UpdatesState::load(&data_dir),
+            crash_report: None,
+            picker_query: String::new(),
+            quick_results: Vec::new(),
+            jump_results: Vec::new(),
+            quick_index: lumen_workspace::quick::QuickIndex::default(),
+            quick_root: None,
+            quick_refresh_attempted: false,
+            recent_files: Vec::new(),
+            recent_workspaces: Vec::new(),
+            inbox: Vec::new(),
+            muted_workspaces: Vec::new(),
+            workspace_meta: HashMap::new(),
+            restore_scroll: None,
+            draft_dirty: false,
+            fields: composer_field::FieldAux::new(),
+            last_autosave: Instant::now(),
+            terminal_error: None,
+            diagnostics: Vec::new(),
+            dap: DapState::default(),
+            session_nav: Default::default(),
+            nav: workspaces::NavState::new(&data_dir),
+            pet: pet::PetState::new(&data_dir),
+            keys: keymap::KeyState::load(&data_dir),
+            shell_timeout: git::WORKSPACE_SHELL_TIMEOUT,
+            external: ExternalPollState::default(),
+            hooks_announced: None,
+            mcp_announced: None,
+            file_jobs: Vec::new(),
+            // Tests must never touch the real Trash.
+            trash_dir: if cfg!(test) {
+                Some(data_dir.join("trash"))
+            } else {
+                file_trash::default_trash_dir()
+            },
+            last_trashed: None,
+            delete_armed: None,
+            notices: Vec::new(),
+            approval: ApprovalState::new(),
+            tree: FileTreeState::default(),
+            store: PersistState::new(persist_path, log_path),
+            diag: DiagState::default(),
+            turn: TurnMachine::default(),
+            term: TerminalState::default(),
+            tools: EditorToolsState::new(),
+            scm: ScmState::default(),
+            markdown_cache: RefCell::default(),
+            cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
+            total_tokens: 0,
+            total_cost: 0.0,
+            counter: 0,
+            agent_counter: 0,
+        }
+    }
+
+    /// First run (no stored sessions): one empty session, or the demo data when asked for.
+    fn seed_first_run(&mut self) {
+        let sample_data = std::env::var("LUMEN_SEED_DATA")
+            .is_ok_and(|value| sample_data_flag_enabled(Some(&value)));
+        if sample_data {
+            self.sample_data = true;
+        }
+        let (sessions, tokens, cost) = if sample_data {
+            seed_sample_data()
+        } else {
+            (
+                vec![Session {
+                    id: String::new(),
+                    parent_id: None,
+                    title: NEW_SESSION_TITLE.into(),
+                    badge: "A".into(),
+                    badge_color: 0,
+                    messages: Vec::new(),
+                    updated: now_secs(),
+                    unread: false,
+                }],
+                0,
+                0.0,
+            )
+        };
+        self.sessions = sessions;
+        self.total_tokens = tokens;
+        self.total_cost = cost;
+        self.counter = self.sessions.len() as u64;
+        self.ensure_session_ids();
+        self.save();
+    }
+
+    /// Repair what a crash left behind and load the sidecars (draft, extensions, viewer).
+    fn finish_startup(&mut self) {
+        self.ensure_session_ids();
+        if !self.headless {
+            self.load_crash_report();
+        }
+        if self.repair_interrupted_turns() {
+            self.save();
+        }
+        let stamp = self.store_stamp();
+        self.mark_sessions_synced(stamp);
+        if !self.headless {
+            self.load_draft_sidecar();
+            self.sync_open_tabs();
+        }
+        self.refresh_runtime_extensions();
+        self.ensure_valid_model();
+        if !self.headless {
+            if !self.tree.viewer_restore_path.is_empty() {
+                let path = std::mem::take(&mut self.tree.viewer_restore_path);
+                let scroll = self.restore_scroll.take();
+                self.open_file(&path);
+                self.restore_scroll = scroll;
+            }
+            self.refresh_files();
+            self.refresh_notes();
+        }
+        if !self.headless {
+            self.announce_pending_hooks();
+            self.announce_pending_mcp();
+        }
+        for notice in std::mem::take(&mut self.notices) {
+            self.push_system(notice);
+        }
+        self.store.bench_seen = self.bench.clone();
+    }
+
+    pub fn active_index(&self) -> usize {
+        self.active.min(self.sessions.len().saturating_sub(1))
+    }
+
+    pub fn active_session(&self) -> Option<&Session> {
+        self.sessions.get(self.active_index())
+    }
+
+    pub(crate) fn active_session_mut(&mut self) -> Option<&mut Session> {
+        let index = self.active_index();
+        self.sessions.get_mut(index)
+    }
+
+    pub(crate) fn session_title(&self) -> &str {
+        self.active_session()
+            .map(|s| s.title.as_str())
+            .unwrap_or(NEW_SESSION_TITLE)
+    }
+
+    pub fn selected_model(&self) -> Option<&ModelSpec> {
+        self.providers.find(&self.provider, &self.model)
+    }
+
+    pub fn provider_label(&self) -> String {
+        self.selected_model()
+            .map(|m| m.provider_label.clone())
+            .unwrap_or_else(|| self.provider.clone())
+    }
+
+    pub fn model_label(&self) -> String {
+        self.selected_model()
+            .map(|m| m.label.clone())
+            .unwrap_or_else(|| self.model.clone())
+    }
+
+    pub fn cwd_display(&self) -> String {
+        tilde_display(&self.cwd, home_dir().as_deref())
+    }
+
+    pub(crate) fn home(&mut self) {
+        self.active = 0;
+        self.picker = PickerKind::None;
+        self.scroll_up = 0.0;
+        self.chat_scroll_extra.set(0.0);
+        self.set_focus(FocusArea::Chat);
+        self.set_focused_group(PRIMARY_GROUP);
+        self.save();
+    }
+}
