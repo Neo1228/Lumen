@@ -931,6 +931,7 @@ impl State {
     }
 
     #[cfg(test)]
+    #[cfg(unix)]
     pub(crate) fn set_debug_stopped_for_test(&mut self, frames: Vec<Frame>) {
         self.tools.debug.phase = Some(Phase::Stopped);
         self.tools.debug.frames = frames;
