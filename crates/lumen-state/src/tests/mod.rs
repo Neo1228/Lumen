@@ -2,22 +2,26 @@
 
 mod agent_launch;
 mod agents_approvals;
+mod app_menu;
 mod background_tasks;
 mod bench;
 mod chat_extras;
 mod commands;
+mod context_management;
 #[cfg(unix)]
 mod dap_shutdown;
 mod debug_editor;
 mod dock_layout;
 mod editor_depth;
 mod editor_large;
+mod editor_tabs;
 mod editor_tools;
 mod file_ops;
 mod file_rows_cache;
 mod files_viewer;
 mod git_commands;
 mod inbox_keepawake;
+mod insights_pages;
 mod key_routing;
 mod keymap;
 mod lsp_editor;
