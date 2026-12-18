@@ -1,0 +1,27 @@
+[package]
+name = "lumen-workspace"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Workspace services: fuzzy file index, worktree projects, plugins, hooks, search and automations."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "workspace", "git", "search", "plugins"]
+categories = ["development-tools"]
+
+[lints]
+workspace = true
+
+[dependencies]
+lumen-common.workspace = true
+lumen-core.workspace = true
+lumen-editor.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+lumen-core = { workspace = true, features = ["test-support"] }
