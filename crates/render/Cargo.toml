@@ -1,0 +1,28 @@
+[package]
+name = "lumen-render"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Native wgpu renderer and headless PNG snapshot path for Lumen scenes."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "renderer", "wgpu", "gpu"]
+categories = ["rendering", "graphics"]
+
+[lints]
+workspace = true
+
+[dependencies]
+lumen-ui.workspace = true
+lumen-input.workspace = true
+bytemuck.workspace = true
+glyphon.workspace = true
+png.workspace = true
+pollster.workspace = true
+tiny-skia.workspace = true
+roxmltree.workspace = true
+thiserror.workspace = true
+wgpu.workspace = true
+unicode-segmentation.workspace = true
