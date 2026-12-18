@@ -20,6 +20,7 @@ pub mod plugins;
 pub mod ports;
 pub mod projects;
 pub mod quick;
+pub mod repo_config;
 pub mod search;
 pub mod worktree;
 pub mod worktree_scan;
