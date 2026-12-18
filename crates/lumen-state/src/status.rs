@@ -10,37 +10,63 @@ use std::fmt;
 use std::time::Instant;
 
 /// The idle line.
-pub(crate) const READY: &str = "Ready";
+pub(crate) fn ready_text() -> String {
+    crate::i18n::tr("state.status.ready")
+}
 
 /// Shown when the system clipboard is unavailable and a copy did not happen.
-pub(crate) const COPY_FAILED: &str = "Copy failed: clipboard unavailable";
+pub(crate) fn copy_failed() -> String {
+    crate::i18n::tr("state.status.copy_failed")
+}
 
 /// Shown when a selection is kept after the clipboard refused it.
-pub(crate) const CLIPBOARD_SELECTION_KEPT: &str = "Clipboard unavailable; selection kept";
+pub(crate) fn clipboard_selection_kept() -> String {
+    crate::i18n::tr("state.status.clipboard_kept")
+}
 
 /// Shown when a copy of the selection succeeded.
-pub(crate) const COPIED_SELECTION: &str = "Copied selection";
+pub(crate) fn copied_selection() -> String {
+    crate::i18n::tr("state.status.copied_selection")
+}
 
 /// Shown when there is no local edit to undo.
-pub(crate) const NOTHING_TO_UNDO: &str = "Nothing to undo";
+pub(crate) fn nothing_to_undo() -> String {
+    crate::i18n::tr("state.status.nothing_to_undo")
+}
 
 /// Shown when there is no undone edit to redo.
-pub(crate) const NOTHING_TO_REDO: &str = "Nothing to redo";
+pub(crate) fn nothing_to_redo() -> String {
+    crate::i18n::tr("state.status.nothing_to_redo")
+}
 
 /// Set while the quick-open index is built in the background.
-pub(crate) const INDEXING: &str = "Indexing…";
+pub(crate) fn indexing_text() -> String {
+    crate::i18n::tr("state.status.indexing")
+}
 
 /// The agent card's headline labels (`sidebar_plan`): the status line is redundant when it equals one.
-pub(crate) const CARD_WAITING_FOR_APPROVAL: &str = "Waiting for approval";
-pub(crate) const CARD_THINKING: &str = "Thinking";
-pub(crate) const CARD_AGENTS_RUNNING: &str = "Agents running";
-pub(crate) const CARD_WORKING: &str = "Working";
+pub(crate) fn card_waiting_for_approval() -> String {
+    crate::i18n::tr("state.status.card.waiting")
+}
 
-const WORKING_PREFIX: &str = "Working… ";
+pub(crate) fn card_thinking() -> String {
+    crate::i18n::tr("state.status.card.thinking")
+}
+
+pub(crate) fn card_agents_running() -> String {
+    crate::i18n::tr("state.status.card.agents_running")
+}
+
+pub(crate) fn card_working() -> String {
+    crate::i18n::tr("state.status.card.working")
+}
 
 /// The line shown while the background command `label` runs.
 pub(crate) fn working(label: &str) -> String {
-    format!("{WORKING_PREFIX}{label}")
+    crate::i18n::tr_args(
+        "state.status.working",
+        &[("label", crate::i18n::Arg::Str(label))],
+    )
 }
 
 /// What a status line means to the state machine.
@@ -92,12 +118,12 @@ impl StatusMessage {
 
     /// The idle line.
     pub fn ready() -> Self {
-        Self::new(StatusKind::Ready, READY)
+        Self::new(StatusKind::Ready, ready_text())
     }
 
     /// The quick-open index is building.
     pub fn indexing() -> Self {
-        Self::new(StatusKind::Indexing, INDEXING)
+        Self::new(StatusKind::Indexing, indexing_text())
     }
 
     /// A background command runs.
