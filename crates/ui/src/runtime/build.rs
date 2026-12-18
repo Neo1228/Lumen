@@ -141,38 +141,39 @@ impl<S: 'static> Runtime<S> {
         }
     }
 
-    /// The hover/press tint over the hovered pressable.
+    /// The hover/press tint over the hovered and pressed pressables.
     fn paint_hover_overlay(&mut self) {
-        // All candidates share `active_layer`, so the topmost is the last in paint order.
-        let hover_hit = self.hovered.as_deref().and_then(|hovered| {
-            self.scene
-                .hits
-                .iter()
-                .rev()
-                .find(|hit| {
-                    hit.key.as_deref() == Some(hovered)
-                        && hit.press
-                        && hit.layer == self.active_layer
-                })
-                .map(|hit| {
-                    (
-                        hit.key.clone(),
-                        hit.shape,
-                        hit.radii,
-                        hit.clip,
-                        hit.clip_round,
-                        hit.layer,
-                    )
-                })
-        });
-        let Some((key, rect, radii, clip, clip_round, layer)) = hover_hit else {
+        // The pressed target keeps its tint even when the pointer leaves it while held, and a
+        // keyboard activation leaves the pointer hover on another element.
+        let pressed = self.pressed.clone();
+        self.paint_pressable_tint(pressed.as_deref(), 20);
+        let hovered = self.hovered.clone();
+        if hovered != pressed {
+            self.paint_pressable_tint(hovered.as_deref(), 8);
+        }
+    }
+
+    fn paint_pressable_tint(&mut self, key: Option<&str>, alpha: u8) {
+        let Some(key) = key else {
             return;
         };
-        let pressed = self.pressed.as_deref() == key.as_deref();
+        // All candidates share `active_layer`, so the topmost is the last in paint order.
+        let target = self
+            .scene
+            .hits
+            .iter()
+            .rev()
+            .find(|hit| {
+                hit.key.as_deref() == Some(key) && hit.press && hit.layer == self.active_layer
+            })
+            .map(|hit| (hit.shape, hit.radii, hit.clip, hit.clip_round, hit.layer));
+        let Some((rect, radii, clip, clip_round, layer)) = target else {
+            return;
+        };
         let fill = if self.theme.dark {
-            Color::rgba(255, 255, 255, if pressed { 18 } else { 8 })
+            Color::rgba(255, 255, 255, alpha)
         } else {
-            Color::rgba(0, 0, 0, if pressed { 18 } else { 8 })
+            Color::rgba(0, 0, 0, alpha)
         };
         self.scene.rects.push(RectPrimitive {
             rect,
