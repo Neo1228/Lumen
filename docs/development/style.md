@@ -27,6 +27,16 @@
 - Shut down with `Drop`, `join_within`, or process-tree kill; never block the UI thread.
 - Behavioral status texts (`Ready`, `Indexing…`, `Working… <label>`) live in `lumen-state/src/status.rs`. Do not compare string literals elsewhere.
 
+### Localisation
+
+- User-facing text lives in the catalog (`crates/lumen-state/src/i18n/catalog.rs`), keyed by a stable id with English as the source and a Korean translation. Never add a new raw English sentence to a localized view module.
+- View code calls `crate::view::i18n::tr(id)`, `tr_args(id, &[...])` or `tr_count(id, n)`; `view()` sets the frame language once from the state, so modules do not pass it around. State code passes its resolved language (`self.lang()`) to `lumen_state::i18n::text`/`text_args`.
+- Use `{name}` arguments and `{count, plural, one {…} other {…}}` blocks; `#` is the formatted count. Never split a sentence around a count or a name with `format!`.
+- Formatting helpers in the same module cover numbers, dates, clock times and relative times; do not hand-format those values with English words.
+- The catalog test rejects a missing Korean translation, unsorted ids and argument mismatches between source and translation. The view lint test rejects new raw user-facing literals and unknown catalog ids in migrated modules.
+- To add a language, extend `Language`, add its column to `Message`, and fill every catalog entry; the tests then require completeness for the new language.
+- The Settings page keeps its compact English-to-Korean table in `apps/lumen/src/view/settings/i18n.rs`; new settings rows may also use the catalog.
+
 ### Paths and files
 
 - Use `lumen_core::paths` constants and per-store module constants for file names.
