@@ -1,0 +1,91 @@
+//! Workspace-scoped browser launch, history, annotations and CDP client.
+//!
+//! Uses a locally installed Chrome/Chromium family browser via the Chrome
+//! DevTools Protocol (CDP). Beyond `ureq` for the `/json/list` discovery
+//! request, the minimal RFC 6455 client (`ws`) and the base64/SHA-1 helpers
+//! (`crate::codec`) are implemented locally.
+//!
+//! - `discover`: find the browser executable
+//! - `workspace`: workspace key and profile directory
+//! - `launch`: start or reuse the browser, read `DevToolsActivePort`
+//! - `target` / `ws` / `cdp`: page-target selection, websocket, CDP calls
+//! - `store` / `history` / `annotate`: per-workspace JSON persistence
+
+mod annotate;
+mod cdp;
+mod clipboard;
+mod discover;
+mod emulation;
+mod events;
+mod history;
+mod launch;
+#[cfg(test)]
+mod real_chrome;
+mod session;
+mod store;
+mod target;
+mod workspace;
+mod ws;
+
+pub use annotate::{
+    DesignAnnotation, add_annotation, annotations, format_annotation_for_chat,
+    format_annotations_for_chat, remove_annotation,
+};
+pub use cdp::{
+    CdpClient, ClearKind, FindDirection, FindResult, HistoryEntry, NavigationHistory, PageState,
+    clear_data_summary, decode_screenshot_data,
+};
+pub use clipboard::copy_image_to_clipboard;
+pub use discover::find_browser;
+pub use emulation::{DEVICE_PRESETS, DevicePreset, device_preset, find_device_preset};
+pub use events::{
+    ConsoleEntry, MAX_CONSOLE_ENTRIES, MAX_EVENT_TEXT_CHARS, MAX_NETWORK_ENTRIES, NetworkEntry,
+};
+pub use history::{BrowserHistoryEntry, append_visit, history};
+pub use launch::{BrowserProfile, discover_port, endpoint_alive, launch, profile_dir};
+pub use session::{BrowserHandle, BrowserStatus, connect_session};
+pub use target::{PageTarget, list_pages};
+pub use workspace::profile_dir_for;
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::ops::Deref;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    /// Directory removed when the guard drops (also when a test panics).
+    pub(super) struct TestDir(PathBuf);
+
+    impl Deref for TestDir {
+        type Target = Path;
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl AsRef<Path> for TestDir {
+        fn as_ref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TestDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Fresh empty directory under the system temp dir, removed on drop.
+    pub(super) fn temp_dir(label: &str) -> Result<TestDir, String> {
+        static COUNTER: AtomicU64 = AtomicU64::new(0);
+        let sequence = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!(
+            "lumen-browser-test-{label}-{}-{sequence}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).map_err(|err| format!("temp dir create failed: {err}"))?;
+        Ok(TestDir(dir))
+    }
+}
