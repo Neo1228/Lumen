@@ -30,7 +30,8 @@ unicode-segmentation.workspace = true
 
 [dev-dependencies]
 lumen-core = { workspace = true, features = ["test-support"] }
+lumen-provider = { workspace = true, features = ["test-support"] }
 
 [features]
 # Test hooks (`State::raw`, `apply_scene`, `seed_*`, `prime_tooltip`) for the app's view tests. Additive; never enable in release builds.
-test-support = []
+test-support = ["lumen-provider/test-support"]
