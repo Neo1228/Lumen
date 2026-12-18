@@ -1,0 +1,24 @@
+[package]
+name = "lumen-companion"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Local-first PWA companion server and file-backed CLI queue."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "pwa", "companion", "http"]
+categories = ["web-programming"]
+
+[lints]
+workspace = true
+
+[dependencies]
+lumen-core.workspace = true
+serde.workspace = true
+sha2.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+lumen-core = { workspace = true, features = ["test-support"] }
