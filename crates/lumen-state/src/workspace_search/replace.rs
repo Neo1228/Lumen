@@ -282,7 +282,7 @@ impl State {
             return;
         }
         let Some(checkpoint) = self.search_panel.checkpoint.clone() else {
-            self.status = StatusMessage::info(crate::status::NOTHING_TO_UNDO);
+            self.status = StatusMessage::info(crate::status::nothing_to_undo());
             return;
         };
         let root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
