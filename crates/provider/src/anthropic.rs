@@ -1,0 +1,747 @@
+//! Direct Anthropic Messages API provider: streaming SSE, tool use, images, prompt caching
+//! (`cache_control`) and extended thinking.
+
+use std::io::BufReader;
+
+use serde_json::{Value, json};
+
+use crate::config::{self, truncate_chars};
+use crate::direct::{ToolRuntime, function_object};
+use crate::emit::{cancelled, check_cancel, fail, is_cancelled};
+use crate::http::{is_success, read_body_text, send_json, status_error};
+use crate::sse::SseReader;
+use crate::types::{
+    ChatEvent, ChatMessage, ChatRequest, Effort, ImageAttachment, ModelSpec, ProviderError, Role,
+};
+
+pub(crate) const PROVIDER_ID: &str = "anthropic";
+/// Protocol revision sent with every Messages request.
+const ANTHROPIC_VERSION: &str = "2023-06-01";
+/// Response body budget for a non-streamed fallback answer.
+const MAX_BODY_BYTES: u64 = 4 * 1024 * 1024;
+/// Most tool calls accepted from one assistant message.
+const MAX_TOOL_CALLS: usize = 64;
+/// Largest tool input assembled from streamed `input_json_delta` pieces.
+const MAX_TOOL_INPUT_BYTES: usize = 1024 * 1024;
+/// Largest text/thought accumulated in one turn.
+const MAX_TEXT_BYTES: usize = 4 * 1024 * 1024;
+/// Base output budget when extended thinking is off.
+const DEFAULT_MAX_TOKENS: u32 = 8192;
+/// Output tokens left for the answer after the thinking budget.
+const ANSWER_TOKENS: u32 = 4096;
+
+pub(crate) fn models() -> Vec<ModelSpec> {
+    let keys = config::direct_api_keys(PROVIDER_ID);
+    let has_key = !keys.is_empty();
+    let note = if has_key {
+        String::new()
+    } else {
+        "ANTHROPIC_API_KEY not found in environment, provider config or ~/.omp/agent/.env"
+            .to_string()
+    };
+    config::direct_api_models(PROVIDER_ID)
+        .into_iter()
+        .map(|(id, label)| ModelSpec {
+            provider: PROVIDER_ID.to_string(),
+            provider_label: "Anthropic".to_string(),
+            id,
+            label,
+            efforts: Effort::for_provider(PROVIDER_ID),
+            available: has_key,
+            note: note.clone(),
+            agentic: false,
+        })
+        .collect()
+}
+
+/// Extended-thinking budget for an effort level (0 disables thinking).
+pub(crate) fn thinking_budget(effort: Effort) -> u32 {
+    match effort {
+        Effort::Minimal | Effort::Low => 0,
+        Effort::Medium => 2048,
+        Effort::High => 4096,
+        Effort::XHigh | Effort::Ultra | Effort::Persistent | Effort::Max => 8192,
+    }
+}
+
+/// Body of one Messages request. `messages` already carries the wire history/tool turns.
+pub(crate) fn request_body(request: &ChatRequest, messages: &[Value], tools: &[Value]) -> Value {
+    let mut body = json!({
+        "model": request.model,
+        "messages": messages,
+        "stream": true,
+    });
+    let budget = thinking_budget(request.effort);
+    let max_tokens = if budget > 0 {
+        budget + ANSWER_TOKENS
+    } else {
+        DEFAULT_MAX_TOKENS
+    };
+    body["max_tokens"] = json!(max_tokens);
+    if budget > 0 {
+        body["thinking"] = json!({"type": "enabled", "budget_tokens": budget});
+    }
+    let system_text = normalize_system(&request.system, &request.messages);
+    if !system_text.is_empty() {
+        body["system"] = json!([{
+            "type": "text",
+            "text": system_text,
+            "cache_control": {"type": "ephemeral"}
+        }]);
+    }
+    if !tools.is_empty() {
+        let mut converted: Vec<Value> = tools
+            .iter()
+            .filter_map(|def| function_object(def))
+            .filter_map(|function| {
+                let name = function.get("name").and_then(Value::as_str)?;
+                let description = function
+                    .get("description")
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let schema = function
+                    .get("parameters")
+                    .cloned()
+                    .unwrap_or_else(|| json!({"type": "object", "properties": {}}));
+                Some(json!({
+                    "name": name,
+                    "description": description,
+                    "input_schema": schema,
+                }))
+            })
+            .collect();
+        if let Some(last) = converted.last_mut() {
+            last["cache_control"] = json!({"type": "ephemeral"});
+        }
+        body["tools"] = Value::Array(converted);
+        body["tool_choice"] = json!({"type": "auto"});
+    }
+    body
+}
+
+/// System prompt text and request messages for the first turn.
+fn history_messages(request: &ChatRequest) -> Vec<Value> {
+    let mut system = normalize_system(&request.system, &request.messages);
+    let mut out: Vec<Value> = Vec::new();
+    let mut seen_user = false;
+    let mut pending: Option<(String, Vec<Value>)> = None;
+    let flush = |out: &mut Vec<Value>, pending: &mut Option<(String, Vec<Value>)>| {
+        if let Some((role, blocks)) = pending.take() {
+            out.push(json!({"role": role, "content": blocks}));
+        }
+    };
+    for msg in &request.messages {
+        if msg.role == Role::System {
+            let text = msg.content.trim();
+            if !text.is_empty() {
+                if !system.is_empty() {
+                    system.push_str("\n\n");
+                }
+                system.push_str(text);
+            }
+            continue;
+        }
+        if msg.role == Role::Assistant && !seen_user {
+            continue;
+        }
+        if msg.role == Role::User {
+            seen_user = true;
+        }
+        let role = match msg.role {
+            Role::User => "user",
+            Role::Assistant => "assistant",
+            Role::System => continue,
+        };
+        let blocks = content_blocks(msg, role == "user");
+        if blocks.is_empty() {
+            continue;
+        }
+        match pending.take() {
+            Some((pending_role, mut pending_blocks)) if pending_role == role => {
+                pending_blocks.extend(blocks);
+                pending = Some((pending_role, pending_blocks));
+            }
+            Some((pending_role, pending_blocks)) => {
+                out.push(json!({"role": pending_role, "content": pending_blocks}));
+                pending = Some((role.to_string(), blocks));
+            }
+            None => pending = Some((role.to_string(), blocks)),
+        }
+    }
+    flush(&mut out, &mut pending);
+    if out
+        .first()
+        .is_some_and(|first| first.get("role").and_then(Value::as_str) == Some("assistant"))
+    {
+        out.remove(0);
+    }
+    // Prompt cache breakpoint on the final block of the conversation when it is a user turn.
+    if let Some(last) = out.last_mut()
+        && last.get("role").and_then(Value::as_str) == Some("user")
+        && let Some(blocks) = last.get_mut("content").and_then(Value::as_array_mut)
+        && let Some(block) = blocks.last_mut()
+    {
+        block["cache_control"] = json!({"type": "ephemeral"});
+    }
+    out
+}
+
+fn normalize_system(system: &str, messages: &[ChatMessage]) -> String {
+    let mut out = system.trim().to_string();
+    for msg in messages {
+        if msg.role == Role::System {
+            let text = msg.content.trim();
+            if !text.is_empty() {
+                if !out.is_empty() {
+                    out.push_str("\n\n");
+                }
+                out.push_str(text);
+            }
+        }
+    }
+    out
+}
+
+/// Content blocks for one history message: text plus image blocks for user turns.
+fn content_blocks(msg: &ChatMessage, allow_images: bool) -> Vec<Value> {
+    let mut blocks: Vec<Value> = Vec::new();
+    if !msg.content.is_empty() {
+        blocks.push(json!({"type": "text", "text": msg.content}));
+    }
+    if allow_images {
+        for image in &msg.images {
+            blocks.push(image_block(image));
+        }
+    }
+    blocks
+}
+
+fn image_block(image: &ImageAttachment) -> Value {
+    json!({
+        "type": "image",
+        "source": {
+            "type": "base64",
+            "media_type": image.media_type,
+            "data": image.data,
+        }
+    })
+}
+
+/// Send one request through the Messages API at `base` with `key`.
+pub(crate) fn send_anthropic_at(
+    agent: &ureq::Agent,
+    base: &str,
+    key: &str,
+    request: &ChatRequest,
+    emit: &mut dyn FnMut(ChatEvent),
+) -> Result<(), ProviderError> {
+    check_cancel(request, emit)?;
+    match run_loop(agent, base, key, request, emit) {
+        Err(ProviderError::Cancelled) => cancelled(emit),
+        Err(err) => fail(emit, err),
+        Ok(()) => Ok(()),
+    }
+}
+
+fn run_loop(
+    agent: &ureq::Agent,
+    base: &str,
+    key: &str,
+    request: &ChatRequest,
+    emit: &mut dyn FnMut(ChatEvent),
+) -> Result<(), ProviderError> {
+    let mut runtime = ToolRuntime::start(request, emit)?;
+    let mut messages = history_messages(request);
+    let mut total_input: u64 = 0;
+    let mut total_output: u64 = 0;
+    let mut total_cached: u64 = 0;
+    let mut last_text = String::new();
+    let max_turns = crate::native::max_turns();
+    for turn in 0..max_turns {
+        if is_cancelled(request) {
+            return Err(ProviderError::Cancelled);
+        }
+        let tools = runtime.definitions();
+        let mut body = request_body(request, &messages, &tools);
+        body["messages"] = Value::Array(messages.clone());
+        let mut first_piece = true;
+        let turn_result = stream_turn(agent, base, key, &body, request, emit, &mut first_piece)?;
+        let TurnResult {
+            text,
+            tool_calls,
+            stop_reason,
+            input_tokens,
+            output_tokens,
+            cached_tokens,
+            assistant_content,
+        } = turn_result;
+        total_input = total_input.saturating_add(input_tokens);
+        total_output = total_output.saturating_add(output_tokens);
+        total_cached = total_cached.saturating_add(cached_tokens);
+        if !text.is_empty() {
+            last_text = text;
+        }
+        if tool_calls.is_empty() {
+            emit(ChatEvent::Usage {
+                input_tokens: total_input,
+                output_tokens: total_output,
+                cached_input_tokens: total_cached,
+                cost_usd: 0.0,
+            });
+            if stop_reason.as_deref() == Some("max_tokens") {
+                emit(ChatEvent::Status(
+                    "response stopped at the output token limit".to_string(),
+                ));
+            }
+            emit(ChatEvent::Done { text: last_text });
+            return Ok(());
+        }
+        messages.push(json!({"role": "assistant", "content": assistant_content}));
+        let mut results: Vec<Value> = Vec::new();
+        for call in tool_calls {
+            let result = runtime.execute(request, &call.id, &call.name, &call.input, emit);
+            results.push(json!({
+                "type": "tool_result",
+                "tool_use_id": call.id,
+                "content": truncate_chars(&result, 200_000),
+            }));
+        }
+        messages.push(json!({"role": "user", "content": results}));
+        if turn + 1 == max_turns {
+            break;
+        }
+    }
+    emit(ChatEvent::Usage {
+        input_tokens: total_input,
+        output_tokens: total_output,
+        cached_input_tokens: total_cached,
+        cost_usd: 0.0,
+    });
+    if last_text.is_empty() {
+        fail(
+            emit,
+            ProviderError::Api(format!(
+                "agent reached the {max_turns}-turn limit without a final answer"
+            )),
+        )
+    } else {
+        emit(ChatEvent::Status(format!(
+            "Paused after {max_turns} tool turns; send \"continue\" to keep going"
+        )));
+        emit(ChatEvent::Done { text: last_text });
+        Ok(())
+    }
+}
+
+struct ToolCall {
+    id: String,
+    name: String,
+    input: Value,
+}
+
+struct TurnResult {
+    text: String,
+    tool_calls: Vec<ToolCall>,
+    stop_reason: Option<String>,
+    input_tokens: u64,
+    output_tokens: u64,
+    cached_tokens: u64,
+    assistant_content: Vec<Value>,
+}
+
+#[derive(Default)]
+struct Block {
+    kind: String,
+    text: String,
+    thinking: String,
+    signature: String,
+    id: String,
+    name: String,
+    input_json: String,
+    input_start: Option<Value>,
+}
+
+fn stream_turn(
+    agent: &ureq::Agent,
+    base: &str,
+    key: &str,
+    body: &Value,
+    request: &ChatRequest,
+    emit: &mut dyn FnMut(ChatEvent),
+    first_piece: &mut bool,
+) -> Result<TurnResult, ProviderError> {
+    let url = format!("{}/v1/messages", base.trim_end_matches('/'));
+    let builder = agent
+        .post(&url)
+        .header("x-api-key", key)
+        .header("anthropic-version", ANTHROPIC_VERSION)
+        .header("Content-Type", "application/json")
+        .header("Accept", "text/event-stream");
+    let mut resp = send_json(builder, body)?;
+    let status = resp.status().as_u16();
+    if !is_success(status) {
+        return Err(status_error(&mut resp, status));
+    }
+    let is_stream = resp
+        .headers()
+        .get("content-type")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| value.to_ascii_lowercase().contains("text/event-stream"));
+    if !is_stream {
+        let text = read_body_text(&mut resp, MAX_BODY_BYTES)?;
+        let value: Value = serde_json::from_str(&text).map_err(ProviderError::Json)?;
+        if let Some(error) = value.get("error").filter(|error| !error.is_null()) {
+            return Err(ProviderError::Stream {
+                message: crate::wire::error_text_from_value(error),
+                status: None,
+            });
+        }
+        return turn_from_message(&value, emit, first_piece);
+    }
+    let mut events = SseReader::new(BufReader::new(resp.body_mut().as_reader()));
+    let mut blocks: Vec<Block> = Vec::new();
+    let mut text = String::new();
+    let mut input_tokens = 0u64;
+    let mut output_tokens = 0u64;
+    let mut cached_tokens = 0u64;
+    let mut stop_reason: Option<String> = None;
+    let mut saw_message_stop = false;
+    while let Some(payload) = events.next_payload()? {
+        if is_cancelled(request) {
+            return Err(ProviderError::Cancelled);
+        }
+        let payload = payload.trim();
+        if payload.is_empty() {
+            continue;
+        }
+        let value: Value = serde_json::from_str(payload).map_err(ProviderError::Json)?;
+        match value.get("type").and_then(Value::as_str).unwrap_or("") {
+            "message_start" => {
+                if let Some(usage) = value.pointer("/message/usage") {
+                    let (input, cached, output) = anthropic_usage(usage);
+                    input_tokens = input_tokens.saturating_add(input);
+                    cached_tokens = cached_tokens.saturating_add(cached);
+                    output_tokens = output_tokens.saturating_add(output);
+                    output_tokens = output_tokens.saturating_add(
+                        usage
+                            .get("output_tokens")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(0),
+                    );
+                }
+            }
+            "content_block_start" => {
+                let index = value.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+                if index >= MAX_TOOL_CALLS {
+                    return Err(ProviderError::Parse(format!(
+                        "more than {MAX_TOOL_CALLS} content blocks in one message"
+                    )));
+                }
+                if blocks.len() <= index {
+                    blocks.resize_with(index + 1, Block::default);
+                }
+                let block = value.get("content_block").cloned().unwrap_or(Value::Null);
+                let slot = &mut blocks[index];
+                slot.kind = block
+                    .get("type")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                match slot.kind.as_str() {
+                    "text" => {
+                        if let Some(initial) = block.get("text").and_then(Value::as_str)
+                            && !initial.is_empty()
+                        {
+                            append_text(&mut text, initial)?;
+                            emit_piece(emit, initial, first_piece);
+                        }
+                    }
+                    "thinking" => {
+                        if let Some(initial) = block.get("thinking").and_then(Value::as_str)
+                            && !initial.is_empty()
+                        {
+                            slot.thinking.push_str(initial);
+                            emit(ChatEvent::Thought(initial.to_string()));
+                        }
+                    }
+                    "tool_use" => {
+                        slot.id = block
+                            .get("id")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string();
+                        slot.name = block
+                            .get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or("")
+                            .to_string();
+                        slot.input_start = block.get("input").cloned();
+                    }
+                    other => {
+                        slot.kind = if other.is_empty() {
+                            "text".to_string()
+                        } else {
+                            other.to_string()
+                        };
+                    }
+                }
+            }
+            "content_block_delta" => {
+                let index = value.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+                if index >= MAX_TOOL_CALLS {
+                    return Err(ProviderError::Parse(format!(
+                        "more than {MAX_TOOL_CALLS} content blocks in one message"
+                    )));
+                }
+                if blocks.len() <= index {
+                    blocks.resize_with(index + 1, Block::default);
+                }
+                let delta = value.get("delta").cloned().unwrap_or(Value::Null);
+                match delta.get("type").and_then(Value::as_str).unwrap_or("") {
+                    "text_delta" => {
+                        if let Some(piece) = delta.get("text").and_then(Value::as_str)
+                            && !piece.is_empty()
+                        {
+                            append_text(&mut text, piece)?;
+                            emit_piece(emit, piece, first_piece);
+                        }
+                    }
+                    "thinking_delta" => {
+                        if let Some(piece) = delta.get("thinking").and_then(Value::as_str)
+                            && !piece.is_empty()
+                        {
+                            let slot = &mut blocks[index];
+                            if slot.thinking.len().saturating_add(piece.len()) > MAX_TEXT_BYTES {
+                                return Err(ProviderError::Parse(format!(
+                                    "thinking exceeds {MAX_TEXT_BYTES} bytes"
+                                )));
+                            }
+                            slot.thinking.push_str(piece);
+                            emit(ChatEvent::Thought(piece.to_string()));
+                        }
+                    }
+                    "signature_delta" => {
+                        if let Some(piece) = delta.get("signature").and_then(Value::as_str) {
+                            blocks[index].signature.push_str(piece);
+                        }
+                    }
+                    "input_json_delta" => {
+                        if let Some(piece) = delta.get("partial_json").and_then(Value::as_str) {
+                            let slot = &mut blocks[index];
+                            if slot.input_json.len().saturating_add(piece.len())
+                                > MAX_TOOL_INPUT_BYTES
+                            {
+                                return Err(ProviderError::Parse(format!(
+                                    "tool input exceeds {MAX_TOOL_INPUT_BYTES} bytes"
+                                )));
+                            }
+                            slot.input_json.push_str(piece);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            "message_delta" => {
+                if let Some(delta) = value.get("delta")
+                    && let Some(reason) = delta.get("stop_reason").and_then(Value::as_str)
+                {
+                    stop_reason = Some(reason.to_string());
+                }
+                if let Some(usage) = value.get("usage") {
+                    if let Some(output) = usage.get("output_tokens").and_then(Value::as_u64) {
+                        output_tokens = output_tokens.max(output);
+                    }
+                    if let Some(input) = usage.get("input_tokens").and_then(Value::as_u64)
+                        && input > 0
+                    {
+                        input_tokens = input_tokens.max(input);
+                    }
+                }
+            }
+            "message_stop" => {
+                saw_message_stop = true;
+                break;
+            }
+            "error" => {
+                let error = value.get("error").cloned().unwrap_or(Value::Null);
+                return Err(ProviderError::Stream {
+                    message: crate::wire::error_text_from_value(&error),
+                    status: None,
+                });
+            }
+            "ping" | "content_block_stop" => {}
+            _ => {}
+        }
+    }
+    if is_cancelled(request) {
+        return Err(ProviderError::Cancelled);
+    }
+    if !saw_message_stop {
+        emit(ChatEvent::Status(
+            "stream ended without message_stop".to_string(),
+        ));
+    }
+    let mut tool_calls = Vec::new();
+    let mut assistant_content: Vec<Value> = Vec::new();
+    for block in blocks {
+        match block.kind.as_str() {
+            "text" if !block.text.is_empty() => {
+                assistant_content.push(json!({"type": "text", "text": block.text}));
+            }
+            "thinking" => {
+                let mut entry = json!({"type": "thinking", "thinking": block.thinking});
+                if !block.signature.is_empty() {
+                    entry["signature"] = Value::String(block.signature);
+                }
+                assistant_content.push(entry);
+            }
+            "tool_use" => {
+                let input = if block.input_json.trim().is_empty() {
+                    block.input_start.unwrap_or_else(|| json!({}))
+                } else {
+                    serde_json::from_str::<Value>(&block.input_json).map_err(|err| {
+                        ProviderError::Parse(format!("invalid tool input JSON: {err}"))
+                    })?
+                };
+                assistant_content.push(json!({
+                    "type": "tool_use",
+                    "id": block.id,
+                    "name": block.name,
+                    "input": input,
+                }));
+                tool_calls.push(ToolCall {
+                    id: block.id,
+                    name: block.name,
+                    input,
+                });
+            }
+            _ => {}
+        }
+    }
+    if stop_reason.is_none() && !tool_calls.is_empty() {
+        stop_reason = Some("tool_use".to_string());
+    }
+    let _ = stop_reason;
+    Ok(TurnResult {
+        text,
+        tool_calls,
+        stop_reason,
+        input_tokens,
+        output_tokens,
+        cached_tokens,
+        assistant_content,
+    })
+}
+
+fn turn_from_message(
+    value: &Value,
+    emit: &mut dyn FnMut(ChatEvent),
+    first_piece: &mut bool,
+) -> Result<TurnResult, ProviderError> {
+    let mut text = String::new();
+    let mut tool_calls = Vec::new();
+    let mut assistant_content = Vec::new();
+    let mut thought_emitted = false;
+    for block in value
+        .get("content")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        match block.get("type").and_then(Value::as_str).unwrap_or("") {
+            "text" => {
+                if let Some(piece) = block.get("text").and_then(Value::as_str)
+                    && !piece.is_empty()
+                {
+                    append_text(&mut text, piece)?;
+                    emit_piece(emit, piece, first_piece);
+                }
+                assistant_content.push(block.clone());
+            }
+            "thinking" => {
+                if let Some(thought) = block.get("thinking").and_then(Value::as_str)
+                    && !thought.is_empty()
+                {
+                    if thought_emitted {
+                        emit(ChatEvent::Thought("\n".to_string()));
+                    }
+                    thought_emitted = true;
+                    emit(ChatEvent::Thought(thought.to_string()));
+                }
+                assistant_content.push(block.clone());
+            }
+            "tool_use" => {
+                let id = block
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let name = block
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_string();
+                let input = block.get("input").cloned().unwrap_or_else(|| json!({}));
+                assistant_content.push(block.clone());
+                tool_calls.push(ToolCall { id, name, input });
+            }
+            _ => {}
+        }
+    }
+    let usage = value.get("usage").cloned().unwrap_or(Value::Null);
+    let (input_tokens, cached_tokens, output_tokens) = anthropic_usage(&usage);
+    Ok(TurnResult {
+        text,
+        tool_calls,
+        stop_reason: value
+            .get("stop_reason")
+            .and_then(Value::as_str)
+            .map(str::to_string),
+        input_tokens,
+        output_tokens,
+        cached_tokens,
+        assistant_content,
+    })
+}
+
+/// `(input_tokens including cache traffic, cache_read tokens, output_tokens)`.
+fn anthropic_usage(usage: &Value) -> (u64, u64, u64) {
+    let direct = usage
+        .get("input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let created = usage
+        .get("cache_creation_input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let read = usage
+        .get("cache_read_input_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let output = usage
+        .get("output_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    (
+        direct.saturating_add(created).saturating_add(read),
+        read,
+        output,
+    )
+}
+
+fn append_text(text: &mut String, piece: &str) -> Result<(), ProviderError> {
+    if text.len().saturating_add(piece.len()) > MAX_TEXT_BYTES {
+        return Err(ProviderError::Parse(format!(
+            "response exceeds {MAX_TEXT_BYTES} bytes"
+        )));
+    }
+    text.push_str(piece);
+    Ok(())
+}
+
+fn emit_piece(emit: &mut dyn FnMut(ChatEvent), piece: &str, first_piece: &mut bool) {
+    if *first_piece {
+        *first_piece = false;
+    }
+    emit(ChatEvent::Delta(piece.to_string()));
+}
