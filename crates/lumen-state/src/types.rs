@@ -11,6 +11,7 @@ pub enum PickerKind {
     Commands,
     Quick,
     Jump,
+    Context,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
