@@ -6,36 +6,31 @@
 //! translated); the table below covers every fixed label and description on the page.
 
 use std::borrow::Cow;
-use std::cell::Cell;
 
-use crate::state::Lang;
-
-thread_local! {
-    static LANG: Cell<Lang> = const { Cell::new(Lang::En) };
-}
+use crate::state::Language;
 
 /// Set the language the following [`tr`] calls translate to.
-pub(in crate::view) fn set_lang(lang: Lang) {
-    LANG.with(|cell| cell.set(lang));
+pub(in crate::view) fn set_lang(lang: Language) {
+    crate::view::i18n::set_lang(lang);
 }
 
-pub(in crate::view) fn lang() -> Lang {
-    LANG.with(Cell::get)
+pub(in crate::view) fn lang() -> Language {
+    crate::view::i18n::lang()
 }
 
 /// `text` in the page language.
 pub(in crate::view) fn tr(text: &str) -> Cow<'_, str> {
     match lang() {
-        Lang::En => Cow::Borrowed(text),
-        Lang::Ko => Cow::Borrowed(ko(text).unwrap_or(text)),
+        Language::En => Cow::Borrowed(text),
+        Language::Ko => Cow::Borrowed(ko(text).unwrap_or(text)),
     }
 }
 
 /// `"{n} <noun>"` with the English plural rule, or the Korean counter.
 pub(in crate::view) fn count(n: usize, one: &str, many: &str, ko_noun: &str) -> String {
     match lang() {
-        Lang::En => format!("{n} {}", if n == 1 { one } else { many }),
-        Lang::Ko => format!("{n}{ko_noun}"),
+        Language::En => format!("{n} {}", if n == 1 { one } else { many }),
+        Language::Ko => format!("{n}{ko_noun}"),
     }
 }
 
@@ -74,7 +69,11 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         // General
         "Preferences" => "기본 설정",
         "Language" => "언어",
+        "System" => "시스템",
         "Language of the Settings page." => "설정 화면에 쓰는 언어입니다.",
+        "Language of the app. System follows your locale." => {
+            "앱 전체에 쓰는 언어입니다. 시스템은 로캘을 따릅니다."
+        }
         "Keep computer awake" => "컴퓨터 깨어 있게 유지",
         "Agent mode prevents idle sleep while agents work. Keep the lid open." => {
             "에이전트 모드는 작업 중 유휴 절전을 막습니다. 덮개는 열어 두세요."
@@ -83,6 +82,10 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         "Agent" => "에이전트",
         "Off" => "꺼짐",
         "Working directory" => "작업 디렉터리",
+        "Menu bar" => "메뉴 막대",
+        "Show the File, Edit, View, Go, Window and Help menus in the window." => {
+            "창 안에 파일, 편집, 보기, 이동, 창, 도움말 메뉴를 표시합니다."
+        }
         "Checkpoint" => "체크포인트",
         // Appearance
         "Theme" => "테마",
@@ -174,6 +177,16 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         "Terminal font size" => "터미널 글꼴 크기",
         "Text size of the terminal grid." => "터미널 격자의 글꼴 크기입니다.",
         "Rows of history kept for each terminal." => "터미널마다 보관하는 기록 행 수입니다.",
+        "Color scheme" => "색 구성",
+        "Named terminal palette for background, text and the sixteen ANSI colours." => {
+            "배경, 글자, 16개 ANSI 색의 이름 있는 터미널 팔레트입니다."
+        }
+        "Midnight" => "미드나이트",
+        "Paper" => "페이퍼",
+        "Tundra" => "툰드라",
+        "Ember" => "엠버",
+        "Slate" => "슬레이트",
+        "Orchid" => "오키드",
         // Git / Repository
         "Repository root" => "저장소 루트",
         "Not inside a git repository" => "git 저장소가 아닙니다",
@@ -186,6 +199,12 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         "Not set" => "설정되지 않음",
         "Worktrees" => "워크트리",
         "Branch" => "브랜치",
+        "Default base branch" => "기본 베이스 브랜치",
+        "Setup script" => "설정 스크립트",
+        "Setup timeout" => "설정 제한 시간",
+        "Include globs" => "포함 글롭",
+        "Repository settings file" => "저장소 설정 파일",
+        "Repository settings trust" => "저장소 설정 신뢰",
         "Workspace hooks" => "워크스페이스 훅",
         "Commands in .lumen/hooks.json run on events only after you trust them." => {
             ".lumen/hooks.json의 명령은 신뢰한 뒤에만 이벤트에서 실행됩니다."
@@ -350,6 +369,32 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         }
         "Start the companion to get a code." => "코드를 받으려면 컴패니언을 시작하세요.",
         "Pairing address" => "페어링 주소",
+        "Colour theme" => "색상 테마",
+        "Built-in palette or a custom JSON theme from the themes folder." => {
+            "기본 팔레트 또는 themes 폴더의 사용자 JSON 테마입니다."
+        }
+        "Previous colour theme" => "이전 색상 테마",
+        "Next colour theme" => "다음 색상 테마",
+        "Reduce motion" => "모션 줄이기",
+        "Stop caret blink, pet animation and animated transitions. System follows the OS." => {
+            "커서 깜빡임, 펫 애니메이션, 전환 애니메이션을 끕니다. 시스템은 OS 설정을 따릅니다."
+        }
+        "Reduced" => "줄임",
+        "Row spacing across lists and the Settings page." => {
+            "목록과 설정 화면 전반의 행 간격입니다."
+        }
+        "Turn complete sound" => "턴 완료 소리",
+        "Agent complete sound" => "에이전트 완료 소리",
+        "Sound played for this event." => "이 이벤트에 재생할 소리입니다.",
+        "None" => "없음",
+        "Terminal palette" => "터미널 팔레트",
+        "ANSI colours used by terminal programs." => "터미널 프로그램이 쓰는 ANSI 색상입니다.",
+        "Import colour scheme" => "색상 구성 가져오기",
+        "Path to an iTerm2 .itermcolors, Alacritty TOML/YAML, Ghostty, Kitty or Lumen JSON file." => {
+            "iTerm2 .itermcolors, Alacritty TOML/YAML, Ghostty, Kitty 또는 Lumen JSON 파일 경로입니다."
+        }
+        "Colour-scheme file path" => "색상 구성 파일 경로",
+        "Import" => "가져오기",
         "Lumen" => "Lumen",
         "Platform" => "플랫폼",
         _ => return None,
