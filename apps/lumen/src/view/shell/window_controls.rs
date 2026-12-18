@@ -1,0 +1,148 @@
+//! Window controls drawn by the app: caption buttons off macOS, traffic lights on macOS.
+
+use crate::icons::{self, AppIcon};
+use crate::theme_tokens::fg_u8;
+use crate::view::prelude::*;
+use crate::view::theme::{ALPHA_NEUTRAL, TOPBAR_H, fg_text, muted};
+use crate::view::widgets::is_hovered;
+
+/// Window command button geometry shared by the three custom window controls.
+const BUTTON_W: f32 = 44.0;
+
+fn window_control(
+    state: &State,
+    key: &'static str,
+    label: &'static str,
+    icon: AppIcon,
+    icon_size: f32,
+    command: lumen_framework::WindowCommand,
+    (hover_fill, hover_icon): (Color, Color),
+) -> El {
+    let hovered = is_hovered(state, key);
+    row()
+        .button(key, label)
+        .size(Size::Fixed(BUTTON_W), Size::Fixed(TOPBAR_H))
+        .center()
+        .then_if(hovered, |row_el| row_el.fill(hover_fill))
+        .on_press(move |s: &mut State| s.request_window_command(command))
+        .child(El::icon(
+            icons::svg(icon),
+            icon_size,
+            if hovered { hover_icon } else { muted() },
+        ))
+}
+
+/// Minimize / maximize / close buttons pinned to the top-right (non-macOS chrome).
+pub(in crate::view) fn window_controls(state: &State, width: f32) -> El {
+    let controls_w = BUTTON_W * 3.0;
+    let neutral = fg_u8(ALPHA_NEUTRAL);
+    row()
+        .size(Size::Fixed(controls_w), Size::Fixed(TOPBAR_H))
+        .absolute(width - controls_w, 0.0)
+        .align(Align::Center)
+        .child(window_control(
+            state,
+            "window.minimize",
+            "Minimize window",
+            AppIcon::Minus,
+            14.0,
+            lumen_framework::WindowCommand::Minimize,
+            (neutral, fg_text()),
+        ))
+        .child(window_control(
+            state,
+            "window.maximize",
+            "Maximize window",
+            AppIcon::Maximize,
+            13.0,
+            lumen_framework::WindowCommand::ToggleMaximize,
+            (neutral, fg_text()),
+        ))
+        .child(window_control(
+            state,
+            "window.close",
+            "Close window",
+            AppIcon::Close,
+            14.0,
+            lumen_framework::WindowCommand::Close,
+            (t().destructive, t().primary_foreground),
+        ))
+}
+
+/// Traffic lights: 12px circles whose
+/// centres sit 18px below the top, the first at x=16; macOS spaces the buttons 8px apart.
+const LIGHT_D: f32 = 12.0;
+const LIGHT_GAP: f32 = 8.0;
+const LIGHT_X: f32 = 16.0;
+const LIGHT_Y: f32 = 18.0 - LIGHT_D / 2.0;
+
+/// One traffic light: the coloured disc, with its glyph while the group is hovered.
+fn traffic_light(
+    state: &State,
+    key: &'static str,
+    label: &'static str,
+    fill: Color,
+    glyph: (AppIcon, Color),
+    group_hovered: bool,
+    command: lumen_framework::WindowCommand,
+) -> El {
+    let hovered = is_hovered(state, key);
+    // Pressed/hovered buttons darken a touch, as the system ones do.
+    let fill = if hovered {
+        crate::theme_tokens::mix(Color::rgb(0, 0, 0), fill, 12.0)
+    } else {
+        fill
+    };
+    let mut light = row()
+        .button(key, label)
+        .size(Size::Fixed(LIGHT_D), Size::Fixed(LIGHT_D))
+        .fill(fill)
+        .border(Color::rgba(0, 0, 0, 36), 0.5)
+        .radius(LIGHT_D / 2.0)
+        .center()
+        .on_press(move |s: &mut State| s.request_window_command(command));
+    if group_hovered {
+        light = light.child(El::icon(icons::svg(glyph.0), 8.0, glyph.1));
+    }
+    light
+}
+
+/// macOS close / minimise / zoom discs at the traffic-light position, drawn by the app because
+/// the window is titlebar-less (`AppSpec::custom_titlebar`). Green toggles fullscreen.
+pub(in crate::view) fn traffic_lights(state: &State) -> El {
+    let keys = ["window.close", "window.minimize", "window.maximize"];
+    let group_hovered = keys.iter().any(|key| is_hovered(state, key));
+    let width = LIGHT_D * 3.0 + LIGHT_GAP * 2.0;
+    row()
+        .size(Size::Fixed(width), Size::Fixed(LIGHT_D))
+        .absolute(LIGHT_X, LIGHT_Y)
+        .gap(LIGHT_GAP)
+        .align(Align::Center)
+        .child(traffic_light(
+            state,
+            "window.close",
+            "Close window",
+            Color::rgb(0xff, 0x5f, 0x57),
+            (AppIcon::Close, Color::rgb(0x4c, 0x00, 0x02)),
+            group_hovered,
+            lumen_framework::WindowCommand::Close,
+        ))
+        .child(traffic_light(
+            state,
+            "window.minimize",
+            "Minimize window",
+            Color::rgb(0xfe, 0xbc, 0x2e),
+            (AppIcon::Minus, Color::rgb(0x99, 0x57, 0x00)),
+            group_hovered,
+            lumen_framework::WindowCommand::Minimize,
+        ))
+        .child(traffic_light(
+            state,
+            "window.maximize",
+            "Toggle full screen",
+            Color::rgb(0x28, 0xc8, 0x40),
+            (AppIcon::Plus, Color::rgb(0x00, 0x64, 0x10)),
+            group_hovered,
+            lumen_framework::WindowCommand::ToggleFullscreen,
+        ))
+}
