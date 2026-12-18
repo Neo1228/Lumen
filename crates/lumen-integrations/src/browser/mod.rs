@@ -19,6 +19,7 @@ mod emulation;
 mod events;
 mod history;
 mod launch;
+mod live;
 #[cfg(test)]
 mod real_chrome;
 mod session;
@@ -43,6 +44,10 @@ pub use events::{
 };
 pub use history::{BrowserHistoryEntry, append_visit, history};
 pub use launch::{BrowserProfile, discover_port, endpoint_alive, launch, profile_dir};
+pub use live::{
+    BrowserLive, DownloadNotice, DownloadState, LiveButton, LiveCommand, LiveKey, LiveShared,
+    LiveSnapshot, MAX_LIVE_FRAME_BYTES, PageCursor, SCREENCAST_FORMAT,
+};
 pub use session::{BrowserHandle, BrowserStatus, connect_session};
 pub use target::{PageTarget, list_pages};
 pub use workspace::profile_dir_for;
