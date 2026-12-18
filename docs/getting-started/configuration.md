@@ -38,7 +38,10 @@ For isolated runs, set `LUMEN_HOME` to a temporary directory. Add `LUMEN_SEED_DA
 | `workspace-nav.json`, `quick-commands.json` | Workspace list preferences and quick commands |
 | `crash.json` | Local panic record |
 | `browser-screenshots/`, `browser-history.json`, `design-annotations.json` | Browser captures, history, Design Mode annotations |
-| `exports/` | `/export` Markdown output |
+| `usage.jsonl` | Bounded per-turn usage ledger for the Stats page |
+| `provider.json` | Account profiles and active provider block when `LUMEN_PROVIDER_CONFIG` is unset (0600) |
+| `skills-state.json` | Disabled skills and commands from the Skills page |
+| `exports/` | `/export` Markdown output and usage CSV exports |
 
 See [File formats and data layout](../reference/file-formats.md) for fields.
 
@@ -50,6 +53,7 @@ See [File formats and data layout](../reference/file-formats.md) for fields.
 | `.lumen/mcp.json` | Workspace MCP servers; never started before trust |
 | `.lumen/plugins/<id>/lumen-plugin.json` | Repository plugin manifest |
 | `.lumen/notes/*.md` | Markdown notes |
+| `.lumen/todos.json` | Workspace todo list written by the `todo` tool and shown in the chat panel |
 | `.lumen/launch.json`, `.lumen/tasks.json` | Debug launch configurations and tasks (fallback: `.vscode/`) |
 | `.worktreeinclude` | Relative paths copied into new worktrees |
 
@@ -74,6 +78,15 @@ Model list lookup order:
 5. `~/.omp/agent/models.yml`
 
 Retry backoff base is `LUMEN_PROVIDER_RETRY_BASE_MS` (default 150 ms). Lumen Native round trips per user message are bounded by `LUMEN_NATIVE_MAX_TURNS` (1–200, default 6).
+
+Direct API providers read keys and endpoints in the same way:
+
+| Provider | Environment | Provider config section | Default base URL |
+| --- | --- | --- | --- |
+| `anthropic` | `ANTHROPIC_API_KEYS`, `ANTHROPIC_API_KEY`, `LUMEN_ANTHROPIC_BASE_URL` | `anthropic.api_keys` / `api_key`, `base_url`, `models` | `https://api.anthropic.com` |
+| `gemini` | `GEMINI_API_KEYS`, `GEMINI_API_KEY`, `LUMEN_GEMINI_BASE_URL` | `gemini.api_keys` / `api_key`, `base_url`, `models` | `https://generativelanguage.googleapis.com` |
+
+Keys merge in the order environment, provider config section, then `~/.omp/agent/.env`. A non-loopback `http://` base URL is ignored unless `LUMEN_ALLOW_INSECURE_HTTP=1`. When no `models` list is configured, Anthropic offers Claude Sonnet 4.5, Claude Haiku 4.5 and Claude Opus 4.1; Gemini offers Gemini 2.5 Pro and Gemini 2.5 Flash.
 
 ## Where settings persist
 
