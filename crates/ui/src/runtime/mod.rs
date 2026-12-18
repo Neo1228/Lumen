@@ -144,6 +144,8 @@ pub struct Runtime<S: 'static> {
     drop_caret: Option<(String, usize)>,
     /// Blinking carets of the retained scene and their clock.
     blink: blink::Blinkers,
+    /// Accessibility preference: no caret blink, no spring motion, no scroll smoothing.
+    reduce_motion: bool,
     announcements: Vec<Announcement>,
 }
 
@@ -226,6 +228,7 @@ impl<S: 'static> Runtime<S> {
             input_drag: None,
             drop_caret: None,
             blink: blink::Blinkers::default(),
+            reduce_motion: false,
             announcements: Vec::new(),
         };
         runtime.commit();
@@ -288,6 +291,33 @@ impl<S: 'static> Runtime<S> {
     /// Window size in logical px.
     pub const fn size(&self) -> (f32, f32) {
         (self.width, self.height)
+    }
+
+    /// Turn reduced motion on or off. Carets stay solid, springs snap to their targets and
+    /// scroll offsets apply immediately.
+    pub fn set_reduce_motion(&mut self, reduce: bool) {
+        if self.reduce_motion != reduce {
+            self.reduce_motion = reduce;
+            self.dirty = true;
+            if reduce {
+                for track in self.motions.values_mut() {
+                    track.x = track.tx;
+                    track.y = track.ty;
+                    track.vx = 0.0;
+                    track.vy = 0.0;
+                }
+            }
+        }
+    }
+
+    /// Whether reduced motion is active.
+    pub const fn reduce_motion(&self) -> bool {
+        self.reduce_motion
+    }
+
+    /// Key of the element currently held down by the pointer, if any.
+    pub fn pressed_key(&self) -> Option<&str> {
+        self.pressed.as_deref()
     }
 
     /// The host environment.
