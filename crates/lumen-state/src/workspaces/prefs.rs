@@ -1,0 +1,79 @@
+//! What the workspace list remembers between runs: how it groups and sorts, which repositories are
+//! collapsed and which worktrees sleep or are archived. One small JSON file in the data dir.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::list::{GroupBy, SortBy, ViewFilter};
+
+const FILE: &str = "workspace-nav.json";
+/// A file bigger than this is not ours; it is ignored instead of read whole.
+const MAX_BYTES: u64 = 256 * 1024;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub(crate) struct Prefs {
+    #[serde(default)]
+    pub(crate) group_by: GroupBy,
+    #[serde(default)]
+    pub(crate) sort: SortBy,
+    #[serde(default)]
+    pub(crate) view: ViewFilter,
+    /// Repository roots whose group is folded.
+    #[serde(default)]
+    pub(crate) collapsed: BTreeSet<String>,
+    /// Worktrees that sleep: dimmed and out of the default list.
+    #[serde(default)]
+    pub(crate) sleeping: BTreeSet<String>,
+    /// Worktrees put away: only the Archived view lists them.
+    #[serde(default)]
+    pub(crate) archived: BTreeSet<String>,
+    /// User titles for worktrees (inline rename); missing or empty uses the folder name.
+    #[serde(default)]
+    pub(crate) titles: BTreeMap<String, String>,
+}
+
+fn file(dir: &Path) -> PathBuf {
+    dir.join(FILE)
+}
+
+/// The saved preferences; defaults when there is no file or it cannot be read.
+pub(crate) fn load(dir: &Path) -> Prefs {
+    let path = file(dir);
+    let small = std::fs::metadata(&path).is_ok_and(|meta| meta.len() <= MAX_BYTES);
+    if !small {
+        return Prefs::default();
+    }
+    std::fs::read_to_string(&path)
+        .ok()
+        .and_then(|text| serde_json::from_str(&text).ok())
+        .unwrap_or_default()
+}
+
+/// Write the preferences; the error is the message to show.
+pub(crate) fn save(dir: &Path, prefs: &Prefs) -> Result<(), String> {
+    let text = serde_json::to_string_pretty(prefs).map_err(|err| err.to_string())?;
+    std::fs::create_dir_all(dir).map_err(|err| err.to_string())?;
+    lumen_core::fsutil::write_atomic(&file(dir), text).map_err(|err| err.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prefs_round_trip_and_tolerate_garbage() {
+        let dir = std::env::temp_dir().join(format!("lumen-nav-prefs-{}", std::process::id()));
+        let mut prefs = Prefs {
+            sort: SortBy::Name,
+            ..Prefs::default()
+        };
+        prefs.collapsed.insert("/work/repo".to_owned());
+        assert_eq!(save(&dir, &prefs), Ok(()));
+        assert_eq!(load(&dir), prefs);
+        assert!(std::fs::write(file(&dir), "{not json").is_ok());
+        assert_eq!(load(&dir), Prefs::default());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

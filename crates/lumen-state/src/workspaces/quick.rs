@@ -1,0 +1,364 @@
+//! Quick commands: saved terminal snippets. A menu under the terminal header (or the palette)
+//! types one into the active terminal; a dialog adds and removes them. They live in
+//! `<data dir>/quick-commands.json`.
+
+use std::path::{Path, PathBuf};
+
+use lumen_core::textfield::TextField;
+use lumen_input::KeyInput;
+use serde::{Deserialize, Serialize};
+
+use super::create::FieldView;
+use super::dialog::{NavOverlay, edit_field, field};
+use crate::State;
+use crate::status::StatusMessage;
+
+const FILE: &str = "quick-commands.json";
+const MAX_BYTES: u64 = 256 * 1024;
+/// Most saved commands.
+pub const MAX_QUICK_COMMANDS: usize = 40;
+
+/// A saved terminal snippet.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuickCommand {
+    pub label: String,
+    pub command: String,
+    /// Press Enter after typing it.
+    #[serde(default = "enter_by_default")]
+    pub enter: bool,
+}
+
+fn enter_by_default() -> bool {
+    true
+}
+
+/// A control of the manage dialog, in tab order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum QuickField {
+    Label,
+    Command,
+    Enter,
+    List,
+}
+
+impl QuickField {
+    fn next(self) -> Self {
+        match self {
+            Self::Label => Self::Command,
+            Self::Command => Self::Enter,
+            Self::Enter => Self::List,
+            Self::List => Self::Label,
+        }
+    }
+
+    fn prev(self) -> Self {
+        match self {
+            Self::Label => Self::List,
+            Self::Command => Self::Label,
+            Self::Enter => Self::Command,
+            Self::List => Self::Enter,
+        }
+    }
+}
+
+/// What the manage dialog draws.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct QuickManageView {
+    pub commands: Vec<QuickCommand>,
+    pub cursor: usize,
+    pub label: FieldView,
+    pub command: FieldView,
+    pub enter: bool,
+    pub focus: QuickField,
+    pub error: Option<String>,
+}
+
+#[derive(Debug)]
+pub(crate) struct QuickState {
+    pub(crate) commands: Vec<QuickCommand>,
+    pub(crate) path: PathBuf,
+    pub(crate) label: TextField,
+    pub(crate) command: TextField,
+    pub(crate) enter: bool,
+    pub(crate) focus: QuickField,
+    /// The highlighted row of the menu or the dialog's list.
+    cursor: usize,
+    error: Option<String>,
+}
+
+impl QuickState {
+    pub(crate) fn load(dir: &Path) -> Self {
+        let path = dir.join(FILE);
+        let commands = if std::fs::metadata(&path).is_ok_and(|meta| meta.len() <= MAX_BYTES) {
+            std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|text| serde_json::from_str::<Vec<QuickCommand>>(&text).ok())
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        Self {
+            commands: commands.into_iter().take(MAX_QUICK_COMMANDS).collect(),
+            path,
+            label: field(""),
+            command: field(""),
+            enter: true,
+            focus: QuickField::Label,
+            cursor: 0,
+            error: None,
+        }
+    }
+
+    fn save(&self) -> Result<(), String> {
+        let text = serde_json::to_string_pretty(&self.commands).map_err(|err| err.to_string())?;
+        if let Some(parent) = self.path.parent() {
+            std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+        }
+        lumen_core::fsutil::write_atomic(&self.path, text).map_err(|err| err.to_string())
+    }
+}
+
+impl State {
+    /// The saved commands, in menu order.
+    pub fn quick_commands(&self) -> &[QuickCommand] {
+        &self.nav.quick.commands
+    }
+
+    /// The highlighted row of the menu.
+    pub fn quick_menu_cursor(&self) -> usize {
+        self.nav.quick.cursor
+    }
+
+    /// Open the menu that types a saved command (or the manage dialog while none is saved).
+    pub fn open_quick_menu(&mut self) {
+        if self.nav.quick.commands.is_empty() {
+            self.open_quick_manage();
+            return;
+        }
+        self.nav.quick.cursor = 0;
+        self.nav.overlay = NavOverlay::QuickMenu;
+    }
+
+    pub fn open_quick_manage(&mut self) {
+        let quick = &mut self.nav.quick;
+        quick.label = field("");
+        quick.command = field("");
+        quick.enter = true;
+        quick.focus = QuickField::Label;
+        quick.cursor = 0;
+        quick.error = None;
+        self.nav.overlay = NavOverlay::QuickManage;
+    }
+
+    pub fn quick_manage_view(&self) -> Option<QuickManageView> {
+        if self.nav.overlay != NavOverlay::QuickManage {
+            return None;
+        }
+        let quick = &self.nav.quick;
+        Some(QuickManageView {
+            commands: quick.commands.clone(),
+            cursor: quick.cursor.min(quick.commands.len().saturating_sub(1)),
+            label: FieldView::of(&quick.label),
+            command: FieldView::of(&quick.command),
+            enter: quick.enter,
+            focus: quick.focus,
+            error: quick.error.clone(),
+        })
+    }
+
+    pub fn quick_manage_focus(&mut self, focus: QuickField) {
+        self.nav.quick.focus = focus;
+    }
+
+    pub fn quick_manage_toggle_enter(&mut self) {
+        self.nav.quick.enter = !self.nav.quick.enter;
+    }
+
+    /// Save the form as a new command.
+    pub fn add_quick_command(&mut self) {
+        let quick = &mut self.nav.quick;
+        let command = quick.command.text().trim_end().to_owned();
+        if command.trim().is_empty() {
+            quick.error = Some("Command is required".to_owned());
+            quick.focus = QuickField::Command;
+            return;
+        }
+        if quick.commands.len() >= MAX_QUICK_COMMANDS {
+            quick.error = Some(format!("At most {MAX_QUICK_COMMANDS} quick commands"));
+            return;
+        }
+        let label = quick.label.text().trim();
+        let label = if label.is_empty() {
+            crate::util::shorten(command.lines().next().unwrap_or(&command), 32)
+        } else {
+            label.to_owned()
+        };
+        quick.commands.push(QuickCommand {
+            label,
+            command,
+            enter: quick.enter,
+        });
+        quick.label = field("");
+        quick.command = field("");
+        quick.error = None;
+        quick.focus = QuickField::Label;
+        quick.cursor = quick.commands.len() - 1;
+        self.save_quick_commands();
+    }
+
+    pub fn remove_quick_command(&mut self, index: usize) {
+        let quick = &mut self.nav.quick;
+        if index < quick.commands.len() {
+            quick.commands.remove(index);
+            quick.cursor = quick.cursor.min(quick.commands.len().saturating_sub(1));
+            self.save_quick_commands();
+        }
+    }
+
+    fn save_quick_commands(&mut self) {
+        if let Err(err) = self.nav.quick.save() {
+            self.nav.quick.error = Some(format!("Could not save: {err}"));
+            self.status = StatusMessage::error(format!("Could not save quick commands: {err}"));
+        }
+    }
+
+    /// Type saved command `index` into the active terminal, opening one when none is showing.
+    pub fn run_quick_command(&mut self, index: usize) {
+        let Some(saved) = self.nav.quick.commands.get(index).cloned() else {
+            return;
+        };
+        self.close_nav_overlay();
+        if !self.terminal_visible_live() {
+            self.open_terminal();
+        }
+        if self
+            .term
+            .session
+            .as_ref()
+            .is_some_and(|session| session.exited)
+        {
+            self.terminal_restart();
+        }
+        if self.term.session.is_none() {
+            self.status = StatusMessage::error("No terminal to type into");
+            return;
+        }
+        self.terminal_text(&saved.command);
+        if saved.enter {
+            self.terminal_send(b"\r");
+        }
+        self.status = StatusMessage::info(format!("Ran quick command: {}", saved.label));
+    }
+
+    fn quick_menu_key(&mut self, key: &KeyInput) {
+        let count = self.nav.quick.commands.len();
+        // The last row opens the manage dialog.
+        let rows = count + 1;
+        match key {
+            KeyInput::Escape => self.close_nav_overlay(),
+            KeyInput::Up => {
+                self.nav.quick.cursor = (self.nav.quick.cursor + rows - 1) % rows;
+            }
+            KeyInput::Down | KeyInput::Tab => {
+                self.nav.quick.cursor = (self.nav.quick.cursor + 1) % rows;
+            }
+            KeyInput::Home => self.nav.quick.cursor = 0,
+            KeyInput::End => self.nav.quick.cursor = rows - 1,
+            KeyInput::Enter => {
+                let cursor = self.nav.quick.cursor;
+                if cursor < count {
+                    self.run_quick_command(cursor);
+                } else {
+                    self.open_quick_manage();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn quick_manage_key(&mut self, key: &KeyInput) {
+        let quick = &mut self.nav.quick;
+        match key {
+            KeyInput::Escape => self.close_nav_overlay(),
+            KeyInput::Tab => quick.focus = quick.focus.next(),
+            KeyInput::BackTab => quick.focus = quick.focus.prev(),
+            KeyInput::Enter => self.add_quick_command(),
+            _ => match (quick.focus, key) {
+                (QuickField::Label, _) => {
+                    edit_field(&mut quick.label, key);
+                    quick.error = None;
+                }
+                (QuickField::Command, _) => {
+                    edit_field(&mut quick.command, key);
+                    quick.error = None;
+                }
+                (QuickField::Enter, KeyInput::Text(text)) if text == " " => {
+                    quick.enter = !quick.enter;
+                }
+                (QuickField::Enter, KeyInput::Left | KeyInput::Right) => quick.enter = !quick.enter,
+                (QuickField::List, KeyInput::Up) => quick.cursor = quick.cursor.saturating_sub(1),
+                (QuickField::List, KeyInput::Down) => {
+                    quick.cursor = (quick.cursor + 1).min(quick.commands.len().saturating_sub(1));
+                }
+                (QuickField::List, KeyInput::Delete | KeyInput::Backspace) => {
+                    let index = quick.cursor;
+                    self.remove_quick_command(index);
+                }
+                _ => {}
+            },
+        }
+    }
+
+    /// Keys while the quick menu or dialog is open.
+    pub(super) fn quick_key(&mut self, key: &KeyInput) {
+        if self.nav.overlay == NavOverlay::QuickMenu {
+            self.quick_menu_key(key);
+        } else {
+            self.quick_manage_key(key);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_commands_default_to_pressing_enter() {
+        let parsed: Result<Vec<QuickCommand>, _> =
+            serde_json::from_str(r#"[{"label":"t","command":"ls"}]"#);
+        assert_eq!(
+            parsed.ok(),
+            Some(vec![QuickCommand {
+                label: "t".to_owned(),
+                command: "ls".to_owned(),
+                enter: true
+            }])
+        );
+    }
+
+    #[test]
+    fn oversized_files_and_extra_rows_are_bounded() {
+        let dir = std::env::temp_dir().join(format!(
+            "lumen-quick-{}-{}",
+            std::process::id(),
+            lumen_core::timeutil::now_secs()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join(FILE);
+        let _ = std::fs::write(&path, "x".repeat((MAX_BYTES + 10) as usize));
+        assert!(QuickState::load(&dir).commands.is_empty());
+        let rows: Vec<QuickCommand> = (0..(MAX_QUICK_COMMANDS + 12))
+            .map(|n| QuickCommand {
+                label: format!("c{n}"),
+                command: format!("echo {n}"),
+                enter: false,
+            })
+            .collect();
+        let _ = std::fs::write(&path, serde_json::to_string(&rows).unwrap_or_default());
+        let loaded = QuickState::load(&dir);
+        assert_eq!(loaded.commands.len(), MAX_QUICK_COMMANDS);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
