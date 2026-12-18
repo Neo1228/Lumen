@@ -1,0 +1,571 @@
+//! The chat transcript: the scrolled column of messages (built lazily from the layout memo in [`layout`]), the jump-to-latest button and the per-message item builders.
+
+pub(super) mod blocks;
+pub(super) mod code;
+pub(super) mod code_block;
+pub(super) mod estimate;
+pub(super) mod find_bar;
+pub(super) mod inline;
+pub(super) mod layout;
+pub(super) mod messages;
+pub(super) mod metrics;
+pub(super) mod select;
+pub(super) mod table;
+pub(super) mod tools;
+
+use crate::icons::{self, AppIcon};
+use crate::state::{Msg, RoleKind, Session};
+use crate::theme_tokens::fg_u8;
+use crate::view::chat::layout::{ScrollSource, TranscriptLayout};
+use crate::view::chat::messages::{
+    assistant_actions_item, assistant_items, user_actions_item, user_item,
+};
+use crate::view::prelude::*;
+use crate::view::text::wrap_to_width;
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, FS_CAPTION, FS_LABEL, FS_TINY, RADIUS_SM, dim, edges, fg_text, muted, over,
+};
+use crate::view::widgets::{
+    ScrollThumb, blank, fixed_label, fixed_label_medium, is_hovered, scroll_thumb, sized_label,
+    spacer, thumb_len,
+};
+use crate::view::worker::subagent_row;
+use lumen_framework::FontWeight;
+
+pub(super) fn transcript_row(
+    state: &State,
+    pane_w: f32,
+    chat_w: f32,
+    height: f32,
+    pane_pos: (f32, f32),
+) -> El {
+    let (column, scroll) = transcript_column(state, pane_w, chat_w, height, pane_pos);
+    let mut transcript = row()
+        .size(Size::Grow(1.0), Size::Fixed(height))
+        .align(Align::Start)
+        .child(spacer())
+        .child(column)
+        .child(spacer());
+    // `NativeChatTranscriptViewport.tsx:67`: `scrollbar-sleek` on the full-width viewport, so the
+    // 12px lane sits on the pane's right edge, not on the centred lane. The thumb uses the
+    // totals and position the column just settled on (estimates included), not a second measure.
+    if let Some(ColumnScroll {
+        total,
+        scroll_top,
+        view_h,
+    }) = scroll
+    {
+        let max_scroll = (total - view_h).max(0.0);
+        if max_scroll > 0.5 {
+            let thumb_h = thumb_len(height, height, total + 72.0);
+            transcript = transcript.child(scroll_thumb(
+                ScrollThumb::Sleek,
+                (pane_w - 12.0).max(0.0),
+                0.0,
+                height,
+                thumb_h,
+                (height - thumb_h) * (scroll_top / max_scroll),
+            ));
+        }
+    }
+    if let Some(bar) = find_bar::chat_find_bar(state, pane_w) {
+        transcript = transcript.child(bar);
+    }
+    transcript
+}
+
+/// What the scrollbar thumb of a transcript needs.
+pub(super) struct ColumnScroll {
+    pub(super) total: f32,
+    pub(super) scroll_top: f32,
+    pub(super) view_h: f32,
+}
+
+pub(super) fn transcript_column(
+    state: &State,
+    pane_w: f32,
+    chat_w: f32,
+    height: f32,
+    pane_pos: (f32, f32),
+) -> (El, Option<ColumnScroll>) {
+    let session_index = state.active_index();
+    let Some(session) = state.active_session() else {
+        return (col().size(Size::Fixed(chat_w), Size::Fixed(height)), None);
+    };
+    let widths = state.layout_widths();
+    let (column, scroll) = transcript_column_scrolled(
+        state,
+        session,
+        session_index,
+        chat_w,
+        height,
+        // Window position of the column's content box (below the 40px top padding): the shell
+        // places the card under the header and the dock pane at `pane_pos` inside it.
+        Some((
+            widths.rail + widths.sidebar + pane_pos.0 + ((pane_w - chat_w) * 0.5).max(0.0),
+            crate::theme_tokens::APP_HEADER_H + pane_pos.1 + 40.0,
+        )),
+        "chat.transcript",
+    );
+    (column, Some(scroll))
+}
+
+pub(super) fn transcript_column_for(
+    state: &State,
+    session: &Session,
+    session_index: usize,
+    chat_w: f32,
+    height: f32,
+    origin: Option<(f32, f32)>,
+    key: &str,
+) -> El {
+    transcript_column_scrolled(state, session, session_index, chat_w, height, origin, key).0
+}
+
+fn transcript_column_scrolled(
+    state: &State,
+    session: &Session,
+    session_index: usize,
+    chat_w: f32,
+    height: f32,
+    origin: Option<(f32, f32)>,
+    key: &str,
+) -> (El, ColumnScroll) {
+    // Only the live primary chat (the one that reports selectable text) follows the bottom and
+    // offers Jump to latest.
+    let show_jump = origin.is_some();
+    let view_h = (height - 72.0).max(80.0);
+    let source = if show_jump {
+        ScrollSource::Tracked
+    } else {
+        ScrollSource::Fixed(state.scroll().scroll_up)
+    };
+    let reveal = if show_jump {
+        state.take_chat_reveal(&session.id)
+    } else {
+        None
+    };
+    let resolved = if reveal.is_some() {
+        TranscriptLayout::resolve_with_reveal(
+            state,
+            session,
+            session_index,
+            chat_w,
+            view_h,
+            source,
+            reveal,
+        )
+    } else {
+        TranscriptLayout::resolve(state, session, session_index, chat_w, view_h, source)
+    };
+    let layout::Resolved { layout, scroll_up } = resolved;
+    if show_jump && reveal.is_some() {
+        state.set_chat_scroll_resolved(&session.id, layout.total(), view_h, scroll_up);
+    }
+    let effective_scroll = scroll_up;
+    let scroll = ColumnScroll {
+        total: layout.total(),
+        scroll_top: layout.scroll_top(view_h, effective_scroll),
+        view_h,
+    };
+    let children = layout.slice(
+        state,
+        session,
+        session_index,
+        chat_w,
+        layout::SliceWindow {
+            view_h,
+            scroll_up: effective_scroll,
+            origin,
+        },
+    );
+    let mut column = col()
+        .key(key)
+        .role("list")
+        .label("Chat transcript")
+        .size(Size::Fixed(chat_w), Size::Fixed(height))
+        .padding(edges(0.0, 40.0, 0.0, 32.0))
+        .clip()
+        .children(children);
+    if show_jump && effective_scroll > 48.0 {
+        let hovered = is_hovered(state, "chat.jump_latest");
+        let unread = state.chat_unread_count();
+        let label = if unread > 0 {
+            format!("Jump to latest ({unread} unread)")
+        } else {
+            "Jump to latest".to_owned()
+        };
+        let width = if unread > 0 { 56.0 } else { 32.0 };
+        let mut jump = row()
+            .button("chat.jump_latest", label)
+            .size(Size::Fixed(width), Size::Fixed(32.0))
+            .absolute(
+                (chat_w * 0.5 - width * 0.5).max(4.0),
+                (view_h - 42.0).max(4.0),
+            )
+            .fill(if hovered { t().secondary } else { t().popover })
+            .border(
+                over(
+                    t().chat_composer_border,
+                    if hovered { t().secondary } else { t().popover },
+                ),
+                1.0,
+            )
+            .radius(16.0)
+            .gap(4.0)
+            .center()
+            .on_press(|s: &mut State| s.jump_latest())
+            .child(El::icon(
+                icons::svg(AppIcon::ArrowDown),
+                15.0,
+                t().popover_foreground,
+            ));
+        if unread > 0 {
+            let count = unread.min(99).to_string();
+            jump = jump.child(
+                El::text(count, FS_TINY, t().popover_foreground)
+                    .medium()
+                    .size(Size::Fixed(18.0), Size::Fixed(16.0)),
+            );
+        }
+        column = column.child(jump);
+    }
+    (column, scroll)
+}
+
+/// Item-level visibility rule shared by every slicing path: pushes the positioned wrapper of
+/// the item spanning `[acc, acc + item_h)` when it intersects the viewport, advances `acc`, and
+/// returns `false` once the item starts below the viewport (nothing further can be visible).
+pub(in crate::view) fn push_visible_item(
+    children: &mut Vec<El>,
+    acc: &mut f32,
+    (item_h, element): (f32, El),
+    chat_w: f32,
+    scroll_top: f32,
+    visible_end: f32,
+) -> bool {
+    let start = *acc;
+    let end = start + item_h;
+    *acc = end;
+    if end <= scroll_top + 0.5 {
+        return true;
+    }
+    if start >= visible_end - 0.5 {
+        return false;
+    }
+    children.push(
+        row()
+            .size(Size::Fixed(chat_w), Size::Fixed(item_h))
+            .absolute(0.0, start - scroll_top)
+            .child(element),
+    );
+    true
+}
+
+/// Reference slicer over fully built items (tests/benchmarks compare the lazy path against it).
+#[cfg(test)]
+pub(super) fn slice_items(
+    items: Vec<(f32, El)>,
+    chat_w: f32,
+    view_h: f32,
+    scroll_up: f32,
+) -> Vec<El> {
+    let total: f32 = items.iter().map(|(h, _)| *h).sum();
+    let max_scroll = (total - view_h).max(0.0);
+    let scroll_top = (total - view_h - scroll_up).clamp(0.0, max_scroll);
+    let visible_end = scroll_top + view_h;
+    let mut children: Vec<El> = Vec::new();
+    let mut acc = 0.0_f32;
+    for item in items {
+        if !push_visible_item(
+            &mut children,
+            &mut acc,
+            item,
+            chat_w,
+            scroll_top,
+            visible_end,
+        ) {
+            break;
+        }
+    }
+    children
+}
+
+/// Per-transcript facts every message needs and that do not vary between messages.
+pub(in crate::view) struct MessageCtx {
+    /// Row actions belong to the live conversation: a read-only split pane offers none.
+    pub(in crate::view) interactive: bool,
+    pub(in crate::view) latest_assistant: Option<usize>,
+}
+
+pub(in crate::view) fn message_ctx(
+    state: &State,
+    session: &Session,
+    session_index: usize,
+) -> MessageCtx {
+    MessageCtx {
+        interactive: session_index == state.active_index() && !state.busy(),
+        latest_assistant: session
+            .messages
+            .iter()
+            .rposition(|msg| msg.role == RoleKind::Assistant),
+    }
+}
+
+/// Whether message `index` carries its hover action row (changes the message's heights).
+pub(in crate::view) fn message_has_actions(msg: &Msg, streaming: bool, ctx: &MessageCtx) -> bool {
+    match msg.role {
+        RoleKind::User => ctx.interactive && !msg.text.trim().is_empty(),
+        RoleKind::Assistant => ctx.interactive && !streaming && !msg.text.trim().is_empty(),
+        RoleKind::System => false,
+    }
+}
+
+/// Subtle band behind the message keyboard navigation last focused.
+fn nav_focus_fill() -> Color {
+    let accent = t().accent;
+    Color::rgba(accent.r, accent.g, accent.b, 27)
+}
+
+/// Every item of message `index`, top to bottom, as `(height, element)`.
+pub(in crate::view) fn message_items(
+    state: &State,
+    session: &Session,
+    session_index: usize,
+    chat_w: f32,
+    index: usize,
+    ctx: &MessageCtx,
+) -> Vec<(f32, El)> {
+    let Some(msg) = session.messages.get(index) else {
+        return Vec::new();
+    };
+    let streaming = state.streaming() == Some((session_index, index));
+    let actions = message_has_actions(msg, streaming, ctx);
+    let mark = select::mark();
+    let mut items =
+        message_items_inner(state, session, chat_w, index, msg, streaming, actions, ctx);
+    if select::enabled() {
+        let lines = select::finish_message(mark, index);
+        let find_spans = if session_index == state.active_index() {
+            state.chat_find_spans(index)
+        } else {
+            Vec::new()
+        };
+        for (n, (height, element)) in items.iter_mut().enumerate() {
+            let selection = select::item_highlights(state, &lines, n);
+            let found = select::find_highlights(&lines, n, &find_spans);
+            if selection.is_empty() && found.is_empty() {
+                continue;
+            }
+            let mut inner = std::mem::replace(element, row());
+            if !selection.is_empty() {
+                inner = select::with_highlights(inner, chat_w, *height, &selection);
+            }
+            if !found.is_empty() {
+                let layers: Vec<(select::Highlight, Color)> = found
+                    .into_iter()
+                    .map(|(highlight, active)| (highlight, select::find_fill(active)))
+                    .collect();
+                inner = select::with_highlights_above(inner, chat_w, *height, &layers);
+            }
+            *element = inner;
+        }
+        select::stash(lines);
+    }
+    if session_index == state.active_index() && state.chat_focused_message() == Some(index) {
+        let fill = nav_focus_fill();
+        for (height, element) in items.iter_mut() {
+            let inner = std::mem::replace(element, row());
+            *element = row()
+                .size(Size::Fixed(chat_w), Size::Fixed(*height))
+                .fill(fill)
+                .child(inner);
+        }
+    }
+    items
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one call site; the arguments are the per-message facts `message_items` already holds"
+)]
+fn message_items_inner(
+    state: &State,
+    session: &Session,
+    chat_w: f32,
+    index: usize,
+    msg: &Msg,
+    streaming: bool,
+    actions: bool,
+    ctx: &MessageCtx,
+) -> Vec<(f32, El)> {
+    match msg.role {
+        RoleKind::User => {
+            let (height, element) = user_item(msg, chat_w, actions);
+            let mut items = vec![(
+                height,
+                row()
+                    .key(format!("msg.hit.{index}.{}.user", session.id))
+                    .role("listitem")
+                    .label("User message")
+                    .size(Size::Fixed(chat_w), Size::Fixed(height))
+                    .child(element),
+            )];
+            if actions {
+                items.push(user_actions_item(state, &session.id, index, msg, chat_w));
+            }
+            items
+        }
+        RoleKind::Assistant => {
+            let blocks = state.markdown_blocks(&msg.text);
+            let mut message_items =
+                assistant_items(state, &session.id, index, msg, streaming, chat_w, &blocks);
+            if actions {
+                // The trailing 22px spacer closes the message: actions go before it.
+                let spacer_item = message_items.pop();
+                message_items.push(assistant_actions_item(
+                    state,
+                    &session.id,
+                    index,
+                    msg,
+                    ctx.latest_assistant == Some(index),
+                ));
+                message_items.extend(spacer_item);
+                // The hover group is the whole message: each item reports it.
+                message_items = message_items
+                    .into_iter()
+                    .enumerate()
+                    .map(|(n, (height, element))| {
+                        (
+                            height,
+                            row()
+                                .key(format!("msg.hit.{index}.{}.{n}", session.id))
+                                .role("listitem")
+                                .label("Assistant message")
+                                .size(Size::Fixed(chat_w), Size::Fixed(height))
+                                .child(element),
+                        )
+                    })
+                    .collect();
+            }
+            message_items
+        }
+        RoleKind::System => vec![system_item(msg, chat_w)],
+    }
+}
+
+/// The reference full build: every message plus the trailing items. The production path builds
+/// only the visible slice (`TranscriptLayout`); tests compare the two.
+#[cfg(test)]
+pub(super) fn build_items(
+    state: &State,
+    session: &Session,
+    session_index: usize,
+    chat_w: f32,
+) -> Vec<(f32, El)> {
+    let ctx = message_ctx(state, session, session_index);
+    let mut items = Vec::new();
+    for index in 0..session.messages.len() {
+        items.extend(message_items(
+            state,
+            session,
+            session_index,
+            chat_w,
+            index,
+            &ctx,
+        ));
+    }
+    items.extend(tail_items(state, session, chat_w));
+    items
+}
+
+/// Items after the messages: the empty-session intro and the background-task rows. Cheap, and
+/// they depend on live state (hover, agents), so they are rebuilt every frame.
+pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32) -> Vec<(f32, El)> {
+    let mut items = Vec::new();
+    if session.messages.is_empty() {
+        // `native-chat-empty-state.ts:10-17`, `NativeChatEmptyState.tsx:66-92`: a 48px icon disc,
+        // a 14px medium title and a 12px muted line.
+        let heading = "Start a chat with Lumen";
+        let hint = "Ask Lumen to inspect code, explain output, or make a change.";
+        let hint_lines = wrap_to_width(hint, 12.0, chat_w - 24.0, false);
+        let mut intro = col()
+            .size(Size::Grow(1.0), Size::Fixed(180.0))
+            .center()
+            .gap(8.0)
+            .child(
+                row()
+                    .size(Size::Fixed(48.0), Size::Fixed(48.0))
+                    .radius(24.0)
+                    .fill(fg_u8(18))
+                    .center()
+                    .child(El::icon(icons::svg(AppIcon::MessageSquare), 20.0, muted())),
+            )
+            .child(sized_label(
+                heading,
+                14.0,
+                fg_text(),
+                20.0,
+                FontWeight::Medium,
+                false,
+            ));
+        for line in hint_lines {
+            intro = intro.child(fixed_label(&line, 12.0, muted(), 16.0));
+        }
+        items.push((180.0, intro));
+    }
+    if !state.agents().is_empty() {
+        let total = state.agents().len();
+        let active = state.active_agents();
+        if total == 1 {
+            items.push((34.0, subagent_row(&state.agents()[0], chat_w, state)));
+        } else {
+            let expanded = state.is_detail_expanded("background-tasks");
+            let summary = format!("{active} running · {total} total");
+            let label = "Background tasks";
+            let mut header = row()
+                .button("subagents.toggle", label)
+                .checked(expanded)
+                .size(Size::Fixed(chat_w), Size::Fixed(28.0))
+                .radius(crate::view::theme::RADIUS_MD)
+                .gap(8.0)
+                .align(Align::Center)
+                .on_press(|s: &mut State| s.toggle_details("background-tasks".into()))
+                .child(El::icon(
+                    icons::svg(if expanded {
+                        AppIcon::ChevronDown
+                    } else {
+                        AppIcon::ChevronRight
+                    }),
+                    12.0,
+                    dim(),
+                ))
+                .child(fixed_label_medium(label, FS_LABEL, fg_text(), 18.0))
+                .child(fixed_label(&summary, FS_CAPTION, muted(), 16.0));
+            if is_hovered(state, "subagents.toggle") {
+                header = header.fill(fg_u8(ALPHA_ROW_HOVER)).radius(RADIUS_SM);
+            }
+            items.push((28.0, header));
+            if expanded {
+                for run in state.agents() {
+                    items.push((34.0, subagent_row(run, chat_w, state)));
+                }
+            }
+        }
+        items.push((12.0, blank(12.0)));
+    }
+    items
+}
+
+pub(super) fn system_item(msg: &Msg, chat_w: f32) -> (f32, El) {
+    let lines = wrap_to_width(&msg.text, FS_LABEL, chat_w - 28.0, false);
+    let h = lines.len() as f32 * 20.0 + 16.0;
+    let mut col_el = col()
+        .size(Size::Grow(1.0), Size::Fixed(h))
+        .padding(Edges::xy(8.0, 8.0))
+        .gap(0.0);
+    for line in lines {
+        col_el = col_el.child(El::text(line, FS_LABEL, muted()).height(Size::Fixed(20.0)));
+    }
+    (h, col_el)
+}
