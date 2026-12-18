@@ -1,0 +1,45 @@
+# Search
+
+Lumen has four search paths: the workspace Search panel, `/grep`, in-file `/find`, and chat or session search. Each serves a different scope.
+
+## Workspace Search panel
+
+Open it with `Cmd/Ctrl+Shift+F` or the command palette. The panel runs in the right inspector.
+
+- Query supports regex, case-sensitivity, and whole-word toggles.
+- Include and exclude glob fields narrow the scan.
+- Results stream from a worker thread and group by file, with match snippets and click-to-open.
+- Typing is debounced for 150 ms; a new query cancels the previous scan.
+- Replace has per-match, per-file, and all actions with a preview before applying.
+- Replacements run as one job with an in-memory undo checkpoint. Undo restores the original text.
+- Limits: query 240 characters, glob list 400 characters, replacement 500 characters.
+
+## Quick workspace search
+
+`/grep <query>` runs a bounded literal search over the indexed workspace files and appends up to 200 results to the session.
+
+- Case-insensitive line matching with `path:line: snippet` output; snippets are capped at 140 characters.
+- Skips `.env`, `.env.*`, binary files, and files over 512 KiB.
+- Runs in the background and is cancellable.
+
+## In-file and contextual find
+
+| Scope | Action |
+| --- | --- |
+| Chat, editor, terminal | `Cmd/Ctrl+F` |
+| Viewer | `/find <query>` cycles matches with highlights |
+| Editor | `Mod+G` finds next, `Mod+Alt+F` opens replace |
+| Terminal | `Cmd/Ctrl+F` with `Enter`, `n`, `N` navigation |
+
+`Esc` closes the find bar.
+
+## Session search
+
+`/search <query>` sets the sidebar session filter. Search sessions from the command palette with **Search sessions**. This filters saved sessions by title or content as implemented by the sidebar.
+
+## Related pages
+
+- [Files and viewer](files.md)
+- [Editor and Vim](editor-vim.md)
+- [Terminal](terminal.md)
+- [Shortcuts and keymap](../reference/shortcuts.md)
