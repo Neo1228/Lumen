@@ -1,0 +1,121 @@
+//! `lumen ask|run|send`: run one prompt headlessly against a throwaway `State`.
+
+use crate::error::CliError;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use lumen_state::ApprovalMode;
+
+use super::{invalid_argument, spec, state_with_data_dir};
+
+/// Wall-clock limit for one headless prompt turn, in seconds.
+const ASK_TIMEOUT_SECS: u64 = 300;
+/// How long the headless loop sleeps between state ticks.
+const ASK_POLL: Duration = Duration::from_millis(25);
+
+pub(super) fn run_ask(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError> {
+    let Some((command, _)) = spec::find(&["ask".to_owned()]) else {
+        return Err("internal: the ask command is missing from the command table".into());
+    };
+    let parsed = spec::parse(command, args)?;
+    let json = parsed.has("--json");
+    let new_session = parsed.has("--new");
+    let workspace = parsed.value("--workspace").map(str::to_owned);
+    // Nobody is there to answer a prompt: `deny` refuses every tool call that writes or runs something,
+    // `auto` allows them all. The choice is explicit; the desktop's saved mode is never inherited.
+    let approvals = match parsed.value("--approvals").unwrap_or("deny") {
+        "auto" => ApprovalMode::Auto,
+        "deny" => ApprovalMode::Deny,
+        "ask" => {
+            return Err(invalid_argument(
+                "--approvals ask cannot work headlessly (nobody can answer); use deny or auto",
+            ));
+        }
+        other => {
+            return Err(invalid_argument(format!(
+                "--approvals expects auto or deny, got '{other}'"
+            )));
+        }
+    };
+    let prompt = parsed.positionals.join(" ");
+    if prompt.trim().is_empty() {
+        return Err(invalid_argument(format!(
+            "usage: lumen {}",
+            command.usage()
+        )));
+    }
+    let mut state = state_with_data_dir(data_dir);
+    state.set_external_polling(false);
+    state.set_session_only_writer(true);
+    state.set_approval_mode(approvals);
+    if let Some(workspace) = workspace {
+        let path = std::path::PathBuf::from(workspace);
+        if !path.is_dir() {
+            return Err(format!("workspace is not a directory: {}", path.display()).into());
+        }
+        state.set_headless_workspace(std::fs::canonicalize(&path).unwrap_or(path));
+    }
+    if new_session {
+        state.new_session();
+    }
+    let message_start = state
+        .active_session()
+        .map(|session| session.messages.len())
+        .unwrap_or(0);
+    // The prompt is data (often pasted from an issue or a log): `!cmd` and `/cmd` text goes to the
+    // model like any other, never to the shell or the app commands.
+    if !state.send_prompt_text(&prompt) {
+        return Err(format!("prompt was not sent: {}", state.status()).into());
+    }
+    let deadline = Instant::now() + Duration::from_secs(ASK_TIMEOUT_SECS);
+    loop {
+        state.tick();
+        if !state.busy() && state.active_agents() == 0 && !state.has_pending_io() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            state.stop();
+            return Err(format!("prompt timed out after {ASK_TIMEOUT_SECS}s").into());
+        }
+        std::thread::sleep(ASK_POLL);
+    }
+    // Completion hooks run in the background; the loop above waited for them.
+    state.tick();
+    // Read before anything calls `stop()`, which dismisses it.
+    let failure = state.turn_failure().map(str::to_owned);
+    let (text, error) = state
+        .active_session()
+        .map(|session| {
+            let msg = session
+                .messages
+                .iter()
+                .skip(message_start)
+                .rev()
+                .find(|msg| {
+                    msg.role == lumen_core::session::RoleKind::Assistant
+                        && !msg.text.trim().is_empty()
+                });
+            match msg {
+                Some(msg) => (msg.text.clone(), msg.error),
+                None => (String::new(), true),
+            }
+        })
+        .unwrap_or_else(|| (String::new(), true));
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&state.ask_result_json(&text, error))
+                .map_err(|e| e.to_string())?
+        );
+    } else {
+        println!("{text}");
+    }
+    if let Some(failure) = &failure {
+        eprintln!("lumen: the turn failed: {failure}");
+    }
+    Ok(if error || failure.is_some() || text.is_empty() {
+        1
+    } else {
+        0
+    })
+}
