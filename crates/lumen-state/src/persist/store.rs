@@ -1,0 +1,443 @@
+//! On-disk schema of `sessions.json` and the per-session serialization cache.
+
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use lumen_core::dock::SplitDock;
+use lumen_core::session::{Session, combine_fingerprints, session_fingerprint};
+use lumen_core::tabs::TabModel;
+use serde::{Deserialize, Serialize};
+
+use super::MAX_STORE_BYTES;
+use super::read::split_store;
+use super::stream::{Blob, Splice};
+use crate::types::{InboxEntry, WorkspaceMeta};
+
+/// Schema version written to `sessions.json` and the append-only log.
+///
+/// History: 0 had no ids (assigned on load); 1-2 predate the dock tree; 3 is the layout this
+/// module's golden fixture pins; 4 changed the default tool-approval mode from `auto` to `ask`.
+pub(super) const PERSIST_VERSION: u32 = 4;
+
+/// The version that first stored the approval mode as a deliberate choice rather than a default.
+const APPROVAL_DEFAULT_CHANGED_IN: u32 = 4;
+
+/// Bring a store written by an older build up to [`PERSIST_VERSION`]. Returns what the user
+/// should be told, if anything. Stores from a newer build are left as they are (the caller keeps
+/// a backup before overwriting them).
+pub(super) fn migrate(persisted: &mut Persisted) -> Option<String> {
+    if persisted.version >= PERSIST_VERSION {
+        return None;
+    }
+    let mut note = None;
+    if persisted.version < APPROVAL_DEFAULT_CHANGED_IN && persisted.approval == "auto" {
+        // Every earlier build saved `auto` unless the user changed it, so a stored `auto` is
+        // the old default far more often than a choice. Ask again; `/approvals auto` restores it.
+        persisted.approval = Cow::Borrowed("ask");
+        note = Some(
+            "Tool approvals were reset to \"ask\": Lumen now asks before it runs a tool. Use /approvals auto to allow tools without asking."
+                .to_owned(),
+        );
+    }
+    persisted.version = PERSIST_VERSION;
+    note
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn inspector_tab_is_default(tab: &str) -> bool {
+    tab.is_empty() || tab == "files"
+}
+
+pub(crate) fn default_sidebar_width() -> f32 {
+    280.0
+}
+
+pub(crate) fn default_inspector_width() -> f32 {
+    350.0
+}
+
+fn default_ui_zoom() -> f32 {
+    1.0
+}
+
+fn zoom_is_default(zoom: &f32) -> bool {
+    (*zoom - 1.0).abs() < f32::EPSILON
+}
+
+pub(crate) fn default_split_ratio() -> f32 {
+    0.5
+}
+
+/// The whole store, declared once for both directions.
+///
+/// Loading deserializes into owned data (`Store<'static, Vec<Session>>`, see [`Persisted`]);
+/// saving borrows from `State` (`Cow::Borrowed`) and passes the transcript as pre-serialized
+/// JSON (`S = &RawValue`), so a save never copies or re-encodes unchanged sessions.
+/// Field order is the order on disk; `tests/persist_golden.rs` pins it byte for byte.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(crate) struct Store<'a, S> {
+    #[serde(default)]
+    pub(crate) version: u32,
+    #[serde(default)]
+    pub(crate) sessions: S,
+    #[serde(default)]
+    pub(crate) active: usize,
+    #[serde(default)]
+    pub(crate) provider: Cow<'a, str>,
+    #[serde(default)]
+    pub(crate) model: Cow<'a, str>,
+    #[serde(default)]
+    pub(crate) effort: Cow<'a, str>,
+    #[serde(default)]
+    pub(crate) mode: Cow<'a, str>,
+    #[serde(default)]
+    pub(crate) total_tokens: u64,
+    #[serde(default)]
+    pub(crate) total_cost: f64,
+    #[serde(default)]
+    pub(crate) cwd: Cow<'a, str>,
+    #[serde(default)]
+    pub(crate) counter: u64,
+    #[serde(default)]
+    pub(crate) keepawake: Cow<'a, str>,
+    #[serde(default)]
+    pub(crate) notify: bool,
+    #[serde(default)]
+    pub(crate) tabs: Option<Cow<'a, TabModel>>,
+    #[serde(default = "default_true")]
+    pub(crate) theme_dark: bool,
+    #[serde(default)]
+    pub(crate) open_tabs: Vec<String>,
+    #[serde(default)]
+    pub(crate) sample_data: bool,
+    #[serde(default)]
+    pub(crate) draft: Cow<'a, str>,
+    #[serde(default)]
+    pub(crate) cursor: usize,
+    #[serde(default = "default_true")]
+    pub(crate) sidebar_open: bool,
+    #[serde(default = "default_sidebar_width")]
+    pub(crate) sidebar_width: f32,
+    #[serde(default = "default_true")]
+    pub(crate) inspector_open: bool,
+    #[serde(default = "default_inspector_width")]
+    pub(crate) inspector_width: f32,
+    #[serde(default)]
+    pub(crate) inspector_wide: bool,
+    /// Selected right-inspector tab; omitted while it is the default.
+    #[serde(default, skip_serializing_if = "inspector_tab_is_default")]
+    pub(crate) inspector_tab: Cow<'a, str>,
+    /// Written only when changed, so a default install keeps the same file bytes.
+    #[serde(default = "default_ui_zoom", skip_serializing_if = "zoom_is_default")]
+    pub(crate) ui_zoom: f32,
+    #[serde(default)]
+    pub(crate) split_terminal: bool,
+    #[serde(default = "default_split_ratio")]
+    pub(crate) split_ratio: f32,
+    #[serde(default)]
+    pub(crate) dock: Cow<'a, SplitDock>,
+    #[serde(default)]
+    pub(crate) approval: Cow<'a, str>,
+    #[serde(default)]
+    pub(crate) focus: Cow<'a, str>,
+    #[serde(default)]
+    pub(crate) viewer_path: Cow<'a, str>,
+    #[serde(default)]
+    pub(crate) viewer_scroll: f32,
+    #[serde(default)]
+    pub(crate) recent_files: Cow<'a, [String]>,
+    #[serde(default)]
+    pub(crate) recent_workspaces: Cow<'a, [String]>,
+    #[serde(default)]
+    pub(crate) inbox: Cow<'a, [InboxEntry]>,
+    #[serde(default)]
+    pub(crate) muted_workspaces: Cow<'a, [String]>,
+    #[serde(default)]
+    pub(crate) workspace_meta: Cow<'a, HashMap<String, WorkspaceMeta>>,
+    #[serde(default)]
+    pub(crate) diag_completed: bool,
+    #[serde(default)]
+    pub(crate) vim_mode: bool,
+    #[serde(default)]
+    pub(crate) format_on_save: bool,
+}
+
+/// A store as read from disk or the log.
+pub(crate) type Persisted = Store<'static, Vec<Session>>;
+
+/// Replace only `sessions` (and raise `counter`) in the store on disk with those of `ours`,
+/// so a headless writer never rewrites desktop settings, tabs or layout.
+///
+/// The store on disk is read through [`split_store`]: its sessions are skipped, never held, so
+/// only its settings (a few KiB) are in memory, and the result is a [`Splice`] the caller streams
+/// with its own session blobs, like any other save. `None` when there is no readable store to
+/// overlay (the caller then writes its own document).
+pub(super) fn overlay_sessions_on_store(store: &Path, ours: &Splice) -> Option<Splice> {
+    let file = File::open(store).ok()?;
+    if file.metadata().ok()?.len() > MAX_STORE_BYTES {
+        return None;
+    }
+    let rest = split_store(file.take(MAX_STORE_BYTES + 1), 256 * 1024, 0, |_skipped| {
+        true
+    })
+    .ok()?;
+    let mut disk: serde_json::Value = serde_json::from_slice(&rest).ok()?;
+    let ours: serde_json::Value = serde_json::from_str(&ours.render(&[]).ok()?).ok()?;
+    let disk_map = disk.as_object_mut()?;
+    ours.get("sessions")?;
+    disk_map.insert("sessions".into(), serde_json::Value::Array(Vec::new()));
+    let counter = ours
+        .get("counter")
+        .and_then(serde_json::Value::as_u64)
+        .unwrap_or(0)
+        .max(
+            disk_map
+                .get("counter")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0),
+        );
+    disk_map.insert("counter".into(), counter.into());
+    let text = serde_json::to_string_pretty(&disk).ok()?;
+    // The root-level key (indent 2) is the only one at that indent, and a string cannot hold a
+    // raw newline, so this is the sessions array and nothing inside a value.
+    const KEY: &str = "\n  \"sessions\": ";
+    let at = text.find(KEY)? + KEY.len();
+    Splice::cut(&text, text.get(..at)?)
+}
+
+/// A transcript moved out of memory: the file holding its JSON, and what the UI still shows of it.
+#[derive(Clone, Debug)]
+pub(crate) struct Spill {
+    pub(crate) path: PathBuf,
+    /// Length of the file; a different length means it was damaged or replaced.
+    pub(super) len: usize,
+    /// `session_fingerprint` of the stub (messages emptied) as evicted: any other value means the
+    /// session was touched since and must be loaded back before it is saved.
+    pub(super) stub: u64,
+    /// Messages the transcript has (the stub holds none).
+    pub(super) messages: usize,
+    /// Last non-empty message, shortened (the quick-open row of the session).
+    pub(super) preview: String,
+}
+
+/// A session's compact JSON text, already produced (and validated) by `serde_json`. Holding the
+/// text directly skips `RawValue::from_string`'s second full JSON scan over a multi-MiB transcript.
+#[derive(Debug)]
+pub(crate) struct JsonText(Box<str>);
+
+impl JsonText {
+    pub(super) fn new(text: String) -> Self {
+        Self(text.into_boxed_str())
+    }
+
+    pub(super) fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub(super) fn byte_len(&self) -> usize {
+        self.0.len()
+    }
+}
+
+enum Body {
+    /// Shared with the writer thread and the log: handing a save over clones the pointer.
+    Resident(Arc<JsonText>),
+    Spilled(Spill),
+}
+
+struct CachedSession {
+    fingerprint: u64,
+    body: Body,
+}
+
+/// Serialized transcripts, one JSON blob per session, reused while its fingerprint holds.
+///
+/// A save fingerprints every session (one pass over its text), re-encodes only the ones
+/// that changed and streams the blobs into the `sessions` array of the file (see
+/// `stream.rs`): the array is never assembled in memory. A transcript evicted from memory (see
+/// `cold.rs`) keeps only its [`Spill`]: the stream copies its JSON from the spill file.
+#[derive(Default)]
+pub(crate) struct SessionsCache {
+    entries: HashMap<String, CachedSession>,
+    list_fingerprint: Option<u64>,
+}
+
+/// One session as compact JSON in a buffer sized up front. Serializing into a buffer sized from
+/// the text lengths avoids the doubling that briefly holds two buffers for a tens-of-MiB
+/// transcript, and the writer's output is already valid JSON text, so no re-scan is needed.
+fn encode_session(session: &Session) -> Option<JsonText> {
+    let text_bytes: usize = session
+        .messages
+        .iter()
+        .map(|msg| msg.text.len() + msg.thought.len() + ENCODED_MESSAGE_OVERHEAD)
+        .sum();
+    let mut buf = Vec::with_capacity(text_bytes + text_bytes / 16 + ENCODED_MESSAGE_OVERHEAD);
+    serde_json::to_writer(&mut buf, session).ok()?;
+    Some(JsonText::new(String::from_utf8(buf).ok()?))
+}
+
+/// Bytes a message adds to its JSON besides its text (keys, the role, flags and the tool list).
+const ENCODED_MESSAGE_OVERHEAD: usize = 160;
+
+/// True when the spill file is there and has the length it was written with.
+fn spill_is_whole(spill: &Spill) -> bool {
+    std::fs::metadata(&spill.path)
+        .ok()
+        .is_some_and(|meta| usize::try_from(meta.len()).ok() == Some(spill.len))
+}
+
+impl SessionsCache {
+    /// The fingerprint of `session` as a save sees it: the one recorded at eviction for an
+    /// untouched spilled transcript, otherwise a fresh pass over its text. `None` for a spilled
+    /// transcript that was touched (it has to be loaded back first).
+    fn fingerprint_of(&self, session: &Session) -> Option<u64> {
+        match self.entries.get(&session.id) {
+            Some(CachedSession {
+                fingerprint,
+                body: Body::Spilled(spill),
+            }) => (session_fingerprint(session) == spill.stub).then_some(*fingerprint),
+            _ => Some(session_fingerprint(session)),
+        }
+    }
+
+    /// Bring the cache up to date with `sessions`.
+    ///
+    /// Returns the list fingerprint and how many sessions had to be re-encoded, or `None`
+    /// when a session could not be encoded or a spilled one could not be read back.
+    pub(super) fn refresh(&mut self, sessions: &[Session]) -> Option<(u64, u64)> {
+        let fingerprints: Vec<u64> = sessions
+            .iter()
+            .map(|session| self.fingerprint_of(session))
+            .collect::<Option<_>>()?;
+        let list = combine_fingerprints(&fingerprints);
+        if self.list_fingerprint == Some(list) {
+            return Some((list, 0));
+        }
+        let mut encoded = 0;
+        for (session, fingerprint) in sessions.iter().zip(&fingerprints) {
+            let fresh = self
+                .entries
+                .get(&session.id)
+                .is_none_or(|cached| cached.fingerprint != *fingerprint);
+            if fresh {
+                let raw = encode_session(session)?;
+                encoded += 1;
+                self.entries.insert(
+                    session.id.clone(),
+                    CachedSession {
+                        fingerprint: *fingerprint,
+                        body: Body::Resident(Arc::new(raw)),
+                    },
+                );
+            }
+        }
+        let ids: HashSet<&str> = sessions.iter().map(|session| session.id.as_str()).collect();
+        self.entries.retain(|id, _| ids.contains(id.as_str()));
+        self.list_fingerprint = Some(list);
+        Some((list, encoded))
+    }
+
+    /// The JSON of every session in order, ready to stream: resident blobs are shared, spilled
+    /// ones are named by their file. `None` when a session has no blob (call
+    /// [`refresh`](Self::refresh) first) or a spill file is gone or has the wrong length.
+    pub(super) fn blobs(&self, sessions: &[Session]) -> Option<Vec<Blob>> {
+        sessions
+            .iter()
+            .map(|session| self.blob(&session.id).map(|(_, blob)| blob))
+            .collect()
+    }
+
+    /// One session's blob and the fingerprint it was encoded at (see [`blobs`](Self::blobs)).
+    pub(super) fn blob(&self, id: &str) -> Option<(u64, Blob)> {
+        let cached = self.entries.get(id)?;
+        let blob = match &cached.body {
+            Body::Resident(raw) => Blob::Resident(Arc::clone(raw)),
+            Body::Spilled(spill) if spill_is_whole(spill) => Blob::Spilled {
+                path: spill.path.clone(),
+                len: spill.len,
+            },
+            Body::Spilled(_) => return None,
+        };
+        Some((cached.fingerprint, blob))
+    }
+
+    /// One resident session's cached JSON and the fingerprint it was encoded at.
+    pub(super) fn session(&self, id: &str) -> Option<(u64, &JsonText)> {
+        match self.entries.get(id) {
+            Some(CachedSession {
+                fingerprint,
+                body: Body::Resident(raw),
+            }) => Some((*fingerprint, raw)),
+            _ => None,
+        }
+    }
+
+    /// The fingerprint of the cached entry, resident or spilled.
+    pub(super) fn fingerprint(&self, id: &str) -> Option<u64> {
+        self.entries.get(id).map(|cached| cached.fingerprint)
+    }
+
+    /// The fingerprint a spilled `session` had when it was evicted, while it is still untouched.
+    pub(super) fn untouched_spilled_fingerprint(&self, session: &Session) -> Option<u64> {
+        match self.entries.get(&session.id)? {
+            CachedSession {
+                fingerprint,
+                body: Body::Spilled(spill),
+            } if session_fingerprint(session) == spill.stub => Some(*fingerprint),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn spill_of(&self, id: &str) -> Option<&Spill> {
+        match &self.entries.get(id)?.body {
+            Body::Spilled(spill) => Some(spill),
+            Body::Resident(_) => None,
+        }
+    }
+
+    pub(super) fn spilled_ids(&self) -> Vec<String> {
+        self.entries
+            .iter()
+            .filter(|(_, cached)| matches!(cached.body, Body::Spilled(_)))
+            .map(|(id, _)| id.clone())
+            .collect()
+    }
+
+    /// Swap a resident entry for its spill (the caller wrote the file).
+    pub(super) fn mark_spilled(&mut self, id: &str, spill: Spill) {
+        if let Some(cached) = self.entries.get_mut(id) {
+            cached.body = Body::Spilled(spill);
+        }
+    }
+
+    /// Put a loaded-back transcript's JSON in place of its spill.
+    pub(super) fn restore_resident(&mut self, id: &str, raw: JsonText) {
+        if let Some(cached) = self.entries.get_mut(id) {
+            cached.body = Body::Resident(Arc::new(raw));
+        }
+    }
+
+    /// Forget one entry (the session changed or is gone): it is encoded again on the next save.
+    pub(super) fn forget(&mut self, id: &str) {
+        self.entries.remove(id);
+        self.list_fingerprint = None;
+    }
+
+    /// Bytes of transcript JSON held in memory by the cache.
+    pub(crate) fn resident_bytes(&self) -> usize {
+        self.entries
+            .values()
+            .map(|cached| match &cached.body {
+                Body::Resident(raw) => raw.byte_len(),
+                Body::Spilled(_) => 0,
+            })
+            .sum()
+    }
+}
