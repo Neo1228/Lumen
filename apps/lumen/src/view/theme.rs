@@ -26,7 +26,7 @@ pub(super) fn tab_active_for(base: Color) -> Color {
 pub(super) fn center_surface(state: &State) -> Color {
     match state.panels().center_tab {
         CenterTab::Chat => chat_canvas(),
-        CenterTab::Terminal => t().terminal_background,
+        CenterTab::Terminal => crate::theme_tokens::terminal_bg(),
         CenterTab::Settings | CenterTab::Inbox | CenterTab::Tasks | CenterTab::PullRequest => {
             canvas()
         }
