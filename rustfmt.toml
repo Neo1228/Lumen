@@ -1,0 +1,2 @@
+# Stable-only options; the tree is already formatted with these (defaults) so `cargo fmt --check` stays a no-op.
+edition = "2024"
