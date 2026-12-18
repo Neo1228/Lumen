@@ -1,0 +1,240 @@
+//! The panel's text fields (`text-xs`, `px-2 py-1.5`,
+//! `rounded-md border border-input`, `dark:bg-input/30`): wrapped lines, selection, IME preedit and
+//! a blinking caret. Keys come from `State::scm_key`; a press focuses the field.
+
+use crate::state::ScmField;
+use crate::theme_tokens::mix_alpha;
+use crate::view::prelude::*;
+use crate::view::text::text_width;
+use crate::view::theme::{
+    FS_SMALL, RADIUS_MD, dim, edges, fg_text, inspector_surface, muted, over,
+};
+use lumen_core::textfield::wrap::layout;
+
+/// `text-xs` leading (`leading-4`).
+pub(super) const FIELD_LINE_H: f32 = 16.0;
+/// `py-1.5` plus the 1px border on each side.
+const FIELD_PAD_Y: f32 = 6.0;
+
+/// Fill of a text field: `dark:bg-input/30` over the panel, `bg-background` in the light theme.
+pub(super) fn field_fill() -> Color {
+    if t().dark {
+        over(mix_alpha(t().input, 30.0, t().input.a), inspector_surface())
+    } else {
+        t().background
+    }
+}
+
+/// Height a field of `rows` visible lines takes (border included).
+pub(super) fn field_height(rows: usize, min_h: f32) -> f32 {
+    (rows as f32 * FIELD_LINE_H + FIELD_PAD_Y * 2.0 + 2.0).max(min_h)
+}
+
+fn measure(text: &str) -> f32 {
+    text_width(text, FS_SMALL, false)
+}
+
+/// Lines a field's text wraps to at `width` (what decides its height).
+pub(super) fn field_rows(state: &State, field: ScmField, width: f32, max_rows: usize) -> usize {
+    let text_w = (width - 18.0).max(40.0);
+    let text = display_text(state, field);
+    layout(&text, text_w, &measure)
+        .lines
+        .len()
+        .clamp(1, max_rows)
+}
+
+/// The field's text with the IME preedit spliced in at the caret while the field has focus.
+fn display_text(state: &State, field: ScmField) -> String {
+    let inner = state.scm_field(field);
+    crate::state::field_display(inner, false).text
+}
+
+/// A multi-line field `width` wide showing at most `max_rows` lines and at least `min_h` tall.
+pub(super) fn scm_text_field(
+    state: &State,
+    field: ScmField,
+    width: f32,
+    min_h: f32,
+    max_rows: usize,
+    placeholder: &str,
+    label: &str,
+) -> El {
+    scm_text_field_rows(state, field, width, min_h, max_rows, placeholder, label).0
+}
+
+/// `scm_text_field`, also returning the number of visible lines it laid out.
+pub(super) fn scm_text_field_rows(
+    state: &State,
+    field: ScmField,
+    width: f32,
+    min_h: f32,
+    max_rows: usize,
+    placeholder: &str,
+    label: &str,
+) -> (El, usize) {
+    let focused = state.scm_focused_field() == Some(field);
+    let inner = state.scm_field(field);
+    let display = crate::state::field_display(inner, false);
+    let preedit = display.preedit;
+    let text = display.text;
+    let text_w = (width - 18.0).max(40.0);
+    let laid = layout(&text, text_w, &measure);
+    let rows = laid.lines.len().clamp(1, max_rows);
+    let height = field_height(rows, min_h);
+    let caret = inner.caret().min(text.len());
+    let caret_line = laid.line_of(caret);
+    // Keep the caret line on screen when the text is taller than the field.
+    let first = if caret_line >= rows {
+        caret_line + 1 - rows
+    } else {
+        0
+    }
+    .min(laid.lines.len().saturating_sub(rows));
+    let border = if focused {
+        t().ring
+    } else {
+        over(t().input, field_fill())
+    };
+    let preedit_range = if focused {
+        preedit.filter(|pre| pre.start < pre.end)
+    } else {
+        None
+    };
+    let mut body = row()
+        .size(
+            Size::Fixed(width - 18.0),
+            Size::Fixed(rows as f32 * FIELD_LINE_H),
+        )
+        .clip();
+    if text.is_empty() {
+        body = body.child(
+            El::text(placeholder, FS_SMALL, dim())
+                .size(Size::Fixed(text_w), Size::Fixed(FIELD_LINE_H))
+                .absolute(0.0, 0.0),
+        );
+    }
+    for (index, line) in laid.lines.iter().enumerate().skip(first).take(rows) {
+        let y = (index - first) as f32 * FIELD_LINE_H;
+        if let Some(sel) = inner.selection().filter(|_| preedit_range.is_none()) {
+            let from = sel.start.max(line.start);
+            let to = sel.end.min(line.end);
+            let spans_break = sel.end > line.end && line.hard;
+            if from < to || (spans_break && sel.start <= line.end) {
+                let left = measure(&text[line.start..from.max(line.start)]);
+                let right =
+                    measure(&text[line.start..to.max(from)]) + if spans_break { 5.0 } else { 0.0 };
+                body = body.child(
+                    row()
+                        .size(
+                            Size::Fixed((right - left).max(2.0)),
+                            Size::Fixed(FIELD_LINE_H),
+                        )
+                        .fill(crate::view::composer::selection_fill())
+                        .absolute(left, y),
+                );
+            }
+        }
+        if let Some(pre) = &preedit_range {
+            let from = pre.start.max(line.start);
+            let to = pre.end.min(line.end);
+            if from < to {
+                let left = measure(&text[line.start..from]);
+                let right = measure(&text[line.start..to]);
+                body = body.child(
+                    row()
+                        .size(Size::Fixed(right - left), Size::Fixed(1.0))
+                        .fill(fg_text())
+                        .absolute(left, y + FIELD_LINE_H - 2.0),
+                );
+            }
+        }
+        if line.end > line.start {
+            let content = text[line.start..line.end].trim_end_matches('\n').to_owned();
+            body = body.child(
+                El::text(content, FS_SMALL, fg_text())
+                    .size(Size::Fixed(text_w + 24.0), Size::Fixed(FIELD_LINE_H))
+                    .absolute(0.0, y),
+            );
+        }
+    }
+    if focused && caret_line >= first && caret_line < first + rows {
+        let line = laid.lines[caret_line];
+        let x = measure(&text[line.start..caret.clamp(line.start, line.end)]);
+        body = body.child(
+            row()
+                .size(Size::Fixed(1.5), Size::Fixed(14.0))
+                .fill(fg_text())
+                .absolute(x, (caret_line - first) as f32 * FIELD_LINE_H + 1.0)
+                .blink(),
+        );
+    }
+    let el = col()
+        .key(field.key())
+        .role("multiline")
+        .label(label.to_owned())
+        .focusable(true)
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .fill(field_fill())
+        .border(border, 1.0)
+        .radius(RADIUS_MD)
+        .padding(edges(8.0, FIELD_PAD_Y, 8.0, FIELD_PAD_Y))
+        .on_press(move |s: &mut State| s.scm_focus_field(field))
+        .child(body);
+    (el, rows)
+}
+
+/// A one-line filter field with a leading `placeholder`, `height` tall.
+pub(super) fn scm_filter_field(state: &State, width: f32, placeholder: &str) -> El {
+    let focused = state.scm_focused_field() == Some(ScmField::Filter);
+    let inner = state.scm_field(ScmField::Filter);
+    let text = display_text(state, ScmField::Filter);
+    let text_w = (width - 18.0).max(40.0);
+    let caret = inner.caret().min(text.len());
+    let shown = crate::view::text::fit_text(&text, FS_SMALL, text_w, false);
+    let caret_x = measure(&text[..caret.min(shown.len().min(text.len()))]).min(text_w);
+    let mut body = row()
+        .size(Size::Fixed(text_w), Size::Fixed(FIELD_LINE_H))
+        .clip();
+    if text.is_empty() {
+        body = body.child(
+            El::text(placeholder, FS_SMALL, muted())
+                .size(Size::Fixed(text_w), Size::Fixed(FIELD_LINE_H))
+                .absolute(0.0, 0.0),
+        );
+    } else {
+        body = body.child(
+            El::text(shown, FS_SMALL, fg_text())
+                .size(Size::Fixed(text_w + 24.0), Size::Fixed(FIELD_LINE_H))
+                .absolute(0.0, 0.0),
+        );
+    }
+    if focused {
+        body = body.child(
+            row()
+                .size(Size::Fixed(1.5), Size::Fixed(14.0))
+                .fill(fg_text())
+                .absolute(caret_x, 1.0)
+                .blink(),
+        );
+    }
+    row()
+        .key(ScmField::Filter.key())
+        .role("textbox")
+        .label("Filter branches")
+        .focusable(true)
+        .size(Size::Fixed(width), Size::Fixed(28.0))
+        .fill(field_fill())
+        .border(
+            if focused {
+                t().ring
+            } else {
+                over(t().input, field_fill())
+            },
+            1.0,
+        )
+        .radius(RADIUS_MD)
+        .padding(edges(8.0, 5.0, 8.0, 5.0))
+        .on_press(|s: &mut State| s.scm_focus_field(ScmField::Filter))
+        .child(body)
+}
