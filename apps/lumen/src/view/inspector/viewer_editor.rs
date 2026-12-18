@@ -270,8 +270,10 @@ pub(super) fn editor_bar(state: &State, view: &BarView, width: f32) -> El {
                 (None, total) => format!("{total}{}", if view.capped { "+" } else { "" }),
             };
             let count_w = 62.0;
+            // Toggles (up to 30 each), the count, prev/next/close buttons and all eight
+            // gaps: the field takes what is left so the close button stays inside the bar.
             let field_w =
-                (inner - 3.0 * 30.0 - count_w - 2.0 * 26.0 - 7.0 * 6.0).clamp(60.0, 260.0);
+                (inner - 3.0 * 30.0 - count_w - 3.0 * 26.0 - 8.0 * 6.0).clamp(60.0, 260.0);
             first = first
                 .child(input_box(
                     &bar.query,
