@@ -87,7 +87,9 @@ See [Testing](docs/development/testing.md) for the test strategy and [Quality ga
 - **Keep the state boundary.** The view reads through borrowed views, getters, and intent methods; it never mutates fields.
 - **Keep files focused.** Prefer under 550 lines; split large concerns into directory modules with a `mod.rs` facade.
 
-## Pull requests
+## Branches and pull requests
+
+Work happens on short-lived branches named `type/short-topic` (`feat/search-panel`, `fix/ime-first-key`, `docs/install`). `main` only changes through pull requests. See [Repository workflow](docs/development/repository-workflow.md).
 
 1. Keep each PR scoped to one change. Separate refactors from behavior changes where possible.
 2. Describe what changed and why. Link the issue when there is one.
@@ -96,6 +98,8 @@ See [Testing](docs/development/testing.md) for the test strategy and [Quality ga
 5. Do not mention other products as a model or imply derivation. Describe Lumen on its own terms.
 
 Commit subjects follow the conventional form `type(scope): summary` (imperative, under 72 characters).
+
+Keep commits small: one logical step per commit (one module, one test file, one doc page). A pull request of 20 small commits reads better than one of 3 large ones. PRs are merged with a merge commit or a rebase so the individual commits stay in `main`.
 
 ## Code and documentation style
 
@@ -117,4 +121,4 @@ Do not open a public issue for a vulnerability. Follow [SECURITY.md](SECURITY.md
 
 ## License
 
-By contributing, you agree your contributions are licensed under the same terms as the repository. See the repository license file.
+By contributing, you agree your contributions are licensed under the same terms as the repository. Lumen is dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE) at your option.
