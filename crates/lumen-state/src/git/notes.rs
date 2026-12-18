@@ -354,7 +354,7 @@ impl State {
         self.status = StatusMessage::from(if self.clipboard_set(&prompt) {
             "Copied the review notes".to_owned()
         } else {
-            crate::status::COPY_FAILED.to_owned()
+            crate::status::copy_failed().to_owned()
         });
     }
 
