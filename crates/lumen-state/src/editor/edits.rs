@@ -1,0 +1,168 @@
+//! Editing helpers shared by both editing modes: comment toggle, indentation style, the pause
+//! that ends an undo group, and watching the file on disk.
+
+use std::path::Path;
+use std::time::Duration;
+
+use lumen_editor::indent::{self, IndentStyle};
+
+use super::*;
+use crate::State;
+use crate::status::StatusMessage;
+
+/// A pause this long between edits starts a new undo step.
+const UNDO_PAUSE: Duration = Duration::from_millis(1000);
+/// How often the open file is compared with the disk.
+const DISK_POLL: Duration = Duration::from_millis(1000);
+
+/// Default indentation for a language that gives the file no hints.
+fn default_indent(language: &str) -> IndentStyle {
+    match language {
+        "go" => IndentStyle::Tabs,
+        "typescript" | "javascript" | "json" | "yaml" | "toml" | "markdown" => {
+            IndentStyle::Spaces(2)
+        }
+        _ => IndentStyle::Spaces(4),
+    }
+}
+
+impl State {
+    /// Language id of the open file (`plaintext` when unknown).
+    pub(crate) fn editor_language(&self) -> &'static str {
+        self.editor.as_ref().map_or("plaintext", |editor| {
+            language_id_for_path(Path::new(&editor.path))
+        })
+    }
+
+    /// Detect the file's indentation and tell both editing modes about it.
+    pub(super) fn configure_editor_style(&mut self) {
+        let Some(editor) = self.editor.as_ref() else {
+            return;
+        };
+        let language = language_id_for_path(Path::new(&editor.path));
+        let fallback = match self.settings_ui.prefs.indent_width {
+            0 => default_indent(language),
+            width => match default_indent(language) {
+                IndentStyle::Tabs => IndentStyle::Tabs,
+                IndentStyle::Spaces(_) => IndentStyle::Spaces(usize::from(width)),
+            },
+        };
+        let style = IndentStyle::detect(&editor.text, fallback);
+        let options = self.tools.vim.options_mut();
+        options.expandtab = style != IndentStyle::Tabs;
+        options.shiftwidth = style.width(options.tabstop);
+        if let IndentStyle::Spaces(width) = style {
+            options.tabstop = width.max(2);
+        }
+        self.tools.indent = style;
+    }
+
+    /// Note an edit: after a pause the next typing starts a new undo step.
+    pub(super) fn note_edit_time(&mut self) {
+        let now = self.store.clock.now();
+        if let Some(last) = self.tools.last_edit
+            && now.saturating_duration_since(last) > UNDO_PAUSE
+        {
+            self.tools.field.break_undo_group();
+        }
+        self.tools.last_edit = Some(now);
+    }
+
+    /// Cmd+/: comment or uncomment the selected lines (the caret's line without a selection).
+    pub(crate) fn toggle_comment(&mut self) {
+        let Some(editor) = self.editor.as_ref() else {
+            return;
+        };
+        let language = language_id_for_path(Path::new(&editor.path));
+        let Some(leader) = indent::line_comment(language) else {
+            self.status =
+                StatusMessage::info(format!("No line comment syntax for {language} files"));
+            return;
+        };
+        let text = &editor.text;
+        let (a, b) = match editor.anchor {
+            Some(anchor) => (anchor.min(editor.cursor), anchor.max(editor.cursor)),
+            None => (editor.cursor, editor.cursor),
+        };
+        // A selection that ends at the start of a line does not include that line.
+        let b = if b > a && text.as_bytes().get(b - 1) == Some(&b'\n') {
+            b - 1
+        } else {
+            b
+        };
+        let start = boundary::line_start(text, a);
+        let end = boundary::line_end(text, b);
+        let block = text[start..end].to_owned();
+        let new = indent::toggle_comment(&block, leader);
+        if new == block {
+            return;
+        }
+        let selecting = editor.anchor.is_some();
+        let caret = editor.cursor;
+        let delta = new.len() as isize - block.len() as isize;
+        self.replace_range(start..end, &new);
+        let new_len = new.len();
+        if self.vim_mode {
+            if let Some(editor) = self.editor.as_mut() {
+                editor.cursor = (caret as isize + delta)
+                    .clamp(start as isize, (start + new_len) as isize)
+                    as usize;
+            }
+        } else if selecting {
+            self.edit_buffer(|field| field.select(start..start + new_len));
+        } else {
+            self.edit_buffer(|field| {
+                field.move_to(
+                    (caret as isize + delta).clamp(start as isize, (start + new_len) as isize)
+                        as usize,
+                    false,
+                )
+            });
+        }
+        self.status = StatusMessage::from(if new.contains(&format!("{leader} ")) {
+            "Commented lines".to_owned()
+        } else {
+            "Uncommented lines".to_owned()
+        });
+    }
+
+    /// Compare the open file with the disk (about once a second). A clean buffer follows the file;
+    /// a dirty one asks before anything can be overwritten.
+    pub(crate) fn poll_editor_disk(&mut self) -> bool {
+        let now = self.store.clock.now();
+        if self.editor.is_none() || !self.edit_mode {
+            return false;
+        }
+        if self
+            .tools
+            .disk_checked
+            .is_some_and(|last| now.saturating_duration_since(last) < DISK_POLL)
+        {
+            return false;
+        }
+        self.tools.disk_checked = Some(now);
+        if self.tools.prompt.is_some() {
+            return false;
+        }
+        let Some(editor) = self.editor.as_ref() else {
+            return false;
+        };
+        if !editor.changed_on_disk(&self.cwd) {
+            return false;
+        }
+        if editor.dirty {
+            self.status = StatusMessage::info(format!(
+                "{} changed on disk · Overwrite or Reload",
+                editor.path
+            ));
+            self.tools.prompt = Some(EditPrompt::Conflict);
+        } else {
+            self.reload_editor();
+            self.status = StatusMessage::info(format!(
+                "{} changed on disk · reloaded",
+                self.editor.as_ref().map_or("file", |e| e.path.as_str())
+            ));
+        }
+        true
+    }
+}
