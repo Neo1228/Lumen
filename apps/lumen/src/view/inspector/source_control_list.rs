@@ -1,0 +1,666 @@
+//! The windowed list of changed files with its section headers, and the review notes shelf
+//! under it.
+
+use std::borrow::Cow;
+
+use super::source_control::{git_color, glyph_button};
+use super::source_control_icons as glyphs;
+use crate::icons::{self, AppIcon};
+use crate::state::{DiffSource, ScmArea, ScmEntry, ScmKind, ScmRow};
+use crate::theme_tokens::mix_alpha;
+use crate::view::prelude::*;
+use crate::view::text::{fit_text, text_width};
+use crate::view::theme::{
+    FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, divider_strong, edges, fg_text, inspector_surface,
+    muted,
+};
+use crate::view::widgets::{
+    ScrollThumb, fixed_label, hairline, icon_button, is_hovered, scroll_thumb, thumb_len,
+};
+
+/// Height of the notes shelf header.
+const SHELF_HEAD_H: f32 = 32.0;
+const NOTE_ROW_H: f32 = 26.0;
+const SHELF_ROWS: usize = 5;
+
+pub(super) fn row_hovered(state: &State, key: &str) -> bool {
+    state.input().hovered.is_some_and(|h| {
+        h == key
+            || h.strip_prefix(key)
+                .is_some_and(|rest| rest.starts_with('|'))
+    })
+}
+
+fn extension_icon(path: &str) -> AppIcon {
+    match path.rsplit_once('.').map(|(_, ext)| ext) {
+        Some(
+            "rs" | "ts" | "tsx" | "js" | "jsx" | "mjs" | "cjs" | "py" | "go" | "java" | "c" | "cpp"
+            | "h" | "css" | "html" | "sh" | "bash" | "zsh" | "sql",
+        ) => AppIcon::FileCode,
+        Some("md" | "txt" | "toml" | "json" | "yaml" | "yml" | "lock") => AppIcon::FileText,
+        _ => AppIcon::File,
+    }
+}
+
+/// The scrolling file list under the commit box.
+pub(super) fn file_list(state: &State, width: f32, height: f32) -> El {
+    let rows = state.scm_rows();
+    let total: f32 = rows.iter().map(ScmRow::height).sum::<f32>() + 8.0;
+    state.report_scm_extent(total, height);
+    let scroll = state.scm().scroll().clamp(0.0, (total - height).max(0.0));
+    let mut list = col().size(Size::Fixed(width), Size::Fixed(height)).clip();
+    if rows.is_empty() {
+        let message = if state.scm().is_loading() {
+            "Reading the repository…"
+        } else {
+            "No changes"
+        };
+        return list.child(
+            El::text(message, FS_TINY, muted())
+                .size(Size::Fixed(width - 24.0), Size::Fixed(18.0))
+                .absolute(24.0, 12.0),
+        );
+    }
+    let mut y = 0.0_f32;
+    let open = state.diff().map(|d| (d.path.as_str(), &d.source));
+    for item in &rows {
+        let h = item.height();
+        if y + h > scroll && y < scroll + height {
+            let el = match item {
+                ScmRow::Section {
+                    area,
+                    count,
+                    collapsed,
+                } => section_header(state, width, *area, *count, *collapsed),
+                ScmRow::Dir {
+                    area,
+                    path,
+                    depth,
+                    collapsed,
+                } => dir_row(state, width, *area, path, *depth, *collapsed),
+                ScmRow::Entry { entry, depth } => entry_row(state, width, entry, open, *depth),
+                ScmRow::More { hidden, .. } => El::text(
+                    format!("{hidden} more files are not listed"),
+                    FS_TINY,
+                    muted(),
+                )
+                .size(Size::Fixed(width - 40.0), Size::Fixed(h)),
+            };
+            let x = if matches!(item, ScmRow::More { .. }) {
+                24.0
+            } else {
+                0.0
+            };
+            list = list.child(el.absolute(x, y - scroll));
+        }
+        y += h;
+    }
+    if total > height {
+        let track = (height - 16.0).max(1.0);
+        let thumb = thumb_len(track, height, total);
+        let travel = (total - height).max(1.0);
+        list = list.child(scroll_thumb(
+            ScrollThumb::Radix,
+            width - 12.0,
+            8.0,
+            track,
+            thumb,
+            (track - thumb) * (scroll / travel),
+        ));
+    }
+    list
+}
+
+fn section_header(state: &State, width: f32, area: ScmArea, count: usize, collapsed: bool) -> El {
+    let key = format!("scm.section.{area:?}");
+    let hovered = row_hovered(state, &key);
+    let inner_w = width - 4.0 - 12.0;
+    let mut actions = row()
+        .gap(0.0)
+        .align(Align::Center)
+        .size(Size::Auto, Size::Fixed(24.0));
+    let action = |suffix: &str, glyph: &'static str, label: &'static str| {
+        glyph_button(
+            state,
+            &format!("{key}|{suffix}"),
+            glyph,
+            label,
+            14.0,
+            muted(),
+        )
+    };
+    match area {
+        ScmArea::Staged => {
+            actions = actions.child(
+                action("unstage-all", icons::svg(AppIcon::Minus), "Unstage all")
+                    .on_press(|s: &mut State| s.scm_unstage_all()),
+            );
+        }
+        ScmArea::Changes => {
+            actions = actions
+                .child(
+                    action("discard-all", glyphs::UNDO, "Discard all")
+                        .on_press(|s: &mut State| s.scm_request_discard_area(ScmArea::Changes)),
+                )
+                .child(
+                    action("stage-all", icons::svg(AppIcon::Plus), "Stage all")
+                        .on_press(|s: &mut State| s.scm_stage_area(ScmArea::Changes)),
+                );
+        }
+        ScmArea::Untracked => {
+            actions = actions
+                .child(
+                    action("delete-all", glyphs::TRASH, "Delete all untracked files")
+                        .on_press(|s: &mut State| s.scm_request_discard_area(ScmArea::Untracked)),
+                )
+                .child(
+                    action("stage-all", icons::svg(AppIcon::Plus), "Stage all")
+                        .on_press(|s: &mut State| s.scm_stage_area(ScmArea::Untracked)),
+                );
+        }
+        ScmArea::Conflicts => {
+            actions = actions.child(
+                action("stage-all", icons::svg(AppIcon::Plus), "Stage all")
+                    .on_press(|s: &mut State| s.scm_stage_area(ScmArea::Conflicts)),
+            );
+        }
+        ScmArea::Branch => {}
+    }
+    let actions_w = match area {
+        ScmArea::Staged | ScmArea::Conflicts => 24.0,
+        ScmArea::Changes | ScmArea::Untracked => 48.0,
+        ScmArea::Branch => 0.0,
+    };
+    let label = area.label().to_uppercase();
+    let label_w = text_width(&label, FS_SMALL, true) + 2.0;
+    let count_text = count.to_string();
+    let count_w = text_width(&count_text, FS_TINY, false) + 1.0;
+    let toggle = row()
+        .button(key, area.label())
+        .checked(!collapsed)
+        .size(Size::Grow(1.0), Size::Fixed(24.0))
+        .padding(edges(8.0, 0.0, 0.0, 0.0))
+        .gap(4.0)
+        .align(Align::Center)
+        .on_press(move |s: &mut State| s.scm_toggle_section(area))
+        .child(
+            El::text(label, FS_SMALL, mix_alpha(fg_text(), 70.0, 255))
+                .semibold()
+                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+        )
+        .child(
+            El::text(count_text, FS_TINY, muted())
+                .medium()
+                .size(Size::Fixed(count_w), Size::Fixed(15.0)),
+        )
+        .child(El::icon(
+            icons::svg(if collapsed {
+                AppIcon::ChevronRight
+            } else {
+                AppIcon::ChevronDown
+            }),
+            14.0,
+            muted(),
+        ));
+    let head = row()
+        .size(Size::Fixed(inner_w), Size::Fixed(24.0))
+        .fill(if hovered {
+            t().accent
+        } else {
+            Color::TRANSPARENT
+        })
+        .radius(RADIUS_MD)
+        .padding(edges(0.0, 0.0, 4.0, 0.0))
+        .align(Align::Center)
+        .child(toggle)
+        .child(actions.size(Size::Fixed(actions_w), Size::Fixed(24.0)));
+    col()
+        .size(Size::Fixed(width), Size::Fixed(crate::state::SECTION_H))
+        .padding(edges(4.0, 12.0, 12.0, 4.0))
+        .child(head)
+}
+
+fn open_area(source: &DiffSource, area: ScmArea) -> bool {
+    matches!(
+        (source, area),
+        (DiffSource::Staged, ScmArea::Staged)
+            | (DiffSource::Unstaged, ScmArea::Changes)
+            | (DiffSource::Untracked, ScmArea::Untracked)
+            | (DiffSource::Branch(_), ScmArea::Branch)
+    )
+}
+
+fn dir_row(
+    state: &State,
+    width: f32,
+    area: ScmArea,
+    path: &str,
+    depth: usize,
+    collapsed: bool,
+) -> El {
+    let key = format!("scm.dir.{area:?}.{path}");
+    let hovered = row_hovered(state, &key);
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let indent = 10.0 + depth as f32 * 12.0;
+    let label_path = path.to_owned();
+    row()
+        .button(key, format!("Directory {path}"))
+        .checked(!collapsed)
+        .size(Size::Fixed(width), Size::Fixed(crate::state::ROW_H))
+        .padding(edges(indent, 0.0, 8.0, 0.0))
+        .gap(4.0)
+        .align(Align::Center)
+        .fill(if hovered {
+            mix_alpha(t().accent, 40.0, 255)
+        } else {
+            Color::TRANSPARENT
+        })
+        .on_press(move |s: &mut State| s.scm_toggle_dir(area, &label_path))
+        .child(El::icon(
+            icons::svg(if collapsed {
+                AppIcon::ChevronRight
+            } else {
+                AppIcon::ChevronDown
+            }),
+            12.0,
+            muted(),
+        ))
+        .child(El::icon(icons::svg(AppIcon::Folder), 14.0, muted()))
+        .child(
+            El::text(name, FS_SMALL, fg_text())
+                .medium()
+                .size(Size::Grow(1.0), Size::Fixed(16.0)),
+        )
+        .child(row().size(Size::Fixed(8.0), Size::Fixed(1.0)))
+}
+
+fn entry_row(
+    state: &State,
+    width: f32,
+    entry: &ScmEntry,
+    open: Option<(&str, &DiffSource)>,
+    depth: usize,
+) -> El {
+    let key = format!("scm.row.{:?}.{}", entry.area, entry.path);
+    let hovered = row_hovered(state, &key);
+    let active =
+        open.is_some_and(|(path, source)| path == entry.path && open_area(source, entry.area));
+    let color = git_color(entry.kind);
+    let (dir, name) = entry
+        .path
+        .rsplit_once('/')
+        .map_or(("", entry.path.as_str()), |(d, n)| (d, n));
+    let notes = state.scm().notes().count_for(&entry.path);
+    // Right side: note count, line counts and the status letter, or the hover actions. Every
+    // piece has a fixed width: an auto-sized row has none.
+    let mut right_parts: Vec<(El, f32)> = Vec::with_capacity(4);
+    if hovered {
+        let can_discard = matches!(entry.area, ScmArea::Changes | ScmArea::Untracked);
+        if can_discard {
+            let untracked = entry.area == ScmArea::Untracked;
+            let (glyph, label, suffix) = if untracked {
+                (glyphs::TRASH, "Delete untracked file", "delete")
+            } else {
+                (glyphs::UNDO, "Discard changes", "discard")
+            };
+            let (area, path) = (entry.area, entry.path.clone());
+            right_parts.push((
+                glyph_button(
+                    state,
+                    &format!("{key}|{suffix}"),
+                    glyph,
+                    label,
+                    14.0,
+                    muted(),
+                )
+                .on_press(move |s: &mut State| s.scm_request_discard(area, &path)),
+                24.0,
+            ));
+        }
+        match entry.area {
+            ScmArea::Staged => {
+                let (path, old) = (entry.path.clone(), entry.old_path.clone());
+                right_parts.push((
+                    glyph_button(
+                        state,
+                        &format!("{key}|unstage"),
+                        icons::svg(AppIcon::Minus),
+                        "Unstage",
+                        14.0,
+                        muted(),
+                    )
+                    .on_press(move |s: &mut State| s.scm_unstage(&path, old.as_deref())),
+                    24.0,
+                ));
+            }
+            ScmArea::Changes | ScmArea::Untracked | ScmArea::Conflicts => {
+                let path = entry.path.clone();
+                right_parts.push((
+                    glyph_button(
+                        state,
+                        &format!("{key}|stage"),
+                        icons::svg(AppIcon::Plus),
+                        "Stage",
+                        14.0,
+                        muted(),
+                    )
+                    .on_press(move |s: &mut State| s.scm_stage(&path)),
+                    24.0,
+                ));
+            }
+            ScmArea::Branch => {}
+        }
+    } else {
+        if notes > 0 {
+            let text = notes.to_string();
+            let text_w = text_width(&text, 10.0, false) + 1.0;
+            let w = 12.0 + 2.0 + text_w;
+            right_parts.push((
+                row()
+                    .size(Size::Fixed(w), Size::Fixed(24.0))
+                    .gap(2.0)
+                    .align(Align::Center)
+                    .child(El::icon(icons::svg(AppIcon::MessageSquare), 12.0, muted()))
+                    .child(
+                        El::text(text, 10.0, muted()).size(Size::Fixed(text_w), Size::Fixed(14.0)),
+                    ),
+                w,
+            ));
+        }
+        if let Some(label) = entry.conflict {
+            let w = text_width(label, 10.0, false) + 2.0;
+            right_parts.push((
+                El::text(label, 10.0, t().destructive)
+                    .medium()
+                    .size(Size::Fixed(w), Size::Fixed(14.0)),
+                w,
+            ));
+        } else {
+            if let Some((added, removed)) = entry.counts.filter(|(a, r)| a + r > 0) {
+                let mut counts = row().gap(3.0).align(Align::Center);
+                let mut w = 0.0_f32;
+                for (text, tone) in [
+                    (format!("+{added}"), (added > 0).then_some(ScmKind::Added)),
+                    (
+                        format!("-{removed}"),
+                        (removed > 0).then_some(ScmKind::Deleted),
+                    ),
+                ] {
+                    let Some(tone) = tone else { continue };
+                    let tw = text_width(&text, 10.0, false) + 1.0;
+                    if w > 0.0 {
+                        w += 3.0;
+                    }
+                    w += tw;
+                    counts = counts.child(
+                        El::text(text, 10.0, git_color(tone))
+                            .size(Size::Fixed(tw), Size::Fixed(14.0)),
+                    );
+                }
+                right_parts.push((counts.size(Size::Fixed(w), Size::Fixed(24.0)), w));
+            }
+            let letter = entry.kind.letter().to_string();
+            right_parts.push((
+                row()
+                    .size(Size::Fixed(16.0), Size::Fixed(24.0))
+                    .center()
+                    .child(
+                        El::text(letter, 10.0, color)
+                            .bold()
+                            .size(Size::Fixed(8.0), Size::Fixed(14.0)),
+                    ),
+                16.0,
+            ));
+        }
+    }
+    let gap = if hovered { 6.0 } else { 4.0 };
+    let parts_w: f32 = right_parts.iter().map(|(_, w)| *w).sum::<f32>()
+        + gap * right_parts.len().saturating_sub(1) as f32;
+    let right_w = parts_w + 12.0;
+    let mut right = row()
+        .gap(gap)
+        .align(Align::Center)
+        .size(Size::Fixed(parts_w), Size::Fixed(24.0));
+    for (part, _) in right_parts {
+        right = right.child(part);
+    }
+    let indent = 20.0 + depth as f32 * 12.0;
+    let name_budget = (width - indent - 14.0 - 12.0 - right_w).max(40.0);
+    let shown_name = fit_text(name, FS_SMALL, name_budget, false);
+    let name_w = text_width(&shown_name, FS_SMALL, false) + 1.0;
+    let dir_budget = (name_budget - name_w - 6.0).max(0.0);
+    let mut label = row()
+        .gap(6.0)
+        .align(Align::Center)
+        .size(Size::Grow(1.0), Size::Fixed(16.0))
+        .clip();
+    label = label.child(fixed_label(&shown_name, FS_SMALL, fg_text(), 16.0));
+    if !state.scm().tree_mode() && !dir.is_empty() && dir_budget > 24.0 {
+        let shown_dir = fit_text(dir, FS_TINY, dir_budget, false);
+        label = label.child(fixed_label(&shown_dir, FS_TINY, muted(), 15.0));
+    }
+    let entry_for_open = entry.clone();
+    let mut row_el = row()
+        .button(key, format!("{} {}", entry.kind.letter(), entry.path))
+        .checked(active)
+        .size(Size::Fixed(width), Size::Fixed(crate::state::ROW_H))
+        .padding(edges(indent, 0.0, 0.0, 0.0))
+        .gap(4.0)
+        .align(Align::Center)
+        .on_press(move |s: &mut State| s.scm_open_entry(&entry_for_open))
+        .child(El::icon(
+            icons::svg(extension_icon(&entry.path)),
+            14.0,
+            color,
+        ))
+        .child(label);
+    if active {
+        row_el = row_el.fill(t().accent);
+    } else if hovered {
+        row_el = row_el.fill(mix_alpha(t().accent, 40.0, 255));
+    }
+    row_el
+        .child(right)
+        .child(row().size(Size::Fixed(8.0), Size::Fixed(1.0)))
+}
+
+// ---- review notes shelf ----------------------------------------------------------------------
+
+pub(super) fn notes_shelf_height(state: &State) -> f32 {
+    let n = state.scm().notes().all().len();
+    if n == 0 {
+        return 0.0;
+    }
+    if !state.scm().notes_open() {
+        return SHELF_HEAD_H + 1.0;
+    }
+    SHELF_HEAD_H
+        + 1.0
+        + n.min(SHELF_ROWS) as f32 * NOTE_ROW_H
+        + if n > SHELF_ROWS { 20.0 } else { 0.0 }
+        + 4.0
+}
+
+pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
+    let notes = state.scm().notes();
+    let open = state.scm().notes_open();
+    let unsent = notes.unsent();
+    let total = notes.all().len();
+    let total_text = total.to_string();
+    let total_text_w = text_width(&total_text, FS_TINY, false) + 1.0;
+    let toggle_hover = is_hovered(state, "scm.notes.toggle");
+    let send_label = if unsent > 0 {
+        format!("Send ({unsent})")
+    } else {
+        "Sent".to_owned()
+    };
+    let send_w = text_width(&send_label, FS_TINY, true) + 18.0;
+    let send_text_w = text_width(&send_label, FS_TINY, false) + 1.0;
+    let send_hover = is_hovered(state, "scm.notes.send") && unsent > 0;
+    let mut head = row()
+        .size(Size::Fixed(width), Size::Fixed(SHELF_HEAD_H))
+        .padding(edges(4.0, 4.0, 12.0, 4.0))
+        .gap(4.0)
+        .align(Align::Center)
+        .child(
+            row()
+                .button("scm.notes.toggle", "Review notes")
+                .checked(open)
+                .size(Size::Grow(1.0), Size::Fixed(24.0))
+                .fill(if toggle_hover {
+                    t().accent
+                } else {
+                    Color::TRANSPARENT
+                })
+                .radius(RADIUS_MD)
+                .padding(edges(8.0, 0.0, 4.0, 0.0))
+                .gap(4.0)
+                .align(Align::Center)
+                .on_press(|s: &mut State| s.scm_toggle_notes_shelf())
+                .child(
+                    El::text("REVIEW NOTES", FS_SMALL, mix_alpha(fg_text(), 70.0, 255))
+                        .semibold()
+                        .size(
+                            Size::Fixed(text_width("REVIEW NOTES", FS_SMALL, true) + 2.0),
+                            Size::Fixed(16.0),
+                        ),
+                )
+                .child(
+                    El::text(total_text, FS_TINY, muted())
+                        .medium()
+                        .size(Size::Fixed(total_text_w), Size::Fixed(15.0)),
+                )
+                .child(El::icon(
+                    icons::svg(if open {
+                        AppIcon::ChevronDown
+                    } else {
+                        AppIcon::ChevronRight
+                    }),
+                    14.0,
+                    muted(),
+                )),
+        );
+    head = head
+        .child(
+            icon_button(
+                state,
+                AppIcon::Copy,
+                "scm.notes.copy",
+                "Copy unsent notes",
+                12.0,
+                muted(),
+            )
+            .on_press(|s: &mut State| s.notes_copy()),
+        )
+        .child(
+            row()
+                .button("scm.notes.send", "Send notes to the agent")
+                .size(Size::Fixed(send_w), Size::Fixed(24.0))
+                .border(
+                    crate::view::theme::over(t().input, inspector_surface()),
+                    1.0,
+                )
+                .fill(if send_hover {
+                    mix_alpha(t().input, 50.0, t().input.a)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .radius(RADIUS_MD)
+                .center()
+                .on_press(|s: &mut State| s.notes_send())
+                .child(
+                    El::text(
+                        send_label,
+                        FS_TINY,
+                        if unsent > 0 { fg_text() } else { muted() },
+                    )
+                    .medium()
+                    .size(Size::Fixed(send_text_w), Size::Fixed(16.0)),
+                ),
+        );
+    let mut shelf = col()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .child(hairline(divider_strong(), 1.0))
+        .child(head);
+    if open {
+        for note in notes.all().iter().take(SHELF_ROWS) {
+            shelf = shelf.child(note_row(state, width, note));
+        }
+        if total > SHELF_ROWS {
+            shelf = shelf.child(
+                El::text(
+                    format!("{} more notes", total - SHELF_ROWS),
+                    FS_TINY,
+                    muted(),
+                )
+                .size(Size::Fixed(width - 40.0), Size::Fixed(20.0))
+                .padding(edges(16.0, 0.0, 0.0, 0.0)),
+            );
+        }
+    }
+    shelf
+}
+
+fn note_row(state: &State, width: f32, note: &crate::state::ReviewNote) -> El {
+    let key = format!("scm.note.{}", note.id);
+    let hovered = row_hovered(state, &key);
+    let base = note.path.rsplit('/').next().unwrap_or(&note.path);
+    let chip = format!(
+        "{}{}",
+        if note.side == crate::state::NoteSide::Old {
+            "−"
+        } else {
+            "L"
+        },
+        note.line
+    );
+    let chip_text_w = text_width(&chip, 10.0, false) + 1.0;
+    let chip_w = chip_text_w + 9.0;
+    let id = note.id;
+    let tag = if note.sent { "Sent · " } else { "" };
+    let budget = (width - 16.0 - chip_w - 8.0 - 36.0).max(40.0);
+    let body = if note.body.contains('\n') {
+        Cow::Owned(note.body.replace('\n', " "))
+    } else {
+        Cow::Borrowed(note.body.as_str())
+    };
+    let text = fit_text(&format!("{tag}{base} · {body}"), FS_TINY, budget, false);
+    let mut el = row()
+        .button(
+            key.clone(),
+            format!("Note on {} line {}", note.path, note.line),
+        )
+        .size(Size::Fixed(width), Size::Fixed(NOTE_ROW_H))
+        .padding(edges(16.0, 0.0, 8.0, 0.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .on_press(move |s: &mut State| s.note_jump(id))
+        .child(
+            row()
+                .size(Size::Fixed(chip_w), Size::Fixed(16.0))
+                .fill(mix_alpha(t().muted_foreground, 18.0, 255))
+                .radius(RADIUS_SM)
+                .center()
+                .child(
+                    El::text(chip, 10.0, muted()).size(Size::Fixed(chip_text_w), Size::Fixed(14.0)),
+                ),
+        )
+        .child(
+            El::text(text, FS_TINY, if note.sent { muted() } else { fg_text() })
+                .size(Size::Grow(1.0), Size::Fixed(16.0)),
+        );
+    if hovered {
+        el = el.fill(mix_alpha(t().accent, 40.0, 255)).child(
+            glyph_button(
+                state,
+                &format!("{key}|note-delete"),
+                glyphs::TRASH,
+                "Delete note",
+                12.0,
+                muted(),
+            )
+            .on_press(move |s: &mut State| s.note_delete(id)),
+        );
+    }
+    el
+}
