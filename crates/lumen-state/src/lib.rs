@@ -13,20 +13,27 @@
     clippy::allow_attributes_without_reason
 )]
 
+mod accounts;
 mod agent_launch;
 mod agent_launch_detect;
 mod agent_launch_sessions;
 mod agents;
+mod app_menu;
 mod approvals;
+mod artifacts;
+mod attachments;
 mod automation;
 mod browser;
 mod chat;
+mod chat_compact;
 mod chat_context;
 mod chat_extras;
+mod checkpoints;
 mod clipboard;
 mod clock;
 mod common;
 mod composer_field;
+mod context_info;
 mod crash;
 mod dap;
 mod dock;
@@ -41,19 +48,24 @@ mod files;
 mod forge;
 mod forge_pages;
 mod git;
+mod history;
 mod hooks_trust;
 mod host;
+pub mod i18n;
 mod inbox;
 mod input;
 mod keymap;
 mod layout;
 mod lsp;
+mod mcp_extras;
 mod menu_nav;
 mod menus;
 mod model;
 mod notes;
+mod notify;
 mod onboarding;
 mod os;
+mod pages;
 mod palette;
 mod persist;
 mod pet;
@@ -68,13 +80,16 @@ mod session;
 mod session_nav;
 mod settings;
 mod sidebar_plan;
+mod skills;
 mod slash;
+mod stats;
 mod status;
 pub use status::{StatusKind, StatusMessage};
 mod tabs;
 mod tasks;
 mod terminal;
 mod tick;
+mod todos;
 mod turn_machine;
 mod types;
 mod updates;
@@ -91,6 +106,7 @@ pub use self::test_hooks::RawFields;
 #[cfg(test)]
 mod tests;
 
+pub use self::accounts::{AccountModel, AccountProfile, AccountRow, LimitNote};
 pub use self::agent_launch::{
     AGENT_CATALOG_FILE, AgentCli, AgentFailure, AgentField, QUICK_FAILURE_WINDOW,
 };
@@ -99,10 +115,16 @@ pub use self::agent_launch_sessions::{AgentSessionEntry, discover_agent_sessions
 pub use self::agents::AgentRole;
 pub use self::agents::AgentRun;
 pub use self::agents::RunState;
+pub use self::app_menu::{AppMenuAction, AppMenuId, AppMenuItem, AppMenuState};
 pub use self::approvals::ApprovalMode;
+pub use self::artifacts::{Artifact, ArtifactPreview};
+pub use self::attachments::COMPOSER_CHIPS_H;
 pub use self::browser::{BrowserClearKind, BrowserLogTab, BrowserUi};
 pub use self::chat_extras::{
     COPY_FEEDBACK_TTL, ChatFindBarView, ChatFindMatch, draft_mentions, mention_spans,
+};
+pub use self::checkpoints::{
+    CheckpointTurn, FileAction, PendingFileRewind, RewindPath, TurnChange,
 };
 pub use self::clipboard::Clipboard;
 pub use self::composer_field::field::{
@@ -113,15 +135,18 @@ pub use self::composer_field::{
     COMPOSER_LINE_H, ComposerGeometry, ComposerPaint, FIELD_PAD_Y, TEXT_INSET_X, chat_lane_width,
     composer_measure,
 };
+pub use self::context_info::{
+    ContextPanelRow, ContextSummary, ContextUsage, MemoryFileInfo, format_context_tokens,
+};
 pub use self::crash::{CrashReport, install_panic_hook};
 pub use self::editor::{
     BarAction, BarField, BarKind, BarView, BpMark, BpRow, BpSpec, COMPLETION_ROWS, Category,
     CompletionRow, CompletionView, ConsoleLine, DebugView, EDITOR_BAR_H, EDITOR_FOOTER_H,
-    EditPrompt, EditorBar, EditorDecor, EditorFooter, EditorMarks, Frame, FunctionBp, HoverPopup,
-    InlayHintSpan, LineSpan, LspMenuRow, LspMenuView, MENU_ROWS, MdBlock, MdLine, MdLineKind,
-    MdSpan, MdStyle, PROBLEM_ROW_H, PROBLEM_ROWS, PendingAction, Phase, ProblemRow, PromptChoice,
-    Section, SemanticClass, SemanticSpan, SignaturePopup, Squiggle, ThreadRow, VarRow, WatchRow,
-    layout_markdown,
+    EditPrompt, EditorBar, EditorDecor, EditorFooter, EditorMarks, EditorTabInfo, Frame,
+    FunctionBp, HoverPopup, InlayHintSpan, LineSpan, LspMenuRow, LspMenuView, MENU_ROWS, MdBlock,
+    MdLine, MdLineKind, MdSpan, MdStyle, PROBLEM_ROW_H, PROBLEM_ROWS, PendingAction, Phase,
+    ProblemRow, PromptChoice, Section, SemanticClass, SemanticSpan, SignaturePopup, SplitView,
+    Squiggle, SymbolPicker, SymbolRow, ThreadRow, VarRow, WatchRow, layout_markdown,
 };
 pub use self::extents::ScrollRegion;
 pub use self::files::{FileInlineView, FileTreeEntry, GitMark, InlineMode, OpenInApp, SelectMode};
@@ -136,6 +161,8 @@ pub use self::git::{
     ScmBusy, ScmConfirm, ScmEntry, ScmField, ScmKind, ScmLoad, ScmMenu, ScmMenuItem, ScmNotice,
     ScmPrimary, ScmRow, ScmSnapshot, ScmState,
 };
+pub use self::history::{HistoryRange, HistoryRow};
+pub use self::i18n::Language;
 pub use self::keymap::{
     ACTIONS as KEYMAP_ACTIONS, KEYBINDINGS_FILE, Keymap, ShortcutGroup, ShortcutRow,
 };
@@ -146,8 +173,14 @@ pub use self::model::RoleKind;
 pub use self::model::Session;
 pub use self::model::ToolNote;
 pub use self::notes::NoteEntry;
+pub use self::notify::{
+    DeliveryBlock, DeliveryDecision, InboxFilter, NotificationStatus, QUIET_HOURS_DEFAULT_END,
+    QUIET_HOURS_DEFAULT_START, Toast, ToastKind, format_minutes_of_day, format_quiet_window,
+    minutes_in_quiet_window, parse_minutes_of_day,
+};
 pub use self::onboarding::{OnboardingState, OnboardingStep, ProviderCheck};
 pub use self::os::shift_prefix;
+pub use self::pages::PageKind;
 pub use self::persist::SaveStatus;
 pub use self::pet::PetMood;
 pub use self::reads::{
@@ -158,13 +191,17 @@ pub use self::scenes::SCENES;
 pub use self::selection::{SelectableLine, TextPos};
 pub use self::settings::{
     Confirm, Density, DoctorState, EDITOR_FONT_DEFAULT, EDITOR_FONT_MAX, EDITOR_FONT_MIN, GitFacts,
-    Lang, McpEntry, McpForm, McpTransport, McpUi, MobileUi, NotifyEvent, Prefs, PrivacyUi,
-    SEARCH_RESULT_LIMIT, SETTINGS_ENTRIES, SettingsEntry, SettingsField, SettingsGroup,
-    SettingsHit, SettingsPane, SettingsUi, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MAX,
-    TERMINAL_FONT_MIN, TERMINAL_SCROLLBACK_CHOICES, ToolProbe, WorkspaceMcpTrust, quote_word,
-    search_settings, split_words,
+    Lang, LoadedTheme, McpEntry, McpForm, McpTransport, McpUi, MobileUi, NotifyEvent, NotifySound,
+    Prefs, PrivacyUi, ReduceMotion, SEARCH_RESULT_LIMIT, SETTINGS_ENTRIES, SettingsEntry,
+    SettingsField, SettingsGroup, SettingsHit, SettingsPane, SettingsUi, TERMINAL_FONT_DEFAULT,
+    TERMINAL_FONT_MAX, TERMINAL_FONT_MIN, TERMINAL_SCROLLBACK_CHOICES, TerminalScheme,
+    TerminalSchemeColors, ThemeFile, ToolProbe, WorkspaceMcpTrust, parse_alacritty_toml,
+    parse_alacritty_yaml, parse_ghostty_conf, parse_hex_rgba, parse_itermcolors, parse_kitty_conf,
+    parse_terminal_scheme, quote_word, search_settings, split_words,
 };
 pub use self::sidebar_plan::SidebarPlan;
+pub use self::skills::{SkillEntry, SkillFilter, SkillKind, SkillScope};
+pub use self::stats::{DayStat, ModelStat, SessionStat, StatsRange, StatsSnapshot, UsageEntry};
 pub use self::terminal::{
     GridRect, SearchBarView, TerminalAction, TerminalGrid, TerminalTabInfo, TerminalView,
 };
@@ -180,12 +217,16 @@ pub use self::workspace_search::{
     ActiveMatch, ReplaceCheckpoint, ReplacedFile, SearchField, SearchPhase, SearchRow,
 };
 pub use self::workspaces::{
-    CLEANUP_ROWS, CleanupPhase, CleanupRowView, CleanupView, CreateField, EvidenceTag,
-    EvidenceTone, FieldView, GroupBy, MAX_QUICK_COMMANDS, NavOverlay, NewWorkspaceView, PortView,
-    QuickCommand, QuickField, QuickManageView, SortBy, TabAction, ViewFilter, WORKSPACE_GROUP_H,
+    BOARD_VISIBLE_ROWS, BoardRowView, BoardView, CLEANUP_ROWS, CleanupPhase, CleanupRowView,
+    CleanupView, CreateField, EvidenceTag, EvidenceTone, FieldView, GroupBy, HiddenKind, LinkKind,
+    LinkedItem, MAX_QUICK_COMMANDS, NavOverlay, NewWorkspaceView, PortView, QuickCommand,
+    QuickField, QuickManageView, SortBy, TabAction, ViewFilter, WORKSPACE_GROUP_H,
     WORKSPACE_HEADER_H, WORKSPACE_NOTE_H, WORKSPACE_ROW_H, WorkspaceGroupView, WorkspaceLine,
-    WorkspaceListView, WorkspacePr, WorkspaceRowView, WorkspaceSection,
+    WorkspaceListView, WorkspacePr, WorkspaceRowView, WorkspaceSection, fetch_linked_item,
+    hidden_kind_for, set_hidden_kind,
 };
+pub use lumen_editor::image_info::ImageInfo;
+pub use lumen_editor::table::Table;
 pub use lumen_integrations::forge::{ForgeTask, TaskKind};
 
 use std::cell::{Cell, RefCell};
@@ -317,6 +358,8 @@ pub struct State {
     pub(crate) inbox_scroll: usize,
     /// Tasks page, pull/merge request page and checks panel.
     pub(crate) forge: forge_pages::ForgeUi,
+    /// Full pages (Stats, Session history, Artifacts, Skills) and the accounts/profiles state.
+    pub(crate) pages: pages::Pages,
     pub(crate) expanded_details: HashSet<String>,
     pub(crate) vim_mode: bool,
     pub(crate) format_on_save: bool,
@@ -362,11 +405,19 @@ pub struct State {
     recent_files: Vec<String>,
     recent_workspaces: Vec<String>,
     pub(crate) inbox: Vec<InboxEntry>,
+    pub(crate) notify: notify::NotifyState,
     muted_workspaces: Vec<String>,
     workspace_meta: HashMap<String, WorkspaceMeta>,
     restore_scroll: Option<f32>,
     draft_dirty: bool,
     pub(crate) fields: composer_field::FieldAux,
+    /// Context accounting cache, project memory cache and the manual compaction flag.
+    context: context_info::ContextState,
+    /// Images staged in the composer for the next user turn.
+    pending_images: Vec<lumen_provider::ImageAttachment>,
+    /// The workspace todo list shown above the composer.
+    todos: Vec<lumen_provider::todo::TodoItem>,
+    todos_stamp: Option<(PathBuf, Option<std::time::SystemTime>)>,
     last_autosave: Instant,
     pub(crate) terminal_error: Option<String>,
     pub(crate) diagnostics: Vec<Diagnostic>,
@@ -396,11 +447,15 @@ pub struct State {
     /// the first session exists).
     notices: Vec<String>,
     approval: ApprovalState,
+    /// Per-turn file checkpoints and pending file restore.
+    checkpoints: checkpoints::CheckpointState,
     tree: FileTreeState,
     store: PersistState,
     diag: DiagState,
     turn: TurnMachine,
     term: TerminalState,
+    /// Terminal state for split panes other than the pane currently synced into `term`.
+    pub(crate) term_panes: std::collections::BTreeMap<u32, TerminalState>,
     tools: EditorToolsState,
     scm: ScmState,
     markdown_cache: MarkdownCache,
@@ -579,6 +634,7 @@ impl State {
             settings_ui: SettingsUi::new(&data_dir),
             inbox_scroll: 0,
             forge: forge_pages::ForgeUi::default(),
+            pages: pages::Pages::default(),
             expanded_details: HashSet::new(),
             vim_mode: false,
             format_on_save: false,
@@ -612,11 +668,16 @@ impl State {
             recent_files: Vec::new(),
             recent_workspaces: Vec::new(),
             inbox: Vec::new(),
+            notify: notify::NotifyState::new(),
             muted_workspaces: Vec::new(),
             workspace_meta: HashMap::new(),
             restore_scroll: None,
             draft_dirty: false,
+            pending_images: Vec::new(),
+            todos: Vec::new(),
+            todos_stamp: None,
             fields: composer_field::FieldAux::new(),
+            context: context_info::ContextState::default(),
             last_autosave: Instant::now(),
             terminal_error: None,
             diagnostics: Vec::new(),
@@ -640,11 +701,13 @@ impl State {
             delete_armed: None,
             notices: Vec::new(),
             approval: ApprovalState::new(),
+            checkpoints: checkpoints::CheckpointState::new(&data_dir),
             tree: FileTreeState::default(),
             store: PersistState::new(persist_path, log_path),
             diag: DiagState::default(),
             turn: TurnMachine::default(),
             term: TerminalState::default(),
+            term_panes: std::collections::BTreeMap::new(),
             tools: EditorToolsState::new(),
             scm: ScmState::default(),
             markdown_cache: RefCell::default(),
@@ -692,6 +755,8 @@ impl State {
     /// Repair what a crash left behind and load the sidecars (draft, extensions, viewer).
     fn finish_startup(&mut self) {
         self.ensure_session_ids();
+        self.accounts_ensure_loaded_at();
+        i18n::set_current(self.lang());
         if !self.headless {
             self.load_crash_report();
         }
@@ -707,7 +772,13 @@ impl State {
         self.refresh_runtime_extensions();
         self.ensure_valid_model();
         if !self.headless {
-            if !self.tree.viewer_restore_path.is_empty() {
+            if self.has_restore_seed() {
+                self.tree.viewer_restore_path.clear();
+                self.restore_scroll = None;
+                if let Some(path) = self.take_restore_next() {
+                    self.open_file(&path);
+                }
+            } else if !self.tree.viewer_restore_path.is_empty() {
                 let path = std::mem::take(&mut self.tree.viewer_restore_path);
                 let scroll = self.restore_scroll.take();
                 self.open_file(&path);
