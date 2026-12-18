@@ -1,0 +1,478 @@
+//! Lucide icon assets for the Lumen UI.
+//!
+//! Icon SVGs are unmodified originals from lucide-static 0.577.0
+//! (<https://unpkg.com/lucide-static@0.577.0/>), licensed under the ISC License.
+//! See `assets/icons/LICENSE` for full license text.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum AppIcon {
+    Workspaces,
+    Inbox,
+    Terminal,
+    Split,
+    Settings,
+    SidebarToggle,
+    Plus,
+    Close,
+    Search,
+    ChevronDown,
+    ChevronRight,
+    ChevronLeft,
+    ArrowDown,
+    ArrowLeft,
+    ArrowRight,
+    ArrowUp,
+    Check,
+    CheckCheck,
+    Copy,
+    Folder,
+    FolderOpen,
+    File,
+    FileText,
+    FileCode,
+    Refresh,
+    Stop,
+    PanelRight,
+    CircleDot,
+    MessageSquare,
+    LayoutPanelLeft,
+    Minus,
+    Maximize,
+    Brain,
+    Wrench,
+    Eye,
+    Globe,
+    Plug,
+    Bot,
+    ListChecks,
+    SquareTerminal,
+    Pencil,
+    WrapText,
+    MarkUnread,
+    ShieldQuestion,
+    Reply,
+    History,
+    GitFork,
+    Files,
+    Server,
+    GitBranch,
+    GitCommit,
+}
+
+/// Sidebar-toggle icon (16px viewBox): 13x9 rounded
+/// frame with a filled leading slab; drawn at 15x11 logical px.
+const SIDEBAR_TOGGLE_LEFT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="3.5" width="13" height="9" rx="2.2" stroke="currentColor" stroke-width="1.4"/><path d="M3.7 3.5H6V12.5H3.7A2.2 2.2 0 0 1 1.5 10.3V5.7A2.2 2.2 0 0 1 3.7 3.5Z" fill="currentColor"/></svg>"#;
+
+/// Same component with `side="right"`.
+const SIDEBAR_TOGGLE_RIGHT: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16" fill="none"><rect x="1.5" y="3.5" width="13" height="9" rx="2.2" stroke="currentColor" stroke-width="1.4"/><path d="M12.3 3.5H10V12.5H12.3A2.2 2.2 0 0 0 14.5 10.3V5.7A2.2 2.2 0 0 0 12.3 3.5Z" fill="currentColor"/></svg>"#;
+
+/// lucide `brain` (the glyph `NativeChatToolRunIcon iconName="brain"` draws on reasoning rows).
+const BRAIN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 18V5"/><path d="M15 13a4.17 4.17 0 0 1-3-4 4.17 4.17 0 0 1-3 4"/><path d="M17.598 6.5A3 3 0 1 0 12 5a3 3 0 1 0-5.598 1.5"/><path d="M17.997 5.125a4 4 0 0 1 2.526 5.77"/><path d="M18 18a4 4 0 0 0 2-7.464"/><path d="M19.967 17.483A4 4 0 1 1 12 18a4 4 0 1 1-7.967-.517"/><path d="M6 18a4 4 0 0 1-2-7.464"/><path d="M6.003 5.125a4 4 0 0 0-2.526 5.77"/></svg>"#;
+
+/// Unread marker: a rounded square with an unread ring at its
+/// top-right corner on lucide's 24px grid and 2px stroke.
+const MARK_UNREAD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-6"/><circle cx="18" cy="6" r="3"/></svg>"#;
+
+pub(crate) fn svg(icon: AppIcon) -> &'static str {
+    match icon {
+        AppIcon::Workspaces => include_str!("../../../assets/icons/layout-grid.svg"),
+        AppIcon::Inbox => include_str!("../../../assets/icons/bell.svg"),
+        AppIcon::Terminal => include_str!("../../../assets/icons/terminal.svg"),
+        AppIcon::Split => include_str!("../../../assets/icons/split.svg"),
+        AppIcon::Settings => include_str!("../../../assets/icons/settings.svg"),
+        AppIcon::SidebarToggle => SIDEBAR_TOGGLE_LEFT,
+        AppIcon::Plus => include_str!("../../../assets/icons/plus.svg"),
+        AppIcon::Close => include_str!("../../../assets/icons/x.svg"),
+        AppIcon::Search => include_str!("../../../assets/icons/search.svg"),
+        AppIcon::ChevronDown => include_str!("../../../assets/icons/chevron-down.svg"),
+        AppIcon::ChevronRight => include_str!("../../../assets/icons/chevron-right.svg"),
+        AppIcon::ChevronLeft => include_str!("../../../assets/icons/chevron-left.svg"),
+        AppIcon::ArrowDown => include_str!("../../../assets/icons/arrow-down.svg"),
+        AppIcon::ArrowUp => include_str!("../../../assets/icons/arrow-up.svg"),
+        AppIcon::ArrowLeft => include_str!("../../../assets/icons/arrow-left.svg"),
+        AppIcon::ArrowRight => include_str!("../../../assets/icons/arrow-right.svg"),
+        AppIcon::Check => include_str!("../../../assets/icons/check.svg"),
+        AppIcon::CheckCheck => include_str!("../../../assets/icons/check-check.svg"),
+        AppIcon::Copy => include_str!("../../../assets/icons/copy.svg"),
+        AppIcon::Folder => include_str!("../../../assets/icons/folder.svg"),
+        AppIcon::FolderOpen => include_str!("../../../assets/icons/folder-open.svg"),
+        AppIcon::File => include_str!("../../../assets/icons/file.svg"),
+        AppIcon::FileText => include_str!("../../../assets/icons/file-text.svg"),
+        AppIcon::FileCode => include_str!("../../../assets/icons/file-code.svg"),
+        AppIcon::Refresh => include_str!("../../../assets/icons/refresh-cw.svg"),
+        AppIcon::Stop => include_str!("../../../assets/icons/square.svg"),
+        AppIcon::PanelRight => SIDEBAR_TOGGLE_RIGHT,
+        AppIcon::CircleDot => include_str!("../../../assets/icons/circle-dot.svg"),
+        AppIcon::MessageSquare => include_str!("../../../assets/icons/message-square.svg"),
+        AppIcon::LayoutPanelLeft => include_str!("../../../assets/icons/panel-left-open.svg"),
+        AppIcon::Minus => include_str!("../../../assets/icons/minus.svg"),
+        AppIcon::Maximize => include_str!("../../../assets/icons/maximize.svg"),
+        AppIcon::Brain => BRAIN,
+        AppIcon::Wrench => include_str!("../../../assets/icons/wrench.svg"),
+        AppIcon::Eye => include_str!("../../../assets/icons/eye.svg"),
+        AppIcon::Globe => include_str!("../../../assets/icons/globe.svg"),
+        AppIcon::Plug => include_str!("../../../assets/icons/plug.svg"),
+        AppIcon::Bot => include_str!("../../../assets/icons/bot.svg"),
+        AppIcon::ListChecks => include_str!("../../../assets/icons/list-checks.svg"),
+        AppIcon::SquareTerminal => include_str!("../../../assets/icons/square-terminal.svg"),
+        AppIcon::Pencil => include_str!("../../../assets/icons/pencil.svg"),
+        AppIcon::WrapText => include_str!("../../../assets/icons/wrap-text.svg"),
+        AppIcon::MarkUnread => MARK_UNREAD,
+        AppIcon::ShieldQuestion => include_str!("../../../assets/icons/shield-question.svg"),
+        AppIcon::Reply => include_str!("../../../assets/icons/reply.svg"),
+        AppIcon::History => include_str!("../../../assets/icons/history.svg"),
+        AppIcon::GitFork => include_str!("../../../assets/icons/git-fork.svg"),
+        AppIcon::Server => include_str!("../../../assets/icons/server.svg"),
+        AppIcon::GitBranch => include_str!("../../../assets/icons/git-branch.svg"),
+        AppIcon::GitCommit => include_str!("../../../assets/icons/git-commit-horizontal.svg"),
+        AppIcon::Files => include_str!("../../../assets/icons/files.svg"),
+    }
+}
+
+/// Category a tool row word names. Lumen's own native tool vocabulary (`replace_in_file`,
+/// `search_files`, `file_hash`) maps to a category.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ToolCategory {
+    Read,
+    Search,
+    ListFiles,
+    /// A shell command.
+    Command,
+    FileChange,
+    WebSearch,
+    WebFetch,
+    Mcp,
+    SubAgent,
+    TodoList,
+    Other,
+}
+
+impl ToolCategory {
+    /// `NATIVE_CHAT_TOOL_ICON_NAMES`: eye, search, folder, square-terminal, pencil, globe, plug,
+    /// bot, list-checks, wrench.
+    pub(crate) fn icon(self) -> AppIcon {
+        match self {
+            Self::Read => AppIcon::Eye,
+            Self::Search => AppIcon::Search,
+            Self::ListFiles => AppIcon::Folder,
+            Self::Command => AppIcon::SquareTerminal,
+            Self::FileChange => AppIcon::Pencil,
+            Self::WebSearch | Self::WebFetch => AppIcon::Globe,
+            Self::Mcp => AppIcon::Plug,
+            Self::SubAgent => AppIcon::Bot,
+            Self::TodoList => AppIcon::ListChecks,
+            Self::Other => AppIcon::Wrench,
+        }
+    }
+}
+
+/// Classify a tool name like `nativeChatToolCategory`: MCP prefix first, then command names, then
+/// the row-word table, then the edit-tool names; anything else is `Other`.
+pub(crate) fn tool_category(name: &str) -> ToolCategory {
+    let word = name.trim().to_lowercase();
+    if word.starts_with("mcp__") {
+        return ToolCategory::Mcp;
+    }
+    match word.as_str() {
+        // COMMAND_TOOL_NAMES.
+        "bash"
+        | "shell"
+        | "powershell"
+        | "terminal"
+        | "execute"
+        | "run_command"
+        | "run_commands"
+        | "run_shell_command"
+        | "shell_command"
+        | "exec_command"
+        | "run_terminal_cmd"
+        | "run_terminal_command"
+        | "exec"
+        | "local_shell" => ToolCategory::Command,
+        "read" | "read_file" | "view_file" | "file_hash" => ToolCategory::Read,
+        "search" | "grep_search" | "find_by_name" | "grep" | "glob" | "search_files" => {
+            ToolCategory::Search
+        }
+        "list" | "list_dir" | "ls" => ToolCategory::ListFiles,
+        "search_web" | "web search" | "websearch" | "web_search" => ToolCategory::WebSearch,
+        "read_url_content" | "webfetch" => ToolCategory::WebFetch,
+        "task" | "agent" | "subagent" => ToolCategory::SubAgent,
+        "todowrite" | "update_plan" | "update_steps" => ToolCategory::TodoList,
+        // CATEGORY_BY_ROW_WORD `diff` plus EDIT_TOOL_NAMES, lowercased.
+        "diff"
+        | "edit"
+        | "multiedit"
+        | "write"
+        | "str_replace"
+        | "apply_patch"
+        | "write_to_file"
+        | "write_file"
+        | "replace_file_content"
+        | "multi_replace_file_content"
+        | "edit_file"
+        | "replace_in_file" => ToolCategory::FileChange,
+        _ => ToolCategory::Other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALL: &[AppIcon] = &[
+        AppIcon::Workspaces,
+        AppIcon::Inbox,
+        AppIcon::Terminal,
+        AppIcon::Split,
+        AppIcon::Settings,
+        AppIcon::SidebarToggle,
+        AppIcon::Plus,
+        AppIcon::Close,
+        AppIcon::Search,
+        AppIcon::ChevronDown,
+        AppIcon::ChevronRight,
+        AppIcon::ChevronLeft,
+        AppIcon::ArrowDown,
+        AppIcon::ArrowLeft,
+        AppIcon::ArrowRight,
+        AppIcon::ArrowUp,
+        AppIcon::Check,
+        AppIcon::CheckCheck,
+        AppIcon::Copy,
+        AppIcon::Folder,
+        AppIcon::FolderOpen,
+        AppIcon::File,
+        AppIcon::FileText,
+        AppIcon::FileCode,
+        AppIcon::Refresh,
+        AppIcon::Stop,
+        AppIcon::PanelRight,
+        AppIcon::CircleDot,
+        AppIcon::MessageSquare,
+        AppIcon::LayoutPanelLeft,
+        AppIcon::Minus,
+        AppIcon::Maximize,
+        AppIcon::Brain,
+        AppIcon::Wrench,
+        AppIcon::Eye,
+        AppIcon::Globe,
+        AppIcon::Plug,
+        AppIcon::Bot,
+        AppIcon::ListChecks,
+        AppIcon::SquareTerminal,
+        AppIcon::Pencil,
+        AppIcon::WrapText,
+        AppIcon::MarkUnread,
+        AppIcon::ShieldQuestion,
+        AppIcon::Reply,
+        AppIcon::History,
+        AppIcon::GitFork,
+        AppIcon::Server,
+        AppIcon::GitBranch,
+        AppIcon::GitCommit,
+        AppIcon::Files,
+    ];
+
+    #[test]
+    fn every_variant_returns_svg_markup() {
+        for &icon in ALL {
+            let markup = svg(icon);
+            assert!(!markup.trim().is_empty(), "{icon:?} returned empty SVG");
+            assert!(markup.contains("<svg"), "{icon:?} missing <svg");
+            assert!(
+                markup.contains("<path") || markup.contains("<rect") || markup.contains("<circle"),
+                "{icon:?} missing drawable primitive"
+            );
+        }
+    }
+
+    #[test]
+    fn all_variants_are_covered_by_test_list() {
+        let all_variants = [
+            AppIcon::Workspaces,
+            AppIcon::Inbox,
+            AppIcon::Terminal,
+            AppIcon::Split,
+            AppIcon::Settings,
+            AppIcon::SidebarToggle,
+            AppIcon::Plus,
+            AppIcon::Close,
+            AppIcon::Search,
+            AppIcon::ChevronDown,
+            AppIcon::ChevronRight,
+            AppIcon::ChevronLeft,
+            AppIcon::ArrowDown,
+            AppIcon::ArrowLeft,
+            AppIcon::ArrowRight,
+            AppIcon::ArrowUp,
+            AppIcon::Check,
+            AppIcon::CheckCheck,
+            AppIcon::Copy,
+            AppIcon::Folder,
+            AppIcon::FolderOpen,
+            AppIcon::File,
+            AppIcon::FileText,
+            AppIcon::FileCode,
+            AppIcon::Refresh,
+            AppIcon::Stop,
+            AppIcon::PanelRight,
+            AppIcon::CircleDot,
+            AppIcon::MessageSquare,
+            AppIcon::LayoutPanelLeft,
+            AppIcon::Minus,
+            AppIcon::Maximize,
+            AppIcon::Brain,
+            AppIcon::Wrench,
+            AppIcon::Eye,
+            AppIcon::Globe,
+            AppIcon::Plug,
+            AppIcon::Bot,
+            AppIcon::ListChecks,
+            AppIcon::SquareTerminal,
+            AppIcon::Pencil,
+            AppIcon::WrapText,
+            AppIcon::MarkUnread,
+            AppIcon::ShieldQuestion,
+            AppIcon::Reply,
+            AppIcon::History,
+            AppIcon::GitFork,
+            AppIcon::Server,
+            AppIcon::GitBranch,
+            AppIcon::GitCommit,
+            AppIcon::Files,
+        ];
+        assert_eq!(ALL.len(), all_variants.len());
+        for (a, b) in ALL.iter().zip(all_variants.iter()) {
+            assert_eq!(a, b);
+        }
+    }
+
+    #[test]
+    fn tool_names_pick_category_glyphs() {
+        let cases = [
+            ("read_file", AppIcon::Eye),
+            ("Read", AppIcon::Eye),
+            ("search_files", AppIcon::Search),
+            ("Grep", AppIcon::Search),
+            ("list_dir", AppIcon::Folder),
+            ("run_command", AppIcon::SquareTerminal),
+            ("Bash", AppIcon::SquareTerminal),
+            ("shell", AppIcon::SquareTerminal),
+            ("write_file", AppIcon::Pencil),
+            ("replace_in_file", AppIcon::Pencil),
+            ("Edit", AppIcon::Pencil),
+            ("WebFetch", AppIcon::Globe),
+            ("web_search", AppIcon::Globe),
+            ("mcp__headroom__compress", AppIcon::Plug),
+            ("Task", AppIcon::Bot),
+            ("TodoWrite", AppIcon::ListChecks),
+            ("something_new", AppIcon::Wrench),
+        ];
+        for (name, icon) in cases {
+            assert_eq!(tool_category(name).icon(), icon, "{name}");
+        }
+    }
+
+    #[test]
+    fn command_names_beat_edit_vocabulary() {
+        assert_eq!(tool_category(" RUN_COMMAND "), ToolCategory::Command);
+        assert_eq!(tool_category("webfetch"), ToolCategory::WebFetch);
+        assert_eq!(tool_category("__proto__"), ToolCategory::Other);
+    }
+
+    #[test]
+    fn tool_glyph_svgs_are_unmodified_lucide() {
+        for icon in [
+            AppIcon::Eye,
+            AppIcon::Globe,
+            AppIcon::Plug,
+            AppIcon::Bot,
+            AppIcon::ListChecks,
+            AppIcon::SquareTerminal,
+            AppIcon::Pencil,
+            AppIcon::WrapText,
+        ] {
+            assert!(svg(icon).contains("lucide-static v0.577.0"), "{icon:?}");
+        }
+    }
+
+    fn assert_valid_icon_svg(name: &str, markup: &str) {
+        let doc = roxmltree::Document::parse(markup)
+            .unwrap_or_else(|err| panic!("{name}: invalid SVG XML: {err}"));
+        let root = doc.root_element();
+        assert_eq!(
+            root.tag_name().name(),
+            "svg",
+            "{name}: root element is not <svg>"
+        );
+        assert!(
+            root.attribute("viewBox").is_some(),
+            "{name}: missing viewBox"
+        );
+    }
+
+    #[test]
+    fn every_icon_asset_is_valid_svg() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/icons");
+        let mut count = 0usize;
+        for entry in std::fs::read_dir(&dir).expect("read assets/icons") {
+            let path = entry.expect("icon dir entry").path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("svg") {
+                continue;
+            }
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or_default()
+                .to_string();
+            let markup = std::fs::read_to_string(&path).expect("read icon asset");
+            assert_valid_icon_svg(&name, &markup);
+            count += 1;
+        }
+        assert!(count > 0, "no SVG icons found under {}", dir.display());
+    }
+
+    #[test]
+    fn icon_registry_has_no_missing_file() {
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let files = [
+            manifest.join("src/icons.rs"),
+            manifest.join("src/view/inspector/source_control_icons.rs"),
+        ];
+        let mut checked = 0usize;
+        for file in files {
+            let source = std::fs::read_to_string(&file).expect("read icon module");
+            let base = file.parent().expect("icon module directory");
+            for chunk in source.split("include_str!(\"") {
+                let Some((rel, _)) = chunk.split_once("\")") else {
+                    continue;
+                };
+                if !rel.ends_with(".svg") {
+                    continue;
+                }
+                let path = base.join(rel);
+                assert!(
+                    path.is_file(),
+                    "{}: missing icon file {rel}",
+                    file.display()
+                );
+                let markup = std::fs::read_to_string(&path).expect("read registered icon");
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or_default()
+                    .to_string();
+                assert_valid_icon_svg(&name, &markup);
+                checked += 1;
+            }
+        }
+        assert!(
+            checked >= ALL.len(),
+            "checked {checked} registered icon files for {} variants",
+            ALL.len()
+        );
+        for &icon in ALL {
+            assert_valid_icon_svg(&format!("{icon:?}"), svg(icon));
+        }
+    }
+}
