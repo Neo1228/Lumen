@@ -1,0 +1,572 @@
+//! In-app editor: edit mode, undo/redo, vim keys, format and save.
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use lumen_core::jobs::Job;
+use lumen_core::textfield::{TextField, boundary, code};
+
+use crate::State;
+use crate::files::path_label;
+use crate::status::StatusMessage;
+
+pub(crate) mod debug;
+mod decor;
+mod edits;
+mod find;
+mod format;
+mod intel;
+mod keys;
+mod lsp_edit;
+mod lsp_menu;
+mod lsp_more;
+mod lsp_servers;
+pub(crate) mod metrics;
+mod pointer;
+mod problems;
+mod save;
+mod vim;
+
+pub use debug::{
+    BpMark, BpRow, BpSpec, Category, ConsoleLine, DebugView, Frame, FunctionBp, Phase, Section,
+    ThreadRow, VarRow, WatchRow,
+};
+pub use decor::{
+    EDITOR_BAR_H, EDITOR_FOOTER_H, EditorDecor, EditorFooter, LineSpan, PROBLEM_ROW_H,
+    PROBLEM_ROWS, Squiggle,
+};
+pub use find::{BarAction, BarField, BarKind, BarView, EditorBar};
+pub use intel::{COMPLETION_ROWS, CompletionRow, CompletionView, HoverPopup, ProblemRow};
+pub use lsp_menu::{LspMenuRow, LspMenuView, MENU_ROWS, SignaturePopup};
+pub use lsp_more::{InlayHintSpan, SemanticClass, SemanticSpan};
+pub(crate) use lsp_servers::plan_serves;
+pub use lumen_editor::lsp::markdown::{
+    Block as MdBlock, Line as MdLine, LineKind as MdLineKind, Span as MdSpan, Style as MdStyle,
+    layout as layout_markdown,
+};
+pub(crate) use metrics::EditorMetrics;
+
+/// Largest file the in-app editor opens or reloads; bigger ones stay read-only in the viewer
+/// (and never reach a language server).
+const EDITOR_MAX_BYTES: usize = 2 * 1024 * 1024;
+
+/// Formatter / language-server start-up and request timeout.
+pub(super) const TOOL_TIMEOUT: Duration = Duration::from_secs(10);
+
+pub(super) type FormatResult = Result<Option<String>, String>;
+
+pub(super) type FormatRunner = fn(&Path, &str, Duration) -> FormatResult;
+
+/// External formatter run off the UI thread on a snapshot of the editor buffer.
+pub(super) struct FormatJob {
+    pub(super) job: Job<FormatResult>,
+    pub(super) path: String,
+    /// Buffer the formatter was given; a result only applies while the buffer still equals it.
+    pub(super) text: String,
+    /// `Some(force)` when the format was started by a save that must follow it.
+    pub(super) save_after: Option<bool>,
+}
+
+pub(super) fn language_id_for_path(path: &Path) -> &'static str {
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if name == "dockerfile" || name.starts_with("dockerfile.") {
+        return "dockerfile";
+    }
+    if name == "makefile" || name == "gnumakefile" {
+        return "makefile";
+    }
+    let ext = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "rs" => "rust",
+        "ts" | "tsx" | "mts" | "cts" => "typescript",
+        "js" | "jsx" | "mjs" | "cjs" => "javascript",
+        "py" | "pyw" => "python",
+        "go" => "go",
+        "json" | "jsonc" | "json5" => "json",
+        "toml" => "toml",
+        "md" | "markdown" => "markdown",
+        "c" | "h" => "c",
+        "cpp" | "cc" | "cxx" | "hpp" | "hh" | "hxx" => "cpp",
+        "cs" => "csharp",
+        "rb" | "rake" | "gemspec" => "ruby",
+        "php" => "php",
+        "java" => "java",
+        "kt" | "kts" => "kotlin",
+        "swift" => "swift",
+        "sh" | "bash" | "zsh" => "shellscript",
+        "yaml" | "yml" => "yaml",
+        "sql" => "sql",
+        "lua" => "lua",
+        "hs" => "haskell",
+        "ini" | "cfg" | "conf" | "properties" => "ini",
+        "html" | "htm" => "html",
+        "css" => "css",
+        "scss" | "sass" => "scss",
+        "xml" | "svg" => "xml",
+        "pl" | "pm" => "perl",
+        "r" => "r",
+        "ex" | "exs" => "elixir",
+        _ => "plaintext",
+    }
+}
+
+pub(super) fn hex_dump(bytes: &[u8]) -> Vec<String> {
+    let mut lines = Vec::new();
+    for (row, chunk) in bytes.chunks(16).enumerate() {
+        let mut hex = String::new();
+        let mut ascii = String::new();
+        for byte in chunk {
+            let _ = write!(hex, "{byte:02x} ");
+            ascii.push(if byte.is_ascii_graphic() || *byte == b' ' {
+                char::from(*byte)
+            } else {
+                '.'
+            });
+        }
+        lines.push(format!("{:08x}  {hex:<48} |{ascii}|", row * 16));
+    }
+    if lines.is_empty() {
+        lines.push("(empty file)".into());
+    }
+    lines
+}
+
+impl State {
+    // ---- buffer editing through the shared text field -----------------------------------------
+
+    /// Run `edit` on the editor buffer with the text lent to the shared [`TextField`]. Keeps the
+    /// viewer rows, dirty flag, selection anchor, LSP and scroll in step. `None` without an editor.
+    pub(super) fn edit_buffer<R>(&mut self, edit: impl FnOnce(&mut TextField) -> R) -> Option<R> {
+        let editor = self.editor.as_mut()?;
+        let mut field = std::mem::take(&mut self.tools.field);
+        field.swap_in(std::mem::take(&mut editor.text), editor.cursor);
+        let rev = field.revision();
+        let caret = field.caret();
+        let out = edit(&mut field);
+        let changed = field.revision() != rev;
+        let moved = field.caret() != caret;
+        editor.anchor = field.anchor();
+        let (text, caret) = field.swap_out();
+        editor.text = text;
+        editor.cursor = caret;
+        if changed {
+            editor.dirty = editor.text != editor.original_text;
+        }
+        self.tools.field = field;
+        self.sync_editor_view(changed);
+        if changed || moved {
+            self.ensure_editor_caret_visible();
+        }
+        Some(out)
+    }
+
+    /// Every indentation fold block of the open file (or viewer), outermost and nested, for the
+    /// view's gutter markers. Empty in Vim mode, which has its own manual folds.
+    pub fn editor_fold_ranges(&self) -> Vec<(usize, usize)> {
+        if self.edit_mode && self.vim_mode {
+            return Vec::new();
+        }
+        let Some(viewer) = self.viewer.as_ref() else {
+            return Vec::new();
+        };
+        let tab_width = self.tools.indent.width(4).max(1);
+        lumen_editor::indent::indent_folds(&viewer.lines, tab_width)
+    }
+
+    /// Fold or unfold the indentation block starting on `line` (0-based).
+    pub fn toggle_fold(&mut self, line: usize) {
+        let Some(viewer) = self.viewer.as_ref() else {
+            return;
+        };
+        let path = viewer.path.clone();
+        let tab_width = self.tools.indent.width(4).max(1);
+        let ranges = lumen_editor::indent::indent_folds(&viewer.lines, tab_width);
+        if ranges.iter().all(|(first, _)| *first != line) {
+            return;
+        }
+        if self.tools.fold_path != path {
+            self.tools.folded_lines.clear();
+            self.tools.fold_path = path;
+        }
+        if let Some(pos) = self
+            .tools
+            .folded_lines
+            .iter()
+            .position(|start| *start == line)
+        {
+            self.tools.folded_lines.remove(pos);
+        } else {
+            self.tools.folded_lines.push(line);
+            self.tools.folded_lines.sort_unstable();
+        }
+        self.tools.bracket_cache.set(None);
+    }
+
+    pub(super) fn clear_editor_history(&mut self) {
+        self.tools.field = TextField::default();
+        self.tools.vim.reset_history();
+        self.tools.text_rev = self.tools.text_rev.wrapping_add(1);
+        self.tools.bar = None;
+        self.tools.vim_marks.clear();
+        self.tools.metrics = std::cell::RefCell::new(EditorMetrics::default());
+        self.tools.vim_message = None;
+        self.tools.prompt = None;
+        self.tools.after_save = None;
+        if let Some(editor) = self.editor.as_mut() {
+            editor.anchor = None;
+        }
+    }
+
+    /// Rebuild the viewer rows from the buffer and refresh status and language server.
+    fn sync_editor_view(&mut self, text_changed: bool) {
+        let Some(editor) = self.editor.as_ref() else {
+            return;
+        };
+        let dirty = editor.dirty;
+        let path = editor.path.clone();
+        if text_changed {
+            self.tools.text_rev = self.tools.text_rev.wrapping_add(1);
+            self.tools.folded_lines.clear();
+            let size = editor.text.len() as u64;
+            if let Some(viewer) = self.viewer.as_mut() {
+                let text = &editor.text;
+                let splice = metrics::sync_plain_lines(&mut viewer.lines, text);
+                viewer.size = size;
+                if let Some(splice) = splice {
+                    self.tools.metrics.borrow_mut().apply_editor(
+                        self.tools.text_rev,
+                        text,
+                        &viewer.lines,
+                        splice,
+                    );
+                }
+                viewer.rev = viewer.rev.wrapping_add(1);
+            }
+            self.notify_lsp_editor(&path);
+        }
+        self.status = StatusMessage::from(if dirty {
+            format!("Editing {path} · unsaved")
+        } else {
+            format!("Editing {path}")
+        });
+    }
+
+    /// Scroll the inspector so the caret's row is visible (rows wrap like the view's).
+    fn ensure_editor_caret_visible(&mut self) {
+        let Some(editor) = self.editor.as_ref() else {
+            return;
+        };
+        let top = {
+            let mut metrics = self.tools.metrics.borrow_mut();
+            if metrics.editor_rev() != Some(self.tools.text_rev) {
+                let max_chars = metrics.max_chars();
+                metrics.rebuild_from_text(self.tools.text_rev, &editor.text, max_chars);
+            }
+            let max_chars = metrics.max_chars();
+            if max_chars == 0 {
+                return;
+            }
+            let caret = boundary::floor(&editor.text, editor.cursor);
+            let line_index = metrics.line_of(caret);
+            let line_start = metrics.line_start(line_index);
+            let line_end = metrics
+                .line_start(line_index + 1)
+                .saturating_sub(1)
+                .max(line_start)
+                .min(editor.text.len());
+            let col = editor.text[line_start..caret].chars().count();
+            let line = editor.text[line_start..line_end]
+                .strip_suffix('\r')
+                .unwrap_or(&editor.text[line_start..line_end]);
+            let caret_row = code::wrap_code_ranges(line, max_chars)
+                .iter()
+                .position(|&(start, end)| {
+                    col >= start && col <= end && (col < end || end == line.chars().count())
+                })
+                .unwrap_or(0);
+            (metrics.row_of_line(line_index) + caret_row) as f32 * lumen_core::layout::VIEWER_ROW_H
+        };
+        let row_h = lumen_core::layout::VIEWER_ROW_H;
+        // The height the view laid out; a guess from the window until the first frame.
+        let view_h = self.viewer_view_height().unwrap_or_else(|| {
+            (self.viewport.1
+                - lumen_core::layout::APP_HEADER_H
+                - lumen_core::layout::STATUS_H
+                - 75.0
+                - 16.0
+                - 6.0
+                - self.editor_chrome_height())
+            .max(80.0)
+        });
+        if top < self.viewer_scroll {
+            self.viewer_scroll = top;
+        } else if top + row_h > self.viewer_scroll + view_h {
+            self.viewer_scroll = top + row_h - view_h;
+        }
+    }
+
+    /// Caret and selection as (line, character column) pairs for the view to paint.
+    pub fn editor_marks(&self) -> Option<EditorMarks> {
+        if !self.edit_mode {
+            return None;
+        }
+        let editor = self.editor.as_ref()?;
+        let text = &editor.text;
+        let at = |offset: usize| {
+            let offset = boundary::floor(text, offset);
+            let start = boundary::line_start(text, offset);
+            (
+                boundary::line_of(text, offset),
+                text[start..offset].chars().count(),
+            )
+        };
+        let caret = at(editor.cursor);
+        let (vim_selection, block_caret) = if self.vim_mode {
+            self.vim_marks_for_view()
+        } else {
+            (None, false)
+        };
+        let selection = vim_selection.or_else(|| {
+            editor
+                .anchor
+                .filter(|a| *a != editor.cursor && *a <= text.len())
+                .map(|anchor| {
+                    let (a, b) = (at(anchor), caret);
+                    if a <= b { (a, b) } else { (b, a) }
+                })
+        });
+        Some(EditorMarks {
+            caret,
+            selection,
+            brackets: self.bracket_marks(),
+            block_caret,
+        })
+    }
+}
+
+/// Viewer rows of a buffer: its lines without line breaks, at least one.
+pub(crate) fn editor_plain_lines(text: &str) -> Vec<String> {
+    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    lines
+}
+
+impl State {}
+
+/// Width of editor text in the code font (13 px mono), as the view paints it.
+pub(super) fn editor_measure(text: &str) -> f32 {
+    lumen_input::measure_text(text, 13.0, true, false)
+}
+
+/// Caret and selection of the editor as (line, character column) pairs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EditorMarks {
+    pub caret: (usize, usize),
+    /// Ordered selection endpoints.
+    pub selection: Option<((usize, usize), (usize, usize))>,
+    /// The bracket pair next to the caret as (line, column) of both brackets.
+    pub brackets: Option<((usize, usize), (usize, usize))>,
+    /// Vim's Normal and Visual modes draw the caret as a block over the character.
+    pub block_caret: bool,
+}
+
+/// What a dirty or conflicting editor is waiting for the user to decide.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EditPrompt {
+    /// Unsaved edits stand in the way of `PendingAction`.
+    Unsaved(PendingAction),
+    /// The file changed on disk since it was opened.
+    Conflict,
+}
+
+/// What the user was doing when unsaved edits interrupted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PendingAction {
+    /// Open this file (raw path, possibly with a line suffix).
+    Open(String),
+    /// Go back to the file list.
+    CloseViewer,
+    /// Leave edit mode (Esc).
+    LeaveEdit,
+}
+
+impl PendingAction {
+    /// Short phrase for the banner: what the Save/Discard answers lead to.
+    pub fn label(&self) -> String {
+        match self {
+            Self::Open(path) => format!("open {}", path_label(path)),
+            Self::CloseViewer => "go back".to_owned(),
+            Self::LeaveEdit => "leave".to_owned(),
+        }
+    }
+}
+
+/// An answer to an [`EditPrompt`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PromptChoice {
+    Save,
+    Discard,
+    Cancel,
+    Overwrite,
+    Reload,
+}
+
+/// Editor helpers: vim state, language server, formatter and the text field with its history.
+/// Cached bracket pair: ((caret, text revision), pair).
+type BracketCache = ((usize, u64), Option<((usize, usize), (usize, usize))>);
+
+pub(crate) struct EditorToolsState {
+    /// The press being handled held Cmd (Ctrl elsewhere): a click that goes to the definition.
+    pub(crate) cmd_click: bool,
+    /// Bracket pair next to the caret, cached per (caret, text revision).
+    pub(crate) bracket_cache: std::cell::Cell<Option<BracketCache>>,
+    /// Command of the connected language server.
+    pub(crate) lsp_command: Option<String>,
+    /// How the connected server counts positions.
+    pub(crate) lsp_encoding: lumen_editor::lsp::PositionEncoding,
+    /// Find / replace / go-to-line bar while open.
+    pub(crate) bar: Option<EditorBar>,
+    pub(crate) last_query: String,
+    pub(crate) last_replacement: String,
+    pub(crate) last_find_options: lumen_editor::search::FindOptions,
+    pub(crate) matches: find::SharedMatches,
+    /// Counter bumped by every change of the buffer text; keys caches.
+    pub(crate) text_rev: u64,
+    /// Line starts and wrapped rows of the open buffer / viewer at the current width.
+    pub(crate) metrics: std::cell::RefCell<EditorMetrics>,
+    pub(crate) indent: lumen_editor::indent::IndentStyle,
+    pub(crate) last_edit: Option<std::time::Instant>,
+    pub(crate) disk_checked: Option<std::time::Instant>,
+    pub(crate) vim: lumen_editor::vim::Vim,
+    /// Marks (`ma`, `'<`) the engine set; they follow the text between keys.
+    pub(crate) vim_marks: lumen_editor::vim::Marks,
+    /// What the engine last said (`3 fewer lines`, `E486: ...`).
+    pub(crate) vim_message: Option<String>,
+    pub(crate) lsp: Option<lumen_editor::lsp::Session>,
+    pub(crate) lsp_plan: Option<crate::lsp::LspPlan>,
+    pub(crate) lsp_backoff: lumen_editor::lsp::Backoff,
+    /// Start the server for a file's language when the editor opens it (the desktop app does;
+    /// headless and test states only start one on request).
+    pub(crate) lsp_auto: bool,
+    /// Test hook: the server to use for any language instead of looking one up on PATH.
+    pub(crate) lsp_override: Option<crate::lsp::LspPlan>,
+    /// `/lsp stop` was used: no automatic start until `/lsp start`.
+    pub(crate) lsp_disabled: bool,
+    /// Why there is no server (not installed, crashed ...), shown in the footer.
+    pub(crate) lsp_note: Option<String>,
+    pub(crate) lsp_caps: Option<lumen_editor::lsp::ServerCaps>,
+    /// Whether the server is still loading its workspace, judged from its answers.
+    pub(crate) lsp_load: intel::LspLoad,
+    pub(crate) lsp_reopen: Vec<(PathBuf, String, String)>,
+    pub(crate) hover: Option<HoverPopup>,
+    pub(crate) completion: Option<intel::CompletionState>,
+    pub(crate) lsp_format_wait: Option<intel::FormatWait>,
+    /// Menu, signature popup, running edit and parked servers of the extra language features.
+    pub(crate) lsp_x: lsp_menu::LspExtras,
+    pub(crate) problems_open: bool,
+    /// Closed indentation folds (0-based line starts) for `fold_path`.
+    pub(crate) folded_lines: Vec<usize>,
+    /// File the closed folds belong to.
+    pub(crate) fold_path: String,
+    /// A jump to another file keeps editing there.
+    pub(crate) reenter_edit: bool,
+    pub(crate) goto_after_open: Option<(u32, u32)>,
+    pub(crate) field: TextField,
+    pub(crate) prompt: Option<EditPrompt>,
+    pub(crate) after_save: Option<PendingAction>,
+    pub(crate) format_job: Option<FormatJob>,
+    pub(crate) lsp_job: Option<crate::lsp::LspJob>,
+    /// Breakpoints, the debug-adapter session and what the Debug panel shows.
+    pub(crate) debug: debug::DebugState,
+    pub(crate) format_runner: FormatRunner,
+    pub(crate) tool_timeout: Duration,
+}
+
+impl EditorToolsState {
+    pub(crate) fn new() -> Self {
+        Self {
+            cmd_click: false,
+            bracket_cache: std::cell::Cell::new(None),
+            lsp_command: None,
+            lsp_encoding: lumen_editor::lsp::PositionEncoding::default(),
+            bar: None,
+            last_query: String::new(),
+            last_replacement: String::new(),
+            last_find_options: lumen_editor::search::FindOptions::default(),
+            matches: find::SharedMatches::default(),
+            text_rev: 0,
+            metrics: std::cell::RefCell::new(EditorMetrics::default()),
+            indent: lumen_editor::indent::IndentStyle::Spaces(4),
+            last_edit: None,
+            disk_checked: None,
+            vim: lumen_editor::vim::Vim::new(),
+            vim_marks: lumen_editor::vim::Marks::new(),
+            vim_message: None,
+            lsp: None,
+            lsp_plan: None,
+            lsp_backoff: lumen_editor::lsp::Backoff::default(),
+            lsp_auto: false,
+            lsp_override: None,
+            lsp_disabled: false,
+            lsp_note: None,
+            lsp_caps: None,
+            lsp_load: intel::LspLoad::default(),
+            lsp_reopen: Vec::new(),
+            hover: None,
+            completion: None,
+            lsp_format_wait: None,
+            lsp_x: lsp_menu::LspExtras::default(),
+            problems_open: false,
+            folded_lines: Vec::new(),
+            fold_path: String::new(),
+            reenter_edit: false,
+            goto_after_open: None,
+            field: TextField::default(),
+            prompt: None,
+            after_save: None,
+            format_job: None,
+            lsp_job: None,
+            debug: debug::DebugState::default(),
+            format_runner: lumen_editor::editor_tools::format_text,
+            tool_timeout: TOOL_TIMEOUT,
+        }
+    }
+}
+
+/// How a test points the editor at a server binary (any language).
+#[cfg(test)]
+pub(crate) struct LspPlanForTests {
+    pub(crate) binary: PathBuf,
+    pub(crate) args: Vec<String>,
+}
+
+#[cfg(test)]
+impl EditorToolsState {
+    pub(crate) fn set_lsp_override(&mut self, plan: LspPlanForTests) {
+        self.lsp_override = Some(crate::lsp::LspPlan {
+            binary: plan.binary,
+            args: plan.args,
+            language: String::new(),
+            label: "python3".into(),
+        });
+    }
+}
+
+#[cfg(test)]
+impl State {
+    /// Run a text-field edit on the buffer (moves the caret in tests).
+    pub(crate) fn edit_buffer_for_test(&mut self, edit: impl FnOnce(&mut TextField)) {
+        self.edit_buffer(edit);
+    }
+}
