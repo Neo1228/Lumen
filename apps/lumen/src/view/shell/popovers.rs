@@ -3,7 +3,9 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::NavOverlay;
+use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, text_width};
@@ -97,14 +99,14 @@ fn quick_menu(state: &State, width: f32, height: f32) -> El {
     let panel_h = 2.0 * (PAD + 1.0) + ROW_H * rows as f32 + 2.0 + 30.0;
     let mut menu = menu_surface("quick.menu")
         .role("menu")
-        .label("Quick commands")
+        .label(tr("shell.popovers.quick_commands"))
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(30.0))
                 .padding(Edges::xy(8.0, 0.0))
                 .align(Align::Center)
                 .child(fixed_label_semibold(
-                    "Quick commands",
+                    &tr("shell.popovers.quick_commands"),
                     FS_SMALL,
                     muted(),
                     16.0,
@@ -127,7 +129,7 @@ fn quick_menu(state: &State, width: f32, height: f32) -> El {
     menu = menu.child(menu_row(
         &MenuRow {
             key: "quick.menu.manage".to_owned(),
-            label: "Manage quick commands…",
+            label: &tr("shell.popovers.manage_quick"),
             detail: "",
             trailing: "",
             svg: icons::svg(AppIcon::Settings),
@@ -155,7 +157,7 @@ fn dialog_menu_frame(
 ) -> El {
     let scrim_el = scrim(
         scrim_key,
-        "Close menu",
+        &tr("shell.popovers.close_menu"),
         width,
         height,
         MENU_SCRIM_ALPHA,
@@ -189,16 +191,24 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
     let panel_h = 2.0 * (PAD + 1.0) + 30.0 + ROW_H * body_rows as f32 + 2.0;
     let mut menu = menu_surface("ports.panel")
         .role("dialog")
-        .label("Ports")
+        .label(tr("shell.popovers.ports"))
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(30.0))
                 .padding(Edges::xy(8.0, 0.0))
                 .align(Align::Center)
-                .child(fixed_label_semibold("Ports", FS_SMALL, muted(), 16.0))
+                .child(fixed_label_semibold(
+                    &tr("shell.popovers.ports"),
+                    FS_SMALL,
+                    muted(),
+                    16.0,
+                ))
                 .child(spacer())
                 .child(fixed_label(
-                    &format!("{} listening", ports.len()),
+                    &tr_args(
+                        "shell.popovers.listening",
+                        &[("n", Arg::Usize(ports.len()))],
+                    ),
                     FS_TINY,
                     dim(),
                     14.0,
@@ -211,7 +221,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                 .padding(Edges::xy(8.0, 0.0))
                 .align(Align::Center)
                 .child(fixed_label(
-                    "No listening ports in your workspaces",
+                    &tr("shell.popovers.no_ports"),
                     FS_BODY,
                     muted(),
                     18.0,
@@ -227,7 +237,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                 key: format!("ports.open.{index}"),
                 label: &label,
                 detail: &detail,
-                trailing: "open",
+                trailing: &tr("shell.popovers.open"),
                 svg: nav_icons::EXTERNAL_LINK,
                 highlighted: cursor == index,
                 inner,
@@ -252,7 +262,7 @@ pub(in crate::view) fn quick_commands_button(state: &State, key_prefix: &str) ->
     let key = format!("{key_prefix}terminal.quick");
     let hovered = is_hovered(state, &key);
     row()
-        .button(key, "Quick commands")
+        .button(key, tr("shell.popovers.quick_commands"))
         .size(Size::Fixed(25.0), Size::Fixed(24.0))
         .fill(if hovered {
             ghost_hover_fill()
