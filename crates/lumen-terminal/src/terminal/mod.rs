@@ -1,0 +1,876 @@
+//! Persistent PTY terminal session: portable-pty for the process, `alacritty_terminal` for the
+//! screen.
+//!
+//! Three threads per terminal, none of them the UI thread:
+//! - the reader parses PTY output into the screen under a fair lock and answers the program's
+//!   queries (device attributes, cursor position, colour requests);
+//! - the writer drains a channel into the PTY, so a paste into a program that is not reading
+//!   never blocks a frame;
+//! - the UI thread only locks the screen to take a [`Snapshot`], so a flood of output
+//!   (`yes`) costs a frame the same as an idle terminal.
+//!
+//! Closing a terminal tab ends its shell (see `lumen-state`): [`TerminalSession::kill`] stops the
+//! shell, its descendants and the jobs it started, and `Drop` reaps it. There is no detached
+//! "persisted session" mode; the scrollback is snapshotted to disk instead.
+
+use std::io::{Read, Write};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use alacritty_terminal::event::{Event, WindowSize};
+use alacritty_terminal::grid::Scroll;
+use alacritty_terminal::sync::FairMutex;
+use alacritty_terminal::vte::ansi::Rgb;
+
+mod cells;
+mod cwd;
+mod emulator;
+mod find;
+mod input;
+mod search;
+pub mod shell;
+#[cfg(unix)]
+#[cfg(test)]
+mod tests;
+#[cfg(unix)]
+#[cfg(test)]
+mod tests_bench;
+#[cfg(test)]
+mod tests_corpus;
+#[cfg(unix)]
+#[cfg(test)]
+mod tests_programs;
+#[cfg(unix)]
+#[cfg(test)]
+mod tests_shell_state;
+
+pub use cells::{DefaultColors, Highlight, Rgb8, TerminalCell, Underline, indexed_rgb, text_cells};
+pub use cwd::process_cwd;
+pub use emulator::{
+    CursorShape, CursorView, Overlay, SCROLLBACK_BYTES, SelectKind, Snapshot, history_lines_for,
+};
+pub use find::{FindOptions, InvalidPattern};
+pub use input::{
+    InputModes, Key, Mods, MouseAction, MouseButton, MouseEncoding, MouseEvent, MouseMode,
+    NamedKey, encode_key, encode_mouse, encode_paste, quote_path, sanitize_paste,
+};
+pub use search::{MatchSegment, TerminalLink, TerminalMatch, TerminalSpan};
+
+use emulator::Emulator;
+use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
+
+const MIN_ROWS: u16 = 6;
+const MAX_ROWS: u16 = 80;
+const MIN_COLS: u16 = 30;
+const MAX_COLS: u16 = 240;
+/// Bytes read from the PTY per `read`, parsed under one lock hold (~0.2 ms at parser speed).
+const READ_CHUNK: usize = 64 * 1024;
+/// A shell that exited while a job it left behind keeps the PTY open: the terminal counts as
+/// exited once the output has been quiet this long.
+const EXIT_GRACE: Duration = Duration::from_millis(250);
+/// Clipboard text a program may store through OSC 52 in one go, and how many are queued.
+const MAX_CLIPBOARD_BYTES: usize = 1 << 20;
+const MAX_CLIPBOARD_QUEUE: usize = 4;
+/// Pixel size reported for a cell (`CSI 14 t` / `CSI 16 t`).
+const CELL_PX: (u16, u16) = (8, 19);
+/// How often the PTY writer wakes to check for shutdown while its queue is idle.
+const WRITER_POLL: Duration = Duration::from_millis(20);
+
+/// Clamp a requested grid to the supported range.
+fn clamp_grid(rows: u16, cols: u16) -> (u16, u16) {
+    (
+        rows.clamp(MIN_ROWS, MAX_ROWS),
+        cols.clamp(MIN_COLS, MAX_COLS),
+    )
+}
+
+fn pty_size(rows: u16, cols: u16) -> PtySize {
+    PtySize {
+        rows,
+        cols,
+        pixel_width: cols * CELL_PX.0,
+        pixel_height: rows * CELL_PX.1,
+    }
+}
+
+/// Kill and reap a child whose session setup failed half-way.
+fn abort_spawn(child: &mut (dyn Child + Send + Sync)) {
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// State shared by the UI thread and the PTY reader.
+struct Shared {
+    emu: FairMutex<Emulator>,
+    /// Bumped after every change to the screen; [`TerminalSession::poll`] compares it.
+    generation: AtomicU64,
+    /// The reader saw end-of-file: the shell and everything that held the PTY are gone.
+    eof: AtomicBool,
+    title: Mutex<Option<String>>,
+    /// Directory the shell reported (`OSC 7`).
+    cwd: Mutex<Option<String>>,
+    clipboard: Mutex<Vec<String>>,
+    bells: AtomicU32,
+    colors: Mutex<DefaultColors>,
+    /// Set when the session is dropped: the writer thread exits even while the reader is
+    /// still blocked on a slave held open by an escaped process.
+    closing: AtomicBool,
+}
+
+impl Shared {
+    fn changed(&self) {
+        self.generation.fetch_add(1, Ordering::Release);
+    }
+
+    /// Act on what the emulation asked for while parsing: replies go to the PTY, the rest is
+    /// kept for the UI.
+    fn handle_events(&self, emu: &mut Emulator, replies: &Sender<Vec<u8>>) {
+        for event in emu.take_events() {
+            match event {
+                Event::PtyWrite(text) => {
+                    let _ = replies.send(text.into_bytes());
+                }
+                Event::ColorRequest(slot, format) => {
+                    let defaults = *lock(&self.colors);
+                    let overridden = (slot < alacritty_terminal::term::color::COUNT)
+                        .then(|| emu.term.colors()[slot])
+                        .flatten();
+                    let rgb = overridden.unwrap_or_else(|| {
+                        let (r, g, b) = match slot {
+                            256 => defaults.foreground,
+                            257 => defaults.background,
+                            _ => u8::try_from(slot).map_or(defaults.foreground, indexed_rgb),
+                        };
+                        Rgb { r, g, b }
+                    });
+                    let _ = replies.send(format(rgb).into_bytes());
+                }
+                Event::TextAreaSizeRequest(format) => {
+                    let size = WindowSize {
+                        num_lines: emu.rows(),
+                        num_cols: emu.cols(),
+                        cell_width: CELL_PX.0,
+                        cell_height: CELL_PX.1,
+                    };
+                    let _ = replies.send(format(size).into_bytes());
+                }
+                Event::Title(title) => *lock(&self.title) = Some(title),
+                Event::ResetTitle => *lock(&self.title) = None,
+                Event::Bell => {
+                    self.bells.fetch_add(1, Ordering::Relaxed);
+                }
+                Event::ClipboardStore(_, text) => {
+                    let mut queue = lock(&self.clipboard);
+                    if text.len() <= MAX_CLIPBOARD_BYTES && queue.len() < MAX_CLIPBOARD_QUEUE {
+                        queue.push(text);
+                    }
+                }
+                // Programs may not read the clipboard (OSC 52 is copy-only), and the rest is
+                // for windows we do not have.
+                _ => {}
+            }
+        }
+    }
+}
+
+/// How a shell ended.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExitInfo {
+    pub code: u32,
+    /// Name of the signal that killed it, when it did not exit by itself.
+    pub signal: Option<String>,
+}
+
+impl ExitInfo {
+    /// `exited with code 2`, `killed by Killed`, `exited`.
+    pub fn describe(&self) -> String {
+        match (&self.signal, self.code) {
+            (Some(signal), _) => format!("killed by {signal}"),
+            (None, 0) => "exited".to_owned(),
+            (None, code) => format!("exited with code {code}"),
+        }
+    }
+}
+
+/// What a wheel turn did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WheelEffect {
+    /// The view moved through the history.
+    Scrolled,
+    /// The program got it (mouse report or arrow keys).
+    Sent,
+    /// Nothing to do (already at the end of the history).
+    None,
+}
+
+pub struct TerminalSession {
+    shared: Arc<Shared>,
+    master: Box<dyn MasterPty + Send>,
+    /// Keystrokes and pastes for the writer thread; dropped last so it can end.
+    input: Option<Sender<Vec<u8>>>,
+    child: Box<dyn Child + Send + Sync>,
+    /// Blocking PTY reader; ends at EOF once the shell tree is gone. Joined (bounded) on drop.
+    reader: Option<JoinHandle<()>>,
+    /// PTY writer thread; ends when the input queue closes or the session drops. Joined on drop.
+    writer: Option<JoinHandle<()>>,
+    rows: u16,
+    cols: u16,
+    seen: u64,
+    pub exited: bool,
+    exit: Option<ExitInfo>,
+    reaped_at: Option<Instant>,
+    /// When [`Self::poll`] last saw new output.
+    last_output: Instant,
+    /// [`Self::kill`] already ran.
+    killed: bool,
+    /// The shell has been observed owning its own foreground process group at least once. Until
+    /// then a transient startup child must not read as a running foreground job.
+    foreground_ready: AtomicBool,
+}
+
+// The PTY master, child and screen model are trait objects or locked state without `Debug`; the
+// useful identity of a session is its size and lifecycle.
+impl std::fmt::Debug for TerminalSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TerminalSession")
+            .field("rows", &self.rows)
+            .field("cols", &self.cols)
+            .field("exited", &self.exited)
+            .field("exit", &self.exit)
+            .finish_non_exhaustive()
+    }
+}
+
+impl TerminalSession {
+    /// Spawn the user's default shell in `cwd` (see [`shell`] for the resolution rules).
+    pub fn spawn_shell(cwd: &Path, rows: u16, cols: u16) -> Result<Self, String> {
+        let choice = shell::default_shell();
+        let args: &[&str] = if choice.login { &["-l"] } else { &[] };
+        Self::spawn_with_args(cwd, &choice.program, args, rows, cols)
+    }
+
+    pub fn spawn_program(cwd: &Path, program: &str, rows: u16, cols: u16) -> Result<Self, String> {
+        Self::spawn_with_args(cwd, program, &[], rows, cols)
+    }
+
+    /// Run `program args` on a PTY (used for tests and for non-shell tools).
+    pub fn spawn_with_args(
+        cwd: &Path,
+        program: &str,
+        args: &[&str],
+        rows: u16,
+        cols: u16,
+    ) -> Result<Self, String> {
+        Self::spawn_with_env(cwd, program, args, &[], rows, cols)
+    }
+
+    /// [`Self::spawn_with_args`] with extra environment variables for the program (they win
+    /// over the inherited ones, not over `TERM`, `COLORTERM` and `TERM_PROGRAM`).
+    pub fn spawn_with_env(
+        cwd: &Path,
+        program: &str,
+        args: &[&str],
+        env: &[(&str, &str)],
+        rows: u16,
+        cols: u16,
+    ) -> Result<Self, String> {
+        let (rows, cols) = clamp_grid(rows, cols);
+        // portable-pty reports a missing cwd only inside the child, which then
+        // exits at once and leaves a dead pane behind.
+        if !cwd.is_dir() {
+            return Err(format!("working directory not found: {}", cwd.display()));
+        }
+        let pair = native_pty_system()
+            .openpty(pty_size(rows, cols))
+            .map_err(|err| format!("openpty failed: {err}"))?;
+        let mut cmd = CommandBuilder::new(program);
+        cmd.args(args);
+        cmd.cwd(cwd);
+        for (key, value) in env {
+            cmd.env(key, value);
+        }
+        cmd.env("TERM", "xterm-256color");
+        cmd.env("COLORTERM", "truecolor");
+        cmd.env("TERM_PROGRAM", "Lumen");
+        let mut child = pair
+            .slave
+            .spawn_command(cmd)
+            .map_err(|err| format!("spawn shell failed: {err}"))?;
+        drop(pair.slave);
+        let mut reader = pair.master.try_clone_reader().map_err(|err| {
+            abort_spawn(child.as_mut());
+            format!("pty reader failed: {err}")
+        })?;
+        let mut writer = pair.master.take_writer().map_err(|err| {
+            abort_spawn(child.as_mut());
+            format!("pty writer failed: {err}")
+        })?;
+        let shared = Arc::new(Shared {
+            emu: FairMutex::new(Emulator::new(rows, cols)),
+            generation: AtomicU64::new(1),
+            eof: AtomicBool::new(false),
+            title: Mutex::new(None),
+            cwd: Mutex::new(None),
+            clipboard: Mutex::new(Vec::new()),
+            bells: AtomicU32::new(0),
+            colors: Mutex::new(DefaultColors::DARK),
+            closing: AtomicBool::new(false),
+        });
+        let (input, to_pty) = mpsc::channel::<Vec<u8>>();
+        let writer_shared = Arc::clone(&shared);
+        let writer_thread = thread::Builder::new()
+            .name("lumen-pty-writer".into())
+            .spawn(move || {
+                loop {
+                    match to_pty.recv_timeout(WRITER_POLL) {
+                        Ok(bytes) => {
+                            if writer
+                                .write_all(&bytes)
+                                .and_then(|()| writer.flush())
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                        Err(mpsc::RecvTimeoutError::Timeout) => {
+                            if writer_shared.closing.load(Ordering::Acquire) {
+                                break;
+                            }
+                        }
+                        Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                    }
+                }
+            })
+            .map_err(|err| {
+                abort_spawn(child.as_mut());
+                format!("pty writer thread failed: {err}")
+            })?;
+        let reader_shared = Arc::clone(&shared);
+        let replies = input.clone();
+        let reader_thread = match thread::Builder::new()
+            .name("lumen-pty-reader".into())
+            .spawn(move || {
+                let mut buffer = vec![0u8; READ_CHUNK];
+                let mut cwd_scanner = cwd::CwdScanner::new();
+                loop {
+                    match reader.read(&mut buffer) {
+                        Ok(0) => break,
+                        Ok(n) => {
+                            if let Some(path) = cwd_scanner.feed(&buffer[..n]) {
+                                *lock(&reader_shared.cwd) = Some(path);
+                            }
+                            {
+                                let mut emu = reader_shared.emu.lock();
+                                emu.feed(&buffer[..n]);
+                                reader_shared.handle_events(&mut emu, &replies);
+                            }
+                            reader_shared.changed();
+                        }
+                        Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
+                        Err(_) => break,
+                    }
+                }
+                reader_shared.eof.store(true, Ordering::Release);
+                reader_shared.changed();
+            }) {
+            Ok(handle) => handle,
+            Err(err) => {
+                abort_spawn(child.as_mut());
+                shared.closing.store(true, Ordering::Release);
+                drop(input);
+                let _ = lumen_core::jobs::join_within(writer_thread, WRITER_JOIN_LIMIT);
+                return Err(format!("pty reader thread failed: {err}"));
+            }
+        };
+        Ok(Self {
+            shared,
+            master: pair.master,
+            input: Some(input),
+            child,
+            reader: Some(reader_thread),
+            writer: Some(writer_thread),
+            rows,
+            cols,
+            seen: 0,
+            exited: false,
+            exit: None,
+            reaped_at: None,
+            last_output: Instant::now(),
+            killed: false,
+            foreground_ready: AtomicBool::new(false),
+        })
+    }
+
+    fn emu(&self) -> impl std::ops::DerefMut<Target = Emulator> + '_ {
+        self.shared.emu.lock()
+    }
+
+    /// Queue bytes for the program without touching the view (protocol replies, focus events).
+    pub fn send(&self, bytes: &[u8]) {
+        if let Some(input) = &self.input {
+            let _ = input.send(bytes.to_vec());
+        }
+    }
+
+    /// Typed input: the view returns to the live screen and a selection is dropped, as in
+    /// every terminal.
+    pub fn write(&mut self, bytes: &[u8]) {
+        {
+            let mut emu = self.emu();
+            emu.scroll(Scroll::Bottom);
+            emu.term.selection = None;
+        }
+        self.send(bytes);
+    }
+
+    /// Paste `text`: sanitised, bracketed when the program asked for it, line breaks as CR
+    /// otherwise.
+    pub fn paste(&mut self, text: &str) {
+        let bracketed = self.modes().bracketed_paste;
+        self.write(&encode_paste(text, bracketed));
+    }
+
+    /// Tell a program that asked for focus reports (DECSET 1004) that the terminal gained or
+    /// lost focus. True when something was sent.
+    pub fn report_focus(&self, focused: bool) -> bool {
+        if !self.modes().focus_events {
+            return false;
+        }
+        self.send(if focused { b"\x1b[I" } else { b"\x1b[O" });
+        true
+    }
+
+    /// Send a mouse report if the program asked for this kind of event. True when sent.
+    pub fn report_mouse(&self, event: MouseEvent) -> bool {
+        encode_mouse(event, &self.modes()).is_some_and(|bytes| {
+            self.send(&bytes);
+            true
+        })
+    }
+
+    /// A wheel turn of `lines` (positive = towards older output) over cell (`row`, `col`).
+    /// The program gets it when it reports the mouse (unless Shift is held) or, on the
+    /// alternate screen, as arrow keys; otherwise the view scrolls through the history.
+    pub fn wheel(&mut self, lines: i32, row: u16, col: u16, mods: Mods) -> WheelEffect {
+        if lines == 0 {
+            return WheelEffect::None;
+        }
+        let modes = self.modes();
+        let steps = lines.unsigned_abs().min(20);
+        if modes.reports_mouse() && !mods.shift {
+            let button = if lines > 0 {
+                MouseButton::WheelUp
+            } else {
+                MouseButton::WheelDown
+            };
+            let event = MouseEvent {
+                button,
+                action: MouseAction::Press,
+                row,
+                col,
+                mods,
+            };
+            for _ in 0..steps {
+                self.report_mouse(event);
+            }
+            return WheelEffect::Sent;
+        }
+        if modes.alt_screen && modes.alt_scroll && !mods.shift {
+            let key = if lines > 0 {
+                NamedKey::Up
+            } else {
+                NamedKey::Down
+            };
+            let bytes = encode_key(Key::Named(key), Mods::NONE, &modes);
+            for _ in 0..steps {
+                self.send(&bytes);
+            }
+            return WheelEffect::Sent;
+        }
+        let before = self.view_offset();
+        self.scroll_view(lines);
+        if self.view_offset() == before {
+            WheelEffect::None
+        } else {
+            WheelEffect::Scrolled
+        }
+    }
+
+    pub fn resize(&mut self, rows: u16, cols: u16) {
+        let (rows, cols) = clamp_grid(rows, cols);
+        if rows == self.rows && cols == self.cols {
+            return;
+        }
+        self.rows = rows;
+        self.cols = cols;
+        // Screen first, then the PTY: the program redraws for the new size on SIGWINCH.
+        self.emu().resize(rows, cols);
+        let _ = self.master.resize(pty_size(rows, cols));
+        self.shared.changed();
+    }
+
+    /// Look for new output, an unfinished synchronized update and the shell's exit. True when
+    /// the screen or the exit state changed since the last call.
+    pub fn poll(&mut self) -> bool {
+        if self.emu().flush_expired_sync() {
+            self.shared.changed();
+        }
+        let generation = self.shared.generation.load(Ordering::Acquire);
+        let mut changed = generation != self.seen;
+        if changed {
+            self.last_output = Instant::now();
+        }
+        self.seen = generation;
+        if !self.foreground_ready.load(Ordering::Acquire) {
+            // Latches readiness; the result itself is unused here.
+            let _ = self.foreground_busy();
+        }
+        if self.exit.is_none() && self.reap() {
+            changed = true;
+        }
+        if !self.exited
+            && self.exit.is_some()
+            && (self.shared.eof.load(Ordering::Acquire)
+                || self
+                    .reaped_at
+                    .is_some_and(|at| at.max(self.last_output).elapsed() >= EXIT_GRACE))
+        {
+            self.exited = true;
+            changed = true;
+        }
+        changed
+    }
+
+    /// Process id of the shell (`None` once it was reaped).
+    pub fn process_id(&self) -> Option<u32> {
+        if self.exit.is_some() {
+            return None;
+        }
+        self.child.process_id()
+    }
+
+    /// Rows of the grid.
+    pub const fn rows(&self) -> u16 {
+        self.rows
+    }
+
+    /// Columns of the grid.
+    pub const fn cols(&self) -> u16 {
+        self.cols
+    }
+
+    /// How the shell ended, once it has.
+    pub fn exit_info(&self) -> Option<&ExitInfo> {
+        self.exit.as_ref()
+    }
+
+    /// The live screen as text rows, whatever part of the history is being viewed.
+    pub fn lines(&self) -> Vec<String> {
+        self.emu().live_lines()
+    }
+
+    /// History plus live screen as text (newest `max_lines` rows, no trailing blank rows).
+    pub fn transcript(&self, max_lines: usize) -> Vec<String> {
+        self.emu().transcript(max_lines)
+    }
+
+    /// What the program asked of the UI: cursor keys, paste, mouse, focus.
+    pub fn modes(&self) -> InputModes {
+        self.emu().modes()
+    }
+
+    /// Window title the program set (OSC 0/2).
+    pub fn title(&self) -> Option<String> {
+        lock(&self.shared.title).clone()
+    }
+
+    /// Erase the screen and the scrollback. A shell sitting at its prompt is asked to redraw it
+    /// (Ctrl-L); a running program and the alternate screen are left alone, they repaint
+    /// themselves.
+    pub fn clear(&mut self) {
+        let alt_screen = self.modes().alt_screen;
+        if alt_screen {
+            return;
+        }
+        let busy = self.foreground_busy();
+        {
+            let mut emu = self.emu();
+            emu.scroll(Scroll::Bottom);
+            emu.term.selection = None;
+            emu.feed(b"\x1b[2J\x1b[3J\x1b[H");
+        }
+        self.shared.changed();
+        if !busy && !self.exited {
+            self.send(b"\x0c");
+        }
+    }
+
+    /// Switch off every input mode a crashed program may have left on (mouse reporting,
+    /// bracketed paste, application cursor keys, focus reports, the alternate screen, a hidden
+    /// cursor) without touching the shell or the text on screen.
+    pub fn reset_input_modes(&mut self) {
+        const RESET: &[u8] = b"\x1b[?1l\x1b>\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1004l\
+\x1b[?1005l\x1b[?1006l\x1b[?1015l\x1b[?2004l\x1b[?1049l\x1b[?47l\x1b[?25h\x1b[?7h\x1b[0m\x1b[0 q";
+        self.emu().feed(RESET);
+        self.shared.changed();
+    }
+
+    /// The directory the shell last reported with `OSC 7`, if it ever did.
+    pub fn reported_cwd(&self) -> Option<String> {
+        lock(&self.shared.cwd).clone()
+    }
+
+    /// Text programs asked to copy (OSC 52), oldest first; each is returned once.
+    pub fn take_clipboard(&self) -> Vec<String> {
+        std::mem::take(&mut *lock(&self.shared.clipboard))
+    }
+
+    /// Bells rung since the last call.
+    pub fn take_bells(&self) -> u32 {
+        self.shared.bells.swap(0, Ordering::Relaxed)
+    }
+
+    /// Colours answered to OSC 10/11 queries; set it when the theme changes.
+    pub fn set_default_colors(&self, colors: DefaultColors) {
+        *lock(&self.shared.colors) = colors;
+    }
+
+    /// How many rows the view is scrolled back from the live screen (`0` = live).
+    pub fn view_offset(&self) -> usize {
+        self.emu().offset()
+    }
+
+    /// Rows of history above the live screen.
+    pub fn history_len(&self) -> usize {
+        self.emu().history()
+    }
+
+    /// Scroll the view by `rows`: positive towards older output, negative back down. Clamped
+    /// to the history. New output keeps a scrolled view in place; at the bottom it follows.
+    pub fn scroll_view(&mut self, rows: i32) {
+        self.emu()
+            .scroll(Scroll::Delta(rows.clamp(-1_000_000, 1_000_000)));
+    }
+
+    /// Jump to the oldest row of the history.
+    pub fn scroll_to_top(&mut self) {
+        self.emu().scroll(Scroll::Top);
+    }
+
+    /// Return the view to the live screen.
+    pub fn scroll_to_bottom(&mut self) {
+        self.emu().scroll(Scroll::Bottom);
+    }
+
+    /// Scroll so that document `line` of a [`TerminalMatch`] is on screen (centred when it
+    /// is in the history).
+    pub fn reveal_line(&mut self, line: usize) {
+        let mut emu = self.emu();
+        let history = emu.history();
+        let rows = usize::from(emu.rows());
+        let target = if line >= history {
+            0
+        } else {
+            (history - line + rows / 2).min(history)
+        };
+        let delta = i64::try_from(target).unwrap_or(0) - i64::try_from(emu.offset()).unwrap_or(0);
+        emu.scroll(Scroll::Delta(i32::try_from(delta).unwrap_or(0)));
+    }
+
+    /// Every case-insensitive occurrence of `query` in the history and on the live screen,
+    /// oldest first (at most 1000).
+    pub fn find(&self, query: &str) -> Vec<TerminalMatch> {
+        search::find_all(&self.emu(), query)
+    }
+
+    /// [`Self::find`] with the case rule and the pattern mode of `options`. An empty query has
+    /// no hits; a pattern that does not compile is an error.
+    pub fn find_with(
+        &self,
+        query: &str,
+        options: FindOptions,
+    ) -> Result<Vec<TerminalMatch>, InvalidPattern> {
+        find::find_with(&self.emu(), query, options)
+    }
+
+    /// Links (printed URLs and OSC 8 hyperlinks) on the screen as it is currently viewed.
+    pub fn links(&self) -> Vec<TerminalLink> {
+        search::find_links(&self.emu())
+    }
+
+    /// The link under cell (`row`, `col`) of the viewed screen, if any.
+    pub fn link_at(&self, row: u16, col: u16) -> Option<TerminalLink> {
+        self.links().into_iter().find(|link| {
+            link.spans
+                .iter()
+                .any(|span| span.row == row && (span.start_col..span.end_col).contains(&col))
+        })
+    }
+
+    /// Begin a selection at cell (`row`, `col`) of the viewed screen; `right_half` says which
+    /// half of the cell the pointer is in.
+    pub fn select_start(&self, row: u16, col: u16, right_half: bool, kind: SelectKind) {
+        self.emu().select_start(row, col, right_half, kind);
+        self.shared.changed();
+    }
+
+    /// Extend the selection to (`row`, `col`); `row` may lie outside the screen while dragging
+    /// past an edge (it is clamped).
+    pub fn select_update(&self, row: i32, col: u16, right_half: bool) {
+        self.emu().select_update(row, col, right_half);
+        self.shared.changed();
+    }
+
+    pub fn select_all(&self) {
+        self.emu().select_all();
+        self.shared.changed();
+    }
+
+    pub fn select_clear(&self) {
+        if self.emu().term.selection.take().is_some() {
+            self.shared.changed();
+        }
+    }
+
+    pub fn has_selection(&self) -> bool {
+        self.emu().selected_text().is_some()
+    }
+
+    /// The selected text, `None` when nothing is selected.
+    pub fn selected_text(&self) -> Option<String> {
+        self.emu().selected_text()
+    }
+
+    /// The viewed screen with the selection, `overlay` (search hits, hovered link) and cursor.
+    /// Rows nothing changed in share their allocation with the previous snapshot.
+    pub fn snapshot(&self, overlay: &Overlay<'_>) -> Snapshot {
+        self.emu().snapshot(overlay)
+    }
+
+    /// The viewed screen as cells, without overlays.
+    pub fn screen_cells(&self) -> Vec<Vec<TerminalCell>> {
+        self.snapshot(&Overlay::default())
+            .cells
+            .iter()
+            .map(|row| row.to_vec())
+            .collect()
+    }
+
+    /// Cursor (`row`, `col`) on the live screen.
+    pub fn cursor(&self) -> (u16, u16) {
+        let emu = self.emu();
+        let point = emu.term.grid().cursor.point;
+        (
+            u16::try_from(point.line.0).unwrap_or(0),
+            u16::try_from(point.column.0).unwrap_or(0),
+        )
+    }
+
+    pub fn cursor_visible(&self) -> bool {
+        self.snapshot(&Overlay::default()).cursor.is_some()
+    }
+
+    /// True while a foreground job other than the shell itself owns the terminal.
+    /// A tab close asks for confirmation only in this state.
+    ///
+    /// A shell briefly puts a startup child in the foreground before it has installed its own
+    /// job control. That is not a user command, so a session only becomes "busy" after the shell
+    /// itself has been observed as the foreground process-group leader once (in [`Self::poll`]
+    /// or here). Otherwise a close requested right after opening a shell was intermittently
+    /// misread as "a command is running".
+    pub fn foreground_busy(&self) -> bool {
+        if self.exited {
+            return false;
+        }
+        // Foreground process-group queries exist only on Unix PTYs; ConPTY has no equivalent.
+        #[cfg(unix)]
+        let leader = self.master.process_group_leader();
+        #[cfg(not(unix))]
+        let leader: Option<i32> = None;
+        let (Some(leader), Some(shell)) = (leader, self.child.process_id()) else {
+            return false;
+        };
+        let Ok(leader) = u32::try_from(leader) else {
+            return false;
+        };
+        if leader == shell {
+            self.foreground_ready.store(true, Ordering::Release);
+            return false;
+        }
+        self.foreground_ready.load(Ordering::Acquire)
+    }
+
+    /// Whether the shell has exited; this reaps it, which frees its pid.
+    fn reap(&mut self) -> bool {
+        if self.exit.is_none()
+            && let Ok(Some(status)) = self.child.try_wait()
+        {
+            self.exit = Some(ExitInfo {
+                code: status.exit_code(),
+                signal: status.signal().map(str::to_owned),
+            });
+            self.reaped_at = Some(Instant::now());
+        }
+        self.exit.is_some()
+    }
+
+    /// Stop the shell and everything it started: its descendants, job-control
+    /// background jobs and orphans left in its process group (see
+    /// [`lumen_core::proc::kill_process_tree`]). Idempotent.
+    ///
+    /// A shell that was already reaped has no safe pid to sweep by (it may have
+    /// been recycled), so only the PTY teardown applies to its leftovers.
+    pub fn kill(&mut self) {
+        if !std::mem::replace(&mut self.killed, true) {
+            #[cfg(unix)]
+            if !self.reap()
+                && let Some(pid) = self.child.process_id()
+            {
+                let foreground = self.master.process_group_leader();
+                lumen_core::proc::kill_process_tree(pid, foreground);
+            }
+        }
+        let _ = self.child.kill();
+    }
+}
+
+/// Longest `Drop` waits for the PTY reader to see EOF before leaving it detached.
+const READER_JOIN_LIMIT: Duration = Duration::from_millis(300);
+/// Longest `Drop` waits for a killed shell to exit before leaving it to be reaped at process exit.
+const EXIT_WAIT_LIMIT: Duration = Duration::from_millis(500);
+/// Longest `Drop` waits for the PTY writer thread to see the close flag and exit.
+const WRITER_JOIN_LIMIT: Duration = Duration::from_millis(300);
+
+impl Drop for TerminalSession {
+    fn drop(&mut self) {
+        self.kill();
+        // The reader keeps draining the PTY on its own, so a shell with unread output on its
+        // tty cannot block in `close`; just wait (bounded) for it to be gone.
+        let deadline = Instant::now() + EXIT_WAIT_LIMIT;
+        loop {
+            match self.child.try_wait() {
+                Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(2)),
+                _ => break,
+            }
+        }
+        // Wakes the writer even while a blocked reader still holds its reply sender.
+        self.shared.closing.store(true, Ordering::Release);
+        self.input = None;
+        if let Some(writer) = self.writer.take() {
+            let _ = lumen_core::jobs::join_within(writer, WRITER_JOIN_LIMIT);
+        }
+        if let Some(reader) = self.reader.take() {
+            // Anything still holding the slave open (a process that escaped the kill) keeps
+            // the reader blocked: detach it rather than hang the UI thread.
+            let _ = lumen_core::jobs::join_within(reader, READER_JOIN_LIMIT);
+        }
+    }
+}
