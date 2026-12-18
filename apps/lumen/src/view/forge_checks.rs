@@ -3,7 +3,9 @@
 use crate::icons::{self, AppIcon};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_TINY, fg_text, green, muted, red, sidebar_surface};
+use crate::view::theme::{
+    FS_BODY, FS_SMALL, FS_TINY, edges, fg_text, green, muted, red, sidebar_surface,
+};
 use crate::view::widgets::{icon_button, spacer};
 
 const CHECK_ROW_H: f32 = 46.0;
@@ -19,7 +21,7 @@ pub(in crate::view) fn inspector_checks_header(state: &State, width: f32) -> El 
     row()
         .size(Size::Grow(1.0), Size::Fixed(35.0))
         .fill(sidebar_surface())
-        .padding(Edges::xy(10.0, 0.0))
+        .padding(edges(10.0, 0.0, 10.0 + controls_inset, 0.0))
         .gap(6.0)
         .align(Align::Center)
         .child(
