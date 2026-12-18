@@ -1,0 +1,317 @@
+use std::cell::OnceCell;
+use std::collections::HashMap;
+use std::fmt::Write as _;
+use std::iter::Rev;
+use std::slice::IterMut;
+use std::sync::Arc;
+
+use crate::el::{El, MAX_TREE_DEPTH, NodeKind};
+use crate::geometry::{Color, Rect};
+use crate::layout::LayoutCx;
+use crate::runtime::animate::sync_motion;
+use crate::runtime::focus::focus_ring_style;
+use crate::runtime::input::{FieldState, sync_field};
+use crate::runtime::{Cx, FocusFrame, MotionTrack, Runtime};
+use crate::scene::{RectPrimitive, build_scene_into};
+
+impl<S: 'static> Runtime<S> {
+    pub(super) fn commit(&mut self) {
+        self.sync_text_measure_context();
+        let mut cx = Cx::<S>::new(self.theme);
+        let mut tree = (self.view)(&self.state, &mut cx);
+        self.motion_generation = self.motion_generation.wrapping_add(1);
+        let generation = self.motion_generation;
+        walk_committed(&mut tree, &mut self.motions, &mut self.fields, generation);
+        self.motions
+            .retain(|_, track| track.generation == generation);
+        self.sweep_fields(generation);
+        self.tree = Some(tree);
+        self.dirty = false;
+    }
+
+    pub(super) fn rebuild_scene(&mut self) {
+        self.sync_text_measure_context();
+        self.tree_text = OnceCell::new();
+        self.render_hash.set(None);
+        self.scene_dirty = true;
+        self.scene_revision = self.scene_revision.wrapping_add(1);
+        let Some(tree) = self.tree.as_ref() else {
+            return;
+        };
+        {
+            let width = self.width;
+            let height = self.height;
+            let motions = &self.motions;
+            let scroll_x = &self.scroll_x;
+            let (fields, focus) = (&self.fields, self.focus_key.as_deref());
+            let drop_caret = self.drop_caret.as_ref();
+            let cx = LayoutCx {
+                lookup_field: &|key| Self::field_render(fields, focus, drop_caret, key),
+                lookup_motion: &|key| motions.get(key).map(|track| [track.x, track.y]),
+                lookup_scroll: &|key| scroll_x.get(key).copied().unwrap_or(0.0),
+                trace: false,
+                text_pool: &self.text_pool,
+                viewport: Rect::new(0.0, 0.0, width.max(1.0), height.max(1.0)),
+            };
+            build_scene_into(tree, width, height, &cx, &mut self.scene);
+        }
+        self.hit_max_layer = self
+            .scene
+            .hits
+            .iter()
+            .map(|hit| hit.layer)
+            .max()
+            .unwrap_or(0);
+        self.sync_scroll_offsets();
+        self.sync_input_scroll();
+        self.sync_input_layer();
+        self.drop_stale_focus();
+        self.resolve_pending_focus();
+
+        // Layout, layers, or state changes under a stationary pointer can move
+        // or remove the hovered target. Recompute from the new hit map.
+        if let Some((px, py)) = self.pointer {
+            let next_hover = self.hover_key_at(px, py);
+            if next_hover != self.hovered {
+                self.hovered = next_hover;
+            }
+        }
+
+        self.paint_hover_overlay();
+        self.paint_focus_ring();
+        self.paint_scrollbars();
+        self.settle_blinkers();
+    }
+
+    /// The topmost layer with any interactable hit becomes the active input
+    /// layer. Focus cycles and activation are isolated to it, and focus from
+    /// lower layers is suspended while an overlay is open.
+    fn sync_input_layer(&mut self) {
+        let next_layer = self
+            .scene
+            .hits
+            .iter()
+            .filter(|hit| hit.press || hit.focusable)
+            .map(|hit| hit.layer)
+            .max()
+            .unwrap_or(0);
+        if next_layer > self.active_layer {
+            let saved_key = self.focus_key.take();
+            let saved_visible = self.focus_visible;
+            self.focus_visible = false;
+            self.focus_stack.push(FocusFrame {
+                from_layer: self.active_layer,
+                key: saved_key,
+                visible: saved_visible,
+            });
+        } else if next_layer < self.active_layer {
+            let mut restored: Option<(Option<String>, bool)> = None;
+            while let Some(frame) = self.focus_stack.pop() {
+                if frame.from_layer >= next_layer {
+                    restored = Some((frame.key, frame.visible));
+                } else {
+                    self.focus_stack.push(frame);
+                    break;
+                }
+            }
+            if let Some((key, visible)) = restored {
+                self.focus_key = key;
+                self.focus_visible = visible;
+            }
+        }
+        self.active_layer = next_layer;
+    }
+
+    /// Focus survives a rebuild only while its target is still focusable on the
+    /// active layer.
+    fn drop_stale_focus(&mut self) {
+        if let Some(focused) = self.focus_key.as_deref() {
+            let valid = self.scene.hits.iter().any(|hit| {
+                hit.layer == self.active_layer
+                    && hit.focusable
+                    && hit.key.as_deref() == Some(focused)
+            });
+            if !valid {
+                self.focus_key = None;
+                self.focus_visible = false;
+            }
+        }
+        if self.focus_key.is_none() {
+            self.focus_visible = false;
+        }
+    }
+
+    /// The hover/press tint over the hovered pressable.
+    fn paint_hover_overlay(&mut self) {
+        // All candidates share `active_layer`, so the topmost is the last in paint order.
+        let hover_hit = self.hovered.as_deref().and_then(|hovered| {
+            self.scene
+                .hits
+                .iter()
+                .rev()
+                .find(|hit| {
+                    hit.key.as_deref() == Some(hovered)
+                        && hit.press
+                        && hit.layer == self.active_layer
+                })
+                .map(|hit| {
+                    (
+                        hit.key.clone(),
+                        hit.shape,
+                        hit.radii,
+                        hit.clip,
+                        hit.clip_round,
+                        hit.layer,
+                    )
+                })
+        });
+        let Some((key, rect, radii, clip, clip_round, layer)) = hover_hit else {
+            return;
+        };
+        let pressed = self.pressed.as_deref() == key.as_deref();
+        let fill = if self.theme.dark {
+            Color::rgba(255, 255, 255, if pressed { 18 } else { 8 })
+        } else {
+            Color::rgba(0, 0, 0, if pressed { 18 } else { 8 })
+        };
+        self.scene.rects.push(RectPrimitive {
+            rect,
+            radius: 0.0,
+            radii: Some(radii),
+            fill,
+            border_width: 0.0,
+            border_color: Color::TRANSPARENT,
+            backdrop: false,
+            glass: false,
+            clip,
+            clip_round,
+            layer,
+        });
+    }
+
+    /// The keyboard focus ring around the focused element.
+    fn paint_focus_ring(&mut self) {
+        let focused = if self.focus_visible {
+            self.focus_key.as_deref()
+        } else {
+            None
+        };
+        let focus_hit = focused.and_then(|focused| {
+            self.scene
+                .hits
+                .iter()
+                .rev()
+                .find(|hit| hit.key.as_deref() == Some(focused) && hit.layer == self.active_layer)
+                .map(|hit| {
+                    (
+                        hit.shape,
+                        hit.radii,
+                        hit.clip,
+                        hit.clip_round,
+                        hit.layer,
+                        hit.role.clone(),
+                    )
+                })
+        });
+        let Some((rect, radii, clip, clip_round, layer, role)) = focus_hit else {
+            return;
+        };
+        let (width, color) = focus_ring_style(role.as_deref(), &self.theme);
+        self.scene.rects.push(RectPrimitive {
+            rect,
+            radius: 0.0,
+            radii: Some(radii),
+            fill: Color::TRANSPARENT,
+            border_width: width,
+            border_color: color,
+            backdrop: false,
+            glass: false,
+            clip,
+            clip_round,
+            layer,
+        });
+    }
+}
+
+/// One depth-first pass over a freshly built view, replacing three separate walks (access-tree
+/// keys, motion tracks, text-input state) that each visited every node and, for the keys, built a
+/// path `String` per node.
+///
+/// - Every [`El::accessible_tree`] wrapper without a key gets the structural key
+///   `\0a11y\0tree\0.<child index>.<child index>...`, so the accessibility tree can expose it as
+///   one node. The path text is only built for such a wrapper, not for every node.
+/// - Nodes down to [`MAX_TREE_DEPTH`] (the depth layout descends to) sync their motion track and
+///   input state; the key pass covers the whole tree, as it always did.
+///
+/// Iterative, reverse document order: a view can nest far past the layout cap, and the walk must
+/// survive it like drop and layout do. The visit order is the order the separate walks used, so
+/// duplicate keys resolve the same way.
+fn walk_committed(
+    root: &mut El,
+    motions: &mut HashMap<String, MotionTrack>,
+    fields: &mut HashMap<String, FieldState>,
+    generation: u64,
+) {
+    /// The children of one ancestor still to visit, and the index of the child last yielded.
+    struct Level<'a> {
+        rest: Rev<IterMut<'a, El>>,
+        index: usize,
+    }
+    fn visit(
+        el: &mut El,
+        depth: usize,
+        path: impl FnOnce() -> String,
+        motions: &mut HashMap<String, MotionTrack>,
+        fields: &mut HashMap<String, FieldState>,
+        generation: u64,
+    ) {
+        if matches!(el.kind, NodeKind::AccessTree(_)) && el.key.is_none() {
+            el.key = Some(Arc::from(format!("\u{0}a11y\u{0}tree\u{0}{}", path())));
+        }
+        if depth <= MAX_TREE_DEPTH {
+            sync_motion(el, motions, generation);
+            sync_field(fields, el, generation);
+        }
+    }
+    let mut stack: Vec<Level<'_>> = Vec::new();
+    visit(root, 0, String::new, motions, fields, generation);
+    stack.push(Level {
+        index: root.children.len(),
+        rest: root.children.iter_mut().rev(),
+    });
+    while let Some(level) = stack.last_mut() {
+        let Some(child) = level.rest.next() else {
+            stack.pop();
+            continue;
+        };
+        level.index -= 1;
+        let depth = stack.len();
+        let path = || {
+            let mut path = String::new();
+            for level in &stack {
+                let _ = write!(path, ".{}", level.index);
+            }
+            path
+        };
+        visit(child, depth, path, motions, fields, generation);
+        stack.push(Level {
+            index: child.children.len(),
+            rest: child.children.iter_mut().rev(),
+        });
+    }
+}
+
+/// First node (depth-first, document order) with `key`, within `MAX_TREE_DEPTH`.
+pub(super) fn find_node<'a>(root: &'a El, key: &str) -> Option<&'a El> {
+    let mut pending = vec![(root, 0_usize)];
+    while let Some((el, depth)) = pending.pop() {
+        if el.key.as_deref() == Some(key) {
+            return Some(el);
+        }
+        if depth < MAX_TREE_DEPTH {
+            // Reversed so the first child is visited first.
+            pending.extend(el.children.iter().rev().map(|child| (child, depth + 1)));
+        }
+    }
+    None
+}
