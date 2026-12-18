@@ -1,0 +1,26 @@
+[package]
+name = "lumen-terminal"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Terminal pane backend: PTY session, screen model, input encoding and snapshot store."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "terminal", "pty", "emulator"]
+categories = ["command-line-utilities"]
+
+[lints]
+workspace = true
+
+[dependencies]
+lumen-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+portable-pty.workspace = true
+unicode-width.workspace = true
+alacritty_terminal.workspace = true
+
+[dev-dependencies]
+lumen-core = { workspace = true, features = ["test-support"] }
