@@ -19,5 +19,6 @@ pub mod proc;
 mod tool_status;
 pub mod trust;
 pub mod url_policy;
+pub mod web_policy;
 
 pub use tool_status::ToolStatus;
