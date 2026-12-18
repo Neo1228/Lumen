@@ -52,3 +52,118 @@ fn inbox_rows_keep_keys_and_reveal_the_read_toggle_on_hover() {
     assert!(text.contains("key=inbox.toggle.0"));
     assert!(text.contains("key=inbox.clear.0"));
 }
+
+#[test]
+fn toast_stack_renders_cards_grouping_and_actions() {
+    let dir = temp_dir("toast-view");
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    state.apply_scene("toasts");
+    state.handle_resize(1512.0, 948.0);
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    let text = runtime.tree_text().to_owned();
+    assert!(text.contains("key=toast.stack"), "{text}");
+    assert!(text.contains("Approval needed · run_command"), "{text}");
+    assert!(text.contains("Reviewer #1 done ×2"), "{text}");
+    assert!(text.contains("Background command failed"), "{text}");
+    let approve = first_key(&runtime, "toast.approve.").expect("approve action");
+    let open = first_key(&runtime, "toast.open.").expect("open action");
+    let dismiss = first_key(&runtime, "toast.dismiss.").expect("dismiss action");
+    assert!(is_pressable(&runtime, &approve));
+    assert!(is_pressable(&runtime, &open));
+    assert!(is_pressable(&runtime, &dismiss));
+    assert_eq!(runtime.state().pending_approvals().len(), 1);
+    let before = runtime.state().toasts().len();
+    click(&mut runtime, &dismiss);
+    assert!(
+        runtime.state().toasts().len() < before,
+        "dismiss removes a card"
+    );
+    let approve = first_key(&runtime, "toast.approve.").expect("approval card remains");
+    click(&mut runtime, &approve);
+    assert!(
+        runtime.state().pending_approvals().is_empty(),
+        "approve decides the call"
+    );
+    assert!(
+        runtime
+            .state()
+            .toasts()
+            .iter()
+            .all(|toast| toast.kind != crate::state::ToastKind::Approval),
+        "approved card closes"
+    );
+}
+
+#[test]
+fn toast_open_jumps_to_the_source_session() {
+    let dir = temp_dir("toast-open");
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    let first = state
+        .active_session()
+        .map(|session| session.id.clone())
+        .unwrap_or_default();
+    state.new_session();
+    let second = state
+        .active_session()
+        .map(|session| session.id.clone())
+        .unwrap_or_default();
+    assert_ne!(first, second);
+    state.push_toast(
+        crate::state::ToastKind::Turn,
+        "Turn complete",
+        "done",
+        &first,
+        None,
+    );
+    state.handle_resize(1512.0, 948.0);
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    let open = first_key(&runtime, "toast.open.").expect("open action");
+    click(&mut runtime, &open);
+    assert_eq!(
+        runtime.state().active_session().map(|s| s.id.clone()),
+        Some(first)
+    );
+    assert!(runtime.state().toasts().is_empty());
+}
+
+#[test]
+fn inbox_page_shows_filters_clear_read_and_open_action() {
+    let dir = temp_dir("inbox-filter-view");
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    state.apply_scene("inbox-populated");
+    state.toggle_inbox_unread(0);
+    state.open_inbox();
+    state.handle_resize(1512.0, 1005.0);
+    *state.raw().hovered = Some("inbox.entry.0".into());
+    let text = tree(state, 1512.0, 1005.0);
+    assert!(text.contains("key=inbox.filter.all"), "{text}");
+    assert!(text.contains("key=inbox.filter.agent"), "{text}");
+    assert!(text.contains("key=inbox.filter.unread"), "{text}");
+    assert!(text.contains("key=inbox.clearread"), "{text}");
+    assert!(text.contains("key=inbox.open.0"), "{text}");
+
+    let dir = temp_dir("inbox-filter-click");
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    state.apply_scene("inbox-populated");
+    state.toggle_inbox_unread(0);
+    state.open_inbox();
+    state.handle_resize(1512.0, 1005.0);
+    let mut runtime = runtime_for(state, (1512.0, 1005.0));
+    click(&mut runtime, "inbox.filter.agent");
+    assert_eq!(
+        runtime.state().inbox_filter(),
+        crate::state::InboxFilter::Agent
+    );
+    let filtered = runtime.tree_text().to_owned();
+    assert!(filtered.contains("Worker #2 Done"), "{filtered}");
+    assert!(!filtered.contains("Turn complete ·"), "{filtered}");
+    click(&mut runtime, "inbox.filter.all");
+    assert_eq!(
+        runtime.state().inbox_filter(),
+        crate::state::InboxFilter::All
+    );
+    let before = runtime.state().inbox().len();
+    click(&mut runtime, "inbox.clearread");
+    assert_eq!(runtime.state().inbox().len(), before - 1);
+    assert!(runtime.state().inbox().iter().all(|entry| !entry.read));
+}
