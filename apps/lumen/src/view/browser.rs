@@ -1,0 +1,966 @@
+//! Embedded browser panel: address bar with back/forward/reload-or-stop,
+//! per-page tab list, find in page, console/network logs, device presets,
+//! clearing data and screenshots. The page itself is a live screenshot of the
+//! workspace Chrome attached over CDP.
+
+use std::cell::RefCell;
+use std::fmt::Write as _;
+use std::sync::Arc;
+
+use lumen_framework::Image;
+
+use crate::icons::{self, AppIcon};
+use crate::state::{BrowserClearKind, BrowserLogTab};
+use crate::theme_tokens::fg_u8;
+use crate::view::prelude::*;
+use crate::view::text::fit_text;
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_ROW_HOVER, FS_BODY, FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG,
+    RADIUS_MD, RADIUS_SM, RADIUS_XS, SHEET_SCRIM_ALPHA, accent, canvas, dim, divider, edges,
+    fg_body, fg_text, green, muted, over, red, yellow,
+};
+use crate::view::widgets::{
+    ElExt, dot, hairline, icon_button, is_hovered, overlay_root, scrim, small_button, spacer,
+};
+
+const HEADER_H: f32 = 44.0;
+const ADDRESS_H: f32 = 44.0;
+const FIND_H: f32 = 38.0;
+const FOOTER_H: f32 = 68.0;
+const TABS_W: f32 = 216.0;
+const LOGS_H: f32 = 178.0;
+const LOG_ROW_H: f32 = 18.0;
+
+/// Cached decode: buffer pointer, length, the PNG bytes and the decoded image.
+type ShotCacheEntry = (usize, usize, Vec<u8>, Arc<Image>);
+
+thread_local! {
+    /// Decoded screenshot, with the PNG bytes it came from: the buffer pointer and
+    /// length are only a fast pre-check, the bytes catch an in-place rewrite (a
+    /// reused Vec of the same size) that would otherwise serve the old image.
+    static SHOT_CACHE: RefCell<Option<ShotCacheEntry>> = const { RefCell::new(None) };
+}
+
+fn decoded_screenshot(png: &[u8]) -> Option<Arc<Image>> {
+    let ptr = png.as_ptr() as usize;
+    let len = png.len();
+    let cached = SHOT_CACHE.with(|cache| {
+        let cache = cache.borrow();
+        let (old_ptr, old_len, bytes, image) = cache.as_ref()?;
+        (*old_ptr == ptr && *old_len == len && bytes.as_slice() == png).then(|| Arc::clone(image))
+    });
+    if let Some(image) = cached {
+        return Some(image);
+    }
+    let image = lumen_framework::render::decode_png(png).ok()?;
+    SHOT_CACHE.with(|cache| {
+        *cache.borrow_mut() = Some((ptr, len, png.to_vec(), Arc::clone(&image)));
+    });
+    Some(image)
+}
+
+/// The browser panel overlay, or `None` when the panel is closed.
+pub(in crate::view) fn browser_overlay(state: &State, width: f32, height: f32) -> Option<El> {
+    let ui = state.browser();
+    if !ui.open {
+        return None;
+    }
+    let panel_w = (width - 96.0)
+        .clamp(720.0, 1180.0)
+        .min((width - 24.0).max(320.0));
+    let panel_h = (height - 72.0)
+        .clamp(460.0, 760.0)
+        .min((height - 24.0).max(260.0));
+    let x = ((width - panel_w) * 0.5).floor();
+    let y = ((height - panel_h) * 0.5).floor();
+    let fill = over(t().border, canvas());
+    let page_label = ui.page_label();
+    let panel = col()
+        .key("browser.panel")
+        .role("dialog")
+        .label(format!("Browser · {page_label}"))
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
+        .absolute(x, y)
+        .fill(canvas())
+        .border(fill, 1.0)
+        .radius(RADIUS_LG)
+        .clip_rounded()
+        .gap(0.0)
+        .on_press(|_s: &mut State| {})
+        .child(browser_header(state, panel_w, &page_label))
+        .child(hairline(divider(), 1.0))
+        .child(browser_address_row(state))
+        .then_if(ui.find_open, |el| {
+            el.child(hairline(divider(), 1.0))
+                .child(browser_find_row(state, panel_w))
+        })
+        .child(hairline(divider(), 1.0))
+        .child(browser_main_row(state, panel_w, panel_h, &page_label))
+        .child(hairline(divider(), 1.0))
+        .child(browser_footer(state));
+    let scrim_el = scrim(
+        "browser.scrim",
+        "Close browser panel",
+        width,
+        height,
+        SHEET_SCRIM_ALPHA,
+        |s: &mut State| s.browser_close_panel(),
+    );
+    Some(
+        overlay_root(width, height)
+            .key("browser.overlay")
+            .child(scrim_el)
+            .child(panel),
+    )
+}
+
+fn status_color(state: &State) -> Color {
+    match &state.browser().status {
+        lumen_integrations::browser::BrowserStatus::Connected { .. } => green(),
+        lumen_integrations::browser::BrowserStatus::Recovered { .. } => yellow(),
+        lumen_integrations::browser::BrowserStatus::Disconnected { .. } => red(),
+        lumen_integrations::browser::BrowserStatus::Unavailable { .. } => dim(),
+    }
+}
+
+fn browser_header(state: &State, panel_w: f32, page_label: &str) -> El {
+    let ui = state.browser();
+    let status_text = fit_text(
+        &ui.status.describe(),
+        FS_CAPTION,
+        (panel_w * 0.48).max(160.0),
+        false,
+    );
+    let title = fit_text(page_label, FS_LABEL, (panel_w * 0.26).max(120.0), true);
+    let device = ui
+        .device
+        .map(|id| format!("Device: {id}"))
+        .unwrap_or_else(|| "Desktop".to_owned());
+    row()
+        .key("browser.header")
+        .size(Size::Grow(1.0), Size::Fixed(HEADER_H))
+        .fill(t().sidebar)
+        .padding(edges(14.0, 0.0, 10.0, 0.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(El::icon(icons::svg(AppIcon::Globe), 15.0, accent()))
+        .child(
+            El::text(title, FS_LABEL, fg_text())
+                .semibold()
+                .fit_content()
+                .height(Size::Fixed(18.0)),
+        )
+        .child(dot(status_color(state)))
+        .child(
+            El::text(
+                status_text,
+                FS_CAPTION,
+                if ui.status.is_connected() {
+                    fg_body()
+                } else {
+                    muted()
+                },
+            )
+            .fit_content()
+            .height(Size::Fixed(16.0)),
+        )
+        .child(spacer())
+        .child(
+            El::text(device, FS_CAPTION, muted())
+                .fit_content()
+                .height(Size::Fixed(16.0)),
+        )
+        .child(
+            icon_button(
+                state,
+                AppIcon::Close,
+                "browser.close",
+                "Close browser panel",
+                14.0,
+                muted(),
+            )
+            .on_press(|s: &mut State| s.browser_close_panel()),
+        )
+}
+
+fn browser_address_row(state: &State) -> El {
+    let ui = state.browser();
+    let back_color = if ui.page.can_back { fg_text() } else { dim() };
+    let forward_color = if ui.page.can_forward {
+        fg_text()
+    } else {
+        dim()
+    };
+    let input = El::text_input("browser.address", ui.address.clone(), FS_BODY, fg_text())
+        .placeholder("Enter URL")
+        .fill(t().input)
+        .border(over(t().border, t().input), 1.0)
+        .radius(RADIUS_MD)
+        .padding(edges(10.0, 0.0, 10.0, 0.0))
+        .on_input(|s: &mut State, text: &str| s.browser_set_address(text))
+        .on_submit(|s: &mut State, text: &str| s.browser_submit_address(text));
+    row()
+        .key("browser.address.row")
+        .size(Size::Grow(1.0), Size::Fixed(ADDRESS_H))
+        .fill(canvas())
+        .padding(edges(10.0, 0.0, 10.0, 0.0))
+        .gap(4.0)
+        .align(Align::Center)
+        .child(
+            icon_button(
+                state,
+                AppIcon::ArrowLeft,
+                "browser.back",
+                "Back",
+                14.0,
+                back_color,
+            )
+            .on_press(|s: &mut State| s.browser_back()),
+        )
+        .child(
+            icon_button(
+                state,
+                AppIcon::ArrowRight,
+                "browser.forward",
+                "Forward",
+                14.0,
+                forward_color,
+            )
+            .on_press(|s: &mut State| s.browser_forward()),
+        )
+        .child(
+            icon_button(
+                state,
+                if ui.page.loading {
+                    AppIcon::Stop
+                } else {
+                    AppIcon::Refresh
+                },
+                "browser.reload_stop",
+                ui.primary_load_label(),
+                14.0,
+                fg_body(),
+            )
+            .on_press(|s: &mut State| s.browser_toggle_load()),
+        )
+        .child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(30.0))
+                .align(Align::Center)
+                .child(input),
+        )
+        .child(
+            small_button(state, "Go", "browser.go", 40.0).on_press(|s: &mut State| {
+                let address = s.browser().address.clone();
+                s.browser_submit_address(&address);
+            }),
+        )
+        .child(
+            row()
+                .button("browser.find.open", "Find in page")
+                .size(Size::Fixed(46.0), Size::Fixed(26.0))
+                .fill(if ui.find_open {
+                    fg_u8(ALPHA_HOVER)
+                } else if is_hovered(state, "browser.find.open") {
+                    fg_u8(ALPHA_ROW_HOVER)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .radius(RADIUS_SM)
+                .center()
+                .child(El::icon(
+                    icons::svg(AppIcon::Search),
+                    13.0,
+                    if ui.find_open { fg_text() } else { muted() },
+                ))
+                .on_press(|s: &mut State| {
+                    if s.browser().find_open {
+                        s.browser_find_close();
+                    } else {
+                        s.browser_find_open();
+                    }
+                }),
+        )
+}
+
+fn browser_find_row(state: &State, panel_w: f32) -> El {
+    let ui = state.browser();
+    let find = El::text_input("browser.find", ui.find_query.clone(), FS_SMALL, fg_text())
+        .placeholder("Find in page")
+        .fill(t().input)
+        .border(over(t().border, t().input), 1.0)
+        .radius(RADIUS_SM)
+        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .on_input(|s: &mut State, text: &str| s.browser_find_input(text))
+        .on_submit(|s: &mut State, text: &str| s.browser_find_submit(text));
+    let summary = ui.find_summary();
+    let mut row_el = row()
+        .key("browser.find.row")
+        .size(Size::Grow(1.0), Size::Fixed(FIND_H))
+        .fill(canvas())
+        .padding(edges(10.0, 0.0, 10.0, 0.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .child(
+            row()
+                .size(
+                    Size::Fixed((panel_w - 230.0).clamp(180.0, 520.0)),
+                    Size::Fixed(26.0),
+                )
+                .align(Align::Center)
+                .child(find),
+        )
+        .child(
+            small_button(state, "Prev", "browser.find.prev", 48.0)
+                .on_press(|s: &mut State| s.browser_find_prev()),
+        )
+        .child(
+            small_button(state, "Next", "browser.find.next", 48.0)
+                .on_press(|s: &mut State| s.browser_find_next()),
+        );
+    if !summary.is_empty() {
+        row_el = row_el.child(
+            El::text(summary, FS_CAPTION, muted())
+                .fit_content()
+                .height(Size::Fixed(16.0)),
+        );
+    }
+    row_el
+        .child(
+            row()
+                .button("browser.find.case", "Match case")
+                .size(Size::Fixed(32.0), Size::Fixed(24.0))
+                .fill(if ui.find_case_sensitive {
+                    fg_u8(ALPHA_HOVER)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .border(
+                    if ui.find_case_sensitive {
+                        accent()
+                    } else {
+                        divider()
+                    },
+                    1.0,
+                )
+                .radius(RADIUS_XS)
+                .center()
+                .child(El::text(
+                    "Aa",
+                    FS_TINY,
+                    if ui.find_case_sensitive {
+                        fg_text()
+                    } else {
+                        muted()
+                    },
+                ))
+                .on_press(|s: &mut State| s.browser_find_toggle_case()),
+        )
+        .child(
+            icon_button(
+                state,
+                AppIcon::Close,
+                "browser.find.close",
+                "Close find",
+                12.0,
+                muted(),
+            )
+            .on_press(|s: &mut State| s.browser_find_close()),
+        )
+}
+
+fn browser_main_row(state: &State, panel_w: f32, panel_h: f32, page_label: &str) -> El {
+    let find_extra = if state.browser().find_open {
+        FIND_H + 1.0
+    } else {
+        0.0
+    };
+    let body_h = (panel_h - HEADER_H - ADDRESS_H - FOOTER_H - 3.0 - find_extra).max(160.0);
+    let page_w = (panel_w - TABS_W).max(240.0);
+    row()
+        .key("browser.main")
+        .size(Size::Grow(1.0), Size::Fixed(body_h))
+        .fill(canvas())
+        .gap(0.0)
+        .child(browser_tabs(state, body_h))
+        .child(hairline_vertical(body_h))
+        .child(
+            col()
+                .size(Size::Fixed(page_w), Size::Fixed(body_h))
+                .clip()
+                .child(browser_viewport(
+                    state,
+                    page_w,
+                    (body_h - LOGS_H).max(80.0),
+                    page_label,
+                ))
+                .child(hairline(divider(), 1.0))
+                .child(browser_logs(state, page_w, LOGS_H)),
+        )
+}
+
+fn hairline_vertical(height: f32) -> El {
+    col()
+        .size(Size::Fixed(1.0), Size::Fixed(height))
+        .fill(divider())
+}
+
+fn browser_tabs(state: &State, body_h: f32) -> El {
+    let ui = state.browser();
+    let mut tabs = col()
+        .key("browser.tabs")
+        .role("group")
+        .label("Open pages")
+        .size(Size::Fixed(TABS_W), Size::Fixed(body_h))
+        .fill(t().sidebar)
+        .clip()
+        .gap(0.0);
+    let header = row()
+        .key("browser.tabs.header")
+        .size(Size::Fixed(TABS_W), Size::Fixed(32.0))
+        .padding(edges(12.0, 0.0, 8.0, 0.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .child(
+            El::text(format!("Pages · {}", ui.tabs.len()), FS_CAPTION, muted())
+                .medium()
+                .fit_content()
+                .height(Size::Fixed(16.0)),
+        )
+        .child(spacer())
+        .child(
+            icon_button(
+                state,
+                AppIcon::Refresh,
+                "browser.tabs.refresh",
+                "Refresh pages",
+                12.0,
+                muted(),
+            )
+            .on_press(|s: &mut State| s.browser_refresh()),
+        );
+    tabs = tabs.child(header);
+    if ui.tabs.is_empty() {
+        return tabs.child(
+            row()
+                .size(Size::Fixed(TABS_W), Size::Fixed(40.0))
+                .padding(edges(12.0, 0.0, 12.0, 0.0))
+                .align(Align::Center)
+                .child(
+                    El::text("No open pages", FS_SMALL, dim())
+                        .fit_content()
+                        .height(Size::Fixed(16.0)),
+                ),
+        );
+    }
+    let row_h = 44.0_f32;
+    let max_rows = (((body_h - 32.0 - 8.0) / row_h).floor() as usize).max(1);
+    let start = ui.tabs.len().saturating_sub(max_rows);
+    for (offset, target) in ui.tabs.iter().skip(start).enumerate() {
+        let index = start + offset;
+        let active = ui.active_tab.as_deref() == Some(target.id.as_str());
+        let key = format!("browser.tab.{index}");
+        let hovered = is_hovered(state, &key);
+        let title = if target.title.trim().is_empty() {
+            target.url.as_str()
+        } else {
+            target.title.as_str()
+        };
+        let title = if title.trim().is_empty() {
+            "New tab"
+        } else {
+            title
+        };
+        let title = fit_text(title, FS_SMALL, TABS_W - 24.0, active);
+        let url = fit_text(&target.url, FS_TINY, TABS_W - 24.0, false);
+        let id = target.id.clone();
+        tabs = tabs.child(
+            col()
+                .button(key, format!("Switch to page {title}"))
+                .size(Size::Fixed(TABS_W), Size::Fixed(row_h))
+                .fill(if active {
+                    fg_u8(ALPHA_HOVER)
+                } else if hovered {
+                    fg_u8(ALPHA_ROW_HOVER)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .padding(edges(12.0, 5.0, 10.0, 4.0))
+                .gap(1.0)
+                .on_press(move |s: &mut State| s.browser_select_tab(&id))
+                .child(
+                    El::text(title, FS_SMALL, if active { fg_text() } else { fg_body() })
+                        .medium()
+                        .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                )
+                .child(El::text(url, FS_TINY, muted()).size(Size::Grow(1.0), Size::Fixed(14.0))),
+        );
+    }
+    tabs
+}
+
+fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) -> El {
+    let ui = state.browser();
+    let shot = ui.screenshot_png.as_deref().and_then(decoded_screenshot);
+    let content = if let Some(image) = shot {
+        row()
+            .size(Size::Grow(1.0), Size::Grow(1.0))
+            .clip()
+            .align(Align::Center)
+            .justify(Justify::Center)
+            .child(
+                El::image(image)
+                    .size(Size::Fixed(width), Size::Fixed(height))
+                    .clip(),
+            )
+    } else {
+        let hint = if ui.page.loading {
+            "Loading…".to_owned()
+        } else {
+            "Use the address bar or /browser open <url> to load a page".to_owned()
+        };
+        col()
+            .size(Size::Grow(1.0), Size::Grow(1.0))
+            .center()
+            .gap(8.0)
+            .padding(edges(20.0, 0.0, 20.0, 0.0))
+            .child(El::icon(icons::svg(AppIcon::Globe), 28.0, dim()))
+            .child(
+                El::text(
+                    fit_text(page_label, FS_LABEL, (width - 48.0).max(80.0), true),
+                    FS_LABEL,
+                    fg_body(),
+                )
+                .fit_content()
+                .height(Size::Fixed(18.0)),
+            )
+            .child(
+                El::text(
+                    fit_text(&hint, FS_CAPTION, (width - 48.0).max(80.0), false),
+                    FS_CAPTION,
+                    muted(),
+                )
+                .fit_content()
+                .height(Size::Fixed(16.0)),
+            )
+    };
+    let mut view = col()
+        .key("browser.viewport")
+        .role("group")
+        .label("Browser page")
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .fill(canvas())
+        .clip()
+        .child(content);
+    if ui.page.loading {
+        view = view.child(
+            row()
+                .size(Size::Fixed(84.0), Size::Fixed(22.0))
+                .absolute(10.0, 10.0)
+                .fill(t().sidebar)
+                .border(divider(), 1.0)
+                .radius(RADIUS_SM)
+                .center()
+                .child(El::text("Loading…", FS_CAPTION, yellow())),
+        );
+    }
+    if let Some(notice) = ui
+        .notice
+        .as_deref()
+        .filter(|notice| !notice.trim().is_empty())
+    {
+        let shown = fit_text(notice, FS_TINY, (width - 30.0).max(80.0), false);
+        view = view.child(
+            row()
+                .size(Size::Fixed(width.clamp(80.0, 440.0)), Size::Fixed(22.0))
+                .absolute(10.0, (height - 32.0).max(10.0))
+                .fill(t().sidebar)
+                .border(divider(), 1.0)
+                .radius(RADIUS_SM)
+                .padding(edges(8.0, 0.0, 8.0, 0.0))
+                .align(Align::Center)
+                .child(El::text(shown, FS_TINY, muted())),
+        );
+    }
+    view
+}
+
+fn browser_logs(state: &State, width: f32, height: f32) -> El {
+    let ui = state.browser();
+    let console_active = ui.log_tab == BrowserLogTab::Console;
+    let header = row()
+        .key("browser.logs.header")
+        .size(Size::Fixed(width), Size::Fixed(30.0))
+        .fill(t().sidebar)
+        .padding(edges(10.0, 0.0, 8.0, 0.0))
+        .gap(4.0)
+        .align(Align::Center)
+        .child(
+            log_tab_button(
+                state,
+                "browser.logs.console",
+                &format!("Console · {}", ui.console.len()),
+                console_active,
+            )
+            .on_press(|s: &mut State| s.browser_show_logs(BrowserLogTab::Console)),
+        )
+        .child(
+            log_tab_button(
+                state,
+                "browser.logs.network",
+                &format!("Network · {}", ui.network.len()),
+                !console_active,
+            )
+            .on_press(|s: &mut State| s.browser_show_logs(BrowserLogTab::Network)),
+        )
+        .child(spacer())
+        .child(
+            small_button(state, "Clear", "browser.logs.clear", 48.0)
+                .on_press(|s: &mut State| s.browser_clear_logs()),
+        )
+        .child(
+            icon_button(
+                state,
+                AppIcon::Refresh,
+                "browser.logs.refresh",
+                "Refresh logs",
+                12.0,
+                muted(),
+            )
+            .on_press(|s: &mut State| {
+                let tab = s.browser().log_tab;
+                s.browser_show_logs(tab);
+            }),
+        );
+    let body = if console_active {
+        console_lines(state, width, (height - 30.0).max(0.0))
+    } else {
+        network_lines(state, width, (height - 30.0).max(0.0))
+    };
+    col()
+        .key("browser.logs")
+        .role("group")
+        .label("Browser console and network log")
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .fill(canvas())
+        .clip()
+        .child(header)
+        .child(hairline(divider(), 1.0))
+        .child(body)
+}
+
+fn log_tab_button(state: &State, key: &str, label: &str, active: bool) -> El {
+    let hovered = is_hovered(state, key);
+    let shown = fit_text(label, FS_CAPTION, 150.0, active);
+    row()
+        .button(key, label)
+        .size(
+            Size::Fixed((shown.len() as f32 * 7.0 + 18.0).clamp(64.0, 170.0)),
+            Size::Fixed(24.0),
+        )
+        .fill(if active {
+            fg_u8(ALPHA_HOVER)
+        } else if hovered {
+            fg_u8(ALPHA_ROW_HOVER)
+        } else {
+            Color::TRANSPARENT
+        })
+        .radius(RADIUS_SM)
+        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .align(Align::Center)
+        .child(El::text(shown, FS_CAPTION, if active { fg_text() } else { muted() }).medium())
+}
+
+/// How many log rows fit in a log panel `height` tall.
+fn log_max_rows(height: f32) -> usize {
+    (((height - 8.0) / LOG_ROW_H).floor() as usize).max(1)
+}
+
+fn log_body(lines: Vec<(String, Color)>, width: f32, height: f32, empty: &str) -> El {
+    if lines.is_empty() {
+        return row()
+            .size(Size::Fixed(width), Size::Fixed(height))
+            .padding(edges(12.0, 8.0, 12.0, 0.0))
+            .child(El::text(empty, FS_CAPTION, dim()));
+    }
+    let mut body = col()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .padding(edges(10.0, 5.0, 10.0, 0.0))
+        .gap(0.0)
+        .clip();
+    for (line, color) in &lines {
+        body = body.child(
+            El::mono(
+                fit_text(line, FS_TINY, (width - 24.0).max(60.0), false),
+                FS_TINY,
+                *color,
+            )
+            .size(Size::Grow(1.0), Size::Fixed(LOG_ROW_H)),
+        );
+    }
+    body
+}
+
+fn console_lines(state: &State, width: f32, height: f32) -> El {
+    let console = &state.browser().console;
+    let start = console.len().saturating_sub(log_max_rows(height));
+    let lines: Vec<(String, Color)> = console
+        .iter()
+        .skip(start)
+        .map(|entry| {
+            let level_color = match entry.level.as_str() {
+                "error" | "assert" => red(),
+                "warning" | "warn" => yellow(),
+                _ => fg_body(),
+            };
+            let mut line = format!("[{}] {}", entry.level, entry.text.replace('\n', " "));
+            if !entry.url.is_empty() {
+                let _ = write!(line, " · {}", entry.url);
+                if let Some(number) = entry.line {
+                    let _ = write!(line, ":{number}");
+                }
+            }
+            (line, level_color)
+        })
+        .collect();
+    log_body(lines, width, height, "No console events captured yet")
+}
+
+fn network_lines(state: &State, width: f32, height: f32) -> El {
+    let network = &state.browser().network;
+    let start = network.len().saturating_sub(log_max_rows(height));
+    let lines: Vec<(String, Color)> = network
+        .iter()
+        .skip(start)
+        .map(|entry| {
+            let status = entry
+                .status
+                .map(|status| status.to_string())
+                .unwrap_or_else(|| {
+                    if entry.failed.is_some() {
+                        "ERR".to_owned()
+                    } else {
+                        "…".to_owned()
+                    }
+                });
+            let color = match entry.status {
+                Some(status) if status >= 400 => red(),
+                Some(_) => fg_body(),
+                None if entry.failed.is_some() => red(),
+                None => muted(),
+            };
+            let mut line = format!("{} {} {}", entry.method, status, entry.url);
+            if let Some(failure) = &entry.failed {
+                let _ = write!(line, " · {failure}");
+            } else if !entry.mime.is_empty() {
+                let _ = write!(line, " · {}", entry.mime);
+            }
+            (line, color)
+        })
+        .collect();
+    log_body(lines, width, height, "No network requests captured yet")
+}
+
+fn browser_footer(state: &State) -> El {
+    let ui = state.browser();
+    let mut presets = row()
+        .key("browser.devices")
+        .size(Size::Grow(1.0), Size::Fixed(30.0))
+        .gap(4.0)
+        .align(Align::Center);
+    let presets_iter = std::iter::once(("off", "Desktop")).chain(
+        lumen_integrations::browser::DEVICE_PRESETS
+            .iter()
+            .map(|preset| (preset.id, preset.name)),
+    );
+    for (id, label) in presets_iter {
+        let width = (label.chars().count() as f32 * 6.4 + 20.0).clamp(62.0, 112.0);
+        let active = if id == "off" {
+            ui.device.is_none()
+        } else {
+            ui.device == Some(id)
+        };
+        let key = format!("browser.device.{id}");
+        let hovered = is_hovered(state, &key);
+        let preset_id = id.to_owned();
+        presets = presets.child(
+            row()
+                .button(key, format!("Emulate {label}"))
+                .size(Size::Fixed(width), Size::Fixed(24.0))
+                .fill(if active {
+                    fg_u8(ALPHA_HOVER)
+                } else if hovered {
+                    fg_u8(ALPHA_ROW_HOVER)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .border(if active { accent() } else { Color::TRANSPARENT }, 1.0)
+                .radius(RADIUS_SM)
+                .center()
+                .child(El::text(
+                    label,
+                    FS_CAPTION,
+                    if active { fg_text() } else { muted() },
+                ))
+                .on_press(move |s: &mut State| {
+                    if preset_id == "off" {
+                        s.browser_emulate(None);
+                    } else {
+                        s.browser_emulate(Some(&preset_id));
+                    }
+                }),
+        );
+    }
+    let actions = row()
+        .key("browser.actions")
+        .size(Size::Grow(1.0), Size::Fixed(30.0))
+        .gap(4.0)
+        .align(Align::Center)
+        .child(
+            small_button(state, "Clear cookies", "browser.clear.cookies", 98.0)
+                .on_press(|s: &mut State| s.browser_clear_data(BrowserClearKind::Cookies)),
+        )
+        .child(
+            small_button(state, "Clear storage", "browser.clear.storage", 98.0)
+                .on_press(|s: &mut State| s.browser_clear_data(BrowserClearKind::Storage)),
+        )
+        .child(
+            small_button(state, "Clear cache", "browser.clear.cache", 84.0)
+                .on_press(|s: &mut State| s.browser_clear_data(BrowserClearKind::Cache)),
+        )
+        .child(
+            small_button(state, "Screenshot", "browser.shot.save", 86.0)
+                .on_press(|s: &mut State| s.browser_screenshot()),
+        )
+        .child(
+            small_button(state, "Copy PNG", "browser.shot.clip", 76.0)
+                .on_press(|s: &mut State| s.browser_screenshot_clipboard()),
+        )
+        .child(
+            small_button(state, "Refresh", "browser.refresh", 62.0)
+                .on_press(|s: &mut State| s.browser_refresh()),
+        );
+    col()
+        .key("browser.footer")
+        .size(Size::Grow(1.0), Size::Fixed(FOOTER_H))
+        .fill(canvas())
+        .padding(edges(10.0, 4.0, 10.0, 4.0))
+        .gap(4.0)
+        .child(presets)
+        .child(actions)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::view::view;
+    use lumen_framework::{Env, Runtime};
+
+    fn temp_state(label: &str) -> (State, std::path::PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "lumen-browser-view-{label}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        (State::new_with_data_dir(dir.join("data")), dir)
+    }
+
+    #[test]
+    fn closed_panel_renders_nothing_and_open_panel_exposes_controls() {
+        let (state, dir) = temp_state("panel");
+        let mut runtime = Runtime::new(state, view, (1440.0, 900.0), Env::default());
+        runtime.frame(0.0);
+        let closed = runtime.tree_text().to_owned();
+        assert!(!closed.contains("key=browser.panel"), "{closed}");
+        drop(runtime);
+        let (mut state, dir2) = temp_state("panel-open");
+        state.browser_show_panel();
+        let mut runtime = Runtime::new(state, view, (1440.0, 900.0), Env::default());
+        runtime.frame(0.0);
+        let open = runtime.tree_text().to_owned();
+        for key in [
+            "key=browser.panel",
+            "key=browser.scrim",
+            "key=browser.address",
+            "key=browser.back",
+            "key=browser.forward",
+            "key=browser.reload_stop",
+            "key=browser.go",
+            "key=browser.tabs",
+            "key=browser.logs",
+            "key=browser.footer",
+            "key=browser.clear.cookies",
+            "key=browser.clear.storage",
+            "key=browser.shot.save",
+            "key=browser.shot.clip",
+        ] {
+            assert!(open.contains(key), "missing {key} in {open}");
+        }
+        assert!(open.contains("key=browser.device.iphone-15"), "{open}");
+        drop(runtime);
+        let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::remove_dir_all(dir2);
+    }
+
+    #[test]
+    fn screenshot_cache_tracks_buffer_contents_not_only_address() {
+        let (_state, dir) = temp_state("shot-cache");
+        let first_path = dir.join("first.png");
+        let second_path = dir.join("second.png");
+        let shot = |pixel: u8| lumen_framework::render::Snapshot {
+            width: 1,
+            height: 1,
+            pixels: vec![pixel, 0, 0, 255],
+        };
+        lumen_framework::render::write_png(&first_path, &shot(10)).expect("writes first PNG");
+        lumen_framework::render::write_png(&second_path, &shot(240)).expect("writes second PNG");
+        let first_png = std::fs::read(&first_path).expect("reads first PNG");
+        let second_png = std::fs::read(&second_path).expect("reads second PNG");
+        assert_eq!(first_png.len(), second_png.len());
+        let mut buffer = first_png;
+        let first = decoded_screenshot(&buffer).expect("decodes first PNG");
+        let cached = decoded_screenshot(&buffer).expect("reuses cached image");
+        assert!(Arc::ptr_eq(&first, &cached), "same bytes reuse the decode");
+        // Rewrite the buffer in place: same pointer and length, new pixels.
+        buffer.copy_from_slice(&second_png);
+        let changed = decoded_screenshot(&buffer).expect("decodes second PNG");
+        assert_ne!(
+            *first, *changed,
+            "a same-size rewrite must not serve the old image"
+        );
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn find_bar_and_tab_rows_render_from_state() -> Result<(), String> {
+        let (state, dir) = temp_state("tabs");
+        let mut state = state;
+        state.browser_show_panel();
+        state.browser_find_open();
+        state.browser_set_address("https://app.test/dashboard");
+        state.browser_set_pages(
+            vec![lumen_integrations::browser::PageTarget {
+                id: "T1".into(),
+                url: "https://app.test/dashboard".into(),
+                title: "Dashboard".into(),
+                ws_url: "ws://127.0.0.1:9222/devtools/page/T1".into(),
+            }],
+            Some("T1".into()),
+        );
+        let mut runtime = Runtime::new(state, view, (1440.0, 900.0), Env::default());
+        runtime.frame(0.0);
+        let text = runtime.tree_text().to_owned();
+        assert!(text.contains("key=browser.find"), "{text}");
+        assert!(text.contains("key=browser.find.prev"), "{text}");
+        assert!(text.contains("key=browser.find.next"), "{text}");
+        assert!(text.contains("key=browser.tab.0"), "{text}");
+        assert!(text.contains("Dashboard"), "{text}");
+        drop(runtime);
+        let _ = std::fs::remove_dir_all(dir);
+        Ok(())
+    }
+}

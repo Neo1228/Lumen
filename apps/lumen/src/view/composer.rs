@@ -1,0 +1,562 @@
+//! The chat composer: input field, access/mode selectors, send button and the workspace footer under it.
+
+use crate::icons::{self, AppIcon};
+use crate::state::{
+    COMPOSER_FOOTER_CHIP_H, COMPOSER_FOOTER_H, COMPOSER_FOOTER_MT, COMPOSER_LINE_H,
+    ComposerGeometry, ComposerPaint, FIELD_PAD_Y, PickerKind, composer_measure,
+};
+use crate::view::prelude::*;
+use crate::view::text::{fit_text, mono_width, text_width};
+use crate::view::theme::{
+    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, accent, accent_ink, composer_border, composer_fill, dim,
+    edges, fg_text, inline_code, muted,
+};
+use crate::view::widgets::{ghost_hover_fill, is_hovered, selector, spacer};
+use lumen_framework::AccessInfo;
+
+/// Height of the whole composer row for a lane `chat_w` wide in a pane `body_h` tall: the field
+/// grows with its text up to the field cap, then scrolls.
+pub(super) fn composer_row_height(state: &State, chat_w: f32, body_h: f32) -> f32 {
+    state.composer_geometry(chat_w, body_h).row_h()
+}
+
+/// Selection highlight (the text field's default `::selection`).
+pub(in crate::view) fn selection_fill() -> Color {
+    Color::rgba(0x2f, 0x6f, 0xf0, 0x80)
+}
+
+/// `NativeChatComposerField`: `p-1.5` + 1px border card, 32px control row, `gap-2` selectors.
+const CARD_PAD_PX: f32 = 7.0;
+const CONTROL_ROW_H_PX: f32 = 32.0;
+const CONTROLS_GAP_PX: f32 = 8.0;
+const CONTROLS_MIN_W_PX: f32 = 60.0;
+const SEND_BTN_PX: f32 = 32.0;
+/// Text inset inside a composer selector.
+const SELECTOR_INSET_PX: f32 = 20.0;
+/// Workspace footer: 12px icon, `gap-1.5`, `px-3`.
+const FOOTER_ICON_PX: f32 = 12.0;
+const FOOTER_GAP_PX: f32 = 6.0;
+const FOOTER_PAD_X_PX: f32 = 12.0;
+
+pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
+    let paint = state.composer_paint(chat_w, body_h);
+    let card_h = paint.geometry.card_h();
+    let field = composer_field(state, &paint);
+    let mode = state.settings().mode.label();
+    let effort = state.settings().effort.label();
+    let model_raw = state.model_label();
+    let inner_w = (chat_w - SELECTOR_INSET_PX).max(140.0);
+    // `NativeChatComposerField.tsx:381-382` `gap-2`.
+    let gap = CONTROLS_GAP_PX;
+    let send_w = SEND_BTN_PX;
+    let controls_w = (inner_w - send_w - gap * 4.0).max(CONTROLS_MIN_W_PX);
+    let (mode_w, model_w, effort_w) = selector_widths(mode, &model_raw, effort, controls_w);
+    let mode = fit_text(mode, FS_SMALL, (mode_w - SELECTOR_INSET_PX).max(8.0), false);
+    let model = fit_text(
+        &model_raw,
+        FS_SMALL,
+        (model_w - SELECTOR_INSET_PX).max(8.0),
+        false,
+    );
+    let effort = fit_text(
+        effort,
+        FS_SMALL,
+        (effort_w - SELECTOR_INSET_PX).max(8.0),
+        false,
+    );
+    let border = if is_hovered(state, "composer") {
+        t().chat_focus_ring
+    } else {
+        composer_border()
+    };
+    // `NativeChatComposerField.tsx:352-353,375`: editor `px-2 py-1 min-h-12` (48px) over a `pt-0.5`
+    // 32px control row, inside a `p-1.5` + 1px border card: 7 + field + 2 + 32 + 7.
+    let card = col()
+        .key("composer")
+        .role("multiline")
+        .label("Message composer")
+        // The field is painted here (not `El::text_input`): report its text, caret/selection and
+        // placeholder to the bridge.
+        .access(composer_access(&paint))
+        .focusable(true)
+        .size(Size::Fixed(chat_w), Size::Fixed(card_h))
+        .fill(composer_fill())
+        .border(border, 1.0)
+        .radius(crate::theme_tokens::COMPOSER_FIELD_RADIUS)
+        .padding(edges(12.0, CARD_PAD_PX, CARD_PAD_PX, CARD_PAD_PX))
+        .gap(2.0)
+        .on_press(|s: &mut State| {
+            s.click_composer_field();
+        })
+        .child(field)
+        .child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(CONTROL_ROW_H_PX))
+                .gap(gap)
+                .align(Align::Center)
+                .child(
+                    selector(state, &mode, "ctrl.mode", mode_w)
+                        .label(format!("Harness mode: {mode}"))
+                        .on_press(|s: &mut State| s.set_picker(PickerKind::Modes)),
+                )
+                .child(
+                    selector(state, &model, "ctrl.model", model_w)
+                        .label(format!("Model: {model}"))
+                        .on_press(|s: &mut State| s.set_picker(PickerKind::Models)),
+                )
+                .child(
+                    selector(state, &effort, "ctrl.effort", effort_w)
+                        .label(format!("Reasoning effort: {effort}"))
+                        .on_press(|s: &mut State| s.set_picker(PickerKind::Efforts)),
+                )
+                .child(spacer())
+                .child(send_button(state)),
+        );
+
+    col()
+        .size(Size::Grow(1.0), Size::Fixed(paint.geometry.row_h()))
+        .padding(edges(0.0, 8.0, 0.0, 16.0))
+        .align(Align::Center)
+        .gap(0.0)
+        .child(card)
+        .child(workspace_footer(state, chat_w))
+}
+
+/// A footer chip: glyph, label, copy key and value (none for the machine), monospace label.
+type FooterChip = (AppIcon, String, Option<(&'static str, String)>, bool);
+
+/// `NativeChatComposerWorkspace`: `mt-1 flex h-5.5 gap-1.5 px-3 text-2xs` under the card, faint:
+/// machine, workspace folder and branch (or detached commit). The folder and branch copy on press.
+fn workspace_footer(state: &State, chat_w: f32) -> El {
+    let folder = state
+        .cwd()
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| state.cwd_display());
+    let host = state.host_label();
+    let branch = state.workspace_branch();
+    let size = FS_TINY;
+    let icon = FOOTER_ICON_PX;
+    let gap = FOOTER_GAP_PX;
+    let budget = (chat_w - 24.0).max(60.0);
+    let queued = state.chat_queued_count();
+    let indicator = if queued > 0 {
+        let preview = state.chat_queued_preview().unwrap_or_default();
+        Some(if queued == 1 {
+            format!("1 queued · {preview}")
+        } else {
+            format!("{queued} queued · {preview}")
+        })
+    } else if state.chat_draft_pending() {
+        Some("Draft · Enter queues".to_owned())
+    } else {
+        None
+    };
+    let indicator_w = if indicator.is_some() {
+        (budget * 0.5).clamp(96.0, 200.0)
+    } else {
+        0.0
+    };
+    let chips_budget =
+        (budget - indicator_w - if indicator.is_some() { gap } else { 0.0 }).max(40.0);
+    // Chips `(icon, label, key, mono)`; the machine goes first when the lane is narrow
+    // (`hidden @sm:flex`), then the folder.
+    let mut chips: Vec<FooterChip> = Vec::new();
+    if !host.is_empty() {
+        chips.push((AppIcon::Server, host, None, false));
+    }
+    chips.push((
+        AppIcon::Folder,
+        folder.clone(),
+        Some(("composer.footer.folder", folder)),
+        false,
+    ));
+    if let Some(label) = branch {
+        let detached = crate::state::is_detached_head(&label);
+        let shown = if detached {
+            format!("Commit {label} (not a branch)")
+        } else {
+            label.clone()
+        };
+        chips.push((
+            if detached {
+                AppIcon::GitCommit
+            } else {
+                AppIcon::GitBranch
+            },
+            shown,
+            Some(("composer.footer.branch", label)),
+            true,
+        ));
+    }
+    let chip_w = |(_, label, copy, mono): &FooterChip| {
+        let text = if *mono {
+            mono_width(label, size)
+        } else {
+            text_width(label, size, false)
+        };
+        // Button `xs` with an icon: `px-1.5 gap-1`; the machine is plain text.
+        icon + 4.0 + text + if copy.is_some() { 12.0 } else { 0.0 }
+    };
+    while chips.len() > 1
+        && chips.iter().map(chip_w).sum::<f32>() + FOOTER_GAP_PX * (chips.len() - 1) as f32
+            > chips_budget
+    {
+        chips.remove(0);
+    }
+    let mut line = row()
+        .size(Size::Fixed(chat_w), Size::Fixed(COMPOSER_FOOTER_H))
+        .padding(edges(
+            FOOTER_PAD_X_PX,
+            COMPOSER_FOOTER_MT,
+            FOOTER_PAD_X_PX,
+            0.0,
+        ))
+        .gap(gap)
+        .align(Align::Center);
+    if let Some(label) = indicator {
+        let shown = fit_text(&label, size, (indicator_w - 8.0).max(40.0), false);
+        let chip = row()
+            .key("composer.queued")
+            .role("status")
+            .label(label)
+            .size(
+                Size::Fixed(indicator_w),
+                Size::Fixed(COMPOSER_FOOTER_CHIP_H),
+            )
+            .padding(edges(6.0, 0.0, 6.0, 0.0))
+            .fill(inline_code())
+            .radius(RADIUS_MD)
+            .align(Align::Center)
+            .child(El::text(shown.clone(), size, fg_text()).size(
+                Size::Fixed(text_width(&shown, size, false) + 1.0),
+                Size::Fixed(14.0),
+            ));
+        line = line.child(chip);
+    }
+    for chip in chips {
+        let width = chip_w(&chip);
+        let (glyph, label, copy, mono) = chip;
+        let fitted = fit_text(&label, size, (width - icon - 4.0 + 2.0).max(24.0), false);
+        let text = if mono {
+            El::mono(fitted.clone(), size, dim())
+        } else {
+            El::text(fitted.clone(), size, dim())
+        }
+        .size(
+            Size::Fixed(text_width(&fitted, size, false).max(mono_width(&fitted, size)) + 1.0),
+            Size::Fixed(14.0),
+        );
+        let mut el = row()
+            .size(Size::Fixed(width), Size::Fixed(COMPOSER_FOOTER_CHIP_H))
+            .gap(4.0)
+            .align(Align::Center)
+            .child(El::icon(icons::svg(glyph), icon, dim()))
+            .child(text);
+        if let Some((key, value)) = copy {
+            let hovered = is_hovered(state, key);
+            el = el
+                .button(key, format!("Copy {value}"))
+                .radius(RADIUS_MD)
+                .padding(edges(6.0, 0.0, 6.0, 0.0))
+                .fill(if hovered {
+                    ghost_hover_fill()
+                } else {
+                    Color::TRANSPARENT
+                })
+                .on_press(move |s: &mut State| {
+                    s.copy_text(&value, "workspace");
+                });
+        }
+        line = line.child(el);
+    }
+    line
+}
+
+/// Accessibility facts of the composer: draft value, caret/selection and placeholder.
+fn composer_access(paint: &ComposerPaint) -> AccessInfo {
+    let display = &paint.geometry.display;
+    let caret = paint.caret.min(display.len());
+    let (anchor, focus) = match &paint.selection {
+        Some(selection) if selection.start < caret => (selection.start.min(display.len()), caret),
+        Some(selection) => (selection.end.min(display.len()), caret),
+        None => (caret, caret),
+    };
+    AccessInfo::default()
+        .with_value(display.clone())
+        .with_selection(anchor, focus)
+        .with_multiline(true)
+        .with_description("Ask anything, @ to mention files, / for commands")
+}
+
+/// The text area: wrapped lines, selection, IME underline and caret, clipped to the field and
+/// scrolled by `paint.scroll`. Positions come from the same `ComposerGeometry` the pointer
+/// handlers hit-test with.
+fn composer_field(state: &State, paint: &ComposerPaint) -> El {
+    let geometry = &paint.geometry;
+    let draft = state.composer().draft;
+    let empty = draft.is_empty() && state.composer().preedit.is_empty();
+    // `placeholder:text-chat-foreground-faint` / `text-chat-foreground-strong` (:366-367).
+    let color = if empty {
+        dim()
+    } else {
+        t().chat_foreground_strong
+    };
+    let x0 = 4.0_f32;
+    let top = FIELD_PAD_Y;
+    let mut field = row()
+        .size(Size::Grow(1.0), Size::Fixed(geometry.field_h))
+        .align(Align::Start)
+        .clip();
+    if empty {
+        let placeholder = fit_text(
+            "Ask anything, @ to mention files, / for commands",
+            FS_BODY,
+            geometry.text_w,
+            false,
+        );
+        field = field.child(
+            El::text(placeholder, FS_BODY, color)
+                .size(
+                    Size::Fixed(geometry.text_w + 24.0),
+                    Size::Fixed(COMPOSER_LINE_H),
+                )
+                .absolute(x0, top),
+        );
+    }
+    let lines = &geometry.layout.lines;
+    let first = (paint.scroll / COMPOSER_LINE_H).floor().max(0.0) as usize;
+    let last = (((paint.scroll + geometry.viewport_h()) / COMPOSER_LINE_H).ceil() as usize)
+        .min(lines.len());
+    let measure = &composer_measure;
+    let mentions = crate::state::mention_spans(&geometry.display);
+    for (index, line) in lines.iter().enumerate().take(last).skip(first) {
+        let y = top + index as f32 * COMPOSER_LINE_H - paint.scroll;
+        if let Some(sel) = &paint.selection {
+            let from = sel.start.max(line.start);
+            let to = sel.end.min(line.end);
+            let spans_break = sel.end > line.end && line.hard;
+            if from < to || (spans_break && sel.start <= line.end) {
+                let left = measure(&geometry.display[line.start..from.max(line.start)]);
+                let right = measure(&geometry.display[line.start..to.max(from)])
+                    + if spans_break { 6.0 } else { 0.0 };
+                field = field.child(
+                    row()
+                        .size(
+                            Size::Fixed((right - left).max(2.0)),
+                            Size::Fixed(COMPOSER_LINE_H),
+                        )
+                        .fill(selection_fill())
+                        .absolute(x0 + left, y),
+                );
+            }
+        }
+        if let Some(pre) = &paint.preedit {
+            let from = pre.start.max(line.start);
+            let to = pre.end.min(line.end);
+            if from < to {
+                let left = measure(&geometry.display[line.start..from]);
+                let right = measure(&geometry.display[line.start..to]);
+                field = field.child(
+                    row()
+                        .size(Size::Fixed(right - left), Size::Fixed(1.0))
+                        .fill(color)
+                        .absolute(x0 + left, y + COMPOSER_LINE_H - 3.0),
+                );
+            }
+        }
+        if !empty && line.end > line.start {
+            let mut segments: Vec<(usize, usize, Option<usize>)> = Vec::new();
+            let mut cursor = line.start;
+            for (mention_index, &(start, end)) in mentions.iter().enumerate() {
+                if end <= line.start {
+                    continue;
+                }
+                if start >= line.end {
+                    break;
+                }
+                let from = start.max(line.start);
+                let to = end.min(line.end);
+                if from > cursor {
+                    segments.push((cursor, from, None));
+                }
+                if to > from {
+                    segments.push((from, to, Some(mention_index)));
+                }
+                cursor = to.max(cursor);
+            }
+            if cursor < line.end {
+                segments.push((cursor, line.end, None));
+            }
+            for (mention_index, &(start, end)) in mentions.iter().enumerate() {
+                let from = start.max(line.start);
+                let to = end.min(line.end);
+                if from >= to {
+                    continue;
+                }
+                let left = measure(&geometry.display[line.start..from]);
+                let right = measure(&geometry.display[line.start..to]);
+                field = field.child(
+                    row()
+                        .key(format!("composer.mention.{mention_index}.{index}"))
+                        .role("mark")
+                        .label(geometry.display[from..to].to_owned())
+                        .size(
+                            Size::Fixed((right - left + 4.0).max(2.0)),
+                            Size::Fixed(COMPOSER_LINE_H - 2.0),
+                        )
+                        .fill(inline_code())
+                        .border(t().chat_inline_code_border, 1.0)
+                        .radius(crate::theme_tokens::RADIUS_SM)
+                        .absolute(x0 + left - 2.0, y + 1.0),
+                );
+            }
+            for (start, end, mention) in segments {
+                let content = geometry.display[start..end].to_owned();
+                let left = measure(&geometry.display[line.start..start]);
+                let width = measure(&geometry.display[line.start..end]) - left;
+                let seg_color = if mention.is_some() {
+                    t().callout_note
+                } else {
+                    color
+                };
+                field = field.child(
+                    El::text(content, FS_BODY, seg_color)
+                        .size(
+                            Size::Fixed((width + 2.0).max(2.0)),
+                            Size::Fixed(COMPOSER_LINE_H),
+                        )
+                        .absolute(x0 + left, y),
+                );
+            }
+        }
+    }
+    if paint.caret_visible {
+        let line_index = geometry.layout.line_of(paint.caret);
+        let line = lines[line_index];
+        let caret_x =
+            measure(&geometry.display[line.start..paint.caret.clamp(line.start, line.end)]);
+        let y = top + line_index as f32 * COMPOSER_LINE_H - paint.scroll + 2.0;
+        if y >= top - 2.0 && y + 16.0 <= top + geometry.viewport_h() + 2.0 {
+            field = field.child(
+                row()
+                    .size(Size::Fixed(1.5), Size::Fixed(16.0))
+                    .fill(fg_text())
+                    .absolute(x0 + caret_x, y)
+                    .blink(),
+            );
+        }
+    }
+    if geometry.max_scroll() > 0.0 {
+        let track = geometry.viewport_h();
+        let thumb = (track * track / geometry.content_h).clamp(24.0, track);
+        let range = (track - thumb).max(0.0);
+        let at = range * (paint.scroll / geometry.max_scroll());
+        field = field.child(
+            row()
+                .size(Size::Fixed(5.0), Size::Fixed(thumb))
+                .fill(crate::theme_tokens::fg_u8(70))
+                .radius(2.5)
+                .absolute((chat_w_inner(geometry) - 6.0).max(0.0), top + at),
+        );
+    }
+    field
+}
+
+/// Inner width of the field row (card width minus its 12 + 7 padding).
+fn chat_w_inner(geometry: &ComposerGeometry) -> f32 {
+    geometry.text_w + 8.0
+}
+
+/// Widths of the mode, model and effort selectors: natural width, squeezed into `controls_w`
+/// (model first, then effort, mode, and finally the model once more).
+fn selector_widths(mode: &str, model: &str, effort: &str, controls_w: f32) -> (f32, f32, f32) {
+    let mode_nat = (text_width(mode, FS_SMALL, false) + 28.0).max(54.0);
+    let effort_nat = (text_width(effort, FS_SMALL, false) + 28.0).max(50.0);
+    let model_nat = (text_width(model, FS_SMALL, false) + 28.0).clamp(86.0, 240.0);
+    let mut mode_w = mode_nat;
+    let mut effort_w = effort_nat;
+    let mut model_w = model_nat;
+    let mut overflow = mode_w + model_w + effort_w - controls_w;
+    if overflow > 0.0 {
+        let take = overflow.min((model_w - 56.0).max(0.0));
+        model_w -= take;
+        overflow -= take;
+    }
+    if overflow > 0.0 {
+        let take = overflow.min((effort_w - 44.0).max(0.0));
+        effort_w -= take;
+        overflow -= take;
+    }
+    if overflow > 0.0 {
+        let take = overflow.min((mode_w - 44.0).max(0.0));
+        mode_w -= take;
+        overflow -= take;
+    }
+    if overflow > 0.0 {
+        let take = overflow.min((model_w - 40.0).max(0.0));
+        model_w -= take;
+    }
+    (mode_w, model_w, effort_w)
+}
+
+/// The round send button, which turns into Stop while a turn runs.
+///
+/// Composer action buttons: `size-8 rounded-full`;
+/// Send is `composer-primary` (`bg-primary text-primary-foreground hover:bg-primary/90`), Stop is
+/// `composer-secondary` (`bg-secondary text-secondary-foreground hover:bg-secondary/80`) with a
+/// `size-3.5 fill-current` square, and a disabled button is `bg-foreground/12 text-muted-foreground`
+/// with no border (measured flat `#373737` on the `#1e1e1e` card).
+fn send_button(state: &State) -> El {
+    let send_hovered = is_hovered(state, "ctrl.send");
+    let surface = composer_fill();
+    let empty = state.composer().draft.trim().is_empty();
+    let stops = state.busy() && empty;
+    let (send_bg, send_color) = if stops {
+        (
+            if send_hovered {
+                crate::theme_tokens::mix(t().secondary, surface, 80.0)
+            } else {
+                t().secondary
+            },
+            t().secondary_foreground,
+        )
+    } else if empty {
+        (crate::theme_tokens::mix(fg_text(), surface, 12.0), muted())
+    } else {
+        (
+            if send_hovered {
+                crate::theme_tokens::mix(accent(), surface, 90.0)
+            } else {
+                accent()
+            },
+            accent_ink(),
+        )
+    };
+    row()
+        .key("ctrl.send")
+        .focusable(true)
+        .size(Size::Fixed(32.0), Size::Fixed(32.0))
+        .fill(send_bg)
+        .radius(16.0)
+        .center()
+        .on_press(|s: &mut State| {
+            // `stops = isWorking && !hasDraft`: a typed draft sends while the agent works.
+            if s.busy() && s.composer().draft.trim().is_empty() {
+                s.stop();
+            } else {
+                s.submit_from_composer();
+            }
+        })
+        .role("button")
+        .label(if stops { "Stop the agent" } else { "Send" })
+        .child(El::icon(
+            icons::svg(if stops {
+                AppIcon::Stop
+            } else {
+                AppIcon::ArrowUp
+            }),
+            if stops { 14.0 } else { 16.0 },
+            send_color,
+        ))
+}
