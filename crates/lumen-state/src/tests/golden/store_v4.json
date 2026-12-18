@@ -1,6 +1,6 @@
 {
   "version": 4,
-  "sessions": [{"id":"s1-100-aaaaaa","parent_id":null,"title":"First","badge":"A","badge_color":2,"messages":[{"role":"User","text":"hello","thought":"","thought_secs":null,"tools":[],"error":false,"tokens":0,"cost_usd":0.0},{"role":"Assistant","text":"hi · ünïcode \"quoted\"\nline2","thought":"","thought_secs":null,"tools":[],"error":false,"tokens":0,"cost_usd":0.0}],"updated":100,"unread":false},{"id":"s2-200-bbbbbb","parent_id":"s1-100-aaaaaa","title":"Second","badge":"B","badge_color":5,"messages":[{"role":"System","text":"note","thought":"","thought_secs":null,"tools":[],"error":false,"tokens":0,"cost_usd":0.0}],"updated":200,"unread":true}],
+  "sessions": [{"id":"s1-100-aaaaaa","parent_id":null,"title":"First","badge":"A","badge_color":2,"messages":[{"role":"User","text":"hello","thought":"","thought_secs":null,"tools":[],"error":false,"tokens":0,"cached_tokens":0,"cost_usd":0.0},{"role":"Assistant","text":"hi · ünïcode \"quoted\"\nline2","thought":"","thought_secs":null,"tools":[],"error":false,"tokens":0,"cached_tokens":7,"cost_usd":0.0}],"updated":100,"unread":false},{"id":"s2-200-bbbbbb","parent_id":"s1-100-aaaaaa","title":"Second","badge":"B","badge_color":5,"messages":[{"role":"System","text":"note","thought":"","thought_secs":null,"tools":[],"error":false,"tokens":0,"cached_tokens":0,"cost_usd":0.0}],"updated":200,"unread":true}],
   "active": 1,
   "provider": "opengateway",
   "model": "deepseek/deepseek-v4.1-flash-eco",
