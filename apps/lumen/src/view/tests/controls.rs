@@ -1,0 +1,282 @@
+//! Pointer-level probes: click a keyed control in the rendered tree and check the state it routes
+//! to. One test per control family, so a renamed key or a dropped handler fails here.
+
+use super::bench::viewer_state;
+use super::*;
+use crate::state::CenterTab;
+
+fn fresh(name: &str) -> (TempDir, State) {
+    let dir = temp_dir(name);
+    let state = State::new_with_data_dir(dir.to_path_buf());
+    (dir, state)
+}
+
+#[test]
+fn history_buttons_walk_between_visited_sessions() {
+    let (_dir, mut state) = fresh("history");
+    state.new_session();
+    // Visit the older session: the newest one goes on the back stack.
+    state.select_session(1);
+    let newest = 0;
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    assert!(is_pressable(&runtime, "nav.history.back"));
+    assert!(
+        !is_pressable(&runtime, "nav.history.forward"),
+        "nothing to go forward to yet"
+    );
+    assert_eq!(runtime.state().active_index(), 1);
+    click(&mut runtime, "nav.history.back");
+    let before = runtime.state().active_index();
+    assert_eq!(before, newest, "back returns to the session that was left");
+    assert!(is_pressable(&runtime, "nav.history.forward"));
+    click(&mut runtime, "nav.history.forward");
+    assert_eq!(runtime.state().active_index(), 1);
+}
+
+#[test]
+fn history_buttons_are_inert_with_a_single_session() {
+    let (_dir, state) = fresh("history-single");
+    let runtime = runtime_for(state, (1512.0, 948.0));
+    assert!(!is_pressable(&runtime, "nav.history.back"));
+    assert!(!is_pressable(&runtime, "nav.history.forward"));
+}
+
+#[test]
+fn rail_buttons_switch_the_center_pane() {
+    let (_dir, state) = fresh("rail");
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    click(&mut runtime, "rail.settings");
+    assert_eq!(runtime.state().panels().center_tab, CenterTab::Settings);
+    click(&mut runtime, "rail.inbox");
+    assert_eq!(runtime.state().panels().center_tab, CenterTab::Inbox);
+    click(&mut runtime, "rail.terminal");
+    assert_eq!(runtime.state().panels().center_tab, CenterTab::Terminal);
+    click(&mut runtime, "rail.workspaces");
+    assert!(
+        !runtime.state().panels().sidebar_open,
+        "rail.workspaces folds the sidebar"
+    );
+    click(&mut runtime, "rail.workspaces");
+    assert!(runtime.state().panels().sidebar_open);
+}
+
+#[test]
+fn sidebar_toggle_and_new_session_buttons_route() {
+    let (_dir, state) = fresh("toggle");
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    click(&mut runtime, "nav.sidebar_toggle");
+    assert!(!runtime.state().panels().sidebar_open);
+    // With the sidebar folded the toggle moves to the tab strip.
+    click(&mut runtime, "sidebar.toggle");
+    assert!(runtime.state().panels().sidebar_open);
+    let count = runtime.state().sessions().len();
+    click(&mut runtime, "tab.new");
+    assert_eq!(runtime.state().sessions().len(), count + 1);
+}
+
+#[test]
+fn sidebar_search_field_takes_focus() {
+    let (_dir, state) = fresh("search");
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    assert!(!runtime.state().input().searching);
+    click(&mut runtime, "nav.search");
+    assert!(runtime.state().input().searching);
+    // A second press focuses the field again without wiping a typed query.
+    click(&mut runtime, "nav.search");
+    assert!(runtime.state().input().searching);
+}
+
+#[test]
+fn settings_controls_write_their_setting() {
+    let (_dir, mut state) = fresh("settings-ctl");
+    state.apply_scene("settings");
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    click(&mut runtime, "settings.nav.appearance");
+    click(&mut runtime, "settings.theme.light");
+    assert!(!runtime.state().settings().theme_dark);
+    click(&mut runtime, "settings.theme.dark");
+    assert!(runtime.state().settings().theme_dark);
+    click(&mut runtime, "settings.nav.agent");
+    click(&mut runtime, "settings.approval.deny");
+    assert_eq!(
+        runtime.state().settings().approval_mode,
+        crate::state::ApprovalMode::Deny
+    );
+    click(&mut runtime, "settings.approval.ask");
+    assert_eq!(
+        runtime.state().settings().approval_mode,
+        crate::state::ApprovalMode::Ask
+    );
+    click(&mut runtime, "settings.nav.editor");
+    click(&mut runtime, "settings.vim.on");
+    assert!(runtime.state().settings().vim_mode);
+    click(&mut runtime, "settings.vim.off");
+    assert!(!runtime.state().settings().vim_mode);
+    click(&mut runtime, "settings.nav.general");
+    click(&mut runtime, "settings.awake.always");
+    assert_eq!(
+        runtime.state().settings().keepawake_mode,
+        lumen_integrations::keepawake::KeepAwakeMode::Always
+    );
+}
+
+#[test]
+fn inbox_header_buttons_mark_read_and_clear() {
+    let (_dir, mut state) = fresh("inbox-ctl");
+    state.apply_scene("inbox-populated");
+    assert!(
+        state.inbox().iter().any(|entry| !entry.read),
+        "scene has unread entries"
+    );
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    click(&mut runtime, "inbox.readall");
+    assert!(runtime.state().inbox().iter().all(|entry| entry.read));
+    click(&mut runtime, "inbox.clear");
+    assert!(runtime.state().inbox().is_empty());
+}
+
+#[test]
+fn widen_button_toggles_the_inspector_width() {
+    let (_dir, mut state) = fresh("widen");
+    state.apply_scene("viewer");
+    let mut runtime = runtime_for(state, (1568.0, 1005.0));
+    assert!(!runtime.state().panels().inspector_wide);
+    let narrow = runtime.state().layout_widths().inspector;
+    click(&mut runtime, "inspector.wide");
+    assert!(runtime.state().panels().inspector_wide);
+    assert!(
+        runtime.state().layout_widths().inspector > narrow,
+        "Widen takes the room the chat column can spare"
+    );
+    click(&mut runtime, "inspector.wide");
+    assert!(
+        !runtime.state().panels().inspector_wide,
+        "the same button restores"
+    );
+}
+
+#[test]
+fn many_sessions_page_through_the_more_row() {
+    let (_dir, mut state) = fresh("more");
+    for _ in 0..20 {
+        state.new_session();
+    }
+    let mut runtime = runtime_for(state, (900.0, 640.0));
+    assert!(is_pressable(&runtime, "sessions.more"));
+    assert_eq!(runtime.state().scroll().sidebar_scroll, 0);
+    click(&mut runtime, "sessions.more");
+    assert!(
+        runtime.state().scroll().sidebar_scroll > 0,
+        "the row pages the list"
+    );
+}
+
+#[test]
+fn status_bar_files_button_opens_the_inspector() {
+    let (_dir, mut state) = fresh("status-files");
+    state.toggle_inspector();
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    assert!(!runtime.state().panels().inspector_open);
+    click(&mut runtime, "status.files");
+    assert!(runtime.state().panels().inspector_open);
+}
+
+#[test]
+fn picker_rows_choose_mode_effort_and_model() {
+    use crate::state::PickerKind;
+    let (_dir, state) = fresh("pickers-ctl");
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    for (opener, prefix, kind) in [
+        ("ctrl.mode", "mode.", PickerKind::Modes),
+        ("ctrl.effort", "effort.", PickerKind::Efforts),
+        ("ctrl.model", "pick.", PickerKind::Models),
+    ] {
+        click(&mut runtime, opener);
+        assert_eq!(
+            runtime.state().picker().kind,
+            kind,
+            "{opener} opens its picker"
+        );
+        let row = first_key(&runtime, prefix).unwrap_or_else(|| panic!("no {prefix} row"));
+        click(&mut runtime, &row);
+        assert_eq!(
+            runtime.state().picker().kind,
+            PickerKind::None,
+            "choosing {row} closes the picker"
+        );
+    }
+}
+
+#[test]
+fn quick_open_and_jump_rows_pick_their_target() {
+    use crate::state::PickerKind;
+    let (_dir, mut state) = fresh("quick-ctl");
+    state.apply_scene("quick");
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    assert_eq!(runtime.state().picker().kind, PickerKind::Quick);
+    if let Some(row) = first_key(&runtime, "quick.") {
+        click(&mut runtime, &row);
+        assert_eq!(runtime.state().picker().kind, PickerKind::None, "{row}");
+    } else {
+        // An empty workspace lists no files; the scrim must still close the dialog.
+        click(&mut runtime, "picker.scrim");
+        assert_eq!(runtime.state().picker().kind, PickerKind::None);
+    }
+    let (_dir2, mut state) = fresh("jump-ctl");
+    state.apply_scene("jump");
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    assert_eq!(runtime.state().picker().kind, PickerKind::Jump);
+    let row = first_key(&runtime, "jump.").expect("a jump row");
+    click(&mut runtime, &row);
+    assert_eq!(runtime.state().picker().kind, PickerKind::None, "{row}");
+}
+
+#[test]
+fn closing_a_session_tab_removes_its_tab() {
+    let (_dir, mut state) = fresh("tab-close");
+    state.new_session();
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    let close = first_key(&runtime, "tab.close.").expect("a close button");
+    let before = runtime.tree_text().matches("key=tab.session.").count();
+    click(&mut runtime, &close);
+    let after = runtime.tree_text().matches("key=tab.session.").count();
+    assert!(after < before, "{before} -> {after}");
+}
+
+#[test]
+fn file_tree_and_viewer_buttons_route() {
+    let lines = vec!["first".to_owned(), "second".to_owned(), "third".to_owned()];
+    let (_dir, state) = viewer_state("viewer-ctl", "notes.txt", lines, false);
+    let mut runtime = runtime_for(state, (1568.0, 1005.0));
+    assert!(runtime.state().inspector().viewer.is_some());
+    // A line press selects that source row.
+    click(&mut runtime, "viewline.0");
+    assert_eq!(
+        runtime
+            .state()
+            .inspector()
+            .viewer
+            .and_then(|v| v.selected_line),
+        Some(0)
+    );
+    click(&mut runtime, "viewer.back");
+    assert!(
+        runtime.state().inspector().viewer.is_none(),
+        "back closes the file"
+    );
+    assert!(is_pressable(&runtime, "files.refresh"));
+    click(&mut runtime, "files.refresh");
+}
+
+#[test]
+fn terminal_pane_controls_are_present_and_pressable() {
+    let (_dir, state) = fresh("terminal-ctl");
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    click(&mut runtime, "rail.terminal");
+    for key in ["terminal.copy", "terminal.restart", "terminal.chat"] {
+        assert!(is_pressable(&runtime, key), "{key}");
+    }
+    // `terminal.chat` leads back to the conversation.
+    click(&mut runtime, "terminal.chat");
+    assert_eq!(runtime.state().panels().center_tab, CenterTab::Chat);
+}
