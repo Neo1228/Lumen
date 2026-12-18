@@ -2,6 +2,7 @@ use super::error::McpError;
 use crate::config::{truncate_bytes, truncate_chars};
 use crate::mcp::client::McpClient;
 use crate::mcp::config::{McpConfig, McpServerConfig, push_warning};
+use crate::mcp::content::{McpPrompt, McpResource};
 use crate::mcp::http_transport::McpHttpClient;
 use crate::mcp::jsonrpc::MAX_TOOL_OUTPUT_BYTES;
 use crate::mcp::names::{mcp_tool_name, unique_tool_name};
@@ -114,6 +115,38 @@ impl Transport {
         }
     }
 
+    fn list_resources(&mut self) -> Result<Vec<McpResource>, McpError> {
+        match self {
+            Self::Stdio(client) => client.list_resources(),
+            Self::Http(client) => client.list_resources(),
+        }
+    }
+
+    fn read_resource(&mut self, uri: &str) -> Result<String, McpError> {
+        match self {
+            Self::Stdio(client) => client.read_resource(uri),
+            Self::Http(client) => client.read_resource(uri),
+        }
+    }
+
+    fn list_prompts(&mut self) -> Result<Vec<McpPrompt>, McpError> {
+        match self {
+            Self::Stdio(client) => client.list_prompts(),
+            Self::Http(client) => client.list_prompts(),
+        }
+    }
+
+    fn get_prompt(
+        &mut self,
+        name: &str,
+        arguments: &std::collections::BTreeMap<String, String>,
+    ) -> Result<String, McpError> {
+        match self {
+            Self::Stdio(client) => client.get_prompt(name, arguments),
+            Self::Http(client) => client.get_prompt(name, arguments),
+        }
+    }
+
     #[cfg(test)]
     fn protocol_version(&self) -> &str {
         match self {
@@ -128,6 +161,9 @@ struct Server {
     cwd: PathBuf,
     client: Option<Transport>,
     tools: Vec<McpTool>,
+    /// Server advertised `resources` / `prompts` capabilities at initialize.
+    offers_resources: bool,
+    offers_prompts: bool,
     /// Consecutive failed starts or crashes; reset by a good handshake.
     failures: u32,
     retry_at: Option<Instant>,
@@ -140,6 +176,8 @@ impl Server {
             cwd: cwd.to_path_buf(),
             client: None,
             tools: Vec::new(),
+            offers_resources: false,
+            offers_prompts: false,
             failures: 0,
             retry_at: None,
         }
@@ -192,6 +230,8 @@ impl Server {
             } else {
                 Vec::new()
             };
+            self.offers_resources = client.offers_resources;
+            self.offers_prompts = client.offers_prompts;
             self.client = Some(Transport::Http(client));
             return Ok(());
         }
@@ -203,6 +243,8 @@ impl Server {
             Vec::new()
         };
         self.tools = tools;
+        self.offers_resources = client.offers_resources;
+        self.offers_prompts = client.offers_prompts;
         self.client = Some(Transport::Stdio(client));
         Ok(())
     }
@@ -331,7 +373,10 @@ impl McpManager {
                 Server::new(cwd, server)
             };
             match server.ensure_running() {
-                Ok(()) if server.tools.is_empty() => {}
+                Ok(())
+                    if server.tools.is_empty()
+                        && !server.offers_resources
+                        && !server.offers_prompts => {}
                 Ok(()) => manager.servers.push(server),
                 Err(err) => {
                     let shown = server.client.as_ref().map_or_else(
@@ -455,6 +500,146 @@ impl McpManager {
             server.record_failure();
         }
         result
+    }
+
+    /// Every resource from every running server that advertised resources.
+    pub(crate) fn list_all_resources(&mut self) -> Vec<(String, McpResource)> {
+        let mut out = Vec::new();
+        for server in &mut self.servers {
+            if !server.offers_resources {
+                continue;
+            }
+            if server.ensure_running().is_err() {
+                continue;
+            }
+            let Some(client) = server.client.as_mut() else {
+                continue;
+            };
+            if let Ok(resources) = client.list_resources() {
+                for resource in resources {
+                    if out.len() >= 512 {
+                        return out;
+                    }
+                    out.push((server.config.name.clone(), resource));
+                }
+            }
+        }
+        out
+    }
+
+    /// Read one resource from the named server (or the first server exposing its URI).
+    pub(crate) fn read_resource(
+        &mut self,
+        server_name: Option<&str>,
+        uri: &str,
+    ) -> Result<String, McpError> {
+        let mut candidates: Vec<usize> = self
+            .servers
+            .iter()
+            .enumerate()
+            .filter(|(_, server)| {
+                server_name.is_none_or(|name| server.config.name == name) && server.offers_resources
+            })
+            .map(|(index, _)| index)
+            .collect();
+        if candidates.is_empty() {
+            return Err(format!(
+                "no MCP server with resources matches {}",
+                server_name.unwrap_or("any server")
+            )
+            .into());
+        }
+        if server_name.is_none() && candidates.len() > 1 {
+            // Prefer the server that lists the URI; fall back to trying each in order.
+            let mut matched = None;
+            for &index in &candidates {
+                let Some(server) = self.servers.get_mut(index) else {
+                    continue;
+                };
+                if server.ensure_running().is_err() {
+                    continue;
+                }
+                let Some(client) = server.client.as_mut() else {
+                    continue;
+                };
+                if let Ok(resources) = client.list_resources()
+                    && resources.iter().any(|resource| resource.uri == uri)
+                {
+                    matched = Some(index);
+                    break;
+                }
+            }
+            if let Some(index) = matched {
+                candidates = vec![index];
+            }
+        }
+        let mut last_error: Option<McpError> = None;
+        for index in candidates {
+            let Some(server) = self.servers.get_mut(index) else {
+                continue;
+            };
+            server.ensure_running()?;
+            let Some(client) = server.client.as_mut() else {
+                continue;
+            };
+            match client.read_resource(uri) {
+                Ok(text) => return Ok(text),
+                Err(err) => last_error = Some(err),
+            }
+        }
+        Err(last_error.unwrap_or_else(|| "MCP resource could not be read".into()))
+    }
+
+    /// Every prompt from every running server that advertised prompts.
+    pub(crate) fn list_all_prompts(&mut self) -> Vec<(String, McpPrompt)> {
+        let mut out = Vec::new();
+        for server in &mut self.servers {
+            if !server.offers_prompts {
+                continue;
+            }
+            if server.ensure_running().is_err() {
+                continue;
+            }
+            let Some(client) = server.client.as_mut() else {
+                continue;
+            };
+            if let Ok(prompts) = client.list_prompts() {
+                for prompt in prompts {
+                    if out.len() >= 512 {
+                        return out;
+                    }
+                    out.push((server.config.name.clone(), prompt));
+                }
+            }
+        }
+        out
+    }
+
+    /// Fetch one prompt's expanded text from `server_name`.
+    pub(crate) fn get_prompt(
+        &mut self,
+        server_name: &str,
+        name: &str,
+        arguments: &std::collections::BTreeMap<String, String>,
+    ) -> Result<String, McpError> {
+        let Some(index) = self
+            .servers
+            .iter()
+            .position(|server| server.config.name == server_name)
+        else {
+            return Err(format!("unknown MCP server: {server_name}").into());
+        };
+        let Some(server) = self.servers.get_mut(index) else {
+            return Err(format!("unknown MCP server: {server_name}").into());
+        };
+        if !server.offers_prompts {
+            return Err(format!("MCP server '{server_name}' does not offer prompts").into());
+        }
+        server.ensure_running()?;
+        let Some(client) = server.client.as_mut() else {
+            return Err(format!("MCP server '{server_name}' is not running").into());
+        };
+        client.get_prompt(name, arguments)
     }
 
     pub(crate) fn status_summary(&self) -> Option<String> {
