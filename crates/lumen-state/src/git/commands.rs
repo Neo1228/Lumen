@@ -1,0 +1,197 @@
+//! The `/git` command family.
+
+use super::*;
+use crate::State;
+use crate::util::keyword_arg;
+
+const GIT_USAGE: &str = "Usage: /git status|panel|diff|log|stage [path]|unstage [path]|commit <msg>|amend [msg]|push|force-push|pull|fetch|sync|pr <title>";
+
+impl State {
+    pub(crate) fn handle_git_command(&mut self, rest: &str) {
+        let trimmed = rest.trim();
+        if trimmed.is_empty() || trimmed == "status" {
+            self.git_status();
+        } else if let Some(rest) = keyword_arg(trimmed, "diff") {
+            self.open_git_diff(rest);
+        } else if trimmed == "panel" || trimmed == "scm" {
+            self.set_inspector_tab(InspectorTab::SourceControl);
+        } else if matches!(trimmed, "pull" | "fetch" | "sync") {
+            self.git_remote_command(trimmed);
+        } else if trimmed == "log" {
+            self.git_task(&["log", "--oneline", "-8"], |s, result| match result {
+                Ok(text) => s.push_system(text),
+                Err(err) => s.push_system(format!("Git log failed: {err}")),
+            });
+        } else if let Some(path) = keyword_arg(trimmed, "stage") {
+            self.git_stage(path.trim());
+        } else if let Some(path) = keyword_arg(trimmed, "unstage") {
+            self.git_unstage(path.trim());
+        } else if let Some(message) = keyword_arg(trimmed, "amend") {
+            self.git_amend(message.trim());
+        } else if let Some(message) = keyword_arg(trimmed, "commit") {
+            self.git_commit(message.trim());
+        } else if trimmed == "push"
+            || trimmed == "force-push"
+            || trimmed == "push --force-with-lease"
+        {
+            self.git_push(trimmed != "push");
+        } else if let Some(title) = keyword_arg(trimmed, "pr") {
+            self.git_pull_request(title.trim());
+        } else {
+            self.push_system(GIT_USAGE);
+        }
+    }
+
+    /// `/git pull|fetch|sync`: the commands of the Source Control panel, with its queue and its
+    /// honest error reporting.
+    fn git_remote_command(&mut self, which: &str) {
+        match which {
+            "pull" => self.scm_pull(),
+            "fetch" => self.scm_fetch(),
+            _ => self.scm_sync(),
+        }
+    }
+
+    fn git_status(&mut self) {
+        self.git_task(
+            &["status", "--short", "--branch"],
+            |s, result| match result {
+                Ok(text) => s.push_system(if text.trim().is_empty() {
+                    "(clean)".to_owned()
+                } else {
+                    text
+                }),
+                Err(err) => s.push_system(format!("Git status failed: {err}")),
+            },
+        );
+    }
+
+    fn git_stage(&mut self, path: &str) {
+        let args: Vec<&str> = if path.is_empty() {
+            vec!["add", "-A"]
+        } else {
+            vec!["add", "--", path]
+        };
+        let shown = path.to_owned();
+        self.git_task(&args, move |s, result| match result {
+            Ok(_) => s.push_system(format!(
+                "Staged {}",
+                if shown.is_empty() {
+                    "all changes"
+                } else {
+                    &shown
+                }
+            )),
+            Err(err) => s.push_system(format!("Git add failed: {err}")),
+        });
+    }
+
+    fn git_unstage(&mut self, path: &str) {
+        let args: Vec<&str> = if path.is_empty() {
+            vec!["restore", "--staged", "."]
+        } else {
+            vec!["restore", "--staged", "--", path]
+        };
+        let shown = path.to_owned();
+        self.git_task(&args, move |s, result| match result {
+            Ok(_) => {
+                s.push_system(format!(
+                    "Unstaged {}",
+                    if shown.is_empty() {
+                        "all changes"
+                    } else {
+                        &shown
+                    }
+                ));
+                s.save();
+            }
+            Err(err) => s.push_system(format!("Git unstage failed: {err}")),
+        });
+    }
+
+    fn git_amend(&mut self, message: &str) {
+        let args: Vec<&str> = if message.is_empty() {
+            vec!["commit", "--amend", "--no-edit"]
+        } else {
+            vec!["commit", "--amend", "-m", message]
+        };
+        self.git_task(&args, |s, result| match result {
+            Ok(text) => {
+                s.push_system(if text.trim().is_empty() {
+                    "Amended commit".to_owned()
+                } else {
+                    text
+                });
+                s.save();
+            }
+            Err(err) => s.push_system(format!("Git amend failed: {err}")),
+        });
+    }
+
+    fn git_commit(&mut self, message: &str) {
+        if message.is_empty() {
+            self.push_system("Usage: /git commit <message>");
+            return;
+        }
+        self.git_task(&["commit", "-m", message], |s, result| match result {
+            Ok(text) => {
+                s.push_system(text);
+                s.save();
+            }
+            Err(err) => s.push_system(format!("Git commit failed: {err}")),
+        });
+    }
+
+    fn git_push(&mut self, force: bool) {
+        let args: Vec<&str> = if force {
+            vec!["push", "--force-with-lease"]
+        } else {
+            vec!["push"]
+        };
+        self.git_task(&args, move |s, result| match result {
+            Ok(text) => {
+                s.push_system(if text.trim().is_empty() {
+                    if force {
+                        "Force-pushed with lease".into()
+                    } else {
+                        "Pushed".into()
+                    }
+                } else {
+                    text
+                });
+                s.save();
+            }
+            Err(err) => {
+                s.push_system(format!(
+                    "Git {} failed: {err}",
+                    if force { "force-push" } else { "push" }
+                ));
+                // The hook belongs to the workspace that pushed, not the one now open.
+                let current = s.task_workspace().unwrap_or(&s.cwd).to_path_buf();
+                let payload = serde_json::json!({
+                    "event": "on_git_output",
+                    "operation": if force { "force-push" } else { "push" },
+                    "error": err,
+                })
+                .to_string();
+                s.run_event_hooks(&current, "on_git_output", payload);
+            }
+        });
+    }
+
+    fn git_pull_request(&mut self, title: &str) {
+        if title.is_empty() {
+            self.push_system("Usage: /git pr <title>");
+            return;
+        }
+        let command = format!("gh pr create --fill --title {}", shell_quote(title));
+        self.shell_task(command, |s, result| match result {
+            Ok(text) => s.push_system(if text.trim().is_empty() {
+                "PR command finished".into()
+            } else {
+                text
+            }),
+            Err(err) => s.push_system(format!("Pull request create failed: {err}")),
+        });
+    }
+}
