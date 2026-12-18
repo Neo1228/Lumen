@@ -16,6 +16,7 @@ use std::collections::BTreeSet;
 use std::io::{BufReader, Read, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -42,14 +43,14 @@ struct HelperGuard;
 #[cfg(test)]
 impl Drop for HelperGuard {
     fn drop(&mut self) {
-        ACTIVE_HELPERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        ACTIVE_HELPERS.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
 #[cfg(test)]
 #[cfg(unix)]
 pub(super) fn active_helpers() -> usize {
-    ACTIVE_HELPERS.load(std::sync::atomic::Ordering::SeqCst)
+    ACTIVE_HELPERS.load(Ordering::SeqCst)
 }
 
 /// Spawn a named MCP helper thread; tests count live helpers.
@@ -58,7 +59,7 @@ fn spawn_helper(
     work: impl FnOnce() + Send + 'static,
 ) -> std::io::Result<JoinHandle<()>> {
     #[cfg(test)]
-    ACTIVE_HELPERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    ACTIVE_HELPERS.fetch_add(1, Ordering::SeqCst);
     let result = thread::Builder::new()
         .name(name.to_string())
         .spawn(move || {
@@ -68,7 +69,7 @@ fn spawn_helper(
         });
     if result.is_err() {
         #[cfg(test)]
-        ACTIVE_HELPERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+        ACTIVE_HELPERS.fetch_sub(1, Ordering::SeqCst);
     }
     result
 }
@@ -100,6 +101,9 @@ pub(super) struct McpClient {
     reader: Option<JoinHandle<()>>,
     stderr_reader: Option<JoinHandle<()>>,
     stderr_tail: Arc<Mutex<Vec<u8>>>,
+    /// Set once the reader saw EOF/error or a write failed: the process may still be exiting,
+    /// but it can no longer serve a request and must be treated as dead.
+    closed: Arc<AtomicBool>,
     next_id: RequestId,
     /// Values to hide from every message built from this server's output.
     secrets: Vec<String>,
@@ -159,9 +163,13 @@ impl McpClient {
         };
         let stderr_tail = Arc::new(Mutex::new(Vec::new()));
         let tail = Arc::clone(&stderr_tail);
+        let closed = Arc::new(AtomicBool::new(false));
+        let reader_closed = Arc::clone(&closed);
         let (tx, rx) = mpsc::sync_channel::<Result<Incoming, McpError>>(INCOMING_QUEUE);
-        let reader = spawn_helper("lumen-mcp-reader", move || reader_loop(stdout, tx))
-            .map_err(|err| format!("failed to start MCP reader thread: {err}"));
+        let reader = spawn_helper("lumen-mcp-reader", move || {
+            reader_loop(stdout, tx, reader_closed);
+        })
+        .map_err(|err| format!("failed to start MCP reader thread: {err}"));
         let drain = spawn_helper("lumen-mcp-stderr", move || drain_stderr(stderr, &tail));
         let (reader, drain) = match (reader, drain) {
             (Ok(reader), Ok(drain)) => (reader, drain),
@@ -184,6 +192,7 @@ impl McpClient {
             reader: Some(reader),
             stderr_reader: Some(drain),
             stderr_tail,
+            closed,
             next_id: RequestId::new(1),
             secrets,
             command: config.command.clone(),
@@ -221,19 +230,25 @@ impl McpClient {
             return Err(format!("MCP request exceeds {MAX_MESSAGE_BYTES} bytes").into());
         }
         let line = encode_line(&payload);
-        let stdin = self
-            .stdin
-            .as_mut()
-            .ok_or_else(|| "MCP stdin is closed".to_string())?;
-        Ok(stdin
-            .write_all(line.as_bytes())
-            .and_then(|()| stdin.flush())
-            .map_err(|err| self.exited_message(&format!("write failed: {err}")))?)
+        let write_result = match self.stdin.as_mut() {
+            Some(stdin) => stdin
+                .write_all(line.as_bytes())
+                .and_then(|()| stdin.flush())
+                .map_err(|err| format!("write failed: {err}")),
+            None => Err("MCP stdin is closed".to_string()),
+        };
+        match write_result {
+            Ok(()) => Ok(()),
+            Err(what) => {
+                self.closed.store(true, Ordering::Release);
+                Err(self.exited_message(&what).into())
+            }
+        }
     }
 
-    /// Is the process still running?
+    /// Is the process still running and able to talk?
     pub(super) fn is_alive(&mut self) -> bool {
-        matches!(self.child.try_wait(), Ok(None))
+        !self.closed.load(Ordering::Acquire) && matches!(self.child.try_wait(), Ok(None))
     }
 
     /// `tools/list_changed` arrived since the last call; clears the flag.
@@ -425,7 +440,11 @@ fn join_for(handle: JoinHandle<()>, limit: Duration) {
     }
 }
 
-fn reader_loop(stdout: impl Read + Send + 'static, tx: SyncSender<Result<Incoming, McpError>>) {
+fn reader_loop(
+    stdout: impl Read + Send + 'static,
+    tx: SyncSender<Result<Incoming, McpError>>,
+    closed: Arc<AtomicBool>,
+) {
     let mut reader = BufReader::new(stdout);
     loop {
         match read_message(&mut reader) {
@@ -436,11 +455,13 @@ fn reader_loop(stdout: impl Read + Send + 'static, tx: SyncSender<Result<Incomin
             }
             Ok(None) => break,
             Err(err) => {
+                closed.store(true, Ordering::Release);
                 let _ = tx.send(Err(err));
                 break;
             }
         }
     }
+    closed.store(true, Ordering::Release);
 }
 
 fn drain_stderr(mut stderr: impl Read, tail: &Mutex<Vec<u8>>) {
@@ -473,7 +494,10 @@ mod tests {
             })
             .collect();
         let (tx, rx) = mpsc::sync_channel(INCOMING_QUEUE);
-        let reader = thread::spawn(move || reader_loop(Cursor::new(stream.into_bytes()), tx));
+        let closed = Arc::new(AtomicBool::new(false));
+        let reader = thread::spawn(move || {
+            reader_loop(Cursor::new(stream.into_bytes()), tx, closed);
+        });
         // Fill the queue: once INCOMING_QUEUE messages have been received, the reader must be
         // parked on the next send (the stream holds 4x that), not finished and not grown.
         let mut seen = 0;
