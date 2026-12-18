@@ -302,8 +302,10 @@ fn results_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
     let mut height = 0.0;
     if hits.is_empty() {
         let message = match crate::view::settings::i18n::lang() {
-            crate::state::Lang::En => format!("No settings match “{}”", ui.query().trim()),
-            crate::state::Lang::Ko => format!("“{}”와 일치하는 설정이 없습니다", ui.query().trim()),
+            crate::state::Language::En => format!("No settings match “{}”", ui.query().trim()),
+            crate::state::Language::Ko => {
+                format!("“{}”와 일치하는 설정이 없습니다", ui.query().trim())
+            }
         };
         let shown = fit_text(&message, FS_BODY, width - 24.0, false);
         out.push(
@@ -345,8 +347,8 @@ fn results_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
     let hidden = ui.hidden_results();
     if hidden > 0 {
         let text = match crate::view::settings::i18n::lang() {
-            crate::state::Lang::En => format!("{hidden} more · keep typing to narrow"),
-            crate::state::Lang::Ko => format!("{hidden}개 더 있음 · 계속 입력해 좁히세요"),
+            crate::state::Language::En => format!("{hidden} more · keep typing to narrow"),
+            crate::state::Language::Ko => format!("{hidden}개 더 있음 · 계속 입력해 좁히세요"),
         };
         out.push(
             row()
