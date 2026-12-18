@@ -1,0 +1,441 @@
+//! Forge page actions: opening pages, loading tasks and PRs, merge/comment and checks.
+
+use lumen_core::tabs::TabKind;
+#[cfg(any(test, feature = "test-support"))]
+use lumen_integrations::forge::ForgeTask;
+use lumen_integrations::forge::{CheckItem, MergeMethod, PrDetail, TaskKind, forge_for_cwd};
+
+use super::model::{
+    ChecksPanel, PrPage, TaskKindFilter, TaskSourceFilter, TaskStateFilter, TasksPage,
+};
+use super::tasks::fetch_tasks;
+use crate::State;
+use crate::status::StatusMessage;
+use crate::types::{CenterTab, PickerKind};
+
+impl State {
+    pub fn forge_tasks(&self) -> &TasksPage {
+        &self.forge.tasks
+    }
+
+    pub fn forge_pr(&self) -> &PrPage {
+        &self.forge.pr
+    }
+
+    pub fn forge_checks(&self) -> &ChecksPanel {
+        &self.forge.checks
+    }
+
+    pub(crate) fn open_forge_page(&mut self, tab: TabKind) {
+        self.exit_edit_mode();
+        self.picker = PickerKind::None;
+        self.picker_query.clear();
+        self.searching = false;
+        self.bench.show_in_primary(tab);
+        self.sync_open_tabs();
+        self.save();
+    }
+
+    /// `/tasks`: open the Tasks page, loading once on first open.
+    pub fn open_tasks(&mut self) {
+        self.open_forge_page(TabKind::Tasks);
+        if !self.forge.tasks.loaded_once {
+            self.refresh_forge_tasks();
+        }
+    }
+
+    pub fn handle_tasks_command(&mut self, rest: &str) {
+        if rest.trim() == "refresh" {
+            self.open_tasks();
+            self.refresh_forge_tasks();
+        } else {
+            self.open_tasks();
+        }
+    }
+
+    pub fn toggle_tasks(&mut self) {
+        if self.center_tab() == CenterTab::Tasks {
+            self.close_special_tab(TabKind::Tasks);
+            self.save();
+        } else {
+            self.open_tasks();
+        }
+    }
+
+    /// Activate a visible task row: pull requests open the request page; issues report their link.
+    pub fn activate_forge_task(&mut self, index: usize) {
+        let Some(task) = self.forge.tasks.visible_tasks().into_iter().nth(index) else {
+            return;
+        };
+        match task.kind {
+            TaskKind::PullRequest => {
+                if let Some(number) = task.number {
+                    self.open_forge_pr(&number.to_string());
+                } else {
+                    self.open_forge_pr(&task.id);
+                }
+            }
+            TaskKind::Issue => {
+                if task.url.is_empty() {
+                    self.status = StatusMessage::info(format!("{} {}", task.id, task.title));
+                } else {
+                    self.status =
+                        StatusMessage::info(format!("{} {} · {}", task.id, task.title, task.url));
+                }
+            }
+        }
+    }
+
+    /// Test hook: populate the Tasks page GitHub slot without invoking a CLI.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn seed_forge_tasks(&mut self, items: Vec<ForgeTask>) {
+        self.forge.tasks.github.items = items;
+        self.forge.tasks.github.error = None;
+        self.forge.tasks.loaded_once = true;
+        self.forge.tasks.loading = false;
+        self.forge.tasks.pending = 0;
+    }
+
+    /// Test hook: populate the open pull/merge request page.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn seed_forge_pr(&mut self, detail: PrDetail, checks: Vec<CheckItem>) {
+        self.forge.pr.selector = detail.pr.number.to_string();
+        self.forge.pr.detail = Some(detail);
+        self.forge.pr.checks = checks;
+        self.forge.pr.error = None;
+        self.forge.pr.checks_error = None;
+        self.forge.pr.loading = false;
+        self.forge.pr.action = None;
+        self.forge.pr.action_error = None;
+        self.forge.pr.confirm_merge = false;
+        self.bench.show_in_primary(TabKind::PullRequest);
+        self.sync_open_tabs();
+    }
+
+    /// Test hook: open the right-sidebar checks panel with fixed items.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn seed_forge_checks(&mut self, selector: &str, items: Vec<CheckItem>) {
+        self.forge.checks.open = true;
+        self.forge.checks.selector = selector.to_owned();
+        self.forge.checks.items = items;
+        self.forge.checks.loading = false;
+        self.forge.checks.error = None;
+        self.inspector_open = true;
+    }
+
+    pub fn set_tasks_source(&mut self, source: TaskSourceFilter) {
+        self.forge.tasks.source = source;
+    }
+
+    pub fn cycle_tasks_source(&mut self) {
+        self.forge.tasks.source = self.forge.tasks.source.next();
+    }
+
+    pub fn set_tasks_kind(&mut self, kind: TaskKindFilter) {
+        self.forge.tasks.kind = kind;
+    }
+
+    pub fn cycle_tasks_kind(&mut self) {
+        self.forge.tasks.kind = self.forge.tasks.kind.next();
+    }
+
+    pub fn set_tasks_state_filter(&mut self, state: TaskStateFilter) {
+        self.forge.tasks.state = state;
+    }
+
+    pub fn cycle_tasks_state(&mut self) {
+        self.set_tasks_state_filter(self.forge.tasks.state.next());
+    }
+
+    /// Reload every task source off the UI thread. Stale results are ignored by generation.
+    pub fn refresh_forge_tasks(&mut self) {
+        let generation = self.forge.tasks.generation.wrapping_add(1);
+        self.forge.tasks.generation = generation;
+        self.forge.tasks.loaded_once = true;
+        self.forge.tasks.loading = true;
+        self.forge.tasks.scroll = 0.0;
+        self.forge.tasks.pending = 4;
+        for source in ["github", "gitlab", "linear", "jira"] {
+            let slot = self.forge.tasks.source_state_mut(source);
+            slot.loading = true;
+            slot.error = None;
+        }
+        let cwd = self.cwd.clone();
+        let state_filter = self.forge.tasks.state.api_state();
+        for source in ["github", "gitlab", "linear", "jira"] {
+            let cwd = cwd.clone();
+            self.spawn_task(
+                "forge tasks",
+                move || fetch_tasks(&cwd, source, state_filter),
+                {
+                    let source = source.to_owned();
+                    move |s, result| {
+                        if s.forge.tasks.generation != generation {
+                            return;
+                        }
+                        let slot = s.forge.tasks.source_state_mut(&source);
+                        slot.loading = false;
+                        match result {
+                            Ok(items) => {
+                                slot.items = items;
+                                slot.error = None;
+                            }
+                            Err(err) => {
+                                slot.items.clear();
+                                slot.error = Some(err);
+                            }
+                        }
+                        s.forge.tasks.pending = s.forge.tasks.pending.saturating_sub(1);
+                        if s.forge.tasks.pending == 0 {
+                            s.forge.tasks.loading = false;
+                        }
+                    }
+                },
+            );
+        }
+    }
+
+    /// Open the pull/merge request page and load description, comments and checks.
+    pub fn open_forge_pr(&mut self, selector: &str) {
+        let selector = selector.trim();
+        if selector.is_empty() {
+            self.status = StatusMessage::info("Usage: /forge pr-view <selector>");
+            return;
+        }
+        if self.forge.pr.selector != selector {
+            self.forge.pr = PrPage {
+                selector: selector.to_owned(),
+                generation: self.forge.pr.generation,
+                ..PrPage::default()
+            };
+        }
+        self.open_forge_page(TabKind::PullRequest);
+        self.reload_forge_pr();
+    }
+
+    /// Reload the open pull/merge request off the UI thread.
+    pub fn reload_forge_pr(&mut self) {
+        let selector = self.forge.pr.selector.trim().to_owned();
+        if selector.is_empty() {
+            return;
+        }
+        let generation = self.forge.pr.generation.wrapping_add(1);
+        self.forge.pr.generation = generation;
+        self.forge.pr.loading = true;
+        self.forge.pr.error = None;
+        self.forge.pr.checks_error = None;
+        self.forge.pr.confirm_merge = false;
+        let cwd = self.cwd.clone();
+        self.spawn_task(
+            "forge pr",
+            move || {
+                let forge = forge_for_cwd(&cwd)?;
+                let detail = forge.pr_detail(&cwd, &selector)?;
+                let checks = forge.checks(&cwd, &selector);
+                Ok((detail, checks))
+            },
+            move |s, result: Result<(PrDetail, Result<Vec<CheckItem>, String>), String>| {
+                if s.forge.pr.generation != generation {
+                    return;
+                }
+                s.forge.pr.loading = false;
+                match result {
+                    Ok((detail, checks)) => {
+                        s.forge.pr.detail = Some(detail);
+                        s.forge.pr.error = None;
+                        match checks {
+                            Ok(items) => {
+                                s.forge.pr.checks = items;
+                                s.forge.pr.checks_error = None;
+                            }
+                            Err(err) => {
+                                s.forge.pr.checks.clear();
+                                s.forge.pr.checks_error = Some(err);
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        s.forge.pr.detail = None;
+                        s.forge.pr.checks.clear();
+                        s.forge.pr.error = Some(err);
+                    }
+                }
+            },
+        );
+    }
+
+    /// First click arms the merge confirmation; the second click merges.
+    pub fn confirm_forge_merge(&mut self) {
+        if self.forge.pr.action.is_some() {
+            return;
+        }
+        let Some(detail) = self.forge.pr.detail.as_ref() else {
+            return;
+        };
+        if !self.forge.pr.confirm_merge {
+            self.forge.pr.confirm_merge = true;
+            self.forge.pr.action_error = None;
+            self.status = StatusMessage::info(format!(
+                "Confirm merge of #{}: click Merge again",
+                detail.pr.number
+            ));
+            return;
+        }
+        self.forge.pr.confirm_merge = false;
+        let selector = self.forge.pr.selector.clone();
+        let method = self.forge.pr.merge_method;
+        let number = detail.pr.number;
+        self.forge.pr.action = Some(format!("Merging #{}…", number));
+        self.forge.pr.action_error = None;
+        let cwd = self.cwd.clone();
+        let task_selector = selector.clone();
+        self.spawn_task(
+            "forge merge",
+            move || -> Result<String, String> {
+                let forge = forge_for_cwd(&cwd)?;
+                forge.merge(&cwd, &task_selector, method)
+            },
+            move |s, result| {
+                s.forge.pr.action = None;
+                if s.forge.pr.selector != selector {
+                    return;
+                }
+                match result {
+                    Ok(text) => {
+                        s.status = StatusMessage::info(text);
+                        s.forge.pr.action_error = None;
+                        s.reload_forge_pr();
+                    }
+                    Err(err) => {
+                        s.forge.pr.action_error = Some(err.clone());
+                        s.status = StatusMessage::error(format!("Merge failed: {err}"));
+                    }
+                }
+            },
+        );
+    }
+
+    pub fn cancel_forge_merge(&mut self) {
+        self.forge.pr.confirm_merge = false;
+    }
+
+    pub fn cycle_forge_merge_method(&mut self) {
+        self.forge.pr.merge_method = match self.forge.pr.merge_method {
+            MergeMethod::Merge => MergeMethod::Squash,
+            MergeMethod::Squash => MergeMethod::Rebase,
+            MergeMethod::Rebase => MergeMethod::Merge,
+        };
+    }
+
+    /// Post a comment on the open pull/merge request (`/forge comment <text>`).
+    pub fn forge_post_comment(&mut self, body: &str) {
+        let body = body.trim();
+        if body.is_empty() {
+            self.status = StatusMessage::info("Usage: /forge comment <text>");
+            return;
+        }
+        let selector = self.forge.pr.selector.trim().to_owned();
+        if selector.is_empty() {
+            self.status = StatusMessage::error(
+                "Open a pull request first (/forge pr-view <selector>) then comment",
+            );
+            return;
+        }
+        if self.forge.pr.action.is_some() {
+            self.status = StatusMessage::info("A forge action is already running");
+            return;
+        }
+        self.forge.pr.action = Some("Posting comment…".to_owned());
+        self.forge.pr.action_error = None;
+        let body = body.to_owned();
+        let cwd = self.cwd.clone();
+        let task_selector = selector.clone();
+        self.spawn_task(
+            "forge comment",
+            move || -> Result<(), String> {
+                let forge = forge_for_cwd(&cwd)?;
+                forge.comment(&cwd, &task_selector, &body)
+            },
+            move |s, result| {
+                s.forge.pr.action = None;
+                if s.forge.pr.selector != selector {
+                    return;
+                }
+                match result {
+                    Ok(()) => {
+                        s.status = StatusMessage::info("Comment posted");
+                        s.forge.pr.action_error = None;
+                        s.reload_forge_pr();
+                    }
+                    Err(err) => {
+                        s.forge.pr.action_error = Some(err.clone());
+                        s.status = StatusMessage::error(format!("Comment failed: {err}"));
+                    }
+                }
+            },
+        );
+    }
+
+    /// Open the right-sidebar checks panel for `selector` and load its checks.
+    pub fn open_forge_checks(&mut self, selector: &str) {
+        let selector = selector.trim();
+        if selector.is_empty() {
+            self.status = StatusMessage::info("Usage: /forge checks <selector>");
+            return;
+        }
+        self.forge.checks.open = true;
+        self.forge.checks.selector = selector.to_owned();
+        self.inspector_open = true;
+        self.load_forge_checks();
+    }
+
+    pub fn close_forge_checks(&mut self) {
+        self.forge.checks.open = false;
+    }
+
+    pub fn refresh_forge_checks(&mut self) {
+        if !self.forge.checks.selector.trim().is_empty() {
+            self.load_forge_checks();
+        }
+    }
+
+    pub(super) fn load_forge_checks(&mut self) {
+        let selector = self.forge.checks.selector.trim().to_owned();
+        if selector.is_empty() {
+            return;
+        }
+        let generation = self.forge.checks.generation.wrapping_add(1);
+        self.forge.checks.generation = generation;
+        self.forge.checks.loading = true;
+        self.forge.checks.error = None;
+        let cwd = self.cwd.clone();
+        self.spawn_task(
+            "forge checks",
+            move || -> Result<Vec<CheckItem>, String> {
+                let forge = forge_for_cwd(&cwd)?;
+                forge.checks(&cwd, &selector)
+            },
+            move |s, result| {
+                if s.forge.checks.generation != generation {
+                    return;
+                }
+                s.forge.checks.loading = false;
+                match result {
+                    Ok(items) => {
+                        let count = items.len();
+                        s.forge.checks.items = items;
+                        s.forge.checks.error = None;
+                        s.status = StatusMessage::info(format!("Checks loaded: {count}"));
+                    }
+                    Err(err) => {
+                        s.forge.checks.items.clear();
+                        s.forge.checks.error = Some(err.clone());
+                        s.status = StatusMessage::error(format!("Checks failed: {err}"));
+                    }
+                }
+            },
+        );
+    }
+
+    // ---- scrolling ----
+}
