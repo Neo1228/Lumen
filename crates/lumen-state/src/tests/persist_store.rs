@@ -11,6 +11,7 @@ use crate::types::*;
 use crate::*;
 use lumen_core::dock::{PRIMARY_GROUP, SplitAxis};
 use lumen_core::tabs::TabKind;
+#[cfg(unix)]
 use lumen_input::KeyInput;
 use lumen_integrations::keepawake::KeepAwakeMode;
 
