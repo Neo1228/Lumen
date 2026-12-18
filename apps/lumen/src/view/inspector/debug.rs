@@ -1,0 +1,573 @@
+//! The Debug panel of the editor: session controls, the stopped stack, scopes and variables, and
+//! the evaluate console.
+
+use crate::state::{BpMark, Category, DebugView, Section};
+use crate::theme_tokens::fg_u8;
+use crate::view::inspector::metrics::COMPACT_BUTTON_PAD_X_PX;
+use crate::view::prelude::*;
+use crate::view::text::{fit_text, text_width};
+use crate::view::theme::{ALPHA_SOFT, FS_CAPTION, FS_SMALL, RADIUS_XS, fg_text, muted};
+use crate::view::widgets::{small_button, spacer};
+
+const ROW_H: f32 = 20.0;
+const LINE_H: f32 = 16.0;
+const CONTROLS_H: f32 = 28.0;
+const TABS_H: f32 = 24.0;
+const INPUT_H: f32 = 26.0;
+/// Height of the session switcher row (shown when a run has several sessions).
+const SESSIONS_H: f32 = 22.0;
+pub(super) const DEBUG_PANEL_H: f32 = 260.0;
+/// Panels at least this wide put the console beside the list instead of below it.
+const SIDE_BY_SIDE_W: f32 = 560.0;
+
+fn category_color(category: Category) -> Color {
+    match category {
+        Category::Console => muted(),
+        Category::Stdout | Category::Result | Category::Input => fg_text(),
+        Category::Stderr | Category::Error => t().destructive,
+        Category::Important => t().warning_text,
+    }
+}
+
+fn mark_color(mark: BpMark) -> Color {
+    match mark {
+        BpMark::Plain | BpMark::Conditional | BpMark::Log => t().destructive,
+        BpMark::Unverified => muted(),
+    }
+}
+
+fn mark_glyph(mark: BpMark) -> &'static str {
+    match mark {
+        BpMark::Plain => "\u{25cf}",
+        BpMark::Conditional => "\u{25c6}",
+        BpMark::Log => "\u{25ce}",
+        BpMark::Unverified => "\u{25cb}",
+    }
+}
+
+fn row_text(text: String, color: Color, width: f32) -> El {
+    El::text(
+        fit_text(&text, FS_SMALL, width.max(40.0), false),
+        FS_SMALL,
+        color,
+    )
+    .size(Size::Grow(1.0), Size::Fixed(LINE_H))
+}
+
+fn tab_button(state: &State, section: Section, active: bool) -> El {
+    let label = section.label();
+    let width = text_width(label, FS_SMALL, true) + COMPACT_BUTTON_PAD_X_PX;
+    let key = format!("debug.section.{}", section_id(section));
+    let mut button = small_button(state, label, &key, width)
+        .label(format!("Show {label}"))
+        .on_press(move |s: &mut State| {
+            s.debug_press(&format!("debug.section.{}", section_id(section)));
+        });
+    if active {
+        button = button.border(fg_u8(80), 1.0).fill(fg_u8(ALPHA_SOFT));
+    }
+    button
+}
+
+fn section_id(section: Section) -> &'static str {
+    match section {
+        Section::Variables => "variables",
+        Section::Watch => "watch",
+        Section::Stack => "stack",
+        Section::Threads => "threads",
+        Section::Breakpoints => "breakpoints",
+    }
+}
+
+fn empty_row(text: &str, width: f32) -> El {
+    row_text(text.to_owned(), muted(), width - 28.0).padding(Edges::xy(18.0, 1.0))
+}
+
+/// The rows of the active section.
+fn section_rows(state: &State, view: &DebugView, width: f32) -> Vec<El> {
+    let inner = width - 28.0;
+    let mut rows: Vec<El> = Vec::new();
+    let item = |indent: f32| {
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(ROW_H))
+            .padding(Edges::xy(indent, 1.0))
+            .gap(6.0)
+            .align(Align::Center)
+    };
+    match view.section {
+        Section::Variables => {
+            if view.vars.is_empty() {
+                let text = if view.phase == Some(crate::state::Phase::Stopped) {
+                    "Loading variables"
+                } else if view.live {
+                    "Variables show while the program is paused"
+                } else {
+                    "No session"
+                };
+                rows.push(empty_row(text, width));
+                if !view.live {
+                    rows.push(row_text(debug_hint(), muted(), inner).padding(Edges::xy(18.0, 1.0)));
+                }
+            }
+            for var in &view.vars {
+                let var_id = var.id;
+                let mut line = item(18.0 + var.depth as f32 * 12.0);
+                if var.reference > 0 {
+                    line = line
+                        .button(
+                            format!("debug.var.{}", var.id),
+                            format!("Expand {}", var.name),
+                        )
+                        .on_press(move |s: &mut State| {
+                            s.debug_toggle_variable(var_id);
+                        });
+                }
+                let disclosure = if var.reference > 0 {
+                    if var.expanded { "\u{25be}" } else { "\u{25b8}" }
+                } else {
+                    " "
+                };
+                let value = if var.value.is_empty() {
+                    &var.kind
+                } else {
+                    &var.value
+                };
+                rows.push(line.child(row_text(
+                    format!("{disclosure} {} = {value}", var.name),
+                    fg_text(),
+                    inner - var.depth as f32 * 12.0,
+                )));
+            }
+        }
+        Section::Watch => {
+            if view.watches.is_empty() {
+                rows.push(empty_row("No watch expressions: + adds one", width));
+            }
+            for watch in &view.watches {
+                let id = watch.id;
+                let value = if watch.value.is_empty() {
+                    if view.phase == Some(crate::state::Phase::Stopped) {
+                        "\u{2026}"
+                    } else {
+                        "not available"
+                    }
+                } else {
+                    watch.value.as_str()
+                };
+                let color = if watch.error {
+                    t().destructive
+                } else {
+                    fg_text()
+                };
+                rows.push(
+                    item(18.0)
+                        .child(row_text(
+                            format!("{} = {value}", watch.expr),
+                            color,
+                            inner - 30.0,
+                        ))
+                        .child(
+                            small_button(state, "\u{00d7}", &format!("debug.watch.rm.{id}"), 22.0)
+                                .label(format!("Stop watching {}", watch.expr))
+                                .on_press(move |s: &mut State| {
+                                    s.debug_press(&format!("debug.watch.rm.{id}"));
+                                }),
+                        ),
+                );
+            }
+        }
+        Section::Stack => {
+            if view.frames.is_empty() {
+                rows.push(empty_row(
+                    if view.live {
+                        "The stack shows while the program is paused"
+                    } else {
+                        "No session"
+                    },
+                    width,
+                ));
+            }
+            for (index, frame) in view.frames.iter().enumerate() {
+                let label = format!(
+                    "{} at {}:{}",
+                    frame.name,
+                    frame.path.rsplit('/').next().unwrap_or(&frame.path),
+                    frame.line
+                );
+                let current = index == view.frame;
+                let mut line = item(18.0)
+                    .button(
+                        format!("debug.frame.{index}"),
+                        format!("Select frame {label}"),
+                    )
+                    .on_press(move |s: &mut State| {
+                        s.debug_select_frame(index);
+                    })
+                    .child(row_text(
+                        label,
+                        if current { fg_text() } else { muted() },
+                        inner,
+                    ));
+                if current {
+                    line = line.fill(fg_u8(ALPHA_SOFT));
+                }
+                rows.push(line);
+            }
+        }
+        Section::Threads => {
+            if view.threads.is_empty() {
+                rows.push(empty_row(
+                    if view.live {
+                        "Threads show while the program is paused"
+                    } else {
+                        "No session"
+                    },
+                    width,
+                ));
+            }
+            for thread in &view.threads {
+                let id = thread.id;
+                let current = id == view.thread;
+                let label = format!(
+                    "{} {} (#{id})",
+                    if current { "\u{25b6}" } else { " " },
+                    if thread.name.is_empty() {
+                        "thread"
+                    } else {
+                        &thread.name
+                    }
+                );
+                let mut line = item(18.0)
+                    .button(
+                        format!("debug.thread.{id}"),
+                        format!("Select thread {}", thread.name),
+                    )
+                    .on_press(move |s: &mut State| s.debug_select_thread(id))
+                    .child(row_text(
+                        label,
+                        if current { fg_text() } else { muted() },
+                        inner,
+                    ));
+                if current {
+                    line = line.fill(fg_u8(ALPHA_SOFT));
+                }
+                rows.push(line);
+            }
+        }
+        Section::Breakpoints => {
+            if view.breakpoint_rows.is_empty() {
+                rows.push(empty_row(
+                    "No breakpoints: F9 on a line, or /debug break <line> if <expr>",
+                    width,
+                ));
+            }
+            for (index, bp) in view.breakpoint_rows.iter().enumerate() {
+                let glyph = match bp.exception {
+                    Some(true) => "\u{2611}",
+                    Some(false) => "\u{2610}",
+                    None => mark_glyph(bp.mark),
+                };
+                let detail = if bp.detail.is_empty() {
+                    String::new()
+                } else {
+                    format!("  {}", bp.detail)
+                };
+                let mut line = item(18.0)
+                    .button(
+                        format!("debug.bp.go.{index}"),
+                        format!("Open breakpoint {}", bp.label),
+                    )
+                    .on_press(move |s: &mut State| {
+                        s.debug_press(&format!("debug.bp.go.{index}"));
+                    })
+                    .child(
+                        El::text(glyph, FS_SMALL, mark_color(bp.mark))
+                            .size(Size::Fixed(12.0), Size::Fixed(LINE_H)),
+                    )
+                    .child(row_text(
+                        format!("{}{detail}", bp.label),
+                        fg_text(),
+                        inner - 40.0,
+                    ));
+                if bp.exception.is_none() {
+                    line = line.child(
+                        small_button(state, "\u{00d7}", &format!("debug.bp.rm.{index}"), 22.0)
+                            .label(format!("Remove breakpoint {}", bp.label))
+                            .on_press(move |s: &mut State| {
+                                s.debug_press(&format!("debug.bp.rm.{index}"));
+                            }),
+                    );
+                }
+                rows.push(line);
+            }
+        }
+    }
+    rows
+}
+
+/// The console lines (newest at the bottom) and the input line under them.
+fn console_pane(state: &State, view: &DebugView, width: f32, lines: usize) -> El {
+    let mut pane = col()
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(lines as f32 * LINE_H + INPUT_H),
+        )
+        .clip();
+    let skip = view.console.len().saturating_sub(lines);
+    for line in view.console.iter().skip(skip) {
+        pane = pane.child(
+            El::text(
+                fit_text(&line.text, FS_CAPTION, (width - 20.0).max(40.0), false),
+                FS_CAPTION,
+                category_color(line.category),
+            )
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H))
+            .padding(Edges::xy(10.0, 0.0)),
+        );
+    }
+    // The input keeps the console's lines above it, whatever their number.
+    let shown = {
+        let mut text: String = view
+            .console_input
+            .chars()
+            .rev()
+            .take((((width - 60.0) / 7.0) as usize).max(4))
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        if view.console_focus {
+            text.push('\u{2502}');
+        }
+        if text.is_empty() {
+            "Evaluate, or /watch /break /run".to_owned()
+        } else {
+            text
+        }
+    };
+    let placeholder = view.console_input.is_empty() && !view.console_focus;
+    let input = row()
+        .key("debug.console")
+        .button("debug.console.focus", "Debug console input")
+        .on_press(|s: &mut State| {
+            s.debug_press("debug.console.focus");
+        })
+        .size(Size::Grow(1.0), Size::Fixed(INPUT_H - 6.0))
+        .radius(RADIUS_XS)
+        .border(
+            if view.console_focus {
+                fg_u8(110)
+            } else {
+                fg_u8(50)
+            },
+            1.0,
+        )
+        .padding(Edges::xy(6.0, 0.0))
+        .align(Align::Center)
+        .child(
+            El::mono(shown, 12.0, if placeholder { muted() } else { fg_text() })
+                .size(Size::Grow(1.0), Size::Fixed(LINE_H)),
+        );
+    let _ = state;
+    pane.child(spacer()).child(
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(INPUT_H))
+            .padding(Edges::xy(10.0, 3.0))
+            .child(input),
+    )
+}
+
+pub(super) fn debug_panel(state: &State, width: f32) -> El {
+    let Some(view) = state.debug_view() else {
+        return col().size(Size::Grow(1.0), Size::Fixed(0.0));
+    };
+    let phase = match view.phase {
+        Some(crate::state::Phase::Starting) => "starting",
+        Some(crate::state::Phase::Running) => "running",
+        Some(crate::state::Phase::Stopped) => "paused",
+        Some(crate::state::Phase::Ended) | None => "stopped",
+    };
+    let caption = format!(
+        "Breakpoints: {} \u{00b7} {} \u{00b7} {phase}",
+        view.breakpoints, view.adapter
+    );
+    let mut controls = row()
+        .key("debug.controls")
+        .size(Size::Grow(1.0), Size::Fixed(CONTROLS_H))
+        .padding(Edges::xy(10.0, 2.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .child(
+            El::text(
+                fit_text(&caption, FS_CAPTION, (width - 250.0).max(60.0), false),
+                FS_CAPTION,
+                muted(),
+            )
+            .size(Size::Grow(1.0), Size::Fixed(LINE_H)),
+        );
+    for (label, key, help) in [
+        ("\u{25b6}", "debug.continue", "Continue"),
+        ("\u{21b7}", "debug.next", "Step over"),
+        ("\u{2193}", "debug.in", "Step into"),
+        ("\u{2191}", "debug.out", "Step out"),
+        ("\u{2161}", "debug.pause", "Pause"),
+        ("\u{21bb}", "debug.restart", "Restart the session"),
+        ("\u{25a0}", "debug.stop", "Stop debugging"),
+    ] {
+        controls = controls.child(small_button(state, label, key, 26.0).label(help).on_press(
+            move |s: &mut State| {
+                s.debug_press(key);
+            },
+        ));
+    }
+    controls = controls.child(
+        small_button(state, "\u{00d7}", "debug.close", 26.0)
+            .label("Hide the Debug panel")
+            .on_press(|s: &mut State| {
+                s.debug_press("debug.close");
+            }),
+    );
+    let mut tabs = row()
+        .key("debug.tabs")
+        .size(Size::Grow(1.0), Size::Fixed(TABS_H))
+        .padding(Edges::xy(10.0, 0.0))
+        .gap(4.0)
+        .align(Align::Center);
+    for section in Section::ALL {
+        tabs = tabs.child(tab_button(state, section, section == view.section));
+    }
+    tabs = tabs.child(spacer());
+    if view.section == Section::Watch {
+        tabs = tabs.child(
+            small_button(state, "+", "debug.watch.add", 26.0)
+                .label("Add a watch expression")
+                .on_press(|s: &mut State| {
+                    s.debug_press("debug.watch.add");
+                }),
+        );
+    }
+    for (label, key, help) in [
+        ("\u{2191}", "debug.scroll.up", "Scroll the list up"),
+        ("\u{2193}", "debug.scroll.down", "Scroll the list down"),
+    ] {
+        tabs = tabs.child(small_button(state, label, key, 22.0).label(help).on_press(
+            move |s: &mut State| {
+                s.debug_press(key);
+            },
+        ));
+    }
+    let show_sessions = view.sessions.len() > 1;
+    let mut sessions = row()
+        .key("debug.sessions")
+        .size(Size::Grow(1.0), Size::Fixed(SESSIONS_H))
+        .padding(Edges::xy(10.0, 0.0))
+        .gap(4.0)
+        .align(Align::Center);
+    if show_sessions {
+        for (index, (label, phase, live)) in view.sessions.iter().enumerate() {
+            let shown = fit_text(label, FS_SMALL, 140.0, false);
+            let state_mark = if !live || *phase == Some(crate::state::Phase::Ended) {
+                " (ended)"
+            } else if *phase == Some(crate::state::Phase::Stopped) {
+                " (paused)"
+            } else {
+                ""
+            };
+            let text = format!("{shown}{state_mark}");
+            let button_width = text_width(&text, FS_SMALL, false) + COMPACT_BUTTON_PAD_X_PX;
+            let mut button = small_button(
+                state,
+                &text,
+                &format!("debug.session.{index}"),
+                button_width,
+            )
+            .label(format!("Switch to debug session {label}"))
+            .on_press(move |s: &mut State| {
+                s.debug_press(&format!("debug.session.{index}"));
+            });
+            if index == view.active_session {
+                button = button.border(fg_u8(80), 1.0).fill(fg_u8(ALPHA_SOFT));
+            }
+            sessions = sessions.child(button);
+        }
+    }
+    let wide = width >= SIDE_BY_SIDE_W;
+    let body_h = DEBUG_PANEL_H - CONTROLS_H - TABS_H - if show_sessions { SESSIONS_H } else { 0.0 };
+    let (list_w, list_h, console_lines) = if wide {
+        (width * 0.5, body_h, ((body_h - INPUT_H) / LINE_H) as usize)
+    } else {
+        (width, body_h - 3.0 * LINE_H - INPUT_H, 3)
+    };
+    let fit = ((list_h / ROW_H) as usize).max(1);
+    let all = section_rows(state, &view, list_w);
+    // Scrolling stops when the last row is at the bottom.
+    let start = view.scroll.min(all.len().saturating_sub(fit));
+    let mut list = col()
+        .key("debug.list")
+        .size(Size::Fixed(list_w), Size::Fixed(list_h))
+        .clip();
+    for item in all.into_iter().skip(start).take(fit) {
+        list = list.child(item);
+    }
+    let console = console_pane(
+        state,
+        &view,
+        if wide { width - list_w } else { width },
+        console_lines,
+    );
+    let body = if wide {
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(body_h))
+            .child(list)
+            .child(rule_v())
+            .child(console)
+    } else {
+        col()
+            .size(Size::Grow(1.0), Size::Fixed(body_h))
+            .child(list)
+            .child(console)
+    };
+    let mut panel = col()
+        .key("editor.debug")
+        .role("group")
+        .label("Debug")
+        .size(Size::Grow(1.0), Size::Fixed(DEBUG_PANEL_H))
+        .fill(fg_u8(ALPHA_SOFT))
+        .clip()
+        .child(controls)
+        .child(tabs);
+    if show_sessions {
+        panel = panel.child(sessions);
+    }
+    panel.child(body)
+}
+
+fn rule_v() -> El {
+    row()
+        .size(Size::Fixed(1.0), Size::Grow(1.0))
+        .fill(fg_u8(30))
+}
+
+fn debug_hint() -> String {
+    let shift = lumen_state::shift_prefix();
+    format!(
+        "F5 continue · F10 over · F11 in · {shift}F11 out · {shift}F5 stop · /debug eval <expr>"
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::debug_hint;
+
+    #[test]
+    fn hint_uses_the_platform_shift_marker() {
+        let hint = debug_hint();
+        if cfg!(target_os = "macos") {
+            assert!(hint.contains("\u{21e7}F11 out"), "{hint}");
+            assert!(!hint.contains("Shift+"), "{hint}");
+        } else {
+            assert!(hint.contains("Shift+F11 out"), "{hint}");
+            assert!(!hint.contains('\u{21e7}'), "{hint}");
+        }
+    }
+}
