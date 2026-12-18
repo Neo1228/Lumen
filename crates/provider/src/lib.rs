@@ -1,6 +1,7 @@
 //! Multi-provider LLM transport for Lumen.
 //!
-//! Providers: OpenGateway (OpenAI-compatible SSE), the native agent harness, Codex CLI, Claude Code CLI and Ollama.
+//! Providers: OpenGateway (OpenAI-compatible SSE), Anthropic Messages, Gemini generateContent,
+//! the native agent harness, Codex CLI, Claude Code CLI and Ollama.
 //!
 //! See the [crate layout](../../../docs/architecture/crates.md).
 
@@ -13,34 +14,57 @@
     clippy::allow_attributes_without_reason
 )]
 
+mod anthropic;
 mod chunk;
 mod claude;
 mod codex;
 mod config;
+mod direct;
 mod emit;
+#[cfg(any(test, feature = "test-support"))]
+mod fake;
+#[cfg(any(test, feature = "test-support"))]
+pub use fake::Responder as FakeResponder;
+mod gemini;
 mod http;
+mod images;
 mod mcp;
+mod model_table;
 mod native;
 mod ollama;
 mod openai;
 mod process;
 mod registry;
 mod sse;
+pub mod todo;
+mod tokens;
 mod types;
 mod wire;
 
 pub use config::{DataDirEnv, config_problems, lumen_data_dir, lumen_data_dir_for};
+pub use images::{
+    MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE, attachment_from_bytes, attachment_from_path,
+    base64_encode, image_media_type, is_image_path,
+};
 pub use mcp::{
-    McpConfig, McpError, McpServerConfig, count_noun, discover_mcp_config_paths,
-    load_mcp_config_from_paths, mcp_config_summary, parse_mcp_config, pending_workspace_mcp,
-    pending_workspace_mcp_in, trust_workspace_mcp, trust_workspace_mcp_in, untrust_workspace_mcp,
-    untrust_workspace_mcp_in,
+    McpConfig, McpError, McpPromptArgumentInfo, McpPromptInfo, McpResourceInfo, McpServerConfig,
+    count_noun, discover_mcp_config_paths, get_mcp_prompt, list_mcp_prompts, list_mcp_resources,
+    load_mcp_config_from_paths, map_prompt_arguments, mcp_config_summary, parse_mcp_config,
+    pending_workspace_mcp, pending_workspace_mcp_in, read_mcp_resource, trust_workspace_mcp,
+    trust_workspace_mcp_in, untrust_workspace_mcp, untrust_workspace_mcp_in,
+};
+pub use model_table::{
+    DEFAULT_CONTEXT_WINDOW, LOCAL_DEFAULT_CONTEXT_WINDOW, MAX_OUTPUT_RESERVE, MIN_OUTPUT_RESERVE,
+    ModelFamily, ModelInfo, ModelPricing, context_window, family_for, input_budget, model_info,
+    output_reserve,
 };
 pub use native::{run_shell_bounded, run_user_shell_bounded};
 pub use registry::ProviderRegistry;
+pub use tokens::{estimate_for_family, estimate_tokens};
 pub use types::{
-    ApprovalDecision, ApprovalHook, ApprovalRequest, ChatEvent, ChatMessage, ChatRequest, Effort,
-    HarnessMode, ModelSpec, ProviderError, Role, ToolActivity,
+    ApprovalDecision, ApprovalHook, ApprovalPreview, ApprovalRequest, ChangeKind, ChangeKindLine,
+    ChatEvent, ChatMessage, ChatRequest, Effort, FileChange, HarnessMode, ImageAttachment,
+    ModelSpec, PreviewFile, PreviewHunk, PreviewLine, ProviderError, Role, ToolActivity,
 };
 
 #[cfg(test)]
