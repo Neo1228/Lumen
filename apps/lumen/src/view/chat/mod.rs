@@ -14,12 +14,14 @@ pub(super) mod table;
 pub(super) mod tools;
 
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
 use crate::state::{Msg, RoleKind, Session};
 use crate::theme_tokens::fg_u8;
 use crate::view::chat::layout::{ScrollSource, TranscriptLayout};
 use crate::view::chat::messages::{
     assistant_actions_item, assistant_items, user_actions_item, user_item,
 };
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::wrap_to_width;
 use crate::view::theme::{
@@ -103,7 +105,10 @@ pub(super) fn transcript_column(
         // places the card under the header and the dock pane at `pane_pos` inside it.
         Some((
             widths.rail + widths.sidebar + pane_pos.0 + ((pane_w - chat_w) * 0.5).max(0.0),
-            crate::theme_tokens::APP_HEADER_H + pane_pos.1 + 40.0,
+            crate::view::app_menu::menu_bar_height(state)
+                + crate::theme_tokens::APP_HEADER_H
+                + pane_pos.1
+                + 40.0,
         )),
         "chat.transcript",
     );
@@ -182,7 +187,7 @@ fn transcript_column_scrolled(
     let mut column = col()
         .key(key)
         .role("list")
-        .label("Chat transcript")
+        .label(tr("chat.transcript"))
         .size(Size::Fixed(chat_w), Size::Fixed(height))
         .padding(edges(0.0, 40.0, 0.0, 32.0))
         .clip()
@@ -191,9 +196,9 @@ fn transcript_column_scrolled(
         let hovered = is_hovered(state, "chat.jump_latest");
         let unread = state.chat_unread_count();
         let label = if unread > 0 {
-            format!("Jump to latest ({unread} unread)")
+            tr_args("chat.jump_latest_unread", &[("n", Arg::Usize(unread))])
         } else {
-            "Jump to latest".to_owned()
+            tr("chat.jump_latest")
         };
         let width = if unread > 0 { 56.0 } else { 32.0 };
         let mut jump = row()
@@ -407,7 +412,7 @@ fn message_items_inner(
                 row()
                     .key(format!("msg.hit.{index}.{}.user", session.id))
                     .role("listitem")
-                    .label("User message")
+                    .label(tr("chat.user_message"))
                     .size(Size::Fixed(chat_w), Size::Fixed(height))
                     .child(element),
             )];
@@ -441,7 +446,7 @@ fn message_items_inner(
                             row()
                                 .key(format!("msg.hit.{index}.{}.{n}", session.id))
                                 .role("listitem")
-                                .label("Assistant message")
+                                .label(tr("chat.assistant_message"))
                                 .size(Size::Fixed(chat_w), Size::Fixed(height))
                                 .child(element),
                         )
@@ -486,9 +491,9 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
     if session.messages.is_empty() {
         // `native-chat-empty-state.ts:10-17`, `NativeChatEmptyState.tsx:66-92`: a 48px icon disc,
         // a 14px medium title and a 12px muted line.
-        let heading = "Start a chat with Lumen";
-        let hint = "Ask Lumen to inspect code, explain output, or make a change.";
-        let hint_lines = wrap_to_width(hint, 12.0, chat_w - 24.0, false);
+        let heading = tr("chat.empty.heading");
+        let hint = tr("chat.empty.hint");
+        let hint_lines = wrap_to_width(&hint, 12.0, chat_w - 24.0, false);
         let mut intro = col()
             .size(Size::Grow(1.0), Size::Fixed(180.0))
             .center()
@@ -502,7 +507,7 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
                     .child(El::icon(icons::svg(AppIcon::MessageSquare), 20.0, muted())),
             )
             .child(sized_label(
-                heading,
+                &heading,
                 14.0,
                 fg_text(),
                 20.0,
@@ -521,10 +526,13 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
             items.push((34.0, subagent_row(&state.agents()[0], chat_w, state)));
         } else {
             let expanded = state.is_detail_expanded("background-tasks");
-            let summary = format!("{active} running · {total} total");
-            let label = "Background tasks";
+            let summary = tr_args(
+                "chat.background_summary",
+                &[("active", Arg::Usize(active)), ("total", Arg::Usize(total))],
+            );
+            let label = tr("chat.background_tasks");
             let mut header = row()
-                .button("subagents.toggle", label)
+                .button("subagents.toggle", label.clone())
                 .checked(expanded)
                 .size(Size::Fixed(chat_w), Size::Fixed(28.0))
                 .radius(crate::view::theme::RADIUS_MD)
@@ -540,7 +548,7 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
                     12.0,
                     dim(),
                 ))
-                .child(fixed_label_medium(label, FS_LABEL, fg_text(), 18.0))
+                .child(fixed_label_medium(&label, FS_LABEL, fg_text(), 18.0))
                 .child(fixed_label(&summary, FS_CAPTION, muted(), 16.0));
             if is_hovered(state, "subagents.toggle") {
                 header = header.fill(fg_u8(ALPHA_ROW_HOVER)).radius(RADIUS_SM);
