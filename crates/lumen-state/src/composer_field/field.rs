@@ -256,9 +256,12 @@ impl State {
             return self.agent_edit_field(field);
         }
         match key {
+            "newws.link" => Some(&self.nav.create.link),
             "newws.name" => Some(&self.nav.create.name),
             "newws.base" => Some(&self.nav.create.base),
             "newws.prompt" => Some(&self.nav.create.prompt),
+            "newws.queue" => Some(&self.nav.create.queue),
+            "board.prompt" => Some(&self.nav.board.prompt),
             "quick.label" => Some(&self.nav.quick.label),
             "quick.command" => Some(&self.nav.quick.command),
             "onboarding.folder" => Some(&self.onboarding.folder),
@@ -290,9 +293,12 @@ impl State {
             return self.agent_edit_field_mut(field);
         }
         match key {
+            "newws.link" => Some(&mut self.nav.create.link),
             "newws.name" => Some(&mut self.nav.create.name),
             "newws.base" => Some(&mut self.nav.create.base),
             "newws.prompt" => Some(&mut self.nav.create.prompt),
+            "newws.queue" => Some(&mut self.nav.create.queue),
+            "board.prompt" => Some(&mut self.nav.board.prompt),
             "quick.label" => Some(&mut self.nav.quick.label),
             "quick.command" => Some(&mut self.nav.quick.command),
             "onboarding.folder" => Some(&mut self.onboarding.folder),
@@ -409,9 +415,12 @@ impl State {
             return;
         }
         match key {
+            "newws.link" => self.new_workspace_focus(crate::CreateField::Link),
             "newws.name" => self.new_workspace_focus(crate::CreateField::Name),
             "newws.base" => self.new_workspace_focus(crate::CreateField::Base),
             "newws.prompt" => self.new_workspace_focus(crate::CreateField::Prompt),
+            "newws.queue" => self.new_workspace_focus(crate::CreateField::Queue),
+            "board.prompt" => self.board_focus_rows(false),
             "quick.label" => self.quick_manage_focus(crate::QuickField::Label),
             "quick.command" => self.quick_manage_focus(crate::QuickField::Command),
             "onboarding.folder" => {}
@@ -447,13 +456,21 @@ impl State {
         if self.nav.overlay == crate::NavOverlay::NewWorkspace {
             return Some(
                 match self.nav.create.focus {
+                    crate::CreateField::Link => "newws.link",
                     crate::CreateField::Name => "newws.name",
                     crate::CreateField::Base => "newws.base",
                     crate::CreateField::Prompt => "newws.prompt",
+                    crate::CreateField::Queue => "newws.queue",
                     _ => return None,
                 }
                 .to_owned(),
             );
+        }
+        if self.nav.overlay == crate::NavOverlay::Board {
+            if !self.nav.board.rows_focus {
+                return Some("board.prompt".to_owned());
+            }
+            return None;
         }
         if self.nav.overlay == crate::NavOverlay::QuickManage {
             return Some(
