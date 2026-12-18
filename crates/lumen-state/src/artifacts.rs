@@ -1,0 +1,633 @@
+//! Artifacts: files the agent created or changed, collected from the edit tool events recorded in
+//! session transcripts, with a bounded preview, copy and open/reveal actions.
+
+use std::fs;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use crate::State;
+use crate::model::{Session, ToolNote};
+use crate::status::StatusMessage;
+use crate::types::{FocusArea, PickerKind};
+
+/// Most preview bytes read from an artifact.
+pub(crate) const ARTIFACT_PREVIEW_BYTES: u64 = 64 * 1024;
+/// Most artifacts listed; the newest sessions win.
+pub(crate) const ARTIFACT_LIMIT: usize = 500;
+
+/// One edited file in a session.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Artifact {
+    pub session_id: String,
+    pub session_title: String,
+    /// Path as the tool event wrote it.
+    pub path: String,
+    /// Absolute path resolved against the session workspace (or the current workspace).
+    pub abs_path: PathBuf,
+    pub action: &'static str,
+    pub tool: String,
+    pub status: String,
+    pub updated: u64,
+}
+
+/// Bounded text preview of the selected artifact.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ArtifactPreview {
+    pub path: String,
+    pub text: String,
+    pub lines: usize,
+    pub bytes: u64,
+    pub truncated: bool,
+    pub binary: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct ArtifactsState {
+    entries: Vec<Artifact>,
+    loaded: bool,
+    pub(crate) filter_session: Option<String>,
+    pub(crate) selected: usize,
+    pub(crate) preview: Option<ArtifactPreview>,
+}
+
+/// Extract edited paths from one tool note as `(path, action)`.
+pub(crate) fn edit_paths(note: &ToolNote) -> Vec<(String, &'static str)> {
+    let name = note.name.as_str();
+    let detail = note.detail.as_str();
+    match name {
+        "write_file" | "create_file" => {
+            let rest = detail
+                .strip_prefix("write_file ")
+                .or_else(|| detail.strip_prefix("create_file "))
+                .unwrap_or(detail);
+            let path = strip_byte_suffix(rest);
+            let action = if name == "create_file" {
+                "Created"
+            } else {
+                "Written"
+            };
+            one(path, action)
+        }
+        "replace_in_file" | "edit_file" => {
+            let rest = detail
+                .strip_prefix("replace_in_file ")
+                .or_else(|| detail.strip_prefix("edit_file "))
+                .unwrap_or(detail);
+            let path = rest.lines().next().unwrap_or(rest).trim();
+            one(path, "Edited")
+        }
+        "file_change" => {
+            let mut out = Vec::new();
+            for item in detail.split(", ") {
+                let item = item.trim();
+                let Some((kind, path)) = item.split_once(' ') else {
+                    continue;
+                };
+                let path = path.trim();
+                if path.is_empty() || path == "?" {
+                    continue;
+                }
+                let action = match kind.trim() {
+                    "create" | "add" => "Created",
+                    "delete" | "remove" => continue,
+                    _ => "Edited",
+                };
+                out.push((path.to_owned(), action));
+            }
+            out
+        }
+        "Write" | "Edit" | "MultiEdit" | "NotebookEdit" => {
+            let action = if name == "Write" { "Written" } else { "Edited" };
+            json_paths(detail)
+                .into_iter()
+                .map(|path| (path, action))
+                .collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn one(path: &str, action: &'static str) -> Vec<(String, &'static str)> {
+    let path = clean_path(path);
+    if path.is_empty() {
+        Vec::new()
+    } else {
+        vec![(path, action)]
+    }
+}
+
+/// `"src/main.rs (123 bytes)"` → `"src/main.rs"`.
+fn strip_byte_suffix(raw: &str) -> &str {
+    let rest = raw.trim();
+    if let Some(open) = rest.rfind(" (")
+        && rest.ends_with(" bytes)")
+    {
+        let count = &rest[open + 2..rest.len() - " bytes)".len()];
+        if !count.is_empty() && count.chars().all(|ch| ch.is_ascii_digit()) {
+            return rest[..open].trim();
+        }
+    }
+    rest.lines().next().unwrap_or(rest).trim()
+}
+
+fn clean_path(raw: &str) -> String {
+    let trimmed = raw.trim().trim_matches(['"', '\'', '`']);
+    if trimmed.is_empty() || trimmed == "(missing path)" || trimmed == "?" {
+        String::new()
+    } else {
+        trimmed.to_owned()
+    }
+}
+
+/// Pull `file_path`/`path` from a tool detail holding a JSON object (possibly truncated).
+fn json_paths(detail: &str) -> Vec<String> {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(detail) {
+        for key in ["file_path", "path"] {
+            if let Some(path) = value.get(key).and_then(serde_json::Value::as_str) {
+                let path = clean_path(path);
+                if !path.is_empty() {
+                    return vec![path];
+                }
+            }
+        }
+        return Vec::new();
+    }
+    for key in ["\"file_path\":\"", "\"path\":\""] {
+        if let Some(at) = detail.find(key) {
+            let rest = &detail[at + key.len()..];
+            if let Some(end) = rest.find('"') {
+                let path = clean_path(&rest[..end]);
+                if !path.is_empty() {
+                    return vec![path];
+                }
+            }
+        }
+    }
+    Vec::new()
+}
+
+fn status_succeeded(note: &ToolNote) -> bool {
+    match note.state() {
+        lumen_common::ToolStatus::Done => true,
+        lumen_common::ToolStatus::Other => note.status.eq_ignore_ascii_case("done"),
+        lumen_common::ToolStatus::Running
+        | lumen_common::ToolStatus::Error
+        | lumen_common::ToolStatus::Denied => false,
+    }
+}
+
+fn resolve_path(raw: &str, workspace: Option<&str>, cwd: &Path) -> PathBuf {
+    let path = Path::new(raw);
+    if path.is_absolute() {
+        return path.to_path_buf();
+    }
+    if let Some(workspace) = workspace.map(str::trim).filter(|w| !w.is_empty()) {
+        let base = Path::new(workspace);
+        if base.is_absolute() && base.is_dir() {
+            return base.join(path);
+        }
+    }
+    cwd.join(path)
+}
+
+fn session_artifacts(
+    session: &Session,
+    workspace: Option<&str>,
+    cwd: &Path,
+    out: &mut Vec<Artifact>,
+) {
+    let mut seen: Vec<(String, usize)> = Vec::new();
+    for msg in &session.messages {
+        for note in &msg.tools {
+            if !status_succeeded(note) {
+                continue;
+            }
+            for (raw, action) in edit_paths(note) {
+                let abs_path = resolve_path(&raw, workspace, cwd);
+                let key = abs_path.to_string_lossy().into_owned();
+                if let Some((_, index)) = seen.iter().find(|(seen_key, _)| *seen_key == key) {
+                    if let Some(existing) = out.get_mut(*index) {
+                        existing.action = action;
+                        existing.tool.clone_from(&note.name);
+                        existing.status.clone_from(&note.status);
+                        existing.updated = session.updated;
+                    }
+                    continue;
+                }
+                let index = out.len();
+                out.push(Artifact {
+                    session_id: session.id.clone(),
+                    session_title: session.title.clone(),
+                    path: raw,
+                    abs_path,
+                    action,
+                    tool: note.name.clone(),
+                    status: note.status.clone(),
+                    updated: session.updated,
+                });
+                seen.push((key, index));
+                if out.len() >= ARTIFACT_LIMIT {
+                    return;
+                }
+            }
+        }
+    }
+}
+
+fn read_preview(artifact: &Artifact) -> ArtifactPreview {
+    let mut preview = ArtifactPreview {
+        path: artifact.path.clone(),
+        ..ArtifactPreview::default()
+    };
+    let meta = match fs::metadata(&artifact.abs_path) {
+        Ok(meta) => meta,
+        Err(err) => {
+            preview.error = Some(format!("File is not readable: {err}"));
+            return preview;
+        }
+    };
+    preview.bytes = meta.len();
+    if !meta.is_file() {
+        preview.error = Some("Not a regular file".to_owned());
+        return preview;
+    }
+    let mut bytes = Vec::new();
+    match fs::File::open(&artifact.abs_path)
+        .and_then(|file| file.take(ARTIFACT_PREVIEW_BYTES).read_to_end(&mut bytes))
+    {
+        Ok(_) => {}
+        Err(err) => {
+            preview.error = Some(format!("Read failed: {err}"));
+            return preview;
+        }
+    }
+    preview.truncated = meta.len() > bytes.len() as u64;
+    if bytes.contains(&0) {
+        preview.binary = true;
+        return preview;
+    }
+    preview.text = String::from_utf8_lossy(&bytes).into_owned();
+    preview.lines = preview.text.lines().count().max(1);
+    preview
+}
+
+impl State {
+    /// Rebuild the artifact list from every session transcript. Newest sessions first.
+    pub fn artifacts_refresh(&mut self) {
+        self.history_refresh();
+        let mut sessions: Vec<&Session> = self.sessions.iter().collect();
+        sessions.sort_by_key(|session| std::cmp::Reverse(session.updated));
+        let mut out: Vec<Artifact> = Vec::new();
+        for session in sessions {
+            if out.len() >= ARTIFACT_LIMIT {
+                break;
+            }
+            let workspace = self.history_session_workspace(&session.id);
+            session_artifacts(session, workspace.as_deref(), &self.cwd, &mut out);
+        }
+        self.pages.artifacts.entries = out;
+        self.pages.artifacts.loaded = true;
+        self.pages.artifacts.selected = 0;
+        self.artifacts_reload_preview();
+    }
+
+    fn artifacts_reload_preview(&mut self) {
+        let entry = self.selected_artifact();
+        self.pages.artifacts.preview = entry.map(|artifact| read_preview(&artifact));
+    }
+
+    fn artifacts_ensure_loaded(&mut self) {
+        if !self.pages.artifacts.loaded {
+            self.artifacts_refresh();
+        }
+    }
+
+    /// Artifacts matching the active session filter.
+    pub fn artifacts(&self) -> Vec<Artifact> {
+        let filter = self.pages.artifacts.filter_session.as_deref();
+        self.pages
+            .artifacts
+            .entries
+            .iter()
+            .filter(|artifact| filter.is_none_or(|id| id == artifact.session_id))
+            .cloned()
+            .collect()
+    }
+
+    /// Sessions that have at least one artifact, newest first.
+    pub fn artifact_sessions(&self) -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = Vec::new();
+        for artifact in &self.pages.artifacts.entries {
+            if !out.iter().any(|(id, _)| id == &artifact.session_id) {
+                out.push((artifact.session_id.clone(), artifact.session_title.clone()));
+            }
+        }
+        out
+    }
+
+    pub fn artifacts_filter_session(&self) -> Option<&str> {
+        self.pages.artifacts.filter_session.as_deref()
+    }
+
+    pub fn artifacts_selected(&self) -> usize {
+        self.pages.artifacts.selected
+    }
+
+    pub fn artifacts_preview(&self) -> Option<&ArtifactPreview> {
+        self.pages.artifacts.preview.as_ref()
+    }
+
+    /// Cycle the session filter: All → each session with artifacts → All.
+    pub fn artifacts_cycle_session(&mut self) {
+        self.artifacts_ensure_loaded();
+        let options: Vec<String> = self
+            .artifact_sessions()
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        let next = match self.pages.artifacts.filter_session.take() {
+            None => options.first().cloned(),
+            Some(current) => {
+                let at = options.iter().position(|id| *id == current);
+                match at {
+                    Some(index) if index + 1 < options.len() => options.get(index + 1).cloned(),
+                    _ => None,
+                }
+            }
+        };
+        self.pages.artifacts.filter_session = next;
+        self.pages.artifacts.selected = 0;
+        self.artifacts_reload_preview();
+    }
+
+    /// Select the `index`-th visible artifact and load its preview.
+    pub fn artifacts_select(&mut self, index: usize) {
+        self.artifacts_ensure_loaded();
+        let visible = self.artifacts().len();
+        if visible == 0 {
+            return;
+        }
+        self.pages.artifacts.selected = index.min(visible.saturating_sub(1));
+        let entry = self.artifacts().get(self.pages.artifacts.selected).cloned();
+        // The preview is always loaded from the visible entry so a session filter selects the
+        // right file even when the filtered list drops earlier entries.
+        self.pages.artifacts.preview = entry.map(|artifact| read_preview(&artifact));
+    }
+
+    fn selected_artifact(&self) -> Option<Artifact> {
+        self.artifacts().get(self.pages.artifacts.selected).cloned()
+    }
+
+    pub fn artifacts_copy_path(&mut self) -> bool {
+        self.artifacts_ensure_loaded();
+        let Some(artifact) = self.selected_artifact() else {
+            self.status = StatusMessage::info("No artifact selected");
+            return false;
+        };
+        let path = artifact.path.clone();
+        self.copy_text(&path, "artifact path");
+        true
+    }
+
+    pub fn artifacts_copy_content(&mut self) -> bool {
+        self.artifacts_ensure_loaded();
+        let Some(preview) = self.pages.artifacts.preview.clone() else {
+            self.status = StatusMessage::info("No artifact preview");
+            return false;
+        };
+        if let Some(error) = preview.error {
+            self.status = StatusMessage::info(error);
+            return false;
+        }
+        if preview.binary {
+            self.status = StatusMessage::info("Binary file: copy is unavailable");
+            return false;
+        }
+        let text = preview.text.clone();
+        self.copy_text(&text, "artifact content");
+        true
+    }
+
+    /// Open the selected artifact in the inspector viewer.
+    pub fn artifacts_reveal(&mut self) -> bool {
+        self.artifacts_ensure_loaded();
+        let Some(artifact) = self.selected_artifact() else {
+            return false;
+        };
+        let path = artifact.abs_path.display().to_string();
+        self.close_page();
+        self.open_file(&path);
+        true
+    }
+
+    /// Open the Artifacts page.
+    pub fn open_artifacts_page(&mut self) {
+        self.exit_edit_mode();
+        self.picker = PickerKind::None;
+        self.picker_query.clear();
+        self.searching = false;
+        self.close_context_menu();
+        self.artifacts_refresh();
+        self.pages.open(crate::pages::PageKind::Artifacts);
+        self.set_focus(FocusArea::Chat);
+        self.save();
+    }
+
+    /// Test hook: forget cached artifacts so the next open collects again.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn artifacts_forget_cache(&mut self) {
+        self.pages.artifacts.loaded = false;
+    }
+}
+
+/// Scene: artifacts from edit tool events with a workspace file preview.
+impl State {
+    pub(crate) fn scene_artifacts(&mut self) {
+        use crate::model::{Msg, Session, ToolNote};
+        let root = self.cwd.join("scene-workspace");
+        let files: [(&str, &str); 3] = [
+            (
+                "src/pipeline.rs",
+                "pub fn run(input: &str) -> usize {\n    input.lines().filter(|line| !line.trim().is_empty()).count()\n}\n",
+            ),
+            (
+                "docs/notes.md",
+                "# Pipeline notes\n\n- Input is split per line.\n- Empty lines are skipped.\n",
+            ),
+            (
+                "README.md",
+                "# Atlas\n\nPipeline utilities for the workspace.\n",
+            ),
+        ];
+        for (relative, body) in files {
+            let path = root.join(relative);
+            if let Some(parent) = path.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            let _ = fs::write(&path, body);
+        }
+        let workspace = root.display().to_string();
+        let mut sessions = Vec::new();
+        let rows = [
+            (
+                "s1",
+                "Stream reconnect fix",
+                "write_file src/pipeline.rs (142 bytes)",
+                "replace_in_file docs/notes.md",
+            ),
+            (
+                "s2",
+                "Release checklist",
+                "write_file README.md (48 bytes)",
+                "write_file docs/notes.md (76 bytes)",
+            ),
+        ];
+        for (index, (id, title, first, second)) in rows.into_iter().enumerate() {
+            let mut msg = Msg::assistant("Edited the workspace files.");
+            msg.tools.push(ToolNote {
+                name: "write_file".to_owned(),
+                detail: first.to_owned(),
+                status: "done".to_owned(),
+                result: String::new(),
+            });
+            msg.tools.push(ToolNote {
+                name: if second.starts_with("replace_in_file") {
+                    "replace_in_file".to_owned()
+                } else {
+                    "write_file".to_owned()
+                },
+                detail: second.to_owned(),
+                status: "done".to_owned(),
+                result: String::new(),
+            });
+            let mut read = Msg::assistant("Read the file first.");
+            read.tools.push(ToolNote {
+                name: "read_file".to_owned(),
+                detail: "read_file src/pipeline.rs".to_owned(),
+                status: "done".to_owned(),
+                result: String::new(),
+            });
+            sessions.push(Session {
+                id: id.to_owned(),
+                parent_id: None,
+                title: title.to_owned(),
+                badge: if index == 0 {
+                    "A".to_owned()
+                } else {
+                    "B".to_owned()
+                },
+                badge_color: index as u8,
+                messages: vec![Msg::user("Update the pipeline files."), read, msg],
+                updated: 1_797_680_049 - index as u64 * 3_600,
+                unread: false,
+            });
+        }
+        self.sessions = sessions;
+        self.active = 0;
+        self.counter = self.sessions.len() as u64;
+        let entries: Vec<crate::stats::UsageEntry> = ["s1", "s2"]
+            .iter()
+            .enumerate()
+            .map(|(index, id)| crate::stats::UsageEntry {
+                ts: 1_797_680_049 - index as u64 * 3_600,
+                session_id: (*id).to_owned(),
+                workspace: workspace.clone(),
+                provider: "opengateway".to_owned(),
+                model: "deepseek/deepseek-v4.1-flash-eco".to_owned(),
+                input_tokens: 12_000,
+                output_tokens: 2_000,
+                cached_tokens: 3_000,
+                cost_usd: 0.031,
+            })
+            .collect();
+        let mut text = String::new();
+        for entry in &entries {
+            if let Ok(line) = serde_json::to_string(entry) {
+                text.push_str(&line);
+                text.push('\n');
+            }
+        }
+        let _ = lumen_core::fsutil::write_private(&crate::stats::usage_path(&self.data_dir), text);
+        self.pages.stats.entries = entries;
+        self.pages.stats.loaded = true;
+        self.cwd = root;
+        self.artifacts_refresh();
+        self.pages.open(crate::pages::PageKind::Artifacts);
+        self.artifacts_select(0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn note(name: &str, detail: &str, status: &str) -> ToolNote {
+        ToolNote {
+            name: name.into(),
+            detail: detail.into(),
+            status: status.into(),
+            result: String::new(),
+        }
+    }
+
+    #[test]
+    fn native_write_and_replace_details_give_paths() {
+        let write = note("write_file", "write_file src/app.rs (128 bytes)", "done");
+        assert_eq!(edit_paths(&write), vec![("src/app.rs".into(), "Written")]);
+        let replace = note("replace_in_file", "replace_in_file docs/guide.md", "done");
+        assert_eq!(
+            edit_paths(&replace),
+            vec![("docs/guide.md".into(), "Edited")]
+        );
+        let directory = note("write_file", "write_file dir/my file.txt (4 bytes)", "done");
+        assert_eq!(
+            edit_paths(&directory),
+            vec![("dir/my file.txt".into(), "Written")]
+        );
+    }
+
+    #[test]
+    fn codex_file_change_lists_every_changed_path() {
+        let change = note(
+            "file_change",
+            "update src/a.rs, create src/b.rs, delete src/c.rs",
+            "done",
+        );
+        assert_eq!(
+            edit_paths(&change),
+            vec![
+                ("src/a.rs".into(), "Edited"),
+                ("src/b.rs".into(), "Created"),
+            ]
+        );
+    }
+
+    #[test]
+    fn claude_json_details_give_the_file_path_even_when_truncated() {
+        let full = note(
+            "Edit",
+            r#"{"file_path":"crates/core/main.rs","old_string":"a","new_string":"b"}"#,
+            "done",
+        );
+        assert_eq!(
+            edit_paths(&full),
+            vec![("crates/core/main.rs".into(), "Edited")]
+        );
+        let cut = note(
+            "Write",
+            r#"{"file_path":"src/lib.rs","content":"cut off"#,
+            "done",
+        );
+        assert_eq!(edit_paths(&cut), vec![("src/lib.rs".into(), "Written")]);
+    }
+
+    #[test]
+    fn non_edit_and_failed_notes_produce_nothing() {
+        let read = note("read_file", "read_file src/main.rs", "done");
+        assert!(edit_paths(&read).is_empty());
+        let failed = note("write_file", "write_file src/main.rs (3 bytes)", "error");
+        assert!(!status_succeeded(&failed));
+        assert!(edit_paths(&note("write_file", "write_file (missing path)", "done")).is_empty());
+    }
+}
