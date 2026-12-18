@@ -753,3 +753,36 @@ fn focused_field_caret_rect_follows_the_reported_box() {
         "the candidate window follows the field, not the composer"
     );
 }
+
+#[test]
+fn editor_click_hit_metrics_follow_editor_font_size() {
+    let (mut state, _dir) = editing_state("ti-editor-font-hit", "alpha\nbeta gamma\n");
+    let widths = state.layout_widths();
+    let left = state.viewport.0 - widths.inspector + 50.0;
+    let after_space = "alpha\nbeta ".len();
+    // At 20 px the space after "beta" sits at 20px metrics; clicking there places the caret
+    // after the space instead of using the fixed 13px metric.
+    state.set_editor_font_size(20.0);
+    let x = left + editor::editor_measure_at("beta ", 20.0) + 1.0;
+    state.handle_pointer_down(x, 100.0, Some("edit.1.0.10".into()));
+    state.handle_pointer_up(x, 100.0, Some("edit.1.0.10".into()));
+    assert_eq!(state.editor.as_ref().map(|e| e.cursor), Some(after_space));
+
+    // At the same x the 13 px metric lands after the space; at 20 px the wider glyphs put the
+    // caret earlier inside "beta".
+    let x13 = left + editor::editor_measure_at("beta ", 13.0) + 1.0;
+    state.set_editor_font_size(20.0);
+    state.handle_pointer_down(x13, 100.0, Some("edit.1.0.10".into()));
+    state.handle_pointer_up(x13, 100.0, Some("edit.1.0.10".into()));
+    let at20 = state.editor.as_ref().map(|e| e.cursor).unwrap_or(0);
+    assert!(at20 < after_space, "20 px click lands inside beta: {at20}");
+
+    // A fresh state at the default 13 px places the caret after the space at the same x.
+    let (mut state13, _dir13) = editing_state("ti-editor-font-hit-13", "alpha\nbeta gamma\n");
+    let widths13 = state13.layout_widths();
+    let left13 = state13.viewport.0 - widths13.inspector + 50.0;
+    let x13_default = left13 + editor::editor_measure_at("beta ", 13.0) + 1.0;
+    state13.handle_pointer_down(x13_default, 100.0, Some("edit.1.0.10".into()));
+    state13.handle_pointer_up(x13_default, 100.0, Some("edit.1.0.10".into()));
+    assert_eq!(state13.editor.as_ref().map(|e| e.cursor), Some(after_space));
+}
