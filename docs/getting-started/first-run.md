@@ -8,7 +8,7 @@ On first launch Lumen prepares its data directory and opens a four-step onboardi
 
 | Step | Contents |
 | --- | --- |
-| Welcome | Introduction and language selection (English or Korean) |
+| Welcome | Introduction and workspace tour; the interface language follows Settings → General → Language |
 | Provider | Selected provider and model, plus readiness check |
 | Approval | Tool approval policy: `ask`, `auto`, or `deny` |
 | Folder | Workspace folder selection |
