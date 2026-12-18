@@ -1,7 +1,9 @@
 //! Status bar under the main card: chips on the left, status text on the right.
 
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::metrics::{
     STATUS_BLAME_MAX_W_PX, STATUS_COMPACT_BELOW_PX, STATUS_LEFT_BUDGET_RATIO, STATUS_SIDE_MIN_W_PX,
@@ -45,8 +47,13 @@ fn right_text(state: &State, width: f32) -> String {
     let agents = state.active_agents();
     if state.is_active() {
         if agents > 0 {
-            let noun = if agents == 1 { "agent" } else { "agents" };
-            format!("{agents} {noun} · {}", state.status())
+            tr_args(
+                "shell.status.agents_busy",
+                &[
+                    ("n", Arg::Usize(agents)),
+                    ("status", Arg::Str(state.status())),
+                ],
+            )
         } else {
             state.status().to_owned()
         }
@@ -84,8 +91,7 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
     // Status bar: blame on the left of the spacer; ports and usage before the text.
     let ports_text = match state.port_count() {
         0 => None,
-        1 => Some("1 port".to_owned()),
-        n => Some(format!("{n} ports")),
+        n => Some(tr_args("shell.status.ports", &[("n", Arg::Usize(n))])),
     };
     let usage_text = state.usage_label();
     let pet_text = state.pet_segment_label();
@@ -143,7 +149,13 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
         .align(Align::Center)
         .child(
             folder
-                .button("status.files", format!("Show workspace files: {cwd}"))
+                .button(
+                    "status.files",
+                    tr_args(
+                        "shell.status.show_files",
+                        &[("cwd", Arg::Str(cwd.as_str()))],
+                    ),
+                )
                 .fill(if hovered {
                     fg_u8(ALPHA_HOVER)
                 } else {
@@ -156,7 +168,10 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
             chip(&text, muted(), Some((AppIcon::GitCommit, muted())))
                 .button(
                     "status.blame",
-                    format!("Open commit · {}", blame_raw.unwrap_or_default()),
+                    tr_args(
+                        "shell.status.open_commit",
+                        &[("commit", Arg::Str(blame_raw.as_deref().unwrap_or("")))],
+                    ),
                 )
                 .on_press(|s: &mut State| s.open_blame_commit()),
         );
@@ -167,7 +182,7 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
         bar = bar.child(segment_button(
             state,
             "status.ports",
-            &format!("Listening ports: {text}"),
+            &tr_args("shell.status.listening_ports", &[("text", Arg::Str(text))]),
             chip(
                 text,
                 if on { fg_text() } else { muted() },
@@ -181,7 +196,7 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
             chip(text, muted(), None)
                 .key("status.usage")
                 .role("status")
-                .label(format!("Usage: {text}")),
+                .label(tr_args("shell.status.usage", &[("text", Arg::Str(text))])),
         );
     }
     if let Some(text) = &pet_text {
@@ -190,7 +205,11 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
             segment_button(
                 state,
                 "status.pet",
-                if visible { "Hide pet" } else { "Show pet" },
+                &if visible {
+                    tr("shell.status.hide_pet")
+                } else {
+                    tr("shell.status.show_pet")
+                },
                 chip(
                     text,
                     if visible { muted() } else { dim() },
