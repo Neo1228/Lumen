@@ -1,0 +1,267 @@
+//! App-side accessibility and input-method wiring for Lumen's `AppSpec` hooks.
+//!
+//! * [`focus_request`]: a keyboard-driven menu or picker moves real focus onto its active row, so
+//!   a screen reader announces it; closing the overlay hands focus back to the invoker (the
+//!   runtime saves and restores focus per layer). The request is made only after a key press:
+//!   a pointer hover also moves the active row, and Radix does not draw a focus ring there.
+//! * [`wants_ime`] / [`ime_cursor_area`]: the candidate window follows the composer, search and
+//!   picker caret (those fields are painted by the app, not `El::text_input`).
+
+use std::cell::{Cell, RefCell};
+
+use lumen_framework::{Announce, FocusRequest, Rect};
+use lumen_provider::HarnessMode;
+
+use crate::state::{PickerKind, State};
+use crate::view::text::text_width;
+use crate::view::theme::FS_LABEL;
+
+thread_local! {
+    /// The last input was a key (not a pointer press): focus requests are allowed.
+    static KEYBOARD: Cell<bool> = const { Cell::new(false) };
+    /// The row the last request asked for, so one change makes one request.
+    static LAST: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// What the announcement state last saw: seeded on the first call so launching does not read
+    /// the whole initial scene.
+    static ANNOUNCED: RefCell<Option<Seen>> = const { RefCell::new(None) };
+}
+
+#[derive(Default)]
+struct Seen {
+    initialized: bool,
+    status: String,
+    streaming: Option<(usize, usize)>,
+    /// Character count at the last streamed announcement (0 before the first).
+    stream_announced: usize,
+    approvals: Vec<u64>,
+}
+
+/// A key or chord reached the app.
+pub(crate) fn note_keyboard() {
+    KEYBOARD.with(|flag| flag.set(true));
+}
+
+/// A pointer press reached the app.
+pub(crate) fn note_pointer() {
+    KEYBOARD.with(|flag| flag.set(false));
+}
+
+/// Key of the keyboard-active row of the open context menu (deepest open level).
+fn menu_active_key(state: &State) -> Option<String> {
+    state.input().context_menu?;
+    let cursor = state.input().context_menu_cursor;
+    (0..cursor.depth()).rev().find_map(|level| {
+        let index = cursor.active(level)?;
+        Some(if level == 0 {
+            format!("context.item.{index}")
+        } else {
+            format!("context.sub.{level}.item.{index}")
+        })
+    })
+}
+
+/// Key of the active row of the open picker (the keys `pickers/rows.rs` gives its rows).
+fn picker_active_key(state: &State) -> Option<String> {
+    let picker = state.picker();
+    let index = picker.index;
+    match picker.kind {
+        PickerKind::None => None,
+        PickerKind::Quick => Some(format!("quick.{index}")),
+        PickerKind::Jump => Some(format!("jump.{index}")),
+        PickerKind::Modes => [HarnessMode::Plan, HarnessMode::Build, HarnessMode::Full]
+            .get(index)
+            .map(|mode| format!("mode.{mode:?}")),
+        PickerKind::Efforts => state
+            .selected_model()
+            .map_or(lumen_provider::Effort::ALL.as_slice(), |model| {
+                model.efforts.as_slice()
+            })
+            .get(index)
+            .map(|effort| format!("effort.{effort:?}")),
+        PickerKind::Commands => state
+            .filtered_palette_commands()
+            .get(index)
+            .map(|command| format!("cmd.{}", command.id)),
+        PickerKind::Models => state
+            .filtered_models()
+            .get(index)
+            .map(|model| format!("pick.{}::{}", model.provider, model.id)),
+    }
+}
+
+/// `AppSpec::focus_request`: the active row of the open menu or picker.
+pub(crate) fn focus_request(state: &mut State) -> Option<FocusRequest> {
+    let wanted = menu_active_key(state).or_else(|| picker_active_key(state));
+    let Some(key) = wanted else {
+        LAST.with(|last| *last.borrow_mut() = None);
+        return None;
+    };
+    if !KEYBOARD.with(Cell::get) {
+        return None;
+    }
+    LAST.with(|last| {
+        let mut last = last.borrow_mut();
+        if last.as_deref() == Some(key.as_str()) {
+            None
+        } else {
+            *last = Some(key.clone());
+            Some(FocusRequest::Key(key))
+        }
+    })
+}
+
+/// `AppSpec::wants_ime`: a text field the app paints is the target of typing.
+pub(crate) fn wants_ime(state: &State) -> bool {
+    if state.input().context_menu.is_some() {
+        return false;
+    }
+    if state.onboarding_visible() {
+        return state.onboarding().step() == crate::state::OnboardingStep::Folder;
+    }
+    if state.agent_catalog_open() {
+        return state.agent_editing_active();
+    }
+    match state.picker().kind {
+        PickerKind::Quick | PickerKind::Jump | PickerKind::Models | PickerKind::Commands => true,
+        PickerKind::Modes | PickerKind::Efforts => false,
+        PickerKind::None => state.input().searching || state.wants_text_input(),
+    }
+}
+
+/// `AppSpec::ime_cursor_area`: the caret of the composer, the sidebar search or the picker query.
+pub(crate) fn ime_cursor_area(state: &State) -> Option<Rect> {
+    if state.input().context_menu.is_some() {
+        return None;
+    }
+    if state.onboarding_visible() {
+        return state
+            .focused_field_caret_rect()
+            .map(|(x, y, w, h)| Rect::new(x, y, w, h));
+    }
+    let picker = state.picker();
+    match picker.kind {
+        PickerKind::Quick | PickerKind::Jump => {
+            let (width, height) = state.panels().viewport;
+            let (width, height) = (width.max(1.0), height.max(640.0));
+            let dialog_w = 660.0_f32.min(width * 0.9);
+            let left = ((width - dialog_w) / 2.0).round();
+            let top = (height * 0.2).round() - 6.0;
+            let query = if picker.query.is_empty() {
+                0.0
+            } else {
+                text_width(picker.query, FS_LABEL, false)
+            };
+            // Header padding 12, search glyph 13 and the 8px gap, then the typed text.
+            Some(Rect::new(
+                left + 12.0 + 13.0 + 8.0 + query,
+                top + 15.0,
+                1.5,
+                14.0,
+            ))
+        }
+        PickerKind::None if state.input().searching => {
+            let query = text_width(state.input().search, crate::view::theme::FS_BODY, false);
+            let x = lumen_core::layout::RAIL_W + 8.0 + 8.0 + 16.0 + 8.0 + query;
+            let y = lumen_core::layout::APP_HEADER_H + 8.0 + 9.0;
+            Some(Rect::new(x, y, 1.5, 14.0))
+        }
+        PickerKind::None => {
+            if let Some((x, y, w, h)) = state.focused_field_caret_rect() {
+                Some(Rect::new(x, y, w, h))
+            } else if let Some((x, y, w, h)) = state.scm_caret_rect() {
+                Some(Rect::new(x, y, w, h))
+            } else {
+                state
+                    .composer_caret_rect()
+                    .map(|(x, y, w, h)| Rect::new(x, y, w, h))
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Test helper: first `session.<n>` key in the scene.
+#[cfg(test)]
+pub(crate) fn first_session_key(runtime: &lumen_framework::Runtime<State>) -> Option<String> {
+    runtime
+        .scene()
+        .hits
+        .iter()
+        .filter_map(|hit| hit.key.as_deref())
+        .find(|key| {
+            key.strip_prefix("session.")
+                .is_some_and(|rest| !rest.contains('.') && rest.chars().all(|c| c.is_ascii_digit()))
+        })
+        .map(str::to_owned)
+}
+
+/// `AppSpec::announce`: status transitions, approvals and streaming text for assistive technology.
+///
+/// Status changes are polite. A new approval is assertive (the turn is blocked on the user), and
+/// streamed assistant text is polite, announced at the granularity the app observes it (the
+/// widget tree already updates; this is the "something is happening" cue, not a live transcript).
+pub(crate) fn announce(state: &mut State) -> Vec<Announce> {
+    ANNOUNCED.with(|cell| {
+        let mut cell = cell.borrow_mut();
+        let seen = cell.get_or_insert_with(Seen::default);
+        let first = !seen.initialized;
+        seen.initialized = true;
+        let mut out = Vec::new();
+        let status = state.status();
+        if seen.status != status {
+            if !first && !status.trim().is_empty() {
+                out.push(Announce::new(status.to_owned(), false));
+            }
+            status.clone_into(&mut seen.status);
+        }
+
+        let pending_approvals = state.pending_approvals();
+        let approvals: Vec<u64> = pending_approvals.iter().map(|pending| pending.id).collect();
+        if !first {
+            for pending in pending_approvals {
+                if !seen.approvals.contains(&pending.id) {
+                    let detail = if pending.detail.trim().is_empty() {
+                        pending.tool
+                    } else {
+                        format!("{}: {}", pending.tool, pending.detail)
+                    };
+                    out.push(Announce::new(format!("Approval needed: {detail}"), true));
+                }
+            }
+        }
+        seen.approvals = approvals;
+
+        let streaming = state.streaming();
+        let last_text = || {
+            state
+                .active_session()
+                .and_then(|session| session.messages.last())
+                .map(|message| message.text.trim().to_owned())
+                .unwrap_or_default()
+        };
+        if let Some((_, chars)) = streaming {
+            // Start, then every ~200 characters: a cue, not a live transcript.
+            if !first && seen.stream_announced == 0 {
+                out.push(Announce::new("Assistant is responding", false));
+            }
+            if chars >= seen.stream_announced.saturating_add(200) {
+                seen.stream_announced = chars;
+                let text = last_text();
+                if !text.is_empty() {
+                    let tail: String = text.chars().rev().take(80).collect::<String>();
+                    let tail: String = tail.chars().rev().collect();
+                    out.push(Announce::new(format!("Streaming: …{tail}"), false));
+                }
+            } else if seen.stream_announced == 0 {
+                seen.stream_announced = chars.max(1);
+            }
+        } else {
+            if !first && seen.streaming.is_some() && !last_text().is_empty() {
+                out.push(Announce::new("Response complete", false));
+            }
+            seen.stream_announced = 0;
+        }
+        seen.streaming = streaming;
+        out
+    })
+}
