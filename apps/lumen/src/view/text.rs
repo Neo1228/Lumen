@@ -1,0 +1,447 @@
+//! Pure text helpers of the view: width, wrapping, truncation, tab and table width distribution, human-readable formats.
+
+use crate::view::theme::{FS_SMALL, TAB_MAX_W_PX, TAB_MIN_W_PX};
+use unicode_segmentation::UnicodeSegmentation;
+
+pub(super) fn tab_desired_width(title: &str, active: bool) -> f32 {
+    // Tab pill: px-2 plus a 1px transparent border per side, 12px icon + 4px gap,
+    // label + 4px gap, 16px close button.
+    (18.0 + 12.0 + 4.0 + text_width(title, FS_SMALL, active) + 4.0 + 16.0)
+        .clamp(TAB_MIN_W_PX, TAB_MAX_W_PX)
+}
+
+/// Flex `flex-1 max-w-max min-w-[88px]` distribution from a zero basis: short tabs keep
+/// their content width while longer tabs share the remaining width and shrink toward 88.
+pub(super) fn distribute_tab_widths(desired: &[f32], available: f32) -> Vec<f32> {
+    let n = desired.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let mut widths = vec![0.0_f32; n];
+    let mut remaining: Vec<usize> = (0..n).collect();
+    let mut rem_avail = available.max(0.0);
+    loop {
+        if remaining.is_empty() {
+            break;
+        }
+        let share = rem_avail / remaining.len() as f32;
+        let mut fixed_any = false;
+        let mut next = Vec::new();
+        for &index in &remaining {
+            let want = desired[index].clamp(TAB_MIN_W_PX, TAB_MAX_W_PX);
+            if want <= share + 0.01 {
+                widths[index] = want;
+                rem_avail -= want;
+                fixed_any = true;
+            } else {
+                next.push(index);
+            }
+        }
+        if !fixed_any {
+            let share = (rem_avail / remaining.len() as f32).clamp(44.0, TAB_MAX_W_PX);
+            for &index in &remaining {
+                widths[index] = share;
+            }
+            break;
+        }
+        remaining = next;
+    }
+    widths
+}
+
+pub(super) fn distribute_table_widths(desired: &[f32], available: f32) -> Vec<f32> {
+    let n = desired.len();
+    if n == 0 {
+        return Vec::new();
+    }
+    let avail = available.max(0.0);
+    let min_total = 24.0 * n as f32;
+    if avail <= min_total {
+        return vec![avail / n as f32; n];
+    }
+    let total: f32 = desired.iter().sum::<f32>().max(1.0);
+    let min_w = 48.0_f32.min(avail / n as f32);
+    let mut widths = vec![0.0_f32; n];
+    let mut remaining: Vec<usize> = (0..n).collect();
+    let mut rem = avail;
+    loop {
+        if remaining.is_empty() {
+            break;
+        }
+        let share = rem / remaining.len() as f32;
+        let mut fixed_any = false;
+        let mut next = Vec::new();
+        for &index in &remaining {
+            let want = (desired[index] / total * avail).max(min_w);
+            if want <= share + 0.01 {
+                widths[index] = want;
+                rem -= want;
+                fixed_any = true;
+            } else {
+                next.push(index);
+            }
+        }
+        if !fixed_any {
+            let share = rem / remaining.len() as f32;
+            for &index in &remaining {
+                widths[index] = share;
+            }
+            break;
+        }
+        remaining = next;
+    }
+    let sum: f32 = widths.iter().sum();
+    if sum > 0.0 && (sum - avail).abs() > 0.01 {
+        for width in &mut widths {
+            *width = *width * avail / sum;
+        }
+    }
+    widths
+}
+
+/// Key slug of a heading: lowercase, spaces turned into `-` (`"Editor font size"` -> `"editor-font-size"`).
+pub(super) fn slug(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if ch == ' ' {
+            out.push('-');
+        } else {
+            out.extend(ch.to_lowercase());
+        }
+    }
+    out
+}
+
+pub(super) fn fit_text_exact(text: &str, size: f32, max_width: f32, bold: bool) -> String {
+    if text_width(text, size, bold) <= max_width.max(0.0) {
+        text.to_owned()
+    } else {
+        fit_text(text, size, max_width, bold)
+    }
+}
+
+pub(super) fn humanize_tool(name: &str) -> String {
+    let mut out = String::new();
+    for (index, part) in name
+        .split(['_', '-'])
+        .filter(|part| !part.is_empty())
+        .enumerate()
+    {
+        if index > 0 {
+            out.push(' ');
+        }
+        let mut chars = part.chars();
+        if let Some(first) = chars.next() {
+            if index == 0 {
+                out.extend(first.to_uppercase());
+            } else {
+                out.push(first);
+            }
+            out.push_str(chars.as_str());
+        }
+    }
+    if out.is_empty() { name.to_owned() } else { out }
+}
+
+/// Compact `now / 5m / 3h / 2d` age (`shared/time-format/short-time-ago.ts`).
+pub(super) fn short_time_ago(ts: u64, now: u64) -> String {
+    let secs = now.saturating_sub(ts);
+    if secs < 60 {
+        return "now".to_owned();
+    }
+    let minutes = secs / 60;
+    if minutes < 60 {
+        return format!("{minutes}m");
+    }
+    let hours = minutes / 60;
+    if hours < 24 {
+        return format!("{hours}h");
+    }
+    format!("{}d", hours / 24)
+}
+
+pub(super) fn file_lang(path: &str) -> &str {
+    if path.starts_with("git diff") {
+        return "diff";
+    }
+    let name = path.rsplit('/').next().unwrap_or(path);
+    if name.eq_ignore_ascii_case("dockerfile")
+        || name.to_ascii_lowercase().starts_with("dockerfile.")
+    {
+        return "dockerfile";
+    }
+    if name.eq_ignore_ascii_case("makefile") {
+        return "makefile";
+    }
+    path.rsplit_once('.').map(|(_, ext)| ext).unwrap_or("text")
+}
+
+pub(super) fn format_bytes(size: u64) -> String {
+    if size >= 1_048_576 {
+        format!("{:.1} MB", size as f64 / 1_048_576.0)
+    } else if size >= 1024 {
+        format!("{:.1} KB", size as f64 / 1024.0)
+    } else {
+        format!("{size} B")
+    }
+}
+
+// One implementation for chat code blocks, approvals, the viewer and the editor's click mapping.
+pub(super) use lumen_core::textfield::code::wrap_code_line;
+pub(super) use lumen_core::textfield::code::wrap_code_line_count;
+
+/// Every emphasised run is painted semibold (weight 600), so "bold" measures at 600.
+pub(super) fn text_width(text: &str, size: f32, bold: bool) -> f32 {
+    let weight = if bold {
+        lumen_framework::FontWeight::SemiBold
+    } else {
+        lumen_framework::FontWeight::Regular
+    };
+    lumen_framework::render::measure_text_weight(text, size, false, weight)
+}
+
+pub(super) fn mono_width(text: &str, size: f32) -> f32 {
+    lumen_framework::render::measure_text(text, size, true, false)
+}
+
+pub(super) fn wrap_to_width(text: &str, size: f32, width: f32, bold: bool) -> Vec<String> {
+    let limit = width.max(size * 2.0);
+    let mut lines = Vec::new();
+    for logical in text.lines() {
+        if logical.trim().is_empty() {
+            lines.push(String::new());
+            continue;
+        }
+        let mut current = String::new();
+        for word in logical.split_whitespace() {
+            // Grow `current` in place and roll back when the candidate does not fit: no per-word
+            // `format!` + clone (`mem-avoid-format`).
+            let mark = current.len();
+            if !current.is_empty() {
+                current.push(' ');
+            }
+            current.push_str(word);
+            if text_width(&current, size, bold) <= limit {
+                continue;
+            }
+            current.truncate(mark);
+            if !current.is_empty() {
+                lines.push(std::mem::take(&mut current));
+            }
+            if text_width(word, size, bold) <= limit {
+                current.push_str(word);
+                continue;
+            }
+            let mut chunk = String::new();
+            for ch in word.chars() {
+                chunk.push(ch);
+                if chunk.len() > ch.len_utf8() && text_width(&chunk, size, bold) > limit {
+                    chunk.pop();
+                    lines.push(std::mem::take(&mut chunk));
+                    chunk.push(ch);
+                }
+            }
+            current = chunk;
+        }
+        if !current.is_empty() || logical.trim().is_empty() {
+            lines.push(current);
+        }
+    }
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    lines
+}
+
+pub(super) fn mod_key() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "⌘"
+    } else {
+        "Ctrl+"
+    }
+}
+
+pub(super) fn fit_text(text: &str, size: f32, max_width: f32, bold: bool) -> String {
+    let max_width = max_width * 0.97;
+    if max_width <= 1.0 {
+        return String::new();
+    }
+    if text_width(text, size, bold) <= max_width {
+        return text.to_owned();
+    }
+    let ellipsis = "…";
+    let ellipsis_w = text_width(ellipsis, size, bold);
+    if ellipsis_w > max_width {
+        return String::new();
+    }
+    let mut out = String::new();
+    let mut width = 0.0_f32;
+    for cluster in text.graphemes(true) {
+        let w = text_width(cluster, size, bold);
+        if width + w + ellipsis_w > max_width {
+            break;
+        }
+        out.push_str(cluster);
+        width += w;
+    }
+    out.push('…');
+    out
+}
+
+/// `fit_text` for a string the caller already owns: avoids copying when it fits.
+pub(super) fn fit_text_owned(text: String, size: f32, max_width: f32, bold: bool) -> String {
+    let cap = max_width * 0.97;
+    if cap <= 1.0 {
+        return String::new();
+    }
+    if text_width(&text, size, bold) <= cap {
+        return text;
+    }
+    fit_text(&text, size, max_width, bold)
+}
+
+/// Truncate `text` to `max_width` px of monospace at `size`, keeping the head and adding `…`.
+pub(super) fn fit_mono_head(text: &str, size: f32, max_width: f32) -> String {
+    let char_w = mono_width("0", size).max(1.0);
+    let max_chars = (max_width / char_w).floor().max(1.0) as usize;
+    if text.chars().count() <= max_chars {
+        return text.to_owned();
+    }
+    let mut kept: String = text.chars().take(max_chars.saturating_sub(1)).collect();
+    kept.push('…');
+    kept
+}
+
+pub(super) fn fit_mono_left(text: &str, size: f32, max_width: f32) -> String {
+    if max_width <= 1.0 {
+        return String::new();
+    }
+    if mono_width(text, size) <= max_width {
+        return text.to_owned();
+    }
+    let ellipsis = "…";
+    let mut width = mono_width(ellipsis, size);
+    if width > max_width {
+        return String::new();
+    }
+    let clusters: Vec<&str> = text.graphemes(true).collect();
+    let mut start = clusters.len();
+    while start > 0 {
+        let w = mono_width(clusters[start - 1], size);
+        if width + w > max_width {
+            break;
+        }
+        width += w;
+        start -= 1;
+    }
+    let mut out = String::from(ellipsis);
+    out.extend(clusters[start..].iter().copied());
+    out
+}
+
+pub(super) fn looks_like_file_path(text: &str) -> bool {
+    if text.is_empty() || text.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let base = if let Some((prefix, suffix)) = text.rsplit_once("#L")
+        && suffix
+            .split('-')
+            .next()
+            .is_some_and(|n| n.chars().all(|c| c.is_ascii_digit()))
+    {
+        prefix
+    } else {
+        let mut base = text;
+        let mut parts = text.rsplitn(3, ':');
+        let last = parts.next().unwrap_or("");
+        if !last.is_empty() && last.chars().all(|c| c.is_ascii_digit()) {
+            base = text.rsplit_once(':').map(|(p, _)| p).unwrap_or(text);
+            if let Some(rest) = parts.next()
+                && !rest.is_empty()
+                && rest.chars().all(|c| c.is_ascii_digit())
+            {
+                base = base.rsplit_once(':').map(|(p, _)| p).unwrap_or(base);
+            }
+        }
+        base
+    };
+    let Some((_, ext)) = base.rsplit_once('.') else {
+        return false;
+    };
+    matches!(
+        ext,
+        "ts" | "tsx"
+            | "js"
+            | "jsx"
+            | "mjs"
+            | "cjs"
+            | "rs"
+            | "py"
+            | "md"
+            | "toml"
+            | "json"
+            | "yaml"
+            | "yml"
+            | "sh"
+            | "bash"
+            | "zsh"
+            | "css"
+            | "html"
+            | "svg"
+            | "png"
+            | "jpg"
+            | "jpeg"
+            | "lock"
+            | "txt"
+            | "go"
+            | "java"
+            | "c"
+            | "cpp"
+            | "h"
+    )
+}
+
+pub(super) fn shorten(text: &str, max: usize) -> String {
+    crate::textutil::ellipsize(text, max)
+}
+
+pub(super) fn tail_chars(text: &str, max: usize) -> String {
+    crate::textutil::tail(text, max).to_owned()
+}
+
+/// `formatNativeChatDuration` (`shared/native-chat/transcript/turns/native-chat-duration.ts:4-26`):
+/// `45s`, `2m 5s`, `1h 3m 9s`.
+pub(super) fn format_duration(seconds: u64) -> String {
+    if seconds < 60 {
+        return format!("{seconds}s");
+    }
+    let (minutes, secs) = (seconds / 60, seconds % 60);
+    if minutes < 60 {
+        return format!("{minutes}m {secs}s");
+    }
+    format!("{}h {}m {secs}s", minutes / 60, minutes % 60)
+}
+
+pub(super) fn format_tokens(tokens: u64) -> String {
+    if tokens >= 1_000_000 {
+        format!("{:.1}M", tokens as f64 / 1_000_000.0)
+    } else if tokens >= 1_000 {
+        format!("{:.1}K", tokens as f64 / 1_000.0)
+    } else {
+        tokens.to_string()
+    }
+}
+
+#[cfg(test)]
+mod duration_tests {
+    use super::format_duration;
+
+    #[test]
+    fn durations_follow_native_chat_duration() {
+        assert_eq!(format_duration(1), "1s");
+        assert_eq!(format_duration(59), "59s");
+        assert_eq!(format_duration(60), "1m 0s");
+        assert_eq!(format_duration(125), "2m 5s");
+        assert_eq!(format_duration(3789), "1h 3m 9s");
+    }
+}
