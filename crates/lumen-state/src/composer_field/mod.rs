@@ -80,6 +80,8 @@ pub struct ComposerGeometry {
     pub text_w: f32,
     pub field_h: f32,
     pub content_h: f32,
+    /// Height of the staged image chip row above the field (0 when no images are staged).
+    pub chips_h: f32,
 }
 
 impl ComposerGeometry {
@@ -96,17 +98,24 @@ impl ComposerGeometry {
             text_w,
             field_h,
             content_h,
+            chips_h: 0.0,
         }
+    }
+
+    /// Reserve a chip row above the field.
+    pub fn with_chips(mut self, chips_h: f32) -> Self {
+        self.chips_h = chips_h.max(0.0);
+        self
     }
 
     /// Height of the whole composer row (card plus its padding).
     pub fn row_h(&self) -> f32 {
-        self.field_h + CARD_CHROME_H + ROW_CHROME_H + COMPOSER_FOOTER_H
+        self.field_h + self.chips_h + CARD_CHROME_H + ROW_CHROME_H + COMPOSER_FOOTER_H
     }
 
     /// Height of the card.
     pub fn card_h(&self) -> f32 {
-        self.field_h + CARD_CHROME_H
+        self.field_h + self.chips_h + CARD_CHROME_H
     }
 
     /// Visible text height inside the field.
@@ -282,6 +291,9 @@ impl State {
     /// `AppSpec::wants_text_input`: Space, Enter, Shift+Enter and Escape must reach `on_key` as
     /// text/keys instead of activating a focused button.
     pub fn wants_text_input(&self) -> bool {
+        if self.browser_page_focused() {
+            return true;
+        }
         if self.scm_input_active() || self.search_input_active() {
             return true;
         }
@@ -298,6 +310,7 @@ impl State {
                 crate::NavOverlay::QuickManage => key.is_some_and(|key| {
                     key.ends_with("quick.label") || key.ends_with("quick.command")
                 }),
+                crate::NavOverlay::Board => !self.nav.board.rows_focus,
                 crate::NavOverlay::Cleanup | crate::NavOverlay::Ports | crate::NavOverlay::None => {
                     false
                 }
