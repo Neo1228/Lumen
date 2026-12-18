@@ -28,6 +28,8 @@ pub enum TerminalAction {
     Clear,
     Reset,
     SetTitle,
+    /// Copy the newest finished command's output (OSC 133 `C`..`D`).
+    CopyLastOutput,
 }
 
 fn row(label: &str, action: MenuAction, enabled: bool, separator_before: bool) -> MenuEntry {
@@ -51,6 +53,9 @@ impl State {
         let has_output = self
             .terminal_screen()
             .is_some_and(|(lines, ..)| lines.iter().any(|line| !line.trim().is_empty()));
+        let has_last_output = session
+            .and_then(TerminalSession::last_command_output)
+            .is_some_and(|output| !output.is_empty());
         let action = |action| MenuAction::Terminal(action);
         let mut rows = vec![
             row("Copy", action(TerminalAction::Copy), selected, false),
@@ -107,6 +112,12 @@ impl State {
             false,
         ));
         rows.push(row(
+            "Copy last command output",
+            action(TerminalAction::CopyLastOutput),
+            has_last_output,
+            false,
+        ));
+        rows.push(row(
             "Restart terminal",
             MenuAction::RestartTerminal,
             true,
@@ -145,7 +156,7 @@ impl State {
                 self.status = StatusMessage::from(if self.clipboard_set(&target) {
                     "Copied link".to_owned()
                 } else {
-                    crate::status::COPY_FAILED.to_owned()
+                    crate::status::copy_failed().to_owned()
                 });
             }
             TerminalAction::Find => {
@@ -158,6 +169,7 @@ impl State {
                 let current = self.term.title.clone().unwrap_or_default();
                 self.prefill_composer(&format!("/terminal rename {current}"));
             }
+            TerminalAction::CopyLastOutput => self.terminal_copy_last_output(),
         }
     }
 
@@ -177,7 +189,7 @@ impl State {
         self.status = StatusMessage::from(if self.clipboard_set(&text) {
             format!("Copied {count} characters")
         } else {
-            crate::status::COPY_FAILED.to_owned()
+            crate::status::copy_failed().to_owned()
         });
     }
 
@@ -195,6 +207,7 @@ impl State {
 
     /// Erase the screen and the scrollback; a shell at its prompt redraws it.
     pub fn terminal_clear(&mut self) {
+        self.sync_terminal_pane();
         let Some(session) = self.term.session.as_mut().filter(|session| !session.exited) else {
             self.status = StatusMessage::error("Terminal is not running");
             return;
@@ -307,15 +320,17 @@ impl State {
             .iter()
             .map(|(key, value)| (key.as_str(), value.as_str()))
             .collect();
-        let session =
-            match TerminalSession::spawn_with_env(&self.cwd, program, &args, &env, rows, cols) {
-                Ok(session) => session,
-                Err(err) => {
-                    self.terminal_error = Some(err.clone());
-                    self.status = StatusMessage::error(format!("Terminal failed: {err}"));
-                    return Err(err);
-                }
-            };
+        let config = self.settings_ui.prefs().terminal_config();
+        let session = match TerminalSession::spawn_with_env_config(
+            &self.cwd, program, &args, &env, rows, cols, config,
+        ) {
+            Ok(session) => session,
+            Err(err) => {
+                self.terminal_error = Some(err.clone());
+                self.status = StatusMessage::error(format!("Terminal failed: {err}"));
+                return Err(err);
+            }
+        };
         self.exit_edit_mode();
         self.bench.show_in_primary(TabKind::Terminal);
         self.picker = PickerKind::None;
