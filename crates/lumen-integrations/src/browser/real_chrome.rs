@@ -19,6 +19,9 @@ use std::time::{Duration, Instant};
 use super::cdp::{CdpClient, FindDirection};
 use super::discover::find_browser;
 use super::launch::discover_port;
+use super::live::{BrowserLive, LiveButton, LiveCommand, LiveKey, PageCursor};
+use super::session::BrowserStatus;
+use super::target::list_pages;
 
 struct ChromeGuard {
     child: Child,
@@ -48,11 +51,44 @@ fn start_page_server(stop: Arc<AtomicBool>) -> Result<(u16, JoinHandle<()>), Int
             match listener.accept() {
                 Ok((mut stream, _)) => {
                     let _ = stream.set_read_timeout(Some(Duration::from_millis(500)));
-                    let mut buf = [0u8; 4096];
-                    let read = stream.read(&mut buf).unwrap_or(0);
-                    let request = String::from_utf8_lossy(&buf[..read]);
+                    let mut bytes = Vec::new();
+                    let mut chunk = [0u8; 2048];
+                    loop {
+                        match stream.read(&mut chunk) {
+                            Ok(0) => break,
+                            Ok(n) => {
+                                bytes.extend_from_slice(&chunk[..n]);
+                                if bytes.windows(4).any(|window| window == b"\r\n\r\n")
+                                    || bytes.len() >= 8192
+                                {
+                                    break;
+                                }
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                    if bytes.is_empty() {
+                        // A preconnect socket with no request: close it without a
+                        // response so the browser opens a fresh one.
+                        continue;
+                    }
+                    let request = String::from_utf8_lossy(&bytes);
                     let (status, body) = if request.starts_with("GET /api/data") {
                         ("200 OK", "{\"ok\":true}".to_owned())
+                    } else if request.starts_with("GET /live") {
+                        (
+                            "200 OK",
+                            "<!doctype html><html><head><title>Live Start</title></head>\
+                             <body style=\"margin:0;height:3000px;font:16px sans-serif\">\
+                             <h1 id=\"hero\" style=\"margin:20px\">Hello live</h1>\
+                             <input id=\"field\" style=\"cursor:text;margin:20px;width:240px\">\
+                             <button id=\"btn\" style=\"cursor:pointer;margin:20px;width:120px;height:40px\" onclick=\"document.title='Clicked'\">Click</button>\
+                             <script>\
+                             document.getElementById('field').addEventListener('input', function(e){ document.title = 'Text:' + e.target.value; });\
+                             window.addEventListener('resize', function(){ document.title = 'Width:' + window.innerWidth; });\
+                             </script></body></html>"
+                                .to_owned(),
+                        )
                     } else {
                         (
                             "200 OK",
@@ -232,6 +268,194 @@ fn real_headless_chrome_e2e() -> Result<(), IntegrationsError> {
         client.stop_loading()?;
         let state = client.page_state()?;
         assert_eq!(state.title, "Headless E2E");
+        Ok(())
+    })();
+    stop.store(true, Ordering::Relaxed);
+    let _ = server_handle.join();
+    guard.stop();
+    result
+}
+
+fn wait_live(
+    label: &str,
+    timeout: Duration,
+    mut condition: impl FnMut() -> bool,
+) -> Result<(), IntegrationsError> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        if condition() {
+            return Ok(());
+        }
+        if Instant::now() >= deadline {
+            return Err(format!("timed out waiting for {label}").into());
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+#[ignore = "requires a real Chrome/Chromium and LUMEN_CHROME_E2E=1"]
+fn real_headless_chrome_live_e2e() -> Result<(), IntegrationsError> {
+    let Some((mut guard, port)) = start_headless()? else {
+        return Ok(());
+    };
+    let stop = Arc::new(AtomicBool::new(false));
+    let (page_port, server_handle) = start_page_server(Arc::clone(&stop))?;
+    let url = format!("http://127.0.0.1:{page_port}/live");
+    let result = (|| -> Result<(), IntegrationsError> {
+        let page = list_pages(port)?
+            .into_iter()
+            .next()
+            .ok_or("no page target in headless browser")?;
+        let live = BrowserLive::start_direct(&page.ws_url, port, 640.0, 480.0);
+        let shared = Arc::clone(live.shared());
+        wait_live("connected", Duration::from_secs(10), || {
+            shared.snapshot().status.is_connected()
+        })?;
+        wait_live("first screencast frame", Duration::from_secs(10), || {
+            shared.pending_frame_len().is_some()
+        })?;
+        let (first_seq, _) = shared.live_frame().ok_or("missing frame")?;
+
+        live.send(LiveCommand::Navigate(url.clone()));
+        if let Err(err) = wait_live("page title", Duration::from_secs(10), || {
+            shared.snapshot().title == "Live Start"
+        }) {
+            let snapshot = shared.snapshot();
+            let probe = CdpClient::connect(port, Some("127.0.0.1"));
+            let debug = match probe {
+                Ok(mut client) => (
+                    client.evaluate("location.href").ok(),
+                    client.evaluate("document.title").ok(),
+                    client.page_state().ok(),
+                ),
+                Err(_connect_err) => (None, None, None),
+            };
+            return Err(format!(
+                "{err}; snapshot status={:?} url={} title={:?} loading={} notice={:?}; probe={debug:?}",
+                snapshot.status, snapshot.url, snapshot.title, snapshot.loading, snapshot.notice
+            ).into());
+        }
+        wait_live("frame after navigation", Duration::from_secs(10), || {
+            shared.live_frame().is_some_and(|(seq, bytes)| {
+                seq > first_seq && bytes.starts_with(&[0x89, b'P', b'N', b'G'])
+            })
+        })?;
+        let _ = shared.live_frame();
+
+        // Second client reads layout geometry from the same page.
+        let mut probe = CdpClient::connect(port, Some("127.0.0.1"))?;
+        let button_rect = probe.evaluate(
+            "(() => { const r = document.getElementById('btn').getBoundingClientRect(); return JSON.stringify({x: r.x + r.width/2, y: r.y + r.height/2}); })()",
+        )?;
+        let rect: serde_json::Value =
+            serde_json::from_str(button_rect.as_str().ok_or("button rect is not a string")?)
+                .map_err(|err| format!("invalid button rect JSON: {err}"))?;
+        let bx = rect["x"].as_f64().unwrap_or(80.0);
+        let by = rect["y"].as_f64().unwrap_or(80.0);
+        live.send(LiveCommand::MouseMove { x: bx, y: by });
+        wait_live("pointer cursor", Duration::from_secs(5), || {
+            shared.snapshot().cursor == PageCursor::Pointer
+        })?;
+        live.send(LiveCommand::MouseButton {
+            x: bx,
+            y: by,
+            button: LiveButton::Left,
+            down: true,
+            click_count: 1,
+            modifiers: 0,
+        });
+        live.send(LiveCommand::MouseButton {
+            x: bx,
+            y: by,
+            button: LiveButton::Left,
+            down: false,
+            click_count: 1,
+            modifiers: 0,
+        });
+        wait_live("click title", Duration::from_secs(5), || {
+            shared.snapshot().title == "Clicked"
+        })?;
+
+        let input_rect = probe.evaluate(
+            "(() => { const r = document.getElementById('field').getBoundingClientRect(); return JSON.stringify({x: r.x + r.width/2, y: r.y + r.height/2}); })()",
+        )?;
+        let rect: serde_json::Value =
+            serde_json::from_str(input_rect.as_str().ok_or("input rect is not a string")?)
+                .map_err(|err| format!("invalid input rect JSON: {err}"))?;
+        let ix = rect["x"].as_f64().unwrap_or(100.0);
+        let iy = rect["y"].as_f64().unwrap_or(120.0);
+        live.send(LiveCommand::MouseButton {
+            x: ix,
+            y: iy,
+            button: LiveButton::Left,
+            down: true,
+            click_count: 1,
+            modifiers: 0,
+        });
+        live.send(LiveCommand::MouseButton {
+            x: ix,
+            y: iy,
+            button: LiveButton::Left,
+            down: false,
+            click_count: 1,
+            modifiers: 0,
+        });
+        live.send(LiveCommand::InsertText("한글".into()));
+        live.send(LiveCommand::Key(LiveKey {
+            key: "a".into(),
+            code: "KeyA".into(),
+            key_code: 65,
+            text: Some("a".into()),
+            modifiers: 0,
+        }));
+        wait_live("input value in title", Duration::from_secs(5), || {
+            shared.snapshot().title == "Text:한글a"
+        })?;
+
+        live.send(LiveCommand::MouseWheel {
+            x: 300.0,
+            y: 300.0,
+            delta_x: 0.0,
+            delta_y: 240.0,
+            modifiers: 0,
+        });
+        wait_live("page scrolled", Duration::from_secs(5), || {
+            probe
+                .evaluate("window.scrollY")
+                .ok()
+                .and_then(|value| value.as_f64())
+                .is_some_and(|offset| offset > 0.0)
+        })?;
+
+        live.send(LiveCommand::Find {
+            query: "Hello live".into(),
+            direction: FindDirection::Initial,
+            case_sensitive: false,
+        });
+        wait_live("find result", Duration::from_secs(5), || {
+            shared
+                .snapshot()
+                .find
+                .is_some_and(|found| found.matches >= 1)
+        })?;
+        live.send(LiveCommand::ClearFind);
+
+        live.send(LiveCommand::Resize {
+            width: 700.0,
+            height: 500.0,
+        });
+        wait_live("resize reached page", Duration::from_secs(5), || {
+            shared.snapshot().title == "Width:700"
+        })?;
+        let width = probe.evaluate("window.innerWidth")?;
+        assert_eq!(width.as_f64(), Some(700.0));
+        assert!(shared.snapshot().progress >= 0.0, "progress stays in range");
+        assert!(matches!(
+            shared.snapshot().status,
+            BrowserStatus::Connected { .. } | BrowserStatus::Recovered { .. }
+        ));
+        live.shutdown();
         Ok(())
     })();
     stop.store(true, Ordering::Relaxed);
