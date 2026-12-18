@@ -6,9 +6,11 @@
 //! desktop app turns it on ([`State::desktop`]), so headless runs and tests stay quiet.
 
 mod blame;
+mod board;
 mod cleanup;
 mod create;
 mod dialog;
+mod link;
 mod list;
 mod menu;
 mod ports;
@@ -24,11 +26,13 @@ use std::path::Path;
 
 use lumen_input::KeyInput;
 
+pub use self::board::{BOARD_VISIBLE_ROWS, BoardRowView, BoardView};
 pub use self::cleanup::{
     CLEANUP_ROWS, CleanupPhase, CleanupRowView, CleanupView, EvidenceTag, EvidenceTone,
 };
 pub use self::create::{CreateField, FieldView, NewWorkspaceView};
 pub use self::dialog::NavOverlay;
+pub use self::link::{LinkKind, LinkedItem};
 pub use self::list::{
     GroupBy, SortBy, ViewFilter, WORKSPACE_GROUP_H, WORKSPACE_HEADER_H, WORKSPACE_NOTE_H,
     WORKSPACE_ROW_H, WorkspaceGroupView, WorkspaceLine, WorkspaceListView, WorkspaceRowView,
@@ -36,8 +40,18 @@ pub use self::list::{
 };
 pub use self::ports::PortView;
 pub use self::pr::WorkspacePr;
+pub use self::prefs::{HiddenKind, hidden_kind_for, set_hidden_kind};
 pub use self::quick::{MAX_QUICK_COMMANDS, QuickCommand, QuickField, QuickManageView};
 pub use self::tab_ops::TabAction;
+
+/// Look up one issue or pull request from the forge of `root` for the workspace dialogs and CLI.
+///
+/// # Errors
+///
+/// Returns a short message for the caller.
+pub fn fetch_linked_item(root: &Path, raw: &str) -> Result<LinkedItem, String> {
+    link::fetch_link(root, raw)
+}
 use crate::State;
 
 /// Everything the workspace/tab features keep.
@@ -54,6 +68,12 @@ pub(crate) struct NavState {
     ports: ports::PortsState,
     pub(crate) quick: quick::QuickState,
     blame: blame::BlameState,
+    /// Prompts queued after a workspace creation; they run one at a time as turns finish.
+    pub(crate) prompt_queue: std::collections::VecDeque<String>,
+    /// The last queued prompt handed to the chat turn.
+    pub(crate) prompt_queue_last: Option<String>,
+    /// The workspace board's prompt field, cursor, focus and error.
+    pub(crate) board: board::BoardState,
 }
 
 impl NavState {
@@ -70,6 +90,9 @@ impl NavState {
             ports: ports::PortsState::default(),
             quick: quick::QuickState::load(data_dir),
             blame: blame::BlameState::default(),
+            prompt_queue: std::collections::VecDeque::new(),
+            prompt_queue_last: None,
+            board: board::BoardState::default(),
         }
     }
 }
@@ -100,6 +123,7 @@ impl State {
             NavOverlay::Cleanup => self.cleanup_key(key),
             NavOverlay::QuickMenu | NavOverlay::QuickManage => self.quick_key(key),
             NavOverlay::Ports => self.ports_key(key),
+            NavOverlay::Board => self.board_key(key),
         }
         true
     }
@@ -114,12 +138,18 @@ impl State {
             NavOverlay::NewWorkspace => {
                 let field = if key.ends_with("newws.repo") {
                     Some(CreateField::Repo)
+                } else if key.ends_with("newws.link") {
+                    Some(CreateField::Link)
                 } else if key.ends_with("newws.name") {
                     Some(CreateField::Name)
                 } else if key.ends_with("newws.base") {
                     Some(CreateField::Base)
                 } else if key.ends_with("newws.prompt") {
                     Some(CreateField::Prompt)
+                } else if key.ends_with("newws.queue") {
+                    Some(CreateField::Queue)
+                } else if key.ends_with("newws.sparse") {
+                    Some(CreateField::Sparse)
                 } else if key.ends_with("newws.setup") {
                     Some(CreateField::Setup)
                 } else {
@@ -128,6 +158,9 @@ impl State {
                 if let Some(field) = field {
                     self.nav.create.focus = field;
                 }
+            }
+            NavOverlay::Board => {
+                self.nav.board.rows_focus = !key.ends_with("board.prompt");
             }
             NavOverlay::QuickManage => {
                 self.nav.quick.focus = if key.ends_with("quick.label") {
@@ -147,6 +180,7 @@ impl State {
     /// Advance the workspace scans and jobs; true when something on screen changed.
     pub(crate) fn poll_nav(&mut self) -> bool {
         let mut changed = self.poll_create();
+        changed |= self.poll_prompt_queue();
         changed |= self.poll_cleanup();
         changed |= self.poll_workspace_list();
         changed |= self.poll_ports();
