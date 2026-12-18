@@ -468,3 +468,51 @@ fn nested_clip_hit_test_and_layers_respect_ancestors() {
     assert_eq!(rt.hit_at(75.0, 75.0).and_then(|h| h.key), None);
     assert_eq!(rt.hit_at(150.0, 10.0).and_then(|h| h.key), None);
 }
+
+#[test]
+fn pointer_down_exposes_and_paints_the_pressed_target() {
+    #[derive(Default)]
+    struct St;
+    fn view(_: &St, _: &mut Cx<St>) -> El {
+        col()
+            .child(
+                El::row()
+                    .key("a")
+                    .size_px(80.0, 30.0)
+                    .on_press(|_: &mut St| {}),
+            )
+            .child(
+                El::row()
+                    .key("b")
+                    .size_px(80.0, 30.0)
+                    .on_press(|_: &mut St| {}),
+            )
+    }
+    let mut rt = Runtime::new(St, view, (200.0, 100.0), Env::default());
+    rt.pointer_move(10.0, 10.0);
+    rt.frame(0.0);
+    assert_eq!(rt.pressed_key(), None);
+    rt.pointer_down(10.0, 10.0);
+    rt.frame(0.0);
+    assert_eq!(rt.pressed_key(), Some("a"));
+    // Pressed tint is stronger than hover.
+    assert!(rt.scene().rects.last().unwrap().fill.a >= 20);
+    // Held while the pointer leaves the button: the pressed tint stays on it.
+    rt.pointer_move(10.0, 50.0);
+    rt.frame(0.0);
+    let tints: Vec<u8> = rt
+        .scene()
+        .rects
+        .iter()
+        .filter(|r| r.rect == crate::geometry::Rect::new(0.0, 0.0, 80.0, 30.0))
+        .map(|r| r.fill.a)
+        .collect();
+    assert!(
+        tints.contains(&20),
+        "pressed target still tinted: {tints:?}"
+    );
+    rt.pointer_up(10.0, 50.0);
+    rt.frame(0.0);
+    assert_eq!(rt.pressed_key(), None);
+    assert!(rt.scene().rects.iter().all(|r| r.fill.a < 20));
+}
