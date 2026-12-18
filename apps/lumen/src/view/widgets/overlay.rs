@@ -1,0 +1,110 @@
+//! Shared overlay chrome: the full-window root, the dim scrim and the dialog/popover surfaces.
+
+use crate::view::prelude::*;
+use crate::view::theme::over;
+
+/// Full-window overlay root painted above the app (absolute at the origin, layer 1).
+pub(in crate::view) fn overlay_root(width: f32, height: f32) -> El {
+    row()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .absolute(0.0, 0.0)
+        .layer(1)
+}
+
+/// Full-window scrim behind an overlay; pressing it runs `press` (usually closing the overlay).
+pub(in crate::view) fn scrim(
+    key: &str,
+    label: &str,
+    width: f32,
+    height: f32,
+    alpha: u8,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .absolute(0.0, 0.0)
+        .fill(Color::rgba(0, 0, 0, alpha))
+        .on_press(press)
+}
+
+/// Overlay root holding a scrim under an absolutely positioned panel.
+pub(in crate::view) fn modal_overlay(width: f32, height: f32, scrim: El, panel: El) -> El {
+    overlay_root(width, height).child(scrim).child(panel)
+}
+
+/// Centred dialog panel surface: `rounded-lg border border-floating-border` on the panel surface.
+pub(in crate::view) fn dialog_surface(key: impl Into<String>) -> El {
+    col()
+        .key(key)
+        .fill(t().panel_surface)
+        .border(over(t().panel_border, t().panel_surface), 1.0)
+        .radius(12.0)
+        .clip()
+}
+
+/// Menu/popover panel surface: `rounded-[12px] border p-[6px]` (the 1px border folded into 7px).
+pub(in crate::view) fn popover_surface(key: impl Into<String>) -> El {
+    col()
+        .key(key)
+        .fill(t().popover)
+        .border(over(t().menu_border, t().popover), 1.0)
+        .radius(12.0)
+        .padding(Edges::all(7.0))
+        .gap(0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::view::theme::t;
+    use lumen_framework::Position;
+
+    #[test]
+    fn overlay_root_covers_the_window_on_the_top_layer() {
+        let root = overlay_root(800.0, 600.0);
+        assert_eq!(root.style.width, Size::Fixed(800.0));
+        assert_eq!(root.style.height, Size::Fixed(600.0));
+        assert_eq!(root.style.layer, 1);
+        assert_eq!(root.style.position, Position::Absolute { x: 0.0, y: 0.0 });
+    }
+
+    #[test]
+    fn scrim_carries_key_role_label_fill_and_size() {
+        let el = scrim("x.scrim", "Close dialog", 800.0, 600.0, 140, |_s| {});
+        assert_eq!(el.key.as_deref(), Some("x.scrim"));
+        assert_eq!(el.role.as_deref(), Some("button"));
+        assert_eq!(el.label.as_deref(), Some("Close dialog"));
+        assert_eq!(el.style.width, Size::Fixed(800.0));
+        assert_eq!(el.style.height, Size::Fixed(600.0));
+        assert_eq!(el.style.fill, Some(Color::rgba(0, 0, 0, 140)));
+        assert_eq!(el.style.position, Position::Absolute { x: 0.0, y: 0.0 });
+    }
+
+    #[test]
+    fn modal_overlay_orders_scrim_then_panel() {
+        let s = scrim("x.scrim", "Dismiss", 400.0, 300.0, 12, |_s| {});
+        let p = dialog_surface("x.dialog");
+        let root = modal_overlay(400.0, 300.0, s, p);
+        assert_eq!(root.children.len(), 2);
+        assert_eq!(root.children[0].key.as_deref(), Some("x.scrim"));
+        assert_eq!(root.children[1].key.as_deref(), Some("x.dialog"));
+    }
+
+    #[test]
+    fn dialog_and_popover_surfaces_use_their_tokens() {
+        crate::theme_tokens::set_dark(true);
+        let dialog = dialog_surface("d");
+        assert_eq!(dialog.style.fill, Some(t().panel_surface));
+        assert_eq!(dialog.style.radius, 12.0);
+        assert!(dialog.style.clip_children);
+
+        let pop = popover_surface("p");
+        assert_eq!(pop.style.fill, Some(t().popover));
+        assert_eq!(pop.style.radius, 12.0);
+        assert_eq!(pop.style.padding, Edges::all(7.0));
+        assert!(!pop.style.clip_children);
+    }
+}
