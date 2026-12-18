@@ -1,0 +1,351 @@
+use glyphon::{Attrs, Buffer, Metrics, Shaping, TextBounds, Weight};
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use crate::fonts::{family, font_system};
+use crate::hash::fnv_bytes;
+use lumen_ui::{FontWeight, RoundedClip, Scene, TextPrimitive};
+
+/// Counters for the per-thread text-measure cache, for perf regression tests.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MeasureStats {
+    /// `measure_text*` calls that reached the cache (not the degenerate fast paths).
+    pub calls: u64,
+    /// Calls that had to shape the text.
+    pub misses: u64,
+    /// Times the cache dropped entries to stay bounded.
+    pub evictions: u64,
+}
+
+/// The shared width cache lives in `lumen-input` so layout, hit testing and
+/// accessibility use the exact entries the renderer fills. This is only the
+/// shaping scratch buffer for misses.
+struct MeasureState {
+    scratch: Option<Buffer>,
+}
+
+impl MeasureState {
+    fn new() -> Self {
+        Self { scratch: None }
+    }
+
+    fn width(&mut self, text: &str, size: f32, mono: bool, weight: u16) -> f32 {
+        let size = safe_font_size(size);
+        let line_height = (size * 1.35).ceil().max(size);
+        let mut fonts = font_system();
+        // One scratch buffer per thread: a miss resets and reshapes it instead of
+        // allocating a new line table every time.
+        let metrics = Metrics::new(size, line_height);
+        let buffer = self
+            .scratch
+            .get_or_insert_with(|| Buffer::new(&mut fonts, metrics));
+        buffer.set_metrics(metrics);
+        let lines = text.split('\n').count().max(1) as f32;
+        buffer.set_size(None, Some(line_height * lines + 1.0));
+        let attrs = Attrs::new().family(family(mono)).weight(Weight(weight));
+        buffer.set_text(text, &attrs, Shaping::Advanced, None);
+        buffer.shape_until_scroll(&mut fonts, false);
+        buffer
+            .layout_runs()
+            .map(|run| run.line_w)
+            .fold(0.0_f32, f32::max)
+    }
+}
+
+thread_local! {
+    static MEASURE: RefCell<MeasureState> = RefCell::new(MeasureState::new());
+}
+
+fn shape_width(text: &str, size: f32, mono: bool, weight: u16) -> f32 {
+    MEASURE.with(|state| state.borrow_mut().width(text, size, mono, weight))
+}
+
+/// Measure rendered text width using the same fonts and shaping as the renderer.
+#[must_use]
+pub fn measure_text(text: &str, size: f32, mono: bool, bold: bool) -> f32 {
+    let weight = if bold { 700 } else { 400 };
+    measure_text_weight_value(text, size, mono, weight)
+}
+
+/// Measure rendered text width at an exact font weight.
+#[must_use]
+pub fn measure_text_weight(text: &str, size: f32, mono: bool, weight: FontWeight) -> f32 {
+    measure_text_weight_value(text, size, mono, weight.value())
+}
+
+fn measure_text_weight_value(text: &str, size: f32, mono: bool, weight: u16) -> f32 {
+    if text.is_empty() {
+        return 0.0;
+    }
+    lumen_input::measure_text_cached_with(text, size, mono, weight, || {
+        shape_width(text, size, mono, weight)
+    })
+}
+
+/// Snapshot of this thread's measure-cache counters. The shared cache's
+/// `(hits, misses, entries)` is also available as
+/// [`lumen_input::TextMeasureCache::stats`].
+#[must_use]
+pub fn measure_stats() -> MeasureStats {
+    let (hits, misses, _) = lumen_input::TextMeasureCache::stats();
+    MeasureStats {
+        calls: hits + misses,
+        misses,
+        evictions: lumen_input::TextMeasureCache::evictions(),
+    }
+}
+
+/// Reset this thread's measure-cache counters (the cache itself is kept).
+pub fn reset_measure_stats() {
+    lumen_input::TextMeasureCache::reset_stats();
+}
+
+/// Shorten `text` with a trailing `…` so it renders within `max_width`.
+///
+/// The cut always lands on a grapheme-cluster boundary, so ZWJ emoji, flags,
+/// combining marks, and Hangul syllables are never split. Text that already
+/// fits is returned unchanged; when not even the ellipsis fits the result is
+/// empty.
+#[must_use]
+pub fn ellipsize_to_width(text: &str, size: f32, mono: bool, bold: bool, max_width: f32) -> String {
+    use unicode_segmentation::UnicodeSegmentation;
+    if !max_width.is_finite() || max_width <= 0.0 {
+        return String::new();
+    }
+    if measure_text(text, size, mono, bold) <= max_width {
+        return text.to_owned();
+    }
+    let mut ends: Vec<usize> = Vec::with_capacity(text.len().min(1024));
+    ends.extend(
+        text.grapheme_indices(true)
+            .map(|(start, grapheme)| start + grapheme.len()),
+    );
+    // One candidate buffer for every probe of the binary search (a fresh `String` per
+    // probe cost ~14 allocations per call).
+    let mut candidate = String::with_capacity(text.len() + 3);
+    let mut fits = |count: usize| {
+        let end = if count == 0 { 0 } else { ends[count - 1] };
+        candidate.clear();
+        candidate.push_str(&text[..end]);
+        candidate.push('…');
+        measure_text(&candidate, size, mono, bold) <= max_width
+    };
+    if !fits(0) {
+        return String::new();
+    }
+    let (mut lo, mut hi) = (0usize, ends.len());
+    while lo < hi {
+        let mid = lo + (hi - lo).div_ceil(2);
+        if fits(mid) {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    let end = if lo == 0 { 0 } else { ends[lo - 1] };
+    let mut out = String::with_capacity(end + '…'.len_utf8());
+    out.push_str(&text[..end]);
+    out.push('…');
+    out
+}
+
+/// Size the buffer for `text`: unbounded single line by default; a box width
+/// (and, for `ellipsis`, `…` at the cut) when the text wraps or is truncated.
+pub(crate) fn shape_box(buffer: &mut Buffer, text: &TextPrimitive) {
+    use glyphon::Wrap;
+    use glyphon::cosmic_text::{Ellipsize, EllipsizeHeightLimit};
+    if !(text.wrap || text.ellipsis) {
+        buffer.set_size(None, Some(text.rect.h.max(1.0)));
+        return;
+    }
+    let lines = match (text.wrap, text.max_lines) {
+        (true, 0) => None,
+        (true, n) => Some(usize::from(n)),
+        (false, _) => Some(1),
+    };
+    buffer.set_wrap(if text.wrap {
+        Wrap::WordOrGlyph
+    } else {
+        Wrap::None
+    });
+    if text.ellipsis {
+        let limit = lines.map_or(
+            EllipsizeHeightLimit::Height(text.rect.h.max(1.0)),
+            EllipsizeHeightLimit::Lines,
+        );
+        buffer.set_ellipsize(Ellipsize::End(limit));
+    }
+    buffer.set_size(Some(text.rect.w.max(1.0)), Some(text.rect.h.max(1.0)));
+}
+
+pub(crate) struct CachedText {
+    pub(crate) buffer: Buffer,
+    pub(crate) generation: u64,
+}
+
+pub(crate) fn safe_font_size(size: f32) -> f32 {
+    if size.is_finite() && size > 0.0 {
+        size
+    } else {
+        1.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct TextKey {
+    pub(crate) hash: u64,
+    pub(crate) len: u64,
+    pub(crate) size: u32,
+    pub(crate) height: u32,
+    pub(crate) mono: bool,
+    pub(crate) weight: u16,
+    pub(crate) italic: bool,
+    /// Wrapping/ellipsis shape the buffer to the box width, so the width is part
+    /// of the key for those texts only (0 otherwise: plain text keeps its entries).
+    pub(crate) wrap_width: u32,
+    pub(crate) wrap: bool,
+    pub(crate) max_lines: u16,
+    pub(crate) ellipsis: bool,
+}
+
+/// Emit the horizontal bands of `bounds` that follow the rounded outline of
+/// `clip` (one pixel row at a time, equal rows merged). glyphon can only
+/// scissor to rectangles, so a staircase along the corner arcs is the closest
+/// it gets; the middle of the shape stays one band. Rows outside the shape
+/// are dropped.
+fn for_each_rounded_band(bounds: TextBounds, clip: &RoundedClip, mut emit: impl FnMut(TextBounds)) {
+    let mut pending: Option<TextBounds> = None;
+    for row in bounds.top..bounds.bottom {
+        let Some((left, right)) = clip.row_extent(row as f32 + 0.5) else {
+            continue;
+        };
+        let left = bounds.left.max(left.ceil() as i32);
+        let right = bounds.right.min(right.floor() as i32);
+        if right <= left {
+            continue;
+        }
+        match &mut pending {
+            Some(last) if last.bottom == row && last.left == left && last.right == right => {
+                last.bottom = row + 1;
+            }
+            _ => {
+                if let Some(done) = pending.replace(TextBounds {
+                    left,
+                    top: row,
+                    right,
+                    bottom: row + 1,
+                }) {
+                    emit(done);
+                }
+            }
+        }
+    }
+    if let Some(done) = pending {
+        emit(done);
+    }
+}
+
+/// Split `bounds` into the rounded bands (test helper; the renderer emits into a
+/// reused `TextAreaSpec` buffer instead of building a vector per text).
+#[cfg(test)]
+pub(crate) fn rounded_text_bands(bounds: TextBounds, clip: &RoundedClip) -> Vec<TextBounds> {
+    let mut bands = Vec::new();
+    for_each_rounded_band(bounds, clip, |band| bands.push(band));
+    bands
+}
+
+/// One text area to hand to glyphon, resolved from `scene.texts[text]`: the
+/// renderer stores these in a reused buffer instead of building a `Vec<TextArea>`
+/// (and a `Vec<TextBounds>` per rounded clip) on every frame.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TextAreaSpec {
+    pub(crate) text: u32,
+    pub(crate) bounds: TextBounds,
+}
+
+/// Fill `out` with the text areas of `scene` on `layer`. Allocations reuse `out`'s
+/// capacity; no temporary vectors are built per text.
+pub(crate) fn collect_text_areas(
+    scene: &Scene,
+    text_keys: &[TextKey],
+    text_cache: &HashMap<TextKey, CachedText>,
+    layer: u8,
+    out: &mut Vec<TextAreaSpec>,
+) {
+    out.clear();
+    let on_layer = |text: &TextPrimitive| {
+        if layer == 0 {
+            text.layer == 0
+        } else {
+            text.layer > 0
+        }
+    };
+    for (index, (text, key)) in scene.texts.iter().zip(text_keys.iter()).enumerate() {
+        if !on_layer(text) {
+            continue;
+        }
+        if !text.rect.is_finite() {
+            continue;
+        }
+        if !text_cache.contains_key(key) {
+            continue;
+        }
+        let mut left = (text.rect.x - 2.0).floor() as i32;
+        let mut top = (text.rect.y - 2.0).floor() as i32;
+        let mut right = text.rect.right().ceil() as i32 + 24;
+        let mut bottom = text.rect.bottom().ceil() as i32 + 6;
+        if let Some(clip) = text.clip {
+            if !clip.is_finite() {
+                continue;
+            }
+            left = left.max(clip.x.floor() as i32);
+            top = top.max(clip.y.floor() as i32);
+            right = right.min((clip.x + clip.w).ceil() as i32);
+            bottom = bottom.min((clip.y + clip.h).ceil() as i32);
+        }
+        if right <= left || bottom <= top {
+            continue;
+        }
+        let bounds = TextBounds {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let text_index = index as u32;
+        match text.clip_round {
+            Some(round) if round.resolved_radii().iter().any(|r| *r > 0.0) => {
+                for_each_rounded_band(bounds, &round, |band| {
+                    out.push(TextAreaSpec {
+                        text: text_index,
+                        bounds: band,
+                    });
+                });
+            }
+            _ => out.push(TextAreaSpec {
+                text: text_index,
+                bounds,
+            }),
+        }
+    }
+}
+
+pub(crate) fn text_key(text: &TextPrimitive) -> TextKey {
+    TextKey {
+        hash: fnv_bytes(text.content.as_bytes()),
+        len: text.content.len() as u64,
+        size: text.size.to_bits(),
+        height: text.rect.h.to_bits(),
+        mono: text.mono,
+        weight: text.weight.value(),
+        italic: text.italic,
+        wrap_width: if text.wrap || text.ellipsis {
+            text.rect.w.to_bits()
+        } else {
+            0
+        },
+        wrap: text.wrap,
+        max_lines: text.max_lines,
+        ellipsis: text.ellipsis,
+    }
+}
