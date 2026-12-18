@@ -3,7 +3,9 @@
 use crate::native::approval::{check_tool_approval, execute_tool};
 use crate::native::defs::{approval_detail, escape_controls};
 use crate::native::fs_tools::ToolOutcome;
-use crate::types::{ApprovalDecision, ApprovalHook, ChatEvent, ChatRequest, Effort, HarnessMode};
+use crate::types::{ApprovalDecision, ApprovalHook, ChatRequest, Effort, HarnessMode};
+#[cfg(unix)]
+use crate::types::ChatEvent;
 use serde_json::{Value, json};
 use std::fs;
 use std::path::PathBuf;
