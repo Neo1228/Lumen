@@ -2,6 +2,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::theme_tokens::fg_u8;
+use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::theme::{ALPHA_NEUTRAL, TOPBAR_H, fg_text, muted};
 use crate::view::widgets::is_hovered;
@@ -12,7 +13,7 @@ const BUTTON_W: f32 = 44.0;
 fn window_control(
     state: &State,
     key: &'static str,
-    label: &'static str,
+    label: &str,
     icon: AppIcon,
     icon_size: f32,
     command: lumen_framework::WindowCommand,
@@ -20,7 +21,7 @@ fn window_control(
 ) -> El {
     let hovered = is_hovered(state, key);
     row()
-        .button(key, label)
+        .button(key, label.to_owned())
         .size(Size::Fixed(BUTTON_W), Size::Fixed(TOPBAR_H))
         .center()
         .then_if(hovered, |row_el| row_el.fill(hover_fill))
@@ -43,7 +44,7 @@ pub(in crate::view) fn window_controls(state: &State, width: f32) -> El {
         .child(window_control(
             state,
             "window.minimize",
-            "Minimize window",
+            &tr("shell.window.minimize"),
             AppIcon::Minus,
             14.0,
             lumen_framework::WindowCommand::Minimize,
@@ -52,7 +53,7 @@ pub(in crate::view) fn window_controls(state: &State, width: f32) -> El {
         .child(window_control(
             state,
             "window.maximize",
-            "Maximize window",
+            &tr("shell.window.maximize"),
             AppIcon::Maximize,
             13.0,
             lumen_framework::WindowCommand::ToggleMaximize,
@@ -61,7 +62,7 @@ pub(in crate::view) fn window_controls(state: &State, width: f32) -> El {
         .child(window_control(
             state,
             "window.close",
-            "Close window",
+            &tr("shell.window.close"),
             AppIcon::Close,
             14.0,
             lumen_framework::WindowCommand::Close,
@@ -80,7 +81,7 @@ const LIGHT_Y: f32 = 18.0 - LIGHT_D / 2.0;
 fn traffic_light(
     state: &State,
     key: &'static str,
-    label: &'static str,
+    label: &str,
     fill: Color,
     glyph: (AppIcon, Color),
     group_hovered: bool,
@@ -94,7 +95,7 @@ fn traffic_light(
         fill
     };
     let mut light = row()
-        .button(key, label)
+        .button(key, label.to_owned())
         .size(Size::Fixed(LIGHT_D), Size::Fixed(LIGHT_D))
         .fill(fill)
         .border(Color::rgba(0, 0, 0, 36), 0.5)
@@ -121,7 +122,7 @@ pub(in crate::view) fn traffic_lights(state: &State) -> El {
         .child(traffic_light(
             state,
             "window.close",
-            "Close window",
+            &tr("shell.window.close"),
             Color::rgb(0xff, 0x5f, 0x57),
             (AppIcon::Close, Color::rgb(0x4c, 0x00, 0x02)),
             group_hovered,
@@ -130,7 +131,7 @@ pub(in crate::view) fn traffic_lights(state: &State) -> El {
         .child(traffic_light(
             state,
             "window.minimize",
-            "Minimize window",
+            &tr("shell.window.minimize"),
             Color::rgb(0xfe, 0xbc, 0x2e),
             (AppIcon::Minus, Color::rgb(0x99, 0x57, 0x00)),
             group_hovered,
@@ -139,7 +140,7 @@ pub(in crate::view) fn traffic_lights(state: &State) -> El {
         .child(traffic_light(
             state,
             "window.maximize",
-            "Toggle full screen",
+            &tr("shell.window.fullscreen"),
             Color::rgb(0x28, 0xc8, 0x40),
             (AppIcon::Plus, Color::rgb(0x00, 0x64, 0x10)),
             group_hovered,
