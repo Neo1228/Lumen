@@ -51,6 +51,10 @@ fn default_true() -> bool {
     true
 }
 
+fn is_zero_usize(value: &usize) -> bool {
+    *value == 0
+}
+
 fn inspector_tab_is_default(tab: &str) -> bool {
     tab.is_empty() || tab == "files"
 }
@@ -151,6 +155,12 @@ pub(crate) struct Store<'a, S> {
     pub(crate) viewer_path: Cow<'a, str>,
     #[serde(default)]
     pub(crate) viewer_scroll: f32,
+    /// Open editor buffers for session restore (path, scroll, caret, editing).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) open_buffers: Vec<crate::editor::OpenBufferRecord>,
+    /// Caret byte offset of the single foreground buffer (legacy single-buffer sessions).
+    #[serde(default, skip_serializing_if = "is_zero_usize")]
+    pub(crate) viewer_cursor: usize,
     #[serde(default)]
     pub(crate) recent_files: Cow<'a, [String]>,
     #[serde(default)]
