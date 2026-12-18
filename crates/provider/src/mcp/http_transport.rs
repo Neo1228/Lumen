@@ -1,0 +1,335 @@
+//! MCP Streamable HTTP transport (2025-03-26+).
+//!
+//! One POST carries one JSON-RPC message. The server answers with either a single
+//! `application/json` body or a `text/event-stream` whose events contain the answer (and possibly
+//! requests/notifications of its own). `initialize` returns `Mcp-Session-Id`; every later request
+//! echoes it. Requests and responses use the same bounded JSON-RPC helpers as stdio.
+
+use super::error::McpError;
+use super::jsonrpc::RequestId;
+use crate::mcp::config::{McpServerConfig, without_userinfo};
+use crate::mcp::jsonrpc::{
+    Incoming, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, SUPPORTED_VERSIONS, extract_tool_result,
+    initialize_params, match_response, notification_message, reply_to_server_request,
+    request_message, tools_call_params, tools_list_params,
+};
+use crate::mcp::manager::{MAX_TOOL_PAGES, MAX_TOOLS, McpTool, parse_tool};
+use crate::mcp::redact::redact;
+use crate::sse::SseReader;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::io::{BufReader, Read};
+use std::time::Duration;
+
+pub(super) const MAX_SESSION_ID_BYTES: usize = 256;
+pub(super) const SESSION_HEADER: &str = "Mcp-Session-Id";
+
+/// Per-read idle timeout for a Streamable HTTP response.
+const HTTP_READ_TIMEOUT: Duration = Duration::from_secs(30);
+
+fn timeout_for(method: &str) -> Duration {
+    match method {
+        "initialize" => super::client::HANDSHAKE_TIMEOUT,
+        "tools/list" => super::client::LIST_TIMEOUT,
+        _ => super::client::CALL_TIMEOUT,
+    }
+}
+
+pub(super) struct McpHttpClient {
+    agent: ureq::Agent,
+    url: String,
+    headers: Vec<(String, String)>,
+    session_id: Option<String>,
+    next_id: RequestId,
+    secrets: Vec<String>,
+    pub(super) protocol_version: String,
+    pub(super) offers_tools: bool,
+    tools_dirty: bool,
+}
+
+impl std::fmt::Debug for McpHttpClient {
+    /// Header values, the session id and URL credentials are secrets: names and presence only.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("McpHttpClient")
+            .field("url", &without_userinfo(&self.url))
+            .field(
+                "headers",
+                &self
+                    .headers
+                    .iter()
+                    .map(|(name, _)| name)
+                    .collect::<Vec<_>>(),
+            )
+            .field("session", &self.session_id.is_some())
+            .field("next_id", &self.next_id)
+            .field("protocol_version", &self.protocol_version)
+            .field("offers_tools", &self.offers_tools)
+            .field("tools_dirty", &self.tools_dirty)
+            .finish_non_exhaustive()
+    }
+}
+
+impl McpHttpClient {
+    pub(super) fn connect(config: &McpServerConfig) -> Result<Self, McpError> {
+        let Some(url) = config.url.clone() else {
+            return Err(McpError::Message("MCP server has no url".to_string()));
+        };
+        let mut secrets: Vec<String> = config.headers.values().cloned().collect();
+        if let Some((_, userinfo)) = url
+            .split_once("//")
+            .and_then(|(_, rest)| rest.split_once('@'))
+        {
+            secrets.push(userinfo.to_string());
+        }
+        let headers = config
+            .headers
+            .iter()
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        Ok(Self {
+            agent: crate::http::new_agent(|config| {
+                config
+                    .timeout_connect(Some(crate::http::CONNECT_TIMEOUT))
+                    .timeout_per_read(Some(HTTP_READ_TIMEOUT))
+                    .timeout_global(Some(super::client::CALL_TIMEOUT))
+            }),
+            url,
+            headers,
+            session_id: None,
+            next_id: RequestId::new(1),
+            secrets,
+            protocol_version: String::new(),
+            offers_tools: false,
+            tools_dirty: false,
+        })
+    }
+
+    pub(super) fn is_alive(&mut self) -> bool {
+        true
+    }
+
+    pub(super) fn take_tools_dirty(&mut self) -> bool {
+        std::mem::take(&mut self.tools_dirty)
+    }
+
+    pub(super) fn redacted(&self, text: &str) -> String {
+        redact(text, &self.secrets)
+    }
+
+    pub(super) fn initialize(&mut self) -> Result<(), McpError> {
+        let result = self.request("initialize", initialize_params())?;
+        let version = result
+            .get("protocolVersion")
+            .and_then(Value::as_str)
+            .ok_or("initialize result has no protocolVersion")?;
+        if !SUPPORTED_VERSIONS.contains(&version) {
+            return Err(format!(
+                "server speaks MCP {version}; this client supports {}",
+                SUPPORTED_VERSIONS.join(", ")
+            )
+            .into());
+        }
+        self.protocol_version = version.to_string();
+        self.offers_tools = result
+            .pointer("/capabilities/tools")
+            .is_some_and(Value::is_object);
+        self.notify("notifications/initialized", json!({}))
+    }
+
+    fn request_builder(&self) -> ureq::RequestBuilder<ureq::typestate::WithBody> {
+        let mut builder = self
+            .agent
+            .post(&self.url)
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json, text/event-stream")
+            .header("MCP-Protocol-Version", PROTOCOL_VERSION);
+        for (name, value) in &self.headers {
+            builder = builder.header(name, value);
+        }
+        if let Some(session) = &self.session_id {
+            builder = builder.header(SESSION_HEADER, session);
+        }
+        builder
+    }
+
+    fn send_value(&mut self, value: &Value, method: &str) -> Result<Vec<Incoming>, McpError> {
+        let payload = serde_json::to_vec(value)
+            .map_err(|err| format!("failed to encode MCP message: {err}"))?;
+        if payload.len() > MAX_MESSAGE_BYTES {
+            return Err(format!("MCP request exceeds {MAX_MESSAGE_BYTES} bytes").into());
+        }
+        let mut response = self
+            .request_builder()
+            .config()
+            .timeout_global(Some(timeout_for(method)))
+            .build()
+            .send(&payload)
+            .map_err(|err| self.redacted(&format!("MCP HTTP request failed: {err}")))?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            let body = crate::http::read_capped(response.body_mut().as_reader());
+            return Err(McpError::Message(self.redacted(&format!(
+                "MCP HTTP {status}: {}",
+                crate::wire::extract_api_error(&body)
+            ))));
+        }
+        if let Some(session) = response
+            .headers()
+            .get("mcp-session-id")
+            .and_then(|value| value.to_str().ok())
+        {
+            self.set_session(session)?;
+        }
+        if status == 202 {
+            return Ok(Vec::new());
+        }
+        let content_type = response
+            .headers()
+            .get("content-type")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        let mut body = Vec::new();
+        response
+            .body_mut()
+            .as_reader()
+            .take(MAX_MESSAGE_BYTES as u64 + 1)
+            .read_to_end(&mut body)
+            .map_err(|err| self.redacted(&format!("MCP HTTP body read failed: {err}")))?;
+        if body.len() > MAX_MESSAGE_BYTES {
+            return Err(format!("MCP response exceeds {MAX_MESSAGE_BYTES} bytes").into());
+        }
+        if content_type.contains("text/event-stream") {
+            let mut events = SseReader::new(BufReader::new(&body[..]));
+            let mut incoming = Vec::new();
+            while let Some(payload) = events.next_payload().map_err(|err| err.to_string())? {
+                if payload.trim() == "[DONE]" {
+                    break;
+                }
+                incoming.push(parse_message(&payload));
+            }
+            Ok(incoming)
+        } else if body.is_empty() {
+            Ok(Vec::new())
+        } else {
+            Ok(vec![parse_message(std::str::from_utf8(&body).map_err(
+                |err| format!("MCP response not UTF-8: {err}"),
+            )?)])
+        }
+    }
+
+    fn set_session(&mut self, session: &str) -> Result<(), McpError> {
+        if session.is_empty()
+            || session.len() > MAX_SESSION_ID_BYTES
+            || !session.bytes().all(|byte| (0x21..=0x7e).contains(&byte))
+        {
+            return Err(McpError::Message(
+                "server sent an invalid Mcp-Session-Id".to_string(),
+            ));
+        }
+        if let Some(existing) = &self.session_id
+            && existing != session
+        {
+            return Err(McpError::Message(
+                "server changed Mcp-Session-Id mid-session".to_string(),
+            ));
+        }
+        self.session_id = Some(session.to_string());
+        Ok(())
+    }
+
+    fn notify(&mut self, method: &str, params: Value) -> Result<(), McpError> {
+        let message = notification_message(method, params);
+        let _ = self.send_value(&message, method)?;
+        Ok(())
+    }
+
+    pub(super) fn request(&mut self, method: &str, params: Value) -> Result<Value, McpError> {
+        let id = self.next_id.get();
+        self.next_id = RequestId::new(id.wrapping_add(1).max(1));
+        let message = request_message(id, method, params);
+        let incoming = self.send_value(&message, method)?;
+        let mut answer = None;
+        for item in incoming {
+            match item {
+                Incoming::Message(message) => {
+                    if let Some(outcome) = match_response(&message, id) {
+                        answer =
+                            Some(outcome.map_err(|err| {
+                                McpError::Message(self.redacted(&err.to_string()))
+                            })?);
+                    } else {
+                        self.handle_unsolicited(&message)?;
+                    }
+                }
+                Incoming::Rejected(why) => return Err(format!("{method}: {why}").into()),
+            }
+        }
+        Ok(answer.ok_or_else(|| format!("MCP {method} response contained no matching result"))?)
+    }
+
+    fn handle_unsolicited(&mut self, message: &Value) -> Result<(), McpError> {
+        if let Some(reply) = reply_to_server_request(message) {
+            let _ = self.send_value(&reply, "response")?;
+            return Ok(());
+        }
+        if message.get("method").and_then(Value::as_str) == Some("notifications/tools/list_changed")
+        {
+            self.tools_dirty = true;
+        }
+        Ok(())
+    }
+
+    pub(super) fn list_tools(&mut self) -> Result<Vec<McpTool>, McpError> {
+        let mut tools = Vec::new();
+        let mut cursor: Option<String> = None;
+        let mut seen_cursors = BTreeSet::new();
+        for _page in 0..MAX_TOOL_PAGES {
+            let result = self.request("tools/list", tools_list_params(cursor.as_deref()))?;
+            let Some(items) = result.get("tools").and_then(Value::as_array) else {
+                return Err(McpError::Message(
+                    "tools/list result missing tools array".to_string(),
+                ));
+            };
+            for item in items {
+                if tools.len() >= MAX_TOOLS {
+                    return Ok(tools);
+                }
+                if let Some(tool) = parse_tool(item) {
+                    tools.push(tool);
+                }
+            }
+            let next = result
+                .get("nextCursor")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|next| !next.is_empty())
+                .map(str::to_string);
+            let Some(next) = next else {
+                break;
+            };
+            if tools.len() >= MAX_TOOLS || !seen_cursors.insert(next.clone()) {
+                break;
+            }
+            cursor = Some(next);
+        }
+        Ok(tools)
+    }
+
+    pub(super) fn call_tool(
+        &mut self,
+        tool_name: &str,
+        arguments: &Value,
+    ) -> Result<String, McpError> {
+        let result = self.request("tools/call", tools_call_params(tool_name, arguments))?;
+        extract_tool_result(&result)
+            .map_err(|err| McpError::Message(self.redacted(&err.to_string())))
+    }
+}
+
+fn parse_message(payload: &str) -> Incoming {
+    match serde_json::from_str::<Value>(payload) {
+        Ok(value) => Incoming::Message(value),
+        Err(err) => Incoming::Rejected(format!("invalid MCP JSON: {err}")),
+    }
+}
