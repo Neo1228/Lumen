@@ -1,0 +1,664 @@
+//! Opening a diff, reloading it, switching layout, walking the changes and staging, unstaging or
+//! discarding one hunk. Reads run on a worker thread; the rows are laid out when they arrive.
+
+use std::path::Path;
+use std::time::Duration;
+
+use lumen_core::jobs::{Job, JobPoll};
+use lumen_input::{Chord, ChordKey, KeyInput};
+
+use super::{DiffJob, DiffLayout, DiffLoad, DiffSource, DiffView, LINE_H, ParsedDiff, parse_diff};
+use crate::State;
+use crate::git::conflict::{ConflictChoice, ConflictLoad, ConflictView};
+use crate::git::scm::ops::{Effect, ScmOp, Step, StepKind};
+use crate::git::scm::read::git_line;
+use crate::git::scm::{ScmArea, ScmBusy, ScmConfirm, ScmEntry};
+use crate::status::StatusMessage;
+use crate::types::FocusArea;
+
+fn diff_args(
+    source: &DiffSource,
+    path: &str,
+    old_path: Option<&str>,
+    full_file: bool,
+) -> Vec<String> {
+    let context = if full_file { "-U999999" } else { "-U3" };
+    let mut args: Vec<String> = ["diff", "--no-color", "--no-ext-diff", context]
+        .iter()
+        .map(|a| (*a).to_owned())
+        .collect();
+    match source {
+        DiffSource::Unstaged => {}
+        DiffSource::Staged => args.extend(["--cached".to_owned(), "-M".to_owned()]),
+        DiffSource::Branch(base) => args.extend(["-M".to_owned(), format!("{base}...HEAD")]),
+        DiffSource::Untracked => {}
+    }
+    args.push("--".to_owned());
+    args.extend(old_path.map(str::to_owned));
+    args.push(path.to_owned());
+    args
+}
+
+/// Read one file's diff. `git diff --no-index` exits 1 when the files differ, which is the
+/// normal result for a file git does not track.
+fn read_diff(
+    root: &Path,
+    source: &DiffSource,
+    path: &str,
+    old_path: Option<&str>,
+    full_file: bool,
+    timeout: Duration,
+) -> Result<String, String> {
+    if *source != DiffSource::Untracked {
+        let args = diff_args(source, path, old_path, full_file);
+        let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+        return crate::git::scm::git_text(root, &refs, timeout);
+    }
+    let null = if cfg!(windows) { "NUL" } else { "/dev/null" };
+    let context = if full_file { "-U999999" } else { "-U3" };
+    let line = git_line(&[
+        "diff",
+        "--no-index",
+        "--no-color",
+        "--no-ext-diff",
+        context,
+        "--",
+        null,
+        path,
+    ]);
+    let (code, stdout, stderr) = lumen_provider::run_user_shell_bounded(root, &line, timeout)?;
+    match code {
+        Some(0 | 1) => Ok(stdout),
+        _ => Err(if stderr.trim().is_empty() {
+            "git diff failed".to_owned()
+        } else {
+            stderr.trim().to_owned()
+        }),
+    }
+}
+
+impl State {
+    /// The diff open in the Source Control tab.
+    pub fn diff(&self) -> Option<&DiffView> {
+        self.scm.diff.as_ref()
+    }
+
+    /// The conflict view open in the Source Control tab.
+    pub fn conflict(&self) -> Option<&ConflictView> {
+        self.scm.conflict.as_ref()
+    }
+
+    /// Open the markers-aware conflict view of `path`.
+    pub(crate) fn open_conflict(&mut self, path: &str) {
+        self.scm.menu = None;
+        self.scm.confirm = None;
+        self.scm.diff = None;
+        self.scm.conflict = Some(ConflictView::new(path));
+        self.inspector_open = true;
+        self.set_focus(FocusArea::Viewer);
+        self.reload_conflict();
+    }
+
+    /// Read the open conflict file again.
+    pub(crate) fn reload_conflict(&mut self) {
+        if self.scm.pinned {
+            return;
+        }
+        let root = self.scm_root();
+        let Some(view) = self.scm.conflict.as_mut() else {
+            return;
+        };
+        let path = root.join(&view.path);
+        view.load = ConflictLoad::Loading;
+        view.job = Some(crate::git::conflict::ConflictJob {
+            job: Job::spawn(move || {
+                std::fs::read_to_string(&path)
+                    .map_err(|e| format!("cannot read {}: {e}", path.display()))
+                    .map(|content| super::super::conflict::parse_conflict_markers(&content))
+            }),
+        });
+    }
+
+    pub fn close_conflict(&mut self) {
+        self.scm.conflict = None;
+    }
+
+    /// Accept `choice` for one conflict block; when the last block goes the file is staged.
+    pub fn conflict_accept(&mut self, block: usize, choice: ConflictChoice) {
+        let Some(view) = self.scm.conflict.as_ref() else {
+            return;
+        };
+        if view.resolving || view.load != ConflictLoad::Ready {
+            return;
+        }
+        let path = self.scm_root().join(&view.path);
+        let rel = view.path.clone();
+        if let Some(view) = self.scm.conflict.as_mut() {
+            view.resolving = true;
+        }
+        self.spawn_task(
+            format!("Resolve conflict in {rel}"),
+            move || ConflictView::resolve(&path, block, choice),
+            move |s, result| {
+                if let Some(view) = s.scm.conflict.as_mut() {
+                    view.resolving = false;
+                }
+                match result {
+                    Err(err) => {
+                        if let Some(view) = s.scm.conflict.as_mut() {
+                            view.load = ConflictLoad::Failed(err.clone());
+                        }
+                        s.status = StatusMessage::error(err.clone());
+                        s.scm.notice = Some(crate::git::scm::ScmNotice {
+                            kind: crate::git::scm::NoticeKind::Error,
+                            text: err,
+                        });
+                    }
+                    Ok(parsed) => {
+                        let resolved = parsed.blocks.is_empty();
+                        if let Some(view) = s.scm.conflict.as_mut() {
+                            view.install(parsed);
+                            view.load = if resolved {
+                                ConflictLoad::Resolved
+                            } else {
+                                ConflictLoad::Ready
+                            };
+                        }
+                        if resolved {
+                            s.scm_stage(&rel);
+                            s.status =
+                                StatusMessage::success(format!("Resolved {rel} and staged it"));
+                        } else {
+                            s.status =
+                                StatusMessage::info(format!("Resolved one conflict in {rel}"));
+                        }
+                    }
+                }
+            },
+        );
+    }
+
+    /// Stage the file of the open conflict view.
+    pub fn conflict_stage_file(&mut self) {
+        let Some(path) = self.scm.conflict.as_ref().map(|v| v.path.clone()) else {
+            return;
+        };
+        self.scm_stage(&path);
+        if let Some(view) = self.scm.conflict.as_mut() {
+            view.load = ConflictLoad::Resolved;
+        }
+        self.status = StatusMessage::success(format!("Staged {path}"));
+    }
+
+    /// Open the diff of a panel row. Conflicts open the markers-aware conflict view.
+    pub fn scm_open_entry(&mut self, entry: &ScmEntry) {
+        if entry.area == ScmArea::Conflicts {
+            self.open_conflict(&entry.path);
+            return;
+        }
+        let source = match entry.area {
+            ScmArea::Staged => DiffSource::Staged,
+            ScmArea::Untracked => DiffSource::Untracked,
+            ScmArea::Branch => DiffSource::Branch(
+                self.scm
+                    .compare
+                    .as_ref()
+                    .map(|c| c.base.clone())
+                    .unwrap_or_default(),
+            ),
+            _ => DiffSource::Unstaged,
+        };
+        self.open_diff_for(&entry.path, entry.old_path.as_deref(), source, None);
+    }
+
+    /// Open the diff of `path` (a note's `reveal` brings that note into view).
+    pub(crate) fn open_diff_for(
+        &mut self,
+        path: &str,
+        old_path: Option<&str>,
+        source: DiffSource,
+        reveal: Option<u64>,
+    ) {
+        self.scm.menu = None;
+        self.scm.confirm = None;
+        let layout = self
+            .scm
+            .diff
+            .as_ref()
+            .map_or_else(|| self.default_diff_layout(), |d| d.layout);
+        let mut view = DiffView::new(path, old_path, source, layout);
+        view.reveal_note = reveal;
+        self.scm.conflict = None;
+        self.scm.diff = Some(view);
+        self.inspector_open = true;
+        self.set_focus(FocusArea::Viewer);
+        self.reload_diff();
+    }
+
+    /// Read the open diff again (after a change to its file); the rows stay until it arrives.
+    pub(crate) fn reload_diff(&mut self) {
+        let root = self.scm_root();
+        let timeout = self.shell_timeout;
+        let Some(diff) = self.scm.diff.as_mut() else {
+            return;
+        };
+        if self.scm.pinned {
+            return;
+        }
+        let (source, path, old, full_file) = (
+            diff.source.clone(),
+            diff.path.clone(),
+            diff.old_path.clone(),
+            diff.full_file,
+        );
+        diff.job = Some(DiffJob {
+            job: Job::spawn(move || {
+                read_diff(&root, &source, &path, old.as_deref(), full_file, timeout).map(parse_diff)
+            }),
+        });
+    }
+
+    /// Lay the open diff's rows out again (layout, notes or draft changed).
+    pub(crate) fn diff_rebuild(&mut self) {
+        let Some(diff) = self.scm.diff.as_mut() else {
+            return;
+        };
+        let notes = self.scm.notes.for_path(&diff.path);
+        diff.rebuild(&notes);
+    }
+
+    /// Scroll the note card being typed into view.
+    pub(crate) fn diff_reveal_draft(&mut self) {
+        let Some(diff) = self.scm.diff.as_mut() else {
+            return;
+        };
+        let Some(row) = diff.rows.iter().position(|r| *r == super::DiffRow::Draft) else {
+            return;
+        };
+        let top = diff.row_top(row);
+        let bottom = top + super::DRAFT_H;
+        let window = diff.view_h.get().max(LINE_H * 8.0);
+        if top < diff.scroll || bottom > diff.scroll + window {
+            diff.scroll = (bottom - window + LINE_H).max(0.0);
+            diff.scroll_by(0.0);
+        }
+    }
+
+    /// Poll the diff and conflict reads from `tick`, re-wrapping when the column width changed.
+    /// `true` when rows changed.
+    pub(crate) fn poll_diff(&mut self) -> bool {
+        let mut changed = self.poll_diff_wrap();
+        changed |= self.poll_diff_job();
+        changed |= self.poll_conflict_job();
+        changed
+    }
+
+    fn poll_diff_wrap(&mut self) -> bool {
+        let Some(diff) = self.scm.diff.as_ref() else {
+            return false;
+        };
+        if !diff.wrap {
+            return false;
+        }
+        let cols = diff.active_cols();
+        if cols == 0 || cols == diff.layout_cols {
+            return false;
+        }
+        self.diff_rebuild();
+        true
+    }
+
+    fn poll_diff_job(&mut self) -> bool {
+        let Some(diff) = self.scm.diff.as_mut() else {
+            return false;
+        };
+        let Some(running) = diff.job.take() else {
+            return false;
+        };
+        match running.job.poll() {
+            JobPoll::Pending => {
+                diff.job = Some(running);
+                false
+            }
+            JobPoll::Lost => {
+                diff.load = DiffLoad::Failed("The git read stopped unexpectedly".to_owned());
+                true
+            }
+            JobPoll::Done(result) => {
+                self.apply_diff(result);
+                true
+            }
+        }
+    }
+
+    fn poll_conflict_job(&mut self) -> bool {
+        let Some(view) = self.scm.conflict.as_mut() else {
+            return false;
+        };
+        let Some(running) = view.job.take() else {
+            return false;
+        };
+        match running.job.poll() {
+            JobPoll::Pending => {
+                view.job = Some(running);
+                false
+            }
+            JobPoll::Lost => {
+                view.load = ConflictLoad::Failed("The file read stopped unexpectedly".to_owned());
+                true
+            }
+            JobPoll::Done(result) => {
+                match result {
+                    Ok(parsed) => {
+                        view.install(parsed);
+                        view.load = ConflictLoad::Ready;
+                    }
+                    Err(err) => view.load = ConflictLoad::Failed(err),
+                }
+                true
+            }
+        }
+    }
+
+    fn apply_diff(&mut self, result: Result<ParsedDiff, String>) {
+        let Some(diff) = self.scm.diff.as_mut() else {
+            return;
+        };
+        match result {
+            Err(said) => diff.load = DiffLoad::Failed(said),
+            Ok(parsed) => {
+                diff.summary = parsed.summary;
+                diff.header = parsed.header;
+                diff.raw = parsed.raw;
+                diff.lines = parsed.lines;
+                diff.hunks = parsed.hunks;
+                diff.truncated = parsed.truncated;
+                diff.load = if parsed.binary {
+                    DiffLoad::Binary
+                } else if diff.hunks.is_empty() {
+                    DiffLoad::Empty
+                } else {
+                    DiffLoad::Ready
+                };
+                // A line the draft or the selection pointed at may have moved.
+                if diff.draft.is_some_and(|d| d.line >= diff.lines.len()) {
+                    diff.draft = None;
+                }
+                diff.selected = diff.selected.filter(|l| *l < diff.lines.len());
+            }
+        }
+        self.diff_rebuild();
+    }
+
+    pub fn close_diff(&mut self) {
+        self.scm.diff = None;
+        self.scm.confirm = None;
+        if self.scm_field_focused() == Some(crate::git::scm::ScmField::Note) {
+            self.fields.kb_focus = None;
+        }
+    }
+
+    pub fn diff_set_layout(&mut self, layout: DiffLayout) {
+        if let Some(diff) = self.scm.diff.as_mut()
+            && diff.layout != layout
+        {
+            // Keep the same place in the file: the first line of the top row.
+            let anchor = diff
+                .window(diff.scroll, LINE_H)
+                .next()
+                .and_then(|row| diff.rows.get(row).copied());
+            diff.layout = layout;
+            self.diff_rebuild();
+            self.diff_restore_place(anchor);
+        }
+    }
+
+    fn diff_restore_place(&mut self, anchor: Option<super::DiffRow>) {
+        let Some(diff) = self.scm.diff.as_mut() else {
+            return;
+        };
+        let line = match anchor {
+            Some(super::DiffRow::Line(i)) => Some(i),
+            Some(super::DiffRow::Pair(a, b)) => a.or(b),
+            _ => None,
+        };
+        let row = line.and_then(|line| {
+            diff.rows.iter().position(|r| match r {
+                super::DiffRow::Line(i) => *i == line,
+                super::DiffRow::Pair(a, b) => *a == Some(line) || *b == Some(line),
+                _ => false,
+            })
+        });
+        diff.scroll = row.map_or(0.0, |row| diff.row_top(row));
+        diff.scroll_by(0.0);
+    }
+
+    pub fn diff_toggle_layout(&mut self) {
+        let next = match self.scm.diff.as_ref().map(|d| d.layout) {
+            Some(DiffLayout::Split) => DiffLayout::Inline,
+            _ => DiffLayout::Split,
+        };
+        self.diff_set_layout(next);
+    }
+
+    /// Wrap or cut long code lines.
+    pub fn diff_toggle_wrap(&mut self) {
+        let Some(diff) = self.scm.diff.as_mut() else {
+            return;
+        };
+        diff.wrap = !diff.wrap;
+        self.diff_rebuild();
+    }
+
+    /// Show the whole file (with folded unchanged regions) or hunks with three lines of context.
+    pub fn diff_toggle_full_file(&mut self) {
+        let Some(diff) = self.scm.diff.as_mut() else {
+            return;
+        };
+        diff.full_file = !diff.full_file;
+        diff.expanded.clear();
+        self.reload_diff();
+    }
+
+    /// Expand a folded run of unchanged lines.
+    pub fn diff_expand_fold(&mut self, start: usize) {
+        let Some(diff) = self.scm.diff.as_mut() else {
+            return;
+        };
+        diff.expand_fold(start);
+        self.diff_rebuild();
+    }
+
+    /// Jump to the next or previous change of the open diff.
+    pub fn diff_go_to_change(&mut self, forward: bool) {
+        if let Some(diff) = self.scm.diff.as_mut() {
+            diff.go_to_change(forward);
+        }
+    }
+
+    /// Remember the line a click landed on (Cmd+Shift+A notes it).
+    pub fn diff_select_line(&mut self, line: usize) {
+        if let Some(diff) = self.scm.diff.as_mut() {
+            diff.selected = Some(line);
+        }
+        self.set_focus(FocusArea::Viewer);
+    }
+
+    // ---- hunk and file actions ---------------------------------------------------------------
+
+    fn hunk_patch(&self, hunk: usize) -> Option<String> {
+        let diff = self.scm.diff.as_ref()?;
+        if !diff.hunk_actions_allowed() {
+            return None;
+        }
+        let range = diff.hunks.get(hunk)?.raw.clone();
+        let mut patch = diff.header.clone();
+        patch.push_str(diff.raw.get(range)?);
+        if !patch.ends_with('\n') {
+            patch.push('\n');
+        }
+        Some(patch)
+    }
+
+    fn apply_hunk(&mut self, hunk: usize, args: &[&str], busy_label: &str, done: &str) {
+        let Some(patch) = self.hunk_patch(hunk) else {
+            self.status = StatusMessage::error("This diff cannot be applied hunk by hunk");
+            return;
+        };
+        let step = Step {
+            label: "Apply hunk",
+            kind: StepKind::Apply {
+                args: args.iter().map(|a| (*a).to_owned()).collect(),
+                patch,
+            },
+        };
+        let op = ScmOp {
+            busy: ScmBusy::Stage,
+            label: busy_label.to_owned(),
+            steps: vec![step],
+            timeout: self.shell_timeout,
+            done: done.to_owned(),
+            effect: Effect::ReloadDiff,
+        };
+        self.scm_queue(op);
+    }
+
+    /// Stage one hunk of the working-tree diff (`git apply --cached`).
+    pub fn diff_stage_hunk(&mut self, hunk: usize) {
+        if self.scm.diff.as_ref().map(|d| &d.source) != Some(&DiffSource::Unstaged) {
+            return;
+        }
+        self.apply_hunk(
+            hunk,
+            &["--cached", "--recount", "--whitespace=nowarn"],
+            "git apply --cached",
+            "Staged the hunk",
+        );
+    }
+
+    /// Unstage one hunk of the staged diff (`git apply --cached -R`).
+    pub fn diff_unstage_hunk(&mut self, hunk: usize) {
+        if self.scm.diff.as_ref().map(|d| &d.source) != Some(&DiffSource::Staged) {
+            return;
+        }
+        self.apply_hunk(
+            hunk,
+            &["--cached", "-R", "--recount", "--whitespace=nowarn"],
+            "git apply --cached -R",
+            "Unstaged the hunk",
+        );
+    }
+
+    /// Ask before throwing one hunk of the working tree away.
+    pub fn diff_request_discard_hunk(&mut self, hunk: usize) {
+        if self.scm.diff.as_ref().map(|d| &d.source) == Some(&DiffSource::Unstaged) {
+            self.scm.confirm = Some(ScmConfirm::DiscardHunk { hunk });
+        }
+    }
+
+    /// Discard one hunk of the working tree (`git apply -R`), after the confirmation.
+    pub(crate) fn discard_hunk(&mut self, hunk: usize) {
+        self.apply_hunk(
+            hunk,
+            &["-R", "--recount", "--whitespace=nowarn"],
+            "git apply -R",
+            "Discarded the hunk",
+        );
+    }
+
+    /// Stage or unstage the whole file of the open diff.
+    pub fn diff_toggle_stage_file(&mut self) {
+        let Some(diff) = self.scm.diff.as_ref() else {
+            return;
+        };
+        let (path, old, source) = (
+            diff.path.clone(),
+            diff.old_path.clone(),
+            diff.source.clone(),
+        );
+        match source {
+            DiffSource::Staged => self.scm_unstage(&path, old.as_deref()),
+            DiffSource::Unstaged | DiffSource::Untracked => self.scm_stage(&path),
+            DiffSource::Branch(_) => {}
+        }
+        self.scm_after_file_op();
+    }
+
+    fn scm_after_file_op(&mut self) {
+        // The file moved to another area: the diff of the old area is gone with the next read.
+        if let Some(diff) = self.scm.diff.as_mut() {
+            diff.draft = None;
+        }
+    }
+
+    // ---- keys for the diff -----------------------------------------------------------------
+
+    /// Scroll and close keys while the diff or conflict view has focus and no text field does.
+    /// `true` consumed.
+    pub(crate) fn diff_key(&mut self, key: &KeyInput) -> bool {
+        if !self.panel_has_inspector_focus()
+            || self.viewer.is_some()
+            || self.scm_input_active()
+            || self.focus() != FocusArea::Viewer
+        {
+            return false;
+        }
+        if self.scm.conflict.is_some() {
+            let Some(view) = self.scm.conflict.as_mut() else {
+                return false;
+            };
+            let page = (view.view_h.get() - LINE_H * 2.0).max(LINE_H * 4.0);
+            match key {
+                KeyInput::Up => view.scroll_by(-LINE_H * 3.0),
+                KeyInput::Down => view.scroll_by(LINE_H * 3.0),
+                KeyInput::PageUp => view.scroll_by(-page),
+                KeyInput::PageDown => view.scroll_by(page),
+                KeyInput::Home => view.scroll = 0.0,
+                KeyInput::End => view.scroll = view.content_h(),
+                KeyInput::Escape => {
+                    self.close_conflict();
+                    return true;
+                }
+                _ => return false,
+            }
+            view.scroll_by(0.0);
+            return true;
+        }
+        let Some(diff) = self.scm.diff.as_mut() else {
+            return false;
+        };
+        let page = (diff.view_h.get() - LINE_H * 2.0).max(LINE_H * 4.0);
+        match key {
+            KeyInput::Up => diff.scroll_by(-LINE_H * 3.0),
+            KeyInput::Down => diff.scroll_by(LINE_H * 3.0),
+            KeyInput::PageUp => diff.scroll_by(-page),
+            KeyInput::PageDown => diff.scroll_by(page),
+            KeyInput::Home => diff.scroll = 0.0,
+            KeyInput::End => diff.scroll = diff.content_h(),
+            KeyInput::Escape => {
+                self.close_diff();
+                return true;
+            }
+            _ => return false,
+        }
+        diff.scroll_by(0.0);
+        true
+    }
+
+    /// Chords of the Source Control tab that work with no text field focused
+    /// (F7 next change, Shift+F7 previous change, Cmd+Shift+A add review note). `true` consumed.
+    pub(crate) fn scm_global_chord(&mut self, chord: Chord) -> bool {
+        if !self.panel_has_inspector_focus() || self.viewer.is_some() || self.scm.diff.is_none() {
+            return false;
+        }
+        let mods = chord.mods;
+        match chord.key {
+            ChordKey::F(7) if !mods.cmd && !mods.alt => {
+                self.diff_go_to_change(!mods.shift);
+                true
+            }
+            ChordKey::Char('a') if mods.cmd && mods.shift && !mods.alt => self.note_open_selected(),
+            _ => false,
+        }
+    }
+}
