@@ -1,0 +1,107 @@
+//! Local persisted automations and a small schedule matcher for Lumen.
+//!
+//! Data lives under `$data_dir/automations.json` (definitions) and
+//! `$data_dir/automations.runs.jsonl` (append-only run history). The schedule
+//! matcher intentionally avoids extra dependencies: preset schedules expand to
+//! 5-field cron strings evaluated in UTC, a fixed offset (`TZ=+09:00`) or an IANA region
+//! (`TZ=America/New_York`, daylight saving followed, read from the system tz database), with a
+//! per-schedule missed-run policy (`CATCHUP=skip|once|all`).
+//!
+//! Concerns: `store` definitions and selectors, `schedule` grammar, firing rule and due-checks,
+//! `zone` tz database reader, `cursor` persisted dispatch cursor and run leases (shared by every
+//! Lumen process on the data directory), `run` bounded precheck and run recording, `history` run log.
+
+mod cursor;
+mod history;
+mod run;
+mod schedule;
+mod store;
+#[cfg(test)]
+mod test_support;
+mod zone;
+
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+pub use history::history;
+pub use run::{begin_run, finish_run, run_precheck};
+pub use schedule::{CatchUp, catch_up_of, due_automations_since, next_run_after};
+pub use store::{add, load, remove, save, set_enabled};
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Automation {
+    pub id: String,
+    pub name: String,
+    pub schedule: String,
+    pub workspace: String,
+    pub prompt: String,
+    #[serde(default)]
+    pub precheck: String,
+    pub enabled: bool,
+    #[serde(default)]
+    pub last_run_unix: Option<u64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AutomationRun {
+    pub automation_id: String,
+    pub started_unix: u64,
+    pub status: RunStatus,
+    pub detail: String,
+}
+
+/// Outcome of one recorded run. Persisted as the plain strings `ready` / `skipped_precheck`; a value
+/// written by another build loads as [`RunStatus::Other`] and is saved back verbatim.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(from = "String", into = "String")]
+pub enum RunStatus {
+    /// The precheck passed; the prompt was launched.
+    Ready,
+    /// The precheck failed; the prompt was not launched.
+    SkippedPrecheck,
+    Other(String),
+}
+
+impl RunStatus {
+    const READY: &'static str = "ready";
+    const SKIPPED_PRECHECK: &'static str = "skipped_precheck";
+
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Ready => Self::READY,
+            Self::SkippedPrecheck => Self::SKIPPED_PRECHECK,
+            Self::Other(raw) => raw,
+        }
+    }
+}
+
+impl From<String> for RunStatus {
+    fn from(raw: String) -> Self {
+        match raw.as_str() {
+            Self::READY => Self::Ready,
+            Self::SKIPPED_PRECHECK => Self::SkippedPrecheck,
+            _ => Self::Other(raw),
+        }
+    }
+}
+
+impl From<RunStatus> for String {
+    fn from(status: RunStatus) -> Self {
+        match status {
+            RunStatus::Other(raw) => raw,
+            known => known.as_str().to_string(),
+        }
+    }
+}
+
+impl std::fmt::Display for RunStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct AutomationStore {
+    pub data_dir: PathBuf,
+    pub items: Vec<Automation>,
+}
