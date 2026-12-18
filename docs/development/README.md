@@ -1,0 +1,12 @@
+# Development
+
+| Document | Contents |
+| --- | --- |
+| [testing.md](testing.md) | Unit, integration, golden, pixel, Vim corpus, soak, and opt-in real-tool tests |
+| [quality-gates.md](quality-gates.md) | `scripts/check.sh`, CI jobs, lint and dependency policy |
+| [packaging.md](packaging.md) | macOS `.app` and DMG, Linux AppDir and AppImage, version stamping |
+| [platforms.md](platforms.md) | Support matrix, data paths, cross-target type-check |
+| [style.md](style.md) | Code and documentation conventions, module layout, lints |
+| [roadmap.md](roadmap.md) | Open and unverified items |
+
+Related: [../architecture/README.md](../architecture/README.md), [../diagrams/README.md](../diagrams/README.md), root [CONTRIBUTING.md](../../CONTRIBUTING.md).
