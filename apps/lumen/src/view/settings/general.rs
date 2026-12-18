@@ -1,7 +1,7 @@
 //! General, Appearance and Notifications panes.
 
 use crate::keepawake::KeepAwakeMode;
-use crate::state::{Density, Lang, NotifyEvent};
+use crate::state::{Density, Lang, NotifyEvent, ReduceMotion};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, muted_line, named_button};
 use crate::view::settings::i18n::{count, tr};
@@ -29,6 +29,12 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         small: true,
         ..cols
     };
+    let system_label = tr("System").into_owned();
+    let language_choices = [
+        (system_label.as_str(), "settings.lang.system", Lang::System),
+        (Lang::En.native_name(), "settings.lang.en", Lang::En),
+        (Lang::Ko.native_name(), "settings.lang.ko", Lang::Ko),
+    ];
     vec![
         settings_group_marker("Preferences"),
         anchored(
@@ -39,14 +45,8 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 state,
                 small,
                 "Language",
-                "Language of the Settings page.",
-                &choice_options(
-                    state.settings_ui().prefs().lang,
-                    &[
-                        (Lang::En.native_name(), "settings.lang.en", Lang::En),
-                        (Lang::Ko.native_name(), "settings.lang.ko", Lang::Ko),
-                    ],
-                ),
+                "Language of the app. System follows your locale.",
+                &choice_options(state.settings_ui().prefs().lang, &language_choices),
                 kp,
                 State::set_language,
             ),
@@ -70,6 +70,20 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 ),
                 kp,
                 State::set_keepawake_mode,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "menu-bar",
+            settings_switch_row(
+                state,
+                cols,
+                "Menu bar",
+                "Show the File, Edit, View, Go, Window and Help menus in the window.",
+                state.menu_bar_visible(),
+                &format!("{kp}settings.menu-bar"),
+                |s, on| s.set_menu_bar(on),
             ),
         ),
         settings_group_marker("Workspace"),
@@ -117,6 +131,10 @@ fn zoom_row(state: &State, cols: SettingsCols, kp: &str) -> El {
 
 pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let panels = state.panels();
+    let small = SettingsCols {
+        small: true,
+        ..cols
+    };
     vec![
         settings_group_marker("Theme"),
         anchored(
@@ -139,6 +157,45 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 State::set_theme,
             ),
         ),
+        anchored(
+            state,
+            kp,
+            "colour-theme",
+            settings_action_row(
+                cols,
+                "Colour theme",
+                "Built-in palette or a custom JSON theme from the themes folder.",
+                vec![
+                    named_button(
+                        state,
+                        kp,
+                        "theme.prev",
+                        "‹",
+                        "Previous colour theme".into(),
+                        |s| {
+                            s.step_colour_theme(-1);
+                        },
+                    ),
+                    El::text(
+                        fit_text(&state.active_theme_label(), FS_LABEL, 140.0, false),
+                        FS_LABEL,
+                        fg_text(),
+                    )
+                    .size(Size::Fixed(140.0), Size::Fixed(24.0))
+                    .center(),
+                    named_button(
+                        state,
+                        kp,
+                        "theme.next",
+                        "›",
+                        "Next colour theme".into(),
+                        |s| {
+                            s.step_colour_theme(1);
+                        },
+                    ),
+                ],
+            ),
+        ),
         anchored(state, kp, "ui-zoom", zoom_row(state, cols, kp)),
         anchored(
             state,
@@ -148,7 +205,7 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 state,
                 cols,
                 "Density",
-                "Spacing in the Settings page.",
+                "Row spacing across lists and the Settings page.",
                 &choice_options(
                     state.settings_ui().prefs().density,
                     &[
@@ -162,6 +219,27 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 ),
                 kp,
                 State::set_density,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "reduce-motion",
+            settings_toggle_row(
+                state,
+                small,
+                "Reduce motion",
+                "Stop caret blink, pet animation and animated transitions. System follows the OS.",
+                &choice_options(
+                    state.settings_ui().prefs().reduce_motion,
+                    &[
+                        ("System", "settings.motion.system", ReduceMotion::System),
+                        ("Reduced", "settings.motion.reduced", ReduceMotion::Reduced),
+                        ("Full", "settings.motion.full", ReduceMotion::Full),
+                    ],
+                ),
+                kp,
+                State::set_reduce_motion,
             ),
         ),
         settings_group_marker("Layout"),
@@ -286,6 +364,23 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
         anchored(
             state,
             kp,
+            "notify-turn-sound",
+            settings_action_row(
+                cols,
+                "Turn complete sound",
+                "Sound played for this event.",
+                vec![action_button(
+                    state,
+                    kp,
+                    "notify.soundturn",
+                    state.settings_ui().prefs().sound_for_kind("turn").label(),
+                    |s| s.cycle_notify_sound(NotifyEvent::TurnComplete),
+                )],
+            ),
+        ),
+        anchored(
+            state,
+            kp,
             "notify-agent",
             settings_switch_row(
                 state,
@@ -295,6 +390,23 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
                 prefs.notifies(NotifyEvent::AgentComplete),
                 &format!("{kp}settings.notify.agent"),
                 State::set_notify_agent,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "notify-agent-sound",
+            settings_action_row(
+                cols,
+                "Agent complete sound",
+                "Sound played for this event.",
+                vec![action_button(
+                    state,
+                    kp,
+                    "notify.soundagent",
+                    state.settings_ui().prefs().sound_for_kind("agent").label(),
+                    |s| s.cycle_notify_sound(NotifyEvent::AgentComplete),
+                )],
             ),
         ),
         settings_group_marker("Muted workspaces"),
