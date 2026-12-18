@@ -1,0 +1,528 @@
+use super::error::ToolError;
+use crate::config::truncate_chars;
+use crate::emit::{cancelled, check_cancel, fail, is_cancelled};
+use crate::native::approval::{check_tool_approval, execute_tool, plan_denial_detail, plan_denied};
+use crate::native::defs::{approval_detail, arg_str, tool_definitions_for, tool_summary};
+use crate::native::fs_tools::ToolOutcome;
+use crate::native::stream;
+use crate::native::tool_json::parse_tool_arguments;
+use crate::types::{
+    ChatEvent, ChatMessage, ChatRequest, HarnessMode, ProviderError, Role, ToolActivity,
+};
+use crate::wire::{content_text, messages_json, reasoning_text, usage_tokens};
+use lumen_common::ToolStatus;
+use serde_json::{Value, json};
+use std::fs;
+
+/// Model round trips (each may run tools) per user message unless `LUMEN_NATIVE_MAX_TURNS` says otherwise.
+pub(crate) const DEFAULT_MAX_TURNS: usize = 6;
+const MAX_TURNS_LIMIT: usize = 200;
+/// Longest prompt a `task` tool call may pass to a subagent.
+const TASK_PROMPT_MAX_BYTES: usize = 32 * 1024;
+/// Characters of a subagent's report returned to the parent model.
+const TASK_RESULT_CHARS: usize = 16_000;
+
+/// `LUMEN_NATIVE_MAX_TURNS` (1..=200) or the default.
+pub(crate) fn max_turns() -> usize {
+    parse_max_turns(std::env::var("LUMEN_NATIVE_MAX_TURNS").ok().as_deref())
+}
+
+pub(crate) fn parse_max_turns(raw: Option<&str>) -> usize {
+    raw.and_then(|value| value.trim().parse::<usize>().ok())
+        .filter(|turns| (1..=MAX_TURNS_LIMIT).contains(turns))
+        .unwrap_or(DEFAULT_MAX_TURNS)
+}
+
+/// Token and cost totals across the turns of one request.
+#[derive(Default)]
+struct Totals {
+    input: u64,
+    output: u64,
+    cost: f64,
+}
+
+impl Totals {
+    fn add(&mut self, usage: &Value) {
+        let (input, output, cost) = usage_tokens(usage);
+        self.input += input;
+        self.output += output;
+        self.cost += cost;
+    }
+
+    /// Emit the sum, unless the server reported no usage at all.
+    fn emit(&self, emit: &mut dyn FnMut(ChatEvent)) {
+        if self.input > 0 || self.output > 0 || self.cost > 0.0 {
+            emit(ChatEvent::Usage {
+                input_tokens: self.input,
+                output_tokens: self.output,
+                cost_usd: self.cost,
+            });
+        }
+    }
+}
+
+/// One tool call of the model, with its arguments as sent.
+struct PendingCall {
+    id: String,
+    name: String,
+    args_string: String,
+    args_value: Value,
+}
+
+/// Start the MCP servers from the workspace config plus the host's extra servers.
+fn start_mcp(
+    root: &std::path::Path,
+    request: &ChatRequest,
+    emit: &mut dyn FnMut(ChatEvent),
+) -> crate::mcp::McpManager {
+    // Plan mode refuses every MCP tool, so spawning a server there would only run code for nothing.
+    if request.mode == HarnessMode::Plan {
+        return crate::mcp::McpManager::none();
+    }
+    let mut mcp_config = crate::mcp::McpConfig::load(root);
+    for extra in &request.mcp_servers {
+        if !mcp_config
+            .servers
+            .iter()
+            .any(|existing| existing.name == extra.name)
+        {
+            mcp_config.servers.push(extra.clone());
+        }
+    }
+    let mcp = crate::mcp::McpManager::start_with_config(root, mcp_config);
+    if let Some(status) = mcp.status_summary() {
+        emit(ChatEvent::Status(status));
+    }
+    mcp
+}
+
+/// The calls of one model message: the sanitized `tool_calls` to echo back in the transcript, and
+/// the calls to run. A missing call id becomes `call_<turn>_<index>`.
+fn collect_calls(tool_calls: &[Value], turn: usize) -> (Vec<Value>, Vec<PendingCall>) {
+    let mut sanitized_calls: Vec<Value> = Vec::with_capacity(tool_calls.len());
+    let mut pending: Vec<PendingCall> = Vec::new();
+    for (index, call) in tool_calls.iter().enumerate() {
+        let mut id = call
+            .get("id")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        if id.is_empty() {
+            id = format!("call_{turn}_{index}");
+        }
+        let name = call
+            .pointer("/function/name")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let args_value = call
+            .pointer("/function/arguments")
+            .cloned()
+            .unwrap_or_else(|| Value::String("{}".to_string()));
+        let args_string = match &args_value {
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        };
+        sanitized_calls.push(json!({
+            "id": id,
+            "type": "function",
+            "function": {"name": name, "arguments": args_string}
+        }));
+        pending.push(PendingCall {
+            id,
+            name,
+            args_string,
+            args_value,
+        });
+    }
+    (sanitized_calls, pending)
+}
+
+/// The arguments as a JSON object, or the message to hand back to the model.
+fn parse_args(call: &PendingCall) -> Result<Value, ToolError> {
+    match &call.args_value {
+        Value::String(s) => parse_tool_arguments(s),
+        Value::Object(_) => Ok(call.args_value.clone()),
+        _ => Err(ToolError::Message(
+            "arguments must be a JSON object".to_string(),
+        )),
+    }
+}
+
+/// Per-request context a tool call needs (the subagent tool re-enters the loop with it).
+struct StepContext<'a> {
+    agent: &'a ureq::Agent,
+    base: &'a str,
+    key: &'a str,
+    request: &'a ChatRequest,
+    root: &'a std::path::Path,
+    depth: usize,
+}
+
+fn task_role(raw: &str) -> Option<(&'static str, bool)> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "scout" => Some((
+            "You are Scout, a read-only codebase research subagent. Inspect files and report concise, concrete findings with file paths. Do not edit files or run mutating commands.",
+            true,
+        )),
+        "reviewer" => Some((
+            "You are Reviewer, a read-only review subagent. Find bugs, regressions, risky assumptions, and missing tests. Return prioritized findings with file paths and minimal fixes.",
+            true,
+        )),
+        "worker" => Some((
+            "You are Worker, a focused implementation subagent. Make minimal workspace changes, verify them when possible, and report exact files changed, commands run, and remaining risks.",
+            false,
+        )),
+        "tester" => Some((
+            "You are Tester, a verification subagent. Run targeted checks and tests, capture evidence, and report failures or gaps clearly. Avoid unrelated edits.",
+            false,
+        )),
+        _ => None,
+    }
+}
+
+/// Run a `task` tool call: a nested, non-streaming agent loop whose final report becomes the tool
+/// result. The subagent inherits cancellation and approval policy. Its token usage is forwarded as
+/// normal usage events, so the UI and cost ledger account for it.
+fn run_task(
+    args: &Value,
+    ctx: &StepContext<'_>,
+    emit: &mut dyn FnMut(ChatEvent),
+) -> Result<String, String> {
+    let Some(role_raw) = arg_str(args, "role") else {
+        return Err("task requires a role (scout, reviewer, worker, or tester)".to_string());
+    };
+    let Some((role_prompt, read_only)) = task_role(role_raw) else {
+        return Err(format!(
+            "unknown task role '{role_raw}': use scout, reviewer, worker, or tester"
+        ));
+    };
+    let Some(prompt) = arg_str(args, "prompt").filter(|prompt| !prompt.trim().is_empty()) else {
+        return Err("task requires a non-empty prompt".to_string());
+    };
+    if prompt.len() > TASK_PROMPT_MAX_BYTES {
+        return Err(format!("task prompt exceeds {TASK_PROMPT_MAX_BYTES} bytes"));
+    }
+    let mode = if read_only {
+        HarnessMode::Plan
+    } else {
+        ctx.request.mode
+    };
+    let mut sub = ctx.request.clone();
+    sub.mode = mode;
+    sub.mcp_servers = Vec::new();
+    sub.system = if ctx.request.system.trim().is_empty() {
+        format!("{role_prompt} Working directory: {}", ctx.root.display())
+    } else {
+        format!("{role_prompt}\n\n{}", ctx.request.system)
+    };
+    sub.messages = vec![ChatMessage {
+        role: Role::User,
+        content: prompt.to_string(),
+    }];
+    let mut sub_text = String::new();
+    let mut sub_error: Option<String> = None;
+    let mut usages: Vec<(u64, u64, f64)> = Vec::new();
+    let result = {
+        let mut collect = |event: ChatEvent| match event {
+            ChatEvent::Done { text } => sub_text = text,
+            ChatEvent::Error(message) => {
+                if sub_error.is_none() {
+                    sub_error = Some(message);
+                }
+            }
+            ChatEvent::Usage {
+                input_tokens,
+                output_tokens,
+                cost_usd,
+            } => usages.push((input_tokens, output_tokens, cost_usd)),
+            _ => {}
+        };
+        send_native_depth(
+            ctx.agent,
+            ctx.base,
+            ctx.key,
+            &sub,
+            &mut collect,
+            ctx.depth + 1,
+        )
+    };
+    for (input_tokens, output_tokens, cost_usd) in usages {
+        emit(ChatEvent::Usage {
+            input_tokens,
+            output_tokens,
+            cost_usd,
+        });
+    }
+    if let Err(err) = result {
+        return Err(format!("subagent failed: {err}"));
+    }
+    if let Some(error) = sub_error {
+        return Err(format!("subagent failed: {error}"));
+    }
+    if sub_text.trim().is_empty() {
+        return Err("subagent returned an empty report".to_string());
+    }
+    Ok(truncate_chars(&sub_text, TASK_RESULT_CHARS))
+}
+
+/// Run one call (or refuse it) and append the tool message the model reads next.
+fn run_call(
+    call: PendingCall,
+    ctx: &StepContext<'_>,
+    mcp: &mut crate::mcp::McpManager,
+    messages: &mut Vec<Value>,
+    emit: &mut dyn FnMut(ChatEvent),
+) {
+    let PendingCall { id, name, .. } = &call;
+    let request = ctx.request;
+    let args = match parse_args(&call) {
+        Ok(args) => args,
+        Err(detail) => {
+            let detail = detail.to_string();
+            emit(ChatEvent::Tool(ToolActivity {
+                name: name.clone(),
+                detail: truncate_chars(&call.args_string, 160),
+                status: ToolStatus::Error,
+            }));
+            messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
+            return;
+        }
+    };
+    let summary = tool_summary(name, &args);
+    if plan_denied(request.mode, name) {
+        let detail = plan_denial_detail(name);
+        emit(ChatEvent::Tool(ToolActivity {
+            name: name.clone(),
+            detail: summary,
+            status: ToolStatus::Denied,
+        }));
+        messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
+        return;
+    }
+    if let Err(detail) = check_tool_approval(
+        request.mode,
+        name,
+        &approval_detail(name, &args),
+        request.approval.as_ref(),
+    ) {
+        let detail = detail.to_string();
+        emit(ChatEvent::Tool(ToolActivity {
+            name: name.clone(),
+            detail: summary,
+            status: ToolStatus::Denied,
+        }));
+        messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
+        return;
+    }
+    emit(ChatEvent::Tool(ToolActivity {
+        name: name.clone(),
+        detail: summary.clone(),
+        status: ToolStatus::Running,
+    }));
+    let (result, status) = if name == "task" && ctx.depth == 0 {
+        match run_task(&args, ctx, emit) {
+            Ok(text) => (text, ToolStatus::Done),
+            Err(text) => (text, ToolStatus::Error),
+        }
+    } else if crate::mcp::is_mcp_tool_name(name) {
+        match mcp.call_tool(name, &args) {
+            Ok(text) => (text, ToolStatus::Done),
+            Err(err) => (err.to_string(), ToolStatus::Error),
+        }
+    } else {
+        match execute_tool(ctx.root, request.mode, name, &args) {
+            ToolOutcome::Done(text) => (text, ToolStatus::Done),
+            ToolOutcome::Denied(text) => (text, ToolStatus::Denied),
+            ToolOutcome::Error(text) => (text, ToolStatus::Error),
+        }
+    };
+    emit(ChatEvent::Tool(ToolActivity {
+        name: name.clone(),
+        detail: summary,
+        status,
+    }));
+    messages.push(json!({"role": "tool", "tool_call_id": id, "content": result}));
+}
+
+pub(crate) fn send_native(
+    agent: &ureq::Agent,
+    base: &str,
+    key: &str,
+    request: &ChatRequest,
+    emit: &mut dyn FnMut(ChatEvent),
+) -> Result<(), ProviderError> {
+    send_native_depth(agent, base, key, request, emit, 0)
+}
+
+fn send_native_depth(
+    agent: &ureq::Agent,
+    base: &str,
+    key: &str,
+    request: &ChatRequest,
+    emit: &mut dyn FnMut(ChatEvent),
+    depth: usize,
+) -> Result<(), ProviderError> {
+    if request.cwd.as_os_str().is_empty() {
+        return fail(
+            emit,
+            ProviderError::Other("working directory is empty".to_string()),
+        );
+    }
+    let root = match fs::canonicalize(&request.cwd) {
+        Ok(p) => p,
+        Err(err) => {
+            return fail(
+                emit,
+                ProviderError::Io {
+                    context: "could not resolve working directory",
+                    source: err,
+                },
+            );
+        }
+    };
+    check_cancel(request, emit)?;
+
+    // Subagents use the built-in tools only: they must not spawn a second copy of every MCP server.
+    let mut mcp = if depth == 0 {
+        start_mcp(&root, request, emit)
+    } else {
+        crate::mcp::McpManager::none()
+    };
+    let ctx = StepContext {
+        agent,
+        base,
+        key,
+        request,
+        root: &root,
+        depth,
+    };
+    let mut messages: Vec<Value> = messages_json(&request.system, &request.messages);
+    let mut totals = Totals::default();
+    let mut last_content = String::new();
+    let mut streamed_text = false;
+
+    let max_turns = max_turns();
+    for turn in 0..max_turns {
+        if is_cancelled(request) {
+            return cancelled(emit);
+        }
+        let mcp_tools = mcp.tool_definitions();
+        let body = json!({
+            "model": request.model,
+            "messages": messages,
+            "tools": tool_definitions_for(&mcp_tools, depth == 0),
+            "tool_choice": "auto",
+            "stream": true,
+            "stream_options": {"include_usage": true},
+            "reasoning_effort": request.effort.as_str(),
+        });
+        // Tokens reach the UI as they arrive. Text of an earlier tool turn is already in the transcript:
+        // the first piece of this turn starts a new paragraph.
+        let mut first_piece = true;
+        let mut turn_text = String::new();
+        let (response, streamed) = {
+            let streamed_before = streamed_text;
+            let mut on_text = |piece: &str| {
+                let shown = if first_piece && streamed_before {
+                    format!("\n\n{piece}")
+                } else {
+                    piece.to_string()
+                };
+                first_piece = false;
+                turn_text.push_str(piece);
+                emit(ChatEvent::Delta(shown));
+            };
+            let mut thoughts = Vec::new();
+            let result = stream::post_chat_stream(
+                agent,
+                base,
+                key,
+                &body,
+                &request.cancel,
+                &mut on_text,
+                &mut |thought| thoughts.push(thought.to_string()),
+            );
+            for thought in thoughts {
+                emit(ChatEvent::Thought(thought));
+            }
+            match result {
+                Ok(pair) => pair,
+                Err(ProviderError::Cancelled) => return cancelled(emit),
+                Err(err) => return fail(emit, err),
+            }
+        };
+        if streamed && !turn_text.is_empty() {
+            streamed_text = true;
+        }
+        if let Some(usage) = response.get("usage").filter(|u| !u.is_null()) {
+            totals.add(usage);
+        }
+        let Some(message) = response.pointer("/choices/0/message") else {
+            let detail = truncate_chars(&response.to_string(), 400);
+            return fail(
+                emit,
+                ProviderError::Parse(format!("response missing choices[0].message: {detail}")),
+            );
+        };
+        if !streamed && let Some(thought) = reasoning_text(message) {
+            emit(ChatEvent::Thought(thought.to_string()));
+        }
+        let content = content_text(message.get("content"));
+        if !content.is_empty() && streamed {
+            last_content = content.clone();
+        } else if !content.is_empty() {
+            last_content = content.clone();
+            // Text of an earlier tool turn is already in the transcript: start a new paragraph.
+            let delta = if streamed_text {
+                format!("\n\n{content}")
+            } else {
+                content.clone()
+            };
+            streamed_text = true;
+            emit(ChatEvent::Delta(delta));
+        }
+
+        let tool_calls: Vec<Value> = message
+            .get("tool_calls")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if tool_calls.is_empty() {
+            totals.emit(emit);
+            emit(ChatEvent::Done { text: content });
+            return Ok(());
+        }
+
+        let (sanitized_calls, pending) = collect_calls(&tool_calls, turn);
+        let assistant_content = if content.is_empty() {
+            Value::Null
+        } else {
+            Value::String(content)
+        };
+        messages.push(json!({
+            "role": "assistant",
+            "content": assistant_content,
+            "tool_calls": sanitized_calls,
+        }));
+        for call in pending {
+            run_call(call, &ctx, &mut mcp, &mut messages, emit);
+        }
+    }
+
+    totals.emit(emit);
+    if last_content.is_empty() {
+        fail(
+            emit,
+            ProviderError::Api(format!(
+                "agent reached the {max_turns}-turn limit without a final answer; send \"continue\" to let it keep going (LUMEN_NATIVE_MAX_TURNS raises the limit)"
+            )),
+        )
+    } else {
+        emit(ChatEvent::Status(format!(
+            "Paused after {max_turns} tool turns; send \"continue\" to keep going"
+        )));
+        emit(ChatEvent::Done { text: last_content });
+        Ok(())
+    }
+}
