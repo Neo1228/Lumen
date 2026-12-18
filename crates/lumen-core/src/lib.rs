@@ -1,0 +1,35 @@
+//! Lumen foundation: pure text, layout, tab, dock and workbench models plus shared filesystem and git helpers.
+//!
+//! Its only first-party dependency is the neutral leaf `lumen-common` (process helpers and `ToolStatus`), re-exported as [`proc`]. See the [crate layout](../../../docs/architecture/crates.md).
+
+#![warn(unreachable_pub)]
+#![warn(unused_qualifications, rust_2018_idioms)]
+#![warn(clippy::print_stdout)]
+#![warn(missing_debug_implementations, redundant_imports)]
+#![warn(
+    clippy::map_err_ignore,
+    clippy::clone_on_ref_ptr,
+    clippy::allow_attributes_without_reason
+)]
+
+pub use lumen_common::proc;
+
+pub mod branch;
+pub mod dock;
+pub mod env;
+pub mod fsutil;
+pub mod git;
+pub mod hash;
+pub mod jobs;
+pub mod layout;
+pub mod markdown;
+pub mod paths;
+pub mod session;
+pub mod tabs;
+#[cfg(any(test, feature = "test-support"))]
+pub mod testutil;
+pub mod text;
+pub mod textfield;
+pub mod textutil;
+pub mod timeutil;
+pub mod workbench;
