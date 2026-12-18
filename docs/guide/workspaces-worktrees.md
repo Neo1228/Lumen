@@ -1,6 +1,6 @@
 # Workspaces and worktrees
 
-A workspace is the folder a session runs in. Lumen can create isolated Git worktrees next to a repository, list them in the sidebar, track checkpoint metadata, clean them up, and group several repositories under a project.
+A workspace is the folder a session runs in. Lumen can create isolated Git worktrees next to a repository, list them in the sidebar or on the workspace board, track checkpoint metadata, clean them up, and group several repositories under a project.
 
 ![Workspace list](../screenshots/lumen-workspaces.png)
 
@@ -9,18 +9,43 @@ A workspace is the folder a session runs in. Lumen can create isolated Git workt
 - `/workspace <path>` (alias `/cd`) switches the active session working directory.
 - Jump palette (`Cmd/Ctrl+J`) switches sessions and recent workspaces.
 - `/cwd <path>` changes the working directory directly.
-- Open a folder by dropping it onto the window or choosing it in a worktree/workspace control.
+- Open a folder by dropping it onto the window, choosing it in a worktree/workspace control, `File > Open Recent`, or `lumen <folder>` (a folder path handed to the app at launch or forwarded to the running window).
 
 ## New workspace dialog
 
-Open **New workspace** from the command palette or workspace list. The dialog picks:
+Open **New workspace** from the workspace list header, the board, the command palette or `/worktree new`. The dialog picks:
 
-1. Repository folder and base branch
-2. Worktree name; the new directory is created next to the repository as `<repo>-<name>`
-3. Optional first prompt
-4. Setup hooks from the repository's trusted `.lumen/hooks.json`
+1. Repository folder; multiple known repositories cycle with Left/Right.
+2. **Issue or PR** (optional): enter `#42`, a forge issue or pull-request URL, or `owner/repo#42` and press Enter or **Fetch**. Lumen reads the item from the repository's GitHub or GitLab forge and prefills the worktree name, branch, base branch and prompt. A pull request uses its head branch and target branch; an issue gets `issue-<number>-<slug>`.
+3. Worktree name; the new directory is created next to the repository as `<repo>-<name>`.
+4. Base branch, with a **Fetch** switch that fetches the branch from the remote before branching.
+5. Optional first prompt prefilled in the composer.
+6. **Prompt queue**: type a prompt and press Enter to append it; queued prompts run one at a time, in order, after creation as each turn finishes.
+7. **Sparse checkout**: Full checkout or one of the repository's sparse-checkout presets (`sparsePresets` in `.lumen/repo.json`), chosen with Left/Right or Space.
+8. **Run setup**: copies `.worktreeinclude` entries and include globs, then runs trusted `on_worktree_created` hooks and the trusted repository setup script.
 
-Creation runs on a worker with step reporting. After checkout, Lumen copies entries listed in `.worktreeinclude` and runs trusted `on_worktree_created` hook commands.
+Creation runs on a worker and keeps the dialog open with its progress step and a streaming output panel. **Cancel setup** (or Escape) stops the running command; the worktree is kept. Per-command timeouts come from `timeoutSeconds` in `.lumen/hooks.json`, or `setupTimeoutSeconds` for the repository setup script. The default is 300 seconds for `on_worktree_created` commands and 3 seconds for other events.
+
+## Repository settings
+
+`.lumen/repo.json` stores settings per repository:
+
+```json
+{
+  "defaultBase": "main",
+  "setupScript": "npm ci",
+  "setupTimeoutSeconds": 600,
+  "includeGlobs": [".env*", "config/{local,dev}.toml"],
+  "sparsePresets": [{ "name": "web", "paths": ["apps/web", "packages/ui"] }]
+}
+```
+
+- `defaultBase` prefills the base branch of new workspaces and the CLI when `--base` is not passed.
+- `setupScript` runs inside each new worktree, bounded by `setupTimeoutSeconds` (1–3600, default 300). It only runs after **Settings → Repository** shows the file as trusted; editing the file withdraws trust.
+- `includeGlobs` are comma-separated globs of extra files copied into new worktrees beside `.worktreeinclude` entries (symlinks, `.git`, `target` and `node_modules` skipped, existing files kept, 500-file cap).
+- `sparsePresets` name path selections offered by the dialog and `--sparse <preset>` in the CLI.
+
+Edit these values in **Settings → Repository → Repository settings**; press Enter in a field or **Save settings**. Trust states appear as **Trust** / **Untrust** under the same pane.
 
 ## Worktree commands
 
@@ -31,6 +56,7 @@ Creation runs on a worker with step reporting. After checkout, Lumen copies entr
 /worktree remove <path>            remove a worktree
 /worktree rename <name>            rename workspace title
 /worktree current                  show status and comment
+/worktree board                    open the workspace board
 /worktree set --comment <text> [--workspace-status <status>]
 /checkpoint [text]                 show or set checkpoint
 ```
@@ -55,7 +81,20 @@ config/secrets.toml
 - The workspace list groups and filters worktrees and can sort them. Preferences persist in `workspace-nav.json`.
 - **Clean up workspaces** opens a cleanup dialog that shows evidence for each worktree: merged into base, clean working tree, ahead/behind upstream, last commit age, and locked state. Unsafe rows carry warnings; deletion requires a second confirmation.
 - The ports panel scans listening TCP ports owned by processes in app workspaces every 6 seconds and summarizes them in the status bar.
-- CLI worktree management: `lumen worktree list|create|remove` with `--repo`, `--name`, `--branch`, `--base`, `--delete-branch`, and `--force`.
+- Sleeping a workspace dims it and moves it out of the Active view until opened or woken; archiving moves it to the Archived view. Scheduled automations whose workspace is sleeping or archived are skipped and record `skipped_sleeping` or `skipped_archived` instead of waking it.
+- CLI worktree management: `lumen worktree list|create|remove|sleep|archive|settings|trust` with `--repo`, `--name`, `--path`, `--branch`, `--base`, `--fetch`, `--sparse`, `--link`, repeatable `--prompt`, `--setup-script`, `--setup-timeout`, `--no-setup`, `--delete-branch`, `--force`, `--wake`, `--restore`, `--hooks`, `--untrust`, and `--json`.
+
+## Workspace board
+
+Open the board from the grid button in the workspace list header or `/worktree board`. It lists every workspace of every known repository with:
+
+- workspace name, branch, repository and tags (`current`, `main`, `sleeping`, `archived`, uncommitted count, ahead/behind)
+- agent state (`Idle`, `Agent working`, `N agents`)
+- pull request number and state plus CI check status from the forge cache
+- last commit activity
+- quick actions: **Open**, **Prompt** and **Sleep** / **Wake** / **Restore**
+
+Type a prompt in the **Prompt** field and press Enter or **Run prompt** to switch to the selected workspace, start a new session and send it. Tab switches between the prompt field and the row list; in the row list Up/Down selects, Enter opens and `s` sleeps or wakes the row. The board is read from the same background scans as the sidebar; it never blocks the window.
 
 ## Multi-repository projects
 
@@ -71,6 +110,7 @@ A project groups several member repositories and reports each member's Git statu
 
 ## Related pages
 
+- [Settings](settings.md)
 - [Git and source control](git-source-control.md)
 - [CLI reference](../reference/cli.md)
 - [File formats and data layout](../reference/file-formats.md)
