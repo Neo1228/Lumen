@@ -9,6 +9,9 @@
 //! - `OPENGATEWAY_API_KEYS`: comma/newline/semicolon separated API keys.
 //! - `OPENGATEWAY_API_KEY`: single API key.
 //! - `LUMEN_PROVIDER_RETRY_BASE_MS`: retry backoff base override for tests.
+//! - `ANTHROPIC_API_KEYS` / `ANTHROPIC_API_KEY` and `LUMEN_ANTHROPIC_BASE_URL`: Anthropic Messages provider.
+//! - `GEMINI_API_KEYS` / `GEMINI_API_KEY` and `LUMEN_GEMINI_BASE_URL`: Gemini generateContent provider.
+//! - Provider config file sections `anthropic` and `gemini` (`base_url`, `api_key(s)`, `models`).
 
 /// Environment variable overriding Lumen's data directory.
 pub(crate) const LUMEN_HOME_ENV: &str = "LUMEN_HOME";
@@ -25,7 +28,9 @@ mod text;
 mod tests;
 
 pub use gateway::config_problems;
-pub(crate) use gateway::{opengateway_bases, opengateway_keys};
+pub(crate) use gateway::{
+    direct_api_base, direct_api_keys, direct_api_models, opengateway_bases, opengateway_keys,
+};
 pub(crate) use models_yml::opengateway_models;
 pub(crate) use paths::find_on_path;
 pub use paths::{DataDirEnv, lumen_data_dir, lumen_data_dir_for};
