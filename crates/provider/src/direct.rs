@@ -1,0 +1,181 @@
+//! Shared tool execution for the direct HTTP API adapters: the built-in workspace tools plus MCP
+//! servers, with the same Plan-mode denial, approval hook and `Tool` events as the native loop.
+
+use std::fs;
+use std::path::PathBuf;
+
+use serde_json::Value;
+
+use crate::config::truncate_chars;
+use crate::emit::is_cancelled;
+use crate::mcp::McpManager;
+use crate::native::{
+    ToolOutcome, approval_detail, execute_tool_traced, parse_tool_arguments, plan_denial_detail,
+    plan_denied, preview_for_call, request_approval, requires_approval, start_mcp,
+    tool_definitions_for, tool_summary,
+};
+use crate::types::{ChatEvent, ChatRequest, HarnessMode, ProviderError, ToolActivity};
+use lumen_common::ToolStatus;
+
+/// Longest malformed-argument summary shown for a failed call.
+const ARGS_PREVIEW_CHARS: usize = 160;
+
+/// Per-request tool runtime: the canonical workspace root and live MCP servers.
+pub(crate) struct ToolRuntime {
+    root: PathBuf,
+    mcp: McpManager,
+}
+
+impl ToolRuntime {
+    /// Resolve the working directory and start MCP servers unless the mode is Plan.
+    pub(crate) fn start(
+        request: &ChatRequest,
+        emit: &mut dyn FnMut(ChatEvent),
+    ) -> Result<Self, ProviderError> {
+        if request.cwd.as_os_str().is_empty() {
+            return Err(ProviderError::Other(
+                "working directory is empty".to_string(),
+            ));
+        }
+        let root = fs::canonicalize(&request.cwd).map_err(|err| ProviderError::Io {
+            context: "could not resolve working directory",
+            source: err,
+        })?;
+        let mcp = start_mcp(&root, request, emit);
+        Ok(Self { root, mcp })
+    }
+
+    /// OpenAI-shaped function definitions for the built-in tools and every MCP tool.
+    pub(crate) fn definitions(&mut self) -> Vec<Value> {
+        let mcp_tools = self.mcp.tool_definitions();
+        match tool_definitions_for(&mcp_tools, false) {
+            Value::Array(items) => items,
+            _ => Vec::new(),
+        }
+    }
+
+    /// Run one tool call emitted by the model and return the text for the tool result block.
+    /// Malformed arguments, Plan denials and approval denials become tool error text, not loop errors.
+    pub(crate) fn execute(
+        &mut self,
+        request: &ChatRequest,
+        id: &str,
+        name: &str,
+        raw_args: &Value,
+        emit: &mut dyn FnMut(ChatEvent),
+    ) -> String {
+        let args: Result<Value, String> = match raw_args {
+            Value::String(text) if text.trim().is_empty() => Ok(serde_json::json!({})),
+            Value::String(text) => parse_tool_arguments(text).map_err(|err| err.to_string()),
+            Value::Object(_) => Ok(raw_args.clone()),
+            _ => Err("arguments must be a JSON object".to_string()),
+        };
+        let args = match args {
+            Ok(args) => args,
+            Err(detail) => {
+                emit(ChatEvent::Tool(ToolActivity {
+                    name: name.to_string(),
+                    detail: truncate_chars(&raw_args.to_string(), ARGS_PREVIEW_CHARS),
+                    status: ToolStatus::Error,
+                    result: String::new(),
+                }));
+                return detail;
+            }
+        };
+        let summary = tool_summary(name, &args);
+        if plan_denied(request.mode, name) {
+            let detail = plan_denial_detail(name);
+            emit(ChatEvent::Tool(ToolActivity {
+                name: name.to_string(),
+                detail: summary,
+                status: ToolStatus::Denied,
+                result: truncate_chars(&detail, 2_000),
+            }));
+            return detail;
+        }
+        let preview = if request.mode == HarnessMode::Build
+            && requires_approval(name)
+            && request.approval.is_some()
+        {
+            match preview_for_call(&self.root, request.mode, name, &args) {
+                Ok(preview) => preview,
+                Err(message) => {
+                    emit(ChatEvent::Tool(ToolActivity {
+                        name: name.to_string(),
+                        detail: summary,
+                        status: ToolStatus::Error,
+                        result: truncate_chars(&message, 2_000),
+                    }));
+                    return message;
+                }
+            }
+        } else {
+            None
+        };
+        let selection = match request_approval(
+            request.mode,
+            name,
+            approval_detail(name, &args),
+            preview,
+            request.approval.as_ref(),
+        ) {
+            Ok(selection) => selection,
+            Err(detail) => {
+                let detail = detail.to_string();
+                emit(ChatEvent::Tool(ToolActivity {
+                    name: name.to_string(),
+                    detail: summary,
+                    status: ToolStatus::Denied,
+                    result: truncate_chars(&detail, 2_000),
+                }));
+                return detail;
+            }
+        };
+        emit(ChatEvent::Tool(ToolActivity {
+            name: name.to_string(),
+            detail: summary.clone(),
+            status: ToolStatus::Running,
+            result: String::new(),
+        }));
+        if is_cancelled(request) {
+            emit(ChatEvent::Tool(ToolActivity {
+                name: name.to_string(),
+                detail: summary,
+                status: ToolStatus::Denied,
+                result: "Request cancelled".to_string(),
+            }));
+            return "Request cancelled".to_string();
+        }
+        let (result, status) = if crate::mcp::is_mcp_tool_name(name) {
+            match self.mcp.call_tool(name, &args) {
+                Ok(text) => (text, ToolStatus::Done),
+                Err(err) => (err.to_string(), ToolStatus::Error),
+            }
+        } else {
+            let (outcome, changes) =
+                execute_tool_traced(&self.root, request.mode, name, &args, selection.as_deref());
+            for change in changes {
+                emit(ChatEvent::FileChange(change));
+            }
+            match outcome {
+                ToolOutcome::Done(text) => (text, ToolStatus::Done),
+                ToolOutcome::Denied(text) => (text, ToolStatus::Denied),
+                ToolOutcome::Error(text) => (text, ToolStatus::Error),
+            }
+        };
+        let _ = id;
+        emit(ChatEvent::Tool(ToolActivity {
+            name: name.to_string(),
+            detail: summary,
+            status,
+            result: truncate_chars(&result, 2_000),
+        }));
+        result
+    }
+}
+
+/// Convert an OpenAI function definition (`{type:function, function:{name,description,parameters}}`)
+/// into its function object. Returns `None` for shapes that carry no name.
+pub(crate) fn function_object(def: &Value) -> Option<&Value> {
+    def.get("function").filter(|function| function.is_object())
+}
