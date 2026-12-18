@@ -6,7 +6,9 @@ use crate::types::HarnessMode;
 use serde_json::json;
 use std::fs;
 use std::path::PathBuf;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
+#[cfg(unix)]
+use std::time::{Duration, Instant};
 
 fn temp_root(tag: &str) -> PathBuf {
     let base = std::env::temp_dir().join(format!(
