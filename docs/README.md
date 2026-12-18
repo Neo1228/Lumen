@@ -18,8 +18,8 @@ Task-oriented guides for each area of the app.
 
 | Page | Contents |
 | --- | --- |
-| [Agent chat](guide/agent-chat.md) | Chat flow, modes, approvals, providers, models, and subagents |
-| [Sessions and history](guide/sessions.md) | Session management, history commands, persistence, recovery, and inbox |
+| [Agent chat](guide/agent-chat.md) | Chat flow, modes, approvals, providers, models, subagents, usage & cost, and skills |
+| [Sessions and history](guide/sessions.md) | Session management, history commands, session history, artifacts, persistence, recovery, and inbox |
 | [Editor and Vim](guide/editor-vim.md) | In-place editing, save conflicts, Vim mode, formatting, and editor shortcuts |
 | [LSP](guide/lsp.md) | Built-in language servers, LSP commands, diagnostics, and behavior limits |
 | [Debugging](guide/debugging.md) | DAP adapters, launch configurations, session controls, and function keys |
@@ -30,8 +30,8 @@ Task-oriented guides for each area of the app.
 | [Files and viewer](guide/files.md) | File tree, viewer, file operations, trash restore, and secret blocking |
 | [Browser](guide/browser.md) | CDP browser discovery, navigation, logs, emulation, screenshots, and annotations |
 | [Notes](guide/notes.md) | Markdown notes under .lumen/notes with live preview |
-| [Workspaces and worktrees](guide/workspaces-worktrees.md) | Workspace switching, worktree creation, cleanup, ports, and multi-repo projects |
-| [Settings](guide/settings.md) | The 17 Settings panes and where changes persist |
+| [Workspaces and worktrees](guide/workspaces-worktrees.md) | Workspace switching, board, worktree creation, cleanup, ports, and multi-repo projects |
+| [Settings](guide/settings.md) | The 17 Settings panes, account profiles, themes, and where changes persist |
 | [Shortcuts and keymap](guide/shortcuts.md) | Default shortcuts, keymap rules, the Shortcuts pane, and keybindings.json |
 | [Plugins, hooks, and MCP](guide/extensions.md) | Plugins, lifecycle hooks, MCP servers, trust, and configuration formats |
 | [Automations](guide/automations.md) | Scheduled automations, schedule grammar, prechecks, and run history |
