@@ -1,0 +1,419 @@
+//! Settings sidebar, panes, search, narrow layout, fields and translation.
+
+use super::*;
+use crate::state::{SETTINGS_ENTRIES, SettingsField, SettingsPane};
+use crate::view::settings::i18n::ko;
+
+fn fresh(name: &str) -> (TempDir, State) {
+    let dir = temp_dir(name);
+    let state = State::new_with_data_dir(dir.to_path_buf());
+    (dir, state)
+}
+
+fn runtime_at(state: State, width: f32, height: f32) -> Runtime<State> {
+    runtime_for(state, (width, height))
+}
+
+fn has_key(runtime: &Runtime<State>, key: &str) -> bool {
+    let needle = format!("key={key} ");
+    runtime.tree_text().contains(&needle)
+}
+
+#[test]
+fn every_catalogue_anchor_is_a_row_of_its_pane() {
+    for pane in SettingsPane::ALL {
+        let (_dir, mut state) = fresh(&format!("anchors-{}", pane.slug()));
+        state.show_settings_pane(pane);
+        // Tall enough that no row is cut off by the scroll viewport.
+        state.handle_resize(1512.0, 3000.0);
+        let runtime = runtime_at(state, 1512.0, 3000.0);
+        for entry in SETTINGS_ENTRIES.iter().filter(|entry| entry.pane == pane) {
+            assert!(
+                has_key(&runtime, &format!("settings.row.{}", entry.anchor)),
+                "{pane:?}: no row for anchor {}",
+                entry.anchor
+            );
+        }
+    }
+}
+
+#[test]
+fn every_pane_keeps_its_keys_unique() {
+    for pane in SettingsPane::ALL {
+        let (_dir, mut state) = fresh(&format!("unique-{}", pane.slug()));
+        state.show_settings_pane(pane);
+        assert_unique_keys(pane.slug(), state);
+    }
+}
+
+#[test]
+fn sidebar_lists_every_pane_and_clicking_one_opens_it() {
+    let (_dir, mut state) = fresh("sidebar");
+    state.show_settings();
+    let mut runtime = runtime_at(state, 1512.0, 948.0);
+    for pane in SettingsPane::ALL {
+        assert!(
+            has_key(&runtime, &format!("settings.nav.{}", pane.slug())),
+            "{pane:?}"
+        );
+    }
+    assert!(has_key(&runtime, "settings.back"));
+    assert!(has_key(&runtime, "settings.field.search"));
+    click(&mut runtime, "settings.nav.terminal");
+    assert_eq!(runtime.state().settings_ui().pane(), SettingsPane::Terminal);
+    assert!(
+        runtime.tree_text().contains("\"Terminal session\""),
+        "{}",
+        runtime.tree_text()
+    );
+    click(&mut runtime, "settings.back");
+    assert_ne!(
+        runtime.state().panels().center_tab,
+        crate::state::CenterTab::Settings
+    );
+}
+
+#[test]
+fn search_lists_results_and_opening_one_scrolls_to_its_row() {
+    let (_dir, mut state) = fresh("search");
+    state.show_settings();
+    // Short window: the Editor pane's last row sits below the fold.
+    state.handle_resize(1512.0, 420.0);
+    let mut runtime = runtime_at(state, 1512.0, 420.0);
+    click(&mut runtime, "settings.field.search");
+    assert_eq!(
+        runtime.state().settings_ui().focus(),
+        Some(SettingsField::Search)
+    );
+    runtime
+        .state_mut()
+        .handle_key(lumen_framework::KeyInput::Text("indent".into()));
+    runtime.frame(0.0);
+    assert!(
+        has_key(&runtime, "settings.result.0"),
+        "{}",
+        runtime.tree_text()
+    );
+    assert!(
+        !has_key(&runtime, "settings.nav.general"),
+        "results replace the pane list"
+    );
+    click(&mut runtime, "settings.result.0");
+    runtime.frame(0.0);
+    runtime.state_mut().tick();
+    runtime.frame(0.0);
+    let ui = runtime.state().settings_ui();
+    assert_eq!(ui.pane(), SettingsPane::Editor);
+    assert_eq!(ui.pending_anchor(), None, "the scroll was applied");
+    assert!(runtime.state().scroll().settings_scroll >= 0.0);
+    assert!(
+        has_key(&runtime, "settings.row.indent") || runtime.state().scroll().settings_scroll > 0.0
+    );
+    assert!(
+        has_key(&runtime, "settings.nav.editor"),
+        "the list is back once the query is gone"
+    );
+}
+
+#[test]
+fn search_without_a_match_offers_to_clear() {
+    let (_dir, mut state) = fresh("search-none");
+    state.show_settings();
+    state.settings_focus_field(SettingsField::Search);
+    state.handle_key(lumen_framework::KeyInput::Text("zzzzqq".into()));
+    let mut runtime = runtime_at(state, 1512.0, 948.0);
+    assert!(
+        runtime.tree_text().contains("No settings match"),
+        "{}",
+        runtime.tree_text()
+    );
+    click(&mut runtime, "settings.search.reset");
+    assert_eq!(runtime.state().settings_ui().query(), "");
+}
+
+#[test]
+fn narrow_panes_hide_the_sidebar_behind_a_navigation_button() {
+    let (_dir, mut state) = fresh("narrow");
+    state.show_settings();
+    // The view lays out the state's viewport, so it must be told the size too.
+    state.handle_resize(900.0, 700.0);
+    let mut runtime = runtime_at(state, 900.0, 700.0);
+    assert!(!has_key(&runtime, "settings.nav.general"));
+    assert!(has_key(&runtime, "settings.nav.toggle"));
+    click(&mut runtime, "settings.nav.toggle");
+    assert!(
+        has_key(&runtime, "settings.nav.general"),
+        "the list replaces the page"
+    );
+    click(&mut runtime, "settings.nav.appearance");
+    assert_eq!(
+        runtime.state().settings_ui().pane(),
+        SettingsPane::Appearance
+    );
+    assert!(
+        !has_key(&runtime, "settings.nav.general"),
+        "choosing a pane returns to the page"
+    );
+}
+
+#[test]
+fn language_switch_translates_nav_header_and_rows() {
+    let (_dir, mut state) = fresh("lang");
+    state.show_settings();
+    let mut runtime = runtime_at(state, 1512.0, 948.0);
+    assert!(runtime.tree_text().contains("\"Back to app\""));
+    click(&mut runtime, "settings.lang.ko");
+    let text = runtime.tree_text().to_owned();
+    assert!(text.contains("\"앱으로 돌아가기\""), "{text}");
+    assert!(text.contains("\"일반\""), "{text}");
+    assert!(text.contains("\"언어\""), "{text}");
+    assert!(!text.contains("\"Back to app\""));
+    click(&mut runtime, "settings.lang.en");
+    assert!(runtime.tree_text().contains("\"Back to app\""));
+}
+
+#[test]
+fn every_pane_and_searchable_title_has_a_korean_entry() {
+    for pane in SettingsPane::ALL {
+        assert!(ko(pane.title()).is_some(), "pane {}", pane.title());
+        if let Some(title) = pane.group().title() {
+            assert!(ko(title).is_some(), "group {title}");
+        }
+    }
+    for entry in SETTINGS_ENTRIES {
+        assert!(ko(entry.title).is_some(), "entry {}", entry.title);
+    }
+}
+
+#[test]
+fn mcp_form_adds_a_server_through_the_page() {
+    let (_dir, mut state) = fresh("mcp-form");
+    state.show_settings_pane(SettingsPane::Mcp);
+    state.handle_resize(1512.0, 2600.0);
+    let mut runtime = runtime_at(state, 1512.0, 2600.0);
+    assert!(!has_key(&runtime, "settings.field.mcp-name"));
+    click(&mut runtime, "settings.mcp.add");
+    assert!(has_key(&runtime, "settings.field.mcp-name"));
+    assert_eq!(
+        runtime.state().settings_ui().focus(),
+        Some(SettingsField::McpName)
+    );
+    runtime
+        .state_mut()
+        .handle_key(lumen_framework::KeyInput::Text("files".into()));
+    runtime
+        .state_mut()
+        .handle_key(lumen_framework::KeyInput::Tab);
+    runtime
+        .state_mut()
+        .handle_key(lumen_framework::KeyInput::Text("npx".into()));
+    runtime.frame(0.0);
+    assert!(
+        runtime.tree_text().contains("\"files\""),
+        "typed text is painted"
+    );
+    click(&mut runtime, "settings.mcp.form.save");
+    assert!(
+        !has_key(&runtime, "settings.field.mcp-name"),
+        "the form closed"
+    );
+    assert!(has_key(&runtime, "settings.mcp.edit.files"));
+    click(&mut runtime, "settings.mcp.toggle.files");
+    assert!(runtime.tree_text().contains("\"disabled\""));
+    click(&mut runtime, "settings.mcp.remove.files");
+    assert!(
+        has_key(&runtime, "settings.mcp.edit.files"),
+        "first press only arms"
+    );
+    click(&mut runtime, "settings.mcp.remove.files");
+    assert!(!has_key(&runtime, "settings.mcp.edit.files"));
+}
+
+#[test]
+fn privacy_clear_button_arms_then_clears() {
+    let (_dir, mut state) = fresh("privacy");
+    state.apply_scene("inbox-populated");
+    state.show_settings_pane(SettingsPane::Privacy);
+    state.handle_resize(1512.0, 2000.0);
+    let mut runtime = runtime_at(state, 1512.0, 2000.0);
+    assert!(
+        runtime.tree_text().contains("no telemetry"),
+        "the statement is on the page"
+    );
+    click(&mut runtime, "settings.privacy.inbox");
+    assert!(runtime.tree_text().contains("Press again to confirm"));
+    assert!(!runtime.state().inbox().is_empty());
+    click(&mut runtime, "settings.privacy.inbox");
+    assert!(runtime.state().inbox().is_empty());
+}
+
+#[test]
+fn notification_switches_and_test_button_work() {
+    let (_dir, mut state) = fresh("notify");
+    state.show_settings_pane(SettingsPane::Notifications);
+    state.handle_resize(1512.0, 2000.0);
+    let mut runtime = runtime_at(state, 1512.0, 2000.0);
+    click(&mut runtime, "settings.notify.agent");
+    assert!(!runtime.state().settings_ui().prefs().notify_agent);
+    click(&mut runtime, "settings.notify.agent");
+    assert!(runtime.state().settings_ui().prefs().notify_agent);
+    let before = runtime.state().inbox().len();
+    click(&mut runtime, "settings.notify.test");
+    assert_eq!(runtime.state().inbox().len(), before + 1);
+}
+
+#[test]
+fn doctor_pane_lists_every_probed_tool_with_its_status() {
+    let (_dir, mut state) = fresh("doctor");
+    state.show_settings_pane(SettingsPane::Advanced);
+    let tool = |name: &'static str, path: Option<&str>| lumen_state::ToolProbe {
+        name,
+        purpose: "test tool",
+        path: path.map(str::to_owned),
+        version: "1.0".to_owned(),
+    };
+    state.seed_doctor_results(vec![
+        tool("git", Some("/usr/bin/git")),
+        tool("gh", None),
+        tool("rust-analyzer", Some("/x/ra")),
+        tool("lldb-dap", None),
+        tool("ssh", Some("/usr/bin/ssh")),
+        tool("shell", Some("/bin/zsh")),
+    ]);
+    state.handle_resize(1512.0, 2000.0);
+    let runtime = runtime_at(state, 1512.0, 2000.0);
+    let text = runtime.tree_text();
+    for tool in [
+        "\"git\"",
+        "\"gh\"",
+        "\"rust-analyzer\"",
+        "\"lldb-dap\"",
+        "\"ssh\"",
+        "\"shell\"",
+    ] {
+        assert!(text.contains(tool), "{tool} missing: {text}");
+    }
+    assert!(text.contains("\"Not found\""));
+    assert!(text.contains("\"Found\""));
+}
+
+#[test]
+fn appearance_zoom_stepper_and_density_work() {
+    let (_dir, mut state) = fresh("appearance-controls");
+    state.show_settings_pane(SettingsPane::Appearance);
+    state.handle_resize(1512.0, 1800.0);
+    let mut runtime = runtime_at(state, 1512.0, 1800.0);
+    assert_eq!(runtime.state().ui_zoom(), 1.0);
+    click(&mut runtime, "settings.zoom.in");
+    assert!((runtime.state().ui_zoom() - 1.1).abs() < 0.001);
+    click(&mut runtime, "settings.zoom.out");
+    assert!((runtime.state().ui_zoom() - 1.0).abs() < 0.001);
+    click(&mut runtime, "settings.zoom.out");
+    assert!((runtime.state().ui_zoom() - 0.9).abs() < 0.001);
+    click(&mut runtime, "settings.zoom.reset");
+    assert!((runtime.state().ui_zoom() - 1.0).abs() < 0.001);
+    click(&mut runtime, "settings.density.compact");
+    assert_eq!(
+        runtime.state().settings_ui().prefs().density,
+        crate::state::Density::Compact
+    );
+    runtime.frame(0.0);
+    assert!(runtime.tree_text().contains("\"Compact\""));
+}
+
+#[test]
+fn editor_terminal_fonts_word_wrap_scrollback_and_sound_work() {
+    let (_dir, mut state) = fresh("text-controls");
+    state.show_settings_pane(SettingsPane::Editor);
+    state.handle_resize(1512.0, 1800.0);
+    let mut runtime = runtime_at(state, 1512.0, 1800.0);
+    click(&mut runtime, "settings.editor.font.up");
+    assert_eq!(
+        runtime.state().settings_ui().prefs().editor_font_size(),
+        14.0
+    );
+    click(&mut runtime, "settings.editor.font.down");
+    assert_eq!(
+        runtime.state().settings_ui().prefs().editor_font_size(),
+        13.0
+    );
+    assert!(runtime.state().settings_ui().prefs().word_wrap());
+    click(&mut runtime, "settings.wordwrap");
+    assert!(!runtime.state().settings_ui().prefs().word_wrap());
+    click(&mut runtime, "settings.wordwrap");
+    assert!(runtime.state().settings_ui().prefs().word_wrap());
+
+    let (_dir, mut state) = fresh("terminal-controls");
+    state.show_settings_pane(SettingsPane::Terminal);
+    state.handle_resize(1512.0, 1800.0);
+    let mut runtime = runtime_at(state, 1512.0, 1800.0);
+    click(&mut runtime, "settings.terminal.font.up");
+    assert_eq!(
+        runtime.state().settings_ui().prefs().terminal_font_size(),
+        13.0
+    );
+    click(&mut runtime, "settings.terminal.font.down");
+    assert_eq!(
+        runtime.state().settings_ui().prefs().terminal_font_size(),
+        12.5
+    );
+    click(&mut runtime, "settings.scrollback.50000");
+    assert_eq!(
+        runtime.state().settings_ui().prefs().terminal_scrollback(),
+        50_000
+    );
+
+    let (_dir, mut state) = fresh("notification-sound");
+    state.show_settings_pane(SettingsPane::Notifications);
+    state.handle_resize(1512.0, 1800.0);
+    let mut runtime = runtime_at(state, 1512.0, 1800.0);
+    assert!(runtime.state().settings_ui().prefs().notify_sound);
+    click(&mut runtime, "settings.notify.sound");
+    assert!(!runtime.state().settings_ui().prefs().notify_sound);
+}
+
+#[test]
+fn search_results_highlight_matching_title_text() {
+    let (_dir, mut state) = fresh("search-highlight");
+    state.show_settings();
+    state.settings_focus_field(SettingsField::Search);
+    state.settings_set_query("wrap");
+    state.handle_resize(1512.0, 948.0);
+    let runtime = runtime_at(state, 1512.0, 948.0);
+    let tree = runtime.tree_text();
+    assert!(tree.contains("key=settings.result.0"), "{tree}");
+    assert!(tree.contains("\"Word \""), "{tree}");
+    assert!(tree.contains("\"wrap\""), "{tree}");
+}
+
+#[test]
+fn viewer_honours_word_wrap_and_editor_font_size() {
+    use super::bench::viewer_state;
+    let long = "abcdefghij".repeat(30);
+    let (_dir, mut state) = viewer_state("viewer-wrap", "long.txt", vec![long.clone()], false);
+    assert!(state.settings_ui().prefs().word_wrap());
+    let body = inspector_viewer_body(&state, 420.0, 760.0);
+    fn node<'a>(el: &'a El, key: &str) -> Option<&'a El> {
+        if el.key.as_deref() == Some(key) {
+            return Some(el);
+        }
+        el.children.iter().find_map(|child| node(child, key))
+    }
+    assert!(node(&body, "viewer.hscroll").is_none(), "default wraps");
+    let line = node(&body, "viewline.0").expect("line row");
+    assert!(matches!(line.style.height, Size::Fixed(h) if (h - 20.0).abs() < 0.01));
+
+    state.set_editor_font_size(20.0);
+    let body = inspector_viewer_body(&state, 420.0, 760.0);
+    let line = node(&body, "viewline.0").expect("line row");
+    assert!(matches!(line.style.height, Size::Fixed(h) if (h - 27.0).abs() < 0.01));
+
+    state.set_word_wrap(false);
+    let body = inspector_viewer_body(&state, 420.0, 760.0);
+    assert!(
+        node(&body, "viewer.hscroll").is_some(),
+        "unwrapped viewer scrolls sideways"
+    );
+    let line = node(&body, "viewline.0").expect("line row");
+    assert!(matches!(line.style.height, Size::Fixed(h) if (h - 27.0).abs() < 0.01));
+}
