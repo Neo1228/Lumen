@@ -11,6 +11,7 @@ Lumen keeps application state under the data directory and project-local configu
 | `sessions.lock` | Lock file | Cross-process store lock |
 | `draft.json` | JSON | Unsent composer draft sidecar |
 | `preferences.json` | JSON | Preferences without a slot in the session store |
+| `themes/<id>.json` | JSON | Custom colour themes (UI tokens and terminal colours) |
 | `keybindings.json` | JSON | Key binding overrides |
 | `mcp.json` | JSON | User MCP servers |
 | `workspace-trust.json` | JSON, mode 0600 | Workspace hook and MCP trust grants |
@@ -29,11 +30,17 @@ Lumen keeps application state under the data directory and project-local configu
 | `approvals.queue.json` | JSON | Cross-process approval queue |
 | `cli-queue.json` | JSON | CLI requests for the desktop app or daemon |
 | `serve.lock` | Lock file | Single-daemon guard |
+| `desktop.lock` | Lock file | Single desktop window guard (OS advisory lock; later launches forward through `cli-queue.json`) |
 | `terminals.json` | JSON | Terminal screen snapshots |
 | `debug-state.json` | JSON | Breakpoints, function breakpoints, watch expressions |
 | `transcripts/` | Directory | Cold transcript storage |
-| `exports/` | Directory | Markdown exports |
+| `usage.jsonl` | JSON Lines | Bounded per-turn usage ledger (Stats page); compacted at 256 KiB |
+| `provider.json` | JSON, mode 0600 | Account profiles and the active provider block when `LUMEN_PROVIDER_CONFIG` is unset |
+| `skills-state.json` | JSON | Disabled skill and command paths from the Skills page |
+| `exports/` | Directory | Markdown exports and `usage-<timestamp>.csv` |
 | `review-notes/<hash>.json` | JSON | Per-repository diff review notes |
+| `checkpoints/index.json` | JSON | Per-turn changed-file records (bounded to 200 turns) |
+| `checkpoints/objects/<sha256>` | Binary | Content-addressed file snapshots (2 MiB each, 64 MiB store cap) |
 | `workspace-nav.json` | JSON | Workspace list preferences |
 | `quick-commands.json` | JSON | Saved terminal quick commands |
 | `agent_catalog.json` | JSON | Per-agent launch settings |
@@ -74,6 +81,8 @@ The store is declared once in `crates/lumen-state/src/persist/store.rs` with `PE
 | `approval` | string | `ask`, `auto`, or `deny` |
 | `focus` | string | Focus area |
 | `viewer_path`, `viewer_scroll` | string, number | Restored viewer file and scroll offset |
+| `open_buffers` | array of objects | Restored editor tabs: `path`, `scroll`, optional `cursor` (byte offset), `editing`, `active`; omitted when empty |
+| `viewer_cursor` | number | Caret byte offset of the single foreground buffer; omitted when zero |
 | `recent_files`, `recent_workspaces` | arrays | Recent entries |
 | `inbox` | array | Inbox entries; maximum 50 |
 | `muted_workspaces` | array | Muted workspace paths |
@@ -92,6 +101,13 @@ The store also includes an internal starter-data seed marker. Recovery files may
   "lang": "en",
   "notify_turn": true,
   "notify_agent": true,
+  "notify_approval": true,
+  "notify_error": true,
+  "notify_job": true,
+  "dnd": false,
+  "quiet_hours": false,
+  "quiet_start": 1320,
+  "quiet_end": 420,
   "indent_width": 0,
   "terminal_shell": "",
   "density": "comfortable",
@@ -100,14 +116,22 @@ The store also includes an internal starter-data seed marker. Recovery files may
   "word_wrap": true,
   "terminal_scrollback": 10000,
   "terminal_copy_on_select": false,
-  "notify_sound": true
+  "terminal_palette": "midnight",
+  "notify_sound": true,
+  "sound_turn": "glass",
+  "sound_agent": "hero",
+  "reduce_motion": "system",
+  "theme_id": ""
 }
 ```
 
 | Key | Values | Default |
 | --- | --- | --- |
 | `lang` | `en`, `ko` | `en` |
-| `notify_turn`, `notify_agent` | bool | true |
+| `notify_turn`, `notify_agent`, `notify_approval`, `notify_error`, `notify_job` | bool | true |
+| `dnd` | bool | false |
+| `quiet_hours` | bool | false |
+| `quiet_start`, `quiet_end` | minutes since midnight (0–1439) | 1320, 420 |
 | `indent_width` | 0, 2, 4, 8 | 0 (language default) |
 | `terminal_shell` | string | empty (account shell) |
 | `density` | `comfortable`, `compact` | `comfortable` |
@@ -116,9 +140,17 @@ The store also includes an internal starter-data seed marker. Recovery files may
 | `word_wrap` | bool | true |
 | `terminal_scrollback` | number 100–200000 | 10000 |
 | `terminal_copy_on_select` | bool | false |
+| `terminal_palette` | string (`midnight`, `paper`, `tundra`, `ember`, `slate`, `orchid`) | `midnight` |
 | `notify_sound` | bool | true |
+| `sound_turn`, `sound_agent` | sound name or `none` | `glass`, `hero` |
+| `reduce_motion` | `system`, `reduced`, `full` | `system` |
+| `theme_id` | theme file stem or empty | empty (built-in theme) |
 
 A damaged file is kept aside and defaults load.
+
+## themes/
+
+`themes/<id>.json` hold custom colour themes; the directory reloads while Lumen runs. See [Custom colour themes](settings.md#custom-colour-themes) for the file format, the supported token keys and the terminal colour fields. Each file is limited to 64 KiB; invalid files are skipped. Imported terminal colour schemes (iTerm2 `.itermcolors`, Alacritty TOML/YAML, Ghostty, Kitty, Lumen JSON) are written here as `themes/<slug>.json`.
 
 ## keybindings.json
 
@@ -151,11 +183,57 @@ A damaged file is kept aside and defaults load.
     "models": [
       { "id": "deepseek/deepseek-v4.1-flash-eco", "name": "DeepSeek V4.1 Flash Eco" }
     ]
+  },
+  "anthropic": {
+    "api_key": "sk-ant-...",
+    "models": [
+      { "id": "claude-sonnet-4-5", "name": "Claude Sonnet 4.5" }
+    ]
+  },
+  "gemini": {
+    "api_keys": ["gemini-key"],
+    "models": [
+      { "id": "gemini-2.5-pro", "name": "Gemini 2.5 Pro" }
+    ]
   }
 }
 ```
 
-Missing or malformed fields are ignored. `models` overrides the model list when present.
+Missing or malformed fields are ignored. `models` overrides the model list when present. Each section accepts `base_url`, `api_key` or `api_keys`, and `models`.
+
+### Account profiles in the provider config
+
+The same JSON file can hold named profiles under a `profiles` object plus an `active` id. Lumen mirrors the active profile into the `opengateway` block so the provider reads it, and keeps API keys out of `sessions.json`:
+
+```json
+{
+  "opengateway": { "base_url": "https://apis.opengateway.ai/v1", "api_keys": ["key-one"] },
+  "profiles": {
+    "work": {
+      "id": "work",
+      "name": "Work",
+      "provider": "opengateway",
+      "base_url": "https://apis.opengateway.ai/v1",
+      "api_keys": ["key-one"],
+      "default_model": "deepseek/deepseek-v4.1-flash-eco",
+      "models": [{ "id": "deepseek/deepseek-v4.1-flash-eco", "name": "DeepSeek V4.1 Flash Eco" }]
+    }
+  },
+  "active": "work"
+}
+```
+
+The file is written atomically with owner-only permissions. When `LUMEN_PROVIDER_CONFIG` is unset the file is `<data dir>/provider.json`.
+
+### usage.jsonl
+
+One JSON object per provider usage event, oldest first:
+
+```json
+{"ts":1797681649,"session_id":"s3-1797680000","workspace":"/work/repo","provider":"opengateway","model":"deepseek/deepseek-v4.1-flash-eco","input_tokens":18400,"output_tokens":3100,"cached_tokens":9000,"cost_usd":0.041}
+```
+
+The ledger keeps at most 4,000 rows and is compacted to its newest half when an append would pass 256 KiB. Damaged lines are skipped on load.
 
 `models.yml` is read from `LUMEN_MODELS_FILE`, `$XDG_CONFIG_HOME/lumen/models.yml`, `~/.config/lumen/models.yml`, then `~/.omp/agent/models.yml`.
 
@@ -192,6 +270,23 @@ Labels fall back to the id. Two built-in fallback models are always appended.
 - A bare object of server entries without `mcpServers` is accepted as the server map.
 - `disabledMcpServers` holds entries disabled from Settings; the loader reads only `mcpServers`.
 - Credentials in URLs, header values, environment values, and args are redacted from logs and summaries.
+- Servers that advertise `resources` expose `/mcp-resources` and `/mcp-read [server] <uri>`; servers that advertise `prompts` expose `/mcp-prompts` and `/mcp:<server>:<prompt> [arguments]`.
+
+## `.lumen/todos.json`
+
+The `todo` tool writes the workspace plan to `.lumen/todos.json` (at most 50 items, 240 characters each), and the chat panel shows the same list:
+
+```json
+{
+  "todos": [
+    { "content": "Inspect the provider adapters", "status": "completed" },
+    { "content": "Add wire tests", "status": "in_progress" },
+    { "content": "Document keys", "status": "pending" }
+  ]
+}
+```
+
+Statuses are `pending`, `in_progress`, or `completed`. Missing or malformed files are ignored.
 
 ## Hooks and plugin manifests
 
@@ -201,12 +296,34 @@ Labels fall back to the id. Two built-in fallback models are always appended.
 {
   "on_turn_complete": ["notify-send 'turn complete'"],
   "hooks": {
-    "on_git_output": ["cat >/dev/null"]
+    "on_git_output": ["cat >/dev/null"],
+    "on_worktree_created": [
+      { "command": "npm ci", "timeoutSeconds": 600 }
+    ]
   }
 }
 ```
 
-Flat event-to-list form or `hooks` wrapper. Commands receive JSON on stdin and `LUMEN_EVENT` / `LUMEN_HOOK_EVENT`. Limits: 64 KiB, 16 events, 8 commands per event, 512 characters per command, 3-second timeout, 4 KiB output per stream. The file must be trusted in `workspace-trust.json`; any edit revokes trust.
+Flat event-to-list form or `hooks` wrapper. An entry is a command string or an object with `command` and an optional `timeoutSeconds` (1–3600). Commands receive JSON on stdin and `LUMEN_EVENT` / `LUMEN_HOOK_EVENT`. Limits: 64 KiB, 16 events, 8 commands per event, 512 characters per command, 4 KiB output per stream. Default timeout is 300 seconds for `on_worktree_created` commands and 3 seconds for every other event. The file must be trusted in `workspace-trust.json`; any edit revokes trust.
+
+### `.lumen/repo.json`
+
+Per-repository settings read by the new-workspace dialog, the Repository settings pane and `lumen worktree`:
+
+```json
+{
+  "defaultBase": "main",
+  "setupScript": "npm ci",
+  "setupTimeoutSeconds": 300,
+  "includeGlobs": [".env*", "config/{local,dev}.toml"],
+  "sparsePresets": [{ "name": "web", "paths": ["apps/web", "packages/ui"] }]
+}
+```
+
+- Limits: 64 KiB, default base 200 characters, setup script 4,000 characters, timeout 1–3600 seconds (default 300), 64 include globs of 200 characters, 16 sparse presets of 32 paths each.
+- Sparse paths are relative, must not start with `-`, must not contain whitespace or control characters, and must not contain `..` or `.git`.
+- `setupScript` runs only after the file is trusted for its current bytes. Grants live in `<data dir>/repo-trust.json` keyed by the canonical repository root and SHA-256 of the file contents; edits withdraw trust. Manage with **Settings → Repository** or `lumen worktree trust --repo PATH [--untrust]`.
+- Include globs copy matching repository files into each new worktree beside `.worktreeinclude` entries; symlinks, `.git`, `target` and `node_modules` are skipped and existing files are kept.
 
 ### `.lumen/plugins/<id>/lumen-plugin.json`
 
@@ -236,6 +353,15 @@ Flat event-to-list form or `hooks` wrapper. Commands receive JSON on stdin and `
 
 `workspace-trust.json` stores grants keyed by `<kind>:<canonical workspace path>` with file hashes. `plugin-state.json` stores per-plugin `{ "trusted", "enabled", "manifest_hash" }`.
 
+## Checkpoints and file rollback
+
+`checkpoints/index.json` stores `{ "version": 1, "next_id": N, "turns": [...] }`. Each turn records `id`, `session_id`, `message_index`, canonical `workspace`, `created`, optional `truncated`, and `files`: `{ path, action, before, after, before_stored, after_stored, added, removed }`. `action` is `Added`, `Modified` or `Deleted`; `before` and `after` are SHA-256 hashes or `null` when the file was absent, and `*_stored` is false when the content exceeded the object cap.
+
+- Objects live at `checkpoints/objects/<sha256>` with owner-only modes; reads verify the hash.
+- Paths are workspace-relative with `/` separators; absolute paths, `..`, backslashes and `.git`, `.lumen`, `.gitmodules`, `.git-credentials`, `.worktreeinclude` are rejected and never recorded.
+- Limits: 200 turns, 200 files per turn, 2 MiB per object and 64 MiB of objects; pruning drops the oldest turns and unreferenced objects.
+- Restoring to a turn computes the desired state for every file touched at or before that turn (using the last `after` hash) plus the `before` hash of files first touched later, verifies hashes, refuses symlink targets, and writes atomically with rollback of earlier files if one write fails.
+
 ## Automations
 
 `automations.json` holds an array of definitions:
@@ -251,7 +377,7 @@ Flat event-to-list form or `hooks` wrapper. Commands receive JSON on stdin and `
 | `enabled` | bool | Disabled right after creation |
 | `last_run_unix` | number or null | Last dispatch time |
 
-`automations.runs.jsonl` appends `{ "automation_id", "started_unix", "status", "detail" }` records. `status` is `ready` or `skipped_precheck` (unknown values are preserved).
+`automations.runs.jsonl` appends `{ "automation_id", "started_unix", "status", "detail" }` records. `status` is `ready`, `skipped_precheck`, `skipped_sleeping` or `skipped_archived` (unknown values are preserved). An automation whose workspace is sleeping or archived records the matching skipped status and leaves the workspace hidden.
 
 ## Launch and task configuration
 
@@ -290,7 +416,7 @@ Flat event-to-list form or `hooks` wrapper. Commands receive JSON on stdin and `
 
 - `browser-history.json` and `design-annotations.json` are JSON maps keyed by canonical workspace path, each holding a list for that workspace.
 - `companion.json` stores paired device records. `companion-actions.jsonl` is append-only. `companion-state.json` is the snapshot the PWA reads.
-- `cli-queue.json` holds queued requests (`SendPrompt`, open-file requests) with a matching lock `cli-queue.lock`.
+- `cli-queue.json` holds queued requests (`SendPrompt`, open-file, open-workspace requests) with a matching lock `cli-queue.lock`. Desktop launches with paths or `lumen://open` URLs use it to forward targets to the running window.
 - `approvals.queue.json` passes approval decisions between processes with `approvals.queue.lock`.
 - `quick-commands.json` holds at most 40 `{ "label", "command" }` entries.
 - `debug-state.json` stores breakpoints and watch expressions per workspace.
