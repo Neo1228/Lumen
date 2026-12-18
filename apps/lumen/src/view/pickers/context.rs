@@ -1,0 +1,58 @@
+//! Rows of the Context panel: tokens used against the model window, the input budget and output
+//! reserve, transcript tool calls, session usage and the bounded project memory files.
+
+use crate::view::prelude::*;
+use crate::view::text::fit_text;
+use crate::view::theme::{FS_BODY, FS_TINY, PICKER_ROW_H, fg_text, muted, yellow};
+use crate::view::widgets::{fixed_label, spacer};
+
+pub(super) fn context_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) {
+    let rows = state.context_panel_rows();
+    let count = rows.len();
+    let max_rows = max_rows.max(1);
+    let show = if count > max_rows {
+        max_rows.saturating_sub(1).max(1)
+    } else {
+        count
+    };
+    let label_budget = (inner_w * 0.30).clamp(84.0, 150.0);
+    let value_budget = (inner_w - label_budget - 16.0).max(40.0);
+    let mut items: Vec<El> = rows
+        .iter()
+        .take(show)
+        .map(|item| {
+            let label = fit_text(&item.label, FS_TINY, label_budget, false);
+            let value = fit_text(&item.value, FS_BODY, value_budget, false);
+            row()
+                .key(item.key.clone())
+                .role("listitem")
+                .label(format!("{}: {}", item.label, item.value))
+                .size(Size::Grow(1.0), Size::Fixed(PICKER_ROW_H))
+                .padding(Edges::xy(10.0, 4.0))
+                .gap(8.0)
+                .align(Align::Center)
+                .child(fixed_label(&label, FS_TINY, muted(), 14.0))
+                .child(spacer())
+                .child(fixed_label(
+                    &value,
+                    FS_BODY,
+                    if item.emphasis { yellow() } else { fg_text() },
+                    18.0,
+                ))
+        })
+        .collect();
+    if count > max_rows && !rows.is_empty() {
+        let more = format!("… {} more rows", count.saturating_sub(show));
+        let shown = fit_text(&more, FS_TINY, inner_w - 20.0, false);
+        items.push(
+            row()
+                .key("context.more")
+                .role("text")
+                .size(Size::Grow(1.0), Size::Fixed(PICKER_ROW_H))
+                .padding(Edges::xy(10.0, 4.0))
+                .align(Align::Center)
+                .child(fixed_label(&shown, FS_TINY, muted(), 14.0)),
+        );
+    }
+    (items, count)
+}
