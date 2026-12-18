@@ -1071,6 +1071,7 @@ impl State {
     }
 
     #[cfg(test)]
+    #[cfg(unix)]
     /// Backdate the active launch so a slow-exit failure path can be tested without sleeping.
     pub(crate) fn backdate_agent_launch_for_test(&mut self, age: Duration) {
         if let Some(track) = self.agent_launch.track.as_mut() {
