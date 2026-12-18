@@ -384,7 +384,7 @@ impl State {
     }
 
     /// The path `row` is in this list's sense of "the workspace the app is in".
-    fn active_worktree(&self) -> Option<&Path> {
+    pub(super) fn active_worktree(&self) -> Option<&Path> {
         self.nav
             .list
             .repos
@@ -407,7 +407,7 @@ impl State {
             .count()
     }
 
-    fn row_view(
+    pub(super) fn row_view(
         &self,
         repo: &ScanRepo,
         item: &ScanItem,
