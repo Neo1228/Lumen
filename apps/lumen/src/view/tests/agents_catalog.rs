@@ -3,6 +3,7 @@
 
 use std::collections::HashSet;
 use std::fs;
+#[cfg(unix)]
 use std::path::Path;
 use std::time::{Duration, Instant};
 
