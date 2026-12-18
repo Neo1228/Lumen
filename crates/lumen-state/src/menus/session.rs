@@ -25,6 +25,8 @@ pub(crate) struct FocusSnapshot {
 #[derive(Default)]
 pub(crate) struct MenuSession {
     pub(crate) levels: MenuLevels,
+    /// In-window application menu bar state (open menu, About dialog).
+    pub(crate) app_menu: crate::app_menu::AppMenuState,
     context_return: Option<FocusSnapshot>,
     pub(crate) picker_return: Option<FocusSnapshot>,
     pub(crate) picker_nav: MenuNav,
@@ -54,6 +56,9 @@ impl State {
 
     /// Open the menu for element `key` at `(x, y)`; the first arrow key picks a row.
     pub fn handle_context(&mut self, x: f32, y: f32, key: Option<String>) {
+        if self.browser_context(x, y) {
+            return;
+        }
         self.menu.levels = MenuLevels::default();
         self.menu.context_return = Some(self.focus_snapshot());
         self.terminal_context_opened(x, y, key.as_deref());
