@@ -2,6 +2,7 @@
 //! files, a process killed mid-write and several Lumen processes sharing one data dir.
 
 use std::fs;
+#[cfg(unix)]
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
