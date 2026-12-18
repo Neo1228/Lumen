@@ -13,7 +13,7 @@ use crate::process::StreamingChild;
 use crate::types::{
     ChatEvent, ChatRequest, Effort, HarnessMode, ModelSpec, ProviderError, ToolActivity,
 };
-use crate::wire::usage_tokens;
+use crate::wire::usage_numbers;
 
 pub(crate) const PROVIDER_ID: &str = "codex-cli";
 const PROMPT_HISTORY: usize = 12;
@@ -227,6 +227,7 @@ impl CodexParser {
                             name: "shell".to_string(),
                             detail: truncate_chars(&command, DETAIL_TEXT_CHARS),
                             status,
+                            result: String::new(),
                         }));
                     }
                     "file_change" => {
@@ -259,6 +260,7 @@ impl CodexParser {
                             name: "file_change".to_string(),
                             detail: truncate_chars(&changes.join(", "), DETAIL_TEXT_CHARS),
                             status,
+                            result: String::new(),
                         }));
                     }
                     "mcp_tool_call" => {
@@ -274,6 +276,7 @@ impl CodexParser {
                             name: format!("mcp__{server}__{tool}"),
                             detail: truncate_chars(&format!("{server}/{tool}"), DETAIL_TEXT_CHARS),
                             status,
+                            result: String::new(),
                         }));
                     }
                     _ => {}
@@ -282,11 +285,12 @@ impl CodexParser {
             "turn.completed" => {
                 let usage = value.get("usage").or_else(|| value.pointer("/turn/usage"));
                 if let Some(usage) = usage.filter(|u| u.is_object()) {
-                    let (input_tokens, output_tokens, cost_usd) = usage_tokens(usage);
+                    let numbers = usage_numbers(usage);
                     emit(ChatEvent::Usage {
-                        input_tokens,
-                        output_tokens,
-                        cost_usd,
+                        input_tokens: numbers.input_tokens,
+                        output_tokens: numbers.output_tokens,
+                        cached_input_tokens: numbers.cached_input_tokens,
+                        cost_usd: numbers.cost_usd,
                     });
                 }
             }
