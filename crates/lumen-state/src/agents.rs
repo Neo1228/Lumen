@@ -158,10 +158,12 @@ fn apply_agent_event(run: &mut AgentRun, event: ChatEvent) -> bool {
             run.detail = format!("{} {:.36} · {}", tool.name, tool.detail, tool.status);
             false
         }
+        ChatEvent::FileChange(_) | ChatEvent::Compacted { .. } => false,
         ChatEvent::Usage {
             input_tokens,
             output_tokens,
             cost_usd,
+            ..
         } => {
             run.tokens = run
                 .tokens
@@ -268,7 +270,12 @@ impl State {
             cwd.display(),
             mode.label()
         );
-        let system = compose_system_prompt(&base_system, &cwd);
+        let disabled = self.disabled_skill_paths();
+        let system = crate::skills::filter_disabled_skills(
+            compose_system_prompt(&base_system, &cwd),
+            &cwd,
+            &disabled,
+        );
         self.agent_counter = self.agent_counter.saturating_add(1);
         let id = self.agent_counter;
         let cancel = Arc::new(AtomicBool::new(false));
@@ -284,6 +291,7 @@ impl State {
             messages: vec![ChatMessage {
                 role: Role::User,
                 content: expanded,
+                images: Vec::new(),
             }],
             cancel: Arc::clone(&cancel),
             approval,
@@ -437,9 +445,18 @@ impl State {
             loop {
                 match rx.try_recv() {
                     Ok(event) => {
+                        if let ChatEvent::FileChange(change) = &event {
+                            let change = change.clone();
+                            self.checkpoint_record_change(change);
+                            changed = true;
+                            continue;
+                        }
                         if let ChatEvent::Tool(tool) = &event
                             && tool.status == ToolStatus::Done
-                            && matches!(tool.name.as_str(), "write_file" | "replace_in_file")
+                            && matches!(
+                                tool.name.as_str(),
+                                "write_file" | "replace_in_file" | "apply_patch" | "edit"
+                            )
                         {
                             self.diag.auto_pending = true;
                         }
