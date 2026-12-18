@@ -7,6 +7,7 @@ use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+#[cfg(any(test, target_os = "macos"))]
 fn escape_applescript(path: &str) -> String {
     path.replace('\\', "\\\\").replace('"', "\\\"")
 }
@@ -77,7 +78,7 @@ fn platform_copy(path: &str) -> Result<(), IntegrationsError> {
     if xclip.success() {
         Ok(())
     } else {
-        Err(format!("xclip could not copy image to clipboard ({xclip})"))
+        Err(format!("xclip could not copy image to clipboard ({xclip})").into())
     }
 }
 
@@ -97,13 +98,14 @@ fn platform_copy(path: &str) -> Result<(), IntegrationsError> {
     } else {
         Err(format!(
             "powershell could not copy image to clipboard ({status})"
-        ))
+        )
+        .into())
     }
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 fn platform_copy(_path: &str) -> Result<(), IntegrationsError> {
-    Err("clipboard image copy is not supported on this platform".to_owned())
+    Err("clipboard image copy is not supported on this platform".to_owned().into())
 }
 
 /// Copy the PNG at `path` to the system clipboard as an image.
