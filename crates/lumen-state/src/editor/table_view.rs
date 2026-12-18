@@ -1,0 +1,136 @@
+//! Raw / table view toggle for JSON, CSV and TSV files in the viewer.
+
+use std::cell::RefCell;
+
+use lumen_editor::table::{Table, TableFormat, format_for_path, parse_table};
+
+use crate::State;
+use crate::status::StatusMessage;
+
+type TableCache = (String, u64, Result<Table, String>);
+
+/// Which buffer is shown as a table and the cached parse of its text.
+#[derive(Default)]
+pub(crate) struct TableUi {
+    /// Path currently shown as a table (empty: raw view).
+    path: String,
+    /// Cached parse keyed by path, viewer revision and show flag.
+    cache: RefCell<Option<TableCache>>,
+}
+
+fn viewer_text(state: &State) -> String {
+    state
+        .viewer
+        .as_ref()
+        .map(|viewer| viewer.lines.join("\n"))
+        .unwrap_or_default()
+}
+
+impl crate::editor::EditorToolsState {
+    /// Clear the table-view path (viewer closed).
+    pub(crate) fn table_reset(&mut self) {
+        self.table.path.clear();
+        *self.table.cache.borrow_mut() = None;
+    }
+}
+
+impl State {
+    /// Format the open file can be shown as a table in (`None` for other files).
+    pub fn viewer_table_format(&self) -> Option<TableFormat> {
+        let viewer = self.viewer.as_ref()?;
+        if viewer.is_binary {
+            return None;
+        }
+        format_for_path(&viewer.path)
+    }
+
+    /// Whether the open file has a table view (JSON, CSV or TSV).
+    pub fn viewer_table_available(&self) -> bool {
+        self.viewer_table_format().is_some()
+    }
+
+    /// Whether the open file is currently shown as a table instead of raw text.
+    pub fn viewer_table_active(&self) -> bool {
+        let Some(viewer) = self.viewer.as_ref() else {
+            return false;
+        };
+        if viewer.is_binary || self.edit_mode {
+            return false;
+        }
+        !self.tools.table.path.is_empty() && self.tools.table.path == viewer.path
+    }
+
+    /// Toggle raw / table view for the open JSON, CSV or TSV file.
+    pub fn toggle_table_view(&mut self) {
+        let Some(viewer) = self.viewer.as_ref() else {
+            self.status = StatusMessage::info("No open file");
+            return;
+        };
+        let Some(format) = format_for_path(&viewer.path) else {
+            self.status =
+                StatusMessage::info("Table view is available for JSON, CSV and TSV files");
+            return;
+        };
+        if viewer.is_binary {
+            self.status =
+                StatusMessage::info("Table view is available for JSON, CSV and TSV files");
+            return;
+        }
+        let path = viewer.path.clone();
+        if self.tools.table.path == path {
+            self.tools.table.path.clear();
+            self.viewer_scroll = 0.0;
+            self.status = StatusMessage::info("Raw view");
+        } else {
+            // Parse up front so a malformed file keeps the raw view and says why.
+            let text = viewer_text(self);
+            match parse_table(format, &text) {
+                Ok(table) => {
+                    self.tools.table.path = path;
+                    self.viewer_scroll = 0.0;
+                    self.viewer_preview = false;
+                    self.status = StatusMessage::info(format!(
+                        "Table view · {} columns · {} rows",
+                        table.columns.len(),
+                        table.rows.len()
+                    ));
+                }
+                Err(err) => {
+                    self.status = StatusMessage::error(format!("Table view unavailable: {err}"));
+                }
+            }
+        }
+        self.mark_dirty();
+    }
+
+    /// Parsed table of the open file for the view: columns, rows and truncation flag.
+    pub fn viewer_table_data(&self) -> Option<Result<Table, String>> {
+        if !self.viewer_table_active() {
+            return None;
+        }
+        let viewer = self.viewer.as_ref()?;
+        let format = format_for_path(&viewer.path)?;
+        let key = (viewer.path.clone(), viewer.rev);
+        if let Some((path, rev, table)) = self.tools.table.cache.borrow().as_ref()
+            && *path == key.0
+            && *rev == key.1
+        {
+            return Some(table.clone());
+        }
+        let text = viewer_text(self);
+        let table = parse_table(format, &text);
+        *self.tools.table.cache.borrow_mut() = Some((key.0, key.1, table.clone()));
+        Some(table)
+    }
+
+    /// Invalidate the table-view path when the viewer closes or changes buffer.
+    pub(crate) fn sync_table_view_path(&mut self) {
+        let path = self.viewer.as_ref().map(|viewer| viewer.path.as_str());
+        if self.tools.table.path.is_empty() {
+            return;
+        }
+        if path != Some(self.tools.table.path.as_str()) {
+            self.tools.table.path.clear();
+        }
+    }
+}
