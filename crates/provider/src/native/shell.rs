@@ -53,6 +53,7 @@ fn join_within(handle: JoinHandle<()>, grace: Duration) {
 }
 
 #[cfg(test)]
+#[cfg(unix)]
 pub(crate) fn active_readers() -> usize {
     ACTIVE_READERS.load(Ordering::SeqCst)
 }
