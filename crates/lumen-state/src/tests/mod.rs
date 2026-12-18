@@ -43,6 +43,7 @@ mod session_history;
 mod session_nav;
 mod settings_pages;
 mod slash_paths;
+#[cfg(unix)]
 mod soak;
 mod state_ops_off_thread;
 mod store_memory;
