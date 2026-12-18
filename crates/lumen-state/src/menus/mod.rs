@@ -1,0 +1,291 @@
+//! Context menus: content per element key (`entries`), the shared keyboard model
+//! (`crate::menu_nav`) and the actions a row runs (`run_menu_action`). The view renders
+//! [`MenuEntry`] rows from here and calls [`State::run_menu_action`]; it owns no menu content.
+//!
+//! Row order is fixed per surface (the tab and message menus, the explorer and workspace
+//! menus).
+
+mod entries;
+pub(crate) mod file_menu;
+pub(crate) mod file_ops;
+mod session;
+
+pub(crate) use self::session::MenuSession;
+
+use lumen_core::dock::SplitAxis;
+use lumen_core::tabs::TabKind;
+
+use crate::State;
+use crate::menu_nav::NavItem;
+use crate::terminal::TerminalAction;
+use crate::types::FocusArea;
+
+use crate::status::StatusMessage;
+
+/// What a menu row does. Session indices are `State::sessions` positions at the time the menu
+/// opened; message and inbox indices are positions in the active transcript and the inbox.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MenuAction {
+    /// The row only opens its submenu.
+    OpenSubmenu,
+    OpenSession(usize),
+    CopySessionPath(usize),
+    CopySessionTitle(usize),
+    ToggleSessionRead(usize),
+    ForkSession(usize),
+    RenameSession(usize),
+    DeleteSession(usize),
+    NewFile(String),
+    NewFolder(String),
+    CopyPath(String),
+    CopyRelativePath(String),
+    DuplicateFile(String),
+    OpenInTerminal(String),
+    ViewFile(String),
+    OpenMarkdownPreview(String),
+    CollapseFolder(String),
+    RevealInFileManager(String),
+    RenamePath(String),
+    DeletePath {
+        path: String,
+        is_dir: bool,
+    },
+    /// Delete the whole selection (or the row) through the Trash, with undo.
+    DeleteTargets {
+        path: String,
+        is_dir: bool,
+    },
+    /// Open a row in an external app (VS Code, Zed, Cursor, Xcode).
+    OpenIn {
+        app: crate::files::OpenInApp,
+        path: String,
+    },
+    ToggleFileDotfiles,
+    ToggleFileIgnored,
+    UndoFileOp,
+    RedoFileOp,
+    /// Tab id as `State::close_tab` takes it.
+    CloseTab(String),
+    /// Element key of the tab (`tab.session.<id>`, `dock.<n>.tab.settings`, ...).
+    SplitTab {
+        key: String,
+        axis: SplitAxis,
+    },
+    CloseGroupTab {
+        group: u32,
+        kind: TabKind,
+    },
+    MoveTabToPrimary(TabKind),
+    CloseDockGroup(u32),
+    /// A tab-strip row: rename, move, close others, close all, reopen.
+    Tab(crate::workspaces::TabAction),
+    /// Workspace card rows (path of the worktree).
+    OpenWorkspace(String),
+    RenameWorkspace(String),
+    CopyWorkspacePath(String),
+    OpenWorkspaceTerminal(String),
+    ToggleWorkspaceSleep(String),
+    ToggleWorkspaceArchive(String),
+    RemoveWorkspace(String),
+    SplitWithTerminal,
+    NewSession,
+    ToggleSidebar,
+    ToggleInspector,
+    OpenSettings,
+    CopyMessage(usize),
+    ReplyToMessage(usize),
+    RewindToMessage(usize),
+    ForkFromMessage(usize),
+    CopyTerminalOutput,
+    RestartTerminal,
+    /// A row of the terminal's own context menu.
+    Terminal(TerminalAction),
+    OpenInboxEntry(usize),
+    ToggleInboxRead(usize),
+    DismissInboxEntry(usize),
+    MarkAllInboxRead,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MenuEntry {
+    pub label: String,
+    pub action: MenuAction,
+    /// Draw a separator line above this row.
+    pub separator_before: bool,
+    pub destructive: bool,
+    /// Disabled rows are dimmed, skipped by the keyboard and never run.
+    pub enabled: bool,
+    /// Rows of the submenu this row opens (empty for a plain row).
+    pub submenu: Vec<MenuEntry>,
+}
+
+impl NavItem for MenuEntry {
+    fn label(&self) -> &str {
+        &self.label
+    }
+    fn enabled(&self) -> bool {
+        self.enabled
+    }
+    fn submenu(&self) -> &[Self] {
+        &self.submenu
+    }
+}
+
+fn entry(label: &str, action: MenuAction) -> MenuEntry {
+    MenuEntry {
+        label: label.to_owned(),
+        action,
+        separator_before: false,
+        destructive: false,
+        enabled: true,
+        submenu: Vec::new(),
+    }
+}
+
+fn after_separator(mut row: MenuEntry) -> MenuEntry {
+    row.separator_before = true;
+    row
+}
+
+fn disabled_unless(mut row: MenuEntry, enabled: bool) -> MenuEntry {
+    row.enabled = enabled;
+    row
+}
+
+impl State {
+    /// Run a menu row and close the menu.
+    pub fn run_menu_action(&mut self, action: MenuAction) {
+        self.close_context_menu();
+        let action = match file_menu::run_action(self, action) {
+            Ok(()) => return,
+            Err(action) => action,
+        };
+        match action {
+            MenuAction::OpenSubmenu => {}
+            MenuAction::OpenSession(index) => self.select_session(index),
+            MenuAction::CopySessionPath(_) => {
+                let path = self.cwd.display().to_string();
+                self.copy_text(&path, "path");
+            }
+            MenuAction::CopySessionTitle(index) => {
+                if let Some(title) = self.sessions.get(index).map(|s| s.title.clone()) {
+                    self.copy_text(&title, "title");
+                }
+            }
+            MenuAction::ToggleSessionRead(index) => self.toggle_session_read(index),
+            MenuAction::ForkSession(index) => {
+                self.select_session(index);
+                self.fork_session(None);
+            }
+            MenuAction::RenameSession(index) => {
+                self.select_session(index);
+                let title = self
+                    .sessions
+                    .get(index)
+                    .map(|s| s.title.clone())
+                    .unwrap_or_default();
+                self.prefill_composer(&format!("/rename {title}"));
+            }
+            MenuAction::DeleteSession(index) => self.delete_session_at(index),
+            MenuAction::CloseTab(id) => self.close_tab(&id),
+            MenuAction::SplitTab { key, axis } => self.split_tab_by_key(&key, axis),
+            MenuAction::CloseGroupTab { group, kind } => self.close_group_tab(group, &kind),
+            MenuAction::MoveTabToPrimary(kind) => self.move_tab_to_group(&kind, 0),
+            MenuAction::CloseDockGroup(group) => self.close_dock_group(group),
+            MenuAction::Tab(action) => self.run_tab_action(action),
+            MenuAction::OpenWorkspace(path) => self.open_workspace_row(&path),
+            MenuAction::RenameWorkspace(path) => self.rename_workspace_row(&path),
+            MenuAction::CopyWorkspacePath(path) => self.copy_text(&path, "path"),
+            MenuAction::OpenWorkspaceTerminal(path) => self.open_workspace_terminal(&path),
+            MenuAction::ToggleWorkspaceSleep(path) => self.toggle_workspace_sleep(&path),
+            MenuAction::ToggleWorkspaceArchive(path) => self.toggle_workspace_archive(&path),
+            MenuAction::RemoveWorkspace(path) => self.remove_workspace_row(&path),
+            MenuAction::SplitWithTerminal => self.toggle_split_terminal(),
+            MenuAction::NewSession => self.new_session(),
+            MenuAction::ToggleSidebar => self.toggle_sidebar(),
+            MenuAction::ToggleInspector => self.toggle_inspector(),
+            MenuAction::OpenSettings => self.show_settings(),
+            MenuAction::CopyMessage(index) => {
+                if let Some(text) = self
+                    .active_session()
+                    .and_then(|session| session.messages.get(index))
+                    .map(|message| message.text.clone())
+                {
+                    self.copy_text(&text, "message");
+                }
+            }
+            MenuAction::ReplyToMessage(index) => {
+                if self.reply_to_message(index) {
+                    self.focus_composer();
+                }
+            }
+            MenuAction::RewindToMessage(index) => {
+                if self.rewind_to_message(index) {
+                    self.focus_composer();
+                }
+            }
+            MenuAction::ForkFromMessage(index) => {
+                if self.fork_session_at(index) {
+                    self.focus_composer();
+                }
+            }
+            MenuAction::CopyTerminalOutput => self.terminal_copy(),
+            MenuAction::RestartTerminal => self.terminal_restart(),
+            MenuAction::Terminal(action) => self.run_terminal_action(action),
+            MenuAction::OpenInboxEntry(index) => self.select_inbox_entry(index),
+            MenuAction::ToggleInboxRead(index) => self.toggle_inbox_unread(index),
+            MenuAction::DismissInboxEntry(index) => {
+                self.clear_inbox_entry(index);
+            }
+            MenuAction::MarkAllInboxRead => self.mark_all_inbox_read(),
+            _ => {}
+        }
+    }
+
+    /// Put `text` in the composer (cursor at the end) and focus it.
+    pub(super) fn prefill_composer(&mut self, text: &str) {
+        self.draft = text.to_owned();
+        self.cursor = self.draft.len();
+        self.focus_composer();
+        self.set_focus(FocusArea::Chat);
+        self.status = StatusMessage::info("Edit the command, then press Enter");
+    }
+
+    fn toggle_session_read(&mut self, index: usize) {
+        if let Some(session) = self.sessions.get_mut(index) {
+            session.unread = !session.unread;
+            self.save();
+        }
+    }
+
+    /// Delete session `index` without moving the active session (unless it is the active one).
+    pub fn delete_session_at(&mut self, index: usize) {
+        if index >= self.sessions.len() {
+            return;
+        }
+        if index == self.active_index() {
+            self.delete_current();
+            return;
+        }
+        if self
+            .turn
+            .slot()
+            .is_some_and(|(session, _)| session == index)
+        {
+            self.stop();
+        }
+        let removed = self.sessions.remove(index);
+        self.bench.close(&TabKind::Session(removed.id));
+        if index < self.active {
+            self.active -= 1;
+        }
+        if let Some(slot) = self.turn.slot_mut()
+            && slot.0 > index
+        {
+            slot.0 -= 1;
+        }
+        self.sync_open_tabs();
+        self.status = StatusMessage::info("Session deleted");
+        self.save();
+    }
+}
