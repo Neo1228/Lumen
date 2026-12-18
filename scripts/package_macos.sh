@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# Build a macOS Lumen.app bundle, ad-hoc sign it and create a DMG.
+#
+#   scripts/package_macos.sh
+#
+# Env:
+#   OFFLINE=1          add --offline to cargo
+#   REPRODUCIBLE=0     disable remap-path-prefix / CARGO_INCREMENTAL=0 (default: 1)
+#   SKIP_BUILD=1       use an existing binary (BINARY=path)
+#   CODESIGN_IDENTITY  signing identity (default: "-", ad-hoc)
+#   SKIP_CODESIGN=1    do not sign
+#   SKIP_DMG=1         leave the .app without a DMG
+#   BUILD_NUMBER       CFBundleVersion (default: the dotted numeric release version)
+#
+# Output: target/release/bundle/osx/Lumen.app and Lumen-<version>.dmg
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT"
+
+if [ -x "$ROOT/.local/toolchain/bin/cargo" ]; then
+  export PATH="$ROOT/.local/toolchain/bin:$ROOT/.local/cargo/bin:$PATH"
+  export CARGO_HOME="${CARGO_HOME:-$ROOT/.local/cargo}"
+fi
+
+version_from_manifest() {
+  awk '
+    /^\[workspace\.package\]/ { inside = 1; next }
+    /^\[/ { inside = 0 }
+    inside && $1 == "version" {
+      gsub(/"/, "", $3)
+      print $3
+      exit
+    }
+  ' "$ROOT/Cargo.toml"
+}
+
+VERSION="$(version_from_manifest)"
+if [[ ! "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}([-+][0-9A-Za-z.-]+)?$ ]]; then
+  echo "package_macos: invalid workspace version '$VERSION'" >&2
+  exit 2
+fi
+BUILD_NUMBER="${BUILD_NUMBER:-$(printf '%s' "$VERSION" | sed -E 's/[^0-9]+/./g; s/^\.+//; s/\.+$//')}"
+if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
+  echo "package_macos: BUILD_NUMBER must be dotted numbers, got '$BUILD_NUMBER'" >&2
+  exit 2
+fi
+
+if [ "${SKIP_BUILD:-0}" = 1 ]; then
+  BINARY="${BINARY:-$ROOT/target/release/lumen}"
+else
+  if [ "${REPRODUCIBLE:-1}" = 1 ]; then
+    export CARGO_INCREMENTAL=0
+    export ZERO_AR_DATE=1
+    REMAP="--remap-path-prefix=$ROOT=/lumen"
+    if [ -n "${CARGO_HOME:-}" ]; then
+      REMAP="$REMAP --remap-path-prefix=$CARGO_HOME=/cargo"
+    elif [ -n "${HOME:-}" ]; then
+      REMAP="$REMAP --remap-path-prefix=$HOME/.cargo=/cargo"
+    fi
+    export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$REMAP"
+  fi
+  BUILD_FLAGS=(--release --locked -p lumen)
+  [ "${OFFLINE:-0}" = 1 ] && BUILD_FLAGS+=(--offline)
+  cargo build "${BUILD_FLAGS[@]}"
+  BINARY="$ROOT/target/release/lumen"
+fi
+if [ ! -x "$BINARY" ]; then
+  echo "package_macos: binary not found or not executable: $BINARY" >&2
+  exit 1
+fi
+
+if ! command -v sips >/dev/null 2>&1 || ! command -v iconutil >/dev/null 2>&1; then
+  echo "package_macos: sips and iconutil (macOS) are required to build Lumen.icns" >&2
+  exit 1
+fi
+
+BUNDLE_DIR="${BUNDLE_DIR:-$ROOT/target/release/bundle/osx}"
+APP="$BUNDLE_DIR/Lumen.app"
+ICON_SRC="$ROOT/assets/lumen-app-icon-1024.png"
+if [ ! -f "$ICON_SRC" ]; then
+  echo "package_macos: missing app icon: $ICON_SRC" >&2
+  exit 1
+fi
+
+rm -rf "$APP" "$BUNDLE_DIR/Lumen.iconset"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$BUNDLE_DIR/Lumen.iconset"
+install -m 755 "$BINARY" "$APP/Contents/MacOS/lumen"
+
+ICONSET="$BUNDLE_DIR/Lumen.iconset"
+for spec in "16 16x16" "32 16x16@2x" "32 32x32" "64 32x32@2x" "128 128x128" \
+            "256 128x128@2x" "256 256x256" "512 256x256@2x" "512 512x512" "1024 512x512@2x"; do
+  set -- $spec
+  sips -z "$1" "$1" "$ICON_SRC" --out "$ICONSET/icon_$2.png" >/dev/null
+done
+iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Lumen.icns"
+rm -rf "$ICONSET"
+
+cat > "$APP/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>en</string>
+  <key>CFBundleDisplayName</key>
+  <string>Lumen</string>
+  <key>CFBundleExecutable</key>
+  <string>lumen</string>
+  <key>CFBundleIconFile</key>
+  <string>Lumen</string>
+  <key>CFBundleIdentifier</key>
+  <string>com.lumen.lumen</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>Lumen</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>$VERSION</string>
+  <key>CFBundleVersion</key>
+  <string>$BUILD_NUMBER</string>
+  <key>LSApplicationCategoryType</key>
+  <string>public.app-category.developer-tools</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>11.0</string>
+  <key>NSHighResolutionCapable</key>
+  <true/>
+  <key>NSPrincipalClass</key>
+  <string>NSApplication</string>
+</dict>
+</plist>
+PLIST
+printf 'APPL????' > "$APP/Contents/PkgInfo"
+printf '%s\n%s\n' "$VERSION" "$BUILD_NUMBER" > "$APP/Contents/Resources/version.txt"
+
+if command -v plutil >/dev/null 2>&1; then
+  plutil -lint "$APP/Contents/Info.plist" >/dev/null
+fi
+
+if [ "${SKIP_CODESIGN:-0}" != 1 ]; then
+  IDENTITY="${CODESIGN_IDENTITY:--}"
+  codesign --force --deep --sign "$IDENTITY" --timestamp=none "$APP"
+  codesign --verify --deep --strict "$APP"
+fi
+
+if [ "${SKIP_DMG:-0}" != 1 ]; then
+  if ! command -v hdiutil >/dev/null 2>&1; then
+    echo "package_macos: hdiutil (macOS) is required; set SKIP_DMG=1 to skip" >&2
+    exit 1
+  fi
+  DMG="$BUNDLE_DIR/Lumen-$VERSION.dmg"
+  rm -f "$DMG"
+  hdiutil create -quiet -volname "Lumen $VERSION" -srcfolder "$APP" -ov -format UDZO "$DMG"
+  echo "built $APP and $DMG"
+else
+  echo "built $APP"
+fi
