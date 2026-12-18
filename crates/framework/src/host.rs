@@ -1,0 +1,35 @@
+//! The real clipboard and text measure, installed for logic crates that only know the
+//! `lumen-input` traits.
+
+use std::sync::Arc;
+
+use lumen_input::{Clipboard, TextMeasure};
+
+#[derive(Debug)]
+struct SystemClipboard;
+
+impl Clipboard for SystemClipboard {
+    fn set_text(&self, text: &str) -> bool {
+        crate::set_clipboard(text)
+    }
+
+    fn text(&self) -> Option<String> {
+        arboard::Clipboard::new().ok()?.get_text().ok()
+    }
+}
+
+#[derive(Debug)]
+struct RendererMeasure;
+
+impl TextMeasure for RendererMeasure {
+    fn width(&self, text: &str, size: f32, mono: bool, bold: bool) -> f32 {
+        lumen_render::measure_text(text, size, mono, bold)
+    }
+}
+
+/// Install the OS clipboard and the renderer's text measure as the `lumen-input` services.
+/// `run` calls it; call it yourself before driving app state without `run` (tests, tools).
+pub fn install_host_services() {
+    lumen_input::install_clipboard(Arc::new(SystemClipboard));
+    lumen_input::install_text_measure(Arc::new(RendererMeasure));
+}

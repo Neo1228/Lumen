@@ -1,0 +1,75 @@
+//! Lumen native GPU-rendered Rust UI framework with a retained element runtime and headless tooling.
+//!
+//! The public surface is a plain Rust state struct, a `view(&S, &mut Cx<S>) -> El` function, keyed elements, closures that mutate state, springs that advance between commits, and a deterministic headless runtime for PNG snapshots, element trees and scripted input.
+//!
+//! See the [crate layout](../../../docs/architecture/crates.md) and the [framework guide](../../../docs/architecture/framework.md).
+
+#![warn(unreachable_pub, unused_qualifications, rust_2018_idioms)]
+#![warn(clippy::print_stdout)]
+#![warn(missing_debug_implementations, redundant_imports)]
+#![warn(
+    clippy::too_many_lines,
+    clippy::map_err_ignore,
+    clippy::clone_on_ref_ptr,
+    clippy::allow_attributes_without_reason,
+    clippy::must_use_candidate,
+    clippy::return_self_not_must_use
+)]
+
+pub mod accessibility;
+mod app;
+mod error;
+mod headless;
+mod host;
+mod input;
+mod options;
+mod window;
+
+#[cfg(test)]
+mod tests;
+
+pub use app::{Announce, AppSpec, SceneEntry, SceneList, run};
+pub use error::{RunError, ScriptError, UsageError};
+pub use host::install_host_services;
+pub use lumen_ui::{
+    AccessInfo, Align, Anchor, AnchorAlign, Announcement, CaretMotion, Color, Cx, Direction, Edges,
+    El, Env, FOCUS_REQUEST_FRAMES, FontWeight, HandlerKind, HitInfo, HitTarget, IconPrimitive,
+    IconSpec, Image, ImagePrimitive, InputRegion, InputSpec, Justify, Live, MAX_IMAGE_SIDE,
+    MAX_TREE_DEPTH, Motion, NodeKind, NumericValue, Overflow, Position, Preedit, Rect,
+    RectPrimitive, Runtime, SCROLL_LINE_PX, Scene, ScrollKey, ScrollRegion, ScrollbarStyle, Side,
+    Size, Style, TextField, TextPrimitive, TextSpec, Theme, ViewFn, build_scene, col, el, motion,
+    resolve_corner_radii, row, text, tok, type_,
+};
+// `RoundedClip` appears in the public fields of the scene primitives.
+pub use input::{
+    Chord, ChordKey, ChordMods, CursorKind, FocusRequest, ImeEvent, KeyInput, PointerDown,
+    RawChord, WindowCommand,
+};
+pub use lumen_ui::RoundedClip;
+// Host-service traits of the leaf, for apps that install their own clipboard or measure.
+pub use lumen_input::{
+    Clipboard, TextMeasure, TextMeasureCache, install_clipboard, install_text_measure,
+    invalidate_text_measure,
+};
+
+/// The renderer, for apps that measure text or drive a GPU target themselves.
+pub mod render {
+    pub use lumen_render::{
+        MeasureStats, RenderError, Renderer, Result, Snapshot, TextMeasureCache, TextureStats,
+        WindowShape, decode_png, ellipsize_to_width, measure_stats, measure_text,
+        measure_text_weight, render_headless, render_headless_shaped, reset_measure_stats,
+        write_png,
+    };
+}
+
+/// Copy text to the OS clipboard. Returns false when the clipboard is unavailable.
+#[allow(
+    clippy::must_use_candidate,
+    reason = "a side effect first; callers may ignore whether the clipboard took the text"
+)]
+pub fn set_clipboard(text: &str) -> bool {
+    let Ok(mut clipboard) = arboard::Clipboard::new() else {
+        return false;
+    };
+    clipboard.set_text(text).is_ok()
+}
