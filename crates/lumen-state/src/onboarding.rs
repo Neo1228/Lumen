@@ -1,0 +1,473 @@
+//! First-run setup flow: welcome, provider check, approval mode and open folder.
+//!
+//! The flow shows once (the `onboarding.json` marker in the data directory records it) and can
+//! be reopened from the command palette at any time. Language follows the Settings page language.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use lumen_core::textfield::{Lines, TextField};
+use lumen_input::KeyInput;
+use serde::{Deserialize, Serialize};
+
+use crate::approvals::ApprovalMode;
+use crate::{SettingsPane, State};
+
+/// Marker file in the data directory.
+pub(crate) const FILE: &str = "onboarding.json";
+const MAX_BYTES: u64 = 4096;
+const FIELD_LIMIT: usize = 400;
+
+/// Steps of the first-run flow, in order.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OnboardingStep {
+    #[default]
+    Welcome,
+    Provider,
+    Approval,
+    Folder,
+}
+
+impl OnboardingStep {
+    pub const ALL: [Self; 4] = [Self::Welcome, Self::Provider, Self::Approval, Self::Folder];
+
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Welcome => 0,
+            Self::Provider => 1,
+            Self::Approval => 2,
+            Self::Folder => 3,
+        }
+    }
+
+    pub const fn next(self) -> Option<Self> {
+        match self {
+            Self::Welcome => Some(Self::Provider),
+            Self::Provider => Some(Self::Approval),
+            Self::Approval => Some(Self::Folder),
+            Self::Folder => None,
+        }
+    }
+
+    pub const fn previous(self) -> Option<Self> {
+        match self {
+            Self::Welcome => None,
+            Self::Provider => Some(Self::Welcome),
+            Self::Approval => Some(Self::Provider),
+            Self::Folder => Some(Self::Approval),
+        }
+    }
+}
+
+/// What the provider step reports: the selected provider and whether it can run right now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProviderCheck {
+    pub provider: String,
+    pub model: String,
+    pub ready: bool,
+    /// Why it is not ready, or a short confirmation.
+    pub detail: String,
+    /// Environment variable that holds a key, when one is set.
+    pub env_key: Option<&'static str>,
+}
+
+/// Provider API-key variables the check looks for, in priority order.
+const KEY_ENV: [&str; 5] = [
+    "OPENGATEWAY_API_KEY",
+    "OPENGATEWAY_API_KEYS",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+    "GEMINI_API_KEY",
+];
+
+fn env_key() -> Option<&'static str> {
+    KEY_ENV
+        .iter()
+        .copied()
+        .find(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct Saved {
+    #[serde(default)]
+    seen: bool,
+}
+
+#[derive(Debug)]
+pub struct OnboardingState {
+    seen: bool,
+    active: bool,
+    step: OnboardingStep,
+    pub(crate) folder: TextField,
+    folder_error: Option<String>,
+    /// Data directory the `seen` marker was loaded from.
+    dir: PathBuf,
+}
+
+impl OnboardingState {
+    /// Read the marker for `data_dir`; a missing or damaged marker means "not seen yet".
+    pub(crate) fn load(data_dir: &Path) -> Self {
+        let path = data_dir.join(FILE);
+        let seen = fs::metadata(&path)
+            .ok()
+            .filter(|meta| meta.len() <= MAX_BYTES)
+            .and_then(|_| fs::read_to_string(&path).ok())
+            .and_then(|text| serde_json::from_str::<Saved>(&text).ok())
+            .is_some_and(|saved| saved.seen);
+        Self {
+            seen,
+            active: false,
+            step: OnboardingStep::Welcome,
+            folder: folder_field(""),
+            folder_error: None,
+            dir: data_dir.to_path_buf(),
+        }
+    }
+
+    fn save(&self) {
+        let _ = fs::create_dir_all(&self.dir);
+        let text = serde_json::to_string(&Saved { seen: self.seen })
+            .unwrap_or_else(|_| "{\"seen\":true}".to_owned());
+        let _ = lumen_core::fsutil::write_atomic(&self.dir.join(FILE), text);
+    }
+
+    #[must_use]
+    pub const fn seen(&self) -> bool {
+        self.seen
+    }
+
+    #[must_use]
+    pub const fn active(&self) -> bool {
+        self.active
+    }
+
+    #[must_use]
+    pub const fn step(&self) -> OnboardingStep {
+        self.step
+    }
+
+    #[must_use]
+    pub fn folder_text(&self) -> &str {
+        self.folder.text()
+    }
+
+    #[must_use]
+    pub fn folder_error(&self) -> Option<&str> {
+        self.folder_error.as_deref()
+    }
+}
+
+fn folder_field(text: &str) -> TextField {
+    let mut field = TextField::with_text(Lines::Single, text).with_limit(FIELD_LIMIT);
+    field.move_doc_end(false);
+    field
+}
+
+fn expand_path(raw: &str, cwd: &Path) -> PathBuf {
+    let trimmed = raw.trim();
+    if trimmed == "~" {
+        return crate::util::home_dir().unwrap_or_else(|| PathBuf::from("~"));
+    }
+    if let Some(tail) = trimmed.strip_prefix("~/")
+        && let Some(home) = crate::util::home_dir()
+    {
+        return home.join(tail);
+    }
+    let path = PathBuf::from(trimmed);
+    if path.is_absolute() {
+        path
+    } else {
+        cwd.join(path)
+    }
+}
+
+impl State {
+    /// The onboarding flow state.
+    #[must_use]
+    pub fn onboarding(&self) -> &OnboardingState {
+        &self.onboarding
+    }
+
+    /// True while the first-run card covers the workspace.
+    #[must_use]
+    pub fn onboarding_visible(&self) -> bool {
+        self.onboarding.active && self.crash_report.is_none()
+    }
+
+    /// Arm the card on first run: the marker is absent, this is the desktop app, and the
+    /// sample-data flag is not requesting fixture scenes.
+    pub(crate) fn arm_first_run_onboarding(&mut self) {
+        let headless = std::env::args()
+            .any(|arg| matches!(arg.as_str(), "--scene" | "--script" | "--snap" | "--tree"));
+        if headless
+            || self.onboarding.seen
+            || self.sample_data
+            || self.onboarding.dir != self.data_dir
+        {
+            return;
+        }
+        self.open_onboarding();
+    }
+
+    /// Open the onboarding card (first run or from the command palette).
+    pub fn open_onboarding(&mut self) {
+        self.onboarding.step = OnboardingStep::Welcome;
+        self.onboarding.folder = folder_field(&self.cwd.to_string_lossy());
+        self.onboarding.folder_error = None;
+        self.onboarding.active = true;
+        self.picker = crate::types::PickerKind::None;
+        self.picker_query.clear();
+    }
+
+    /// Close the card and remember that it ran.
+    pub fn onboarding_finish(&mut self) {
+        self.onboarding.active = false;
+        if !self.onboarding.seen {
+            self.onboarding.seen = true;
+        }
+        self.onboarding.save();
+    }
+
+    pub fn onboarding_skip(&mut self) {
+        self.onboarding_finish();
+    }
+
+    /// Advance one step; finishing the last step closes the card.
+    pub fn onboarding_next(&mut self) {
+        match self.onboarding.step.next() {
+            Some(next) => self.onboarding_go(next),
+            None => self.onboarding_finish(),
+        }
+    }
+
+    pub fn onboarding_back(&mut self) {
+        if let Some(previous) = self.onboarding.step.previous() {
+            self.onboarding_go(previous);
+        }
+    }
+
+    /// Jump to a step directly (clamped to the flow).
+    pub fn onboarding_go(&mut self, step: OnboardingStep) {
+        self.onboarding.step = step;
+        self.onboarding.folder_error = None;
+        if step == OnboardingStep::Folder {
+            let current = self.cwd.to_string_lossy().into_owned();
+            self.onboarding.folder = folder_field(&current);
+        }
+    }
+
+    /// The provider step's status: selected provider/model, readiness and key hint.
+    #[must_use]
+    pub fn onboarding_provider_check(&self) -> ProviderCheck {
+        let provider = self.provider_label();
+        let model = self.model_label();
+        let env_key = env_key();
+        let selected = self.selected_model();
+        let ready = selected.is_some_and(|spec| spec.available);
+        let detail = match selected {
+            Some(_) if ready => match env_key {
+                Some(name) => format!("{name} found in environment"),
+                None => "Provider ready".to_owned(),
+            },
+            Some(spec) if !spec.note.trim().is_empty() => spec.note.clone(),
+            Some(_) => "Provider is not configured".to_owned(),
+            None => "No provider selected".to_owned(),
+        };
+        ProviderCheck {
+            provider,
+            model,
+            ready,
+            detail,
+            env_key,
+        }
+    }
+
+    /// Pick an approval mode from the approval step.
+    pub fn onboarding_set_approval(&mut self, mode: ApprovalMode) {
+        self.set_approval_mode(mode);
+    }
+
+    /// Open the workspace folder typed in the folder step and finish the flow.
+    pub fn onboarding_open_folder(&mut self) {
+        let raw = self.onboarding.folder.text().trim().to_owned();
+        if raw.is_empty() {
+            self.onboarding.folder_error = Some("Enter a folder path".to_owned());
+            return;
+        }
+        let target = expand_path(&raw, &self.cwd);
+        if !target.is_dir() {
+            self.onboarding.folder_error = Some(format!("Not a folder: {}", target.display()));
+            return;
+        }
+        let before = self.cwd.clone();
+        self.set_workspace(&target);
+        if self.cwd == before && fs::canonicalize(&target).ok() != Some(before.clone()) {
+            self.onboarding.folder_error = Some(
+                "Could not open that folder (save or discard the editor buffer first)".to_owned(),
+            );
+            return;
+        }
+        self.onboarding.folder_error = None;
+        self.onboarding_finish();
+    }
+
+    /// Close the flow and open the provider settings pane.
+    pub fn onboarding_open_settings(&mut self) {
+        self.onboarding_finish();
+        self.show_settings_pane(SettingsPane::Agent);
+    }
+
+    fn edit_onboarding_folder(&mut self, key: &KeyInput) {
+        let before = self.onboarding.folder.revision();
+        crate::composer_field::field::edit_field_key(&mut self.onboarding.folder, key);
+        if self.onboarding.folder.revision() != before {
+            self.onboarding.folder_error = None;
+        }
+    }
+
+    /// Keys while the onboarding card is open: text edits the folder field, Enter advances (or
+    /// opens the folder on the last step), Escape closes it. Every key is consumed.
+    pub fn onboarding_key(&mut self, key: &KeyInput) -> bool {
+        if !self.onboarding.active {
+            return false;
+        }
+        match key {
+            KeyInput::Escape => self.onboarding_skip(),
+            KeyInput::Enter => {
+                if self.onboarding.step == OnboardingStep::Folder {
+                    self.onboarding_open_folder();
+                } else {
+                    self.onboarding_next();
+                }
+            }
+            KeyInput::Tab => self.onboarding_next(),
+            _ if self.onboarding.step == OnboardingStep::Folder => {
+                self.edit_onboarding_folder(key);
+            }
+            _ => {}
+        }
+        true
+    }
+
+    /// True while a modal dialog (crash report or onboarding) owns the keyboard.
+    pub fn modal_open(&self) -> bool {
+        self.crash_report.is_some() || self.onboarding.active
+    }
+
+    /// Route a key to the active modal dialog; true when one consumed it.
+    pub fn modal_key(&mut self, key: &KeyInput) -> bool {
+        if self.crash_report.is_some() {
+            return self.crash_key(key);
+        }
+        self.onboarding_key(key)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::State;
+
+    fn temp_dir(name: &str) -> lumen_core::testutil::TestDir {
+        lumen_core::testutil::TestDir::with_prefix("lumen-onboarding", name)
+    }
+
+    #[test]
+    fn marker_round_trips_and_first_run_arms_once() {
+        let dir = temp_dir("marker");
+        let data = dir.join("data");
+        let mut state = State::new_with_data_dir(data.clone());
+        state.arm_first_run_onboarding();
+        assert!(state.onboarding_visible());
+        assert_eq!(state.onboarding().step(), OnboardingStep::Welcome);
+        state.onboarding_next();
+        assert_eq!(state.onboarding().step(), OnboardingStep::Provider);
+        state.onboarding_next();
+        assert_eq!(state.onboarding().step(), OnboardingStep::Approval);
+        state.onboarding_next();
+        assert_eq!(state.onboarding().step(), OnboardingStep::Folder);
+        state.onboarding_next();
+        assert!(!state.onboarding_visible());
+        assert!(state.onboarding().seen());
+        assert!(data.join(FILE).is_file());
+        let mut again = State::new_with_data_dir(data.clone());
+        again.arm_first_run_onboarding();
+        assert!(!again.onboarding_visible());
+        again.open_onboarding();
+        assert!(again.onboarding_visible());
+        assert_eq!(again.onboarding().step(), OnboardingStep::Welcome);
+        again.onboarding_skip();
+        assert!(!again.onboarding_visible());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn keys_move_the_flow_and_edit_the_folder() {
+        let dir = temp_dir("keys");
+        let target = temp_dir("target");
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        state.set_workspace(&dir);
+        state.open_onboarding();
+        assert!(state.modal_open());
+        assert!(state.modal_key(&KeyInput::Enter));
+        assert_eq!(state.onboarding().step(), OnboardingStep::Provider);
+        assert!(state.modal_key(&KeyInput::Enter));
+        assert_eq!(state.onboarding().step(), OnboardingStep::Approval);
+        assert!(state.onboarding_key(&KeyInput::Enter));
+        assert_eq!(state.onboarding().step(), OnboardingStep::Folder);
+        assert!(state.onboarding_key(&KeyInput::SelectAll));
+        assert!(state.onboarding_key(&KeyInput::Backspace));
+        for _ in 0..200 {
+            state.onboarding_key(&KeyInput::Backspace);
+        }
+        let path = target.to_string_lossy().into_owned();
+        assert!(state.onboarding_key(&KeyInput::Text(path)));
+        assert_eq!(state.onboarding().folder_text(), target.to_string_lossy());
+        assert!(state.onboarding_key(&KeyInput::Enter));
+        assert!(!state.onboarding_visible());
+        assert_eq!(
+            fs::canonicalize(&state.cwd).ok(),
+            fs::canonicalize(&target).ok()
+        );
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&target);
+    }
+
+    #[test]
+    fn folder_step_reports_missing_directories_and_keeps_flow_open() {
+        let dir = temp_dir("missing");
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        state.set_workspace(&dir);
+        state.open_onboarding();
+        state.onboarding_go(OnboardingStep::Folder);
+        assert!(state.onboarding_key(&KeyInput::SelectAll));
+        assert!(state.onboarding_key(&KeyInput::Backspace));
+        for _ in 0..200 {
+            state.onboarding_key(&KeyInput::Backspace);
+        }
+        assert!(state.onboarding_key(&KeyInput::Text("~/definitely-not-here-xyz".to_owned())));
+        state.onboarding_open_folder();
+        assert!(state.onboarding_visible());
+        assert!(state.onboarding().folder_error().is_some());
+        assert!(state.onboarding_key(&KeyInput::Escape));
+        assert!(!state.onboarding_visible());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn approval_and_provider_steps_work() {
+        let dir = temp_dir("steps");
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        state.open_onboarding();
+        state.onboarding_set_approval(ApprovalMode::Auto);
+        assert_eq!(state.approval_mode, ApprovalMode::Auto);
+        let check = state.onboarding_provider_check();
+        assert!(!check.provider.is_empty());
+        assert!(!check.model.is_empty());
+        assert!(!check.detail.is_empty());
+        state.onboarding_open_settings();
+        assert!(!state.onboarding_visible());
+        assert_eq!(state.center_tab(), crate::CenterTab::Settings);
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
