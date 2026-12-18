@@ -31,6 +31,8 @@ mod cwd;
 mod emulator;
 mod find;
 mod input;
+mod marks;
+mod palette;
 mod search;
 pub mod shell;
 #[cfg(unix)]
@@ -46,18 +48,24 @@ mod tests_corpus;
 mod tests_programs;
 #[cfg(unix)]
 #[cfg(test)]
+mod tests_shell_integration;
+#[cfg(unix)]
+#[cfg(test)]
 mod tests_shell_state;
 
 pub use cells::{DefaultColors, Highlight, Rgb8, TerminalCell, Underline, indexed_rgb, text_cells};
 pub use cwd::process_cwd;
 pub use emulator::{
-    CursorShape, CursorView, Overlay, SCROLLBACK_BYTES, SelectKind, Snapshot, history_lines_for,
+    CursorShape, CursorView, ExitBadge, Overlay, SCROLLBACK_BYTES, SelectKind, Snapshot,
+    history_lines_for,
 };
 pub use find::{FindOptions, InvalidPattern};
 pub use input::{
     InputModes, Key, Mods, MouseAction, MouseButton, MouseEncoding, MouseEvent, MouseMode,
     NamedKey, encode_key, encode_mouse, encode_paste, quote_path, sanitize_paste,
 };
+pub use marks::{MarkKind, ShellCommand, ShellEvent};
+pub use palette::{TerminalColors, TerminalPalette};
 pub use search::{MatchSegment, TerminalLink, TerminalMatch, TerminalSpan};
 
 use emulator::Emulator;
@@ -79,6 +87,23 @@ const MAX_CLIPBOARD_QUEUE: usize = 4;
 const CELL_PX: (u16, u16) = (8, 19);
 /// How often the PTY writer wakes to check for shutdown while its queue is idle.
 const WRITER_POLL: Duration = Duration::from_millis(20);
+
+/// Session options chosen by the user: history rows and palette.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TerminalConfig {
+    /// History rows kept above the screen (`None`: the memory-bounded default).
+    pub scrollback: Option<usize>,
+    pub palette: TerminalPalette,
+}
+
+impl Default for TerminalConfig {
+    fn default() -> Self {
+        Self {
+            scrollback: None,
+            palette: TerminalPalette::Midnight,
+        }
+    }
+}
 
 /// Clamp a requested grid to the supported range.
 fn clamp_grid(rows: u16, cols: u16) -> (u16, u16) {
@@ -120,6 +145,8 @@ struct Shared {
     clipboard: Mutex<Vec<String>>,
     bells: AtomicU32,
     colors: Mutex<DefaultColors>,
+    /// Resolved colour scheme for indexed colours and defaults.
+    palette: Mutex<TerminalColors>,
     /// Set when the session is dropped: the writer thread exits even while the reader is
     /// still blocked on a slave held open by an escaped process.
     closing: AtomicBool,
@@ -143,11 +170,13 @@ impl Shared {
                     let overridden = (slot < alacritty_terminal::term::color::COUNT)
                         .then(|| emu.term.colors()[slot])
                         .flatten();
+                    let palette = *lock(&self.palette);
                     let rgb = overridden.unwrap_or_else(|| {
                         let (r, g, b) = match slot {
                             256 => defaults.foreground,
                             257 => defaults.background,
-                            _ => u8::try_from(slot).map_or(defaults.foreground, indexed_rgb),
+                            other if other < 16 => palette.ansi[other],
+                            other => u8::try_from(other).map_or(defaults.foreground, indexed_rgb),
                         };
                         Rgb { r, g, b }
                     });
@@ -252,9 +281,19 @@ impl std::fmt::Debug for TerminalSession {
 impl TerminalSession {
     /// Spawn the user's default shell in `cwd` (see [`shell`] for the resolution rules).
     pub fn spawn_shell(cwd: &Path, rows: u16, cols: u16) -> Result<Self, String> {
+        Self::spawn_shell_with(cwd, rows, cols, TerminalConfig::default())
+    }
+
+    /// Spawn the default shell with the chosen history length and palette.
+    pub fn spawn_shell_with(
+        cwd: &Path,
+        rows: u16,
+        cols: u16,
+        config: TerminalConfig,
+    ) -> Result<Self, String> {
         let choice = shell::default_shell();
         let args: &[&str] = if choice.login { &["-l"] } else { &[] };
-        Self::spawn_with_args(cwd, &choice.program, args, rows, cols)
+        Self::spawn_with_args_config(cwd, &choice.program, args, rows, cols, config)
     }
 
     pub fn spawn_program(cwd: &Path, program: &str, rows: u16, cols: u16) -> Result<Self, String> {
@@ -272,6 +311,18 @@ impl TerminalSession {
         Self::spawn_with_env(cwd, program, args, &[], rows, cols)
     }
 
+    /// [`Self::spawn_with_args`] with session options.
+    pub fn spawn_with_args_config(
+        cwd: &Path,
+        program: &str,
+        args: &[&str],
+        rows: u16,
+        cols: u16,
+        config: TerminalConfig,
+    ) -> Result<Self, String> {
+        Self::spawn_with_env_config(cwd, program, args, &[], rows, cols, config)
+    }
+
     /// [`Self::spawn_with_args`] with extra environment variables for the program (they win
     /// over the inherited ones, not over `TERM`, `COLORTERM` and `TERM_PROGRAM`).
     pub fn spawn_with_env(
@@ -281,6 +332,27 @@ impl TerminalSession {
         env: &[(&str, &str)],
         rows: u16,
         cols: u16,
+    ) -> Result<Self, String> {
+        Self::spawn_with_env_config(
+            cwd,
+            program,
+            args,
+            env,
+            rows,
+            cols,
+            TerminalConfig::default(),
+        )
+    }
+
+    /// [`Self::spawn_with_env`] with the preferred scrollback and palette.
+    pub fn spawn_with_env_config(
+        cwd: &Path,
+        program: &str,
+        args: &[&str],
+        env: &[(&str, &str)],
+        rows: u16,
+        cols: u16,
+        config: TerminalConfig,
     ) -> Result<Self, String> {
         let (rows, cols) = clamp_grid(rows, cols);
         // portable-pty reports a missing cwd only inside the child, which then
@@ -314,7 +386,7 @@ impl TerminalSession {
             format!("pty writer failed: {err}")
         })?;
         let shared = Arc::new(Shared {
-            emu: FairMutex::new(Emulator::new(rows, cols)),
+            emu: FairMutex::new(Emulator::new_with_scrollback(rows, cols, config.scrollback)),
             generation: AtomicU64::new(1),
             eof: AtomicBool::new(false),
             title: Mutex::new(None),
@@ -322,8 +394,12 @@ impl TerminalSession {
             clipboard: Mutex::new(Vec::new()),
             bells: AtomicU32::new(0),
             colors: Mutex::new(DefaultColors::DARK),
+            palette: Mutex::new(config.palette.colors()),
             closing: AtomicBool::new(false),
         });
+        if config.palette != TerminalPalette::Midnight {
+            shared.emu.lock().set_colors(config.palette.colors());
+        }
         let (input, to_pty) = mpsc::channel::<Vec<u8>>();
         let writer_shared = Arc::clone(&shared);
         let writer_thread = thread::Builder::new()
@@ -643,6 +719,32 @@ impl TerminalSession {
         *lock(&self.shared.colors) = colors;
     }
 
+    /// Change the history length kept above the screen.
+    pub fn set_scrollback(&self, rows: usize) {
+        self.emu().set_scrollback(rows);
+        self.shared.changed();
+    }
+
+    /// Switch the named palette used for the sixteen ANSI colours and snapshots.
+    pub fn set_palette(&self, palette: TerminalPalette) {
+        self.set_colors(palette.colors());
+    }
+
+    /// Switch to a resolved colour scheme (a named palette or an imported theme).
+    pub fn set_colors(&self, colors: TerminalColors) {
+        if *lock(&self.shared.palette) == colors {
+            return;
+        }
+        *lock(&self.shared.palette) = colors;
+        self.emu().set_colors(colors);
+        self.shared.changed();
+    }
+
+    /// The colour scheme the terminal currently uses.
+    pub fn colors(&self) -> TerminalColors {
+        *lock(&self.shared.palette)
+    }
+
     /// How many rows the view is scrolled back from the live screen (`0` = live).
     pub fn view_offset(&self) -> usize {
         self.emu().offset()
@@ -683,6 +785,31 @@ impl TerminalSession {
         };
         let delta = i64::try_from(target).unwrap_or(0) - i64::try_from(emu.offset()).unwrap_or(0);
         emu.scroll(Scroll::Delta(i32::try_from(delta).unwrap_or(0)));
+    }
+
+    /// Prompt start lines from OSC 133 marks, oldest first (absolute grid coordinates).
+    pub fn prompt_lines(&self) -> Vec<i32> {
+        self.emu().prompt_lines()
+    }
+
+    /// Commands tracked by OSC 133 marks, oldest first.
+    pub fn commands(&self) -> Vec<ShellCommand> {
+        self.emu().commands().to_vec()
+    }
+
+    /// Scroll to the previous (`older`) or next prompt mark. True when the view moved.
+    pub fn jump_prompt(&mut self, older: bool) -> bool {
+        let moved = self.emu().jump_prompt(older);
+        if moved {
+            self.shared.changed();
+        }
+        moved
+    }
+
+    /// Output text of the newest finished command (between `C` and `D` marks), or `None` when
+    /// no command finished. Trailing blank rows are dropped.
+    pub fn last_command_output(&self) -> Option<String> {
+        self.emu().last_command_output()
     }
 
     /// Every case-insensitive occurrence of `query` in the history and on the live screen,
