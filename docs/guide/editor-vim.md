@@ -24,6 +24,19 @@ Open a file in the viewer, then enter in-place editing with **Edit** or `/edit`.
 - Formatting runs on a worker. If the buffer changed when the result lands, Lumen discards it. The limit is 10 seconds and 1 MiB of output.
 - Secret paths (`.env`, `.ssh`, key files, and similar) are blocked from opening and editing.
 
+## Buffers, multi-cursor, breadcrumbs and Go to Symbol
+
+- **Buffers**: the editor shares the viewer's tab strip. Switching tabs keeps unsaved edits, undo history, folds and scroll for each buffer.
+- **Multi-cursor** (plain editor):
+  - `Cmd/Ctrl+D` selects the word at the caret; pressing it again adds the next occurrence of the selection as another cursor selection. A final press with no more matches says so in the status line.
+  - `Cmd/Ctrl+Alt+Up` and `Cmd/Ctrl+Alt+Down` add a caret on the line above or below the outermost caret, at the same character column.
+  - `Alt+click` adds a caret at the clicked position.
+  - Typing, Enter, Tab, Backspace, Delete and the arrow/Home/End/Page keys apply to every caret; overlapping edits are resolved once. A multi-cursor edit is one undo step (`Cmd/Ctrl+Z`) and redo restores it.
+  - `Esc` drops the extra carets first; a second `Esc` collapses the selection or leaves edit mode.
+  - Vim mode keeps its own `Cmd/Ctrl+D` scrolling; multi-cursor chords are for the plain editor.
+- **Breadcrumbs**: a row under the tab strip shows the file path segments followed by the enclosing symbol trail for the caret line (or the selected/viewed line in the viewer), built from the in-file outline.
+- **Go to symbol in file** (`Cmd/Ctrl+Shift+O`): while editing with a language server that lists document symbols, the server outline opens; otherwise, and in the read-only viewer, a language-aware scan of the buffer opens a type-to-filter picker (same language names as the highlighter, covering Rust, Python, JavaScript/TypeScript, Go, Java-family, C-family, Markdown headings, JSON keys and TOML/YAML/INI sections, with brace-block fallback). Up/Down select, Enter jumps the caret or the viewer selection, `Esc` closes.
+
 ## Vim mode
 
 Enable Vim mode with `/vim [on|off]` or **Settings → Editor → Editor keybindings**. The flag persists as `vim_mode` in `sessions.json`.
@@ -55,6 +68,9 @@ These editor-scoped actions are fixed and cannot be rebound in `keybindings.json
 | Complete | `Mod+Alt+K` | `Control+Alt+K` |
 | Toggle problems | `Mod+Alt+P` | `Control+Alt+P` |
 | Toggle breakpoint | `Mod+Alt+B` | `Control+Alt+B` |
+| Go to symbol in file | `Mod+Shift+O` | `Control+Shift+O` |
+| Split editor | `Mod+\` | `Control+\` |
+| Select next occurrence / add caret | `Mod+D`, `Mod+Alt+Up`, `Mod+Alt+Down`, `Alt+click` | `Ctrl+D`, `Ctrl+Alt+Up`, `Ctrl+Alt+Down`, `Alt+click` |
 
 `Mod` is Command on macOS and Control elsewhere. See the [shortcuts reference](../reference/shortcuts.md) for every default.
 
