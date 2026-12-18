@@ -39,7 +39,10 @@ printf '[package]\nname = "gate"\n' >"$WS/Cargo.toml"
 printf 'notes\n' >"$WS/docs/notes.md"
 
 SCENES=(home viewer agents quick jump settings inbox inbox-populated light light-settings
-  split nested nested-light approval approval-full worker context)
+  split nested nested-light approval approval-full worker context
+  editor-tabs editor-split editor-symbols editor-table stats history artifacts skills
+  settings-accounts toasts approval-diff context-panel workspace-board light-toasts
+  light-workspace-board app-menu app-menu-recent about-dialog browser-live)
 LIVE=(split nested nested-light) # contain a live PTY: compare the normalised tree instead
 
 is_live() { local s; for s in "${LIVE[@]}"; do [ "$s" = "$1" ] && return 0; done; return 1; }
