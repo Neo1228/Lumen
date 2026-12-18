@@ -1,0 +1,524 @@
+//! Line and wrapped-row indexes for the open editor and the read-only viewer.
+//!
+//! The viewer paints only the rows on screen, so it needs two lookups: which logical line owns a
+//! wrapped row, and how many wrapped rows precede a line. Both are answered from a cached index
+//! instead of walking the file every frame. Editing updates the index from the line splice the
+//! viewer already computes, so a keystroke never re-scans the buffer.
+
+use lumen_core::textfield::code;
+
+/// Logical lines `[head, old_end)` of the old text were replaced by `[head, new_end)` of the new.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct LineSplice {
+    pub(crate) head: usize,
+    pub(crate) old_end: usize,
+    pub(crate) new_end: usize,
+}
+
+/// Byte offset of every logical line start, plus the text length for the line after the end.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct LineIndex {
+    starts: Vec<usize>,
+    text_len: usize,
+    /// The buffer's last byte is a line break (an empty buffer has none).
+    trailing_newline: bool,
+}
+
+impl LineIndex {
+    pub(crate) fn rebuild(&mut self, text: &str) {
+        self.starts.clear();
+        self.starts.push(0);
+        for (at, byte) in text.bytes().enumerate() {
+            if byte == b'\n' && at + 1 < text.len() {
+                self.starts.push(at + 1);
+            }
+        }
+        self.text_len = text.len();
+        self.trailing_newline = text.ends_with('\n');
+    }
+
+    pub(crate) fn line_count(&self) -> usize {
+        self.starts.len().max(1)
+    }
+
+    pub(crate) fn line_start(&self, line: usize) -> usize {
+        self.starts
+            .get(line)
+            .copied()
+            .unwrap_or(self.text_len)
+            .min(self.text_len)
+    }
+
+    pub(crate) fn line_of(&self, offset: usize) -> usize {
+        let offset = offset.min(self.text_len);
+        self.starts
+            .partition_point(|start| *start <= offset)
+            .saturating_sub(1)
+    }
+
+    /// Apply a line splice. Only the changed region is scanned; the unchanged tail keeps its
+    /// starts shifted by the byte delta.
+    pub(crate) fn apply(&mut self, text: &str, splice: LineSplice) {
+        if self.starts.is_empty() {
+            self.starts.push(0);
+        }
+        let old_len = self.text_len;
+        let old_line_count = self.line_count();
+        // When the splice appends after the old last line, the old buffer had no trailing line
+        // break: the new line starts one byte past the old end, after the inserted break.
+        let appended = splice.head == old_line_count && !self.trailing_newline;
+        let start_byte = if appended {
+            old_len + 1
+        } else {
+            self.line_start(splice.head)
+        };
+        let old_end_byte = self.starts.get(splice.old_end).copied().unwrap_or(old_len);
+        let mut new_starts = Vec::with_capacity(splice.new_end.saturating_sub(splice.head));
+        let mut at = start_byte;
+        for _ in splice.head..splice.new_end {
+            new_starts.push(at);
+            match text[at..].find('\n') {
+                Some(found) => at += found + 1,
+                None => {
+                    at = text.len();
+                    break;
+                }
+            }
+        }
+        let new_count = self.line_count_after(splice);
+        let new_end_byte = if splice.new_end < new_count {
+            at
+        } else {
+            text.len()
+        };
+        let delta = new_end_byte as isize - old_end_byte as isize;
+        if splice.old_end < self.starts.len() {
+            self.starts.splice(splice.head..splice.old_end, new_starts);
+            if delta != 0 {
+                for start in &mut self.starts[splice.new_end..] {
+                    *start = (*start as isize + delta).max(0) as usize;
+                }
+            }
+        } else {
+            self.starts.splice(splice.head.., new_starts);
+        }
+        self.text_len = text.len();
+        self.trailing_newline = text.ends_with('\n');
+    }
+
+    #[cfg(test)]
+    pub(crate) fn starts_snapshot(&self) -> &[usize] {
+        &self.starts
+    }
+
+    fn line_count_after(&self, splice: LineSplice) -> usize {
+        let old = self.line_count();
+        old - (splice.old_end - splice.head) + (splice.new_end - splice.head)
+    }
+}
+
+/// Per-line wrapped-row counts with a Fenwick tree for prefix sums. A typing edit changes one
+/// line's count (O(log n)); a line split/join rebuilds the tree (O(n) but rare).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct WrapIndex {
+    max_chars: usize,
+    counts: Vec<u32>,
+    tree: Vec<u32>,
+    total: u32,
+}
+
+impl WrapIndex {
+    pub(crate) fn rebuild<'a>(&mut self, lines: impl Iterator<Item = &'a str>, max_chars: usize) {
+        self.max_chars = max_chars;
+        let mut scratch = Vec::new();
+        self.counts = lines
+            .map(|line| {
+                code::wrap_code_line_count_with(line, max_chars, &mut scratch).max(1) as u32
+            })
+            .collect();
+        if self.counts.is_empty() {
+            self.counts.push(1);
+        }
+        self.rebuild_tree();
+    }
+
+    fn rebuild_tree(&mut self) {
+        self.tree = vec![0; self.counts.len() + 1];
+        for (index, count) in self.counts.iter().enumerate() {
+            let mut at = index + 1;
+            while at < self.tree.len() {
+                self.tree[at] += *count;
+                at += at.isolate_lowest_one();
+            }
+        }
+        self.total = self.counts.iter().sum();
+    }
+
+    pub(crate) fn apply(&mut self, lines: &[String], splice: LineSplice, max_chars: usize) {
+        if self.max_chars != max_chars || self.counts.is_empty() {
+            self.rebuild(lines.iter().map(String::as_str), max_chars);
+            return;
+        }
+        let old_lines = splice.old_end - splice.head;
+        let new_lines = splice.new_end - splice.head;
+        let mut scratch = Vec::new();
+        let replacement: Vec<u32> = lines[splice.head..splice.new_end]
+            .iter()
+            .map(|line| {
+                code::wrap_code_line_count_with(line, max_chars, &mut scratch).max(1) as u32
+            })
+            .collect();
+        if old_lines == new_lines {
+            for (offset, count) in replacement.into_iter().enumerate() {
+                let index = splice.head + offset;
+                if self.counts[index] != count {
+                    let delta = count as i64 - self.counts[index] as i64;
+                    self.counts[index] = count;
+                    self.total = (self.total as i64 + delta).max(0) as u32;
+                    self.add(index, delta);
+                }
+            }
+        } else {
+            self.counts.splice(splice.head..splice.old_end, replacement);
+            self.rebuild_tree();
+        }
+    }
+
+    fn add(&mut self, index: usize, delta: i64) {
+        let mut at = index + 1;
+        while at < self.tree.len() {
+            self.tree[at] = (self.tree[at] as i64 + delta).max(0) as u32;
+            at += at.isolate_lowest_one();
+        }
+    }
+
+    /// Wrapped rows in the whole text.
+    pub(crate) fn total_rows(&self) -> usize {
+        self.total as usize
+    }
+
+    /// Wrapped rows before `line`.
+    pub(crate) fn row_of_line(&self, line: usize) -> usize {
+        let mut at = line.min(self.counts.len());
+        let mut sum = 0u32;
+        while at > 0 {
+            sum += self.tree.get(at).copied().unwrap_or(0);
+            at -= at.isolate_lowest_one();
+        }
+        sum as usize
+    }
+
+    /// The logical line that owns wrapped `row` (clamped to the last line).
+    pub(crate) fn line_at_row(&self, row: usize) -> usize {
+        if self.counts.is_empty() {
+            return 0;
+        }
+        let row = row.min(self.total.saturating_sub(1) as usize) as u32;
+        let mut low = 0usize;
+        let mut high = self.counts.len();
+        while low < high {
+            let mid = (low + high) / 2;
+            if self.row_of_line(mid + 1) as u32 <= row {
+                low = mid + 1;
+            } else {
+                high = mid;
+            }
+        }
+        low.min(self.counts.len() - 1)
+    }
+}
+
+/// Whether the index describes the editable buffer yet.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Source {
+    #[default]
+    None,
+    Editor,
+}
+
+/// What the wrap index was built from, so a stale index is never read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WrapOrigin {
+    /// The read-only viewer's lines, identified by a content fingerprint.
+    Viewer(u64),
+    /// The editable buffer at this text revision.
+    Editor(u64),
+}
+
+/// Line starts plus wrapped rows for one text at one width.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct EditorMetrics {
+    source: Source,
+    rev: u64,
+    max_chars: usize,
+    lines: LineIndex,
+    wrap: WrapIndex,
+    wrap_origin: Option<WrapOrigin>,
+}
+
+impl EditorMetrics {
+    pub(crate) fn editor_rev(&self) -> Option<u64> {
+        (self.source == Source::Editor).then_some(self.rev)
+    }
+
+    pub(crate) fn max_chars(&self) -> usize {
+        self.max_chars
+    }
+
+    pub(crate) fn rebuild_from_text(&mut self, rev: u64, text: &str, max_chars: usize) {
+        self.source = Source::Editor;
+        self.rev = rev;
+        self.max_chars = max_chars;
+        self.lines.rebuild(text);
+        // Before the view reports a width there is nothing to wrap to.
+        if max_chars == 0 {
+            self.wrap_origin = None;
+        } else {
+            self.wrap.rebuild(logical_lines(text), max_chars);
+            self.wrap_origin = Some(WrapOrigin::Editor(rev));
+        }
+    }
+
+    /// Follow one edit. The line starts and the wrap index each advance only from the exact
+    /// revision before this one; anything else is dropped and rebuilt on next use.
+    pub(crate) fn apply_editor(
+        &mut self,
+        rev: u64,
+        text: &str,
+        lines: &[String],
+        splice: LineSplice,
+    ) {
+        let before = rev.wrapping_sub(1);
+        if self.source == Source::Editor {
+            if self.rev == before {
+                self.lines.apply(text, splice);
+                self.rev = rev;
+            } else {
+                self.source = Source::None;
+            }
+        }
+        if self.wrap_origin == Some(WrapOrigin::Editor(before)) {
+            self.wrap.apply(lines, splice, self.max_chars);
+            self.wrap_origin = Some(WrapOrigin::Editor(rev));
+        } else {
+            self.wrap_origin = None;
+        }
+    }
+
+    /// Make the wrap index describe `lines` at `max_chars`. `fingerprint` identifies the viewer's
+    /// content; while editing, `editor_rev` is the buffer revision the lines mirror, which the
+    /// per-keystroke updates keep current without a rescan. Returns whether it had to rebuild.
+    pub(crate) fn sync_viewer(
+        &mut self,
+        fingerprint: u64,
+        editor_rev: Option<u64>,
+        lines: &[String],
+        max_chars: usize,
+    ) -> bool {
+        let fresh = self.max_chars == max_chars
+            && match self.wrap_origin {
+                Some(WrapOrigin::Viewer(known)) => editor_rev.is_none() && known == fingerprint,
+                Some(WrapOrigin::Editor(known)) => editor_rev == Some(known),
+                None => false,
+            };
+        if fresh {
+            return false;
+        }
+        self.max_chars = max_chars;
+        self.wrap
+            .rebuild(lines.iter().map(String::as_str), max_chars);
+        self.wrap_origin = Some(match editor_rev {
+            Some(rev) => WrapOrigin::Editor(rev),
+            None => WrapOrigin::Viewer(fingerprint),
+        });
+        true
+    }
+
+    /// Wrapped rows in the synced lines.
+    pub(crate) fn total_rows(&self) -> usize {
+        self.wrap.total_rows()
+    }
+
+    /// The logical line that owns wrapped `row`.
+    pub(crate) fn line_at_row(&self, row: usize) -> usize {
+        self.wrap.line_at_row(row)
+    }
+
+    /// Wrapped rows before `line`.
+    pub(crate) fn row_of_line(&self, line: usize) -> usize {
+        self.wrap.row_of_line(line)
+    }
+
+    /// Byte offset where `line` starts.
+    pub(crate) fn line_start(&self, line: usize) -> usize {
+        self.lines.line_start(line)
+    }
+
+    /// Logical line holding byte `offset`.
+    pub(crate) fn line_of(&self, offset: usize) -> usize {
+        self.lines.line_of(offset)
+    }
+}
+
+/// `str::lines` semantics with the one empty line an empty buffer still has.
+pub(crate) fn logical_lines(text: &str) -> impl DoubleEndedIterator<Item = &str> {
+    let empty = text.is_empty();
+    text.split_terminator('\n')
+        .map(|line| line.strip_suffix('\r').unwrap_or(line))
+        .chain(empty.then_some(""))
+}
+
+/// Update `rows` to `text` and report the logical-line splice. Only the changed lines are
+/// allocated; the common head and tail are found by streaming the new text.
+pub(crate) fn sync_plain_lines(rows: &mut Vec<String>, text: &str) -> Option<LineSplice> {
+    let old_count = rows.len();
+    let new_count = logical_lines(text).count();
+    let mut head = 0usize;
+    let mut iter = logical_lines(text);
+    while head < old_count {
+        match iter.next() {
+            Some(line) if rows[head] == line => head += 1,
+            _ => break,
+        }
+    }
+    let max_tail = old_count.min(new_count).saturating_sub(head);
+    let mut tail = 0usize;
+    let mut iter = logical_lines(text).rev();
+    while tail < max_tail {
+        match iter.next() {
+            Some(line) if rows[old_count - 1 - tail] == line => tail += 1,
+            _ => break,
+        }
+    }
+    let old_end = old_count - tail;
+    let new_end = new_count - tail;
+    if head == old_end && head == new_end && old_count == new_count {
+        return None;
+    }
+    let replacement: Vec<String> = logical_lines(text)
+        .skip(head)
+        .take(new_end - head)
+        .map(str::to_owned)
+        .collect();
+    rows.splice(head..old_end, replacement);
+    Some(LineSplice {
+        head,
+        old_end,
+        new_end,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text_of(lines: &[String]) -> String {
+        let mut text = lines.join("\n");
+        text.push('\n');
+        text
+    }
+
+    #[test]
+    fn line_index_tracks_splices_like_a_full_rebuild() {
+        let mut text = String::new();
+        let mut index = LineIndex::default();
+        index.rebuild(&text);
+        let mut seed = 7u64;
+        let mut next = move |bound: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % bound.max(1) as u64) as usize
+        };
+        for step in 0..500 {
+            let mut lines: Vec<String> = logical_lines(&text).map(str::to_owned).collect();
+            let at = next(lines.len() + 1);
+            match next(4) {
+                0 => lines.insert(at, format!("new {step}")),
+                1 if at < lines.len() => {
+                    lines.remove(at);
+                }
+                2 if at < lines.len() => lines[at].push_str(" edited"),
+                _ if at < lines.len() => lines[at].push('x'),
+                _ => lines.push("tail".into()),
+            }
+            let new_text = text_of(&lines);
+            let mut rows: Vec<String> = logical_lines(&text).map(str::to_owned).collect();
+            let splice = sync_plain_lines(&mut rows, &new_text).expect("changed");
+            index.apply(&new_text, splice);
+            let mut want = LineIndex::default();
+            want.rebuild(&new_text);
+            assert_eq!(
+                index.starts_snapshot(),
+                want.starts_snapshot(),
+                "step {step}"
+            );
+            assert_eq!(index.text_len, want.text_len, "step {step}");
+            text = new_text;
+        }
+    }
+
+    #[test]
+    fn appending_after_a_missing_trailing_newline_keeps_the_new_line_start() {
+        let old_text = "alpha\nbeta";
+        let mut index = LineIndex::default();
+        index.rebuild(old_text);
+        let mut rows: Vec<String> = logical_lines(old_text).map(str::to_owned).collect();
+        let new_text = "alpha\nbeta\ngamma";
+        let splice = sync_plain_lines(&mut rows, new_text).expect("changed");
+        index.apply(new_text, splice);
+        let mut want = LineIndex::default();
+        want.rebuild(new_text);
+        assert_eq!(index.starts_snapshot(), want.starts_snapshot());
+        assert_eq!(index.line_start(2), "alpha\nbeta\n".len());
+
+        // Empty buffer: the first new line starts at 0, the second after the newline.
+        let mut index = LineIndex::default();
+        index.rebuild("");
+        let mut rows: Vec<String> = logical_lines("").map(str::to_owned).collect();
+        let new_text = "\nnext";
+        let splice = sync_plain_lines(&mut rows, new_text).expect("changed");
+        index.apply(new_text, splice);
+        let mut want = LineIndex::default();
+        want.rebuild(new_text);
+        assert_eq!(index.starts_snapshot(), want.starts_snapshot());
+    }
+
+    #[test]
+    fn wrap_rows_map_both_ways_and_survive_edits() {
+        let lines: Vec<String> = (0..50)
+            .map(|n| format!("line {n} {}", "x".repeat(n % 13)))
+            .collect();
+        let mut wrap = WrapIndex::default();
+        wrap.rebuild(lines.iter().map(String::as_str), 20);
+        assert!(wrap.total_rows() >= lines.len());
+        for line in 0..lines.len() {
+            let row = wrap.row_of_line(line);
+            assert_eq!(wrap.line_at_row(row), line);
+        }
+        let mut edited = lines.clone();
+        edited[10] = "a much longer line that wraps over several rows".into();
+        let splice = LineSplice {
+            head: 10,
+            old_end: 11,
+            new_end: 11,
+        };
+        wrap.apply(&edited, splice, 20);
+        let mut want = WrapIndex::default();
+        want.rebuild(edited.iter().map(String::as_str), 20);
+        assert_eq!(wrap.counts, want.counts);
+        assert_eq!(wrap.total_rows(), want.total_rows());
+        for line in 0..edited.len() {
+            assert_eq!(wrap.row_of_line(line), want.row_of_line(line));
+        }
+    }
+
+    #[test]
+    fn logical_lines_match_editor_plain_lines() {
+        for text in ["", "a", "a\n", "a\nb", "a\nb\n", "\n", "\n\n", "a\r\nb\r\n"] {
+            let got: Vec<&str> = logical_lines(text).collect();
+            let want = super::super::editor_plain_lines(text);
+            assert_eq!(got, want, "{text:?}");
+        }
+    }
+}
