@@ -58,6 +58,67 @@ pub(crate) fn save(dir: &Path, prefs: &Prefs) -> Result<(), String> {
     lumen_core::fsutil::write_atomic(&file(dir), text).map_err(|err| err.to_string())
 }
 
+/// Whether a workspace is sleeping or archived (hidden from the active list).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HiddenKind {
+    Sleeping,
+    Archived,
+}
+
+impl HiddenKind {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Sleeping => "sleeping",
+            Self::Archived => "archived",
+        }
+    }
+}
+
+fn canonical_key(workspace: &Path) -> String {
+    let canonical = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
+    canonical.to_string_lossy().into_owned()
+}
+
+/// How `workspace` is hidden in the workspace list saved under `data_dir`.
+#[must_use]
+pub fn hidden_kind_for(data_dir: &Path, workspace: &Path) -> Option<HiddenKind> {
+    let key = canonical_key(workspace);
+    let prefs = load(data_dir);
+    if prefs.archived.contains(&key) {
+        Some(HiddenKind::Archived)
+    } else if prefs.sleeping.contains(&key) {
+        Some(HiddenKind::Sleeping)
+    } else {
+        None
+    }
+}
+
+/// Hide `workspace` as sleeping/archived, or clear both marks with `None`.
+///
+/// # Errors
+///
+/// Returns the message when the preference file cannot be written.
+pub fn set_hidden_kind(
+    data_dir: &Path,
+    workspace: &Path,
+    kind: Option<HiddenKind>,
+) -> Result<(), String> {
+    let key = canonical_key(workspace);
+    let mut prefs = load(data_dir);
+    prefs.sleeping.remove(&key);
+    prefs.archived.remove(&key);
+    match kind {
+        Some(HiddenKind::Sleeping) => {
+            prefs.sleeping.insert(key);
+        }
+        Some(HiddenKind::Archived) => {
+            prefs.archived.insert(key);
+        }
+        None => {}
+    }
+    save(data_dir, &prefs)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
