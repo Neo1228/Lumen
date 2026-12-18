@@ -1,6 +1,8 @@
 //! The sidebar column: agents, recent activity and the session list, sized by the sidebar plan.
 
 use crate::state::SidebarPlan;
+use crate::state::i18n::Arg;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::agents::{activity_row, agent_card, agent_detail, agent_row, recent_tools};
 use crate::view::shell::rail::{session_row, sidebar_search_row, workspace_checkpoint_row};
@@ -33,8 +35,14 @@ pub(in crate::view) fn sidebar(state: &State, width: f32, height: f32) -> El {
     let plan = state.sidebar_plan(height);
     side = side.children(agents_section(state, width, &plan));
     if plan.show_activity {
-        let activity_right = format!("{} recent", tools.len().min(plan.max_activity));
-        side = side.child(section_header("Activity", &activity_right));
+        let activity_right = tr_args(
+            "shell.sidebar.recent",
+            &[("n", Arg::Usize(tools.len().min(plan.max_activity)))],
+        );
+        side = side.child(section_header(
+            &tr("shell.sidebar.activity"),
+            &activity_right,
+        ));
         for tool in tools.iter().take(plan.max_activity) {
             side = side.child(activity_row(tool, width));
         }
@@ -76,9 +84,16 @@ fn agents_section(state: &State, width: f32, plan: &SidebarPlan) -> Vec<El> {
     let mut out = Vec::new();
     if plan.show_agents {
         let active_agents = state.active_agents();
-        let agents_right = format!("{active_agents} active · {} total", state.agents().len());
-        out.push(section_header("Agents", &agents_right));
-        let mut list = list_box("sidebar.agents", "Agents");
+        let agents_right = tr_args(
+            "shell.sidebar.agents_summary",
+            &[
+                ("active", Arg::Usize(active_agents)),
+                ("total", Arg::Usize(state.agents().len())),
+            ],
+        );
+        let agents_label = tr("shell.sidebar.agents");
+        out.push(section_header(&agents_label, &agents_right));
+        let mut list = list_box("sidebar.agents", &agents_label);
         for run in state.agents().iter().rev().take(plan.max_agents) {
             let selected = state.selected_agent() == Some(run.id);
             list = list.child(agent_row(state, run, selected, width));
@@ -97,19 +112,32 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
     let session_slots = plan.session_slots;
     // A filtered list counts what matches: `k of N`.
     let sessions_right = if filtered.len() == state.sessions().len() {
-        format!("{} total", state.sessions().len())
+        tr_args(
+            "shell.sidebar.sessions_total",
+            &[("n", Arg::Usize(state.sessions().len()))],
+        )
     } else {
-        format!("{} of {}", filtered.len(), state.sessions().len())
+        tr_args(
+            "shell.sidebar.sessions_filtered",
+            &[
+                ("shown", Arg::Usize(filtered.len())),
+                ("total", Arg::Usize(state.sessions().len())),
+            ],
+        )
     };
-    let mut out = vec![section_header("Sessions", &sessions_right)];
+    let sessions_label = tr("shell.sidebar.sessions");
+    let mut out = vec![section_header(&sessions_label, &sessions_right)];
     if filtered.is_empty() {
         out.push(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(38.0))
+                .size(
+                    Size::Grow(1.0),
+                    Size::Fixed(crate::theme_tokens::dense(38.0, 32.0)),
+                )
                 .padding(Edges::xy(8.0, 6.0))
                 .align(Align::Center)
                 .child(
-                    El::text("No sessions match", FS_LABEL, muted())
+                    El::text(tr("shell.sidebar.no_sessions"), FS_LABEL, muted())
                         .fit_content()
                         .height(Size::Fixed(18.0)),
                 ),
@@ -118,7 +146,7 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
     }
     let max_offset = filtered.len().saturating_sub(session_slots);
     let offset = state.scroll().sidebar_scroll.min(max_offset);
-    let mut list = list_box("sidebar.sessions", "Sessions");
+    let mut list = list_box("sidebar.sessions", &sessions_label);
     for index in filtered.iter().copied().skip(offset).take(session_slots) {
         if let Some(session) = state.sessions().get(index) {
             list = list.child(session_row(state, index, session, width));
@@ -129,15 +157,21 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
         let above = offset;
         let below = filtered.len().saturating_sub(offset + session_slots);
         let label = match (above, below) {
-            (0, below) => format!("{below} more below · scroll"),
-            (above, 0) => format!("{above} more above · scroll"),
-            (above, below) => format!("{above} above · {below} below · scroll"),
+            (0, below) => tr_args("shell.sidebar.scroll_below", &[("n", Arg::Usize(below))]),
+            (above, 0) => tr_args("shell.sidebar.scroll_above", &[("n", Arg::Usize(above))]),
+            (above, below) => tr_args(
+                "shell.sidebar.scroll_both",
+                &[("above", Arg::Usize(above)), ("below", Arg::Usize(below))],
+            ),
         };
         let label = fit_text(&label, FS_CAPTION, (width - 32.0).max(60.0), false);
         out.push(
             row()
                 .button("sessions.more", label.clone())
-                .size(Size::Grow(1.0), Size::Fixed(28.0))
+                .size(
+                    Size::Grow(1.0),
+                    Size::Fixed(crate::theme_tokens::dense(28.0, 24.0)),
+                )
                 .radius(crate::view::theme::RADIUS_SM)
                 .padding(Edges::xy(8.0, 0.0))
                 .align(Align::Center)
