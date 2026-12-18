@@ -4,13 +4,17 @@ use std::fs;
 
 use super::support::*;
 use crate::approvals::*;
+#[cfg(unix)]
 use crate::tabs::*;
 use crate::types::*;
 use crate::*;
-use lumen_core::dock::{PRIMARY_GROUP, SplitAxis};
+use lumen_core::dock::PRIMARY_GROUP;
+#[cfg(unix)]
+use lumen_core::dock::SplitAxis;
 use lumen_core::tabs::{TabKind, TabModel};
 use lumen_input::KeyInput;
 use lumen_integrations::keepawake::KeepAwakeMode;
+#[cfg(unix)]
 use lumen_terminal::terminal::TerminalSession;
 
 #[test]
