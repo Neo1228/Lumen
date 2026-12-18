@@ -275,17 +275,17 @@ impl State {
     /// Play the system notification sound off the UI thread when sounds are enabled (macOS
     /// `afplay`; other systems have no sound). `quiet` suppresses it for tests.
     pub(crate) fn play_notification_sound(&self, quiet: bool) {
-        if quiet || !self.notifications || !self.settings_ui.prefs.notify_sound {
-            return;
-        }
-        if self
-            .muted_workspaces
-            .contains(&self.cwd.to_string_lossy().into_owned())
-        {
-            return;
-        }
         #[cfg(target_os = "macos")]
         {
+            if quiet || !self.notifications || !self.settings_ui.prefs.notify_sound {
+                return;
+            }
+            if self
+                .muted_workspaces
+                .contains(&self.cwd.to_string_lossy().into_owned())
+            {
+                return;
+            }
             std::thread::spawn(|| {
                 use std::process::{Command, Stdio};
                 let _ = Command::new("afplay")
@@ -296,6 +296,8 @@ impl State {
                     .status();
             });
         }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (quiet, self);
     }
 
     pub fn set_language(&mut self, lang: Lang) {
