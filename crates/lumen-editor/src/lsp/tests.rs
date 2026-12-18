@@ -742,6 +742,20 @@ fn pid_alive(pid: &str) -> bool {
         .is_ok_and(|status| status.success())
 }
 
+#[cfg(windows)]
+fn pid_alive(pid: &str) -> bool {
+    Command::new("tasklist")
+        .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+        .output()
+        .is_ok_and(|out| {
+            out.status.success()
+                && out
+                    .stdout
+                    .split(|byte: &u8| byte.is_ascii_whitespace())
+                    .any(|token| token == pid.as_bytes())
+        })
+}
+
 #[test]
 fn many_sessions_start_and_stop_return_threads_and_processes() {
     let Some(python) = python() else {
