@@ -119,6 +119,23 @@ pub(super) const COMMANDS: &[Command] = &[
                 "Branch to create (default: the name)",
             ),
             valued("--base", None, "REF", "Start point"),
+            switch("--fetch", None, "Fetch the base ref from the remote first"),
+            valued(
+                "--sparse",
+                None,
+                "PRESET|PATHS",
+                "Sparse-checkout preset name or comma-separated paths",
+            ),
+            valued("--link", None, "ITEM", "Link an issue or PR (#42 or URL)"),
+            valued(
+                "--prompt",
+                None,
+                "TEXT",
+                "Prompt to run after creation in order (repeatable)",
+            ),
+            valued("--setup-script", None, "CMD", "Setup script to run"),
+            valued("--setup-timeout", None, "SECONDS", "Setup timeout"),
+            switch("--no-setup", None, "Skip hooks and the setup script"),
             JSON,
         ],
         summary: "Create a git worktree next to the repository",
@@ -136,6 +153,63 @@ pub(super) const COMMANDS: &[Command] = &[
             JSON,
         ],
         summary: "Remove a linked git worktree",
+    },
+    Command {
+        path: &["worktree", "sleep"],
+        aliases: &[],
+        positional: "",
+        flags: &[
+            REPO,
+            valued("--name", None, "NAME", "Worktree name"),
+            valued("--path", None, "DIR", "Worktree directory"),
+            switch("--wake", None, "Wake a sleeping worktree"),
+            JSON,
+        ],
+        summary: "Sleep a worktree or wake it",
+    },
+    Command {
+        path: &["worktree", "archive"],
+        aliases: &[],
+        positional: "",
+        flags: &[
+            REPO,
+            valued("--name", None, "NAME", "Worktree name"),
+            valued("--path", None, "DIR", "Worktree directory"),
+            switch("--restore", None, "Restore an archived worktree"),
+            JSON,
+        ],
+        summary: "Archive a worktree or restore it",
+    },
+    Command {
+        path: &["worktree", "settings"],
+        aliases: &[],
+        positional: "",
+        flags: &[
+            REPO,
+            valued("--base", None, "REF", "Default base branch"),
+            valued("--setup-script", None, "CMD", "Repository setup script"),
+            valued("--setup-timeout", None, "SECONDS", "Setup script timeout"),
+            valued(
+                "--include-globs",
+                None,
+                "GLOBS",
+                "Comma-separated include globs",
+            ),
+            JSON,
+        ],
+        summary: "Read or change repository settings in .lumen/repo.json",
+    },
+    Command {
+        path: &["worktree", "trust"],
+        aliases: &[],
+        positional: "",
+        flags: &[
+            REPO,
+            switch("--hooks", None, "Trust .lumen/hooks.json instead"),
+            switch("--untrust", None, "Withdraw the trust grant"),
+            JSON,
+        ],
+        summary: "Trust or untrust repository setup settings",
     },
     Command {
         path: &["remote"],
@@ -294,6 +368,15 @@ impl Parsed {
             .find(|(name, _)| *name == long)
             .map(|(_, value)| value.as_str())
     }
+
+    /// Every value given for a repeatable flag, in order.
+    pub(super) fn values(&self, long: &str) -> Vec<&str> {
+        self.values
+            .iter()
+            .filter(|(name, _)| *name == long)
+            .map(|(_, value)| value.as_str())
+            .collect()
+    }
 }
 
 /// Parse `args` against `command`. `--flag value`, `--flag=value`, short forms, and `--` (everything after
@@ -376,6 +459,10 @@ pub(super) fn help_text() -> String {
     out.push_str("Exit codes: 0 success, 1 the command ran and failed (or the answer was an error), 2 usage error\n");
     out.push_str("With --json, success and errors are one JSON document on stdout; errors look like {\"error\":{\"code\":...,\"message\":...}}\n");
     out.push_str("Without a command, Lumen opens the desktop app\n");
+    out.push_str(
+        "  lumen <path|folder> opens it in the desktop window (folders become workspaces)\n",
+    );
+    out.push_str("  lumen \"lumen://open?path=...&line=N\" opens a file at a line; forwards to a running window\n");
     out
 }
 
