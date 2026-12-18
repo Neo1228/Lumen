@@ -39,13 +39,15 @@ An automation may define `--precheck <shell command>`. Before launching the prom
 | --- | --- |
 | Precheck passed | `ready`; prompt starts in the automation workspace |
 | Precheck failed | `skipped_precheck` with the detail text |
+| Workspace sleeping | `skipped_sleeping`; the workspace stays asleep until opened or woken |
+| Workspace archived | `skipped_archived`; the workspace stays archived until restored |
 
 Only one precheck job runs at a time. Dispatch cursors and per-automation leases live in `automations.cursor.json` and `automations.leases/` so multiple Lumen processes on one data directory do not double-run a slot.
 
 ## Runtime behavior
 
 - Scheduled polling runs in the desktop app and in `lumen serve`. One-shot `lumen ask` and other headless CLI commands disable external polling.
-- A due automation switches the app to its workspace, starts a new turn with its prompt, and records the run.
+- A due automation switches the app to its workspace, starts a new turn with its prompt, and records the run. Sleeping or archived workspaces are skipped without being woken; wake them from the workspace list, board or `lumen worktree sleep --wake` to let their automations run again.
 - `/automate history` prints the latest 20 runs with id, status, and detail.
 
 ## Related pages
