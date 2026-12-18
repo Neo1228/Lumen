@@ -131,6 +131,7 @@ fn approval_split_and_jump_render() {
             tools: Vec::new(),
             error: false,
             tokens: 0,
+            cached_tokens: 0,
             cost_usd: 0.0,
         });
     }
@@ -250,7 +251,8 @@ fn approval_cards_are_titled_by_their_subject() {
         assert_eq!(ApprovalKind::of(tool, detail), kind, "{tool}");
         let name = crate::view::text::humanize_tool(tool);
         assert_eq!(kind.title(&name), title, "{tool}");
-        assert_eq!(kind.answers(), answers, "{tool}");
+        let (allow, deny) = kind.answers();
+        assert_eq!((allow.as_str(), deny.as_str()), answers, "{tool}");
         assert_eq!(kind.is_full(), kind != ApprovalKind::Tool, "{tool}");
     }
 }
@@ -322,4 +324,29 @@ fn shared_keycap_and_ghost_icon_button_keep_their_tokens() {
         quiet.children.first().map(|child| &child.kind),
         Some(lumen_framework::NodeKind::Icon(spec)) if spec.color == muted()
     ));
+}
+
+#[test]
+fn workspace_board_renders_rows_actions_and_prompt() {
+    let dir = temp_dir("board-view");
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    state.apply_scene("workspace-board");
+    let text = tree(state, 1568.0, 1005.0);
+    for key in [
+        "key=board.panel",
+        "key=board.row.",
+        "key=board.open.",
+        "key=board.prompt.",
+        "key=board.wake.",
+        "key=board.sleep.",
+        "key=board.prompt",
+        "key=board.run",
+        "key=board.close",
+    ] {
+        assert!(text.contains(key), "board is missing {key}");
+    }
+    assert!(text.contains("Review the login redirect change"));
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    state.apply_scene("workspace-board");
+    assert_unique_keys("workspace-board", state);
 }
