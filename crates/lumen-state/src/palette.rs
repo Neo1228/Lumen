@@ -261,6 +261,31 @@ pub(super) const PALETTE_COMMANDS: &[PaletteCommand] = &[
         shortcut: "",
     },
     PaletteCommand {
+        id: "stats",
+        label: "Open usage & cost",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "history",
+        label: "Open session history",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "artifacts",
+        label: "Open artifacts",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "skills",
+        label: "Open skills & commands",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "account_profile",
+        label: "Switch account profile",
+        shortcut: "",
+    },
+    PaletteCommand {
         id: "about",
         label: "About Lumen",
         shortcut: "",
@@ -668,7 +693,12 @@ impl State {
             "notes_open" => self.show_notes(),
             "notes_split" => self.toggle_notes_split(),
             "onboarding" => self.open_onboarding(),
-            "about" => self.show_settings_pane(crate::SettingsPane::About),
+            "stats" => self.open_page(crate::PageKind::Stats),
+            "history" => self.open_page(crate::PageKind::History),
+            "artifacts" => self.open_page(crate::PageKind::Artifacts),
+            "skills" => self.open_page(crate::PageKind::Skills),
+            "account_profile" => self.accounts_cycle_profile(),
+            "about" => self.open_about_dialog(),
             "check_updates" => {
                 self.show_settings_pane(crate::SettingsPane::About);
                 self.check_for_updates();
@@ -688,6 +718,7 @@ impl State {
             PickerKind::Commands => self.filtered_palette_commands().len(),
             PickerKind::Quick => self.quick_results.len(),
             PickerKind::Jump => self.jump_results.len(),
+            PickerKind::Context => self.context_panel_rows().len(),
             PickerKind::None => 0,
         }
     }
@@ -741,6 +772,10 @@ impl State {
                     self.picker_query.clear();
                     self.open_file(&path);
                 }
+            }
+            PickerKind::Context => {
+                self.picker = PickerKind::None;
+                self.picker_query.clear();
             }
             PickerKind::Jump => {
                 if let Some(entry) = self.jump_results.get(index).cloned() {
