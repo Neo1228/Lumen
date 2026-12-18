@@ -1,0 +1,225 @@
+//! Draining a chat turn's provider events into the streaming message.
+
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::Instant;
+
+use lumen_core::session::ToolStatus;
+use lumen_provider::{ChatEvent, ToolActivity};
+
+use crate::State;
+use crate::approvals::MAIN_TURN_OWNER;
+use crate::model::ToolNote;
+use crate::status::StatusMessage;
+use crate::util::shorten;
+
+/// What one tick learned from the turn's channel. Status, tool and usage events are applied as they
+/// arrive; text is batched so the streaming message is touched once per tick.
+#[derive(Default)]
+struct TurnDrain {
+    changed: bool,
+    finished: bool,
+    thought: String,
+    delta: String,
+    done: Option<String>,
+    error: Option<String>,
+}
+
+impl State {
+    /// Follow the approval gate, apply every event the provider queued since the last tick and
+    /// wind down a stopped turn. True when anything changed.
+    pub(super) fn poll_turn_events(&mut self) -> bool {
+        let waiting = self.approval.gate.has_pending(MAIN_TURN_OWNER);
+        let parked = self.turn.sync_approval(waiting);
+        if !self.turn.busy() {
+            return self.turn.poll_stopping(Instant::now()) || parked;
+        }
+        let Some(rx) = self.turn.take_rx() else {
+            return parked;
+        };
+        let drain = self.drain_turn_events(&rx);
+        if drain.changed {
+            self.turn.provider_spoke();
+        }
+        let elapsed = self.elapsed_secs();
+        self.apply_turn_text(&drain, elapsed);
+        let outcome = drain.error.clone().map_or(Ok(()), Err);
+        let turn_ok = drain.error.is_none() && drain.done.is_some();
+        if let Some(error) = drain.error {
+            self.apply_turn_error(&error, elapsed);
+        } else if let Some(text) = drain.done {
+            self.apply_turn_done(text, elapsed);
+        }
+        if drain.finished {
+            self.finish_turn(outcome, turn_ok);
+        } else {
+            self.turn.restore_rx(rx);
+        }
+        drain.changed || parked
+    }
+
+    fn drain_turn_events(&mut self, rx: &Receiver<ChatEvent>) -> TurnDrain {
+        let mut drain = TurnDrain::default();
+        loop {
+            match rx.try_recv() {
+                Ok(ChatEvent::Status(status)) => {
+                    self.status = StatusMessage::from(status);
+                    drain.changed = true;
+                }
+                Ok(ChatEvent::Thought(thought)) => {
+                    if !drain.thought.is_empty() {
+                        drain.thought.push('\n');
+                    }
+                    drain.thought.push_str(&thought);
+                    self.status = StatusMessage::info("Thinking…");
+                    drain.changed = true;
+                }
+                Ok(ChatEvent::Delta(delta)) => {
+                    drain.delta.push_str(&delta);
+                    self.status = StatusMessage::info("Streaming…");
+                    drain.changed = true;
+                }
+                Ok(ChatEvent::Tool(tool)) => {
+                    self.apply_tool_event(tool);
+                    drain.changed = true;
+                }
+                Ok(ChatEvent::Usage {
+                    input_tokens,
+                    output_tokens,
+                    cost_usd,
+                }) => {
+                    self.apply_usage_event(input_tokens, output_tokens, cost_usd);
+                    drain.changed = true;
+                }
+                Ok(ChatEvent::Done { text }) => {
+                    drain.done = Some(text);
+                    drain.finished = true;
+                    drain.changed = true;
+                    break;
+                }
+                Ok(ChatEvent::Error(error)) => {
+                    drain.error = Some(error);
+                    drain.finished = true;
+                    drain.changed = true;
+                    break;
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    drain.error = Some("Provider ended without a response.".into());
+                    drain.finished = true;
+                    drain.changed = true;
+                    break;
+                }
+            }
+        }
+        drain
+    }
+
+    fn apply_tool_event(&mut self, tool: ToolActivity) {
+        if tool.status == ToolStatus::Done
+            && matches!(tool.name.as_str(), "write_file" | "replace_in_file")
+        {
+            self.diag.auto_pending = true;
+        }
+        self.with_stream_msg(|msg| {
+            if let Some(existing) = msg
+                .tools
+                .iter_mut()
+                .find(|t| t.name == tool.name && t.detail == tool.detail)
+            {
+                existing.status = tool.status.to_string();
+            } else {
+                msg.tools.push(ToolNote {
+                    name: tool.name,
+                    detail: tool.detail,
+                    status: tool.status.to_string(),
+                });
+            }
+        });
+    }
+
+    fn apply_usage_event(&mut self, input_tokens: u64, output_tokens: u64, cost_usd: f64) {
+        let total = input_tokens.saturating_add(output_tokens);
+        self.total_tokens = self.total_tokens.saturating_add(total);
+        self.total_cost += cost_usd;
+        self.with_stream_msg(|msg| {
+            msg.tokens = msg.tokens.saturating_add(total);
+            msg.cost_usd += cost_usd;
+        });
+    }
+
+    fn apply_turn_text(&mut self, drain: &TurnDrain, elapsed: u32) {
+        if drain.thought.is_empty() && drain.delta.is_empty() {
+            return;
+        }
+        self.with_stream_msg(|msg| {
+            if !drain.thought.is_empty() {
+                if !msg.thought.is_empty() {
+                    msg.thought.push('\n');
+                }
+                msg.thought.push_str(&drain.thought);
+            }
+            if !drain.delta.is_empty() {
+                msg.text.push_str(&drain.delta);
+            }
+            if msg.thought_secs.is_none() {
+                msg.thought_secs = Some(elapsed);
+            }
+        });
+    }
+
+    fn apply_turn_error(&mut self, error: &str, elapsed: u32) {
+        let shown = crate::errors::friendly_error(error, &self.provider_agent_label());
+        self.with_stream_msg(|msg| {
+            if msg.text.trim().is_empty() {
+                msg.text = shown;
+            } else {
+                msg.text.push_str("\n\n");
+                msg.text.push_str(&shown);
+            }
+            msg.error = true;
+            // "Thought for Ns" only when the model actually produced reasoning.
+            if msg.thought_secs.is_none() && !msg.thought.is_empty() {
+                msg.thought_secs = Some(elapsed);
+            }
+        });
+        self.status = StatusMessage::error(format!("Error: {}", shorten(error, 60)));
+    }
+
+    fn apply_turn_done(&mut self, text: String, elapsed: u32) {
+        self.with_stream_msg(|msg| {
+            if msg.text.trim().is_empty() && !text.is_empty() {
+                msg.text = text;
+            }
+            if msg.thought_secs.is_none() {
+                msg.thought_secs = Some(elapsed);
+            }
+        });
+        self.status = StatusMessage::ready();
+    }
+
+    /// Close the turn: release the streaming slot, persist, and raise the "turn complete" notice
+    /// when it ended well.
+    fn finish_turn(&mut self, outcome: Result<(), String>, turn_ok: bool) {
+        let Some(run) = self.turn.finish(outcome) else {
+            return;
+        };
+        let turn_session = run
+            .slot
+            .and_then(|(session_index, _)| self.sessions.get(session_index))
+            .map(|session| (session.id.clone(), session.title.clone()));
+        let turn_cwd = run.cwd;
+        let body = shorten(&self.status, 120);
+        self.announce_pending_hooks();
+        self.save();
+        if turn_ok && let Some((session_id, session_title)) = turn_session {
+            self.complete_attention_in(
+                &session_id,
+                &turn_cwd,
+                &format!("Turn complete · {}", shorten(&session_title, 42)),
+                &body,
+                "turn",
+            );
+            self.save();
+        }
+    }
+}
