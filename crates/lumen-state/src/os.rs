@@ -37,40 +37,28 @@ pub fn shift_prefix() -> &'static str {
 }
 
 pub(super) fn notify_desktop(title: &str, body: &str) {
-    #[cfg(target_os = "macos")]
-    {
-        let script = format!(
-            "display notification {} with title {}",
-            apple_script_string(body),
-            apple_script_string(title)
-        );
-        let _ = Command::new("osascript")
-            .arg("-e")
-            .arg(script)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        let _ = Command::new("notify-send")
-            .arg(title)
-            .arg(body)
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (title, body);
-    }
+    crate::notify::deliver_desktop(title, body, false);
 }
 
-#[cfg(target_os = "macos")]
-fn apple_script_string(value: &str) -> String {
-    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
+/// Play a macOS system sound on a background thread; other systems have no built-in sound.
+pub(super) fn play_system_sound(sound: crate::settings::NotifySound) {
+    #[cfg(target_os = "macos")]
+    {
+        let Some(stem) = sound.file_stem() else {
+            return;
+        };
+        let path = format!("/System/Library/Sounds/{stem}.aiff");
+        std::thread::spawn(move || {
+            let _ = Command::new("afplay")
+                .arg(path)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status();
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = sound;
 }
 
 /// True for an `http://` or `https://` URL with a host and no whitespace or control characters:
