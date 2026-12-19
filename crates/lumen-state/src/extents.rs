@@ -9,7 +9,7 @@ use std::cell::{Cell, RefCell};
 use lumen_core::layout::{
     self, CHAT_COMPOSER_RESERVE_H, CHAT_MAX_WIDTH, CHAT_TRANSCRIPT_PAD_H, INBOX_MAX_PREVIEW_LINES,
     INBOX_SCROLL_STEP, SETTINGS_BASE_CONTENT_H, SETTINGS_ROW_H, VIEWER_BODY_PAD, VIEWER_CHROME_H,
-    VIEWER_FOOTER_H, VIEWER_ROW_H,
+    VIEWER_FOOTER_H,
 };
 
 use crate::State;
@@ -192,11 +192,10 @@ impl State {
     /// Scroll offset that puts source line `line` (0-based) at the top of the file view, from the
     /// wrapped-row index at the inspector's width: lines above it that wrap count every row.
     pub(super) fn viewer_scroll_for_line(&self, line: usize) -> f32 {
-        let width = self.layout_widths().inspector;
-        let width = if width <= 0.0 { 350.0 } else { width };
+        let width = self.viewer_pane_width();
         self.viewer_total_rows(lumen_core::textfield::code::max_chars_for(width), false);
         let row = self.tools.metrics.borrow().row_of_line(line);
-        row as f32 * VIEWER_ROW_H
+        row as f32 * self.editor_row_height()
     }
 
     /// The logical line owning wrapped `row` and the row that line starts on, from the index the
@@ -271,7 +270,7 @@ impl State {
         {
             return false;
         }
-        let row = VIEWER_ROW_H;
+        let row = self.editor_row_height();
         let view_h = self
             .viewer_view_height()
             .unwrap_or_else(|| self.viewer_estimate().1);
@@ -335,20 +334,20 @@ impl State {
         let Some(viewer) = self.viewer.as_ref() else {
             return (0.0, 0.0);
         };
-        let width = self.layout_widths().inspector;
-        let width = if width <= 0.0 { 350.0 } else { width };
+        let width = self.viewer_pane_width();
         let max_chars = (((width - 64.0) / (13.0 * 0.605)).max(16.0)) as usize;
         let markdown = self.viewer_preview
             && !viewer.is_binary
             && (viewer.path.to_lowercase().ends_with(".md")
                 || viewer.path.to_lowercase().ends_with(".markdown"));
+        let row_h = self.editor_row_height();
         let total_h = if markdown {
             let blocks = lumen_core::markdown::parse_blocks(&viewer.lines.join("\n"));
             blocks
                 .iter()
                 .map(|block| {
                     let plain = lumen_core::markdown::block_plain(block);
-                    wrapped_lines(&plain, max_chars).max(1) as f32 * VIEWER_ROW_H + 10.0
+                    wrapped_lines(&plain, max_chars).max(1) as f32 * row_h + 10.0
                 })
                 .sum()
         } else {
@@ -362,7 +361,7 @@ impl State {
             } else {
                 0.0
             };
-            rows as f32 * VIEWER_ROW_H + footer_h
+            rows as f32 * row_h + footer_h
         };
         let view_h = (self.page_view_h() - VIEWER_CHROME_H - VIEWER_BODY_PAD).max(40.0);
         (total_h, view_h)
