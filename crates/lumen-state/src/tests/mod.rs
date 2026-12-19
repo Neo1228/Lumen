@@ -33,6 +33,7 @@ mod git_commands;
 mod image_lightbox;
 mod inbox_keepawake;
 mod insights_pages;
+mod integrations_pane;
 mod key_routing;
 mod keymap;
 mod lsp_editor;

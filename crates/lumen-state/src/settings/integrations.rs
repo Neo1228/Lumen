@@ -120,6 +120,8 @@ pub struct IntegrationsUi {
     pub(crate) store: Option<Arc<SecretStore>>,
     /// Account id being edited (`None`: adding).
     pub(crate) editing: Option<String>,
+    /// Pages Lumen asked the browser to open (a browser is never launched under test).
+    pub(crate) opened: Vec<String>,
 }
 
 impl IntegrationsUi {
@@ -831,10 +833,10 @@ impl State {
             "Open {} and enter {}.",
             code.verification_uri, code.user_code
         );
-        let _ = crate::os::open_in_browser(&target);
-        let dir = self.data_dir.clone();
         let store = ui.store.clone();
         let mut book = ui.book.clone();
+        self.integrations_open_url(&target);
+        let dir = self.data_dir.clone();
         self.spawn_task(
             format!("Waiting for {} sign-in", provider.label()),
             move || {
@@ -923,8 +925,22 @@ impl State {
 
     /// Open the device verification page again.
     pub fn integrations_open_verification(&mut self) {
-        if let Some(device) = &self.settings_ui.integrations.device {
-            let _ = crate::os::open_in_browser(&device.uri);
+        if let Some(uri) = self
+            .settings_ui
+            .integrations
+            .device
+            .as_ref()
+            .map(|d| d.uri.clone())
+        {
+            self.integrations_open_url(&uri);
+        }
+    }
+
+    fn integrations_open_url(&mut self, url: &str) {
+        self.settings_ui.integrations.opened.push(url.to_owned());
+        #[cfg(not(test))]
+        {
+            let _ = crate::os::open_in_browser(url);
         }
     }
 
@@ -935,11 +951,18 @@ impl State {
             .text(SettingsField::IntegrationClientId)
             .trim()
             .to_owned();
-        let ui = &mut self.settings_ui.integrations;
         if client_id.is_empty() {
-            ui.note = "Enter the Linear OAuth app's client id first.".to_owned();
+            self.settings_ui.integrations.note =
+                "Enter the Linear OAuth app's client id first.".to_owned();
             return;
         }
+        self.integrations_oauth_with(CodeFlow::linear(&client_id), String::new());
+    }
+
+    /// Browser sign-in against explicit endpoints (production uses Linear's; tests use a stub).
+    pub(crate) fn integrations_oauth_with(&mut self, flow: CodeFlow, api_base: String) {
+        let client_id = flow.client_id.clone();
+        let ui = &mut self.settings_ui.integrations;
         if ui.busy.is_some() {
             return;
         }
@@ -956,9 +979,9 @@ impl State {
             lumen_common::hash::sha256_hex(format!("{}{}", now_secs(), pkce.challenge).as_bytes())
                 [..32]
                 .to_owned();
-        let flow = CodeFlow::linear(&client_id);
         let url = flow.authorize(&redirect, &state_token, &pkce);
-        let _ = crate::os::open_in_browser(&url);
+        self.integrations_open_url(&url);
+        let ui = &mut self.settings_ui.integrations;
         ui.busy = Some(Provider::Linear);
         ui.note = "Finish signing in to Linear in your browser.".to_owned();
         let cancel = Arc::new(AtomicBool::new(false));
@@ -998,6 +1021,7 @@ impl State {
                     id: book.fresh_id(provider, "oauth"),
                     provider: provider.id().to_owned(),
                     label: "Linear (OAuth)".to_owned(),
+                    base_url: api_base,
                     client_id,
                     auth: AuthKind::OAuth,
                     ..Account::default()

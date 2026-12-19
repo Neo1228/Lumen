@@ -9283,13 +9283,13 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "settings.api_keys_files",
-        source: "Stored in environment variables and owner-only files. No OS keychain is used.",
-        ko: "환경 변수와 소유자 전용 파일에 보관합니다. OS 키체인은 사용하지 않습니다.",
+        source: "Stored in environment variables and owner-only files. Tokens saved under Integrations use the OS credential store when one is available.",
+        ko: "환경 변수와 소유자 전용 파일에 보관합니다. 연동에서 저장한 토큰은 OS 자격 증명 저장소가 있으면 거기에 보관합니다.",
     },
     Message {
         id: "settings.api_keys_keychain",
-        source: "Stored in the OS keychain.",
-        ko: "OS 키체인에 보관합니다.",
+        source: "Tokens saved under Integrations are in the OS credential store; provider keys stay in the environment and owner-only files until you move them.",
+        ko: "연동에서 저장한 토큰은 OS 자격 증명 저장소에 있습니다. 제공자 키는 옮기기 전까지 환경 변수와 소유자 전용 파일에 남습니다.",
     },
     Message {
         id: "settings.app",
