@@ -172,6 +172,125 @@ impl Density {
     }
 }
 
+/// Line endings written by the editor on save (`auto` leaves existing endings unchanged).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EditorEndOfLine {
+    #[default]
+    Auto,
+    Lf,
+    Crlf,
+}
+
+impl EditorEndOfLine {
+    pub const ALL: [Self; 3] = [Self::Auto, Self::Lf, Self::Crlf];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Lf => "lf",
+            Self::Crlf => "crlf",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto",
+            Self::Lf => "LF",
+            Self::Crlf => "CRLF",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|mode| mode.id() == id)
+    }
+}
+
+/// Ligature shaping mode of the editor code faces.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EditorLigatures {
+    #[default]
+    Off,
+    Auto,
+    On,
+}
+
+impl EditorLigatures {
+    pub const ALL: [Self; 3] = [Self::Off, Self::Auto, Self::On];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Off => "Off",
+            Self::Auto => "Auto",
+            Self::On => "On",
+        }
+    }
+}
+
+/// The layout a diff opens in from Settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DiffDefaultView {
+    #[default]
+    Inline,
+    SideBySide,
+}
+
+impl DiffDefaultView {
+    pub const ALL: [Self; 2] = [Self::Inline, Self::SideBySide];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Inline => "Inline",
+            Self::SideBySide => "Side-by-side",
+        }
+    }
+}
+
+/// How a Markdown file opens in the viewer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MarkdownDefaultView {
+    #[default]
+    Source,
+    Preview,
+    Split,
+}
+
+impl MarkdownDefaultView {
+    pub const ALL: [Self; 3] = [Self::Source, Self::Preview, Self::Split];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Source => "Source",
+            Self::Preview => "Preview",
+            Self::Split => "Split",
+        }
+    }
+}
+
+/// Auto-save delay defaults and bounds, in milliseconds.
+pub const AUTO_SAVE_DELAY_DEFAULT: u32 = 1000;
+pub const AUTO_SAVE_DELAY_MIN: u32 = 250;
+pub const AUTO_SAVE_DELAY_MAX: u32 = 10_000;
+pub const AUTO_SAVE_DELAY_STEP: u32 = 250;
+/// Editor font weight defaults and bounds.
+pub const EDITOR_WEIGHT_DEFAULT: u16 = 400;
+pub const EDITOR_WEIGHT_MIN: u16 = 100;
+pub const EDITOR_WEIGHT_MAX: u16 = 900;
+/// Editor line height multiplier bounds; values >= 8 are pixels.
+pub const EDITOR_LINE_HEIGHT_MIN: f32 = 1.0;
+pub const EDITOR_LINE_HEIGHT_MAX: f32 = 3.0;
+/// Named families known to ship coding ligatures (Auto enables for these).
+const LIGATURE_FAMILIES: [&str; 5] = [
+    "JetBrains Mono",
+    "Fira Code",
+    "Cascadia Mono",
+    "Victor Mono",
+    "Iosevka",
+];
+
 /// Sound played with a completion notification (macOS system sounds).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -361,6 +480,8 @@ pub struct Prefs {
     pub terminal_copy_on_select: bool,
     /// Named terminal colour scheme (foreground, background and ANSI palette).
     pub terminal_palette: TerminalPalette,
+    /// Suppress desktop banners while the window is focused.
+    pub suppress_when_focused: bool,
     /// Play a system sound with desktop notifications (macOS).
     pub notify_sound: bool,
     /// Sound for a finished turn.
@@ -369,6 +490,8 @@ pub struct Prefs {
     pub sound_agent: NotifySound,
     /// Motion preference: follow the OS, or force reduced/full motion.
     pub reduce_motion: ReduceMotion,
+    /// Follow the OS light/dark appearance live instead of the stored dark/light choice.
+    pub follow_system_theme: bool,
     /// Active custom theme file id; empty uses the built-in dark/light theme.
     pub theme_id: String,
     /// Where the File, Edit, View, Go, Window and Help menus live (system bar, window or none).
@@ -386,8 +509,49 @@ pub struct Prefs {
     pub dictation_model: String,
     /// Path to a whisper.cpp ggml model file for local transcription.
     pub dictation_whisper_model: String,
+    /// Stop recording after a pause once speech was heard (energy VAD).
+    pub dictation_silence_stop: bool,
     /// Whether the product tour has been completed or skipped.
     pub tour_seen: bool,
+    /// Which tab the tab-cycling shortcuts move to.
+    pub tab_order: super::TabOrder,
+    /// Single-clicking a file opens it in a reusable preview tab (italic title).
+    pub preview_tabs: bool,
+    /// Keep files, Markdown previews and diffs in the right inspector instead of centre tabs.
+    pub open_files_in_side_panel: bool,
+    /// Save the open file after a short pause in typing.
+    pub auto_save: bool,
+    /// Pause after the last edit before auto save writes, in milliseconds.
+    pub auto_save_delay_ms: u32,
+    /// Named monospace family of the code editor; Default follows the terminal font.
+    pub editor_font_family: TerminalFontFamily,
+    /// Code editor font weight (100..900; 400 regular).
+    pub editor_font_weight: u16,
+    /// Code editor line height: 0 automatic, 1..3 font-size multiplier, or >= 8 pixels.
+    pub editor_line_height: f32,
+    /// Shape code editor ligatures off, automatically for known families, or on.
+    pub editor_ligatures: EditorLigatures,
+    /// Line endings the editor writes on save.
+    pub editor_end_of_line: EditorEndOfLine,
+    /// Diff layout new diffs open in.
+    pub diff_default_view: DiffDefaultView,
+    /// Wrap long lines in new diffs.
+    pub diff_wrap_lines: bool,
+    /// Show the whole file with unchanged regions folded in new diffs.
+    pub diff_collapse_unchanged: bool,
+    /// View Markdown files open in.
+    pub markdown_default_view: MarkdownDefaultView,
+    /// Let the terminal palette follow the app light/dark theme (Paper / Midnight).
+    pub terminal_follows_app_theme: bool,
+    /// Ask before closing a chat with a running turn or a terminal with a running command.
+    pub confirm_close_running: bool,
+    /// Ask before closing a pinned tab.
+    pub confirm_close_pinned: bool,
+    /// Ask before removing an automation.
+    pub confirm_delete_automation: bool,
+    /// SetPanesC43: opt-in state for anonymous usage data. Off by default; Lumen has no
+    /// telemetry endpoint, so nothing is sent either way.
+    pub telemetry_opted_in: bool,
 }
 
 impl Default for Prefs {
@@ -415,10 +579,12 @@ impl Default for Prefs {
             terminal_scrollback: 10_000,
             terminal_copy_on_select: false,
             terminal_palette: TerminalPalette::Midnight,
+            suppress_when_focused: true,
             notify_sound: true,
             sound_turn: NotifySound::Glass,
             sound_agent: NotifySound::Hero,
             reduce_motion: ReduceMotion::System,
+            follow_system_theme: false,
             theme_id: String::new(),
             menu_bar_mode: MenuBarMode::default(),
             window_translucency: false,
@@ -427,7 +593,27 @@ impl Default for Prefs {
             dictation_endpoint: String::new(),
             dictation_model: String::new(),
             dictation_whisper_model: String::new(),
+            dictation_silence_stop: false,
             tour_seen: false,
+            tab_order: super::TabOrder::MostRecent,
+            preview_tabs: true,
+            open_files_in_side_panel: false,
+            auto_save: false,
+            auto_save_delay_ms: AUTO_SAVE_DELAY_DEFAULT,
+            editor_font_family: TerminalFontFamily::Default,
+            editor_font_weight: EDITOR_WEIGHT_DEFAULT,
+            editor_line_height: 0.0,
+            editor_ligatures: EditorLigatures::Off,
+            editor_end_of_line: EditorEndOfLine::Auto,
+            diff_default_view: DiffDefaultView::Inline,
+            diff_wrap_lines: false,
+            diff_collapse_unchanged: false,
+            markdown_default_view: MarkdownDefaultView::Source,
+            terminal_follows_app_theme: false,
+            confirm_close_running: true,
+            confirm_close_pinned: true,
+            confirm_delete_automation: true,
+            telemetry_opted_in: false,
         }
     }
 }
@@ -467,6 +653,59 @@ impl Prefs {
             NotifyEvent::Error => self.notify_error,
             NotifyEvent::BackgroundJob => self.notify_job,
             NotifyEvent::TerminalBell => self.notify_terminal_bell,
+        }
+    }
+
+    /// Auto-save pause after the last edit, clamped to the offered range.
+    #[must_use]
+    pub fn auto_save_delay_ms(&self) -> u32 {
+        self.auto_save_delay_ms
+            .clamp(AUTO_SAVE_DELAY_MIN, AUTO_SAVE_DELAY_MAX)
+    }
+
+    /// Named family of the editor; empty follows the terminal family.
+    #[must_use]
+    pub fn editor_font_family(&self) -> Option<&'static str> {
+        match self.editor_font_family {
+            TerminalFontFamily::Default => self.terminal_font_family.family_name(),
+            family => family.family_name(),
+        }
+    }
+
+    /// Font weight kept to the offered 100..900 range.
+    #[must_use]
+    pub fn editor_font_weight(&self) -> u16 {
+        self.editor_font_weight
+            .clamp(EDITOR_WEIGHT_MIN, EDITOR_WEIGHT_MAX)
+    }
+
+    /// Row height in pixels for a code editor font size: automatic spacing is
+    /// `font_size + 7`, 1..3 scales the font size, >= 8 is pixels.
+    #[must_use]
+    pub fn editor_row_height(&self, font_size: f32) -> f32 {
+        if !font_size.is_finite() || font_size <= 0.0 {
+            return lumen_core::layout::VIEWER_ROW_H;
+        }
+        let value = self.editor_line_height;
+        if !value.is_finite() || value <= 0.0 {
+            return font_size + 7.0;
+        }
+        if value >= 8.0 {
+            value.clamp(8.0, 72.0).round()
+        } else {
+            (font_size * value.clamp(EDITOR_LINE_HEIGHT_MIN, EDITOR_LINE_HEIGHT_MAX)).round()
+        }
+    }
+
+    /// Whether code ligatures are shaped with the current family and mode.
+    #[must_use]
+    pub fn editor_ligatures_enabled(&self) -> bool {
+        match self.editor_ligatures {
+            EditorLigatures::Off => false,
+            EditorLigatures::On => true,
+            EditorLigatures::Auto => self
+                .editor_font_family()
+                .is_some_and(|family| LIGATURE_FAMILIES.contains(&family)),
         }
     }
 
@@ -570,6 +809,109 @@ impl State {
         }
     }
 
+    pub fn set_suppress_when_focused(&mut self, on: bool) {
+        self.settings_ui.prefs.suppress_when_focused = on;
+        self.save_prefs();
+    }
+
+    pub fn set_auto_save_delay_ms(&mut self, ms: u32) {
+        self.settings_ui.prefs.auto_save_delay_ms =
+            ms.clamp(AUTO_SAVE_DELAY_MIN, AUTO_SAVE_DELAY_MAX);
+        self.settings_ui.general.autosave_seen = None;
+        self.save_prefs();
+    }
+
+    pub fn step_auto_save_delay_ms(&mut self, delta: i32) {
+        let current = i64::from(self.settings_ui.prefs.auto_save_delay_ms());
+        let next = current + i64::from(delta) * i64::from(AUTO_SAVE_DELAY_STEP);
+        self.set_auto_save_delay_ms(u32::try_from(next.clamp(0, i64::from(u32::MAX))).unwrap_or(0));
+    }
+
+    pub fn set_editor_font_family(&mut self, family: TerminalFontFamily) {
+        self.settings_ui.prefs.editor_font_family = family;
+        self.save_prefs();
+    }
+
+    pub fn set_editor_font_weight(&mut self, weight: u16) {
+        self.settings_ui.prefs.editor_font_weight =
+            weight.clamp(EDITOR_WEIGHT_MIN, EDITOR_WEIGHT_MAX);
+        self.save_prefs();
+    }
+
+    pub fn step_editor_font_weight(&mut self, delta: i16) {
+        let current = i32::from(self.settings_ui.prefs.editor_font_weight());
+        let next = current + i32::from(delta) * 100;
+        self.set_editor_font_weight(u16::try_from(next.clamp(100, 900)).unwrap_or(400));
+    }
+
+    pub fn set_editor_line_height(&mut self, value: f32) {
+        let value = if value.is_finite() {
+            if value <= 0.0 {
+                0.0
+            } else if value >= 8.0 {
+                value.clamp(8.0, 72.0)
+            } else {
+                value.clamp(EDITOR_LINE_HEIGHT_MIN, EDITOR_LINE_HEIGHT_MAX)
+            }
+        } else {
+            0.0
+        };
+        self.settings_ui.prefs.editor_line_height = value;
+        self.save_prefs();
+    }
+
+    pub fn step_editor_line_height(&mut self, delta: f32) {
+        let current = self.settings_ui.prefs.editor_line_height;
+        let next = if current <= 0.0 {
+            if delta > 0.0 { 1.0 } else { 0.0 }
+        } else if current >= 8.0 {
+            current + delta * 2.0
+        } else {
+            current + delta * 0.1
+        };
+        if next < EDITOR_LINE_HEIGHT_MIN && next > 0.0 {
+            self.set_editor_line_height(0.0);
+        } else {
+            self.set_editor_line_height(next);
+        }
+    }
+
+    pub fn set_editor_ligatures(&mut self, mode: EditorLigatures) {
+        self.settings_ui.prefs.editor_ligatures = mode;
+        self.save_prefs();
+    }
+
+    pub fn set_editor_end_of_line(&mut self, mode: EditorEndOfLine) {
+        self.settings_ui.prefs.editor_end_of_line = mode;
+        self.save_prefs();
+    }
+
+    pub fn set_diff_default_view(&mut self, view: DiffDefaultView) {
+        self.settings_ui.prefs.diff_default_view = view;
+        self.save_prefs();
+    }
+
+    pub fn set_diff_wrap_lines(&mut self, on: bool) {
+        self.settings_ui.prefs.diff_wrap_lines = on;
+        self.save_prefs();
+    }
+
+    pub fn set_diff_collapse_unchanged(&mut self, on: bool) {
+        self.settings_ui.prefs.diff_collapse_unchanged = on;
+        self.save_prefs();
+    }
+
+    pub fn set_markdown_default_view(&mut self, view: MarkdownDefaultView) {
+        self.settings_ui.prefs.markdown_default_view = view;
+        self.save_prefs();
+    }
+
+    pub fn set_terminal_follows_app_theme(&mut self, on: bool) {
+        self.settings_ui.prefs.terminal_follows_app_theme = on;
+        self.apply_terminal_preferences();
+        self.save_prefs();
+    }
+
     pub fn set_density(&mut self, density: Density) {
         self.settings_ui.prefs.density = density;
         self.save_prefs();
@@ -584,6 +926,13 @@ impl State {
             "state.prefs.density",
             &[("value", Arg::Str(&value))],
         ));
+    }
+
+    /// Row height of the code viewer and editor for the current font size and line-height pref.
+    #[must_use]
+    pub fn editor_row_height(&self) -> f32 {
+        let prefs = self.settings_ui.prefs();
+        prefs.editor_row_height(prefs.editor_font_size())
     }
 
     pub fn set_editor_font_size(&mut self, size: f32) {
@@ -703,6 +1052,17 @@ impl State {
         self.status = StatusMessage::info(crate::i18n::text(self.lang(), id));
     }
 
+    /// SetPanesC43: record the telemetry opt-in choice (off by default; nothing is sent).
+    pub fn set_telemetry_opt_in(&mut self, on: bool) {
+        self.settings_ui.prefs.telemetry_opted_in = on;
+        self.save_prefs();
+        self.status = StatusMessage::info(crate::i18n::tr(if on {
+            "state.msg.telemetry_opted_in_saved"
+        } else {
+            "state.msg.telemetry_opted_out_saved"
+        }));
+    }
+
     pub fn set_notify_sound(&mut self, on: bool) {
         self.settings_ui.prefs.notify_sound = on;
         self.save_prefs();
@@ -808,7 +1168,18 @@ impl State {
     pub fn set_language(&mut self, lang: Lang) {
         self.settings_ui.prefs.lang = lang;
         crate::i18n::set_current(lang.resolve());
+        self.relocalize_status();
         self.save_prefs();
+    }
+
+    /// Re-render a standing `Ready` or `Indexing` line in the current language; a one-off
+    /// message keeps the language it was written in.
+    pub(crate) fn relocalize_status(&mut self) {
+        match self.status.kind() {
+            crate::StatusKind::Ready => self.status = StatusMessage::ready(),
+            crate::StatusKind::Indexing => self.status = StatusMessage::indexing(),
+            _ => {}
+        }
     }
 
     pub fn set_notify_event(&mut self, event: NotifyEvent, on: bool) {
