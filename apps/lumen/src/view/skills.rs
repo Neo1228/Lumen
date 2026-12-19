@@ -2,16 +2,20 @@
 //! user home and the workspace, with enable/disable, open file and template creation.
 
 use crate::state::i18n::Arg;
-use crate::state::{SkillEntry, SkillKind, SkillScope, State};
+use crate::state::{SkillEntry, SkillFreshness, SkillKind, SkillScope, State};
+use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::pages::{ToolPill, pill_button, pill_toolbar};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_MD, accent, cyan, dim, divider, fg_text,
-    muted, yellow,
+    FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_MD, accent, cyan, dim, divider,
+    edges, fg_text, muted, yellow,
 };
-use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, spacer};
+use crate::view::widgets::{
+    dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, modal_overlay, scrim,
+    spacer,
+};
 
 const SEARCH_H: f32 = 32.0;
 const TOOLBAR_H: f32 = 34.0;
@@ -88,6 +92,8 @@ pub(super) fn skills_body(state: &State, width: f32) -> (El, f32) {
     total_h += 8.0;
     let body = col()
         .key("skills.body")
+        .role("list")
+        .label(tr("skills.list_label"))
         .size(Size::Fixed(width), Size::Fixed(total_h))
         .gap(GAP)
         .children(blocks);
@@ -148,12 +154,22 @@ fn toolbar(state: &State, width: f32, enabled: usize, total: usize) -> El {
             |s: &mut State| s.skills_cycle_filter(),
         ),
         ToolPill::new(
+            tr("skills.install"),
+            "skills.install",
+            68.0,
+            false,
+            |s: &mut State| {
+                s.skills_install_open();
+            },
+        ),
+        ToolPill::new(
             tr("skills.refresh"),
             "skills.refresh",
             68.0,
             false,
             |s: &mut State| {
                 s.refresh_skills();
+                s.skills_check_updates();
             },
         ),
         ToolPill::new(
@@ -228,14 +244,20 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
     } else {
         tr("skills.enable")
     };
-    let name = fit_text(&entry.name, FS_BODY, width - 300.0, false);
+    let extra_w = if entry.freshness == SkillFreshness::UpdateAvailable {
+        56.0
+    } else {
+        0.0
+    };
+    let cluster_w = 224.0 + extra_w;
+    let name = fit_text(&entry.name, FS_BODY, width - 360.0 - extra_w, false);
     let description = if entry.description.is_empty() {
         tr("skills.no_description")
     } else {
-        fit_text(&entry.description, FS_SMALL, width - 320.0, false)
+        fit_text(&entry.description, FS_SMALL, width - 380.0 - extra_w, false)
     };
     // Text column: row width less border, padding, gaps, the kind badge and the action cluster.
-    let text_budget = (width - 266.0).max(60.0);
+    let text_budget = (width - 322.0 - extra_w).max(60.0);
     let badge = scope_badge(entry.scope, entry.source);
     let badge_w = text_width_px(&badge, FS_TINY, false);
     let detail = if badge_w + 40.0 >= text_budget {
@@ -308,11 +330,27 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
                                         &[("hint", Arg::Str(&entry.argument_hint))],
                                     ),
                                     FS_TINY,
-                                    160.0,
+                                    120.0,
                                     false,
                                 ),
                                 FS_TINY,
                                 dim(),
+                                15.0,
+                            ))
+                        })
+                        .then_if(entry.freshness == SkillFreshness::UpdateAvailable, |el| {
+                            el.child(fixed_label(
+                                &tr("skills.freshness.update_available"),
+                                FS_TINY,
+                                yellow(),
+                                15.0,
+                            ))
+                        })
+                        .then_if(entry.freshness == SkillFreshness::UpToDate, |el| {
+                            el.child(fixed_label(
+                                &tr("skills.freshness.up_to_date"),
+                                FS_TINY,
+                                cyan(),
                                 15.0,
                             ))
                         }),
@@ -322,10 +360,25 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
         )
         .child(
             row()
-                .size(Size::Fixed(172.0), Size::Fixed(26.0))
+                .size(Size::Fixed(cluster_w), Size::Fixed(26.0))
                 .align(Align::Center)
                 .gap(4.0)
                 .justify(Justify::End)
+                .then_if(entry.freshness == SkillFreshness::UpdateAvailable, |el| {
+                    let update_path = path_text.clone();
+                    el.child(
+                        pill_button(
+                            state,
+                            &tr("skills.update"),
+                            &format!("skills.update.{index}"),
+                            52.0,
+                            false,
+                        )
+                        .on_press(move |s: &mut State| {
+                            s.skills_update_path(&update_path);
+                        }),
+                    )
+                })
                 .child({
                     let on_label = if entry.enabled {
                         tr("skills.on")
@@ -362,6 +415,220 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
                     .on_press(move |s: &mut State| {
                         s.skills_open_path(&open_path);
                     }),
-                ),
+                )
+                .child({
+                    let share_path = path_text.clone();
+                    pill_button(
+                        state,
+                        &tr("skills.share"),
+                        &format!("skills.share.{index}"),
+                        48.0,
+                        false,
+                    )
+                    .on_press(move |s: &mut State| {
+                        s.skills_share_path(&share_path);
+                    })
+                }),
         )
+}
+
+/// Overlay layer for the Skills install dialog and share result dialog.
+pub(in crate::view) fn skills_overlay(state: &State, width: f32, height: f32) -> Option<El> {
+    if state.skills_install_is_open() {
+        return Some(install_dialog(state, width, height));
+    }
+    if state.skills_share_path_open().is_some() {
+        return Some(share_dialog(state, width, height));
+    }
+    None
+}
+
+fn install_dialog(state: &State, width: f32, height: f32) -> El {
+    let dialog_w = 480.0_f32.min(width - 48.0);
+    let dialog_h = 196.0;
+    let left = ((width - dialog_w) / 2.0).round().max(0.0);
+    let top = ((height - dialog_h) / 2.0).round().max(0.0);
+    let inner = dialog_w - 40.0;
+    let placeholder = tr("skills.install_placeholder");
+    let field_key = "skills.field.install";
+    let field_body = state.skills_install_field().clone();
+    let body = single_line_body(
+        state,
+        field_key,
+        &field_body,
+        true,
+        &placeholder,
+        inner - 20.0,
+        FieldLook {
+            font: FS_BODY,
+            color: if field_body.is_empty() {
+                dim()
+            } else {
+                fg_text()
+            },
+            placeholder_color: dim(),
+            height: 18.0,
+        },
+        Some((left + 20.0 + 11.0, top + 58.0 + 8.0)),
+    );
+    let panel = dialog_surface("skills.install.dialog")
+        .role("dialog")
+        .label(tr("skills.install_title"))
+        .size(Size::Fixed(dialog_w), Size::Fixed(dialog_h))
+        .absolute(left, top)
+        .padding(edges(20.0, 18.0, 20.0, 16.0))
+        .gap(8.0)
+        .child(fixed_label_semibold(
+            &tr("skills.install_title"),
+            FS_LABEL,
+            fg_text(),
+            18.0,
+        ))
+        .child(fixed_label(
+            &fit_text(&tr("skills.install_detail"), FS_SMALL, inner, false),
+            FS_SMALL,
+            muted(),
+            18.0,
+        ))
+        .child(
+            row()
+                .button(field_key, placeholder.clone())
+                .role("text")
+                .size(Size::Fixed(inner), Size::Fixed(34.0))
+                .fill(t().background)
+                .border(t().ring, 1.0)
+                .radius(RADIUS_MD)
+                .padding(edges(10.0, 0.0, 10.0, 0.0))
+                .align(Align::Center)
+                .child(body),
+        )
+        .child(fixed_label(
+            &fit_text(&tr("skills.install_hint"), FS_TINY, inner, false),
+            FS_TINY,
+            dim(),
+            16.0,
+        ))
+        .child(spacer())
+        .child(
+            row()
+                .size(Size::Fixed(inner), Size::Fixed(32.0))
+                .gap(8.0)
+                .justify(Justify::End)
+                .align(Align::Center)
+                .child(
+                    pill_button(
+                        state,
+                        &tr("skills.install_cancel"),
+                        "skills.install.cancel",
+                        72.0,
+                        false,
+                    )
+                    .on_press(|s: &mut State| s.skills_install_close()),
+                )
+                .child(
+                    row()
+                        .button("skills.install.confirm", tr("skills.install_confirm"))
+                        .size(Size::Fixed(84.0), Size::Fixed(30.0))
+                        .fill(t().primary)
+                        .radius(RADIUS_MD)
+                        .center()
+                        .on_press(|s: &mut State| s.skills_install_submit())
+                        .child(fixed_label_medium(
+                            &tr("skills.install_confirm"),
+                            FS_SMALL,
+                            t().primary_foreground,
+                            17.0,
+                        )),
+                ),
+        );
+    modal_overlay(
+        width,
+        height,
+        scrim(
+            "skills.install.scrim",
+            &tr("skills.install_cancel"),
+            width,
+            height,
+            120,
+            |s: &mut State| s.skills_install_close(),
+        ),
+        panel,
+    )
+}
+
+fn share_dialog(state: &State, width: f32, height: f32) -> El {
+    let path = state
+        .skills_share_path_open()
+        .unwrap_or_default()
+        .to_owned();
+    let dialog_w = 460.0_f32.min(width - 48.0);
+    let dialog_h = 168.0;
+    let left = ((width - dialog_w) / 2.0).round().max(0.0);
+    let top = ((height - dialog_h) / 2.0).round().max(0.0);
+    let inner = dialog_w - 40.0;
+    let panel = dialog_surface("skills.share.dialog")
+        .role("dialog")
+        .label(tr("skills.share_title"))
+        .size(Size::Fixed(dialog_w), Size::Fixed(dialog_h))
+        .absolute(left, top)
+        .padding(edges(20.0, 18.0, 20.0, 16.0))
+        .gap(8.0)
+        .child(fixed_label_semibold(
+            &tr("skills.share_title"),
+            FS_LABEL,
+            fg_text(),
+            18.0,
+        ))
+        .child(fixed_label(
+            &fit_text(&tr("skills.share_detail"), FS_SMALL, inner, false),
+            FS_SMALL,
+            muted(),
+            18.0,
+        ))
+        .child(
+            row()
+                .key("skills.share.path")
+                .size(Size::Fixed(inner), Size::Fixed(30.0))
+                .fill(t().background)
+                .border(t().input, 1.0)
+                .radius(RADIUS_MD)
+                .padding(edges(8.0, 0.0, 8.0, 0.0))
+                .align(Align::Center)
+                .child(fixed_label(
+                    &fit_text(&path, FS_SMALL, inner - 16.0, false),
+                    FS_SMALL,
+                    fg_text(),
+                    17.0,
+                )),
+        )
+        .child(spacer())
+        .child(
+            row()
+                .size(Size::Fixed(inner), Size::Fixed(30.0))
+                .justify(Justify::End)
+                .align(Align::Center)
+                .child(
+                    pill_button(
+                        state,
+                        &tr("skills.share_close"),
+                        "skills.share.close",
+                        72.0,
+                        false,
+                    )
+                    .on_press(|s: &mut State| s.skills_close_share()),
+                ),
+        );
+    modal_overlay(
+        width,
+        height,
+        scrim(
+            "skills.share.scrim",
+            &tr("skills.share_close"),
+            width,
+            height,
+            120,
+            |s: &mut State| s.skills_close_share(),
+        ),
+        panel,
+    )
 }
