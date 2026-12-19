@@ -1,0 +1,1877 @@
+## claude / fresh (argv)
+program: claude
+args:
+
+## claude / prompt (argv)
+program: claude
+args:
+  - "--"
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## claude / yolo-model (argv)
+program: claude
+args:
+  - "--verbose"
+  - "--dangerously-skip-permissions"
+  - "--model"
+  - "m1"
+  - "--"
+  - "hi"
+env:
+  FOO="bar baz"
+
+## claude / auto (argv)
+program: claude
+args:
+  - "--permission-mode"
+  - "auto"
+
+## claude / draft (argv)
+program: claude
+args:
+  - "--prefill"
+  - "hello"
+
+## claude / resume (argv)
+program: claude
+args:
+  - "--resume"
+  - "sess-1"
+
+## codex / fresh (argv)
+program: codex
+args:
+
+## codex / prompt (argv)
+program: codex
+args:
+  - "--"
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## codex / yolo-model (argv)
+program: codex
+args:
+  - "--verbose"
+  - "--dangerously-bypass-approvals-and-sandbox"
+  - "--model"
+  - "m1"
+  - "--"
+  - "hi"
+env:
+  FOO="bar baz"
+
+## codex / auto (argv)
+program: codex
+args:
+  - "--approve-for-me"
+
+## codex / draft (argv)
+program: codex
+args:
+post-start: signal=CodexComposerPrompt timeout=20000ms submit=false retry-delay=1200ms retry-budget=0ms line-settle=0ms alt-enter=true
+  paste: "hello"
+notes: [DraftByPaste]
+
+## codex / resume (argv)
+program: codex
+args:
+  - "resume"
+  - "sess-1"
+
+## gemini / fresh (flag-prompt-interactive)
+program: gemini
+args:
+
+## gemini / prompt (flag-prompt-interactive)
+program: gemini
+args:
+  - "--prompt-interactive"
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## gemini / yolo-model (flag-prompt-interactive)
+program: gemini
+args:
+  - "--verbose"
+  - "--yolo"
+  - "--model"
+  - "m1"
+  - "--prompt-interactive"
+  - "hi"
+env:
+  FOO="bar baz"
+
+## gemini / auto (flag-prompt-interactive)
+program: gemini
+args:
+  - "--approval-mode"
+  - "auto_edit"
+
+## gemini / draft (flag-prompt-interactive)
+program: gemini
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## gemini / resume (flag-prompt-interactive)
+program: gemini
+args:
+  - "--resume"
+  - "sess-1"
+
+## opencode / fresh (flag-prompt)
+program: opencode
+args:
+
+## opencode / prompt (flag-prompt)
+program: opencode
+args:
+  - "--prompt"
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## opencode / yolo-model (flag-prompt)
+program: opencode
+args:
+  - "--verbose"
+  - "--model"
+  - "m1"
+  - "--prompt"
+  - "hi"
+env:
+  FOO="bar baz"
+notes: [PermissionUnsupported]
+
+## opencode / auto (flag-prompt)
+program: opencode
+args:
+notes: [PermissionUnsupported]
+
+## opencode / draft (flag-prompt)
+program: opencode
+args:
+post-start: signal=RenderCursorAfterBracketedPaste timeout=20000ms submit=false retry-delay=0ms retry-budget=1000ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## opencode / resume (flag-prompt)
+program: opencode
+args:
+  - "--session"
+  - "sess-1"
+
+## cursor / fresh (argv)
+program: cursor-agent
+args:
+
+## cursor / prompt (argv)
+program: cursor-agent
+args:
+  - "--"
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## cursor / yolo-model (argv)
+program: cursor-agent
+args:
+  - "--verbose"
+  - "--yolo"
+  - "--model"
+  - "m1"
+  - "--"
+  - "hi"
+env:
+  FOO="bar baz"
+
+## cursor / auto (argv)
+program: cursor-agent
+args:
+  - "--auto-review"
+
+## cursor / draft (argv)
+program: cursor-agent
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## cursor / resume (argv)
+program: cursor-agent
+args:
+  - "--resume"
+  - "sess-1"
+
+## copilot / fresh (flag-interactive)
+program: copilot
+args:
+
+## copilot / prompt (flag-interactive)
+program: copilot
+args:
+  - "-i"
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## copilot / yolo-model (flag-interactive)
+program: copilot
+args:
+  - "--verbose"
+  - "--yolo"
+  - "--model"
+  - "m1"
+  - "-i"
+  - "hi"
+env:
+  FOO="bar baz"
+
+## copilot / auto (flag-interactive)
+program: copilot
+args:
+notes: [PermissionUnsupported]
+
+## copilot / draft (flag-interactive)
+program: copilot
+args:
+post-start: signal=CopilotComposerPrompt timeout=8000ms submit=false retry-delay=0ms retry-budget=15000ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## copilot / resume (flag-interactive)
+program: copilot
+args:
+  - "--resume=sess-1"
+
+## droid / fresh (argv)
+program: droid
+args:
+
+## droid / prompt (argv)
+program: droid
+args:
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## droid / yolo-model (argv)
+program: droid
+args:
+  - "--verbose"
+  - "--auto"
+  - "high"
+  - "--model"
+  - "m1"
+  - "hi"
+env:
+  FOO="bar baz"
+
+## droid / auto (argv)
+program: droid
+args:
+  - "--auto"
+  - "medium"
+
+## droid / draft (argv)
+program: droid
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## droid / resume (argv)
+program: droid
+args:
+  - "--resume"
+  - "sess-1"
+
+## aider / fresh (stdin-after-start)
+program: aider
+args:
+
+## aider / prompt (stdin-after-start)
+program: aider
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## aider / yolo-model (stdin-after-start)
+program: aider
+args:
+  - "--verbose"
+  - "--yes-always"
+  - "--model"
+  - "m1"
+env:
+  FOO="bar baz"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hi"
+
+## aider / auto (stdin-after-start)
+program: aider
+args:
+  - "--yes-always"
+
+## aider / draft (stdin-after-start)
+program: aider
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## aider / resume (stdin-after-start)
+program: aider
+args:
+notes: [ResumeUnavailable]
+
+## goose / fresh (stdin-after-start)
+program: goose
+args:
+
+## goose / prompt (stdin-after-start)
+program: goose
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## goose / yolo-model (stdin-after-start)
+program: goose
+args:
+  - "--verbose"
+  - "--model"
+  - "m1"
+env:
+  GOOSE_MODE="auto"
+  FOO="bar baz"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hi"
+
+## goose / auto (stdin-after-start)
+program: goose
+args:
+notes: [PermissionUnsupported]
+
+## goose / draft (stdin-after-start)
+program: goose
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## goose / resume (stdin-after-start)
+program: goose
+args:
+notes: [ResumeUnavailable]
+
+## amp / fresh (stdin-after-start)
+program: amp
+args:
+
+## amp / prompt (stdin-after-start)
+program: amp
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## amp / yolo-model (stdin-after-start)
+program: amp
+args:
+  - "--verbose"
+  - "--dangerously-allow-all"
+  - "--model"
+  - "m1"
+env:
+  FOO="bar baz"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hi"
+
+## amp / auto (stdin-after-start)
+program: amp
+args:
+notes: [PermissionUnsupported]
+
+## amp / draft (stdin-after-start)
+program: amp
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## amp / resume (stdin-after-start)
+program: amp
+args:
+notes: [ResumeUnavailable]
+
+## claude-agent-teams / fresh (stdin-after-start)
+program: claude
+args:
+env:
+  CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS="1"
+
+## claude-agent-teams / prompt (stdin-after-start)
+program: claude
+args:
+env:
+  CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS="1"
+post-start: signal=ClaudeComposerPrompt timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  lead: "Complete the task below."
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## claude-agent-teams / yolo-model (stdin-after-start)
+program: claude
+args:
+  - "--verbose"
+  - "--dangerously-skip-permissions"
+  - "--model"
+  - "m1"
+env:
+  CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS="1"
+  FOO="bar baz"
+post-start: signal=ClaudeComposerPrompt timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  lead: "Complete the task below."
+  paste: "hi"
+
+## claude-agent-teams / auto (stdin-after-start)
+program: claude
+args:
+  - "--permission-mode"
+  - "auto"
+env:
+  CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS="1"
+
+## claude-agent-teams / draft (stdin-after-start)
+program: claude
+args:
+env:
+  CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS="1"
+post-start: signal=ClaudeComposerPrompt timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  lead: "Complete the task below."
+  paste: "hello"
+notes: [DraftByPaste]
+
+## claude-agent-teams / resume (stdin-after-start)
+program: claude
+args:
+  - "--resume"
+  - "sess-1"
+env:
+  CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS="1"
+
+## codebuddy / fresh (argv)
+program: codebuddy
+args:
+
+## codebuddy / prompt (argv)
+program: codebuddy
+args:
+  - "--"
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## codebuddy / yolo-model (argv)
+program: codebuddy
+args:
+  - "--verbose"
+  - "--dangerously-skip-permissions"
+  - "--"
+  - "hi"
+env:
+  FOO="bar baz"
+
+## codebuddy / auto (argv)
+program: codebuddy
+args:
+notes: [PermissionUnsupported]
+
+## codebuddy / draft (argv)
+program: codebuddy
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## codebuddy / resume (argv)
+program: codebuddy
+args:
+  - "--resume"
+  - "sess-1"
+
+## openclaude / fresh (argv)
+program: openclaude
+args:
+
+## openclaude / prompt (argv)
+program: openclaude
+args:
+  - "--"
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## openclaude / yolo-model (argv)
+program: openclaude
+args:
+  - "--verbose"
+  - "--dangerously-skip-permissions"
+  - "--model"
+  - "m1"
+  - "--"
+  - "hi"
+env:
+  FOO="bar baz"
+
+## openclaude / auto (argv)
+program: openclaude
+args:
+notes: [PermissionUnsupported]
+
+## openclaude / draft (argv)
+program: openclaude
+args:
+  - "--prefill"
+  - "hello"
+
+## openclaude / resume (argv)
+program: openclaude
+args:
+notes: [ResumeUnavailable]
+
+## autohand / fresh (stdin-after-start)
+program: autohand
+args:
+
+## autohand / prompt (stdin-after-start)
+program: autohand
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## autohand / yolo-model (stdin-after-start)
+program: autohand
+args:
+  - "--verbose"
+  - "--unrestricted"
+env:
+  FOO="bar baz"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hi"
+
+## autohand / auto (stdin-after-start)
+program: autohand
+args:
+notes: [PermissionUnsupported]
+
+## autohand / draft (stdin-after-start)
+program: autohand
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## autohand / resume (stdin-after-start)
+program: autohand
+args:
+notes: [ResumeUnavailable]
+
+## ante / fresh (stdin-after-start)
+program: ante
+args:
+
+## ante / prompt (stdin-after-start)
+program: ante
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## ante / yolo-model (stdin-after-start)
+program: ante
+args:
+  - "--verbose"
+  - "--yolo"
+env:
+  FOO="bar baz"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hi"
+
+## ante / auto (stdin-after-start)
+program: ante
+args:
+notes: [PermissionUnsupported]
+
+## ante / draft (stdin-after-start)
+program: ante
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## ante / resume (stdin-after-start)
+program: ante
+args:
+notes: [ResumeUnavailable]
+
+## trae / fresh (argv)
+program: traecli
+args:
+
+## trae / prompt (argv)
+program: traecli
+args:
+  - "--"
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## trae / yolo-model (argv)
+program: traecli
+args:
+  - "--verbose"
+  - "--yolo"
+  - "--"
+  - "hi"
+env:
+  FOO="bar baz"
+
+## trae / auto (argv)
+program: traecli
+args:
+notes: [PermissionUnsupported]
+
+## trae / draft (argv)
+program: traecli
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## trae / resume (argv)
+program: traecli
+args:
+notes: [ResumeUnavailable]
+
+## opencode2 / fresh (flag-prompt)
+program: opencode2
+args:
+  - "--standalone"
+
+## opencode2 / prompt (flag-prompt)
+program: opencode2
+args:
+  - "--standalone"
+  - "--prompt"
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## opencode2 / yolo-model (flag-prompt)
+program: opencode2
+args:
+  - "--standalone"
+  - "--verbose"
+  - "--model"
+  - "m1"
+  - "--prompt"
+  - "hi"
+env:
+  FOO="bar baz"
+notes: [PermissionUnsupported]
+
+## opencode2 / auto (flag-prompt)
+program: opencode2
+args:
+  - "--standalone"
+notes: [PermissionUnsupported]
+
+## opencode2 / draft (flag-prompt)
+program: opencode2
+args:
+  - "--standalone"
+post-start: signal=RenderCursorAfterBracketedPaste timeout=20000ms submit=false retry-delay=0ms retry-budget=1000ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## opencode2 / resume (flag-prompt)
+program: opencode2
+args:
+  - "--session"
+  - "sess-1"
+
+## mimo-code / fresh (flag-prompt)
+program: mimo
+args:
+
+## mimo-code / prompt (flag-prompt)
+program: mimo
+args:
+  - "--prompt"
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## mimo-code / yolo-model (flag-prompt)
+program: mimo
+args:
+  - "--verbose"
+  - "--model"
+  - "m1"
+  - "--prompt"
+  - "hi"
+env:
+  FOO="bar baz"
+notes: [PermissionUnsupported]
+
+## mimo-code / auto (flag-prompt)
+program: mimo
+args:
+notes: [PermissionUnsupported]
+
+## mimo-code / draft (flag-prompt)
+program: mimo
+args:
+post-start: signal=RenderCursorAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## mimo-code / resume (flag-prompt)
+program: mimo
+args:
+  - "--session"
+  - "sess-1"
+
+## minimax-code / fresh (argv)
+program: mcode
+args:
+
+## minimax-code / prompt (argv)
+program: mcode
+args:
+  - "--"
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## minimax-code / yolo-model (argv)
+program: mcode
+args:
+  - "--verbose"
+  - "--"
+  - "hi"
+env:
+  FOO="bar baz"
+notes: [PermissionUnsupported]
+
+## minimax-code / auto (argv)
+program: mcode
+args:
+notes: [PermissionUnsupported]
+
+## minimax-code / draft (argv)
+program: mcode
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## minimax-code / resume (argv)
+program: mcode
+args:
+notes: [ResumeUnavailable]
+
+## pi / fresh (argv)
+program: pi
+args:
+
+## pi / prompt (argv)
+program: pi
+args:
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## pi / yolo-model (argv)
+program: pi
+args:
+  - "--verbose"
+  - "--model"
+  - "m1"
+  - "hi"
+env:
+  FOO="bar baz"
+notes: [PermissionUnsupported]
+
+## pi / auto (argv)
+program: pi
+args:
+notes: [PermissionUnsupported]
+
+## pi / draft (argv)
+program: pi
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=20000ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## pi / resume (argv)
+program: pi
+args:
+  - "--session"
+  - "/t/s.jsonl"
+
+## omp / fresh (argv)
+program: omp
+args:
+
+## omp / prompt (argv)
+program: omp
+args:
+  - "--"
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## omp / yolo-model (argv)
+program: omp
+args:
+  - "--verbose"
+  - "--model"
+  - "m1"
+  - "--"
+  - "hi"
+env:
+  FOO="bar baz"
+notes: [PermissionUnsupported]
+
+## omp / auto (argv)
+program: omp
+args:
+notes: [PermissionUnsupported]
+
+## omp / draft (argv)
+program: omp
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=20000ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## omp / resume (argv)
+program: omp
+args:
+  - "--resume"
+  - "sess-1"
+
+## prime-agent / fresh (argv)
+program: prime-agent
+args:
+
+## prime-agent / prompt (argv)
+program: prime-agent
+args:
+  - "--"
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## prime-agent / yolo-model (argv)
+program: prime-agent
+args:
+  - "--verbose"
+  - "--"
+  - "hi"
+env:
+  FOO="bar baz"
+notes: [PermissionUnsupported]
+
+## prime-agent / auto (argv)
+program: prime-agent
+args:
+notes: [PermissionUnsupported]
+
+## prime-agent / draft (argv)
+program: prime-agent
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## prime-agent / resume (argv)
+program: prime-agent
+args:
+  - "--resume"
+  - "/t/s.jsonl"
+
+## qoder / fresh (flag-prompt-interactive)
+program: qodercli
+args:
+
+## qoder / prompt (flag-prompt-interactive)
+program: qodercli
+args:
+  - "--prompt-interactive"
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## qoder / yolo-model (flag-prompt-interactive)
+program: qodercli
+args:
+  - "--verbose"
+  - "--dangerously-skip-permissions"
+  - "--prompt-interactive"
+  - "hi"
+env:
+  FOO="bar baz"
+
+## qoder / auto (flag-prompt-interactive)
+program: qodercli
+args:
+notes: [PermissionUnsupported]
+
+## qoder / draft (flag-prompt-interactive)
+program: qodercli
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## qoder / resume (flag-prompt-interactive)
+program: qodercli
+args:
+  - "--resume"
+  - "sess-1"
+
+## qoder-cn / fresh (flag-prompt-interactive)
+program: qoderclicn
+args:
+
+## qoder-cn / prompt (flag-prompt-interactive)
+program: qoderclicn
+args:
+  - "--prompt-interactive"
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## qoder-cn / yolo-model (flag-prompt-interactive)
+program: qoderclicn
+args:
+  - "--verbose"
+  - "--dangerously-skip-permissions"
+  - "--prompt-interactive"
+  - "hi"
+env:
+  FOO="bar baz"
+
+## qoder-cn / auto (flag-prompt-interactive)
+program: qoderclicn
+args:
+notes: [PermissionUnsupported]
+
+## qoder-cn / draft (flag-prompt-interactive)
+program: qoderclicn
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## qoder-cn / resume (flag-prompt-interactive)
+program: qoderclicn
+args:
+  - "--resume"
+  - "sess-1"
+
+## antigravity / fresh (flag-prompt-interactive)
+program: agy
+args:
+
+## antigravity / prompt (flag-prompt-interactive)
+program: agy
+args:
+  - "--prompt-interactive"
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## antigravity / yolo-model (flag-prompt-interactive)
+program: agy
+args:
+  - "--verbose"
+  - "--dangerously-skip-permissions"
+  - "--prompt-interactive"
+  - "hi"
+env:
+  FOO="bar baz"
+
+## antigravity / auto (flag-prompt-interactive)
+program: agy
+args:
+  - "--mode"
+  - "auto"
+
+## antigravity / draft (flag-prompt-interactive)
+program: agy
+args:
+post-start: signal=AntigravityComposerPrompt timeout=20000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=45ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## antigravity / resume (flag-prompt-interactive)
+program: agy
+args:
+  - "--conversation"
+  - "sess-1"
+
+## kilo / fresh (stdin-after-start)
+program: kilo
+args:
+
+## kilo / prompt (stdin-after-start)
+program: kilo
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## kilo / yolo-model (stdin-after-start)
+program: kilo
+args:
+  - "--verbose"
+  - "--model"
+  - "m1"
+env:
+  FOO="bar baz"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hi"
+notes: [PermissionUnsupported]
+
+## kilo / auto (stdin-after-start)
+program: kilo
+args:
+notes: [PermissionUnsupported]
+
+## kilo / draft (stdin-after-start)
+program: kilo
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## kilo / resume (stdin-after-start)
+program: kilo
+args:
+notes: [ResumeUnavailable]
+
+## kiro / fresh (stdin-after-start)
+program: kiro-cli
+args:
+  - "chat"
+  - "--tui"
+
+## kiro / prompt (stdin-after-start)
+program: kiro-cli
+args:
+  - "chat"
+  - "--tui"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## kiro / yolo-model (stdin-after-start)
+program: kiro-cli
+args:
+  - "chat"
+  - "--tui"
+  - "--verbose"
+  - "--trust-all-tools"
+env:
+  FOO="bar baz"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hi"
+
+## kiro / auto (stdin-after-start)
+program: kiro-cli
+args:
+  - "chat"
+  - "--tui"
+notes: [PermissionUnsupported]
+
+## kiro / draft (stdin-after-start)
+program: kiro-cli
+args:
+  - "chat"
+  - "--tui"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## kiro / resume (stdin-after-start)
+program: kiro-cli
+args:
+  - "--resume-id"
+  - "sess-1"
+
+## crush / fresh (stdin-after-start)
+program: crush
+args:
+
+## crush / prompt (stdin-after-start)
+program: crush
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## crush / yolo-model (stdin-after-start)
+program: crush
+args:
+  - "--verbose"
+  - "--yolo"
+env:
+  FOO="bar baz"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hi"
+
+## crush / auto (stdin-after-start)
+program: crush
+args:
+notes: [PermissionUnsupported]
+
+## crush / draft (stdin-after-start)
+program: crush
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## crush / resume (stdin-after-start)
+program: crush
+args:
+notes: [ResumeUnavailable]
+
+## aug / fresh (stdin-after-start)
+program: auggie
+args:
+
+## aug / prompt (stdin-after-start)
+program: auggie
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## aug / yolo-model (stdin-after-start)
+program: auggie
+args:
+  - "--verbose"
+env:
+  FOO="bar baz"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hi"
+notes: [PermissionUnsupported]
+
+## aug / auto (stdin-after-start)
+program: auggie
+args:
+notes: [PermissionUnsupported]
+
+## aug / draft (stdin-after-start)
+program: auggie
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## aug / resume (stdin-after-start)
+program: auggie
+args:
+notes: [ResumeUnavailable]
+
+## cline / fresh (stdin-after-start)
+program: cline
+args:
+
+## cline / prompt (stdin-after-start)
+program: cline
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## cline / yolo-model (stdin-after-start)
+program: cline
+args:
+  - "--verbose"
+  - "--auto-approve"
+  - "true"
+env:
+  FOO="bar baz"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hi"
+
+## cline / auto (stdin-after-start)
+program: cline
+args:
+notes: [PermissionUnsupported]
+
+## cline / draft (stdin-after-start)
+program: cline
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## cline / resume (stdin-after-start)
+program: cline
+args:
+notes: [ResumeUnavailable]
+
+## freebuff / fresh (stdin-after-start)
+program: freebuff
+args:
+
+## freebuff / prompt (stdin-after-start)
+program: freebuff
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## freebuff / yolo-model (stdin-after-start)
+program: freebuff
+args:
+  - "--verbose"
+env:
+  FOO="bar baz"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hi"
+notes: [PermissionUnsupported]
+
+## freebuff / auto (stdin-after-start)
+program: freebuff
+args:
+notes: [PermissionUnsupported]
+
+## freebuff / draft (stdin-after-start)
+program: freebuff
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## freebuff / resume (stdin-after-start)
+program: freebuff
+args:
+notes: [ResumeUnavailable]
+
+## codebuff / fresh (stdin-after-start)
+program: codebuff
+args:
+
+## codebuff / prompt (stdin-after-start)
+program: codebuff
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## codebuff / yolo-model (stdin-after-start)
+program: codebuff
+args:
+  - "--verbose"
+env:
+  FOO="bar baz"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hi"
+notes: [PermissionUnsupported]
+
+## codebuff / auto (stdin-after-start)
+program: codebuff
+args:
+notes: [PermissionUnsupported]
+
+## codebuff / draft (stdin-after-start)
+program: codebuff
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## codebuff / resume (stdin-after-start)
+program: codebuff
+args:
+notes: [ResumeUnavailable]
+
+## command-code / fresh (argv)
+program: command-code
+args:
+  - "--trust"
+
+## command-code / prompt (argv)
+program: command-code
+args:
+  - "--trust"
+  - "--"
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## command-code / yolo-model (argv)
+program: command-code
+args:
+  - "--trust"
+  - "--verbose"
+  - "--yolo"
+  - "--"
+  - "hi"
+env:
+  FOO="bar baz"
+
+## command-code / auto (argv)
+program: command-code
+args:
+  - "--trust"
+notes: [PermissionUnsupported]
+
+## command-code / draft (argv)
+program: command-code
+args:
+  - "--trust"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## command-code / resume (argv)
+program: command-code
+args:
+  - "--trust"
+notes: [ResumeUnavailable]
+
+## continue / fresh (stdin-after-start)
+program: cn
+args:
+
+## continue / prompt (stdin-after-start)
+program: cn
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## continue / yolo-model (stdin-after-start)
+program: cn
+args:
+  - "--verbose"
+  - "--allow"
+  - "*"
+env:
+  FOO="bar baz"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hi"
+
+## continue / auto (stdin-after-start)
+program: cn
+args:
+notes: [PermissionUnsupported]
+
+## continue / draft (stdin-after-start)
+program: cn
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## continue / resume (stdin-after-start)
+program: cn
+args:
+notes: [ResumeUnavailable]
+
+## kimi / fresh (stdin-after-start)
+program: kimi
+args:
+
+## kimi / prompt (stdin-after-start)
+program: kimi
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## kimi / yolo-model (stdin-after-start)
+program: kimi
+args:
+  - "--verbose"
+  - "--auto"
+  - "--model"
+  - "m1"
+env:
+  FOO="bar baz"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hi"
+
+## kimi / auto (stdin-after-start)
+program: kimi
+args:
+notes: [PermissionUnsupported]
+
+## kimi / draft (stdin-after-start)
+program: kimi
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## kimi / resume (stdin-after-start)
+program: kimi
+args:
+  - "--session"
+  - "sess-1"
+
+## mistral-vibe / fresh (stdin-after-start)
+program: vibe
+args:
+
+## mistral-vibe / prompt (stdin-after-start)
+program: vibe
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## mistral-vibe / yolo-model (stdin-after-start)
+program: vibe
+args:
+  - "--verbose"
+  - "--agent"
+  - "auto-approve"
+env:
+  FOO="bar baz"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hi"
+
+## mistral-vibe / auto (stdin-after-start)
+program: vibe
+args:
+notes: [PermissionUnsupported]
+
+## mistral-vibe / draft (stdin-after-start)
+program: vibe
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## mistral-vibe / resume (stdin-after-start)
+program: vibe
+args:
+notes: [ResumeUnavailable]
+
+## qwen-code / fresh (stdin-after-start)
+program: qwen
+args:
+
+## qwen-code / prompt (stdin-after-start)
+program: qwen
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=1200ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## qwen-code / yolo-model (stdin-after-start)
+program: qwen
+args:
+  - "--verbose"
+  - "--approval-mode"
+  - "yolo"
+  - "--model"
+  - "m1"
+env:
+  FOO="bar baz"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=1200ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hi"
+
+## qwen-code / auto (stdin-after-start)
+program: qwen
+args:
+notes: [PermissionUnsupported]
+
+## qwen-code / draft (stdin-after-start)
+program: qwen
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=1200ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## qwen-code / resume (stdin-after-start)
+program: qwen
+args:
+  - "--resume"
+  - "sess-1"
+
+## rovo / fresh (stdin-after-start)
+program: acli
+args:
+  - "rovodev"
+  - "run"
+
+## rovo / prompt (stdin-after-start)
+program: acli
+args:
+  - "rovodev"
+  - "run"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## rovo / yolo-model (stdin-after-start)
+program: acli
+args:
+  - "rovodev"
+  - "run"
+  - "--verbose"
+  - "--yolo"
+env:
+  FOO="bar baz"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hi"
+
+## rovo / auto (stdin-after-start)
+program: acli
+args:
+  - "rovodev"
+  - "run"
+notes: [PermissionUnsupported]
+
+## rovo / draft (stdin-after-start)
+program: acli
+args:
+  - "rovodev"
+  - "run"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## rovo / resume (stdin-after-start)
+program: acli
+args:
+  - "rovodev"
+  - "run"
+notes: [ResumeUnavailable]
+
+## hermes / fresh (hermes-query)
+program: hermes
+args:
+  - "--tui"
+
+## hermes / prompt (hermes-query)
+program: hermes
+args:
+  - "chat"
+  - "--query=Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+  - "--tui"
+
+## hermes / yolo-model (hermes-query)
+program: hermes
+args:
+  - "chat"
+  - "--query=hi"
+  - "--verbose"
+  - "--yolo"
+  - "--tui"
+env:
+  FOO="bar baz"
+
+## hermes / auto (hermes-query)
+program: hermes
+args:
+  - "--tui"
+notes: [PermissionUnsupported]
+
+## hermes / draft (hermes-query)
+program: hermes
+args:
+  - "--tui"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## hermes / resume (hermes-query)
+program: hermes
+args:
+  - "--resume"
+  - "sess-1"
+
+## openclaw / fresh (stdin-after-start)
+program: openclaw
+args:
+
+## openclaw / prompt (stdin-after-start)
+program: openclaw
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## openclaw / yolo-model (stdin-after-start)
+program: openclaw
+args:
+  - "--verbose"
+env:
+  FOO="bar baz"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hi"
+notes: [PermissionUnsupported]
+
+## openclaw / auto (stdin-after-start)
+program: openclaw
+args:
+notes: [PermissionUnsupported]
+
+## openclaw / draft (stdin-after-start)
+program: openclaw
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## openclaw / resume (stdin-after-start)
+program: openclaw
+args:
+notes: [ResumeUnavailable]
+
+## grok / fresh (argv)
+program: grok
+args:
+
+## grok / prompt (argv)
+program: grok
+args:
+  - "--"
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## grok / yolo-model (argv)
+program: grok
+args:
+  - "--verbose"
+  - "--permission-mode"
+  - "bypassPermissions"
+  - "--model"
+  - "m1"
+  - "--"
+  - "hi"
+env:
+  FOO="bar baz"
+
+## grok / auto (argv)
+program: grok
+args:
+notes: [PermissionUnsupported]
+
+## grok / draft (argv)
+program: grok
+args:
+post-start: signal=GrokComposerPrompt timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## grok / resume (argv)
+program: grok
+args:
+  - "--resume"
+  - "sess-1"
+
+## muse / fresh (stdin-after-start)
+program: muse
+args:
+  - "--trust-workspace"
+
+## muse / prompt (stdin-after-start)
+program: muse
+args:
+  - "--trust-workspace"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=true
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## muse / yolo-model (stdin-after-start)
+program: muse
+args:
+  - "--trust-workspace"
+  - "--verbose"
+  - "--yolo"
+env:
+  FOO="bar baz"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=true
+  paste: "hi"
+
+## muse / auto (stdin-after-start)
+program: muse
+args:
+  - "--trust-workspace"
+notes: [PermissionUnsupported]
+
+## muse / draft (stdin-after-start)
+program: muse
+args:
+  - "--trust-workspace"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=true
+  paste: "hello"
+notes: [DraftByPaste]
+
+## muse / resume (stdin-after-start)
+program: muse
+args:
+  - "resume"
+  - "sess-1"
+
+## dsh / fresh (stdin-after-start)
+program: dsh-tui
+args:
+  - "."
+
+## dsh / prompt (stdin-after-start)
+program: dsh-tui
+args:
+  - "."
+post-start: signal=DshComposerPrompt timeout=8000ms submit=true retry-delay=1000ms retry-budget=30000ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## dsh / yolo-model (stdin-after-start)
+program: dsh-tui
+args:
+  - "."
+  - "--verbose"
+env:
+  DSH_PERMISSION_MODE="danger-full-access"
+  FOO="bar baz"
+post-start: signal=DshComposerPrompt timeout=8000ms submit=true retry-delay=1000ms retry-budget=30000ms line-settle=0ms alt-enter=false
+  paste: "hi"
+
+## dsh / auto (stdin-after-start)
+program: dsh-tui
+args:
+  - "."
+notes: [PermissionUnsupported]
+
+## dsh / draft (stdin-after-start)
+program: dsh-tui
+args:
+  - "."
+post-start: signal=DshComposerPrompt timeout=8000ms submit=false retry-delay=1000ms retry-budget=30000ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## dsh / resume (stdin-after-start)
+program: dsh-tui
+args:
+  - "--backend=dsh"
+  - "--resume"
+  - "sess-1"
+
+## zcode / fresh (stdin-after-start)
+program: zcode
+args:
+
+## zcode / prompt (stdin-after-start)
+program: zcode
+args:
+post-start: signal=ZcodeComposerPrompt timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## zcode / yolo-model (stdin-after-start)
+program: zcode
+args:
+  - "--verbose"
+  - "--mode"
+  - "yolo"
+env:
+  FOO="bar baz"
+post-start: signal=ZcodeComposerPrompt timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hi"
+
+## zcode / auto (stdin-after-start)
+program: zcode
+args:
+notes: [PermissionUnsupported]
+
+## zcode / draft (stdin-after-start)
+program: zcode
+args:
+post-start: signal=ZcodeComposerPrompt timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## zcode / resume (stdin-after-start)
+program: zcode
+args:
+  - "--resume"
+  - "sess-1"
+
+## devin / fresh (argv)
+program: devin
+args:
+
+## devin / prompt (argv)
+program: devin
+args:
+  - "--"
+  - "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## devin / yolo-model (argv)
+program: devin
+args:
+  - "--verbose"
+  - "--permission-mode"
+  - "bypass"
+  - "--respect-workspace-trust"
+  - "false"
+  - "--"
+  - "hi"
+env:
+  FOO="bar baz"
+
+## devin / auto (argv)
+program: devin
+args:
+notes: [PermissionUnsupported]
+
+## devin / draft (argv)
+program: devin
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## devin / resume (argv)
+program: devin
+args:
+  - "--resume"
+  - "sess-1"
+
+## jcode / fresh (stdin-after-start)
+program: jcode
+args:
+
+## jcode / prompt (stdin-after-start)
+program: jcode
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## jcode / yolo-model (stdin-after-start)
+program: jcode
+args:
+  - "--verbose"
+env:
+  FOO="bar baz"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hi"
+notes: [PermissionUnsupported]
+
+## jcode / auto (stdin-after-start)
+program: jcode
+args:
+notes: [PermissionUnsupported]
+
+## jcode / draft (stdin-after-start)
+program: jcode
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## jcode / resume (stdin-after-start)
+program: jcode
+args:
+  - "--resume"
+  - "sess-1"
+
+## reasonix / fresh (stdin-after-start)
+program: reasonix
+args:
+
+## reasonix / prompt (stdin-after-start)
+program: reasonix
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "Fix `src/lib.rs`\n- [ ] run $(id); echo \"done\""
+
+## reasonix / yolo-model (stdin-after-start)
+program: reasonix
+args:
+  - "--verbose"
+env:
+  FOO="bar baz"
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=true retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hi"
+notes: [PermissionUnsupported]
+
+## reasonix / auto (stdin-after-start)
+program: reasonix
+args:
+notes: [PermissionUnsupported]
+
+## reasonix / draft (stdin-after-start)
+program: reasonix
+args:
+post-start: signal=RenderQuietAfterBracketedPaste timeout=8000ms submit=false retry-delay=0ms retry-budget=0ms line-settle=0ms alt-enter=false
+  paste: "hello"
+notes: [DraftByPaste]
+
+## reasonix / resume (stdin-after-start)
+program: reasonix
+args:
+notes: [ResumeUnavailable]
+
