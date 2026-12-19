@@ -4,10 +4,12 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::state::i18n::Arg;
+use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, muted_line, named_button};
 use crate::view::settings::general::choice_options;
-use crate::view::settings::i18n::{lang, tr};
+use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{
     DESC_LINE_H_PX, LABEL_H_COMFORTABLE_PX, TITLE_FS_PX, TITLE_LINE_H_PX,
 };
@@ -66,7 +68,7 @@ fn pairing_qr_row(matrix: &qr::QrCode, url: &str, cols: SettingsCols, kp: &str) 
     let mut card = row()
         .key(format!("{kp}settings.mobile.qr"))
         .role("img")
-        .label("Pairing QR code")
+        .label(tr("settings.pairing_qr_code"))
         .access(lumen_framework::AccessInfo::default().with_description(url))
         .size(Size::Fixed(QR_SIZE), Size::Fixed(QR_SIZE))
         .fill(Color::rgb(255, 255, 255))
@@ -87,17 +89,14 @@ fn pairing_qr_row(matrix: &qr::QrCode, url: &str, cols: SettingsCols, kp: &str) 
             );
         }
     }
-    let description = match lang() {
-        crate::state::Language::En => "Scan with the phone to open the pairing address.".to_owned(),
-        crate::state::Language::Ko => "휴대폰으로 스캔해 연결 주소를 엽니다.".to_owned(),
-    };
+    let description = tr("settings.scan_with_the_phone_to_open_the_pairing_address");
     let desc_w = if cols.stacked {
         (cols.content_w - 16.0).max(80.0)
     } else {
         (cols.content_w - QR_SIZE - 56.0).max(120.0)
     };
     let label = settings_label_col(
-        "Pairing QR code",
+        "settings.pairing_qr_code",
         fit_text(&description, FS_LABEL, desc_w, false),
         LABEL_H_COMFORTABLE_PX,
         4.0,
@@ -132,15 +131,9 @@ fn device_row(
     let id = id.to_owned();
     let ago = short_time_ago(last_seen, now);
     let seen = if last_seen == 0 || ago == "now" {
-        match lang() {
-            crate::state::Language::En => "active just now".to_owned(),
-            crate::state::Language::Ko => "방금 사용".to_owned(),
-        }
+        tr("settings.active_just_now")
     } else {
-        match lang() {
-            crate::state::Language::En => format!("last seen {ago} ago"),
-            crate::state::Language::Ko => format!("{ago} 전 마지막 접속"),
-        }
+        tr_args("settings.last_seen_ago_ago", &[("ago", Arg::Str(&ago))])
     };
     row()
         .size(Size::Grow(1.0), Size::Fixed(44.0))
@@ -163,8 +156,8 @@ fn device_row(
             state,
             kp,
             &format!("mobile.revoke.{id}"),
-            "Revoke",
-            format!("Revoke {name}"),
+            "settings.revoke",
+            tr_args("settings.revoke_name", &[("name", Arg::Str(name))]),
             move |s| s.mobile_revoke(&id),
         ))
 }
@@ -177,31 +170,32 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         ..cols
     };
     let status = if running {
-        match (mobile.pair_url(), lang()) {
-            (Some(url), crate::state::Language::En) => format!("Listening · {url}"),
-            (Some(url), crate::state::Language::Ko) => format!("수신 중 · {url}"),
-            (None, _) => tr("Not found").into_owned(),
+        match mobile.pair_url() {
+            Some(url) => tr_args("settings.listening_url", &[("url", Arg::Str(url.as_str()))]),
+            None => tr("settings.not_found").to_string(),
         }
     } else if let Some(error) = mobile.error() {
         error.to_owned()
     } else {
-        tr("Pair a phone to read sessions and answer approvals. Nothing leaves this machine unless you allow the network.").into_owned()
+        tr("settings.pair_a_phone_to_read_sessions_and_answer_approvals_nothing_leave").to_string()
     };
     let network = mobile.network();
     let mut rows = vec![
-        settings_group_marker("Mobile companion"),
+        settings_group_marker("settings.mobile_companion"),
         anchored(
             state,
             kp,
             "companion",
             settings_action_row(
                 cols,
-                "Mobile companion",
+                "settings.mobile_companion",
                 &fit_text(&status, FS_LABEL, (cols.content_w - 130.0).max(80.0), false),
                 vec![if running {
-                    action_button(state, kp, "mobile.stop", "Stop", |s| s.mobile_stop())
+                    action_button(state, kp, "mobile.stop", "settings.stop", |s| {
+                        s.mobile_stop()
+                    })
                 } else {
-                    action_button(state, kp, "mobile.start", "Start", |s| {
+                    action_button(state, kp, "mobile.start", "settings.start", |s| {
                         let network = s.settings_ui().mobile().network();
                         s.mobile_start(network);
                     })
@@ -211,13 +205,13 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         settings_toggle_row(
             state,
             small,
-            "Network access",
-            "Local network serves plain HTTP; use it on a network you trust.",
+            "settings.network_access",
+            "settings.local_network_serves_plain_http_use_it_on_a_network_you_trust",
             &choice_options(
                 network,
                 &[
-                    ("This machine only", "settings.mobile.local", false),
-                    ("Local network", "settings.mobile.lan", true),
+                    ("settings.this_machine_only", "settings.mobile.local", false),
+                    ("settings.local_network", "settings.mobile.lan", true),
                 ],
             ),
             kp,
@@ -231,28 +225,15 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 let minutes = mobile.minutes_left(now_instant).unwrap_or(0);
                 (
                     grouped(code),
-                    match lang() {
-                        crate::state::Language::En => format!(
-                            "Type this code on the phone. It works once, for {minutes} more min."
-                        ),
-                        crate::state::Language::Ko => {
-                            format!(
-                                "휴대폰에 이 코드를 입력하세요. 한 번만, {minutes}분 더 쓸 수 있습니다."
-                            )
-                        }
-                    },
+                    tr_args(
+                        "settings.type_this_code_on_the_phone_it_works_once_for_minutes_more_min",
+                        &[("minutes", Arg::Usize(minutes as usize))],
+                    ),
                 )
             }
             None => (
                 "— — —".to_owned(),
-                match lang() {
-                    crate::state::Language::En => {
-                        "Used or expired. Press New code for another.".to_owned()
-                    }
-                    crate::state::Language::Ko => {
-                        "사용했거나 만료되었습니다. 새 코드를 누르세요.".to_owned()
-                    }
-                },
+                tr("settings.used_or_expired_press_new_code_for_another"),
             ),
         };
         let code_w = 112.0;
@@ -262,15 +243,21 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 .size(Size::Fixed(code_w), Size::Fixed(26.0)),
         ];
         if mobile.code().is_some() {
-            controls.push(action_button(state, kp, "mobile.copy.code", "Copy", |s| {
-                s.mobile_copy_code();
-            }));
+            controls.push(action_button(
+                state,
+                kp,
+                "mobile.copy.code",
+                "settings.copy",
+                |s| {
+                    s.mobile_copy_code();
+                },
+            ));
         }
         controls.push(action_button(
             state,
             kp,
             "mobile.newcode",
-            "New code",
+            "settings.new_code",
             |s| {
                 s.mobile_new_code();
             },
@@ -279,7 +266,7 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             state,
             kp,
             "pairing",
-            settings_action_row(cols, "Pairing code", &hint, controls),
+            settings_action_row(cols, "settings.pairing_code", &hint, controls),
         ));
         if let Some(url) = mobile.pair_url() {
             if let Some(matrix) = cached_qr(&url) {
@@ -292,11 +279,17 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             }
             rows.push(settings_action_row(
                 cols,
-                "Pairing address",
+                "settings.pairing_address",
                 &fit_text(&url, FS_LABEL, (cols.content_w - 130.0).max(80.0), false),
-                vec![action_button(state, kp, "mobile.copy.url", "Copy", |s| {
-                    s.mobile_copy_pair_url();
-                })],
+                vec![action_button(
+                    state,
+                    kp,
+                    "mobile.copy.url",
+                    "settings.copy",
+                    |s| {
+                        s.mobile_copy_pair_url();
+                    },
+                )],
             ));
         }
     }
@@ -306,8 +299,8 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             kp,
             "pairing",
             settings_info_row(
-                "Pairing code",
-                tr("Start the companion to get a code.").into_owned(),
+                "settings.pairing_code",
+                tr("settings.start_the_companion_to_get_a_code").to_string(),
             ),
         ));
         rows.push(anchored(
@@ -315,22 +308,22 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             kp,
             "pairing-qr",
             settings_info_row(
-                "Pairing QR code",
-                tr("Start the companion to get a QR code.").into_owned(),
+                "settings.pairing_qr_code",
+                tr("settings.start_the_companion_to_get_a_qr_code").to_string(),
             ),
         ));
     }
-    rows.push(settings_group_marker("Paired devices"));
+    rows.push(settings_group_marker("settings.paired_devices"));
     rows.push(anchored(
         state,
         kp,
         "devices",
         settings_info_row(
-            "Paired devices",
-            match lang() {
-                crate::state::Language::En => format!("{} paired", mobile.devices().len()),
-                crate::state::Language::Ko => format!("{}개 연결됨", mobile.devices().len()),
-            },
+            "settings.paired_devices",
+            tr_args(
+                "settings.paired",
+                &[("n", Arg::Usize(mobile.devices().len()))],
+            ),
         ),
     ));
     let now = lumen_core::timeutil::now_secs();
@@ -345,10 +338,7 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
     }
     if mobile.devices().is_empty() {
         rows.push(muted_line(
-            match lang() {
-                crate::state::Language::En => "No phone is paired yet.".to_owned(),
-                crate::state::Language::Ko => "연결된 휴대폰이 없습니다.".to_owned(),
-            },
+            tr("settings.no_phone_is_paired_yet"),
             cols.content_w - 32.0,
         ));
     }
