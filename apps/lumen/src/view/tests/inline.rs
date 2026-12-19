@@ -3,11 +3,11 @@
 use super::*;
 
 fn reference_inline_width(text: &str, size: f32) -> f32 {
-    let mono_size = size * (12.0 / 13.0);
+    let mono_size = (size * (12.0 / 13.0)).round();
     let mut width = 0.0;
     for span in inline_spans(text) {
         if span.mono {
-            width += mono_width(&span.text, mono_size) + 12.0;
+            width += (mono_width(&span.text, mono_size) + 12.0).ceil();
         } else {
             width += text_width(&span.text, size, span.bold) + 0.6;
         }
