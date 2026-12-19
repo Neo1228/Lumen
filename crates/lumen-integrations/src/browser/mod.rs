@@ -11,6 +11,7 @@
 //! - `target` / `ws` / `cdp`: page-target selection, websocket, CDP calls
 //! - `store` / `history` / `annotate`: per-workspace JSON persistence
 
+mod agent;
 mod annotate;
 mod cdp;
 mod clipboard;
@@ -28,6 +29,10 @@ mod target;
 mod workspace;
 mod ws;
 
+pub use agent::{
+    AGENT_CURSOR_INSTALL_JS, AgentBrowser, BrowserPolicy, MAX_SNAPSHOT_CHARS, MAX_SNAPSHOT_ELEMENTS,
+    MAX_SCREENSHOT_BYTES, MAX_WAIT_MS, SnapshotCache, normalize_origin, origin_of, policy_path,
+};
 pub use annotate::{
     DesignAnnotation, add_annotation, annotations, format_annotation_for_chat,
     format_annotations_for_chat, remove_annotation,
