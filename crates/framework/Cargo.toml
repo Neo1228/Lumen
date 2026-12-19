@@ -36,5 +36,8 @@ winit.workspace = true
 accesskit.workspace = true
 accesskit_winit.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+muda.workspace = true
+
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
 accesskit_winit = { workspace = true, features = ["accesskit_unix", "async-io"] }
