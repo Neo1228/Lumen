@@ -15,7 +15,7 @@ Every direct third-party dependency of the workspace crates (`[workspace.depende
 | `arboard` | MIT OR Apache-2.0 | Text clipboard only (`default-features = false`). |
 | `portable-pty`, `alacritty_terminal` | MIT / Apache-2.0 | PTY spawning and the terminal emulation core. |
 | `ureq` (native-tls), `russh`, `tokio` | MIT OR Apache-2.0 | HTTP for providers and forges, the SSH server, async runtime for the remote and companion services. |
-| `serde`, `serde_json`, `thiserror`, `sha2`, `rand` | MIT OR Apache-2.0 | Serialisation, typed errors, content hashes, randomness. |
+| `serde`, `serde_json`, `thiserror`, `sha2`, `rand` | MIT OR Apache-2.0 | Serialisation, typed errors, content hashes, randomness. `lumen-common` now also uses `thiserror` for the typed `SecretError` (already in the lock; no new crate). Round 29 added no dependency: the credential stores are driven through `security`, `secret-tool` and PowerShell, OAuth and REST use the existing `ureq`, `sha2` and in-house base64. |
 | `unicode-width`, `unicode-segmentation` | MIT OR Apache-2.0 | Cell widths and grapheme clusters. |
 | `keepawake` | MIT | Keep-awake assertions. |
 | **`rustls`** (=0.23.46, `default-features = false`, features `std`, `ring`, `tls12`, `logging`; direct in `lumen-companion`) | Apache-2.0 OR ISC OR MIT | Built-in local HTTPS for `lumen-companion` network binds; picks the `ring` provider so no aws-lc-sys/cmake build is needed. |

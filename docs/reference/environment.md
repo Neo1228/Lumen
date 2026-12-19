@@ -49,6 +49,16 @@ Runtime configuration read by Lumen processes and variables Lumen sets for child
 
 Non-loopback `http://` endpoints are ignored for credentialed providers unless `LUMEN_ALLOW_INSECURE_HTTP=1`. `gh` and `glab` use their own CLI credential stores.
 
+## Secret storage
+
+| Variable | Effect |
+| --- | --- |
+| `LUMEN_SECRET_BACKEND` | `file` skips the OS credential store and keeps secrets in the owner-only file (headless machines, CI, tests). |
+| `LUMEN_BITBUCKET_API_BASE_URL` | Bitbucket API base for tests and proxies. |
+| `BITBUCKET_ACCESS_TOKEN`, or `BITBUCKET_EMAIL` plus `BITBUCKET_API_TOKEN` | Bitbucket credentials when no account is saved. |
+| `LUMEN_GITEA_URL`, `LUMEN_GITEA_TOKEN` | Gitea or Forgejo host and token when no account is saved. |
+| `AZURE_DEVOPS_TOKEN`, `AZURE_DEVOPS_PAT`, `AZURE_DEVOPS_ACCESS_TOKEN`, `AZURE_DEVOPS_USERNAME` | Azure DevOps credentials when no account is saved. |
+
 ## Remote and companion
 
 | Variable | Purpose |
