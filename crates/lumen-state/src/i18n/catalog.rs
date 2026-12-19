@@ -933,13 +933,33 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "chat.composer.context_usage",
-        source: "Context usage: {used} of {total} tokens, {percent}% of window",
-        ko: "컨텍스트 사용량: {total} 토큰 중 {used}, 창의 {percent}%",
+        source: "Context usage: {used} of {total} tokens, {percent}% of window ({kind})",
+        ko: "컨텍스트 사용량: {total} 토큰 중 {used}, 창의 {percent}% ({kind})",
     },
     Message {
         id: "chat.composer.copy",
         source: "Copy {value}",
         ko: "{value} 복사",
+    },
+    Message {
+        id: "chat.composer.dictate",
+        source: "Dictate (Ctrl+Shift+M)",
+        ko: "받아쓰기 (Ctrl+Shift+M)",
+    },
+    Message {
+        id: "chat.composer.dictating",
+        source: "Recording {time}",
+        ko: "녹음 중 {time}",
+    },
+    Message {
+        id: "chat.composer.dictation_cancel",
+        source: "Cancel dictation",
+        ko: "받아쓰기 취소",
+    },
+    Message {
+        id: "chat.composer.dictation_stop",
+        source: "Stop recording",
+        ko: "녹음 중지",
     },
     Message {
         id: "chat.composer.draft",
@@ -1005,6 +1025,11 @@ pub static CATALOG: &[Message] = &[
         id: "chat.composer.stop_agent",
         source: "Stop the agent",
         ko: "에이전트 중지",
+    },
+    Message {
+        id: "chat.composer.transcribing",
+        source: "Transcribing {time}",
+        ko: "전사 중 {time}",
     },
     Message {
         id: "chat.confirm_restore",
@@ -1562,6 +1587,16 @@ pub static CATALOG: &[Message] = &[
         ko: "대화 상자 닫기",
     },
     Message {
+        id: "context.kind.estimated",
+        source: "estimated",
+        ko: "추정",
+    },
+    Message {
+        id: "context.kind.exact",
+        source: "exact",
+        ko: "정확",
+    },
+    Message {
         id: "context_menu.dismiss",
         source: "Dismiss menu",
         ko: "메뉴 닫기",
@@ -1620,6 +1655,36 @@ pub static CATALOG: &[Message] = &[
         id: "crash.version",
         source: "Version",
         ko: "버전",
+    },
+    Message {
+        id: "forge.check.cancelled",
+        source: "Cancelled",
+        ko: "취소됨",
+    },
+    Message {
+        id: "forge.check.failed",
+        source: "Failed",
+        ko: "실패",
+    },
+    Message {
+        id: "forge.check.passed",
+        source: "Passed",
+        ko: "통과",
+    },
+    Message {
+        id: "forge.check.queued",
+        source: "Queued",
+        ko: "대기 중",
+    },
+    Message {
+        id: "forge.check.running",
+        source: "Running",
+        ko: "실행 중",
+    },
+    Message {
+        id: "forge.check.skipped",
+        source: "Skipped",
+        ko: "건너뜀",
     },
     Message {
         id: "forge.checks.checks",
@@ -2372,6 +2437,11 @@ pub static CATALOG: &[Message] = &[
         ko: "AI용 노트 추가 · 제거된 {n}행",
     },
     Message {
+        id: "inspector.diff.edit_note",
+        source: "Edit note",
+        ko: "노트 편집",
+    },
+    Message {
         id: "inspector.diff.file_action",
         source: "{action} file",
         ko: "파일 {action}",
@@ -2445,6 +2515,11 @@ pub static CATALOG: &[Message] = &[
         id: "inspector.diff.prev_change",
         source: "Previous change (Shift+F7)",
         ko: "이전 변경 (Shift+F7)",
+    },
+    Message {
+        id: "inspector.diff.save_note",
+        source: "Save",
+        ko: "저장",
     },
     Message {
         id: "inspector.diff.stage",
@@ -2650,6 +2725,11 @@ pub static CATALOG: &[Message] = &[
         id: "inspector.files.close_inspector",
         source: "Close inspector",
         ko: "인스펙터 닫기",
+    },
+    Message {
+        id: "inspector.files.collapse_all",
+        source: "Collapse All",
+        ko: "모두 접기",
     },
     Message {
         id: "inspector.files.filter",
@@ -3095,6 +3175,11 @@ pub static CATALOG: &[Message] = &[
         id: "inspector.viewer.hits",
         source: " hits",
         ko: "건 일치",
+    },
+    Message {
+        id: "inspector.viewer.image_fit_meta",
+        source: " · Fit {percent}% · {size}",
+        ko: " · 맞춤 {percent}% · {size}",
     },
     Message {
         id: "inspector.viewer.image_preview",
@@ -3983,8 +4068,8 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "picker.empty.jump",
-        source: "No sessions or workspaces match.",
-        ko: "일치하는 세션 또는 워크스페이스가 없습니다.",
+        source: "Nothing matches this search.",
+        ko: "검색과 일치하는 항목이 없습니다.",
     },
     Message {
         id: "picker.empty.loading",
@@ -3995,6 +4080,36 @@ pub static CATALOG: &[Message] = &[
         id: "picker.empty.models",
         source: "No models match your search.",
         ko: "검색과 일치하는 모델이 없습니다.",
+    },
+    Message {
+        id: "picker.filter.all",
+        source: "All",
+        ko: "전체",
+    },
+    Message {
+        id: "picker.filter.issues",
+        source: "Issues",
+        ko: "이슈",
+    },
+    Message {
+        id: "picker.filter.prs",
+        source: "PRs",
+        ko: "PR",
+    },
+    Message {
+        id: "picker.filter.sessions",
+        source: "Sessions",
+        ko: "세션",
+    },
+    Message {
+        id: "picker.filter.tabs",
+        source: "Tabs",
+        ko: "탭",
+    },
+    Message {
+        id: "picker.filter.workspaces",
+        source: "Workspaces",
+        ko: "워크스페이스",
     },
     Message {
         id: "picker.hint.full",
@@ -4042,6 +4157,11 @@ pub static CATALOG: &[Message] = &[
         ko: "닫기",
     },
     Message {
+        id: "picker.key.filter",
+        source: "Filter",
+        ko: "필터",
+    },
+    Message {
         id: "picker.key.move",
         source: "Move",
         ko: "이동",
@@ -4085,6 +4205,31 @@ pub static CATALOG: &[Message] = &[
         id: "picker.placeholder.quick",
         source: "Go to file (or #symbol)...",
         ko: "파일로 이동 (또는 #기호)...",
+    },
+    Message {
+        id: "picker.section.issues",
+        source: "Issues",
+        ko: "이슈",
+    },
+    Message {
+        id: "picker.section.prs",
+        source: "Pull requests",
+        ko: "풀 리퀘스트",
+    },
+    Message {
+        id: "picker.section.sessions",
+        source: "Sessions",
+        ko: "세션",
+    },
+    Message {
+        id: "picker.section.tabs",
+        source: "Tabs",
+        ko: "탭",
+    },
+    Message {
+        id: "picker.section.workspaces",
+        source: "Workspaces",
+        ko: "워크스페이스",
     },
     Message {
         id: "picker.title.commands",
@@ -4222,6 +4367,11 @@ pub static CATALOG: &[Message] = &[
         ko: "모두 버리기",
     },
     Message {
+        id: "scm.action.discard_folder",
+        source: "Discard folder",
+        ko: "폴더 버리기",
+    },
+    Message {
         id: "scm.action.discard_hunk",
         source: "Discard this hunk",
         ko: "이 변경 조각 버리기",
@@ -4247,6 +4397,11 @@ pub static CATALOG: &[Message] = &[
         ko: "모두 스테이징",
     },
     Message {
+        id: "scm.action.stage_folder",
+        source: "Stage folder",
+        ko: "폴더 스테이징",
+    },
+    Message {
         id: "scm.action.stage_hunk",
         source: "Stage this hunk",
         ko: "이 변경 조각 스테이징",
@@ -4265,6 +4420,11 @@ pub static CATALOG: &[Message] = &[
         id: "scm.action.unstage_all",
         source: "Unstage all",
         ko: "모두 스테이징 해제",
+    },
+    Message {
+        id: "scm.action.unstage_folder",
+        source: "Unstage folder",
+        ko: "폴더 스테이징 해제",
     },
     Message {
         id: "scm.action.unstage_hunk",
@@ -4717,9 +4877,19 @@ pub static CATALOG: &[Message] = &[
         ko: "에이전트 완료 소리",
     },
     Message {
+        id: "settings.agent_effort_hint",
+        source: "How much the model reasons before it answers.",
+        ko: "모델이 답하기 전에 얼마나 깊이 추론할지 정합니다.",
+    },
+    Message {
         id: "settings.agent_mode_prevents_idle_sleep_while_agents_work_keep_the_lid_op",
         source: "Agent mode prevents idle sleep while agents work. Keep the lid open.",
         ko: "에이전트 모드는 작업 중 유휴 절전을 막습니다. 덮개는 열어 두세요.",
+    },
+    Message {
+        id: "settings.agent_model_hint",
+        source: "Provider and model that new chats start with.",
+        ko: "새 채팅이 시작할 제공자와 모델입니다.",
     },
     Message {
         id: "settings.agents",
@@ -4825,6 +4995,16 @@ pub static CATALOG: &[Message] = &[
         id: "settings.cancel_recording_for_name",
         source: "Cancel recording for {name}",
         ko: "{name} 녹화 취소",
+    },
+    Message {
+        id: "settings.certificate_authority",
+        source: "Local certificate authority",
+        ko: "로컬 루트 인증서",
+    },
+    Message {
+        id: "settings.certificate_fingerprint",
+        source: "Certificate fingerprint (SHA-256)",
+        ko: "인증서 지문(SHA-256)",
     },
     Message {
         id: "settings.change",
@@ -5092,9 +5272,209 @@ pub static CATALOG: &[Message] = &[
         ko: "턴이나 에이전트가 끝나면 데스크톱 알림을 보냅니다.",
     },
     Message {
+        id: "settings.detect_again",
+        source: "Detect again",
+        ko: "다시 감지",
+    },
+    Message {
         id: "settings.diagnostics",
         source: "Diagnostics",
         ko: "진단",
+    },
+    Message {
+        id: "settings.dictation_backends",
+        source: "Detected backends",
+        ko: "감지된 백엔드",
+    },
+    Message {
+        id: "settings.dictation_default_model",
+        source: "whisper-1",
+        ko: "whisper-1",
+    },
+    Message {
+        id: "settings.dictation_endpoint",
+        source: "Transcription endpoint",
+        ko: "전사 엔드포인트",
+    },
+    Message {
+        id: "settings.dictation_endpoint_desc",
+        source: "OpenAI-compatible /audio/transcriptions URL. Empty derives it from the active provider.",
+        ko: "OpenAI 호환 /audio/transcriptions 주소입니다. 비우면 활성 제공자에서 정해집니다.",
+    },
+    Message {
+        id: "settings.dictation_endpoint_no_key",
+        source: "Transcription endpoint: {endpoint} · no provider key configured",
+        ko: "전사 엔드포인트: {endpoint} · 설정된 제공자 키 없음",
+    },
+    Message {
+        id: "settings.dictation_endpoint_placeholder",
+        source: "Provider default",
+        ko: "제공자 기본값",
+    },
+    Message {
+        id: "settings.dictation_endpoint_problem",
+        source: "Transcription endpoint: {problem}",
+        ko: "전사 엔드포인트: {problem}",
+    },
+    Message {
+        id: "settings.dictation_endpoint_ready",
+        source: "Transcription endpoint: {endpoint} · provider key ready",
+        ko: "전사 엔드포인트: {endpoint} · 제공자 키 준비됨",
+    },
+    Message {
+        id: "settings.dictation_engine",
+        source: "Dictation engine",
+        ko: "받아쓰기 엔진",
+    },
+    Message {
+        id: "settings.dictation_engine_auto",
+        source: "Auto",
+        ko: "자동",
+    },
+    Message {
+        id: "settings.dictation_engine_desc",
+        source: "Automatic prefers local Whisper when it is ready, then the configured endpoint.",
+        ko: "자동은 로컬 Whisper가 준비되어 있으면 먼저 쓰고, 아니면 설정된 엔드포인트를 씁니다.",
+    },
+    Message {
+        id: "settings.dictation_engine_endpoint",
+        source: "Endpoint",
+        ko: "엔드포인트",
+    },
+    Message {
+        id: "settings.dictation_engine_local",
+        source: "Local Whisper",
+        ko: "로컬 Whisper",
+    },
+    Message {
+        id: "settings.dictation_lang_auto",
+        source: "Detect automatically",
+        ko: "자동 감지",
+    },
+    Message {
+        id: "settings.dictation_lang_de",
+        source: "German",
+        ko: "독일어",
+    },
+    Message {
+        id: "settings.dictation_lang_en",
+        source: "English",
+        ko: "영어",
+    },
+    Message {
+        id: "settings.dictation_lang_es",
+        source: "Spanish",
+        ko: "스페인어",
+    },
+    Message {
+        id: "settings.dictation_lang_fr",
+        source: "French",
+        ko: "프랑스어",
+    },
+    Message {
+        id: "settings.dictation_lang_ja",
+        source: "Japanese",
+        ko: "일본어",
+    },
+    Message {
+        id: "settings.dictation_lang_ko",
+        source: "Korean",
+        ko: "한국어",
+    },
+    Message {
+        id: "settings.dictation_lang_zh",
+        source: "Chinese",
+        ko: "중국어",
+    },
+    Message {
+        id: "settings.dictation_language",
+        source: "Dictation language",
+        ko: "받아쓰기 언어",
+    },
+    Message {
+        id: "settings.dictation_language_desc",
+        source: "Language hint for the transcriber; automatic lets the model detect it.",
+        ko: "전사기에 전달할 언어 힌트입니다. 자동은 모델이 감지하게 둡니다.",
+    },
+    Message {
+        id: "settings.dictation_local_model_missing",
+        source: "Local Whisper: {bin} found; model file not found at {path}",
+        ko: "로컬 Whisper: {bin} 발견, {path}에서 모델 파일을 찾을 수 없음",
+    },
+    Message {
+        id: "settings.dictation_local_no_model",
+        source: "Local Whisper: {bin} found; set the model path below",
+        ko: "로컬 Whisper: {bin} 발견, 아래에 모델 경로를 지정하세요",
+    },
+    Message {
+        id: "settings.dictation_local_none",
+        source: "Local Whisper: whisper-cli not found. Install whisper.cpp to transcribe on this machine.",
+        ko: "로컬 Whisper: whisper-cli를 찾을 수 없습니다. 이 기기에서 전사하려면 whisper.cpp를 설치하세요.",
+    },
+    Message {
+        id: "settings.dictation_local_ready",
+        source: "Local Whisper: {bin} ready with {model}",
+        ko: "로컬 Whisper: {bin} 준비됨, 모델 {model}",
+    },
+    Message {
+        id: "settings.dictation_model",
+        source: "Transcription model",
+        ko: "전사 모델",
+    },
+    Message {
+        id: "settings.dictation_model_desc",
+        source: "Model name sent to the endpoint; whisper-1 when empty.",
+        ko: "엔드포인트에 보낼 모델 이름입니다. 비우면 whisper-1입니다.",
+    },
+    Message {
+        id: "settings.dictation_model_placeholder",
+        source: "whisper-1",
+        ko: "whisper-1",
+    },
+    Message {
+        id: "settings.dictation_not_checked",
+        source: "Not checked yet. Open this pane or press Detect again.",
+        ko: "아직 확인하지 않았습니다. 이 창을 열거나 다시 감지를 누르세요.",
+    },
+    Message {
+        id: "settings.dictation_permission_note",
+        source: "Microphone access is asked the first time a recorder starts. If the system blocks it, allow Lumen and the recorder or terminal app in system privacy settings.",
+        ko: "녹음기가 처음 시작할 때 마이크 접근을 요청합니다. 시스템이 막으면 개인정보 설정에서 Lumen과 녹음기 또는 터미널 앱을 허용하세요.",
+    },
+    Message {
+        id: "settings.dictation_privacy_note",
+        source: "Audio is recorded to a temporary WAV and removed after transcription. Local Whisper keeps it on this machine; the endpoint uploads the clip to the configured server with your provider key.",
+        ko: "오디오는 임시 WAV로 녹음되어 전사 후 삭제됩니다. 로컬 Whisper는 이 기기 안에서 처리하고, 엔드포인트는 제공자 키로 설정된 서버에 파일을 업로드합니다.",
+    },
+    Message {
+        id: "settings.dictation_privacy_title",
+        source: "Dictation privacy",
+        ko: "받아쓰기 개인정보",
+    },
+    Message {
+        id: "settings.dictation_recorders_arg0",
+        source: "Microphone recorder: {names}",
+        ko: "마이크 녹음기: {names}",
+    },
+    Message {
+        id: "settings.dictation_recorders_none",
+        source: "Microphone recorder: none found. Install ffmpeg or sox.",
+        ko: "마이크 녹음기: 찾을 수 없음. ffmpeg 또는 sox를 설치하세요.",
+    },
+    Message {
+        id: "settings.dictation_whisper_model",
+        source: "Whisper model path",
+        ko: "Whisper 모델 경로",
+    },
+    Message {
+        id: "settings.dictation_whisper_model_desc",
+        source: "Path to a whisper.cpp ggml model file, such as ggml-base.bin.",
+        ko: "ggml-base.bin 같은 whisper.cpp ggml 모델 파일 경로입니다.",
+    },
+    Message {
+        id: "settings.dictation_whisper_model_placeholder",
+        source: "Path to ggml model",
+        ko: "ggml 모델 경로",
     },
     Message {
         id: "settings.dir_size",
@@ -5408,8 +5788,8 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "settings.local_network_serves_plain_http_use_it_on_a_network_you_trust",
-        source: "Local network serves plain HTTP; use it on a network you trust.",
-        ko: "로컬 네트워크는 일반 HTTP를 씁니다. 신뢰하는 네트워크에서만 쓰세요.",
+        source: "Local network serves HTTPS with a certificate from this computer's local CA; install that certificate on the phone once.",
+        ko: "로컬 네트워크는 이 컴퓨터의 로컬 CA 인증서로 HTTPS를 제공합니다. 휴대폰에 그 인증서를 한 번 설치하세요.",
     },
     Message {
         id: "settings.lumen",
@@ -5435,6 +5815,26 @@ pub static CATALOG: &[Message] = &[
         id: "settings.menu_bar",
         source: "Menu bar",
         ko: "메뉴 막대",
+    },
+    Message {
+        id: "settings.menu_bar.hidden",
+        source: "Hidden",
+        ko: "숨김",
+    },
+    Message {
+        id: "settings.menu_bar.in_window",
+        source: "In window",
+        ko: "창 안",
+    },
+    Message {
+        id: "settings.menu_bar.native",
+        source: "Native",
+        ko: "시스템",
+    },
+    Message {
+        id: "settings.menu_bar_mode_description",
+        source: "Choose where the File, Edit, View, Go, Window and Help menus appear: the system menu bar (macOS), inside the window, or nowhere.",
+        ko: "파일, 편집, 보기, 이동, 창, 도움말 메뉴를 시스템 메뉴 막대(macOS), 창 안, 숨김 중 어디에 둘지 고릅니다.",
     },
     Message {
         id: "settings.midnight",
@@ -6217,6 +6617,56 @@ pub static CATALOG: &[Message] = &[
         ko: "단축키",
     },
     Message {
+        id: "settings.shortcuts_conflict_note",
+        source: "Shares a chord with another shortcut.",
+        ko: "다른 단축키와 같은 키 조합을 씁니다.",
+    },
+    Message {
+        id: "settings.shortcuts_disable",
+        source: "Disable",
+        ko: "끄기",
+    },
+    Message {
+        id: "settings.shortcuts_enable",
+        source: "Enable",
+        ko: "켜기",
+    },
+    Message {
+        id: "settings.shortcuts_filter_all",
+        source: "All",
+        ko: "전체",
+    },
+    Message {
+        id: "settings.shortcuts_filter_conflicts",
+        source: "Conflicts",
+        ko: "충돌",
+    },
+    Message {
+        id: "settings.shortcuts_filter_label",
+        source: "Filter shortcuts",
+        ko: "단축키 필터",
+    },
+    Message {
+        id: "settings.shortcuts_filter_modified",
+        source: "Modified",
+        ko: "변경됨",
+    },
+    Message {
+        id: "settings.shortcuts_filter_unassigned",
+        source: "Unassigned",
+        ko: "할당 안 됨",
+    },
+    Message {
+        id: "settings.shortcuts_find",
+        source: "Find a shortcut",
+        ko: "단축키 찾기",
+    },
+    Message {
+        id: "settings.shortcuts_no_match",
+        source: "No shortcuts match those filters.",
+        ko: "필터에 맞는 단축키가 없습니다.",
+    },
+    Message {
         id: "settings.show_settings_navigation",
         source: "Show settings navigation",
         ko: "설정 목록 보기",
@@ -6375,6 +6825,26 @@ pub static CATALOG: &[Message] = &[
         id: "settings.title_context",
         source: "{title}, {context}",
         ko: "{title}, {context}",
+    },
+    Message {
+        id: "settings.tls_http_this_machine",
+        source: "Plain HTTP on this machine",
+        ko: "이 컴퓨터에서만 일반 HTTP",
+    },
+    Message {
+        id: "settings.tls_https_local_ca",
+        source: "HTTPS with local certificate authority",
+        ko: "로컬 루트 인증서를 사용한 HTTPS",
+    },
+    Message {
+        id: "settings.tls_https_proxy",
+        source: "HTTPS behind a reverse proxy",
+        ko: "역방향 프록시 뒤의 HTTPS",
+    },
+    Message {
+        id: "settings.tls_mode",
+        source: "Connection security",
+        ko: "연결 보안",
     },
     Message {
         id: "settings.token",
@@ -6542,6 +7012,11 @@ pub static CATALOG: &[Message] = &[
         ko: "Vim",
     },
     Message {
+        id: "settings.voice_input",
+        source: "Voice input",
+        ko: "음성 입력",
+    },
+    Message {
         id: "settings.when_a_reply_finishes",
         source: "When a reply finishes.",
         ko: "답변이 끝났을 때입니다.",
@@ -6560,6 +7035,21 @@ pub static CATALOG: &[Message] = &[
         id: "settings.width_for_files_that_show_none_files_keep_the_indentation_they_a",
         source: "Width for files that show none. Files keep the indentation they already use.",
         ko: "들여쓰기가 없는 파일에 쓰는 너비입니다. 기존 파일은 쓰던 들여쓰기를 유지합니다.",
+    },
+    Message {
+        id: "settings.window_translucency",
+        source: "Window translucency",
+        ko: "창 투명도",
+    },
+    Message {
+        id: "settings.window_translucency_description",
+        source: "Blur the desktop behind the sidebar and window frame. Chat, editor and terminal stay opaque.",
+        ko: "사이드바와 창 프레임 뒤의 바탕화면을 흐리게 비춥니다. 채팅, 편집기, 터미널은 불투명하게 유지됩니다.",
+    },
+    Message {
+        id: "settings.window_translucency_unavailable",
+        source: "Blurred translucency needs macOS; this setting has no effect on this system.",
+        ko: "흐린 투명 효과는 macOS에서만 지원되며 이 시스템에서는 적용되지 않습니다.",
     },
     Message {
         id: "settings.word_wrap",
@@ -6833,13 +7323,13 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "shell.rail.search",
-        source: "Search sessions",
-        ko: "세션 검색",
+        source: "Search",
+        ko: "검색",
     },
     Message {
         id: "shell.rail.search_placeholder",
-        source: "Search sessions…",
-        ko: "세션 검색…",
+        source: "Search sessions and workspaces…",
+        ko: "세션과 워크스페이스 검색…",
     },
     Message {
         id: "shell.rail.sessions",
@@ -7275,6 +7765,171 @@ pub static CATALOG: &[Message] = &[
         id: "skills.shown_n",
         source: "{n} shown · type to search names, descriptions and roots",
         ko: "{n}개 표시 · 이름, 설명, 위치를 검색하려면 입력하세요",
+    },
+    Message {
+        id: "state.dictation.cancelled",
+        source: "Dictation cancelled",
+        ko: "받아쓰기를 취소했습니다",
+    },
+    Message {
+        id: "state.dictation.discarded",
+        source: "Dictation finished after the active session changed; the text was discarded.",
+        ko: "활성 세션이 바뀐 뒤 받아쓰기가 끝나 텍스트를 버렸습니다.",
+    },
+    Message {
+        id: "state.dictation.done",
+        source: "Dictated {chars} characters",
+        ko: "{chars}자를 받아쓰기 했습니다",
+    },
+    Message {
+        id: "state.dictation.endpoint_failed",
+        source: "Transcription failed: {problem}",
+        ko: "전사 실패: {problem}",
+    },
+    Message {
+        id: "state.dictation.endpoint_no_key",
+        source: "No provider API key is configured for transcription. Set OPENGATEWAY_API_KEY or OPENAI_API_KEY, or use local Whisper.",
+        ko: "전사에 쓸 제공자 API 키가 없습니다. OPENGATEWAY_API_KEY 또는 OPENAI_API_KEY를 설정하거나 로컬 Whisper를 사용하세요.",
+    },
+    Message {
+        id: "state.dictation.endpoint_problem",
+        source: "Transcription endpoint problem: {problem}",
+        ko: "전사 엔드포인트 문제: {problem}",
+    },
+    Message {
+        id: "state.dictation.endpoint_saved",
+        source: "Transcription endpoint saved",
+        ko: "전사 엔드포인트를 저장했습니다",
+    },
+    Message {
+        id: "state.dictation.engine_set",
+        source: "Dictation engine: {engine}",
+        ko: "받아쓰기 엔진: {engine}",
+    },
+    Message {
+        id: "state.dictation.language_set",
+        source: "Dictation language: {language}",
+        ko: "받아쓰기 언어: {language}",
+    },
+    Message {
+        id: "state.dictation.local_failed",
+        source: "Local transcription failed: {detail}",
+        ko: "로컬 전사 실패: {detail}",
+    },
+    Message {
+        id: "state.dictation.local_model_missing",
+        source: "Whisper model not found at {path}. Check the path in Settings > Chat & agent.",
+        ko: "{path}에서 Whisper 모델을 찾을 수 없습니다. 설정 > 채팅 및 에이전트의 경로를 확인하세요.",
+    },
+    Message {
+        id: "state.dictation.local_no_binary",
+        source: "Local Whisper is not installed. Install whisper.cpp so whisper-cli is on PATH, or set an endpoint.",
+        ko: "로컬 Whisper가 설치되어 있지 않습니다. whisper-cli가 PATH에 있도록 whisper.cpp를 설치하거나 엔드포인트를 설정하세요.",
+    },
+    Message {
+        id: "state.dictation.local_no_model",
+        source: "Local Whisper has no model path. Set the Whisper model path in Settings > Chat & agent.",
+        ko: "로컬 Whisper 모델 경로가 없습니다. 설정 > 채팅 및 에이전트에서 Whisper 모델 경로를 지정하세요.",
+    },
+    Message {
+        id: "state.dictation.local_start_failed",
+        source: "Could not start whisper-cli: {detail}",
+        ko: "whisper-cli를 시작할 수 없습니다: {detail}",
+    },
+    Message {
+        id: "state.dictation.local_timeout",
+        source: "Local transcription timed out.",
+        ko: "로컬 전사 시간이 초과되었습니다.",
+    },
+    Message {
+        id: "state.dictation.local_unavailable",
+        source: "Local Whisper is unavailable.",
+        ko: "로컬 Whisper를 사용할 수 없습니다.",
+    },
+    Message {
+        id: "state.dictation.model_saved",
+        source: "Transcription model saved",
+        ko: "전사 모델을 저장했습니다",
+    },
+    Message {
+        id: "state.dictation.no_microphone",
+        source: "No microphone was found. Connect a microphone and check the system input device.",
+        ko: "마이크를 찾을 수 없습니다. 마이크를 연결하고 시스템 입력 장치를 확인하세요.",
+    },
+    Message {
+        id: "state.dictation.no_recorder",
+        source: "No audio recorder found. Install ffmpeg or sox (arecord or parecord on Linux) and try again.",
+        ko: "오디오 녹음기를 찾을 수 없습니다. ffmpeg 또는 sox(Linux에서는 arecord나 parecord)를 설치한 뒤 다시 시도하세요.",
+    },
+    Message {
+        id: "state.dictation.no_speech",
+        source: "No speech was recognized.",
+        ko: "인식된 말이 없습니다.",
+    },
+    Message {
+        id: "state.dictation.permission_linux",
+        source: "Microphone access is blocked or no audio server is reachable. Check PipeWire or PulseAudio and audio device permissions.",
+        ko: "마이크 접근이 차단되었거나 오디오 서버에 연결할 수 없습니다. PipeWire 또는 PulseAudio와 오디오 장치 권한을 확인하세요.",
+    },
+    Message {
+        id: "state.dictation.permission_macos",
+        source: "Microphone access is blocked. Open System Settings > Privacy & Security > Microphone, allow Lumen and the recorder or terminal, then try again.",
+        ko: "마이크 접근이 차단되었습니다. 시스템 설정 > 개인정보 보호 및 보안 > 마이크에서 Lumen과 녹음기 또는 터미널을 허용한 뒤 다시 시도하세요.",
+    },
+    Message {
+        id: "state.dictation.permission_other",
+        source: "Microphone access is blocked. Allow microphone access in system privacy settings.",
+        ko: "마이크 접근이 차단되었습니다. 시스템 개인정보 설정에서 마이크 접근을 허용하세요.",
+    },
+    Message {
+        id: "state.dictation.permission_windows",
+        source: "Microphone access is blocked. Open Settings > Privacy & security > Microphone, allow desktop apps, then try again.",
+        ko: "마이크 접근이 차단되었습니다. 설정 > 개인 정보 및 보안 > 마이크에서 데스크톱 앱을 허용한 뒤 다시 시도하세요.",
+    },
+    Message {
+        id: "state.dictation.read_failed",
+        source: "Could not read the recording: {detail}",
+        ko: "녹음 파일을 읽을 수 없습니다: {detail}",
+    },
+    Message {
+        id: "state.dictation.recorder_failed",
+        source: "Audio recording failed: {detail}",
+        ko: "오디오 녹음 실패: {detail}",
+    },
+    Message {
+        id: "state.dictation.recorder_produced_nothing",
+        source: "{program} produced no audio.",
+        ko: "{program}이(가) 오디오를 만들지 않았습니다.",
+    },
+    Message {
+        id: "state.dictation.recorder_start_failed",
+        source: "Could not start the audio recorder: {detail}",
+        ko: "오디오 녹음기를 시작할 수 없습니다: {detail}",
+    },
+    Message {
+        id: "state.dictation.recording_hint",
+        source: "Recording… Press Ctrl+Shift+M or Stop to transcribe, Esc to cancel.",
+        ko: "녹음 중… Ctrl+Shift+M 또는 중지를 눌러 전사하고, Esc로 취소하세요.",
+    },
+    Message {
+        id: "state.dictation.thread_failed",
+        source: "Could not start dictation: {err}",
+        ko: "받아쓰기를 시작하지 못했습니다: {err}",
+    },
+    Message {
+        id: "state.dictation.too_long",
+        source: "The recording is too large to transcribe (limit {limit} bytes).",
+        ko: "녹음 파일이 너무 커서 전사할 수 없습니다(한도 {limit}바이트).",
+    },
+    Message {
+        id: "state.dictation.transcribing",
+        source: "Transcribing…",
+        ko: "전사 중…",
+    },
+    Message {
+        id: "state.dictation.whisper_model_saved",
+        source: "Whisper model path saved",
+        ko: "Whisper 모델 경로를 저장했습니다",
     },
     Message {
         id: "state.msg.a_commit_message_is_already_being_drafted",
@@ -8257,6 +8912,11 @@ pub static CATALOG: &[Message] = &[
         ko: "스킬 상태를 저장하지 못했습니다: {err}",
     },
     Message {
+        id: "state.msg.could_not_save_workflow_settings",
+        source: "Could not save workflow settings: {err}",
+        ko: "워크플로 설정을 저장하지 못했습니다: {err}",
+    },
+    Message {
         id: "state.msg.could_not_save_workspace_list_err",
         source: "Could not save workspace list: {err}",
         ko: "워크스페이스 목록을 저장하지 못했습니다: {err}",
@@ -8720,6 +9380,11 @@ pub static CATALOG: &[Message] = &[
         id: "state.msg.enter_a_commit_message",
         source: "Enter a commit message",
         ko: "커밋 메시지를 입력하세요",
+    },
+    Message {
+        id: "state.msg.enter_a_host_name_or_address",
+        source: "Enter a host name or address",
+        ko: "호스트 이름이나 주소를 입력하세요",
     },
     Message {
         id: "state.msg.enter_an_http_or_https_url",
@@ -9302,6 +9967,11 @@ pub static CATALOG: &[Message] = &[
         ko: "메뉴 막대 숨김 · 명령 팔레트 Cmd/Ctrl+K는 계속 사용할 수 있습니다",
     },
     Message {
+        id: "state.msg.menu_bar_native",
+        source: "Menu bar: system menu bar",
+        ko: "메뉴 막대: 시스템 메뉴 막대",
+    },
+    Message {
         id: "state.msg.menu_bar_shown",
         source: "Menu bar shown",
         ko: "메뉴 막대 표시",
@@ -9690,6 +10360,16 @@ pub static CATALOG: &[Message] = &[
         id: "state.msg.not_a_regular_file",
         source: "Not a regular file",
         ko: "일반 파일이 아닙니다",
+    },
+    Message {
+        id: "state.msg.not_a_valid_branch_name",
+        source: "Not a valid branch name",
+        ko: "올바른 브랜치 이름이 아닙니다",
+    },
+    Message {
+        id: "state.msg.not_a_valid_branch_prefix",
+        source: "Not a valid branch prefix",
+        ko: "올바른 브랜치 접두사가 아닙니다",
     },
     Message {
         id: "state.msg.not_available_in_terminal",
@@ -10517,6 +11197,11 @@ pub static CATALOG: &[Message] = &[
         ko: "프로필을 저장했습니다: {name}",
     },
     Message {
+        id: "state.msg.saved_the_review_note",
+        source: "Saved the review note",
+        ko: "리뷰 노트 저장됨",
+    },
+    Message {
         id: "state.msg.screenshot_directory_create_failed_err",
         source: "screenshot directory create failed: {err}",
         ko: "스크린샷 디렉터리 생성 실패: {err}",
@@ -11067,6 +11752,11 @@ pub static CATALOG: &[Message] = &[
         ko: "열린 파일이 삭제되었습니다 (버퍼는 계속 열려 있음)",
     },
     Message {
+        id: "state.msg.the_port_must_be_1_to_65535",
+        source: "The port must be 1 to 65535",
+        ko: "포트는 1에서 65535 사이여야 합니다",
+    },
+    Message {
         id: "state.msg.the_program_is_running_pause_it_first",
         source: "The program is running: pause it first",
         ko: "프로그램이 실행 중입니다: 먼저 일시중지하세요",
@@ -11440,6 +12130,16 @@ pub static CATALOG: &[Message] = &[
         id: "state.msg.what_failed_arg0",
         source: "{what} failed · {arg0}",
         ko: "{what} 실패 · {arg0}",
+    },
+    Message {
+        id: "state.msg.window_translucency_off",
+        source: "Window translucency off",
+        ko: "창 투명도 꺼짐",
+    },
+    Message {
+        id: "state.msg.window_translucency_on",
+        source: "Window translucency on",
+        ko: "창 투명도 켜짐",
     },
     Message {
         id: "state.msg.workspace_archived",
@@ -11860,6 +12560,56 @@ pub static CATALOG: &[Message] = &[
         id: "state.status.working",
         source: "Working… {label}",
         ko: "작업 중… {label}",
+    },
+    Message {
+        id: "state.tour.off",
+        source: "The product tour is turned off in Settings → Experimental.",
+        ko: "제품 투어가 설정 → 실험 기능에서 꺼져 있습니다.",
+    },
+    Message {
+        id: "state.window.already_open",
+        source: "{workspace} is already open in another Lumen window; bringing that window forward.",
+        ko: "{workspace}은(는) 다른 Lumen 창에서 이미 열려 있어 그 창을 앞으로 가져옵니다.",
+    },
+    Message {
+        id: "state.window.brought_forward",
+        source: "Brought the other window forward.",
+        ko: "다른 창을 앞으로 가져왔습니다.",
+    },
+    Message {
+        id: "state.window.focus_failed",
+        source: "Could not focus that window: {err}.",
+        ko: "해당 창에 포커스를 주지 못했습니다: {err}.",
+    },
+    Message {
+        id: "state.window.move_failed",
+        source: "Could not move the workspace: {err}.",
+        ko: "작업 공간을 옮기지 못했습니다: {err}.",
+    },
+    Message {
+        id: "state.window.moved",
+        source: "Moved {workspace} to a new window (process {pid}).",
+        ko: "{workspace}을(를) 새 창(프로세스 {pid})으로 옮겼습니다.",
+    },
+    Message {
+        id: "state.window.multi_off",
+        source: "Multiple windows are turned off in Settings → Experimental.",
+        ko: "여러 창 기능이 설정 → 실험 기능에서 꺼져 있습니다.",
+    },
+    Message {
+        id: "state.window.no_free_workspace",
+        source: "Every open workspace already has a window; close one or pick another folder first.",
+        ko: "열린 모든 작업 공간에 이미 창이 있습니다. 하나를 닫거나 다른 폴더를 먼저 고르세요.",
+    },
+    Message {
+        id: "state.window.open_failed",
+        source: "Could not open a new window: {err}.",
+        ko: "새 창을 열지 못했습니다: {err}.",
+    },
+    Message {
+        id: "state.window.opened",
+        source: "Opened {workspace} in a new window (process {pid}).",
+        ko: "{workspace}을(를) 새 창(프로세스 {pid})에서 열었습니다.",
     },
     Message {
         id: "stats.by_model",
@@ -12310,6 +13060,111 @@ pub static CATALOG: &[Message] = &[
         id: "todo.row_aria",
         source: "{status}: {text}",
         ko: "{status}: {text}",
+    },
+    Message {
+        id: "tour.agents.body",
+        source: "Start a session in the center pane, fork it, or launch scout, reviewer and worker agents in parallel; each reports back into the transcript and inbox.",
+        ko: "가운데 창에서 세션을 시작하고 포크하거나 스카우트, 리뷰어, 워커 에이전트를 병렬로 실행하세요. 각 에이전트의 결과는 대화와 받은편지함에 기록됩니다.",
+    },
+    Message {
+        id: "tour.agents.title",
+        source: "Agents and parallel runs",
+        ko: "에이전트와 병렬 실행",
+    },
+    Message {
+        id: "tour.approvals.body",
+        source: "Build mode asks before mutating tools run; review the exact diff or command in the approval card, or switch to Auto or Deny in Settings.",
+        ko: "빌드 모드는 파일을 바꾸는 도구를 실행하기 전에 승인을 요청합니다. 승인 카드에서 실제 diff나 명령을 확인하거나 설정에서 자동 또는 거부로 바꾸세요.",
+    },
+    Message {
+        id: "tour.approvals.title",
+        source: "Approvals before changes",
+        ko: "변경 전 승인",
+    },
+    Message {
+        id: "tour.back",
+        source: "Back",
+        ko: "이전",
+    },
+    Message {
+        id: "tour.browser.body",
+        source: "Inspect pages in the browser pane, edit files beside the chat, and search or replace across the workspace with Mod+Shift+F.",
+        ko: "브라우저 창에서 페이지를 확인하고 채팅 옆에서 파일을 편집하며 Mod+Shift+F로 워크스페이스 전체를 검색하거나 바꾸세요.",
+    },
+    Message {
+        id: "tour.browser.title",
+        source: "Live browser and editor",
+        ko: "라이브 브라우저와 편집기",
+    },
+    Message {
+        id: "tour.close",
+        source: "Close tour",
+        ko: "둘러보기 닫기",
+    },
+    Message {
+        id: "tour.done",
+        source: "Done",
+        ko: "완료",
+    },
+    Message {
+        id: "tour.next",
+        source: "Next",
+        ko: "다음",
+    },
+    Message {
+        id: "tour.open_button",
+        source: "Open tour",
+        ko: "둘러보기 열기",
+    },
+    Message {
+        id: "tour.show_again",
+        source: "Show tour again",
+        ko: "둘러보기 다시 보기",
+    },
+    Message {
+        id: "tour.show_again_desc",
+        source: "Replay the five-step tour of workspaces, agents, approvals, the terminal and the browser.",
+        ko: "워크스페이스, 에이전트, 승인, 터미널, 브라우저를 다루는 다섯 단계 둘러보기를 다시 봅니다.",
+    },
+    Message {
+        id: "tour.skip",
+        source: "Skip tour",
+        ko: "둘러보기 건너뛰기",
+    },
+    Message {
+        id: "tour.step",
+        source: "{current} of {total}",
+        ko: "{current} / {total} 단계",
+    },
+    Message {
+        id: "tour.subtitle",
+        source: "Five places to start in Lumen.",
+        ko: "Lumen의 주요 기능을 다섯 단계로 살펴봅니다.",
+    },
+    Message {
+        id: "tour.terminal.body",
+        source: "The dock hosts a real PTY with tabs, splits, search and saved quick commands; Mod+J jumps back to sessions from anywhere.",
+        ko: "도크에는 탭, 분할, 검색, 저장된 빠른 명령을 지원하는 실제 PTY가 있습니다. 어디서든 Mod+J로 세션으로 돌아가세요.",
+    },
+    Message {
+        id: "tour.terminal.title",
+        source: "Terminal and quick commands",
+        ko: "터미널과 빠른 명령",
+    },
+    Message {
+        id: "tour.title",
+        source: "Take the tour",
+        ko: "둘러보기",
+    },
+    Message {
+        id: "tour.workspaces.body",
+        source: "Each worktree opens as a workspace with its own sessions, files, branch and status. Switch with the Jump palette, Mod+J.",
+        ko: "각 워크트리는 세션, 파일, 브랜치, 상태를 따로 가진 워크스페이스로 열립니다. Mod+J 점프 팔레트로 전환하세요.",
+    },
+    Message {
+        id: "tour.workspaces.title",
+        source: "Workspaces and worktrees",
+        ko: "워크스페이스와 워크트리",
     },
 ];
 
