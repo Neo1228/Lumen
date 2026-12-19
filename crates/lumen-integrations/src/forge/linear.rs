@@ -9,7 +9,7 @@ use super::{CreatedItem, IssueItem, clamp_limit, or_else_empty};
 use crate::error::{IntegrationsError, ResultExt};
 
 const ENDPOINT: &str = "https://api.linear.app/graphql";
-const ISSUES_QUERY: &str = "query Issues($first: Int!, $filter: IssueFilter) { issues(first: $first, filter: $filter) { nodes { id identifier title state { name } url labels { nodes { name } } assignee { name } } } }";
+const ISSUES_QUERY: &str = "query Issues($first: Int!, $filter: IssueFilter) { issues(first: $first, filter: $filter) { nodes { id identifier title state { name } url updatedAt labels { nodes { name } } assignee { name } creator { name } } } }";
 const TEAM_BY_KEY_QUERY: &str = "query TeamByKey($key: String!) { teams(first: 1, filter: { key: { eqIgnoreCase: $key } }) { nodes { id } } }";
 const CREATE_MUTATION: &str = "mutation IssueCreate($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { id identifier title url } } }";
 
@@ -96,6 +96,10 @@ struct Node {
     labels: Labels,
     #[serde(deserialize_with = "object")]
     assignee: Named,
+    #[serde(deserialize_with = "object")]
+    creator: Named,
+    #[serde(rename = "updatedAt", deserialize_with = "text")]
+    updated_at: String,
 }
 
 impl From<Node> for IssueItem {
@@ -110,7 +114,13 @@ impl From<Node> for IssueItem {
                 .map(|label| label.name)
                 .filter(|name| !name.is_empty())
                 .collect(),
-            assignee: node.assignee.name,
+            assignee: node.assignee.name.clone(),
+            assignees: Some(node.assignee.name)
+                .filter(|name| !name.is_empty())
+                .into_iter()
+                .collect(),
+            author: node.creator.name,
+            updated_at: node.updated_at,
             source: "linear".to_owned(),
         }
     }
@@ -299,7 +309,9 @@ mod tests {
                             "state": {"name": "In Progress"},
                             "url": "https://linear.app/acme/issue/ENG-9",
                             "labels": {"nodes": [{"name": "backend"}, {"name": ""}, null]},
-                            "assignee": {"name": "Ada"}
+                            "assignee": {"name": "Ada"},
+                            "creator": {"name": "Grace"},
+                            "updatedAt": "2026-12-19T10:00:00Z"
                         },
                         {"id": "uuid-2", "title": "No identifier", "state": null, "labels": null, "assignee": null},
                         null
@@ -313,6 +325,8 @@ mod tests {
         assert_eq!(issues[0].state, "In Progress");
         assert_eq!(issues[0].labels, vec!["backend".to_string()]);
         assert_eq!(issues[0].assignee, "Ada");
+        assert_eq!(issues[0].author, "Grace");
+        assert_eq!(issues[0].updated_at, "2026-12-19T10:00:00Z");
         assert_eq!(issues[0].source, "linear");
         assert_eq!(issues[1].id, "uuid-2");
         assert_eq!(issues[1].state, "");
