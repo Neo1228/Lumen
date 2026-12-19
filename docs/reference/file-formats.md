@@ -52,7 +52,7 @@ Lumen keeps application state under the data directory and project-local configu
 | `checkpoints/objects/<sha256>` | Binary | Content-addressed file snapshots (2 MiB each, 64 MiB store cap) |
 | `workspace-nav.json` | JSON | Workspace list preferences |
 | `quick-commands.json` | JSON | Saved terminal quick commands |
-| `agent_catalog.json` | JSON | Per-agent launch settings (`args`, `env`, `prompt`, `model`), keyed by catalog id; ids from earlier versions are migrated on read |
+| `agent_catalog.json` | JSON | Per-agent launch settings (`command`, `args`, `env`, `prompt`, `model`), keyed by catalog id; ids from earlier versions are migrated on read |
 | `pane_prefs.json` | JSON | Default agent, permission presets and per-agent overrides, disabled agents, folder trust (`trust_folders`), agent hibernation (`hibernate_agents`, `hibernate_idle_minutes`), terminal, browser and Git pane preferences |
 | `<agent config>.lumen-backup` | Copy of a third-party file | Written once, mode 0600, before Lumen first edits an agent's own configuration for folder trust (opt-in) |
 | `pet.json` | JSON | Status pet preference |

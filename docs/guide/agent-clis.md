@@ -67,6 +67,10 @@ A non-zero exit within 10 seconds raises a card with what ran, the exit status a
 
 Settings → Chat & agent → **Hibernate idle agents** (off by default) with **Hibernate after** (5 minutes to 4 hours, default 30) stops a finished agent in a background terminal tab and resumes the same conversation when you show the tab. A tab sleeps only when all of these hold: it is not the tab you are looking at; the agent is Claude or Codex (the agents whose conversation id Lumen reads from their own session files); its output has been quiet for the whole window; its conversation was found. The sleeping tab keeps its place with "(asleep)" in its title; showing it runs `claude --resume <id>` or `codex resume <id>` in the folder the agent ran in, with the same arguments, environment, model and permission. If a resume fails, the failure card appears as for any launch.
 
+## Per-agent settings
+
+In the launcher overlay, an agent's settings card has **Command** (a program to run instead of the detected one, optionally with leading arguments: `/opt/bin/claude`, `npx @openai/codex`; the agent then launches even when detection does not find it), **Arguments**, **Environment** (`KEY=VALUE` per line), a default prompt and a model. The command is split into words and run directly, never through a shell; the arguments of the override come first, then the agent's own fixed ones, then yours.
+
 ## Where things are stored
 
-`agent_catalog.json` keeps per-agent arguments, environment, default prompt and model; `pane_prefs.json` keeps the default agent, permissions, the enabled set, folder trust and hibernation. Ids saved by earlier versions (`cursor-agent`) are migrated to the catalog's ids (`cursor`) when read.
+`agent_catalog.json` keeps per-agent command, arguments, environment, default prompt and model; `pane_prefs.json` keeps the default agent, permissions, the enabled set, folder trust and hibernation. Ids saved by earlier versions (`cursor-agent`) are migrated to the catalog's ids (`cursor`) when read.
