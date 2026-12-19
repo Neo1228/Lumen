@@ -15,36 +15,43 @@ Lumen is a desktop workspace built on its own retained UI framework and renderer
 [![unsafe forbidden](https://img.shields.io/badge/unsafe-forbidden-success.svg)](#development)
 [![Docs](https://img.shields.io/badge/docs-index-blue.svg)](docs/README.md)
 
-![Lumen chat workspace](docs/screenshots/lumen.png)
+![Lumen workspace](docs/screenshots/home.png)
 
 ## Features
 
 - **Agent chat**
-  - Streaming replies, thought and tool timelines, Markdown and code blocks, approval cards, stop and retry
+  - Streaming replies, thought and tool timelines, Markdown and code blocks, diff approval cards with per-file and per-hunk decisions, changed-file checkpoints with restore, stop and retry
   - Plan, Build, and Full harness modes with `ask`, `auto`, and `deny` tool approval policies
   - Parallel `scout`, `reviewer`, `worker`, and `tester` subagents
-  - Providers: OpenGateway, Lumen Native, Codex CLI, Claude Code CLI, and Ollama
-- **Sessions and workspaces**
-  - Tab and dock layouts, session fork (`/fork`), context compaction (`/compact`), rewind (`/rewind`), Markdown export (`/export`)
-  - Git worktree workspaces, checkpoint status, cleanup dialog, and listening-ports panel
+  - Providers: OpenGateway, Lumen Native, direct Anthropic and Gemini APIs, Codex CLI, Claude Code CLI, and Ollama
+  - Named account profiles with a switcher in Settings and the model picker (`/account`)
+  - Image attachments, `web_fetch` with a strict SSRF policy, todo plans, context budgeting with automatic and manual compaction, and a composer context indicator
+  - Composer prompt history (`↑` / `↓`), chat find, and an in-window File/Edit/View/Go/Window/Help menu bar
+- **Sessions, insights, and workspaces**
+  - Tab and dock layouts, session fork (`/fork`), rewind (`/rewind`), Markdown export (`/export`), and searchable session history (`/history`)
+  - Usage and cost dashboard (`/stats`) with CSV export, artifacts (`/artifacts`), and skills and commands (`/skills`)
+  - Git worktree workspaces with a workspace board (`/worktree board`), issue/PR-linked creation, repository settings in `.lumen/repo.json`, sleep/archive, cleanup dialog, and listening-ports panel
   - Multi-repository project groups (`/projects`)
 - **Files, editor, and search**
-  - Lazy file tree, file viewer, image and binary previews, secret-path blocking
-  - In-place editor with conflict detection, Vim mode, formatters, and LSP formatting
+  - Lazy file tree, file viewer, image metadata and PNG preview, binary hex preview, secret-path blocking
+  - Multi-buffer editor tabs, split editor, multi-cursor editing, breadcrumbs, Go to Symbol, in-place editing with conflict detection, Vim mode, formatters, and LSP formatting
+  - JSON, CSV, and TSV table views and Markdown preview
   - Workspace search panel with regex, include/exclude globs, replace preview, and undo
   - Quick Open (`Cmd/Ctrl+P`), Jump (`Cmd/Ctrl+J`), and command palette (`Cmd/Ctrl+K`)
 - **Terminal, Git, and forges**
-  - PTY terminals with splits, tabs, scrollback, search, selection copy, and links
+  - PTY terminals with independent split panes, tabs, scrollback, search, selection copy, OSC 133 prompt marks and exit badges, and six colour schemes
   - Source Control panel, diff viewer, merge-conflict resolution, and review notes
   - GitHub (`gh`), GitLab (`glab`), Linear, and Jira integrations
 - **Language tooling and debugging**
   - Bundled language-server discovery, diagnostics, definition, references, symbols, code actions, signatures, and rename
   - DAP adapters (`lldb-dap`, `codelldb`, `debugpy`, `dlv`, Node), breakpoints, stack, variables, and evaluation
   - `cargo check` diagnostics (`/diagnostics`)
-- **Browser, notes, and extensions**
-  - Per-workspace Chrome DevTools Protocol browser and Design Mode annotations
+- **Browser, notes, notifications, and extensions**
+  - Live Chrome DevTools Protocol browser panel with streaming frames, input forwarding, logs, downloads, and Design Mode annotations
   - Markdown notes under `.lumen/notes` with a side-by-side preview
-  - `lumen-plugin.json` plugins, `.lumen/hooks.json` lifecycle hooks, and MCP stdio/HTTP servers
+  - `lumen-plugin.json` plugins, `.lumen/hooks.json` lifecycle hooks, and MCP stdio/HTTP servers with resources and prompts
+  - Notifications and inbox: in-app toasts, native banners, per-event sounds, do-not-disturb, quiet hours, and workspace mute
+  - Custom JSON colour themes with live reload, terminal colour-scheme import, English and Korean UI, and Reduce Motion support
   - Scheduled automations with 5-field cron and run history
 - **Remote and companion**
   - `lumen remote` SSH REPL, `lumen companion` PWA, and `lumen serve` headless daemon
@@ -52,17 +59,27 @@ Lumen is a desktop workspace built on its own retained UI framework and renderer
 
 ## Screens
 
-| Agent work | Settings |
+| Workspace | Chat and subagents |
 | --- | --- |
-| ![Subagents](docs/screenshots/lumen-agents.png) | ![Settings](docs/screenshots/lumen-settings.png) |
+| ![Workspace](docs/screenshots/home.png) | ![Chat and subagents](docs/screenshots/chat.png) |
 
-| File viewer | Workspaces |
+| Diff approval | Editor tabs |
 | --- | --- |
-| ![File viewer](docs/screenshots/lumen-viewer.png) | ![Workspaces](docs/screenshots/lumen-workspaces.png) |
+| ![Diff approval](docs/screenshots/approval-diff.png) | ![Editor tabs](docs/screenshots/editor-tabs.png) |
 
-| Source control | Notes |
+| Terminal | Settings |
 | --- | --- |
-| ![Source control](docs/screenshots/lumen-source-control.png) | ![Notes](docs/screenshots/lumen-notes.png) |
+| ![Terminal](docs/screenshots/terminal.png) | ![Settings](docs/screenshots/settings.png) |
+
+| Usage and cost | Workspace board |
+| --- | --- |
+| ![Usage and cost](docs/screenshots/stats.png) | ![Workspace board](docs/screenshots/board.png) |
+
+| Live browser | |
+| --- | --- |
+| ![Live browser](docs/screenshots/browser-live.png) | |
+
+The screenshots are rendered at 2x from deterministic scenes with `scripts/screenshots.sh`.
 
 ## Quick start
 
@@ -137,8 +154,9 @@ The workspace has 20 members with strictly downward dependencies.
 cargo test --workspace
 scripts/check.sh --quick          # fmt + clippy -D warnings
 scripts/check.sh                  # fmt, clippy, nextest, doctest, machete, deny
-scripts/regression_gate.sh check  # 36-scene pixel gate
-scripts/capture.sh                # 2x screenshots
+scripts/regression_gate.sh check  # pixel gate: all 112 scenes vs tests/pixel-gate-baseline.txt
+scripts/screenshots.sh            # 2x documentation screenshots into docs/screenshots
+scripts/capture.sh                # 2x QA captures
 scripts/check_docs.sh             # links, forbidden names, crate READMEs
 ```
 
