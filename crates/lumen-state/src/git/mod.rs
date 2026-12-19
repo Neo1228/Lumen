@@ -53,9 +53,40 @@ fn git_command(args: &[&str]) -> String {
     parts.join(" ")
 }
 
+/// Why a git or shell command run for the workspace produced no output.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum GitError {
+    /// The shell itself could not be started.
+    Shell(String),
+    /// The command exited non-zero or timed out; the message is its output or exit reason.
+    Command(String),
+    /// A multi-step operation names the step that failed.
+    Step(&'static str, Box<GitError>),
+    /// A local file read or write in a git helper failed.
+    Local(String),
+}
+
+impl std::fmt::Display for GitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Shell(message) | Self::Command(message) | Self::Local(message) => {
+                f.write_str(message)
+            }
+            Self::Step(label, cause) => write!(f, "{label} failed: {cause}"),
+        }
+    }
+}
+
+impl std::error::Error for GitError {}
+
 /// Run a shell command in `cwd`; stdout and stderr are merged, a failure is the output.
-pub(super) fn run_shell_in(cwd: &Path, command: &str, timeout: Duration) -> Result<String, String> {
-    let (code, stdout, stderr) = lumen_provider::run_user_shell_bounded(cwd, command, timeout)?;
+pub(super) fn run_shell_in(
+    cwd: &Path,
+    command: &str,
+    timeout: Duration,
+) -> Result<String, GitError> {
+    let (code, stdout, stderr) =
+        lumen_provider::run_user_shell_bounded(cwd, command, timeout).map_err(GitError::Shell)?;
     let mut combined = String::new();
     if !stdout.trim().is_empty() {
         combined.push_str(stdout.trim_end());
@@ -67,7 +98,7 @@ pub(super) fn run_shell_in(cwd: &Path, command: &str, timeout: Duration) -> Resu
         combined.push_str(stderr.trim_end());
     }
     if code != Some(0) {
-        return Err(if combined.trim().is_empty() {
+        return Err(GitError::Command(if combined.trim().is_empty() {
             format!(
                 "exit {}",
                 code.map(|c| c.to_string())
@@ -75,7 +106,7 @@ pub(super) fn run_shell_in(cwd: &Path, command: &str, timeout: Duration) -> Resu
             )
         } else {
             combined
-        });
+        }));
     }
     Ok(combined)
 }
@@ -83,7 +114,7 @@ pub(super) fn run_shell_in(cwd: &Path, command: &str, timeout: Duration) -> Resu
 impl State {
     /// Synchronous git for tests; commands use [`State::git_task`].
     #[cfg(test)]
-    pub(super) fn git_output(&self, args: &[&str]) -> Result<String, String> {
+    pub(super) fn git_output(&self, args: &[&str]) -> Result<String, GitError> {
         run_shell_in(&self.cwd, &git_command(args), self.shell_timeout)
     }
 
@@ -91,7 +122,7 @@ impl State {
     pub(super) fn git_task(
         &mut self,
         args: &[&str],
-        done: impl FnOnce(&mut State, Result<String, String>) + 'static,
+        done: impl FnOnce(&mut State, Result<String, GitError>) + 'static,
     ) {
         let command = git_command(args);
         self.shell_task(command, done);
@@ -101,7 +132,7 @@ impl State {
     pub(super) fn shell_task(
         &mut self,
         command: String,
-        done: impl FnOnce(&mut State, Result<String, String>) + 'static,
+        done: impl FnOnce(&mut State, Result<String, GitError>) + 'static,
     ) {
         let cwd = self.cwd.clone();
         let timeout = self.shell_timeout;
