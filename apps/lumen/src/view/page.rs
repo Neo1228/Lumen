@@ -28,11 +28,27 @@ pub(super) fn page_column(_state: &State, main_w: f32, height: f32) -> (El, f32)
 pub(super) fn scrollable_page(
     state: &State,
     region: Option<crate::state::ScrollRegion>,
+    page: El,
+    scroll: f32,
+    width: f32,
+    height: f32,
+    pane_w: f32,
+) -> El {
+    scrollable_page_thumb(state, region, page, scroll, width, height, pane_w, true)
+}
+
+/// [`scrollable_page`] with the scroll thumb drawn only when `show_thumb` (a page whose
+/// scrollbar stays hidden at rest passes whether the pointer is over it).
+#[allow(clippy::too_many_arguments, reason = "geometry of one scroll viewport")]
+pub(super) fn scrollable_page_thumb(
+    state: &State,
+    region: Option<crate::state::ScrollRegion>,
     mut page: El,
     scroll: f32,
     width: f32,
     height: f32,
     pane_w: f32,
+    show_thumb: bool,
 ) -> El {
     let padding = page.style.padding;
     let gap = page.style.gap;
@@ -62,7 +78,7 @@ pub(super) fn scrollable_page(
         .size(Size::Fixed(pane_w), Size::Fixed(height))
         .clip()
         .child(inner.absolute(((pane_w - width) * 0.5).floor(), -offset));
-    if max_scroll > 0.0 {
+    if max_scroll > 0.0 && show_thumb {
         let thumb_h = thumb_len(height, height, content_h);
         let thumb_y = (height - thumb_h) * (offset / max_scroll);
         viewport = viewport.child(scroll_thumb(
