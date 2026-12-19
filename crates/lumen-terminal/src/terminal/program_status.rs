@@ -8,6 +8,8 @@
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 /// Prefix of every program status sequence.
 pub const PROGRAM_STATUS_OSC_PREFIX: &[u8] = b"\x1b]7501;";
 /// Capability name advertised by a terminal that answers the protocol.
@@ -30,7 +32,8 @@ const FULL_RESET_MARKER: &[u8] = b"\x1bc";
 const MAX_PROMPT_START_OPTIONS_LENGTH: usize = 512;
 
 /// A program's self-reported state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ProgramState {
     Idle,
     Working,
@@ -65,7 +68,8 @@ impl ProgramState {
 
 /// Why a program is blocked. Approvals and questions belong to the running turn; a sign-in or
 /// unnamed block outlives it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum BlockedKind {
     Permission,
     Question,
