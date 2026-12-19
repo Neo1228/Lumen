@@ -79,6 +79,8 @@ impl State {
             if let Some(error) = result.error {
                 self.restore_scroll = None;
                 self.tree.pending_open_line = None;
+                self.tools.tabs.pending_preview_intent = false;
+                self.tools.tabs.pending_new_preview = false;
                 self.status = StatusMessage::from(error);
                 continue;
             }
@@ -107,9 +109,21 @@ impl State {
         self.remember_file(&result.path);
         let selected_line = self.tree.pending_open_line.take().map(|line| line - 1);
         let lower = result.path.to_lowercase();
-        let want_preview = std::mem::take(&mut self.tree.pending_preview)
-            && !result.is_binary
-            && (lower.ends_with(".md") || lower.ends_with(".markdown"));
+        let markdown =
+            !result.is_binary && (lower.ends_with(".md") || lower.ends_with(".markdown"));
+        let explicit_preview = std::mem::take(&mut self.tree.pending_preview);
+        let default_view = self.settings_ui.prefs.markdown_default_view;
+        let (want_preview, want_split) = if !markdown {
+            (false, false)
+        } else if explicit_preview {
+            (true, false)
+        } else {
+            match default_view {
+                crate::settings::MarkdownDefaultView::Source => (false, false),
+                crate::settings::MarkdownDefaultView::Preview => (true, false),
+                crate::settings::MarkdownDefaultView::Split => (false, true),
+            }
+        };
         self.drop_clean_editor();
         self.viewer = Some(ViewerState {
             rev: 0,
@@ -126,8 +140,11 @@ impl State {
             search_index: 0,
             selected_line,
         });
-        self.inspector_open = true;
+        if !self.editor_in_centre() {
+            self.inspector_open = true;
+        }
         self.viewer_preview = want_preview;
+        self.viewer_split_preview = want_split;
         let max_scroll = self.viewer_content_bound();
         let restored = self.restore_scroll.take();
         let wanted = restored.or_else(|| {
@@ -138,6 +155,9 @@ impl State {
         self.set_focus(FocusArea::Viewer);
         self.picker = PickerKind::None;
         self.finish_opened_tab();
+        if let Some(path) = self.viewer.as_ref().map(|viewer| viewer.path.clone()) {
+            self.show_editor_centre(&path);
+        }
         self.after_file_shown();
         self.save();
     }
