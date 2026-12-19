@@ -41,3 +41,7 @@ muda.workspace = true
 
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
 accesskit_winit = { workspace = true, features = ["accesskit_unix", "async-io"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+x11rb.workspace = true
+wayland-client.workspace = true
