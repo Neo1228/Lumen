@@ -243,13 +243,19 @@ fn read_preview(artifact: &Artifact) -> ArtifactPreview {
     let meta = match fs::metadata(&artifact.abs_path) {
         Ok(meta) => meta,
         Err(err) => {
-            preview.error = Some(format!("File is not readable: {err}"));
+            preview.error = Some(crate::i18n::tr_args(
+                "state.msg.file_is_not_readable_err",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                )],
+            ));
             return preview;
         }
     };
     preview.bytes = meta.len();
     if !meta.is_file() {
-        preview.error = Some("Not a regular file".to_owned());
+        preview.error = Some(crate::i18n::tr("state.msg.not_a_regular_file"));
         return preview;
     }
     let mut bytes = Vec::new();
@@ -258,7 +264,13 @@ fn read_preview(artifact: &Artifact) -> ArtifactPreview {
     {
         Ok(_) => {}
         Err(err) => {
-            preview.error = Some(format!("Read failed: {err}"));
+            preview.error = Some(crate::i18n::tr_args(
+                "state.msg.read_failed_err",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                )],
+            ));
             return preview;
         }
     }
@@ -382,7 +394,7 @@ impl State {
     pub fn artifacts_copy_path(&mut self) -> bool {
         self.artifacts_ensure_loaded();
         let Some(artifact) = self.selected_artifact() else {
-            self.status = StatusMessage::info("No artifact selected");
+            self.status = StatusMessage::info(crate::i18n::tr("artifacts.no_selected"));
             return false;
         };
         let path = artifact.path.clone();
@@ -393,7 +405,7 @@ impl State {
     pub fn artifacts_copy_content(&mut self) -> bool {
         self.artifacts_ensure_loaded();
         let Some(preview) = self.pages.artifacts.preview.clone() else {
-            self.status = StatusMessage::info("No artifact preview");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_artifact_preview"));
             return false;
         };
         if let Some(error) = preview.error {
@@ -401,7 +413,8 @@ impl State {
             return false;
         }
         if preview.binary {
-            self.status = StatusMessage::info("Binary file: copy is unavailable");
+            self.status =
+                StatusMessage::info(crate::i18n::tr("state.msg.binary_file_copy_is_unavailable"));
             return false;
         }
         let text = preview.text.clone();
