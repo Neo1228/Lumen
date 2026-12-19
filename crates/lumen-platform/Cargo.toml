@@ -1,0 +1,36 @@
+[package]
+name = "lumen-platform"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Platform services: signed self-update, opt-in telemetry and crash reports, local IPC and the MCP server mode."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "updater", "telemetry", "ipc", "mcp"]
+categories = ["development-tools"]
+
+[lints]
+workspace = true
+
+[dependencies]
+lumen-common.workspace = true
+lumen-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ureq.workspace = true
+sha2.workspace = true
+rand.workspace = true
+# Release signatures: Ed25519 verification (and signing for `lumen update sign`) with a BLAKE2b-512 prehash, the minisign scheme.
+ed25519-dalek = "3"
+blake2 = "0.11"
+# `.tar.gz` update payloads are unpacked by our own bounded reader.
+flate2 = "1"
+
+[dev-dependencies]
+lumen-core = { workspace = true, features = ["test-support"] }
+
+[features]
+test-support = []
