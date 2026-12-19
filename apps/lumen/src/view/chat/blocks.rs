@@ -17,7 +17,7 @@ use crate::view::chat::select::{self, Aligner, LineMeta};
 use crate::view::chat::table::table_items;
 use crate::view::prelude::*;
 use crate::view::text::text_width;
-use crate::view::theme::muted;
+use crate::view::theme::{edges, muted};
 use crate::view::widgets::blank;
 
 /// Inputs every markdown block builder shares.
@@ -352,16 +352,41 @@ fn list_items<M: AsRef<str>>(
                 &line,
                 body_size,
             );
+            // `list-disc` / `list-decimal` outside the `ms-5` item box: the disc is 4px, centred 13px
+            // left of the text; a number ends 3px before it.
+            let marker = if bullet == "•" {
+                row()
+                    .size(Size::Fixed(inset), Size::Fixed(line_h))
+                    .padding(edges(
+                        inset - 13.0 - 2.0,
+                        line_h / 2.0 - 2.0 + 0.5,
+                        0.0,
+                        0.0,
+                    ))
+                    .child(
+                        row()
+                            .size(Size::Fixed(4.0), Size::Fixed(4.0))
+                            .radius(2.0)
+                            .fill(body_color),
+                    )
+            } else {
+                let w = text_width(bullet, body_size, false).ceil() + 1.0;
+                row()
+                    .size(Size::Fixed(inset), Size::Fixed(line_h))
+                    .justify(Justify::End)
+                    .padding(edges(0.0, 0.0, 3.0, 0.0))
+                    .child(
+                        El::text(bullet, body_size, body_color)
+                            .size(Size::Fixed(w), Size::Fixed(line_h)),
+                    )
+            };
             items.push((
                 line_h,
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(line_h))
-                    .gap(LIST_MARKER_GAP_PX)
+                    .gap(0.0)
                     .align(Align::Start)
-                    .child(
-                        El::text(bullet, body_size, body_color)
-                            .size(Size::Fixed(marker_w), Size::Fixed(line_h)),
-                    )
+                    .child(marker)
                     .child(rich_line(&line, body_size, body_color, ctx.chat_w - inset)),
             ));
         }
