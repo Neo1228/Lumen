@@ -1,0 +1,374 @@
+//! The "Getting started" dialog: a header with the title and "Hide checklist", a left list of the
+//! eight milestones in two groups (Setup 1-6, Milestones 7-8, each with a done count) and, to
+//! the right, the selected step with what the app sees and the button that does it.
+
+use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
+use crate::state::{SetupAction, SetupGuideView, SetupMilestone};
+use crate::theme_tokens::fg_u8;
+use crate::view::i18n::{tr, tr_args};
+use crate::view::prelude::*;
+use crate::view::shell::dialogs::{ButtonKind, dialog_button, dialog_frame};
+use crate::view::text::{fit_text, text_width_px, wrap_to_width};
+use crate::view::theme::edges;
+use crate::view::theme::{
+    ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, RADIUS_MD, dim, fg_body, fg_text, green,
+    muted, over,
+};
+use crate::view::widgets::{
+    dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, ghost_svg_button,
+    hairline, is_hovered, spacer,
+};
+
+const SETUP_W: f32 = 1080.0;
+const SETUP_H: f32 = 780.0;
+/// `py-4` around an 18px/28px title, `gap-1` and a 14px/20px description.
+const HEAD_H: f32 = 85.0;
+const PAD_X: f32 = 28.0;
+const NAV_W: f32 = 256.0;
+const NAV_ROW_H: f32 = 36.0;
+const NAV_GAP: f32 = 2.0;
+const GROUP_H: f32 = 28.0;
+const STEP_GAP: f32 = 24.0;
+
+fn glyph(svg: SetupAction) -> &'static str {
+    match svg {
+        SetupAction::OpenNotifications => icons::svg(AppIcon::Inbox),
+        SetupAction::ChooseModel => icons::svg(AppIcon::Bot),
+        SetupAction::OpenSkills => icons::svg(AppIcon::ListChecks),
+        SetupAction::OpenIntegrations => icons::svg(AppIcon::Plug),
+        SetupAction::OpenRepoSettings => icons::svg(AppIcon::Settings),
+        SetupAction::AddProject => icons::svg(AppIcon::FolderOpen),
+        SetupAction::NewWorkspace => icons::svg(AppIcon::GitBranch),
+        SetupAction::OpenBrowser => icons::svg(AppIcon::Globe),
+    }
+}
+
+pub(in crate::view) fn setup_guide_dialog(
+    state: &State,
+    view: &SetupGuideView,
+    width: f32,
+    height: f32,
+) -> El {
+    let panel_w = SETUP_W.min(width - 48.0);
+    let panel_h = SETUP_H.min(height - 48.0).max(420.0);
+    let inner_w = panel_w - 2.0;
+    let body_h = panel_h - 2.0 - HEAD_H - 1.0;
+    let detail_w = inner_w - 2.0 * PAD_X - NAV_W - STEP_GAP * 2.0 - 1.0;
+    let body = row()
+        .size(Size::Grow(1.0), Size::Fixed(body_h))
+        .padding(Edges::xy(PAD_X, 19.0))
+        .gap(STEP_GAP)
+        .child(nav_column(state, view, body_h - 38.0))
+        .child(
+            row()
+                .size(Size::Fixed(1.0), Size::Grow(1.0))
+                .fill(t().border),
+        )
+        .child(detail_column(state, view, detail_w, body_h - 38.0));
+    let panel = dialog_surface("setup.panel")
+        .padding(Edges::all(0.0))
+        .gap(0.0)
+        .child(header(state, view, inner_w))
+        .child(hairline(t().border, 1.0))
+        .child(body);
+    dialog_frame(
+        "setup.scrim",
+        &tr("setup.title"),
+        panel,
+        panel_w,
+        panel_h,
+        width,
+        height,
+    )
+}
+
+fn header(state: &State, view: &SetupGuideView, inner_w: f32) -> El {
+    let hide_label = if view.hidden {
+        tr("setup.show")
+    } else {
+        tr("setup.hide")
+    };
+    let hide_w = (text_width_px(&hide_label, FS_SMALL, false) + 16.0).ceil();
+    let hide_hover = is_hovered(state, "setup.hide");
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(HEAD_H))
+        .padding(edges(PAD_X, 0.0, 16.0, 0.0))
+        .gap(4.0)
+        .align(Align::Start)
+        .child(
+            col()
+                .size(Size::Grow(1.0), Size::Fixed(HEAD_H))
+                .padding(edges(0.0, 18.0, 0.0, 0.0))
+                .gap(3.0)
+                .child(
+                    El::text(tr("setup.title"), 18.0, fg_text())
+                        .semibold()
+                        .size(
+                            Size::Fixed(text_width_px(&tr("setup.title"), 18.0, true) + 1.0),
+                            Size::Fixed(28.0),
+                        ),
+                )
+                .child(fixed_label(
+                    &fit_text(&tr("setup.subtitle"), 14.0, inner_w - 260.0, false),
+                    14.0,
+                    muted(),
+                    20.0,
+                )),
+        )
+        .child(
+            row()
+                .size(Size::Fixed(hide_w), Size::Fixed(24.0 + 13.0))
+                .padding(edges(0.0, 13.0, 0.0, 0.0))
+                .child(
+                    row()
+                        .button("setup.hide", hide_label.clone())
+                        .size(Size::Fixed(hide_w), Size::Fixed(24.0))
+                        .radius(RADIUS_MD)
+                        .fill(if hide_hover {
+                            fg_u8(ALPHA_HOVER)
+                        } else {
+                            Color::TRANSPARENT
+                        })
+                        .center()
+                        .on_press(move |s: &mut State| {
+                            if s.checklist_hidden() {
+                                s.setup_guide_show_row();
+                            } else {
+                                s.hide_checklist();
+                                s.close_nav_overlay();
+                            }
+                        })
+                        .child(fixed_label_medium(&hide_label, FS_SMALL, fg_body(), 16.0)),
+                ),
+        )
+        .child(
+            row()
+                .size(Size::Fixed(24.0), Size::Fixed(24.0 + 13.0))
+                .padding(edges(0.0, 13.0, 0.0, 0.0))
+                .child(ghost_svg_button(
+                    state,
+                    icons::svg(AppIcon::Close),
+                    "setup.close",
+                    tr("common.close_dialog"),
+                    16.0,
+                    false,
+                    |s: &mut State| s.close_nav_overlay(),
+                )),
+        )
+}
+
+/// A group label (`SETUP 1/6`) above its rows.
+fn group_label(title: &str, done: usize, total: usize) -> El {
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(GROUP_H))
+        .padding(Edges::xy(0.0, 0.0))
+        .align(Align::Center)
+        .child(fixed_label_medium(
+            &title.to_uppercase(),
+            FS_TINY,
+            muted(),
+            16.0,
+        ))
+        .child(spacer())
+        .child(fixed_label(
+            &format!("{done}/{total}"),
+            FS_TINY,
+            muted(),
+            16.0,
+        ))
+}
+
+fn step_mark(done: bool, number: usize) -> El {
+    if done {
+        row()
+            .size(Size::Fixed(20.0), Size::Fixed(20.0))
+            .radius(10.0)
+            .fill(fg_text())
+            .center()
+            .child(El::icon(icons::svg(AppIcon::Check), 12.0, t().background))
+    } else {
+        row()
+            .size(Size::Fixed(20.0), Size::Fixed(20.0))
+            .radius(10.0)
+            .center()
+            .child(fixed_label(&number.to_string(), FS_TINY, muted(), 16.0))
+    }
+}
+
+fn nav_column(state: &State, view: &SetupGuideView, height: f32) -> El {
+    let mut column = col()
+        .key("setup.list")
+        .role("list")
+        .label(tr("setup.title"))
+        .size(Size::Fixed(NAV_W), Size::Fixed(height))
+        .gap(NAV_GAP);
+    let mut group_open: Option<bool> = None;
+    for step in &view.steps {
+        let setup = step.milestone.is_setup();
+        if group_open != Some(setup) {
+            if group_open.is_some() {
+                column = column.child(row().size(Size::Grow(1.0), Size::Fixed(11.0)));
+            }
+            let (done, total) = if setup { view.setup } else { view.milestones };
+            column = column.child(group_label(
+                &if setup {
+                    tr("setup.group.setup")
+                } else {
+                    tr("setup.group.milestones")
+                },
+                done,
+                total,
+            ));
+            group_open = Some(setup);
+        }
+        let key = format!("setup.step.{}", step.milestone.slug());
+        let hovered = is_hovered(state, &key);
+        let milestone = step.milestone;
+        let title = tr(&format!("setup.{}.title", milestone.slug()));
+        column = column.child(
+            row()
+                .button(key, title.clone())
+                .checked(step.selected)
+                .size(Size::Grow(1.0), Size::Fixed(NAV_ROW_H))
+                .radius(RADIUS_MD)
+                .padding(Edges::xy(0.0, 0.0))
+                .gap(10.0)
+                .align(Align::Center)
+                .fill(if step.selected {
+                    t().accent
+                } else if hovered {
+                    fg_u8(ALPHA_HOVER)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .on_press(move |s: &mut State| s.setup_guide_select(milestone))
+                .child(row().size(Size::Fixed(0.0), Size::Fixed(1.0)))
+                .child(step_mark(step.done, step.number))
+                .child(fixed_label(
+                    &fit_text(&title, FS_BODY + 1.0, NAV_W - 52.0, false),
+                    FS_BODY + 1.0,
+                    if step.selected {
+                        t().accent_foreground
+                    } else if step.done {
+                        fg_body()
+                    } else {
+                        fg_text()
+                    },
+                    20.0,
+                )),
+        );
+    }
+    column
+}
+
+fn wrapped(text: &str, size: f32, color: Color, width: f32, line_h: f32) -> (El, f32) {
+    let lines = wrap_to_width(text, size, width, false);
+    let height = lines.len().max(1) as f32 * line_h;
+    let mut block = col().size(Size::Grow(1.0), Size::Fixed(height)).gap(0.0);
+    for line in lines {
+        let w = (text_width_px(&line, size, false) + 1.0).min(width);
+        block = block.child(El::text(line, size, color).size(Size::Fixed(w), Size::Fixed(line_h)));
+    }
+    (block, height)
+}
+
+fn detail_column(state: &State, view: &SetupGuideView, width: f32, height: f32) -> El {
+    let slug = view.selected.slug();
+    let title = tr(&format!("setup.{slug}.title"));
+    let desc = tr(&format!("setup.{slug}.desc"));
+    let (desc_el, desc_h) = wrapped(&desc, FS_BODY, muted(), width, 20.0);
+    let (status_text, status_color, status_icon) = if view.selected_done {
+        (tr("setup.done"), green(), icons::svg(AppIcon::Check))
+    } else {
+        (tr("setup.todo"), muted(), icons::svg(AppIcon::CircleDot))
+    };
+    let fact = fact_text(view);
+    let mut status = row()
+        .size(Size::Grow(1.0), Size::Fixed(44.0))
+        .radius(10.0)
+        .border(over(t().border, t().dialog_surface), 1.0)
+        .padding(Edges::xy(16.0, 0.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(El::icon(status_icon, 14.0, status_color))
+        .child(fixed_label_medium(
+            &status_text,
+            FS_BODY,
+            status_color,
+            18.0,
+        ));
+    if let Some(fact) = fact {
+        status = status.child(spacer()).child(fixed_label(
+            &fit_text(&fact, FS_SMALL, width * 0.6, false),
+            FS_SMALL,
+            muted(),
+            16.0,
+        ));
+    }
+    let action_label = tr(&format!("setup.{slug}.action"));
+    let milestone = view.selected;
+    let action = dialog_button(
+        state,
+        "setup.act",
+        &action_label,
+        if view.selected_done {
+            ButtonKind::Ghost
+        } else {
+            ButtonKind::Primary
+        },
+        true,
+        move |s: &mut State| s.setup_guide_act(milestone),
+    );
+    col()
+        .size(Size::Grow(1.0), Size::Fixed(height))
+        .padding(edges(0.0, 5.0, 0.0, 0.0))
+        .gap(14.0)
+        .child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(28.0))
+                .gap(12.0)
+                .align(Align::Center)
+                .child(El::icon(glyph(view.action), 20.0, muted()))
+                .child(fixed_label_semibold(
+                    &fit_text(&title, 20.0, width - 40.0, true),
+                    20.0,
+                    fg_text(),
+                    28.0,
+                )),
+        )
+        .child(desc_el.size(Size::Grow(1.0), Size::Fixed(desc_h)))
+        .child(status)
+        .child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(32.0))
+                .child(action)
+                .child(spacer()),
+        )
+        .child(spacer())
+        .child(fixed_label(
+            &tr_args(
+                "setup.progress_hint",
+                &[
+                    ("done", Arg::Usize(view.setup.0 + view.milestones.0)),
+                    ("total", Arg::Usize(view.setup.1 + view.milestones.1)),
+                ],
+            ),
+            FS_CAPTION,
+            dim(),
+            16.0,
+        ))
+}
+
+/// What the app sees for the step, in words; `None` when the step has nothing to count.
+fn fact_text(view: &SetupGuideView) -> Option<String> {
+    let id = match view.selected {
+        SetupMilestone::DefaultAgent => "setup.default_agent.fact",
+        SetupMilestone::Skills => "setup.skills.fact",
+        SetupMilestone::Integrations => "setup.integrations.fact",
+        SetupMilestone::MultipleRepos => "setup.multiple_repos.fact",
+        SetupMilestone::TwoTasks => "setup.two_tasks.fact",
+        _ => return None,
+    };
+    Some(tr_args(id, &[("value", Arg::Str(&view.value))]))
+}
