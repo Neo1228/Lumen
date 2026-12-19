@@ -702,6 +702,36 @@ fn session_row(state: &State, entry: &AgentSessionEntry, content_w: f32, now: u6
         ))
 }
 
+/// Catalog id of the label for a failure kind.
+fn kind_key(kind: crate::state::AgentFailureKind) -> &'static str {
+    use crate::state::AgentFailureKind as K;
+    match kind {
+        K::CommandNotFound => "agents.failure.kind.command_not_found",
+        K::PermissionDenied => "agents.failure.kind.permission_denied",
+        K::MissingRuntime => "agents.failure.kind.missing_runtime",
+        K::TrustPrompt => "agents.failure.kind.trust_prompt",
+        K::Auth => "agents.failure.kind.auth",
+        K::UsageLimit => "agents.failure.kind.usage_limit",
+        K::Network => "agents.failure.kind.network",
+        K::Crash => "agents.failure.kind.crash",
+        K::Exited => "agents.failure.kind.exited",
+    }
+}
+
+/// Label id and button width of a failure follow-up; `None` for actions the card shows
+/// elsewhere (Retry has its own button, the homepage link lives in the catalog).
+fn action_label(action: &crate::state::AgentFailureAction) -> Option<(&'static str, f32)> {
+    use crate::state::AgentFailureAction as A;
+    match action {
+        A::Install(_) => Some(("agents.failure.action.install", 150.0)),
+        A::SignIn(_) => Some(("agents.failure.action.sign_in", 74.0)),
+        A::SignInSlash(_) => Some(("agents.failure.action.sign_in_slash", 110.0)),
+        A::EnableFolderTrust => Some(("agents.failure.action.enable_trust", 100.0)),
+        A::CopyOutput => Some(("agents.failure.action.copy_output", 100.0)),
+        A::Retry | A::OpenHomepage(_) => None,
+    }
+}
+
 fn failure_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     let failure = state.agent_failure()?;
     let card_w = 560.0_f32.min((width - 32.0).max(280.0));
@@ -744,7 +774,12 @@ fn failure_overlay(state: &State, width: f32, height: f32) -> Option<El> {
                     Size::Fixed(20.0),
                 ))
                 .child(spacer())
-                .child(fixed_label(&failure.summary, FS_SMALL, muted(), 16.0)),
+                .child(fixed_label(
+                    &format!("{} · {}", tr(kind_key(failure.kind)), failure.summary),
+                    FS_SMALL,
+                    muted(),
+                    16.0,
+                )),
         )
         .child(
             row()
@@ -789,12 +824,24 @@ fn failure_overlay(state: &State, width: f32, height: f32) -> Option<El> {
         }
         card = card.child(output);
     }
+    let mut buttons = row()
+        .size(Size::Fixed(inner_w), Size::Fixed(30.0))
+        .gap(8.0)
+        .justify(Justify::End)
+        .align(Align::Center);
+    // Up to two follow-ups the classification suggests (install, sign in, trust the folder, copy
+    // the output), then Dismiss and Retry.
+    for (index, action) in failure.actions.iter().enumerate() {
+        let Some((label, width)) = action_label(action) else {
+            continue;
+        };
+        buttons = buttons.child(
+            small_button(state, &tr(label), &format!("agent.failure.action.{index}"), width)
+                .on_press(move |s: &mut State| s.agent_failure_act(index)),
+        );
+    }
     card = card.child(
-        row()
-            .size(Size::Fixed(inner_w), Size::Fixed(30.0))
-            .gap(8.0)
-            .justify(Justify::End)
-            .align(Align::Center)
+        buttons
             .child(
                 small_button(state, &tr("agents.dismiss"), "agent.failure.dismiss", 74.0)
                     .on_press(|s: &mut State| s.dismiss_agent_failure()),
