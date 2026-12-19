@@ -94,7 +94,7 @@ flowchart TB
   AUTH -->|"none"| PAIR["POST /api/pair<br/>one-time code (JSON)"]
   PAIR --> TOK["Issue token<br/>store only SHA-256 hash"]
   AUTH -->|"valid"| API["Snapshot, reply, approval"]
-  SRV -. "non-loopback bind" .-> INS["--insecure-http required"]
+  SRV -. "non-loopback bind" .-> TLS["HTTPS with local CA<br/>(--insecure-http for plain)"]
   SRV --> LOCK["serve.lock (serve only)"]
 ```
 
