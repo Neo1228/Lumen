@@ -145,16 +145,29 @@ impl State {
         }
         if changed {
             self.status = StatusMessage::from(match seam {
-                FocusedSeam::Sidebar => format!("Sidebar width: {:.0}px", self.sidebar_width),
-                FocusedSeam::Inspector => {
-                    format!("Inspector width: {:.0}px", self.inspector_width)
-                }
+                FocusedSeam::Sidebar => crate::i18n::tr_args(
+                    "state.msg.sidebar_width_px_px",
+                    &[(
+                        "px",
+                        crate::i18n::Arg::Str(&format!("{:.0}", self.sidebar_width)),
+                    )],
+                ),
+                FocusedSeam::Inspector => crate::i18n::tr_args(
+                    "state.msg.inspector_width_px_px",
+                    &[(
+                        "px",
+                        crate::i18n::Arg::Str(&format!("{:.0}", self.inspector_width)),
+                    )],
+                ),
                 FocusedSeam::Split(id) => {
                     let ratio = self
                         .dock()
                         .split_ratio(id)
                         .unwrap_or_else(|| self.dock().root_ratio());
-                    format!("Split ratio: {:.2}", ratio)
+                    crate::i18n::tr_args(
+                        "state.msg.split_ratio_ratio",
+                        &[("ratio", crate::i18n::Arg::Str(&format!("{:.2}", ratio)))],
+                    )
                 }
             });
             self.save();
