@@ -41,7 +41,9 @@ pub use bitbucket::BitbucketClient;
 pub use format::{format_issue_list, format_pr_list};
 pub use gitea::{GiteaClient, normalize_base as gitea_api_base};
 pub use hosted::{AuthStatus, BranchReview, ChecksSummary, HostedReview, NewReview};
-pub use identity::{github_api_root, github_status, gitlab_api_root, gitlab_status};
+pub use identity::{
+    cli_authenticated, cli_token, github_api_root, github_status, gitlab_api_root, gitlab_status,
+};
 pub use jira_api::{
     JiraAuth, JiraClient, JiraComment, JiraIdentity, JiraIssueDetail, JiraPage, JiraTransition,
 };
