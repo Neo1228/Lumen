@@ -106,6 +106,14 @@ pub(crate) const JOBS: &[JobSlot] = &[
         poll_clipboard_image,
         true,
     ),
+    slot(
+        "attach_picker",
+        &["AttachPicker.rx"],
+        &["poll_attach_picker"],
+        Some(attach_picker_pending),
+        poll_attach_picker,
+        false,
+    ),
     slot("tooltip", &[], &[], None, tooltip, false),
     slot(
         "slash_popup",
@@ -113,6 +121,14 @@ pub(crate) const JOBS: &[JobSlot] = &[
         &["poll_slash_popup"],
         None,
         poll_slash_popup,
+        false,
+    ),
+    slot(
+        "mention_popup",
+        &[],
+        &["poll_mention_popup"],
+        None,
+        poll_mention_popup,
         false,
     ),
     slot(
@@ -334,8 +350,10 @@ pub(crate) const JOBS: &[JobSlot] = &[
             "ScmState.refs_job",
             "RefreshJob.job",
             "RefsJob.job",
+            "ScmDepth.jobs",
+            "DepthJob.job",
         ],
-        &["poll_scm"],
+        &["poll_scm", "poll_depth"],
         Some(scm_pending),
         poll_scm,
         true,
@@ -377,6 +395,7 @@ pub(crate) const JOBS: &[JobSlot] = &[
             "PortsState.job",
             "PrCache.job",
             "RemoveRun.job",
+            "CloneRun.job",
             "BlameState.running",
         ],
         &[
@@ -384,6 +403,8 @@ pub(crate) const JOBS: &[JobSlot] = &[
             "poll_create",
             "poll_prompt_queue",
             "poll_cleanup",
+            "poll_add_repo",
+            "poll_setup_guide",
             "poll_workspace_list",
             "poll_ports",
             "poll_blame",
@@ -427,6 +448,7 @@ pub(crate) const JOBS: &[JobSlot] = &[
             "RemoteJob.rx",
             "RemoteState.inflight",
             "VocabState.inflight",
+            "StdioTransport.lines",
         ],
         &["poll_background", "poll_remote", "poll_vocab"],
         Some(context_pending),
@@ -485,8 +507,20 @@ fn poll_slash_popup(state: &mut State) -> bool {
     state.poll_slash_popup()
 }
 
+fn poll_mention_popup(state: &mut State) -> bool {
+    state.poll_mention_popup()
+}
+
 fn poll_toasts(state: &mut State) -> bool {
     state.tick_toasts()
+}
+
+fn poll_attach_picker(state: &mut State) -> bool {
+    state.poll_attach_picker()
+}
+
+fn attach_picker_pending(state: &State) -> bool {
+    state.attach_picker_pending()
 }
 
 fn poll_clipboard_image(state: &mut State) -> bool {
