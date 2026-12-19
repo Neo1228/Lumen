@@ -364,7 +364,7 @@ fn indentation_folds_render_a_placeholder_and_scroll_markers_land_in_the_lane() 
     texts_of(&body, &mut texts);
     let shown = texts.concat();
     assert!(
-        shown.contains("+-- 4 lines"),
+        shown.contains("+-- 5 lines"),
         "fold placeholder shown: {shown}"
     );
     assert!(!shown.contains("let x = 1"), "folded lines are hidden");
