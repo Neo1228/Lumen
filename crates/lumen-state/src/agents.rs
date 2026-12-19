@@ -158,7 +158,9 @@ fn apply_agent_event(run: &mut AgentRun, event: ChatEvent) -> bool {
             run.detail = format!("{} {:.36} · {}", tool.name, tool.detail, tool.status);
             false
         }
-        ChatEvent::FileChange(_) | ChatEvent::Compacted { .. } => false,
+        ChatEvent::FileChange(_) | ChatEvent::Compacted { .. } | ChatEvent::ResponseHeaders(_) => {
+            false
+        }
         ChatEvent::Usage {
             input_tokens,
             output_tokens,
@@ -230,27 +232,44 @@ impl State {
         self.agents.iter().find(|run| run.id == id)
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one agent-launch flow: validate, pick provider, spawn and record; splitting hides the shared state checks"
+    )]
     pub(super) fn spawn_agent(&mut self, role: AgentRole, prompt: &str) -> Option<u32> {
         let prompt = prompt.trim();
         if prompt.is_empty() {
-            self.status = StatusMessage::info("Usage: /spawn <role> <prompt>");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.usage_spawn_role_prompt"));
             return None;
         }
         if self.active_agents() >= MAX_ACTIVE_AGENTS {
-            self.status = StatusMessage::error(format!(
-                "Too many running agents ({MAX_ACTIVE_AGENTS}) · stop one with /agents stop <id>"
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.too_many_running_agents_max_active_agents_stop_one_with_79cc074",
+                &[(
+                    "MAX_ACTIVE_AGENTS",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&MAX_ACTIVE_AGENTS)),
+                )],
             ));
             return None;
         }
         let Some(spec) = self.providers.find(&self.provider, &self.model) else {
-            self.status = StatusMessage::error("No model selected for agent");
+            self.status =
+                StatusMessage::error(crate::i18n::tr("state.msg.no_model_selected_for_agent"));
             return None;
         };
         if !spec.available {
-            self.status = StatusMessage::info(format!(
-                "Provider unavailable for {}: {}",
-                role.label(),
-                spec.note
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.provider_unavailable_for_arg0_arg1",
+                &[
+                    (
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(role.label()))),
+                    ),
+                    (
+                        "arg1",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(spec.note))),
+                    ),
+                ],
             ));
             return None;
         }
@@ -323,11 +342,22 @@ impl State {
         self.agent_workspaces.insert(id, self.cwd.clone());
         self.prune_finished_agents();
         self.selected_agent = Some(id);
-        self.status = StatusMessage::info(format!(
-            "{} #{} running · {}",
-            role.label(),
-            id,
-            shorten(prompt, 36)
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.arg0_arg1_running_arg2",
+            &[
+                (
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(role.label()))),
+                ),
+                (
+                    "arg1",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)),
+                ),
+                (
+                    "arg2",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(shorten(prompt, 36)))),
+                ),
+            ],
         ));
         Some(id)
     }
@@ -378,7 +408,19 @@ impl State {
         run.finished_secs = Some(elapsed);
         self.agent_sessions.remove(&id);
         self.agent_workspaces.remove(&id);
-        self.status = StatusMessage::info(format!("{} #{} stopped", run.role.label(), run.id));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.arg0_arg1_stopped",
+            &[
+                (
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(run.role.label()))),
+                ),
+                (
+                    "arg1",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(run.id))),
+                ),
+            ],
+        ));
         true
     }
 
@@ -448,6 +490,12 @@ impl State {
                         if let ChatEvent::FileChange(change) = &event {
                             let change = change.clone();
                             self.checkpoint_record_change(change);
+                            changed = true;
+                            continue;
+                        }
+                        if let ChatEvent::ResponseHeaders(headers) = &event {
+                            let headers = headers.clone();
+                            self.record_provider_headers(headers);
                             changed = true;
                             continue;
                         }
@@ -542,7 +590,8 @@ impl State {
         }
         if rest == "clear" {
             self.clear_finished_agents();
-            self.status = StatusMessage::success("Cleared finished agents");
+            self.status =
+                StatusMessage::success(crate::i18n::tr("state.msg.cleared_finished_agents"));
             return;
         }
         let mut parts = rest.split_whitespace();
