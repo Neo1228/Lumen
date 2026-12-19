@@ -22,6 +22,73 @@ pub(crate) enum Drag {
     Resize(Resize),
     /// Carrying a tab.
     Tab(TabDrag),
+    /// Carrying a workspace card to another place in the list.
+    Workspace(WorkspaceDrag),
+    /// Moving or resizing the floating terminal panel.
+    Floating {
+        edge: FloatingEdge,
+        start: (f32, f32),
+        origin: crate::FloatingBounds,
+    },
+}
+
+/// Which part of the floating terminal panel a drag moves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FloatingEdge {
+    Move,
+    N,
+    S,
+    E,
+    W,
+    Nw,
+    Ne,
+    Sw,
+    Se,
+}
+
+impl FloatingEdge {
+    pub(crate) fn from_key(key: &str) -> Option<Self> {
+        match key.strip_prefix("floating.")? {
+            "drag" => Some(Self::Move),
+            "resize.n" => Some(Self::N),
+            "resize.s" => Some(Self::S),
+            "resize.e" => Some(Self::E),
+            "resize.w" => Some(Self::W),
+            "resize.nw" => Some(Self::Nw),
+            "resize.ne" => Some(Self::Ne),
+            "resize.sw" => Some(Self::Sw),
+            "resize.se" => Some(Self::Se),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn is_resize(self) -> bool {
+        !matches!(self, Self::Move)
+    }
+}
+
+/// A workspace card picked up with the pointer.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum WorkspaceDrag {
+    /// Pressed on `path` at `start`; not yet past the drag slop.
+    Pressed { path: String, start: (f32, f32) },
+    /// Dragging: `over` is the workspace card under the pointer (a reorder target).
+    Moving { path: String, over: Option<String> },
+}
+
+impl WorkspaceDrag {
+    pub(crate) fn path(&self) -> &str {
+        match self {
+            Self::Pressed { path, .. } | Self::Moving { path, .. } => path,
+        }
+    }
+
+    pub(crate) fn over(&self) -> Option<&str> {
+        match self {
+            Self::Pressed { .. } => None,
+            Self::Moving { over, .. } => over.as_deref(),
+        }
+    }
 }
 
 /// The edge being dragged.
@@ -59,7 +126,7 @@ impl Drag {
             Self::Resize(Resize::LeftSidebar) => Some(DragKind::LeftSidebar),
             Self::Resize(Resize::RightSidebar) => Some(DragKind::RightSidebar),
             Self::Resize(Resize::Split(_)) => Some(DragKind::Split),
-            Self::None | Self::Tab(_) => None,
+            Self::None | Self::Tab(_) | Self::Workspace(_) | Self::Floating { .. } => None,
         }
     }
 
@@ -74,6 +141,13 @@ impl Drag {
     pub(crate) fn tab(&self) -> Option<&TabDrag> {
         match self {
             Self::Tab(drag) => Some(drag),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn workspace(&self) -> Option<&WorkspaceDrag> {
+        match self {
+            Self::Workspace(drag) => Some(drag),
             _ => None,
         }
     }
