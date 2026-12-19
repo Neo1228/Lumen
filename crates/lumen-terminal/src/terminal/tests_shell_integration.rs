@@ -56,6 +56,14 @@ fn osc133_marks_drive_prompt_navigation_output_copy_and_exit_status() {
         "{output:?}"
     );
     assert!(!output.contains("line20"));
+    // Finished command lines are available to the command history picker.
+    assert_eq!(
+        session.command_history(),
+        vec![
+            "echo hi".to_owned(),
+            "sh -c \"echo hello; echo world; exit 2\"".to_owned(),
+        ]
+    );
 
     // Previous prompt navigation moves the view into the history; next returns.
     let start_offset = session.view_offset();
