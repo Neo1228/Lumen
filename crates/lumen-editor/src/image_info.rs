@@ -1,6 +1,6 @@
 //! Image headers: format, pixel dimensions and frame facts read from JPEG, GIF and WebP bytes.
-//! Lumen has no image decoder for these formats, so the viewer shows this metadata rather than
-//! guessing at pixels.
+//! JPEG and GIF pixels are decoded by [`crate::image_decode`]; this metadata is the viewer's
+//! fallback for formats or files whose pixels cannot be decoded.
 
 /// What a supported image file says about itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
