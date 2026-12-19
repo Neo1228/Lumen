@@ -8,7 +8,7 @@ use lumen_framework::{Direction, Position};
 
 use crate::state::{FieldBox, field_display, line_scroll};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width};
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{dim, fg_text};
 
 /// Look of one single-line field.
@@ -41,7 +41,7 @@ impl FieldLook {
 }
 
 fn measure(text: &str, font: f32) -> f32 {
-    text_width(text, font, false)
+    text_width_px(text, font, false)
 }
 
 /// Body of a single-line field `width` wide whose text origin is `(origin_x, origin_y)`.
