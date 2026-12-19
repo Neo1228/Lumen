@@ -179,6 +179,8 @@ pub struct Toast {
     pub expires_at: Option<Instant>,
     /// How many same-kind events from the same session this card represents.
     pub count: u32,
+    /// Time left when the pointer paused the card on its stack (hover pause).
+    pub paused_remaining: Option<Duration>,
 }
 
 impl Toast {
@@ -292,6 +294,11 @@ impl NotifyState {
             last_delivery: None,
         }
     }
+}
+
+/// Minutes east of UTC on this machine, read once.
+pub(crate) fn local_utc_offset_minutes() -> i32 {
+    os::local_offset_minutes()
 }
 
 /// Whether `minutes` since midnight falls inside the quiet window `start..end`.
@@ -412,7 +419,7 @@ impl State {
             Some(DeliveryBlock::DoNotDisturb)
         } else if self.quiet_hours_active() {
             Some(DeliveryBlock::QuietHours)
-        } else if !force_focus && self.notify.window_focused {
+        } else if !force_focus && prefs.suppress_when_focused && self.notify.window_focused {
             Some(DeliveryBlock::WindowFocused)
         } else if !os::desktop_supported() {
             Some(DeliveryBlock::Unsupported)
@@ -584,6 +591,7 @@ impl State {
                 created_at: now,
                 expires_at,
                 count: 1,
+                paused_remaining: None,
             },
         );
         self.trim_toasts();
@@ -651,9 +659,37 @@ impl State {
     /// Drop expired info cards. True when a card disappeared.
     pub(crate) fn tick_toasts(&mut self) -> bool {
         let now = self.store.clock.now();
+        let hovered = self.hovered_toast();
+        let mut changed = false;
+        for toast in &mut self.notify.toasts {
+            if hovered == Some(toast.id) {
+                // Pause the countdown while the card or one of its actions is under the pointer.
+                if toast.paused_remaining.is_none()
+                    && let Some(at) = toast.expires_at
+                {
+                    toast.paused_remaining = Some(at.saturating_duration_since(now));
+                    toast.expires_at = None;
+                    changed = true;
+                }
+            } else if let Some(remaining) = toast.paused_remaining.take() {
+                toast.expires_at = Some(now + remaining);
+                changed = true;
+            }
+        }
         let before = self.notify.toasts.len();
         self.notify.toasts.retain(|toast| !toast.is_expired(now));
-        self.notify.toasts.len() != before
+        changed || self.notify.toasts.len() != before
+    }
+
+    /// Headless snapshots: a toast that was on screen when the scene was built stays on screen,
+    /// however long a loaded machine takes to land the jobs before the snapshot.
+    pub(crate) fn hold_toasts_for_snapshot(&mut self) {
+        let until = self.store.clock.now() + Duration::from_secs(600);
+        for toast in &mut self.notify.toasts {
+            if toast.expires_at.is_some() {
+                toast.expires_at = Some(until);
+            }
+        }
     }
 
     pub(crate) fn remove_approval_toasts(&mut self, approval_id: u64) {
@@ -796,17 +832,6 @@ impl State {
             .active_session()
             .map(|session| session.id.clone())
             .unwrap_or_default();
-        if let Ok(mut inner) = self.approval.gate.inner.lock() {
-            let id = self.approval.gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
-            inner.pending.push(PendingApproval {
-                id,
-                tool: "run_command".into(),
-                preview: None,
-                detail: "cargo test --offline --workspace".into(),
-                owner: MAIN_TURN_OWNER,
-            });
-        }
-        let _ = self.sync_approval_notifications();
         self.push_toast(
             ToastKind::Agent,
             "Worker #2 done",
@@ -835,6 +860,18 @@ impl State {
             &session_id,
             None,
         );
+        // Approval is raised last so it is the front card of the folded Sonner-style stack.
+        if let Ok(mut inner) = self.approval.gate.inner.lock() {
+            let id = self.approval.gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+            inner.pending.push(PendingApproval {
+                id,
+                tool: "run_command".into(),
+                preview: None,
+                detail: "cargo test --offline --workspace".into(),
+                owner: MAIN_TURN_OWNER,
+            });
+        }
+        let _ = self.sync_approval_notifications();
     }
 }
 
