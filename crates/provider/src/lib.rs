@@ -64,7 +64,8 @@ pub use tokens::{estimate_for_family, estimate_tokens};
 pub use types::{
     ApprovalDecision, ApprovalHook, ApprovalPreview, ApprovalRequest, ChangeKind, ChangeKindLine,
     ChatEvent, ChatMessage, ChatRequest, Effort, FileChange, HarnessMode, ImageAttachment,
-    ModelSpec, PreviewFile, PreviewHunk, PreviewLine, ProviderError, Role, ToolActivity,
+    ModelSpec, PreviewFile, PreviewHunk, PreviewLine, ProviderError, ResponseHeaders, Role,
+    ToolActivity,
 };
 
 #[cfg(test)]
