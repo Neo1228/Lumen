@@ -6,7 +6,7 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::settings::fields::action_button;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_info_row,
+    SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
 };
 
 fn status_text(status: &UpdateStatus, has_url: bool) -> String {
@@ -58,7 +58,10 @@ pub(in crate::view) fn about_rows(state: &State, cols: SettingsCols, kp: &str) -
     let hint = tr("settings.set_lumen_releases_url_or_updates_json_in_the_data_directory");
     let checking = matches!(state.update_status(), UpdateStatus::Checking);
     vec![
-        settings_group_marker("settings.lumen"),
+        settings_group_marker_desc(
+            "settings.lumen",
+            "settings.app_version_build_platform_and_release_channel",
+        ),
         anchored(
             state,
             kp,
@@ -76,7 +79,39 @@ pub(in crate::view) fn about_rows(state: &State, cols: SettingsCols, kp: &str) -
                 ],
             ),
         ),
-        settings_group_marker("settings.updates"),
+        anchored(
+            state,
+            kp,
+            "copy-version",
+            settings_action_row(
+                cols,
+                "settings.copy_version_info",
+                "settings.version_platform_and_release_feed",
+                vec![action_button(
+                    state,
+                    kp,
+                    "about.copy",
+                    "settings.copy",
+                    |s| {
+                        let text = format!(
+                            "Lumen {} ({}, {})", // i18n-ignore
+                            env!("CARGO_PKG_VERSION"),
+                            std::env::consts::OS,
+                            if cfg!(debug_assertions) {
+                                "debug"
+                            } else {
+                                "release"
+                            }
+                        );
+                        s.copy_text(&text, "version");
+                    },
+                )],
+            ),
+        ),
+        settings_group_marker_desc(
+            "settings.updates",
+            "settings.check_for_app_updates_and_install_a_newer_version",
+        ),
         anchored(
             state,
             kp,
