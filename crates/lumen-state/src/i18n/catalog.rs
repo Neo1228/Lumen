@@ -427,6 +427,76 @@ pub static CATALOG: &[Message] = &[
         ko: "{name} 실패",
     },
     Message {
+        id: "agents.failure.action.copy_output",
+        source: "Copy output",
+        ko: "출력 복사",
+    },
+    Message {
+        id: "agents.failure.action.enable_trust",
+        source: "Trust folders",
+        ko: "폴더 신뢰",
+    },
+    Message {
+        id: "agents.failure.action.install",
+        source: "Copy install command",
+        ko: "설치 명령 복사",
+    },
+    Message {
+        id: "agents.failure.action.sign_in",
+        source: "Sign in",
+        ko: "로그인",
+    },
+    Message {
+        id: "agents.failure.action.sign_in_slash",
+        source: "How to sign in",
+        ko: "로그인 방법",
+    },
+    Message {
+        id: "agents.failure.kind.auth",
+        source: "Not signed in",
+        ko: "로그인 필요",
+    },
+    Message {
+        id: "agents.failure.kind.command_not_found",
+        source: "Not installed",
+        ko: "설치되지 않음",
+    },
+    Message {
+        id: "agents.failure.kind.crash",
+        source: "Crashed",
+        ko: "비정상 종료",
+    },
+    Message {
+        id: "agents.failure.kind.exited",
+        source: "Exited with an error",
+        ko: "오류로 종료",
+    },
+    Message {
+        id: "agents.failure.kind.missing_runtime",
+        source: "Runtime missing",
+        ko: "런타임 없음",
+    },
+    Message {
+        id: "agents.failure.kind.network",
+        source: "Network problem",
+        ko: "네트워크 문제",
+    },
+    Message {
+        id: "agents.failure.kind.permission_denied",
+        source: "Cannot run: permission denied",
+        ko: "실행 불가: 권한 거부",
+    },
+    Message {
+        id: "agents.failure.kind.trust_prompt",
+        source: "Waiting for folder trust",
+        ko: "폴더 신뢰 확인 대기",
+    },
+    Message {
+        id: "agents.failure.kind.usage_limit",
+        source: "Usage limit reached",
+        ko: "사용 한도 도달",
+    },
+    Message {
         id: "agents.hide",
         source: "Hide",
         ko: "숨기기",
@@ -15652,6 +15722,11 @@ pub static CATALOG: &[Message] = &[
         ko: "터미널 출력을 복사했습니다",
     },
     Message {
+        id: "state.msg.copied_the_agent_output",
+        source: "Copied the agent output",
+        ko: "에이전트 출력을 복사했습니다",
+    },
+    Message {
         id: "state.msg.copied_the_review_notes",
         source: "Copied the review notes",
         ko: "리뷰 노트를 복사했습니다",
@@ -15765,6 +15840,11 @@ pub static CATALOG: &[Message] = &[
         id: "state.msg.could_not_list_workspace_error",
         source: "Could not list workspace: {error}",
         ko: "워크스페이스를 나열하지 못했습니다: {error}",
+    },
+    Message {
+        id: "state.msg.could_not_mark_the_folder_trusted_for_name_err",
+        source: "Could not mark the folder trusted for {name}: {err}",
+        ko: "{name}에 폴더를 신뢰 폴더로 표시하지 못했습니다: {err}",
     },
     Message {
         id: "state.msg.could_not_move_from_err",
@@ -17072,9 +17152,19 @@ pub static CATALOG: &[Message] = &[
         ko: "{name} 인자: {arg0}",
     },
     Message {
+        id: "state.msg.name_asleep",
+        source: "{name} (asleep)",
+        ko: "{name} (절전)",
+    },
+    Message {
         id: "state.msg.name_default_prompt_arg0",
         source: "{name} default prompt: {arg0}",
         ko: "{name} 기본 프롬프트: {arg0}",
+    },
+    Message {
+        id: "state.msg.name_does_not_use_full_access_as_root",
+        source: "{name} does not use Full access while it runs as root, so it started under its own permission default",
+        ko: "{name, josa, 은, 는} root로 실행되는 동안 전체 권한을 쓰지 않아 자체 기본 권한으로 시작했습니다",
     },
     Message {
         id: "state.msg.name_environment_saved",
@@ -17085,6 +17175,11 @@ pub static CATALOG: &[Message] = &[
         id: "state.msg.name_model_saved",
         source: "{name} model saved",
         ko: "{name} 모델을 저장했습니다",
+    },
+    Message {
+        id: "state.msg.name_resumed_after_sleeping",
+        source: "{name} resumed after sleeping",
+        ko: "{name} 절전 후 재개했습니다",
     },
     Message {
         id: "state.msg.navigated_to_url",
@@ -19025,6 +19120,11 @@ pub static CATALOG: &[Message] = &[
         id: "state.msg.turn_failed_title",
         source: "Turn failed · {title}",
         ko: "턴 실패 · {title}",
+    },
+    Message {
+        id: "state.msg.type_slash_in_name_to_sign_in",
+        source: "Type {slash} in {name} to sign in",
+        ko: "{name}에서 {slash}를 입력해 로그인하세요",
     },
     Message {
         id: "state.msg.type_something_to_find",
