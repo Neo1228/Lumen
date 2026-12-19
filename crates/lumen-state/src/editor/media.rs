@@ -1,5 +1,5 @@
-//! Image previews for JPEG and GIF (decoded in-tree) and header metadata for WebP and any image
-//! whose pixels cannot be decoded.
+//! Image previews for JPEG, GIF and WebP (decoded in-tree) and header metadata for any image whose
+//! pixels cannot be decoded.
 
 use lumen_editor::image_info::{ImageInfo, format_for_path, image_metadata};
 
@@ -45,7 +45,7 @@ impl State {
 }
 
 impl State {
-    /// Decode JPEG or GIF bytes for the viewer preview: `(width, height, straight RGBA8)`.
+    /// Decode JPEG, GIF or WebP bytes for the viewer preview: `(width, height, straight RGBA8)`.
     /// PNG is decoded by the render crate; other formats return `None`.
     #[must_use]
     pub fn decode_viewer_image(&self, bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
