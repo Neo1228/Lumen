@@ -451,8 +451,12 @@ fn worktree_create(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliE
     }
     // Same place as the app's `/worktree new`: next to the repository, never inside it (a
     // nested checkout would show up as untracked content of the main working tree).
-    let dest = lumen_workspace::worktree::sibling_destination(&repo_canon, &name)
-        .ok_or_else(|| invalid_argument("cannot place a worktree next to the filesystem root"))?;
+    // `Settings > General > Workspace folder` moves it (`general.json` of the data directory).
+    let placement = lumen_workspace::placement::load(&resolved_data_dir(data_dir));
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let dest = placement
+        .destination(&repo_canon, &name, home.as_deref())
+        .ok_or_else(|| invalid_argument("cannot place a worktree in the workspace folder"))?;
     if dest.exists() {
         return Err(format!(
             "error: already_exists: worktree destination exists: {}",
@@ -467,6 +471,8 @@ fn worktree_create(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliE
         fetch,
         sparse: sparse.clone(),
         include_globs: settings.include_globs.clone(),
+        placement,
+        home,
     };
     if let Some(problem) = lumen_workspace::worktree_scan::validate_spec(&repo_canon, &spec) {
         if problem.contains("already exists") {
