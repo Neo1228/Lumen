@@ -323,6 +323,19 @@ impl TerminalSession {
         Self::spawn_with_env(cwd, program, args, &[], rows, cols)
     }
 
+    /// Spawn the default shell with extra environment variables and session options.
+    pub fn spawn_shell_with_env_config(
+        cwd: &Path,
+        rows: u16,
+        cols: u16,
+        env: &[(&str, &str)],
+        config: TerminalConfig,
+    ) -> Result<Self, String> {
+        let choice = shell::default_shell();
+        let args: &[&str] = if choice.login { &["-l"] } else { &[] };
+        Self::spawn_with_env_config(cwd, &choice.program, args, env, rows, cols, config)
+    }
+
     /// [`Self::spawn_with_args`] with session options.
     pub fn spawn_with_args_config(
         cwd: &Path,
