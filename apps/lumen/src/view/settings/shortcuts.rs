@@ -3,63 +3,170 @@
 //! hint line under the title while recording.
 
 use crate::state::i18n::Arg;
-use crate::state::{ShortcutGroup, ShortcutRow};
+use crate::state::{SettingsField, ShortcutGroup, ShortcutRow};
 use crate::theme_tokens::mix;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
+use crate::view::settings::fields::{outline_button, text_field};
 use crate::view::settings::i18n::tr;
-use crate::view::settings::metrics::{
-    LABEL_H_COMFORTABLE_PX, ROW_H_COMFORTABLE_PX, TITLE_FS_PX, TITLE_LINE_H_PX,
-};
-use crate::view::settings::rows::{settings_group_marker, settings_label_col};
-use crate::view::text::{fit_text, text_width};
-use crate::view::theme::{
-    FS_CAPTION, FS_LABEL, FS_SMALL, RADIUS_MD, RADIUS_XS, dim, fg_body, muted, over, red,
-};
-use crate::view::widgets::{is_hovered, small_button};
+use crate::view::settings::metrics::{TITLE_FS_PX, TITLE_LINE_H_PX};
+use crate::view::settings::rows::{SettingsCols, settings_control_row, settings_group_marker};
+use crate::view::text::{text_width_px, wrap_to_width};
+use crate::view::theme::{FS_SMALL, RADIUS_MD, RADIUS_XS, dim, fg_body, muted, over, red};
+use crate::view::widgets::{is_hovered, segment_group, segment_group_natural_width, small_button};
 
-/// Height of a shortcut row; one with a hint line under the title adds [`HINT_H`].
-const ROW_H: f32 = 44.0;
-const HINT_H: f32 = 18.0;
+/// Height of a shortcut row.
+const ROW_H: f32 = 48.0;
 const CAP_H: f32 = 20.0;
-const RECORDER_H: f32 = 26.0;
+const RECORDER_H: f32 = 28.0;
+
+/// Whether `shortcut` passes the pane's filter chip and typed query.
+fn matches_filter(shortcut: &ShortcutRow, filter: usize, query: &str) -> bool {
+    let chip = match filter {
+        1 => shortcut.modified,
+        2 => shortcut.chords.is_empty(),
+        3 => shortcut.conflict,
+        _ => true,
+    };
+    if !chip {
+        return false;
+    }
+    let haystack = format!("{} {}", shortcut.title, shortcut.chords.join(" ")).to_lowercase();
+    query
+        .split_whitespace()
+        .all(|term| haystack.contains(&term.to_lowercase()))
+}
 
 pub(in crate::view) fn shortcuts_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El> {
+    let groups = state.shortcut_groups();
+    let ui = state.settings_ui();
+    let (filter, query) = (ui.shortcut_filter(), ui.text(SettingsField::ShortcutSearch));
+    let all: Vec<&ShortcutRow> = groups.iter().flat_map(|group| group.rows.iter()).collect();
+    let counts = [
+        all.len(),
+        all.iter().filter(|row| row.modified).count(),
+        all.iter().filter(|row| row.chords.is_empty()).count(),
+        all.iter().filter(|row| row.conflict).count(),
+    ];
     let mut out = vec![settings_group_marker("settings.keyboard_shortcuts")];
     out.push(file_row(state, content_w, key_prefix));
     for problem in state.shortcut_diagnostics() {
         out.push(problem_row(problem, content_w));
     }
-    for ShortcutGroup { title, rows } in state.shortcut_groups() {
+    out.push(filter_row(state, content_w, key_prefix, filter, counts));
+    let mut shown = 0;
+    for ShortcutGroup { title, rows } in &groups {
+        let rows: Vec<&ShortcutRow> = rows
+            .iter()
+            .filter(|shortcut| matches_filter(shortcut, filter, query))
+            .collect();
+        if rows.is_empty() {
+            continue;
+        }
         out.push(settings_group_marker(title));
         for shortcut in rows {
-            out.push(shortcut_row(state, &shortcut, content_w, key_prefix));
+            shown += 1;
+            out.push(shortcut_row(state, shortcut, content_w, key_prefix));
         }
+    }
+    if shown == 0 {
+        out.push(
+            El::text(tr("settings.shortcuts_no_match"), FS_SMALL, muted())
+                .size(Size::Grow(1.0), Size::Fixed(ROW_H)),
+        );
     }
     out
 }
 
+/// The find box and the filter chips (All, Modified, Unassigned, Conflicts with their counts).
+fn filter_row(
+    state: &State,
+    content_w: f32,
+    key_prefix: &str,
+    filter: usize,
+    counts: [usize; 4],
+) -> El {
+    let names = [
+        tr("settings.shortcuts_filter_all"),
+        tr("settings.shortcuts_filter_modified"),
+        tr("settings.shortcuts_filter_unassigned"),
+        tr("settings.shortcuts_filter_conflicts"),
+    ];
+    let mut labels: Vec<String> = names
+        .iter()
+        .zip(counts)
+        .map(|(name, count)| format!("{name} {count}"))
+        .collect();
+    let keys = [
+        "settings.shortcuts.filter.all",
+        "settings.shortcuts.filter.modified",
+        "settings.shortcuts.filter.unassigned",
+        "settings.shortcuts.filter.conflicts",
+    ];
+    let mut options: Vec<(&str, &str, bool, usize)> = (0..4)
+        .map(|index| (labels[index].as_str(), keys[index], filter == index, index))
+        .collect();
+    let mut chips_w = segment_group_natural_width(&options, true);
+    if chips_w > content_w {
+        // Too narrow for the counts: the names alone still say which chip is which.
+        labels = names.to_vec();
+        options = (0..4)
+            .map(|index| (labels[index].as_str(), keys[index], filter == index, index))
+            .collect();
+        chips_w = segment_group_natural_width(&options, true).min(content_w);
+    }
+    let stacked = content_w < chips_w + 16.0 + 160.0;
+    let search_w = if stacked {
+        content_w.min(320.0)
+    } else {
+        (content_w - chips_w - 16.0).clamp(120.0, 320.0)
+    };
+    let chips = segment_group(
+        state,
+        &tr("settings.shortcuts_filter_label"),
+        &options,
+        chips_w,
+        key_prefix,
+        true,
+        State::set_shortcut_filter,
+    );
+    let field = text_field(
+        state,
+        key_prefix,
+        SettingsField::ShortcutSearch,
+        "settings.shortcuts_find",
+        search_w,
+    );
+    if stacked {
+        return col()
+            .size(Size::Grow(1.0), Size::Fixed(32.0 + 8.0 + 28.0 + 24.0))
+            .justify(Justify::Center)
+            .gap(8.0)
+            .child(field)
+            .child(chips);
+    }
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(56.0))
+        .align(Align::Center)
+        .gap(16.0)
+        .child(field)
+        .child(chips)
+}
+
 /// The header row: where the bindings live, plus Reload and Reset all.
 fn file_row(state: &State, content_w: f32, key_prefix: &str) -> El {
-    let reset_w = 68.0;
-    let reload_w = 56.0;
-    let desc_w = (content_w - reset_w - reload_w - 16.0 - 16.0).max(120.0);
+    let reset_w = 84.0;
+    let reload_w = 72.0;
     let description = tr_args(
         "settings.click_a_shortcut_to_rebind_it_or_edit_file_directly",
         &[("file", Arg::Str(&state.shortcuts_file()))],
     );
-    row()
-        .size(Size::Grow(1.0), Size::Fixed(ROW_H_COMFORTABLE_PX))
-        .align(Align::Center)
+    let buttons = row()
         .gap(8.0)
-        .child(settings_label_col(
-            "settings.customize_shortcuts",
-            fit_text(&description, FS_LABEL, desc_w, false),
-            LABEL_H_COMFORTABLE_PX,
-            4.0,
-        ))
+        .align(Align::Center)
+        .size(Size::Fixed(reload_w + reset_w + 8.0), Size::Fixed(32.0))
         .child(
-            small_button(
+            outline_button(
                 state,
                 &tr("settings.reload"),
                 &format!("{key_prefix}settings.shortcuts.reload"),
@@ -69,7 +176,7 @@ fn file_row(state: &State, content_w: f32, key_prefix: &str) -> El {
             .on_press(|s: &mut State| s.reload_shortcuts()),
         )
         .child(
-            small_button(
+            outline_button(
                 state,
                 &tr("settings.reset_all"),
                 &format!("{key_prefix}settings.shortcuts.reset_all"),
@@ -77,22 +184,39 @@ fn file_row(state: &State, content_w: f32, key_prefix: &str) -> El {
             )
             .label(tr("settings.reset_all_shortcuts_to_defaults"))
             .on_press(|s: &mut State| s.reset_all_shortcuts()),
-        )
+        );
+    let cols = SettingsCols {
+        small: false,
+        stacked: false,
+        content_w,
+        label_w: 0.0,
+    };
+    settings_control_row(
+        cols,
+        &tr("settings.customize_shortcuts"),
+        &description,
+        buttons,
+        reload_w + reset_w + 8.0,
+        32.0,
+    )
 }
 
 fn problem_row(problem: &str, content_w: f32) -> El {
-    El::text(
-        fit_text(problem, FS_LABEL, (content_w - 8.0).max(120.0), false),
-        FS_LABEL,
-        red(),
-    )
-    .size(Size::Grow(1.0), Size::Fixed(32.0))
+    let lines = wrap_to_width(problem, FS_SMALL, (content_w - 8.0).max(120.0), false);
+    let height = lines.len() as f32 * 16.0 + 16.0;
+    let mut out = col()
+        .size(Size::Grow(1.0), Size::Fixed(height))
+        .justify(Justify::Center);
+    for line in lines {
+        out = out.child(El::text(line, FS_SMALL, red()).size(Size::Grow(1.0), Size::Fixed(16.0)));
+    }
+    out
 }
 
 /// One key cap (`ShortcutKeyCombo`: `min-w-6 rounded border border-border/80 bg-secondary/70
 /// px-1.5 py-0.5 text-xs font-medium text-muted-foreground`).
 fn keycap(label: &str) -> El {
-    let text_w = text_width(label, FS_SMALL, false) + 1.0;
+    let text_w = text_width_px(label, FS_SMALL, false).ceil() + 1.0;
     let width = (text_w + 12.0 + 2.0).max(24.0);
     let card = t().card;
     row()
@@ -111,13 +235,18 @@ fn keycap(label: &str) -> El {
 fn caps_width(parts: &[String]) -> f32 {
     parts
         .iter()
-        .map(|label| (text_width(label, FS_SMALL, false) + 15.0).max(24.0))
+        .map(|label| (text_width_px(label, FS_SMALL, false).ceil() + 15.0).max(24.0))
         .sum::<f32>()
         + 4.0 * parts.len().saturating_sub(1) as f32
 }
 
 fn caps(parts: &[String]) -> Vec<El> {
     parts.iter().map(|label| keycap(label)).collect()
+}
+
+/// Width of a small text button: label plus 12px padding each side.
+fn small_button_width(label: &str) -> f32 {
+    (text_width_px(label, FS_SMALL, false).ceil() + 24.0).max(46.0)
 }
 
 /// The clickable chord: key caps, or "Press keys..." while it records.
@@ -132,7 +261,7 @@ fn recorder(
     let name = shortcut.title;
     if recording {
         let label = tr("settings.press_keys");
-        let width = text_width(&label, FS_SMALL, false) + 24.0;
+        let width = text_width_px(&label, FS_SMALL, false) + 24.0;
         let el = row()
             .button(
                 key,
@@ -147,7 +276,7 @@ fn recorder(
             .border(t().ring, 1.0)
             .radius(RADIUS_MD)
             .child(El::text(label.clone(), FS_SMALL, muted()).size(
-                Size::Fixed(text_width(&label, FS_SMALL, false) + 1.0),
+                Size::Fixed(text_width_px(&label, FS_SMALL, false) + 1.0),
                 Size::Fixed(16.0),
             ));
         return (el, width);
@@ -207,6 +336,19 @@ fn shortcut_row(state: &State, shortcut: &ShortcutRow, content_w: f32, key_prefi
             let recording = editing == Some(slot);
             let (el, width) = recorder(state, shortcut, slot, &slug(&slot.to_string()), recording);
             push(el, width, &mut controls);
+            // Several chords: each can be dropped without opening the recorder.
+            if count > 1 && editing.is_none() {
+                push(
+                    small_button(state, "\u{d7}", &slug(&format!("drop.{slot}")), 24.0)
+                        .label(tr_args(
+                            "settings.remove_this_shortcut_of_name",
+                            &[("name", Arg::Str(shortcut.title))],
+                        ))
+                        .on_press(move |s: &mut State| s.remove_shortcut(id, slot)),
+                    24.0,
+                    &mut controls,
+                );
+            }
         }
         match editing {
             Some(slot) if slot >= count => {
@@ -219,7 +361,7 @@ fn shortcut_row(state: &State, shortcut: &ShortcutRow, content_w: f32, key_prefi
                 } else {
                     "settings.unassigned"
                 };
-                let width = text_width(label, FS_SMALL, false) + 1.0;
+                let width = text_width_px(label, FS_SMALL, false) + 1.0;
                 push(
                     El::text(label, FS_SMALL, dim()).size(Size::Fixed(width), Size::Fixed(16.0)),
                     width,
@@ -263,6 +405,27 @@ fn shortcut_row(state: &State, shortcut: &ShortcutRow, content_w: f32, key_prefi
                 &mut controls,
             );
         }
+        if editing.is_none() && count > 0 {
+            let label = tr("settings.shortcuts_disable");
+            let width = small_button_width(&label);
+            push(
+                small_button(state, &label, &slug("disable"), width)
+                    .label(format!("{} {}", label, shortcut.title))
+                    .on_press(move |s: &mut State| s.disable_shortcut(id)),
+                width,
+                &mut controls,
+            );
+        } else if editing.is_none() && count == 0 && shortcut.restorable {
+            let label = tr("settings.shortcuts_enable");
+            let width = small_button_width(&label);
+            push(
+                small_button(state, &label, &slug("enable"), width)
+                    .label(format!("{} {}", label, shortcut.title))
+                    .on_press(move |s: &mut State| s.enable_shortcut(id)),
+                width,
+                &mut controls,
+            );
+        }
         if shortcut.modified {
             push(
                 small_button(state, &tr("settings.reset"), &slug("reset"), 46.0)
@@ -276,38 +439,81 @@ fn shortcut_row(state: &State, shortcut: &ShortcutRow, content_w: f32, key_prefi
             );
         }
     }
+    // The title wraps; when the chords leave it less than 140px they drop under it instead.
     let title_w = (content_w - controls_w - 12.0).max(80.0);
-    let title = El::text(
-        fit_text(shortcut.title, TITLE_FS_PX, title_w, false),
+    let stacked = title_w < 140.0;
+    let lines = wrap_to_width(
+        shortcut.title,
         TITLE_FS_PX,
-        fg_body(),
-    )
-    .size(Size::Grow(1.0), Size::Fixed(TITLE_LINE_H_PX));
-    let line = row()
-        .size(Size::Grow(1.0), Size::Fixed(ROW_H))
-        .align(Align::Center)
-        .gap(6.0)
-        .child(title)
-        .children(controls);
+        if stacked { content_w } else { title_w },
+        false,
+    );
+    let title_h = lines.len() as f32 * TITLE_LINE_H_PX;
+    let mut title = col()
+        .size(
+            if stacked {
+                Size::Fixed(content_w)
+            } else {
+                Size::Grow(1.0)
+            },
+            Size::Fixed(title_h),
+        )
+        .justify(Justify::Center);
+    for text in lines {
+        title = title.child(
+            El::text(text, TITLE_FS_PX, fg_body())
+                .size(Size::Grow(1.0), Size::Fixed(TITLE_LINE_H_PX)),
+        );
+    }
+    let line = if stacked {
+        let controls_h = RECORDER_H;
+        col()
+            .size(
+                Size::Grow(1.0),
+                Size::Fixed(title_h + 8.0 + controls_h + 16.0),
+            )
+            .justify(Justify::Center)
+            .gap(8.0)
+            .child(title)
+            .child(
+                row()
+                    .size(Size::Fixed(content_w), Size::Fixed(controls_h))
+                    .gap(6.0)
+                    .align(Align::Center)
+                    .children(controls),
+            )
+    } else {
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(ROW_H.max(title_h + 16.0)))
+            .align(Align::Center)
+            .gap(6.0)
+            .child(title)
+            .children(controls)
+    };
+    let line_h = match line.style.height {
+        Size::Fixed(h) => h,
+        _ => ROW_H,
+    };
     let hint = match (&shortcut.error, editing) {
         (Some(error), _) => Some((error.clone(), red())),
         (None, Some(_)) => Some((tr("settings.press_the_new_shortcut_esc_cancels"), muted())),
+        (None, None) if shortcut.conflict => Some((tr("settings.shortcuts_conflict_note"), red())),
         _ => None,
     };
     let Some((text, color)) = hint else {
         return line;
     };
+    let hint_lines = wrap_to_width(&text, FS_SMALL, (content_w - 8.0).max(80.0), false);
+    let hint_h = hint_lines.len() as f32 * 16.0 + 4.0;
+    let mut hint_col = col().size(Size::Grow(1.0), Size::Fixed(hint_h - 4.0));
+    for hint_line in hint_lines {
+        hint_col = hint_col
+            .child(El::text(hint_line, FS_SMALL, color).size(Size::Grow(1.0), Size::Fixed(16.0)));
+    }
     col()
         .key(slug("row"))
-        .size(Size::Grow(1.0), Size::Fixed(ROW_H + HINT_H))
+        .size(Size::Grow(1.0), Size::Fixed(line_h + hint_h))
         .child(line)
-        .child(
-            El::text(
-                fit_text(&text, FS_CAPTION, (content_w - 8.0).max(80.0), false),
-                FS_CAPTION,
-                color,
-            )
-            .size(Size::Grow(1.0), Size::Fixed(HINT_H - 4.0)),
-        )
+        .child(hint_col)
         .gap(0.0)
 }
