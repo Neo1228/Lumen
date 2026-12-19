@@ -73,6 +73,10 @@ tiny-skia = { version = "0.12.0", default-features = false, features = ["std", "
 roxmltree = "0.21.3"
 wgpu = "31.0.1"
 winit = "0.30.12"
+# Linux and BSD translucency (framework crate, `cfg(unix, not macOS)`): `x11rb` sets KWin's blur property on an X11 window and
+# `wayland-client` reads the compositor's globals on a separate connection; both are already in the lock through winit
+x11rb = { version = "0.13.2", default-features = false }
+wayland-client = "0.31.15"
 # macOS-only native NSMenu bar (framework crate, `cfg(target_os = "macos")`); no GTK feature, the other platforms keep the in-window bar
 muda = { version = "0.22.3", default-features = false }
 ureq = { version = "3.6.0", default-features = false, features = ["native-tls", "json", "gzip"] }
