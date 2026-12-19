@@ -112,6 +112,7 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
         return false;
     }
     let editing_address = state.fields.kb_focus.as_deref() == Some("browser.address");
+    let previous_url = state.browser_ui.page.url.clone();
     let ui = &mut state.browser_ui;
     ui.live_revision = snapshot.revision;
     let status_changed = ui.status != snapshot.status;
@@ -189,6 +190,15 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
         ui.live_notice.clone_from(&snapshot.notice);
         if let Some(notice) = snapshot.notice {
             ui.notice = Some(notice);
+        }
+    }
+    let visited = snapshot.url.starts_with("http") && snapshot.url != previous_url;
+    let visit = visited.then(|| (snapshot.url.clone(), snapshot.title.clone()));
+    if let Some((url, title)) = visit {
+        let _ =
+            lumen_integrations::browser::append_visit(&state.cwd, &state.data_dir, &url, &title);
+        if state.browser_ui.overlay == super::model::BrowserOverlay::History {
+            state.browser_history_reload();
         }
     }
     true
