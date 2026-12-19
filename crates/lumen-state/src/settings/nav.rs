@@ -49,6 +49,7 @@ pub enum SettingsPane {
     About,
     Skills,
     Artifacts,
+    Usage,
     QuickCommands,
     Tasks,
     Browser,
@@ -89,7 +90,7 @@ impl SettingsGroup {
 
 impl SettingsPane {
     /// Every pane in sidebar order.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::General,
         Self::Plugins,
         Self::Agent,
@@ -98,6 +99,7 @@ impl SettingsPane {
         Self::Skills,
         Self::Automations,
         Self::Artifacts,
+        Self::Usage,
         Self::Remote,
         Self::Mobile,
         Self::Projects,
@@ -138,6 +140,7 @@ impl SettingsPane {
             Self::About => "About",
             Self::Skills => "Share skills",
             Self::Artifacts => "Artifacts",
+            Self::Usage => "Usage & sessions",
             Self::QuickCommands => "Quick commands",
             Self::Tasks => "Task sources",
             Self::Browser => "Browser",
@@ -177,6 +180,9 @@ impl SettingsPane {
                 "Share your skills with an unlisted link. Anyone who has it can install them."
             }
             Self::Artifacts => "Files agents produced and how they preview.",
+            Self::Usage => {
+                "External agent session history, token usage, cost and provider rate limits."
+            }
             Self::QuickCommands => "Saved terminal commands you can run in one click.",
             Self::Tasks => {
                 "Connect providers, install the Linear skill, and choose what appears in Tasks."
@@ -209,6 +215,7 @@ impl SettingsPane {
             Self::About => "about",
             Self::Skills => "skills",
             Self::Artifacts => "artifacts",
+            Self::Usage => "usage",
             Self::QuickCommands => "quick-commands",
             Self::Tasks => "tasks",
             Self::Browser => "browser",
@@ -234,7 +241,8 @@ impl SettingsPane {
             | Self::Mcp
             | Self::Skills
             | Self::Automations
-            | Self::Artifacts => SettingsGroup::Agents,
+            | Self::Artifacts
+            | Self::Usage => SettingsGroup::Agents,
             Self::Remote | Self::Mobile => SettingsGroup::Connections,
             Self::Projects
             | Self::Editor
@@ -1003,6 +1011,12 @@ pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "skills-open",
         "Open skills",
         "page catalogue new create refresh",
+    ),
+    entry(
+        P::Usage,
+        "usage-source-claude",
+        "Usage and session history sources",
+        "stats usage claude codex opencode gemini copilot cursor tokens cost rate limits history search session import resume privacy",
     ),
 ];
 
@@ -2254,6 +2268,7 @@ impl State {
                 self.settings_ui.prefill_dictation_fields();
             }
             SettingsPane::Artifacts => self.artifacts_refresh(),
+            SettingsPane::Usage => self.open_agent_history(),
             SettingsPane::Skills => self.refresh_skills(),
             SettingsPane::Git => {
                 self.refresh_git_facts();
