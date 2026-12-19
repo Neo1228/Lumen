@@ -1,7 +1,7 @@
 //! In-window menu bar, Open Recent submenu, About dialog and the Settings toggle.
 
 use super::*;
-use crate::state::{AppMenuId, SettingsPane};
+use crate::state::{AppMenuId, MenuBarMode, SettingsPane};
 
 fn fresh(name: &str) -> (TempDir, State) {
     let dir = temp_dir(name);
@@ -90,18 +90,56 @@ fn open_recent_submenu_and_about_dialog_render() {
 }
 
 #[test]
-fn settings_toggle_hides_the_menu_bar() {
+fn settings_choice_moves_or_hides_the_menu_bar() {
     let (_dir, mut state) = fresh("appmenu-setting");
     state.show_settings_pane(SettingsPane::General);
     state.handle_resize(1512.0, 948.0);
     let mut runtime = runtime_for(state, (1512.0, 948.0));
     assert!(runtime.tree_text().contains("key=appmenu.bar"));
-    click(&mut runtime, "settings.menu-bar");
+    click(&mut runtime, "settings.menu_bar.hidden");
     assert!(!runtime.state().menu_bar_visible());
     assert!(
         !runtime.tree_text().contains("key=appmenu.bar"),
-        "menu bar hidden after the switch"
+        "menu bar hidden after the choice"
     );
-    click(&mut runtime, "settings.menu-bar");
+    click(&mut runtime, "settings.menu_bar.in_window");
     assert!(runtime.tree_text().contains("key=appmenu.bar"));
+}
+
+#[test]
+fn the_native_choice_hides_the_window_bar_only_when_the_system_bar_is_installed() {
+    let (_dir, mut state) = fresh("appmenu-native");
+    state.set_menu_bar_mode(MenuBarMode::Native);
+    state.handle_resize(1512.0, 948.0);
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    assert!(
+        runtime.tree_text().contains("key=appmenu.bar"),
+        "no system bar yet (headless): the window bar is the fallback"
+    );
+    runtime.state_mut().set_native_menu_active(true);
+    runtime.frame(0.0);
+    assert!(
+        !runtime.tree_text().contains("key=appmenu.bar"),
+        "the system bar replaces the window bar"
+    );
+}
+
+#[test]
+fn the_translucency_switch_is_an_appearance_row_and_changes_only_the_preference() {
+    let (_dir, mut state) = fresh("appmenu-glass-row");
+    state.show_settings_pane(SettingsPane::Appearance);
+    state.handle_resize(1512.0, 948.0);
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    assert!(
+        runtime
+            .tree_text()
+            .contains("key=settings.window-translucency")
+    );
+    assert!(!runtime.state().window_translucency());
+    click(&mut runtime, "settings.window-translucency");
+    assert!(runtime.state().window_translucency());
+    assert!(
+        !runtime.state().window_glass_active(),
+        "the window host, not the view, turns the glass on"
+    );
 }
