@@ -215,9 +215,9 @@ fn about_dialog_and_menu_bar_preference_persist() {
     state.handle_key(KeyInput::Enter);
     assert!(!state.about_dialog_open());
 
-    state.set_menu_bar(false);
+    state.set_menu_bar_mode(MenuBarMode::Hidden);
     assert!(!state.menu_bar_visible());
-    state.set_menu_bar(false);
+    state.set_menu_bar_mode(MenuBarMode::Hidden);
     assert!(!state.menu_bar_visible());
     let help_about = item_index(&state, AppMenuId::Help, "About Lumen");
     state.toggle_app_menu_title(AppMenuId::Help);
