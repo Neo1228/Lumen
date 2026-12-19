@@ -2,22 +2,23 @@
 
 use crate::icons::{self, AppIcon};
 use crate::markdown::Block;
+use crate::state::Msg;
 use crate::state::i18n::Arg;
-use crate::state::{Msg, ScmKind};
 use crate::view::chat::blocks::build_markdown_items;
 use crate::view::chat::inline::{rich_line, rich_line_boundaries, wrap_inline_to_width};
 use crate::view::chat::select::{self, Aligner};
+use crate::view::chat::tool_card::{tool_card, tool_card_height};
 use crate::view::chat::tools::{ToolPhase, activity_row_from_note, tool_phase, tool_run_sentence};
 use crate::view::i18n::{tr, tr_args};
-use crate::view::inspector::diff_preview;
-use crate::view::inspector::source_control::git_color;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, RADIUS_MD, bubble_fill, dim, edges, fg_body, fg_text, muted, over, red,
+    FS_BODY, FS_SMALL, RADIUS_MD, bubble_fill, dim, edges, fg_body, fg_text, inline_code, muted,
+    over, red,
 };
 use crate::view::widgets::{
-    META_TOGGLE_H, blank, fixed_label, is_hovered, meta_toggle, msg_action_button, spacer,
+    META_TOGGLE_H, blank, fixed_label, is_hovered, meta_toggle, msg_action_button,
+    msg_action_button_toned, spacer,
 };
 
 // NativeChatUserBubble.tsx:13 `max-w-[80%] rounded-xl border px-3.5 py-2.5`: rounded-xl is
@@ -46,8 +47,14 @@ pub(in crate::view) fn user_item(msg: &Msg, chat_w: f32, with_actions: bool) -> 
     let bubble_w = (longest + 30.0).ceil().min(max_bubble);
     let line_h = 20.0_f32;
     let bubble_h = lines.len() as f32 * line_h + 22.0;
+    // Attached images sit in a chip row above the bubble.
+    let attach_h = if msg.images.is_empty() {
+        0.0
+    } else {
+        ATTACH_ROW_H
+    };
     // The hover action row below the bubble carries the message's trailing space.
-    let outer_h = bubble_h + if with_actions { 0.0 } else { 16.0 };
+    let outer_h = attach_h + bubble_h + if with_actions { 0.0 } else { 16.0 };
     let mut bubble = col()
         .size(Size::Fixed(bubble_w), Size::Fixed(bubble_h))
         .fill(bubble_fill())
@@ -64,7 +71,7 @@ pub(in crate::view) fn user_item(msg: &Msg, chat_w: f32, with_actions: bool) -> 
             if let Some((start, edges)) = aligner.line(&plain, &edges_x) {
                 select::record(select::LineMeta {
                     item: 0,
-                    dy: 11.0 + n as f32 * line_h,
+                    dy: attach_h + 11.0 + n as f32 * line_h,
                     h: line_h,
                     dx: left,
                     msg: 0,
@@ -88,12 +95,75 @@ pub(in crate::view) fn user_item(msg: &Msg, chat_w: f32, with_actions: bool) -> 
                 )),
         );
     }
-    let element = row()
-        .size(Size::Grow(1.0), Size::Fixed(outer_h))
+    let bubble_row = row()
+        .size(Size::Grow(1.0), Size::Fixed(bubble_h))
         .align(Align::Start)
         .child(spacer())
         .child(bubble);
+    if attach_h == 0.0 {
+        let element = bubble_row.size(Size::Grow(1.0), Size::Fixed(outer_h));
+        return (outer_h, element);
+    }
+    let element = col()
+        .size(Size::Grow(1.0), Size::Fixed(outer_h))
+        .gap(0.0)
+        .child(attachment_row(msg, chat_w))
+        .child(bubble_row);
     (outer_h, element)
+}
+
+/// Height of the attachment chip row above a user bubble: 28px chips and a 6px gap.
+pub(in crate::view) const ATTACH_ROW_H: f32 = 34.0;
+
+/// Chips for a user message's stored images, end-aligned; pressing one opens the lightbox.
+fn attachment_row(msg: &Msg, chat_w: f32) -> El {
+    let count = msg.images.len().max(1);
+    let gap = 6.0;
+    let chip_w = ((chat_w - gap * (count - 1) as f32) / count as f32)
+        .clamp(72.0, 168.0)
+        .floor();
+    let set: Vec<(String, String)> = msg
+        .images
+        .iter()
+        .map(|image| (image.name.clone(), image.sha256.clone()))
+        .collect();
+    let mut line = row()
+        .size(Size::Grow(1.0), Size::Fixed(ATTACH_ROW_H))
+        .gap(gap)
+        .align(Align::Start)
+        .child(spacer());
+    for (index, image) in msg.images.iter().enumerate() {
+        let name_w = (chip_w - 12.0 - 6.0 - 8.0 - 8.0).max(24.0);
+        let shown = fit_text(&image.name, FS_SMALL, name_w, false);
+        let set = set.clone();
+        line = line.child(
+            row()
+                .button(
+                    format!(
+                        "msg.image.{index}.{}",
+                        &image.sha256[..image.sha256.len().min(12)]
+                    ),
+                    tr_args(
+                        "chat.composer.open_image",
+                        &[("name", Arg::Str(&image.name))],
+                    ),
+                )
+                .size(Size::Fixed(chip_w), Size::Fixed(28.0))
+                .padding(edges(8.0, 0.0, 8.0, 0.0))
+                .gap(6.0)
+                .align(Align::Center)
+                .fill(inline_code())
+                .border(t().chat_inline_code_border, 1.0)
+                .radius(RADIUS_MD)
+                .on_press(move |s: &mut State| s.open_stored_image(set.clone(), index))
+                .child(El::icon(icons::svg(AppIcon::FileText), 12.0, muted()))
+                .child(
+                    El::text(shown, FS_SMALL, fg_text())
+                        .size(Size::Fixed(name_w), Size::Fixed(16.0)),
+                ),
+        );
+    }
+    line
 }
 
 /// Hover group of a message row: any of its hit rows or its own action buttons
@@ -123,7 +193,14 @@ pub(in crate::view) fn msg_group_hovered(state: &State, index: usize, session_id
 
 /// Row action copy button with inline feedback: its glyph turns into a check and its fill into
 /// the accent for [`crate::state::COPY_FEEDBACK_TTL`] after the press.
-fn copy_action_button(state: &State, key: String, label: &str, text: String, shown: bool) -> El {
+fn copy_action_button(
+    state: &State,
+    key: String,
+    label: &str,
+    text: String,
+    shown: bool,
+    idle: Color,
+) -> El {
     let hovered = is_hovered(state, &key);
     if !(shown || hovered) {
         return row().size(Size::Fixed(24.0), Size::Fixed(24.0));
@@ -150,7 +227,7 @@ fn copy_action_button(state: &State, key: String, label: &str, text: String, sho
             if copied || hovered {
                 t().accent_foreground
             } else {
-                dim()
+                idle
             },
         ))
         .on_press(move |s: &mut State| {
@@ -179,6 +256,7 @@ pub(in crate::view) fn user_actions_item(
             &tr("chat.copy_message"),
             msg.text.clone(),
             shown,
+            dim(),
         ))
         .child(msg_action_button(
             state,
@@ -220,6 +298,7 @@ pub(in crate::view) fn user_actions_item(
         height,
         row()
             .key(format!("msg.hit.{index}.{session_id}.actions"))
+            .role("presentation")
             .size(Size::Fixed(chat_w), Size::Fixed(height))
             .padding(edges(0.0, 4.0, 0.0, 0.0))
             .on_press(|s: &mut State| s.focus_composer())
@@ -249,25 +328,28 @@ pub(in crate::view) fn assistant_actions_item(
             &tr("chat.copy_message"),
             msg.text.clone(),
             shown,
+            t().chat_hint,
         ))
-        .child(msg_action_button(
+        .child(msg_action_button_toned(
             state,
             key("reply"),
             &tr("chat.reply"),
             AppIcon::Reply,
             shown,
+            t().chat_hint,
             move |s: &mut State| {
                 if s.reply_to_message(index) {
                     s.focus_composer();
                 }
             },
         ));
-    buttons = buttons.child(msg_action_button(
+    buttons = buttons.child(msg_action_button_toned(
         state,
         key("fork"),
         &tr("chat.fork"),
         AppIcon::GitFork,
         shown,
+        t().chat_hint,
         move |s: &mut State| {
             if s.fork_session_at(index) {
                 s.focus_composer();
@@ -276,31 +358,48 @@ pub(in crate::view) fn assistant_actions_item(
     ));
     let mut count = 3.0;
     if msg_group_hovered(state, index, session_id) && state.can_retry_message(index) {
-        buttons = buttons.child(msg_action_button(
+        buttons = buttons.child(msg_action_button_toned(
             state,
             key("retry"),
             &tr("chat.retry_response"),
             AppIcon::Refresh,
             shown,
+            t().chat_hint,
             move |s: &mut State| {
                 s.retry_message(index);
             },
         ));
         count += 1.0;
     }
-    let buttons = buttons.size(
-        Size::Fixed(24.0 * count + 4.0 * (count - 1.0)),
-        Size::Fixed(24.0),
-    );
+    // `Scroll this message to top` (`NativeChatAgentControls.tsx:57-71`), then the time.
+    buttons = buttons.child(msg_action_button_toned(
+        state,
+        key("top"),
+        &tr("chat.scroll_to_top"),
+        AppIcon::ArrowUp,
+        shown,
+        t().chat_hint,
+        move |s: &mut State| {
+            s.scroll_message_to_top(index);
+        },
+    ));
+    count += 1.0;
+    let mut buttons_w = 24.0 * count + 4.0 * (count - 1.0);
+    if shown && let Some(label) = state.message_time_label(index) {
+        // `text-xs` faint tabular time, one gap after the last button.
+        let label_w = text_width_px(&label, FS_SMALL, false).ceil() + 1.0;
+        buttons = buttons
+            .child(El::text(label, FS_SMALL, dim()).size(Size::Fixed(label_w), Size::Fixed(16.0)));
+        buttons_w += 4.0 + label_w;
+    }
+    let buttons = buttons.size(Size::Fixed(buttons_w), Size::Fixed(24.0));
     let mut item = col().size(Size::Grow(1.0), Size::Fixed(28.0));
     // A failed latest turn also offers Retry (`Button variant="outline" size="xs"`), after the
     // icon actions with `gap-2`.
     if latest && msg.error && state.can_retry_last_turn() {
-        item = item.child(
-            retry_button(state).absolute(-5.0 + 24.0 * count + 4.0 * (count - 1.0) + 8.0, 6.0),
-        );
+        item = item.child(retry_button(state).absolute(buttons_w + 8.0, 6.0));
     }
-    (28.0, item.child(buttons.absolute(-5.0, 6.0)))
+    (28.0, item.child(buttons.absolute(0.0, 6.0)))
 }
 
 /// Outline button: `h-6 gap-1 rounded-md border border-input bg-background px-2 text-xs`.
@@ -335,162 +434,6 @@ fn retry_button(state: &State) -> El {
             Size::Fixed(text_width_px(&tr("chat.retry"), FS_SMALL, false) + 1.0),
             Size::Fixed(16.0),
         ))
-}
-
-/// Per-turn changed-files list under the assistant message, with a Restore button that asks for
-/// confirmation before rolling the workspace back to this turn's checkpoint.
-fn changed_files_item(
-    state: &State,
-    session_id: &str,
-    index: usize,
-    chat_w: f32,
-) -> Option<(f32, El)> {
-    let turn = state.turn_checkpoint(session_id, index)?;
-    if turn.files.is_empty() {
-        return None;
-    }
-    const HEADER_H: f32 = 24.0;
-    const FILE_H: f32 = 20.0;
-    const MORE_H: f32 = 18.0;
-    const CONFIRM_H: f32 = 28.0;
-    const PAD_TOP: f32 = 6.0;
-    const MAX_FILES: usize = 8;
-    let pending = state
-        .pending_file_rewind()
-        .is_some_and(|pending| pending.target_turn == Some(turn.id));
-    let shown = turn.files.len().min(MAX_FILES);
-    let more = turn.files.len() > shown;
-    let total = HEADER_H
-        + shown as f32 * FILE_H
-        + if more { MORE_H } else { 0.0 }
-        + if pending { CONFIRM_H } else { 0.0 };
-    let mut body = col().size(Size::Fixed(chat_w), Size::Fixed(total)).gap(0.0);
-    let restore_key = format!("msg.changes.{}.restore", turn.id);
-    let restore_label = tr("chat.restore_files");
-    let turn_id = turn.id;
-    let restore = diff_preview::mini_button(
-        restore_key.clone(),
-        &restore_label,
-        false,
-        false,
-        0.0,
-        is_hovered(state, &restore_key),
-    )
-    .on_press(move |s: &mut State| {
-        s.request_restore_turn_files(turn_id);
-    });
-    let title = tr_args(
-        "chat.changed_files",
-        &[
-            ("files", Arg::Usize(turn.files.len())),
-            ("added", Arg::Usize(turn.added_total() as usize)),
-            ("removed", Arg::Usize(turn.removed_total() as usize)),
-        ],
-    );
-    body = body.child(
-        row()
-            .size(Size::Fixed(chat_w), Size::Fixed(HEADER_H))
-            .gap(6.0)
-            .align(Align::Center)
-            .child(
-                El::text(
-                    fit_text(&title, FS_SMALL, (chat_w - 120.0).max(80.0), false),
-                    FS_SMALL,
-                    muted(),
-                )
-                .medium()
-                .size(Size::Grow(1.0), Size::Fixed(18.0)),
-            )
-            .child(restore),
-    );
-    for file in turn.files.iter().take(shown) {
-        let (mark, color) = match file.action {
-            crate::state::FileAction::Added => ("+", git_color(ScmKind::Added)),
-            crate::state::FileAction::Deleted => ("−", git_color(ScmKind::Deleted)),
-            crate::state::FileAction::Modified => ("•", muted()),
-        };
-        body = body.child(
-            row()
-                .size(Size::Fixed(chat_w), Size::Fixed(FILE_H))
-                .gap(6.0)
-                .align(Align::Center)
-                .padding(edges(4.0, 0.0, 0.0, 0.0))
-                .child(El::mono(mark, 12.0, color).size(Size::Fixed(10.0), Size::Fixed(16.0)))
-                .child(
-                    El::text(
-                        fit_text(&file.path, FS_SMALL, (chat_w - 120.0).max(80.0), true),
-                        FS_SMALL,
-                        fg_text(),
-                    )
-                    .size(Size::Grow(1.0), Size::Fixed(18.0)),
-                )
-                .child(
-                    El::text(format!("+{} −{}", file.added, file.removed), 11.0, dim())
-                        .size(Size::Fixed(66.0), Size::Fixed(16.0)),
-                ),
-        );
-    }
-    if more {
-        body = body.child(
-            El::text(
-                tr_args(
-                    "chat.changed_more",
-                    &[("n", Arg::Usize(turn.files.len() - shown))],
-                ),
-                11.0,
-                dim(),
-            )
-            .size(Size::Fixed(chat_w), Size::Fixed(MORE_H))
-            .padding(edges(4.0, 0.0, 0.0, 0.0)),
-        );
-    }
-    if pending {
-        let confirm_key = format!("msg.changes.{}.confirm", turn.id);
-        let cancel_key = format!("msg.changes.{}.cancel", turn.id);
-        let confirm_label = tr("chat.confirm_restore");
-        let confirm = diff_preview::mini_button(
-            confirm_key.clone(),
-            &confirm_label,
-            true,
-            false,
-            0.0,
-            is_hovered(state, &confirm_key),
-        )
-        .on_press(|s: &mut State| {
-            s.confirm_file_rewind();
-        });
-        let cancel_label = tr("chat.cancel_restore");
-        let cancel = diff_preview::mini_button(
-            cancel_key.clone(),
-            &cancel_label,
-            false,
-            false,
-            0.0,
-            is_hovered(state, &cancel_key),
-        )
-        .on_press(|s: &mut State| {
-            s.cancel_file_rewind();
-        });
-        body = body.child(
-            row()
-                .size(Size::Fixed(chat_w), Size::Fixed(CONFIRM_H))
-                .gap(6.0)
-                .align(Align::Center)
-                .padding(edges(4.0, 0.0, 0.0, 0.0))
-                .child(
-                    El::text(tr("chat.restore_confirm"), FS_SMALL, fg_text())
-                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
-                )
-                .child(confirm)
-                .child(cancel),
-        );
-    }
-    let height = total + PAD_TOP;
-    let item = row()
-        .size(Size::Fixed(chat_w), Size::Fixed(height))
-        .padding(edges(0.0, PAD_TOP, 0.0, 0.0))
-        .child(body);
-    Some((height, item))
 }
 
 pub(in crate::view) fn assistant_items(
@@ -572,17 +515,36 @@ pub(in crate::view) fn assistant_items(
                 AppIcon::Wrench
             }
         };
+        // `runSucceeded` after settlement: a faint check ends the header.
+        let succeeded = !live
+            && msg
+                .tools
+                .iter()
+                .all(|tool| tool_phase(&tool.status) == ToolPhase::Completed);
         items.push(tool_run_header(
-            state, run_icon, &sentence, &key, toggle_key, expanded, chat_w,
+            state,
+            ToolRunHeader {
+                icon: run_icon,
+                sentence: &sentence,
+                key: key.to_string(),
+                detail_key: toggle_key,
+                expanded,
+                succeeded,
+            },
+            chat_w,
         ));
         if expanded {
             // NativeChatToolLine.tsx:118: plain 26px lines, no bordered group.
-            let group_h = msg.tools.len() as f32 * 26.0;
+            let group_h =
+                msg.tools.len() as f32 * 26.0 + msg.tools.iter().map(tool_card_height).sum::<f32>();
             let mut group = col()
                 .size(Size::Fixed(chat_w), Size::Fixed(group_h))
                 .gap(0.0);
-            for tool in &msg.tools {
+            for (n, tool) in msg.tools.iter().enumerate() {
                 group = group.child(activity_row_from_note(tool, chat_w));
+                if let Some((_, card)) = tool_card(state, tool, &format!("{key}.{n}"), chat_w) {
+                    group = group.child(card);
+                }
             }
             items.push((group_h, group));
             items.push((6.0, blank(6.0)));
@@ -608,24 +570,34 @@ pub(in crate::view) fn assistant_items(
         select::shift(mark, items.len(), 0);
         items.extend(built);
     }
-    if let Some((height, element)) = changed_files_item(state, session_id, index, chat_w) {
-        items.push((height, element));
-    }
     items.push((22.0, blank(22.0)));
     items
 }
 
-/// The tool-run header: one line while the sentence fits, otherwise it wraps under its glyph so no
-/// word is ever cut off at a narrow lane.
-fn tool_run_header(
-    state: &State,
+/// What a tool-run header shows and toggles.
+struct ToolRunHeader<'a> {
     icon: AppIcon,
-    sentence: &str,
-    key: &impl std::fmt::Display,
+    sentence: &'a str,
+    /// The run's key inside the thread; the toggle is `thread.tools.<key>`.
+    key: String,
+    /// The details id the toggle opens.
     detail_key: String,
     expanded: bool,
-    chat_w: f32,
-) -> (f32, El) {
+    /// Every tool of the run completed: a check mark follows the sentence.
+    succeeded: bool,
+}
+
+/// The tool-run header: one line while the sentence fits, otherwise it wraps under its glyph so no
+/// word is ever cut off at a narrow lane.
+fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32) -> (f32, El) {
+    let ToolRunHeader {
+        icon,
+        sentence,
+        key,
+        detail_key,
+        expanded,
+        succeeded,
+    } = run;
     let toggle_key = format!("thread.tools.{key}");
     let hovered = is_hovered(state, &toggle_key);
     let text_w = (chat_w - 14.0 - 6.0 - 4.0).max(80.0);
@@ -635,18 +607,19 @@ fn tool_run_header(
         wrap_to_width(sentence, FS_BODY, text_w, false)
     };
     if lines.len() <= 1 {
-        return (
-            META_TOGGLE_H,
-            meta_toggle(
-                icon,
-                sentence,
-                &toggle_key,
-                detail_key,
-                expanded,
-                hovered,
-                false,
-            ),
+        let mut toggle = meta_toggle(
+            icon,
+            sentence,
+            &toggle_key,
+            detail_key,
+            expanded,
+            hovered,
+            false,
         );
+        if succeeded && text_width_px(sentence, FS_BODY, false) + 1.0 + 18.0 <= text_w {
+            toggle = toggle.child(El::icon(icons::svg(AppIcon::Check), 12.0, dim()));
+        }
+        return (META_TOGGLE_H, toggle);
     }
     let height = META_TOGGLE_H + (lines.len() - 1) as f32 * 20.0;
     let color = if hovered { fg_text() } else { dim() };
