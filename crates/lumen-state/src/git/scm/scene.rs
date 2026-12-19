@@ -180,6 +180,8 @@ impl State {
                     body: "Jitter should use a seeded rng so tests stay deterministic.".to_owned(),
                     created: 0,
                     sent: false,
+                    end: 0,
+                    quote: String::new(),
                 },
                 ReviewNote {
                     id: 2,
@@ -189,6 +191,8 @@ impl State {
                     body: "Why does this chip need its own key?".to_owned(),
                     created: 0,
                     sent: true,
+                    end: 0,
+                    quote: String::new(),
                 },
             ],
         );
@@ -251,6 +255,8 @@ impl State {
                 line: at,
                 side: NoteSide::New,
                 number: view.lines[at].new.unwrap_or(1),
+                from: at,
+                end_number: view.lines[at].new.unwrap_or(1),
             });
             self.scm
                 .note
@@ -258,6 +264,7 @@ impl State {
             self.fields.kb_focus = Some("scm.field.note".to_owned());
         }
         self.scm.diff = Some(view);
+        self.show_diff_centre();
         // Line 26 of the new file is `let step = if jitter ...` in this diff.
         self.diff_rebuild();
         if let Some(diff) = self.scm.diff.as_mut() {
@@ -329,6 +336,7 @@ impl State {
         view.load = DiffLoad::Ready;
         view.wrap = true;
         self.scm.diff = Some(view);
+        self.show_diff_centre();
         self.diff_rebuild();
     }
 
@@ -360,6 +368,7 @@ impl State {
         view.load = DiffLoad::Ready;
         view.full_file = true;
         self.scm.diff = Some(view);
+        self.show_diff_centre();
         self.diff_rebuild();
     }
 
@@ -372,5 +381,401 @@ impl State {
         view.install(crate::git::conflict::parse_conflict_markers(CONFLICTED));
         view.load = crate::ConflictLoad::Ready;
         self.scm.conflict = Some(view);
+        self.show_diff_centre();
+    }
+}
+
+/// Depth-view scenes: history with its graph, the commit page, stashes, branches, bulk selection,
+/// recovery after a failed push, an unfinished rebase and the pull-request dialog.
+mod depth_scenes {
+    use super::super::depth::{
+        BranchInfo, CommitDetail, CommitRef, CommitRow, HistoryLoad, PrDialog, PrField, Recovery,
+        RefKind, ScmView, StashEntry,
+    };
+    use super::super::graph::{GraphInput, layout};
+    use super::super::ops::OperationKind;
+    use super::super::{ChangeScope, ScopeFiles};
+    use super::{ScmArea, ScmKind, entry};
+    use crate::State;
+    use crate::git::scm::depth::{FailureKind, RecoveryAction};
+
+    /// 2026-01-01 00:00:00 UTC, the moment the scenes measure relative times from.
+    const NOW: i64 = 1_767_225_600;
+    const HOUR: i64 = 3_600;
+    const DAY: i64 = 86_400;
+
+    fn id(n: u32) -> String {
+        format!("{n:07x}{}", "a1b2c3d4e5".repeat(3) + "f0f0f")
+    }
+
+    fn commit(
+        n: u32,
+        parents: &[u32],
+        author: &str,
+        age: i64,
+        refs: &[(&str, RefKind)],
+        subject: &str,
+    ) -> (CommitRow, GraphInput) {
+        let ids: Vec<String> = parents.iter().map(|p| id(*p)).collect();
+        (
+            CommitRow {
+                id: id(n),
+                parents: ids.clone(),
+                author: author.to_owned(),
+                time: NOW - age,
+                refs: refs
+                    .iter()
+                    .map(|(name, kind)| CommitRef {
+                        name: (*name).to_owned(),
+                        kind: *kind,
+                    })
+                    .collect(),
+                subject: subject.to_owned(),
+                graph: Default::default(),
+            },
+            GraphInput {
+                id: id(n),
+                parents: ids,
+            },
+        )
+    }
+
+    fn history() -> Vec<CommitRow> {
+        let list = [
+            commit(
+                0x9b7d0e2,
+                &[0x3f2a1c4, 0x6d1e8b7],
+                "Mina Park",
+                2 * HOUR,
+                &[("main", RefKind::Head), ("origin/main", RefKind::Remote)],
+                "Merge branch 'feature/retry-backoff'",
+            ),
+            commit(
+                0x3f2a1c4,
+                &[0x1c8e5a0],
+                "Mina Park",
+                5 * HOUR,
+                &[],
+                "Tune the retry cap for slow providers",
+            ),
+            commit(
+                0x6d1e8b7,
+                &[0x4b9f2d3],
+                "Jun Seo",
+                DAY,
+                &[("feature/retry-backoff", RefKind::Branch)],
+                "Document the retry settings",
+            ),
+            commit(
+                0x1c8e5a0,
+                &[0x7a3c9e1],
+                "Mina Park",
+                DAY + 4 * HOUR,
+                &[],
+                "Stop approvals flickering when they resolve",
+            ),
+            commit(
+                0x4b9f2d3,
+                &[0x7a3c9e1],
+                "Jun Seo",
+                2 * DAY,
+                &[],
+                "Add the backoff module with jitter",
+            ),
+            commit(
+                0x7a3c9e1,
+                &[0x2e6b4f8],
+                "Mina Park",
+                4 * DAY,
+                &[("v0.4.2", RefKind::Tag)],
+                "Release 0.4.2",
+            ),
+            commit(
+                0x2e6b4f8,
+                &[0x5c0d7a9],
+                "Ravi Patel",
+                5 * DAY,
+                &[("origin/release-0.4", RefKind::Remote)],
+                "Reuse status chip keys across sessions",
+            ),
+            commit(0x5c0d7a9, &[], "Ravi Patel", 9 * DAY, &[], "Initial import"),
+        ];
+        let inputs: Vec<GraphInput> = list.iter().map(|(_, g)| g.clone()).collect();
+        let laid = layout(&inputs);
+        list.into_iter()
+            .zip(laid)
+            .map(|((mut row, _), graph)| {
+                row.graph = graph;
+                row
+            })
+            .collect()
+    }
+
+    impl State {
+        fn scene_depth(&mut self, view: ScmView) {
+            self.scene_scm_base();
+            self.scm.depth.view = view;
+            self.scm.depth.now = Some(NOW);
+        }
+
+        pub(crate) fn scene_scm_history(&mut self) {
+            self.scene_depth(ScmView::History);
+            self.scm.depth.commits = history();
+            self.scm.depth.history_load = HistoryLoad::Ready;
+        }
+
+        /// The Changes list narrowed to a commit scope, with the scope menu open.
+        pub(crate) fn scene_scm_scope_menu(&mut self) {
+            self.scene_scm_history();
+            self.scm.depth.view = ScmView::Changes;
+            let pick = self.scm.depth.commits[1].id.clone();
+            self.scene_scope_files(ChangeScope::Commit(pick));
+            self.scm.menu = Some(super::super::ScmMenu::Scope);
+        }
+
+        /// The Changes list showing the files of the last commit.
+        pub(crate) fn scene_scm_scope_commit(&mut self) {
+            self.scene_scm_history();
+            self.scm.depth.view = ScmView::Changes;
+            self.scene_scope_files(ChangeScope::LastCommit);
+        }
+
+        /// The Changes list showing the files of a range of commits.
+        pub(crate) fn scene_scm_scope_range(&mut self) {
+            self.scene_scm_history();
+            self.scm.depth.view = ScmView::Changes;
+            let from = self.scm.depth.commits[3].id.clone();
+            let to = self.scm.depth.commits[1].id.clone();
+            self.scene_scope_files(ChangeScope::Range { from, to });
+        }
+
+        fn scene_scope_files(&mut self, scope: ChangeScope) {
+            let mut renamed = entry(
+                "docs/retry-settings.md",
+                ScmArea::Branch,
+                ScmKind::Renamed,
+                Some((6, 2)),
+            );
+            renamed.old_path = Some("docs/retry.md".to_owned());
+            self.scm.scope = scope.clone();
+            self.scm.scope_files = Some(ScopeFiles {
+                scope,
+                load: HistoryLoad::Ready,
+                entries: vec![
+                    entry(
+                        "crates/provider/src/backoff.rs",
+                        ScmArea::Branch,
+                        ScmKind::Added,
+                        Some((88, 0)),
+                    ),
+                    entry(
+                        "crates/provider/src/openai.rs",
+                        ScmArea::Branch,
+                        ScmKind::Modified,
+                        Some((14, 6)),
+                    ),
+                    renamed,
+                ],
+                from: Some("5c0d7a9".to_owned()),
+            });
+        }
+
+        pub(crate) fn scene_scm_commit(&mut self) {
+            self.scene_scm_history();
+            let top = self.scm.depth.commits[0].clone();
+            self.scm.depth.selected_commit = Some(top.id.clone());
+            let mut renamed = entry(
+                "docs/retry-settings.md",
+                ScmArea::Branch,
+                ScmKind::Renamed,
+                Some((6, 2)),
+            );
+            renamed.old_path = Some("docs/retry.md".to_owned());
+            self.scm.depth.detail = Some(CommitDetail {
+                id: top.id,
+                author: "Mina Park".to_owned(),
+                email: "mina@acme.dev".to_owned(),
+                time: NOW - 2 * HOUR,
+                message: "Merge branch 'feature/retry-backoff'\n\nBrings jitter and the documented retry settings into main. The cap is tuned for slow providers in a follow-up.".to_owned(),
+                files: vec![
+                    entry(
+                        "crates/provider/src/backoff.rs",
+                        ScmArea::Branch,
+                        ScmKind::Added,
+                        Some((88, 0)),
+                    ),
+                    entry(
+                        "crates/provider/src/openai.rs",
+                        ScmArea::Branch,
+                        ScmKind::Modified,
+                        Some((14, 6)),
+                    ),
+                    renamed,
+                    entry(
+                        "scripts/old-gate.sh",
+                        ScmArea::Branch,
+                        ScmKind::Deleted,
+                        Some((0, 41)),
+                    ),
+                ],
+                load: HistoryLoad::Ready,
+            });
+        }
+
+        pub(crate) fn scene_scm_stashes(&mut self) {
+            self.scene_depth(ScmView::Stashes);
+            self.scm.depth.stashes = vec![
+                StashEntry {
+                    index: 0,
+                    branch: "feature/retry-backoff".to_owned(),
+                    message: "Half-done jitter test".to_owned(),
+                    time: NOW - 3 * HOUR,
+                },
+                StashEntry {
+                    index: 1,
+                    branch: "main".to_owned(),
+                    message: "Try the new status chip".to_owned(),
+                    time: NOW - 3 * DAY,
+                },
+                StashEntry {
+                    index: 2,
+                    branch: "main".to_owned(),
+                    message: "WIP: provider timeouts and a long description that does not fit"
+                        .to_owned(),
+                    time: NOW - 12 * DAY,
+                },
+            ];
+            self.scm.depth.stashes_load = HistoryLoad::Ready;
+        }
+
+        pub(crate) fn scene_scm_branches(&mut self) {
+            self.scene_depth(ScmView::Branches);
+            let local = |name: &str, current: bool, ahead, behind, subject: &str, age| BranchInfo {
+                name: name.to_owned(),
+                current,
+                remote: false,
+                upstream: Some(format!("origin/{name}")),
+                ahead,
+                behind,
+                subject: subject.to_owned(),
+                time: NOW - age,
+            };
+            let remote = |name: &str, subject: &str, age| BranchInfo {
+                name: name.to_owned(),
+                current: false,
+                remote: true,
+                upstream: None,
+                ahead: 0,
+                behind: 0,
+                subject: subject.to_owned(),
+                time: NOW - age,
+            };
+            self.scm.depth.branches = vec![
+                local(
+                    "feature/retry-backoff",
+                    true,
+                    2,
+                    1,
+                    "Add jitter to the retry backoff",
+                    HOUR,
+                ),
+                local("main", false, 0, 0, "Release 0.4.2", 4 * DAY),
+                local(
+                    "fix/approval-flicker",
+                    false,
+                    0,
+                    3,
+                    "Stop approvals flickering",
+                    6 * DAY,
+                ),
+                remote("origin/main", "Release 0.4.2", 4 * DAY),
+                remote("origin/release-0.4", "Reuse status chip keys", 5 * DAY),
+            ];
+            self.scm.depth.branches_load = HistoryLoad::Ready;
+        }
+
+        pub(crate) fn scene_scm_branches_confirm(&mut self) {
+            self.scene_scm_branches();
+            self.scm.depth.confirm = Some(crate::git::scm::depth::DepthConfirm::DeleteBranch {
+                name: "fix/approval-flicker".to_owned(),
+                force: true,
+            });
+        }
+
+        pub(crate) fn scene_scm_bulk(&mut self) {
+            self.scene_depth(ScmView::Changes);
+            self.scm.message.set_text("Add jitter to the retry backoff");
+            self.scm_select_toggle(ScmArea::Changes, "crates/provider/src/retry.rs");
+            self.scm_select_toggle(ScmArea::Changes, "scripts/old-gate.sh");
+            self.scm_select_toggle(ScmArea::Untracked, "notes/scratch.txt");
+        }
+
+        pub(crate) fn scene_scm_recovery(&mut self) {
+            self.scene_depth(ScmView::Changes);
+            self.scm.message.set_text("Add jitter to the retry backoff");
+            let said = "! [rejected]        feature/retry-backoff -> feature/retry-backoff (non-fast-forward)\nerror: failed to push some refs to 'github.com:acme/lumen.git'".to_owned();
+            self.scm.notice = Some(super::super::ScmNotice {
+                kind: super::super::NoticeKind::Error,
+                text: said.clone(),
+            });
+            self.scm.depth.recovery = Some(Recovery {
+                operation: "push",
+                kind: FailureKind::Diverged,
+                output: said,
+                actions: vec![
+                    RecoveryAction::Pull,
+                    RecoveryAction::ForcePush,
+                    RecoveryAction::FixWithAi,
+                ],
+            });
+        }
+
+        pub(crate) fn scene_scm_operation(&mut self) {
+            self.scene_depth(ScmView::Changes);
+            if let Some(snapshot) = self.scm.snapshot.as_mut() {
+                snapshot.operation = Some("Rebase in progress");
+            }
+            debug_assert_eq!(
+                OperationKind::from_label("Rebase in progress"),
+                Some(OperationKind::Rebase)
+            );
+        }
+
+        pub(crate) fn scene_scm_pr(&mut self) {
+            self.scene_depth(ScmView::Changes);
+            self.scm.depth.pr = Some(PrDialog {
+                title: "Add jitter to the retry backoff".to_owned(),
+                reviewers: "mina, jun".to_owned(),
+                draft: true,
+                active: PrField::Title,
+                base: "main".to_owned(),
+                commits: vec![
+                    "Document the retry settings".to_owned(),
+                    "Add the backoff module with jitter".to_owned(),
+                    "Tune the retry cap for slow providers".to_owned(),
+                ],
+                files: vec![
+                    "crates/provider/src/backoff.rs".to_owned(),
+                    "crates/provider/src/openai.rs".to_owned(),
+                    "docs/retry.md".to_owned(),
+                ],
+                busy: false,
+                error: None,
+                created: None,
+                generated: true,
+            });
+            self.scm.filter.set_text("Add jitter to the retry backoff");
+            self.scm.note.set_text("## Summary\n\n- Add the backoff module with jitter\n- Document the retry settings\n- Tune the retry cap for slow providers\n\n## Changes\n\n- `crates/provider/src/backoff.rs`\n- `docs/retry.md`");
+            self.fields.kb_focus = Some("scm.field.filter".to_owned());
+        }
+
+        pub(crate) fn scene_scm_pr_done(&mut self) {
+            self.scene_scm_pr();
+            if let Some(dialog) = self.scm.depth.pr.as_mut() {
+                dialog.created = Some("https://github.com/acme/lumen/pull/214".to_owned());
+                dialog.draft = false;
+            }
+            self.fields.kb_focus = None;
+        }
     }
 }
