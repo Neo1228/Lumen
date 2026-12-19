@@ -2,7 +2,7 @@
 //! data directory size. Every probe that touches a process or walks a directory runs on a worker
 //! (`State::spawn_task`); the UI thread only keeps the result.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::mcp::WorkspaceMcpTrust;
@@ -625,5 +625,102 @@ impl State {
         self.mcp_announced = None;
         self.mcp_reload();
         self.refresh_git_facts();
+    }
+}
+
+/// SetPanesC43: where secrets live and whether the files are owner-only.
+#[derive(Debug)]
+pub struct PrivacySecrets {
+    pub path: String,
+    pub exists: bool,
+    pub owner_only: bool,
+    pub key_count: usize,
+    pub dotenv_path: String,
+    pub dotenv_exists: bool,
+    pub env_configured: Vec<&'static str>,
+    pub keychain: bool,
+}
+
+/// True when only the owner can read or write `path` (or on a platform without POSIX modes).
+fn owner_only(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(path)
+            .map(|meta| meta.permissions().mode() & 0o077 == 0)
+            .unwrap_or(false)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+        true
+    }
+}
+
+impl State {
+    /// SetPanesC43: open the OS privacy pane for notifications or the microphone.
+    pub fn open_os_privacy(&mut self, microphone: bool) {
+        #[cfg(target_os = "macos")]
+        let url = if microphone {
+            "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+        } else {
+            "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
+        };
+        #[cfg(not(target_os = "macos"))]
+        let url = "";
+        if !url.is_empty() && !crate::os::open_in_browser(url) {
+            self.settings_note(crate::i18n::tr(
+                "state.settings.open_privacy_settings_failed",
+            ));
+        }
+    }
+
+    /// SetPanesC43: endpoints the configured model providers contact.
+    pub fn provider_endpoints(&self) -> Vec<(&'static str, String, bool)> {
+        let mut out = self.providers.network_endpoints();
+        let custom = self.settings_ui.prefs.dictation_endpoint.trim();
+        if !custom.is_empty() {
+            out.push(("Dictation", custom.to_owned(), true));
+        }
+        out
+    }
+
+    /// SetPanesC43: key storage status for Settings > Privacy.
+    pub fn privacy_secrets(&self) -> PrivacySecrets {
+        let path = self.accounts_path();
+        let exists = path.is_file();
+        let key_count = self.accounts_profile_count();
+        let env_names = [
+            "LUMEN_PROVIDER_CONFIG",
+            "OPENGATEWAY_API_KEY",
+            "OPENGATEWAY_API_KEYS",
+            "ANTHROPIC_API_KEY",
+            "ANTHROPIC_API_KEYS",
+            "GEMINI_API_KEY",
+            "GEMINI_API_KEYS",
+        ];
+        let env_configured: Vec<&'static str> = env_names
+            .into_iter()
+            .filter(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+            .collect();
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from);
+        let dotenv_path = home
+            .map(|dir| dir.join(".omp").join("agent").join(".env"))
+            .unwrap_or_else(|| PathBuf::from("~/.omp/agent/.env"));
+        let dotenv_exists = dotenv_path.is_file();
+        PrivacySecrets {
+            path: path.display().to_string(),
+            exists,
+            owner_only: if exists { owner_only(&path) } else { true },
+            key_count,
+            dotenv_path: dotenv_path.display().to_string(),
+            dotenv_exists,
+            env_configured,
+            // Lumen does not use an OS keychain; keys live in environment variables and
+            // owner-only files.
+            keychain: false,
+        }
     }
 }
