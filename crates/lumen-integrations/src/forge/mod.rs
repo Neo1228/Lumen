@@ -21,6 +21,7 @@ mod github;
 mod gitlab;
 mod hosted;
 mod jira;
+mod jira_api;
 mod json;
 mod linear;
 mod linear_api;
@@ -39,6 +40,9 @@ pub use bitbucket::BitbucketClient;
 pub use format::{format_issue_list, format_pr_list};
 pub use gitea::{GiteaClient, normalize_base as gitea_api_base};
 pub use hosted::{AuthStatus, BranchReview, ChecksSummary, HostedReview, NewReview};
+pub use jira_api::{
+    JiraAuth, JiraClient, JiraComment, JiraIdentity, JiraIssueDetail, JiraPage, JiraTransition,
+};
 pub use linear_api::{
     LinearClient, LinearComment, LinearIdentity, LinearIssue, LinearState, LinearTeam, LinearUpdate,
 };

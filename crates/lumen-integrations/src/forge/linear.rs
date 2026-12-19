@@ -13,15 +13,28 @@ const ISSUES_QUERY: &str = "query Issues($first: Int!, $filter: IssueFilter) { i
 const TEAM_BY_KEY_QUERY: &str = "query TeamByKey($key: String!) { teams(first: 1, filter: { key: { eqIgnoreCase: $key } }) { nodes { id } } }";
 const CREATE_MUTATION: &str = "mutation IssueCreate($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { id identifier title url } } }";
 
+/// The `Authorization` value: `LINEAR_API_KEY`, else the selected Linear account's token (an OAuth
+/// access token is sent as `Bearer`).
 fn api_key() -> Result<String, IntegrationsError> {
-    env_nonempty("LINEAR_API_KEY").ok_or_else(|| {
-        IntegrationsError::Config("Linear is not configured: set LINEAR_API_KEY".to_owned())
-    })
+    if let Some(key) = env_nonempty("LINEAR_API_KEY") {
+        return Ok(key);
+    }
+    if let Some(cred) = crate::accounts::credential(crate::accounts::Provider::Linear, "") {
+        return Ok(if cred.account.auth == crate::accounts::AuthKind::OAuth {
+            format!("Bearer {}", cred.secret)
+        } else {
+            cred.secret
+        });
+    }
+    Err(IntegrationsError::Config(
+        "Linear is not configured: connect it under Settings > Integrations, or set LINEAR_API_KEY"
+            .to_owned(),
+    ))
 }
 
-/// Whether `LINEAR_API_KEY` is present in the environment.
+/// Whether a Linear API key is available (environment or a connected account).
 pub fn linear_configured() -> bool {
-    env_nonempty("LINEAR_API_KEY").is_some()
+    api_key().is_ok()
 }
 
 fn error_message(value: &Value) -> Option<String> {
