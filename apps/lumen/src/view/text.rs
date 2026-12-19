@@ -200,6 +200,11 @@ pub(super) fn text_width(text: &str, size: f32, bold: bool) -> f32 {
     lumen_framework::render::measure_text_weight(text, size, false, weight)
 }
 
+/// Measured width rounded up to a whole pixel: boxes sized from it stay on the pixel grid.
+pub(super) fn text_width_px(text: &str, size: f32, bold: bool) -> f32 {
+    text_width(text, size, bold).ceil()
+}
+
 pub(super) fn mono_width(text: &str, size: f32) -> f32 {
     lumen_framework::render::measure_text(text, size, true, false)
 }
@@ -285,6 +290,7 @@ pub(super) fn fit_text(text: &str, size: f32, max_width: f32, bold: bool) -> Str
         return String::new();
     }
     let mut out = String::new();
+    let mut ends: Vec<usize> = Vec::new();
     let mut width = 0.0_f32;
     for cluster in text.graphemes(true) {
         let w = text_width(cluster, size, bold);
@@ -292,9 +298,17 @@ pub(super) fn fit_text(text: &str, size: f32, max_width: f32, bold: bool) -> Str
             break;
         }
         out.push_str(cluster);
+        ends.push(out.len());
         width += w;
     }
     out.push('…');
+    // Clusters measured one by one drift from the shaped whole (kerning, spaces): give back
+    // clusters until the string as shaped fits.
+    while !ends.is_empty() && text_width(&out, size, bold) > max_width {
+        ends.pop();
+        out.truncate(ends.last().copied().unwrap_or(0));
+        out.push('…');
+    }
     out
 }
 
