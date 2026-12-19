@@ -32,7 +32,7 @@ cargo test --doc --workspace
 | Profile | Selected when | Settings |
 | --- | --- | --- |
 | `default` | Local runs | `fail-fast = false`, retries 0, `slow-timeout` 30 s × 3 (killed at 90 s, 5 s grace), `leak-timeout` 500 ms reported |
-| `ci` | `$CI` set | Slow-test kill at 180 s, leak after 1 s fails, global timeout 30 min, JUnit `target/nextest/ci/junit.xml`, retries 0 with `flaky-result = "fail"` |
+| `ci` | `$CI` set (Linux PR CI and macOS `extended.yml`) | Slow-test kill at 180 s, leak after 1 s fails, global timeout 30 min, JUnit `target/nextest/ci/junit.xml`, retries 0 with `flaky-result = "fail"` |
 | `flaky-hunt` | `--flaky N`, nightly CI | Retries 3, `flaky-result = "fail"` — a test that needs a retry fails the run |
 
 Test groups:
@@ -54,20 +54,29 @@ Test groups:
 | Store schema | `crates/lumen-state/src/tests/persist_golden.rs` | Pins `sessions.json` bytes |
 | View state structure | `apps/lumen/src/view/tests/golden.rs` | Structure hash per state. `LUMEN_GOLDEN_DUMP`, `LUMEN_GOLDEN_LIST` | 
 | Layout | `lumen-ui/tests/layout_oracle.rs` | 2,000 random Fixed/Grow/Auto trees compared with a copy of the previous algorithm for identical rects |
-| Pixel regression | `scripts/regression_gate.sh` | All 117 scenes at 2x PNG hashes plus normalized tree hashes for 7 live-PTY or time-driven scenes; CI compares normalized tree hashes for every scene |
+| Pixel regression | `scripts/regression_gate.sh` | Every scene at 2x PNG hashes plus normalized tree hashes for the 5 live-PTY or data-size scenes; verified locally, no CI job |
+| Scene determinism | `apps/lumen/src/view/tests/determinism.rs` | Renders every scene three times in process (undisturbed; every background job started 120 ms late with uneven ticks; wall clock 1.6 s on before the first poll) and requires identical painted primitives and element tree |
 | Vim behaviour | `crates/lumen-editor/src/vim/tests/corpus.rs` | Text and cursor must match a 5,533-case corpus recorded from Vim 9.1 |
 | Pickers and palette | `lumen-workspace/src/quick/tests.rs` | New fuzzy score compared with the previous implementation on random queries |
 | Forge parsers | `lumen-integrations` | Typed parser compared with the previous parser on 3,000 payloads |
 
 ### Pixel gate
 
-- The scene list is read from `crates/lumen-state/src/scenes.rs` (`pub const SCENES`), so every scene is covered without editing the script — currently 117.
-- `split`, `nested`, and `nested-light` contain a live PTY prompt; `settings-privacy` and `light-settings-privacy` show the data directory size; `worker` and `light-worker` show elapsed seconds. Those 7 scenes compare a normalized tree hash (terminal body rows, session IDs, random tab suffixes, approval ids, temp paths, data sizes and elapsed seconds stripped). The rest compare the SHA-1 of a 1512×948 @2x PNG; the gate workspace includes the small files the viewer and editor scenes open so those buffers render deterministically.
-- PNG hashes are verified locally on Apple silicon. A few +-1 channel pixels differ across GPU drivers and OS builds, so CI runs structure mode: `scripts/regression_gate.sh check-structure` renders every scene as a normalised element tree and compares the hash against `tests/pixel-gate-structure-baseline.txt`. The tree hash covers every key, label, icon and layout rect while stripping the same volatile values as the 7 live scenes above.
+- The scene list is read from `crates/lumen-state/src/scenes.rs` (`pub const SCENES`), so every scene is covered without editing the script — currently 159.
+- `split`, `nested`, and `nested-light` contain a live PTY prompt; `settings-privacy` and `light-settings-privacy` show the data directory size. Those 5 scenes compare a normalized tree hash (terminal body rows, session IDs, random tab suffixes, approval ids, temp paths and data sizes stripped). The rest compare the SHA-1 of a 1512×948 @2x PNG; the gate workspace includes the small files the viewer and editor scenes open so those buffers render deterministically. Each scene renders with its own fixed home directory (`/tmp/lg-<scene>`), because several panes print that path and the width of random characters would move the pixels.
+- A scene must not depend on load or the wall clock. The headless pump waits for every background job that finishes by itself (`AppSpec::settle`, `State::settle_for_snapshot`, bounded at 20 s) instead of giving up after a fixed 500 ms, so a loaded machine renders the settled state, not "Working… Reading repository". Scenes that show elapsed time or animation pin it (the worker sheet's run seconds, the dictation timer, the pet frame).
+- PNG hashes are verified locally on Apple silicon. A few +-1 channel pixels differ across GPU drivers and OS builds, so `scripts/regression_gate.sh check-structure` renders every scene as a normalised element tree and compares the hash against `tests/pixel-gate-structure-baseline.txt`. The tree hash covers every key, label, icon and layout rect while stripping the same volatile values as the 7 live scenes above. CI does not run either mode: hosted macOS renders were not deterministic (scenes needed retries), so the local gate is the pixel check.
 - Rendering runs in a parallel pool of `GATE_JOBS` workers (default 4); each render is bounded by `GATE_SCENE_TIMEOUT` seconds (default 60, via `timeout`, `gtimeout`, or perl `alarm`). A mismatching scene is retried up to `GATE_ATTEMPTS` times in total (default 3); a scene that only matches on a retry is listed as unstable.
-- Mismatching scenes are copied with their rendered PNG/tree and `mismatches.txt` into `GATE_ARTIFACTS` (default `target/pixel-gate`), which the CI job uploads as an artifact.
-- Record: `scripts/regression_gate.sh record [baseline]`. Check: `scripts/regression_gate.sh check [baseline]`. Both default to the committed hash baseline `tests/pixel-gate-baseline.txt`. Structure mode uses `record-structure` and `check-structure`, defaulting to `tests/pixel-gate-structure-baseline.txt`. Runs serialize on `/tmp/lumen-gate.lock` and use a fixed `/tmp/lumen-gate-ws` workspace.
+- Mismatching scenes are copied with their rendered PNG/tree and `mismatches.txt` into `GATE_ARTIFACTS` (default `target/pixel-gate`) for inspection.
+- Record: `scripts/regression_gate.sh record [baseline]`. Check: `scripts/regression_gate.sh check [baseline]`. Both default to the committed hash baseline `tests/pixel-gate-baseline.txt`. Structure mode uses `record-structure` and `check-structure`, defaulting to `tests/pixel-gate-structure-baseline.txt`. Runs serialize on `/tmp/lumen-gate.lock` and use a fixed `/tmp/lumen-gate-ws` workspace; `GATE_LOCK`, `GATE_WORKSPACE` and `GATE_HOME_PREFIX` move the lock, the workspace and the per-scene homes for a stress run beside another gate (pixel hashes then match only a baseline recorded under the same names).
 - Re-record the baselines only after an intentional pixel or structure change; re-record both `tests/pixel-gate-baseline.txt` and `tests/pixel-gate-structure-baseline.txt` when a change affects both. `scripts/check.sh --gate` defaults to `tests/pixel-gate-baseline.txt`; override with `GATE_BASELINE`.
+
+### Hunting a flaky scene or test
+
+1. Load every core (`perl -e 'while(1){}' &` once per core, or a parallel `cargo build`) and run `GATE_ATTEMPTS=1 scripts/regression_gate.sh check <baseline recorded on an idle machine>` ten times. `GATE_ATTEMPTS=1` turns off the retries that would otherwise hide a scene that only matches on its second render. Compare against a baseline recorded with the same `GATE_WORKSPACE`/`GATE_HOME_PREFIX`.
+2. For a scene that differs, render it twice (`--scene NAME --snap a.png --tree a.txt`) and diff the trees: a "Working…" status, a "Scanning workspaces…" row, a second counter or a missing section means a background job or a clock reached the snapshot.
+3. Reproduce without load: `cargo nextest run -p lumen -E 'test(/determinism/)'` delays every job and moves the clock. `LUMEN_DETERMINISM_SCENE=<name>` renders one scene; `LUMEN_DETERMINISM_DUMP=<dir>` writes each render's tree and `times.log`.
+4. Fix the cause: make the pump wait for the job, pin the value in the scene builder, or inject the clock. Never normalise it away in the gate.
 
 ### Vim corpus
 
@@ -112,12 +121,45 @@ Deterministic seeded loops and adversarial inputs, with no external property-tes
 | Chrome | `LUMEN_CHROME_E2E=1` | `lumen-integrations` `real_headless_chrome_e2e` ignored tests |
 | vim, less, top | All three installed | `lumen-terminal` `tests_programs` on a real PTY |
 
+## Runtime end-to-end checks
+
+`scripts/e2e/` drives the built windowed app on each desktop platform, not the headless snapshot path. It is not part of CI: hosted-runner runs were flaky and slow, so run it locally on the platform under test.
+
+| Step | Linux | macOS | Windows |
+| --- | --- | --- | --- |
+| Display | Xvfb 1920x1080 + Mesa lavapipe software Vulkan | logged-in desktop session | interactive desktop session |
+| Accessibility tree | AT-SPI over a private D-Bus session (`python3-pyatspi` + `scripts/e2e/atspi_tree.py`) | AXUIElement (`scripts/e2e/macos_ax.swift`) | UI Automation (`System.Windows.Automation` in PowerShell) |
+| Input | `xdotool` key/type | `CGEvent` posts from the Swift helper | `WScript.Shell.SendKeys` after focusing the window |
+| Screenshot | `scrot` | `/usr/sbin/screencapture -l <window>` | `System.Drawing` `CopyFromScreen` |
+| Permissions | none | `scripts/e2e/macos_tcc.sh` grants Accessibility and Screen Recording to the helper | none |
+
+Each run starts `scripts/e2e/fake_provider.py`, a loopback OpenAI-compatible streaming server that logs requests and answers with `E2E_REPLY_OK`, and launches the binary with an isolated `LUMEN_HOME`, `LUMEN_FONTS=bundled`, `LUMEN_SEED_DATA=1` and `LUMEN_OPENGATEWAY_BASE_URL` pointing at that server. It then verifies:
+
+1. the window titled `Lumen` and the key controls are in the platform accessibility tree with their names and roles: `rail.settings` (Settings) or `rail.more` (More, when Settings is in its menu), `composer` (Message composer), `chat.transcript` (Chat transcript), `ctrl.send` (Send);
+2. the keyboard shortcut (`Cmd+,` on macOS, `Ctrl+,` elsewhere) opens Settings and exposes the `settings.title` heading (`General`);
+3. Escape returns to the chat; typing fills the composer value and Return sends the message;
+4. the provider log contains the typed message and the reply text appears in the transcript tree;
+5. `home.png`, `settings.png` and `conversation.png` are written under `artifacts/e2e-<os>/`.
+
+The AT-SPI (Linux) and UI Automation (Windows) adapters read a `Role::Label` node's name from its value, so the accessibility tree builder writes each static text run to both `label` and `value`; `crates/framework/src/accessibility/tests/statics.rs` covers that contract. The macOS tree exposes the same run as the accessibility value.
+
+Local runs need a built binary (`cargo build -p lumen`) and the platform tools listed above:
+
+```sh
+scripts/e2e/run_linux.sh target/debug/lumen
+scripts/e2e/run_macos.sh target/debug/lumen
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/e2e/run_windows.ps1
+```
+
+On macOS the helper needs Accessibility permission for the terminal that runs it; `scripts/e2e/macos_tcc.sh` writes the grant to the system TCC database. Set `E2E_KEEP=1` to keep the temporary data directory, logs and request log. The scripts print one `ok`/`FAIL` line per check and exit non-zero when any check fails.
+
 ## Supporting scripts
 
 | Script | Use |
 | --- | --- |
 | `scripts/alloc_probe.sh` | Frame allocation counts via the counting allocator in `tools/alloc-probe` (release) |
 | `scripts/ax_check.sh` | macOS live check of the native accessibility tree through `osascript`/System Events and `scripts/axprobe.swift`: roles, names, text nodes, values, AXPress and set-value actions (opt-in, needs Accessibility permission; exits 77 without it) |
+| `scripts/e2e/` | Runtime end-to-end checks of the built windowed app on Linux, macOS and Windows (see above); run locally |
 | `scripts/window_shape_check.sh` | macOS live capture check for rounded transparent window corners, opaque body, and no fringe (opt-in) |
 | `scripts/verify_icons.sh` | Verify `assets/icons/*.svg` are byte-identical to a pinned lucide-static version (network) |
 | `scripts/capture.sh` | Fixed-resolution 2x QA captures |
