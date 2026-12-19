@@ -38,6 +38,9 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
     {
         return Some(message.ko);
     }
+    if let Some(text) = super::ko_integrations::ko(text) {
+        return Some(text);
+    }
     Some(match text {
         // Navigation and groups
         "Back to app" => "앱으로 돌아가기",

@@ -20,6 +20,8 @@ pub(super) mod i18n;
 pub(super) mod i18n_general;
 pub(super) mod i18n_panes;
 pub(super) mod i18n_workflow;
+pub(super) mod integrations;
+pub(super) mod ko_integrations;
 pub(super) mod ko_set_a;
 pub(super) mod ko_shortcuts;
 pub(super) mod link_row;
@@ -215,6 +217,7 @@ fn pane_rows(state: &State, pane: SettingsPane, cols: SettingsCols, kp: &str) ->
         SettingsPane::Artifacts => artifacts::artifacts_rows(state, cols, kp),
         SettingsPane::QuickCommands => quick::quick_rows(state, cols, kp),
         SettingsPane::Tasks => tasks::tasks_rows(state, cols, kp),
+        SettingsPane::Integrations => integrations::integrations_rows(state, cols, kp),
         SettingsPane::Browser => browser::browser_rows(state, cols, kp),
         SettingsPane::Voice => agent::dictation_rows(state, cols, kp),
         SettingsPane::Remote => remote::remote_rows(state, cols, kp),

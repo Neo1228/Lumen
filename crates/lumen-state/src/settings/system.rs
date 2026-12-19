@@ -248,6 +248,11 @@ pub struct PrivacyUi {
     pub(crate) loading: bool,
     /// The walk stopped at [`WALK_LIMIT`] entries; `bytes` is a lower bound.
     pub(crate) truncated: bool,
+    /// Secret storage status (loaded off the UI thread when the pane opens).
+    pub(crate) secrets: Option<lumen_common::secrets::StoreStatus>,
+    /// Plaintext provider keys that could move into the secret store.
+    pub(crate) plaintext_keys: usize,
+    pub(crate) secrets_loading: bool,
 }
 
 impl PrivacyUi {
@@ -639,6 +644,11 @@ pub struct PrivacySecrets {
     pub dotenv_exists: bool,
     pub env_configured: Vec<&'static str>,
     pub keychain: bool,
+    /// Secret store status, once loaded.
+    pub store: Option<lumen_common::secrets::StoreStatus>,
+    /// Plaintext provider keys that could move into the secret store.
+    pub plaintext_keys: usize,
+    pub store_loading: bool,
 }
 
 /// True when only the owner can read or write `path` (or on a platform without POSIX modes).
@@ -718,9 +728,15 @@ impl State {
             dotenv_path: dotenv_path.display().to_string(),
             dotenv_exists,
             env_configured,
-            // Lumen does not use an OS keychain; keys live in environment variables and
-            // owner-only files.
-            keychain: false,
+            keychain: self
+                .settings_ui
+                .privacy
+                .secrets
+                .as_ref()
+                .is_some_and(|status| status.native.is_some()),
+            store: self.settings_ui.privacy.secrets.clone(),
+            plaintext_keys: self.settings_ui.privacy.plaintext_keys,
+            store_loading: self.settings_ui.privacy.secrets_loading,
         }
     }
 }

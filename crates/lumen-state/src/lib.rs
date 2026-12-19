@@ -271,6 +271,10 @@ pub use self::settings::{
     AUTO_SAVE_PAUSE, HiddenWorktree, MenuBarMode, SettingsSub, TabOrder, TabSwitcherItem,
     TabSwitcherView,
 };
+pub use self::settings::{
+    AccountRow as IntegrationAccountRow, Chip as IntegrationChip, DeviceUi, IntegrationsUi,
+    ProviderState,
+};
 pub use self::sidebar_plan::SidebarPlan;
 pub use self::skills::{
     InstalledSkill, SkillEntry, SkillFilter, SkillFreshness, SkillKind, SkillScope,
@@ -677,6 +681,7 @@ impl State {
         workspace: Option<PathBuf>,
     ) -> Self {
         let mut state = Self::blank(data_dir);
+        state.install_integration_credentials();
         if let Some(workspace) = workspace {
             state.cwd = workspace;
         }

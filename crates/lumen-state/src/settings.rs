@@ -4,12 +4,14 @@
 mod experimental;
 mod general_pages;
 mod general_prefs;
+mod integrations;
 mod mcp;
 mod mobile;
 mod nav;
 mod prefs;
 mod repo;
 mod scene_pass;
+mod secrets_status;
 mod select;
 mod system;
 mod themes;
@@ -22,6 +24,7 @@ pub use experimental::{
 pub(crate) use general_pages::GeneralFile;
 pub use general_pages::{HiddenWorktree, SettingsSub};
 pub use general_prefs::{AUTO_SAVE_PAUSE, TabOrder, TabSwitcherItem, TabSwitcherView};
+pub use integrations::{AccountRow, Chip, DeviceUi, IntegrationsUi, ProviderState};
 pub use mcp::{McpEntry, McpForm, McpTransport, McpUi, WorkspaceMcpTrust, quote_word, split_words};
 pub use mobile::MobileUi;
 pub use nav::{

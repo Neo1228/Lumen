@@ -55,6 +55,7 @@ pub enum SettingsPane {
     Voice,
     Remote,
     Experimental,
+    Integrations,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,7 +90,7 @@ impl SettingsGroup {
 
 impl SettingsPane {
     /// Every pane in sidebar order.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::General,
         Self::Plugins,
         Self::Agent,
@@ -100,6 +101,7 @@ impl SettingsPane {
         Self::Artifacts,
         Self::Remote,
         Self::Mobile,
+        Self::Integrations,
         Self::Projects,
         Self::Editor,
         Self::Terminal,
@@ -144,6 +146,7 @@ impl SettingsPane {
             Self::Voice => "Voice",
             Self::Remote => "Remote hosts",
             Self::Experimental => "Experimental",
+            Self::Integrations => "Integrations",
         }
     }
 
@@ -185,6 +188,7 @@ impl SettingsPane {
             Self::Voice => "Dictation backend and model.",
             Self::Remote => "Remote hosts Lumen can open workspaces on.",
             Self::Experimental => "Features that are still taking shape.",
+            Self::Integrations => "Connect GitHub, GitLab, Linear, and source-hosting services.",
         })
     }
 
@@ -215,6 +219,7 @@ impl SettingsPane {
             Self::Voice => "voice",
             Self::Remote => "remote",
             Self::Experimental => "experimental",
+            Self::Integrations => "integrations",
         }
     }
 
@@ -235,7 +240,7 @@ impl SettingsPane {
             | Self::Skills
             | Self::Automations
             | Self::Artifacts => SettingsGroup::Agents,
-            Self::Remote | Self::Mobile => SettingsGroup::Connections,
+            Self::Remote | Self::Mobile | Self::Integrations => SettingsGroup::Connections,
             Self::Projects
             | Self::Editor
             | Self::Terminal
@@ -945,6 +950,48 @@ pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "squash rebase merge commit pull request default",
     ),
     entry(
+        P::Integrations,
+        "integrations-github",
+        "GitHub",
+        "integration connect token gh cli device flow review provider enterprise",
+    ),
+    entry(
+        P::Integrations,
+        "integrations-gitlab",
+        "GitLab",
+        "integration connect token glab self-managed review provider merge request",
+    ),
+    entry(
+        P::Integrations,
+        "integrations-bitbucket",
+        "Bitbucket",
+        "integration connect app password api token workspace review provider",
+    ),
+    entry(
+        P::Integrations,
+        "integrations-azure-devops",
+        "Azure DevOps",
+        "integration connect pat organization project review provider",
+    ),
+    entry(
+        P::Integrations,
+        "integrations-gitea",
+        "Gitea",
+        "integration connect forgejo token server url review provider",
+    ),
+    entry(
+        P::Integrations,
+        "integrations-linear",
+        "Linear",
+        "integration connect api key oauth workspace task provider",
+    ),
+    entry(
+        P::Integrations,
+        "integrations-jira",
+        "Jira",
+        "integration connect atlassian site email api token task provider",
+    ),
+    entry(
         P::QuickCommands,
         "quick-list",
         "Saved commands",
@@ -1199,6 +1246,12 @@ pub enum SettingsField {
     KeybindingsPath,
     MobileMachineName,
     PluginSearch,
+    IntegrationUrl,
+    IntegrationUser,
+    IntegrationToken,
+    IntegrationWorkspace,
+    IntegrationProject,
+    IntegrationClientId,
 }
 
 impl SettingsField {
@@ -1243,10 +1296,16 @@ impl SettingsField {
             Self::KeybindingsPath => "keybindings-path",
             Self::MobileMachineName => "mobile-machine-name",
             Self::PluginSearch => "plugin-search",
+            Self::IntegrationUrl => "integration-url",
+            Self::IntegrationUser => "integration-user",
+            Self::IntegrationToken => "integration-token",
+            Self::IntegrationWorkspace => "integration-workspace",
+            Self::IntegrationProject => "integration-project",
+            Self::IntegrationClientId => "integration-client-id",
         }
     }
 
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 44] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -1285,10 +1344,25 @@ impl SettingsField {
         Self::KeybindingsPath,
         Self::MobileMachineName,
         Self::PluginSearch,
+        Self::IntegrationUrl,
+        Self::IntegrationUser,
+        Self::IntegrationToken,
+        Self::IntegrationWorkspace,
+        Self::IntegrationProject,
+        Self::IntegrationClientId,
     ];
 
     pub(crate) const REMOTE_FORM: [Self; 3] =
         [Self::RemoteLabel, Self::RemoteHost, Self::RemotePort];
+
+    pub(crate) const INTEGRATION_FORM: [Self; 6] = [
+        Self::IntegrationUrl,
+        Self::IntegrationUser,
+        Self::IntegrationToken,
+        Self::IntegrationWorkspace,
+        Self::IntegrationProject,
+        Self::IntegrationClientId,
+    ];
 
     pub(crate) const QUICK_FORM: [Self; 2] = [Self::QuickLabel, Self::QuickCommand];
 
@@ -1330,6 +1404,7 @@ pub enum Confirm {
     ForgetTrust,
     McpRemove(String),
     AutomationRemove(String),
+    MigrateSecrets,
 }
 
 /// Everything the Settings page remembers between frames.
@@ -1356,6 +1431,7 @@ pub struct SettingsUi {
     pub(crate) mobile: MobileUi,
     pub(crate) remote: RemoteHostsUi,
     pub(crate) privacy: PrivacyUi,
+    pub(crate) integrations: super::integrations::IntegrationsUi,
     /// Custom colour themes read from the data dir.
     pub(crate) themes: ThemesUi,
     /// Cached OS Reduce Motion flag, filled on a background thread.
@@ -1434,6 +1510,7 @@ impl SettingsUi {
             mobile: MobileUi::default(),
             remote: RemoteHostsUi::default(),
             privacy: PrivacyUi::default(),
+            integrations: super::integrations::IntegrationsUi::default(),
             themes: ThemesUi::load(data_dir),
             os_reduce_motion,
             os_dark_seen: Cell::new(os_dark.load(std::sync::atomic::Ordering::Relaxed)),
@@ -1912,6 +1989,8 @@ impl State {
                     SettingsField::REMOTE_FORM.as_slice()
                 } else if SettingsField::DICTATION_FORM.contains(&field) {
                     SettingsField::DICTATION_FORM.as_slice()
+                } else if SettingsField::INTEGRATION_FORM.contains(&field) {
+                    SettingsField::INTEGRATION_FORM.as_slice()
                 } else {
                     &[]
                 };
@@ -1966,6 +2045,12 @@ impl State {
             | SettingsField::RepoTimeout
             | SettingsField::RepoGlobs => self.settings_repo_save(),
             SettingsField::QuickLabel | SettingsField::QuickCommand => self.settings_quick_add(),
+            SettingsField::IntegrationUrl
+            | SettingsField::IntegrationUser
+            | SettingsField::IntegrationToken
+            | SettingsField::IntegrationWorkspace
+            | SettingsField::IntegrationProject
+            | SettingsField::IntegrationClientId => self.integrations_submit_field(),
             SettingsField::BrowserHome => {
                 self.settings_save_browser_home();
                 self.settings_blur();
@@ -2051,7 +2136,13 @@ impl State {
             | SettingsField::AccountBaseUrl
             | SettingsField::AccountKeys
             | SettingsField::AccountModel
-            | SettingsField::AccountModels => self.settings_blur(),
+            | SettingsField::AccountModels
+            | SettingsField::IntegrationUrl
+            | SettingsField::IntegrationUser
+            | SettingsField::IntegrationToken
+            | SettingsField::IntegrationWorkspace
+            | SettingsField::IntegrationProject
+            | SettingsField::IntegrationClientId => self.settings_blur(),
             SettingsField::RepoBase
             | SettingsField::RepoScript
             | SettingsField::RepoTimeout
@@ -2237,7 +2328,11 @@ impl State {
         match pane {
             SettingsPane::Mcp => self.mcp_reload(),
             SettingsPane::Repository => self.refresh_git_facts(),
-            SettingsPane::Privacy => self.refresh_data_size(),
+            SettingsPane::Privacy => {
+                self.refresh_data_size();
+                self.refresh_secret_status();
+            }
+            SettingsPane::Integrations => self.integrations_open(),
             SettingsPane::Mobile => {
                 self.mobile_refresh_devices();
                 let name = self.pane_prefs().mobile_machine_name.clone();

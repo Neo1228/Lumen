@@ -58,6 +58,19 @@ pub fn github_status(base: &str, token: &str) -> Result<AuthStatus, String> {
     })
 }
 
+/// Whether `cli --version` runs: the CLI is installed.
+#[must_use]
+pub fn cli_available(cli: &str) -> bool {
+    super::process::run_cli(
+        cli,
+        &["--version"],
+        None,
+        super::CLI_PROBE_TIMEOUT,
+        16 * 1024,
+    )
+    .is_ok()
+}
+
 /// Whether `cli auth status` (`gh` or `glab`) succeeds: some account is signed in.
 #[must_use]
 pub fn cli_authenticated(cli: &str) -> bool {
