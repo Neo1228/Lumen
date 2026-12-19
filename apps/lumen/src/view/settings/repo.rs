@@ -8,7 +8,7 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, text_field};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_info_row,
+    SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
     settings_switch_row,
 };
 use crate::view::text::fit_text;
@@ -62,7 +62,10 @@ pub(super) fn git_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         &[("n", Arg::Usize(git.changed()))],
     );
     let mut rows = vec![
-        settings_group_marker("settings.repository"),
+        settings_group_marker_desc(
+            "settings.repository",
+            "settings.repository_root_current_branch_and_origin_remote",
+        ),
         anchored(
             state,
             kp,
@@ -84,7 +87,10 @@ pub(super) fn git_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         ),
         settings_info_row("settings.branch", fit(&branch)),
         settings_info_row("settings.remote", fit_path(&remote)),
-        settings_group_marker("settings.identity"),
+        settings_group_marker_desc(
+            "settings.identity",
+            "settings.git_author_name_and_email_from_your_configuration",
+        ),
         anchored(
             state,
             kp,
@@ -237,7 +243,10 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
         format!("{repo_root}/.lumen/repo.json")
     };
     vec![
-        settings_group_marker("settings.repository_settings"),
+        settings_group_marker_desc(
+            "settings.repository_settings",
+            "settings.base_branch_setup_script_and_extra_files_for_new_worktrees",
+        ),
         anchored(
             state,
             kp,
@@ -316,7 +325,10 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 )],
             ),
         ),
-        settings_group_marker("settings.trust"),
+        settings_group_marker_desc(
+            "settings.trust",
+            "settings.allow_this_workspace_s_settings_hooks_and_mcp_servers_to_run",
+        ),
         anchored(
             state,
             kp,
@@ -374,7 +386,10 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 },
             ),
         ),
-        settings_group_marker("settings.this_workspace"),
+        settings_group_marker_desc(
+            "settings.this_workspace",
+            "settings.mute_notifications_and_inspect_files_copied_into_worktrees",
+        ),
         anchored(
             state,
             kp,
