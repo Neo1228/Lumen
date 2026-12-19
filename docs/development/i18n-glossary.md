@@ -1,8 +1,61 @@
-# Korean localisation glossary
+# Localisation glossary and locale architecture
 
 English is the source language. Every user-facing message is a catalog entry in
-`crates/lumen-state/src/i18n/catalog.rs` with a stable id, the English source and its Korean
-translation; view-only Settings tables look English strings up in the same catalog first.
+`crates/lumen-state/src/i18n/catalog.rs` with a stable id and the English source. Every other
+language is a sparse overlay in its own module `crates/lumen-state/src/i18n/lang_<code>.rs`:
+sorted `(id, template)` pairs, with missing ids falling back to English at runtime. The view-only
+Settings tables look English strings up in the same catalog first.
+
+## Locale architecture
+
+- **Language table** — `crates/lumen-state/src/i18n/language.rs` holds one static
+  `LanguageSpec` per language: BCP 47 code, native name, CLDR plural rule (`i18n/plural.rs`),
+  date pattern and month names, clock style, number group/decimal separators, writing direction,
+  coverage overlay, and `shipped`. `Language` is a thin `Copy` value over that table;
+  `Language::ALL` lists the eleven built-in locales (`en, ko, zh, zh-Hant, ja, es, fr, pt, ru,
+  tr, de`). The `Lang` preference and the Settings selector are driven by it.
+- **Detection** — `normalize_tag` maps BCP 47 tags (`zh_TW.UTF-8`, `zh-Hant`, `pt-BR`,
+  `de_AT`, `@hant` modifiers) and `Language::from_tag` maps `zh-TW`/`zh-HK`/`zh-MO` and script
+  `Hant` to `zh-Hant`, everything else `zh` to Simplified Chinese.
+- **Overlays** — add a translation to `lang_<code>.rs` in sorted id order. Keep the argument
+  names of the English source exactly (`{path}`, `{n}`); every template must parse and render.
+  Do not add empty values. Run `cargo nextest run --offline -p lumen-state i18n::` to check
+  sorting, placeholder parity, plural completeness and the coverage report.
+- **Coverage gate** — `i18n::tests::locale_coverage_report_and_shipped_gate` prints every
+  locale's `translated/total` and percentage and fails only for languages marked `shipped`
+  below `SHIPPED_MIN_PERCENT` (25%). English and Korean are complete (100%); the other nine
+  locales ship as sparse overlays (currently ~35% of catalog ids, the highest-visibility
+  surfaces plus fallback to English for the rest). Grow overlays by adding ids, never by
+  emptying an existing value; raise the floor once more ids are translated.
+- **Plurals** — selector categories follow CLDR for integer counts: `en, de, es, pt, tr` and
+  `fr` use `one`/`other` (French uses `one` for 0 and 1); `ja, zh, zh-Hant, ko` need only
+  `other`; `ru` uses `one`/`few`/`many`/`other`. An overlay template that contains a plural
+  block must define every category its language's rule selects plus `other`. Korean prose uses
+  one counter form instead of a plural block.
+- **Formatting** — numbers, decimals, dates, clock times and relative times come from the
+  `LanguageSpec` data in `i18n/numbers.rs`: en/ko/ja/zh group with `,` and decimal `.`; de/es/pt/tr
+  group with `.` and decimal `,`; fr uses a narrow no-break space and `,`; ru uses a no-break
+  space and `,`. Dates follow the locale pattern (MDY for en, YMD for CJK and Korean, DMY for
+  the rest); clocks use 12-hour labels for en/ko and 24-hour for the rest.
+- **Direction (RTL decision)** — cosmic-text already shapes bidirectional text, and the renderer
+  has bidi/Hebrew coverage tests, so no RTL locale ships today (none is in the reference set).
+  `LanguageSpec::direction` is data-driven (`Direction::Ltr`/`Rtl`); the shell checks
+  `Language::is_rtl()` and mirrors the columns (inspector left, main centre, rail/sidebar right,
+  resize seams swapped), and `view::i18n::align_start()` picks the reading-start alignment
+  (`Align::Start` for LTR, `Align::End` for RTL). Adding an RTL language needs its overlay, its
+  table row with `Direction::Rtl`, and the direction/alignment tests.
+- **CJK fonts** — bundled fonts are Geist (Latin) and Pretendard (Latin + Hangul + symbols);
+  they contain no Han ideographs, and a full OFL CJK face (5–16 MB per script variant) is too
+  large to bundle. Han glyphs therefore use the system font scan through cosmic-text's script
+  fallback. `lumen_render::set_ui_locale` (called each frame from the view with the interface
+  language) maps `ja` → `ja`, `zh-Hant` → `zh-TW`, `zh` → `zh-CN` and `ko` → `ko` so Japanese
+  and Traditional Chinese Han variants are picked by interface language even when the OS locale
+  differs; other languages keep the system locale captured by the scan. With `LUMEN_FONTS=bundled`
+  only bundled fonts are used and Han text is not covered.
+
+## Korean glossary
+
+The Korean overlay (`lang_ko.rs`) has its own terminology, register and particle rules below.
 
 ## Voice and register
 
@@ -146,5 +199,6 @@ Do not write `을(를)`, `이(가)`, `은(는)` or `(으)로` in a template.
 ## Checking
 
 `cargo nextest run --offline -p lumen-state i18n::` checks catalog sorting, argument parity
-between source and Korean, plural forms, the `josa` formatter and that no template still uses the
-ambiguous parenthesised particles.
+between source and every overlay, non-empty values, CLDR plural completeness, the `josa`
+formatter, fallback to English for missing ids, the coverage report/shipped gate and that no
+Korean template still uses the ambiguous parenthesised particles.
