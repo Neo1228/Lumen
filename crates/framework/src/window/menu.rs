@@ -22,6 +22,7 @@ pub(super) struct Chrome<S: 'static> {
     pub(super) on_native_menu: Option<fn(&mut S, bool)>,
     pub(super) window_translucent: Option<fn(&S) -> bool>,
     pub(super) on_window_glass: Option<fn(&mut S, bool)>,
+    pub(super) on_window_glass_status: Option<fn(&mut S, lumen_input::GlassStatus)>,
     /// Translucency is in effect (renderer clears transparent, blur requested).
     pub(super) glass_active: bool,
     menu: Option<Installed>,
@@ -38,6 +39,7 @@ impl<S: 'static> Chrome<S> {
             on_native_menu: spec.on_native_menu,
             window_translucent: spec.window_translucent,
             on_window_glass: spec.on_window_glass,
+            on_window_glass_status: spec.on_window_glass_status,
             glass_active: false,
             menu: None,
             shown: None,
