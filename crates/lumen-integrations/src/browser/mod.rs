@@ -30,8 +30,10 @@ mod workspace;
 mod ws;
 
 pub use agent::{
-    AGENT_CURSOR_INSTALL_JS, AgentBrowser, BrowserPolicy, MAX_SNAPSHOT_CHARS, MAX_SNAPSHOT_ELEMENTS,
-    MAX_SCREENSHOT_BYTES, MAX_WAIT_MS, SnapshotCache, base64_png, normalize_origin, origin_of, policy_path,
+    AGENT_CURSOR_INSTALL_JS, AgentBrowser, AgentCursor, BrowserPolicy, MAX_SCREENSHOT_BYTES,
+    MAX_SNAPSHOT_CHARS, MAX_SNAPSHOT_ELEMENTS, MAX_WAIT_MS, SnapshotCache, base64_png,
+    clear_agent_cursor, current_agent_cursor, normalize_origin, origin_of, policy_path,
+    update_agent_cursor,
 };
 pub use annotate::{
     DesignAnnotation, add_annotation, annotations, format_annotation_for_chat,

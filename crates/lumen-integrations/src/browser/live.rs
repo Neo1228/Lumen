@@ -333,6 +333,8 @@ pub struct LiveSnapshot {
     pub reconnect_count: u32,
     pub dropped_frames: u64,
     pub preedit: String,
+    /// Latest agent cursor position (arrow, label and click pulse) from browser tools.
+    pub agent_cursor: Option<super::agent::AgentCursor>,
 }
 
 impl Default for LiveSnapshot {
@@ -361,6 +363,7 @@ impl Default for LiveSnapshot {
             reconnect_count: 0,
             dropped_frames: 0,
             preedit: String::new(),
+            agent_cursor: None,
         }
     }
 }
@@ -773,6 +776,7 @@ fn worker_loop(
                     device: None,
                     original_ua: None,
                     main_frame: None,
+                    agent_cursor_seq: 0,
                 };
                 let bootstrap = session
                     .bootstrap()
@@ -889,6 +893,7 @@ struct Session {
     device: Option<&'static str>,
     original_ua: Option<String>,
     main_frame: Option<String>,
+    agent_cursor_seq: u64,
 }
 
 fn cap_title(title: &str) -> String {
@@ -1026,6 +1031,7 @@ impl Session {
 
     fn run(&mut self, commands: &Receiver<LiveCommand>) -> Result<(), IntegrationsError> {
         loop {
+            self.sync_agent_cursor();
             if self.stopped.load(Ordering::Relaxed) {
                 let _ = self.fire("Page.stopScreencast", json!({}));
                 return Ok(());
@@ -1057,6 +1063,20 @@ impl Session {
             self.pending
                 .retain(|_, (_, at)| now.duration_since(*at) < PENDING_TTL);
         }
+    }
+
+    /// Copy a changed agent cursor position into the shared snapshot for the pane overlay.
+    fn sync_agent_cursor(&mut self) {
+        let Some(cursor) = super::agent::current_agent_cursor() else {
+            return;
+        };
+        if cursor.seq == self.agent_cursor_seq {
+            return;
+        }
+        self.agent_cursor_seq = cursor.seq;
+        self.shared.update(|snapshot| {
+            snapshot.agent_cursor = Some(cursor);
+        });
     }
 
     #[allow(

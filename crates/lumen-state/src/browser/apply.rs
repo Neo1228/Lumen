@@ -152,6 +152,7 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
     }
     ui.downloads = snapshot.downloads;
     ui.cursor = snapshot.cursor;
+    ui.agent_cursor = snapshot.agent_cursor;
     ui.dropped_frames = snapshot.dropped_frames;
     if ui.preedit != snapshot.preedit {
         ui.preedit.clone_from(&snapshot.preedit);
