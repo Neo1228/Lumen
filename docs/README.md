@@ -34,10 +34,10 @@ Task-oriented guides for each area of the app.
 | [Browser](guide/browser.md) | CDP browser discovery, navigation, logs, emulation, screenshots, and annotations |
 | [Notes](guide/notes.md) | Markdown notes under .lumen/notes with live preview |
 | [Workspaces and worktrees](guide/workspaces-worktrees.md) | Workspace switching, board, worktree creation, cleanup, ports, and multi-repo projects |
-| [Settings](guide/settings.md) | The 17 Settings panes, account profiles, and where changes persist |
+| [Settings](guide/settings.md) | The full-window Settings view, its 25 panes, account profiles, and where changes persist |
 | [Accessibility and screen readers](guide/accessibility.md) | What VoiceOver, NVDA and AT-SPI readers see, actions from assistive technology, live announcements, and how to check them |
 | [Themes and colour schemes](guide/themes.md) | Built-in themes, custom JSON themes, terminal palettes, and colour-scheme import |
-| [Shortcuts and keymap](guide/shortcuts.md) | Default shortcuts, keymap rules, the Shortcuts pane, and keybindings.json |
+| [Shortcuts and keymap](guide/shortcuts.md) | Default shortcuts, keymap rules, the Keyboard shortcuts pane, the shortcut sheet, and keybindings.json |
 | [Plugins, hooks, and MCP](guide/extensions.md) | Plugins, lifecycle hooks, MCP servers, trust, and configuration formats |
 | [Automations](guide/automations.md) | Scheduled automations, schedule grammar, prechecks, and run history |
 | [Remote, serve, and companion](guide/remote-companion.md) | SSH REPL, companion PWA, headless daemon, security, and CLI queue |
@@ -82,6 +82,7 @@ Exact tables generated from the command, slash, keymap, and settings tables.
 | [Development](development/README.md) | `docs/development/README.md` |
 | [Third-party dependencies](development/dependencies.md) | `docs/development/dependencies.md` |
 | [Design tokens](development/design-tokens.md) | `docs/development/design-tokens.md` |
+| [i18n glossary](development/i18n-glossary.md) | `docs/development/i18n-glossary.md` |
 | [Packaging](development/packaging.md) | `docs/development/packaging.md` |
 | [Platform support](development/platforms.md) | `docs/development/platforms.md` |
 | [Quality gates](development/quality-gates.md) | `docs/development/quality-gates.md` |
