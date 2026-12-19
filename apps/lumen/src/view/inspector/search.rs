@@ -2,9 +2,11 @@
 //! whole-word and regex toggles, include/exclude glob fields, replace with preview and
 //! per-match/per-file/all apply, and streaming results grouped by file with highlighted matches.
 
+use crate::state::i18n::Arg;
 use crate::state::{FieldBox, SearchField, SearchPhase, SearchRow};
 use crate::theme_tokens::mix_alpha;
 use crate::view::field::{FieldLook, key_rects, single_line_body};
+use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::metrics::{
     SEARCH_ACTION_W_PX, SEARCH_LINE_NO_W_PX, SEARCH_TOGGLE_ICON_W_PX,
 };
@@ -160,7 +162,7 @@ fn toggles_row(state: &State, width: f32) -> El {
             state,
             "search.toggle.case",
             "Aa",
-            "Match case",
+            &tr("inspector.search.match_case"),
             panel.case_sensitive,
             chip_w,
             |s: &mut State| s.search_toggle_case(),
@@ -169,7 +171,7 @@ fn toggles_row(state: &State, width: f32) -> El {
             state,
             "search.toggle.word",
             "ab",
-            "Match whole word",
+            &tr("inspector.search.match_whole_word"),
             panel.whole_word,
             chip_w,
             |s: &mut State| s.search_toggle_word(),
@@ -178,7 +180,7 @@ fn toggles_row(state: &State, width: f32) -> El {
             state,
             "search.toggle.regex",
             ".*",
-            "Use regular expression",
+            &tr("inspector.search.use_regex"),
             panel.use_regex,
             chip_w,
             |s: &mut State| s.search_toggle_regex(),
@@ -187,8 +189,8 @@ fn toggles_row(state: &State, width: f32) -> El {
         .child(pill(
             state,
             "search.toggle.replace",
-            "Replace",
-            "Toggle replace",
+            &tr("inspector.search.replace"),
+            &tr("inspector.search.toggle_replace"),
             panel.replace_open,
             replace_w,
             |s: &mut State| s.search_toggle_replace(),
@@ -310,24 +312,32 @@ fn summary_row(state: &State, width: f32) -> El {
     if panel.is_running() {
         line = line.child(
             row()
-                .button("search.cancel", "Cancel search")
+                .button("search.cancel", tr("inspector.search.cancel_search"))
                 .focusable(true)
                 .size(Size::Fixed(52.0), Size::Fixed(18.0))
                 .radius(RADIUS_SM)
                 .center()
                 .on_press(|s: &mut State| s.search_cancel())
-                .child(El::text("Cancel", FS_TINY, muted()).medium().fit_content()),
+                .child(
+                    El::text(tr("inspector.search.cancel"), FS_TINY, muted())
+                        .medium()
+                        .fit_content(),
+                ),
         );
     } else if !panel.query().is_empty() {
         line = line.child(
             row()
-                .button("search.clear", "Clear search")
+                .button("search.clear", tr("inspector.search.clear_search"))
                 .focusable(true)
                 .size(Size::Fixed(40.0), Size::Fixed(18.0))
                 .radius(RADIUS_SM)
                 .center()
                 .on_press(|s: &mut State| s.search_clear())
-                .child(El::text("Clear", FS_TINY, muted()).medium().fit_content()),
+                .child(
+                    El::text(tr("inspector.search.clear"), FS_TINY, muted())
+                        .medium()
+                        .fit_content(),
+                ),
         );
     }
     line
@@ -352,15 +362,18 @@ fn replace_row(state: &State, width: f32) -> El {
     line = line.child(pill(
         state,
         "search.preview",
-        "Preview",
-        "Preview replacements",
+        &tr("inspector.search.preview"),
+        &tr("inspector.search.preview_replacements"),
         panel.preview,
         preview_w,
         |s: &mut State| s.search_toggle_preview(),
     ));
     line = line.child(
         row()
-            .button("search.replace.all", "Replace all matches")
+            .button(
+                "search.replace.all",
+                tr("inspector.search.replace_all_matches"),
+            )
             .focusable(true)
             .size(Size::Fixed(all_w), Size::Fixed(TOGGLE_H))
             .fill(if count > 0 { t().primary } else { t().accent })
@@ -369,7 +382,7 @@ fn replace_row(state: &State, width: f32) -> El {
             .on_press(|s: &mut State| s.search_apply_all())
             .child(
                 El::text(
-                    "Replace all",
+                    tr("inspector.search.replace_all"),
                     FS_TINY,
                     if count > 0 {
                         t().primary_foreground
@@ -385,8 +398,8 @@ fn replace_row(state: &State, width: f32) -> El {
         line = line.child(pill(
             state,
             "search.undo",
-            "Undo",
-            "Undo replacements",
+            &tr("inspector.search.undo"),
+            &tr("inspector.search.undo_replacements"),
             false,
             undo_w,
             |s: &mut State| s.search_undo_replace(),
@@ -418,11 +431,13 @@ fn result_list(state: &State, width: f32, height: f32) -> El {
     let mut list = col().size(Size::Fixed(width), Size::Fixed(height)).clip();
     if rows.is_empty() {
         let message = match &panel.phase {
-            SearchPhase::Running => "Searching…".to_owned(),
-            SearchPhase::Error(error) => format!("Search failed · {error}"),
-            SearchPhase::Cancelled => "Search cancelled".to_owned(),
-            SearchPhase::Done => "No matches".to_owned(),
-            SearchPhase::Idle => "Type to search the workspace".to_owned(),
+            SearchPhase::Running => tr("inspector.search.searching"),
+            SearchPhase::Error(error) => {
+                tr_args("inspector.search.failed", &[("error", Arg::Str(error))])
+            }
+            SearchPhase::Cancelled => tr("inspector.search.cancelled"),
+            SearchPhase::Done => tr("inspector.search.no_matches"),
+            SearchPhase::Idle => tr("inspector.search.idle"),
         };
         let color = if matches!(panel.phase, SearchPhase::Error(_)) {
             t().destructive
@@ -565,7 +580,10 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
         let target = path.to_string();
         row_el = row_el.child(
             row()
-                .button(format!("search.replace.file.{path}"), "Replace in file")
+                .button(
+                    format!("search.replace.file.{path}"),
+                    tr("inspector.search.replace_in_file"),
+                )
                 .focusable(true)
                 .size(Size::Fixed(24.0), Size::Fixed(22.0))
                 .radius(RADIUS_SM)
@@ -629,7 +647,7 @@ fn match_row(
             row()
                 .button(
                     format!("search.replace.match.{}:{}:{}", path, line, column),
-                    "Replace match",
+                    tr("inspector.search.replace_match"),
                 )
                 .focusable(true)
                 .size(Size::Fixed(24.0), Size::Fixed(20.0))
@@ -658,7 +676,10 @@ fn match_row(
         .on_press(move |s: &mut State| s.search_open_match(&open_path, line, column))
         .child(match_line);
     if let Some(preview) = preview {
-        let text = format!("→ {preview}");
+        let text = tr_args(
+            "inspector.search.preview_arrow",
+            &[("preview", Arg::Str(&preview))],
+        );
         body = body.child(
             El::text(
                 fit_text(&text, FS_TINY, (width - 46.0).max(40.0), false),
