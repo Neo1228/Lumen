@@ -13,6 +13,9 @@ pub use error::IntegrationsError;
 pub mod forge;
 mod http;
 pub mod keepawake;
+pub mod rest;
+#[cfg(test)]
+mod testserver;
 pub mod update;
 
 pub use http::{fetch_readable_text, fetch_with_limits};
