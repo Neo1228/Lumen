@@ -70,6 +70,7 @@ mod tests {
                 labels: vec!["bug".to_string(), "ui".to_string()],
                 assignee: "alice".to_string(),
                 source: "github".to_string(),
+                ..IssueItem::default()
             },
             IssueItem {
                 id: "LIN-3".to_string(),
@@ -79,6 +80,7 @@ mod tests {
                 labels: Vec::new(),
                 assignee: String::new(),
                 source: "linear".to_string(),
+                ..IssueItem::default()
             },
             IssueItem {
                 id: "JIRA-1".to_string(),
@@ -88,6 +90,7 @@ mod tests {
                 labels: vec!["docs".to_string()],
                 assignee: String::new(),
                 source: String::new(),
+                ..IssueItem::default()
             },
         ];
         let rendered = format_issue_list(&items);
