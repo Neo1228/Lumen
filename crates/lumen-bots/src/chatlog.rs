@@ -1,0 +1,118 @@
+//! Per-conversation history kept in the bot's home folder (`chats/<conversation>.jsonl`).
+
+use std::io::Write;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::runner::{HISTORY_TURNS, Turn};
+
+const TURN_MAX_CHARS: usize = 8000;
+/// Lines kept in a log file before the oldest are dropped.
+const FILE_MAX_LINES: usize = 400;
+
+#[derive(Serialize, Deserialize)]
+struct Line {
+    role: String,
+    text: String,
+    at: u64,
+}
+
+fn clip(text: &str) -> String {
+    text.chars().take(TURN_MAX_CHARS).collect()
+}
+
+/// The last [`HISTORY_TURNS`] turns of the log at `path` (empty when it is missing).
+#[must_use]
+pub(crate) fn load(path: &Path) -> Vec<Turn> {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let mut turns: Vec<Turn> = text
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Line>(line).ok())
+        .map(|line| Turn {
+            assistant: line.role == "assistant",
+            text: line.text,
+        })
+        .collect();
+    let skip = turns.len().saturating_sub(HISTORY_TURNS);
+    turns.drain(..skip);
+    // A history must start with a user turn.
+    while turns.first().is_some_and(|turn| turn.assistant) {
+        turns.remove(0);
+    }
+    turns
+}
+
+/// Append one exchange to the log, trimming old lines.
+pub(crate) fn append(path: &Path, user: &str, assistant: &str, now: u64) {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let lines: Vec<String> = [("user", user), ("assistant", assistant)]
+        .iter()
+        .filter(|(_, text)| !text.trim().is_empty())
+        .filter_map(|(role, text)| {
+            serde_json::to_string(&Line {
+                role: (*role).to_owned(),
+                text: clip(text),
+                at: now,
+            })
+            .ok()
+        })
+        .collect();
+    let existing = std::fs::read_to_string(path).unwrap_or_default();
+    let mut all: Vec<&str> = existing.lines().collect();
+    all.extend(lines.iter().map(String::as_str));
+    let skip = all.len().saturating_sub(FILE_MAX_LINES);
+    let mut out = all[skip..].join("\n");
+    out.push('\n');
+    if let Ok(mut file) = std::fs::File::create(path) {
+        let _ = file.write_all(out.as_bytes());
+    }
+}
+
+/// Forget the conversation.
+pub(crate) fn clear(path: &Path) {
+    let _ = std::fs::remove_file(path);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumen_core::testutil::TestDir;
+
+    #[test]
+    fn history_round_trips_and_clears() {
+        let dir = TestDir::new("chatlog");
+        let path = dir.join("chats/c.jsonl");
+        assert!(load(&path).is_empty());
+        append(&path, "hi", "hello", 1);
+        append(&path, "again", "yes", 2);
+        let turns = load(&path);
+        assert_eq!(turns.len(), 4);
+        assert!(!turns[0].assistant && turns[1].assistant);
+        clear(&path);
+        assert!(load(&path).is_empty());
+    }
+
+    #[test]
+    fn only_recent_turns_load_and_start_with_the_user() {
+        let dir = TestDir::new("chatlog-cap");
+        let path = dir.join("c.jsonl");
+        for n in 0..30 {
+            append(&path, &format!("q{n}"), &format!("a{n}"), n);
+        }
+        let turns = load(&path);
+        assert!(turns.len() <= HISTORY_TURNS);
+        assert!(!turns[0].assistant);
+        assert_eq!(turns.last().map(|t| t.text.as_str()), Some("a29"));
+    }
+
+    #[test]
+    fn an_empty_reply_is_not_logged() {
+        let dir = TestDir::new("chatlog-empty");
+        let path = dir.join("c.jsonl");
+        append(&path, "hi", "  ", 1);
+        assert_eq!(load(&path).len(), 1);
+    }
+}
