@@ -381,16 +381,28 @@ pub trait CredentialSource: Send + Sync {
 #[derive(Debug)]
 pub struct StoredCredentials {
     dir: std::path::PathBuf,
-    store: Arc<SecretStore>,
+    store: OnceLock<Arc<SecretStore>>,
 }
 
 impl StoredCredentials {
     /// Source reading the book in `dir` fresh on every call (so edits apply at once).
     #[must_use]
     pub fn new(dir: &Path, store: Arc<SecretStore>) -> Self {
+        let slot = OnceLock::new();
+        let _ = slot.set(store);
         Self {
             dir: dir.to_path_buf(),
-            store,
+            store: slot,
+        }
+    }
+
+    /// Source that opens the secret store of `dir` on first use (the probe runs on the calling
+    /// thread, which for a credential lookup is a worker).
+    #[must_use]
+    pub fn lazy(dir: &Path) -> Self {
+        Self {
+            dir: dir.to_path_buf(),
+            store: OnceLock::new(),
         }
     }
 }
@@ -405,7 +417,10 @@ impl CredentialSource for StoredCredentials {
                 .or_else(|| book.selected(provider).filter(|a| a.base_url.is_empty()))
         }?
         .clone();
-        let secret = self.store.get(&secret_account(&account)).ok().flatten()?;
+        let store = self
+            .store
+            .get_or_init(|| Arc::new(SecretStore::open(&self.dir)));
+        let secret = store.get(&secret_account(&account)).ok().flatten()?;
         Some(Credential { account, secret })
     }
 }

@@ -35,6 +35,8 @@ pub const REFERENCE_PREFIX: &str = "secret:";
 const MAX_ACCOUNT_BYTES: usize = 128;
 /// Longest accepted secret, in bytes.
 const MAX_SECRET_BYTES: usize = 16 * 1024;
+/// Set to `file` to skip the OS credential store (headless machines, CI, tests).
+pub const BACKEND_ENV: &str = "LUMEN_SECRET_BACKEND";
 /// Name of the names-only index inside the data directory.
 const INDEX_FILE: &str = "secrets-index.json";
 /// Name of the fallback secrets file inside the data directory.
@@ -169,6 +171,9 @@ impl SecretStore {
     /// process: call it off the UI thread.
     #[must_use]
     pub fn open(data_dir: &Path) -> Self {
+        if std::env::var(BACKEND_ENV).is_ok_and(|value| value.trim().eq_ignore_ascii_case("file")) {
+            return Self::file_only(data_dir);
+        }
         let native = native_backend().filter(|backend| probe(backend.as_ref()));
         Self::with_backends(native, data_dir)
     }
