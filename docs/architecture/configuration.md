@@ -105,7 +105,7 @@ Under `opengateway:`, a list of `- id:` and `- name:`. Search order: `LUMEN_MODE
 | `file open [--workspace DIR] [--json] <path>` | — | Read a workspace file and queue it for the desktop app |
 | `worktree list\|create\|remove\|sleep\|archive\|settings\|trust` | — | Manage git worktrees and repository settings |
 | `remote [--bind ADDR] [--workspace DIR]` | — | SSH REPL server (default `127.0.0.1:2222`, needs `ssh` feature) |
-| `companion [--bind ADDR] [--workspace DIR] [--insecure-http] [--tls-proxy]` | — | Companion PWA HTTP server (default `127.0.0.1:7341`) |
+| `companion [--bind ADDR] [--workspace DIR] [--insecure-http] [--tls-proxy]` | — | Companion PWA server (default `127.0.0.1:7341`; HTTPS with a local CA on network binds) |
 | `serve` | — | Headless daemon: agent runs, queues, companion web app |
 | `completions` | — | Shell completion script |
 | `help` | — | Help text |
@@ -129,7 +129,7 @@ One table in `crates/lumen-cli/src/cli/spec.rs` feeds `--help`, completions, and
 
 ## Keymap
 
-`crates/lumen-state/src/keymap/table.rs` (56 actions).
+`crates/lumen-state/src/keymap/table.rs` (58 actions).
 
 | Category | Actions |
 | --- | --- |
