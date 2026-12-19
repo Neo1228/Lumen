@@ -463,6 +463,11 @@ pub(crate) fn send_claude(
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
     check_cancel(request, emit)?;
+    // With an approval channel the CLI runs under the stream-json control protocol, so permission
+    // prompts, questions and plan reviews reach the user; without one it runs one-shot.
+    if request.approval.is_some() {
+        return crate::agentproto::claude::send_claude_stream(executable, request, emit);
+    }
     if let Err(err) = refuse_unapprovable(request, "Claude Code") {
         return fail(emit, err);
     }

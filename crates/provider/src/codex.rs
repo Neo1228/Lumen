@@ -320,6 +320,11 @@ pub(crate) fn send_codex(
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
     check_cancel(request, emit)?;
+    // With an approval channel Codex runs as `codex app-server` (approvals, questions, resume);
+    // without one it runs one-shot with `codex exec`.
+    if request.approval.is_some() {
+        return crate::agentproto::codex::send_codex_app_server(executable, request, emit);
+    }
     if let Err(err) = refuse_unapprovable(request, "Codex") {
         return fail(emit, err);
     }
