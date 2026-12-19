@@ -15,6 +15,7 @@ mod events;
 mod http;
 mod inner;
 mod routes;
+mod share;
 mod server;
 mod store;
 mod tls;
