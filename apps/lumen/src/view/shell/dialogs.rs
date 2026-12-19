@@ -13,7 +13,7 @@ use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
-use crate::view::text::{fit_text, text_width};
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
     ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, LINE_H_BODY, RADIUS_MD, RADIUS_SM,
     SCRIM_ALPHA, cyan, dim, edges, fg_body, fg_text, green, muted, over, red, yellow,
@@ -30,8 +30,8 @@ const LABEL_H: f32 = 16.0;
 const BUTTON_H: f32 = 32.0;
 /// Dialog title: 18px semibold on a 22px line above an 18px description (`ui/dialog.tsx`).
 const TITLE_FS_PX: f32 = 18.0;
-const TITLE_LINE_H_PX: f32 = 22.0;
-const TITLE_BLOCK_H_PX: f32 = 44.0;
+const TITLE_LINE_H_PX: f32 = 24.0;
+const TITLE_BLOCK_H_PX: f32 = 46.0;
 
 /// The open workspace dialog, as an overlay over the whole window.
 pub(in crate::view) fn nav_dialog_overlay(state: &State, width: f32, height: f32) -> Option<El> {
@@ -97,7 +97,7 @@ fn title_block(title: &str, description: &str, width: f32) -> (El, f32) {
             .size(Size::Grow(1.0), Size::Fixed(TITLE_BLOCK_H_PX))
             .gap(4.0)
             .child(El::text(title, TITLE_FS_PX, fg_text()).semibold().size(
-                Size::Fixed(text_width(title, TITLE_FS_PX, true) + 1.0),
+                Size::Fixed(text_width_px(title, TITLE_FS_PX, true) + 1.0),
                 Size::Fixed(TITLE_LINE_H_PX),
             ))
             .child(fixed_label(&description, FS_BODY, muted(), LINE_H_BODY)),
@@ -236,7 +236,7 @@ fn dialog_button(
     } else {
         Color::rgba(text.r, text.g, text.b, (f32::from(text.a) * 0.5) as u8)
     };
-    let width = text_width(label, FS_SMALL, false) + 24.0;
+    let width = (text_width_px(label, FS_SMALL, false) + 24.0).ceil();
     let mut button = row()
         .button(key, label.to_owned())
         .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
@@ -387,7 +387,7 @@ fn small_inline_button(
     press: impl Fn(&mut State) + 'static,
 ) -> El {
     let hovered = is_hovered(state, key) && enabled;
-    let width = text_width(label, FS_TINY, false) + 20.0;
+    let width = (text_width_px(label, FS_TINY, false) + 20.0).ceil();
     let mut button = row()
         .button(key, label.to_owned())
         .checked(checked)
@@ -421,7 +421,7 @@ fn small_inline_button(
             } else {
                 muted()
             },
-            14.0,
+            16.0,
         ));
     if enabled {
         button = button.on_press(press);
@@ -891,7 +891,7 @@ fn repo_field(view: &NewWorkspaceView, inner: f32) -> El {
             ),
             FS_TINY,
             muted(),
-            14.0,
+            16.0,
         ));
     }
     compact_field_row(
@@ -977,7 +977,7 @@ fn setup_row(state: &State, view: &NewWorkspaceView, inner: f32) -> El {
                     fg_body(),
                     16.0,
                 ))
-                .child(fixed_label(&detail, FS_CAPTION, muted(), 14.0)),
+                .child(fixed_label(&detail, FS_CAPTION, muted(), 16.0)),
         )
 }
 
@@ -1053,7 +1053,7 @@ fn cleanup_row(
         } else {
             format!(" · {}", tag.text)
         };
-        let w = text_width(&text, FS_CAPTION, false) + 1.0;
+        let w = (text_width_px(&text, FS_CAPTION, false) + 1.0).ceil();
         if used + w > budget {
             break;
         }
