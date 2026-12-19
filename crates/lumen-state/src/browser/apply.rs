@@ -29,7 +29,9 @@ pub(super) fn apply_success(state: &mut State, result: BrowserResult, announce: 
     state.browser_ui.tabs = result.tabs;
     if result.fell_back {
         state.browser_ui.active_tab = None;
-        state.browser_ui.notice = Some("Selected page closed; attached to another page".to_owned());
+        state.browser_ui.notice = Some(crate::i18n::tr(
+            "state.msg.selected_page_closed_attached_to_another_page",
+        ));
     }
     state.browser_ui.active_tab = valid_active_tab(&state.browser_ui);
     if let Some(page) = result.page {
@@ -59,9 +61,12 @@ pub(super) fn apply_success(state: &mut State, result: BrowserResult, announce: 
     }
     if let Some(message) = result.message {
         state.browser_ui.notice = Some(message.clone());
-        state.status = common::subject_status("Browser", &message);
+        state.status = common::subject_status(&crate::i18n::tr("state.msg.browser"), &message);
     } else {
-        state.status = common::subject_status("Browser", state.browser_ui.status.describe());
+        state.status = common::subject_status(
+            &crate::i18n::tr("state.msg.browser"),
+            state.browser_ui.status.describe(),
+        );
     }
     if announce {
         let mut lines = vec![state.browser_ui.status.describe()];
@@ -118,7 +123,8 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
         {
             state.browser_profile = Some(BrowserProfile { port });
         }
-        state.status = common::subject_status("Browser", ui.status.describe());
+        state.status =
+            common::subject_status(&crate::i18n::tr("state.msg.browser"), ui.status.describe());
         if matches!(
             ui.status,
             BrowserStatus::Disconnected { .. } | BrowserStatus::Unavailable { .. }
@@ -159,7 +165,9 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
     }
     if snapshot.fell_back {
         ui.active_tab = snapshot.active_tab.clone();
-        ui.notice = Some("Selected page closed; attached to another page".to_owned());
+        ui.notice = Some(crate::i18n::tr(
+            "state.msg.selected_page_closed_attached_to_another_page",
+        ));
     } else if ui.active_tab.is_none()
         || !ui
             .tabs
@@ -209,12 +217,20 @@ pub(super) fn apply_failure(
             if let Some(url) = fallback_url
                 && open_in_browser(&url)
             {
-                state.browser_ui.notice = Some(format!(
-                    "Opened system browser; workspace CDP unavailable: {}",
-                    crate::util::shorten(&reason, super::model::REASON_SHOWN_CHARS)
+                state.browser_ui.notice = Some(crate::i18n::tr_args(
+                    "state.msg.opened_system_browser_workspace_cdp_unavailable_reason",
+                    &[(
+                        "reason",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                            &(crate::util::shorten(&reason, super::model::REASON_SHOWN_CHARS)),
+                        )),
+                    )],
                 ));
             }
-            state.status = common::subject_status("Browser", state.browser_ui.status.describe());
+            state.status = common::subject_status(
+                &crate::i18n::tr("state.msg.browser"),
+                state.browser_ui.status.describe(),
+            );
             if announce {
                 state.push_system(format!("Browser error: {reason}"));
             }
@@ -235,8 +251,11 @@ pub(super) fn apply_failure(
             state.browser_ui.active_tab = valid_active_tab(&state.browser_ui);
             state.browser_ui.page.loading = false;
             state.browser_ui.notice = Some(reason.clone());
-            state.status =
-                common::short_subject_status("Browser", &reason, super::model::REASON_SHOWN_CHARS);
+            state.status = common::short_subject_status(
+                &crate::i18n::tr("state.msg.browser"),
+                &reason,
+                super::model::REASON_SHOWN_CHARS,
+            );
             if announce {
                 state.push_system(format!("Browser error: {reason}"));
             }
