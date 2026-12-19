@@ -8,7 +8,7 @@ use crate::view::text::fit_text;
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, edges, fg_text, green, muted, red, sidebar_surface,
 };
-use crate::view::widgets::{icon_button, spacer};
+use crate::view::widgets::{icon_button, loading_row, spacer};
 
 const CHECK_ROW_H: f32 = 46.0;
 
@@ -98,16 +98,7 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
         .gap(0.0)
         .clip();
     if checks.loading {
-        body = body.child(
-            row()
-                .size(Size::Fixed(inner_w), Size::Fixed(32.0))
-                .align(Align::Center)
-                .child(
-                    El::text(tr("forge.checks.loading"), FS_SMALL, muted())
-                        .fit_content()
-                        .height(Size::Fixed(16.0)),
-                ),
-        );
+        body = body.child(loading_row(&tr("forge.checks.loading"), inner_w, 32.0));
         return body;
     }
     if let Some(error) = &checks.error {
