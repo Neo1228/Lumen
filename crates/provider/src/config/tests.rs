@@ -323,3 +323,10 @@ fn parses_anthropic_and_gemini_provider_sections() {
         )])
     );
 }
+
+#[test]
+fn config_keys_without_references_never_open_the_secret_store() {
+    let keys = vec!["sk-plain".to_owned(), "sk-other".to_owned()];
+    assert_eq!(super::gateway::resolve_config_keys(&keys), keys);
+    assert!(super::gateway::resolve_config_keys(&[]).is_empty());
+}
