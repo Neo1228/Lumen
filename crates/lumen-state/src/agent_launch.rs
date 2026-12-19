@@ -406,9 +406,13 @@ impl State {
         self.agent_launch.detecting
     }
 
-    /// A CLI detection or session scan worker is running that only a poll notices finishing.
+    /// A CLI detection, session scan or conversation lookup is running, or a prompt waits for
+    /// its composer: something only a poll notices finishing.
     pub(crate) fn agent_launch_pending(&self) -> bool {
-        self.agent_launch.detect_job.is_some() || self.agent_launch.sessions_job.is_some()
+        self.agent_launch.detect_job.is_some()
+            || self.agent_launch.sessions_job.is_some()
+            || self.agent_launch.post_start.is_some()
+            || self.agent_launch.hibernate.scan.is_some()
     }
 
     pub fn agent_expanded(&self) -> Option<&str> {
