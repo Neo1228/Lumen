@@ -44,6 +44,8 @@ pub struct AccessInfo {
     pub multiline: bool,
     /// Heading level (1 is the top level) of an element with role `heading`.
     pub heading_level: Option<u8>,
+    /// Whether this dialog blocks interaction with the surfaces behind it (ARIA `aria-modal`).
+    pub modal: bool,
 }
 
 impl AccessInfo {
@@ -119,6 +121,13 @@ impl AccessInfo {
     #[must_use]
     pub const fn with_multiline(mut self, multiline: bool) -> Self {
         self.multiline = multiline;
+        self
+    }
+
+    /// Modal dialog flag.
+    #[must_use]
+    pub const fn with_modal(mut self, modal: bool) -> Self {
+        self.modal = modal;
         self
     }
 }
