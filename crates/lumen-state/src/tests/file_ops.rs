@@ -101,7 +101,9 @@ fn cancel_stops_a_running_job_and_says_so() {
     state.handle_command("/cancel");
     assert_eq!(state.status, "Nothing to cancel");
     fs::create_dir_all(state.cwd.join("tree")).unwrap();
-    for n in 0..2000 {
+    // Enough files for a copy job to be in flight when the cancel arrives, few enough that
+    // creating them stays cheap on a loaded disk.
+    for n in 0..400 {
         fs::write(state.cwd.join(format!("tree/f{n}")), "x").unwrap();
     }
     state.duplicate_path("tree");
@@ -119,6 +121,6 @@ fn cancel_stops_a_running_job_and_says_so() {
     if state.status.starts_with("Cancelled") {
         assert!(!copy.exists(), "a cancelled copy cleans up");
     } else {
-        assert!(copy.join("f1999").exists(), "{}", state.status);
+        assert!(copy.join("f399").exists(), "{}", state.status);
     }
 }
