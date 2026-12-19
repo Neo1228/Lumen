@@ -33,6 +33,7 @@ mod find;
 mod input;
 mod marks;
 mod palette;
+mod program_status;
 mod search;
 pub mod shell;
 #[cfg(unix)]
@@ -49,6 +50,8 @@ mod tests_programs;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests_round25;
+#[cfg(test)]
+mod tests_round29;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests_shell_integration;
@@ -69,6 +72,12 @@ pub use input::{
 };
 pub use marks::{MarkKind, ShellCommand, ShellEvent};
 pub use palette::{TerminalColors, TerminalPalette};
+pub use program_status::{
+    BlockedKind, Osc7501Scanner, PROGRAM_STATUS_MAX_BODY_BYTES, PROGRAM_STATUS_OSC_PREFIX,
+    PROGRAM_STATUS_QUERY_REPLY, PROGRAM_STATUS_RUNTIME_CAPABILITY, ProgramState,
+    ProgramStatusEvent, ProgramStatusMessage, ProgramStatusReport, ReportedState,
+    parse_program_status_body,
+};
 pub use search::{MatchSegment, TerminalLink, TerminalMatch, TerminalSpan};
 
 use emulator::Emulator;
@@ -721,6 +730,11 @@ impl TerminalSession {
     /// Bells rung since the last call.
     pub fn take_bells(&self) -> u32 {
         self.shared.bells.swap(0, Ordering::Relaxed)
+    }
+
+    /// Program status updates (OSC 7501) seen since the last call.
+    pub fn take_program_status(&mut self) -> Vec<ProgramStatusEvent> {
+        self.emu().take_program_status()
     }
 
     /// Colours answered to OSC 10/11 queries; set it when the theme changes.
