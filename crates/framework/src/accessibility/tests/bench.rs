@@ -52,3 +52,47 @@ fn a11y_bench() {
         );
     }
 }
+
+/// A busy transcript: `count` plain containers each holding one painted line of text.
+fn text_scene(count: usize) -> Scene {
+    let mut scene = Scene::default();
+    for i in 0..count {
+        let key = format!("block.{i}");
+        let y = i as f32 * 20.0;
+        scene.hits.push(hit(
+            Some(&key),
+            0.0,
+            y,
+            700.0,
+            18.0,
+            Some("group"),
+            Some("block"),
+        ));
+        scene.texts.push(lumen_ui::TextPrimitive::new(
+            lumen_ui::Rect::new(0.0, y, 700.0, 18.0),
+            format!("line {i} of the answer"),
+            14.0,
+            lumen_ui::Color::rgb(1, 1, 1),
+        ));
+    }
+    scene
+}
+
+#[test]
+#[ignore = "timing probe"]
+fn a11y_static_text_bench() {
+    for count in [500, 5_000] {
+        let scene = text_scene(count);
+        let window = (800, 20_000_000);
+        let t = Instant::now();
+        let signature = tree_signature(&scene, None, window, 1.0);
+        let sign = t.elapsed();
+        let t = Instant::now();
+        let update = AccessTree::default().full(&input(&scene, None, window, 1.0));
+        let build = t.elapsed();
+        println!(
+            "a11y static text n={count}: signature {sign:?}, full {build:?}, nodes {} ({signature:x})",
+            update.nodes.len()
+        );
+    }
+}
