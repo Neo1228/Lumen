@@ -7,9 +7,11 @@
 
 mod actions;
 mod cwd;
+mod floating;
 mod history;
 mod paste;
 mod pointer;
+mod rename;
 mod search;
 #[cfg(test)]
 mod tests;
@@ -17,6 +19,10 @@ mod tests;
 mod tests_actions;
 #[cfg(test)]
 mod tests_round25;
+#[cfg(test)]
+mod tests_round27;
+#[cfg(test)]
+mod tests_round28;
 mod view;
 
 use std::cell::Cell;
@@ -30,9 +36,16 @@ use lumen_core::timeutil::now_secs;
 use lumen_terminal::terminal::{TerminalLink, TerminalPalette, TerminalSession};
 
 pub use self::actions::TerminalAction;
+pub use self::floating::FloatingBounds;
+pub(crate) use self::floating::FloatingTerminalState;
+pub(crate) use self::floating::drag_bounds as floating_drag_bounds;
 pub use self::view::{
-    GridRect, HistoryPickerView, PastePromptView, SearchBarView, TerminalGrid, TerminalView,
+    GridRect, HistoryPickerView, PastePromptView, RenameView, SearchBarView, TerminalGrid,
+    TerminalView,
 };
+
+/// Key of the floating panel's [`TerminalState`] in `term_panes` and `State::term.group`.
+pub(crate) const FLOATING_GROUP: u32 = u32::MAX - 1;
 
 use crate::State;
 use crate::status::StatusMessage;
@@ -51,6 +64,9 @@ impl State {
     /// The focused group wins while it shows the terminal; otherwise the group whose active
     /// tab is the terminal; otherwise the group that owns the terminal tab; primary last.
     pub(super) fn active_terminal_group(&self) -> u32 {
+        if self.floating.open {
+            return FLOATING_GROUP;
+        }
         let focused = self.focused_dock_group();
         if self
             .bench
@@ -182,7 +198,7 @@ impl State {
     }
 
     fn confirm_terminal_close(&mut self, busy: bool) -> bool {
-        if !busy {
+        if !busy || !self.settings_ui.prefs.confirm_close_running {
             self.term.close_armed = None;
             return false;
         }
@@ -202,7 +218,8 @@ impl State {
     }
 
     pub(super) fn terminal_tab_open(&self) -> bool {
-        self.tabs().tabs.contains(&TabKind::Terminal)
+        self.floating.open
+            || self.tabs().tabs.contains(&TabKind::Terminal)
             || self.dock().leaf_groups().into_iter().any(|group| {
                 group != PRIMARY_GROUP
                     && self
@@ -216,6 +233,11 @@ impl State {
     /// stop the shell and its whole process tree (no detached daemon session).
     pub(super) fn release_terminal_if_closed(&mut self) {
         self.term.close_armed = None;
+        // The floating panel owns the active shell while open; closing a dock tab must not
+        // stop it (the dock state waits in `term_panes`).
+        if self.floating.open {
+            return;
+        }
         if self.terminal_tab_open()
             || (self.term.session.is_none()
                 && self.term.tabs.is_empty()
@@ -995,6 +1017,9 @@ impl State {
         {
             return false;
         }
+        if self.floating.open {
+            return true;
+        }
         if self.center_tab() == CenterTab::Terminal || self.tabs().active == TabKind::Terminal {
             return true;
         }
@@ -1022,6 +1047,12 @@ impl State {
                 crate::NavOverlay::QuickMenu | crate::NavOverlay::Board
             )
             || self.picker != PickerKind::None
+            || self.composer_popup_open()
+    }
+
+    /// The slash-command or `@file` popup is showing: it reads Tab, Enter, arrows and Escape.
+    fn composer_popup_open(&self) -> bool {
+        !self.slash_popup_rows().is_empty() || !self.mention_popup_rows().is_empty()
     }
 
     pub fn wants_raw_ctrl(&self) -> bool {
@@ -1039,11 +1070,14 @@ impl State {
             || self.nav_overlay_open()
             || self.picker != PickerKind::None
             || self.worker_sheet.is_some()
+            || self.browser_ui.open
+            || self.composer_popup_open()
     }
 
     pub(super) fn terminal_input_active(&self) -> bool {
         self.term.session.is_some()
-            && (self.center_tab() == CenterTab::Terminal
+            && (self.floating.open && self.focus() == FocusArea::Terminal
+                || self.center_tab() == CenterTab::Terminal
                 || (self.focus() == FocusArea::Terminal && self.terminal_visible_live()))
     }
 
@@ -1102,6 +1136,8 @@ pub(crate) struct TerminalState {
     pub(crate) search: search::TerminalSearch,
     /// Command history picker (OSC 133 finished commands of this session).
     pub(crate) history: history::TerminalHistoryPicker,
+    /// Inline title rename field.
+    pub(crate) rename: rename::TerminalRename,
     /// Multi-line paste waiting for confirmation.
     pub(crate) paste_prompt: Option<paste::PendingPaste>,
     /// This pane is selected for broadcast input from other selected terminal panes.
@@ -1147,6 +1183,7 @@ impl Default for TerminalState {
             pointer: pointer::TerminalPointer::default(),
             search: search::TerminalSearch::default(),
             history: history::TerminalHistoryPicker::default(),
+            rename: rename::TerminalRename::default(),
             paste_prompt: None,
             broadcast: false,
             bell_flash: None,
@@ -1189,6 +1226,7 @@ impl TerminalState {
         self.broadcast = false;
         self.paste_prompt = None;
         self.history = Default::default();
+        self.rename.reset();
         self.bell_flash = None;
     }
 
