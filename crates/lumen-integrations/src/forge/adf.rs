@@ -172,7 +172,7 @@ fn block(node: &Value, out: &mut String, indent: &str, depth: usize) {
                 block(child, &mut inner, "", depth + 1);
             }
             for quoted in inner.trim().lines() {
-                line(out, indent, &format!("> {quoted}").trim_end().to_owned());
+                line(out, indent, format!("> {quoted}").trim_end());
             }
             out.push('\n');
         }
@@ -187,7 +187,7 @@ fn block(node: &Value, out: &mut String, indent: &str, depth: usize) {
             }
             line(out, indent, &format!("> **{}**", panel.to_uppercase()));
             for quoted in inner.trim().lines() {
-                line(out, indent, &format!("> {quoted}").trim_end().to_owned());
+                line(out, indent, format!("> {quoted}").trim_end());
             }
             out.push('\n');
         }
