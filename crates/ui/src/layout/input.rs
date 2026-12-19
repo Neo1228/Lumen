@@ -160,6 +160,7 @@ pub(super) fn push_input(
             spec.color
         },
         mono: spec.mono,
+        family: None,
         weight: spec.weight,
         italic: false,
         wrap: false,
