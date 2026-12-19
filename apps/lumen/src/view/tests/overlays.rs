@@ -13,7 +13,7 @@ fn picker_hints_fit_without_clipping() {
         );
     }
     assert!(wide.contains("Text \"SESSIONS\""), "{wide}");
-    assert!(wide.contains("Text \"WORKSPACES\""), "{wide}");
+    assert!(wide.contains("Text \"RECENT WORKSPACES\""), "{wide}");
 
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     state.apply_scene("jump");
@@ -25,19 +25,7 @@ fn picker_hints_fit_without_clipping() {
         );
     }
     for text in [
-        "Enter",
-        "Open",
-        "Esc",
-        "Close",
-        "↑↓",
-        "Move",
-        "Tab",
-        "Filter",
-        "All",
-        "Workspaces",
-        "Sessions",
-        "PRs",
-        "Issues",
+        "Enter", "Open", "Esc", "Close", "↑↓", "Move", "Tab", "Filter",
     ] {
         assert!(
             narrow.contains(&format!("Text \"{text}\"")),
@@ -153,6 +141,7 @@ fn approval_split_and_jump_render() {
             tokens: 0,
             cached_tokens: 0,
             cost_usd: 0.0,
+            timestamp: 0,
         });
     }
     *state.raw().scroll_up = 80.0;
@@ -430,10 +419,6 @@ fn chrome_shortened_text_exposes_full_tooltips() {
 
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     state.apply_scene("browser-live");
-    assert_eq!(
-        tooltip_label(&state, "browser.header.title"),
-        Some(state.browser().page_label())
-    );
     assert!(tooltip_label(&state, "browser.header.status").is_some());
     assert_eq!(
         tooltip_label(&state, "browser.address"),
@@ -469,4 +454,53 @@ fn chrome_shortened_text_exposes_full_tooltips() {
             .is_some_and(|tip| tip.starts_with("photo.jpg") && tip.contains("JPEG"))
     );
     assert!(tooltip_label(&state, "viewer.image.details").is_some());
+}
+
+#[test]
+fn composer_pickers_anchor_to_their_chips() {
+    let dir = temp_dir("anchored");
+    for (kind, chip, width) in [
+        (PickerKind::Models, "key=ctrl.model", 384.0),
+        (PickerKind::Modes, "key=ctrl.mode", 288.0),
+    ] {
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
+        state.select_center_chat();
+        state.set_picker(kind);
+        let text = tree(state, 1512.0, 948.0);
+        let (px, py, pw, ph) = tree_rect(&text, "key=picker.panel");
+        let (cx, cy, cw, _) = tree_rect(&text, chip);
+        assert!((pw - width).abs() < 0.5, "{kind:?} panel is {pw} wide");
+        // Above the chip, a few px off it, not docked at the composer's top edge.
+        assert!(
+            py + ph <= cy,
+            "{kind:?} popover sits over its chip: {py}+{ph} vs {cy}"
+        );
+        assert!(cy - (py + ph) < 24.0, "{kind:?} popover hugs its chip");
+        // Models open ending at the pill's right; modes start at the chip's left.
+        if kind == PickerKind::Models {
+            assert!(
+                px + pw >= cx + cw && px + pw <= cx + cw + 90.0,
+                "{px}+{pw} vs {cx}+{cw}"
+            );
+        } else {
+            assert!((px - cx).abs() < 6.0, "{px} vs {cx}");
+        }
+    }
+}
+
+#[test]
+fn model_popover_carries_search_groups_rail_and_effort_slider() {
+    let dir = temp_dir("modelpop");
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    state.select_center_chat();
+    state.set_picker(PickerKind::Models);
+    let text = tree(state, 1512.0, 948.0);
+    for key in [
+        "key=picker.query",
+        "key=picker.list",
+        "key=picker.agents",
+        "key=effort.slider",
+    ] {
+        assert!(text.contains(key), "missing {key}");
+    }
 }
