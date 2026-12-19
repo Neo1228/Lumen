@@ -552,6 +552,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn porcelain_parses_crlf_and_windows_style_paths() {
+        let text = "worktree C:/work/repo\r\nHEAD aaa\r\nbranch refs/heads/main\r\n\r\nworktree C:/work/repo-feat\r\nHEAD bbb\r\ndetached\r\nlocked reason\r\n";
+        let entries = parse_porcelain(text);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].branch.as_deref(), Some("main"));
+        assert!(entries[0].path.to_string_lossy().ends_with("repo"));
+        assert!(entries[1].detached && entries[1].locked);
+        assert_eq!(entries[1].branch, None);
+        assert!(entries[1].path.to_string_lossy().ends_with("repo-feat"));
+    }
+
+    #[test]
     fn porcelain_lists_branches_detached_and_flags() {
         let text = "worktree /w/repo\nHEAD aaa\nbranch refs/heads/main\n\nworktree /w/repo-feat\nHEAD bbb\nbranch refs/heads/wt/feat\nlocked reason\n\nworktree /w/old\nHEAD ccc\ndetached\nprunable gitdir file points to non-existent location\n";
         let entries = parse_porcelain(text);
