@@ -369,11 +369,23 @@ impl State {
         if let Some(parent) = path.parent()
             && let Err(err) = lumen_core::fsutil::ensure_private_dir(parent)
         {
-            self.status = StatusMessage::error(format!("Could not create config folder: {err}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.could_not_create_config_folder_err",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                )],
+            ));
             return false;
         }
         if let Err(err) = lumen_core::fsutil::write_private(&path, text) {
-            self.status = StatusMessage::error(format!("Could not save accounts: {err}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.could_not_save_accounts_err",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                )],
+            ));
             return false;
         }
         true
@@ -509,7 +521,19 @@ impl State {
             }
         }
         self.ensure_valid_model();
-        let note = format!("Profile: {}{applied}", profile.name);
+        let note = crate::i18n::tr_args(
+            "state.msg.profile_name_applied",
+            &[
+                (
+                    "name",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(profile.name))),
+                ),
+                (
+                    "applied",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&applied)),
+                ),
+            ],
+        );
         self.pages.accounts.last_note = note.clone();
         self.status = StatusMessage::info(note);
         self.save();
@@ -520,7 +544,13 @@ impl State {
         let rows = self.accounts_rows();
         if rows.len() < 2 {
             let name = self.active_account_name();
-            self.status = StatusMessage::info(format!("Account profile: {name}"));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.account_profile_name",
+                &[(
+                    "name",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                )],
+            ));
             return;
         }
         let at = rows.iter().position(|row| row.active).unwrap_or(0);
@@ -548,14 +578,17 @@ impl State {
         self.accounts_ensure_loaded();
         let name = name.trim();
         if name.is_empty() {
-            self.status = StatusMessage::error("Profile name is required");
+            self.status =
+                StatusMessage::error(crate::i18n::tr("state.msg.profile_name_is_required"));
             return None;
         }
         let id = match editing {
             Some(id) if self.pages.accounts.profiles.iter().any(|p| p.id == id) => id.to_owned(),
             _ => {
                 if self.pages.accounts.profiles.len() >= MAX_PROFILES {
-                    self.status = StatusMessage::error("Too many account profiles");
+                    self.status = StatusMessage::error(crate::i18n::tr(
+                        "state.msg.too_many_account_profiles",
+                    ));
                     return None;
                 }
                 profile_id_from(name, &self.pages.accounts.profiles)
@@ -614,7 +647,13 @@ impl State {
             return None;
         }
         self.pages.accounts.last_note = format!("Saved profile: {name}");
-        self.status = StatusMessage::success(format!("Saved profile: {name}"));
+        self.status = StatusMessage::success(crate::i18n::tr_args(
+            "state.msg.saved_profile_name",
+            &[(
+                "name",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+            )],
+        ));
         Some(id)
     }
 
@@ -720,7 +759,7 @@ impl State {
         if self.accounts_persist() {
             self.providers = Arc::new(ProviderRegistry::discover());
             self.pages.accounts.last_note = "Profile removed".to_owned();
-            self.status = StatusMessage::info("Profile removed");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.profile_removed"));
         }
     }
 
