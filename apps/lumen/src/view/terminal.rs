@@ -1439,8 +1439,18 @@ mod tests {
         let state = runtime.state_mut();
         state.handle_scroll_at(grid.x + 20.0, grid.y + 20.0, 19.0 * 5.0);
         state.terminal_search_open();
-        state.handle_key(lumen_framework::KeyInput::Text("17".into()));
+        // Query the typed command line, which is already in the history once the shell has
+        // emitted >100 rows. A query that also matches the live screen would reveal a match
+        // there and scroll back to the bottom, hiding the jump chip.
+        state.handle_key(lumen_framework::KeyInput::Text("seq 1 300".into()));
         runtime.mark_dirty();
+        assert!(
+            runtime
+                .state()
+                .terminal_view()
+                .is_some_and(|view| view.scrolled_back()),
+            "searching a history-only match keeps the view scrolled back"
+        );
         runtime.frame(0.0);
         let card = runtime.presented("terminal.body").expect("card");
         let inside = |key: &str| {
