@@ -4,7 +4,7 @@ use crate::state::{ARTIFACT_LIMIT_CHOICES, ARTIFACT_PREVIEW_CHOICES};
 use crate::view::prelude::*;
 use crate::view::settings::fields::action_button;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_select_row,
+    SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_select_row,
 };
 
 fn preview_label(kib: u32) -> String {
@@ -60,7 +60,10 @@ pub(super) fn artifacts_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
         })
         .collect();
     vec![
-        settings_group_marker("Artifacts page"),
+        settings_group_marker_desc(
+            "Artifacts page",
+            "Files agents produced, how many are listed and how much previews.",
+        ),
         anchored(
             state,
             kp,
