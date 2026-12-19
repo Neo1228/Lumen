@@ -7,3 +7,7 @@ pub(super) const ROWS: &str = include_str!("../../../../../assets/icons/rows-2.s
 pub(super) const SYNC: &str = include_str!("../../../../../assets/icons/arrow-down-up.svg");
 pub(super) const PUBLISH: &str = include_str!("../../../../../assets/icons/cloud-upload.svg");
 pub(super) const WARNING: &str = include_str!("../../../../../assets/icons/triangle-alert.svg");
+pub(super) const LIST_COLLAPSE: &str =
+    include_str!("../../../../../assets/icons/list-collapse.svg");
+pub(super) const ELLIPSIS: &str = include_str!("../../../../../assets/icons/ellipsis.svg");
+pub(super) const PENCIL: &str = include_str!("../../../../../assets/icons/pencil.svg");

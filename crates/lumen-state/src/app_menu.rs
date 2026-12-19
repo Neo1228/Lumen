@@ -10,7 +10,7 @@ use lumen_input::{KeyInput, WindowCommand};
 
 use crate::State;
 use crate::menu_nav::{MenuLevels, MenuOutcome, NavConfig, NavItem, NavKey};
-use crate::settings::SettingsPane;
+use crate::settings::{MenuBarMode, SettingsPane};
 use crate::status::StatusMessage;
 
 /// Most recent entries shown in each Open Recent section (the stored lists are longer).
@@ -72,6 +72,8 @@ pub enum AppMenuAction {
     Palette(&'static str),
     OpenWorkspace(String),
     OpenFile(String),
+    /// Bring a window in the shared registry forward by its window id.
+    FocusWindow(String),
     ClearRecents,
     Window(WindowCommand),
     Shortcuts,
@@ -112,6 +114,10 @@ pub struct AppMenuState {
     pub(crate) open: Option<AppMenuId>,
     pub(crate) levels: MenuLevels,
     pub(crate) about_open: bool,
+    /// The window host installed the system menu bar.
+    pub(crate) native_active: bool,
+    /// The window host runs the translucent window.
+    pub(crate) glass_active: bool,
 }
 
 struct RowSpec {
@@ -165,9 +171,14 @@ fn palette(id: &'static str) -> AppMenuAction {
 }
 
 impl State {
-    /// Whether the in-window menu bar is shown (preference `menu_bar`, default on).
+    /// Whether the in-window menu bar is drawn: the `InWindow` mode, or `Native` where no system
+    /// menu bar was installed (other platforms, headless runs). `Hidden` never draws it.
     pub fn menu_bar_visible(&self) -> bool {
-        self.settings_ui.prefs().menu_bar
+        match self.settings_ui.prefs().menu_bar_mode {
+            MenuBarMode::InWindow => true,
+            MenuBarMode::Native => !self.menu.app_menu.native_active,
+            MenuBarMode::Hidden => false,
+        }
     }
 
     /// The open top-level menu, if any.
@@ -250,7 +261,7 @@ impl State {
                     key: format!("appmenu.item.{}.{index}", id.slug()),
                     label: spec.label.to_owned(),
                     shortcut,
-                    enabled: spec.enabled,
+                    enabled: spec.enabled && self.menu_row_enabled(spec.action.as_ref()),
                     separator_before: spec.separator_before,
                     submenu: !children.is_empty(),
                     action: spec.action,
@@ -265,6 +276,7 @@ impl State {
             AppMenuId::File => vec![
                 row("New Session", keymap("session.new")),
                 row("New Terminal Tab", keymap("tab.newTerminal")),
+                row("New Window", keymap("window.new")),
                 row("New Workspace…", palette("new_workspace")),
                 RowSpec::submenu("Open Recent", self.recent_menu_items()).sep(),
                 row("Go to File…", keymap("palette.quickOpen")).sep(),
@@ -310,6 +322,12 @@ impl State {
                 row("Previous Session", keymap("workspace.previous")),
             ],
             AppMenuId::Window => vec![
+                row("New Window", keymap("window.new")),
+                row(
+                    "Move Workspace to New Window",
+                    palette("window_move_workspace"),
+                )
+                .sep(),
                 row("Minimize", AppMenuAction::Window(WindowCommand::Minimize)),
                 row(
                     "Toggle Maximize",
@@ -319,6 +337,7 @@ impl State {
                     "Toggle Full Screen",
                     AppMenuAction::Window(WindowCommand::ToggleFullscreen),
                 ),
+                RowSpec::submenu("Open Windows", self.window_menu_items()).sep(),
                 row("Close Window", AppMenuAction::Window(WindowCommand::Close)).sep(),
             ],
             AppMenuId::Help => vec![
@@ -328,6 +347,50 @@ impl State {
                 row("About Lumen", AppMenuAction::About).sep(),
             ],
         }
+    }
+
+    /// Rows of the Window menu's Open Windows submenu: every live window, oldest first,
+    /// with the current window disabled and marked.
+    fn window_menu_items(&self) -> Vec<AppMenuItem> {
+        let entries = self.window_entries();
+        if entries.is_empty() {
+            return vec![AppMenuItem {
+                key: String::new(),
+                label: "No open windows".to_owned(),
+                shortcut: String::new(),
+                enabled: false,
+                separator_before: false,
+                submenu: false,
+                action: None,
+                children: Vec::new(),
+            }];
+        }
+        let current = self.current_window_id();
+        entries
+            .into_iter()
+            .map(|entry| {
+                let is_current = current.as_deref() == Some(entry.id.as_str());
+                let label = if entry.workspace.is_empty() {
+                    entry.label()
+                } else {
+                    format!("{} — {}", entry.label(), entry.workspace)
+                };
+                AppMenuItem {
+                    key: String::new(),
+                    label: if is_current {
+                        format!("{label} (Current Window)")
+                    } else {
+                        label
+                    },
+                    shortcut: String::new(),
+                    enabled: !is_current,
+                    separator_before: false,
+                    submenu: false,
+                    action: Some(AppMenuAction::FocusWindow(entry.id)),
+                    children: Vec::new(),
+                }
+            })
+            .collect()
     }
 
     fn recent_menu_items(&self) -> Vec<AppMenuItem> {
@@ -448,7 +511,7 @@ impl State {
         self.menu.app_menu.levels = MenuLevels::default();
     }
 
-    fn run_app_menu_action(&mut self, action: AppMenuAction) {
+    pub(crate) fn run_app_menu_action(&mut self, action: AppMenuAction) {
         match action {
             AppMenuAction::Keymap(id) => self.run_keymap_action_id(id),
             AppMenuAction::Key(KeyInput::Paste) => {
@@ -462,6 +525,7 @@ impl State {
             AppMenuAction::Palette(id) => self.execute_palette_command(id),
             AppMenuAction::OpenWorkspace(path) => self.open_recent_workspace(&path),
             AppMenuAction::OpenFile(path) => self.open_recent_file(&path),
+            AppMenuAction::FocusWindow(id) => self.focus_window(&id),
             AppMenuAction::ClearRecents => {
                 // Same action as Settings > Privacy > Clear recent files; the menu row is an
                 // explicit choice, so clear without leaving a confirmation armed.

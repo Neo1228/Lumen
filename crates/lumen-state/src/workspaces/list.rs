@@ -442,7 +442,7 @@ impl State {
             active: is_active,
             sleeping: self.nav.list.prefs.sleeping.contains(&key),
             archived: self.nav.list.prefs.archived.contains(&key),
-            locked: item.entry.locked,
+            locked: item.entry.locked || self.windows.owner_of(path).is_some(),
             missing: item.entry.prunable,
             dirty: item.evidence.dirty,
             ahead: item.evidence.ahead.unwrap_or(0),

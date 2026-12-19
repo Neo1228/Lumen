@@ -3,6 +3,7 @@
 mod agent_launch;
 mod agents_approvals;
 mod app_menu;
+mod app_menu_native;
 mod background_tasks;
 mod bench;
 mod chat_extras;
@@ -11,12 +12,15 @@ mod context_management;
 #[cfg(unix)]
 mod dap_shutdown;
 mod debug_editor;
+#[cfg(unix)]
+mod dictation;
 mod dock_layout;
 mod editor_depth;
 mod editor_large;
 mod editor_round25;
 mod editor_tabs;
 mod editor_tools;
+mod editor_webp;
 mod file_ops;
 mod file_rows_cache;
 mod files_viewer;
@@ -48,6 +52,8 @@ mod send_queue;
 mod session_history;
 mod session_nav;
 mod settings_pages;
+mod settings_select;
+mod settings_workflow;
 mod slash_paths;
 #[cfg(unix)]
 mod soak;

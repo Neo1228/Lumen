@@ -138,7 +138,7 @@ fn bind_rejects_conflicts_and_reserved_chords_then_resets() {
         map.bind("app.quit", 0, palette).is_err(),
         "fixed rows never rebind"
     );
-    let free = parse("Mod+Shift+N").expect("chord");
+    let free = parse("Mod+Shift+Y").expect("chord");
     map.bind("session.new", 0, free).expect("free chord");
     assert!(map.is_modified("session.new"));
     assert_eq!(map.chords("session.new"), &[free]);
@@ -164,7 +164,7 @@ fn keybindings_file_round_trips_and_reports_problems() {
     let data = dir.join("data");
     let mut map = Keymap::load(&data);
     assert!(map.diagnostics().is_empty());
-    map.bind("session.new", 0, parse("Mod+Shift+N").expect("chord"))
+    map.bind("session.new", 0, parse("Mod+Shift+Y").expect("chord"))
         .expect("bind");
     map.unbind("zoom.in", 1);
     map.save(&data).expect("save");
@@ -231,7 +231,7 @@ fn a_chord_the_user_took_stops_firing_its_old_action() {
     let (mut state, _dir) = fresh_state("keymap-vacated");
     state.start_shortcut_recording("session.new", 0);
     let free = Chord {
-        key: ChordKey::Char('n'),
+        key: ChordKey::Char('y'),
         mods: mods(true, false, true),
     };
     assert!(state.handle_chord(free), "recording takes the chord");
@@ -347,10 +347,10 @@ fn keys_listing_and_palette_labels_come_from_the_table() {
     state.reset_all_shortcuts();
     state.start_shortcut_recording("session.new", 0);
     state.handle_chord(Chord {
-        key: ChordKey::Char('n'),
+        key: ChordKey::Char('y'),
         mods: mods(true, false, true),
     });
-    assert!(state.palette_shortcut(&new_session).contains('N'));
+    assert!(state.palette_shortcut(&new_session).contains('Y'));
     assert_ne!(state.palette_shortcut(&new_session), "");
 }
 

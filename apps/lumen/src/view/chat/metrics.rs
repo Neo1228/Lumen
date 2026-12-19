@@ -72,6 +72,12 @@ pub(super) const CODE_MIN_CHARS: f32 = 16.0;
 
 /// Inline `code` chip: 12/13 of the surrounding text size, 12px width overhead, 5px left inset.
 pub(super) const INLINE_CODE_SIZE_RATIO: f32 = 12.0 / 13.0;
+
+/// Inline code size for a surrounding text `size`, snapped to a whole pixel so it stays on the
+/// type scale (11px in 12px table cells, 12px in 13px prose).
+pub(super) fn inline_code_size(size: f32) -> f32 {
+    (size * INLINE_CODE_SIZE_RATIO).round()
+}
 pub(super) const INLINE_CODE_EXTRA_W_PX: f32 = 12.0;
 pub(super) const INLINE_CODE_PAD_X_PX: f32 = 5.0;
 pub(super) const INLINE_CODE_MIN_W_PX: f32 = 18.0;

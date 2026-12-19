@@ -80,11 +80,12 @@ impl State {
             + 0.0;
         let context = self.context_summary();
         self.push_system(format!(
-            "Usage: this session {session_tokens} tokens ({session_cached} cached) · ${session_cost:.4} cost · all sessions {} tokens · ${:.4} cost · context {} / {} · {} · effort {}", 
+            "Usage: this session {session_tokens} tokens ({session_cached} cached) · ${session_cost:.4} cost · all sessions {} tokens · ${:.4} cost · context {} / {} · {} · {} · effort {}", 
             self.total_tokens,
             self.total_cost,
             crate::context_info::format_context_tokens(context.usage.used_tokens),
             crate::context_info::format_context_tokens(context.usage.window_tokens),
+            context.usage.quality(),
             self.model_label(),
             self.effort.label()
         ));

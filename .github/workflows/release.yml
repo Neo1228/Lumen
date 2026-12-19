@@ -3,6 +3,11 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and checksum artifacts without creating a GitHub release"
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -21,6 +26,15 @@ jobs:
     name: build (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    env:
+      APPLE_CERTIFICATE_P12: ${{ secrets.APPLE_CERTIFICATE_P12 }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      WINDOWS_CERTIFICATE_PFX: ${{ secrets.WINDOWS_CERTIFICATE_PFX }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
     strategy:
       fail-fast: false
       matrix:
@@ -41,6 +55,40 @@ jobs:
       - name: Add macOS targets
         if: runner.os == 'macOS'
         run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: Install pinned appimagetool
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TOOL="${RUNNER_TEMP}/appimagetool-x86_64.AppImage"
+          curl -fsSL -o "$TOOL" \
+            https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          echo "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0  ${TOOL}" | sha256sum -c -
+          chmod +x "$TOOL"
+          echo "APPIMAGE_TOOL=${TOOL}" >> "$GITHUB_ENV"
+      - name: Import macOS signing certificate
+        if: runner.os == 'macOS' && env.APPLE_CERTIFICATE_P12 != '' && env.APPLE_SIGNING_IDENTITY != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          KEYCHAIN="${RUNNER_TEMP}/lumen-signing.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -hex 24)"
+          echo "$APPLE_CERTIFICATE_P12" | base64 --decode > "${RUNNER_TEMP}/lumen-cert.p12"
+          security create-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASS" "$KEYCHAIN"
+          security import "${RUNNER_TEMP}/lumen-cert.p12" -k "$KEYCHAIN" \
+            -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" "$KEYCHAIN" >/dev/null
+          KEYCHAINS=("$KEYCHAIN")
+          while IFS= read -r line; do
+            line="${line#\"}"
+            line="${line%\"}"
+            [ -n "$line" ] && KEYCHAINS+=("$line")
+          done < <(security list-keychains -d user)
+          security list-keychains -d user -s "${KEYCHAINS[@]}"
+          rm -f "${RUNNER_TEMP}/lumen-cert.p12"
+          security find-identity -v -p codesigning
       - name: Build macOS app and DMG
         if: runner.os == 'macOS'
         shell: bash
@@ -51,13 +99,53 @@ jobs:
             /^\[/ { inside = 0 }
             inside && $1 == "version" { gsub(/"/, "", $3); print $3; exit }
           ' Cargo.toml)"
-          UNIVERSAL=1 scripts/package_macos.sh
+          SIGNED=0
+          if [ -n "${APPLE_CERTIFICATE_P12:-}" ] && [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
+            SIGNED=1
+          fi
+          if [ "$SIGNED" = 1 ]; then
+            UNIVERSAL=1 CODESIGN_IDENTITY="$APPLE_SIGNING_IDENTITY" scripts/package_macos.sh
+          else
+            UNIVERSAL=1 scripts/package_macos.sh
+          fi
+          APP="target/release/bundle/osx/Lumen.app"
+          BUNDLE_DMG="target/release/bundle/osx/Lumen-$VERSION.dmg"
           mkdir -p dist
-          ditto -c -k --sequesterRsrc --keepParent target/release/bundle/osx/Lumen.app \
-            "dist/Lumen-$VERSION-macos-universal.app.zip"
-          cp "target/release/bundle/osx/Lumen-$VERSION.dmg" \
-            "dist/Lumen-$VERSION-macos-universal.dmg"
-      - name: Build Linux archive and desktop entry
+          ZIP="dist/Lumen-$VERSION-macos-universal.app.zip"
+          DMG="dist/Lumen-$VERSION-macos-universal.dmg"
+          NOTARIZE=0
+          if [ "$SIGNED" = 1 ] && [ -n "${APPLE_ID:-}" ] && [ -n "${APPLE_APP_PASSWORD:-}" ] && [ -n "${APPLE_TEAM_ID:-}" ]; then
+            NOTARIZE=1
+          fi
+          if [ "$NOTARIZE" = 1 ]; then
+            ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+            xcrun notarytool submit "$ZIP" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+              --password "$APPLE_APP_PASSWORD" --wait
+            xcrun stapler staple "$APP"
+            rm -f "$ZIP"
+            ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+            rm -f "$BUNDLE_DMG"
+            hdiutil create -quiet -volname "Lumen $VERSION" -srcfolder "$APP" -ov -format UDZO "$BUNDLE_DMG"
+            codesign --force --sign "$APPLE_SIGNING_IDENTITY" --timestamp "$BUNDLE_DMG"
+            xcrun notarytool submit "$BUNDLE_DMG" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" \
+              --password "$APPLE_APP_PASSWORD" --wait
+            xcrun stapler staple "$BUNDLE_DMG"
+          else
+            ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
+          fi
+          cp "$BUNDLE_DMG" "$DMG"
+          ls -l dist
+      - name: Verify macOS artifacts
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          CHECK="$(mktemp -d)"
+          unzip -q dist/Lumen-*-macos-universal.app.zip -d "$CHECK"
+          "$CHECK/Lumen.app/Contents/MacOS/lumen" --version
+          hdiutil verify dist/Lumen-*-macos-universal.dmg >/dev/null
+          rm -rf "$CHECK"
+      - name: Build Linux archive, desktop entry, deb and AppImage
         if: runner.os == 'Linux'
         shell: bash
         run: |
@@ -67,11 +155,53 @@ jobs:
             /^\[/ { inside = 0 }
             inside && $1 == "version" { gsub(/"/, "", $3); print $3; exit }
           ' Cargo.toml)"
-          SKIP_APPIMAGE=1 scripts/package_linux.sh
+          ARCH="$(uname -m)"
+          APPIMAGE_TOOL="${APPIMAGE_TOOL:-}" APPIMAGE_EXTRACT_AND_RUN=1 scripts/package_linux.sh
           mkdir -p dist
-          cp target/release/bundle/linux/Lumen-*-"$VERSION".tar.gz dist/
-          cp target/release/bundle/linux/Lumen-*-"$VERSION".desktop dist/
-      - name: Build Windows archive
+          cp "target/release/bundle/linux/Lumen-${ARCH}-${VERSION}.tar.gz" dist/
+          cp "target/release/bundle/linux/Lumen-${ARCH}-${VERSION}.desktop" dist/
+          cp "target/release/bundle/linux/Lumen-${ARCH}-${VERSION}.deb" dist/
+          cp "target/release/bundle/linux/Lumen-${ARCH}-${VERSION}.AppImage" dist/
+          ls -l dist
+      - name: Verify Linux artifacts
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(awk '
+            /^\[workspace\.package\]/ { inside = 1; next }
+            /^\[/ { inside = 0 }
+            inside && $1 == "version" { gsub(/"/, "", $3); print $3; exit }
+          ' Cargo.toml)"
+          ARCH="$(uname -m)"
+          CHECK="$(mktemp -d)"
+          tar -xzf "dist/Lumen-${ARCH}-${VERSION}.tar.gz" -C "$CHECK"
+          "$CHECK/Lumen.AppDir/usr/bin/lumen" --version
+          dpkg-deb -I "dist/Lumen-${ARCH}-${VERSION}.deb"
+          dpkg-deb -c "dist/Lumen-${ARCH}-${VERSION}.deb" > "$CHECK/deb-files.txt"
+          grep -q './usr/bin/lumen' "$CHECK/deb-files.txt"
+          test -s "dist/Lumen-${ARCH}-${VERSION}.AppImage"
+          test -f "dist/Lumen-${ARCH}-${VERSION}.desktop"
+          rm -rf "$CHECK"
+      - name: Build Windows stage
+        if: runner.os == 'Windows'
+        shell: bash
+        run: scripts/package_windows.sh
+      - name: Sign Windows executable
+        if: runner.os == 'Windows' && env.WINDOWS_CERTIFICATE_PFX != '' && env.WINDOWS_CERTIFICATE_PASSWORD != ''
+        shell: pwsh
+        run: |
+          $pfxPath = Join-Path $env:RUNNER_TEMP "lumen-signing.pfx"
+          [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_PFX))
+          $signTool = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object FullName | Select-Object -Last 1
+          if (-not $signTool) { throw "signtool.exe not found" }
+          & $signTool.FullName sign /fd SHA256 /f $pfxPath /p $env:WINDOWS_CERTIFICATE_PASSWORD `
+            /tr http://timestamp.digicert.com /td SHA256 `
+            "target\release\bundle\windows\Lumen\lumen.exe"
+          if ($LASTEXITCODE -ne 0) { throw "signtool failed with exit code $LASTEXITCODE" }
+          Remove-Item $pfxPath -Force
+      - name: Zip and verify Windows archive
         if: runner.os == 'Windows'
         shell: bash
         run: |
@@ -81,10 +211,16 @@ jobs:
             /^\[/ { inside = 0 }
             inside && $1 == "version" { gsub(/"/, "", $3); print $3; exit }
           ' Cargo.toml)"
-          scripts/package_windows.sh
           mkdir -p dist
           ZIP="dist/Lumen-$VERSION-windows-x86_64.zip"
           powershell -NoProfile -Command "Compress-Archive -Path 'target/release/bundle/windows/Lumen/*' -DestinationPath '$ZIP' -Force"
+          CHECK="$(mktemp -d)"
+          CHECK_WIN="$(cygpath -w "$CHECK")"
+          powershell -NoProfile -Command "Expand-Archive -Path '$ZIP' -DestinationPath '$CHECK_WIN' -Force"
+          test -f "$CHECK/lumen.exe"
+          test -f "$CHECK/version.txt"
+          "$CHECK/lumen.exe" --version
+          rm -rf "$CHECK"
           ls -l dist
       - uses: actions/upload-artifact@v4
         with:
@@ -113,7 +249,7 @@ jobs:
           name: lumen-release-artifacts
           path: dist/*
       - name: Publish GitHub release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') && inputs.dry_run != true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

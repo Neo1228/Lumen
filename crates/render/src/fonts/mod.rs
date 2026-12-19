@@ -30,15 +30,37 @@ const PRETENDARD: &[u8] = include_bytes!("../../../../assets/fonts/PretendardVar
 const JETBRAINS_MONO: &[u8] = include_bytes!("../../../../assets/fonts/JetBrainsMono-Regular.ttf");
 
 #[cfg(target_os = "macos")]
-const MONO_FAMILY: &str = "Menlo";
+const PLATFORM_MONO_FAMILY: &str = "Menlo";
 #[cfg(not(target_os = "macos"))]
-const MONO_FAMILY: &str = "JetBrains Mono";
+const PLATFORM_MONO_FAMILY: &str = "JetBrains Mono";
+const BUNDLED_MONO_FAMILY: &str = "JetBrains Mono";
 
 const SANS_FAMILY: &str = "Geist";
 
+/// True when only the bundled fonts may be used: the `bundled-fonts-only` cargo feature
+/// (test builds) or `LUMEN_FONTS=bundled` in the environment (the regression gate). The
+/// system fonts are not scanned, so text measures identically on every machine and OS.
+fn bundled_only() -> bool {
+    static BUNDLED_ONLY: OnceLock<bool> = OnceLock::new();
+    *BUNDLED_ONLY.get_or_init(|| {
+        // The renderer's own unit tests exercise system fonts (fallback, bidi), so the
+        // feature, which the app enables for its tests, does not apply to them.
+        (cfg!(feature = "bundled-fonts-only") && !cfg!(test))
+            || std::env::var_os("LUMEN_FONTS").is_some_and(|value| value == "bundled")
+    })
+}
+
+fn mono_family() -> &'static str {
+    if bundled_only() {
+        BUNDLED_MONO_FAMILY
+    } else {
+        PLATFORM_MONO_FAMILY
+    }
+}
+
 /// The UI font family for proportional or monospaced text.
 pub(crate) fn family(mono: bool) -> Family<'static> {
-    Family::Name(if mono { MONO_FAMILY } else { SANS_FAMILY })
+    Family::Name(if mono { mono_family() } else { SANS_FAMILY })
 }
 
 /// A named family when the font system knows it, else the default mono/proportional face.
@@ -53,13 +75,16 @@ pub(crate) fn family_for<'a>(fonts: &FontSystem, mono: bool, name: Option<&'a st
     {
         Family::Name(name)
     } else {
-        Family::Name(if mono { MONO_FAMILY } else { SANS_FAMILY })
+        Family::Name(if mono { mono_family() } else { SANS_FAMILY })
     }
 }
 
 /// A `FontSystem` with the system fonts only: reloaded from the scan cache when it
 /// is current, else scanned (and cached for the next start).
 fn system_fonts() -> FontSystem {
+    if bundled_only() {
+        return FontSystem::new_with_locale_and_db("en-US".to_owned(), Database::new());
+    }
     let inputs = scan_cache::ScanInputs::system(scan_cache::home_dir().as_deref());
     let Some(path) = scan_cache::cache_file().filter(|_| !inputs.is_empty()) else {
         return FontSystem::new();
@@ -181,7 +206,7 @@ fn build() -> FontSystem {
         db.load_font_source(Source::Binary(Arc::new(data)));
     }
     db.set_sans_serif_family(SANS_FAMILY);
-    db.set_monospace_family(MONO_FAMILY);
+    db.set_monospace_family(mono_family());
     warm_face_data(&mut fonts);
     fonts
 }

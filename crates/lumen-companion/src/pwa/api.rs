@@ -288,6 +288,41 @@ pub(crate) fn revoke(inner: &Inner, id: &str, caller: &str) -> ApiResult {
     }
 }
 
+/// Public TLS description; scripts use it to verify the pairing fingerprint.
+#[derive(Serialize)]
+struct TlsInfoBody<'a> {
+    ca_fingerprint: Option<&'a str>,
+    ca_url: Option<&'static str>,
+    fingerprint: Option<&'a str>,
+    mode: &'a str,
+    not_after: Option<u64>,
+    ok: bool,
+}
+
+pub(crate) fn tls_info(inner: &Inner) -> ApiResult {
+    let tls = &inner.tls;
+    Ok(Response::json(
+        200,
+        &TlsInfoBody {
+            ca_fingerprint: tls.ca_fingerprint.as_deref(),
+            ca_url: tls.ca_pem.as_ref().map(|_| "/tls/ca.pem"),
+            fingerprint: tls.fingerprint.as_deref(),
+            mode: tls.mode.as_str(),
+            not_after: tls.not_after_unix,
+            ok: true,
+        },
+    ))
+}
+
+pub(crate) fn ca_cert(inner: &Inner) -> ApiResult {
+    inner
+        .tls
+        .ca_pem
+        .clone()
+        .map(Response::certificate_pem)
+        .ok_or_else(|| HttpError::new(404, "not found"))
+}
+
 /// Unpair the calling device and clear its cookie.
 pub(crate) fn logout(inner: &Inner, req: &Request, device_id: &str) -> ApiResult {
     inner
@@ -324,7 +359,7 @@ mod tests {
                 tls_proxy: false,
             },
             "123456".into(),
-        );
+        )?;
         let response = transcript(
             &inner,
             &Request {

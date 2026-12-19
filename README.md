@@ -26,7 +26,7 @@ Lumen is a desktop workspace built on its own retained UI framework and renderer
   - Providers: OpenGateway, Lumen Native, direct Anthropic and Gemini APIs, Codex CLI, Claude Code CLI, and Ollama
   - Named account profiles with a switcher in Settings and the model picker (`/account`)
   - Image attachments, `web_fetch` with a strict SSRF policy, todo plans, context budgeting with automatic and manual compaction, and a composer context indicator
-  - Composer prompt history (`↑` / `↓`), chat find, and an in-window File/Edit/View/Go/Window/Help menu bar
+  - Composer prompt history (`↑` / `↓`), chat find, and a File/Edit/View/Go/Window/Help menu bar (native on macOS, in the window elsewhere)
 - **Sessions, insights, and workspaces**
   - Tab and dock layouts, session fork (`/fork`), rewind (`/rewind`), Markdown export (`/export`), and searchable session history (`/history`)
   - Usage and cost dashboard (`/stats`) with CSV export, artifacts (`/artifacts`), and skills and commands (`/skills`)

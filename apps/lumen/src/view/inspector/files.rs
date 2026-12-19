@@ -1,5 +1,6 @@
 //! Explorer part of the inspector: header, path row and the windowed file tree.
 
+use super::fit_path::fit_middle;
 use crate::icons::{self, AppIcon};
 use crate::state::{FileInlineView, FileTreeEntry, GitMark, InlineMode};
 use crate::view::i18n::tr;
@@ -59,10 +60,10 @@ pub(in crate::view) fn inspector_path_row(state: &State, width: f32) -> El {
         .find(|part| !part.is_empty())
         .unwrap_or("~")
         .to_owned();
-    let leaf = fit_text(&leaf, FS_SMALL, (width - 8.0 - 72.0 - 8.0).max(40.0), true);
+    let leaf = fit_text(&leaf, FS_SMALL, (width - 8.0 - 96.0 - 8.0).max(40.0), true);
     row()
         .size(Size::Grow(1.0), Size::Fixed(28.0))
-        .padding(edges(9.0, 0.0, 8.0, 0.0))
+        .padding(edges(8.0, 0.0, 8.0, 0.0))
         .gap(6.0)
         .align(Align::Center)
         .child(
@@ -87,19 +88,14 @@ pub(in crate::view) fn inspector_path_row(state: &State, width: f32) -> El {
             )
             .on_press(|s: &mut State| s.toggle_file_filter()),
         )
-        .child(
-            row()
-                .button("files.more", tr("inspector.files.more_actions"))
-                .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                .radius(RADIUS_MD)
-                .center()
-                .on_press(|s: &mut State| s.open_file_toolbar_menu())
-                .child(
-                    El::text("⋯", FS_SMALL, muted())
-                        .fit_content()
-                        .height(Size::Fixed(16.0)),
-                ),
-        )
+        .child(toolbar_glyph(
+            state,
+            "files.collapse_all",
+            super::source_control_icons::LIST_COLLAPSE,
+            &tr("inspector.files.collapse_all"),
+            state.file_any_expanded(),
+            |s: &mut State| s.file_collapse_all(),
+        ))
         .child(
             icon_button(
                 state,
@@ -113,6 +109,54 @@ pub(in crate::view) fn inspector_path_row(state: &State, width: f32) -> El {
                 s.reload_files();
             }),
         )
+        .child(toolbar_glyph(
+            state,
+            "files.more",
+            super::source_control_icons::ELLIPSIS,
+            &tr("inspector.files.more_actions"),
+            true,
+            |s: &mut State| s.open_file_toolbar_menu(),
+        ))
+}
+
+/// 24px ghost button over a raw glyph, dimmed and inert while `enabled` is false.
+fn toolbar_glyph(
+    state: &State,
+    key: &str,
+    glyph: &'static str,
+    label: &str,
+    enabled: bool,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    let hovered = enabled && is_hovered(state, key);
+    let mut el = row()
+        .button(key, label.to_owned())
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .fill(if hovered {
+            crate::view::widgets::ghost_hover_fill()
+        } else {
+            Color::TRANSPARENT
+        })
+        .radius(RADIUS_MD)
+        .center()
+        .child(El::icon(
+            glyph,
+            12.0,
+            if hovered {
+                t().accent_foreground
+            } else if enabled {
+                muted()
+            } else {
+                {
+                    let base = muted();
+                    Color::rgba(base.r, base.g, base.b, 110)
+                }
+            },
+        ));
+    if enabled {
+        el = el.on_press(press);
+    }
+    el
 }
 
 fn caret() -> El {
@@ -326,7 +370,7 @@ fn inspector_file_row_with(
     if entry.is_dir {
         let expanded = state.expanded_dirs_contains(&entry.path);
         let path = entry.path.clone();
-        let name = fit_text(&entry.name, FS_SMALL, name_budget, false);
+        let name = fit_middle(&entry.name, FS_SMALL, name_budget, false);
         let dir_key = format!("dir.{}", entry.path);
         let hovered = is_hovered(state, &dir_key);
         let label_color = if selected {
@@ -407,7 +451,7 @@ fn inspector_file_row_with(
         .viewer
         .as_ref()
         .is_some_and(|viewer| viewer.path == entry.path);
-    let name = fit_text(&entry.name, FS_SMALL, name_budget, false);
+    let name = fit_middle(&entry.name, FS_SMALL, name_budget, false);
     let label_color = if selected || active {
         t().accent_foreground
     } else if dimmed {
@@ -430,7 +474,7 @@ fn inspector_file_row_with(
         .checked(active)
         .size(Size::Grow(1.0), Size::Fixed(state.files_row_h()))
         .radius(RADIUS_SM)
-        .padding(edges(indent + 16.0, 4.0, 8.0, 4.0))
+        .padding(edges(indent + 16.0, 2.0, 8.0, 2.0))
         .gap(4.0)
         .align(Align::Center)
         .on_press(move |s: &mut State| s.file_row_pressed(&path, false))

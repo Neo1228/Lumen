@@ -12,3 +12,4 @@ mod italic;
 mod shape;
 mod text;
 mod text_layout;
+mod translucent;

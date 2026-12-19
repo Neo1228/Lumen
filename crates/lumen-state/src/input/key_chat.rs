@@ -15,6 +15,7 @@ use crate::util::pop_grapheme;
 /// the file editor and a live terminal take Escape before this chain is consulted.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EscapeTarget {
+    Dictation,
     WorkerSheet,
     ChatSelection,
     Settings,
@@ -183,7 +184,9 @@ impl State {
     }
 
     pub(crate) fn escape_target(&self) -> EscapeTarget {
-        if self.worker_sheet.is_some() {
+        if self.dictation_phase() != crate::DictationPhase::Idle {
+            EscapeTarget::Dictation
+        } else if self.worker_sheet.is_some() {
             EscapeTarget::WorkerSheet
         } else if self.has_chat_selection() {
             EscapeTarget::ChatSelection
@@ -213,6 +216,7 @@ impl State {
 
     fn escape_key(&mut self) {
         match self.escape_target() {
+            EscapeTarget::Dictation => self.cancel_dictation(),
             EscapeTarget::WorkerSheet => self.close_worker_sheet(),
             EscapeTarget::ChatSelection => self.clear_chat_selection(),
             EscapeTarget::Settings => {

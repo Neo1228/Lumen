@@ -17,6 +17,7 @@ mod inner;
 mod routes;
 mod server;
 mod store;
+mod tls;
 mod types;
 
 #[cfg(test)]
@@ -24,6 +25,7 @@ mod tests;
 
 pub use server::{CompanionServer, start};
 pub use store::take_approvals;
+pub use tls::TlsMode;
 pub use types::{CompanionAction, CompanionConfig, PairedDevice};
 
 /// Devices paired under `data_dir`, read from the store without starting a server.

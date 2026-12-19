@@ -24,6 +24,21 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.handle_key(lumen_input::KeyInput::Text("stream".into()));
     }),
     ("slash-popup", |state| state.scene_slash_popup()),
+    ("chat-empty", |state| state.scene_chat_empty()),
+    ("chat-rich", |state| state.scene_chat_rich()),
+    ("chat-busy", |state| state.scene_chat_busy()),
+    ("chat-busy-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_chat_busy();
+    }),
+    ("chat-approval-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_approval_full();
+    }),
+    ("chat-busy-light", |state| {
+        state.set_theme(false);
+        state.scene_chat_busy();
+    }),
     ("viewer", |state| {
         state.open_file("crates/framework/src/lib.rs");
         for _ in 0..200 {
@@ -67,16 +82,42 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     ("editor-symbols", |state| state.scene_editor_symbols()),
     ("editor-table", |state| state.scene_editor_table()),
     ("editor-jpeg", |state| state.scene_editor_jpeg()),
+    ("editor-webp", |state| state.scene_editor_webp()),
     ("editor-sticky", |state| state.scene_editor_sticky()),
     ("editor-find-cursors", |state| {
         state.scene_editor_find_cursors()
     }),
     ("editor-box", |state| state.scene_editor_box()),
+    ("viewer-preview", |state| state.scene_viewer_preview()),
+    ("light-viewer-preview", |state| {
+        state.set_theme(false);
+        state.scene_viewer_preview();
+    }),
     ("agents", |state| state.scene_multi_agent()),
     ("browser-live", |state| state.scene_browser_live()),
+    ("browser-error", |state| state.scene_browser_error()),
+    ("light-browser-error", |state| {
+        state.set_theme(false);
+        state.scene_browser_error();
+    }),
+    ("tour", |state| state.open_tour()),
     ("quick", |state| {
         state.open_quick_picker_query("provider");
         state.settle_background_jobs(Duration::from_secs(5));
+    }),
+    ("forge-tasks", |state| state.scene_forge_tasks()),
+    ("forge-pr", |state| state.scene_forge_pr()),
+    ("forge-checks", |state| {
+        state.scene_forge_tasks();
+        state.scene_forge_checks();
+    }),
+    ("light-forge-tasks", |state| {
+        state.set_theme(false);
+        state.scene_forge_tasks();
+    }),
+    ("light-forge-pr", |state| {
+        state.set_theme(false);
+        state.scene_forge_pr();
     }),
     ("jump", |state| state.open_jump_picker()),
     ("settings", |state| state.show_settings()),
@@ -102,10 +143,30 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.settings_set_query("mo");
     }),
     ("settings-agent", |state| {
+        state.scene_dictation_fixture();
         state.show_settings_pane(crate::SettingsPane::Agent);
     }),
+    ("settings-dictation", |state| {
+        state.scene_dictation_fixture();
+        state.show_settings_pane(crate::SettingsPane::Voice);
+    }),
+    ("settings-remote", |state| state.scene_settings_remote()),
+    ("settings-experimental", |state| {
+        state.show_settings_pane(crate::SettingsPane::Experimental);
+    }),
+    ("settings-pass", |state| state.scene_settings_pass()),
+    ("dictation", |state| state.scene_dictation_recording()),
     ("settings-appearance", |state| {
         state.show_settings_pane(crate::SettingsPane::Appearance);
+    }),
+    ("settings-select", |state| {
+        state.show_settings_pane(crate::SettingsPane::General);
+        state.settings_toggle_select("language");
+    }),
+    ("light-settings-select", |state| {
+        state.set_theme(false);
+        state.show_settings_pane(crate::SettingsPane::Appearance);
+        state.settings_toggle_select("colour-theme");
     }),
     ("settings-editor", |state| {
         state.show_settings_pane(crate::SettingsPane::Editor);
@@ -123,6 +184,27 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     ("settings-privacy", |state| {
         state.show_settings_pane(crate::SettingsPane::Privacy);
     }),
+    ("settings-git", |state| {
+        state.show_settings_pane(crate::SettingsPane::Git);
+    }),
+    ("settings-tasks", |state| {
+        state.show_settings_pane(crate::SettingsPane::Tasks);
+    }),
+    ("settings-quick-commands", |state| {
+        state.show_settings_pane(crate::SettingsPane::QuickCommands);
+    }),
+    ("settings-browser", |state| {
+        state.show_settings_pane(crate::SettingsPane::Browser);
+    }),
+    ("settings-artifacts", |state| {
+        state.show_settings_pane(crate::SettingsPane::Artifacts);
+    }),
+    ("settings-skills", |state| {
+        state.show_settings_pane(crate::SettingsPane::Skills);
+    }),
+    ("settings-repository", |state| {
+        state.show_settings_pane(crate::SettingsPane::Repository);
+    }),
     ("settings-korean", |state| {
         state.set_language(crate::Lang::Ko);
         state.show_settings();
@@ -136,6 +218,11 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.show_settings();
     }),
     ("split", |state| state.toggle_split_terminal()),
+    ("terminal-empty", |state| state.scene_terminal_empty()),
+    ("light-terminal-empty", |state| {
+        state.set_theme(false);
+        state.scene_terminal_empty();
+    }),
     ("nested", |state| state.scene_nested_split()),
     ("nested-light", |state| {
         state.set_theme(false);
@@ -267,6 +354,12 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("light-settings-agent", |state| {
         state.set_theme(false);
+        state.scene_dictation_fixture();
+        state.show_settings_pane(crate::SettingsPane::Agent);
+    }),
+    ("light-settings-dictation", |state| {
+        state.set_theme(false);
+        state.scene_dictation_fixture();
         state.show_settings_pane(crate::SettingsPane::Agent);
     }),
     ("light-settings-mcp", |state| {
@@ -364,6 +457,47 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     ("about-dialog", |state| {
         state.open_about_dialog();
     }),
+    // Window translucency: the chrome carries alpha and the snapshot keeps it (PNG with alpha).
+    ("glass", |state| {
+        state.set_window_translucency(true);
+        state.home();
+    }),
+    ("glass-light", |state| {
+        state.set_theme(false);
+        state.set_window_translucency(true);
+        state.home();
+    }),
+    // Menu bar placement and translucency rows.
+    ("settings-menu-bar", |state| {
+        state.show_settings_pane(crate::SettingsPane::General);
+        state.set_menu_bar_mode(crate::MenuBarMode::InWindow);
+    }),
+    ("settings-translucency", |state| {
+        state.show_settings_pane(crate::SettingsPane::Appearance);
+        state.set_window_translucency(true);
+    }),
+    ("workspaces-search-empty", |state| {
+        state.scene_workspaces();
+        state.start_search();
+        state.handle_key(lumen_input::KeyInput::Text("zzzz-no-match".into()));
+    }),
+    ("light-workspaces-search-empty", |state| {
+        state.set_theme(false);
+        state.scene_workspaces();
+        state.start_search();
+        state.handle_key(lumen_input::KeyInput::Text("zzzz-no-match".into()));
+    }),
+    ("sidebar-search-hover", |state| {
+        state.scene_workspaces();
+        state.handle_pointer_move(120.0, 92.0);
+        state.set_hover(Some("nav.search".into()));
+    }),
+    ("workspaces-search-empty-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_workspaces();
+        state.start_search();
+        state.handle_key(lumen_input::KeyInput::Text("zzzz-no-match".into()));
+    }),
 ];
 
 impl State {
@@ -373,7 +507,7 @@ impl State {
         self.show_settings_pane(crate::SettingsPane::Mcp);
         for (name, target, args) in [
             ("files", "npx", "-y @scope/files-server"),
-            ("docs", "https://mcp.example.com/docs", ""),
+            ("docs", "https://mcp.invalid/docs", ""),
         ] {
             self.mcp_form_open(None);
             self.settings_set_text(F::McpName, name);
@@ -476,6 +610,11 @@ impl State {
         self.scene_open_file("crates/lumen-editor/tests/fixtures/photo.jpg");
     }
 
+    /// A lossy WebP with an alpha plane opened from the repository renders as a decoded preview.
+    fn scene_editor_webp(&mut self) {
+        self.scene_open_file("crates/lumen-editor/tests/fixtures/photo.webp");
+    }
+
     /// A Rust function scrolled past its header: the enclosing symbol stays pinned at the top.
     fn scene_editor_sticky(&mut self) {
         use crate::types::{FocusArea, ViewerState};
@@ -537,6 +676,14 @@ impl State {
         self.multi_extend_box_selection(offset(last.0, last.1));
     }
 
+    /// The Markdown reading view of a real guide page.
+    fn scene_viewer_preview(&mut self) {
+        self.scene_open_file("docs/guide/files.md");
+        if !self.inspector().viewer_preview {
+            self.toggle_viewer_preview();
+        }
+    }
+
     fn scene_viewer_large(&mut self) {
         use crate::types::{FocusArea, ViewerState};
         let lines = (1..=20_000)
@@ -561,6 +708,28 @@ impl State {
         self.viewer_preview = false;
         self.viewer_scroll = self.viewer_scroll_for_line(14_999);
         self.set_focus(FocusArea::Viewer);
+    }
+
+    /// A terminal tab with no shell session yet: the empty pane with its Restart control.
+    fn scene_terminal_empty(&mut self) {
+        self.bench.show_in_primary(TabKind::Terminal);
+        self.sync_open_tabs();
+        self.terminal_error = None;
+    }
+
+    /// The browser panel showing the page-unavailable state after losing its connection.
+    fn scene_browser_error(&mut self) {
+        self.scene_browser_live();
+        self.browser_ui.downloads.clear();
+        self.browser_ui.preedit.clear();
+        self.browser_ui.notice = Some("The DevTools port stopped answering".into());
+        self.browser_ui.page.loading = false;
+        self.browser_ui.load_progress = 0.0;
+        self.browser_ui.status = lumen_integrations::browser::BrowserStatus::Disconnected {
+            port: Some(9222),
+            reason: "The browser closed the connection".into(),
+        };
+        self.status = StatusMessage::error(self.browser_ui.status.describe());
     }
 
     /// A terminal split with a settings tab docked beneath the second group.

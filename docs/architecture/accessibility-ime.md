@@ -10,8 +10,9 @@ Accessibility builds on AccessKit (`accesskit`, `accesskit_winit`). `lumen-frame
 | `tree.rs` | Assemble hierarchy, map keys to stable node IDs, emit incremental `TreeUpdate` |
 | `roles.rs` | Map element roles to AccessKit roles |
 | `signature.rs` | Tree signature hash for change detection |
-| `actions.rs` | Forward accessibility actions to app callbacks |
-| `text.rs` | Text values and selection ranges |
+| `actions.rs` | Forward accessibility actions to the runtime; `text_keys` turns edits of app-owned fields into key input |
+| `statics.rs` | Painted text no element names becomes `Role::Label` runs under its owner element |
+| `text.rs` | Text values, grapheme character lengths, word starts, and the run split of a text value |
 
 ### Hierarchy and stable IDs
 
@@ -28,6 +29,17 @@ Accessibility builds on AccessKit (`accesskit`, `accesskit_winit`). `lumen-frame
 - `El::accessible_tree(children)`: lays children out as normal flow, marks one hit `group`, and gives unkeyed wrappers stable structural keys (`\0a11y\0tree\0<path>`).
 - Live regions: `AppSpec::announce` drains `Announce { text, assertive }` items after a frame. A non-empty drain marks the frame dirty and carries into the next update.
 
+### Static text
+
+- `statics.rs` reads `Scene::texts` on the active layer. Each text is owned by the innermost visible element containing its centre (a 64 px grid index keeps it linear in a frame of thousands of hits) and becomes a `Role::Label` child with the text as its label (macOS exposes it as `AXStaticText` with the text as value).
+- Skipped: text inside an element that names itself (pressable, focusable, text input, or carrying a value or number), text its owner's label already contains, blank, clipped-out and off-screen text. Runs on one visual line within 1.5 em of each other join into one node; far-apart runs on a line stay separate.
+- Labels interleave with element children in reading order (top to bottom, then left to right). Their ids derive from the owner's key and their order (`<key>\0txt\0<n>`); the tree signature hashes the text, so a streamed paragraph updates only its node. At most 4,000 runs per frame.
+
+### Text inputs
+
+- A text input with a value gets one `TextRun` child per line (the line break belongs to the line it ends; a text ending in a line break, or an empty text, ends in an empty run for the caret). A line longer than 200 characters is cut at a word gap so word starts fit AccessKit's one-byte indices. Run bounds are bands of the field's rectangle, not measured line boxes. A password field masks the value and runs with one bullet per character.
+- `Set value`, `Replace selected text` and `Set text selection` are offered for fields the runtime edits (they have an `InputRegion`); fields the app owns offer value and replacement only, carried out as `SelectAll` plus `Text` key input after focusing the field (`text_keys`, delivered through the same path as typing). `SetTextSelection` addresses a position as (run, character) and maps it back to a byte offset.
+
 ### Focus and actions
 
 - App request: `AppSpec::focus_request(fn(&mut S) -> Option<FocusRequest>)` with `FocusTarget::{Key(String), TreeId(TreeId), Clear}`.
@@ -38,7 +50,9 @@ Accessibility builds on AccessKit (`accesskit`, `accesskit_winit`). `lumen-frame
 
 ### Current limits
 
-- VoiceOver is not verified; AT-SPI and UIA are not verified.
+- `scripts/ax_check.sh` proves on macOS that the tree and the action path work through the system accessibility API. How VoiceOver speaks and navigates it, and everything on AT-SPI and UIA, is not verified.
+- The terminal's rows are exposed as text (checked live); the editor body is not checked live; neither reports a caret or selection to the platform, and vertical scroll requests from assistive technology are not carried out.
+- The host High Contrast flag is read but the tree has no field for it.
 - Menu focus uses app-state requests rather than AccessKit tree focus.
 - Picker lists have no `listbox` role.
 - Table and text-range semantics in `AccessInfo` can be extended.

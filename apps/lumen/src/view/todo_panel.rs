@@ -35,7 +35,7 @@ pub(in crate::view) fn todo_panel_height(state: &State) -> f32 {
 pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
     let todos = state.todos();
     if todos.is_empty() {
-        return row().size(Size::Fixed(chat_w), Size::Fixed(0.0));
+        return row().size(Size::Grow(1.0), Size::Fixed(0.0));
     }
     let height = todo_panel_height(state);
     let done = todos
@@ -116,9 +116,10 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
     }
     row()
         .key("chat.todo_slot")
-        .size(Size::Fixed(chat_w), Size::Fixed(height))
+        .size(Size::Grow(1.0), Size::Fixed(height))
         .padding(edges(0.0, 0.0, 0.0, 8.0))
         .align(Align::Start)
+        .justify(Justify::Center)
         .child(card)
 }
 

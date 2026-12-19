@@ -7,7 +7,7 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::metrics::COMPACT_BUTTON_PAD_X_PX;
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width};
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{ALPHA_SOFT, FS_CAPTION, FS_SMALL, RADIUS_XS, fg_text, muted};
 use crate::view::widgets::{small_button, spacer};
 
@@ -58,7 +58,7 @@ fn row_text(text: String, color: Color, width: f32) -> El {
 
 fn tab_button(state: &State, section: Section, active: bool) -> El {
     let label = section.label();
-    let width = text_width(label, FS_SMALL, true) + COMPACT_BUTTON_PAD_X_PX;
+    let width = text_width_px(label, FS_SMALL, true) + COMPACT_BUTTON_PAD_X_PX;
     let key = format!("debug.section.{}", section_id(section));
     let mut button = small_button(state, label, &key, width)
         .label(tr_args(
@@ -518,7 +518,7 @@ pub(super) fn debug_panel(state: &State, width: f32) -> El {
                 String::new()
             };
             let text = format!("{shown}{state_mark}");
-            let button_width = text_width(&text, FS_SMALL, false) + COMPACT_BUTTON_PAD_X_PX;
+            let button_width = text_width_px(&text, FS_SMALL, false) + COMPACT_BUTTON_PAD_X_PX;
             let mut button = small_button(
                 state,
                 &text,

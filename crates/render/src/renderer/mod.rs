@@ -39,6 +39,8 @@ pub struct Renderer {
     blur_pipeline: RenderPipeline,
     mask_pipeline: RenderPipeline,
     window_shape: Option<WindowShape>,
+    /// Clear the frame to transparent instead of black (translucent window).
+    translucent: bool,
     rect_layout: BindGroupLayout,
     blur_layout: BindGroupLayout,
     globals: wgpu::Buffer,
@@ -99,6 +101,13 @@ impl Renderer {
     /// transparency (premultiplied alpha) for the cut corners to show through.
     pub fn set_window_shape(&mut self, shape: Option<WindowShape>) {
         self.window_shape = shape.filter(|s| s.radius.is_finite() && s.radius > 0.0);
+    }
+
+    /// Clear the frame to transparent (`true`) instead of opaque black, so translucent fills
+    /// composite over the window behind (the target must hold premultiplied alpha). Opaque
+    /// fills draw identically either way.
+    pub fn set_translucent(&mut self, translucent: bool) {
+        self.translucent = translucent;
     }
 
     /// The texture format this renderer draws into.

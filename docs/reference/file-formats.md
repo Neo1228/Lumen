@@ -11,6 +11,7 @@ Lumen keeps application state under the data directory and project-local configu
 | `sessions.lock` | Lock file | Cross-process store lock |
 | `draft.json` | JSON | Unsent composer draft sidecar |
 | `preferences.json` | JSON | Preferences without a slot in the session store |
+| `workflow.json` | JSON | Tasks defaults, browser search engine and home page, artifact limits (keys in [Settings](settings.md#workflowjson-keys)) |
 | `themes/<id>.json` | JSON | Custom colour themes (UI tokens and terminal colours) |
 | `keybindings.json` | JSON | Key binding overrides |
 | `mcp.json` | JSON | User MCP servers |
@@ -27,14 +28,21 @@ Lumen keeps application state under the data directory and project-local configu
 | `companion.json` | JSON | Paired companion devices |
 | `companion-state.json` | JSON | Companion snapshot for the web app |
 | `companion-actions.jsonl` | JSON Lines | Companion action log |
+| `companion-tls/` | Directory | Local CA, leaf certificate and metadata for built-in HTTPS (`ca.pem`, `ca-key.pem`, `cert.pem`, `key.pem`, `meta.json`; all `0600` in a `0700` directory) |
 | `approvals.queue.json` | JSON | Cross-process approval queue |
 | `cli-queue.json` | JSON | CLI requests for the desktop app or daemon |
 | `serve.lock` | Lock file | Single-daemon guard |
-| `desktop.lock` | Lock file | Single desktop window guard (OS advisory lock; later launches forward through `cli-queue.json`) |
+| `desktop.lock` | Lock file | Primary desktop window guard (OS advisory lock; plain later launches forward through `cli-queue.json`) |
+| `windows.json` | JSON | Shared window registry: live window entries (id, pid, workspace, title, started), restore workspace list and one-slot focus request; every write is a locked read-modify-write |
+| `windows.lock` | Lock file | Lock for `windows.json` read-modify-write (2 s timeout) |
+| `window-locks/<id>.lock` | Lock file | Per-window OS advisory lock held for the window's lifetime; a lock that can be taken again marks the entry stale |
+| `window-start-<pid>.json` | JSON | One-shot startup requests (`CliRequest` array) for a `--new-window` process, read and removed by its `State` |
 | `terminals.json` | JSON | Terminal screen snapshots |
 | `debug-state.json` | JSON | Breakpoints, function breakpoints, watch expressions |
 | `transcripts/` | Directory | Cold transcript storage |
 | `usage.jsonl` | JSON Lines | Bounded per-turn usage ledger (Stats page); compacted at 256 KiB |
+| `tokenizers/<encoding>.tiktoken` | `.tiktoken` lines (`base64(bytes) rank`) | Lazy OpenAI-family tokenizer vocabularies (`cl100k_base`, `o200k_base`), downloaded on demand with pinned SHA-256; absent files fall back to the heuristic |
+| `token_calibration.json` | JSON | Per-family heuristic correction ratios `{ "entries": { Family: { "factor", "observations" } } }` learned from measured provider input tokens |
 | `provider.json` | JSON, mode 0600 | Account profiles and the active provider block when `LUMEN_PROVIDER_CONFIG` is unset |
 | `skills-state.json` | JSON | Disabled skill and command paths from the Skills page |
 | `exports/` | Directory | Markdown exports and `usage-<timestamp>.csv` |
@@ -53,6 +61,8 @@ Lumen keeps application state under the data directory and project-local configu
 | `browser-screenshots/` | Directory | Clipboard screenshots with generated names |
 
 `LUMEN_HOME` overrides the data directory. The complete lookup order is in [Configuration and data directories](../getting-started/configuration.md).
+
+Tokenizer vocabulary files are parsed as one `base64(token_bytes) rank` entry per line (the `.tiktoken` encoding format). Downloads are capped at 12 MiB, parsed before installation, written to a temporary file and renamed into place only after the SHA-256 matches the pinned value; a corrupt or mismatched download never replaces a file. `token_calibration.json` stores only per-family factors (0.5–2.0) and observation counts; missing or malformed files load as the identity factor.
 
 ## sessions.json
 
@@ -422,7 +432,9 @@ Per-repository settings read by the new-workspace dialog, the Repository setting
 
 - `browser-history.json` and `design-annotations.json` are JSON maps keyed by canonical workspace path, each holding a list for that workspace.
 - `companion.json` stores paired device records. `companion-actions.jsonl` is append-only. `companion-state.json` is the snapshot the PWA reads.
-- `cli-queue.json` holds queued requests (`SendPrompt`, open-file, open-workspace requests) with a matching lock `cli-queue.lock`. Desktop launches with paths or `lumen://open` URLs use it to forward targets to the running window.
+- `companion-tls/` holds the built-in HTTPS material for network binds: `ca.pem` (10-year local CA, downloaded by phones), `ca-key.pem`, `cert.pem` (397-day leaf, renewed inside 30 days or when the host set changes), `key.pem` and `meta.json` (hosts, leaf and CA fingerprints, validity). Files are written atomically with owner-only permissions; `ca-key.pem` and `key.pem` are never served.
+- `cli-queue.json` holds queued requests (`SendPrompt`, open-file, open-workspace requests) with a matching lock `cli-queue.lock`. Plain desktop launches with paths or `lumen://open` URLs use it to forward targets to the running window.
+- `windows.json` is shared by every window process. Writers hold `windows.lock` around read-modify-write and replace the file by atomic rename; readers rely on the rename and notice changes by `(mtime, len)` polling every 750 ms. Each window owns at most one canonical workspace path; another window refuses to switch into an owned workspace and focuses the owner instead. `window-start-<pid>.json` keeps a new window's initial open targets out of the global CLI queue.
 - `approvals.queue.json` passes approval decisions between processes with `approvals.queue.lock`.
 - `quick-commands.json` holds at most 40 `{ "label", "command" }` entries.
 - `debug-state.json` stores breakpoints and watch expressions per workspace.

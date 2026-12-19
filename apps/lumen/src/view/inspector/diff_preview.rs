@@ -66,10 +66,10 @@ fn number_cell(n: Option<u32>, digits: usize, bg: Color, width: f32) -> El {
     row()
         .size(Size::Fixed(width), Size::Fixed(PREVIEW_LINE_H))
         .fill(bg)
-        .padding(edges(0.0, 0.0, 5.0, 0.0))
+        .padding(edges(0.0, 0.0, 4.0, 0.0))
         .justify(Justify::End)
-        .align(Align::Start)
-        .child(El::mono(shown, 10.5, dim()).size(Size::Auto, Size::Fixed(PREVIEW_LINE_H)))
+        .align(Align::Center)
+        .child(El::mono(shown, FS_MICRO, dim()).size(Size::Auto, Size::Fixed(LINE_H_MICRO)))
 }
 
 fn clip_line(text: &str, budget: f32, char_w: f32) -> String {
@@ -105,7 +105,7 @@ pub(in crate::view) fn inline_row(
     let _ = state;
     let (bg, gutter_bg) = tint(line.kind);
     let char_w = mono_width("0", 12.0).max(1.0);
-    let gutter = (mono_width("0", 10.5).max(1.0) * digits as f32 + 12.0).ceil();
+    let gutter = (mono_width("0", FS_MICRO).max(1.0) * digits as f32 + 12.0).ceil();
     let text_x = gutter * 2.0 + 14.0;
     let marker = match line.kind {
         ChangeKindLine::Added => "+",
@@ -126,7 +126,7 @@ pub(in crate::view) fn inline_row(
         .child(
             El::mono(marker, 12.0, marker_color)
                 .size(Size::Fixed(14.0), Size::Fixed(PREVIEW_LINE_H))
-                .padding(edges(3.0, 0.0, 0.0, 0.0)),
+                .padding(edges(4.0, 0.0, 0.0, 0.0)),
         )
         .child(code_cell(
             &line.text,
@@ -188,7 +188,7 @@ fn half_row(
         None => (Color::TRANSPARENT, Color::TRANSPARENT),
     };
     let number = if side_is_new { line.new } else { line.old };
-    let gutter = (mono_width("0", 10.5).max(1.0) * digits as f32 + 12.0).ceil();
+    let gutter = (mono_width("0", FS_MICRO).max(1.0) * digits as f32 + 12.0).ceil();
     row()
         .size(Size::Fixed(width), Size::Fixed(PREVIEW_LINE_H))
         .fill(bg)
@@ -255,14 +255,14 @@ pub(in crate::view) fn hunk_header(
     action_w: f32,
 ) -> El {
     let counts = format!("+{added} −{removed}");
-    let counts_w = crate::view::text::text_width(&counts, FS_MICRO, false) + 1.0;
-    let budget = (width - counts_w - action_w - 20.0).max(40.0);
-    let shown = crate::view::text::fit_text(header, 11.0, budget, false);
+    let counts_w = super::fit_path::text_width(&counts, FS_MICRO, false) + 1.0;
+    let budget = (width - counts_w - action_w - 8.0 * 2.0 - 8.0 * 2.0 - 2.0).max(40.0);
+    let shown = crate::view::text::fit_mono_head(header, 11.0, budget);
     row()
         .size(Size::Fixed(width), Size::Fixed(PREVIEW_HUNK_H))
         .fill(mix_alpha(t().callout_note, 12.0, 255))
-        .padding(edges(6.0, 0.0, 6.0, 0.0))
-        .gap(6.0)
+        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .gap(8.0)
         .align(Align::Center)
         .child(El::mono(shown, 11.0, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)))
         .child(
@@ -281,7 +281,7 @@ pub(in crate::view) fn mini_button(
     width: f32,
     toast_hovered: bool,
 ) -> El {
-    let w = width.max(crate::view::text::text_width(label, FS_MICRO, true) + 12.0);
+    let w = width.max(super::fit_path::text_width(label, FS_MICRO, true) + 12.0);
     let fill = if toast_hovered {
         mix_alpha(t().input, 60.0, t().input.a)
     } else if active {

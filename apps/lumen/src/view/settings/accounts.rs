@@ -2,13 +2,14 @@
 //! default models) with a switcher, inline editing and the last rate-limit/quota note.
 
 use crate::state::i18n::Arg;
-use crate::state::{AccountRow, PickerKind, SettingsField};
+use crate::state::{AccountRow, SettingsField};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, status_word, text_field};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_info_row,
+    SettingsCols, anchored, list_entry_row, settings_action_row, settings_group_marker,
+    settings_info_row,
 };
 use crate::view::text::{fit_text, short_time_ago};
 use crate::view::theme::{FS_LABEL, dim, fg_body, green};
@@ -35,37 +36,16 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
             ("model", Arg::Str(&profile.default_model)),
         ],
     );
-    let name_budget = (cols.content_w - 236.0).max(80.0);
-    let mut el = row_el()
-        .child(
-            col()
-                .size(Size::Grow(1.0), Size::Fixed(40.0))
-                .justify(Justify::Center)
-                .gap(2.0)
-                .child(
-                    El::text(
-                        fit_text(&profile.name, 13.0, name_budget, false),
-                        13.0,
-                        fg_body(),
-                    )
-                    .size(Size::Fixed(name_budget), Size::Fixed(18.0)),
-                )
-                .child(
-                    El::text(
-                        fit_text(&detail, FS_LABEL, name_budget, false),
-                        FS_LABEL,
-                        dim(),
-                    )
-                    .size(Size::Fixed(name_budget), Size::Fixed(16.0)),
-                ),
-        )
-        .child(if profile.active {
-            status_word("settings.active", green(), 48.0)
-        } else {
-            status_word("", dim(), 48.0)
-        });
-    if !profile.active {
-        el = el.child(
+    let name = profile.name.clone();
+    let mut trailing = vec![if profile.active {
+        status_word("settings.active", green(), 48.0)
+    } else {
+        status_word("", dim(), 48.0)
+    }];
+    if profile.active {
+        trailing.push(row().size(Size::Fixed(44.0), Size::Fixed(24.0)));
+    } else {
+        trailing.push(
             small_button(
                 state,
                 &tr("settings.use"),
@@ -78,10 +58,8 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
             ))
             .on_press(move |s: &mut State| s.accounts_select(&id_use)),
         );
-    } else {
-        el = el.child(row().size(Size::Fixed(44.0), Size::Fixed(24.0)));
     }
-    el.child(
+    trailing.push(
         small_button(
             state,
             &tr("settings.edit"),
@@ -93,8 +71,8 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
             &[("name", Arg::Str(&profile.name))],
         ))
         .on_press(move |s: &mut State| s.accounts_edit_profile(&id_edit)),
-    )
-    .child(
+    );
+    trailing.push(
         small_button(
             state,
             &tr("settings.remove"),
@@ -106,42 +84,60 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
             &[("name", Arg::Str(&profile.name))],
         ))
         .on_press(move |s: &mut State| s.accounts_remove(&id_remove)),
+    );
+    list_entry_row(
+        cols.content_w,
+        ROW_H,
+        40.0,
+        move |budget| {
+            col()
+                .size(Size::Grow(1.0), Size::Fixed(40.0))
+                .justify(Justify::Center)
+                .gap(2.0)
+                .child(
+                    El::text(fit_text(&name, 13.0, budget, false), 13.0, fg_body())
+                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                )
+                .child(
+                    El::text(fit_text(&detail, FS_LABEL, budget, false), FS_LABEL, dim())
+                        .size(Size::Grow(1.0), Size::Fixed(17.0)),
+                )
+        },
+        trailing,
     )
-}
-
-fn row_el() -> El {
-    row()
-        .size(Size::Grow(1.0), Size::Fixed(ROW_H))
-        .align(Align::Center)
-        .gap(6.0)
-        .padding(Edges::xy(20.0, 0.0))
 }
 
 pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let rows = state.accounts_view();
     let active = state.account_active_name();
     let mut out = vec![settings_group_marker("settings.accounts")];
-    let switch_controls = vec![
-        action_button(state, kp, "account.next", "settings.next_profile", |s| {
-            s.accounts_cycle_profile();
-        }),
-        action_button(state, kp, "account.models", "settings.model_picker", |s| {
-            s.set_picker(PickerKind::Models);
-        }),
-    ];
+    let active_note = tr_args(
+        "settings.active_profile_active_switching_applies_its_keys_base_url_and_de",
+        &[("active", Arg::Str(&active))],
+    );
+    // Cycling needs a second profile; the model itself is chosen in the Defaults group.
     out.push(anchored(
         state,
         kp,
         "accounts",
-        settings_action_row(
-            cols,
-            "settings.provider_accounts",
-            &tr_args(
-                "settings.active_profile_active_switching_applies_its_keys_base_url_and_de",
-                &[("active", Arg::Str(&active))],
-            ),
-            switch_controls,
-        ),
+        if rows.len() > 1 {
+            settings_action_row(
+                cols,
+                "settings.provider_accounts",
+                &active_note,
+                vec![action_button(
+                    state,
+                    kp,
+                    "account.next",
+                    "settings.next_profile",
+                    |s| {
+                        s.accounts_cycle_profile();
+                    },
+                )],
+            )
+        } else {
+            settings_info_row("settings.provider_accounts", active_note)
+        },
     ));
     for row in &rows {
         out.push(profile_row(state, kp, cols, row));

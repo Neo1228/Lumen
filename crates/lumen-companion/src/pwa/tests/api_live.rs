@@ -122,7 +122,7 @@ fn basic_auth_is_limited_to_loopback_or_explicit_insecure_http() -> Result<(), S
             insecure_http,
             tls_proxy: false,
         };
-        let inner = Inner::new(config, "123456".into());
+        let inner = Inner::new(config, "123456".into())?;
         let (token, device) = issue_device("Phone");
         let id = device.id.clone();
         inner
@@ -163,7 +163,7 @@ fn basic_auth_is_limited_to_loopback_or_explicit_insecure_http() -> Result<(), S
             tls_proxy: false,
         },
         "123456".into(),
-    );
+    )?;
     let (token, device) = issue_device("Phone");
     inner
         .devices

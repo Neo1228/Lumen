@@ -1,23 +1,31 @@
 //! Forge pages: the Tasks list (GitHub/GitLab/Linear/Jira issues and pull requests) and the
 //! pull/merge request page (description, comments, checks, merge with confirmation).
 
+use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{ForgeTask, TaskKind};
 use crate::theme_tokens::fg_u8;
+use crate::view::forge_checks::check_tone;
 use crate::view::i18n::{tr, tr_args};
+use crate::view::inspector::fit_path::fit_middle;
+use crate::view::inspector::fit_path::text_width;
 use crate::view::page::{page_column, scrollable_page};
+use crate::view::pages::pill_button;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, fit_text_owned, wrap_to_width};
 use crate::view::theme::{
     FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_MD, accent, dim, divider, fg_text, muted, red,
 };
-use crate::view::widgets::{
-    blank, fixed_label_semibold, hairline, is_hovered, small_button, spacer,
-};
+use crate::view::widgets::{blank, fixed_label_semibold, hairline, is_hovered, spacer};
 
-const TASK_ROW_H: f32 = 52.0;
-const TASK_GAP: f32 = 4.0;
+const TASK_ROW_H: f32 = 56.0;
+const TASK_GAP: f32 = 8.0;
 const LINE_H: f32 = 18.0;
+
+/// Bordered action button that grows with its (possibly longer) translated label.
+fn button(state: &State, label: &str, key: &str, width: f32) -> El {
+    pill_button(state, label, key, width, false)
+}
 
 fn line(text: impl Into<String>, size: f32, color: Color, height: f32) -> El {
     El::text(text, size, color)
@@ -56,17 +64,23 @@ fn paragraph(text: &str, width: f32, color: Color) -> (El, f32) {
 }
 
 fn error_box(lines: &[String], width: f32) -> (El, f32) {
-    let h = lines.len().max(1) as f32 * LINE_H + 8.0;
+    let inner = (width - 24.0).max(40.0);
+    let mut wrapped: Vec<String> = Vec::new();
+    for text in lines {
+        wrapped.extend(wrap_to_width(text, FS_SMALL, inner, false));
+    }
+    let h = wrapped.len().max(1) as f32 * LINE_H + 16.0;
     let mut box_col = col()
         .size(Size::Fixed(width), Size::Fixed(h))
-        .padding(Edges::xy(8.0, 4.0));
-    for text in lines {
-        box_col = box_col.child(line(
-            fit_text(text, FS_SMALL, (width - 16.0).max(40.0), false),
-            FS_SMALL,
-            red(),
-            LINE_H,
-        ));
+        .fill(crate::theme_tokens::mix_alpha(t().destructive, 10.0, 255))
+        .border(
+            crate::theme_tokens::mix_alpha(t().destructive, 40.0, 255),
+            1.0,
+        )
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(12.0, 8.0));
+    for text in wrapped {
+        box_col = box_col.child(line(text, FS_SMALL, red(), LINE_H));
     }
     (box_col, h)
 }
@@ -90,14 +104,14 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
             &tr("forge.tasks.title"),
             24.0,
             fg_text(),
-            30.0,
+            32.0,
         ))
         .child(spacer());
     if loading {
         header = header.child(line(tr("forge.loading"), FS_SMALL, muted(), 17.0));
     }
     header = header.child(
-        small_button(
+        button(
             state,
             &tr("forge.tasks.refresh"),
             &format!("{key_prefix}tasks.refresh"),
@@ -114,7 +128,7 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         .gap(6.0)
         .padding(Edges::xy(4.0, 0.0))
         .child(
-            small_button(
+            button(
                 state,
                 &tr_args(
                     "forge.tasks.filter_source",
@@ -126,7 +140,7 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
             .on_press(|s: &mut State| s.cycle_tasks_source()),
         )
         .child(
-            small_button(
+            button(
                 state,
                 &tr_args(
                     "forge.tasks.filter_type",
@@ -138,7 +152,7 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
             .on_press(|s: &mut State| s.cycle_tasks_kind()),
         )
         .child(
-            small_button(
+            button(
                 state,
                 &tr_args(
                     "forge.tasks.filter_state",
@@ -208,6 +222,37 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         .child(viewport)
 }
 
+/// The colour a task or pull request state word carries: open, merged and closed.
+fn state_color(state: &str) -> Color {
+    let state = state.to_ascii_lowercase();
+    if state.contains("merge") {
+        crate::view::theme::blue()
+    } else if state.contains("clos") || state.contains("cancel") || state.contains("done") {
+        red()
+    } else {
+        crate::view::theme::green()
+    }
+}
+
+/// The full title and meta line of a task row, for the hover tooltip of a cut row.
+pub(super) fn row_tooltip(state: &State, key: &str) -> Option<String> {
+    let index = |marker: &str| -> Option<usize> {
+        key.split_once(marker)
+            .and_then(|(_, tail)| tail.parse::<usize>().ok())
+    };
+    if let Some(i) = index("tasks.item.") {
+        let task = state.forge_tasks().visible_tasks().into_iter().nth(i)?;
+        return Some(format!("{} {}", task.id, task.title).trim().to_owned());
+    }
+    let i = index("pr.check.").or_else(|| index("checks.item."))?;
+    let name = if key.contains("pr.check.") {
+        state.forge_pr().checks.get(i)?.name.clone()
+    } else {
+        state.forge_checks().items.get(i)?.name.clone()
+    };
+    Some(name)
+}
+
 fn task_row(state: &State, index: usize, task: &ForgeTask, width: f32, key_prefix: &str) -> El {
     let key = format!("{key_prefix}tasks.item.{index}");
     let hovered = is_hovered(state, &key);
@@ -215,7 +260,9 @@ fn task_row(state: &State, index: usize, task: &ForgeTask, width: f32, key_prefi
         TaskKind::PullRequest => tr("forge.tasks.kind.pr"),
         TaskKind::Issue => tr("forge.tasks.kind.issue"),
     };
-    let title = fit_text(&task.title, FS_BODY, (width - 96.0).max(60.0), true);
+    let kind_w = text_width(&kind, FS_TINY, false).ceil() + 16.0;
+    let text_w = (width - 24.0 - 16.0 - 8.0 - kind_w - 8.0).max(60.0);
+    let title = fit_text(&task.title, FS_BODY, text_w, true);
     let mut meta_raw = task.source.clone();
     if !task.id.is_empty() {
         meta_raw.push_str(" · ");
@@ -238,30 +285,36 @@ fn task_row(state: &State, index: usize, task: &ForgeTask, width: f32, key_prefi
             meta_raw.push_str(label);
         }
     }
-    let meta = fit_text_owned(meta_raw, FS_TINY, (width - 96.0).max(60.0), false);
+    let meta = fit_text_owned(meta_raw, FS_TINY, text_w, false);
+    let icon = match task.kind {
+        TaskKind::PullRequest => AppIcon::GitBranch,
+        TaskKind::Issue => AppIcon::CircleDot,
+    };
     row()
         .button(
             key,
             tr_args(
                 "forge.tasks.row_aria",
-                &[("kind", Arg::Str(&kind)), ("title", Arg::Str(&title))],
+                &[("kind", Arg::Str(&kind)), ("title", Arg::Str(&task.title))],
             ),
         )
         .role("listitem")
         .size(Size::Fixed(width), Size::Fixed(TASK_ROW_H))
-        .padding(Edges::xy(8.0, 6.0))
+        .padding(Edges::xy(12.0, 8.0))
         .gap(8.0)
         .align(Align::Center)
         .radius(RADIUS_MD)
+        .border(t().panel_border, 1.0)
         .fill(if hovered {
             fg_u8(14)
         } else {
             Color::TRANSPARENT
         })
         .on_press(move |s: &mut State| s.activate_forge_task(index))
+        .child(El::icon(icons::svg(icon), 16.0, state_color(&task.state)))
         .child(
             col()
-                .size(Size::Grow(1.0), Size::Fixed(38.0))
+                .size(Size::Grow(1.0), Size::Fixed(36.0))
                 .gap(2.0)
                 .justify(Justify::Center)
                 .child(
@@ -270,9 +323,16 @@ fn task_row(state: &State, index: usize, task: &ForgeTask, width: f32, key_prefi
                         .fit_content()
                         .height(Size::Fixed(18.0)),
                 )
-                .child(line(meta, FS_TINY, muted(), 15.0)),
+                .child(line(meta, FS_TINY, muted(), 16.0)),
         )
-        .child(line(kind, FS_TINY, accent(), 15.0))
+        .child(
+            row()
+                .size(Size::Fixed(kind_w), Size::Fixed(20.0))
+                .border(divider(), 1.0)
+                .radius(RADIUS_MD)
+                .center()
+                .child(line(kind, FS_TINY, muted(), 16.0)),
+        )
 }
 
 // ---- Pull/merge request page ----
@@ -289,13 +349,13 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
         .align(Align::Center)
         .gap(8.0)
         .padding(Edges::xy(4.0, 0.0))
-        .child(fixed_label_semibold(&title, 22.0, fg_text(), 28.0))
+        .child(fixed_label_semibold(&title, 22.0, fg_text(), 30.0))
         .child(spacer());
     if pr.is_busy() {
         header = header.child(line(tr("forge.pr.working"), FS_SMALL, muted(), 17.0));
     }
     header = header.child(
-        small_button(
+        button(
             state,
             &tr("forge.tasks.refresh"),
             &format!("{key_prefix}pr.refresh"),
@@ -360,15 +420,44 @@ fn pr_detail_sections(
             ("checks", Arg::Str(&status.checks.to_string())),
         ],
     );
-    page = page.child(line(
-        fit_text(&meta, FS_SMALL, width, false),
-        FS_SMALL,
-        muted(),
-        22.0,
-    ));
+    page = page.child(blank(8.0));
+    if !status.title.is_empty() {
+        for text in wrap_to_width(&status.title, FS_BODY, width, true) {
+            page = page.child(
+                El::text(text, FS_BODY, fg_text())
+                    .medium()
+                    .fit_content()
+                    .height(Size::Fixed(LINE_H + 2.0)),
+            );
+        }
+    }
+    let state_text = status.state.clone();
+    let state_w = text_width(&state_text, FS_TINY, true).ceil() + 16.0;
+    page = page.child(
+        row()
+            .size(Size::Fixed(width), Size::Fixed(24.0))
+            .align(Align::Center)
+            .gap(8.0)
+            .child(
+                row()
+                    .size(Size::Fixed(state_w), Size::Fixed(20.0))
+                    .border(state_color(&state_text), 1.0)
+                    .radius(RADIUS_MD)
+                    .center()
+                    .child(
+                        El::text(state_text.clone(), FS_TINY, state_color(&state_text))
+                            .medium()
+                            .fit_content()
+                            .height(Size::Fixed(16.0)),
+                    ),
+            ),
+    );
+    for text in wrap_to_width(&meta, FS_SMALL, width, false) {
+        page = page.child(line(text, FS_SMALL, muted(), LINE_H));
+    }
     if !status.url.is_empty() {
         page = page.child(line(
-            fit_text(&status.url, FS_TINY, width, false),
+            fit_middle(&status.url, FS_TINY, width, false),
             FS_TINY,
             dim(),
             18.0,
@@ -392,7 +481,7 @@ fn pr_detail_sections(
     };
     actions = actions
         .child(
-            small_button(
+            button(
                 state,
                 &merge_label,
                 &format!("{key_prefix}pr.merge"),
@@ -401,7 +490,7 @@ fn pr_detail_sections(
             .on_press(|s: &mut State| s.confirm_forge_merge()),
         )
         .child(
-            small_button(
+            button(
                 state,
                 &tr_args(
                     "forge.pr.method",
@@ -413,7 +502,7 @@ fn pr_detail_sections(
             .on_press(|s: &mut State| s.cycle_forge_merge_method()),
         )
         .child(
-            small_button(
+            button(
                 state,
                 &tr("forge.pr.checks_panel"),
                 &format!("{key_prefix}pr.checks_panel"),
@@ -426,7 +515,7 @@ fn pr_detail_sections(
         );
     if confirm {
         actions = actions.child(
-            small_button(
+            button(
                 state,
                 &tr("common.cancel"),
                 &format!("{key_prefix}pr.cancel"),
@@ -506,18 +595,22 @@ fn check_row(
     width: f32,
     key_prefix: &str,
 ) -> El {
-    let detail = format!("{} · {} · {}", check.name, check.status, check.conclusion);
+    let tone = check_tone(check);
+    let label = tone.label();
+    let label_w = text_width(&label, FS_TINY, false).ceil();
+    let name_w = (width - 12.0 - 14.0 - 8.0 - 8.0 - label_w).max(60.0);
     row()
         .key(format!("{key_prefix}pr.check.{index}"))
         .role("listitem")
-        .label(detail.clone())
+        .label(format!("{} · {}", check.name, label))
         .size(Size::Fixed(width), Size::Fixed(36.0))
-        .padding(Edges::xy(6.0, 0.0))
+        .padding(Edges::xy(8.0, 0.0))
         .gap(8.0)
         .align(Align::Center)
+        .child(El::icon(icons::svg(tone.icon()), 14.0, tone.color()))
         .child(
             El::text(
-                fit_text(&check.name, FS_SMALL, (width - 180.0).max(60.0), true),
+                fit_middle(&check.name, FS_SMALL, name_w, true),
                 FS_SMALL,
                 fg_text(),
             )
@@ -526,12 +619,15 @@ fn check_row(
             .height(Size::Fixed(16.0)),
         )
         .child(spacer())
-        .child(line(
-            format!("{} · {}", check.status, check.conclusion),
-            FS_TINY,
-            muted(),
-            15.0,
-        ))
+        .child(line(label, FS_TINY, tone.color(), 16.0))
+}
+
+/// `2026-12-18T09:12:00Z` as `2026-12-18 09:12`; any other text stays as it came.
+fn short_stamp(raw: &str) -> String {
+    match raw.get(..16) {
+        Some(head) if raw.as_bytes().get(10) == Some(&b'T') => head.replace('T', " "),
+        _ => raw.to_owned(),
+    }
 }
 
 fn comment_block(
@@ -552,7 +648,7 @@ fn comment_block(
             "forge.comment_meta",
             &[
                 ("author", Arg::Str(&author)),
-                ("created_at", Arg::Str(&comment.created_at)),
+                ("created_at", Arg::Str(&short_stamp(&comment.created_at))),
             ],
         )
     };

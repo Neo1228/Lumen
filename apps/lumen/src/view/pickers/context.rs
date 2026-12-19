@@ -39,7 +39,7 @@ pub(super) fn context_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec
                 .padding(Edges::xy(10.0, 4.0))
                 .gap(8.0)
                 .align(Align::Center)
-                .child(fixed_label(&label, FS_TINY, muted(), 14.0))
+                .child(fixed_label(&label, FS_TINY, muted(), 16.0))
                 .child(spacer())
                 .child(fixed_label(
                     &value,
@@ -62,7 +62,7 @@ pub(super) fn context_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec
                 .size(Size::Grow(1.0), Size::Fixed(PICKER_ROW_H))
                 .padding(Edges::xy(10.0, 4.0))
                 .align(Align::Center)
-                .child(fixed_label(&shown, FS_TINY, muted(), 14.0)),
+                .child(fixed_label(&shown, FS_TINY, muted(), 16.0)),
         );
     }
     (items, count)

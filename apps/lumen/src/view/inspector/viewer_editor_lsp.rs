@@ -7,7 +7,7 @@ use crate::state::{
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, mono_width, text_width};
+use crate::view::text::{fit_text, mono_width, text_width_px};
 use crate::view::theme::{FS_CAPTION, FS_SMALL, RADIUS_XS, divider, fg_text, muted};
 use crate::view::widgets::hairline;
 
@@ -34,8 +34,8 @@ pub(super) fn popup_shell(width: f32, height: f32) -> El {
 fn measure(text: &str, style: MdStyle) -> f32 {
     match style {
         MdStyle::Code => mono_width(text, 12.0),
-        MdStyle::Bold => text_width(text, FS_SMALL, true),
-        MdStyle::Plain | MdStyle::Italic | MdStyle::Link => text_width(text, FS_SMALL, false),
+        MdStyle::Bold => text_width_px(text, FS_SMALL, true),
+        MdStyle::Plain | MdStyle::Italic | MdStyle::Link => text_width_px(text, FS_SMALL, false),
     }
 }
 

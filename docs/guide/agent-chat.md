@@ -75,7 +75,7 @@ After a turn that edited files, the assistant message shows the changed-files li
 
 ## Slash suggestions
 
-While the draft starts with `/` and has no whitespace yet, a suggestion popover above the composer lists built-in commands, enabled skills, workspace custom commands and MCP prompts dynamically (refreshed while open, including after `list_changed`). Up/Down select, Tab or Enter accepts the row, Escape dismisses it for that draft; typing a non-slash draft hides the popover with no layout change.
+While the draft starts with `/` and has no whitespace yet, a suggestion popover above the composer lists built-in commands, enabled skills, workspace custom commands and MCP prompts dynamically (refreshed while open, including after `list_changed`). Up/Down select, Tab or Enter accepts the row, Escape dismisses it for that draft; clicking a row accepts it, the hovered row is tinted, and a thin scroll thumb shows the window position when more than six rows match; typing a non-slash draft hides the popover with no layout change.
 
 ## MCP resources and prompts
 
@@ -142,7 +142,7 @@ The sidebar and transcript roster show live status, elapsed time, tokens, and a 
 
 ## Timeline and rendering
 
-- User bubbles, thought and tool timeline, Markdown headings, lists, quotes, tables, inline code, syntax-highlighted fenced code, and copy buttons
+- User bubbles, thought and tool timeline, Markdown headings, lists, quotes, tables, inline code, `[label](target)` links (web URLs open in the browser, file paths open in the viewer; a label that wraps keeps every line pressable), syntax-highlighted fenced code, and copy buttons
 - Grouped tool cards and error states
 - Approval cards with diff previews, per-file and per-hunk controls, and Deny / Approve buttons
 - Changed-files list per turn with confirmed file restore to a chosen turn
@@ -151,14 +151,22 @@ The sidebar and transcript roster show live status, elapsed time, tokens, and a 
 
 ## Context and memory
 
-Each request is built from the active model's context window in the in-tree model table (`crates/provider/src/model_table.rs`), with an output reserve (`window / 4`, clamped to 1,024–8,192 tokens). The remaining input budget is shared by the base system prompt, project memory, replayed history and the new prompt, using a per-family token estimate (DeepSeek, Claude, OpenAI, Llama, generic) rather than a fixed character ratio.
+Each request is built from the active model's context window in the in-tree model table (`crates/provider/src/model_table.rs`), with an output reserve (`window / 4`, clamped to 1,024–8,192 tokens). The remaining input budget is shared by the base system prompt, project memory, replayed history and the new prompt.
+
+Token counting uses the best source available and reports which one produced the number:
+
+- **Exact (OpenAI family)** — `gpt-4o`, `gpt-4.1`, `gpt-4.5`, `gpt-5`, `gpt-6`, `o1`/`o3`/`o4` and gateway OpenAI-family ids count with a byte-level BPE tokenizer using `o200k_base`; `gpt-4`, `gpt-3.5` and embedding ids use `cl100k_base`. Vocabulary files are never embedded in the binary: they live under `<data dir>/tokenizers/<encoding>.tiktoken`, load lazily, and download on demand from OpenAI's published encoding URLs with a pinned SHA-256. When the file is missing and cannot be fetched, the count is `estimated`.
+- **Exact (provider endpoints)** — when an Anthropic or Gemini API key is configured, Lumen asks `POST /v1/messages/count_tokens` or `POST /v1beta/models/{model}:countTokens` for the structured prompt in the background (connect and total timeouts, 512 KiB input cap, one in-flight request, 32-entry result cache). While the request is pending or after a failure the indicator shows `estimated`.
+- **Calibrated heuristic** — DeepSeek, Llama, Gemini without a key and unknown families keep the per-family character-class estimator (DeepSeek, Claude, OpenAI, Llama, generic; CJK and code weighted higher). Measured provider input tokens from completed turns refine a per-family multiplier stored in `token_calibration.json`; calibrated counts are still labelled `estimated`.
+
+The context indicator, Context panel and `/usage` all read the same summary.
 
 - **Automatic compaction** — when the replayable history exceeds the input budget, the oldest turns are summarized with the active model before the turn is sent. The summary is pinned as a `[Compacted earlier session context]` system message at the top of the transcript and the placeholder is replaced when the summary arrives. If the summary call fails, a deterministic local summary is used.
 - **Manual `/compact [focus]`** — summarizes older turns with the active model in the background (keeping the newest turns), records the summary call's tokens and cost, and falls back to local compaction when no model is available.
 - **Tool history across turns** — completed tool calls keep bounded results (2,000 characters with a truncation note) and are replayed as a tool-activity block on later turns, so the model sees what it already ran.
 - **Project memory files** — `LUMEN.md`, `AGENTS.md` and `CLAUDE.md` are read from the repository root down through every parent to the workspace (inclusive), from regular files only, with an 8,000-character per-file cap and a 16,000-character total cap. They are appended to the system prompt and listed in the Context panel.
 - **Cost accounting** — usage events carry prompt, cached-prompt and completion tokens. When a provider omits a cost, the model table's input/cached-input/output prices compute it; `/usage` reports cached tokens.
-- **Context indicator** — the composer footer shows `used / window` tokens (yellow near the budget). Click it or run `/context` to open the Context panel with the input budget, output reserve, breakdown, transcript tool count, session usage and memory files.
+- **Context indicator** — the composer footer shows `used / window · exact` or `used / window · estimated` (yellow near the budget). Click it or run `/context` to open the Context panel with the input budget, output reserve, breakdown, transcript tool count, session usage and memory files.
 
 ## Troubleshooting
 

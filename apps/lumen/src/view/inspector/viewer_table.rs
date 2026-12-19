@@ -1,5 +1,5 @@
 //! JSON / CSV / TSV table view and the metadata card shown when image pixels are not decoded
-//! (WebP, or a JPEG/GIF whose scan failed).
+//! (a JPEG, GIF or WebP whose data failed to decode).
 
 use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
@@ -11,6 +11,8 @@ use crate::view::theme::{
 };
 
 const TABLE_ROW_H: f32 = 22.0;
+/// Text box of a cell: 11.5px type on a 16px line, centred in the row.
+const TABLE_CELL_H: f32 = 16.0;
 
 /// Grid of columns and rows scrolled by the viewer's own scroll offset.
 pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32) -> El {
@@ -36,7 +38,8 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
             return col().size(Size::Grow(1.0), Size::Fixed(body_h));
         }
     };
-    let view_h = (body_h - 12.0).max(40.0);
+    // Body height less the 6px padding above and below and the 18px summary row.
+    let view_h = (body_h - 30.0).max(40.0);
     let total_rows = 1 + data.rows.len();
     let total_h = total_rows as f32 * TABLE_ROW_H + 20.0;
     state.report_viewer_extent(&viewer.path, total_h, view_h);
@@ -49,7 +52,7 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
     let visible_cols = ((inner_w / col_w).floor() as usize).max(1).min(col_count);
     let cell = |text: &str, w: f32, bold: bool, color: Color| -> El {
         let el = El::text(shorten(text, 48), FS_CAPTION, color)
-            .size(Size::Fixed(w), Size::Fixed(TABLE_ROW_H));
+            .size(Size::Fixed(w), Size::Fixed(TABLE_CELL_H));
         if bold { el.medium() } else { el }
     };
     let first_row =
@@ -82,7 +85,7 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
                         if value.is_empty() { muted() } else { fg_text() },
                     )
                     .key(format!("table.cell.{}.{column}", row_index - 1))
-                    .size(Size::Fixed(col_w - 8.0), Size::Fixed(TABLE_ROW_H)),
+                    .size(Size::Fixed(col_w - 8.0), Size::Fixed(TABLE_CELL_H)),
                 );
             }
         }

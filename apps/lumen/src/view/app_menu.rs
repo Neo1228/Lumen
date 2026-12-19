@@ -1,8 +1,9 @@
 //! In-window menu bar, dropdown and Open Recent submenu.
 //!
-//! Native `NSMenu` cannot be added without a new dependency or unsafe AppKit calls, so the app
-//! paints its own bar. Rows come from `State::app_menu_items`; shortcuts come from the keymap
-//! table and every row runs the same state action as its chord or palette row.
+//! The app paints its own bar where there is no system menu bar (Windows, Linux) or the setting
+//! asks for it; on macOS the same rows also feed the native `NSMenu` (`State::native_menu`). Rows
+//! come from `State::app_menu_items`; shortcuts come from the keymap table and every row runs the
+//! same state action as its chord or palette row.
 
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
@@ -10,7 +11,7 @@ use crate::state::{AppMenuId, AppMenuItem};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width};
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
     FS_BODY, FS_CAPTION, FS_SMALL, MENU_SCRIM_ALPHA, RADIUS_MD, dim, edges, fg_body, fg_text,
     frame_divider, sidebar_surface,
@@ -26,7 +27,7 @@ const TITLE_PAD_X: f32 = 8.0;
 const BAR_GAP: f32 = 1.0;
 const ROW_H: f32 = 26.0;
 const SEP_H: f32 = 13.0;
-const PANEL_PAD: f32 = 7.0;
+const PANEL_PAD: f32 = 8.0;
 const MENU_W: f32 = 248.0;
 const SUB_W: f32 = 300.0;
 
@@ -44,7 +45,7 @@ fn title_geometry() -> Vec<(AppMenuId, f32, f32)> {
     let mut x = left;
     let mut out = Vec::with_capacity(AppMenuId::ALL.len());
     for id in AppMenuId::ALL {
-        let width = text_width(id.title(), FS_SMALL, false) + TITLE_PAD_X * 2.0;
+        let width = (text_width_px(id.title(), FS_SMALL, false) + TITLE_PAD_X * 2.0).ceil();
         out.push((id, x, width));
         x += width + BAR_GAP;
     }
@@ -73,7 +74,7 @@ pub(in crate::view) fn menu_bar(state: &State, width: f32) -> El {
         .role("menubar")
         .label(tr("appmenu.application"))
         .size(Size::Fixed(width), Size::Fixed(BAR_H))
-        .fill(sidebar_surface())
+        .fill(crate::view::glass::chrome(sidebar_surface()))
         .padding(edges(left, 0.0, right, 0.0))
         .gap(BAR_GAP)
         .align(Align::Center);
@@ -111,7 +112,7 @@ pub(in crate::view) fn menu_bar(state: &State, width: f32) -> El {
     }
     col()
         .size(Size::Fixed(width), Size::Fixed(MENU_BAR_H))
-        .fill(sidebar_surface())
+        .fill(crate::view::glass::chrome(sidebar_surface()))
         .child(bar)
         .child(
             row()
@@ -268,7 +269,7 @@ fn menu_row(
     let shortcut_w = if item.shortcut.is_empty() {
         0.0
     } else {
-        text_width(&item.shortcut, FS_CAPTION, false) + 1.0
+        text_width_px(&item.shortcut, FS_CAPTION, false) + 1.0
     };
     let chevron_w = if item.submenu { 22.0 } else { 0.0 };
     let label_w = (panel_w - 2.0 * PANEL_PAD - 20.0 - shortcut_w - chevron_w - 8.0).max(40.0);
@@ -295,12 +296,11 @@ fn menu_row(
         .padding(Edges::xy(10.0, 0.0))
         .gap(8.0)
         .align(Align::Center)
-        .child(El::text(shown, FS_BODY, base).size(Size::Grow(1.0), Size::Fixed(16.0)));
+        .child(El::text(shown, FS_BODY, base).size(Size::Grow(1.0), Size::Fixed(18.0)));
     if !item.shortcut.is_empty() {
         row_el = row_el.child(
             El::text(item.shortcut.clone(), FS_CAPTION, dim())
-                .fit_content()
-                .height(Size::Fixed(16.0)),
+                .size(Size::Fixed(shortcut_w.ceil()), Size::Fixed(16.0)),
         );
     }
     if item.submenu {

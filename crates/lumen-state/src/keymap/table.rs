@@ -194,6 +194,14 @@ mod rows {
         )
         .palette("new_session"),
         bindable(
+            "window.new",
+            "New window",
+            Global,
+            &["Mod+Shift+N"],
+            &["Mod+Shift+N"],
+        )
+        .palette("window_new"),
+        bindable(
             "sidebar.toggle",
             "Toggle sidebar",
             Global,
@@ -335,6 +343,13 @@ mod rows {
             Navigation,
             &["Mod+Alt+Down"],
             &["Mod+Shift+Down"],
+        ),
+        bindable(
+            "chat.dictation",
+            "Dictate in composer",
+            Text,
+            &["Mod+Shift+M"],
+            &["Mod+Shift+M"],
         ),
         // Find
         bindable(

@@ -12,7 +12,7 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::diff_preview;
 use crate::view::inspector::source_control::git_color;
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width, wrap_to_width};
+use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, RADIUS_MD, bubble_fill, dim, edges, fg_body, fg_text, muted, over, red,
 };
@@ -23,7 +23,9 @@ use crate::view::widgets::{
 // NativeChatUserBubble.tsx:13 `max-w-[80%] rounded-xl border px-3.5 py-2.5`: rounded-xl is
 // --radius-xl = 14px (main.css:253); the 1px border adds to the padding (Lumen borders paint only).
 pub(in crate::view) fn user_item(msg: &Msg, chat_w: f32, with_actions: bool) -> (f32, El) {
-    let max_bubble = (chat_w * 0.80).clamp(140.0, (chat_w - 4.0).max(140.0));
+    let max_bubble = (chat_w * 0.80)
+        .clamp(140.0, (chat_w - 4.0).max(140.0))
+        .floor();
     let text_w = max_bubble - 30.0;
     // Inline markdown (`**bold**`, `code`, `*italic*`) resolves per wrapped line in the
     // user bubble.
@@ -41,7 +43,7 @@ pub(in crate::view) fn user_item(msg: &Msg, chat_w: f32, with_actions: bool) -> 
         })
         .fold(0.0_f32, f32::max);
     // `max-w-[80%]` with no minimum: the bubble hugs its text.
-    let bubble_w = (longest + 30.0).min(max_bubble);
+    let bubble_w = (longest + 30.0).ceil().min(max_bubble);
     let line_h = 20.0_f32;
     let bubble_h = lines.len() as f32 * line_h + 22.0;
     // The hover action row below the bubble carries the message's trailing space.
@@ -330,7 +332,7 @@ fn retry_button(state: &State) -> El {
         })
         .child(El::icon(icons::svg(AppIcon::Refresh), 12.0, color))
         .child(El::text(tr("chat.retry"), FS_SMALL, color).medium().size(
-            Size::Fixed(text_width(&tr("chat.retry"), FS_SMALL, false) + 1.0),
+            Size::Fixed(text_width_px(&tr("chat.retry"), FS_SMALL, false) + 1.0),
             Size::Fixed(16.0),
         ))
 }
@@ -570,17 +572,8 @@ pub(in crate::view) fn assistant_items(
                 AppIcon::Wrench
             }
         };
-        items.push((
-            META_TOGGLE_H,
-            meta_toggle(
-                run_icon,
-                &sentence,
-                &format!("thread.tools.{key}"),
-                toggle_key,
-                expanded,
-                is_hovered(state, &format!("thread.tools.{key}")),
-                false,
-            ),
+        items.push(tool_run_header(
+            state, run_icon, &sentence, &key, toggle_key, expanded, chat_w,
         ));
         if expanded {
             // NativeChatToolLine.tsx:118: plain 26px lines, no bordered group.
@@ -620,4 +613,67 @@ pub(in crate::view) fn assistant_items(
     }
     items.push((22.0, blank(22.0)));
     items
+}
+
+/// The tool-run header: one line while the sentence fits, otherwise it wraps under its glyph so no
+/// word is ever cut off at a narrow lane.
+fn tool_run_header(
+    state: &State,
+    icon: AppIcon,
+    sentence: &str,
+    key: &impl std::fmt::Display,
+    detail_key: String,
+    expanded: bool,
+    chat_w: f32,
+) -> (f32, El) {
+    let toggle_key = format!("thread.tools.{key}");
+    let hovered = is_hovered(state, &toggle_key);
+    let text_w = (chat_w - 14.0 - 6.0 - 4.0).max(80.0);
+    let lines = if text_width_px(sentence, FS_BODY, false) + 1.0 <= text_w {
+        vec![sentence.to_owned()]
+    } else {
+        wrap_to_width(sentence, FS_BODY, text_w, false)
+    };
+    if lines.len() <= 1 {
+        return (
+            META_TOGGLE_H,
+            meta_toggle(
+                icon,
+                sentence,
+                &toggle_key,
+                detail_key,
+                expanded,
+                hovered,
+                false,
+            ),
+        );
+    }
+    let height = META_TOGGLE_H + (lines.len() - 1) as f32 * 20.0;
+    let color = if hovered { fg_text() } else { dim() };
+    let mut text = col()
+        .size(Size::Grow(1.0), Size::Fixed(height - 4.0))
+        .gap(0.0);
+    for line in &lines {
+        text = text.child(fixed_label(line, FS_BODY, color, 20.0));
+    }
+    let toggle = row()
+        .key(toggle_key)
+        .role("button")
+        .label(sentence)
+        .checked(expanded)
+        .focusable(true)
+        .size(Size::Grow(1.0), Size::Fixed(height))
+        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+        .gap(6.0)
+        .padding(edges(0.0, 2.0, 0.0, 0.0))
+        .align(Align::Start)
+        .on_press(move |s: &mut State| s.toggle_details(detail_key.clone()))
+        .child(
+            row()
+                .size(Size::Fixed(14.0), Size::Fixed(20.0))
+                .align(Align::Center)
+                .child(El::icon(icons::svg(icon), 14.0, color)),
+        )
+        .child(text);
+    (height, toggle)
 }

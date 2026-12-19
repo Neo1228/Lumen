@@ -1,4 +1,4 @@
-use crate::accessibility::{TreeInput, apply_action};
+use crate::accessibility::{TreeInput, apply_action, text_keys};
 use crate::window::WindowState;
 
 impl<S: 'static> WindowState<S> {
@@ -48,6 +48,14 @@ impl<S: 'static> WindowState<S> {
                 if apply_action(&mut self.runtime, &self.a11y, &request) {
                     self.runtime.mark_dirty();
                     self.sync_focus_callback();
+                    self.window.request_redraw();
+                } else if let Some(keys) = text_keys(&mut self.runtime, &self.a11y, &request) {
+                    // A field the app owns: type the edit as a user would.
+                    self.runtime.mark_dirty();
+                    self.sync_focus_callback();
+                    for key in keys {
+                        self.deliver_key(key);
+                    }
                     self.window.request_redraw();
                 }
                 self.apply_window_commands();

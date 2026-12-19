@@ -117,6 +117,7 @@ Deterministic seeded loops and adversarial inputs, with no external property-tes
 | Script | Use |
 | --- | --- |
 | `scripts/alloc_probe.sh` | Frame allocation counts via the counting allocator in `tools/alloc-probe` (release) |
+| `scripts/ax_check.sh` | macOS live check of the native accessibility tree through `osascript`/System Events and `scripts/axprobe.swift`: roles, names, text nodes, values, AXPress and set-value actions (opt-in, needs Accessibility permission; exits 77 without it) |
 | `scripts/window_shape_check.sh` | macOS live capture check for rounded transparent window corners, opaque body, and no fringe (opt-in) |
 | `scripts/verify_icons.sh` | Verify `assets/icons/*.svg` are byte-identical to a pinned lucide-static version (network) |
 | `scripts/capture.sh` | Fixed-resolution 2x QA captures |

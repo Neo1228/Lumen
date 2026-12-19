@@ -34,7 +34,8 @@ mod tests;
 pub use error::{RenderError, Result};
 pub use fonts::prewarm_fonts;
 pub use headless::{
-    Snapshot, prewarm_headless_device, render_headless, render_headless_shaped, write_png,
+    Snapshot, prewarm_headless_device, render_headless, render_headless_shaped,
+    render_headless_translucent, write_png,
 };
 pub use image::decode_png;
 pub use lumen_input::{TextMeasureCache, invalidate_text_measure};

@@ -4,7 +4,7 @@ Lumen reports agent and job activity in two places: transient toast cards inside
 
 ## In-app toasts
 
-Toasts appear in the top-right corner for five events:
+Toasts appear in the bottom-right corner, above the status bar and below any open dialog, for five events:
 
 | Event | Kind | Behavior |
 | --- | --- | --- |

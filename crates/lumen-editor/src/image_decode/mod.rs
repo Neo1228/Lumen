@@ -1,4 +1,4 @@
-//! In-tree decoders for JPEG (baseline and progressive) and GIF (first frame, LZW), producing
+//! In-tree decoders for JPEG (baseline and progressive), GIF (first frame, LZW) and WebP, producing
 //! straight-alpha RGBA8 pixels for the viewer preview. Standard library only.
 
 #[cfg(test)]
@@ -70,13 +70,21 @@ pub fn decode_gif(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
     gif::decode(bytes)
 }
 
-/// Decode JPEG or GIF bytes by their magic; `Ok(None)` for formats handled elsewhere.
+/// Decode a WebP file (lossy, lossless, alpha, first frame of an animation) to RGBA8.
+pub fn decode_webp(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
+    crate::webp::decode(bytes)
+}
+
+/// Decode JPEG, GIF or WebP bytes by their magic; `Ok(None)` for formats handled elsewhere.
 pub fn decode_image(bytes: &[u8]) -> Result<Option<DecodedImage>, DecodeError> {
     if bytes.starts_with(&[0xFF, 0xD8]) {
         return decode_jpeg(bytes).map(Some);
     }
     if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
         return decode_gif(bytes).map(Some);
+    }
+    if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return decode_webp(bytes).map(Some);
     }
     Ok(None)
 }
@@ -99,7 +107,11 @@ mod tests {
         );
         assert_eq!(checked_dimensions(8192, 4096), Err(DecodeError::Dimensions));
         assert!(checked_dimensions(4096, 4096).is_ok());
-        assert_eq!(decode_image(b"RIFF....WEBP").expect("not jpeg/gif"), None);
+        assert!(decode_image(b"RIFF....WEBP").is_err());
+        assert_eq!(
+            decode_image(b"PK\x03\x04 not an image").expect("none"),
+            None
+        );
     }
 
     #[test]

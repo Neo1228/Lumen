@@ -50,10 +50,19 @@ Platform code branches with `#[cfg(...)]`. Unix-only APIs sit behind `#[cfg(unix
 - Defaults are `custom_titlebar`, `window_radius = 10.0`, and a faint outline. The app draws window controls instead of native traffic lights.
 - Fullscreen, minimize, snap, inactive traffic lights, and Finder drag-and-drop are only partially verified live.
 - `CompositeAlphaMode::PreMultiplied` for the rounded transparent window was verified on Metal.
+- **Window translucency** (Settings → Appearance, off by default): the shaped window is already transparent, so the host asks winit for `Window::set_blur(true)` (winit 0.30 calls the private `CGSSetWindowBackgroundBlurRadius`, radius 80; winit 0.31 moves to a public `NSVisualEffectView` behind its `private-apple-apis` feature) and the renderer clears to transparent instead of black. The view paints the window's base fill with alpha (214/255 dark, 200/255 light) and leaves the rail, sidebar and status bar to it, so the tint never stacks; chat, editor, terminal, pages and every text colour stay opaque. A unit test keeps sidebar and muted text legible over the worst backdrop (white under dark, black under light). Windows (Mica/Acrylic) and Wayland/KWin blur need an alpha-composited surface the app does not create there, so the setting has no effect off macOS and says so.
 
 ### Menu bar
 
-No native `NSMenu` application menu. winit 0.30 has no menu API, `muda` is not a dependency, and `objc2-app-kit` is only transitive, so it cannot be imported without a new dependency. `unsafe_code = "forbid"` also blocks raw AppKit calls. The app keeps winit's default menu (Quit/Hide) and draws an in-window menu bar (File, Edit, View, Go, Window, Help) with shortcuts from the keymap table, plus the command palette and chords. The bar can be hidden in Settings → General → Menu bar.
+macOS gets the system `NSMenu` bar, built with [`muda`](https://crates.io/crates/muda) (macOS-only dependency, `default-features = false`, so no GTK; the `unsafe` AppKit target class stays inside that crate and `unsafe_code = "forbid"` still holds for Lumen). winit 0.30 has no menu API: the framework turns winit's default menu off (`with_default_menu(false)`) and installs the Lumen menu in `resumed`, before the first frame.
+
+- **One table.** `State::native_menu` (`crates/lumen-state/src/app_menu_native.rs`) maps the same `State::app_menu_items` rows the in-window bar draws into a `NativeMenuBar` (`crates/input/src/menu.rs`). The framework (`crates/framework/src/window/menu*.rs`) builds the `NSMenu` from it and reports a chosen row as an action id; `State::native_menu_activate` runs the same dispatch as a click in the in-window bar.
+- **Roles.** Undo, Redo, Cut, Copy, Paste and Select All are host roles, not `muda` predefined items: AppKit would send `copy:`/`paste:` to winit's view, which implements none of them, and the item would still swallow the key. A role delivers the same `KeyInput` the keyboard produces (`Paste` reads the clipboard through the normal paste path), so text fields, the editor and the terminal behave exactly as with the key. Minimize, Zoom, Full Screen, Close Window and Quit are roles that reuse the window commands (Quit is the Cmd+Q exit path). Hide, Hide Others and Show All use AppKit's own items; there is no Services submenu.
+- **Accelerators** are the keymap's first chord for the action (Quit uses `app.quit`, Minimize Cmd+M); a chord shown on two rows is attached to the first only, and rows disabled by state do not claim their key. While a modal dialog is open or a shortcut is being recorded every shortcut row is disabled, so the key reaches the window as before.
+- **Dynamic state.** The model is re-read on a 200 ms throttle with a trailing update; unchanged shapes update in place (labels, enable state, accelerators), a changed Open Recent or Open Windows list rebuilds only that menu. Window and Help are registered with AppKit as the window list and the Help menu (with its search field).
+- **Setting.** Settings → General → Menu bar: *Native* (macOS default), *In window* or *Hidden*. With *Native* the in-window bar is hidden once the host reports the system bar is installed; headless runs and other platforms keep the in-window bar. With *In window* or *Hidden* macOS still gets the minimal application menu (About, Settings, Hide, Quit).
+
+Windows and Linux keep the in-window bar (and the command palette); no native menu is built there.
 
 ### URL scheme and file open
 
@@ -104,5 +113,5 @@ cargo check --offline --workspace --all-targets --target aarch64-unknown-linux-g
 - Actual Linux `gsettings` and Windows `reg.exe` output on real desktops; the parsers are covered by unit tests and the probes stay off the UI thread.
 - Linux AppImage execution and desktop file installation; Windows zip extraction and running `lumen.exe`.
 - Release workflow execution on GitHub runners until the first tag push.
-- macOS fullscreen, snap, Dock/Cmd+Q, VoiceOver, real-device PWA, and real TLS proxy.
+- macOS fullscreen, snap, Dock/Cmd+Q, live VoiceOver, NVDA and AT-SPI screen reader sessions (the macOS tree is checked by `scripts/ax_check.sh`), a physical-phone PWA install, and an external TLS proxy.
 - Root fix for winit first-key handling; currently covered by a repair layer.

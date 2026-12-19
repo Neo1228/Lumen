@@ -1,19 +1,26 @@
 //! Desktop launch targets (`lumen <path>`, `lumen lumen://open?path=...&line=N`), single-instance
-//! forwarding through the CLI queue and the desktop instance lock.
+//! forwarding through the CLI queue and the desktop instance lock, and `--new-window` launches.
 //!
 //! The desktop lock is an advisory OS file lock on `desktop.lock` in the data directory. The
-//! process that holds it owns the window; later launches queue their target into `cli-queue.json`
-//! (the existing file-backed queue with `cli-queue.lock`) and exit.
+//! process that holds it opens target-less launches (the primary window); later plain launches
+//! queue their target into `cli-queue.json` (the existing file-backed queue with
+//! `cli-queue.lock`) and exit. `--new-window [path]` starts another independent window process:
+//! it skips the desktop lock and is tracked in the shared window registry instead.
 
+use std::ffi::OsString;
 use std::fmt;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
 
 use lumen_companion::cli_queue::{self, CliRequest};
 
 /// File in the data directory holding the desktop process lock.
 pub const DESKTOP_LOCK_FILE: &str = "desktop.lock";
+
+/// Launch flag asking for a new window process, optionally followed by a path or URL.
+pub const NEW_WINDOW_FLAG: &str = "--new-window";
 
 /// A path or URL handed to the desktop app on launch.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,13 +113,64 @@ pub fn acquire_desktop_lock(data_dir: &Path) -> Result<Option<DesktopLock>, Stri
     }
 }
 
+/// Whether the arguments ask for another desktop window (`--new-window [path]`).
+#[must_use]
+pub fn wants_new_window(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == NEW_WINDOW_FLAG)
+}
+
+/// The workspace a set of targets selects: the first folder, or the workspace owning the first
+/// file. `None` when no path was given.
+#[must_use]
+pub fn workspace_for_targets(targets: &[OpenTarget]) -> Option<PathBuf> {
+    targets
+        .iter()
+        .map(|target| match target {
+            OpenTarget::Workspace(path) => path.clone(),
+            OpenTarget::File { path, .. } => workspace_root_for(path),
+        })
+        .next()
+}
+
+/// Arguments for the process that hosts a new window.
+#[must_use]
+pub fn new_window_args(workspace: Option<&Path>) -> Vec<OsString> {
+    let mut args: Vec<OsString> = Vec::with_capacity(2);
+    args.push(OsString::from(NEW_WINDOW_FLAG));
+    if let Some(workspace) = workspace {
+        args.push(workspace.as_os_str().to_os_string());
+    }
+    args
+}
+
+/// Spawn an independent Lumen window process, optionally opening `workspace` in it. The child
+/// inherits the data directory environment and runs its own event loop and `State`.
+///
+/// # Errors
+/// The executable cannot be located or the child cannot be started.
+pub fn spawn_new_window(workspace: Option<&Path>) -> Result<u32, String> {
+    let exe = std::env::current_exe()
+        .map_err(|err| format!("could not find the Lumen executable: {err}"))?;
+    let child = Command::new(exe)
+        .args(new_window_args(workspace))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|err| format!("could not start a new Lumen process: {err}"))?;
+    Ok(child.id())
+}
+
 /// Parse the desktop launch arguments: bare paths and `lumen://open?path=...&line=N` URLs.
-/// Commands handled by the CLI never reach this parser; framework flags and their values are
-/// skipped.
+/// Commands handled by the CLI never reach this parser; framework flags (including
+/// `--new-window`) and their values are skipped.
 pub fn parse_open_targets(args: &[String]) -> Result<Vec<OpenTarget>, OpenError> {
     let mut targets = Vec::new();
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
+        if arg == NEW_WINDOW_FLAG {
+            continue;
+        }
         if arg.starts_with('-') {
             if matches!(
                 arg.as_str(),
@@ -496,6 +554,44 @@ mod tests {
         assert!(matches!(&taken[1], CliRequest::OpenFile { path } if path.ends_with("#L3")));
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn new_window_flag_keeps_its_path_target_and_builds_child_args() {
+        let dir = temp_dir("new-window");
+        let folder = dir.join("project");
+        std::fs::create_dir_all(folder.join(".git")).expect("folder");
+        let file = folder.join("main.rs");
+        std::fs::write(&file, "fn main() {}\n").expect("file");
+        let args = vec![
+            "--new-window".to_owned(),
+            folder.to_string_lossy().into_owned(),
+        ];
+        assert!(wants_new_window(&args));
+        let targets = parse_open_targets(&args).expect("targets");
+        let canonical = std::fs::canonicalize(&folder).expect("canonical");
+        assert_eq!(targets, vec![OpenTarget::Workspace(canonical.clone())]);
+        assert_eq!(workspace_for_targets(&targets), Some(canonical.clone()));
+        assert_eq!(
+            new_window_args(Some(&canonical)),
+            vec![
+                OsString::from("--new-window"),
+                canonical.as_os_str().to_os_string()
+            ]
+        );
+        assert_eq!(new_window_args(None), vec![OsString::from("--new-window")]);
+        let file_targets =
+            parse_open_targets(&[file.to_string_lossy().into_owned()]).expect("file target");
+        assert_eq!(
+            workspace_for_targets(&file_targets),
+            Some(canonical.clone())
+        );
+        assert_eq!(workspace_for_targets(&[]), None);
+        assert!(!wants_new_window(&[
+            "--scene".to_owned(),
+            "home".to_owned()
+        ]));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

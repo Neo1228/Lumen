@@ -4,14 +4,14 @@ use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{
     COMPOSER_FOOTER_CHIP_H, COMPOSER_FOOTER_H, COMPOSER_FOOTER_MT, COMPOSER_LINE_H,
-    ComposerGeometry, ComposerPaint, FIELD_PAD_Y, PickerKind, composer_measure,
+    ComposerGeometry, ComposerPaint, DictationPhase, FIELD_PAD_Y, PickerKind, composer_measure,
 };
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, mono_width, text_width};
+use crate::view::text::{fit_mono_head, fit_text, mono_width, text_width_px};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, accent, accent_ink, composer_border, composer_fill, dim,
-    edges, fg_text, inline_code, muted, yellow,
+    edges, fg_text, inline_code, muted, red, yellow,
 };
 use crate::view::widgets::{ghost_hover_fill, is_hovered, selector, spacer};
 use lumen_framework::AccessInfo;
@@ -33,6 +33,8 @@ const CONTROL_ROW_H_PX: f32 = 32.0;
 const CONTROLS_GAP_PX: f32 = 8.0;
 const CONTROLS_MIN_W_PX: f32 = 60.0;
 const SEND_BTN_PX: f32 = 32.0;
+const MIC_BTN_PX: f32 = 32.0;
+const MIC_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="12" rx="3"/></svg>"#;
 /// Text inset inside a composer selector.
 const SELECTOR_INSET_PX: f32 = 20.0;
 /// Workspace footer: 12px icon, `gap-1.5`, `px-3`.
@@ -51,7 +53,8 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
     // `NativeChatComposerField.tsx:381-382` `gap-2`.
     let gap = CONTROLS_GAP_PX;
     let send_w = SEND_BTN_PX;
-    let controls_w = (inner_w - send_w - gap * 4.0).max(CONTROLS_MIN_W_PX);
+    let dictating = state.dictation_phase() != DictationPhase::Idle;
+    let controls_w = (inner_w - send_w - MIC_BTN_PX - gap * 5.0).max(CONTROLS_MIN_W_PX);
     let (mode_w, model_w, effort_w) = selector_widths(mode, &model_raw, effort, controls_w);
     let mode = fit_text(mode, FS_SMALL, (mode_w - SELECTOR_INSET_PX).max(8.0), false);
     let model = fit_text(
@@ -93,11 +96,18 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
     if !state.pending_images().is_empty() {
         card = card.child(composer_image_chips(state, chat_w));
     }
-    let card = card.child(field).child(
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(CONTROL_ROW_H_PX))
-            .gap(gap)
-            .align(Align::Center)
+    let mut controls = row()
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_ROW_H_PX))
+        .gap(gap)
+        .align(Align::Center);
+    if dictating {
+        let bar_w = (inner_w - SEND_BTN_PX - MIC_BTN_PX - gap * 3.0).max(120.0);
+        controls = controls
+            .child(dictation_indicator(state, bar_w))
+            .child(mic_button(state))
+            .child(send_button(state));
+    } else {
+        controls = controls
             .child(
                 selector(state, &mode, "ctrl.mode", mode_w)
                     .label(tr_args("chat.composer.mode", &[("mode", Arg::Str(&mode))]))
@@ -107,7 +117,7 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
                 selector(state, &model, "ctrl.model", model_w)
                     .label(tr_args(
                         "chat.composer.model",
-                        &[("model", Arg::Str(&model))],
+                        &[("model", Arg::Str(&model_raw))],
                     ))
                     .on_press(|s: &mut State| s.set_picker(PickerKind::Models)),
             )
@@ -120,8 +130,10 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
                     .on_press(|s: &mut State| s.set_picker(PickerKind::Efforts)),
             )
             .child(spacer())
-            .child(send_button(state)),
-    );
+            .child(mic_button(state))
+            .child(send_button(state));
+    }
+    let card = card.child(field).child(controls);
 
     col()
         .size(Size::Grow(1.0), Size::Fixed(paint.geometry.row_h()))
@@ -172,17 +184,26 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
         None
     };
     let indicator_w = if indicator.is_some() {
-        (budget * 0.5).clamp(96.0, 200.0)
+        (budget * 0.4).clamp(96.0, 200.0).floor()
     } else {
         0.0
     };
     let usage = state.context_usage();
     let usage_label = usage.label();
-    let usage_w = (mono_width(&usage_label, size) + 16.0).clamp(76.0, 180.0);
+    let usage_kind = usage.quality();
+    // Korean and other wide glyphs fall back to the proportional face: measure both, keep the wider.
+    let usage_text_w = mono_width(&usage_label, size).max(text_width_px(&usage_label, size, false));
+    // The usage chip yields to the rest of a narrow footer (its label ellipsises).
+    let usage_w = (usage_text_w + 16.0)
+        .ceil()
+        .clamp(76.0, 230.0)
+        .min((budget * 0.4).floor().max(76.0));
     let provider_chip = state.provider_headers_chip();
     let provider_tooltip = state.provider_headers_tooltip();
     let provider_w = provider_chip.as_ref().map_or(0.0, |label| {
-        (icon + 4.0 + text_width(label, size, false) + 12.0).min(120.0)
+        (icon + 4.0 + text_width_px(label, size, false) + 12.0)
+            .ceil()
+            .min(120.0)
     });
     let chips_budget = (budget
         - indicator_w
@@ -232,10 +253,10 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
         let text = if *mono {
             mono_width(label, size)
         } else {
-            text_width(label, size, false)
+            text_width_px(label, size, false)
         };
         // Button `xs` with an icon: `px-1.5 gap-1`; the machine is plain text.
-        icon + 4.0 + text + if copy.is_some() { 12.0 } else { 0.0 }
+        (icon + 4.0 + text + if copy.is_some() { 12.0 } else { 0.0 }).ceil()
     };
     while chips.len() > 1
         && chips.iter().map(chip_w).sum::<f32>() + FOOTER_GAP_PX * (chips.len() - 1) as f32
@@ -268,13 +289,13 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
             .radius(RADIUS_MD)
             .align(Align::Center)
             .child(El::text(shown.clone(), size, fg_text()).size(
-                Size::Fixed(text_width(&shown, size, false) + 1.0),
-                Size::Fixed(14.0),
+                Size::Fixed((text_width_px(&shown, size, false) + 1.0).ceil()),
+                Size::Fixed(16.0),
             ));
         line = line.child(chip);
     }
     for chip in chips {
-        let width = chip_w(&chip);
+        let width = chip_w(&chip).min(chips_budget);
         let (glyph, label, copy, mono) = chip;
         let fitted = fit_text(&label, size, (width - icon - 4.0 + 2.0).max(24.0), false);
         let text = if mono {
@@ -283,8 +304,8 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
             El::text(fitted.clone(), size, dim())
         }
         .size(
-            Size::Fixed(text_width(&fitted, size, false).max(mono_width(&fitted, size)) + 1.0),
-            Size::Fixed(14.0),
+            Size::Fixed(text_width_px(&fitted, size, false).max(mono_width(&fitted, size)) + 1.0),
+            Size::Fixed(16.0),
         );
         let mut el = row()
             .size(Size::Fixed(width), Size::Fixed(COMPOSER_FOOTER_CHIP_H))
@@ -312,7 +333,13 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
         }
         line = line.child(el);
     }
-    let usage_fit = fit_text(&usage_label, size, (usage_w - 12.0).max(40.0), true);
+    // The chip renders mono (wide glyphs fall back to the proportional face): fit to the wider.
+    let usage_room = (usage_w - 12.0).max(40.0);
+    let mut usage_fit = fit_text(&usage_label, size, usage_room, true);
+    if mono_width(&usage_fit, size).max(text_width_px(&usage_fit, size, false)) > usage_room {
+        // Mono cells are wider than the proportional measure `fit_text` used: cut by cells.
+        usage_fit = fit_mono_head(&usage_label, size, usage_room - 1.0);
+    }
     let usage_color = if usage.over_budget || usage.percent >= 85 {
         yellow()
     } else {
@@ -327,6 +354,7 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
                 ("used", Arg::Usize(usage.used_tokens)),
                 ("total", Arg::Usize(usage.window_tokens)),
                 ("percent", Arg::Usize(usize::from(usage.percent))),
+                ("kind", Arg::Str(&usage_kind)),
             ],
         ))
         .focusable(true)
@@ -340,10 +368,16 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
             Color::TRANSPARENT
         })
         .on_press(|s: &mut State| s.open_context_panel())
-        .child(El::mono(usage_fit.clone(), size, usage_color).size(
-            Size::Fixed(mono_width(&usage_fit, size) + 1.0),
-            Size::Fixed(14.0),
-        ));
+        .child(
+            El::mono(usage_fit.clone(), size, usage_color).size(
+                Size::Fixed(
+                    (mono_width(&usage_fit, size).max(text_width_px(&usage_fit, size, false))
+                        + 1.0)
+                        .ceil(),
+                ),
+                Size::Fixed(16.0),
+            ),
+        );
     if let (Some(label), Some(tooltip)) = (provider_chip, provider_tooltip) {
         let fitted = fit_text(&label, size, (provider_w - icon - 8.0).max(20.0), false);
         let mut el = row()
@@ -358,8 +392,8 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
             .fill(inline_code())
             .child(El::icon(icons::svg(AppIcon::Server), icon, dim()));
         el = el.child(El::text(fitted.clone(), size, dim()).size(
-            Size::Fixed(text_width(&fitted, size, false) + 1.0),
-            Size::Fixed(14.0),
+            Size::Fixed((text_width_px(&fitted, size, false) + 1.0).ceil()),
+            Size::Fixed(16.0),
         ));
         line = line.child(el);
     }
@@ -374,7 +408,8 @@ fn composer_image_chips(state: &State, chat_w: f32) -> El {
     let gap = 6.0;
     let chip_w = ((inner_w - gap * (images.len().saturating_sub(1) as f32))
         / images.len().max(1) as f32)
-        .clamp(84.0, 190.0);
+        .clamp(96.0, 190.0)
+        .floor();
     let mut line = row()
         .key("composer.images")
         .role("list")
@@ -396,7 +431,11 @@ fn composer_image_chips(state: &State, chat_w: f32) -> El {
             let size = (bytes / 1024).max(1).to_string();
             tr_args("chat.composer.image_kb", &[("size", Arg::Str(&size))])
         };
-        let name_w = (chip_w - 46.0).max(24.0);
+        // Icon, name, optional size and remove button all sit inside the chip: icon 12, remove 20,
+        // padding 8 and a 4px gap between neighbours; the size column drops out when tight.
+        let show_size = chip_w >= 140.0;
+        let fixed = 12.0 + 20.0 + 8.0 + 4.0 * 2.0 + if show_size { 36.0 + 4.0 } else { 0.0 };
+        let name_w = (chip_w - fixed).max(16.0);
         let name = fit_text(&image.name, FS_TINY, name_w, false);
         let remove_key = format!("composer.image.remove.{index}");
         let hovered = is_hovered(state, &remove_key);
@@ -426,8 +465,8 @@ fn composer_image_chips(state: &State, chat_w: f32) -> El {
                     "chat.composer.image_aria",
                     &[("name", Arg::Str(&image.name)), ("size", Arg::Str(&size))],
                 ))
-                .size(Size::Fixed(chip_w), Size::Fixed(26.0))
-                .gap(5.0)
+                .size(Size::Fixed(chip_w), Size::Fixed(28.0))
+                .gap(4.0)
                 .align(Align::Center)
                 .padding(edges(6.0, 0.0, 2.0, 0.0))
                 .fill(inline_code())
@@ -435,9 +474,13 @@ fn composer_image_chips(state: &State, chat_w: f32) -> El {
                 .radius(RADIUS_MD)
                 .child(El::icon(icons::svg(AppIcon::FileText), 12.0, muted()))
                 .child(
-                    El::text(name, FS_TINY, fg_text()).size(Size::Fixed(name_w), Size::Fixed(14.0)),
+                    El::text(name, FS_TINY, fg_text()).size(Size::Fixed(name_w), Size::Fixed(16.0)),
                 )
-                .child(El::text(size, FS_TINY, dim()).size(Size::Fixed(32.0), Size::Fixed(14.0)))
+                .child(if show_size {
+                    El::text(size, FS_TINY, dim()).size(Size::Fixed(36.0), Size::Fixed(16.0))
+                } else {
+                    spacer().size(Size::Fixed(0.0), Size::Fixed(16.0))
+                })
                 .child(remove),
         );
     }
@@ -642,13 +685,19 @@ fn chat_w_inner(geometry: &ComposerGeometry) -> f32 {
 /// Widths of the mode, model and effort selectors: natural width, squeezed into `controls_w`
 /// (model first, then effort, mode, and finally the model once more).
 fn selector_widths(mode: &str, model: &str, effort: &str, controls_w: f32) -> (f32, f32, f32) {
-    let mode_nat = (text_width(mode, FS_SMALL, false) + 28.0).max(54.0);
-    let effort_nat = (text_width(effort, FS_SMALL, false) + 28.0).max(50.0);
-    let model_nat = (text_width(model, FS_SMALL, false) + 28.0).clamp(86.0, 240.0);
+    let mode_nat = (text_width_px(mode, FS_SMALL, false) + 28.0)
+        .max(54.0)
+        .ceil();
+    let effort_nat = (text_width_px(effort, FS_SMALL, false) + 28.0)
+        .max(50.0)
+        .ceil();
+    let model_nat = (text_width_px(model, FS_SMALL, false) + 28.0)
+        .clamp(86.0, 240.0)
+        .ceil();
     let mut mode_w = mode_nat;
     let mut effort_w = effort_nat;
     let mut model_w = model_nat;
-    let mut overflow = mode_w + model_w + effort_w - controls_w;
+    let mut overflow = (mode_w + model_w + effort_w - controls_w).ceil();
     if overflow > 0.0 {
         let take = overflow.min((model_w - 56.0).max(0.0));
         model_w -= take;
@@ -669,6 +718,129 @@ fn selector_widths(mode: &str, model: &str, effort: &str, controls_w: f32) -> (f
         model_w -= take;
     }
     (mode_w, model_w, effort_w)
+}
+
+/// Microphone button: starts dictation when idle, finishes recording while recording and cancels
+/// while transcribing.
+fn mic_button(state: &State) -> El {
+    let phase = state.dictation_phase();
+    let active = phase != DictationPhase::Idle;
+    let key = "ctrl.mic";
+    let hovered = is_hovered(state, key);
+    let tint = red();
+    let fill = if active {
+        Color::rgba(tint.r, tint.g, tint.b, if hovered { 48 } else { 32 })
+    } else if hovered {
+        ghost_hover_fill()
+    } else {
+        Color::TRANSPARENT
+    };
+    let color = match phase {
+        DictationPhase::Idle => {
+            if hovered {
+                fg_text()
+            } else {
+                muted()
+            }
+        }
+        DictationPhase::Recording => tint,
+        DictationPhase::Transcribing => muted(),
+    };
+    let label = match phase {
+        DictationPhase::Idle => tr("chat.composer.dictate"),
+        DictationPhase::Recording => tr("chat.composer.dictation_stop"),
+        DictationPhase::Transcribing => tr("chat.composer.dictation_cancel"),
+    };
+    let icon = if phase == DictationPhase::Recording {
+        El::icon(icons::svg(AppIcon::Stop), 14.0, color)
+    } else {
+        El::icon(MIC_SVG, 16.0, color)
+    };
+    row()
+        .key(key)
+        .focusable(true)
+        .size(Size::Fixed(MIC_BTN_PX), Size::Fixed(MIC_BTN_PX))
+        .fill(fill)
+        .border(if active { tint } else { Color::TRANSPARENT }, 1.0)
+        .radius(16.0)
+        .center()
+        .on_press(|s: &mut State| s.toggle_dictation())
+        .role("button")
+        .label(label)
+        .child(icon)
+}
+
+/// Recording and transcription status strip inside the composer control row: red dot, elapsed
+/// clock, live input meter while recording, and a cancel button.
+fn dictation_indicator(state: &State, bar_w: f32) -> El {
+    let phase = state.dictation_phase();
+    let recording = phase == DictationPhase::Recording;
+    let seconds = state.dictation_elapsed_secs();
+    let clock = format!("{}:{:02}", seconds / 60, seconds % 60);
+    let status = if recording {
+        tr_args("chat.composer.dictating", &[("time", Arg::Str(&clock))])
+    } else {
+        tr_args("chat.composer.transcribing", &[("time", Arg::Str(&clock))])
+    };
+    let text_w = (bar_w - 120.0).clamp(40.0, 220.0);
+    let shown = fit_text(&status, FS_SMALL, text_w, false);
+    let dot = row()
+        .size(Size::Fixed(8.0), Size::Fixed(8.0))
+        .fill(red())
+        .radius(4.0);
+    let mut bar = row()
+        .key("ctrl.dictation")
+        .role("status")
+        .label(status.clone())
+        .size(Size::Grow(1.0), Size::Fixed(CONTROL_ROW_H_PX))
+        .gap(8.0)
+        .padding(edges(10.0, 0.0, 4.0, 0.0))
+        .align(Align::Center)
+        .fill(inline_code())
+        .border(t().chat_inline_code_border, 1.0)
+        .radius(RADIUS_MD)
+        .child(dot)
+        .child(El::text(shown.clone(), FS_SMALL, fg_text()).size(
+            Size::Fixed(text_width_px(&shown, FS_SMALL, false).min(text_w) + 2.0),
+            Size::Fixed(16.0),
+        ));
+    if recording {
+        let level = state.dictation_level().clamp(0.0, 1.0);
+        let meter_w = 54.0;
+        let fill_w = (meter_w * level).round().max(2.0);
+        let meter = row()
+            .key("ctrl.dictation.meter")
+            .role("progressbar")
+            .label(status.clone())
+            .size(Size::Fixed(meter_w), Size::Fixed(6.0))
+            .fill(t().chat_inline_code_border)
+            .radius(3.0)
+            .align(Align::Start)
+            .child(
+                row()
+                    .size(Size::Fixed(fill_w), Size::Fixed(6.0))
+                    .fill(red())
+                    .radius(3.0),
+            );
+        bar = bar.child(meter);
+    }
+    let cancel_hover = is_hovered(state, "ctrl.dictation.cancel");
+    let cancel = row()
+        .key("ctrl.dictation.cancel")
+        .focusable(true)
+        .role("button")
+        .label(tr("chat.composer.dictation_cancel"))
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .radius(12.0)
+        .center()
+        .fill(if cancel_hover {
+            ghost_hover_fill()
+        } else {
+            Color::TRANSPARENT
+        })
+        .on_press(|s: &mut State| s.cancel_dictation())
+        .child(El::icon(icons::svg(AppIcon::Close), 12.0, muted()));
+    bar.child(spacer()).child(cancel)
 }
 
 /// The round send button, which turns into Stop while a turn runs.

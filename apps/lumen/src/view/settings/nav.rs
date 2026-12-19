@@ -10,7 +10,7 @@ use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::field_key;
 use crate::view::settings::i18n::tr;
-use crate::view::text::{fit_text, text_width};
+use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, RADIUS_MD, dim, divider, edges, fg_text, muted, sidebar_surface,
 };
@@ -29,9 +29,13 @@ const RESULT_H: f32 = 46.0;
 
 const SMARTPHONE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>"#;
 const SHIELD_CHECK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>"#;
+const ZAP: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg>"#;
 const INFO: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>"#;
 const KEYBOARD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></svg>"#;
 const PALETTE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/></svg>"#;
+
+const MIC: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></svg>"#;
+const FLASK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/></svg>"#;
 
 /// lucide glyph for each pane.
 fn pane_icon(pane: SettingsPane) -> &'static str {
@@ -53,6 +57,14 @@ fn pane_icon(pane: SettingsPane) -> &'static str {
         SettingsPane::Privacy => SHIELD_CHECK,
         SettingsPane::Advanced => icons::svg(AppIcon::Wrench),
         SettingsPane::About => INFO,
+        SettingsPane::Skills => icons::svg(AppIcon::Brain),
+        SettingsPane::Artifacts => icons::svg(AppIcon::Files),
+        SettingsPane::QuickCommands => ZAP,
+        SettingsPane::Tasks => icons::svg(AppIcon::ListChecks),
+        SettingsPane::Browser => icons::svg(AppIcon::Globe),
+        SettingsPane::Voice => MIC,
+        SettingsPane::Remote => icons::svg(AppIcon::Server),
+        SettingsPane::Experimental => FLASK,
     }
 }
 
@@ -69,7 +81,13 @@ fn panes_in(group: SettingsGroup, shortcuts: bool) -> Vec<SettingsPane> {
         .collect()
 }
 
-fn nav_item(state: &State, key_prefix: &str, pane: SettingsPane, active: bool, width: f32) -> El {
+fn nav_item(
+    state: &State,
+    key_prefix: &str,
+    pane: SettingsPane,
+    active: bool,
+    width: f32,
+) -> (El, f32) {
     let key = format!("{key_prefix}settings.nav.{}", pane.slug());
     let hovered = is_hovered(state, &key);
     let title = tr(pane.title()).to_string();
@@ -81,10 +99,22 @@ fn nav_item(state: &State, key_prefix: &str, pane: SettingsPane, active: bool, w
     } else {
         Color::TRANSPARENT
     };
-    let label = fit_text(&title, FS_BODY, width - 24.0 - 16.0 - 8.0, false);
-    row()
+    // `wrap-anywhere`: a long (or Korean) title wraps onto more lines and the item grows with it.
+    let lines = wrap_to_width(&title, FS_BODY, width - 24.0 - 16.0 - 8.0, active);
+    let height = ITEM_H.max(lines.len() as f32 * 20.0 + 12.0);
+    let mut label = col()
+        .size(Size::Grow(1.0), Size::Fixed(lines.len() as f32 * 20.0))
+        .justify(Justify::Center);
+    for line in &lines {
+        label = label.child(if active {
+            fixed_label_medium(line, FS_BODY, tone, 20.0)
+        } else {
+            fixed_label(line, FS_BODY, tone, 20.0)
+        });
+    }
+    let item = row()
         .button(key, title)
-        .size(Size::Fixed(width), Size::Fixed(ITEM_H))
+        .size(Size::Fixed(width), Size::Fixed(height))
         .fill(fill)
         .radius(RADIUS_MD)
         .padding(Edges::xy(12.0, 0.0))
@@ -96,11 +126,8 @@ fn nav_item(state: &State, key_prefix: &str, pane: SettingsPane, active: bool, w
             16.0,
             if active { fg_text() } else { side_fg(65.0) },
         ))
-        .child(if active {
-            fixed_label_medium(&label, FS_BODY, tone, 20.0)
-        } else {
-            fixed_label(&label, FS_BODY, tone, 20.0)
-        })
+        .child(label);
+    (item, height)
 }
 
 /// The pane list: group headings over their items.
@@ -136,14 +163,9 @@ fn pane_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
                 out.push(row().size(Size::Fixed(width), Size::Fixed(2.0)));
                 height += 2.0;
             }
-            out.push(nav_item(
-                state,
-                key_prefix,
-                *pane,
-                ui.pane() == *pane,
-                width,
-            ));
-            height += ITEM_H;
+            let (item, item_h) = nav_item(state, key_prefix, *pane, ui.pane() == *pane, width);
+            out.push(item);
+            height += item_h;
         }
     }
     (out, height)
@@ -172,14 +194,7 @@ fn match_mask(text: &str, query: &str) -> Option<Vec<bool>> {
 }
 
 /// A result title with the matched query terms highlighted.
-fn highlight_title(
-    title: &str,
-    query: &str,
-    max_w: f32,
-    color: Color,
-    h: f32,
-    selected: bool,
-) -> El {
+fn highlight_title(title: &str, query: &str, max_w: f32, color: Color, h: f32) -> El {
     let shown = fit_text(title, FS_BODY, max_w, false);
     let Some(marked) = match_mask(&shown, query) else {
         return fixed_label(&shown, FS_BODY, color, h);
@@ -202,36 +217,30 @@ fn highlight_title(
         }
         segments.push((at, end, on));
     }
+    // `font-semibold text-worktree-sidebar-foreground` on the matched terms; no fill.
     for (from, to, on) in segments {
         let text = &shown[from..to];
-        let w = text_width(text, FS_BODY, false) + 1.0;
-        let label = El::text(text.to_owned(), FS_BODY, color).size(Size::Fixed(w), Size::Fixed(h));
         if on {
+            let weight = lumen_framework::FontWeight::SemiBold;
+            let w =
+                lumen_framework::render::measure_text_weight(text, FS_BODY, false, weight) + 1.0;
             out = out.child(
-                row()
-                    .size(Size::Fixed(w), Size::Fixed(h))
-                    .fill(crate::theme_tokens::mix_alpha(
-                        if selected {
-                            fg_text()
-                        } else {
-                            t().warning_text
-                        },
-                        if selected { 46.0 } else { 64.0 },
-                        255,
-                    ))
-                    .radius(3.0)
-                    .align(Align::Center)
-                    .child(label),
+                El::text(text.to_owned(), FS_BODY, fg_text())
+                    .weight(weight)
+                    .size(Size::Fixed(w), Size::Fixed(h)),
             );
         } else {
-            out = out.child(label);
+            let w = text_width_px(text, FS_BODY, false) + 1.0;
+            out = out.child(
+                El::text(text.to_owned(), FS_BODY, color).size(Size::Fixed(w), Size::Fixed(h)),
+            );
         }
     }
     out
 }
 
 /// One match in the results list.
-fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Option<El> {
+fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Option<(El, f32)> {
     let ui = state.settings_ui();
     let hits = ui.results();
     let hit = hits.get(index)?;
@@ -249,7 +258,27 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
     } else {
         Color::TRANSPARENT
     };
-    Some(
+    // Title and pane name wrap at the text column; the row grows with them.
+    let title_lines = wrap_to_width(&title, FS_BODY, text_w, false);
+    let context_lines = wrap_to_width(&context, FS_SMALL, text_w, false);
+    let text_h = title_lines.len() as f32 * 20.0 + context_lines.len() as f32 * 16.0;
+    let height = RESULT_H.max(text_h + 12.0);
+    let mut text_col = col()
+        .size(Size::Grow(1.0), Size::Fixed(text_h))
+        .justify(Justify::Center);
+    for line in &title_lines {
+        text_col = text_col.child(highlight_title(
+            line,
+            ui.query(),
+            text_w,
+            if selected { fg_text() } else { side_fg(85.0) },
+            20.0,
+        ));
+    }
+    for line in &context_lines {
+        text_col = text_col.child(fixed_label(line, FS_SMALL, side_fg(65.0), 16.0));
+    }
+    Some((
         row()
             .button(
                 key,
@@ -258,7 +287,7 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
                     &[("title", Arg::Str(&title)), ("context", Arg::Str(&context))],
                 ),
             )
-            .size(Size::Fixed(width), Size::Fixed(RESULT_H))
+            .size(Size::Fixed(width), Size::Fixed(height))
             .fill(fill)
             .radius(RADIUS_MD)
             .padding(Edges::xy(12.0, 0.0))
@@ -270,36 +299,20 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
                 16.0,
                 if selected { fg_text() } else { side_fg(80.0) },
             ))
-            .child(
-                col()
-                    .size(Size::Grow(1.0), Size::Fixed(34.0))
-                    .justify(Justify::Center)
-                    .child(highlight_title(
-                        &title,
-                        ui.query(),
-                        text_w,
-                        if selected { fg_text() } else { side_fg(85.0) },
-                        18.0,
-                        selected,
-                    ))
-                    .child(fixed_label(
-                        &fit_text(&context, 12.0, text_w, false),
-                        12.0,
-                        side_fg(65.0),
-                        16.0,
-                    )),
-            )
+            .child(text_col)
             .then_if(selected, |el| {
-                el.child(
-                    row()
-                        .size(Size::Fixed(keycap_w), Size::Fixed(20.0))
-                        .fill(fg_u8(20))
-                        .radius(4.0)
-                        .center()
-                        .child(fixed_label("↵", FS_SMALL, muted(), 16.0)),
-                )
+                el.border(side_fg(if t().dark { 15.0 } else { 20.0 }), 1.0)
+                    .child(
+                        row()
+                            .size(Size::Fixed(keycap_w), Size::Fixed(20.0))
+                            .fill(fg_u8(20))
+                            .radius(4.0)
+                            .center()
+                            .child(fixed_label("↵", FS_SMALL, muted(), 16.0)),
+                    )
             }),
-    )
+        height,
+    ))
 }
 
 /// The results of the current query, or the empty-state with its clear button.
@@ -313,13 +326,17 @@ fn results_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
             "settings.no_settings_match_query",
             &[("query", Arg::Str(ui.query().trim()))],
         );
-        let shown = fit_text(&message, FS_BODY, width - 24.0, false);
+        let lines = wrap_to_width(&message, FS_BODY, width - 24.0, false);
+        let message_h = lines.len() as f32 * 20.0 + 24.0;
+        let mut text = col().size(Size::Grow(1.0), Size::Fixed(lines.len() as f32 * 20.0));
+        for line in &lines {
+            text = text.child(fixed_label(line, FS_BODY, side_fg(75.0), 20.0));
+        }
         out.push(
             row()
-                .size(Size::Fixed(width), Size::Fixed(44.0))
-                .padding(Edges::xy(12.0, 0.0))
-                .center()
-                .child(fixed_label(&shown, FS_BODY, side_fg(75.0), 20.0)),
+                .size(Size::Fixed(width), Size::Fixed(message_h))
+                .padding(Edges::xy(12.0, 12.0))
+                .child(text),
         );
         out.push(
             row()
@@ -338,16 +355,16 @@ fn results_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
                     16.0,
                 )),
         );
-        return (out, 44.0 + ITEM_H);
+        return (out, message_h + ITEM_H);
     }
     for index in 0..hits.len() {
-        if let Some(item) = result_row(state, key_prefix, index, width) {
+        if let Some((item, item_h)) = result_row(state, key_prefix, index, width) {
             if index > 0 {
                 out.push(row().size(Size::Fixed(width), Size::Fixed(2.0)));
                 height += 2.0;
             }
             out.push(item);
-            height += RESULT_H;
+            height += item_h;
         }
     }
     let hidden = ui.hidden_results();
@@ -356,18 +373,19 @@ fn results_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
             "settings.hidden_more_keep_typing_to_narrow",
             &[("hidden", Arg::Usize(hidden))],
         );
+        let lines = wrap_to_width(&text, FS_SMALL, width - 24.0, false);
+        let note_h = lines.len() as f32 * 16.0 + 12.0;
+        let mut note = col().size(Size::Grow(1.0), Size::Fixed(lines.len() as f32 * 16.0));
+        for line in &lines {
+            note = note.child(fixed_label(line, FS_SMALL, side_fg(65.0), 16.0));
+        }
         out.push(
             row()
-                .size(Size::Fixed(width), Size::Fixed(28.0))
-                .padding(edges(12.0, 8.0, 12.0, 0.0))
-                .child(fixed_label(
-                    &fit_text(&text, FS_SMALL, width - 24.0, false),
-                    FS_SMALL,
-                    side_fg(65.0),
-                    16.0,
-                )),
+                .size(Size::Fixed(width), Size::Fixed(note_h))
+                .padding(edges(12.0, 8.0, 12.0, 4.0))
+                .child(note),
         );
-        height += 28.0;
+        height += note_h;
     }
     (out, height)
 }
@@ -441,7 +459,7 @@ fn search_field(state: &State, key_prefix: &str, width: f32) -> El {
                 .child(
                     row()
                         .button(key, tr("settings.clear_search").to_string())
-                        .size(Size::Fixed(20.0), Size::Fixed(20.0))
+                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
                         .radius(6.0)
                         .fill(if hovered {
                             fg_u8(22)
@@ -577,16 +595,21 @@ pub(in crate::view) fn settings_header(
         );
     }
     let crumb_budget = (width - 32.0 - 24.0 - 40.0 - if narrow { 36.0 } else { 0.0 }).max(60.0);
-    let root_w = text_width(&root, FS_BODY, false);
+    let root_w = text_width_px(&root, FS_BODY, false);
+    // The root crumb gives way first when the title would not fit beside it (`@max-2xl/header:hidden`).
+    let show_root = root_w + 22.0 + text_width_px(&title, FS_BODY, true) <= crumb_budget;
+    if show_root {
+        bar = bar
+            .child(fixed_label(&root, FS_BODY, muted(), 20.0))
+            .child(El::icon(icons::svg(AppIcon::ChevronRight), 14.0, dim()));
+    }
     bar = bar
-        .child(fixed_label(&root, FS_BODY, muted(), 20.0))
-        .child(El::icon(icons::svg(AppIcon::ChevronRight), 14.0, dim()))
         .child(
             El::text(
                 fit_text(
                     &title,
                     FS_BODY,
-                    (crumb_budget - root_w - 22.0).max(40.0),
+                    (crumb_budget - if show_root { root_w + 22.0 } else { 0.0 }).max(40.0),
                     false,
                 ),
                 FS_BODY,

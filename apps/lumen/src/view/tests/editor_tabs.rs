@@ -6,6 +6,13 @@ use super::*;
 use crate::view::inspector::viewer::inspector_viewer_body;
 use crate::view::inspector::viewer_header::inspector_viewer_header;
 
+fn layer_of(el: &El, key: &str) -> Option<u8> {
+    if el.key.as_deref() == Some(key) {
+        return Some(el.style.layer);
+    }
+    el.children.iter().find_map(|child| layer_of(child, key))
+}
+
 fn has_key(el: &El, key: &str) -> bool {
     if el.key.as_deref() == Some(key) {
         return true;
@@ -120,6 +127,10 @@ fn symbol_picker_overlay_renders_rows_and_breadcrumbs_follow_the_symbol() {
     assert!(state.symbol_picker().is_some());
     let body = inspector_viewer_body(&state, 420.0, 720.0);
     assert!(has_key(&body, "symbol.picker"));
+    assert!(
+        layer_of(&body, "symbol.picker").is_some_and(|layer| layer >= 2),
+        "the picker paints above the editor text"
+    );
     assert!(has_key(&body, "symbol.row.0"));
     let mut runtime = runtime_for(state, (1512.0, 948.0));
     let row_key = first_key(&runtime, "symbol.row.").expect("a symbol row");
@@ -197,6 +208,9 @@ fn progressive_jpeg_preview_renders_as_an_image() {
     }
     let body = inspector_viewer_body(&state, 420.0, 720.0);
     assert!(has_key(&body, "viewer.image"), "decoded preview is painted");
+    assert!(has_key(&body, "viewer.image.bar"), "info bar is painted");
+    assert!(has_key(&body, "viewer.image.name"));
+    assert!(has_key(&body, "viewer.image.details"));
     assert!(
         !has_key(&body, "viewer.image.meta"),
         "metadata card is the fallback only"

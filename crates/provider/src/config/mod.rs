@@ -29,7 +29,8 @@ mod tests;
 
 pub use gateway::config_problems;
 pub(crate) use gateway::{
-    direct_api_base, direct_api_keys, direct_api_models, opengateway_bases, opengateway_keys,
+    direct_api_base, direct_api_keys, direct_api_models, openai_keys, opengateway_bases,
+    opengateway_keys,
 };
 pub(crate) use models_yml::opengateway_models;
 pub(crate) use paths::find_on_path;

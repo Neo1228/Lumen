@@ -6,6 +6,7 @@
 
 mod actions;
 pub(crate) mod chord;
+mod disable;
 mod file;
 pub(crate) mod table;
 mod view;

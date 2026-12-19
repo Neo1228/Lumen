@@ -11,18 +11,11 @@ use crate::view::settings::fields::{
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_info_row,
+    SettingsCols, anchored, list_entry_row, settings_action_row, settings_group_marker,
+    settings_info_row,
 };
 use crate::view::text::fit_text;
 use crate::view::theme::{FS_LABEL, dim, fg_body, green, yellow};
-
-fn list_row() -> El {
-    row()
-        .size(Size::Grow(1.0), Size::Fixed(44.0))
-        .align(Align::Center)
-        .gap(6.0)
-        .padding(Edges::xy(20.0, 0.0))
-}
 
 fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> El {
     let name = entry.name.clone();
@@ -62,45 +55,14 @@ fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> E
         "settings.remove_mcp_server_name",
         &[("name", Arg::Str(&entry.name))],
     ));
-    let fixed = 64.0 + 52.0 + 64.0 + 18.0;
-    list_row()
-        .child(
-            col()
-                .size(Size::Grow(1.0), Size::Fixed(38.0))
-                .justify(Justify::Center)
-                .child(
-                    El::text(
-                        fit_text(
-                            &entry.name,
-                            TITLE_FS_PX,
-                            (cols.content_w - fixed - 70.0).max(40.0),
-                            false,
-                        ),
-                        TITLE_FS_PX,
-                        fg_body(),
-                    )
-                    .size(Size::Grow(1.0), Size::Fixed(TITLE_LINE_H_PX)),
-                )
-                .child(
-                    El::text(
-                        fit_text(
-                            &detail,
-                            FS_LABEL,
-                            (cols.content_w - fixed - 70.0).max(40.0),
-                            false,
-                        ),
-                        FS_LABEL,
-                        dim(),
-                    )
-                    .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX)),
-                ),
-        )
-        .child(if entry.enabled {
+    let title = entry.name.clone();
+    let trailing = vec![
+        if entry.enabled {
             status_word("settings.enabled", green(), 56.0)
         } else {
             status_word("settings.disabled", dim(), 56.0)
-        })
-        .child(named_button(
+        },
+        named_button(
             state,
             kp,
             &format!("mcp.edit.{id}"),
@@ -110,8 +72,8 @@ fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> E
                 &[("name", Arg::Str(&entry.name))],
             ),
             move |s| s.mcp_form_open(Some(&edit_name)),
-        ))
-        .child(named_button(
+        ),
+        named_button(
             state,
             kp,
             &format!("mcp.toggle.{id}"),
@@ -124,8 +86,32 @@ fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> E
                 ],
             ),
             move |s| s.mcp_set_enabled(&toggle_name, enable),
-        ))
-        .child(remove_el)
+        ),
+        remove_el,
+    ];
+    list_entry_row(
+        cols.content_w,
+        44.0,
+        38.0,
+        move |budget| {
+            col()
+                .size(Size::Grow(1.0), Size::Fixed(38.0))
+                .justify(Justify::Center)
+                .child(
+                    El::text(
+                        fit_text(&title, TITLE_FS_PX, budget, false),
+                        TITLE_FS_PX,
+                        fg_body(),
+                    )
+                    .size(Size::Grow(1.0), Size::Fixed(TITLE_LINE_H_PX)),
+                )
+                .child(
+                    El::text(fit_text(&detail, FS_LABEL, budget, false), FS_LABEL, dim())
+                        .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX + 1.0)),
+                )
+        },
+        trailing,
+    )
 }
 
 fn field_row(
@@ -249,9 +235,9 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         rows.push(entry_row(state, kp, cols, entry));
     }
     if ui.entries().is_empty() && ui.file_error().is_none() {
-        rows.push(muted_line(
-            tr("settings.no_mcp_servers_configured").to_string(),
-            cols.content_w - 32.0,
+        rows.push(settings_info_row(
+            "settings.no_mcp_servers_configured",
+            String::new(),
         ));
     }
     rows.push(anchored(
@@ -310,12 +296,7 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         state,
         kp,
         "mcp-workspace",
-        settings_action_row(
-            cols,
-            "settings.workspace_mcp_servers",
-            &fit_text(&status, FS_LABEL, (cols.content_w - 130.0).max(80.0), false),
-            buttons,
-        ),
+        settings_action_row(cols, "settings.workspace_mcp_servers", &status, buttons),
     ));
     if let Some(warning) = ui.warnings().first() {
         rows.push(

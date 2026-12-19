@@ -1,28 +1,35 @@
 //! Row and group builders of the Settings page: toggle, switch, info and label rows, group markers and cards.
 
-use crate::icons::{self, AppIcon};
 use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{
-    CARD_PAD_X_PX, CARD_RADIUS_PX, CONTROL_W_PX, DESC_LINE_H_PX, GROUP_GAP_PX, GROUP_HEADING_FS_PX,
+    CARD_PAD_X_PX, CARD_RADIUS_PX, DESC_LINE_H_PX, GROUP_GAP_PX, GROUP_HEADING_FS_PX,
     GROUP_HEADING_H_PX, GROUP_SPACING_PX, LABEL_H_COMFORTABLE_PX, LABEL_H_COMPACT_PX,
-    ROW_H_COMFORTABLE_PX, ROW_H_COMPACT_PX, STACKED_H_COMFORTABLE_PX, STACKED_H_COMPACT_PX,
-    TITLE_FS_PX, TITLE_LINE_H_PX,
+    ROW_H_COMFORTABLE_PX, ROW_H_COMPACT_PX, TITLE_FS_PX, TITLE_LINE_H_PX,
 };
-use crate::view::text::{fit_text, slug};
-use crate::view::theme::{
-    ALPHA_HOVER, ALPHA_SOFT, FS_LABEL, FS_SMALL, RADIUS_SM, accent, control_border, divider,
-    fg_text, muted, over, select_fill,
-};
+use crate::view::settings::select::{self, FS_TITLE};
+use crate::view::text::{slug, text_width_px, wrap_to_width};
+use crate::view::theme::{ALPHA_SOFT, FS_SMALL, divider, fg_text, muted, over};
 use crate::view::widgets::{
-    blank, fixed_label_semibold, hairline, is_hovered, segment_group, segment_group_height,
-    switch_control,
+    blank, fixed_label_semibold, hairline, segment_group, segment_group_height,
+    segment_group_natural_width, switch_control,
 };
 use std::cell::Cell;
 
 thread_local! {
     static COMPACT: Cell<bool> = const { Cell::new(false) };
+    static CONTENT_W: Cell<f32> = const { Cell::new(560.0) };
+}
+
+/// Set the card content width of the Settings rows built after this call (rows without a
+/// [`SettingsCols`] argument wrap their description at it).
+pub(in crate::view) fn set_content_width(width: f32) {
+    CONTENT_W.with(|cell| cell.set(width));
+}
+
+fn content_w() -> f32 {
+    CONTENT_W.with(Cell::get)
 }
 
 /// Set the row density of the Settings page rows built after this call.
@@ -52,24 +59,172 @@ fn label_h() -> f32 {
     }
 }
 
-/// Height of a stacked settings row (label above the control).
-fn stacked_h() -> f32 {
-    if compact() {
-        STACKED_H_COMPACT_PX
-    } else {
-        STACKED_H_COMFORTABLE_PX
-    }
-}
-
 /// Column geometry shared by every settings row on a page.
 #[derive(Clone, Copy)]
 pub(in crate::view) struct SettingsCols {
     pub(in crate::view) stacked: bool,
     pub(in crate::view) content_w: f32,
+    #[allow(dead_code, reason = "kept for panes that size their own label column")]
     pub(in crate::view) label_w: f32,
     /// `size="sm"` segmented control (`px-2.5 py-0.5 text-xs`).
     pub(in crate::view) small: bool,
 }
+
+/// Vertical padding of a row whose label block is `label_h()` tall (`58.5` row, `40.5` label).
+fn pad_y() -> f32 {
+    ((row_h() - label_h()) / 2.0).max(if compact() { 8.0 } else { 12.0 })
+}
+
+/// Shortest row: one without a description sits on a single line (`py-2`).
+fn single_line_h() -> f32 {
+    36.0
+}
+
+/// A row title over its wrapped description: the title is a 14px medium line, the description
+/// wraps at `width` onto as many 12.5px muted lines as it needs. Returns the block and its height.
+pub(in crate::view) fn label_block(
+    title: &str,
+    description: &str,
+    width: f32,
+    grow: bool,
+) -> (El, f32) {
+    let lines: Vec<String> = if description.trim().is_empty() {
+        Vec::new()
+    } else {
+        wrap_to_width(description, FS_SMALL, (width * 0.97).max(60.0), false)
+    };
+    // The title wraps too: a saved host or command label is the user's own text and can be long.
+    let title_lines = wrap_to_width(title, TITLE_FS_PX, width.max(60.0), true);
+    let mut height = TITLE_LINE_H_PX * title_lines.len().max(1) as f32;
+    if !lines.is_empty() {
+        height += 4.0 + DESC_LINE_H_PX * lines.len() as f32;
+    }
+    let mut block = col()
+        .size(
+            if grow {
+                Size::Grow(1.0)
+            } else {
+                Size::Fixed(width)
+            },
+            Size::Fixed(height),
+        )
+        .justify(Justify::Center)
+        .gap(4.0);
+    // `fit_content` estimates a Latin cell at 0.58 em, which runs a little short of the shaped
+    // run: measure the lines instead (the widest weight, so a medium title always fits).
+    for line in title_lines {
+        let w = text_width_px(&line, TITLE_FS_PX, true) + 1.0;
+        block = block.child(
+            El::text(line, TITLE_FS_PX, fg_text())
+                .medium()
+                .size(Size::Fixed(w), Size::Fixed(TITLE_LINE_H_PX)),
+        );
+    }
+    for line in lines {
+        let w = text_width_px(&line, FS_SMALL, false) + 1.0;
+        block = block.child(
+            El::text(line, FS_SMALL, muted()).size(Size::Fixed(w), Size::Fixed(DESC_LINE_H_PX)),
+        );
+    }
+    (block, height)
+}
+
+/// Narrowest label column that still sits beside its control; narrower stacks the control
+/// underneath (`basis-32` plus the `gap-x-4` of the wrapping flex row).
+const MIN_LABEL_W_PX: f32 = 150.0;
+/// Gap between the label column and the control (`gap-x-4`).
+const LABEL_CONTROL_GAP_PX: f32 = 16.0;
+
+/// The shared row frame: a wrapping label (title over its description) at the left and a control
+/// of its own natural size at the right. The label takes the width the control leaves; when
+/// less than [`MIN_LABEL_W_PX`] is left the control moves under the label. The height follows
+/// the content.
+pub(in crate::view) fn settings_control_row(
+    cols: SettingsCols,
+    title: &str,
+    description: &str,
+    control: El,
+    control_w: f32,
+    control_h: f32,
+) -> El {
+    let content_w = cols.content_w;
+    let beside_w = content_w - control_w - LABEL_CONTROL_GAP_PX;
+    let min_h = if description.trim().is_empty() {
+        single_line_h()
+    } else {
+        row_h()
+    };
+    if cols.stacked || beside_w < MIN_LABEL_W_PX {
+        let (label, label_height) = label_block(title, description, content_w, true);
+        let pad = pad_y();
+        let height = (label_height + 8.0 + control_h + 2.0 * pad).max(row_h());
+        return col()
+            .size(Size::Grow(1.0), Size::Fixed(height))
+            .align(Align::Start)
+            .justify(Justify::Center)
+            .gap(8.0)
+            .child(label.size(Size::Fixed(content_w), Size::Fixed(label_height)))
+            .child(control);
+    }
+    let (label, label_height) = label_block(title, description, beside_w, true);
+    let height = min_h
+        .max(label_height + 2.0 * pad_y())
+        .max(control_h + 16.0);
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(height))
+        .align(Align::Center)
+        .gap(LABEL_CONTROL_GAP_PX)
+        .child(label)
+        .child(control)
+}
+
+/// A list entry row (text column, then status and buttons). Side by side while the text column
+/// keeps at least [`MIN_ENTRY_TEXT_W_PX`]; otherwise the buttons move to their own line under
+/// the text so no run is squeezed to nothing. `text` receives the width its column may use.
+pub(in crate::view) fn list_entry_row(
+    content_w: f32,
+    row_h: f32,
+    text_h: f32,
+    text: impl FnOnce(f32) -> El,
+    trailing: Vec<El>,
+) -> El {
+    let inner = (content_w - 40.0).max(60.0);
+    let trailing_w: f32 = trailing
+        .iter()
+        .map(|el| match el.style.width {
+            Size::Fixed(w) => w,
+            _ => 0.0,
+        })
+        .sum::<f32>()
+        + 6.0 * trailing.len() as f32;
+    let side = inner - trailing_w;
+    if side >= MIN_ENTRY_TEXT_W_PX {
+        return row()
+            .size(Size::Grow(1.0), Size::Fixed(row_h))
+            .align(Align::Center)
+            .gap(6.0)
+            .padding(Edges::xy(20.0, 0.0))
+            .child(text(side))
+            .children(trailing);
+    }
+    col()
+        .size(Size::Grow(1.0), Size::Fixed(text_h + 6.0 + 28.0 + 16.0))
+        .justify(Justify::Center)
+        .gap(6.0)
+        .padding(Edges::xy(20.0, 0.0))
+        .child(text(inner))
+        .child(
+            row()
+                .size(Size::Fixed(inner), Size::Fixed(28.0))
+                .align(Align::Center)
+                .justify(Justify::End)
+                .gap(6.0)
+                .children(trailing),
+        )
+}
+
+/// Narrowest text column of a list entry that stays beside its buttons.
+const MIN_ENTRY_TEXT_W_PX: f32 = 120.0;
 
 pub(in crate::view) fn settings_toggle_row<T: Copy + 'static>(
     state: &State,
@@ -80,283 +235,122 @@ pub(in crate::view) fn settings_toggle_row<T: Copy + 'static>(
     key_prefix: &str,
     action: fn(&mut State, T),
 ) -> El {
-    let SettingsCols {
-        stacked,
-        content_w,
-        label_w,
-        small,
-    } = cols;
+    let small = cols.small;
     let (title, description) = (tr(title), tr(description));
-    let (title, description) = (title.as_str(), description.as_str());
     let labels: Vec<String> = options.iter().map(|&(label, ..)| tr(label)).collect();
     let options: Vec<(&str, &str, bool, T)> = options
         .iter()
         .zip(&labels)
         .map(|(&(_, key, selected, value), label)| (label.as_str(), key, selected, value))
         .collect();
-    let single_h = segment_group_height(&options, 10_000.0, small);
-    let initial_w = if stacked {
-        (content_w - 8.0).max(120.0)
-    } else {
-        CONTROL_W_PX
-    };
-    let wraps = segment_group_height(&options, initial_w, small) > single_h + 0.5;
-    // A row whose options do not fit beside the label stacks them across the full card width,
-    // wrapping only when even that is not wide enough.
-    let stacked = stacked || wraps;
-    let control_w = if stacked {
-        (content_w - 8.0).max(120.0)
-    } else {
-        CONTROL_W_PX
-    };
-    let desc_w = if stacked {
-        (content_w - 16.0).max(80.0)
-    } else {
-        label_w
-    };
-    // `SettingsFormControls.tsx:52-63`: growing label, `shrink-0` control pinned to the right edge.
-    let label_col = col()
-        .size(
-            if stacked {
-                Size::Fixed((content_w - 8.0).max(80.0))
-            } else {
-                Size::Grow(1.0)
-            },
-            Size::Fixed(label_h()),
-        )
-        .justify(Justify::Center)
-        .gap(4.0)
-        .child(
-            El::text(title, TITLE_FS_PX, fg_text())
-                .medium()
-                .fit_content()
-                .height(Size::Fixed(TITLE_LINE_H_PX)),
-        )
-        .child(
-            El::text(
-                fit_text(description, FS_LABEL, desc_w, false),
-                FS_LABEL,
-                muted(),
-            )
-            .fit_content()
-            .height(Size::Fixed(DESC_LINE_H_PX)),
-        );
+    // The group takes its natural width, wrapping its options only when even a whole row is
+    // not wide enough.
+    let natural = segment_group_natural_width(&options, small);
+    let max_w = (cols.content_w - 8.0).max(120.0);
+    let control_w = natural.min(max_w);
     let group_h = segment_group_height(&options, control_w, small);
-    let group = segment_group(state, title, &options, control_w, key_prefix, small, action);
-    if stacked {
-        let height = stacked_h().max(18.0 + label_h() + 8.0 + group_h);
-        col()
-            .size(Size::Grow(1.0), Size::Fixed(height))
-            .align(Align::Start)
-            .gap(8.0)
-            .padding(Edges::xy(0.0, 9.0))
-            .child(label_col)
-            .child(group)
-    } else {
-        let height = row_h().max(group_h + 16.0);
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(height))
-            .align(Align::Center)
-            .gap(16.0)
-            .child(label_col)
-            .child(group)
-    }
+    let group = segment_group(
+        state, &title, &options, control_w, key_prefix, small, action,
+    );
+    settings_control_row(cols, &title, &description, group, control_w, group_h)
 }
 
-/// A row whose choices live behind a compact select button. The options are hidden until
-/// the button is pressed, then open as a grid under the row; choosing one applies it and closes.
+/// Options of a select: label, element key, selected flag and value.
+type SelectOptions<'a, T> = &'a [(&'a str, &'a str, bool, T)];
+
+/// A row whose choices live behind a compact select: a one-line trigger showing the current
+/// choice and a chevron. Pressing it opens a floating list under the trigger (drawn by
+/// [`super::select`]); choosing a row applies it and closes the list.
 #[allow(
     clippy::too_many_arguments,
     reason = "the row mirrors settings_toggle_row with a stable select id"
 )]
-pub(in crate::view) fn settings_select_row<T: Copy + 'static>(
+pub(in crate::view) fn settings_select_row<T: Copy + Send + Sync + 'static>(
     state: &State,
     cols: SettingsCols,
     title: &str,
     description: &str,
-    options: &[(&str, &str, bool, T)],
+    options: SelectOptions<'_, T>,
     select_id: &'static str,
     key_prefix: &str,
     action: fn(&mut State, T),
 ) -> El {
-    let SettingsCols {
-        stacked,
-        content_w,
-        label_w,
-        small: _,
-    } = cols;
     let (title, description) = (tr(title), tr(description));
-    let (title, description) = (title.as_str(), description.as_str());
     let labels: Vec<String> = options.iter().map(|&(label, ..)| tr(label)).collect();
     let options: Vec<(&str, &str, bool, T)> = options
         .iter()
         .zip(&labels)
         .map(|(&(_, key, selected, value), label)| (label.as_str(), key, selected, value))
         .collect();
-    let open = state.settings_ui().open_select() == Some(select_id);
-    let control_w = if stacked {
-        (content_w - 8.0).max(120.0)
-    } else {
-        CONTROL_W_PX
-    };
-    let desc_w = if stacked {
-        (content_w - 16.0).max(80.0)
-    } else {
-        label_w
-    };
-    let label_col = col()
-        .size(
-            if stacked {
-                Size::Fixed((content_w - 8.0).max(80.0))
-            } else {
-                Size::Grow(1.0)
-            },
-            Size::Fixed(label_h()),
-        )
-        .justify(Justify::Center)
-        .gap(4.0)
-        .child(
-            El::text(title, TITLE_FS_PX, fg_text())
-                .medium()
-                .fit_content()
-                .height(Size::Fixed(TITLE_LINE_H_PX)),
-        )
-        .child(
-            El::text(
-                fit_text(description, FS_LABEL, desc_w, false),
-                FS_LABEL,
-                muted(),
-            )
-            .fit_content()
-            .height(Size::Fixed(DESC_LINE_H_PX)),
-        );
     let selected_label = options
         .iter()
         .find(|&&(_, _, selected, _)| selected)
         .map(|&(label, ..)| label.to_owned())
         .or_else(|| options.first().map(|&(label, ..)| label.to_owned()))
         .unwrap_or_default();
-    let select_key = format!("{key_prefix}settings.select.{select_id}");
-    let hovered = is_hovered(state, &select_key);
-    let selector = row()
-        .key(select_key)
-        .role("button")
-        .label(title.to_owned())
-        .focusable(true)
-        .size(Size::Fixed(control_w), Size::Fixed(28.0))
-        .fill(select_fill())
-        .border(
-            if open || hovered {
-                t().ring
-            } else {
-                control_border()
-            },
-            1.0,
-        )
-        .radius(8.0)
-        .padding(Edges::xy(10.0, 0.0))
-        .gap(6.0)
-        .align(Align::Center)
-        .on_press(move |s: &mut State| s.settings_toggle_select(select_id))
-        .child(
-            El::text(
-                fit_text(
-                    &selected_label,
-                    FS_SMALL,
-                    (control_w - 10.0 - 10.0 - 12.0 - 6.0).max(24.0),
-                    false,
-                ),
-                FS_SMALL,
-                fg_text(),
-            )
-            .size(Size::Grow(1.0), Size::Fixed(16.0)),
-        )
-        .child(El::icon(icons::svg(AppIcon::ChevronDown), 12.0, muted()));
-    let top = row()
-        .size(Size::Grow(1.0), Size::Fixed(row_h()))
-        .align(Align::Center)
-        .gap(16.0)
-        .child(label_col)
-        .child(selector);
-    if !open {
-        return top;
+    let widest = options
+        .iter()
+        .map(|&(label, ..)| text_width_px(label, FS_TITLE, false))
+        .fold(text_width_px(&selected_label, FS_TITLE, false), f32::max);
+    let max_w = (cols.content_w - 8.0).max(120.0);
+    let control_w = (widest + select::TRIGGER_CHROME_W)
+        .clamp(112.0, 260.0)
+        .min(max_w);
+    let open = state.settings_ui().open_select() == Some(select_id);
+    let trigger = select::trigger(
+        state,
+        key_prefix,
+        select_id,
+        &title,
+        &selected_label,
+        control_w,
+        open,
+    );
+    if open {
+        let entries: Vec<select::Entry> = options
+            .iter()
+            .map(|&(label, key, selected, value)| select::Entry {
+                label: label.to_owned(),
+                key: format!("{key_prefix}{key}"),
+                selected,
+                action: std::sync::Arc::new(move |s: &mut State| action(s, value)),
+            })
+            .collect();
+        select::open_panel(state, key_prefix, select_id, &title, control_w, entries);
     }
-    let columns = if content_w >= 360.0 { 2 } else { 1 };
-    let cell_w = ((content_w - 8.0 * (columns - 1) as f32) / columns as f32).max(120.0);
-    let row_count = options.len().div_ceil(columns);
-    let list_h = 4.0 + row_count as f32 * 26.0 + (row_count.saturating_sub(1)) as f32 * 2.0 + 10.0;
-    let mut list = col()
-        .key(format!("{key_prefix}settings.select.{select_id}.group"))
-        .role("group")
-        .label(title.to_owned())
-        .size(Size::Grow(1.0), Size::Fixed(list_h))
-        .gap(0.0)
-        .child(blank(4.0));
-    for (row_index, chunk) in options.chunks(columns).enumerate() {
-        if row_index > 0 {
-            list = list.child(blank(2.0));
-        }
-        let mut grid_row = row()
-            .size(Size::Grow(1.0), Size::Fixed(26.0))
-            .gap(8.0)
-            .align(Align::Center);
-        for &(label, key, selected, value) in chunk {
-            let option_key = format!("{key_prefix}{key}");
-            let hovered = is_hovered(state, &option_key);
-            let label = fit_text(
-                label,
-                FS_SMALL,
-                (cell_w - 8.0 - 12.0 - 6.0 - 8.0).max(24.0),
-                false,
-            );
-            let cell = row()
-                .key(option_key)
-                .role("radio")
-                .label(label.clone())
-                .checked(selected)
-                .focusable(true)
-                .size(Size::Fixed(cell_w), Size::Fixed(26.0))
-                .radius(RADIUS_SM)
-                .fill(if hovered {
-                    fg_u8(ALPHA_HOVER)
-                } else if selected {
-                    fg_u8(ALPHA_SOFT)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .padding(Edges::xy(8.0, 0.0))
-                .gap(6.0)
-                .align(Align::Center)
-                .child(if selected {
-                    El::icon(icons::svg(AppIcon::Check), 12.0, accent())
-                } else {
-                    row().size(Size::Fixed(12.0), Size::Fixed(12.0))
-                })
-                .child(
-                    El::text(label, FS_SMALL, if selected { fg_text() } else { muted() })
-                        .weight(if selected {
-                            lumen_framework::FontWeight::Medium
-                        } else {
-                            lumen_framework::FontWeight::Regular
-                        })
-                        .fit_content()
-                        .height(Size::Fixed(16.0)),
-                )
-                .on_press(move |s: &mut State| {
-                    s.settings_close_select();
-                    action(s, value);
-                });
-            grid_row = grid_row.child(cell);
-        }
-        list = list.child(grid_row);
-    }
-    list = list.child(blank(10.0));
-    col()
-        .size(Size::Grow(1.0), Size::Fixed(row_h() + list_h))
-        .align(Align::Start)
-        .gap(0.0)
-        .child(top)
-        .child(list)
+    settings_control_row(
+        cols,
+        &title,
+        &description,
+        trigger,
+        control_w,
+        select::TRIGGER_H,
+    )
+}
+
+/// A row whose control looks like a select but opens something else (a picker dialog) when
+/// pressed. `label` is the current value.
+pub(in crate::view) fn settings_picker_row(
+    state: &State,
+    cols: SettingsCols,
+    title: &str,
+    description: &str,
+    label: &str,
+    key: &str,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
+    let (title, description) = (tr(title), tr(description));
+    let width = (text_width_px(label, FS_TITLE, false) + select::TRIGGER_CHROME_W)
+        .clamp(112.0, (cols.content_w - 8.0).max(120.0));
+    let control = select::button(state, key, &title, label, width, false).on_press(on_press);
+    settings_control_row(
+        cols,
+        &title,
+        &description,
+        control,
+        width,
+        select::TRIGGER_H,
+    )
 }
 
 pub(in crate::view) fn settings_switch_row(
@@ -369,26 +363,9 @@ pub(in crate::view) fn settings_switch_row(
     action: fn(&mut State, bool),
 ) -> El {
     let (title, description) = (tr(title), tr(description));
-    let (title, description) = (title.as_str(), description.as_str());
-    let desc_w = if cols.stacked {
-        (cols.content_w - 16.0).max(80.0)
-    } else {
-        (cols.content_w - 32.0 - 16.0 - 8.0).max(120.0)
-    };
-    row()
-        .size(Size::Grow(1.0), Size::Fixed(row_h()))
-        .align(Align::Center)
-        .gap(16.0)
-        .child(settings_label_col(
-            title,
-            fit_text(description, FS_LABEL, desc_w, false),
-            label_h(),
-            4.0,
-        ))
-        .child(
-            switch_control(state, key, title, on, action)
-                .access(lumen_framework::AccessInfo::default().with_description(description)),
-        )
+    let control = switch_control(state, key, &title, on, action)
+        .access(lumen_framework::AccessInfo::default().with_description(description.clone()));
+    settings_control_row(cols, &title, &description, control, 36.0, 20.0)
 }
 
 /// The label column of a settings row: a 14px medium title over a 12.5px muted description.
@@ -409,19 +386,28 @@ pub(in crate::view) fn settings_label_col(
                 .height(Size::Fixed(TITLE_LINE_H_PX)),
         )
         .child(
-            El::text(tr(&description).to_string(), FS_LABEL, muted())
+            El::text(tr(&description).to_string(), FS_SMALL, muted())
                 .fit_content()
                 .height(Size::Fixed(DESC_LINE_H_PX)),
         )
 }
 
-/// A standard Settings row with a 14px medium label over a 12.5px muted description
-/// (`SettingsRow`, `main.css:4326-4376`).
+/// A standard Settings row with a 14px medium label over a wrapping 12.5px muted description
+/// (`SettingsRow`, `main.css:4326-4376`) and no control.
 pub(in crate::view) fn settings_info_row(title: &str, description: String) -> El {
+    let (block, label_height) = label_block(&tr(title), &description, content_w(), true);
+    let min_h = if description.trim().is_empty() {
+        single_line_h()
+    } else {
+        row_h()
+    };
     row()
-        .size(Size::Grow(1.0), Size::Fixed(row_h()))
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(min_h.max(label_height + 2.0 * pad_y())),
+        )
         .align(Align::Center)
-        .child(settings_label_col(title, description, label_h(), 4.0))
+        .child(block)
 }
 
 /// Placeholder `settings_group_cards` replaces with a group heading and card.
@@ -529,7 +515,7 @@ pub(in crate::view) fn anchored(state: &State, key_prefix: &str, anchor: &str, e
 }
 
 /// Width of `el` when it has a fixed one, else 0.
-fn fixed_w(el: &El) -> f32 {
+pub(in crate::view) fn fixed_w(el: &El) -> f32 {
     match el.style.width {
         Size::Fixed(w) => w,
         _ => 0.0,
@@ -551,34 +537,19 @@ pub(in crate::view) fn settings_action_row(
 ) -> El {
     let (title, description) = (tr(title), tr(description));
     let controls_w = controls_width(&controls);
-    let desc_w = if cols.stacked {
-        (cols.content_w - 16.0).max(80.0)
-    } else {
-        (cols.content_w - controls_w - 16.0 - 8.0).max(80.0)
-    };
-    let label = settings_label_col(
-        &title,
-        fit_text(&description, FS_LABEL, desc_w, false),
-        label_h(),
-        4.0,
-    );
-    let group = row().gap(6.0).align(Align::Center).children(controls);
-    if cols.stacked {
-        col()
-            .size(Size::Grow(1.0), Size::Fixed(stacked_h()))
-            .align(Align::Start)
-            .gap(8.0)
-            .padding(Edges::xy(0.0, 9.0))
-            .child(label)
-            .child(group.size(Size::Fixed(controls_w), Size::Fixed(34.0)))
-    } else {
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(row_h()))
-            .align(Align::Center)
-            .gap(16.0)
-            .child(label)
-            .child(group.size(Size::Fixed(controls_w), Size::Fixed(34.0)))
-    }
+    let controls_h = controls
+        .iter()
+        .map(|el| match el.style.height {
+            Size::Fixed(h) => h,
+            _ => 0.0,
+        })
+        .fold(24.0, f32::max);
+    let group = row()
+        .gap(6.0)
+        .align(Align::Center)
+        .size(Size::Fixed(controls_w), Size::Fixed(controls_h))
+        .children(controls);
+    settings_control_row(cols, &title, &description, group, controls_w, controls_h)
 }
 
 /// Gives the first row after a pane's leading group marker its search anchor (panes built from
@@ -599,4 +570,88 @@ pub(in crate::view) fn anchor_first_row(
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lines_of(block: &El) -> Vec<String> {
+        block
+            .children
+            .iter()
+            .filter_map(|child| match &child.kind {
+                lumen_framework::NodeKind::Text(spec) => Some(spec.content.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn long_descriptions_wrap_instead_of_truncating() {
+        let description = "Stop caret blink, pet animation and animated transitions. System follows the OS setting.";
+        let (block, height) = label_block("Reduce motion", description, 220.0, true);
+        let lines = lines_of(&block);
+        assert!(lines.len() >= 4, "{lines:?}");
+        assert!(lines.iter().all(|line| !line.contains('…')), "{lines:?}");
+        assert_eq!(lines[1..].join(" "), description);
+        let expected = TITLE_LINE_H_PX + 4.0 + DESC_LINE_H_PX * (lines.len() - 1) as f32;
+        assert_eq!(height, expected);
+    }
+
+    #[test]
+    fn korean_descriptions_wrap_at_any_width() {
+        let description = "에이전트 모드는 작업 중 유휴 절전을 막습니다. 덮개는 열어 두세요.";
+        for width in [120.0, 200.0, 420.0] {
+            let (block, _) = label_block("컴퓨터 깨어 있게 유지", description, width, true);
+            let lines = lines_of(&block);
+            assert!(lines.iter().all(|line| !line.contains('…')), "{lines:?}");
+            let rebuilt: String = lines[1..].concat().replace(' ', "");
+            assert_eq!(rebuilt, description.replace(' ', ""));
+        }
+    }
+
+    #[test]
+    fn a_row_without_description_is_one_line_tall() {
+        let (_, height) = label_block("Working directory", "", 300.0, true);
+        assert_eq!(height, TITLE_LINE_H_PX);
+    }
+
+    #[test]
+    fn narrow_rows_put_the_control_under_the_label() {
+        let cols = SettingsCols {
+            small: false,
+            stacked: false,
+            content_w: 280.0,
+            label_w: 0.0,
+        };
+        let control = row().size(Size::Fixed(200.0), Size::Fixed(32.0));
+        let el = settings_control_row(
+            cols,
+            "Colour theme",
+            "Built-in palette.",
+            control,
+            200.0,
+            32.0,
+        );
+        assert_eq!(el.children.len(), 2);
+        assert!(matches!(el.children[1].style.width, Size::Fixed(w) if w == 200.0));
+        // Stacked: label above control, so the row is taller than the beside layout.
+        let beside = settings_control_row(
+            SettingsCols {
+                content_w: 640.0,
+                ..cols
+            },
+            "Colour theme",
+            "Built-in palette.",
+            row().size(Size::Fixed(200.0), Size::Fixed(32.0)),
+            200.0,
+            32.0,
+        );
+        let height = |el: &El| match el.style.height {
+            Size::Fixed(h) => h,
+            _ => 0.0,
+        };
+        assert!(height(&el) > height(&beside));
+    }
 }

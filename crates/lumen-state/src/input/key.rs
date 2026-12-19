@@ -67,6 +67,9 @@ impl State {
         if self.terminal_input_active() && self.terminal_key(&key) {
             return;
         }
+        if self.settings_select_key(&key) {
+            return;
+        }
         if self.settings_field_key(&key) {
             return;
         }

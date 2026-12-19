@@ -1079,3 +1079,137 @@ fn clicking_a_panel_field_moves_the_caret() {
     state.scm_focus_field(ScmField::Message);
     assert_eq!(state.scm.message.caret(), 5);
 }
+
+#[test]
+fn a_review_note_is_edited_in_place_and_saved() {
+    let (repo, _data, mut state) = seeded();
+    write(&repo.0, "a.txt", "one\nTWO\nthree\n");
+    open_panel(&mut state);
+    let entry = state
+        .scm_snapshot()
+        .and_then(|s| s.entries.first().cloned())
+        .unwrap_or_else(|| panic!("a.txt changed"));
+    state.scm_open_entry(&entry);
+    wait_until(&mut state, "the diff", |s| {
+        s.diff().is_some_and(|d| d.load == DiffLoad::Ready)
+    });
+    let line = state
+        .diff()
+        .and_then(|d| d.lines.iter().position(|l| l.text == "TWO"))
+        .unwrap_or_else(|| panic!("TWO is in the diff"));
+    state.note_open(line);
+    state.handle_key(KeyInput::Text("first draft".to_owned()));
+    state.handle_key(KeyInput::Enter);
+    let id = state.scm.notes.all()[0].id;
+    state.notes_send();
+    state.note_edit(id);
+    // The card turns into the draft with the text in the field; the note card is hidden.
+    assert_eq!(state.scm.note.text(), "first draft");
+    assert!(state.diff().is_some_and(|d| {
+        d.rows.contains(&crate::DiffRow::Draft)
+            && !d.rows.iter().any(|r| matches!(r, crate::DiffRow::Note(_)))
+    }));
+    assert!(state.diff_notes().is_empty());
+    state.scm.note.set_text("second draft");
+    state.note_submit();
+    assert_eq!(state.scm.notes.all().len(), 1);
+    let note = &state.scm.notes.all()[0];
+    assert_eq!((note.id, note.body.as_str()), (id, "second draft"));
+    assert!(!note.sent, "an edited note is sent again");
+    assert_eq!(state.diff_notes().len(), 1);
+    // Cancelling an edit keeps the note.
+    state.note_edit(id);
+    state.note_cancel();
+    assert_eq!(state.diff_notes().len(), 1);
+}
+
+#[test]
+fn folder_actions_stage_unstage_and_discard_the_files_below_one_folder() {
+    let (repo, _data, mut state) = seeded();
+    write(&repo.0, "dir/b.txt", "bee two\n");
+    write(&repo.0, "dir/sub/c.txt", "see\n");
+    write(&repo.0, "dir2/d.txt", "dee\n");
+    open_panel(&mut state);
+    assert_eq!(state.scm_dir_count(ScmArea::Untracked, "dir"), 1);
+    assert_eq!(state.scm_dir_count(ScmArea::Changes, "dir"), 1);
+    // `dir2` does not sit below `dir`.
+    assert_eq!(state.scm_dir_count(ScmArea::Untracked, "dir2"), 1);
+    state.scm_stage_dir(ScmArea::Changes, "dir");
+    state.scm_stage_dir(ScmArea::Untracked, "dir");
+    settle(&mut state);
+    assert_eq!(count(&state, ScmArea::Staged), 2);
+    assert_eq!(count(&state, ScmArea::Untracked), 1);
+    state.scm_unstage_dir("dir");
+    settle(&mut state);
+    assert_eq!(count(&state, ScmArea::Staged), 0);
+    state.scm_request_discard_dir(ScmArea::Untracked, "dir");
+    assert!(matches!(
+        state.scm.confirm,
+        Some(ScmConfirm::Discard { ref paths, .. }) if paths == &["dir/sub/c.txt".to_owned()]
+    ));
+    state.scm_confirm();
+    settle(&mut state);
+    assert!(!repo.0.join("dir/sub/c.txt").exists());
+    assert!(repo.0.join("dir2/d.txt").exists());
+}
+
+#[test]
+fn a_file_row_menu_offers_view_stage_discard_and_the_path_actions() {
+    use crate::menus::MenuAction;
+    let (repo, _data, mut state) = seeded();
+    write(&repo.0, "a.txt", "changed\n");
+    write(&repo.0, "fresh.txt", "new\n");
+    open_panel(&mut state);
+    let labels = |state: &State, key: &str| -> Vec<String> {
+        state
+            .context_menu_entries(key)
+            .into_iter()
+            .map(|row| row.label)
+            .collect()
+    };
+    assert_eq!(
+        labels(&state, "scm.row.Changes.a.txt")[..4],
+        ["View Changes", "Open File", "Stage", "Discard Changes"]
+    );
+    assert_eq!(
+        labels(&state, "scm.row.Untracked.fresh.txt")[3],
+        "Delete Untracked File"
+    );
+    // Unknown rows fall back to the app menu instead of an empty menu.
+    assert!(
+        !state
+            .context_menu_entries("scm.row.Changes.gone.txt")
+            .is_empty()
+    );
+    state.scm_stage("a.txt");
+    settle(&mut state);
+    let staged = labels(&state, "scm.row.Staged.a.txt");
+    assert_eq!(staged[2], "Unstage");
+    assert!(!staged.iter().any(|l| l.contains("Discard")));
+    let rows = state.context_menu_entries("scm.row.Staged.a.txt");
+    let unstage = rows
+        .iter()
+        .find(|row| row.label == "Unstage")
+        .map(|row| row.action.clone())
+        .unwrap_or_else(|| panic!("an Unstage row"));
+    state.run_menu_action(unstage);
+    settle(&mut state);
+    assert_eq!(count(&state, ScmArea::Changes), 1);
+    // A directory row only carries path actions.
+    let dir_rows = labels(&state, "scm.dir.Changes.dir");
+    assert_eq!(dir_rows.len(), 3);
+    assert_eq!(dir_rows[..2], ["Copy Path", "Copy Relative Path"]);
+    let discard = state
+        .context_menu_entries("scm.row.Changes.a.txt")
+        .into_iter()
+        .find(|row| row.destructive)
+        .map(|row| row.action);
+    assert!(matches!(discard, Some(MenuAction::ScmRow { .. })));
+    if let Some(action) = discard {
+        state.run_menu_action(action);
+    }
+    assert!(matches!(
+        state.scm.confirm,
+        Some(ScmConfirm::Discard { .. })
+    ));
+}

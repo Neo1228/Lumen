@@ -13,9 +13,7 @@ use crate::State;
 use crate::files::is_ignored_entry;
 use crate::status::StatusKind;
 use crate::status::StatusMessage;
-use crate::types::{CenterTab, FocusArea, JumpEntry, JumpTarget, PickerKind};
-use crate::util::shorten;
-use crate::workspace::RECENT_WORKSPACES_MAX;
+use crate::types::{CenterTab, FocusArea, PickerKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PaletteCommand {
@@ -29,6 +27,16 @@ pub(super) const PALETTE_COMMANDS: &[PaletteCommand] = &[
         id: "new_session",
         label: crate::model::NEW_SESSION_TITLE,
         shortcut: "⌘N",
+    },
+    PaletteCommand {
+        id: "window_new",
+        label: "Window: New window",
+        shortcut: "⌘⇧N",
+    },
+    PaletteCommand {
+        id: "window_move_workspace",
+        label: "Window: Move workspace to new window",
+        shortcut: "",
     },
     PaletteCommand {
         id: "search_sessions",
@@ -216,6 +224,11 @@ pub(super) const PALETTE_COMMANDS: &[PaletteCommand] = &[
         shortcut: "",
     },
     PaletteCommand {
+        id: "tour",
+        label: "Show product tour",
+        shortcut: "",
+    },
+    PaletteCommand {
         id: "new_workspace",
         label: "New workspace",
         shortcut: "",
@@ -300,7 +313,6 @@ pub(super) const PALETTE_COMMANDS: &[PaletteCommand] = &[
 /// Deepest subfolder scanned from the workspace root for quick-open suggestions.
 const QUICK_SCAN_DEPTH: usize = 5;
 /// Most sessions listed in the command palette session jump list.
-const MAX_SESSION_JUMPS: usize = 24;
 /// Most files collected from a directory before sorting for quick-open suggestions.
 const QUICK_SCAN_RESULTS: usize = 50;
 
@@ -445,74 +457,13 @@ impl State {
         self.picker = PickerKind::Jump;
         self.picker_query.clear();
         self.picker_index = 0;
+        self.jump_filter = crate::palette_sources::JumpFilter::All;
         self.searching = false;
         self.set_focus(FocusArea::Chat);
         self.set_focused_group(PRIMARY_GROUP);
         self.focused_seam = None;
         self.quick_refresh_attempted = false;
         self.refresh_picker_results();
-    }
-
-    fn build_jump_entries(&self, query: &str) -> Vec<JumpEntry> {
-        let mut entries: Vec<JumpEntry> = Vec::new();
-        for (index, session) in self.sessions.iter().enumerate() {
-            let preview = session
-                .messages
-                .iter()
-                .rev()
-                .find(|message| !message.text.trim().is_empty())
-                .map(|message| shorten(&message.text.replace('\n', " "), 64))
-                .or_else(|| {
-                    self.cold_preview(&session.id)
-                        .filter(|text| !text.is_empty())
-                })
-                .unwrap_or_else(|| "No messages".into());
-            entries.push(JumpEntry {
-                label: format!(
-                    "{}{}",
-                    session.title,
-                    if session.unread { " · unread" } else { "" }
-                ),
-                detail: preview,
-                target: JumpTarget::Session(session.id.clone()),
-            });
-            if index >= MAX_SESSION_JUMPS {
-                break;
-            }
-        }
-        let mut workspaces = self.recent_workspaces.clone();
-        let current = self.cwd.to_string_lossy().into_owned();
-        if !workspaces.iter().any(|path| path == &current) {
-            workspaces.insert(0, current);
-        }
-        for path in workspaces.into_iter().take(RECENT_WORKSPACES_MAX) {
-            let label = Path::new(&path)
-                .file_name()
-                .and_then(|name| name.to_str())
-                .filter(|name| !name.is_empty())
-                .unwrap_or(&path)
-                .to_owned();
-            entries.push(JumpEntry {
-                label,
-                detail: path.clone(),
-                target: JumpTarget::Workspace(path),
-            });
-        }
-        let needle = query.trim();
-        if needle.is_empty() {
-            return entries;
-        }
-        let mut scored: Vec<(i32, usize, JumpEntry)> = entries
-            .into_iter()
-            .filter_map(|entry| {
-                let haystack = format!("{} {}", entry.label, entry.detail);
-                let score = lumen_workspace::quick::fuzzy_score(&haystack, needle)?;
-                let recency_bonus = if entry.target_is_session() { 12 } else { 0 };
-                Some((score + recency_bonus, 0usize, entry))
-            })
-            .collect();
-        scored.sort_by_key(|entry| std::cmp::Reverse(entry.0));
-        scored.into_iter().map(|(_, _, entry)| entry).collect()
     }
 
     pub(super) fn refresh_picker_results(&mut self) {
@@ -632,6 +583,8 @@ impl State {
         self.picker_index = 0;
         match id {
             "new_session" => self.new_session(),
+            "window_new" => self.new_window(),
+            "window_move_workspace" => self.move_workspace_to_new_window(),
             "search_sessions" => self.start_search(),
             "models" => self.set_picker(PickerKind::Models),
             "efforts" => self.set_picker(PickerKind::Efforts),
@@ -694,6 +647,7 @@ impl State {
             "notes_open" => self.show_notes(),
             "notes_split" => self.toggle_notes_split(),
             "onboarding" => self.open_onboarding(),
+            "tour" => self.open_tour(),
             "stats" => self.open_page(crate::PageKind::Stats),
             "history" => self.open_page(crate::PageKind::History),
             "artifacts" => self.open_page(crate::PageKind::Artifacts),
@@ -782,19 +736,7 @@ impl State {
                 if let Some(entry) = self.jump_results.get(index).cloned() {
                     self.picker = PickerKind::None;
                     self.picker_query.clear();
-                    match entry.target {
-                        JumpTarget::Session(id) => {
-                            if let Some(session_index) =
-                                self.sessions.iter().position(|session| session.id == id)
-                            {
-                                self.select_session(session_index);
-                            }
-                        }
-                        JumpTarget::Workspace(path) => {
-                            let path = PathBuf::from(path);
-                            self.set_workspace(&path);
-                        }
-                    }
+                    self.activate_jump_target(entry.target);
                 }
             }
             PickerKind::None => {}

@@ -8,7 +8,7 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
-use crate::view::text::{fit_text, text_width};
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
     FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, MENU_SCRIM_ALPHA, RADIUS_MD, STATUS_H, dim, fg_text,
     muted,
@@ -29,7 +29,7 @@ pub(in crate::view) fn nav_popover_overlay(state: &State, width: f32, height: f3
 
 const MENU_W: f32 = 380.0;
 const ROW_H: f32 = 30.0;
-const PAD: f32 = 6.0;
+const PAD: f32 = 7.0;
 
 fn menu_surface(key: &str) -> El {
     popover_surface(key).clip()
@@ -66,7 +66,8 @@ fn menu_row(row_spec: &MenuRow<'_>, press: impl Fn(&mut State) + 'static) -> El 
         inner * 0.4
     };
     let label_shown = fit_text(label, FS_BODY, label_budget, true);
-    let detail_budget = inner - 14.0 - 10.0 - text_width(&label_shown, FS_BODY, true) - 10.0 - 40.0;
+    let detail_budget =
+        inner - 14.0 - 10.0 - text_width_px(&label_shown, FS_BODY, true) - 10.0 - 40.0;
     let detail_shown = fit_text(detail, FS_CAPTION, detail_budget.max(20.0), false);
     row()
         .button(key, label.to_owned())
@@ -211,7 +212,7 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                     ),
                     FS_TINY,
                     dim(),
-                    14.0,
+                    16.0,
                 )),
         );
     if shown.is_empty() {

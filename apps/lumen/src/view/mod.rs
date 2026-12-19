@@ -32,6 +32,7 @@ mod context_menu;
 mod field;
 mod forge_checks;
 mod forge_pages;
+mod glass;
 mod history;
 mod i18n;
 mod inbox;
@@ -52,6 +53,7 @@ mod text;
 mod theme;
 mod toasts;
 mod todo_panel;
+mod tour;
 mod widgets;
 mod worker;
 
@@ -61,6 +63,7 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     crate::theme_tokens::set_density(state.settings_ui().prefs().is_compact());
     crate::theme_tokens::set_terminal_colors(state.terminal_colors());
     i18n::set_lang(state.lang());
+    glass::set_active(state.window_glass_active());
     let width = state.panels().viewport.0.max(1.0);
     let height = state.panels().viewport.1.max(1.0);
     let widths = state.layout_widths();
@@ -72,7 +75,7 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     let menu_h = app_menu::menu_bar_height(state);
     let mut root = col()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .fill(bg());
+        .fill(glass::root(bg()));
     if menu_h > 0.0 {
         root = root.child(app_menu::menu_bar(state, width));
     }
@@ -146,6 +149,9 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     if let Some(overlay) = agents_catalog::agents_catalog_overlay(state, width, height) {
         root = root.child(overlay);
     }
+    if let Some(overlay) = settings::select::settings_select_overlay(state) {
+        root = root.child(overlay);
+    }
     if let Some(overlay) = context_menu_overlay(state) {
         root = root.child(overlay);
     }
@@ -153,6 +159,9 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
         root = root.child(overlay);
     }
     if let Some(overlay) = onboarding::crash_overlay(state, width, height) {
+        root = root.child(overlay);
+    }
+    if let Some(overlay) = tour::tour_overlay(state, width, height) {
         root = root.child(overlay);
     }
     if let Some(overlay) = about_dialog::about_dialog_overlay(state, width, height) {

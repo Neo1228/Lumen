@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use lumen_render::{render_headless, write_png};
+use lumen_render::{render_headless, render_headless_translucent, write_png};
 use lumen_ui::{Env, Runtime, Scene};
 
 use crate::app::AppSpec;
@@ -23,6 +23,18 @@ pub(crate) fn sync_theme<S: 'static>(spec: &AppSpec<S>, runtime: &mut Runtime<S>
         let reduced = reduce_motion(runtime.state());
         runtime.set_reduce_motion(reduced);
     }
+    // A headless frame has no window to blur: the translucency the app asks for is taken as
+    // granted so the snapshot shows the translucent fills.
+    if let (Some(wants), Some(report)) = (spec.window_translucent, spec.on_window_glass) {
+        let wanted = wants(runtime.state());
+        report(runtime.state_mut_clean(), wanted);
+    }
+}
+
+/// Whether the app asks for a translucent window (the snapshot then keeps its alpha).
+fn translucent_wanted<S: 'static>(spec: &AppSpec<S>, runtime: &Runtime<S>) -> bool {
+    spec.window_translucent
+        .is_some_and(|wants| wants(runtime.state()))
 }
 
 /// Test-only entry to `pump_ticks` (the runtime's private drain boundary).
@@ -81,7 +93,7 @@ pub(crate) fn run_headless<S: 'static>(
         print!("{}", runtime.accessibility_tree());
     }
     if let Some(path) = &options.snap {
-        snapshot(&runtime, path, env.scale)?;
+        snapshot(spec, &runtime, path, env.scale)?;
     }
     Ok(())
 }
@@ -272,14 +284,23 @@ fn advance_seconds<S: 'static>(spec: &AppSpec<S>, runtime: &mut Runtime<S>, seco
     }
 }
 
-fn snapshot<S: 'static>(runtime: &Runtime<S>, path: &Path, scale: f32) -> Result<(), RunError> {
+fn snapshot<S: 'static>(
+    spec: &AppSpec<S>,
+    runtime: &Runtime<S>,
+    path: &Path,
+    scale: f32,
+) -> Result<(), RunError> {
     let (w, h) = runtime.size();
     // A snapshot paints primitives only: hit targets and the debug tree are not
     // needed, so skip projecting them.
     let scene: Scene = runtime.scene().scaled_for_render(scale);
     let pixel_w = (w * scale).round().max(1.0) as u32;
     let pixel_h = (h * scale).round().max(1.0) as u32;
-    let snap = render_headless(&scene, pixel_w, pixel_h)?;
+    let snap = if translucent_wanted(spec, runtime) {
+        render_headless_translucent(&scene, pixel_w, pixel_h, None)?
+    } else {
+        render_headless(&scene, pixel_w, pixel_h)?
+    };
     write_png(path, &snap)?;
     println!(
         "wrote {} ({}x{}, {} rects, {} text runs, {} hits)",
@@ -435,7 +456,7 @@ pub(crate) fn run_script<S: 'static>(
                     })?;
                 pump_ticks(spec, runtime);
                 let scale = runtime.env().scale;
-                snapshot(runtime, Path::new(path), scale)?;
+                snapshot(spec, runtime, Path::new(path), scale)?;
             }
             other => {
                 return Err(ScriptError::UnsupportedEvent(other.to_owned()).into());

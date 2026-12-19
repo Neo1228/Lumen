@@ -8,7 +8,7 @@ use std::borrow::Cow;
 
 #[cfg(test)]
 pub(crate) use request::read_request_within;
-pub(crate) use request::{Header, Headers, Method, Request, read_request};
+pub(crate) use request::{Header, Headers, HttpIo, Method, Request, read_request};
 pub(crate) use response::Response;
 
 /// Media type required for JSON request and response bodies.

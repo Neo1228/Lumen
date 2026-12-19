@@ -20,7 +20,16 @@ fn budget(cols: SettingsCols) -> f32 {
 
 pub(super) fn git_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let git = state.settings_ui().git();
-    let fit = |text: &str| fit_text(text, FS_LABEL, budget(cols), false);
+    let fit = |text: &str| text.to_owned();
+    // A path or URL loses its middle, never its end.
+    let fit_path = |text: &str| {
+        crate::view::inspector::fit_path::fit_middle(
+            text,
+            FS_LABEL,
+            (cols.content_w - 160.0).max(120.0),
+            false,
+        )
+    };
     let loading = git.loading() && !git.loaded();
     let root = if loading {
         "…".to_owned()
@@ -52,7 +61,7 @@ pub(super) fn git_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         "settings.n_plural_one_changed_file_other_changed_files",
         &[("n", Arg::Usize(git.changed()))],
     );
-    vec![
+    let mut rows = vec![
         settings_group_marker("settings.repository"),
         anchored(
             state,
@@ -61,7 +70,7 @@ pub(super) fn git_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             settings_action_row(
                 cols,
                 "settings.repository_root",
-                &fit(&root),
+                &fit_path(&root),
                 vec![action_button(
                     state,
                     kp,
@@ -74,7 +83,7 @@ pub(super) fn git_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             ),
         ),
         settings_info_row("settings.branch", fit(&branch)),
-        settings_info_row("settings.remote", fit(&remote)),
+        settings_info_row("settings.remote", fit_path(&remote)),
         settings_group_marker("settings.identity"),
         anchored(
             state,
@@ -101,7 +110,9 @@ pub(super) fn git_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                 },
             ),
         ),
-    ]
+    ];
+    rows.extend(super::git_extra::git_workflow_rows(state, cols, kp));
+    rows
 }
 
 /// What a trust row shows and does.
@@ -161,12 +172,7 @@ fn trust_row(state: &State, kp: &str, cols: SettingsCols, spec: &TrustSpec) -> E
             )],
         ),
     };
-    settings_action_row(
-        cols,
-        spec.title,
-        &fit_text(&text, FS_LABEL, (cols.content_w - 130.0).max(80.0), false),
-        buttons,
-    )
+    settings_action_row(cols, spec.title, &text, buttons)
 }
 
 fn repo_field_row(
@@ -295,7 +301,12 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             settings_action_row(
                 cols,
                 "settings.repository_settings_file",
-                &fit_text(&repo_file, FS_LABEL, budget(cols), false),
+                &crate::view::inspector::fit_path::fit_middle(
+                    &repo_file,
+                    FS_LABEL,
+                    (cols.content_w - 160.0).max(120.0),
+                    false,
+                ),
                 vec![action_button(
                     state,
                     kp,

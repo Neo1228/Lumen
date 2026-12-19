@@ -15,11 +15,11 @@ use crate::state::{BrowserClearKind, BrowserLogTab};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::fit_text;
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
-    ALPHA_HOVER, ALPHA_ROW_HOVER, FS_BODY, FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG,
-    RADIUS_MD, RADIUS_SM, RADIUS_XS, SHEET_SCRIM_ALPHA, accent, canvas, dim, divider, edges,
-    fg_body, fg_text, green, muted, over, red, yellow,
+    ALPHA_HOVER, ALPHA_ROW_HOVER, ALPHA_SOFT, FS_3XS, FS_BODY, FS_CAPTION, FS_LABEL, FS_SMALL,
+    FS_TINY, RADIUS_LG, RADIUS_MD, RADIUS_SM, RADIUS_XS, SHEET_SCRIM_ALPHA, accent, canvas, dim,
+    divider, edges, fg_body, fg_text, green, muted, over, red, yellow,
 };
 use crate::view::widgets::{
     ElExt, dot, hairline, icon_button, is_hovered, overlay_root, scrim, small_button, spacer,
@@ -92,6 +92,42 @@ fn decoded_live_frame(ui: &crate::state::BrowserUi) -> Option<Arc<Image>> {
     image
 }
 
+/// Middle-ellipsis a path or URL so both its start and its end stay visible.
+fn fit_middle(text: &str, size: f32, max_w: f32) -> String {
+    if text_width_px(text, size, false) <= max_w {
+        return text.to_owned();
+    }
+    let ell_w = text_width_px("…", size, false);
+    if max_w <= ell_w * 2.0 {
+        return "…".to_owned();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut left = 0usize;
+    let mut left_w = 0.0_f32;
+    while left < chars.len() {
+        let w = text_width_px(&chars[left].to_string(), size, false);
+        if left_w + w > (max_w - ell_w) * 0.55 {
+            break;
+        }
+        left_w += w;
+        left += 1;
+    }
+    let mut right = chars.len();
+    let mut right_w = 0.0_f32;
+    while right > left {
+        let w = text_width_px(&chars[right - 1].to_string(), size, false);
+        if left_w + right_w + w + ell_w > max_w {
+            break;
+        }
+        right_w += w;
+        right -= 1;
+    }
+    let mut out: String = chars[..left].iter().collect();
+    out.push('…');
+    out.extend(chars[right..].iter());
+    out
+}
+
 /// Small rounded letter tile standing in for a page favicon.
 fn favicon_tile(letter: &str, size: f32) -> El {
     row()
@@ -100,7 +136,14 @@ fn favicon_tile(letter: &str, size: f32) -> El {
         .border(divider(), 1.0)
         .radius(RADIUS_XS)
         .center()
-        .child(El::text(letter, FS_TINY, fg_text()).fit_content())
+        .child(
+            El::text(
+                letter,
+                if size < 16.0 { FS_3XS } else { FS_TINY },
+                fg_text(),
+            )
+            .fit_content(),
+        )
 }
 
 /// The browser panel overlay, or `None` when the panel is closed.
@@ -165,30 +208,32 @@ fn status_color(state: &State) -> Color {
 
 fn browser_header(state: &State, panel_w: f32, page_label: &str) -> El {
     let ui = state.browser();
-    let status_text = fit_text(
-        &ui.status.describe(),
-        FS_CAPTION,
-        (panel_w * 0.48).max(160.0),
-        false,
-    );
-    let title = fit_text(page_label, FS_LABEL, (panel_w * 0.26).max(120.0), true);
     let device = ui
         .device
         .map(|id| tr_args("browser.device", &[("id", Arg::Str(id))]))
         .unwrap_or_else(|| tr("browser.desktop"));
-    row()
+    let device_w = (text_width_px(&device, FS_CAPTION, false) + 1.0).ceil();
+    let show_device = panel_w >= 560.0;
+    let gaps = if show_device { 6.0 } else { 5.0 } * 8.0;
+    let fixed = 24.0 + 18.0 + 6.0 + 26.0 + gaps + if show_device { device_w } else { 0.0 };
+    let text_budget = (panel_w - fixed).max(60.0);
+    let title_budget = (text_budget * 0.42).clamp(30.0, 360.0).floor();
+    let status_budget = (text_budget - title_budget).max(40.0).floor();
+    let status_text = fit_text(&ui.status.describe(), FS_CAPTION, status_budget, false);
+    let title = fit_text(page_label, FS_LABEL, title_budget, true);
+    let mut header = row()
         .key("browser.header")
         .size(Size::Grow(1.0), Size::Fixed(HEADER_H))
         .fill(t().sidebar)
-        .padding(edges(14.0, 0.0, 10.0, 0.0))
+        .padding(edges(16.0, 0.0, 12.0, 0.0))
         .gap(8.0)
         .align(Align::Center)
         .child(favicon_tile(&ui.favicon_letter(), 18.0))
         .child(
             El::text(title, FS_LABEL, fg_text())
+                .key("browser.header.title")
                 .semibold()
-                .fit_content()
-                .height(Size::Fixed(18.0)),
+                .size(Size::Fixed(title_budget), Size::Fixed(18.0)),
         )
         .child(dot(status_color(state)))
         .child(
@@ -201,26 +246,28 @@ fn browser_header(state: &State, panel_w: f32, page_label: &str) -> El {
                     muted()
                 },
             )
-            .fit_content()
-            .height(Size::Fixed(16.0)),
+            .key("browser.header.status")
+            .size(Size::Fixed(status_budget), Size::Fixed(16.0)),
         )
-        .child(spacer())
-        .child(
+        .child(spacer());
+    if show_device {
+        header = header.child(
             El::text(device, FS_CAPTION, muted())
-                .fit_content()
-                .height(Size::Fixed(16.0)),
+                .key("browser.header.device")
+                .size(Size::Fixed(device_w), Size::Fixed(16.0)),
+        );
+    }
+    header.child(
+        icon_button(
+            state,
+            AppIcon::Close,
+            "browser.close",
+            &tr("browser.close_panel"),
+            14.0,
+            muted(),
         )
-        .child(
-            icon_button(
-                state,
-                AppIcon::Close,
-                "browser.close",
-                &tr("browser.close_panel"),
-                14.0,
-                muted(),
-            )
-            .on_press(|s: &mut State| s.browser_close_panel()),
-        )
+        .on_press(|s: &mut State| s.browser_close_panel()),
+    )
 }
 
 fn browser_address_row(state: &State) -> El {
@@ -231,19 +278,20 @@ fn browser_address_row(state: &State) -> El {
     } else {
         dim()
     };
+    let input_fill = over(t().input, canvas());
     let input = El::text_input("browser.address", ui.address.clone(), FS_BODY, fg_text())
         .placeholder(tr("browser.enter_url"))
-        .fill(t().input)
-        .border(over(t().border, t().input), 1.0)
+        .fill(input_fill)
+        .border(over(t().border, input_fill), 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(10.0, 0.0, 10.0, 0.0))
+        .padding(edges(12.0, 0.0, 12.0, 0.0))
         .on_input(|s: &mut State, text: &str| s.browser_set_address(text))
         .on_submit(|s: &mut State, text: &str| s.browser_submit_address(text));
     row()
         .key("browser.address.row")
         .size(Size::Grow(1.0), Size::Fixed(ADDRESS_H))
         .fill(canvas())
-        .padding(edges(10.0, 0.0, 10.0, 0.0))
+        .padding(edges(12.0, 0.0, 12.0, 0.0))
         .gap(4.0)
         .align(Align::Center)
         .child(
@@ -325,53 +373,57 @@ fn browser_address_row(state: &State) -> El {
 
 fn browser_find_row(state: &State, panel_w: f32) -> El {
     let ui = state.browser();
+    let find_fill = over(t().input, canvas());
     let find = El::text_input("browser.find", ui.find_query.clone(), FS_SMALL, fg_text())
         .placeholder(tr("browser.find_in_page"))
-        .fill(t().input)
-        .border(over(t().border, t().input), 1.0)
+        .fill(find_fill)
+        .border(over(t().border, find_fill), 1.0)
         .radius(RADIUS_SM)
         .padding(edges(8.0, 0.0, 8.0, 0.0))
         .on_input(|s: &mut State, text: &str| s.browser_find_input(text))
         .on_submit(|s: &mut State, text: &str| s.browser_find_submit(text));
-    let summary = ui.find_summary();
+    let show_summary = panel_w >= 420.0;
+    let summary = fit_text(
+        &ui.find_summary(),
+        FS_CAPTION,
+        if show_summary { 84.0 } else { 0.0 },
+        false,
+    );
+    let controls_w = if show_summary { 84.0 } else { 0.0 };
+    let non_field_n = if show_summary { 9.0 } else { 8.0 };
+    let field_w =
+        (panel_w - 20.0 - controls_w - 24.0 - 72.0 - 3.0 - 4.0 * non_field_n).clamp(80.0, 520.0);
     let mut row_el = row()
         .key("browser.find.row")
         .size(Size::Grow(1.0), Size::Fixed(FIND_H))
         .fill(canvas())
-        .padding(edges(10.0, 0.0, 10.0, 0.0))
-        .gap(6.0)
+        .padding(edges(12.0, 0.0, 12.0, 0.0))
+        .gap(4.0)
         .align(Align::Center)
         .child(
             row()
-                .size(
-                    Size::Fixed((panel_w - 230.0).clamp(180.0, 520.0)),
-                    Size::Fixed(26.0),
-                )
+                .size(Size::Fixed(field_w), Size::Fixed(26.0))
                 .align(Align::Center)
                 .child(find),
-        )
-        .child(
-            small_button(state, &tr("browser.prev"), "browser.find.prev", 48.0)
-                .on_press(|s: &mut State| s.browser_find_prev()),
-        )
-        .child(
-            small_button(state, &tr("browser.next"), "browser.find.next", 48.0)
-                .on_press(|s: &mut State| s.browser_find_next()),
         );
     if !summary.is_empty() {
         row_el = row_el.child(
             El::text(summary, FS_CAPTION, muted())
-                .fit_content()
-                .height(Size::Fixed(16.0)),
+                .key("browser.find.summary")
+                .size(Size::Fixed(84.0), Size::Fixed(16.0)),
         );
     }
+    let case_hovered = is_hovered(state, "browser.find.case");
     row_el
+        .child(find_divider())
         .child(
             row()
                 .button("browser.find.case", tr("browser.match_case"))
-                .size(Size::Fixed(32.0), Size::Fixed(24.0))
+                .size(Size::Fixed(24.0), Size::Fixed(24.0))
                 .fill(if ui.find_case_sensitive {
                     fg_u8(ALPHA_HOVER)
+                } else if case_hovered {
+                    fg_u8(ALPHA_ROW_HOVER)
                 } else {
                     Color::TRANSPARENT
                 })
@@ -379,7 +431,7 @@ fn browser_find_row(state: &State, panel_w: f32) -> El {
                     if ui.find_case_sensitive {
                         accent()
                     } else {
-                        divider()
+                        Color::TRANSPARENT
                     },
                     1.0,
                 )
@@ -396,6 +448,30 @@ fn browser_find_row(state: &State, panel_w: f32) -> El {
                 ))
                 .on_press(|s: &mut State| s.browser_find_toggle_case()),
         )
+        .child(find_divider())
+        .child(
+            icon_button(
+                state,
+                AppIcon::ArrowUp,
+                "browser.find.prev",
+                &tr("browser.prev"),
+                12.0,
+                muted(),
+            )
+            .on_press(|s: &mut State| s.browser_find_prev()),
+        )
+        .child(
+            icon_button(
+                state,
+                AppIcon::ArrowDown,
+                "browser.find.next",
+                &tr("browser.next"),
+                12.0,
+                muted(),
+            )
+            .on_press(|s: &mut State| s.browser_find_next()),
+        )
+        .child(find_divider())
         .child(
             icon_button(
                 state,
@@ -407,6 +483,13 @@ fn browser_find_row(state: &State, panel_w: f32) -> El {
             )
             .on_press(|s: &mut State| s.browser_find_close()),
         )
+}
+
+/// A 1px vertical rule separating control groups in the find row.
+fn find_divider() -> El {
+    row()
+        .size(Size::Fixed(1.0), Size::Fixed(16.0))
+        .fill(divider())
 }
 
 fn browser_main_row(state: &State, width: f32, height: f32, page_label: &str) -> El {
@@ -514,7 +597,7 @@ fn browser_tabs(state: &State, body_h: f32) -> El {
             title
         };
         let title = fit_text(title, FS_SMALL, TABS_W - 24.0, active);
-        let url = fit_text(&target.url, FS_TINY, TABS_W - 24.0, false);
+        let url = fit_middle(&target.url, FS_TINY, TABS_W - 24.0);
         let id = target.id.clone();
         let letter = ui.favicon_letter_for(&target.title, &target.url);
         tabs = tabs.child(
@@ -531,7 +614,7 @@ fn browser_tabs(state: &State, body_h: f32) -> El {
                 } else {
                     Color::TRANSPARENT
                 })
-                .padding(edges(12.0, 5.0, 10.0, 4.0))
+                .padding(edges(12.0, 4.0, 12.0, 4.0))
                 .gap(1.0)
                 .on_press(move |s: &mut State| s.browser_select_tab(&id))
                 .child(
@@ -546,7 +629,7 @@ fn browser_tabs(state: &State, body_h: f32) -> El {
                                 .size(Size::Grow(1.0), Size::Fixed(16.0)),
                         ),
                 )
-                .child(El::text(url, FS_TINY, muted()).size(Size::Grow(1.0), Size::Fixed(14.0))),
+                .child(El::text(url, FS_TINY, muted()).size(Size::Grow(1.0), Size::Fixed(16.0))),
         );
     }
     tabs
@@ -556,7 +639,59 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
     let ui = state.browser();
     let image = decoded_live_frame(ui)
         .or_else(|| ui.screenshot_png.as_deref().and_then(decoded_screenshot));
-    let content = if let Some(image) = image {
+    let failed = !ui.page.loading && !ui.status.is_connected() && !ui.page.url.trim().is_empty();
+    let content = if failed {
+        let reason = fit_text(
+            &ui.status.describe(),
+            FS_CAPTION,
+            (width - 48.0).max(80.0),
+            false,
+        );
+        col()
+            .key("browser.error")
+            .size(Size::Grow(1.0), Size::Grow(1.0))
+            .center()
+            .gap(8.0)
+            .padding(edges(20.0, 0.0, 20.0, 0.0))
+            .child(
+                row()
+                    .size(Size::Fixed(40.0), Size::Fixed(40.0))
+                    .fill(over(Color::rgba(red().r, red().g, red().b, 30), canvas()))
+                    .border(
+                        over(Color::rgba(red().r, red().g, red().b, 130), canvas()),
+                        1.0,
+                    )
+                    .radius(RADIUS_MD)
+                    .center()
+                    .child(El::icon(icons::svg(AppIcon::Globe), 18.0, red())),
+            )
+            .child(
+                El::text("Page unavailable", FS_LABEL, fg_text()) // i18n-ignore
+                    .medium()
+                    .fit_content()
+                    .height(Size::Fixed(18.0)),
+            )
+            .child(
+                El::text(
+                    fit_text(page_label, FS_CAPTION, (width - 48.0).max(80.0), false),
+                    FS_CAPTION,
+                    muted(),
+                )
+                .fit_content()
+                .height(Size::Fixed(16.0)),
+            )
+            .child(
+                El::text(reason, FS_CAPTION, muted())
+                    .fit_content()
+                    .height(Size::Fixed(16.0)),
+            )
+            .child(
+                small_button(state, &tr("browser.refresh"), "browser.error.retry", 84.0)
+                    .border(over(divider(), canvas()), 1.0)
+                    .fill(fg_u8(ALPHA_SOFT))
+                    .on_press(|s: &mut State| s.browser_refresh()),
+            )
+    } else if let Some(image) = image {
         row()
             .size(Size::Grow(1.0), Size::Grow(1.0))
             .clip()
@@ -583,6 +718,11 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
         };
         let letter = ui.favicon_letter();
         col()
+            .key(if ui.page.loading {
+                "browser.loading"
+            } else {
+                "browser.empty"
+            })
             .size(Size::Grow(1.0), Size::Grow(1.0))
             .center()
             .gap(8.0)
@@ -623,34 +763,14 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
         view = view.child(
             row()
                 .key("browser.progress")
-                .size(Size::Fixed(width), Size::Fixed(3.0))
+                .size(Size::Fixed(width), Size::Fixed(2.0))
                 .absolute(0.0, 0.0)
                 .fill(divider())
                 .child(
                     row()
-                        .size(Size::Fixed(filled), Size::Fixed(3.0))
+                        .size(Size::Fixed(filled), Size::Fixed(2.0))
                         .fill(accent()),
                 ),
-        );
-        let percent = ui.load_percent();
-        let label = if percent > 0 {
-            tr_args(
-                "browser.loading_pct",
-                &[("percent", Arg::Usize(percent as usize))],
-            )
-        } else {
-            tr("browser.loading")
-        };
-        view = view.child(
-            row()
-                .key("browser.loading")
-                .size(Size::Fixed(110.0), Size::Fixed(22.0))
-                .absolute(10.0, 10.0)
-                .fill(t().sidebar)
-                .border(divider(), 1.0)
-                .radius(RADIUS_SM)
-                .center()
-                .child(El::text(label, FS_CAPTION, yellow())),
         );
     }
     if !ui.preedit.is_empty() {
@@ -743,11 +863,12 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
 fn browser_logs(state: &State, width: f32, height: f32) -> El {
     let ui = state.browser();
     let console_active = ui.log_tab == BrowserLogTab::Console;
+    let tab_w = ((width - 18.0 - 48.0 - 24.0 - 4.0 * 4.0 - 4.0) / 2.0).clamp(56.0, 150.0);
     let header = row()
         .key("browser.logs.header")
         .size(Size::Fixed(width), Size::Fixed(30.0))
         .fill(t().sidebar)
-        .padding(edges(10.0, 0.0, 8.0, 0.0))
+        .padding(edges(12.0, 0.0, 8.0, 0.0))
         .gap(4.0)
         .align(Align::Center)
         .child(
@@ -759,6 +880,7 @@ fn browser_logs(state: &State, width: f32, height: f32) -> El {
                     &[("n", Arg::Usize(ui.console.len()))],
                 ),
                 console_active,
+                tab_w,
             )
             .on_press(|s: &mut State| s.browser_show_logs(BrowserLogTab::Console)),
         )
@@ -771,6 +893,7 @@ fn browser_logs(state: &State, width: f32, height: f32) -> El {
                     &[("n", Arg::Usize(ui.network.len()))],
                 ),
                 !console_active,
+                tab_w,
             )
             .on_press(|s: &mut State| s.browser_show_logs(BrowserLogTab::Network)),
         )
@@ -810,15 +933,12 @@ fn browser_logs(state: &State, width: f32, height: f32) -> El {
         .child(body)
 }
 
-fn log_tab_button(state: &State, key: &str, label: &str, active: bool) -> El {
+fn log_tab_button(state: &State, key: &str, label: &str, active: bool, width: f32) -> El {
     let hovered = is_hovered(state, key);
-    let shown = fit_text(label, FS_CAPTION, 150.0, active);
+    let shown = fit_text(label, FS_CAPTION, (width - 16.0).max(24.0), active);
     row()
         .button(key, label)
-        .size(
-            Size::Fixed((shown.len() as f32 * 7.0 + 18.0).clamp(64.0, 170.0)),
-            Size::Fixed(24.0),
-        )
+        .size(Size::Fixed(width), Size::Fixed(24.0))
         .fill(if active {
             fg_u8(ALPHA_HOVER)
         } else if hovered {
@@ -926,7 +1046,7 @@ fn browser_footer(state: &State) -> El {
     let ui = state.browser();
     let mut presets = row()
         .key("browser.devices")
-        .size(Size::Grow(1.0), Size::Fixed(30.0))
+        .size(Size::Grow(1.0), Size::Fixed(28.0))
         .gap(4.0)
         .align(Align::Center);
     let desktop = tr("browser.desktop");
@@ -936,7 +1056,9 @@ fn browser_footer(state: &State) -> El {
             .map(|preset| (preset.id, preset.name)),
     );
     for (id, label) in presets_iter {
-        let width = (label.chars().count() as f32 * 6.4 + 20.0).clamp(62.0, 112.0);
+        let width = (text_width_px(label, FS_CAPTION, false) + 20.0)
+            .clamp(56.0, 160.0)
+            .ceil();
         let active = if id == "off" {
             ui.device.is_none()
         } else {
@@ -976,55 +1098,67 @@ fn browser_footer(state: &State) -> El {
                 }),
         );
     }
-    let actions = row()
+    let mut actions = row()
         .key("browser.actions")
-        .size(Size::Grow(1.0), Size::Fixed(30.0))
+        .size(Size::Grow(1.0), Size::Fixed(28.0))
         .gap(4.0)
-        .align(Align::Center)
-        .child(
-            small_button(
-                state,
-                &tr("browser.clear_cookies"),
-                "browser.clear.cookies",
-                98.0,
-            )
-            .on_press(|s: &mut State| s.browser_clear_data(BrowserClearKind::Cookies)),
-        )
-        .child(
-            small_button(
-                state,
-                &tr("browser.clear_storage"),
-                "browser.clear.storage",
-                98.0,
-            )
-            .on_press(|s: &mut State| s.browser_clear_data(BrowserClearKind::Storage)),
-        )
-        .child(
-            small_button(
-                state,
-                &tr("browser.clear_cache"),
-                "browser.clear.cache",
-                84.0,
-            )
-            .on_press(|s: &mut State| s.browser_clear_data(BrowserClearKind::Cache)),
-        )
-        .child(
-            small_button(state, &tr("browser.screenshot"), "browser.shot.save", 86.0)
-                .on_press(|s: &mut State| s.browser_screenshot()),
-        )
-        .child(
-            small_button(state, &tr("browser.copy_png"), "browser.shot.clip", 76.0)
-                .on_press(|s: &mut State| s.browser_screenshot_clipboard()),
-        )
-        .child(
-            small_button(state, &tr("browser.refresh"), "browser.refresh", 62.0)
-                .on_press(|s: &mut State| s.browser_refresh()),
+        .align(Align::Center);
+    for (label, key, width_floor, action) in [
+        (
+            tr("browser.clear_cookies"),
+            "browser.clear.cookies",
+            56.0,
+            BrowserClearKind::Cookies,
+        ),
+        (
+            tr("browser.clear_storage"),
+            "browser.clear.storage",
+            56.0,
+            BrowserClearKind::Storage,
+        ),
+        (
+            tr("browser.clear_cache"),
+            "browser.clear.cache",
+            56.0,
+            BrowserClearKind::Cache,
+        ),
+    ] {
+        let width = (text_width_px(&label, FS_SMALL, false) + 16.0)
+            .max(width_floor)
+            .ceil();
+        actions = actions.child(
+            small_button(state, &label, key, width)
+                .on_press(move |s: &mut State| s.browser_clear_data(action)),
         );
+    }
+    for (label, key, press) in [
+        (
+            tr("browser.screenshot"),
+            "browser.shot.save",
+            State::browser_screenshot as fn(&mut State),
+        ),
+        (
+            tr("browser.copy_png"),
+            "browser.shot.clip",
+            State::browser_screenshot_clipboard as fn(&mut State),
+        ),
+        (
+            tr("browser.refresh"),
+            "browser.refresh",
+            State::browser_refresh as fn(&mut State),
+        ),
+    ] {
+        let width = (text_width_px(&label, FS_SMALL, false) + 16.0)
+            .max(56.0)
+            .ceil();
+        actions = actions
+            .child(small_button(state, &label, key, width).on_press(move |s: &mut State| press(s)));
+    }
     col()
         .key("browser.footer")
         .size(Size::Grow(1.0), Size::Fixed(FOOTER_H))
         .fill(canvas())
-        .padding(edges(10.0, 4.0, 10.0, 4.0))
+        .padding(edges(12.0, 4.0, 12.0, 4.0))
         .gap(4.0)
         .child(presets)
         .child(actions)
@@ -1188,5 +1322,47 @@ mod tests {
         assert!(text.contains("Docs"), "{text}");
         drop(runtime);
         let _ = std::fs::remove_dir_all(dir);
+    }
+    #[test]
+    fn error_and_empty_states_render_with_retry_control() {
+        let (mut state, dir) = temp_state("error-ui");
+        state.handle_resize(1440.0, 900.0);
+        state.browser_seed_live_for_tests(lumen_integrations::browser::LiveSnapshot {
+            revision: 2,
+            status: lumen_integrations::browser::BrowserStatus::Disconnected {
+                port: Some(9222),
+                reason: "The browser closed the connection".into(),
+            },
+            url: "https://docs.test/guide".into(),
+            title: "Docs".into(),
+            loading: false,
+            ..lumen_integrations::browser::LiveSnapshot::default()
+        });
+        state.browser_set_address("https://docs.test/guide");
+        let mut runtime = Runtime::new(state, view, (1440.0, 900.0), Env::default());
+        runtime.frame(0.0);
+        let text = runtime.tree_text().to_owned();
+        for key in [
+            "key=browser.error",
+            "key=browser.error.retry",
+            "page unavailable",
+        ] {
+            assert!(text.to_lowercase().contains(key), "missing {key} in {text}");
+        }
+        assert!(text.contains("The browser closed the connection"), "{text}");
+        drop(runtime);
+
+        let (mut state, dir2) = temp_state("empty-ui");
+        state.handle_resize(1440.0, 900.0);
+        state.browser_show_panel();
+        let mut runtime = Runtime::new(state, view, (1440.0, 900.0), Env::default());
+        runtime.frame(0.0);
+        let text = runtime.tree_text().to_owned();
+        assert!(text.contains("key=browser.empty"), "{text}");
+        assert!(text.contains("key=browser.address"), "{text}");
+        assert!(text.contains("Use the address bar"), "{text}");
+        drop(runtime);
+        let _ = std::fs::remove_dir_all(dir);
+        let _ = std::fs::remove_dir_all(dir2);
     }
 }

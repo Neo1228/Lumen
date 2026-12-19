@@ -40,7 +40,7 @@ pub(in crate::view) fn main_pane(
     let card_right = if inspector_open { 0.0 } else { 6.0 };
     col()
         .size(Size::Fixed(main_w), Size::Fixed(height))
-        .fill(t().shell_frame)
+        .fill(crate::view::glass::chrome(t().shell_frame))
         .child(app_header(state, main_w))
         .child(hairline(
             over(t().sidebar_border, header_surface(state)),

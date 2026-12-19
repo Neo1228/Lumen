@@ -1,0 +1,108 @@
+//! Artifacts pane: how many edited files the Artifacts page lists and how much of one it reads.
+
+use crate::state::{ARTIFACT_LIMIT_CHOICES, ARTIFACT_PREVIEW_CHOICES};
+use crate::view::prelude::*;
+use crate::view::settings::fields::action_button;
+use crate::view::settings::rows::{
+    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_select_row,
+};
+
+fn preview_label(kib: u32) -> String {
+    if kib >= 1024 {
+        format!("{} MiB", kib / 1024)
+    } else {
+        format!("{kib} KiB")
+    }
+}
+
+pub(super) fn artifacts_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let small = SettingsCols {
+        small: true,
+        ..cols
+    };
+    let prefs = state.settings_ui().workflow();
+    let (preview, limit) = (prefs.artifact_preview_kib, prefs.artifact_limit);
+    let preview_labels: Vec<String> = ARTIFACT_PREVIEW_CHOICES
+        .iter()
+        .map(|kib| preview_label(*kib))
+        .collect();
+    let preview_keys: Vec<String> = ARTIFACT_PREVIEW_CHOICES
+        .iter()
+        .map(|kib| format!("settings.artifacts.preview.{kib}"))
+        .collect();
+    let preview_options: Vec<(&str, &str, bool, u32)> = ARTIFACT_PREVIEW_CHOICES
+        .iter()
+        .enumerate()
+        .map(|(index, kib)| {
+            (
+                preview_labels[index].as_str(),
+                preview_keys[index].as_str(),
+                preview == *kib,
+                *kib,
+            )
+        })
+        .collect();
+    let limit_labels: Vec<String> = ARTIFACT_LIMIT_CHOICES.iter().map(u32::to_string).collect();
+    let limit_keys: Vec<String> = ARTIFACT_LIMIT_CHOICES
+        .iter()
+        .map(|count| format!("settings.artifacts.limit.{count}"))
+        .collect();
+    let limit_options: Vec<(&str, &str, bool, u32)> = ARTIFACT_LIMIT_CHOICES
+        .iter()
+        .enumerate()
+        .map(|(index, count)| {
+            (
+                limit_labels[index].as_str(),
+                limit_keys[index].as_str(),
+                limit == *count,
+                *count,
+            )
+        })
+        .collect();
+    vec![
+        settings_group_marker("Artifacts page"),
+        anchored(
+            state,
+            kp,
+            "artifacts-open",
+            settings_action_row(
+                cols,
+                "Open artifacts",
+                "Files the agent created or changed, collected from session transcripts.",
+                vec![action_button(state, kp, "artifacts.open", "Open", |s| {
+                    s.open_artifacts_page();
+                })],
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "artifact-limit",
+            settings_select_row(
+                state,
+                small,
+                "Artifacts listed",
+                "Most files listed; the newest sessions win.",
+                &limit_options,
+                "artifact_limit",
+                kp,
+                State::settings_set_artifact_limit,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "artifact-preview",
+            settings_select_row(
+                state,
+                small,
+                "Preview size",
+                "Most of a file the preview reads; larger files are cut off.",
+                &preview_options,
+                "artifact_preview",
+                kp,
+                State::settings_set_artifact_preview,
+            ),
+        ),
+    ]
+}

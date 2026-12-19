@@ -12,7 +12,7 @@ use crate::view::chat::code::highlight_code_line;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::metrics::COMPACT_BUTTON_PAD_X_PX;
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, mono_width, text_width};
+use crate::view::text::{fit_text, mono_width, text_width_px};
 use crate::view::theme::{
     ALPHA_SOFT, FS_CAPTION, FS_SMALL, RADIUS_XS, accent, code_cmt, code_fn, code_kw, code_num,
     code_str, code_text, divider, fg_text, muted,
@@ -164,7 +164,7 @@ fn toggle(
     on: bool,
     action: BarAction,
 ) -> El {
-    let width = (text_width(label, FS_SMALL, true) + COMPACT_BUTTON_PAD_X_PX).max(26.0);
+    let width = (text_width_px(label, FS_SMALL, true) + COMPACT_BUTTON_PAD_X_PX).max(26.0);
     let mut button = small_button(state, label, key, width)
         .label(help)
         .on_press(move |s: &mut State| s.bar_action(action));
@@ -412,7 +412,7 @@ pub(super) fn editor_footer(state: &State, width: f32) -> Option<El> {
         .gap(8.0)
         .align(Align::Center);
     if let Some(mode) = footer.mode {
-        let chip_w = text_width(mode, FS_CAPTION, true) + 12.0;
+        let chip_w = text_width_px(mode, FS_CAPTION, true) + 12.0;
         left = left.child(
             row()
                 .size(Size::Fixed(chip_w), Size::Fixed(16.0))
@@ -436,9 +436,9 @@ pub(super) fn editor_footer(state: &State, width: f32) -> Option<El> {
             ("indent", Arg::Str(&footer.indent)),
         ],
     );
-    let right_w = (text_width(&right, FS_CAPTION, false) + 8.0).min(width * 0.6);
+    let right_w = (text_width_px(&right, FS_CAPTION, false) + 8.0).min(width * 0.6);
     let problems_label = format!("\u{25cf} {}  \u{25cf} {}", footer.errors, footer.warnings);
-    let problems_w = text_width(&problems_label, FS_CAPTION, false) + 12.0;
+    let problems_w = text_width_px(&problems_label, FS_CAPTION, false) + 12.0;
     let server_label = match (&footer.server, footer.indexing) {
         (Some(server), true) => {
             tr_args("inspector.editor.indexing", &[("server", Arg::Str(server))])
@@ -446,7 +446,7 @@ pub(super) fn editor_footer(state: &State, width: f32) -> Option<El> {
         (Some(server), false) => server.clone(),
         (None, _) => tr("inspector.editor.no_language_server"),
     };
-    let server_w = (text_width(&server_label, FS_CAPTION, false) + 8.0).min(width * 0.25);
+    let server_w = (text_width_px(&server_label, FS_CAPTION, false) + 8.0).min(width * 0.25);
     let command_w = (width
         - 20.0
         - right_w
@@ -455,7 +455,7 @@ pub(super) fn editor_footer(state: &State, width: f32) -> Option<El> {
         - 8.0 * 4.0
         - footer
             .mode
-            .map_or(0.0, |m| text_width(m, FS_CAPTION, true) + 12.0))
+            .map_or(0.0, |m| text_width_px(m, FS_CAPTION, true) + 12.0))
     .max(30.0);
     if !footer.command.is_empty() {
         left = left.child(

@@ -57,7 +57,7 @@
 - Path scope checks must handle `..`, symlinks, case, and blocked paths consistently even when lexical.
 - Never execute external config, MCP servers, hooks, or plugins without a content-hash trust grant.
 - Never print secrets in `Debug`; mask them.
-- Refuse non-loopback network exposure without explicit opt-in (`--insecure-http`).
+- Network binds use HTTPS with a local CA by default; plain HTTP on a non-loopback address requires explicit opt-in (`--insecure-http`) and a warning.
 
 ## Documentation
 

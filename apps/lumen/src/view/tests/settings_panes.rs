@@ -162,12 +162,14 @@ fn language_switch_translates_nav_header_and_rows() {
     state.show_settings();
     let mut runtime = runtime_at(state, 1512.0, 948.0);
     assert!(runtime.tree_text().contains("\"Back to app\""));
+    click(&mut runtime, "settings.select.language");
     click(&mut runtime, "settings.lang.ko");
     let text = runtime.tree_text().to_owned();
     assert!(text.contains("\"앱으로 돌아가기\""), "{text}");
     assert!(text.contains("\"일반\""), "{text}");
     assert!(text.contains("\"언어\""), "{text}");
     assert!(!text.contains("\"Back to app\""));
+    click(&mut runtime, "settings.select.language");
     click(&mut runtime, "settings.lang.en");
     assert!(runtime.tree_text().contains("\"Back to app\""));
 }
@@ -472,7 +474,8 @@ fn colour_theme_motion_and_sound_controls_work() {
     state.show_settings_pane(SettingsPane::Appearance);
     state.handle_resize(1512.0, 1800.0);
     let mut runtime = runtime_at(state, 1512.0, 1800.0);
-    click(&mut runtime, "settings.theme.next");
+    click(&mut runtime, "settings.select.colour-theme");
+    click(&mut runtime, "settings.colour-theme.1");
     assert_eq!(runtime.state().settings_ui().prefs().theme_id, "moss");
     assert_eq!(
         runtime
@@ -483,7 +486,8 @@ fn colour_theme_motion_and_sound_controls_work() {
     );
     runtime.frame(0.0);
     assert!(runtime.tree_text().contains("\"Moss\""));
-    click(&mut runtime, "settings.theme.prev");
+    click(&mut runtime, "settings.select.colour-theme");
+    click(&mut runtime, "settings.colour-theme.0");
     assert_eq!(runtime.state().settings_ui().prefs().theme_id, "");
     assert!(runtime.state().theme_is_dark());
 
@@ -559,4 +563,120 @@ fn terminal_import_field_reads_a_colour_scheme_file() {
     click(&mut runtime, "settings.terminal.import");
     assert_eq!(runtime.state().custom_themes().len(), 1);
     assert_eq!(runtime.state().custom_themes()[0].theme.name, "Ocean");
+}
+
+#[test]
+fn select_opens_a_floating_list_and_the_keyboard_applies_a_choice() {
+    let (_dir, mut state) = fresh("select-keyboard");
+    state.show_settings();
+    let mut runtime = runtime_at(state, 1512.0, 948.0);
+    assert!(!has_key(&runtime, "settings.select.language.group"));
+    click(&mut runtime, "settings.select.language");
+    assert!(has_key(&runtime, "settings.select.language.group"));
+    assert!(has_key(&runtime, "settings.lang.ko"));
+    // The list is a window overlay, so the rows below the trigger keep their place.
+    assert!(has_key(&runtime, "settings.awake.off"));
+    runtime.frame(0.0);
+    // Highlight starts on the selected choice (English); Down moves to the Korean one.
+    runtime
+        .state_mut()
+        .handle_key(lumen_framework::KeyInput::Down);
+    runtime
+        .state_mut()
+        .handle_key(lumen_framework::KeyInput::Enter);
+    runtime.frame(0.0);
+    assert_eq!(
+        runtime.state().settings_ui().prefs().lang,
+        crate::state::Lang::Ko
+    );
+    assert!(runtime.state().settings_ui().open_select().is_none());
+    assert!(!has_key(&runtime, "settings.select.language.group"));
+}
+
+#[test]
+fn clicking_the_scrim_closes_an_open_select() {
+    let (_dir, mut state) = fresh("select-scrim");
+    state.show_settings();
+    let mut runtime = runtime_at(state, 1512.0, 948.0);
+    click(&mut runtime, "settings.select.language");
+    click(&mut runtime, "settings.select.scrim");
+    assert!(runtime.state().settings_ui().open_select().is_none());
+}
+
+#[test]
+fn shortcuts_filter_chips_and_find_box_narrow_the_list() {
+    let (_dir, mut state) = fresh("shortcut-filter");
+    state.show_settings_pane(SettingsPane::Shortcuts);
+    state.handle_resize(1512.0, 2400.0);
+    let mut runtime = runtime_at(state, 1512.0, 2400.0);
+    assert!(has_key(&runtime, "settings.shortcuts.filter.modified"));
+    assert!(
+        has_key(&runtime, "settings.shortcut.palette.open.0")
+            || runtime.tree_text().contains("Command palette")
+    );
+    click(&mut runtime, "settings.shortcuts.filter.modified");
+    assert_eq!(runtime.state().settings_ui().shortcut_filter(), 1);
+    runtime.frame(0.0);
+    assert!(
+        runtime
+            .tree_text()
+            .contains("No shortcuts match those filters.")
+    );
+    click(&mut runtime, "settings.shortcuts.filter.all");
+    runtime.frame(0.0);
+    assert!(
+        !runtime
+            .tree_text()
+            .contains("No shortcuts match those filters.")
+    );
+}
+
+#[test]
+fn experimental_switch_changes_the_flag_and_reset_restores_it() {
+    use crate::state::FeatureFlag;
+    let (_dir, mut state) = fresh("flags-pane");
+    state.show_settings_pane(SettingsPane::Experimental);
+    let mut runtime = runtime_at(state, 1512.0, 948.0);
+    assert!(has_key(&runtime, "settings.flag.multi-window"));
+    click(&mut runtime, "settings.flag.multi-window");
+    assert!(!runtime.state().feature_enabled(FeatureFlag::MultiWindow));
+    click(&mut runtime, "settings.flags.reset");
+    assert!(runtime.state().feature_enabled(FeatureFlag::MultiWindow));
+}
+
+#[test]
+fn remote_pane_adds_connects_and_removes_a_host() {
+    let (_dir, mut state) = fresh("remote-pane");
+    state.show_settings_pane(SettingsPane::Remote);
+    state.settings_focus_field(SettingsField::RemoteHost);
+    state.handle_key(lumen_framework::KeyInput::Text("build.internal".into()));
+    let mut runtime = runtime_at(state, 1512.0, 1200.0);
+    click(&mut runtime, "settings.remote.add");
+    assert_eq!(runtime.state().remote_hosts().len(), 1);
+    runtime.frame(0.0);
+    assert!(has_key(&runtime, "settings.remote.connect.0"));
+    assert!(
+        runtime
+            .tree_text()
+            .contains("ssh -p 2222 lumen@build.internal")
+    );
+    click(&mut runtime, "settings.remote.remove.0");
+    assert!(runtime.state().remote_hosts().is_empty());
+}
+
+#[test]
+fn shortcut_row_disables_and_enables_its_chords() {
+    let (_dir, mut state) = fresh("shortcut-disable-pane");
+    state.show_settings_pane(SettingsPane::Shortcuts);
+    state.handle_resize(1512.0, 2400.0);
+    let mut runtime = runtime_at(state, 1512.0, 2400.0);
+    let id = "session.new";
+    let key = format!("settings.shortcut.{id}.disable");
+    assert!(has_key(&runtime, &key));
+    click(&mut runtime, &key);
+    runtime.frame(0.0);
+    assert!(has_key(&runtime, &format!("settings.shortcut.{id}.enable")));
+    click(&mut runtime, &format!("settings.shortcut.{id}.enable"));
+    runtime.frame(0.0);
+    assert!(has_key(&runtime, &key));
 }

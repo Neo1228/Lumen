@@ -1,0 +1,663 @@
+//! Composer voice dictation: microphone capture through an external recorder (ffmpeg, sox,
+//! arecord or parecord), transcription through a local whisper-cli binary or an OpenAI-compatible
+//! `/audio/transcriptions` endpoint, and insertion of the transcript at the composer caret.
+//!
+//! Capture and transcription run on a worker thread. The UI polls events through the tick
+//! registry, shows a recording indicator with a small input level meter and offers stop/cancel.
+//! Temporary WAV files live in the system temp directory under a unique name and are removed as
+//! soon as the recording ends, on every path including cancel and failure.
+
+mod detect;
+mod worker;
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+use crate::State;
+use crate::i18n::{Arg, tr, tr_args};
+use crate::status::StatusMessage;
+
+pub use detect::{DictationBackends, Recorder, RecorderKind};
+pub(crate) use detect::{detect_current, recorder_plan};
+pub(crate) use worker::{CaptureCmd, DictationEvent, DictationPipeline, TranscriberPlan};
+
+/// Longest single dictation clip. The recorder receives this bound and the worker stops the
+/// recording at the same deadline even if the recorder ignores it.
+pub(crate) const MAX_RECORD_SECONDS: u32 = 120;
+/// Largest WAV uploaded or handed to whisper.
+pub(crate) const MAX_WAV_BYTES: u64 = 24 * 1024 * 1024;
+/// Interval between input level readings while recording.
+const LEVEL_READ_INTERVAL: Duration = Duration::from_millis(60);
+
+/// How transcription is performed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DictationEngine {
+    /// Local whisper-cli when a binary and model are configured; otherwise the endpoint.
+    #[default]
+    Auto,
+    /// Local whisper-cli only.
+    Local,
+    /// OpenAI-compatible `/audio/transcriptions` endpoint only.
+    Endpoint,
+}
+
+impl DictationEngine {
+    pub const ALL: [Self; 3] = [Self::Auto, Self::Local, Self::Endpoint];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto",
+            Self::Local => "Local Whisper",
+            Self::Endpoint => "Endpoint",
+        }
+    }
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Local => "local",
+            Self::Endpoint => "endpoint",
+        }
+    }
+}
+
+/// Spoken language sent to the transcriber.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DictationLanguage {
+    #[default]
+    Auto,
+    En,
+    Ko,
+    Ja,
+    Zh,
+    Es,
+    Fr,
+    De,
+}
+
+impl DictationLanguage {
+    pub const ALL: [Self; 8] = [
+        Self::Auto,
+        Self::En,
+        Self::Ko,
+        Self::Ja,
+        Self::Zh,
+        Self::Es,
+        Self::Fr,
+        Self::De,
+    ];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Detect automatically",
+            Self::En => "English",
+            Self::Ko => "Korean",
+            Self::Ja => "Japanese",
+            Self::Zh => "Chinese",
+            Self::Es => "Spanish",
+            Self::Fr => "French",
+            Self::De => "German",
+        }
+    }
+
+    /// ISO-639-1 code sent to the endpoint or whisper-cli; `None` for automatic detection.
+    pub const fn code(self) -> Option<&'static str> {
+        match self {
+            Self::Auto => None,
+            Self::En => Some("en"),
+            Self::Ko => Some("ko"),
+            Self::Ja => Some("ja"),
+            Self::Zh => Some("zh"),
+            Self::Es => Some("es"),
+            Self::Fr => Some("fr"),
+            Self::De => Some("de"),
+        }
+    }
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::En => "en",
+            Self::Ko => "ko",
+            Self::Ja => "ja",
+            Self::Zh => "zh",
+            Self::Es => "es",
+            Self::Fr => "fr",
+            Self::De => "de",
+        }
+    }
+}
+
+/// What the composer indicator shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum DictationPhase {
+    #[default]
+    Idle,
+    Recording,
+    Transcribing,
+}
+
+/// Live state of the dictation pipeline, owned by `State`.
+pub(crate) struct DictationState {
+    pub(crate) phase: DictationPhase,
+    started: Option<Instant>,
+    level: f32,
+    level_at: Option<Instant>,
+    pub(crate) backends: DictationBackends,
+    /// Fixed backend list for deterministic scenes and tests; `None` probes the machine.
+    pub(crate) fixed_backends: Option<DictationBackends>,
+    /// Test override for provider keys; `None` reads the provider registry.
+    pub(crate) key_override: Option<Vec<String>>,
+    pipeline: Option<DictationPipeline>,
+    temp_path: Option<PathBuf>,
+    session_id: Option<String>,
+}
+
+impl std::fmt::Debug for DictationState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DictationState")
+            .field("phase", &self.phase)
+            .field("level", &self.level)
+            .field("backends", &self.backends)
+            .field("pipeline", &self.pipeline.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for DictationState {
+    fn default() -> Self {
+        Self {
+            phase: DictationPhase::Idle,
+            started: None,
+            level: 0.0,
+            level_at: None,
+            backends: DictationBackends::default(),
+            fixed_backends: None,
+            key_override: None,
+            pipeline: None,
+            temp_path: None,
+            session_id: None,
+        }
+    }
+}
+
+impl Drop for DictationState {
+    fn drop(&mut self) {
+        if let Some(pipeline) = self.pipeline.take() {
+            let _ = pipeline.tx.send(CaptureCmd::Cancel);
+        }
+    }
+}
+
+impl DictationState {
+    /// True while capture or transcription work is in flight.
+    pub(crate) fn is_pending(&self) -> bool {
+        self.pipeline.is_some()
+    }
+}
+
+impl State {
+    // ---- public view accessors ---------------------------------------------------------------
+
+    /// Current dictation phase (idle, recording or transcribing).
+    pub fn dictation_phase(&self) -> DictationPhase {
+        self.dictation.phase
+    }
+
+    /// Seconds since the current recording or transcription started (0 when idle).
+    pub fn dictation_elapsed_secs(&self) -> u64 {
+        self.dictation
+            .started
+            .map_or(0, |started| started.elapsed().as_secs())
+    }
+
+    /// Smoothed input level in `0.0..=1.0` while recording.
+    pub fn dictation_level(&self) -> f32 {
+        self.dictation.level
+    }
+
+    /// Last detected recorder, local whisper and endpoint backends.
+    pub fn dictation_backends(&self) -> &DictationBackends {
+        &self.dictation.backends
+    }
+
+    // ---- settings actions --------------------------------------------------------------------
+
+    /// Probe the machine for audio recorders and transcription tools and store the result.
+    pub fn refresh_dictation_backends(&mut self) {
+        if let Some(fixed) = &self.dictation.fixed_backends {
+            self.dictation.backends = fixed.clone();
+            return;
+        }
+        let path_var = std::env::var_os("PATH").unwrap_or_default();
+        let mut backends = detect_current(&path_var);
+        let prefs = &self.settings_ui.prefs;
+        backends.whisper_model = if prefs.dictation_whisper_model.trim().is_empty() {
+            None
+        } else {
+            Some(PathBuf::from(prefs.dictation_whisper_model.trim()))
+        };
+        backends.whisper_model_exists = backends
+            .whisper_model
+            .as_ref()
+            .is_some_and(|path| path.is_file());
+        match self
+            .providers
+            .transcription_target(&self.provider, &prefs.dictation_endpoint)
+        {
+            Ok(target) => {
+                let keys = self.dictation.key_override.clone().unwrap_or(target.keys);
+                backends.endpoint = Some(target.endpoint);
+                backends.endpoint_keys = keys.len();
+                backends.endpoint_problem = None;
+            }
+            Err(problem) => {
+                backends.endpoint = None;
+                backends.endpoint_keys = 0;
+                backends.endpoint_problem = Some(problem);
+            }
+        }
+        backends.probed = true;
+        self.dictation.backends = backends;
+    }
+
+    pub fn set_dictation_engine(&mut self, engine: DictationEngine) {
+        self.settings_ui.prefs.dictation_engine = engine;
+        self.save_prefs();
+        self.status = StatusMessage::info(tr_args(
+            "state.dictation.engine_set",
+            &[("engine", Arg::Str(engine.label()))],
+        ));
+    }
+
+    pub fn set_dictation_language(&mut self, language: DictationLanguage) {
+        self.settings_ui.prefs.dictation_language = language;
+        self.save_prefs();
+        self.status = StatusMessage::info(tr_args(
+            "state.dictation.language_set",
+            &[("language", Arg::Str(language.label()))],
+        ));
+    }
+
+    pub fn set_dictation_endpoint(&mut self, endpoint: &str) {
+        self.settings_ui.prefs.dictation_endpoint = endpoint.trim().to_owned();
+        self.save_prefs();
+        self.refresh_dictation_backends();
+        self.status = StatusMessage::info(tr("state.dictation.endpoint_saved"));
+    }
+
+    pub fn set_dictation_model(&mut self, model: &str) {
+        self.settings_ui.prefs.dictation_model = model.trim().to_owned();
+        self.save_prefs();
+        self.status = StatusMessage::info(tr("state.dictation.model_saved"));
+    }
+
+    /// Deterministic backend fixture for headless scenes (no machine probing).
+    pub(crate) fn scene_dictation_fixture(&mut self) {
+        let backends = DictationBackends {
+            probed: true,
+            recorders: vec![
+                Recorder {
+                    kind: RecorderKind::Ffmpeg,
+                    program: PathBuf::from("ffmpeg"),
+                },
+                Recorder {
+                    kind: RecorderKind::Sox,
+                    program: PathBuf::from("sox"),
+                },
+            ],
+            whisper: Some(PathBuf::from("whisper-cli")),
+            whisper_model: Some(PathBuf::from("/models/ggml-base.bin")),
+            whisper_model_exists: true,
+            endpoint: Some("https://apis.opengateway.ai/v1/audio/transcriptions".to_owned()),
+            endpoint_keys: 1,
+            endpoint_problem: None,
+        };
+        self.dictation.backends = backends.clone();
+        self.dictation.fixed_backends = Some(backends);
+    }
+
+    /// Deterministic recording state for the composer scene: live indicator, elapsed clock and
+    /// a fixed input level, without starting a recorder.
+    pub(crate) fn scene_dictation_recording(&mut self) {
+        self.dictation.phase = DictationPhase::Recording;
+        self.dictation.started = Some(Instant::now());
+        self.dictation.level = 0.58;
+        self.dictation.session_id = self.active_session().map(|session| session.id.clone());
+        self.status = StatusMessage::info(tr("state.dictation.recording_hint"));
+    }
+
+    pub fn set_dictation_whisper_model(&mut self, path: &str) {
+        self.settings_ui.prefs.dictation_whisper_model = path.trim().to_owned();
+        self.save_prefs();
+        self.refresh_dictation_backends();
+        self.status = StatusMessage::info(tr("state.dictation.whisper_model_saved"));
+    }
+
+    // ---- start / stop / cancel ---------------------------------------------------------------
+
+    /// Mic button and shortcut entry: start when idle, stop when recording, cancel while
+    /// transcribing.
+    pub fn toggle_dictation(&mut self) {
+        match self.dictation.phase {
+            DictationPhase::Idle => self.start_dictation(),
+            DictationPhase::Recording => self.stop_dictation(),
+            DictationPhase::Transcribing => self.cancel_dictation(),
+        }
+    }
+
+    /// Start recording into a temporary WAV and transcribe when stopped.
+    pub fn start_dictation(&mut self) {
+        if self.dictation.phase != DictationPhase::Idle {
+            return;
+        }
+        self.refresh_dictation_backends();
+        let recorder = match self.dictation.backends.recorders.first().cloned() {
+            Some(recorder) => recorder,
+            None => {
+                self.status = StatusMessage::error(tr("state.dictation.no_recorder"));
+                return;
+            }
+        };
+        let language = self.settings_ui.prefs.dictation_language;
+        let (wav_path, log_path) = unique_temp_paths();
+        let recorder_plan = match recorder_plan(&recorder, &wav_path, MAX_RECORD_SECONDS) {
+            Ok(plan) => plan,
+            Err(message) => {
+                self.status = StatusMessage::error(message);
+                return;
+            }
+        };
+        let transcriber = match self.resolve_transcriber(language) {
+            Ok(plan) => plan,
+            Err(message) => {
+                self.status = StatusMessage::error(message);
+                return;
+            }
+        };
+        let (tx, cmd_rx) = std::sync::mpsc::channel();
+        let (event_tx, event_rx) = std::sync::mpsc::channel();
+        let spec = worker::PipelineSpec {
+            recorder: recorder_plan,
+            wav_path: wav_path.clone(),
+            log_path,
+            max_seconds: MAX_RECORD_SECONDS,
+            transcriber,
+            language: self.lang(),
+        };
+        let spawned = std::thread::Builder::new()
+            .name("lumen-dictation".to_owned())
+            .spawn(move || worker::run(spec, cmd_rx, event_tx));
+        if let Err(err) = spawned {
+            self.status = StatusMessage::error(tr_args(
+                "state.dictation.thread_failed",
+                &[("err", Arg::Str(&err.to_string()))],
+            ));
+            return;
+        }
+        let now = Instant::now();
+        self.dictation.phase = DictationPhase::Recording;
+        self.dictation.started = Some(now);
+        self.dictation.level = 0.0;
+        self.dictation.level_at = Some(now);
+        self.dictation.temp_path = Some(wav_path);
+        self.dictation.session_id = self.active_session().map(|session| session.id.clone());
+        self.dictation.pipeline = Some(DictationPipeline { tx, rx: event_rx });
+        self.set_focus(crate::types::FocusArea::Chat);
+        self.set_focused_group(lumen_core::dock::PRIMARY_GROUP);
+        self.status = StatusMessage::info(tr("state.dictation.recording_hint"));
+    }
+
+    /// Stop recording and hand the clip to the transcriber.
+    pub fn stop_dictation(&mut self) {
+        if self.dictation.phase != DictationPhase::Recording {
+            return;
+        }
+        if let Some(pipeline) = &self.dictation.pipeline {
+            let _ = pipeline.tx.send(CaptureCmd::Stop);
+        }
+        self.dictation.phase = DictationPhase::Transcribing;
+        self.dictation.started = Some(Instant::now());
+        self.dictation.level = 0.0;
+        self.dictation.temp_path = None;
+        self.status = StatusMessage::info(tr("state.dictation.transcribing"));
+    }
+
+    /// Abandon the recording or transcription; the draft is left untouched.
+    pub fn cancel_dictation(&mut self) {
+        if self.dictation.phase == DictationPhase::Idle && self.dictation.pipeline.is_none() {
+            return;
+        }
+        if let Some(pipeline) = self.dictation.pipeline.take() {
+            let _ = pipeline.tx.send(CaptureCmd::Cancel);
+        }
+        self.dictation.phase = DictationPhase::Idle;
+        self.dictation.started = None;
+        self.dictation.level = 0.0;
+        self.dictation.level_at = None;
+        self.dictation.temp_path = None;
+        self.dictation.session_id = None;
+        self.status = StatusMessage::info(tr("state.dictation.cancelled"));
+    }
+
+    fn resolve_transcriber(&self, language: DictationLanguage) -> Result<TranscriberPlan, String> {
+        let prefs = &self.settings_ui.prefs;
+        let language_code = language.code().unwrap_or("auto");
+        let local_problem = match local_plan(&self.dictation.backends, prefs, language_code) {
+            Some(plan) => {
+                if prefs.dictation_engine == DictationEngine::Auto {
+                    return Ok(plan);
+                }
+                if prefs.dictation_engine == DictationEngine::Local {
+                    return Ok(plan);
+                }
+                Some(tr("state.dictation.local_unavailable"))
+            }
+            None => Some(local_issue(&self.dictation.backends, prefs)),
+        };
+        let endpoint_plan = self.resolve_endpoint_transcriber(language_code);
+        match prefs.dictation_engine {
+            DictationEngine::Local => {
+                Err(local_problem.unwrap_or_else(|| tr("state.dictation.local_unavailable")))
+            }
+            DictationEngine::Endpoint => endpoint_plan,
+            DictationEngine::Auto => match endpoint_plan {
+                Ok(plan) => Ok(plan),
+                Err(endpoint_problem) => match local_problem {
+                    Some(local_problem) => Err(format!("{local_problem}\n{endpoint_problem}")),
+                    None => Err(endpoint_problem),
+                },
+            },
+        }
+    }
+
+    fn resolve_endpoint_transcriber(&self, language: &str) -> Result<TranscriberPlan, String> {
+        let prefs = &self.settings_ui.prefs;
+        let target = self
+            .providers
+            .transcription_target(&self.provider, &prefs.dictation_endpoint)
+            .map_err(|problem| {
+                tr_args(
+                    "state.dictation.endpoint_problem",
+                    &[("problem", Arg::Str(&problem))],
+                )
+            })?;
+        let keys = self.dictation.key_override.clone().unwrap_or(target.keys);
+        if keys.iter().all(|key| key.trim().is_empty()) {
+            return Err(tr("state.dictation.endpoint_no_key"));
+        }
+        let model = if prefs.dictation_model.trim().is_empty() {
+            "whisper-1".to_owned()
+        } else {
+            prefs.dictation_model.trim().to_owned()
+        };
+        Ok(TranscriberPlan::Endpoint {
+            endpoint: target.endpoint,
+            keys,
+            model,
+            language: language.to_owned(),
+        })
+    }
+
+    // ---- tick polling ------------------------------------------------------------------------
+
+    /// Apply worker events, update the input level and insert finished transcripts.
+    pub(super) fn poll_dictation(&mut self) -> bool {
+        let mut events = Vec::new();
+        if let Some(pipeline) = &self.dictation.pipeline {
+            while let Ok(event) = pipeline.rx.try_recv() {
+                events.push(event);
+            }
+        }
+        let mut changed = false;
+        for event in events {
+            changed |= self.apply_dictation_event(event);
+        }
+        if self.dictation.phase == DictationPhase::Recording {
+            let due = self
+                .dictation
+                .level_at
+                .is_none_or(|at| at.elapsed() >= LEVEL_READ_INTERVAL);
+            if due && let Some(path) = &self.dictation.temp_path {
+                let level = read_level(path);
+                let next = (self.dictation.level * 0.55 + level * 0.45).clamp(0.0, 1.0);
+                self.dictation.level_at = Some(Instant::now());
+                if (next - self.dictation.level).abs() > 0.01 {
+                    self.dictation.level = next;
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
+    fn apply_dictation_event(&mut self, event: DictationEvent) -> bool {
+        match event {
+            DictationEvent::Transcribing => {
+                self.dictation.phase = DictationPhase::Transcribing;
+                self.dictation.level = 0.0;
+                self.dictation.temp_path = None;
+                true
+            }
+            DictationEvent::Done(text) => {
+                self.clear_dictation_after_job();
+                let text = text.trim();
+                if text.is_empty() {
+                    self.status = StatusMessage::info(tr("state.dictation.no_speech"));
+                    return true;
+                }
+                let current = self.active_session().map(|session| session.id.clone());
+                if self.dictation.session_id.is_some() && self.dictation.session_id != current {
+                    self.status = StatusMessage::info(tr("state.dictation.discarded"));
+                    return true;
+                }
+                self.insert_draft(text);
+                self.status = StatusMessage::info(tr_args(
+                    "state.dictation.done",
+                    &[("chars", Arg::Usize(text.chars().count()))],
+                ));
+                true
+            }
+            DictationEvent::Failed(message) => {
+                self.clear_dictation_after_job();
+                self.status = StatusMessage::error(message);
+                true
+            }
+            DictationEvent::Cancelled => {
+                self.clear_dictation_after_job();
+                true
+            }
+        }
+    }
+
+    fn clear_dictation_after_job(&mut self) {
+        self.dictation.pipeline = None;
+        self.dictation.phase = DictationPhase::Idle;
+        self.dictation.started = None;
+        self.dictation.level = 0.0;
+        self.dictation.level_at = None;
+        self.dictation.temp_path = None;
+        self.dictation.session_id = None;
+    }
+}
+
+fn local_issue(backends: &DictationBackends, prefs: &crate::settings::Prefs) -> String {
+    let model = prefs.dictation_whisper_model.trim();
+    if backends.whisper.is_none() {
+        tr("state.dictation.local_no_binary")
+    } else if model.is_empty() {
+        tr("state.dictation.local_no_model")
+    } else {
+        tr_args(
+            "state.dictation.local_model_missing",
+            &[("path", Arg::Str(model))],
+        )
+    }
+}
+
+fn local_plan(
+    backends: &DictationBackends,
+    prefs: &crate::settings::Prefs,
+    language: &str,
+) -> Option<TranscriberPlan> {
+    let bin = backends.whisper.clone()?;
+    let model = prefs.dictation_whisper_model.trim();
+    if model.is_empty() || !std::path::Path::new(model).is_file() {
+        return None;
+    }
+    Some(TranscriberPlan::Local {
+        bin,
+        model: PathBuf::from(model),
+        language: language.to_owned(),
+    })
+}
+
+fn unique_temp_paths() -> (PathBuf, PathBuf) {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |duration| duration.as_nanos());
+    let dir = std::env::temp_dir();
+    let stem = format!("lumen-dictation-{}-{seq}-{nanos}", std::process::id());
+    (
+        dir.join(format!("{stem}.wav")),
+        dir.join(format!("{stem}.log")),
+    )
+}
+
+/// Peak level of the newest PCM frames in a growing WAV file, in `0.0..=1.0`.
+fn read_level(path: &std::path::Path) -> f32 {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return 0.0;
+    };
+    let Ok(meta) = file.metadata() else {
+        return 0.0;
+    };
+    let len = meta.len();
+    if len <= 44 {
+        return 0.0;
+    }
+    let tail = 4096_u64.min(len - 44);
+    let start = len - tail - (tail % 2);
+    if file.seek(SeekFrom::Start(start)).is_err() {
+        return 0.0;
+    }
+    let mut buf = vec![0u8; tail as usize];
+    let Ok(n) = file.read(&mut buf) else {
+        return 0.0;
+    };
+    buf.truncate(n - (n % 2));
+    let mut peak = 0_i32;
+    for pair in buf.as_chunks::<2>().0 {
+        let value = i16::from_le_bytes([pair[0], pair[1]]) as i32;
+        peak = peak.max(value.abs());
+    }
+    (peak as f32 / 32768.0).clamp(0.0, 1.0)
+}

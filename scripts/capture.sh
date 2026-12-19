@@ -41,11 +41,13 @@ capture frame-nested            nested 1512x948
 
 # Product default frame at 2x for README/QA.
 capture home-dark                home  1568x1005
+capture dictation-dark           dictation 1568x1005
 capture settings-dark            settings 1568x1005
 capture settings-light           light-settings 1568x1005
 capture shortcuts-dark           shortcuts 1568x1005
 capture shortcuts-recording-dark shortcuts-recording 1568x1005
 capture inbox-dark               inbox-populated 1568x1005
+capture tour-dark                tour 1568x1005
 capture toasts-dark              toasts 1568x1005
 capture nested-dark              nested 1568x1005
 capture nested-light             nested-light 1568x1005
@@ -59,9 +61,12 @@ capture editor-split-dark        editor-split 1568x1005
 capture editor-symbols-dark      editor-symbols 1568x1005
 capture editor-table-dark        editor-table 1568x1005
 capture editor-jpeg-dark         editor-jpeg 1568x1005
+capture editor-webp-dark         editor-webp 1568x1005
 capture editor-sticky-dark       editor-sticky 1568x1005
 capture editor-find-cursors-dark editor-find-cursors 1568x1005
 capture editor-box-dark          editor-box 1568x1005
+capture viewer-preview-dark      viewer-preview 1568x1005
+capture terminal-empty-dark      terminal-empty 1568x1005
 capture context-menu-dark        context 1568x1005
 capture worker-sheet-dark        worker 1568x1005
 # Source Control tab and diff viewer (deterministic data, no repository read).
@@ -79,6 +84,7 @@ capture home-900                 home  900x640
 capture settings-900             settings 900x640
 capture settings-search-dark     settings-search 1568x1005
 capture settings-agent-dark      settings-agent 1568x1005
+capture settings-dictation-dark  settings-dictation 1568x1005
 capture settings-mcp-dark        settings-mcp 1568x1005
 capture settings-mobile-dark     settings-mobile 1568x1005
 capture settings-privacy-dark    settings-privacy 1568x1005
@@ -87,6 +93,10 @@ capture settings-narrow-nav-900  settings-narrow-nav 900x640
 # Workspace list, dialogs, quick commands, ports and status segments.
 capture workspaces-dark          workspaces 1568x1005
 capture workspaces-light         workspaces-light 1568x1005
+capture workspaces-search-empty-dark workspaces-search-empty 1568x1005
+capture workspaces-search-empty-light light-workspaces-search-empty 1568x1005
+capture workspaces-search-empty-ko workspaces-search-empty-ko 1568x1005
+capture sidebar-search-hover-dark sidebar-search-hover 1568x1005
 capture workspaces-900           workspaces 900x640
 capture new-workspace-dark       new-workspace 1568x1005
 capture workspace-board-dark     workspace-board 1568x1005
@@ -100,7 +110,13 @@ capture status-segments-dark     status-segments 1568x1005
 capture app-menu-dark            app-menu 1568x1005
 capture app-menu-recent-dark     app-menu-recent 1568x1005
 capture about-dialog-dark        about-dialog 1568x1005
+# Window translucency (PNG keeps alpha; `scripts/glass_preview.py` composites it over a wallpaper) and the menu bar placement rows.
+capture glass-dark               glass 1568x1005
+capture glass-light              glass-light 1568x1005
+capture settings-menu-bar-dark   settings-menu-bar 1568x1005
+capture settings-translucency-dark settings-translucency 1568x1005
 capture browser-live-dark        browser-live 1568x1005
+capture browser-error-dark       browser-error 1568x1005
 
 # Light-theme counterparts, same frame as the dark captures above.
 capture home-light               light 1568x1005
@@ -111,6 +127,7 @@ capture viewer-light             light-viewer 1568x1005
 capture shortcuts-light          light-shortcuts 1568x1005
 capture settings-search-light    light-settings-search 1568x1005
 capture settings-agent-light     light-settings-agent 1568x1005
+capture settings-dictation-light light-settings-dictation 1568x1005
 capture settings-mcp-light       light-settings-mcp 1568x1005
 capture settings-mobile-light    light-settings-mobile 1568x1005
 capture settings-privacy-light   light-settings-privacy 1568x1005
@@ -164,3 +181,6 @@ capture artifacts-dark           artifacts 1568x1005
 capture skills-dark              skills 1568x1005
 capture settings-accounts-dark   settings-accounts 1568x1005
 capture slash-popup-dark         slash-popup 1568x1005
+capture chat-empty-dark            chat-empty 1568x1005
+capture chat-rich-dark             chat-rich 1568x1005
+capture chat-busy-dark             chat-busy 1568x1005

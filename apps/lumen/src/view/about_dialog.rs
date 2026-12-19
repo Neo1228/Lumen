@@ -5,7 +5,7 @@ use crate::state::{SettingsPane, UpdateStatus};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width};
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
     ALPHA_HOVER, FS_CAPTION, FS_SMALL, RADIUS_MD, SCRIM_ALPHA, fg_body, fg_text, muted, over,
 };
@@ -66,8 +66,8 @@ fn dialog_button(
     primary: bool,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let label_w = text_width(label, FS_SMALL, true) + 1.0;
-    let width = (label_w + 24.0).max(48.0);
+    let label_w = text_width_px(label, FS_SMALL, true) + 1.0;
+    let width = ((label_w + 24.0).max(48.0) / 4.0).ceil() * 4.0;
     let hovered = state.input().hovered == Some(key);
     let (fill, color) = if primary {
         (
@@ -88,7 +88,7 @@ fn dialog_button(
     };
     row()
         .button(key, label.to_owned())
-        .size(Size::Fixed(width), Size::Fixed(30.0))
+        .size(Size::Fixed(width), Size::Fixed(32.0))
         .radius(RADIUS_MD)
         .fill(fill)
         .center()
@@ -164,7 +164,7 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
         .child(spacer())
         .child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(30.0))
+                .size(Size::Grow(1.0), Size::Fixed(32.0))
                 .gap(8.0)
                 .align(Align::Center)
                 .child(dialog_button(

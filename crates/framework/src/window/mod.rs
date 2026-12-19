@@ -26,9 +26,16 @@ mod a11y;
 mod chord;
 mod events;
 mod first_key;
+mod glass;
 mod gpu;
 mod ime;
 mod keys;
+mod menu;
+#[cfg(target_os = "macos")]
+mod menu_native;
+#[cfg(not(target_os = "macos"))]
+#[path = "menu_native_stub.rs"]
+mod menu_native;
 mod pointer;
 mod present;
 mod resize;
@@ -42,6 +49,12 @@ mod tests;
 #[derive(Debug)]
 pub(crate) enum UserEvent {
     Accessibility(accesskit_winit::Event),
+    /// A native menu row was chosen: the row's id.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(dead_code, reason = "native menu events arrive only on macOS")
+    )]
+    Menu(String),
 }
 
 impl From<accesskit_winit::Event> for UserEvent {
@@ -61,7 +74,14 @@ pub(crate) fn run_window<S: 'static>(
     size: (f32, f32),
     scene: Option<&str>,
 ) -> Result<(), RunError> {
-    let event_loop = EventLoop::<UserEvent>::with_user_event().build()?;
+    let mut builder = EventLoop::<UserEvent>::with_user_event();
+    #[cfg(target_os = "macos")]
+    {
+        use winit::platform::macos::EventLoopBuilderExtMacOS;
+        // An app that brings its own native menu replaces the minimal default one.
+        builder.with_default_menu(spec.native_menu.is_none());
+    }
+    let event_loop = builder.build()?;
     let proxy = event_loop.create_proxy();
     let mut app = WindowApp {
         spec,
@@ -180,6 +200,8 @@ struct WindowState<S: 'static> {
     cursor_stale: bool,
     close_requested: bool,
     force_render: bool,
+    /// Native menu bar and translucent-window state (see `menu`, `glass`).
+    chrome: menu::Chrome<S>,
     /// Skips frames whose painted content did not change.
     gate: present::PresentGate,
     scaled_scene: Option<(u64, f32, Scene)>,
@@ -198,6 +220,14 @@ impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
                     }
                 }
             }
+            UserEvent::Menu(id) => {
+                if let Some(state) = self.state.as_mut() {
+                    state.handle_menu_event(&id);
+                    if state.close_requested {
+                        event_loop.exit();
+                    }
+                }
+            }
         }
     }
 
@@ -206,6 +236,8 @@ impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
             event_loop.set_control_flow(ControlFlow::Wait);
             return;
         };
+        // A throttled menu read comes back as a trailing wake-up.
+        let menu_due = state.sync_native_menu(Instant::now());
         if let Some(deadline) = state.wake_at {
             if Instant::now() >= deadline {
                 state.wake_at = None;
@@ -216,6 +248,12 @@ impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
             }
         } else {
             event_loop.set_control_flow(ControlFlow::Wait);
+        }
+        if let Some(due) = menu_due {
+            match event_loop.control_flow() {
+                ControlFlow::WaitUntil(at) if at <= due => {}
+                _ => event_loop.set_control_flow(ControlFlow::WaitUntil(due)),
+            }
         }
     }
 
@@ -305,6 +343,8 @@ impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
                 return;
             }
         };
+        // The system menu goes in before the first frame so the app knows whether to draw its own bar.
+        state.install_native_menu(self.proxy.clone());
         // Apply the app's `wants_ime`/caret before the first frame, so a text
         // target that is already active gets a candidate window.
         state.sync_ime_area();

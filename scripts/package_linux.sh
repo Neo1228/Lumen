@@ -8,10 +8,13 @@
 #   REPRODUCIBLE=0     disable remap-path-prefix / CARGO_INCREMENTAL=0 (default: 1)
 #   SKIP_BUILD=1       use an existing binary (BINARY=path)
 #   APPIMAGE_TOOL      path to appimagetool (default: `appimagetool` on PATH, if any)
-#   SKIP_APPIMAGE=1    stop after the AppDir skeleton
+#   APPIMAGE_EXTRACT_AND_RUN=1  run an appimagetool AppImage without FUSE
+#   SKIP_APPIMAGE=1    stop after the AppDir skeleton and archive/deb
+#   SKIP_DEB=1         do not build a .deb even when dpkg-deb is available
 #
 # Output: target/release/bundle/linux/Lumen.AppDir/, Lumen-<arch>-<version>.tar.gz,
-#         Lumen-<arch>-<version>.desktop and (with appimagetool) Lumen-<arch>-<version>.AppImage
+#         Lumen-<arch>-<version>.desktop, Lumen-<arch>-<version>.deb (with dpkg-deb)
+#         and Lumen-<arch>-<version>.AppImage (with appimagetool)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -111,8 +114,66 @@ rm -f "$TARBALL" "$DESKTOP_OUT"
 COPYFILE_DISABLE=1 tar -czf "$TARBALL" -C "$BUNDLE_DIR" Lumen.AppDir
 cp "$APPDIR/lumen.desktop" "$DESKTOP_OUT"
 
+DEB_OUT=""
+if [ "${SKIP_DEB:-0}" != 1 ]; then
+  if command -v dpkg-deb >/dev/null 2>&1; then
+    case "$ARCH" in
+      x86_64|amd64) DEB_ARCH="amd64" ;;
+      aarch64|arm64) DEB_ARCH="arm64" ;;
+      *) DEB_ARCH="$ARCH" ;;
+    esac
+    DEB_ROOT="$BUNDLE_DIR/deb-root"
+    DEB_OUT="$BUNDLE_DIR/Lumen-$ARCH-$VERSION.deb"
+    rm -rf "$DEB_ROOT" "$DEB_OUT"
+    mkdir -p "$DEB_ROOT/DEBIAN" "$DEB_ROOT/usr/bin" \
+      "$DEB_ROOT/usr/share/applications" \
+      "$DEB_ROOT/usr/share/icons/hicolor/512x512/apps" \
+      "$DEB_ROOT/usr/share/lumen"
+    install -m 755 "$BINARY" "$DEB_ROOT/usr/bin/lumen"
+    install -m 644 "$ICON_SRC" "$DEB_ROOT/usr/share/icons/hicolor/512x512/apps/lumen.png"
+    install -m 644 "$APPDIR/lumen.desktop" "$DEB_ROOT/usr/share/applications/lumen.desktop"
+    printf '%s\n' "$VERSION" > "$DEB_ROOT/usr/share/lumen/version.txt"
+    INSTALLED_KB="$(du -sk "$DEB_ROOT/usr" | cut -f1)"
+    cat > "$DEB_ROOT/DEBIAN/control" <<CONTROL
+Package: lumen
+Version: $VERSION
+Section: devel
+Priority: optional
+Architecture: $DEB_ARCH
+Installed-Size: $INSTALLED_KB
+Maintainer: Lumen contributors <noreply@lumen.invalid>
+Depends: libc6, libgcc-s1, libx11-6, libxkbcommon0, libwayland-client0, libxcb1, libasound2t64 | libasound2, libssl3t64 | libssl3
+Recommends: git, ca-certificates
+Homepage: https://github.com/Neo1228/Lumen
+Description: Native GPU coding-agent workspace
+ Lumen is an all-Rust desktop coding-agent IDE with editor tabs, terminals,
+ source control, browser tools, and multi-provider agent sessions.
+CONTROL
+    cat > "$DEB_ROOT/DEBIAN/postinst" <<'POSTINST'
+#!/bin/sh
+set -e
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+  gtk-update-icon-cache -q /usr/share/icons/hicolor >/dev/null 2>&1 || true
+fi
+POSTINST
+    chmod 755 "$DEB_ROOT/DEBIAN/postinst"
+    dpkg-deb --root-owner-group --build "$DEB_ROOT" "$DEB_OUT" >/dev/null
+    rm -rf "$DEB_ROOT"
+  else
+    echo "package_linux: dpkg-deb not found; skipped .deb (set SKIP_DEB=1 to silence)"
+  fi
+fi
+
+BUILT="$APPDIR, $TARBALL and $DESKTOP_OUT"
+if [ -n "$DEB_OUT" ]; then
+  BUILT="$BUILT, $DEB_OUT"
+fi
+
 if [ "${SKIP_APPIMAGE:-0}" = 1 ]; then
-  echo "built $APPDIR, $TARBALL and $DESKTOP_OUT"
+  echo "built $BUILT"
   exit 0
 fi
 
@@ -121,7 +182,7 @@ if [ -z "$TOOL" ] && command -v appimagetool >/dev/null 2>&1; then
   TOOL="$(command -v appimagetool)"
 fi
 if [ -z "$TOOL" ]; then
-  echo "built $APPDIR, $TARBALL and $DESKTOP_OUT (appimagetool not found; install it and rerun, or set APPIMAGE_TOOL)"
+  echo "built $BUILT (appimagetool not found; install it and rerun, or set APPIMAGE_TOOL)"
   exit 0
 fi
 if [ ! -x "$TOOL" ]; then
@@ -130,5 +191,9 @@ if [ ! -x "$TOOL" ]; then
 fi
 OUT="$BUNDLE_DIR/Lumen-$ARCH-$VERSION.AppImage"
 rm -f "$OUT"
-ARCH="$ARCH" "$TOOL" --no-appstream "$APPDIR" "$OUT"
-echo "built $APPDIR, $TARBALL, $DESKTOP_OUT and $OUT"
+TOOL_ARGS=()
+if [ "${APPIMAGE_EXTRACT_AND_RUN:-0}" = 1 ] || [[ "$TOOL" == *.AppImage ]]; then
+  TOOL_ARGS+=(--appimage-extract-and-run)
+fi
+ARCH="$ARCH" "$TOOL" ${TOOL_ARGS[@]+"${TOOL_ARGS[@]}"} --no-appstream "$APPDIR" "$OUT"
+echo "built $BUILT and $OUT"

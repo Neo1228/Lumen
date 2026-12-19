@@ -8,6 +8,7 @@
 mod entries;
 pub(crate) mod file_menu;
 pub(crate) mod file_ops;
+mod scm_menu;
 mod session;
 
 pub(crate) use self::session::MenuSession;
@@ -42,6 +43,12 @@ pub enum MenuAction {
     DuplicateFile(String),
     OpenInTerminal(String),
     ViewFile(String),
+    /// An action on a Source Control row (`scm_menu`).
+    ScmRow {
+        area: crate::git::ScmArea,
+        path: String,
+        op: scm_menu::ScmRowOp,
+    },
     OpenMarkdownPreview(String),
     CollapseFolder(String),
     RevealInFileManager(String),
@@ -157,6 +164,10 @@ impl State {
     pub fn run_menu_action(&mut self, action: MenuAction) {
         self.close_context_menu();
         let action = match file_menu::run_action(self, action) {
+            Ok(()) => return,
+            Err(action) => action,
+        };
+        let action = match scm_menu::run_action(self, action) {
             Ok(()) => return,
             Err(action) => action,
         };

@@ -144,17 +144,8 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
     }
     for (index, check) in checks.items.iter().enumerate() {
         let row_h = CHECK_ROW_H;
-        let mut status_color = muted();
-        if contains_ascii_ci(&check.conclusion, "success")
-            || check.conclusion.eq_ignore_ascii_case("passed")
-        {
-            status_color = green();
-        } else if ["fail", "error", "cancel"]
-            .iter()
-            .any(|needle| contains_ascii_ci(&check.conclusion, needle))
-        {
-            status_color = red();
-        }
+        let tone = check_tone(check);
+        let status_color = tone.color();
         let row_el = row()
             .key(format!("checks.item.{index}"))
             .role("listitem")
@@ -167,8 +158,9 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
                 ],
             ))
             .size(Size::Fixed(inner_w), Size::Fixed(row_h))
-            .gap(6.0)
+            .gap(8.0)
             .align(Align::Center)
+            .child(El::icon(icons::svg(tone.icon()), 14.0, status_color))
             .child(
                 col()
                     .size(Size::Grow(1.0), Size::Fixed(38.0))
@@ -176,27 +168,27 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
                     .gap(2.0)
                     .child(
                         El::text(
-                            fit_text(&check.name, FS_BODY, inner_w - 90.0, true),
+                            crate::view::inspector::fit_path::fit_middle(
+                                &check.name,
+                                FS_BODY,
+                                inner_w - 90.0 - 22.0,
+                                true,
+                            ),
                             FS_BODY,
                             fg_text(),
                         )
                         .medium()
                         .fit_content()
-                        .height(Size::Fixed(17.0)),
+                        .height(Size::Fixed(18.0)),
                     )
                     .child(
                         El::text(
-                            fit_text(
-                                &format!("{} · {}", check.status, check.conclusion),
-                                FS_TINY,
-                                inner_w - 90.0,
-                                false,
-                            ),
+                            fit_text(&tone.label(), FS_TINY, inner_w - 90.0 - 22.0, false),
                             FS_TINY,
                             status_color,
                         )
                         .fit_content()
-                        .height(Size::Fixed(14.0)),
+                        .height(Size::Fixed(16.0)),
                     ),
             );
         let row_el = if check.url.is_empty() {
@@ -205,10 +197,78 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
             row_el.child(
                 El::text(fit_text("↗", FS_TINY, 14.0, false), FS_TINY, muted())
                     .fit_content()
-                    .height(Size::Fixed(14.0)),
+                    .height(Size::Fixed(16.0)),
             )
         };
         body = body.child(row_el);
     }
     body
+}
+
+/// How one CI check stands, from the status and conclusion words of any forge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::view) enum CheckTone {
+    Passed,
+    Failed,
+    Cancelled,
+    Running,
+    Queued,
+    Skipped,
+}
+
+pub(in crate::view) fn check_tone(check: &lumen_integrations::forge::CheckItem) -> CheckTone {
+    let has = |needle: &str| {
+        contains_ascii_ci(&check.conclusion, needle) || contains_ascii_ci(&check.status, needle)
+    };
+    if contains_ascii_ci(&check.conclusion, "success") || has("passed") {
+        CheckTone::Passed
+    } else if ["fail", "error", "timed_out"]
+        .iter()
+        .any(|needle| contains_ascii_ci(&check.conclusion, needle))
+    {
+        CheckTone::Failed
+    } else if contains_ascii_ci(&check.conclusion, "cancel") {
+        CheckTone::Cancelled
+    } else if ["progress", "running"].iter().any(|needle| has(needle)) {
+        CheckTone::Running
+    } else if ["queued", "pending", "waiting", "requested"]
+        .iter()
+        .any(|needle| has(needle))
+    {
+        CheckTone::Queued
+    } else {
+        CheckTone::Skipped
+    }
+}
+
+impl CheckTone {
+    pub(in crate::view) fn label(self) -> String {
+        tr(match self {
+            Self::Passed => "forge.check.passed",
+            Self::Failed => "forge.check.failed",
+            Self::Cancelled => "forge.check.cancelled",
+            Self::Running => "forge.check.running",
+            Self::Queued => "forge.check.queued",
+            Self::Skipped => "forge.check.skipped",
+        })
+    }
+
+    pub(in crate::view) fn color(self) -> Color {
+        match self {
+            Self::Passed => green(),
+            Self::Failed => red(),
+            Self::Running => crate::view::theme::yellow(),
+            Self::Cancelled | Self::Queued | Self::Skipped => muted(),
+        }
+    }
+
+    pub(in crate::view) fn icon(self) -> AppIcon {
+        match self {
+            Self::Passed => AppIcon::Check,
+            Self::Failed => AppIcon::Close,
+            Self::Running => AppIcon::Refresh,
+            Self::Queued => AppIcon::CircleDot,
+            Self::Cancelled | Self::Skipped => AppIcon::Minus,
+        }
+    }
 }

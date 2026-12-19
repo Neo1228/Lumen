@@ -4,9 +4,9 @@
 use crate::state::i18n::Arg;
 use crate::state::{DayStat, ModelStat, StatsSnapshot};
 use crate::view::i18n::{tr, tr_args};
-use crate::view::pages::{bar, pill_button};
+use crate::view::pages::{ToolPill, bar, pill_toolbar};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, format_tokens};
+use crate::view::text::{fit_text, format_tokens, text_width_px};
 use crate::view::theme::{
     FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, accent, cyan, dim, divider, fg_text, green, muted, red,
 };
@@ -102,46 +102,39 @@ fn toolbar(state: &State, width: f32, snapshot: &StatsSnapshot) -> El {
             ],
         )
     };
-    let export_key = "stats.export";
-    let export = pill_button(state, &tr("stats.export_csv"), export_key, 96.0, false).on_press(
-        |s: &mut State| {
-            s.export_stats_csv();
-        },
-    );
-    row()
-        .key("stats.toolbar")
-        .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
-        .align(Align::Center)
-        .gap(8.0)
-        .child(
-            pill_button(
-                state,
-                &tr_args("stats.range", &[("label", Arg::Str(range.label()))]),
-                "stats.range",
-                158.0,
-                false,
+    let mut pills: Vec<ToolPill> = crate::state::StatsRange::ALL
+        .iter()
+        .map(|option| {
+            let option = *option;
+            ToolPill::new(
+                option.short_label(),
+                format!("stats.range.{}", option.short_label()),
+                48.0,
+                option == range,
+                move |s: &mut State| s.set_stats_range(option),
             )
-            .on_press(|s: &mut State| s.cycle_stats_range()),
+        })
+        .collect();
+    pills.push(
+        ToolPill::new(
+            tr("stats.export_csv"),
+            "stats.export",
+            96.0,
+            false,
+            |s: &mut State| {
+                s.export_stats_csv();
+            },
         )
-        .children(
-            crate::state::StatsRange::ALL
-                .iter()
-                .map(|option| {
-                    let option = *option;
-                    pill_button(
-                        state,
-                        option.short_label(),
-                        &format!("stats.range.{}", option.short_label()),
-                        48.0,
-                        option == range,
-                    )
-                    .on_press(move |s: &mut State| s.set_stats_range(option))
-                })
-                .collect::<Vec<_>>(),
-        )
-        .child(spacer())
-        .child(fixed_label(&export_note, FS_SMALL, muted(), 18.0))
-        .child(export)
+        .trailing(),
+    );
+    pill_toolbar(
+        state,
+        "stats.toolbar",
+        width,
+        TOOLBAR_H,
+        pills,
+        Some((export_note, FS_SMALL, muted(), 18.0)),
+    )
 }
 
 fn summary_row(width: f32, snapshot: &StatsSnapshot) -> El {
@@ -164,6 +157,8 @@ fn summary_row(width: f32, snapshot: &StatsSnapshot) -> El {
             fg_text(),
         ),
     ];
+    // Narrow cards give up padding before their numbers ellipsise.
+    let pad_x = if card_w < 110.0 { 8.0 } else { 14.0 };
     let mut row_el = row()
         .key("stats.summary")
         .size(Size::Fixed(width), Size::Fixed(SUMMARY_H))
@@ -176,10 +171,20 @@ fn summary_row(width: f32, snapshot: &StatsSnapshot) -> El {
                 .fill(t().panel_surface)
                 .border(t().panel_border, 1.0)
                 .radius(10.0)
-                .padding(Edges::xy(14.0, 10.0))
+                .padding(Edges::xy(pad_x, 10.0))
                 .gap(4.0)
-                .child(fixed_label(&label, FS_TINY, muted(), 16.0))
-                .child(fixed_label_semibold(&value, 20.0, tone, 28.0)),
+                .child(fixed_label(
+                    &fit_text(&label, FS_TINY, card_w - pad_x * 2.0, false),
+                    FS_TINY,
+                    muted(),
+                    16.0,
+                ))
+                .child(fixed_label_semibold(
+                    &fit_text(&value, 20.0, card_w - pad_x * 2.0, true),
+                    20.0,
+                    tone,
+                    28.0,
+                )),
         );
     }
     row_el
@@ -213,7 +218,9 @@ fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
     let chart_w = (inner_w - 56.0).max(120.0);
     let count = days.len().max(1);
     let gap = if count > 14 { 2.0 } else { 6.0 };
-    let bar_w = ((chart_w - gap * count.saturating_sub(1) as f32) / count as f32).max(3.0);
+    let bar_w = ((chart_w - gap * count.saturating_sub(1) as f32) / count as f32)
+        .floor()
+        .max(3.0);
     let max = snapshot.max_day_tokens().max(1) as f32;
     let mut chart = row()
         .key("stats.chart.tokens")
@@ -228,7 +235,9 @@ fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
     let label_every = count.div_ceil(6).max(1);
     for (index, day) in days.iter().enumerate() {
         let frac = (day.total_tokens() as f32 / max).clamp(0.0, 1.0);
-        let h = (frac * (CHART_H - 8.0)).max(if day.total_tokens() > 0 { 2.0 } else { 1.0 });
+        let h = (frac * (CHART_H - 8.0))
+            .round()
+            .max(if day.total_tokens() > 0 { 2.0 } else { 1.0 });
         let color = if day.total_tokens() > 0 {
             accent()
         } else {
@@ -286,7 +295,9 @@ fn cost_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
     let days = chart_days(snapshot);
     let count = days.len().max(1);
     let gap = if count > 14 { 2.0 } else { 6.0 };
-    let bar_w = ((inner_w - gap * count.saturating_sub(1) as f32) / count as f32).max(3.0);
+    let bar_w = ((inner_w - gap * count.saturating_sub(1) as f32) / count as f32)
+        .floor()
+        .max(3.0);
     let max = snapshot.max_day_cost().max(f64::EPSILON) as f32;
     let mut chart = row()
         .key("stats.chart.cost")
@@ -295,7 +306,9 @@ fn cost_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
         .gap(gap);
     for day in days {
         let frac = (day.cost as f32 / max).clamp(0.0, 1.0);
-        let h = (frac * (CHART_H - 8.0)).max(if day.cost > 0.0 { 2.0 } else { 1.0 });
+        let h = (frac * (CHART_H - 8.0))
+            .round()
+            .max(if day.cost > 0.0 { 2.0 } else { 1.0 });
         let color = if day.cost > 0.0 { green() } else { divider() };
         chart = chart.child(
             col()
@@ -389,8 +402,10 @@ fn models_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
 }
 
 fn model_row(index: usize, width: f32, model: &ModelStat, max: f32) -> El {
-    let bar_w = (width * 0.26).clamp(60.0, 220.0);
-    let fill_w = (bar_w * (model.total_tokens() as f32 / max)).clamp(2.0, bar_w);
+    let bar_w = (width * 0.26).clamp(60.0, 220.0).round();
+    let fill_w = (bar_w * (model.total_tokens() as f32 / max))
+        .round()
+        .clamp(2.0, bar_w);
     let name = if model.provider.is_empty() {
         model.label.clone()
     } else {
@@ -399,7 +414,7 @@ fn model_row(index: usize, width: f32, model: &ModelStat, max: f32) -> El {
     col()
         .key(format!("stats.model.{index}"))
         .size(Size::Fixed(width), Size::Fixed(MODEL_ROW_H))
-        .gap(3.0)
+        .gap(4.0)
         .child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(20.0))
@@ -430,24 +445,32 @@ fn model_row(index: usize, width: f32, model: &ModelStat, max: f32) -> El {
         )
         .child(
             row()
-                .size(Size::Fixed(width), Size::Fixed(14.0))
+                .size(Size::Fixed(width), Size::Fixed(16.0))
                 .align(Align::Center)
                 .gap(8.0)
-                .child(bar(bar_w, 8.0, divider()))
-                .child(bar(fill_w.min(bar_w), 8.0, accent()))
+                .child(bar(bar_w, 8.0, divider()).align(Align::Start).child(bar(
+                    fill_w.min(bar_w),
+                    8.0,
+                    accent(),
+                )))
                 .child(fixed_label(
-                    &tr_args(
-                        "stats.model_usage",
-                        &[
-                            ("input", Arg::Str(format_tokens(model.input).as_str())),
-                            ("output", Arg::Str(format_tokens(model.output).as_str())),
-                            ("cached", Arg::Str(format_tokens(model.cached).as_str())),
-                            ("turns", Arg::Usize(model.turns as usize)),
-                        ],
+                    &fit_text(
+                        &tr_args(
+                            "stats.model_usage",
+                            &[
+                                ("input", Arg::Str(format_tokens(model.input).as_str())),
+                                ("output", Arg::Str(format_tokens(model.output).as_str())),
+                                ("cached", Arg::Str(format_tokens(model.cached).as_str())),
+                                ("turns", Arg::Usize(model.turns as usize)),
+                            ],
+                        ),
+                        FS_TINY,
+                        (width - bar_w - 8.0).max(40.0),
+                        false,
                     ),
                     FS_TINY,
                     muted(),
-                    15.0,
+                    16.0,
                 )),
         )
 }
@@ -485,7 +508,29 @@ fn sessions_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
             } else {
                 session.title.clone()
             };
-            let title_w = (inner_w - 260.0).max(100.0);
+            let tok_text = tr_args(
+                "stats.tok",
+                &[("value", Arg::Str(format_tokens(session.tokens).as_str()))],
+            );
+            let cost_text = format!("${}", format_cost(session.cost));
+            let usage_text = tr_args(
+                "stats.session_usage",
+                &[
+                    ("input", Arg::Str(format_tokens(session.input).as_str())),
+                    ("output", Arg::Str(format_tokens(session.output).as_str())),
+                    ("cached", Arg::Str(format_tokens(session.cached).as_str())),
+                ],
+            );
+            let tail_w = text_width_px(&tok_text, FS_SMALL, false)
+                + text_width_px(&cost_text, FS_SMALL, false)
+                + 20.0
+                + 2.0;
+            let usage_w = text_width_px(&usage_text, FS_TINY, false) + 10.0;
+            // The token breakdown yields first when the card is narrow.
+            let show_usage = (session.output > 0 || session.input > 0 || session.cached > 0)
+                && inner_w - tail_w - usage_w >= 160.0;
+            let title_w =
+                (inner_w - tail_w - if show_usage { usage_w } else { 0.0 } - 10.0).max(48.0);
             let mut row_el = row()
                 .key(format!("stats.session.{index}"))
                 .size(Size::Fixed(inner_w), Size::Fixed(SESSION_ROW_H))
@@ -527,37 +572,12 @@ fn sessions_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                                 }),
                         ),
                 );
-            if session.output > 0 || session.input > 0 || session.cached > 0 {
-                row_el = row_el.child(fixed_label(
-                    &tr_args(
-                        "stats.session_usage",
-                        &[
-                            ("input", Arg::Str(format_tokens(session.input).as_str())),
-                            ("output", Arg::Str(format_tokens(session.output).as_str())),
-                            ("cached", Arg::Str(format_tokens(session.cached).as_str())),
-                        ],
-                    ),
-                    FS_TINY,
-                    cyan(),
-                    16.0,
-                ));
+            if show_usage {
+                row_el = row_el.child(fixed_label(&usage_text, FS_TINY, cyan(), 16.0));
             }
             row_el = row_el
-                .child(fixed_label(
-                    &tr_args(
-                        "stats.tok",
-                        &[("value", Arg::Str(format_tokens(session.tokens).as_str()))],
-                    ),
-                    FS_SMALL,
-                    fg_text(),
-                    17.0,
-                ))
-                .child(fixed_label(
-                    &format!("${}", format_cost(session.cost)),
-                    FS_SMALL,
-                    green(),
-                    17.0,
-                ));
+                .child(fixed_label(&tok_text, FS_SMALL, fg_text(), 17.0))
+                .child(fixed_label(&cost_text, FS_SMALL, green(), 17.0));
             rows.push(row_el);
         }
     }

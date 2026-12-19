@@ -122,6 +122,7 @@ impl<S: 'static> WindowState<S> {
             close_requested: false,
             force_render: true,
             gate: Default::default(),
+            chrome: super::menu::Chrome::new(&spec),
             scaled_scene: None,
             window,
         })
@@ -279,6 +280,10 @@ impl<S: 'static> WindowState<S> {
                 WindowCommand::Drag => {
                     let _ = self.window.drag_window();
                 }
+                WindowCommand::Raise => {
+                    self.window.set_minimized(false);
+                    self.window.focus_window();
+                }
             }
         }
     }
@@ -375,6 +380,7 @@ impl<S: 'static> WindowState<S> {
         self.drain_announcements();
         self.sync_focus_callback();
         self.sync_theme();
+        self.sync_glass();
         self.sync_zoom();
         let scene_changed = self.runtime.frame(dt);
         self.sync_focus_callback();

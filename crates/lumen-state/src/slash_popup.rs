@@ -214,6 +214,14 @@ impl State {
         self.slash_popup.last_token = None;
     }
 
+    /// Accept the suggestion at `index` (a click on its row).
+    pub fn slash_popup_accept(&mut self, index: usize) {
+        if let Some(row) = self.slash_popup_rows().get(index).cloned() {
+            self.accept_slash_suggestion(&row);
+            self.focus_composer();
+        }
+    }
+
     /// Keys while the popover is visible: Up/Down select, Tab/Enter accept, Escape dismiss.
     pub(crate) fn slash_popup_key(&mut self, key: &KeyInput) -> bool {
         let rows = self.slash_popup_rows();

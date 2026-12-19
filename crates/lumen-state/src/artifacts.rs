@@ -10,11 +10,6 @@ use crate::model::{Session, ToolNote};
 use crate::status::StatusMessage;
 use crate::types::{FocusArea, PickerKind};
 
-/// Most preview bytes read from an artifact.
-pub(crate) const ARTIFACT_PREVIEW_BYTES: u64 = 64 * 1024;
-/// Most artifacts listed; the newest sessions win.
-pub(crate) const ARTIFACT_LIMIT: usize = 500;
-
 /// One edited file in a session.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Artifact {
@@ -196,6 +191,7 @@ fn session_artifacts(
     workspace: Option<&str>,
     cwd: &Path,
     out: &mut Vec<Artifact>,
+    limit: usize,
 ) {
     let mut seen: Vec<(String, usize)> = Vec::new();
     for msg in &session.messages {
@@ -227,7 +223,7 @@ fn session_artifacts(
                     updated: session.updated,
                 });
                 seen.push((key, index));
-                if out.len() >= ARTIFACT_LIMIT {
+                if out.len() >= limit {
                     return;
                 }
             }
@@ -235,7 +231,7 @@ fn session_artifacts(
     }
 }
 
-fn read_preview(artifact: &Artifact) -> ArtifactPreview {
+fn read_preview(artifact: &Artifact, max_bytes: u64) -> ArtifactPreview {
     let mut preview = ArtifactPreview {
         path: artifact.path.clone(),
         ..ArtifactPreview::default()
@@ -260,7 +256,7 @@ fn read_preview(artifact: &Artifact) -> ArtifactPreview {
     }
     let mut bytes = Vec::new();
     match fs::File::open(&artifact.abs_path)
-        .and_then(|file| file.take(ARTIFACT_PREVIEW_BYTES).read_to_end(&mut bytes))
+        .and_then(|file| file.take(max_bytes).read_to_end(&mut bytes))
     {
         Ok(_) => {}
         Err(err) => {
@@ -291,12 +287,13 @@ impl State {
         let mut sessions: Vec<&Session> = self.sessions.iter().collect();
         sessions.sort_by_key(|session| std::cmp::Reverse(session.updated));
         let mut out: Vec<Artifact> = Vec::new();
+        let limit = self.settings_ui.workflow().artifact_limit();
         for session in sessions {
-            if out.len() >= ARTIFACT_LIMIT {
+            if out.len() >= limit {
                 break;
             }
             let workspace = self.history_session_workspace(&session.id);
-            session_artifacts(session, workspace.as_deref(), &self.cwd, &mut out);
+            session_artifacts(session, workspace.as_deref(), &self.cwd, &mut out, limit);
         }
         self.pages.artifacts.entries = out;
         self.pages.artifacts.loaded = true;
@@ -306,7 +303,8 @@ impl State {
 
     fn artifacts_reload_preview(&mut self) {
         let entry = self.selected_artifact();
-        self.pages.artifacts.preview = entry.map(|artifact| read_preview(&artifact));
+        let max = self.settings_ui.workflow().artifact_preview_bytes();
+        self.pages.artifacts.preview = entry.map(|artifact| read_preview(&artifact, max));
     }
 
     fn artifacts_ensure_loaded(&mut self) {
@@ -384,7 +382,8 @@ impl State {
         let entry = self.artifacts().get(self.pages.artifacts.selected).cloned();
         // The preview is always loaded from the visible entry so a session filter selects the
         // right file even when the filtered list drops earlier entries.
-        self.pages.artifacts.preview = entry.map(|artifact| read_preview(&artifact));
+        let max = self.settings_ui.workflow().artifact_preview_bytes();
+        self.pages.artifacts.preview = entry.map(|artifact| read_preview(&artifact, max));
     }
 
     fn selected_artifact(&self) -> Option<Artifact> {

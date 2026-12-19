@@ -14,4 +14,5 @@ mod ops;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use self::model::normalize_address;
 pub use self::model::{BrowserClearKind, BrowserLogTab, BrowserUi};
