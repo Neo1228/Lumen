@@ -1,8 +1,10 @@
 //! The Inbox page: notification rows with read/clear actions.
 
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
 use crate::state::{InboxFilter, ScrollRegion};
 use crate::theme_tokens::fg_u8;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::page::{page_column, scrollable_page};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, short_time_ago, text_width, wrap_to_width};
@@ -19,9 +21,9 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
     let (mut page, content_w) = page_column(state, main_w, height);
     let unread = state.unread_count();
     let summary = if unread == 0 {
-        "No unread".to_owned()
+        tr("inbox.no_unread")
     } else {
-        format!("{unread} unread")
+        tr_args("inbox.unread_n", &[("n", Arg::Usize(unread))])
     };
     let has_read = state.inbox().iter().any(|entry| entry.read);
     page = page
@@ -29,12 +31,17 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
             row()
                 .key(format!("{key_prefix}inbox.title"))
                 .heading(1)
-                .label("Inbox")
+                .label(tr("inbox.title"))
                 .size(Size::Grow(1.0), Size::Fixed(44.0))
                 .align(Align::Center)
                 .gap(10.0)
                 .padding(Edges::xy(4.0, 0.0))
-                .child(fixed_label_semibold("Inbox", 24.0, fg_text(), 30.0))
+                .child(fixed_label_semibold(
+                    &tr("inbox.title"),
+                    24.0,
+                    fg_text(),
+                    30.0,
+                ))
                 .child(spacer())
                 .child(
                     El::text(
@@ -60,7 +67,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                 } else {
                     small_button(
                         state,
-                        "Mark all read",
+                        &tr("inbox.mark_all_read"),
                         &format!("{key_prefix}inbox.readall"),
                         96.0,
                     )
@@ -71,7 +78,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                 } else {
                     small_button(
                         state,
-                        "Clear read",
+                        &tr("inbox.clear_read"),
                         &format!("{key_prefix}inbox.clearread"),
                         82.0,
                     )
@@ -82,8 +89,13 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                 .child(if state.inbox().is_empty() {
                     row().size(Size::Fixed(0.0), Size::Fixed(0.0))
                 } else {
-                    small_button(state, "Clear", &format!("{key_prefix}inbox.clear"), 54.0)
-                        .on_press(|s: &mut State| s.clear_inbox())
+                    small_button(
+                        state,
+                        &tr("inbox.clear"),
+                        &format!("{key_prefix}inbox.clear"),
+                        54.0,
+                    )
+                    .on_press(|s: &mut State| s.clear_inbox())
                 }),
         )
         .child(hairline(divider(), 1.0));
@@ -100,7 +112,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                 .align(Align::Center)
                 .child(segment_group(
                     state,
-                    "Filter notifications",
+                    &tr("inbox.filter_aria"),
                     &options,
                     content_w,
                     &format!("{key_prefix}inbox.filter."),
@@ -119,24 +131,19 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                 .gap(6.0)
                 .child(El::icon(icons::svg(AppIcon::CheckCheck), 20.0, muted()))
                 .child(
-                    El::text("You’re all caught up", FS_BODY, fg_text())
+                    El::text(tr("inbox.empty_title"), FS_BODY, fg_text())
                         .medium()
                         .fit_content()
                         .height(Size::Fixed(19.5)),
                 )
                 .children(
-                    wrap_to_width(
-                        "Agents waiting on you, bots with tasks for you and finished work show up here. Running agents stay on their workspace cards.",
-                        FS_SMALL,
-                        360.0,
-                        false,
-                    )
-                    .into_iter()
-                    .map(|line| {
-                        El::text(line, FS_SMALL, muted())
-                            .fit_content()
-                            .height(Size::Fixed(19.5))
-                    }),
+                    wrap_to_width(&tr("inbox.empty_detail"), FS_SMALL, 360.0, false)
+                        .into_iter()
+                        .map(|line| {
+                            El::text(line, FS_SMALL, muted())
+                                .fit_content()
+                                .height(Size::Fixed(19.5))
+                        }),
                 ),
         );
         let viewport = scrollable_page(
@@ -164,9 +171,12 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                 .child(El::icon(icons::svg(AppIcon::Search), 20.0, muted()))
                 .child(
                     El::text(
-                        format!(
-                            "No notifications match the {} filter",
-                            state.inbox_filter().label().to_lowercase()
+                        tr_args(
+                            "inbox.filter_none",
+                            &[(
+                                "filter",
+                                Arg::Str(&state.inbox_filter().label().to_lowercase()),
+                            )],
                         ),
                         FS_BODY,
                         fg_text(),
@@ -178,7 +188,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                 .child(
                     small_button(
                         state,
-                        "Show all",
+                        &tr("inbox.show_all"),
                         &format!("{key_prefix}inbox.filter.reset"),
                         76.0,
                     )
@@ -208,7 +218,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
     let mut list = col()
         .key(format!("{key_prefix}inbox.list"))
         .role("list")
-        .label("Inbox notifications")
+        .label(tr("inbox.list_aria"))
         .gap(0.0);
     let mut list_h = 0.0_f32;
     for (index, entry) in entries {
@@ -422,9 +432,9 @@ fn inbox_action_pill(
     (clear_key, clear_hovered): (String, bool),
 ) -> El {
     let toggle_label = if entry.read {
-        "Mark unread"
+        tr("inbox.mark_unread")
     } else {
-        "Mark read"
+        tr("inbox.mark_read")
     };
     let pill_w = 20.0 * 3.0 + 2.0 * 2.0 + 2.0;
     row()
@@ -448,7 +458,7 @@ fn inbox_action_pill(
         .radius(RADIUS_LG)
         .child(pill_button(
             open_key,
-            || format!("Open source session: {}", entry.title),
+            || tr_args("inbox.open_source", &[("title", Arg::Str(&entry.title))]),
             AppIcon::ArrowRight,
             open_hovered,
             pill_visible,
@@ -456,7 +466,15 @@ fn inbox_action_pill(
         ))
         .child(pill_button(
             toggle_key,
-            || format!("{toggle_label}: {}", entry.title),
+            || {
+                tr_args(
+                    "inbox.toggle_aria",
+                    &[
+                        ("action", Arg::Str(&toggle_label)),
+                        ("title", Arg::Str(&entry.title)),
+                    ],
+                )
+            },
             if entry.read {
                 AppIcon::MarkUnread
             } else {
@@ -468,7 +486,7 @@ fn inbox_action_pill(
         ))
         .child(pill_button(
             clear_key,
-            || format!("Clear: {}", entry.title),
+            || tr_args("inbox.clear_aria", &[("title", Arg::Str(&entry.title))]),
             AppIcon::Close,
             clear_hovered,
             pill_visible,
