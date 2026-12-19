@@ -49,8 +49,9 @@ fn shell_has_rail_header_and_resize_seams() {
     let text = tree(state, 1568.0, 1005.0);
     assert!(text.contains("key=rail.workspaces"));
     assert!(text.contains("key=rail.inbox"));
-    assert!(text.contains("key=rail.terminal"));
-    assert!(text.contains("key=rail.settings"));
+    assert!(text.contains("key=rail.tasks"));
+    assert!(text.contains("key=rail.automations"));
+    assert!(text.contains("key=rail.more"));
     assert!(text.contains("key=nav.sidebar_toggle"));
     assert!(text.contains("key=resize.left"));
     assert!(text.contains("key=resize.right"));
@@ -100,16 +101,17 @@ fn tab_pills_size_to_content_with_outer_padding() {
             TabKind::Inbox,
             TabKind::Terminal,
         ],
-        TabKind::Settings,
+        TabKind::Inbox,
     );
     let tabs = state.tabs().tabs.clone();
     let text = tree(state, 1568.0, 1005.0);
-    let (tx, _, tw, th) = tree_rect(&text, "key=tab.settings");
+    // Settings is a full-window page now, so the measured tab is the active Inbox tab.
+    let (tx, _, tw, th) = tree_rect(&text, "key=tab.inbox");
     assert_eq!(th, 26.0);
-    let want = tab_desired_width("Settings", true);
-    assert!((tw - want).abs() <= 1.5, "settings tab {tw} vs {want}");
+    let want = tab_desired_width("Inbox", true);
+    assert!((tw - want).abs() <= 1.5, "inbox tab {tw} vs {want}");
     assert!((88.0..220.0).contains(&tw), "{tw}");
-    let (cx, _, cw, _) = tree_rect(&text, "key=tab.close.__settings__");
+    let (cx, _, cw, _) = tree_rect(&text, "key=tab.close.__inbox__");
     assert!(
         // px-2 (8) + 1px transparent border.
         ((tx + tw) - (cx + cw) - 9.0).abs() <= 1.5,
@@ -120,13 +122,13 @@ fn tab_pills_size_to_content_with_outer_padding() {
 
     // Narrow width keeps tabs within the strip and shrinks longer pills.
     let mut narrow_state = State::new_with_data_dir(dir.to_path_buf());
-    narrow_state.seed_tabs(tabs, TabKind::Settings);
-    narrow_state.set_hover(Some("tab.close.__inbox__".into()));
+    narrow_state.seed_tabs(tabs, TabKind::Inbox);
+    narrow_state.set_hover(Some("tab.close.__terminal__".into()));
     let narrow = tree(narrow_state, 900.0, 640.0);
-    let (_, _, nw, _) = tree_rect(&narrow, "key=tab.settings");
+    let (_, _, nw, _) = tree_rect(&narrow, "key=tab.inbox");
     assert!((88.0..=220.0).contains(&nw), "{nw}");
     // Hovering an inactive tab's close target keeps that close button rendered.
-    let (_, _, ch, _) = tree_rect(&narrow, "key=tab.close.__inbox__");
+    let (_, _, ch, _) = tree_rect(&narrow, "key=tab.close.__terminal__");
     assert_eq!(ch, 24.0, "close target meets the 24px minimum");
 
     // Group split strip sizes its Terminal tab to content, not the full pane.
@@ -156,8 +158,8 @@ fn shell_status_bar_spans_global_bottom_band() {
         .lines()
         .find(|line| line.contains("key=status.files"))
         .expect("status bar workspace button");
-    // 1568x1005 canvas: global 24px status band starts at y=981; 18px button centers at 984.
-    assert!(status_line.contains(",984 "), "{status_line}");
+    // 1568x1005 canvas: global 24px status band starts at y=981; its 24px icon button fills the band.
+    assert!(status_line.contains(",981 "), "{status_line}");
     let inspector_line = text
         .lines()
         .find(|line| line.contains("key=inspector.close"))
@@ -183,8 +185,8 @@ fn polish_labels_helpers_and_table_widths_hold() {
     let dir = temp_dir("polish_labels");
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     *state.raw().sample_data = false;
-    state.seed_tabs(vec![TabKind::Settings, TabKind::Inbox], TabKind::Settings);
-    state.set_hover(Some("tab.close.__inbox__".into()));
+    state.seed_tabs(vec![TabKind::Settings, TabKind::Inbox], TabKind::Inbox);
+    state.set_hover(Some("tab.close.__settings__".into()));
     let text = tree(state, 1568.0, 1005.0);
     assert!(text.contains("Close tab Settings"), "{text}");
     assert!(text.contains("Close tab Inbox"), "{text}");
