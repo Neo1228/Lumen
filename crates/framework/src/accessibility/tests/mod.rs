@@ -11,6 +11,7 @@ mod hierarchy;
 mod incremental;
 mod roles;
 mod signature;
+mod statics;
 mod tree;
 
 use crate::accessibility::{AccessTree, TreeInput};
