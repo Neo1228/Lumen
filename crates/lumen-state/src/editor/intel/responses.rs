@@ -14,7 +14,7 @@ use lumen_editor::lsp::results::{
 
 use super::super::*;
 use super::helpers::line_col_of;
-use super::model::{INDEXING_GIVE_UP, INDEXING_STATUS, PROBE_TOKEN, Readiness, is_word_char};
+use super::model::{INDEXING_GIVE_UP, PROBE_TOKEN, Readiness, is_word_char};
 use crate::State;
 use crate::status::StatusMessage;
 
@@ -38,11 +38,12 @@ impl State {
                     line,
                     col,
                 });
-                self.status = StatusMessage::info("Hover");
+                self.status = StatusMessage::info(crate::i18n::tr("inspector.editor.hover"));
             }
             None => {
                 self.tools.hover = None;
-                self.status = StatusMessage::info("No hover information here");
+                self.status =
+                    StatusMessage::info(crate::i18n::tr("state.msg.no_hover_information_here"));
             }
         }
     }
@@ -91,6 +92,10 @@ impl State {
         }
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one match over LSP response kinds sharing readiness bookkeeping"
+    )]
     pub(crate) fn lsp_response(
         &mut self,
         kind: Kind,
@@ -148,7 +153,8 @@ impl State {
                     | Kind::Implementation
                     | Kind::TypeDefinition
             ) {
-                self.status = StatusMessage::info(INDEXING_STATUS);
+                self.status =
+                    StatusMessage::info(crate::i18n::tr("state.msg.language_server_indexing"));
             }
             return;
         }
@@ -186,18 +192,26 @@ impl State {
             (Kind::CompletionResolve, Ok(value)) => self.finish_completion_resolve(token, &value),
             (Kind::Rename, Ok(value)) => {
                 if value.is_null() {
-                    self.status = StatusMessage::info("Nothing to rename here");
+                    self.status =
+                        StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_rename_here"));
                 } else if current {
                     self.lsp_apply_edit(&value, "Rename", None, None);
                 } else {
-                    self.status =
-                        StatusMessage::info("Rename discarded · the buffer changed meanwhile");
+                    self.status = StatusMessage::info(crate::i18n::tr(
+                        "state.msg.rename_discarded_the_buffer_changed_meanwhile",
+                    ));
                 }
             }
             (Kind::Format, Ok(value)) => self.finish_lsp_format(token, &value),
             (Kind::Format, Err(err)) => {
                 let wait = self.tools.lsp_format_wait.take();
-                self.status = StatusMessage::error(format!("LSP format failed: {err}"));
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.lsp_format_failed_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ));
                 if let Some(wait) = wait {
                     self.start_external_format(wait.save_after);
                 }
@@ -207,10 +221,18 @@ impl State {
             (Kind::Hover | Kind::Completion | Kind::CompletionResolve, Err(err))
                 if lumen_editor::lsp::is_transient_error(&err) => {}
             (_, Err(err)) if lumen_editor::lsp::is_transient_error(&err) => {
-                self.status = StatusMessage::info("Language server is busy · try again");
+                self.status = StatusMessage::info(crate::i18n::tr(
+                    "state.msg.language_server_is_busy_try_again",
+                ));
             }
             (_, Err(err)) => {
-                self.status = StatusMessage::error(format!("Language server error: {err}"));
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.language_server_error_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ));
             }
             _ => {}
         }
@@ -264,7 +286,8 @@ impl State {
             Readiness::Answered => {
                 load.answered = true;
                 if load.indexing_since.take().is_some() {
-                    self.status = StatusMessage::info("Language server: ready");
+                    self.status =
+                        StatusMessage::info(crate::i18n::tr("state.msg.language_server_ready"));
                 }
             }
             Readiness::Loading => {
