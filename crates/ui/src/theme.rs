@@ -21,15 +21,15 @@ impl Theme {
     pub const fn dark() -> Self {
         Self {
             dark: true,
-            bg: Color::rgb(13, 17, 28),
-            surface: Color::rgb(22, 29, 48),
-            border: Color::rgb(43, 57, 84),
-            text: Color::rgb(237, 242, 250),
-            muted: Color::rgb(145, 160, 186),
-            accent: Color::rgb(94, 234, 212),
-            knob: Color::rgb(247, 250, 252),
-            control_off: Color::rgb(51, 65, 92),
-            ring: Color::rgb(161, 161, 161),
+            bg: Color::rgb(10, 10, 10),
+            surface: Color::rgb(23, 23, 23),
+            border: Color::rgba(255, 255, 255, 18),
+            text: Color::rgb(240, 240, 240),
+            muted: Color::rgb(172, 172, 172),
+            accent: Color::rgb(64, 64, 64),
+            knob: Color::rgb(240, 240, 240),
+            control_off: Color::rgb(38, 38, 38),
+            ring: Color::rgb(115, 115, 115),
         }
     }
 
@@ -38,15 +38,15 @@ impl Theme {
     pub const fn light() -> Self {
         Self {
             dark: false,
-            bg: Color::rgb(246, 248, 252),
+            bg: Color::rgb(255, 255, 255),
             surface: Color::rgb(255, 255, 255),
-            border: Color::rgb(209, 217, 231),
-            text: Color::rgb(17, 24, 39),
-            muted: Color::rgb(100, 116, 139),
-            accent: Color::rgb(37, 99, 235),
+            border: Color::rgb(229, 229, 229),
+            text: Color::rgb(10, 10, 10),
+            muted: Color::rgb(105, 105, 105),
+            accent: Color::rgb(23, 23, 23),
             knob: Color::rgb(255, 255, 255),
-            control_off: Color::rgb(203, 213, 225),
-            ring: Color::rgb(115, 115, 115),
+            control_off: Color::rgb(229, 229, 229),
+            ring: Color::rgb(161, 161, 161),
         }
     }
 }

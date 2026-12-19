@@ -18,7 +18,31 @@ fn notice(s: &mut State, kind: NoticeKind, text: impl Into<String>) {
 }
 
 /// The prompt that asks the active agent for a commit message of `diff`.
+#[cfg(test)]
 fn commit_message_prompt(diff: &str) -> String {
+    commit_message_prompt_with(diff, false, "")
+}
+
+/// [`commit_message_prompt`] with the Settings choices: Conventional Commits subject lines and
+/// extra instructions of the user.
+fn commit_message_prompt_with(diff: &str, conventional: bool, hint: &str) -> String {
+    let mut prompt = commit_message_prompt_plain(diff);
+    let mut extra = String::new();
+    if conventional {
+        extra.push_str("\nStart the subject with a Conventional Commits type such as feat, fix, docs, refactor, test or chore, optionally followed by a scope in parentheses and a colon.");
+    }
+    let hint = hint.trim();
+    if !hint.is_empty() {
+        extra.push_str("\nAlso follow these instructions: ");
+        extra.push_str(hint);
+    }
+    if !extra.is_empty() {
+        prompt = prompt.replacen("\n\nStaged diff:", &format!("{extra}\n\nStaged diff:"), 1);
+    }
+    prompt
+}
+
+fn commit_message_prompt_plain(diff: &str) -> String {
     let body = if diff.len() > MAX_DIFF_BYTES {
         let mut cut = MAX_DIFF_BYTES;
         while cut > 0 && !diff.is_char_boundary(cut) {
@@ -148,7 +172,14 @@ impl State {
                     s.new_session();
                 }
                 let index = s.active_index();
-                let prompt = commit_message_prompt(&diff);
+                let prompt = {
+                    let prefs = s.settings_ui().workflow();
+                    commit_message_prompt_with(
+                        &diff,
+                        prefs.commit_conventional(),
+                        &prefs.commit_hint,
+                    )
+                };
                 if !s.start_chat(index, prompt) {
                     notice(
                         s,
@@ -239,6 +270,21 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn settings_shape_the_commit_prompt() {
+        let prompt = commit_message_prompt_with("+x\n", true, " mention the ticket ");
+        assert!(prompt.contains("Conventional Commits type"));
+        assert!(prompt.contains("follow these instructions: mention the ticket"));
+        assert!(
+            prompt.find("Conventional").unwrap_or(usize::MAX)
+                < prompt.find("Staged diff:").unwrap_or(0)
+        );
+        assert_eq!(
+            commit_message_prompt_with("+x\n", false, ""),
+            commit_message_prompt("+x\n")
+        );
+    }
 
     #[test]
     fn prompt_includes_the_staged_diff_and_asks_for_the_message_only() {

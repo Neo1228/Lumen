@@ -30,6 +30,7 @@ fn state_status_messages_use_catalog_ids() {
         "expected the state modules, found {}",
         files.len()
     );
+    let mut problems = Vec::new();
     for path in files {
         let rel = path
             .strip_prefix(&root)
@@ -39,8 +40,13 @@ fn state_status_messages_use_catalog_ids() {
         let source = fs::read_to_string(&path).expect("read a state source file");
         let source = strip_test_modules(&source);
         check_catalog_ids(&rel, &source);
-        check_raw_status_text(&rel, &source);
+        check_raw_status_text(&rel, &source, &mut problems);
     }
+    assert!(
+        problems.is_empty(),
+        "status lint failed:\n{}",
+        problems.join("\n")
+    );
 }
 
 fn collect_sources(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -230,7 +236,7 @@ fn check_catalog_ids(rel: &str, source: &str) {
     }
 }
 
-fn check_raw_status_text(rel: &str, source: &str) {
+fn check_raw_status_text(rel: &str, source: &str, problems: &mut Vec<String>) {
     for needle in [
         "StatusMessage::info(",
         "StatusMessage::success(",
@@ -253,10 +259,10 @@ fn check_raw_status_text(rel: &str, source: &str) {
                 panic!("{rel}: unterminated {needle}");
             };
             if let Some(raw) = raw_user_literal(&source[open + 1..close]) {
-                panic!(
+                problems.push(format!(
                     "{rel}:{line}: raw status text {raw:?}; add it to the catalog and use tr/tr_args",
                     line = 1 + source[..at].matches('\n').count()
-                );
+                ));
             }
             from = close + 1;
         }

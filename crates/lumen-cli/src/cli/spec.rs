@@ -246,15 +246,15 @@ pub(super) const COMMANDS: &[Command] = &[
             switch(
                 "--insecure-http",
                 None,
-                "Allow plain HTTP on a non-loopback address",
+                "Force plain HTTP on a non-loopback address (unencrypted; prints a warning)",
             ),
             switch(
                 "--tls-proxy",
                 None,
-                "An HTTPS reverse proxy ends TLS; the device cookie is Secure",
+                "An HTTPS reverse proxy on loopback ends TLS; the device cookie is Secure",
             ),
         ],
-        summary: "Serve the companion web app over HTTP",
+        summary: "Serve the companion web app over HTTP or HTTPS",
     },
     Command {
         path: &["serve"],
@@ -277,12 +277,12 @@ pub(super) const COMMANDS: &[Command] = &[
             switch(
                 "--insecure-http",
                 None,
-                "Allow plain HTTP on a non-loopback address",
+                "Force plain HTTP on a non-loopback address (unencrypted; prints a warning)",
             ),
             switch(
                 "--tls-proxy",
                 None,
-                "An HTTPS reverse proxy ends TLS; the device cookie is Secure",
+                "An HTTPS reverse proxy on loopback ends TLS; the device cookie is Secure",
             ),
         ],
         summary: "Run the headless daemon: agent runs, queues and the companion web app",

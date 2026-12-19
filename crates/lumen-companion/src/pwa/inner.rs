@@ -7,11 +7,13 @@ use std::time::Instant;
 
 use super::auth::PairFailures;
 use super::store::{ActionLog, Devices};
+use super::tls::{TlsContext, TlsMode};
 use super::types::CompanionConfig;
 
 #[derive(Debug)]
 pub(crate) struct Inner {
     pub config: CompanionConfig,
+    pub tls: TlsContext,
     pub stop: AtomicBool,
     /// Live [`super::CompanionServer`] handles; the last drop stops the server.
     pub handles: AtomicUsize,
@@ -27,11 +29,13 @@ pub(crate) struct Inner {
 }
 
 impl Inner {
-    pub(crate) fn new(config: CompanionConfig, pairing_code: String) -> Self {
+    pub(crate) fn new(config: CompanionConfig, pairing_code: String) -> Result<Self, String> {
+        let tls = TlsContext::resolve(&config)?;
         let devices = Devices::load(&config.data_dir);
         let actions = ActionLog::load(&config.data_dir);
-        Self {
+        Ok(Self {
             config,
+            tls,
             stop: AtomicBool::new(false),
             handles: AtomicUsize::new(1),
             connections: AtomicUsize::new(0),
@@ -41,7 +45,7 @@ impl Inner {
             devices,
             actions,
             join: Mutex::new(None),
-        }
+        })
     }
 
     /// Should the device cookie answering this request be `Secure`? Yes behind a declared
@@ -49,6 +53,7 @@ impl Inner {
     /// `X-Forwarded-Proto` only makes the cookie stricter, never weaker.
     pub(crate) fn cookies_secure(&self, headers: &super::http::Headers) -> bool {
         self.config.tls_proxy
+            || self.tls.mode == TlsMode::Https
             || headers
                 .first(super::http::Header::ForwardedProto)
                 .and_then(|value| value.split(',').next())

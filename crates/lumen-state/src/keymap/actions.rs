@@ -94,6 +94,7 @@ impl State {
             "palette.quickOpen" => self.handle_key(KeyInput::QuickOpen),
             "palette.jump" => self.handle_key(KeyInput::JumpPalette),
             "session.new" => self.handle_key(KeyInput::NewSession),
+            "window.new" => self.new_window(),
             "sidebar.toggle" => self.handle_key(KeyInput::ToggleSidebar),
             "inspector.toggle" => self.handle_key(KeyInput::ToggleInspector),
             "run.stop" => self.handle_key(KeyInput::Stop),
@@ -123,6 +124,7 @@ impl State {
             "find" => self.find_in_view(),
             "chat.previousMessage" => self.step_chat_message(-1),
             "chat.nextMessage" => self.step_chat_message(1),
+            "chat.dictation" => self.toggle_dictation(),
             "terminal.splitRight" => self.execute_palette_command("split_terminal"),
             "terminal.splitDown" => self.execute_palette_command("split_vertical"),
             "editor.gotoSymbol" => self.open_go_to_symbol(),
@@ -392,7 +394,7 @@ impl State {
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.shortcuts_reloaded"));
     }
 
-    fn persist_keymap(&mut self) {
+    pub(super) fn persist_keymap(&mut self) {
         if let Err(why) = self.keys.map.save(&self.data_dir) {
             self.status = StatusMessage::error(crate::i18n::tr_args(
                 "state.msg.could_not_save_shortcuts_why",

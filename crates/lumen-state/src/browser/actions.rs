@@ -89,6 +89,8 @@ impl State {
         } else {
             String::new()
         };
+        let home = self.browser_home().to_owned();
+        let url = if url.is_empty() { home } else { url };
         let hint = (!url.is_empty()).then_some(url.as_str());
         let live = BrowserLive::start_launch(
             &self.cwd,
@@ -214,6 +216,11 @@ impl State {
             Ok(url) => {
                 self.browser_ui.address = url.clone();
                 self.browser_navigate_to(&url);
+            }
+            Err(_) if self.browser_search_url(text).is_some() => {
+                if let Some(url) = self.browser_search_url(text) {
+                    self.browser_navigate_to(&url);
+                }
             }
             Err(err) => {
                 self.browser_ui.notice = Some(err.clone());

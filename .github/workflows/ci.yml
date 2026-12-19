@@ -11,6 +11,10 @@ on:
         description: "Run the real-tool suite (rust-analyzer, lldb-dap/debugpy, Chrome)"
         type: boolean
         default: false
+      record_linux_scenes:
+        description: "Upload the Linux structure baseline for the nine documentation scenes instead of comparing"
+        type: boolean
+        default: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -178,6 +182,180 @@ jobs:
         with:
           name: pixel-gate-mismatches
           path: target/pixel-gate/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Captures the nine documentation scenes on a headless Linux runner (Xvfb + Mesa lavapipe
+  # software Vulkan) and compares their normalized --tree hashes with the Linux baseline in
+  # tests/pixel-gate-linux-structure-baseline.txt. Linux uses different window chrome and font
+  # fallback than macOS, so the Linux tree baseline is recorded separately; dispatch with
+  # record_linux_scenes=true to upload a fresh baseline. PNG captures are uploaded for inspection.
+  linux-doc-scenes:
+    name: linux scenes (xvfb + lavapipe)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux system packages
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev xvfb mesa-vulkan-drivers libvulkan1
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build lumen
+        run: cargo build --locked -p lumen
+      - name: Select lavapipe software Vulkan adapter
+        run: |
+          set -euo pipefail
+          icd="$(find /usr/share/vulkan/icd.d -iname 'lvp_icd*.json' -print -quit)"
+          if [ -z "$icd" ]; then
+            echo "::error::lavapipe ICD manifest not found under /usr/share/vulkan/icd.d"
+            find /usr/share/vulkan -maxdepth 2 || true
+            exit 1
+          fi
+          echo "Using $icd"
+          echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
+          echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
+      - name: Capture documentation scenes
+        run: |
+          set -euo pipefail
+          mkdir -p dist/screenshots
+          xvfb-run -a -s "-screen 0 1920x1080x24" \
+            env LUMEN_BIN="$PWD/target/debug/lumen" OFFLINE=0 \
+            scripts/screenshots.sh "$PWD/dist/screenshots"
+          for f in home chat approval-diff editor-tabs terminal settings stats board browser-live; do
+            test -s "dist/screenshots/$f.png"
+          done
+      - name: Compare documentation scene structure hashes
+        shell: bash
+        env:
+          RECORD: ${{ inputs.record_linux_scenes }}
+        run: |
+          set -euo pipefail
+          BIN="$PWD/target/debug/lumen"
+          WS="/tmp/lumen-gate-ws"
+          rm -rf "$WS" && mkdir -p "$WS/src" "$WS/docs" "$WS/crates/framework/src" \
+            "$WS/docs/guide" "$WS/scene-workspace" "$WS/crates/lumen-editor/src" \
+            "$WS/crates/lumen-editor/tests/fixtures"
+          printf '# gate\n' >"$WS/README.md"
+          printf 'fn main() {}\n' >"$WS/src/main.rs"
+          printf '[package]\nname = "gate"\n' >"$WS/Cargo.toml"
+          printf 'notes\n' >"$WS/docs/notes.md"
+          printf 'pub fn gate() -> u32 {\n    let a = 1;\n    let b = 2;\n    a + b\n}\n' \
+            >"$WS/crates/framework/src/lib.rs"
+          printf '# Files\n\nThe gate workspace is fixed.\n' >"$WS/docs/guide/files.md"
+          cat >"$WS/crates/lumen-editor/src/fold.rs" <<'RS'
+          pub fn fold_ranges(lines: &[String]) -> Vec<(usize, usize)> {
+              let mut stack = Vec::new();
+              let mut ranges = Vec::new();
+              for (index, line) in lines.iter().enumerate() {
+                  for ch in line.chars() {
+                      if ch == '{' {
+                          stack.push(index);
+                      } else if ch == '}'
+                          && let Some(open) = stack.pop()
+                      {
+                          ranges.push((open, index));
+                      }
+                  }
+              }
+              ranges
+          }
+
+          pub fn line_count(text: &str) -> usize {
+              text.lines().count()
+          }
+          RS
+          cp "$PWD/crates/lumen-editor/tests/fixtures/photo.jpg" \
+            "$WS/crates/lumen-editor/tests/fixtures/photo.jpg"
+          normalise_tree() {
+            local file="$1" home="${2:-}"
+            {
+              if [ -n "$home" ]; then
+                sed -e "s#/private$home#GATE_HOME#g" -e "s#$home#GATE_HOME#g" "$file"
+              else
+                cat "$file"
+              fi
+            } | sed -E \
+              -e 's#GATE_HOME[^ "]*#GATE_HOME#g' \
+              -e 's#/private/tmp/lumen-gate-ws#GATE_WS#g' \
+              -e 's#/tmp/lumen-gate-ws#GATE_WS#g' \
+              -e 's#/private/tmp/lg-[^ "]*#GATE_HOME#g' \
+              -e 's#/tmp/lg-[^ "]*#GATE_HOME#g' \
+              -e 's/(s[0-9]+)-[0-9]{9,}/\1-T/g' \
+              -e 's/(s[0-9]+-T)-[0-9a-f]{4,}/\1-X/g' \
+              -e 's/(approval\.[a-z]+\.)[0-9]{5,}/\1N/g' \
+              -e 's/lumen-gate-[A-Za-z0-9]+/lumen-gate-X/g' \
+              -e 's#/tmp/lumen-gate-[A-Za-z0-9]+#/tmp/lumen-gate-X#g' \
+              -e 's/sh-[0-9.]+[$#%] *//g' \
+              -e 's/· [0-9.]+ (B|KB|MB|GB)/· SIZE/g' \
+              -e 's/[0-9]+s · 640 tok/Ns · 640 tok/g' \
+              -e '/GATE_(HOME|WS)/ s/ \[[-0-9.]+,[-0-9.]+ [0-9.]+x[0-9.]+\]$//' | awk '
+              function indent(line) { match(line, /^ */); return RLENGTH }
+              {
+                depth = indent($0)
+                if (body >= 0 && depth > body) {
+                  if (rows) next
+                  if ($0 ~ /\[[0-9.-]+,[0-9.-]+ [0-9.]+x1\]$/) rows = 1
+                  print; next
+                }
+                body = -1; rows = 0
+                if ($0 ~ /key=[^ ]*terminal\.body /) { body = depth }
+                print
+              }
+              BEGIN { body = -1; rows = 0 }'
+          }
+          SHOTS=(home agents approval-diff editor-tabs split settings stats workspace-board browser-live)
+          mismatches=0
+          for scene in "${SHOTS[@]}"; do
+            home="$(mktemp -d /tmp/lg-XXXXXX)"
+            (cd "$WS" && timeout 60 xvfb-run -a \
+              env HOME="$home" LUMEN_HOME="$home" LUMEN_SEED_DATA=1 LUMEN_FONTS=bundled "$BIN" \
+              --scene "$scene" --tree "$home/tree.txt" --size 1512x948 --scale 2 >/dev/null)
+            actual="$(normalise_tree "$home/tree.txt" "$home" | shasum | cut -c1-40)"
+            if [ "${RECORD:-false}" = "true" ]; then
+              mkdir -p dist
+              printf '%s %s\n' "$scene" "$actual" >> dist/linux-structure-baseline.txt
+              echo "$scene $actual recorded"
+              rm -rf "$home"
+              continue
+            fi
+            expected="$(awk -v s="$scene" '$1 == s { print $2 }' tests/pixel-gate-linux-structure-baseline.txt)"
+            if [ "$actual" != "$expected" ]; then
+              echo "::error::scene $scene structure hash mismatch: expected $expected, got $actual"
+              mkdir -p dist/mismatches
+              cp "$home/tree.txt" "dist/mismatches/$scene.tree"
+              printf '%s expected=%s actual=%s\n' "$scene" "$expected" "$actual" \
+                >> dist/mismatches/mismatches.txt
+              mismatches=$((mismatches + 1))
+            else
+              echo "$scene $actual ok"
+            fi
+            rm -rf "$home"
+          done
+          if [ "${RECORD:-false}" = "true" ]; then
+            cat dist/linux-structure-baseline.txt
+            exit 0
+          fi
+          if [ "$mismatches" -ne 0 ]; then
+            exit 1
+          fi
+      - name: Upload recorded Linux structure baseline
+        if: inputs.record_linux_scenes
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-scene-baseline
+          path: dist/linux-structure-baseline.txt
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload scene captures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-doc-scenes
+          path: |
+            dist/screenshots/
+            dist/mismatches/
+            dist/linux-structure-baseline.txt
           if-no-files-found: ignore
           retention-days: 14
 

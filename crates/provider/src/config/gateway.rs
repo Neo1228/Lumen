@@ -205,6 +205,14 @@ pub(crate) fn direct_api_keys(provider: &str) -> Vec<String> {
     merge_key_sources(&env_keys, &config_keys, &dotenv_keys)
 }
 
+/// OpenAI transcription keys: `OPENAI_API_KEYS` / `OPENAI_API_KEY` from the environment and
+/// `~/.omp/agent/.env`.
+pub(crate) fn openai_keys() -> Vec<String> {
+    let env_keys = env_key_sources_for("OPENAI_API_KEYS", "OPENAI_API_KEY");
+    let dotenv_keys = dotenv_key_sources_for("OPENAI_API_KEYS", "OPENAI_API_KEY");
+    merge_key_sources(&env_keys, &[], &dotenv_keys)
+}
+
 /// Base URL for a direct API provider: env override, config section, then the default. A plain
 /// `http://` URL for a non-loopback host is ignored unless `LUMEN_ALLOW_INSECURE_HTTP=1`.
 pub(crate) fn direct_api_base(provider: &str) -> String {

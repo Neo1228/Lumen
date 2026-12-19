@@ -7,7 +7,8 @@
 #   OFFLINE=1          add --offline to cargo
 #   REPRODUCIBLE=0     disable remap-path-prefix / CARGO_INCREMENTAL=0 (default: 1)
 #   SKIP_BUILD=1       use an existing binary (BINARY=path)
-#   CODESIGN_IDENTITY  signing identity (default: "-", ad-hoc)
+#   CODESIGN_IDENTITY  signing identity (default: "-", ad-hoc); a Developer ID
+#                      identity signs with hardened runtime and a secure timestamp
 #   SKIP_CODESIGN=1    do not sign
 #   SKIP_DMG=1         leave the .app without a DMG
 #   BUILD_NUMBER       CFBundleVersion (default: the dotted numeric release version)
@@ -193,7 +194,11 @@ fi
 
 if [ "${SKIP_CODESIGN:-0}" != 1 ]; then
   IDENTITY="${CODESIGN_IDENTITY:--}"
-  codesign --force --deep --sign "$IDENTITY" --timestamp=none "$APP"
+  if [ "$IDENTITY" = "-" ]; then
+    codesign --force --deep --sign "$IDENTITY" --timestamp=none "$APP"
+  else
+    codesign --force --deep --options runtime --timestamp --sign "$IDENTITY" "$APP"
+  fi
   codesign --verify --deep --strict "$APP"
 fi
 

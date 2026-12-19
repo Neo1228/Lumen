@@ -96,7 +96,10 @@ pub(in crate::view) fn group_tab_strip(
         .iter()
         .map(|(kind, title, _, _)| tab_desired_width(title, &model.active == kind))
         .collect();
-    let widths = distribute_tab_widths(&desired, available);
+    let widths: Vec<f32> = distribute_tab_widths(&desired, available)
+        .into_iter()
+        .map(f32::floor)
+        .collect();
     let mut strip = row()
         .key(format!("tabs.group.{group_id}"))
         .role("tablist")
@@ -106,7 +109,7 @@ pub(in crate::view) fn group_tab_strip(
             Size::Fixed(crate::theme_tokens::TAB_STRIP_H - 1.0),
         )
         .fill(base)
-        .padding(edges(6.0, 0.0, 6.0, 0.0))
+        .padding(edges(6.0, 4.0, 6.0, 5.0))
         .gap(6.0)
         .align(Align::Center)
         .clip();
@@ -153,7 +156,7 @@ fn group_tab_pill(state: &State, model: &crate::tabs::TabModel, base: Color, pil
     let active = model.active == kind;
     let tab_key = format!("dock.{group_id}.tab.{key_id}");
     let close_key = format!("dock.{group_id}.close.{key_id}");
-    let title = fit_text_exact(&raw_title, FS_SMALL, (tab_w - 54.0).max(0.0), active);
+    let title = fit_text_exact(&raw_title, FS_SMALL, (tab_w - 60.0).max(0.0), active);
     let hovered = is_hovered(state, &tab_key);
     let close_hovered = is_hovered(state, &close_key);
     let drag = state.tab_drag();
@@ -162,7 +165,7 @@ fn group_tab_pill(state: &State, model: &crate::tabs::TabModel, base: Color, pil
     let mut tab = row()
         .size(Size::Fixed(tab_w), Size::Fixed(crate::theme_tokens::PILL_H))
         .radius(RADIUS_MD)
-        .padding(Edges::xy(9.0, 0.0))
+        .padding(Edges::xy(8.0, 0.0))
         .align(Align::Center)
         .gap(4.0)
         .clip();
@@ -237,7 +240,7 @@ pub(super) fn tab_label_row(leading: AppIcon, title: &str, active: bool) -> El {
         )
 }
 
-/// The 16px close glyph of a pill, revealed on hover, drag and for the active tab.
+/// The close glyph of a pill in a 24px hit target, revealed on hover, drag and for the active tab.
 pub(super) fn tab_close_button(
     key: String,
     raw_title: &str,
@@ -247,7 +250,7 @@ pub(super) fn tab_close_button(
 ) -> El {
     row()
         .key(key)
-        .size(Size::Fixed(16.0), Size::Fixed(16.0))
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
         .radius(RADIUS_SM)
         .center()
         .role("button")
@@ -279,7 +282,7 @@ pub(super) fn tab_close_button(
 
 /// Keeps the pill's width stable while its close button is hidden.
 pub(super) fn tab_close_placeholder() -> El {
-    row().size(Size::Fixed(16.0), Size::Fixed(16.0))
+    row().size(Size::Fixed(24.0), Size::Fixed(24.0))
 }
 
 /// The `+N` chip that cycles to the tabs hidden by the strip width.

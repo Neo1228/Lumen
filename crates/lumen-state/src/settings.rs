@@ -1,14 +1,22 @@
 //! Settings tab and preference setters. The page's navigation, search, MCP editor, doctor and
 //! pairing state live in the submodules.
 
+mod experimental;
 mod mcp;
 mod mobile;
 mod nav;
 mod prefs;
 mod repo;
+mod scene_pass;
+mod select;
 mod system;
 mod themes;
+mod window_chrome;
+mod workflow;
 
+pub use experimental::{
+    DEFAULT_REMOTE_PORT, FeatureFlag, MAX_REMOTE_HOSTS, REMOTE_USER, RemoteHost, valid_host,
+};
 pub use mcp::{McpEntry, McpForm, McpTransport, McpUi, WorkspaceMcpTrust, quote_word, split_words};
 pub use mobile::MobileUi;
 pub use nav::{
@@ -28,6 +36,11 @@ pub use themes::{
     LoadedTheme, TerminalScheme, TerminalSchemeColors, ThemeFile, parse_alacritty_toml,
     parse_alacritty_yaml, parse_ghostty_conf, parse_hex_rgba, parse_itermcolors, parse_kitty_conf,
     parse_terminal_scheme,
+};
+pub use window_chrome::MenuBarMode;
+pub use workflow::{
+    ARTIFACT_LIMIT_CHOICES, ARTIFACT_PREVIEW_CHOICES, FETCH_MINUTES_CHOICES, SearchEngine,
+    WorkflowPrefs,
 };
 
 use lumen_provider::{Effort, HarnessMode};

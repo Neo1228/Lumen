@@ -2,7 +2,7 @@
 
 use crate::keepawake::KeepAwakeMode;
 use crate::state::i18n::Arg;
-use crate::state::{Density, Lang, NotifyEvent, ReduceMotion};
+use crate::state::{Density, Lang, MenuBarMode, NotifyEvent, ReduceMotion};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, muted_line, named_button};
@@ -10,10 +10,9 @@ use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_info_row,
-    settings_switch_row, settings_toggle_row,
+    settings_select_row, settings_switch_row, settings_toggle_row,
 };
-use crate::view::text::fit_text;
-use crate::view::theme::{FS_LABEL, fg_text};
+use crate::view::theme::{FS_SMALL, fg_text};
 
 /// Segment options for a toggle row: `current` marks the selected entry.
 pub(super) fn choice_options<'a, T: Copy + PartialEq>(
@@ -43,12 +42,13 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             state,
             kp,
             "language",
-            settings_toggle_row(
+            settings_select_row(
                 state,
-                small,
+                cols,
                 "settings.language",
                 "settings.language_of_the_app_system_follows_your_locale",
                 &choice_options(state.settings_ui().prefs().lang, &language_choices),
+                "language",
                 kp,
                 State::set_language,
             ),
@@ -82,14 +82,36 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             state,
             kp,
             "menu-bar",
-            settings_switch_row(
+            settings_toggle_row(
                 state,
                 cols,
                 "settings.menu_bar",
-                "settings.show_the_file_edit_view_go_window_and_help_menus_in_the_window",
-                state.menu_bar_visible(),
-                &format!("{kp}settings.menu-bar"),
-                |s, on| s.set_menu_bar(on),
+                "settings.menu_bar_mode_description",
+                &choice_options(
+                    shown_menu_bar_mode(state.menu_bar_mode()),
+                    &menu_bar_choices(),
+                ),
+                kp,
+                State::set_menu_bar_mode,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "show-tour",
+            settings_action_row(
+                cols,
+                "tour.show_again",
+                "tour.show_again_desc",
+                vec![action_button(
+                    state,
+                    kp,
+                    "tour.show",
+                    "tour.open_button",
+                    |s| {
+                        s.show_tour_again();
+                    },
+                )],
             ),
         ),
         settings_group_marker("settings.workspace"),
@@ -99,15 +121,73 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             "workdir",
             settings_info_row(
                 "settings.working_directory",
-                fit_text(
+                // The middle goes, not the end: the folder name is what tells workspaces apart.
+                crate::view::inspector::fit_path::fit_middle(
                     &state.cwd().to_string_lossy(),
-                    FS_LABEL,
+                    FS_SMALL,
                     (cols.content_w - 32.0).max(120.0),
-                    true,
+                    false,
                 ),
             ),
         ),
     ]
+}
+
+/// The colour theme as a select: the built-in palette first, then each custom theme.
+fn colour_theme_row(state: &State, cols: SettingsCols, kp: &str) -> El {
+    let choices = state.colour_theme_choices();
+    let labels: Vec<String> = choices.iter().map(|(name, _)| name.clone()).collect();
+    let keys: Vec<String> = (0..choices.len())
+        .map(|index| format!("settings.colour-theme.{index}"))
+        .collect();
+    let options: Vec<(&str, &str, bool, usize)> = choices
+        .iter()
+        .enumerate()
+        .map(|(index, (_, selected))| {
+            (
+                labels[index].as_str(),
+                keys[index].as_str(),
+                *selected,
+                index,
+            )
+        })
+        .collect();
+    settings_select_row(
+        state,
+        cols,
+        "settings.colour_theme",
+        "settings.built_in_palette_or_a_custom_json_theme_from_the_themes_folder",
+        &options,
+        "colour-theme",
+        kp,
+        State::set_colour_theme_index,
+    )
+}
+
+/// The modes this platform offers, with their labels and element keys.
+fn menu_bar_choices() -> Vec<(&'static str, &'static str, MenuBarMode)> {
+    MenuBarMode::available()
+        .into_iter()
+        .map(|mode| match mode {
+            MenuBarMode::Native => ("settings.menu_bar.native", "settings.menu_bar.native", mode),
+            MenuBarMode::InWindow => (
+                "settings.menu_bar.in_window",
+                "settings.menu_bar.in_window",
+                mode,
+            ),
+            MenuBarMode::Hidden => ("settings.menu_bar.hidden", "settings.menu_bar.hidden", mode),
+        })
+        .collect()
+}
+
+/// The mode to highlight: a stored `Native` choice on a platform without a system bar means the
+/// in-window bar is what the user sees.
+fn shown_menu_bar_mode(mode: MenuBarMode) -> MenuBarMode {
+    if MenuBarMode::available().contains(&mode) {
+        mode
+    } else {
+        MenuBarMode::InWindow
+    }
 }
 
 /// UI zoom as a stepper: minus, percentage, plus and reset.
@@ -122,7 +202,7 @@ fn zoom_row(state: &State, cols: SettingsCols, kp: &str) -> El {
         fg_text(),
     )
     .medium()
-    .size(Size::Fixed(48.0), Size::Fixed(24.0))
+    .size(Size::Fixed(48.0), Size::Fixed(18.0))
     .center();
     let controls = vec![
         named_button(
@@ -179,45 +259,7 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 State::set_theme,
             ),
         ),
-        anchored(
-            state,
-            kp,
-            "colour-theme",
-            settings_action_row(
-                cols,
-                "settings.colour_theme",
-                "settings.built_in_palette_or_a_custom_json_theme_from_the_themes_folder",
-                vec![
-                    named_button(
-                        state,
-                        kp,
-                        "theme.prev",
-                        "‹",
-                        "settings.previous_colour_theme".into(),
-                        |s| {
-                            s.step_colour_theme(-1);
-                        },
-                    ),
-                    El::text(
-                        fit_text(&state.active_theme_label(), FS_LABEL, 140.0, false),
-                        FS_LABEL,
-                        fg_text(),
-                    )
-                    .size(Size::Fixed(140.0), Size::Fixed(24.0))
-                    .center(),
-                    named_button(
-                        state,
-                        kp,
-                        "theme.next",
-                        "›",
-                        "settings.next_colour_theme".into(),
-                        |s| {
-                            s.step_colour_theme(1);
-                        },
-                    ),
-                ],
-            ),
-        ),
+        anchored(state, kp, "colour-theme", colour_theme_row(state, cols, kp)),
         anchored(state, kp, "ui-zoom", zoom_row(state, cols, kp)),
         anchored(
             state,
@@ -274,6 +316,24 @@ pub(super) fn appearance_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 ),
                 kp,
                 State::set_reduce_motion,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "window-translucency",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.window_translucency",
+                if State::window_translucency_supported() {
+                    "settings.window_translucency_description"
+                } else {
+                    "settings.window_translucency_unavailable"
+                },
+                state.window_translucency(),
+                &format!("{kp}settings.window-translucency"),
+                State::set_window_translucency,
             ),
         ),
         settings_group_marker("settings.layout"),
@@ -476,7 +536,12 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
                 .padding(Edges::xy(20.0, 0.0))
                 .child(
                     El::text(
-                        fit_text(path, TITLE_FS_PX, (cols.content_w - 130.0).max(40.0), false),
+                        crate::view::inspector::fit_path::fit_middle(
+                            path,
+                            TITLE_FS_PX,
+                            (cols.content_w - 130.0).max(40.0),
+                            false,
+                        ),
                         TITLE_FS_PX,
                         crate::view::theme::fg_body(),
                     )

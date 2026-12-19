@@ -239,6 +239,9 @@ mod tests {
         "{:.1}M",
         "{:.1}K",
         "index ",
+        "Tab",
+        " · {extension}",
+        r"{recorders}\n{local}\n{endpoint}",
     ];
 
     fn technical(literal: &str) -> bool {

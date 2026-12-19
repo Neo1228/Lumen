@@ -10,7 +10,7 @@ use crate::theme_tokens::fg_u8;
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, fit_text_owned, format_tokens, short_time_ago, text_width};
+use crate::view::text::{fit_text, fit_text_owned, format_tokens, short_time_ago, text_width_px};
 use crate::view::theme::{
     ALPHA_HOVER, ALPHA_HOVER_STRONG, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, RADIUS_SM,
     SCRIM_ALPHA, control_border, dim, divider, edges, fg_body, fg_text, green, muted, over, red,
@@ -134,7 +134,7 @@ fn catalog_header(state: &State, panel_w: f32) -> El {
                 .size(Size::Grow(1.0), Size::Fixed(42.0))
                 .gap(2.0)
                 .child(El::text(title.clone(), 16.0, fg_text()).semibold().size(
-                    Size::Fixed(text_width(&title, 16.0, true) + 1.0),
+                    Size::Fixed(text_width_px(&title, 16.0, true) + 1.0),
                     Size::Fixed(20.0),
                 ))
                 .child(
@@ -414,7 +414,7 @@ fn primary_button(
             El::text(label, FS_SMALL, t().primary_foreground)
                 .medium()
                 .size(
-                    Size::Fixed(text_width(label, FS_SMALL, true) + 1.0),
+                    Size::Fixed(text_width_px(label, FS_SMALL, true) + 1.0),
                     Size::Fixed(16.0),
                 ),
         )
@@ -504,7 +504,7 @@ fn settings_card(
         let key = format!("agents.{}.model.{}", cli.id, key_slug);
         let selected = cli.model == value;
         let hovered = is_hovered(state, &key);
-        let chip_w = text_width(label, FS_TINY, true) + 20.0;
+        let chip_w = text_width_px(label, FS_TINY, true) + 20.0;
         let chip_id = id.clone();
         let chosen = value.to_owned();
         let chip_name = tr_args(
@@ -740,7 +740,7 @@ fn failure_overlay(state: &State, width: f32, height: f32) -> Option<El> {
                 .align(Align::Center)
                 .child(dot(red()))
                 .child(El::text(title_text, 14.0, red()).semibold().size(
-                    Size::Fixed(text_width(&failure.name, 14.0, true) + 60.0),
+                    Size::Fixed(text_width_px(&failure.name, 14.0, true) + 60.0),
                     Size::Fixed(20.0),
                 ))
                 .child(spacer())

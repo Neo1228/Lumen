@@ -40,6 +40,7 @@ impl State {
     pub fn open_tasks(&mut self) {
         self.open_forge_page(TabKind::Tasks);
         if !self.forge.tasks.loaded_once {
+            self.apply_task_defaults();
             self.refresh_forge_tasks();
         }
     }
@@ -234,6 +235,7 @@ impl State {
             self.forge.pr = PrPage {
                 selector: selector.to_owned(),
                 generation: self.forge.pr.generation,
+                merge_method: self.default_merge_method(),
                 ..PrPage::default()
             };
         }

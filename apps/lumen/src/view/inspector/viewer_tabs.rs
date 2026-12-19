@@ -5,22 +5,23 @@ use crate::state::{SplitView, SymbolRow};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, mono_width, shorten, text_width};
+use crate::view::text::{fit_text, mono_width, shorten, text_width_px};
 use crate::view::theme::{
     FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_XS, accent, divider, fg_text, muted,
     sidebar_surface,
 };
+use crate::view::widgets::is_hovered;
 
 /// Height of the tab strip row.
-pub(super) const TAB_STRIP_H: f32 = 26.0;
+pub(super) const TAB_STRIP_H: f32 = 28.0;
 /// Height of the breadcrumb row.
 pub(super) const BREADCRUMB_H: f32 = 20.0;
 /// Height of one pane's title row while split.
-const PANE_HEAD_H: f32 = 22.0;
+const PANE_HEAD_H: f32 = 24.0;
 /// Rows the Go to Symbol overlay shows at once.
 const PICKER_ROWS: usize = 8;
 /// Width of one picker row.
-const PICKER_ROW_H: f32 = 22.0;
+const PICKER_ROW_H: f32 = 24.0;
 
 /// The strip of open buffers: title, dirty dot, close button; click switches, drag reorders.
 pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El> {
@@ -35,22 +36,25 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
         .label(tr("inspector.tabs.open_buffers"))
         .size(Size::Grow(1.0), Size::Fixed(TAB_STRIP_H))
         .fill(sidebar_surface())
-        .padding(Edges::xy(6.0, 2.0))
+        .padding(Edges::xy(8.0, 2.0))
         .gap(4.0)
         .align(Align::Center);
     let budget = (width - 12.0).max(80.0);
     let mut used = 0.0_f32;
     for tab in &tabs {
         let label = shorten(&tab.title, 18);
-        let want = (text_width(&label, FS_SMALL, false) + 48.0).clamp(58.0, 150.0);
+        let want = (text_width_px(&label, FS_SMALL, false) + 48.0).clamp(58.0, 150.0);
         if used + want > budget && !tab.active && used > 60.0 {
             continue;
         }
         used += want;
         let index = tab.index;
         let is_active = active == Some(index);
+        let key = format!("editor.tab.{index}");
+        let close_key = format!("editor.tab.{index}.close");
+        let hovered = is_hovered(state, &key) || is_hovered(state, &close_key);
         let mut cell = row()
-            .key(format!("editor.tab.{index}"))
+            .key(key)
             .role("tab")
             .label(format!(
                 "{}{}",
@@ -76,45 +80,102 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
             .on_press(move |s: &mut State| s.switch_editor_tab(index));
         if is_active {
             cell = cell.fill(fg_u8(34)).border(fg_u8(80), 1.0);
+        } else if hovered {
+            cell = cell.fill(fg_u8(18));
         }
         cell = cell.child(
             El::text(label, FS_SMALL, if is_active { fg_text() } else { muted() })
                 .size(Size::Grow(1.0), Size::Fixed(16.0)),
         );
-        if tab.dirty {
+        // One slot for the unsaved dot and the close button: the dot gives way on hover.
+        if tab.dirty && !hovered {
             cell = cell.child(
                 row()
                     .key(format!("editor.tab.{index}.dirty"))
-                    .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                    .radius(3.0)
-                    .fill(accent()),
+                    .size(Size::Fixed(16.0), Size::Fixed(16.0))
+                    .center()
+                    .child(
+                        row()
+                            .size(Size::Fixed(6.0), Size::Fixed(6.0))
+                            .radius(3.0)
+                            .fill(accent()),
+                    ),
             );
-        }
-        let close_index = index;
-        cell = cell.child(
-            row()
-                .key(format!("editor.tab.{index}.close"))
-                .role("button")
-                .label(tr_args(
-                    "inspector.tabs.close_tab",
-                    &[("title", Arg::Str(&tab.title))],
-                ))
-                .button(
-                    format!("editor.tab.{index}.close"),
-                    tr_args(
+        } else if is_active || hovered || !tab.dirty {
+            let close_hovered = is_hovered(state, &close_key);
+            let close_index = index;
+            cell = cell.child(
+                row()
+                    .key(close_key.clone())
+                    .role("button")
+                    .label(tr_args(
                         "inspector.tabs.close_tab",
                         &[("title", Arg::Str(&tab.title))],
-                    ),
-                )
-                .size(Size::Fixed(16.0), Size::Fixed(16.0))
-                .center()
-                .radius(3.0)
-                .child(El::text("×", FS_SMALL, muted()))
-                .on_press(move |s: &mut State| s.close_editor_tab(close_index)),
-        );
+                    ))
+                    .button(
+                        close_key,
+                        tr_args(
+                            "inspector.tabs.close_tab",
+                            &[("title", Arg::Str(&tab.title))],
+                        ),
+                    )
+                    .size(Size::Fixed(16.0), Size::Fixed(16.0))
+                    .center()
+                    .radius(3.0)
+                    .fill(if close_hovered {
+                        fg_u8(42)
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .child(El::text(
+                        "×",
+                        FS_SMALL,
+                        if close_hovered { fg_text() } else { muted() },
+                    ))
+                    .on_press(move |s: &mut State| s.close_editor_tab(close_index)),
+            );
+        } else {
+            cell = cell.child(row().size(Size::Fixed(16.0), Size::Fixed(16.0)));
+        }
         strip = strip.child(cell);
     }
     Some(strip)
+}
+
+/// Middle-ellipsis a path segment so its first and last characters stay visible.
+fn fit_middle(text: &str, size: f32, max_w: f32) -> String {
+    if text_width_px(text, size, false) <= max_w {
+        return text.to_owned();
+    }
+    let ell_w = text_width_px("…", size, false);
+    if max_w <= ell_w * 2.0 {
+        return "…".to_owned();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut left = 0usize;
+    let mut left_w = 0.0_f32;
+    while left < chars.len() {
+        let w = text_width_px(&chars[left].to_string(), size, false);
+        if left_w + w > (max_w - ell_w) * 0.5 {
+            break;
+        }
+        left_w += w;
+        left += 1;
+    }
+    let mut right = chars.len();
+    let mut right_w = 0.0_f32;
+    while right > left {
+        let w = text_width_px(&chars[right - 1].to_string(), size, false);
+        if left_w + right_w + w + ell_w > max_w {
+            break;
+        }
+        right_w += w;
+        right -= 1;
+    }
+    let mut out: String = chars[..left].iter().collect();
+    out.push('…');
+    out.extend(chars[right..].iter());
+    out
 }
 
 /// Path segments and the enclosing symbol trail of the caret or viewed line.
@@ -129,11 +190,11 @@ pub(in crate::view) fn viewer_breadcrumb_row(state: &State, width: f32) -> Optio
         .role("navigation")
         .label(tr("inspector.tabs.breadcrumbs"))
         .size(Size::Grow(1.0), Size::Fixed(BREADCRUMB_H))
-        .padding(Edges::xy(10.0, 0.0))
-        .gap(5.0)
+        .padding(Edges::xy(12.0, 0.0))
+        .gap(4.0)
         .align(Align::Center)
         .clip();
-    let mut remaining = (width - 20.0).max(40.0);
+    let mut remaining = (width - 24.0).max(40.0);
     let last_index = crumbs.len().saturating_sub(1);
     for (index, segment) in crumbs.iter().enumerate() {
         let is_last = index == last_index;
@@ -141,16 +202,18 @@ pub(in crate::view) fn viewer_breadcrumb_row(state: &State, width: f32) -> Optio
         if remaining < 24.0 {
             break;
         }
-        let text = shorten(segment, 22);
-        let text_w = (text_width(&text, FS_CAPTION, false) + 1.0).min(remaining - sep_w);
+        let budget = (remaining - sep_w - 5.0).max(8.0);
+        let text = fit_middle(segment, FS_CAPTION, budget);
+        let text_w = (text_width_px(&text, FS_CAPTION, false) + 1.0).min(budget);
         if index > 0 {
             bar = bar.child(
-                El::text("›", FS_CAPTION, muted()).size(Size::Fixed(9.0), Size::Fixed(14.0)),
+                El::text("›", FS_CAPTION, muted()).size(Size::Fixed(9.0), Size::Fixed(16.0)),
             );
         }
         bar = bar.child(
             El::text(text, FS_CAPTION, if is_last { fg_text() } else { muted() })
-                .size(Size::Fixed(text_w.max(8.0)), Size::Fixed(14.0)),
+                .key(format!("viewer.breadcrumb.{index}"))
+                .size(Size::Fixed(text_w.max(8.0)), Size::Fixed(16.0)),
         );
         remaining -= text_w + sep_w + 5.0;
     }
@@ -363,7 +426,7 @@ pub(in crate::view) fn viewer_symbol_picker(state: &State, width: f32, body_h: f
     let picker = state.symbol_picker()?;
     let panel_w = (width - 24.0).clamp(140.0, 400.0);
     let visible = picker.rows.len().clamp(1, PICKER_ROWS);
-    let panel_h = 28.0 + visible as f32 * PICKER_ROW_H + 8.0;
+    let panel_h = 32.0 + visible as f32 * PICKER_ROW_H + 8.0;
     let query = if picker.query.is_empty() {
         tr("inspector.tabs.type_to_filter")
     } else {
@@ -387,10 +450,11 @@ pub(in crate::view) fn viewer_symbol_picker(state: &State, width: f32, body_h: f
             Size::Fixed(panel_h.min(body_h.max(40.0))),
         )
         .absolute(((width - panel_w) / 2.0).max(4.0), 10.0)
-        .fill(sidebar_surface())
-        .border(fg_u8(80), 1.0)
+        .layer(2)
+        .fill(t().popover)
+        .border(fg_u8(86), 1.0)
         .radius(RADIUS_XS)
-        .padding(Edges::xy(6.0, 4.0))
+        .padding(Edges::xy(8.0, 4.0))
         .gap(0.0);
     panel = panel.child(
         El::text(
@@ -398,7 +462,7 @@ pub(in crate::view) fn viewer_symbol_picker(state: &State, width: f32, body_h: f
             FS_SMALL,
             fg_text(),
         )
-        .size(Size::Grow(1.0), Size::Fixed(20.0)),
+        .size(Size::Grow(1.0), Size::Fixed(24.0)),
     );
     let start = if picker.index >= visible {
         picker.index + 1 - visible
@@ -425,13 +489,17 @@ pub(in crate::view) fn viewer_symbol_picker(state: &State, width: f32, body_h: f
                     &[("label", Arg::Str(&entry.label))],
                 ),
             )
-            .size(Size::Fixed(panel_w - 12.0), Size::Fixed(PICKER_ROW_H))
+            .size(Size::Fixed(panel_w - 16.0), Size::Fixed(PICKER_ROW_H))
             .padding(Edges::xy(6.0, 0.0))
             .gap(6.0)
             .radius(3.0)
             .align(Align::Center);
+        let row_key = format!("symbol.row.{index}");
+        let hovered = is_hovered(state, &row_key);
         if selected {
             item = item.fill(fg_u8(44)).border(fg_u8(90), 1.0);
+        } else if hovered {
+            item = item.fill(fg_u8(22));
         }
         item = item
             .child(

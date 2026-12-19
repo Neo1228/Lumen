@@ -1,13 +1,114 @@
-//! In-tree token estimate per model family.
+//! Token counting: exact byte-level BPE for OpenAI-family models, provider count endpoints for
+//! Anthropic and Gemini, and a calibrated character-class heuristic as the offline fallback.
 //!
-//! Lumen does not bundle a tokenizer. This estimator counts characters by class (word,
-//! punctuation, whitespace, CJK, other non-ASCII) and weights them per family. It is deliberately
-//! conservative and monotonic: a larger prompt never estimates fewer tokens, and code/CJK cost
-//! more per character than English prose. Family calibration comes from public tokenizer
-//! behavior: DeepSeek packs ASCII words densest and CJK at roughly 1.6 chars/token, Claude and
-//! OpenAI near 4 ASCII chars/token, Llama a little sparser.
+//! Vocabularies are never embedded in the binary. They are loaded lazily from
+//! `<data_dir>/tokenizers/` and downloaded on demand with a pinned SHA-256; when a file is
+//! missing or offline, counts fall back to the heuristic and callers label them `estimated`.
+//!
+//! The heuristic counts characters by class (word, punctuation, whitespace, CJK, other
+//! non-ASCII) and weights them per family. It is intentionally conservative and monotonic:
+//! larger text never estimates fewer tokens, and code/CJK cost more per character than prose.
+//! Measured provider input tokens refine it per family through [`TokenCalibration`].
+
+use std::fmt;
 
 use crate::model_table::{ModelFamily, family_for};
+
+mod base64;
+mod bpe;
+mod calibration;
+mod counter;
+mod remote;
+mod sha256;
+mod vocab;
+
+pub use calibration::{CalibrationEntry, TokenCalibration};
+pub use counter::TokenCounter;
+pub use remote::{count_remote_provider, provider_count_available};
+pub use vocab::{encoding_for_model, ensure_vocab, vocab_path};
+
+/// Byte-level encoding used by an OpenAI-family tokenizer.
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+pub enum TokenEncoding {
+    Cl100k,
+    O200k,
+}
+
+impl TokenEncoding {
+    /// Published encoding name (`cl100k_base`, `o200k_base`).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Cl100k => "cl100k_base",
+            Self::O200k => "o200k_base",
+        }
+    }
+}
+
+/// Whether a count comes from a tokenizer/endpoint or from the heuristic.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CountKind {
+    Exact,
+    Estimated,
+}
+
+impl CountKind {
+    /// Short label shown by the context indicator.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Exact => "exact",
+            Self::Estimated => "estimated",
+        }
+    }
+
+    pub fn is_exact(self) -> bool {
+        self == Self::Exact
+    }
+}
+
+/// One token count with its provenance.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TokenCount {
+    pub tokens: usize,
+    pub kind: CountKind,
+}
+
+impl TokenCount {
+    pub fn exact(tokens: usize) -> Self {
+        Self {
+            tokens,
+            kind: CountKind::Exact,
+        }
+    }
+
+    pub fn estimated(tokens: usize) -> Self {
+        Self {
+            tokens,
+            kind: CountKind::Estimated,
+        }
+    }
+}
+
+/// Failure from vocabulary loading/downloading or a provider count endpoint.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TokenError {
+    message: String,
+}
+
+impl TokenError {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+        }
+    }
+}
+
+impl fmt::Display for TokenError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for TokenError {}
 
 /// Thousandths of a token per character for one family.
 struct Weights {
@@ -176,5 +277,18 @@ mod tests {
             estimated >= chars / 5 && estimated <= chars / 3,
             "{estimated} tokens for {chars} chars"
         );
+    }
+
+    #[test]
+    fn count_kind_labels_and_error_display_are_stable() {
+        assert_eq!(CountKind::Exact.label(), "exact");
+        assert_eq!(CountKind::Estimated.label(), "estimated");
+        assert!(CountKind::Exact.is_exact());
+        assert!(!CountKind::Estimated.is_exact());
+        assert_eq!(TokenEncoding::O200k.name(), "o200k_base");
+        assert_eq!(TokenEncoding::Cl100k.name(), "cl100k_base");
+        assert_eq!(TokenError::new("boom").to_string(), "boom");
+        assert_eq!(TokenCount::exact(3).kind, CountKind::Exact);
+        assert_eq!(TokenCount::estimated(4).tokens, 4);
     }
 }

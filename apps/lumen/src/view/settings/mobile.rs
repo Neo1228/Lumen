@@ -59,6 +59,25 @@ fn grouped(code: &str) -> String {
     out
 }
 
+/// `ab12cd34...` as uppercase four-character groups for the Settings fingerprint row.
+fn fingerprint_groups(fingerprint: &str) -> String {
+    let upper = fingerprint.to_ascii_uppercase();
+    upper
+        .as_bytes()
+        .chunks(4)
+        .map(|chunk| String::from_utf8_lossy(chunk).into_owned())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn tls_mode_label(mode: crate::state::TlsMode) -> String {
+    match mode {
+        crate::state::TlsMode::Https => tr("settings.tls_https_local_ca").to_string(),
+        crate::state::TlsMode::Proxy => tr("settings.tls_https_proxy").to_string(),
+        crate::state::TlsMode::Http => tr("settings.tls_http_this_machine").to_string(),
+    }
+}
+
 /// Pairing QR code drawing: dark modules as rectangles on a white quiet-zone card.
 fn pairing_qr_row(matrix: &qr::QrCode, url: &str, cols: SettingsCols, kp: &str) -> El {
     let total = matrix.size + 2 * QR_QUIET;
@@ -189,7 +208,7 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             settings_action_row(
                 cols,
                 "settings.mobile_companion",
-                &fit_text(&status, FS_LABEL, (cols.content_w - 130.0).max(80.0), false),
+                &status,
                 vec![if running {
                     action_button(state, kp, "mobile.stop", "settings.stop", |s| {
                         s.mobile_stop()
@@ -269,18 +288,19 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             settings_action_row(cols, "settings.pairing_code", &hint, controls),
         ));
         if let Some(url) = mobile.pair_url() {
-            if let Some(matrix) = cached_qr(&url) {
+            let qr_target = mobile.qr_url().unwrap_or_else(|| url.clone());
+            if let Some(matrix) = cached_qr(&qr_target) {
                 rows.push(anchored(
                     state,
                     kp,
                     "pairing-qr",
-                    pairing_qr_row(&matrix, &url, cols, kp),
+                    pairing_qr_row(&matrix, &qr_target, cols, kp),
                 ));
             }
             rows.push(settings_action_row(
                 cols,
                 "settings.pairing_address",
-                &fit_text(&url, FS_LABEL, (cols.content_w - 130.0).max(80.0), false),
+                &url,
                 vec![action_button(
                     state,
                     kp,
@@ -290,6 +310,33 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                         s.mobile_copy_pair_url();
                     },
                 )],
+            ));
+        }
+    }
+    if let Some(mode) = mobile.tls_mode() {
+        rows.push(anchored(
+            state,
+            kp,
+            "tls-mode",
+            settings_info_row("settings.tls_mode", tls_mode_label(mode)),
+        ));
+        if let Some(fingerprint) = mobile.tls_fingerprint() {
+            rows.push(anchored(
+                state,
+                kp,
+                "tls-fingerprint",
+                settings_info_row(
+                    "settings.certificate_fingerprint",
+                    fingerprint_groups(fingerprint),
+                ),
+            ));
+        }
+        if let Some(ca_url) = mobile.ca_url() {
+            rows.push(anchored(
+                state,
+                kp,
+                "tls-ca",
+                settings_info_row("settings.certificate_authority", ca_url.clone()),
             ));
         }
     }
@@ -348,6 +395,13 @@ pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fingerprint_groups_are_uppercase_four_character_blocks() {
+        let grouped = fingerprint_groups("ab12cd34ef56");
+        assert_eq!(grouped, "AB12 CD34 EF56");
+        assert!(fingerprint_groups("").is_empty());
+    }
 
     #[test]
     fn pairing_qr_is_encoded_once_per_address() {

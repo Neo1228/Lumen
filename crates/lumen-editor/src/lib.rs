@@ -30,3 +30,4 @@ pub mod search;
 pub mod symbols;
 pub mod table;
 pub mod vim;
+pub mod webp;

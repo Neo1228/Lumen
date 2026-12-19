@@ -4,7 +4,7 @@ use crate::icons;
 use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, humanize_tool, text_width};
+use crate::view::text::{fit_text, humanize_tool, text_width_px};
 use crate::view::theme::{FS_BODY, dim, fg_body, red};
 use crate::view::widgets::fixed_label;
 
@@ -201,7 +201,7 @@ pub(in crate::view) fn activity_row_from_note(tool: &crate::state::ToolNote, cha
     let mut used = 14.0 + 6.0;
     if let Some(label_text) = label_text {
         let label = fit_text(&label_text, FS_BODY, 200.0, false);
-        let label_w = text_width(&label, FS_BODY, false);
+        let label_w = text_width_px(&label, FS_BODY, false);
         used += label_w + 1.0 + 6.0;
         row_el = row_el.child(
             El::text(label, FS_BODY, dim()).size(Size::Fixed(label_w + 1.0), Size::Fixed(20.0)),

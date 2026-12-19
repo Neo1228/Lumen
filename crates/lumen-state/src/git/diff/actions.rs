@@ -282,8 +282,29 @@ impl State {
         let Some(diff) = self.scm.diff.as_mut() else {
             return;
         };
-        let notes = self.scm.notes.for_path(&diff.path);
+        let editing = diff.draft.and_then(|d| d.edit);
+        let notes: Vec<_> = self
+            .scm
+            .notes
+            .for_path(&diff.path)
+            .into_iter()
+            .filter(|n| Some(n.id) != editing)
+            .collect();
         diff.rebuild(&notes);
+    }
+
+    /// The notes of the open diff in row order; the one being edited is left out.
+    pub fn diff_notes(&self) -> Vec<&crate::git::ReviewNote> {
+        let Some(diff) = self.scm.diff.as_ref() else {
+            return Vec::new();
+        };
+        let editing = diff.draft.and_then(|d| d.edit);
+        self.scm
+            .notes
+            .for_path(&diff.path)
+            .into_iter()
+            .filter(|n| Some(n.id) != editing)
+            .collect()
     }
 
     /// Scroll the note card being typed into view.

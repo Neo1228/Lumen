@@ -1,5 +1,6 @@
 import ApplicationServices
 import Foundation
+let valueLen = Int(ProcessInfo.processInfo.environment["AXPROBE_VALUE_LEN"] ?? "") ?? 30
 let pid = pid_t(CommandLine.arguments.count > 1 ? Int(CommandLine.arguments[1]) ?? 0 : 0)
 let app = AXUIElementCreateApplication(pid)
 func attr(_ el: AXUIElement, _ name: String) -> AnyObject? {
@@ -21,7 +22,7 @@ func walk(_ el: AXUIElement, _ depth: Int, _ maxDepth: Int) {
     let live = attr(el, "AXARIALive") as? String ?? ""
     if role == "AXMenuBar" { return }
     if depth <= maxDepth {
-        print(String(repeating: "  ", count: depth) + "\(role) title=\(title.prefix(40)) desc=\(desc.prefix(40)) val=\(val.prefix(30)) num=\(num) sub=\(sub) sel=\(sel.prefix(24)) help=\(help.prefix(30)) id=\(ident) live=\(live)\(focused)")
+        print(String(repeating: "  ", count: depth) + "\(role) title=\(title.prefix(40)) desc=\(desc.prefix(40)) val=\(val.prefix(valueLen)) num=\(num) sub=\(sub) sel=\(sel.prefix(24)) help=\(help.prefix(30)) id=\(ident) live=\(live)\(focused)")
     }
     if depth >= maxDepth { return }
     if let children = attr(el, kAXChildrenAttribute) as? [AXUIElement] {

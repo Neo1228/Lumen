@@ -108,12 +108,34 @@ impl Response {
     }
 
     /// An embedded static file; the body is borrowed, never copied.
+    #[cfg(test)]
     pub(crate) fn asset(content_type: &'static str, body: &'static str) -> Self {
+        Self::asset_bytes(content_type, body.as_bytes())
+    }
+
+    /// An embedded binary file (PNG icons); the body is borrowed, never copied.
+    pub(crate) fn asset_bytes(content_type: &'static str, body: &'static [u8]) -> Self {
         Self {
             status: 200,
             content_type,
             headers: vec![("Cache-Control", Cow::Borrowed("no-cache"))],
-            body: Cow::Borrowed(body.as_bytes()),
+            body: Cow::Borrowed(body),
+        }
+    }
+
+    /// A certificate download; inline disposition lets iOS open the profile installer.
+    pub(crate) fn certificate_pem(body: String) -> Self {
+        Self {
+            status: 200,
+            content_type: "application/x-x509-ca-cert",
+            headers: vec![
+                ("Cache-Control", Cow::Borrowed("no-store")),
+                (
+                    "Content-Disposition",
+                    Cow::Borrowed("inline; filename=\"lumen-companion-ca.pem\""),
+                ),
+            ],
+            body: Cow::Owned(body.into_bytes()),
         }
     }
 

@@ -4,11 +4,12 @@
 use crate::state::i18n::Arg;
 use crate::state::{SkillEntry, SkillKind, SkillScope, State};
 use crate::view::i18n::{tr, tr_args};
-use crate::view::pages::pill_button;
+use crate::view::pages::{ToolPill, pill_button, pill_toolbar};
 use crate::view::prelude::*;
-use crate::view::text::fit_text;
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, accent, cyan, dim, divider, fg_text, muted, yellow,
+    FS_BODY, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_MD, accent, cyan, dim, divider, fg_text,
+    muted, yellow,
 };
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, spacer};
 
@@ -138,55 +139,50 @@ fn search_row(state: &State, width: f32) -> El {
 
 fn toolbar(state: &State, width: f32, enabled: usize, total: usize) -> El {
     let filter = state.skills_filter();
-    row()
-        .key("skills.toolbar")
-        .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
-        .align(Align::Center)
-        .gap(8.0)
-        .child(
-            pill_button(
-                state,
-                &tr_args("skills.filter", &[("label", Arg::Str(filter.label()))]),
-                "skills.filter",
-                116.0,
-                filter != crate::state::SkillFilter::All,
-            )
-            .on_press(|s: &mut State| s.skills_cycle_filter()),
-        )
-        .child(
-            pill_button(state, &tr("skills.refresh"), "skills.refresh", 68.0, false).on_press(
-                |s: &mut State| {
-                    s.refresh_skills();
-                },
-            ),
-        )
-        .child(
-            pill_button(
-                state,
-                &tr("skills.new_skill"),
-                "skills.new.skill",
-                78.0,
-                false,
-            )
-            .on_press(|s: &mut State| {
+    let pills = vec![
+        ToolPill::new(
+            tr_args("skills.filter", &[("label", Arg::Str(filter.label()))]),
+            "skills.filter",
+            116.0,
+            filter != crate::state::SkillFilter::All,
+            |s: &mut State| s.skills_cycle_filter(),
+        ),
+        ToolPill::new(
+            tr("skills.refresh"),
+            "skills.refresh",
+            68.0,
+            false,
+            |s: &mut State| {
+                s.refresh_skills();
+            },
+        ),
+        ToolPill::new(
+            tr("skills.new_skill"),
+            "skills.new.skill",
+            78.0,
+            false,
+            |s: &mut State| {
                 s.skills_new(SkillKind::Skill);
-            }),
-        )
-        .child(
-            pill_button(
-                state,
-                &tr("skills.new_command"),
-                "skills.new.command",
-                98.0,
-                false,
-            )
-            .on_press(|s: &mut State| {
+            },
+        ),
+        ToolPill::new(
+            tr("skills.new_command"),
+            "skills.new.command",
+            98.0,
+            false,
+            |s: &mut State| {
                 s.skills_new(SkillKind::Command);
-            }),
-        )
-        .child(spacer())
-        .child(fixed_label(
-            &tr_args(
+            },
+        ),
+    ];
+    pill_toolbar(
+        state,
+        "skills.toolbar",
+        width,
+        TOOLBAR_H,
+        pills,
+        Some((
+            tr_args(
                 "skills.enabled_n",
                 &[
                     ("enabled", Arg::Usize(enabled)),
@@ -196,7 +192,8 @@ fn toolbar(state: &State, width: f32, enabled: usize, total: usize) -> El {
             FS_SMALL,
             muted(),
             17.0,
-        ))
+        )),
+    )
 }
 
 fn scope_badge(scope: SkillScope, source: &str) -> String {
@@ -237,11 +234,24 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
     } else {
         fit_text(&entry.description, FS_SMALL, width - 320.0, false)
     };
-    let detail = format!(
-        "{} · {}",
-        scope_badge(entry.scope, entry.source),
-        fit_text(&shown_path, FS_TINY, width - 420.0, false)
-    );
+    // Text column: row width less border, padding, gaps, the kind badge and the action cluster.
+    let text_budget = (width - 266.0).max(60.0);
+    let badge = scope_badge(entry.scope, entry.source);
+    let badge_w = text_width_px(&badge, FS_TINY, false);
+    let detail = if badge_w + 40.0 >= text_budget {
+        fit_text(&badge, FS_TINY, text_budget, false)
+    } else {
+        format!(
+            "{} · {}",
+            badge,
+            crate::view::inspector::fit_path::fit_middle(
+                &shown_path,
+                FS_TINY,
+                (text_budget - badge_w - 14.0).max(30.0),
+                false
+            )
+        )
+    };
     row()
         .key(format!("skills.item.{index}"))
         .role("listitem")
@@ -278,7 +288,7 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
         )
         .child(
             col()
-                .size(Size::Grow(1.0), Size::Fixed(50.0))
+                .size(Size::Grow(1.0), Size::Fixed(58.0))
                 .justify(Justify::Center)
                 .gap(2.0)
                 .child(
@@ -308,7 +318,7 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
                         }),
                 )
                 .child(line(description, FS_SMALL, muted(), 17.0))
-                .child(line(detail, FS_TINY, dim(), 15.0)),
+                .child(fixed_label(&detail, FS_TINY, dim(), LINE_H_SMALL)),
         )
         .child(
             row()

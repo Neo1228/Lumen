@@ -7,14 +7,14 @@ Lumen exposes settings through the **Settings** tab (17 panes with search) and s
 | Pane | Searchable rows and controls |
 | --- | --- |
 | General | Language, Keep computer awake, Menu bar, Working directory |
-| Appearance | Theme, Colour theme, UI zoom, Density, Reduce motion, Sidebar, Inspector, Wide inspector |
+| Appearance | Theme, Colour theme, UI zoom, Density, Reduce motion, Window translucency, Sidebar, Inspector, Wide inspector |
 | Chat & agent | Model, Reasoning effort, Mode, Approval policy, Provider accounts (profiles), account profile form, profile file, rate limit & quota |
 | MCP servers | MCP servers list, Add MCP server, Workspace MCP servers trust |
 | Plugins | Plugins list with trust and enable controls |
 | Automations | Automations list with enable, run, remove, history |
 | Editor | Editor keybindings (Vim), Editor font size, Word wrap, Format on save, Default indentation |
 | Terminal | Shell, Terminal font size, Terminal line height, Terminal font family, Terminal bell notifications, Terminal session actions, Terminal palette, Import colour scheme, Scrollback, Copy on select |
-| Git | Repository facts, Git identity, Worktrees |
+| Git | Repository facts, Git identity, Worktrees, Background fetch, Branch prefix, Worktree location, Conventional commits, Commit message instructions |
 | Projects | Projects list and active project |
 | Repository | Default base branch, Setup script, Setup timeout, Include globs (saved to `.lumen/repo.json`), Repository settings trust, Workspace hooks trust, Workspace MCP trust, Mute this workspace, Worktree include file, Checkpoint |
 | Notifications | Desktop notifications, Notification sounds, Turn complete, Turn complete sound, Agent complete, Agent complete sound, Approval needed, Error, Background job done, Do not disturb, Quiet hours (start/end), Send a test notification, delivery status card, Muted workspaces |
@@ -23,6 +23,11 @@ Lumen exposes settings through the **Settings** tab (17 panes with search) and s
 | Privacy | Telemetry (not collected), Data directory and size, Clear session history, Clear notifications, Clear recent files, Forget workspace trust |
 | Advanced | Diagnostics run, Environment doctor |
 | About | Version, release notes, update check |
+| Skills | Skills and commands list with enable/disable, Open skills |
+| Artifacts | Open artifacts, Artifacts listed (100/250/500/1000), Preview size (16 KiB to 1 MiB) |
+| Quick commands | Saved commands list, Add quick command (label, command, Enter) |
+| Tasks | Default task source, type and state, Merge method |
+| Browser | Search engine, Home page, Clear browsing data |
 
 Settings search matches titles and keywords across all panes and shows up to 12 hits. Selecting a hit opens its pane and scrolls to the row anchor.
 
@@ -90,7 +95,8 @@ These preferences have no slot in the session store and live in `preferences.jso
 | `sound_agent` | sound name | `hero` | Notifications → Agent complete sound; same values as `sound_turn` |
 | `reduce_motion` | `system`, `reduced` or `full` | `system` | Appearance → Reduce motion. `system` follows the host setting off the UI thread: macOS (`defaults read com.apple.universalaccess reduceMotion`), Linux (`gsettings get org.gnome.desktop.interface enable-animations`, off = reduced) or Windows (`reg.exe query HKCU\Control Panel\Desktop\WindowMetrics /v MinAnimate`, `0` = reduced); reduced stops caret blink, pet animation and spring transitions |
 | `theme_id` | string | empty | Appearance → Colour theme. File stem of the active theme under `<data dir>/themes/`; empty uses the built-in Dark or Light theme |
-| `menu_bar` | bool | true | General → Menu bar. Draws the in-window File, Edit, View, Go, Window and Help menus |
+| `menu_bar_mode` | `"native"` \| `"in-window"` \| `"hidden"` | `"native"` on macOS, `"in-window"` elsewhere | General → Menu bar. Where the File, Edit, View, Go, Window and Help menus live; `native` falls back to the in-window bar where no system menu bar exists. Files that only have the old `menu_bar: false` read as `hidden` |
+| `window_translucency` | bool | false | Appearance → Window translucency. Blurs the desktop behind the window chrome (macOS only) |
 
 Font sizes round to 0.5 px steps when changed from the UI. Out-of-range values are clamped on read.
 
@@ -163,3 +169,23 @@ The imported theme derives UI tokens from the scheme (background, foreground, su
 - [File formats and data layout](file-formats.md)
 - [Environment variables](environment.md)
 - [Shortcuts and keymap](../guide/shortcuts.md)
+
+## workflow.json keys
+
+| Key | Type | Default | Pane |
+| --- | --- | --- | --- |
+| `tasks_source` | `all`, `github`, `gitlab`, `linear`, `jira` | `all` | Tasks → Default task source |
+| `tasks_kind` | `all`, `issues`, `prs` | `all` | Tasks → Default task type |
+| `tasks_state` | `open`, `all` | `open` | Tasks → Default task state |
+| `merge_method` | `merge`, `squash`, `rebase` | `merge` | Tasks → Merge method |
+| `search_engine` | `google`, `duckduckgo`, `bing`, `brave` | `google` | Browser → Search engine |
+| `browser_home` | string (http/https URL) | empty | Browser → Home page |
+| `fetch_minutes` | number (0, 5, 15, 30, 60) | 0 (off) | Git → Background fetch |
+| `branch_prefix` | string | `wt/` | Git → Branch prefix |
+| `worktree_location` | `sibling`, `data` | `sibling` | Git → Worktree location |
+| `commit_style` | `plain`, `conventional` | `plain` | Git → Conventional commits |
+| `commit_hint` | string (300 chars) | empty | Git → Commit message instructions |
+| `artifact_preview_kib` | number | 64 | Artifacts → Preview size |
+| `artifact_limit` | number | 500 | Artifacts → Artifacts listed |
+
+A damaged file is kept aside and the defaults apply.

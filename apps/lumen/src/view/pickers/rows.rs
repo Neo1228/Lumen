@@ -1,14 +1,14 @@
 //! Rows of each picker kind and the window of rows that fits the panel.
 
 use crate::icons::{self, AppIcon};
-use crate::state::PickerKind;
+use crate::state::{JumpKind, PickerKind};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr;
 use crate::view::pickers::picker_empty;
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width};
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
-    FS_BODY, FS_CAPTION, FS_TINY, PICKER_ROW_H, RADIUS_MD, dim, fg_text, muted, yellow,
+    FS_BODY, FS_CAPTION, FS_TINY, PICKER_ROW_H, RADIUS_MD, dim, edges, fg_text, muted, over, yellow,
 };
 use crate::view::widgets::{choice_row, fixed_label, fixed_label_medium, spacer};
 use lumen_provider::{Effort, HarnessMode, ModelSpec};
@@ -170,7 +170,7 @@ fn quick_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) 
             // Filename first, directory inline after it (`QuickOpen.tsx:320-336`).
             let label_budget = (inner_w - 24.0 - 14.0 - 16.0).max(40.0);
             let label = fit_text(file_name, FS_BODY, label_budget, false);
-            let name_w = text_width(&label, FS_BODY, false);
+            let name_w = text_width_px(&label, FS_BODY, false);
             let detail_budget = (label_budget - name_w - 8.0).max(0.0);
             let detail = if parent.is_empty() || detail_budget < 24.0 {
                 String::new()
@@ -197,51 +197,135 @@ fn quick_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) 
 }
 
 fn jump_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) {
-    let count = state.picker().jump_results.len();
+    let (items, count, _headers) = jump_list_items(state, inner_w, max_rows);
+    (items, count)
+}
+
+/// The Jump dialog list: optional uppercase section headers on a browse (empty query) list and
+/// one 40px bordered row per selectable entry. Returns the elements, total count and how many
+/// section headers were added in the visible window.
+pub(super) fn jump_list_items(
+    state: &State,
+    inner_w: f32,
+    max_rows: usize,
+) -> (Vec<El>, usize, usize) {
+    let entries = &state.picker().jump_results;
+    let count = entries.len();
     if count == 0 {
-        return (vec![picker_empty(&tr("picker.empty.jump"), inner_w)], 0);
+        return (vec![picker_empty(&tr("picker.empty.jump"), inner_w)], 0, 0);
     }
     let start = picker_window_start(state, count, max_rows);
-    let items = state
-        .picker()
-        .jump_results
-        .iter()
-        .skip(start)
-        .take(max_rows)
-        .enumerate()
-        .map(|(offset, entry)| {
-            let index = start + offset;
-            let kind_icon = if entry.target_is_session() {
-                AppIcon::MessageSquare
+    let end = (start + max_rows).min(count);
+    let grouped = state.picker().query.trim().is_empty();
+    let row_inner = (inner_w - 24.0).max(80.0);
+    let detail_budget = (row_inner * 0.46).clamp(60.0, 360.0);
+    let label_budget = (row_inner - 15.0 - 12.0 - 12.0 - detail_budget).max(60.0);
+    let mut items = Vec::with_capacity(end - start + 2);
+    let mut headers = 0usize;
+    let mut previous: Option<JumpKind> = None;
+    for index in start..end {
+        let entry = &entries[index];
+        let kind = entry.kind();
+        if grouped && previous != Some(kind) {
+            items.push(jump_section_header(kind, inner_w));
+            headers += 1;
+        }
+        previous = Some(kind);
+        let kind_icon = match kind {
+            JumpKind::Session => AppIcon::MessageSquare,
+            JumpKind::Workspace => AppIcon::FolderOpen,
+            JumpKind::PullRequest | JumpKind::Issue => AppIcon::ListChecks,
+            JumpKind::Tab => AppIcon::LayoutPanelLeft,
+        };
+        let label = fit_text(&entry.label, FS_BODY, label_budget, false);
+        let detail = fit_text(&entry.detail, FS_TINY, detail_budget, false);
+        items.push(jump_option_row(
+            format!("jump.{index}"),
+            format!("{} · {}", entry.label, entry.detail),
+            index,
+            index == state.picker().index,
+            kind_icon,
+            (&label, &detail),
+        ));
+    }
+    (items, count, headers)
+}
+
+/// Section heading above a run of jump rows: 11px medium uppercase muted text on a 30px band.
+fn jump_section_header(kind: JumpKind, inner_w: f32) -> El {
+    let id = match kind {
+        JumpKind::Session => "picker.section.sessions",
+        JumpKind::Workspace => "picker.section.workspaces",
+        JumpKind::PullRequest => "picker.section.prs",
+        JumpKind::Issue => "picker.section.issues",
+        JumpKind::Tab => "picker.section.tabs",
+    };
+    let label = tr(id);
+    let shown = fit_text(
+        &label.to_uppercase(),
+        FS_TINY,
+        (inner_w - 24.0).max(40.0),
+        true,
+    );
+    let color = muted();
+    let faded = Color::rgba(
+        color.r,
+        color.g,
+        color.b,
+        (f32::from(color.a) * 0.7).round() as u8,
+    );
+    row()
+        .role("presentation")
+        .size(Size::Grow(1.0), Size::Fixed(32.0))
+        .padding(edges(12.0, 12.0, 0.0, 4.0))
+        .align(Align::Center)
+        .child(El::text(shown.clone(), FS_TINY, faded).medium().size(
+            Size::Fixed(text_width_px(&shown, FS_TINY, true) + 2.0),
+            Size::Fixed(16.0),
+        ))
+}
+
+/// One Jump palette row: `rounded-lg border border-transparent px-3 py-2.5`, selected rows get
+/// the accent fill and a visible border.
+fn jump_option_row(
+    key: String,
+    aria_label: String,
+    index: usize,
+    selected: bool,
+    icon: AppIcon,
+    (label, detail): (&str, &str),
+) -> El {
+    let label_color = if selected {
+        t().accent_foreground
+    } else {
+        fg_text()
+    };
+    let icon_color = if selected { label_color } else { muted() };
+    row()
+        .key(key)
+        .role("option")
+        .label(aria_label)
+        .checked(selected)
+        .focusable(selected)
+        .size(Size::Grow(1.0), Size::Fixed(40.0))
+        .radius(8.0)
+        .padding(Edges::xy(12.0, 10.0))
+        .gap(12.0)
+        .align(Align::Center)
+        .border(
+            if selected {
+                over(t().border, t().accent)
             } else {
-                AppIcon::FolderOpen
-            };
-            let detail_budget = if inner_w >= 300.0 {
-                (inner_w * 0.44).max(60.0)
-            } else if inner_w >= 200.0 {
-                inner_w * 0.3
-            } else {
-                0.0
-            };
-            let detail = if detail_budget < 24.0 {
-                String::new()
-            } else {
-                fit_text(&entry.detail, FS_TINY, detail_budget, false)
-            };
-            let label_budget = (inner_w - 70.0 - text_width(&detail, FS_TINY, false)).max(40.0);
-            let label = fit_text(&entry.label, FS_BODY, label_budget, false);
-            picker_option_row(
-                format!("jump.{index}"),
-                format!("{} · {}", entry.label, entry.detail),
-                index,
-                index == state.picker().index,
-                kind_icon,
-                (&label, &detail),
-                false,
-            )
-        })
-        .collect();
-    (items, count)
+                Color::TRANSPARENT
+            },
+            1.0,
+        )
+        .then_if(selected, |el| el.fill(t().accent))
+        .on_press(move |s: &mut State| s.picker_pick(index))
+        .child(El::icon(icons::svg(icon), 15.0, icon_color))
+        .child(fixed_label_medium(label, FS_BODY, label_color, 18.0))
+        .child(spacer())
+        .child(fixed_label(detail, FS_TINY, muted(), 16.0))
 }
 
 /// One `option` row of the Quick Open / Jump dialogs: icon, medium label, faint trailing detail.
@@ -276,8 +360,25 @@ fn picker_option_row(
         .on_press(move |s: &mut State| {
             s.picker_pick(index);
         })
-        .child(El::icon(icons::svg(icon), 14.0, muted()))
-        .child(fixed_label_medium(label, FS_BODY, fg_text(), 18.0));
+        .child(El::icon(
+            icons::svg(icon),
+            14.0,
+            if selected {
+                t().accent_foreground
+            } else {
+                muted()
+            },
+        ))
+        .child(fixed_label_medium(
+            label,
+            FS_BODY,
+            if selected {
+                t().accent_foreground
+            } else {
+                fg_text()
+            },
+            18.0,
+        ));
     if !inline_detail {
         item = item.child(spacer());
     }
@@ -318,7 +419,7 @@ pub(in crate::view) fn model_row(
         fit_text(&note_text, FS_CAPTION, note_budget, false)
     };
     let label_raw = format!("{}{}", model.label, suffix);
-    let label_budget = (row_w - 63.0 - text_width(&note, FS_CAPTION, false)).max(32.0);
+    let label_budget = (row_w - 63.0 - text_width_px(&note, FS_CAPTION, false)).max(32.0);
     let label_text = fit_text(&label_raw, FS_BODY, label_budget, false);
     let mut item = row()
         .key(format!("pick.{}::{}", model.provider, model.id))

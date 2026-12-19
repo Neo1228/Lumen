@@ -1,0 +1,283 @@
+//! The compact Settings select: a one-line trigger in the row and a floating list under it.
+//!
+//! The row builder calls [`trigger`] and, while the select is open, [`open_panel`]. The list is
+//! not part of the page flow: it is parked here until the page knows where the trigger landed
+//! ([`place`]) and the window root draws it above everything ([`settings_select_overlay`]).
+
+use std::cell::RefCell;
+
+use crate::icons::{self, AppIcon};
+use crate::theme_tokens::fg_u8;
+use crate::view::prelude::*;
+use crate::view::settings::i18n::tr;
+use crate::view::text::fit_text;
+use crate::view::theme::{
+    ALPHA_HOVER, ALPHA_SOFT, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, control_border, fg_text,
+    muted, select_fill,
+};
+use crate::view::widgets::{is_hovered, overlay_root, popover_surface, scrim};
+
+/// Height of the trigger (`h-8`).
+pub(in crate::view) const TRIGGER_H: f32 = 32.0;
+/// Width the trigger spends besides the label: `px-3` on both sides, the chevron and its gap.
+pub(in crate::view) const TRIGGER_CHROME_W: f32 = 12.0 + 12.0 + 16.0 + 8.0;
+/// Font of the trigger and its choices (`text-sm`).
+pub(in crate::view) const FS_TITLE: f32 = 14.0;
+/// Height of one choice (`py-1.5 text-sm`).
+const ITEM_H: f32 = 32.0;
+/// Panel padding: `p-1` plus the 1px border.
+const PANEL_PAD: f32 = 5.0;
+/// Gap between trigger and list.
+const OFFSET: f32 = 4.0;
+const MIN_PANEL_W: f32 = 160.0;
+const MAX_VISIBLE: usize = 10;
+
+/// What choosing an entry does.
+pub(in crate::view) type ChoiceAction = std::sync::Arc<dyn Fn(&mut State) + Send + Sync>;
+
+/// One choice of an open select.
+pub(in crate::view) struct Entry {
+    pub(in crate::view) label: String,
+    pub(in crate::view) key: String,
+    pub(in crate::view) selected: bool,
+    pub(in crate::view) action: ChoiceAction,
+}
+
+struct Pending {
+    trigger_key: String,
+    title: String,
+    trigger_w: f32,
+    entries: Vec<Entry>,
+    cursor: Option<usize>,
+    hovered: Option<usize>,
+}
+
+thread_local! {
+    static PENDING: RefCell<Option<Pending>> = const { RefCell::new(None) };
+    static READY: RefCell<Option<El>> = const { RefCell::new(None) };
+}
+
+/// Forget what an earlier frame parked (the page calls this before it builds its rows).
+pub(in crate::view) fn reset() {
+    PENDING.with(|cell| cell.borrow_mut().take());
+    READY.with(|cell| cell.borrow_mut().take());
+}
+
+/// The trigger button of the select `id`.
+pub(in crate::view) fn trigger(
+    state: &State,
+    key_prefix: &str,
+    id: &'static str,
+    title: &str,
+    selected_label: &str,
+    width: f32,
+    open: bool,
+) -> El {
+    button(
+        state,
+        &trigger_key(key_prefix, id),
+        title,
+        selected_label,
+        width,
+        open,
+    )
+    .on_press(move |s: &mut State| s.settings_toggle_select(id))
+}
+
+/// A select-shaped button that does something else than open a list here (the model row opens
+/// the model picker dialog).
+pub(in crate::view) fn button(
+    state: &State,
+    key: &str,
+    title: &str,
+    selected_label: &str,
+    width: f32,
+    open: bool,
+) -> El {
+    let key = key.to_owned();
+    let hovered = is_hovered(state, &key);
+    let shown = fit_text(
+        selected_label,
+        FS_TITLE,
+        (width - TRIGGER_CHROME_W).max(24.0),
+        false,
+    );
+    row()
+        .key(key)
+        .role("button")
+        .label(title.to_owned())
+        .focusable(true)
+        .size(Size::Fixed(width), Size::Fixed(TRIGGER_H))
+        .fill(if hovered {
+            fg_u8(ALPHA_HOVER)
+        } else {
+            select_fill()
+        })
+        .border(
+            if open || hovered {
+                t().ring
+            } else {
+                control_border()
+            },
+            1.0,
+        )
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(12.0, 0.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(El::text(shown, FS_TITLE, fg_text()).size(Size::Grow(1.0), Size::Fixed(20.0)))
+        .child(El::icon(icons::svg(AppIcon::ChevronDown), 14.0, muted()))
+}
+
+/// Key of the trigger of the select `id`.
+pub(in crate::view) fn trigger_key(key_prefix: &str, id: &str) -> String {
+    format!("{key_prefix}settings.select.{id}")
+}
+
+/// Park the open list of select `id`; the page places it once the trigger's position is known.
+pub(in crate::view) fn open_panel(
+    state: &State,
+    key_prefix: &str,
+    id: &str,
+    title: &str,
+    trigger_w: f32,
+    entries: Vec<Entry>,
+) {
+    let ui = state.settings_ui();
+    ui.register_select_choices(
+        entries
+            .iter()
+            .map(|entry| {
+                (
+                    entry.label.clone(),
+                    entry.selected,
+                    std::sync::Arc::clone(&entry.action),
+                )
+            })
+            .collect(),
+    );
+    let cursor = ui.select_cursor();
+    let hovered = entries
+        .iter()
+        .position(|entry| is_hovered(state, &entry.key));
+    PENDING.with(|cell| {
+        *cell.borrow_mut() = Some(Pending {
+            trigger_key: trigger_key(key_prefix, id),
+            title: title.to_owned(),
+            trigger_w,
+            entries,
+            cursor,
+            hovered,
+        });
+    });
+}
+
+/// Key of the pending list's trigger, if a select is open on this page.
+pub(in crate::view) fn pending_trigger_key() -> Option<String> {
+    PENDING.with(|cell| cell.borrow().as_ref().map(|p| p.trigger_key.clone()))
+}
+
+/// Place the pending list under (or, near the window bottom, over) the trigger at the window
+/// rectangle `trigger` and queue it for the window overlay.
+pub(in crate::view) fn place(trigger: (f32, f32, f32, f32), window: (f32, f32)) {
+    let Some(pending) = PENDING.with(|cell| cell.borrow_mut().take()) else {
+        return;
+    };
+    let (x, y, w, h) = (
+        trigger.0.round(),
+        trigger.1.round(),
+        trigger.2.round(),
+        trigger.3.round(),
+    );
+    let widest = pending
+        .entries
+        .iter()
+        .map(|entry| crate::view::text::text_width_px(&entry.label, FS_TITLE, false))
+        .fold(0.0_f32, f32::max);
+    let panel_w = (widest + 2.0 * PANEL_PAD + 8.0 + 8.0 + 8.0 + 16.0)
+        .max(pending.trigger_w.max(MIN_PANEL_W))
+        .min((window.0 - 16.0).max(80.0));
+    let shown = pending.entries.len().min(MAX_VISIBLE);
+    let panel_h = shown as f32 * ITEM_H + 2.0 * PANEL_PAD;
+    let mut left = x + w - panel_w;
+    left = left.clamp(8.0, (window.0 - panel_w - 8.0).max(8.0));
+    let below = y + h + OFFSET;
+    let top = if below + panel_h <= window.1 - 8.0 {
+        below
+    } else {
+        (y - OFFSET - panel_h).max(8.0)
+    };
+    let inner_w = panel_w - 2.0 * PANEL_PAD;
+    let mut panel = popover_surface(format!("{}.group", pending.trigger_key))
+        .role("listbox")
+        .label(pending.title.clone())
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
+        .padding(Edges::all(PANEL_PAD))
+        .absolute(left.round(), top.round());
+    for (index, entry) in pending.entries.iter().enumerate().take(shown) {
+        let highlighted = pending.cursor == Some(index) || pending.hovered == Some(index);
+        let action = std::sync::Arc::clone(&entry.action);
+        let label = fit_text(
+            &entry.label,
+            FS_TITLE,
+            (inner_w - 16.0 - 8.0 - 16.0).max(24.0),
+            false,
+        );
+        panel = panel.child(
+            row()
+                .key(entry.key.clone())
+                .role("option")
+                .label(entry.label.clone())
+                .checked(entry.selected)
+                .focusable(true)
+                .size(Size::Fixed(inner_w), Size::Fixed(ITEM_H))
+                .radius(RADIUS_SM)
+                .fill(if highlighted {
+                    fg_u8(ALPHA_HOVER)
+                } else if entry.selected {
+                    fg_u8(ALPHA_SOFT)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .padding(Edges::xy(8.0, 0.0))
+                .gap(8.0)
+                .align(Align::Center)
+                .on_press(move |s: &mut State| {
+                    s.settings_close_select();
+                    action(s);
+                })
+                .child(
+                    El::text(label, FS_TITLE, fg_text())
+                        .weight(if entry.selected {
+                            lumen_framework::FontWeight::Medium
+                        } else {
+                            lumen_framework::FontWeight::Regular
+                        })
+                        .size(Size::Grow(1.0), Size::Fixed(20.0)),
+                )
+                .child(if entry.selected {
+                    El::icon(icons::svg(AppIcon::Check), 14.0, fg_text())
+                } else {
+                    row().size(Size::Fixed(14.0), Size::Fixed(14.0))
+                }),
+        );
+    }
+    let overlay = overlay_root(window.0, window.1)
+        .child(scrim(
+            "settings.select.scrim",
+            &tr("Close menu"),
+            window.0,
+            window.1,
+            MENU_SCRIM_ALPHA,
+            |s: &mut State| s.settings_close_select(),
+        ))
+        .child(panel);
+    READY.with(|cell| *cell.borrow_mut() = Some(overlay));
+}
+
+/// The window-level overlay of the open select, if the page placed one this frame.
+pub(in crate::view) fn settings_select_overlay(state: &State) -> Option<El> {
+    let overlay = READY.with(|cell| cell.borrow_mut().take());
+    state.settings_ui().open_select()?;
+    overlay
+}

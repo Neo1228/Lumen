@@ -109,7 +109,11 @@ impl Renderer {
             encoder,
             "lumen main pass",
             view,
-            LoadOp::Clear(wgpu::Color::BLACK),
+            LoadOp::Clear(if self.translucent {
+                wgpu::Color::TRANSPARENT
+            } else {
+                wgpu::Color::BLACK
+            }),
         );
         pass.set_pipeline(&self.main_pipeline);
         pass.set_bind_group(0, main_bind_group, &[]);

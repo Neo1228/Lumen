@@ -5,15 +5,16 @@ use crate::state::i18n::Arg;
 use crate::state::{InboxFilter, ScrollRegion};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
+use crate::view::inspector::fit_path::text_width;
 use crate::view::page::{page_column, scrollable_page};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, short_time_ago, text_width, wrap_to_width};
+use crate::view::text::{fit_text, short_time_ago, wrap_to_width};
 use crate::view::theme::{
     FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, cyan, dim, divider, edges, fg_text, muted,
 };
 use crate::view::widgets::{
-    blank, fixed_label, fixed_label_semibold, hairline, is_hovered, segment_group, sized_label,
-    small_button, spacer,
+    blank, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered,
+    segment_group, sized_label, small_button, spacer,
 };
 use lumen_framework::FontWeight;
 
@@ -26,79 +27,85 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         tr_args("inbox.unread_n", &[("n", Arg::Usize(unread))])
     };
     let has_read = state.inbox().iter().any(|entry| entry.read);
-    page = page
-        .child(
+    let summary_color = {
+        // The raw link blue is dark on black: lift it toward the foreground (dark only).
+        if unread > 0 {
+            crate::theme_tokens::mix(cyan(), t().foreground, if t().dark { 60.0 } else { 100.0 })
+        } else {
+            dim()
+        }
+    };
+    let summary_w = text_width(&summary, FS_LABEL, false) + 1.0;
+    let title_text = tr("inbox.title");
+    let title_w = text_width(&title_text, 24.0, true) + 1.0;
+    // Visible actions with the widths `small_button` gives them (a longer label grows the pill).
+    let mut actions: Vec<El> = Vec::new();
+    let mut actions_w = 0.0_f32;
+    if !state.inbox().is_empty() && unread > 0 {
+        let label = tr("inbox.mark_all_read");
+        let key = format!("{key_prefix}inbox.readall");
+        let w = 96.0_f32.max(text_width(&label, FS_SMALL, false) + 9.0);
+        actions_w += w;
+        actions.push(
+            small_button(state, &label, &key, w).on_press(|s: &mut State| s.mark_all_inbox_read()),
+        );
+    }
+    if has_read {
+        let label = tr("inbox.clear_read");
+        let key = format!("{key_prefix}inbox.clearread");
+        let w = 82.0_f32.max(text_width(&label, FS_SMALL, false) + 9.0);
+        actions_w += w;
+        actions.push(
+            small_button(state, &label, &key, w).on_press(|s: &mut State| {
+                s.clear_read_inbox();
+            }),
+        );
+    }
+    if !state.inbox().is_empty() {
+        let label = tr("inbox.clear");
+        let key = format!("{key_prefix}inbox.clear");
+        let w = 54.0_f32.max(text_width(&label, FS_SMALL, false) + 9.0);
+        actions_w += w;
+        actions
+            .push(small_button(state, &label, &key, w).on_press(|s: &mut State| s.clear_inbox()));
+    }
+    let summary_el = fixed_label_medium(&summary, FS_LABEL, summary_color, 17.0);
+    // One line while the title, the summary and every action fit; otherwise the summary and
+    // the actions drop to their own right-aligned line under the title.
+    let gaps = 10.0 * (actions.len() as f32 + 2.0);
+    let one_line = title_w + summary_w + actions_w + gaps + 8.0 <= content_w;
+    let title_row = |actions_inline: Vec<El>, summary_inline: Option<El>| {
+        let mut row_el = row()
+            .key(format!("{key_prefix}inbox.title"))
+            .heading(1)
+            .label(tr("inbox.title"))
+            .size(Size::Grow(1.0), Size::Fixed(44.0))
+            .align(Align::Center)
+            .gap(10.0)
+            .padding(Edges::xy(4.0, 0.0))
+            .child(fixed_label_semibold(&title_text, 24.0, fg_text(), 32.0))
+            .child(spacer());
+        if let Some(summary_inline) = summary_inline {
+            row_el = row_el.child(summary_inline);
+        }
+        row_el.children(actions_inline)
+    };
+    if one_line {
+        page = page.child(title_row(actions, Some(summary_el)));
+    } else {
+        page = page.child(title_row(Vec::new(), None)).child(
             row()
-                .key(format!("{key_prefix}inbox.title"))
-                .heading(1)
-                .label(tr("inbox.title"))
-                .size(Size::Grow(1.0), Size::Fixed(44.0))
+                .key(format!("{key_prefix}inbox.actions"))
+                .size(Size::Grow(1.0), Size::Fixed(32.0))
                 .align(Align::Center)
                 .gap(10.0)
                 .padding(Edges::xy(4.0, 0.0))
-                .child(fixed_label_semibold(
-                    &tr("inbox.title"),
-                    24.0,
-                    fg_text(),
-                    30.0,
-                ))
+                .child(summary_el)
                 .child(spacer())
-                .child(
-                    El::text(
-                        summary,
-                        FS_LABEL,
-                        // The raw link blue is dark on black: lift it toward the foreground (dark only).
-                        if unread > 0 {
-                            crate::theme_tokens::mix(
-                                cyan(),
-                                t().foreground,
-                                if t().dark { 60.0 } else { 100.0 },
-                            )
-                        } else {
-                            dim()
-                        },
-                    )
-                    .medium()
-                    .fit_content()
-                    .height(Size::Fixed(17.0)),
-                )
-                .child(if state.inbox().is_empty() || unread == 0 {
-                    row().size(Size::Fixed(0.0), Size::Fixed(0.0))
-                } else {
-                    small_button(
-                        state,
-                        &tr("inbox.mark_all_read"),
-                        &format!("{key_prefix}inbox.readall"),
-                        96.0,
-                    )
-                    .on_press(|s: &mut State| s.mark_all_inbox_read())
-                })
-                .child(if !has_read {
-                    row().size(Size::Fixed(0.0), Size::Fixed(0.0))
-                } else {
-                    small_button(
-                        state,
-                        &tr("inbox.clear_read"),
-                        &format!("{key_prefix}inbox.clearread"),
-                        82.0,
-                    )
-                    .on_press(|s: &mut State| {
-                        s.clear_read_inbox();
-                    })
-                })
-                .child(if state.inbox().is_empty() {
-                    row().size(Size::Fixed(0.0), Size::Fixed(0.0))
-                } else {
-                    small_button(
-                        state,
-                        &tr("inbox.clear"),
-                        &format!("{key_prefix}inbox.clear"),
-                        54.0,
-                    )
-                    .on_press(|s: &mut State| s.clear_inbox())
-                }),
-        )
-        .child(hairline(divider(), 1.0));
+                .children(actions),
+        );
+    }
+    page = page.child(hairline(divider(), 1.0));
     if !state.inbox().is_empty() {
         let active = state.inbox_filter();
         let options: Vec<(&'static str, &'static str, bool, InboxFilter)> = InboxFilter::ALL

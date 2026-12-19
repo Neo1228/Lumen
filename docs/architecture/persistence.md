@@ -34,6 +34,8 @@ Precedence: `LUMEN_HOME`, `$XDG_DATA_HOME/lumen/lumen`, macOS `~/.lumen`, Window
 | `plugin-state.json`, `plugin-state.lock` | Data directory | Plugin trust and enable state |
 | `companion-state.json` | Data directory | Snapshot polled by the companion PWA and remote clients |
 | `serve.lock` | Data directory | Single-daemon lock for `lumen serve` |
+| `windows.json`, `windows.lock`, `window-locks/<id>.lock` | Data directory | Multi-window registry: live window entries (pid, workspace, title, start time), restore workspace list, one-slot focus request, locked read-modify-write and per-window lifetime locks |
+| `window-start-<pid>.json` | Data directory | One-shot open requests a new window process consumes at `State` startup |
 | `debug-state.json`, `crash.json`, `onboarding.json`, `pet.json`, `updates.json` | Data directory | Debug session state, local crash record, onboarding, pet, update check |
 | `exports/` | Data directory | Default target for `/export` |
 | `browser-screenshots/` | Data directory | Default output for `/browser shot` |
@@ -43,6 +45,10 @@ Precedence: `LUMEN_HOME`, `$XDG_DATA_HOME/lumen/lumen`, macOS `~/.lumen`, Window
 | `.lumen/notes/` | Workspace | Notes |
 | `.lumen/launch.json`, `.lumen/tasks.json` | Workspace | Debug launch configurations and tasks (`.vscode/` is also searched) |
 | `.worktreeinclude` | Workspace | Paths copied into a new worktree |
+
+## Windows and shared state
+
+Desktop windows are separate processes sharing one data directory. Each desktop `State` registers a `windows.json` entry at startup and holds an advisory OS lock on `window-locks/<id>.lock` until it drops. Every registry write takes `windows.lock` (2 s timeout), reads the file, applies the change (register, workspace switch, focus request, restore clear) and replaces `windows.json` by atomic rename; readers never take the lock. A window's tick refreshes its cached view by comparing `(mtime, len)` every 750 ms, consumes a focus request aimed at itself and raises the window, and notices windows that closed by testing their lock files. Workspace ownership compares canonical paths. `preferences.json` is replaced atomically without a lock (last writer wins); `sessions.json` keeps its merge-on-save behaviour under `sessions.lock`.
 
 ## `sessions.json` schema
 

@@ -51,6 +51,8 @@ pub use lumen_input::{
     Clipboard, TextMeasure, TextMeasureCache, install_clipboard, install_text_measure,
     invalidate_text_measure,
 };
+// Native menu bar description the app hands to `AppSpec::native_menu`.
+pub use lumen_input::{MenuRole, NativeMenu, NativeMenuBar, NativeMenuItem, NativeMenuKind};
 
 /// The renderer, for apps that measure text or drive a GPU target themselves.
 pub mod render {

@@ -98,7 +98,7 @@ fn traffic_light(
         .button(key, label.to_owned())
         .size(Size::Fixed(LIGHT_D), Size::Fixed(LIGHT_D))
         .fill(fill)
-        .border(Color::rgba(0, 0, 0, 36), 0.5)
+        .border(Color::rgba(0, 0, 0, 36), 1.0)
         .radius(LIGHT_D / 2.0)
         .center()
         .on_press(move |s: &mut State| s.request_window_command(command));

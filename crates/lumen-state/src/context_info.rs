@@ -2,14 +2,21 @@
 //! bounded project memory files, retained tool calls and session usage. Pure reads over state.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::time::{Duration, Instant};
 
-use lumen_provider::{estimate_tokens, input_budget, model_info, output_reserve};
+use lumen_provider::{
+    Role, TokenCounter, TokenEncoding, input_budget, model_info, output_reserve,
+    provider_count_available,
+};
 
 use crate::State;
-use crate::chat_context::{
-    MemoryFile, base_system_prompt, estimate_messages_for_model, load_memory_files,
-};
+use crate::chat_context::{MemoryFile, base_system_prompt, load_memory_files, replay_content};
 use crate::model::{RoleKind, is_compact_summary};
 use crate::types::PickerKind;
 use crate::util::truncate_output;
@@ -18,11 +25,19 @@ use crate::util::truncate_output;
 const SYSTEM_OVERHEAD_TOKENS: usize = 128;
 /// Longest first line preview of a memory file in the Context panel.
 const MEMORY_PREVIEW_CHARS: usize = 96;
+/// Bounded number of cached remote count results.
+const REMOTE_CACHE_CAP: usize = 32;
+/// A failed remote count for an unchanged prompt is not retried for this long.
+const REMOTE_RETRY_AFTER: Duration = Duration::from_secs(60);
+/// A failed vocabulary download is not retried for this long.
+const VOCAB_RETRY_AFTER: Duration = Duration::from_secs(600);
+/// Fixed per-image allowance used alongside text token counts.
+const IMAGE_TOKENS: usize = 1_024;
 
 /// Current context usage for the selected model.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ContextUsage {
-    /// Estimated input tokens the next turn carries (system, memory, history, draft).
+    /// Input tokens the next turn carries (system, memory, history, draft).
     pub used_tokens: usize,
     /// The selected model's context window in tokens.
     pub window_tokens: usize,
@@ -34,15 +49,27 @@ pub struct ContextUsage {
     /// the real ratio, which `over_budget` reports.
     pub percent: u8,
     pub over_budget: bool,
+    /// True when the text count came from a tokenizer or a provider count endpoint.
+    pub exact: bool,
 }
 
 impl ContextUsage {
-    /// Compact label for the composer footer (`12.3k / 128k`).
+    /// Localized `exact` / `estimated` quality word for the context indicator.
+    pub fn quality(&self) -> String {
+        crate::i18n::tr(if self.exact {
+            "context.kind.exact"
+        } else {
+            "context.kind.estimated"
+        })
+    }
+
+    /// Compact label for the composer footer (`12.3k / 128k · exact`).
     pub fn label(&self) -> String {
         format!(
-            "{} / {}",
+            "{} / {} · {}",
             format_context_tokens(self.used_tokens),
-            format_context_tokens(self.window_tokens)
+            format_context_tokens(self.window_tokens),
+            self.quality()
         )
     }
 }
@@ -152,11 +179,32 @@ struct MemoryCache {
     files: Vec<MemoryFile>,
 }
 
+struct RemoteJob {
+    key: u64,
+    rx: Receiver<Result<usize, String>>,
+}
+
+#[derive(Default)]
+struct RemoteState {
+    cache: HashMap<u64, usize>,
+    failed: Option<(u64, Instant)>,
+    inflight: Option<RemoteJob>,
+}
+
+#[derive(Default)]
+struct VocabState {
+    inflight: Option<(TokenEncoding, Receiver<Result<(), String>>)>,
+    failed: Option<(TokenEncoding, Instant)>,
+}
+
 /// State-private caches plus the manual compaction busy flag.
 pub(crate) struct ContextState {
     pub(crate) compacting: bool,
     usage: RefCell<Option<UsageCache>>,
     memory: RefCell<Option<MemoryCache>>,
+    tokens: RefCell<Option<Arc<TokenCounter>>>,
+    remote: RefCell<RemoteState>,
+    vocab: RefCell<VocabState>,
 }
 
 impl Default for ContextState {
@@ -165,6 +213,9 @@ impl Default for ContextState {
             compacting: false,
             usage: RefCell::new(None),
             memory: RefCell::new(None),
+            tokens: RefCell::new(None),
+            remote: RefCell::new(RemoteState::default()),
+            vocab: RefCell::new(VocabState::default()),
         }
     }
 }
@@ -173,6 +224,147 @@ impl ContextState {
     pub(crate) fn invalidate(&self) {
         *self.usage.borrow_mut() = None;
         *self.memory.borrow_mut() = None;
+    }
+
+    /// Shared token counter for this state's data directory.
+    fn token_counter(&self, data_dir: &Path) -> Arc<TokenCounter> {
+        let mut slot = self.tokens.borrow_mut();
+        if let Some(counter) = slot.as_ref() {
+            return Arc::clone(counter);
+        }
+        let counter = Arc::new(TokenCounter::new(data_dir.to_path_buf()));
+        *slot = Some(Arc::clone(&counter));
+        counter
+    }
+
+    /// True while a remote count or vocabulary download is running.
+    pub(crate) fn has_inflight(&self) -> bool {
+        self.remote.borrow().inflight.is_some() || self.vocab.borrow().inflight.is_some()
+    }
+
+    /// Poll background count/download jobs; true when a cache or vocabulary changed.
+    fn poll_background(&self) -> bool {
+        let remote = self.poll_remote();
+        let vocab = self.poll_vocab();
+        remote || vocab
+    }
+
+    fn poll_remote(&self) -> bool {
+        let mut state = self.remote.borrow_mut();
+        let Some(job) = state.inflight.as_ref() else {
+            return false;
+        };
+        let outcome = match job.rx.try_recv() {
+            Ok(result) => Some((job.key, result)),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => {
+                Some((job.key, Err("token count worker stopped".to_string())))
+            }
+        };
+        let Some((key, result)) = outcome else {
+            return false;
+        };
+        state.inflight = None;
+        match result {
+            Ok(tokens) if tokens > 0 => {
+                if state.cache.len() >= REMOTE_CACHE_CAP {
+                    state.cache.clear();
+                }
+                state.cache.insert(key, tokens);
+                state.failed = None;
+                true
+            }
+            Ok(_) => false,
+            Err(_) => {
+                state.failed = Some((key, Instant::now()));
+                false
+            }
+        }
+    }
+
+    fn poll_vocab(&self) -> bool {
+        let mut state = self.vocab.borrow_mut();
+        let Some((encoding, rx)) = state.inflight.as_ref() else {
+            return false;
+        };
+        let encoding = *encoding;
+        let outcome = match rx.try_recv() {
+            Ok(result) => Some(result),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => {
+                Some(Err("vocabulary download worker stopped".to_string()))
+            }
+        };
+        let Some(result) = outcome else {
+            return false;
+        };
+        state.inflight = None;
+        match result {
+            Ok(()) => {
+                state.failed = None;
+                true
+            }
+            Err(_) => {
+                state.failed = Some((encoding, Instant::now()));
+                false
+            }
+        }
+    }
+
+    fn start_vocab(&self, encoding: TokenEncoding, counter: Arc<TokenCounter>) {
+        let mut state = self.vocab.borrow_mut();
+        if state.inflight.is_some() {
+            return;
+        }
+        if state
+            .failed
+            .as_ref()
+            .is_some_and(|(failed, at)| *failed == encoding && at.elapsed() < VOCAB_RETRY_AFTER)
+        {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(
+                counter
+                    .ensure_vocab(encoding)
+                    .map_err(|err| err.to_string()),
+            );
+        });
+        state.inflight = Some((encoding, rx));
+    }
+
+    fn cached_remote(&self, key: u64) -> Option<usize> {
+        self.remote.borrow().cache.get(&key).copied()
+    }
+
+    fn start_remote(
+        &self,
+        key: u64,
+        provider: String,
+        model: String,
+        system: String,
+        messages: Vec<(Role, String)>,
+    ) {
+        let mut state = self.remote.borrow_mut();
+        if state.cache.contains_key(&key) || state.inflight.is_some() {
+            return;
+        }
+        if state
+            .failed
+            .as_ref()
+            .is_some_and(|(failed, at)| *failed == key && at.elapsed() < REMOTE_RETRY_AFTER)
+        {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let result =
+                lumen_provider::count_remote_provider(&provider, &model, &system, &messages)
+                    .map_err(|err| err.to_string());
+            let _ = tx.send(result);
+        });
+        state.inflight = Some(RemoteJob { key, rx });
     }
 }
 
@@ -215,10 +407,11 @@ impl State {
                 key: "context.used".into(),
                 label: "Context used".into(),
                 value: format!(
-                    "{} / {} tokens · {}%",
+                    "{} / {} tokens · {}% · {}",
                     format_context_tokens(usage.used_tokens),
                     format_context_tokens(usage.window_tokens),
-                    usage.percent
+                    usage.percent,
+                    usage.quality()
                 ),
                 emphasis: usage.over_budget,
             },
@@ -333,8 +526,20 @@ impl State {
             && key.mode == self.mode
     }
 
+    /// Tick hook: poll background count/download jobs and drop the summary cache when one landed.
+    pub(crate) fn drain_context_jobs(&mut self) -> bool {
+        let changed = self.context.poll_background();
+        if changed {
+            *self.context.usage.borrow_mut() = None;
+        }
+        changed
+    }
+
     /// Context panel facts for the active session and selected model.
     pub fn context_summary(&self) -> ContextSummary {
+        if self.context.poll_background() {
+            *self.context.usage.borrow_mut() = None;
+        }
         let session = self.active_session();
         let message_count = session.map_or(0, |s| s.messages.len());
         let updated = session.map_or(0, |s| s.updated);
@@ -351,24 +556,14 @@ impl State {
         let window_tokens = info.context_window;
         let reserve = output_reserve(window_tokens);
         let budget = input_budget(window_tokens);
-        let estimate = |text: &str| estimate_tokens(&self.provider, &self.model, text);
-
         let base = base_system_prompt(&self.cwd, self.mode);
         let memory = self.memory_files();
-        let memory_tokens: usize = memory
-            .iter()
-            .map(|file| estimate(&file.text))
-            .sum::<usize>()
-            .saturating_add(memory.len() * 12);
-        let system_tokens = estimate(&base).saturating_add(SYSTEM_OVERHEAD_TOKENS);
-        let history_tokens = session.map_or(0, |session| {
-            estimate_messages_for_model(&session.messages, &self.provider, &self.model)
-        });
-        let draft_tokens = estimate(&self.draft);
-        let used_tokens = system_tokens
-            .saturating_add(memory_tokens)
-            .saturating_add(history_tokens)
-            .saturating_add(draft_tokens);
+        let breakdown = self.token_breakdown(session, &base, &memory);
+        let system_tokens = breakdown.system;
+        let memory_tokens = breakdown.memory;
+        let history_tokens = breakdown.history;
+        let draft_tokens = breakdown.draft;
+        let used_tokens = breakdown.used;
         let percent = ((used_tokens.saturating_mul(100)) / window_tokens.max(1)).min(100) as u8;
         let usage = ContextUsage {
             used_tokens,
@@ -377,6 +572,7 @@ impl State {
             input_budget: budget,
             percent,
             over_budget: used_tokens > budget,
+            exact: breakdown.exact,
         };
 
         let (
@@ -451,6 +647,255 @@ impl State {
     }
 }
 
+struct TokenParts {
+    system: usize,
+    memory: usize,
+    history: usize,
+    draft: usize,
+    used: usize,
+    exact: bool,
+}
+
+impl State {
+    /// Token counts for the system prompt, memory files, replayable history and draft, using
+    /// exact BPE or a provider endpoint when available.
+    fn token_breakdown(
+        &self,
+        session: Option<&crate::model::Session>,
+        base: &str,
+        memory: &[MemoryFile],
+    ) -> TokenParts {
+        let counter = self.context.token_counter(&self.data_dir);
+        let exact_encoding = counter.encoding_for(&self.provider, &self.model);
+        let exact_vocab = exact_encoding.is_some_and(|encoding| counter.vocab_ready(encoding));
+        let count_tokens =
+            |text: &str| counter.count_text(&self.provider, &self.model, text).tokens;
+        let system = count_tokens(base).saturating_add(SYSTEM_OVERHEAD_TOKENS);
+        let memory_tokens: usize = memory
+            .iter()
+            .map(|file| count_tokens(&file.text))
+            .sum::<usize>()
+            .saturating_add(memory.len() * 12);
+        let history = session.map_or(0, |session| {
+            session
+                .messages
+                .iter()
+                .filter(|msg| !msg.error)
+                .filter(|msg| match msg.role {
+                    RoleKind::User => true,
+                    RoleKind::Assistant => !msg.text.trim().is_empty() || !msg.tools.is_empty(),
+                    RoleKind::System => {
+                        !msg.text.trim().is_empty() && is_compact_summary(&msg.text)
+                    }
+                })
+                .map(|msg| {
+                    count_tokens(&replay_content(msg))
+                        .saturating_add(msg.images.len().saturating_mul(IMAGE_TOKENS))
+                })
+                .sum()
+        });
+        let draft = count_tokens(&self.draft);
+        let used = system
+            .saturating_add(memory_tokens)
+            .saturating_add(history)
+            .saturating_add(draft);
+        let mut parts = TokenParts {
+            system,
+            memory: memory_tokens,
+            history,
+            draft,
+            used,
+            exact: exact_vocab,
+        };
+        self.apply_remote_count(base, memory, &mut parts);
+        self.maybe_autoload_vocab(&counter, exact_encoding, exact_vocab, parts.exact);
+        parts
+    }
+
+    fn apply_remote_count(&self, base: &str, memory: &[MemoryFile], parts: &mut TokenParts) {
+        if parts.exact || !provider_count_available(&self.provider) {
+            return;
+        }
+        let (system, messages, image_tokens) = self.remote_prompt(base, memory);
+        if messages.is_empty() {
+            return;
+        }
+        let key = remote_fingerprint(&self.provider, &self.model, &system, &messages);
+        let measured = self.context.cached_remote(key).or_else(|| {
+            let installed = self
+                .providers
+                .find(&self.provider, &self.model)
+                .is_some_and(|spec| spec.available);
+            if installed {
+                self.context.start_remote(
+                    key,
+                    self.provider.clone(),
+                    self.model.clone(),
+                    system,
+                    messages,
+                );
+            }
+            None
+        });
+        let Some(measured) = measured else {
+            return;
+        };
+        let measured = measured.saturating_add(image_tokens);
+        let scaled = scale_breakdown(
+            [parts.system, parts.memory, parts.history, parts.draft],
+            parts.used,
+            measured,
+        );
+        parts.system = scaled[0];
+        parts.memory = scaled[1];
+        parts.history = scaled[2];
+        parts.draft = scaled[3];
+        parts.used = measured;
+        parts.exact = true;
+    }
+
+    fn maybe_autoload_vocab(
+        &self,
+        counter: &Arc<TokenCounter>,
+        encoding: Option<TokenEncoding>,
+        exact_vocab: bool,
+        exact: bool,
+    ) {
+        if exact || exact_vocab {
+            return;
+        }
+        let Some(encoding) = encoding else {
+            return;
+        };
+        let installed = self
+            .providers
+            .find(&self.provider, &self.model)
+            .is_some_and(|spec| spec.available);
+        if installed {
+            self.context.start_vocab(encoding, Arc::clone(counter));
+        }
+    }
+
+    /// System text and normalized user/assistant messages for a provider count endpoint,
+    /// plus the fixed image-token allowance for the visible history.
+    fn remote_prompt(
+        &self,
+        base: &str,
+        memory: &[MemoryFile],
+    ) -> (String, Vec<(Role, String)>, usize) {
+        let mut system = base.to_owned();
+        for file in memory {
+            system.push_str(&format!(
+                "\n\nWorkspace instructions from {}:\n{}",
+                file.display, file.text
+            ));
+        }
+        let mut messages: Vec<(Role, String)> = Vec::new();
+        let mut image_tokens = 0usize;
+        if let Some(session) = self.active_session() {
+            for msg in &session.messages {
+                if msg.error {
+                    continue;
+                }
+                let role = match msg.role {
+                    RoleKind::User => Role::User,
+                    RoleKind::Assistant if !msg.text.trim().is_empty() || !msg.tools.is_empty() => {
+                        Role::Assistant
+                    }
+                    RoleKind::System
+                        if !msg.text.trim().is_empty() && is_compact_summary(&msg.text) =>
+                    {
+                        Role::System
+                    }
+                    _ => continue,
+                };
+                let content = replay_content(msg);
+                if content.trim().is_empty() {
+                    continue;
+                }
+                image_tokens =
+                    image_tokens.saturating_add(msg.images.len().saturating_mul(IMAGE_TOKENS));
+                push_remote_message(&mut messages, role, content);
+            }
+        }
+        if !self.draft.trim().is_empty() {
+            push_remote_message(&mut messages, Role::User, self.draft.clone());
+        }
+        (system, messages, image_tokens)
+    }
+
+    /// Calibrate the heuristic against measured provider input tokens from a completed turn.
+    pub(crate) fn record_token_calibration(&self, measured_input: u64) {
+        if measured_input == 0 || self.provider == "fake" {
+            return;
+        }
+        let usage = self.context_summary().usage;
+        if usage.exact {
+            return;
+        }
+        let counter = self.context.token_counter(&self.data_dir);
+        if counter.record_measured(
+            &self.provider,
+            &self.model,
+            usage.used_tokens,
+            measured_input as usize,
+        ) {
+            *self.context.usage.borrow_mut() = None;
+        }
+    }
+}
+
+fn push_remote_message(messages: &mut Vec<(Role, String)>, role: Role, content: String) {
+    if let Some((last_role, last_content)) = messages.last_mut()
+        && *last_role == role
+    {
+        last_content.push_str("\n\n");
+        last_content.push_str(&content);
+        return;
+    }
+    messages.push((role, content));
+}
+
+fn remote_fingerprint(
+    provider: &str,
+    model: &str,
+    system: &str,
+    messages: &[(Role, String)],
+) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    provider.hash(&mut hasher);
+    model.hash(&mut hasher);
+    system.hash(&mut hasher);
+    messages.len().hash(&mut hasher);
+    for (role, content) in messages {
+        role.as_str().hash(&mut hasher);
+        content.hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+/// Split a measured total across the four estimate buckets in proportion to their estimates.
+fn scale_breakdown(parts: [usize; 4], total_est: usize, measured: usize) -> [usize; 4] {
+    if total_est == 0 {
+        return [measured, 0, 0, 0];
+    }
+    let mut out = [0usize; 4];
+    let mut assigned = 0usize;
+    for (index, part) in parts.iter().enumerate() {
+        let scaled = part.saturating_mul(measured) / total_est;
+        if let Some(slot) = out.get_mut(index) {
+            *slot = scaled;
+            assigned = assigned.saturating_add(scaled);
+        }
+    }
+    if let Some((index, _)) = parts.iter().enumerate().max_by_key(|(_, value)| **value)
+        && let Some(slot) = out.get_mut(index)
+    {
+        *slot = slot.saturating_add(measured.saturating_sub(assigned));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -462,5 +907,145 @@ mod tests {
         assert_eq!(format_context_tokens(12_340), "12.3k");
         assert_eq!(format_context_tokens(12_000), "12k");
         assert_eq!(format_context_tokens(128_400), "128k");
+    }
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "lumen-context-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        let _ = std::fs::create_dir_all(&dir);
+        dir
+    }
+
+    fn b64(bytes: &[u8]) -> String {
+        const ALPHABET: &[u8; 64] =
+            b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for chunk in bytes.chunks(3) {
+            let a = chunk[0];
+            let b = *chunk.get(1).unwrap_or(&0);
+            let c = *chunk.get(2).unwrap_or(&0);
+            out.push(ALPHABET[(a >> 2) as usize] as char);
+            out.push(ALPHABET[(((a & 0x03) << 4) | (b >> 4)) as usize] as char);
+            out.push(if chunk.len() > 1 {
+                ALPHABET[(((b & 0x0f) << 2) | (c >> 6)) as usize] as char
+            } else {
+                '='
+            });
+            out.push(if chunk.len() > 2 {
+                ALPHABET[(c & 0x3f) as usize] as char
+            } else {
+                '='
+            });
+        }
+        out
+    }
+
+    fn plant_o200k(dir: &Path) {
+        let mut text = String::new();
+        for b in 0..=255u16 {
+            text.push_str(&format!("{} {}\n", b64(&[b as u8]), b));
+        }
+        text.push_str(&format!("{} 256\n", b64(b"hi")));
+        let path = lumen_provider::vocab_path(TokenEncoding::O200k, dir);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    #[test]
+    fn indicator_is_exact_when_the_vocabulary_is_installed_and_estimated_otherwise() {
+        let dir = temp_dir("indicator-exact");
+        plant_o200k(&dir);
+        let mut state = State::new_with_data_dir(dir.clone());
+        state.provider = "opengateway".into();
+        state.model = "gpt-5".into();
+        state.draft = "hi there".into();
+        let summary = state.context_summary();
+        assert!(
+            summary.usage.exact,
+            "installed o200k vocab gives exact count"
+        );
+        assert!(
+            summary.usage.label().contains("exact"),
+            "{}",
+            summary.usage.label()
+        );
+        let rows = state.context_panel_rows();
+        let used = rows
+            .iter()
+            .find(|row| row.key == "context.used")
+            .expect("context.used row");
+        assert!(used.value.contains("exact"), "{}", used.value);
+
+        let other = temp_dir("indicator-estimated");
+        let mut state = State::new_with_data_dir(other.clone());
+        state.provider = "opengateway".into();
+        state.model = "gpt-5".into();
+        state.draft = "hi there".into();
+        let summary = state.context_summary();
+        assert!(
+            !summary.usage.exact,
+            "missing vocab falls back to estimated"
+        );
+        assert!(
+            summary.usage.label().contains("estimated"),
+            "{}",
+            summary.usage.label()
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&other);
+    }
+
+    #[test]
+    fn breakdown_scaling_preserves_the_measured_total() {
+        let parts = [10, 20, 70, 100];
+        let scaled = scale_breakdown(parts, 200, 300);
+        assert_eq!(scaled.iter().sum::<usize>(), 300);
+        assert!(scaled[3] > scaled[2]);
+        assert_eq!(scale_breakdown([0, 0, 0, 0], 0, 42), [42, 0, 0, 0]);
+    }
+
+    #[test]
+    fn remote_fingerprint_changes_with_text_and_roles() {
+        let messages = vec![(Role::User, "hello".to_string())];
+        let base = remote_fingerprint("anthropic", "claude-sonnet-4-5", "sys", &messages);
+        assert_eq!(
+            base,
+            remote_fingerprint("anthropic", "claude-sonnet-4-5", "sys", &messages)
+        );
+        assert_ne!(
+            base,
+            remote_fingerprint("anthropic", "claude-opus-4", "sys", &messages)
+        );
+        assert_ne!(
+            base,
+            remote_fingerprint(
+                "anthropic",
+                "claude-sonnet-4-5",
+                "other",
+                &[(Role::Assistant, "hello".to_string())]
+            )
+        );
+    }
+    #[test]
+    fn measured_usage_calibrates_the_heuristic_and_stays_estimated() {
+        let dir = temp_dir("calibrate");
+        let mut state = State::new_with_data_dir(dir.clone());
+        state.provider = "opengateway".into();
+        state.model = "deepseek/deepseek-v4.1-flash-eco".into();
+        state.draft = "word ".repeat(300);
+        let before = state.context_summary();
+        assert!(!before.usage.exact);
+        let heuristic = before.usage.used_tokens;
+        assert!(heuristic >= 200, "heuristic {heuristic}");
+        state.record_token_calibration((heuristic * 2) as u64);
+        let after = state.context_summary();
+        assert!(!after.usage.exact);
+        assert!(after.usage.used_tokens > before.usage.used_tokens);
+        assert!(lumen_provider::TokenCalibration::path(&dir).exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

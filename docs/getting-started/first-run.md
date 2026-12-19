@@ -13,7 +13,7 @@ On first launch Lumen prepares its data directory and opens a four-step onboardi
 | Approval | Tool approval policy: `ask`, `auto`, or `deny` |
 | Folder | Workspace folder selection |
 
-Reopen onboarding later from the command palette (`Cmd/Ctrl+K`) with **Show onboarding**.
+The progress bars above the card are buttons: pick any bar to jump straight to that step, and **Back** returns to the previous one. The primary action shows an `↵` key hint because `Enter` advances from any step (and opens the folder on the last step). Reopen onboarding later from the command palette (`Cmd/Ctrl+K`) with **Show onboarding**. After setup, the five-step product tour (`Show product tour`, or the **Open tour** button under **Settings → General → Show tour again**) introduces workspaces, agents, approvals, the terminal and the browser. Finishing or skipping the tour writes `tour_seen` in `preferences.json`; **Show tour again** clears it and replays the tour.
 
 ## Provider readiness
 

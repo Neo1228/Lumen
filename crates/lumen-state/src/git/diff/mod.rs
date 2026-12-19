@@ -21,7 +21,7 @@ pub const HUNK_H: f32 = 28.0;
 /// Height of a code row.
 pub const LINE_H: f32 = 20.0;
 /// Height of a saved review note under its line.
-pub const NOTE_H: f32 = 52.0;
+pub const NOTE_H: f32 = 60.0;
 /// Height of the draft card where a note is typed.
 pub const DRAFT_H: f32 = 108.0;
 /// Height of a row that stands for folded unchanged lines.
@@ -130,6 +130,8 @@ pub struct DraftAnchor {
     pub line: usize,
     pub side: NoteSide,
     pub number: u32,
+    /// The note being edited: its card stays hidden while the draft card replaces it.
+    pub edit: Option<u64>,
 }
 
 pub(crate) struct DiffJob {
@@ -728,6 +730,7 @@ mod tests {
         };
         let mut inline = view(DiffLayout::Inline);
         inline.draft = Some(DraftAnchor {
+            edit: None,
             line: 0,
             side: NoteSide::New,
             number: 1,

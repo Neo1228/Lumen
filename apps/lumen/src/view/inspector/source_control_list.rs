@@ -3,6 +3,8 @@
 
 use std::borrow::Cow;
 
+use super::fit_path::fit_middle;
+use super::fit_path::text_width;
 use super::source_control::{git_color, glyph_button};
 use super::source_control_icons as glyphs;
 use crate::icons::{self, AppIcon};
@@ -11,7 +13,7 @@ use crate::state::{DiffSource, ScmArea, ScmEntry, ScmKind, ScmRow};
 use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width};
+use crate::view::text::fit_text;
 use crate::view::theme::{
     FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, divider_strong, edges, fg_text, inspector_surface,
     muted,
@@ -99,7 +101,7 @@ pub(super) fn file_list(state: &State, width: f32, height: f32) -> El {
     }
     if total > height {
         let track = (height - 16.0).max(1.0);
-        let thumb = thumb_len(track, height, total);
+        let thumb = thumb_len(track, height, total).round();
         let travel = (total - height).max(1.0);
         list = list.child(scroll_thumb(
             ScrollThumb::Radix,
@@ -259,11 +261,69 @@ fn dir_row(
     let key = format!("scm.dir.{area:?}.{path}");
     let hovered = row_hovered(state, &key);
     let name = path.rsplit('/').next().unwrap_or(path);
-    let indent = 10.0 + depth as f32 * 12.0;
+    let indent = 8.0 + depth as f32 * 12.0;
     let label_path = path.to_owned();
+    // Hover actions apply to every file under the folder (stage, unstage, discard).
+    let mut actions = row()
+        .gap(0.0)
+        .align(Align::Center)
+        .size(Size::Auto, Size::Fixed(24.0));
+    let mut actions_w = 0.0;
+    if hovered {
+        let folder = path.to_owned();
+        let btn = |suffix: &str, glyph: &'static str, label: String| {
+            glyph_button(
+                state,
+                &format!("{key}|{suffix}"),
+                glyph,
+                &label,
+                14.0,
+                muted(),
+            )
+        };
+        match area {
+            ScmArea::Staged => {
+                actions = actions.child(
+                    btn(
+                        "unstage-folder",
+                        icons::svg(AppIcon::Minus),
+                        tr("scm.action.unstage_folder"),
+                    )
+                    .on_press(move |s: &mut State| s.scm_unstage_dir(&folder)),
+                );
+                actions_w = 24.0;
+            }
+            ScmArea::Changes | ScmArea::Untracked => {
+                let (discard_folder, stage_folder) = (folder.clone(), folder);
+                actions = actions
+                    .child(
+                        btn(
+                            "discard-folder",
+                            glyphs::UNDO,
+                            tr("scm.action.discard_folder"),
+                        )
+                        .on_press(move |s: &mut State| {
+                            s.scm_request_discard_dir(area, &discard_folder)
+                        }),
+                    )
+                    .child(
+                        btn(
+                            "stage-folder",
+                            icons::svg(AppIcon::Plus),
+                            tr("scm.action.stage_folder"),
+                        )
+                        .on_press(move |s: &mut State| s.scm_stage_dir(area, &stage_folder)),
+                    );
+                actions_w = 48.0;
+            }
+            ScmArea::Conflicts | ScmArea::Branch => {}
+        }
+    }
+    let name_w = (width - indent - 12.0 - 4.0 - 14.0 - 4.0 - 8.0 - actions_w).max(20.0);
+    let shown = fit_middle(name, FS_SMALL, name_w, true);
     row()
         .button(
-            key,
+            key.clone(),
             tr_args("scm.directory_aria", &[("path", Arg::Str(path))]),
         )
         .checked(!collapsed)
@@ -288,11 +348,11 @@ fn dir_row(
         ))
         .child(El::icon(icons::svg(AppIcon::Folder), 14.0, muted()))
         .child(
-            El::text(name, FS_SMALL, fg_text())
+            El::text(shown, FS_SMALL, fg_text())
                 .medium()
                 .size(Size::Grow(1.0), Size::Fixed(16.0)),
         )
-        .child(row().size(Size::Fixed(8.0), Size::Fixed(1.0)))
+        .child(actions)
 }
 
 fn entry_row(
@@ -428,7 +488,7 @@ fn entry_row(
                     .child(
                         El::text(letter, 10.0, color)
                             .bold()
-                            .size(Size::Fixed(8.0), Size::Fixed(14.0)),
+                            .size(Size::Fixed(10.0), Size::Fixed(14.0)),
                     ),
                 16.0,
             ));
@@ -447,7 +507,7 @@ fn entry_row(
     }
     let indent = 20.0 + depth as f32 * 12.0;
     let name_budget = (width - indent - 14.0 - 12.0 - right_w).max(40.0);
-    let shown_name = fit_text(name, FS_SMALL, name_budget, false);
+    let shown_name = fit_middle(name, FS_SMALL, name_budget, false);
     let name_w = text_width(&shown_name, FS_SMALL, false) + 1.0;
     let dir_budget = (name_budget - name_w - 6.0).max(0.0);
     let mut label = row()
@@ -457,7 +517,7 @@ fn entry_row(
         .clip();
     label = label.child(fixed_label(&shown_name, FS_SMALL, fg_text(), 16.0));
     if !state.scm().tree_mode() && !dir.is_empty() && dir_budget > 24.0 {
-        let shown_dir = fit_text(dir, FS_TINY, dir_budget, false);
+        let shown_dir = fit_middle(dir, FS_TINY, dir_budget, false);
         label = label.child(fixed_label(&shown_dir, FS_TINY, muted(), 15.0));
     }
     let entry_for_open = entry.clone();

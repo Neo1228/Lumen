@@ -6,8 +6,8 @@ use crate::theme_tokens::fg_u8;
 use crate::view::chat::code::stable_key;
 use crate::view::chat::metrics::{
     BODY_LINE_HEIGHT_RATIO, INLINE_BOLD_SLACK_PX, INLINE_CODE_EXTRA_W_PX, INLINE_CODE_MIN_W_PX,
-    INLINE_CODE_PAD_X_PX, INLINE_CODE_SIZE_RATIO, INLINE_MIN_LINE_W_PX, INLINE_MIN_RUN_W_PX,
-    INLINE_MIN_WRAP_EM,
+    INLINE_CODE_PAD_X_PX, INLINE_MIN_LINE_W_PX, INLINE_MIN_RUN_W_PX, INLINE_MIN_WRAP_EM,
+    inline_code_size,
 };
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
@@ -18,7 +18,8 @@ use crate::view::theme::{ALPHA_HOVER, RADIUS_SM, code_text, inline_code, muted};
 /// its weight (`rich_line` paints exactly these widths).
 fn span_width(text: &str, size: f32, mono: bool, bold: bool) -> f32 {
     if mono {
-        mono_width(text, size * INLINE_CODE_SIZE_RATIO) + INLINE_CODE_EXTRA_W_PX
+        // Whole pixels: the chip is a rounded box, so its width stays on the pixel grid.
+        (mono_width(text, inline_code_size(size)) + INLINE_CODE_EXTRA_W_PX).ceil()
     } else {
         text_width(text, size, bold) + INLINE_BOLD_SLACK_PX
     }
@@ -77,7 +78,7 @@ impl InlineScanner {
         for ch in text.chars() {
             if ch == '`' {
                 self.mono = !self.mono;
-            } else if (ch == '*' || ch == '_') && !self.mono {
+            } else if (ch == '*' || ch == '_' || ch == '[') && !self.mono {
                 self.emphasis = true;
                 return;
             } else {
@@ -92,7 +93,7 @@ impl InlineScanner {
 
     /// Width of everything fed so far.
     pub(in crate::view) fn width(&self) -> f32 {
-        if self.emphasis || self.raw.contains(['*', '_']) {
+        if self.emphasis || self.raw.contains(['*', '_', '[']) {
             return inline_spans(&self.raw).iter().fold(0.0, |acc, span| {
                 acc + span_width(&span.text, self.size, span.mono, span.bold)
             });
@@ -126,6 +127,71 @@ pub(in crate::view) fn split_inline_words(logical: &str) -> Vec<&str> {
         words.push(&logical[from..]);
     }
     words
+}
+
+/// `[a b](target)` as `[a](target) [b](target)`: every word of a link label carries the link, so
+/// wrapping at spaces keeps each piece a complete link. A label holding emphasis markers stays whole.
+pub(in crate::view) fn explode_links(logical: &str) -> std::borrow::Cow<'_, str> {
+    if !logical.contains("](") {
+        return std::borrow::Cow::Borrowed(logical);
+    }
+    let chars: Vec<char> = logical.chars().collect();
+    let mut out = String::with_capacity(logical.len() + 16);
+    let mut index = 0usize;
+    let mut changed = false;
+    while index < chars.len() {
+        if chars[index] == '[' {
+            let spans = inline_spans(&chars[index..].iter().collect::<String>());
+            let linked = spans.first().filter(|span| span.link.is_some());
+            if let Some(target) = linked.and_then(|span| span.link.clone())
+                && let Some(close) = link_label_end(&chars, index)
+            {
+                let label: String = chars[index + 1..close].iter().collect();
+                let end = chars[close..]
+                    .iter()
+                    .position(|&ch| ch == ')')
+                    .map(|at| at + close);
+                if let Some(end) = end
+                    && label.contains(char::is_whitespace)
+                    && !label.contains(['*', '_'])
+                {
+                    for (at, word) in split_inline_words(&label).into_iter().enumerate() {
+                        if at > 0 {
+                            out.push(' ');
+                        }
+                        out.push('[');
+                        out.push_str(word);
+                        out.push_str("](");
+                        out.push_str(&target);
+                        out.push(')');
+                    }
+                    index = end + 1;
+                    changed = true;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[index]);
+        index += 1;
+    }
+    if changed {
+        std::borrow::Cow::Owned(out)
+    } else {
+        std::borrow::Cow::Borrowed(logical)
+    }
+}
+
+/// Index of the `]` that closes the link label opened at `chars[at]` (backtick code skipped).
+fn link_label_end(chars: &[char], at: usize) -> Option<usize> {
+    let mut mono = false;
+    for (offset, &ch) in chars[at + 1..].iter().enumerate() {
+        match ch {
+            '`' => mono = !mono,
+            ']' if !mono => return Some(at + 1 + offset),
+            _ => {}
+        }
+    }
+    None
 }
 
 pub(in crate::view) fn atoms_to_raw(atoms: &[(char, bool, bool)]) -> String {
@@ -197,6 +263,7 @@ pub(in crate::view) fn wrap_inline_to_width(
             lines.push(String::new());
             continue;
         }
+        let logical = &*explode_links(logical);
         let mut current = String::new();
         // Measures exactly `current`: grown only when a candidate fits.
         let mut scanner = InlineScanner::new(size);
@@ -332,10 +399,10 @@ pub(in crate::view) fn rich_line_weighted(
     if spans.is_empty() {
         return out;
     }
-    let mono_size = size * INLINE_CODE_SIZE_RATIO;
+    let mono_size = inline_code_size(size);
     for span in spans {
         if span.mono {
-            let w = mono_width(&span.text, mono_size) + INLINE_CODE_EXTRA_W_PX;
+            let w = (mono_width(&span.text, mono_size) + INLINE_CODE_EXTRA_W_PX).ceil();
             if looks_like_file_path(&span.text) {
                 let path = span.text;
                 let label = tr_args("chat.inline.open_file", &[("path", Arg::Str(&path))]);
@@ -371,7 +438,10 @@ pub(in crate::view) fn rich_line_weighted(
         } else {
             let span_bold = span.bold || all_bold;
             let seg_color = color;
-            let runs = plain_link_runs(&span.text);
+            let runs = match &span.link {
+                Some(target) => vec![(span.text.clone(), Some(target.clone()))],
+                None => plain_link_runs(&span.text),
+            };
             let last = runs.len().saturating_sub(1);
             for (index, (piece, target)) in runs.into_iter().enumerate() {
                 let mut w = text_width(&piece, size, span_bold);
@@ -419,7 +489,7 @@ pub(in crate::view) fn rich_line_boundaries_weighted(
     size: f32,
     all_bold: bool,
 ) -> (String, Vec<f32>) {
-    let mono_size = size * INLINE_CODE_SIZE_RATIO;
+    let mono_size = inline_code_size(size);
     let mut plain = String::new();
     let mut xs: Vec<f32> = Vec::new();
     let mut x = 0.0_f32;
@@ -434,6 +504,7 @@ pub(in crate::view) fn rich_line_boundaries_weighted(
             }
             end = text_left + mono_width(&span.text, mono_size);
             x += (mono_width(&span.text, mono_size) + INLINE_CODE_EXTRA_W_PX)
+                .ceil()
                 .max(INLINE_CODE_MIN_W_PX);
         } else {
             let bold = span.bold || all_bold;

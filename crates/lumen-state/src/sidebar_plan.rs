@@ -11,6 +11,9 @@ const AGENT_CARD_TITLE_H: f32 = 24.0;
 const AGENT_CARD_DETAIL_H: f32 = 44.0;
 /// Most recent tool notes the activity block draws from.
 const RECENT_TOOLS_MAX: usize = 8;
+/// Workspace section header and its loading/empty note row.
+const WORKSPACE_HEADER_H: f32 = 36.0;
+const WORKSPACE_NOTE_H: f32 = 28.0;
 
 /// Dense windows trim the agent and activity lists; as many session rows as fit are kept
 /// (the rest scroll behind a "more" row).
@@ -108,10 +111,8 @@ impl State {
         let compact_density = self.settings_ui.prefs.is_compact();
         let agent_row_h = if compact_density { 38.0 } else { 46.0 };
         let activity_row_h = if compact_density { 22.0 } else { 26.0 };
-        let mut fixed_h = 32.0 + self.agent_card_height() + 8.0 + 8.0;
-        if self.searching {
-            fixed_h += 36.0;
-        }
+        let search_h = if compact_density { 28.0 } else { 32.0 };
+        let mut fixed_h = search_h + self.agent_card_height() + 8.0 + 8.0;
         if has_checkpoint {
             fixed_h += 31.0;
         }
@@ -124,10 +125,16 @@ impl State {
         }
         // The workspace list sits above the agents: its header, lines and note row.
         let workspaces = self.workspace_section(height);
+        let workspace_scanning = workspaces.is_none() && self.workspace_list_view().scanning;
         if let Some(section) = &workspaces {
             fixed_h += section.height;
+        } else if workspace_scanning {
+            fixed_h += WORKSPACE_HEADER_H + WORKSPACE_NOTE_H;
         }
-        let workspace_children = workspaces.as_ref().map_or(0, |section| section.children());
+        let workspace_children = workspaces.as_ref().map_or_else(
+            || usize::from(workspace_scanning) * 2,
+            |section| section.children(),
+        );
         let base_children =
             6 + usize::from(has_checkpoint) + agent_block + activity_block + workspace_children;
         let (row_h, overflow_h) = if compact_density {
@@ -170,5 +177,27 @@ impl State {
     pub(super) fn max_sidebar_scroll(&self) -> usize {
         let slots = self.current_sidebar_plan().session_slots;
         self.filtered_sessions().len().saturating_sub(slots)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn search_field_does_not_steal_a_session_slot() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-sidebar", "plan");
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
+        state.handle_resize(900.0, 660.0);
+        for _ in 0..10 {
+            state.new_session();
+        }
+        let before = state.sidebar_plan(state.sidebar_height());
+        state.start_search();
+        let after = state.sidebar_plan(state.sidebar_height());
+        assert_eq!(
+            before, after,
+            "the search field keeps its fixed height; starting a search adds no child"
+        );
     }
 }

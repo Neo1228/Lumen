@@ -91,21 +91,27 @@ impl Renderer {
         self.main_instances.clear();
         self.main_instances
             .reserve((scene.rects.len() + 1) * INSTANCE_FLOATS);
-        push_instance(
-            &mut self.main_instances,
-            0.0,
-            0.0,
-            width as f32,
-            height as f32,
-            Color::TRANSPARENT,
-            Color::TRANSPARENT,
-            [0.0; 4],
-            0.0,
-            false,
-            true,
-            [0.0, 0.0, width as f32, height as f32],
-            ([0.0; 4], [0.0; 4]),
-        );
+        // Instance 0 paints the (blurred) backdrop layer over the whole frame, opaque; without
+        // backdrop rects it is plain black. A translucent window keeps the clear transparent
+        // unless the scene really has a backdrop.
+        let has_backdrop = scene.rects.iter().any(|rect| rect.backdrop);
+        if !self.translucent || has_backdrop {
+            push_instance(
+                &mut self.main_instances,
+                0.0,
+                0.0,
+                width as f32,
+                height as f32,
+                Color::TRANSPARENT,
+                Color::TRANSPARENT,
+                [0.0; 4],
+                0.0,
+                false,
+                true,
+                [0.0, 0.0, width as f32, height as f32],
+                ([0.0; 4], [0.0; 4]),
+            );
+        }
         if backdrop_changed {
             let backdrop_count = scene.rects.iter().filter(|rect| rect.backdrop).count();
             self.bg_instances.reserve(backdrop_count * INSTANCE_FLOATS);

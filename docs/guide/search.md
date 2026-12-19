@@ -35,7 +35,7 @@ Open it with `Cmd/Ctrl+Shift+F` or the command palette. The panel runs in the ri
 
 ## Session search
 
-`/search <query>` sets the sidebar session filter. Search sessions from the command palette with **Search sessions**. This filters saved sessions by title or content as implemented by the sidebar.
+`/search <query>` sets the sidebar filter. Search sessions from the command palette with **Search sessions**. The sidebar search filters saved sessions by title or content and also filters the workspace list by workspace name, branch or repository; if nothing matches either list, the empty row offers **Clear search**.
 
 ## Related pages
 

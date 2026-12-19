@@ -146,7 +146,8 @@ impl<S: 'static> WindowState<S> {
         let surface = self.instance.create_surface(Arc::clone(&self.window))?;
         let size = (self.config.width, self.config.height);
         let gpu = init(&self.instance, &surface, size, self.shaped)?;
-        let renderer = Renderer::new(&gpu.device, &gpu.queue, gpu.config.format)?;
+        let mut renderer = Renderer::new(&gpu.device, &gpu.queue, gpu.config.format)?;
+        renderer.set_translucent(self.chrome.glass_active);
         self.surface = surface;
         self.device = gpu.device;
         self.queue = gpu.queue;

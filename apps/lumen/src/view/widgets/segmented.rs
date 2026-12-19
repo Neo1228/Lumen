@@ -1,7 +1,7 @@
 //! Segmented controls and switches.
 
 use crate::view::prelude::*;
-use crate::view::theme::{fg_text, muted};
+use crate::view::theme::{RADIUS_MD, fg_text, muted};
 use crate::view::widgets::is_hovered;
 
 /// Segmented control (size `md`): an inline
@@ -30,6 +30,12 @@ fn segment_rows<T: Copy>(
     rows
 }
 
+/// The group's `bg-background/50` fill over whatever surface hosts it.
+fn segment_group_fill() -> Color {
+    let bg = t().background;
+    Color::rgba(bg.r, bg.g, bg.b, 128)
+}
+
 fn segment_row_height(small: bool) -> f32 {
     let (_, _, height) = segment_metrics(small);
     height
@@ -44,6 +50,18 @@ pub(in crate::view) fn segment_group_height<T: Copy>(
 ) -> f32 {
     let count = segment_rows(options, width, small).len() as f32;
     6.0 + count * segment_row_height(small) + (count - 1.0).max(0.0) * 2.0
+}
+
+/// Width a `segment_group` of `options` takes when every option sits on one line.
+pub(in crate::view) fn segment_group_natural_width<T: Copy>(
+    options: &[(&str, &str, bool, T)],
+    small: bool,
+) -> f32 {
+    options
+        .iter()
+        .map(|&(label, _, selected, _)| segment_width(label, selected, small))
+        .sum::<f32>()
+        + 6.0
 }
 
 pub(in crate::view) fn segment_group<T: Copy + 'static>(
@@ -89,9 +107,9 @@ pub(in crate::view) fn segment_group<T: Copy + 'static>(
             .role("group")
             .label(title.to_owned())
             .size(Size::Fixed(group_w), Size::Fixed(height))
-            .fill(t().background)
+            .fill(segment_group_fill())
             .border(t().border, 1.0)
-            .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+            .radius(RADIUS_MD)
             .padding(Edges::all(3.0))
             .gap(0.0)
             .align(Align::Center);
@@ -105,9 +123,9 @@ pub(in crate::view) fn segment_group<T: Copy + 'static>(
         .role("group")
         .label(title.to_owned())
         .size(Size::Fixed(group_w), Size::Fixed(height))
-        .fill(t().background)
+        .fill(segment_group_fill())
         .border(t().border, 1.0)
-        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+        .radius(RADIUS_MD)
         .padding(Edges::all(3.0))
         .gap(2.0)
         .align(Align::Start);
@@ -124,8 +142,23 @@ pub(in crate::view) fn segment_group<T: Copy + 'static>(
     group
 }
 
-/// Switch: a 32x18 pill track with a 16px thumb, `bg-primary` when on and
-/// `bg-input` when off.
+/// Switch (`ui/switch.tsx`): a 36x20 pill track with a 14px thumb, the foreground colour when on
+/// and a faint muted track when off. The 1px transparent border plus 2px padding of the CSS
+/// box are folded into a 3px inset because Lumen does not spend layout space on borders.
+const SWITCH_W: f32 = 36.0;
+const SWITCH_H: f32 = 20.0;
+const SWITCH_INSET: f32 = 3.0;
+const SWITCH_THUMB: f32 = 14.0;
+
+fn switch_track_fill(on: bool, hovered: bool) -> Color {
+    if on {
+        t().foreground
+    } else {
+        let off = t().muted_foreground;
+        Color::rgba(off.r, off.g, off.b, if hovered { 90 } else { 77 })
+    }
+}
+
 pub(in crate::view) fn switch_control(
     state: &State,
     key: &str,
@@ -133,26 +166,21 @@ pub(in crate::view) fn switch_control(
     on: bool,
     action: fn(&mut State, bool),
 ) -> El {
-    let _ = state;
-    let track = if on { t().primary } else { t().input };
+    let hovered = is_hovered(state, key);
     let thumb = row()
-        .size(Size::Fixed(16.0), Size::Fixed(16.0))
-        .radius(8.0)
-        .fill(if on {
-            t().primary_foreground
-        } else {
-            t().foreground
-        });
+        .size(Size::Fixed(SWITCH_THUMB), Size::Fixed(SWITCH_THUMB))
+        .radius(SWITCH_THUMB / 2.0)
+        .fill(t().background);
     row()
         .key(key)
         .role("switch")
         .label(label.to_owned())
         .checked(on)
         .focusable(true)
-        .size(Size::Fixed(32.0), Size::Fixed(18.0))
-        .radius(9.0)
-        .fill(track)
-        .padding(Edges::xy(1.0, 1.0))
+        .size(Size::Fixed(SWITCH_W), Size::Fixed(SWITCH_H))
+        .radius(SWITCH_H / 2.0)
+        .fill(switch_track_fill(on, hovered))
+        .padding(Edges::xy(SWITCH_INSET, SWITCH_INSET))
         .align(Align::Center)
         .justify(if on { Justify::End } else { Justify::Start })
         .on_press(move |s: &mut State| action(s, !on))
@@ -175,7 +203,7 @@ pub(in crate::view) fn segment_width(label: &str, selected: bool, small: bool) -
         lumen_framework::FontWeight::Regular
     };
     let (size, pad, _) = segment_metrics(small);
-    lumen_framework::render::measure_text_weight(label, size, false, weight) + pad
+    lumen_framework::render::measure_text_weight(label, size, false, weight).ceil() + pad
 }
 
 pub(in crate::view) fn segment_button(
@@ -199,7 +227,7 @@ pub(in crate::view) fn segment_button(
     } else {
         muted()
     };
-    let text_w = lumen_framework::render::measure_text_weight(label, font, false, weight);
+    let text_w = lumen_framework::render::measure_text_weight(label, font, false, weight).ceil();
     let mut button = row()
         .key(key)
         .role("radio")
@@ -218,4 +246,50 @@ pub(in crate::view) fn segment_button(
         button = button.fill(t().accent);
     }
     button
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::theme_tokens::{set_dark, tokens};
+
+    #[test]
+    fn segment_metrics_follow_the_two_settings_sizes() {
+        // sm: `px-2.5 py-0.5 text-xs` -> 12px text, 20px horizontal padding, 20px high.
+        assert_eq!(segment_metrics(true), (12.0, 20.0, 20.0));
+        // md: `px-3 py-1 text-sm` -> 14px text, 24px horizontal padding, 28px high.
+        assert_eq!(segment_metrics(false), (14.0, 24.0, 28.0));
+        // Three 28px rows wrapped in a 3px-padded group (border folded into the padding).
+        assert_eq!(
+            segment_group_height(&[("A", "a", false, 0u8)], 400.0, false),
+            34.0
+        );
+    }
+
+    #[test]
+    fn switch_follows_track_thumb_and_ink_tokens() {
+        assert_eq!(SWITCH_W, 36.0);
+        assert_eq!(SWITCH_H, 20.0);
+        assert_eq!(SWITCH_INSET, 3.0);
+        assert_eq!(SWITCH_THUMB, 14.0);
+        set_dark(true);
+        assert_eq!(switch_track_fill(true, false), tokens().foreground);
+        assert_eq!(
+            switch_track_fill(false, false),
+            Color::rgba(172, 172, 172, 77)
+        );
+        assert_eq!(
+            switch_track_fill(false, true),
+            Color::rgba(172, 172, 172, 90)
+        );
+        set_dark(false);
+        assert_eq!(switch_track_fill(true, false), tokens().foreground);
+        assert_eq!(
+            switch_track_fill(false, false),
+            Color::rgba(105, 105, 105, 77)
+        );
+        assert_eq!(segment_group_fill(), Color::rgba(255, 255, 255, 128));
+        set_dark(true);
+        assert_eq!(segment_group_fill(), Color::rgba(10, 10, 10, 128));
+    }
 }

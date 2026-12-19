@@ -29,7 +29,7 @@ Open and unverified items based on the current tree and verification scope. Remo
 
 ## Editor and terminal
 
-- No PDF preview; WebP shows header metadata without pixel decoding
+- No PDF preview; WebP animations preview their first frame only
 - Terminal split focus and pane switching can still feel surprising when a pane is hidden
 - Vim 3-set Korean and some `H`/`M`/`L` wrapped-row details remain outside the corpus
 - DAP verified only with lldb-dap and debugpy; codelldb, dlv, and js-debug unverified
@@ -37,21 +37,22 @@ Open and unverified items based on the current tree and verification scope. Remo
 
 ## UI and accessibility
 
-- No live VoiceOver, AT-SPI, or UIA verification
+- No live VoiceOver, AT-SPI, or UIA session: `scripts/ax_check.sh` proves the macOS tree and action path through the system accessibility API, not how a screen reader speaks it; Linux and Windows adapters compile but have never run
+- The terminal exposes its visible lines as text (the editor body is not verified live) and neither reports a caret or selection to the platform; vertical scroll requests from assistive technology are not handled; the host High Contrast flag has no channel to the tree
 - The composer does not use the framework `El::text_input` (multi-line, pixel mapping, selection model)
 - Menu focus uses app-state requests rather than AccessKit tree focus
 - No `listbox` role on picker lists
 - Table and text-range semantics can be extended
 - macOS fullscreen, snap, inactive traffic lights, and some Finder drag-and-drop untested
 - macOS first-key jamo is covered by a repair layer; winit root fix needed. 3-set Korean, Chinese, and Japanese unverified
-- No native macOS NSMenu app menu (needs a new dependency or unsafe AppKit calls); the app draws an in-window menu bar instead
+- The native macOS menu bar is built with `muda`; its rows are English only (the in-window bar's labels are not in the message catalog yet), and the Full Screen row has no shortcut because chords cannot express Control+Command
 - URL scheme and file associations are declared in the macOS bundle, Linux desktop entry and Windows zip notes; a Windows installer that writes registry associations is still open
 
 ## Platform and security
 
 - Windows and Linux CI builds and runs the headless smoke checks; interactive window, GPU, input, decorations, and IME remain unverified
 - No macOS notarization or Developer ID signing
-- No real TLS proxy or real-device PWA end-to-end verification; real-browser `Secure` cookie path unverified
+- Companion TLS and PWA installability are covered by in-process rustls handshakes, wrong-CA rejection, expiry rotation and an opt-in headless Chrome CDP run; a physical phone and an external TLS proxy remain unverified
 - Remote SSH accepts `authorized_keys` options (`from=`, `command=`) without enforcing them
 - Unauthenticated SSH connections share the 24 h inactivity timeout
 - Policy path comparison is lexical; symlink resolution belongs to an OS sandbox

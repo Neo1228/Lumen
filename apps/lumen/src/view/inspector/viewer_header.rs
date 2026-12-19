@@ -7,13 +7,13 @@ use crate::state::BarKind;
 use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_mono_left, fit_text, format_bytes, mono_width, shorten, text_width};
+use crate::view::text::{fit_text, format_bytes, mono_width, shorten, text_width_px};
 use crate::view::theme::{FS_CAPTION, FS_LABEL, FS_SMALL, edges, fg_text, muted, sidebar_surface};
 use crate::view::widgets::{
     fixed_label, icon_button, small_button, small_button_with_icon, spacer,
 };
 /// `N lines · size · flags` summary of the open file, as shown under its path.
-fn viewer_meta_note(state: &State) -> String {
+pub(in crate::view) fn viewer_meta_note(state: &State) -> String {
     state
         .inspector()
         .viewer
@@ -110,23 +110,23 @@ pub(in crate::view) fn inspector_viewer_header(state: &State, width: f32) -> El 
     let row1_gaps = (row1_children - 1.0).max(0.0) * 6.0;
     let mode_w = if editable {
         if state.inspector().edit_mode {
-            50.0 + 26.0 + 26.0
+            54.0 + 26.0 + 26.0
         } else {
-            let preview_w = if preview_markdown { 58.0 } else { 0.0 };
-            let table_w = if show_table_button { 54.0 } else { 0.0 };
-            preview_w + table_w + 46.0
+            let preview_w = if preview_markdown { 64.0 } else { 0.0 };
+            let table_w = if show_table_button { 58.0 } else { 0.0 };
+            preview_w + table_w + 48.0
         }
     } else {
         0.0
     };
     let close_w = if move_close { 0.0 } else { 26.0 };
     let path_budget = (row1_avail - 66.0 - mode_w - close_w - row1_gaps).max(0.0);
-    let path = state
+    let raw_path = state
         .inspector()
         .viewer
         .as_ref()
-        .map(|viewer| fit_mono_left(&viewer.path, 12.5, path_budget))
-        .unwrap_or_default();
+        .map_or("", |viewer| viewer.path.as_str());
+    let (path_prefix, path_name) = header_path_parts(raw_path, path_budget, 12.5);
     let meta_label = if state.inspector().edit_mode {
         tr_args(
             "inspector.viewer.editing",
@@ -145,7 +145,8 @@ pub(in crate::view) fn inspector_viewer_header(state: &State, width: f32) -> El 
     let meta = fit_text(&meta_label, FS_CAPTION, meta_budget, false);
     let title_row = viewer_title_row(
         state,
-        &path,
+        &path_prefix,
+        &path_name,
         controls_inset,
         preview_markdown,
         show_table_button,
@@ -174,54 +175,131 @@ pub(in crate::view) fn inspector_viewer_header(state: &State, width: f32) -> El 
 
 /// First header row: back button, path, and the edit/preview controls (plus the close button on
 /// platforms where the window controls do not take its place).
+/// Middle-ellipsis a monospace path so both its root and its file stay visible.
+fn fit_mono_middle(text: &str, size: f32, max_width: f32) -> String {
+    if mono_width(text, size) <= max_width {
+        return text.to_owned();
+    }
+    let ell_w = mono_width("…", size);
+    if max_width <= ell_w * 2.0 {
+        return "…".to_owned();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut left = 0usize;
+    let mut left_w = 0.0_f32;
+    while left < chars.len() {
+        let w = mono_width(&chars[left].to_string(), size);
+        if left_w + w > (max_width - ell_w) * 0.5 {
+            break;
+        }
+        left_w += w;
+        left += 1;
+    }
+    let mut right = chars.len();
+    let mut right_w = 0.0_f32;
+    while right > left {
+        let w = mono_width(&chars[right - 1].to_string(), size);
+        if left_w + right_w + w + ell_w > max_width {
+            break;
+        }
+        right_w += w;
+        right -= 1;
+    }
+    let mut out: String = chars[..left].iter().collect();
+    out.push('…');
+    out.extend(chars[right..].iter());
+    out
+}
+
+/// Split a path into a muted directory prefix and the file name, keeping the name
+/// whole and cutting the prefix from the left when the budget is tight.
+fn header_path_parts(path: &str, budget: f32, size: f32) -> (String, String) {
+    if path.is_empty() {
+        return (String::new(), String::new());
+    }
+    if mono_width(path, size) <= budget {
+        if let Some((dir, name)) = path.rsplit_once('/') {
+            return (format!("{dir}/"), name.to_owned());
+        }
+        return (String::new(), path.to_owned());
+    }
+    if let Some((dir, name)) = path.rsplit_once('/') {
+        let name_w = mono_width(name, size);
+        let prefix_budget = budget - name_w - 1.0;
+        if prefix_budget > 1.0 {
+            let prefix = fit_mono_middle(&format!("{dir}/"), size, prefix_budget);
+            return (prefix, name.to_owned());
+        }
+        if name_w <= budget {
+            return (String::new(), name.to_owned());
+        }
+    }
+    (String::new(), fit_mono_middle(path, size, budget))
+}
+
 fn viewer_title_row(
     state: &State,
-    path: &str,
+    path_prefix: &str,
+    path_name: &str,
     controls_inset: f32,
     preview_markdown: bool,
     show_table_button: bool,
 ) -> El {
     let move_close = controls_inset > 0.0;
-    let row1 = row()
+    let mut row1 = row()
         .size(Size::Grow(1.0), Size::Fixed(30.0))
         .padding(edges(0.0, 0.0, controls_inset, 0.0))
         .gap(6.0)
-        .align(Align::Center);
-    row1.child(
-        small_button_with_icon(
-            state,
-            &tr("inspector.viewer.back"),
-            AppIcon::ChevronLeft,
-            "viewer.back",
-            66.0,
+        .align(Align::Center)
+        .child(
+            small_button_with_icon(
+                state,
+                &tr("inspector.viewer.back"),
+                AppIcon::ChevronLeft,
+                "viewer.back",
+                66.0,
+            )
+            .label(tr("inspector.viewer.back_to_files"))
+            .on_press(|s: &mut State| s.close_viewer()),
+        );
+    if !path_prefix.is_empty() {
+        row1 = row1.child(
+            El::mono(path_prefix.to_owned(), FS_LABEL, muted())
+                .key("viewer.path.prefix")
+                .medium()
+                .size(
+                    Size::Fixed(mono_width(path_prefix, FS_LABEL)),
+                    Size::Fixed(18.0),
+                ),
+        );
+    }
+    if !path_name.is_empty() {
+        row1 = row1.child(
+            El::mono(path_name.to_owned(), FS_LABEL, fg_text())
+                .key("viewer.path.name")
+                .medium()
+                .size(
+                    Size::Fixed(mono_width(path_name, FS_LABEL) + 1.0),
+                    Size::Fixed(18.0),
+                ),
+        );
+    }
+    row1.child(spacer())
+        .children(
+            if state
+                .inspector()
+                .viewer
+                .as_ref()
+                .is_some_and(|viewer| !viewer.is_binary)
+            {
+                viewer_mode_controls(state, preview_markdown, show_table_button)
+            } else {
+                Vec::new()
+            },
         )
-        .label(tr("inspector.viewer.back_to_files"))
-        .on_press(|s: &mut State| s.close_viewer()),
-    )
-    .child(
-        El::mono(path.to_owned(), FS_LABEL, fg_text())
-            .medium()
-            .size(
-                Size::Fixed(mono_width(path, FS_LABEL) + 1.0),
-                Size::Fixed(18.0),
-            ),
-    )
-    .child(spacer())
-    .children(
-        if state
-            .inspector()
-            .viewer
-            .as_ref()
-            .is_some_and(|viewer| !viewer.is_binary)
-        {
-            viewer_mode_controls(state, preview_markdown, show_table_button)
-        } else {
-            Vec::new()
-        },
-    )
-    .then_if(!move_close, |row_el| {
-        row_el.child(inspector_close_button(state))
-    })
+        .then_if(!move_close, |row_el| {
+            row_el.child(inspector_close_button(state))
+        })
 }
 
 /// Find, save and reload while editing; otherwise the Markdown preview toggle (when it applies) and Edit.
@@ -246,7 +324,7 @@ fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button
                     tr("inspector.viewer.saved")
                 },
                 "viewer.save",
-                50.0,
+                54.0,
             )
             .label(if dirty {
                 tr("inspector.viewer.save_file")
@@ -276,7 +354,7 @@ fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button
                     tr("inspector.viewer.preview")
                 },
                 "viewer.preview",
-                58.0,
+                64.0,
             )
             .label(if state.inspector().viewer_preview {
                 tr("inspector.viewer.show_source")
@@ -297,7 +375,7 @@ fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button
                     tr("inspector.viewer.table")
                 },
                 "viewer.table",
-                54.0,
+                58.0,
             )
             .label(if table_on {
                 tr("inspector.viewer.show_raw")
@@ -308,7 +386,7 @@ fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button
         );
     }
     controls.push(
-        small_button(state, &tr("inspector.viewer.edit"), "viewer.edit", 46.0)
+        small_button(state, &tr("inspector.viewer.edit"), "viewer.edit", 48.0)
             .label(tr("inspector.viewer.edit_file"))
             .on_press(|s: &mut State| s.enter_edit_mode()),
     );
@@ -333,7 +411,7 @@ fn viewer_meta_row(state: &State, meta: &str, show_wide: bool, move_close: bool)
         .size(Size::Grow(1.0), Size::Fixed(30.0))
         .gap(6.0)
         .align(Align::Center)
-        .child(fixed_label(meta, FS_CAPTION, muted(), 16.0))
+        .child(fixed_label(meta, FS_CAPTION, muted(), 16.0).key("viewer.meta"))
         .child(spacer())
         .child(
             small_button_with_icon(
@@ -382,7 +460,7 @@ pub(in crate::view) fn inspector_wide_width(state: &State, show: bool) -> f32 {
     } else {
         tr("inspector.viewer.widen")
     };
-    (text_width(&label, FS_SMALL, false) + 20.0).max(46.0)
+    (text_width_px(&label, FS_SMALL, false) + 20.0).max(46.0)
 }
 
 pub(in crate::view) fn inspector_wide_button(state: &State, show: bool) -> El {

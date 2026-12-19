@@ -137,7 +137,7 @@ fn note_row(state: &State, note: &NoteEntry, width: f32) -> El {
         .fill(fill)
         .radius(RADIUS_SM)
         .padding(edges(8.0, 2.0, 8.0, 2.0))
-        .gap(5.0)
+        .gap(4.0)
         .align(Align::Center)
         .on_press(move |s: &mut State| {
             s.open_note(&file);

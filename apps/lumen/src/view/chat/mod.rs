@@ -12,6 +12,7 @@ pub(super) mod metrics;
 pub(super) mod select;
 pub(super) mod table;
 pub(super) mod tools;
+pub(super) mod tooltip;
 
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;

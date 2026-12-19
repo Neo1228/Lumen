@@ -40,7 +40,7 @@ Jira and Linear credentials are read from the environment and never logged. A no
 
 ## Tasks page
 
-`/tasks [refresh]` opens or refreshes the Tasks page. The page lists pull requests and issues from the detected forge with filter controls and click-through to pull request detail. Issue rows report their identifier, title, and URL.
+`/tasks [refresh]` opens or refreshes the Tasks page. The page lists pull requests and issues from the detected forge with filter controls and click-through to pull request detail. Issue rows report their identifier, title, and URL. Each row shows a state-coloured icon (green open, blue merged, red closed), a bordered kind badge and the full title on hover. The pull request page shows the title, a state badge, wrapped meta text, and checks with a status icon and a plain label (Passed, Failed, Running, Queued, Cancelled, Skipped); the Checks panel uses the same labels.
 
 ## Troubleshooting
 

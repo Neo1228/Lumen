@@ -247,6 +247,7 @@ impl State {
                 .position(|l| l.text.contains("self.attempt += 1"))
                 .unwrap_or(0);
             view.draft = Some(DraftAnchor {
+                edit: None,
                 line: at,
                 side: NoteSide::New,
                 number: view.lines[at].new.unwrap_or(1),

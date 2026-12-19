@@ -6,20 +6,60 @@ use crate::state::{State, Toast, ToastKind};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width, wrap_to_width};
+use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, accent, accent_ink, dim, edges, fg_text, muted, over,
     red, yellow,
 };
 use crate::view::widgets::{is_hovered, spacer};
 
-const TOAST_W: f32 = 360.0;
-const TOAST_PAD: f32 = 10.0;
+/// `min(26rem, calc(100vw - 2rem))`.
+const TOAST_W: f32 = 416.0;
+const TOAST_RIGHT: f32 = 16.0;
+/// Clear the 23px status bar and keep 16px of air above it (`2.5rem` bottom inset).
+const TOAST_BOTTOM: f32 = 40.0;
+const TOAST_PAD: f32 = 12.0;
 const TOAST_GAP: f32 = 8.0;
 const TOAST_MAX_VISIBLE: usize = 4;
 const TOAST_ACTIONS_H: f32 = 24.0;
-const TOAST_LINE_H: f32 = 18.0;
+const TOAST_ACTIONS_GAP: f32 = 8.0;
+const TOAST_LINE_H: f32 = 16.0;
 const TOAST_TITLE_H: f32 = 20.0;
+const TOAST_HEADER_H: f32 = 24.0;
+const TOAST_CLOSE_W: f32 = 24.0;
+const TOAST_OVERFLOW_H: f32 = 32.0;
+
+/// Round a measured control width up to the 4px grid so painted boxes stay on-pixel.
+fn snap4(value: f32) -> f32 {
+    (value / 4.0).ceil() * 4.0
+}
+
+/// Wrapped body lines of a toast at `text_w`, capped at two visible lines.
+fn toast_body_lines(toast: &Toast, text_w: f32) -> Vec<String> {
+    if toast.body.trim().is_empty() {
+        return Vec::new();
+    }
+    let mut lines = wrap_to_width(toast.body.trim(), FS_SMALL, text_w, false);
+    if lines.len() > 2 {
+        let rest = lines.split_off(1).join(" ");
+        lines.push(fit_text(&rest, FS_SMALL, text_w, false));
+    }
+    lines
+}
+
+fn toast_text_w(inner_w: f32) -> f32 {
+    (inner_w - 18.0 - 8.0 - TOAST_CLOSE_W - 8.0).max(40.0)
+}
+
+fn toast_card_height(toast: &Toast, inner_w: f32) -> f32 {
+    let body_lines = toast_body_lines(toast, toast_text_w(inner_w));
+    let body_h = if body_lines.is_empty() {
+        0.0
+    } else {
+        4.0 + body_lines.len() as f32 * TOAST_LINE_H
+    };
+    TOAST_PAD * 2.0 + TOAST_HEADER_H + body_h + TOAST_ACTIONS_GAP + TOAST_ACTIONS_H
+}
 
 fn icon_for(kind: ToastKind) -> AppIcon {
     match kind {
@@ -41,18 +81,15 @@ fn tone_for(kind: ToastKind) -> Color {
     }
 }
 
-/// The toast stack, when any card is open. Sits below the header, right-aligned above the panes
-/// and below dialogs.
+/// The toast stack, when any card is open. Anchored bottom-right above the status bar and below
+/// dialogs.
 pub(super) fn toast_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     let toasts = state.toasts();
     if toasts.is_empty() {
         return None;
     }
-    let w = TOAST_W.min((width - 24.0).max(240.0));
-    let x = (width - w - 12.0).max(8.0);
-    let y = 46.0_f32.min((height - 80.0).max(8.0));
+    let w = TOAST_W.min((width - 2.0 * TOAST_RIGHT).max(240.0));
     let inner_w = (w - TOAST_PAD * 2.0).max(80.0);
-    // Pending approvals drive the Approve action; one snapshot for the whole stack.
     let pending: Vec<u64> = state
         .pending_approvals()
         .into_iter()
@@ -60,11 +97,20 @@ pub(super) fn toast_overlay(state: &State, width: f32, height: f32) -> Option<El
         .collect();
     let visible: Vec<&Toast> = toasts.iter().take(TOAST_MAX_VISIBLE).collect();
     let overflow = toasts.len().saturating_sub(visible.len());
+    let cards_h: f32 = visible
+        .iter()
+        .map(|toast| toast_card_height(toast, inner_w))
+        .sum();
+    let gaps = visible.len().saturating_sub(1) + usize::from(overflow > 0);
+    let overflow_h = if overflow > 0 { TOAST_OVERFLOW_H } else { 0.0 };
+    let stack_h = cards_h + gaps as f32 * TOAST_GAP + overflow_h;
+    let x = (width - TOAST_RIGHT - w).max(8.0);
+    let y = (height - TOAST_BOTTOM - stack_h).max(8.0);
     let mut stack = col()
         .key("toast.stack")
         .role("list")
         .label(tr("toast.notifications"))
-        .size(Size::Fixed(w), Size::Auto)
+        .size(Size::Fixed(w), Size::Fixed(stack_h))
         .absolute(x, y)
         .layer(1)
         .gap(TOAST_GAP);
@@ -86,7 +132,7 @@ fn overflow_row(state: &State, w: f32, overflow: usize) -> El {
     let label = tr_args("toast.more", &[("n", Arg::Usize(overflow))]);
     row()
         .button(key, label.clone())
-        .size(Size::Fixed(w), Size::Fixed(28.0))
+        .size(Size::Fixed(w), Size::Fixed(TOAST_OVERFLOW_H))
         .padding(Edges::xy(12.0, 0.0))
         .fill(if hovered {
             fg_u8(if t().dark { 18 } else { 12 })
@@ -107,7 +153,7 @@ fn overflow_row(state: &State, w: f32, overflow: usize) -> El {
             )
             .medium()
             .size(
-                Size::Fixed(text_width(&label, FS_SMALL, true) + 1.0),
+                Size::Fixed(text_width_px(&label, FS_SMALL, true) + 1.0),
                 Size::Fixed(16.0),
             ),
         )
@@ -118,36 +164,28 @@ fn toast_card(state: &State, toast: &Toast, inner_w: f32, approve_pending: bool)
     let dismiss_key = format!("toast.dismiss.{toast_id}");
     let open_key = format!("toast.open.{toast_id}");
     let approve_key = format!("toast.approve.{toast_id}");
-    let close_w = 22.0;
+    let close_w = TOAST_CLOSE_W;
     let icon_w = 18.0;
-    let text_w = (inner_w - icon_w - 6.0 - close_w - 6.0).max(40.0);
+    let text_w = toast_text_w(inner_w);
     let title = if toast.count > 1 {
         format!("{} ×{}", toast.title, toast.count)
     } else {
         toast.title.clone()
     };
     let title = fit_text(&title, FS_BODY, text_w, true);
-    let mut body_lines = if toast.body.trim().is_empty() {
-        Vec::new()
-    } else {
-        wrap_to_width(toast.body.trim(), FS_SMALL, text_w, false)
-    };
-    if body_lines.len() > 2 {
-        let rest = body_lines.split_off(1).join(" ");
-        body_lines.push(fit_text(&rest, FS_SMALL, text_w, false));
-    }
+    let body_lines = toast_body_lines(toast, text_w);
     let body_h = if body_lines.is_empty() {
         0.0
     } else {
-        2.0 + body_lines.len() as f32 * TOAST_LINE_H
+        4.0 + body_lines.len() as f32 * TOAST_LINE_H
     };
-    let actions_h = 6.0 + TOAST_ACTIONS_H;
-    let card_h = TOAST_PAD * 2.0 + TOAST_TITLE_H + body_h + actions_h;
+    let actions_h = TOAST_ACTIONS_GAP + TOAST_ACTIONS_H;
+    let card_h = TOAST_PAD * 2.0 + TOAST_HEADER_H + body_h + actions_h;
     let tone = tone_for(toast.kind);
 
     let mut text_col = col()
         .size(Size::Grow(1.0), Size::Fixed(TOAST_TITLE_H + body_h))
-        .gap(2.0)
+        .gap(0.0)
         .child(
             El::text(title, FS_BODY, fg_text())
                 .semibold()
@@ -161,12 +199,12 @@ fn toast_card(state: &State, toast: &Toast, inner_w: f32, approve_pending: bool)
     }
 
     let mut header = row()
-        .size(Size::Grow(1.0), Size::Fixed(TOAST_TITLE_H + body_h))
+        .size(Size::Grow(1.0), Size::Fixed(TOAST_HEADER_H + body_h))
         .align(Align::Start)
-        .gap(6.0)
+        .gap(8.0)
         .child(
             row()
-                .size(Size::Fixed(icon_w), Size::Fixed(TOAST_TITLE_H))
+                .size(Size::Fixed(icon_w), Size::Fixed(TOAST_HEADER_H))
                 .align(Align::Center)
                 .child(El::icon(icons::svg(icon_for(toast.kind)), 15.0, tone)),
         )
@@ -183,12 +221,15 @@ fn toast_card(state: &State, toast: &Toast, inner_w: f32, approve_pending: bool)
     ));
 
     let mut actions = row()
-        .size(Size::Grow(1.0), Size::Fixed(6.0 + TOAST_ACTIONS_H))
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(TOAST_ACTIONS_GAP + TOAST_ACTIONS_H),
+        )
         .align(Align::Center)
-        .gap(6.0)
-        .padding(edges(icon_w + 6.0, 6.0, 0.0, 0.0));
+        .gap(8.0)
+        .padding(edges(icon_w + 8.0, TOAST_ACTIONS_GAP, 0.0, 0.0));
     let open_label = tr("toast.open");
-    let open_w = (text_width(&open_label, FS_SMALL, true) + 20.0).max(48.0);
+    let open_w = snap4((text_width_px(&open_label, FS_SMALL, true) + 20.0).max(48.0));
     actions = actions.child(text_action(
         state,
         &open_key,
@@ -201,7 +242,7 @@ fn toast_card(state: &State, toast: &Toast, inner_w: f32, approve_pending: bool)
     ));
     if toast.kind == ToastKind::Approval && toast.approval_id.is_some() && approve_pending {
         let approve_label = tr("toast.approve");
-        let approve_w = (text_width(&approve_label, FS_SMALL, true) + 20.0).max(64.0);
+        let approve_w = snap4((text_width_px(&approve_label, FS_SMALL, true) + 20.0).max(64.0));
         actions = actions.child(text_action(
             state,
             &approve_key,
@@ -293,7 +334,7 @@ fn icon_action(
     let hovered = is_hovered(state, key);
     row()
         .button(key, label.to_owned())
-        .size(Size::Fixed(size), Size::Fixed(TOAST_TITLE_H))
+        .size(Size::Fixed(size), Size::Fixed(TOAST_HEADER_H))
         .fill(if hovered {
             fg_u8(if t().dark { 22 } else { 14 })
         } else {

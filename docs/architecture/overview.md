@@ -44,7 +44,7 @@ Geometry constants are shared between `crates/lumen-core/src/layout.rs` and the 
 - `State` owns sessions, tab and dock layout, editor, terminal, browser, forge, LSP, DAP, agent runs, pending approvals, and settings.
 - Persistence lives in `lumen-state/src/persist/`: schema, streaming reads, locked writes, delta log, cold transcripts.
 - Slash commands are one table in `slash/table.rs` (79 entries, 95 names including aliases) that drives routing and `/help`.
-- The keymap is one table in `keymap/table.rs` (56 actions) that drives dispatch, `/keys`, palette shortcut labels, and the Shortcuts settings page.
+- The keymap is one table in `keymap/table.rs` (58 actions) that drives dispatch, `/keys`, palette shortcut labels, and the Shortcuts settings page.
 - Settings has 17 panes: General, Appearance, Agent, MCP, Plugins, Automations, Editor, Terminal, Git, Projects, Repository, Notifications, Shortcuts, Mobile, Privacy, Advanced, About.
 
 ## Threading and jobs

@@ -7,10 +7,9 @@
 //! runs here.
 //!
 //! Secure by default: loopback only, device pairing with a one-time code, approvals set to `ask`
-//! (a paired device answers them). Listening on another address needs `--insecure-http`, as for
-//! `lumen companion`, because the device token and every approval would cross the network in the
-//! clear; put a TLS proxy in front (`--tls-proxy`, docs/architecture/companion-tls.md) or use an
-//! SSH tunnel.
+//! (a paired device answers them). A non-loopback bind serves HTTPS with a local CA; plain HTTP
+//! needs the explicit `--insecure-http` opt-in. A loopback TLS proxy (`--tls-proxy`,
+//! docs/architecture/companion-tls.md) or an SSH tunnel also work.
 //!
 //! The daemon is a full writer of the data directory, like the desktop app: it publishes
 //! `companion-state.json` and saves settings, so `--approvals` is stored like `/approvals` is.
@@ -66,11 +65,12 @@ pub(super) fn parse(args: &[String]) -> Result<ServeOptions, CliError> {
         )));
     }
     let insecure_http = parsed.has("--insecure-http");
-    if !is_loopback(&bind) && !insecure_http {
+    let tls_proxy = parsed.has("--tls-proxy");
+    if !is_loopback(&bind) && tls_proxy && !insecure_http {
         return Err(invalid_argument(format!(
-            "refusing to serve plain HTTP on {bind}: the device token and every approval would cross \
-             the network unencrypted. Keep {DEFAULT_BIND} and use an SSH tunnel, or put a TLS proxy \
-             in front and pass --insecure-http --tls-proxy"
+            "refusing to serve plain HTTP on {bind} behind --tls-proxy without --insecure-http: a proxy \
+             on another machine reaches this listener unencrypted. Keep {DEFAULT_BIND} with --tls-proxy, \
+             or drop --tls-proxy to let the companion serve HTTPS itself"
         )));
     }
     let approvals = match parsed.value("--approvals").unwrap_or("ask") {
@@ -94,7 +94,7 @@ pub(super) fn parse(args: &[String]) -> Result<ServeOptions, CliError> {
         bind,
         workspace: fs::canonicalize(&workspace).unwrap_or(workspace),
         insecure_http,
-        tls_proxy: parsed.has("--tls-proxy"),
+        tls_proxy,
         approvals,
     })
 }
@@ -183,6 +183,12 @@ pub(super) fn serve(
         writeln!(out, "Lumen serving {}", options.workspace.display())?;
         writeln!(out, "Companion listening on {}", server.addr())?;
         writeln!(out, "Pair URL: {}", server.pair_url())?;
+        if let Some(fingerprint) = server.tls_fingerprint() {
+            writeln!(out, "TLS: local CA, SHA-256 {fingerprint}")?;
+            if let Some(ca_url) = server.ca_url() {
+                writeln!(out, "Local CA certificate: {ca_url}")?;
+            }
+        }
         writeln!(out, "Pairing code: {}", server.pairing_code())?;
         writeln!(
             out,

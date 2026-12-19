@@ -236,7 +236,7 @@ fn quick_open_and_jump_rows_pick_their_target() {
     state.apply_scene("jump");
     let mut runtime = runtime_for(state, (1512.0, 948.0));
     assert_eq!(runtime.state().picker().kind, PickerKind::Jump);
-    let row = first_key(&runtime, "jump.").expect("a jump row");
+    let row = first_key(&runtime, "jump.0").expect("the first jump row");
     click(&mut runtime, &row);
     assert_eq!(runtime.state().picker().kind, PickerKind::None, "{row}");
 }

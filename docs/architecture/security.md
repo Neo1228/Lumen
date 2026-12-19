@@ -100,12 +100,12 @@ Shared HTTP surface of `lumen companion` and `lumen serve`.
 | Item | Rule |
 | --- | --- |
 | Default bind | `127.0.0.1:7341` |
-| Non-loopback bind | Requires `--insecure-http`; otherwise refused with SSH-tunnel and TLS-proxy guidance |
+| Non-loopback bind | Built-in HTTPS with a local CA (`<data dir>/companion-tls/`, files `0600`); `--insecure-http` forces plain HTTP with a warning |
 | Pairing | One-time six-digit code printed at startup. Exchanged via `POST /api/pair` JSON body; never in a URL query |
 | Pairing code lifetime | Short TTL from startup (minutes constant); burned on success |
 | Brute-force guard | Max 10 failures per 60 s window, max 30 total; then the code is burned and requests get 429 |
 | Device token | At most 256 bytes; cookie `lumen_device`, `HttpOnly; SameSite=Strict; Path=/`, `Max-Age=30 days`, no `Domain` |
-| TLS proxy | Cookie gains `Secure` with `--tls-proxy` or `X-Forwarded-Proto: https` |
+| TLS | Cookie gains `Secure` in built-in HTTPS mode, with `--tls-proxy` or with `X-Forwarded-Proto: https`; leaf fingerprint is served by `/api/tls` and encoded in the pairing QR |
 | CSRF | A state-changing request with `Origin` must match `Host`; otherwise 403 |
 | Basic auth | Only on loopback or with `--insecure-http` |
 | Security headers | `nosniff`, CSP, frame denial |
@@ -113,7 +113,7 @@ Shared HTTP surface of `lumen companion` and `lumen serve`.
 
 - `/pair` serves the page without any code in the URL. Device list and revoke APIs never expose `token_hash`.
 - The event stream re-requests every 2 s with `Last-Event-ID` for partial resume.
-- TLS terminates at a reverse proxy or `tailscale serve`. See [companion-tls.md](companion-tls.md).
+- TLS is built in for network binds (local CA + leaf, fingerprint verification on the pair page); a reverse proxy or `tailscale serve` still works with `--tls-proxy`. See [companion-tls.md](companion-tls.md).
 - `lumen serve` holds `serve.lock` (one per data directory) and defaults approval to `ask`. Run it instead of the desktop app on the same data directory.
 
 ## Remote SSH server
@@ -139,7 +139,7 @@ Shared HTTP surface of `lumen companion` and `lumen serve`.
 - Some `lumen-state` APIs still return `Result<_, String>`.
 - Remote `authorized_keys` options are not enforced; unauthenticated connections share a timeout.
 - Policy path checks are lexical and do not resolve symlinks.
-- Real TLS proxy and real-device PWA end-to-end tests are missing; `Secure` cookie flags were checked with curl.
+- Companion built-in HTTPS is tested with a rustls client and an opt-in headless Chrome run; a physical phone and an external TLS reverse proxy are still unverified.
 - Windows and Linux permission and sandbox paths are not verified at runtime.
 
 ### Outbound fetch DNS pinning

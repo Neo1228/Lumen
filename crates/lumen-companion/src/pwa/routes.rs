@@ -24,6 +24,10 @@ enum Route<'a> {
     Manifest,
     ServiceWorker,
     Icon,
+    Icon192,
+    Icon512,
+    TlsInfo,
+    CaCert,
     Pair,
     PairSubmit,
     State,
@@ -46,6 +50,10 @@ impl<'a> Route<'a> {
             "/manifest.webmanifest" => Self::Manifest,
             "/sw.js" => Self::ServiceWorker,
             "/icon.svg" => Self::Icon,
+            "/icon-192.png" => Self::Icon192,
+            "/icon-512.png" => Self::Icon512,
+            "/api/tls" => Self::TlsInfo,
+            "/tls/ca.pem" => Self::CaCert,
             "/pair" => Self::Pair,
             "/api/pair" => Self::PairSubmit,
             "/api/state" => Self::State,
@@ -64,9 +72,15 @@ impl<'a> Route<'a> {
     /// The single method the route accepts and who may call it.
     fn policy(self) -> (Method, Access) {
         match self {
-            Self::App | Self::Manifest | Self::ServiceWorker | Self::Icon | Self::Pair => {
-                (Method::Get, Access::Public)
-            }
+            Self::App
+            | Self::Manifest
+            | Self::ServiceWorker
+            | Self::Icon
+            | Self::Icon192
+            | Self::Icon512
+            | Self::TlsInfo
+            | Self::CaCert
+            | Self::Pair => (Method::Get, Access::Public),
             Self::PairSubmit => (Method::Post, Access::Public),
             Self::State | Self::Transcript | Self::Events | Self::Devices => {
                 (Method::Get, Access::PairedDevice)
@@ -142,8 +156,14 @@ fn dispatch(inner: &Inner, req: &Request) -> Result<Response, HttpError> {
     match route {
         Route::App => Ok(assets::APP.serve(req)),
         Route::Manifest => Ok(assets::MANIFEST.serve(req)),
-        Route::ServiceWorker => Ok(assets::SERVICE_WORKER.serve(req)),
+        Route::ServiceWorker => Ok(assets::SERVICE_WORKER
+            .serve(req)
+            .with_header("Service-Worker-Allowed", "/")),
         Route::Icon => Ok(assets::ICON.serve(req)),
+        Route::Icon192 => Ok(assets::ICON_192.serve(req)),
+        Route::Icon512 => Ok(assets::ICON_512.serve(req)),
+        Route::TlsInfo => api::tls_info(inner),
+        Route::CaCert => api::ca_cert(inner),
         Route::Pair => Ok(handle_pair_page()),
         Route::PairSubmit => handle_pair(inner, req),
         Route::State => api::state(inner, req),
@@ -190,6 +210,10 @@ mod tests {
             Route::Manifest,
             Route::ServiceWorker,
             Route::Icon,
+            Route::Icon192,
+            Route::Icon512,
+            Route::TlsInfo,
+            Route::CaCert,
             Route::Pair,
             Route::PairSubmit,
         ];
@@ -270,7 +294,7 @@ mod tests {
                 tls_proxy: false,
             },
             "123456".into(),
-        );
+        )?;
         let get = |mode: Option<&str>| {
             let mut headers = super::super::http::Headers::default();
             if let Some(mode) = mode {

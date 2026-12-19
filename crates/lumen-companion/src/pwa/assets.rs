@@ -9,18 +9,23 @@ use super::http::{Header, Request, Response};
 /// A static file: its media type and contents.
 pub(crate) struct Asset {
     pub content_type: &'static str,
-    pub body: &'static str,
+    pub body: &'static [u8],
 }
 
 impl Asset {
     pub(crate) fn response(&self) -> Response {
-        Response::asset(self.content_type, self.body)
+        Response::asset_bytes(self.content_type, self.body)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn text(&self) -> &str {
+        std::str::from_utf8(self.body).unwrap_or("")
     }
 
     /// Answer a `GET`: the whole file with an `ETag`, `304` when the client's copy is current,
     /// or `206`/`416` for a single `Range: bytes=` request.
     pub(crate) fn serve(&self, req: &Request) -> Response {
-        let etag = etag_of(self.body.as_bytes());
+        let etag = etag_of(self.body);
         let quoted = format!("\"{etag}\"");
         if req
             .headers
@@ -30,7 +35,7 @@ impl Asset {
             return Response::not_modified(&etag);
         }
         let full = || {
-            Response::asset(self.content_type, self.body)
+            Response::asset_bytes(self.content_type, self.body)
                 .with_etag(&etag)
                 .with_header("Accept-Ranges", "bytes")
         };
@@ -46,8 +51,7 @@ impl Asset {
             RangeSpec::Ignore => full(),
             RangeSpec::Unsatisfiable => Response::range_not_satisfiable(self.body.len()),
             RangeSpec::Bytes(start, end) => {
-                Response::asset_range(self.content_type, self.body.as_bytes(), start, end)
-                    .with_etag(&etag)
+                Response::asset_range(self.content_type, self.body, start, end).with_etag(&etag)
             }
         }
     }
@@ -126,27 +130,37 @@ fn etag_matches(header: &str, quoted: &str) -> bool {
 
 pub(crate) const APP: Asset = Asset {
     content_type: "text/html; charset=utf-8",
-    body: include_str!("../../assets/index.html"),
+    body: include_bytes!("../../assets/index.html"),
 };
 
 pub(crate) const PAIR: Asset = Asset {
     content_type: "text/html; charset=utf-8",
-    body: include_str!("../../assets/pair.html"),
+    body: include_bytes!("../../assets/pair.html"),
 };
 
 pub(crate) const MANIFEST: Asset = Asset {
     content_type: "application/manifest+json",
-    body: include_str!("../../assets/manifest.webmanifest"),
+    body: include_bytes!("../../assets/manifest.webmanifest"),
 };
 
 pub(crate) const SERVICE_WORKER: Asset = Asset {
     content_type: "text/javascript; charset=utf-8",
-    body: include_str!("../../assets/sw.js"),
+    body: include_bytes!("../../assets/sw.js"),
 };
 
 pub(crate) const ICON: Asset = Asset {
     content_type: "image/svg+xml",
-    body: include_str!("../../assets/icon.svg"),
+    body: include_bytes!("../../assets/icon.svg"),
+};
+
+pub(crate) const ICON_192: Asset = Asset {
+    content_type: "image/png",
+    body: include_bytes!("../../assets/icon-192.png"),
+};
+
+pub(crate) const ICON_512: Asset = Asset {
+    content_type: "image/png",
+    body: include_bytes!("../../assets/icon-512.png"),
 };
 
 #[cfg(test)]
@@ -154,14 +168,20 @@ mod tests {
     use super::*;
 
     /// Every asset together with its file name under `assets/`.
-    pub(crate) fn all() -> [(&'static str, &'static Asset); 5] {
+    pub(crate) fn all() -> [(&'static str, &'static Asset); 7] {
         [
             ("index.html", &APP),
             ("pair.html", &PAIR),
             ("manifest.webmanifest", &MANIFEST),
             ("sw.js", &SERVICE_WORKER),
             ("icon.svg", &ICON),
+            ("icon-192.png", &ICON_192),
+            ("icon-512.png", &ICON_512),
         ]
+    }
+
+    fn text(asset: &Asset) -> Result<&str, String> {
+        std::str::from_utf8(asset.body).map_err(|err| err.to_string())
     }
 
     #[test]
@@ -200,59 +220,103 @@ mod tests {
         for (name, asset) in all() {
             let path = format!("{}/assets/{name}", env!("CARGO_MANIFEST_DIR"));
             let on_disk = std::fs::read(&path).map_err(|err| format!("{path}: {err}"))?;
-            assert_eq!(asset.body.as_bytes(), on_disk.as_slice(), "{name}");
+            assert_eq!(asset.body, on_disk.as_slice(), "{name}");
             assert!(!on_disk.is_empty(), "{name} is empty");
         }
         Ok(())
     }
 
     #[test]
-    fn phone_layout_rules_stay_in_the_pages() {
+    fn phone_layout_rules_stay_in_the_pages() -> Result<(), String> {
         // Seen at 390px in headless Chromium: the pair card ran edge to edge without border-box,
         // and an unbreakable transcript line made the whole page 1586px wide.
-        assert!(PAIR.body.contains("*{box-sizing:border-box}"));
-        assert!(APP.body.contains("overflow-wrap:anywhere"));
-        assert!(APP.body.contains(".card{min-width:0;"));
+        assert!(text(&PAIR)?.contains("*{box-sizing:border-box}"));
+        assert!(text(&APP)?.contains("overflow-wrap:anywhere"));
+        assert!(text(&APP)?.contains(".card{min-width:0;"));
+        Ok(())
     }
 
     #[test]
-    fn app_page_wires_up_the_pwa() {
-        assert!(
-            APP.body
-                .contains(r#"<link rel="manifest" href="/manifest.webmanifest">"#)
-        );
-        assert!(
-            APP.body
-                .contains("navigator.serviceWorker.register('/sw.js')")
-        );
-        assert!(APP.body.contains(r#"<meta name="viewport""#));
+    fn app_page_wires_up_the_pwa() -> Result<(), String> {
+        let app = text(&APP)?;
+        assert!(app.contains(r#"<link rel="manifest" href="/manifest.webmanifest">"#));
+        assert!(app.contains("navigator.serviceWorker.register('/sw.js')"));
+        assert!(app.contains(r#"<meta name="viewport""#));
+        Ok(())
     }
 
     #[test]
-    fn service_worker_caches_only_public_routes_and_skips_api() {
-        assert!(
-            SERVICE_WORKER
-                .body
-                .contains("['/', '/manifest.webmanifest', '/icon.svg']")
-        );
-        assert!(
-            SERVICE_WORKER
-                .body
-                .contains("url.pathname.startsWith('/api/')")
-        );
-        assert!(
-            SERVICE_WORKER
-                .body
-                .contains("url.pathname.startsWith('/pair')")
-        );
+    fn pair_page_verifies_the_pinned_fingerprint_and_links_the_ca() -> Result<(), String> {
+        let pair = text(&PAIR)?;
+        assert!(pair.contains(r#"<link rel="manifest" href="/manifest.webmanifest">"#));
+        assert!(pair.contains("fetch('/api/tls')"));
+        assert!(pair.contains("[?&]fp="));
+        assert!(pair.contains("Certificate fingerprint mismatch"));
+        assert!(pair.contains("info.ca_url"));
+        assert!(pair.contains("Install the local certificate"));
+        Ok(())
     }
 
     #[test]
-    fn manifest_is_valid_json_pointing_at_served_icon() -> Result<(), String> {
+    fn service_worker_caches_only_public_routes_and_skips_api() -> Result<(), String> {
+        let worker = text(&SERVICE_WORKER)?;
+        assert!(worker.contains(
+            "['/', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png']"
+        ));
+        assert!(worker.contains("url.pathname.startsWith('/api/')"));
+        assert!(worker.contains("url.pathname.startsWith('/pair')"));
+        assert!(worker.contains("url.pathname.startsWith('/tls/')"));
+        Ok(())
+    }
+
+    #[test]
+    fn manifest_meets_installability_fields_and_icons() -> Result<(), String> {
         let manifest: serde_json::Value =
-            serde_json::from_str(MANIFEST.body).map_err(|err| err.to_string())?;
+            serde_json::from_str(text(&MANIFEST)?).map_err(|err| err.to_string())?;
+        assert_eq!(manifest["id"], "/");
         assert_eq!(manifest["start_url"], "/");
-        assert_eq!(manifest["icons"][0]["src"], "/icon.svg");
+        assert_eq!(manifest["scope"], "/");
+        assert_eq!(manifest["display"], "standalone");
+        assert_eq!(manifest["prefer_related_applications"], false);
+        assert!(
+            manifest["name"]
+                .as_str()
+                .is_some_and(|name| !name.is_empty())
+        );
+        assert!(
+            manifest["short_name"]
+                .as_str()
+                .is_some_and(|name| !name.is_empty())
+        );
+        let icons = manifest["icons"].as_array().ok_or("icons array")?;
+        for (size, file) in [("192x192", "/icon-192.png"), ("512x512", "/icon-512.png")] {
+            assert!(
+                icons.iter().any(|icon| icon["sizes"] == size
+                    && icon["src"] == file
+                    && icon["type"] == "image/png"),
+                "missing {size} PNG icon"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn png_icons_declare_their_manifest_dimensions() -> Result<(), String> {
+        for (asset, expected) in [(&ICON_192, 192u32), (&ICON_512, 512u32)] {
+            assert_eq!(&asset.body[..8], b"\x89PNG\r\n\x1a\n");
+            assert_eq!(&asset.body[12..16], b"IHDR");
+            let width = u32::from_be_bytes(
+                asset.body[16..20]
+                    .try_into()
+                    .map_err(|err| format!("width bytes: {err}"))?,
+            );
+            let height = u32::from_be_bytes(
+                asset.body[20..24]
+                    .try_into()
+                    .map_err(|err| format!("height bytes: {err}"))?,
+            );
+            assert_eq!((width, height), (expected, expected));
+        }
         Ok(())
     }
 }

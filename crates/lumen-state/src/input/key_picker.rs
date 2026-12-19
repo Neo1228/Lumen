@@ -67,6 +67,9 @@ impl State {
                 }
             }
             KeyInput::Escape => self.dismiss_picker(),
+            KeyInput::Tab | KeyInput::BackTab if self.picker == PickerKind::Jump => {
+                self.cycle_jump_filter(!matches!(key, KeyInput::BackTab));
+            }
             KeyInput::Up
             | KeyInput::Down
             | KeyInput::Home

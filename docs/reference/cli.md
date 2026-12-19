@@ -22,13 +22,15 @@ Usage: lumen [command] [flags]
 
 ```text
 lumen <path> [<path>...]
+lumen --new-window [<path>]
 lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
 ```
 
 - A folder opens as the workspace; a file opens in the nearest ancestor workspace (`.git`, `.lumen`, or `Cargo.toml`, else the file's parent) and reveals `line` when given.
 - `path` is percent-decoded. Relative paths resolve from the launch directory, `~` expands to the home directory, and `file://` prefixes inside `path` are accepted. `line` must be 1 or greater.
-- Launch targets are parsed before headless flags; `--scene`, `--snap`, `--script`, `--tree`, `--size`, `--scale`, and `--at` and their values are skipped as framework flags.
-- The first desktop window per data directory holds `desktop.lock`. A later launch with targets forwards them to the running window through `cli-queue.json` (`cli-queue.lock`) and exits 0; with no targets it exits without opening a second window. A missing path exits 1; a malformed URL exits 2.
+- Launch targets are parsed before headless flags; `--new-window`, `--scene`, `--snap`, `--script`, `--tree`, `--size`, `--scale`, and `--at` and their values are skipped as framework flags.
+- The first desktop window per data directory holds `desktop.lock`. A later plain launch with targets forwards them to the running window through `cli-queue.json` (`cli-queue.lock`) and exits 0; with no targets it exits without opening a second window. A missing path exits 1; a malformed URL exits 2.
+- `--new-window [path]` starts a new desktop window as its own process (without taking `desktop.lock`). The path or URL opens in that window; when the target workspace is already owned by another live window, Lumen asks that window to come forward and exits 0. Without a path, the window opens in the launch directory (or the home directory when another window owns the launch directory).
 
 ## Commands
 
@@ -125,10 +127,10 @@ lumen companion [--bind ADDR] [--workspace DIR] [--insecure-http] [--tls-proxy]
 | --- | --- | --- |
 | `-b`, `--bind` | `ADDR` | Listen address (default `127.0.0.1:7341`) |
 | `-w`, `--workspace` | `DIR` | Workspace directory |
-| `--insecure-http` | — | Allow plain HTTP on a non-loopback address |
-| `--tls-proxy` | — | An HTTPS reverse proxy ends TLS; the device cookie is `Secure` |
+| `--insecure-http` | — | Force plain HTTP on a non-loopback address (unencrypted; prints a warning) |
+| `--tls-proxy` | — | An HTTPS reverse proxy on loopback ends TLS; the device cookie is `Secure` |
 
-A non-loopback bind without `--insecure-http` exits 2.
+A non-loopback bind serves HTTPS with a local CA by default (see [companion TLS](../architecture/companion-tls.md)). `--tls-proxy` on a non-loopback bind without `--insecure-http` exits 2.
 
 ### `serve`
 
@@ -141,10 +143,10 @@ lumen serve [--bind ADDR] [--workspace DIR] [--approvals ask|auto|deny] [--insec
 | `-b`, `--bind` | `ADDR` | Listen address (default `127.0.0.1:7341`) |
 | `-w`, `--workspace` | `DIR` | Workspace directory |
 | `--approvals` | `ask\|auto\|deny` | Tool approvals (default `ask`: a paired device answers) |
-| `--insecure-http` | — | Allow plain HTTP on a non-loopback address |
-| `--tls-proxy` | — | An HTTPS reverse proxy ends TLS |
+| `--insecure-http` | — | Force plain HTTP on a non-loopback address (unencrypted; prints a warning) |
+| `--tls-proxy` | — | An HTTPS reverse proxy on loopback ends TLS |
 
-The daemon holds `serve.lock` in the data directory; only one daemon runs per data directory. It is a full writer of the data directory, so run it instead of the desktop app.
+A non-loopback bind serves HTTPS with a local CA by default. `--tls-proxy` on a non-loopback bind without `--insecure-http` exits 2. The daemon holds `serve.lock` in the data directory; only one daemon runs per data directory. It is a full writer of the data directory, so run it instead of the desktop app.
 
 ### `completions`
 
@@ -169,6 +171,7 @@ When no subcommand is present, the application host adds its own flags.
 | `--scale N` | number | Snapshot scale (default 1) |
 | `--at SECONDS` | number | Advance animation clock before snapshot (maximum 86,400) |
 | `--window` | — | Open a native window (default) |
+| `--new-window [PATH]` | optional path or URL | Start another desktop window process; skips the single-window lock and joins the shared window registry |
 | `-V`, `--version` | — | Print `lumen <version>` and exit 0 |
 | `-h`, `--help` | — | Print subcommands, then framework flags |
 | `<path>` / `lumen://open?...` | positional | Launch target opened by the running or new desktop window; see [Opening paths and URLs](#opening-paths-and-urls) |
