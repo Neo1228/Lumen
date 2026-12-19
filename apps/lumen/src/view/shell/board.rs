@@ -21,7 +21,7 @@ const BOARD_W: f32 = 920.0;
 const BOARD_PAD: f32 = 20.0;
 const BOARD_GAP: f32 = 10.0;
 const BOARD_ROW_H: f32 = 46.0;
-const BOARD_TITLE_H: f32 = 44.0;
+const BOARD_TITLE_H: f32 = 48.0;
 const BOARD_PROMPT_H: f32 = 36.0;
 const BOARD_ERROR_H: f32 = 24.0;
 const ACTION_OPEN_W: f32 = 52.0;
@@ -121,7 +121,7 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
         },
     );
     let mut pr_col = col()
-        .size(Size::Fixed(COL_PR_W), Size::Fixed(30.0))
+        .size(Size::Fixed(COL_PR_W), Size::Fixed(32.0))
         .gap(0.0);
     if let Some(pr) = &card.pr {
         let pr_color = match pr.state.as_str() {
@@ -132,10 +132,15 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
         };
         pr_col = pr_col
             .child(fixed_label(
-                &format!("{} {}", pr.label(), pr.state),
+                &fit_text(
+                    &format!("{} {}", pr.label(), pr.state),
+                    FS_TINY,
+                    COL_PR_W,
+                    false,
+                ),
                 FS_TINY,
                 pr_color,
-                14.0,
+                16.0,
             ))
             .child(fixed_label(
                 &fit_text(&card.ci, FS_TINY, COL_PR_W, false),
@@ -145,10 +150,10 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
                 } else {
                     checks_color(&card.ci)
                 },
-                14.0,
+                16.0,
             ));
     } else {
-        pr_col = pr_col.child(fixed_label(&tr("board.no_pr"), FS_TINY, dim(), 14.0));
+        pr_col = pr_col.child(fixed_label(&tr("board.no_pr"), FS_TINY, dim(), 16.0));
     }
     let list_label = format!(
         "{}, {}, {}, {}, {}, {}, {}",
@@ -255,7 +260,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
                 &tr("board.title"),
                 18.0,
                 fg_text(),
-                22.0,
+                24.0,
             ))
             .child(fixed_label(&description, FS_BODY, muted(), 18.0)),
         BOARD_TITLE_H,
@@ -298,7 +303,8 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
             BOARD_ERROR_H,
         );
     }
-    let field_w = (inner - PROMPT_LABEL_W - 8.0 - 100.0 - 22.0).max(120.0);
+    // label + field + run + close buttons and their three 8px gaps must fit `inner`.
+    let field_w = (inner - PROMPT_LABEL_W - 88.0 - 56.0 - 8.0 * 3.0 - 22.0).max(120.0);
     let prompt_focus = !view.rows_focus;
     let field = state.field_by_key("board.prompt");
     let body = field.map_or_else(
