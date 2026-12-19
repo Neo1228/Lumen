@@ -1,0 +1,28 @@
+//! Agent CLI catalog and launch planning.
+//!
+//! * [`catalog`]: 47 launch modes as `const` data ([`AgentSpec`]).
+//! * [`detect`]: PATH detection with aliases, required commands, install folders, `--version`.
+//! * [`launch`]: the exact program, argv and environment for a prompt, plus what to type after start.
+//! * [`ready`]: when a started TUI accepts pasted text, judged from a screen snapshot.
+//! * [`trust`]: opt-in writers that pre-accept each CLI's "trust this folder?" prompt.
+//! * [`failure`]: classification of a failed start (not found, auth, trust prompt, crash).
+//! * [`sleep`]: which idle agent tabs may hibernate, and how they wake.
+//!
+//! Everything is pure data or pure functions over explicit inputs (PATH string, home directory,
+//! clock), so tests use fake CLIs on a temporary PATH and a temporary HOME.
+
+pub mod catalog;
+pub mod detect;
+pub mod failure;
+mod jsonc;
+pub mod launch;
+pub mod ready;
+pub mod sleep;
+pub mod spec;
+pub mod trust;
+
+pub use catalog::{AGENTS, canonical_id, index_of, spec};
+pub use spec::{
+    AgentSpec, InstallCommand, KeyQuirks, Platform, PromptInjection, ReadySignal, ReleaseSource,
+    ResumeSpec, TrustKind, UpdateHint,
+};
