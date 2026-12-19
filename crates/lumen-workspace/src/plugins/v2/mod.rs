@@ -14,6 +14,7 @@ pub mod bridge;
 pub mod caps;
 pub mod consent;
 pub mod contrib;
+pub mod devtools;
 mod fields;
 pub mod host;
 pub mod install;
