@@ -3,7 +3,7 @@
 use crate::State;
 use crate::palette::PaletteCommand;
 
-use super::table::{ACTIONS, Category, Kind};
+use super::table::{ACTIONS, Category, Kind, Scope};
 use super::{KEYBINDINGS_FILE, Keymap};
 
 /// One action row of the Shortcuts pane.
@@ -27,6 +27,23 @@ pub struct ShortcutRow {
     pub conflict: bool,
     /// Disabled by the user, with its chords kept for Enable.
     pub restorable: bool,
+    pub category: Category,
+    pub scope: Scope,
+    /// Titles of the actions this one shares a chord with.
+    pub clashes: Vec<&'static str>,
+    /// A key without a modifier was pressed while this row recorded.
+    pub needs_modifier: bool,
+    /// A captured chord another action owns, waiting for the user's choice.
+    pub pending: Option<ShortcutConflict>,
+}
+
+/// A chord the recorder captured that another bindable action already uses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ShortcutConflict {
+    pub chord: String,
+    pub other: &'static str,
+    /// The slot being edited held a chord the other action can take in exchange.
+    pub can_swap: bool,
 }
 
 /// The rows of one category.
@@ -80,6 +97,27 @@ impl State {
                             .map(|(_, why)| why.clone()),
                         conflict: conflicts.contains(def.id),
                         restorable: self.settings_ui.shortcut_stash.contains_key(def.id),
+                        category: def.category,
+                        scope: def.scope,
+                        clashes: if conflicts.contains(def.id) {
+                            map.clash_titles(def.id)
+                        } else {
+                            Vec::new()
+                        },
+                        needs_modifier: self.keys.needs_modifier.as_deref() == Some(def.id),
+                        pending: self
+                            .keys
+                            .conflict
+                            .as_ref()
+                            .filter(|pending| pending.action == def.id)
+                            .map(|pending| ShortcutConflict {
+                                chord: super::chord::display(
+                                    pending.chord,
+                                    cfg!(target_os = "macos"),
+                                ),
+                                other: pending.other.title,
+                                can_swap: map.chords(def.id).get(pending.slot).is_some(),
+                            }),
                     })
                     .collect();
                 (!rows.is_empty()).then_some(ShortcutGroup {
@@ -98,6 +136,11 @@ impl State {
     /// Where the user's bindings are stored.
     pub fn shortcuts_file(&self) -> String {
         Keymap::path(&self.data_dir).display().to_string()
+    }
+
+    /// Reset all waits for the user's confirmation.
+    pub fn shortcuts_reset_pending(&self) -> bool {
+        self.keys.confirm_reset_all
     }
 
     /// Some action differs from its defaults.
