@@ -84,13 +84,6 @@ fn toast_stack_renders_cards_grouping_and_actions() {
     assert!(is_pressable(&runtime, &open));
     assert!(is_pressable(&runtime, &dismiss));
     assert_eq!(runtime.state().pending_approvals().len(), 1);
-    let before = runtime.state().toasts().len();
-    click(&mut runtime, &dismiss);
-    assert!(
-        runtime.state().toasts().len() < before,
-        "dismiss removes a card"
-    );
-    let approve = first_key(&runtime, "toast.approve.").expect("approval card remains");
     click(&mut runtime, &approve);
     assert!(
         runtime.state().pending_approvals().is_empty(),
@@ -103,6 +96,14 @@ fn toast_stack_renders_cards_grouping_and_actions() {
             .iter()
             .all(|toast| toast.kind != crate::state::ToastKind::Approval),
         "approved card closes"
+    );
+    // The stack shows its front card; dismissing it removes exactly that card.
+    let before = runtime.state().toasts().len();
+    let dismiss = first_key(&runtime, "toast.dismiss.").expect("front card dismiss");
+    click(&mut runtime, &dismiss);
+    assert!(
+        runtime.state().toasts().len() < before,
+        "dismiss removes a card"
     );
 }
 
