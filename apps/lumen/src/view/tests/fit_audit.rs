@@ -408,6 +408,11 @@ fn audit_runtime(
         }
         at.set(text.rect);
         let key = owner_key(text.rect, hits);
+        // Live shell output (prompt, host name, working directory) depends on the machine
+        // running the audit, so its text is not audited; the grid rect still is.
+        if key.contains("terminal.grid") {
+            continue;
+        }
         let family = text.family.as_deref();
         let size = text.size;
         let line_h = (size * 1.35).ceil().max(size);
