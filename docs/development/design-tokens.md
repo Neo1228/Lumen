@@ -245,15 +245,69 @@ Disabled controls keep the default cursor.
 
 ## Motion
 
-| Motion | Timing |
-| --- | --- |
-| Caret blink | 530ms half-period, restarts solid on edit/focus/click; paint-only, no layout |
-| Snap preset (`motion::SNAPPY`) | spring stiffness 700, damping 46 |
-| Gentle preset (`motion::GENTLE`) | spring stiffness 220, damping 28 |
-| Hover/pressed feedback | immediate on the next frame (no timed transition) |
-| Reduced motion | springs snap to target, caret blink stopped, hover tint unchanged |
-| Extracted panel timing | 150ms colour/box-shadow transitions, 200ms dialog close, 300ms sheet open, 760ms onboarding width `cubic-bezier(0.22, 1, 0.36, 1)` |
+The motion spec lives in `crates/ui/src/runtime/animate_spec.rs` and is exported as
+`lumen_framework::{DURATION_*, Easing, Transition, transitions}`. App code reads the same
+numbers from `theme_tokens::motion` (`FAST_MS`, `BASE_MS`, `MEDIUM_MS`, `SLOW_MS`).
 
-Lumen paints immediate state changes and uses the spring presets for positional motion; timed CSS
-easing is not used, so reduced motion needs no transition overrides beyond snapping springs and
-stopping the caret.
+| Duration | Value | Used for |
+| --- | --- | --- |
+| `DURATION_FAST` | 100 ms | press tint, hover fade-in, popover exit |
+| `DURATION_BASE` | 150 ms | hover fade-out, focus ring, scrollbar thumb, popover enter, dialog and toast exit, fill fades |
+| `DURATION_MEDIUM` | 200 ms | dialog enter, accordion and collapsible, sidebar collapse, tab switch, toast enter, smooth scroll to an anchor |
+| `DURATION_SLOW` | 300 ms | sheet open, determinate progress changes |
+
+| Easing | Curve | Used for |
+| --- | --- | --- |
+| `Linear` | none | spinner, shimmer |
+| `EaseOut` | `cubic-bezier(0, 0, 0.2, 1)` | things entering |
+| `EaseIn` | `cubic-bezier(0.4, 0, 1, 1)` | things leaving |
+| `EaseInOut` | `cubic-bezier(0.4, 0, 0.2, 1)` | state changes in place |
+| `Emphasized` | `cubic-bezier(0.22, 1, 0.36, 1)` | sheets, width changes |
+
+`transitions::*` names one `Transition` (duration plus easing) per interaction, so a duration is
+never picked ad hoc. `Transition::progress(elapsed, reduce_motion)` returns 1 at once under
+reduced motion.
+
+| Effect | Mechanism | Timing |
+| --- | --- | --- |
+| Hover tint (8 % alpha) and press tint (20 %) over pressables | runtime fade, retargets from the value on screen | in 100 ms ease-out, out 150 ms |
+| Focus ring | runtime fade | 150 ms ease-out, in and out |
+| View-driven hover, selected and pressed fills | `El::fade_fill()` (keyed element) eases old fill to new | 150 ms |
+| Scrollbar thumb rest, hover and drag colours | runtime fade | 150 ms |
+| Scrollbar auto-hide (macOS windows) | thumb fades out after 1.2 s without scroll, hover or drag; any activity wakes it | 150 ms |
+| Skeleton rows and spinner dots | `El::pulse(phase)`: fill opacity 100 % to 50 % on a 2 s loop (spinner dots stagger by 0.18 of the loop), patched into the retained scene | linear loop |
+| Caret blink | 530 ms half-period, restarts solid on edit, focus and click | paint-only |
+| Positional motion (`motion::SNAPPY` 700/46, `motion::GENTLE` 220/28) | spring | critically damped |
+
+Rules:
+
+- A zero-length frame (`Runtime::frame(0.0)`, used by headless sessions and captures) lands every
+  fade at once, so settled scenes are deterministic.
+- A retarget in flight continues from the value on screen; a dropped long frame finishes a fade.
+- The first appearance of a keyed element never fades.
+- Reduced motion (Settings, or the host setting under `System`): every fade lands at once,
+  scrollbar auto-hide hides without easing, springs snap, the caret stays solid and loading
+  pulses hold at full opacity, so a loading state stays legible without motion.
+- Components with enter and exit (popovers, dialogs, toasts, sheets, accordion) are painted in
+  their final state; the `transitions::*` entries for them are the specified timings for the
+  retained-element presence animation that is not built yet.
+
+Extracted panel timings of the earlier web prototype: 150 ms
+colour/box-shadow transitions, 200 ms dialog close, 300 ms sheet open and a 760 ms onboarding
+width change on `cubic-bezier(0.22, 1, 0.36, 1)`.
+
+## High contrast
+
+When the host reports High Contrast (`State::system_high_contrast`: macOS Increase Contrast,
+GNOME `high-contrast`, Windows High Contrast), `theme_tokens::tokens()` returns a derived set
+(`theme_tokens_contrast.rs`) for the active appearance and ignores custom theme files:
+
+- text and surfaces are pure foreground on pure background (21:1);
+- every border, divider and outline is the foreground colour (at least 7:1);
+- secondary and hint text mixes 88 % foreground into the background (at least 7:1);
+- hover and selection fills are a solid blue (dark `#003c78`, light `#b4d7ff`) with foreground
+  text at 7:1 or better;
+- the focus ring is `#ffd60a` on dark and `#0000cc` on light (at least 7:1 on the background);
+- diff, success and destructive fills keep their hue.
+
+Tests assert the ratios for both appearances.
