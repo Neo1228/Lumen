@@ -164,9 +164,9 @@ fn onboarding_stepper_jumps_between_steps_and_primary_shows_enter_hint() {
 fn tour_overlay_steps_open_from_settings_and_persist_seen() {
     let dir = temp_dir("tour-view");
     let mut state = State::new_with_data_dir(dir.join("data"));
-    state.handle_resize(1512.0, 948.0);
+    state.handle_resize(1512.0, 1800.0);
     state.show_settings();
-    let mut runtime = runtime_for(state, WIDE);
+    let mut runtime = runtime_for(state, (1512.0, 1800.0));
     assert!(has_key(&runtime, "settings.tour.show"));
     click(&mut runtime, "settings.tour.show");
     let tree = runtime.tree_text().to_owned();
