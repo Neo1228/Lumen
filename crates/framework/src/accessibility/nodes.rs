@@ -2,9 +2,10 @@
 
 use accesskit::{Action, Node, NodeId, Rect, Role, TextPosition, TextSelection, Toggled};
 use lumen_ui::{HitTarget, Live, Scene};
+use unicode_segmentation::UnicodeSegmentation;
 
 use super::roles::{humanize_key, map_role, splitter_orientation};
-use super::text::{character_index, character_lengths, word_starts};
+use super::text::{character_lengths, run_position, split_runs, word_starts};
 use super::tree::{AccessTree, Built};
 
 /// A parent role a child needs but the markup may not provide.
@@ -54,7 +55,17 @@ pub(super) fn container_for(role: Role) -> Option<Container> {
     }
 }
 
-fn is_text_input(role: Role) -> bool {
+/// Whether a hit target is a control that already has a name or a value of its own: the text it
+/// paints is part of that name, so static text inside it is not exposed again.
+pub(super) fn needs_own_name(hit: &HitTarget) -> bool {
+    let access = hit.access.as_deref();
+    hit.press
+        || hit.focusable
+        || is_text_input(map_role(hit.role.as_deref(), hit.press))
+        || access.is_some_and(|a| a.value.is_some() || a.numeric.is_some())
+}
+
+pub(super) fn is_text_input(role: Role) -> bool {
     matches!(
         role,
         Role::TextInput
@@ -78,8 +89,16 @@ fn scaled(rect: lumen_ui::Rect, scale: f32) -> Rect {
     }
 }
 
-/// The node of one visible hit target, without its children.
-pub(super) fn hit_node(hit: &HitTarget, key: &str, scale: f32, scene: &Scene) -> Node {
+/// The node of one visible hit target, without its children. `owns_field` is whether the runtime
+/// itself edits this element's text (a framework text input), which decides if the editing
+/// actions are offered.
+pub(super) fn hit_node(
+    hit: &HitTarget,
+    key: &str,
+    scale: f32,
+    scene: &Scene,
+    owns_field: bool,
+) -> Node {
     let access = hit.access.as_deref();
     let region = scene
         .scrolls
@@ -142,7 +161,7 @@ pub(super) fn hit_node(hit: &HitTarget, key: &str, scale: f32, scene: &Scene) ->
         }
     }
     if let Some(access) = access {
-        apply_access(&mut node, role, access);
+        apply_access(&mut node, role, access, owns_field);
     }
     match role {
         Role::Status if access.is_none_or(|a| a.live.is_none()) => {
@@ -157,17 +176,24 @@ pub(super) fn hit_node(hit: &HitTarget, key: &str, scale: f32, scene: &Scene) ->
 }
 
 /// Value, range, live-region and state facts an element reports.
-fn apply_access(node: &mut Node, role: Role, access: &lumen_ui::AccessInfo) {
+///
+/// A text value the runtime does not edit itself (the app owns it) cannot report an exact
+/// `SetTextSelection`, so that one action is offered for runtime fields only.
+fn apply_access(node: &mut Node, role: Role, access: &lumen_ui::AccessInfo, owns_field: bool) {
     if let Some(value) = &access.value {
-        node.set_value(value.as_str());
+        if role == Role::PasswordInput {
+            node.set_value(mask(value));
+        } else {
+            node.set_value(value.as_str());
+        }
     }
     if is_text_input(role) && !access.read_only {
-        for action in [
-            Action::SetValue,
-            Action::SetTextSelection,
-            Action::ReplaceSelectedText,
-        ] {
-            node.add_action(action);
+        // Every editable field takes a value and replacement text (the host types them in for
+        // fields the app owns); only fields the runtime edits can place the selection exactly.
+        node.add_action(Action::SetValue);
+        node.add_action(Action::ReplaceSelectedText);
+        if owns_field {
+            node.add_action(Action::SetTextSelection);
         }
     }
     if access.read_only {
@@ -204,43 +230,77 @@ fn apply_access(node: &mut Node, role: Role, access: &lumen_ui::AccessInfo) {
     }
 }
 
-/// For a text input with a value: the text-run child that carries characters
-/// and the selection. Pushes the run and returns its id.
-pub(super) fn push_text_run(
+/// The text of a password field as an assistive technology sees it: one bullet per character.
+fn mask(value: &str) -> String {
+    "\u{2022}".repeat(value.graphemes(true).count())
+}
+
+/// For a text input with a value: the text-run children that carry characters and the selection
+/// (one run per line, long lines cut into several), pushed to `out`. Returns their ids.
+pub(super) fn push_text_runs(
     tree: &mut AccessTree,
     hit: &HitTarget,
     key: &str,
     scale: f32,
     node: &mut Node,
     out: &mut Vec<Built>,
-) -> Option<NodeId> {
-    let access = hit.access.as_deref()?;
-    let value = access.value.as_deref()?;
+) -> Vec<NodeId> {
+    let Some(access) = hit.access.as_deref() else {
+        return Vec::new();
+    };
+    let Some(value) = access.value.as_deref() else {
+        return Vec::new();
+    };
     if !is_text_input(node.role()) {
-        return None;
+        return Vec::new();
     }
-    let id = tree.id_for_run(key);
-    let mut run = Node::new(Role::TextRun);
-    run.set_bounds(scaled(hit.rect, scale));
-    run.set_value(value);
-    run.set_character_lengths(character_lengths(value));
-    if let Some(starts) = word_starts(value) {
-        run.set_word_starts(starts);
+    let password = node.role() == Role::PasswordInput;
+    let ranges = split_runs(value);
+    let ids: Vec<NodeId> = (0..ranges.len()).map(|i| tree.id_for_run(key, i)).collect();
+    let whole = scaled(hit.rect, scale);
+    let count = ranges.len() as f64;
+    let band = (whole.y1 - whole.y0) / count;
+    for (index, range) in ranges.iter().enumerate() {
+        let text = &value[range.clone()];
+        let shown;
+        let text = if password {
+            shown = mask(text);
+            shown.as_str()
+        } else {
+            text
+        };
+        let mut run = Node::new(Role::TextRun);
+        // One band of the field per run: the exact line boxes belong to the layout, which does
+        // not report them; the band keeps the run inside the field and in line order.
+        run.set_bounds(Rect {
+            x0: whole.x0,
+            y0: whole.y0 + band * index as f64,
+            x1: whole.x1,
+            y1: whole.y0 + band * (index + 1) as f64,
+        });
+        run.set_value(text);
+        run.set_character_lengths(character_lengths(text));
+        if let Some(starts) = word_starts(text) {
+            run.set_word_starts(starts);
+        }
+        out.push(Built {
+            id: ids[index],
+            node: run,
+            own: Vec::new(),
+        });
     }
     if let Some((anchor, focus)) = access.selection {
-        let at = |offset: usize| TextPosition {
-            node: id,
-            character_index: character_index(value, offset),
+        let at = |offset: usize| {
+            let (run, character_index) = run_position(value, &ranges, offset);
+            TextPosition {
+                node: ids[run],
+                character_index,
+            }
         };
         node.set_text_selection(TextSelection {
             anchor: at(anchor),
             focus: at(focus),
         });
     }
-    out.push(Built {
-        id,
-        node: run,
-        own: Vec::new(),
-    });
-    Some(id)
+    ids
 }
