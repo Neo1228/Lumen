@@ -120,6 +120,21 @@ fn measure_text_handles_multiline_and_weights() {
 }
 
 #[test]
+fn medium_and_semibold_select_their_own_faces() {
+    let width = |weight| measure_text_weight("General settings", 14.0, false, weight);
+    let (regular, medium, semi, bold) = (
+        width(FontWeight::Regular),
+        width(FontWeight::Medium),
+        width(FontWeight::SemiBold),
+        width(FontWeight::Bold),
+    );
+    assert!(
+        regular < medium && medium < semi && semi < bold,
+        "{regular} {medium} {semi} {bold}"
+    );
+}
+
+#[test]
 fn text_key_tracks_shape_not_position_or_color() {
     let text = |content: &str, x: f32, height: f32, color: Color| {
         TextPrimitive::new(Rect::new(x, 0.0, 50.0, height), content, 14.0, color)
