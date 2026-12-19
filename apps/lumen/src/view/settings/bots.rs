@@ -120,7 +120,10 @@ fn list_page(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
 fn mode_title(mode: BotMode) -> String {
     let label = mode.label();
     let mut chars = label.chars();
-    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+    chars
+        .next()
+        .map(|c| c.to_uppercase().chain(chars).collect())
+        .unwrap_or_default()
 }
 
 fn list_detail(state: &State, bot: &Bot) -> String {
@@ -140,7 +143,10 @@ fn list_detail(state: &State, bot: &Bot) -> String {
     } else {
         bot.agent.model.clone()
     };
-    format!("{state_word} · {agent} · {}", tr(&mode_title(bot.agent.mode)))
+    format!(
+        "{state_word} · {agent} · {}",
+        tr(&mode_title(bot.agent.mode))
+    )
 }
 
 fn connector_status_text(status: &ConnectorStatus, configured: bool) -> String {

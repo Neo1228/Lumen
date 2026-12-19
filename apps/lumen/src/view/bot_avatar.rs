@@ -24,16 +24,25 @@ fn hsl(h: f32, s: f32, l: f32) -> (u8, u8, u8) {
 pub(in crate::view) fn avatar(id: &str, name: &str, size: f32) -> El {
     let (r, g, b) = hsl(f32::from(avatar_hue(id)), 0.55, 0.42);
     let letter = avatar_letter(name).to_string();
+    // Letter size and line height sit on the interface type scale (ratio 1.4 to 1.5).
+    let (font, line) = if size <= 18.0 {
+        (10.0, 14.0)
+    } else if size <= 24.0 {
+        (11.0, 16.0)
+    } else if size <= 44.0 {
+        (16.0, 24.0)
+    } else {
+        (24.0, 36.0)
+    };
     row()
         .size(Size::Fixed(size), Size::Fixed(size))
         .fill(Color::rgb(r, g, b))
         .radius((size * 0.28).round())
         .center()
         .child(
-            El::text(letter, (size * 0.5).round(), Color::rgb(255, 255, 255))
+            El::text(letter, font, Color::rgb(255, 255, 255))
                 .semibold()
-                .fit_content()
-                .height(Size::Fixed((size * 0.62).round())),
+                .size(Size::Fixed(font * 1.4), Size::Fixed(line)),
         )
 }
 
