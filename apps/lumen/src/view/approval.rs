@@ -8,7 +8,7 @@ use crate::view::inspector::diff_preview;
 use crate::view::prelude::*;
 use crate::view::text::file_lang;
 use crate::view::text::{
-    fit_text, humanize_tool, mono_width, text_width, wrap_code_line, wrap_to_width,
+    fit_text, humanize_tool, mono_width, text_width_px, wrap_code_line, wrap_to_width,
 };
 use crate::view::theme::{
     FS_BODY, FS_MICRO, FS_SMALL, FS_TINY, RADIUS_LG, accent, accent_ink, dim, edges, fg_body,
@@ -284,7 +284,7 @@ fn preview_announce(preview: &ApprovalPreview, split: bool) -> Vec<String> {
 }
 
 fn mini_label_width(label: &str) -> f32 {
-    text_width(label, FS_MICRO, true) + 12.0
+    (text_width_px(label, FS_MICRO, true) + 12.0).ceil()
 }
 
 /// Geometry of the approval card (`native-chat-approval-card-frame.ts`): the gutter is `pt-2 pb-1`
@@ -330,13 +330,12 @@ pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
     }
     // Lumen borders paint without taking layout space, so the 1px border joins the insets.
     let card_h = if full {
-        let width = (chat_w - 2.0 - 32.0).max(80.0);
+        let width = (chat_w - 32.0).max(80.0);
         let lines = wrap_to_width(&item.detail, FS_BODY, width, false)
             .len()
             .clamp(1, 3);
         // border + py-3 + header 20 + gap + request + gap + "Tool" line 20 + gap + buttons 32.
-        2.0 + 24.0
-            + 20.0
+        24.0 + 20.0
             + 8.0
             + lines as f32 * 20.0
             + 8.0
@@ -345,7 +344,7 @@ pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
             + 32.0
             + if extra { 28.0 } else { 0.0 }
     } else {
-        let width = (chat_w - 2.0 - 20.0 - 20.0).max(80.0);
+        let width = (chat_w - 24.0 - 20.0).max(80.0);
         let lines = approval_detail_lines(&item.detail, 12.0, width, 3).len();
         // border + pt-1.5 + header 24 + gap + request + gap + actions 24 + pb-2.
         2.0 + 6.0
@@ -361,22 +360,12 @@ pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
         card_h,
         outer_h: 8.0 + card_h + 4.0,
         detail: if full {
-            wrap_to_width(
-                &item.detail,
-                FS_BODY,
-                (chat_w - 2.0 - 32.0).max(80.0),
-                false,
-            )
-            .into_iter()
-            .take(3)
-            .collect()
+            wrap_to_width(&item.detail, FS_BODY, (chat_w - 32.0).max(80.0), false)
+                .into_iter()
+                .take(3)
+                .collect()
         } else {
-            approval_detail_lines(
-                &item.detail,
-                12.0,
-                (chat_w - 2.0 - 20.0 - 20.0).max(80.0),
-                3,
-            )
+            approval_detail_lines(&item.detail, 12.0, (chat_w - 24.0 - 20.0).max(80.0), 3)
         },
     }
 }
@@ -397,7 +386,7 @@ pub(super) fn approval_option(
     } else {
         (13.0, 32.0, 16.0)
     };
-    let label_w = text_width(label, size, !quiet) + 1.0;
+    let label_w = text_width_px(label, size, !quiet) + 1.0;
     let fill = if primary {
         if hovered {
             crate::theme_tokens::mix(accent(), t().card, 90.0)
@@ -423,7 +412,7 @@ pub(super) fn approval_option(
     };
     let mut button = row()
         .button(key, label)
-        .size(Size::Fixed(label_w + pad * 2.0), Size::Fixed(h))
+        .size(Size::Fixed((label_w + pad * 2.0).ceil()), Size::Fixed(h))
         .fill(fill)
         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
         .center();
@@ -613,7 +602,7 @@ fn approval_card_preview(
         &layout_label,
         false,
         false,
-        0.0,
+        mini_label_width(&layout_label),
         is_hovered(state, &layout_key),
     )
     .on_press(move |s: &mut State| s.toggle_approval_layout(id));
@@ -662,7 +651,18 @@ fn approval_card_preview(
                     ChangeKind::Deleted => "deleted",
                 };
                 let counts = format!("+{} −{}", file.added, file.removed);
+                // Path budget: what the status, counts and file buttons leave of the row; a long
+                // path keeps its tail (the file name) and the full path stays in the tooltip.
+                let buttons_w = if editable && !hunk_ids.is_empty() {
+                    mini_label_width(&tr("chat.approval.deny_file"))
+                        + mini_label_width(&tr("chat.approval.allow_file"))
+                        + 12.0
+                } else {
+                    0.0
+                };
+                let path_w = (inner_w - 10.0 - 12.0 - 48.0 - 64.0 - buttons_w - 6.0).max(48.0);
                 let mut file_row = row()
+                    .key(format!("approval.path.{id}.{index}"))
                     .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_FILE_H))
                     .fill(mix_alpha(t().foreground, 9.0, 255))
                     .padding(edges(6.0, 0.0, 4.0, 0.0))
@@ -670,7 +670,7 @@ fn approval_card_preview(
                     .align(Align::Center)
                     .child(
                         El::text(
-                            fit_text(&file.path, FS_SMALL, (inner_w * 0.45).max(60.0), true),
+                            crate::view::text::fit_mono_left(&file.path, FS_SMALL, path_w),
                             FS_SMALL,
                             fg_text(),
                         )
@@ -695,7 +695,7 @@ fn approval_card_preview(
                         &tr("chat.approval.deny_file"),
                         all_denied,
                         true,
-                        0.0,
+                        mini_label_width(&tr("chat.approval.deny_file")),
                         is_hovered(state, &deny_key),
                     )
                     .on_press(move |s: &mut State| s.set_approval_file(id, &deny_ids, false));
@@ -704,7 +704,7 @@ fn approval_card_preview(
                         &tr("chat.approval.allow_file"),
                         !any_denied,
                         false,
-                        0.0,
+                        mini_label_width(&tr("chat.approval.allow_file")),
                         is_hovered(state, &allow_key),
                     )
                     .on_press(move |s: &mut State| s.set_approval_file(id, &allow_ids, true));
@@ -738,7 +738,7 @@ fn approval_card_preview(
                         &skip_label,
                         denied,
                         true,
-                        0.0,
+                        skip_w,
                         is_hovered(state, &skip_key),
                     )
                     .on_press(move |s: &mut State| {
@@ -750,7 +750,7 @@ fn approval_card_preview(
                         &allow_label,
                         !denied,
                         false,
-                        0.0,
+                        allow_w,
                         is_hovered(state, &allow_key),
                     )
                     .on_press(move |s: &mut State| {
@@ -805,7 +805,7 @@ fn approval_card_preview(
     let mut col_body = col()
         .size(Size::Grow(1.0), Size::Fixed(metrics.card_h - 2.0))
         .gap(6.0)
-        .padding(edges(11.0, 7.0, 11.0, 9.0))
+        .padding(edges(12.0, 8.0, 12.0, 8.0))
         .child(header)
         .child(body);
     if !extra.is_empty() {
@@ -833,7 +833,7 @@ fn approval_card_full(
     approve: El,
     deny: El,
 ) -> El {
-    card = card.padding(Edges::xy(17.0, 13.0)).child(
+    card = card.padding(Edges::xy(16.0, 12.0)).child(
         row()
             .size(Size::Grow(1.0), Size::Fixed(20.0))
             .align(Align::Start)
@@ -887,7 +887,7 @@ fn approval_card_compact(
     approve: El,
     deny: El,
 ) -> El {
-    card = card.padding(edges(11.0, 7.0, 11.0, 9.0)).child(
+    card = card.padding(edges(12.0, 8.0, 12.0, 8.0)).child(
         row()
             .size(Size::Grow(1.0), Size::Fixed(24.0))
             .align(Align::Start)
