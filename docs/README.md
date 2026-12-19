@@ -19,6 +19,7 @@ Task-oriented guides for each area of the app.
 | Page | Contents |
 | --- | --- |
 | [Agent chat](guide/agent-chat.md) | Chat flow, modes, approvals, providers, models, subagents, usage & cost, and skills |
+| [Voice dictation](guide/dictation.md) | Microphone capture tools, local Whisper and endpoint transcription, privacy, and permissions |
 | [Composer and command history](guide/command-history.md) | Sent-prompt recall, draft undo, session history, and search entry points |
 | [Sessions and history](guide/sessions.md) | Session management, history commands, session history, artifacts, persistence, and recovery |
 | [Notifications and inbox](guide/notifications.md) | Toasts, inbox filters, native banners, quiet hours, do not disturb, and workspace mute |
@@ -34,6 +35,7 @@ Task-oriented guides for each area of the app.
 | [Notes](guide/notes.md) | Markdown notes under .lumen/notes with live preview |
 | [Workspaces and worktrees](guide/workspaces-worktrees.md) | Workspace switching, board, worktree creation, cleanup, ports, and multi-repo projects |
 | [Settings](guide/settings.md) | The 17 Settings panes, account profiles, and where changes persist |
+| [Accessibility and screen readers](guide/accessibility.md) | What VoiceOver, NVDA and AT-SPI readers see, actions from assistive technology, live announcements, and how to check them |
 | [Themes and colour schemes](guide/themes.md) | Built-in themes, custom JSON themes, terminal palettes, and colour-scheme import |
 | [Shortcuts and keymap](guide/shortcuts.md) | Default shortcuts, keymap rules, the Shortcuts pane, and keybindings.json |
 | [Plugins, hooks, and MCP](guide/extensions.md) | Plugins, lifecycle hooks, MCP servers, trust, and configuration formats |
@@ -78,6 +80,8 @@ Exact tables generated from the command, slash, keymap, and settings tables.
 | Page | Path |
 | --- | --- |
 | [Development](development/README.md) | `docs/development/README.md` |
+| [Third-party dependencies](development/dependencies.md) | `docs/development/dependencies.md` |
+| [Design tokens](development/design-tokens.md) | `docs/development/design-tokens.md` |
 | [Packaging](development/packaging.md) | `docs/development/packaging.md` |
 | [Platform support](development/platforms.md) | `docs/development/platforms.md` |
 | [Quality gates](development/quality-gates.md) | `docs/development/quality-gates.md` |
