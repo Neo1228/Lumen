@@ -118,6 +118,8 @@ pub struct AppMenuState {
     pub(crate) native_active: bool,
     /// The window host runs the translucent window.
     pub(crate) glass_active: bool,
+    /// What the window host reports about translucency on this system (`None` until it does).
+    pub(crate) glass_status: Option<lumen_input::GlassStatus>,
 }
 
 struct RowSpec {
