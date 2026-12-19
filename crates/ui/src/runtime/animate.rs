@@ -1,5 +1,6 @@
 use crate::el::El;
 use crate::geometry::{Motion, Position};
+use crate::runtime::animate_spec::{DURATION_BASE, SCROLLBAR_IDLE};
 use crate::runtime::spring::spring_step;
 use crate::runtime::{MotionTrack, Runtime};
 use std::collections::HashMap;
@@ -11,14 +12,74 @@ const REST_VELOCITY_PX_S: f32 = 0.1;
 impl<S: 'static> Runtime<S> {
     /// Whether any spring motion is still moving; a host keeps requesting frames while true.
     pub fn animating(&self) -> bool {
-        self.motions.values().any(|track| {
-            let dx = track.x - track.tx;
-            let dy = track.y - track.ty;
-            dx.abs() > REST_DISTANCE_PX
-                || dy.abs() > REST_DISTANCE_PX
-                || track.vx.abs() > REST_VELOCITY_PX_S
-                || track.vy.abs() > REST_VELOCITY_PX_S
-        })
+        self.fades.active()
+            || self.fill_fades.active()
+            || self.pulsing()
+            || self.scrollbar_fade_pending()
+            || self.motions.values().any(|track| {
+                let dx = track.x - track.tx;
+                let dy = track.y - track.ty;
+                dx.abs() > REST_DISTANCE_PX
+                    || dy.abs() > REST_DISTANCE_PX
+                    || track.vx.abs() > REST_VELOCITY_PX_S
+                    || track.vy.abs() > REST_VELOCITY_PX_S
+            })
+    }
+
+    /// Fade overlay scrollbars out after [`SCROLLBAR_IDLE`] without scroll or pointer activity.
+    /// Off by default; windowed hosts turn it on, headless captures keep thumbs visible.
+    pub fn set_scrollbar_autohide(&mut self, on: bool) {
+        if self.scrollbar_autohide != on {
+            self.scrollbar_autohide = on;
+            self.scroll_activity = self.time;
+            self.dirty = true;
+        }
+    }
+
+    /// Whether scrollbar auto-hide is on.
+    pub const fn scrollbar_autohide(&self) -> bool {
+        self.scrollbar_autohide
+    }
+
+    /// Record scroll or thumb activity now (wakes hidden scrollbars).
+    pub(super) fn note_scroll_activity(&mut self) {
+        self.scroll_activity = self.time;
+    }
+
+    /// Whether overlay thumbs should be visible at the current time.
+    pub(super) fn thumbs_wanted(&self) -> bool {
+        !self.scrollbar_autohide
+            || (self.time - self.scroll_activity) < f64::from(SCROLLBAR_IDLE)
+            || self.scroll_drag.is_some()
+    }
+
+    /// A thumb is waiting to fade out or already fading: keep frames coming.
+    fn scrollbar_fade_pending(&self) -> bool {
+        self.scrollbar_autohide
+            && !self.scene.scrolls.is_empty()
+            && (self.time - self.scroll_activity) < f64::from(SCROLLBAR_IDLE + DURATION_BASE) + 0.02
+    }
+
+    /// Advance the timed fades; true when the scene needs a repaint for them.
+    pub(super) fn step_fades(&mut self) -> bool {
+        let was_active = self.fades.active();
+        let fill_active = self.fill_fades.active();
+        let mut moved = if self.instant_frame || self.reduce_motion {
+            self.fades.settle();
+            self.fill_fades.settle();
+            was_active || fill_active
+        } else {
+            let fades = self.fades.step(self.time);
+            self.fill_fades.step(self.time) || fades
+        };
+        // The thumbs' visibility flipped (idle elapsed, or activity): repaint to retarget.
+        if self.scrollbar_autohide
+            && !self.scene.scrolls.is_empty()
+            && (self.fades.target("thumbhide:") > 0.5) == self.thumbs_wanted()
+        {
+            moved = true;
+        }
+        moved
     }
 
     pub(super) fn step_motions(&mut self, dt: f32) -> bool {
