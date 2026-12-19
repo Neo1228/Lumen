@@ -32,10 +32,12 @@ pub const COMPOSER_LINE_H: f32 = 20.0;
 pub(crate) const FIELD_MIN_H: f32 = 48.0;
 /// Vertical padding inside the field (`py-1`); text rows start this far below its top.
 pub const FIELD_PAD_Y: f32 = 4.0;
-/// Card left edge to the text origin (card padding 12 + field padding 4).
-pub const TEXT_INSET_X: f32 = 16.0;
-/// Space right of the text (card padding 7 + field padding 4).
-pub(crate) const TEXT_INSET_RIGHT: f32 = 11.0;
+/// Card left edge to the text origin: border 1 + `p-1.5` 6 + editor `px-2` 8.
+pub const TEXT_INSET_X: f32 = 15.0;
+/// Space right of the text, the same three layers.
+pub(crate) const TEXT_INSET_RIGHT: f32 = 15.0;
+/// Usage-limit banner on top of the card: 34 px row plus its 1 px rule.
+pub const USAGE_BANNER_H: f32 = 35.0;
 /// Card chrome around the field: 7 top + 2 gap + 32 controls + 7 bottom.
 pub(crate) const CARD_CHROME_H: f32 = 48.0;
 /// Row chrome around the card: 8 top + 16 bottom.
@@ -82,6 +84,8 @@ pub struct ComposerGeometry {
     pub content_h: f32,
     /// Height of the staged image chip row above the field (0 when no images are staged).
     pub chips_h: f32,
+    /// Height of the usage-limit banner on top of the card (0 when none shows).
+    pub banner_h: f32,
 }
 
 impl ComposerGeometry {
@@ -99,6 +103,7 @@ impl ComposerGeometry {
             field_h,
             content_h,
             chips_h: 0.0,
+            banner_h: 0.0,
         }
     }
 
@@ -108,14 +113,25 @@ impl ComposerGeometry {
         self
     }
 
+    /// Reserve the usage-limit banner on top of the card.
+    pub fn with_banner(mut self, banner_h: f32) -> Self {
+        self.banner_h = banner_h.max(0.0);
+        self
+    }
+
     /// Height of the whole composer row (card plus its padding).
     pub fn row_h(&self) -> f32 {
-        self.field_h + self.chips_h + CARD_CHROME_H + ROW_CHROME_H + COMPOSER_FOOTER_H
+        self.field_h
+            + self.chips_h
+            + self.banner_h
+            + CARD_CHROME_H
+            + ROW_CHROME_H
+            + COMPOSER_FOOTER_H
     }
 
     /// Height of the card.
     pub fn card_h(&self) -> f32 {
-        self.field_h + self.chips_h + CARD_CHROME_H
+        self.field_h + self.chips_h + self.banner_h + CARD_CHROME_H
     }
 
     /// Visible text height inside the field.
@@ -303,7 +319,7 @@ impl State {
         if self.nav_overlay_open() {
             let key = self.fields.kb_focus.as_deref();
             return match self.nav_overlay() {
-                crate::NavOverlay::QuickMenu => true,
+                crate::NavOverlay::QuickMenu | crate::NavOverlay::NewTab => true,
                 crate::NavOverlay::NewWorkspace => !key.is_some_and(|key| {
                     key.ends_with("newws.cancel") || key.ends_with("newws.create")
                 }),
@@ -311,9 +327,18 @@ impl State {
                     key.ends_with("quick.label") || key.ends_with("quick.command")
                 }),
                 crate::NavOverlay::Board => !self.nav.board.rows_focus,
-                crate::NavOverlay::Cleanup | crate::NavOverlay::Ports | crate::NavOverlay::None => {
-                    false
-                }
+                crate::NavOverlay::AddRepo => self.add_repo_focused_key().is_some(),
+                // Search takes typed text while it is focused; the rest of the dialog is buttons.
+                crate::NavOverlay::Cleanup => self.cleanup_searching(),
+                crate::NavOverlay::SetupGuide
+                | crate::NavOverlay::Ports
+                | crate::NavOverlay::Usage
+                | crate::NavOverlay::Caffeinate
+                | crate::NavOverlay::Accounts
+                | crate::NavOverlay::Attention
+                | crate::NavOverlay::Resources
+                | crate::NavOverlay::Ssh
+                | crate::NavOverlay::None => false,
             };
         }
         match self.text_target() {
