@@ -14,8 +14,10 @@
 )]
 
 mod accounts;
+mod agent_hibernate;
 mod agent_launch;
 mod agent_launch_detect;
+mod agent_launch_plan;
 mod agent_launch_sessions;
 mod agents;
 mod app_menu;
@@ -134,6 +136,7 @@ pub use self::agent_launch::{
     AGENT_CATALOG_FILE, AgentCli, AgentFailure, AgentField, QUICK_FAILURE_WINDOW,
 };
 pub use self::agent_launch_detect::{AGENT_CLIS, AgentCliSpec, AgentCliStatus, agent_spec};
+pub use lumen_agents::failure::{FailureAction as AgentFailureAction, FailureKind as AgentFailureKind};
 pub use self::agent_launch_sessions::{AgentSessionEntry, discover_agent_sessions};
 pub use self::agents::AgentRole;
 pub use self::agents::AgentRun;
