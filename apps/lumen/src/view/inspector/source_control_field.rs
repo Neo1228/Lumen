@@ -187,6 +187,16 @@ pub(super) fn scm_text_field_rows(
 
 /// A one-line filter field with a leading `placeholder`, `height` tall.
 pub(super) fn scm_filter_field(state: &State, width: f32, placeholder: &str) -> El {
+    scm_filter_field_labeled(state, width, placeholder, &tr("scm.filter_branches"))
+}
+
+/// [`scm_filter_field`] with its own accessible label.
+pub(super) fn scm_filter_field_labeled(
+    state: &State,
+    width: f32,
+    placeholder: &str,
+    label: &str,
+) -> El {
     let focused = state.scm_focused_field() == Some(ScmField::Filter);
     let inner = state.scm_field(ScmField::Filter);
     let text = display_text(state, ScmField::Filter);
@@ -222,7 +232,7 @@ pub(super) fn scm_filter_field(state: &State, width: f32, placeholder: &str) -> 
     row()
         .key(ScmField::Filter.key())
         .role("textbox")
-        .label(tr("scm.filter_branches"))
+        .label(label.to_owned())
         .focusable(true)
         .size(Size::Fixed(width), Size::Fixed(28.0))
         .fill(field_fill())
