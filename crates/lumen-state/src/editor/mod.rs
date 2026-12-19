@@ -11,6 +11,7 @@ use crate::State;
 use crate::files::path_label;
 use crate::status::StatusMessage;
 
+mod centre;
 pub(crate) mod debug;
 mod decor;
 mod edits;
@@ -23,12 +24,16 @@ mod lsp_menu;
 mod lsp_more;
 mod lsp_servers;
 mod media;
+#[cfg(test)]
+pub(crate) use media::set_image_copy_writer;
+pub use media::{ImageView, ImageZoom, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM};
 pub(crate) mod metrics;
 mod multi;
 mod outline;
 mod pointer;
 mod problems;
 mod save;
+mod status;
 mod table_view;
 mod tabs;
 mod vim;
@@ -52,6 +57,7 @@ pub use lumen_editor::lsp::markdown::{
 };
 pub(crate) use metrics::EditorMetrics;
 pub use outline::{SymbolPicker, SymbolRow};
+pub use status::EditorStatusPicker;
 pub(crate) use tabs::OpenBufferRecord;
 pub use tabs::{EditorTabInfo, SplitView};
 
@@ -172,6 +178,9 @@ impl State {
             self.multi_undo_reset();
         }
         self.tools.field = field;
+        if changed && self.editor.as_ref().is_some_and(|editor| editor.dirty) {
+            self.promote_preview_active();
+        }
         self.sync_editor_view(changed);
         if changed || moved {
             self.ensure_editor_caret_visible();
@@ -317,9 +326,9 @@ impl State {
                     col >= start && col <= end && (col < end || end == line.chars().count())
                 })
                 .unwrap_or(0);
-            (metrics.row_of_line(line_index) + caret_row) as f32 * lumen_core::layout::VIEWER_ROW_H
+            (metrics.row_of_line(line_index) + caret_row) as f32 * self.editor_row_height()
         };
-        let row_h = lumen_core::layout::VIEWER_ROW_H;
+        let row_h = self.editor_row_height();
         // The height the view laid out; a guess from the window until the first frame.
         let view_h = self.viewer_view_height().unwrap_or_else(|| {
             (self.viewport.1
@@ -542,6 +551,8 @@ pub(crate) struct EditorToolsState {
     pub(crate) outline: outline::OutlineUi,
     /// Raw / table view state for JSON, CSV and TSV files.
     pub(crate) table: table_view::TableUi,
+    /// Open status-segment picker (line ending, encoding or indentation).
+    pub(crate) status_picker: Option<EditorStatusPicker>,
 }
 
 impl EditorToolsState {
@@ -596,6 +607,7 @@ impl EditorToolsState {
             multi: multi::MultiState::default(),
             outline: outline::OutlineUi::default(),
             table: table_view::TableUi::default(),
+            status_picker: None,
         }
     }
 }
