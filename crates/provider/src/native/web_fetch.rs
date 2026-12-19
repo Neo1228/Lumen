@@ -7,14 +7,15 @@
 //! capped in bytes, time and characters; non-text content types are refused.
 
 use lumen_common::web_policy::{
-    FetchLimits, extract_readable, is_html_type, readable_content_type, resolve_redirect,
-    split_url, truncate_chars, validate_url,
+    FetchLimits, ValidatedUrl, extract_readable, is_html_type, readable_content_type,
+    resolve_redirect, split_url, truncate_chars, validate_url_with,
 };
 use serde_json::Value;
 use std::io::Read;
+use std::net::{SocketAddr, ToSocketAddrs};
 
 use crate::config::truncate_chars as truncate_message;
-use crate::http::new_agent;
+use crate::http::pinned_agent;
 use crate::native::defs::arg_str;
 use crate::native::fs_tools::ToolOutcome;
 
@@ -66,6 +67,17 @@ fn format_outcome(outcome: &FetchOutcome) -> String {
     out
 }
 
+/// Resolver seam: host + port to candidate addresses. Production uses the system resolver;
+/// tests inject a deterministic table to exercise rebinding.
+type ResolverFn<'a> = dyn Fn(&str, u16) -> Result<Vec<SocketAddr>, String> + 'a;
+
+fn system_resolve(host: &str, port: u16) -> Result<Vec<SocketAddr>, String> {
+    (host, port)
+        .to_socket_addrs()
+        .map(|addrs| addrs.collect())
+        .map_err(|err| format!("could not resolve host '{host}': {err}"))
+}
+
 /// Fetch `url` with the strict policy. `allow_loopback` exists only for loopback fake-server
 /// tests inside this crate; production callers always pass `false`.
 pub(crate) fn fetch(
@@ -73,56 +85,31 @@ pub(crate) fn fetch(
     limits: FetchLimits,
     allow_loopback: bool,
 ) -> Result<FetchOutcome, String> {
-    let agent = new_agent(|config| {
-        config
-            .timeout_global(Some(limits.timeout))
-            .timeout_connect(Some(limits.connect_timeout))
-            .max_redirects(0)
-    });
-    fetch_with_agent(&agent, url, limits, allow_loopback)
+    fetch_with_resolver(url, limits, allow_loopback, &system_resolve)
 }
 
-fn policy_check(url: &str, allow_loopback: bool) -> Result<String, String> {
-    if let Ok(validated) = validate_url(url) {
-        return Ok(validated.normalized);
-    }
-    if !allow_loopback {
-        return validate_url(url).map(|validated| validated.normalized);
-    }
-    // Loopback-only override for fake-server tests in this module: syntax still must be valid,
-    // and only loopback hosts may bypass the address check (private targets stay refused).
-    let (scheme, host, port, target) = match split_url(url) {
-        Ok(parts) => parts,
-        Err(_) => return validate_url(url).map(|validated| validated.normalized),
-    };
-    let bare = host.trim_start_matches('[').trim_end_matches(']');
-    let loopback = bare.eq_ignore_ascii_case("localhost")
-        || bare
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback());
-    if !loopback {
-        return validate_url(url).map(|validated| validated.normalized);
-    }
-    let host = if host.contains(':') {
-        format!("[{host}]")
-    } else {
-        host
-    };
-    match port {
-        Some(port) => Ok(format!("{scheme}://{host}:{port}{target}")),
-        None => Ok(format!("{scheme}://{host}{target}")),
-    }
-}
-
-fn fetch_with_agent(
-    agent: &ureq::Agent,
+/// [`fetch`] with an explicit resolver, used by tests to simulate DNS rebinding.
+fn fetch_with_resolver(
     url: &str,
     limits: FetchLimits,
     allow_loopback: bool,
+    resolver: &ResolverFn<'_>,
 ) -> Result<FetchOutcome, String> {
     let mut current = url.trim().to_string();
     for hop in 0..=limits.max_redirects {
-        let checked = policy_check(&current, allow_loopback)?;
+        let validated = policy_check(&current, allow_loopback, resolver)?;
+        let checked = validated.normalized.clone();
+        // Connect only to the addresses that passed the policy: the resolver is not consulted a
+        // second time, so a DNS server that changes its answer after validation cannot redirect us.
+        let agent = pinned_agent(
+            |config| {
+                config
+                    .timeout_global(Some(limits.timeout))
+                    .timeout_connect(Some(limits.connect_timeout))
+                    .max_redirects(0)
+            },
+            &validated.addrs,
+        );
         let mut resp = agent
             .get(&checked)
             .header("User-Agent", "lumen-web-fetch/1.0")
@@ -211,6 +198,64 @@ fn fetch_with_agent(
         });
     }
     Err("too many redirects".to_string())
+}
+
+fn policy_check(
+    url: &str,
+    allow_loopback: bool,
+    resolver: &ResolverFn<'_>,
+) -> Result<ValidatedUrl, String> {
+    // One resolution per hop even when the loopback test override retries the check.
+    let cached: std::cell::RefCell<Option<Result<Vec<SocketAddr>, String>>> =
+        std::cell::RefCell::new(None);
+    let resolve_once = |host: &str, port: u16| {
+        if let Some(answer) = cached.borrow().as_ref() {
+            return answer.clone();
+        }
+        let answer = resolver(host, port);
+        *cached.borrow_mut() = Some(answer.clone());
+        answer
+    };
+    match validate_url_with(url, &resolve_once) {
+        Ok(validated) => Ok(validated),
+        Err(err) if !allow_loopback => Err(err),
+        Err(err) => loopback_validated(url, &resolve_once).ok_or(err),
+    }
+}
+
+/// Loopback-only override for fake-server tests in this module: syntax still must be valid, and
+/// only addresses that are all loopback may bypass the public-address check.
+fn loopback_validated(url: &str, resolver: &ResolverFn<'_>) -> Option<ValidatedUrl> {
+    let (scheme, host, port, target) = split_url(url).ok()?;
+    let default_port = if scheme == "https" { 443 } else { 80 };
+    let port = port.unwrap_or(default_port);
+    let bare = host.trim_start_matches('[').trim_end_matches(']');
+    let addrs: Vec<SocketAddr> = if let Ok(ip) = bare.parse::<std::net::IpAddr>() {
+        vec![SocketAddr::new(ip, port)]
+    } else {
+        resolver(&host, port).ok()?
+    };
+    if addrs.is_empty() || !addrs.iter().all(|addr| addr.ip().is_loopback()) {
+        return None;
+    }
+    let host_part = if host.contains(':') {
+        format!("[{host}]")
+    } else {
+        host.clone()
+    };
+    let authority = if port == default_port {
+        host_part
+    } else {
+        format!("{host_part}:{port}")
+    };
+    Some(ValidatedUrl {
+        normalized: format!("{scheme}://{authority}{target}"),
+        scheme,
+        host,
+        port,
+        target,
+        addrs,
+    })
 }
 
 #[cfg(test)]
@@ -419,6 +464,86 @@ mod tests {
         )]);
         let err = fetch(&format!("{base}/missing"), test_limits(), true).unwrap_err();
         assert!(err.contains("HTTP 404"), "{err}");
+    }
+
+    #[test]
+    fn validation_uses_the_pinned_resolver_answer_and_never_rebinds() {
+        let (base, rx) = fake_server(vec![http_reply(
+            "200 OK",
+            &[("Content-Type", "text/plain; charset=utf-8")],
+            "pinned",
+        )]);
+        let port: u16 = base
+            .rsplit(':')
+            .next()
+            .unwrap()
+            .trim_end_matches('/')
+            .parse()
+            .unwrap();
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let resolver = |host: &str, asked_port: u16| {
+            assert_eq!(host, "rebind.test");
+            assert_eq!(asked_port, port);
+            let n = calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if n == 0 {
+                // First answer is loopback and allowed by the test-only override.
+                Ok(vec![SocketAddr::new(
+                    std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+                    port,
+                )])
+            } else {
+                // A rebinding DNS server would answer with a private address on any second lookup.
+                Ok(vec![SocketAddr::new(
+                    std::net::IpAddr::V4(std::net::Ipv4Addr::new(10, 0, 0, 1)),
+                    port,
+                )])
+            }
+        };
+        let outcome = fetch_with_resolver(
+            &format!("http://rebind.test:{port}/data"),
+            test_limits(),
+            true,
+            &resolver,
+        )
+        .unwrap();
+        assert_eq!(outcome.text, "pinned");
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::SeqCst),
+            1,
+            "the resolver must run once per hop; the connection uses the validated address"
+        );
+        let request = rx.recv().unwrap();
+        assert!(
+            request
+                .to_ascii_lowercase()
+                .contains(&format!("host: rebind.test:{port}")),
+            "the Host header keeps the original name: {request}"
+        );
+    }
+
+    #[test]
+    fn a_resolved_private_address_is_refused_before_any_connection() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        listener.set_nonblocking(true).unwrap();
+        let resolver = |_host: &str, _port: u16| {
+            Ok(vec![SocketAddr::new(
+                std::net::IpAddr::V4(std::net::Ipv4Addr::LOCALHOST),
+                port,
+            )])
+        };
+        let err = fetch_with_resolver(
+            &format!("http://rebind.test:{port}/"),
+            test_limits(),
+            false,
+            &resolver,
+        )
+        .unwrap_err();
+        assert!(err.contains("refused"), "{err}");
+        match listener.accept() {
+            Err(err) => assert_eq!(err.kind(), std::io::ErrorKind::WouldBlock),
+            Ok(_) => panic!("a connection reached loopback"),
+        }
     }
 
     #[test]
