@@ -166,6 +166,17 @@ pub(in crate::view) fn switch_control(
     on: bool,
     action: fn(&mut State, bool),
 ) -> El {
+    switch_control_with(state, key, label, on, action)
+}
+
+/// [`switch_control`] whose change handler may capture (a switch per list entry).
+pub(in crate::view) fn switch_control_with(
+    state: &State,
+    key: &str,
+    label: &str,
+    on: bool,
+    action: impl Fn(&mut State, bool) + 'static,
+) -> El {
     let hovered = is_hovered(state, key);
     let thumb = row()
         .size(Size::Fixed(SWITCH_THUMB), Size::Fixed(SWITCH_THUMB))
@@ -180,6 +191,7 @@ pub(in crate::view) fn switch_control(
         .size(Size::Fixed(SWITCH_W), Size::Fixed(SWITCH_H))
         .radius(SWITCH_H / 2.0)
         .fill(switch_track_fill(on, hovered))
+        .fade_fill()
         .padding(Edges::xy(SWITCH_INSET, SWITCH_INSET))
         .align(Align::Center)
         .justify(if on { Justify::End } else { Justify::Start })
@@ -243,7 +255,7 @@ pub(in crate::view) fn segment_button(
             Size::Fixed(if small { 16.0 } else { 20.0 }),
         ));
     if selected {
-        button = button.fill(t().accent);
+        button = button.fill(t().accent).fade_fill();
     }
     button
 }
