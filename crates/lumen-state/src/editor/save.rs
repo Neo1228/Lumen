@@ -165,6 +165,7 @@ impl State {
     }
 
     pub(super) fn save_editor_now(&mut self, force: bool) {
+        self.tidy_editor_text_for_save();
         let Some(editor) = self.editor.as_mut() else {
             return;
         };
@@ -348,7 +349,7 @@ impl State {
             PendingAction::Open(raw) => self.open_file(&raw),
             PendingAction::CloseViewer => self.close_viewer(),
             PendingAction::LeaveEdit => self.exit_edit_mode(),
-            PendingAction::CloseTab(index) => self.close_editor_tab(index),
+            PendingAction::CloseTab(index) => self.close_editor_tab_confirmed(index),
         }
     }
 }
