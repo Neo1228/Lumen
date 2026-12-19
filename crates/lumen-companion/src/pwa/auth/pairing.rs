@@ -224,7 +224,10 @@ mod tests {
             insecure_http: false,
             tls_proxy: false,
         };
-        (Inner::new(config, "123456".into()), dir)
+        (
+            Inner::new(config, "123456".into()).unwrap_or_else(|err| panic!("{err}")),
+            dir,
+        )
     }
 
     fn pair(inner: &Inner, code: &str) -> Result<Response, HttpError> {
