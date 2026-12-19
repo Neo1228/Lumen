@@ -10,13 +10,14 @@ use crate::state::{
 use crate::theme_tokens::mix_alpha;
 use crate::view::chat::code::code_line_el_sized;
 use crate::view::i18n::{tr, tr_args};
+use crate::view::inspector::fit_path::text_width;
 use crate::view::inspector::metrics::{
     CHIP_H_PX, CHIP_PAD_X_PX, COUNTER_PAD_X_PX, HEADER_GAP_PX, HEADER_ICON_PX, HEADER_PAD_LEFT_PX,
     HEADER_PAD_RIGHT_PX, HEADER_ROW1_H_PX, HEADER_ROW2_GAP_PX, HEADER_ROW2_H_PX,
     SUBTITLE_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX, TITLE_ROW_H_PX,
 };
 use crate::view::prelude::*;
-use crate::view::text::{file_lang, fit_text, mono_width, text_width, wrap_to_width};
+use crate::view::text::{file_lang, fit_text, mono_width, wrap_to_width};
 use crate::view::theme::{
     FS_MICRO, FS_SMALL, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, dim,
     divider_strong, edges, fg_text, inspector_surface, muted, over,
@@ -55,21 +56,17 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
     let mut title = row()
         .gap(HEADER_GAP_PX)
         .align(Align::Center)
-        .size(Size::Grow(1.0), Size::Fixed(TITLE_ROW_H_PX))
-        .child(
-            El::text(shown, TITLE_FS_PX, fg_text())
-                .medium()
-                .size(Size::Fixed(name_w), Size::Fixed(TITLE_LINE_H_PX)),
-        );
+        .size(Size::Grow(1.0), Size::Fixed(TITLE_ROW_H_PX));
     let dir_budget = name_budget - name_w - HEADER_GAP_PX;
     if !dir.is_empty() && dir_budget > 30.0 {
-        title = title.child(fixed_label(
-            &fit_text(dir, FS_TINY, dir_budget, false),
-            FS_TINY,
-            muted(),
-            SUBTITLE_LINE_H_PX,
-        ));
+        let prefix = super::fit_path_tail(&format!("{dir}/"), FS_TINY, dir_budget);
+        title = title.child(fixed_label(&prefix, FS_TINY, muted(), SUBTITLE_LINE_H_PX));
     }
+    title = title.child(
+        El::text(shown, TITLE_FS_PX, fg_text())
+            .medium()
+            .size(Size::Fixed(name_w), Size::Fixed(TITLE_LINE_H_PX)),
+    );
     let row1 = row()
         .size(Size::Fixed(width), Size::Fixed(HEADER_ROW1_H_PX))
         .padding(edges(HEADER_PAD_LEFT_PX, 0.0, HEADER_PAD_RIGHT_PX, 0.0))
@@ -265,10 +262,7 @@ impl Ctx<'_> {
             .gap(6.0)
             .align(Align::Center)
             .key(format!("scm.conflict.line.{index}"))
-            .child(
-                El::mono(number, FS_MICRO, dim())
-                    .size(Size::Fixed(gutter_w), Size::Fixed(CONFLICT_LINE_H)),
-            )
+            .child(El::mono(number, FS_MICRO, dim()).size(Size::Fixed(gutter_w), Size::Fixed(16.0)))
             .child(
                 code_line_el_sized(&shown, self.lang, 12.0, CONFLICT_LINE_H)
                     .size(Size::Fixed(budget), Size::Fixed(CONFLICT_LINE_H)),
