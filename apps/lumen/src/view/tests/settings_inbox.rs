@@ -62,6 +62,18 @@ fn toast_stack_renders_cards_grouping_and_actions() {
     let mut runtime = runtime_for(state, (1512.0, 948.0));
     let text = runtime.tree_text().to_owned();
     assert!(text.contains("key=toast.stack"), "{text}");
+    let (sx, sy, sw, sh) = tree_rect(&text, "key=toast.stack ");
+    assert!((sw - 416.0).abs() <= 1.0, "toast stack width {sw}");
+    assert!(
+        ((1512.0 - 16.0) - (sx + sw)).abs() <= 1.0,
+        "right inset {}",
+        sx + sw
+    );
+    assert!(
+        ((948.0 - 40.0) - (sy + sh)).abs() <= 1.0,
+        "bottom inset {}",
+        sy + sh
+    );
     assert!(text.contains("Approval needed · run_command"), "{text}");
     assert!(text.contains("Reviewer #1 done ×2"), "{text}");
     assert!(text.contains("Background command failed"), "{text}");
