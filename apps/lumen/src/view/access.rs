@@ -12,7 +12,9 @@ use std::cell::{Cell, RefCell};
 use lumen_framework::{Announce, FocusRequest, Rect};
 use lumen_provider::HarnessMode;
 
+use crate::state::i18n::Arg;
 use crate::state::{PickerKind, State};
+use crate::view::i18n::{tr, tr_args};
 use crate::view::text::text_width;
 use crate::view::theme::FS_LABEL;
 
@@ -225,7 +227,10 @@ pub(crate) fn announce(state: &mut State) -> Vec<Announce> {
                     } else {
                         format!("{}: {}", pending.tool, pending.detail)
                     };
-                    out.push(Announce::new(format!("Approval needed: {detail}"), true));
+                    out.push(Announce::new(
+                        tr_args("access.approval_needed", &[("detail", Arg::Str(&detail))]),
+                        true,
+                    ));
                 }
             }
         }
@@ -242,7 +247,7 @@ pub(crate) fn announce(state: &mut State) -> Vec<Announce> {
         if let Some((_, chars)) = streaming {
             // Start, then every ~200 characters: a cue, not a live transcript.
             if !first && seen.stream_announced == 0 {
-                out.push(Announce::new("Assistant is responding", false));
+                out.push(Announce::new(tr("access.assistant_responding"), false));
             }
             if chars >= seen.stream_announced.saturating_add(200) {
                 seen.stream_announced = chars;
@@ -250,14 +255,17 @@ pub(crate) fn announce(state: &mut State) -> Vec<Announce> {
                 if !text.is_empty() {
                     let tail: String = text.chars().rev().take(80).collect::<String>();
                     let tail: String = tail.chars().rev().collect();
-                    out.push(Announce::new(format!("Streaming: …{tail}"), false));
+                    out.push(Announce::new(
+                        tr_args("access.streaming", &[("tail", Arg::Str(&tail))]),
+                        false,
+                    ));
                 }
             } else if seen.stream_announced == 0 {
                 seen.stream_announced = chars.max(1);
             }
         } else {
             if !first && seen.streaming.is_some() && !last_text().is_empty() {
-                out.push(Announce::new("Response complete", false));
+                out.push(Announce::new(tr("access.response_complete"), false));
             }
             seen.stream_announced = 0;
         }
