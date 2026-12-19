@@ -439,6 +439,7 @@ fn parse_mcp(value: Option<&Value>) -> Res<Vec<PluginMcpServer>> {
             command,
             args,
             env,
+            url: None,
         });
     }
     Ok(servers)

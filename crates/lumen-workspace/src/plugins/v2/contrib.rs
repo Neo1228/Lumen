@@ -133,6 +133,19 @@ pub struct McpServer {
     pub env: Vec<(String, String)>,
 }
 
+impl McpServer {
+    /// The form existing MCP resolution works with.
+    pub fn to_legacy(&self) -> crate::plugins::PluginMcpServer {
+        crate::plugins::PluginMcpServer {
+            name: self.name.clone(),
+            command: self.command.clone().unwrap_or_default(),
+            args: self.args.clone(),
+            env: self.env.clone(),
+            url: self.url.clone(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum SettingType {
     String { multiline: bool, max_length: Option<usize> },

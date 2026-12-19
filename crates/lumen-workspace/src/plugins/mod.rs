@@ -37,6 +37,8 @@ pub struct PluginMcpServer {
     pub command: String,
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
+    /// Address of a remote (HTTP) server; `command` is empty then. Only format-2 plugins declare these.
+    pub url: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
