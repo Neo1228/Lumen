@@ -12,7 +12,7 @@
 | Icon | Ten sizes rendered from `assets/lumen-app-icon-1024.png` with `sips`, then `iconutil` into `Contents/Resources/Lumen.icns` |
 | Info.plist | Bundle ID `com.lumen.lumen`, `CFBundleShortVersionString` = workspace version, `CFBundleVersion` = `BUILD_NUMBER` or numeric version, `LSMinimumSystemVersion` 11.0, `NSHighResolutionCapable`, `CFBundleDocumentTypes` (folders, data, source code, text, Markdown), `CFBundleURLTypes` scheme `lumen` |
 | Validation | `plutil -lint` when available |
-| Signing | ad-hoc by default: `codesign --force --deep --sign "-" --timestamp=none`, then `--verify --deep --strict` |
+| Signing | ad-hoc by default: `codesign --force --deep --sign "-" --timestamp=none`, then `--verify --deep --strict`. A non-`-` `CODESIGN_IDENTITY` signs with `--options runtime --timestamp` (hardened runtime plus secure timestamp) so the bundle can be notarized |
 | DMG | `hdiutil create -format UDZO` into `Lumen-<version>.dmg` |
 
 | Environment variable | Effect |
@@ -20,16 +20,36 @@
 | `OFFLINE=1` | Add `--offline` to cargo |
 | `REPRODUCIBLE=0` | Disable the default `CARGO_INCREMENTAL=0`, `ZERO_AR_DATE=1`, and `--remap-path-prefix` |
 | `SKIP_BUILD=1`, `BINARY=path` | Bundle an existing binary |
-| `CODESIGN_IDENTITY` | Signing identity (default `-`) |
+| `CODESIGN_IDENTITY` | Signing identity (default `-`); a Developer ID identity signs with hardened runtime and a secure timestamp |
 | `SKIP_CODESIGN=1` | Skip signing |
 | `SKIP_DMG=1` | Skip DMG creation |
 | `BUILD_NUMBER` | Explicit `CFBundleVersion` (dotted numbers) |
 | `UNIVERSAL=1` | Build `aarch64-apple-darwin` and `x86_64-apple-darwin` and merge them with `lipo` into `target/universal-apple-darwin/release/lumen` |
 | `BUNDLE_DIR` | Output directory override |
 
-- The signature is ad-hoc and not notarized. First launch needs right-click Open or Gatekeeper approval.
+- Without a Developer ID identity the signature is ad-hoc and not notarized. First launch needs right-click Open or Gatekeeper approval.
 - The DMG container embeds timestamps, so it is not bit-for-bit reproducible even when the binary is.
 - `sips`, `iconutil`, and `hdiutil` are macOS-only.
+
+### Signing and notarization in CI
+
+The release workflow signs with a Developer ID, notarizes, and staples only when all required repository secrets are present. Without them the build stays ad-hoc signed and skips notarization, so forks and dry runs need no secrets.
+
+| Secret | Purpose |
+| --- | --- |
+| `APPLE_CERTIFICATE_P12` | Base64-encoded Developer ID Application certificate (`.p12`) |
+| `APPLE_CERTIFICATE_PASSWORD` | Password used when exporting the `.p12` |
+| `APPLE_SIGNING_IDENTITY` | Identity name shown by `security find-identity -v -p codesigning` |
+| `APPLE_ID` | Apple ID email for notarization |
+| `APPLE_APP_PASSWORD` | App-specific password from appleid.apple.com |
+| `APPLE_TEAM_ID` | Ten-character Apple Developer Team ID |
+
+Steps when the secrets exist:
+
+1. Decode the certificate into `$RUNNER_TEMP`, create a temporary keychain, import the certificate for `codesign` and `security`, and add the keychain to the user search list.
+2. Run `UNIVERSAL=1 CODESIGN_IDENTITY="$APPLE_SIGNING_IDENTITY" scripts/package_macos.sh` (hardened runtime, secure timestamp).
+3. Zip `Lumen.app`, run `xcrun notarytool submit <zip> --wait`, run `xcrun stapler staple Lumen.app`, and re-zip the stapled app.
+4. Create the DMG from the stapled app, sign the DMG with the same identity, submit it with `notarytool --wait`, and staple the DMG.
 
 ## Linux
 
@@ -45,6 +65,7 @@
 | Icon source | `assets/lumen-app-icon-512.png` |
 | Entry contents | `Exec=lumen %F`, `Icon=lumen`, `Categories=Development;IDE;TextEditor;`, `MimeType=inode/directory;text/plain;text/markdown;application/json;x-scheme-handler/lumen;`, `StartupWMClass=Lumen`, `X-AppVersion=<version>` |
 | AppRun | No shell interpolation: `exec "$HERE/usr/bin/lumen" "$@"` |
+| Debian package | `Lumen-<arch>-<version>.deb` built with `dpkg-deb --root-owner-group`; installs `usr/bin/lumen`, the desktop entry, the hicolor icon, and `usr/share/lumen/version.txt`; `postinst` refreshes the desktop and icon caches when those tools exist |
 | AppImage | `appimagetool --no-appstream` into `Lumen-<arch>-<version>.AppImage` |
 
 | Environment variable | Effect |
@@ -53,11 +74,13 @@
 | `REPRODUCIBLE=0` | Disable reproducible-build flags |
 | `SKIP_BUILD=1`, `BINARY=path` | Use an existing binary |
 | `APPIMAGE_TOOL` | appimagetool path (default: search `PATH`) |
-| `SKIP_APPIMAGE=1` | Stop after the AppDir, tar.gz and desktop entry |
-| `ARCH` | Architecture in the AppImage name (default `uname -m`) |
+| `APPIMAGE_EXTRACT_AND_RUN=1` | Run an appimagetool AppImage without FUSE (`--appimage-extract-and-run`) |
+| `SKIP_APPIMAGE=1` | Stop after the AppDir, tar.gz, desktop entry and deb |
+| `SKIP_DEB=1` | Skip the `.deb` even when `dpkg-deb` is available |
+| `ARCH` | Architecture in archive, deb, and AppImage names (default `uname -m`) |
 | `BUNDLE_DIR` | Output directory override |
 
-Without `appimagetool`, the script stops after the AppDir, tar.gz and desktop entry and prints guidance. The Linux package has not been verified on a desktop session.
+Without `appimagetool`, the script stops after the AppDir, tar.gz, desktop entry, and deb and prints guidance. Without `dpkg-deb`, it prints that the deb was skipped. The release workflow downloads appimagetool 1.9.1, verifies its SHA-256, and passes `APPIMAGE_EXTRACT_AND_RUN=1` so `libfuse2` is not required. The CI workflow checks the release archive binary with `--version`, checks the deb metadata and file list with `dpkg-deb`, and checks that the AppImage exists. The Linux package has not been verified on an interactive desktop session.
 
 ## Opening paths and URLs
 
@@ -87,7 +110,15 @@ Without `appimagetool`, the script stops after the AppDir, tar.gz and desktop en
 
 ### Windows
 
-`scripts/package_windows.sh` (run from Git Bash on Windows) builds the release binary and stages `target/release/bundle/windows/Lumen/` with `lumen.exe`, `lumen.png` and `version.txt`. `OFFLINE=1` adds `--offline`; `SKIP_BUILD=1` with `BINARY=path` stages an existing executable; `BUNDLE_DIR` overrides the output directory. The release workflow packs the staged directory into `Lumen-<version>-windows-x86_64.zip`.
+`scripts/package_windows.sh` (run from Git Bash on Windows) builds the release binary and stages `target/release/bundle/windows/Lumen/` with `lumen.exe`, `lumen.png` and `version.txt`. `OFFLINE=1` adds `--offline`; `SKIP_BUILD=1` with `BINARY=path` stages an existing executable; `BUNDLE_DIR` overrides the output directory. The release workflow packs the staged directory into `Lumen-<version>-windows-x86_64.zip` and verifies that the archive contains `lumen.exe` and `version.txt` and that `lumen.exe --version` runs.
+
+Windows Authenticode signing is optional. When `WINDOWS_CERTIFICATE_PFX` (base64-encoded `.pfx`) and `WINDOWS_CERTIFICATE_PASSWORD` are set, the workflow signs the staged `lumen.exe` with the Windows SDK `signtool.exe` before zipping. Without the secrets the archive stays unsigned.
+
+Installer and package-manager notes:
+
+- **MSI (WiX v4):** install the tool on the runner with `dotnet tool install --global wix --version 4.0.5`, then `wix extension add WixToolset.UI.wixext/4.0.5` and `wix build -arch x64 -ext WixToolset.UI.wixext -out Lumen-<version>-x64.msi Lumen.wxs`. A `.wxs` source lists `lumen.exe`, the icon, and the `Lumen.Document` file association and `lumen` URL protocol registry keys; the MSI is not built by the current workflow.
+- **NSIS:** an alternative single-file installer can wrap the staged directory with `makensis`. Keep the per-user install path under `%LOCALAPPDATA%\Programs\Lumen` so no elevation is required.
+- **`winget`:** after a tagged release, create a manifest with `wingetcreate new <release-url>` or `wingetcreate update Neo1228.Lumen --version <version> --urls <zip-url> --submit`. The manifest needs `InstallerType: zip`, `NestedInstallerType: portable`, and `NestedInstallerFiles` pointing at `lumen.exe`. Submission opens a pull request in the `microsoft/winget-pkgs` repository; secrets are not stored in this repository.
 
 For manual installation or an installer wrapper:
 
@@ -104,15 +135,21 @@ For manual installation or an installer wrapper:
 
 ## Release workflow
 
-`.github/workflows/release.yml` runs on `v*` tag pushes (and can be started manually without publishing a release):
+`.github/workflows/release.yml` runs on `v*` tag pushes and on manual `workflow_dispatch` with a `dry_run` boolean input (default `true`):
 
 | Platform | Runner | Outputs |
 | --- | --- | --- |
-| macOS | `macos-latest` | `Lumen-<version>-macos-universal.app.zip` (zipped `Lumen.app` via `ditto`) and `Lumen-<version>-macos-universal.dmg` |
-| Linux | `ubuntu-latest` | `Lumen-<arch>-<version>.tar.gz` and `Lumen-<arch>-<version>.desktop` |
-| Windows | `windows-latest` | `Lumen-<version>-windows-x86_64.zip` |
+| macOS | `macos-latest` | `Lumen-<version>-macos-universal.app.zip` (zipped `Lumen.app` via `ditto`) and `Lumen-<version>-macos-universal.dmg`; Developer ID signed and notarized when Apple secrets are set |
+| Linux | `ubuntu-latest` | `Lumen-<arch>-<version>.tar.gz`, `Lumen-<arch>-<version>.desktop`, `Lumen-<arch>-<version>.deb`, and `Lumen-<arch>-<version>.AppImage` |
+| Windows | `windows-latest` | `Lumen-<version>-windows-x86_64.zip`; Authenticode signed when Windows signing secrets are set |
 
-The `release` job merges every platform artifact, writes `SHA256SUMS`, attaches the artifacts and checksums to the GitHub release for a tag push, and uploads `lumen-release-artifacts` for manual runs.
+Each build job verifies its own artifacts on the native runner before upload: the macOS archive's `Lumen.app/Contents/MacOS/lumen --version` runs and `hdiutil verify` checks the DMG; the Linux archive's `usr/bin/lumen --version` runs and `dpkg-deb` inspects the `.deb`; the Windows archive is expanded and `lumen.exe --version` runs.
+
+The `release` job merges every platform artifact, writes `SHA256SUMS`, uploads `lumen-release-artifacts`, and attaches the artifacts and checksums to the GitHub release for a tag push. A manual run with `dry_run=true` stops before the publish step; a manual run with `dry_run=false` on a tag ref can publish.
+
+### Linux documentation scene CI
+
+`.github/workflows/ci.yml` has a `linux-doc-scenes` job that builds Lumen, selects Mesa lavapipe (`lvp_icd*.json`) as the Vulkan adapter, captures the nine documentation scenes (home, chat, approval-diff, editor-tabs, terminal, settings, stats, board, browser-live) under `xvfb-run` via `scripts/screenshots.sh`, and compares the normalized `--tree` hashes of those nine scenes with the Linux baseline in `tests/pixel-gate-linux-structure-baseline.txt` using the same fixed workspace and normalisation rules as `scripts/regression_gate.sh`. Linux uses different window chrome and font fallback than macOS, so the Linux tree hashes have their own baseline. PNGs and the baseline inputs are uploaded as the `linux-doc-scenes` artifact; hash mismatches fail the job and upload the rendered tree files. Run the workflow manually with `record_linux_scenes=true` after a UI change to upload a fresh `dist/linux-structure-baseline.txt` and copy its nine lines into the baseline file.
 
 ## Reproducible builds
 
@@ -122,6 +159,7 @@ The `release` job merges every platform artifact, writes `SHA256SUMS`, attaches 
 
 ## Not implemented
 
-- No Windows installer; associations and protocol registration are manual registry steps described above.
-- No macOS notarization or Developer ID signing; the release workflow signs ad-hoc.
-- No Linux desktop integration script (desktop-file install and database refresh are manual steps described above).
+- No Windows MSI or NSIS installer is built by the workflow; MSI, NSIS, and `winget` steps are documented above for a follow-up.
+- No automatic `winget` manifest submission.
+- No macOS notarization or Developer ID signing is exercised without repository secrets; the workflow keeps ad-hoc signing as the fallback.
+- No Linux desktop integration script beyond the `.deb` `postinst` hooks; desktop-file install and database refresh are manual steps for the archive and AppImage paths.
