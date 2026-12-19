@@ -11,6 +11,18 @@ A workspace is the folder a session runs in. Lumen can create isolated Git workt
 - `/cwd <path>` changes the working directory directly.
 - Open a folder by dropping it onto the window, choosing it in a worktree/workspace control, `File > Open Recent`, or `lumen <folder>` (a folder path handed to the app at launch or forwarded to the running window).
 
+## Multiple windows
+
+Each Lumen window is its own OS process with one workspace and one window registry entry, and all windows share the data directory.
+
+- **New Window** — `File > New Window`, `Window > New Window`, the command palette (`Window: New window`) or `Cmd/Ctrl+Shift+N` opens a fresh window in the next free workspace (recent workspaces, the current folder's parent, then home). `lumen --new-window [<path>]` starts the same way from a terminal.
+- **Workspace ownership** — a workspace belongs to one live window. Switching to a workspace owned elsewhere is blocked with a status message and focuses the owner; owned workspaces are marked in the workspace list. Launching `--new-window` at an owned workspace focuses its owner and exits.
+- **Move Workspace to New Window** — `Window > Move Workspace to New Window` or the palette command hands the current workspace to a new window process, releases this window's claim and closes this window.
+- **Open Windows** — `Window > Open Windows` lists the live windows (folder name and path, current window marked). Choosing another row asks that window to come forward; it raises itself on its next registry poll.
+- **Restore** — the open workspace set is recorded in `windows.json`; a plain `lumen` launch with no targets reopens one window per workspace (the first in the launching process, the rest as `--new-window` processes). A plain launch with targets opens those in the primary window instead.
+
+Sessions still merge across windows through `sessions.json` and its journal under `sessions.lock`; preferences are stored as one atomically replaced `preferences.json` (last writer wins, never torn). Each window keeps its own tabs, draft and scroll state in memory.
+
 ## New workspace dialog
 
 Open **New workspace** from the workspace list header, the board, the command palette or `/worktree new`. The dialog picks:
@@ -78,7 +90,7 @@ config/secrets.toml
 
 ## Workspace list, cleanup, and ports
 
-- The workspace list groups and filters worktrees and can sort them. Preferences persist in `workspace-nav.json`.
+- The workspace list groups and filters worktrees and can sort them. Preferences persist in `workspace-nav.json`. While the first repository scan runs the section shows a **Scanning workspaces…** row; an empty view shows why it is empty and offers **Clear search** (when a query is active) or **New workspace**.
 - **Clean up workspaces** opens a cleanup dialog that shows evidence for each worktree: merged into base, clean working tree, ahead/behind upstream, last commit age, and locked state. Unsafe rows carry warnings; deletion requires a second confirmation.
 - The ports panel scans listening TCP ports owned by processes in app workspaces every 6 seconds and summarizes them in the status bar.
 - Sleeping a workspace dims it and moves it out of the Active view until opened or woken; archiving moves it to the Archived view. Scheduled automations whose workspace is sleeping or archived are skipped and record `skipped_sleeping` or `skipped_archived` instead of waking it.
