@@ -280,6 +280,7 @@ fn message_navigation_highlights_and_scrolls_to_the_focused_message() {
                 tokens: 0,
                 cached_tokens: 0,
                 cost_usd: 0.0,
+                timestamp: 0,
             });
         }
     }
