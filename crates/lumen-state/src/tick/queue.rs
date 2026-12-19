@@ -22,7 +22,7 @@ impl State {
         changed
     }
 
-    fn apply_cli_request(&mut self, request: CliRequest) {
+    pub(crate) fn apply_cli_request(&mut self, request: CliRequest) {
         match request {
             CliRequest::OpenFile { path } => {
                 self.open_file(&path);
