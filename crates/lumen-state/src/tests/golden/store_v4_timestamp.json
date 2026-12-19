@@ -1,0 +1,102 @@
+{
+  "version": 4,
+  "sessions": [{"id":"s1-100-aaaaaa","parent_id":null,"title":"First","badge":"A","badge_color":2,"messages":[{"role":"User","text":"hello","images":[],"thought":"","thought_secs":null,"tools":[],"error":false,"tokens":0,"cached_tokens":0,"cost_usd":0.0},{"role":"Assistant","text":"hi · ünïcode \"quoted\"\nline2","images":[],"thought":"","thought_secs":null,"tools":[],"error":false,"tokens":0,"cached_tokens":7,"cost_usd":0.0,"timestamp":1797781320}],"updated":100,"unread":false},{"id":"s2-200-bbbbbb","parent_id":"s1-100-aaaaaa","title":"Second","badge":"B","badge_color":5,"messages":[{"role":"System","text":"note","images":[],"thought":"","thought_secs":null,"tools":[],"error":false,"tokens":0,"cached_tokens":0,"cost_usd":0.0}],"updated":200,"unread":true}],
+  "active": 1,
+  "provider": "opengateway",
+  "model": "deepseek/deepseek-v4.1-flash-eco",
+  "effort": "high",
+  "mode": "build",
+  "total_tokens": 12345,
+  "total_cost": 0.625,
+  "cwd": "<DIR>/workspace",
+  "counter": 7,
+  "keepawake": "always",
+  "notify": false,
+  "tabs": {
+    "tabs": [
+      {
+        "Session": "s1-100-aaaaaa"
+      },
+      {
+        "Session": "s2-200-bbbbbb"
+      },
+      "Settings"
+    ],
+    "active": "Settings"
+  },
+  "theme_dark": false,
+  "open_tabs": [
+    "s1-100-aaaaaa",
+    "s2-200-bbbbbb",
+    "__settings__"
+  ],
+  "sample_data": true,
+  "draft": "",
+  "cursor": 0,
+  "sidebar_open": false,
+  "sidebar_width": 301.5,
+  "inspector_open": false,
+  "inspector_width": 333.25,
+  "inspector_wide": true,
+  "split_terminal": true,
+  "split_ratio": 0.375,
+  "dock": {
+    "layout": {
+      "kind": "split",
+      "id": 2,
+      "axis": "horizontal",
+      "ratio": 0.375,
+      "first": {
+        "kind": "leaf",
+        "group": 0
+      },
+      "second": {
+        "kind": "leaf",
+        "group": 1
+      }
+    },
+    "groups": {
+      "1": {
+        "tabs": [
+          "Terminal"
+        ],
+        "active": "Terminal"
+      }
+    },
+    "next_id": 3
+  },
+  "approval": "deny",
+  "focus": "Viewer",
+  "viewer_path": "src/main.rs",
+  "viewer_scroll": 42.5,
+  "recent_files": [
+    "a.rs",
+    "b.rs"
+  ],
+  "recent_workspaces": [
+    "/w1"
+  ],
+  "inbox": [
+    {
+      "id": 3,
+      "session_id": "s1-100-aaaaaa",
+      "title": "t",
+      "body": "b",
+      "kind": "turn",
+      "ts": 99,
+      "read": true
+    }
+  ],
+  "muted_workspaces": [
+    "/muted"
+  ],
+  "workspace_meta": {
+    "/w1": {
+      "comment": "c",
+      "status": "s"
+    }
+  },
+  "diag_completed": true,
+  "vim_mode": true,
+  "format_on_save": true
+}
