@@ -15,6 +15,7 @@
 )]
 
 mod anthropic;
+mod audio;
 mod chunk;
 mod claude;
 mod codex;
@@ -41,6 +42,9 @@ mod tokens;
 mod types;
 mod wire;
 
+pub use audio::{
+    DEFAULT_TRANSCRIPTION_MODEL, MAX_AUDIO_BYTES, TranscriptionTarget, transcribe_audio,
+};
 pub use config::{DataDirEnv, config_problems, lumen_data_dir, lumen_data_dir_for};
 pub use images::{
     MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE, attachment_from_bytes, attachment_from_path,
@@ -60,7 +64,11 @@ pub use model_table::{
 };
 pub use native::{run_shell_bounded, run_user_shell_bounded};
 pub use registry::ProviderRegistry;
-pub use tokens::{estimate_for_family, estimate_tokens};
+pub use tokens::{
+    CalibrationEntry, CountKind, TokenCalibration, TokenCount, TokenCounter, TokenEncoding,
+    TokenError, count_remote_provider, encoding_for_model, ensure_vocab, estimate_for_family,
+    estimate_tokens, provider_count_available, vocab_path,
+};
 pub use types::{
     ApprovalDecision, ApprovalHook, ApprovalPreview, ApprovalRequest, ChangeKind, ChangeKindLine,
     ChatEvent, ChatMessage, ChatRequest, Effort, FileChange, HarnessMode, ImageAttachment,
