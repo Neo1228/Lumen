@@ -46,8 +46,7 @@ impl State {
 
     /// Left edge of editor code text: inspector x, 10 px row padding, 40 px line numbers.
     pub(super) fn inspector_text_left(&self) -> f32 {
-        let widths = self.layout_widths();
-        self.viewport.0 - widths.inspector + 50.0
+        self.viewer_pane().0 + 50.0
     }
 
     /// A press on an editor row. `true` when it placed the caret.
