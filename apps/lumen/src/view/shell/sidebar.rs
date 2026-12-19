@@ -5,8 +5,10 @@ use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::agents::{activity_row, agent_card, agent_detail, agent_row, recent_tools};
-use crate::view::shell::rail::{session_row, sidebar_search_row, workspace_checkpoint_row};
-use crate::view::shell::workspaces::workspaces_section;
+use crate::view::shell::rail::{
+    clear_search_button, session_row, sidebar_search_row, workspace_checkpoint_row,
+};
+use crate::view::shell::workspaces::{workspaces_scanning, workspaces_section};
 use crate::view::text::fit_text;
 use crate::view::theme::{FS_CAPTION, FS_LABEL, edges, muted, sidebar_surface};
 use crate::view::widgets::{fixed_label_medium, section_header, spacer};
@@ -14,7 +16,7 @@ use crate::view::widgets::{fixed_label_medium, section_header, spacer};
 pub(in crate::view) fn sidebar(state: &State, width: f32, height: f32) -> El {
     let mut side = col()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .fill(sidebar_surface())
+        .fill(crate::view::glass::chrome(sidebar_surface()))
         .padding(edges(8.0, 8.0, 8.0, 8.0))
         .gap(4.0)
         .clip()
@@ -29,6 +31,8 @@ pub(in crate::view) fn sidebar(state: &State, width: f32, height: f32) -> El {
     }
     if let Some(section) = state.workspace_section(height) {
         side = side.children(workspaces_section(state, &section, width));
+    } else if state.workspace_list_view().scanning {
+        side = side.children(workspaces_scanning(state, width));
     }
     let tools = recent_tools(state);
     let filtered = state.filtered_sessions();
@@ -43,8 +47,8 @@ pub(in crate::view) fn sidebar(state: &State, width: f32, height: f32) -> El {
             &tr("shell.sidebar.activity"),
             &activity_right,
         ));
-        for tool in tools.iter().take(plan.max_activity) {
-            side = side.child(activity_row(tool, width));
+        for (index, tool) in tools.iter().take(plan.max_activity).enumerate() {
+            side = side.child(activity_row(tool, index, width));
         }
     }
     side = side.children(sessions_section(state, width, &filtered, &plan));
@@ -128,20 +132,25 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
     let sessions_label = tr("shell.sidebar.sessions");
     let mut out = vec![section_header(&sessions_label, &sessions_right)];
     if filtered.is_empty() {
-        out.push(
-            row()
-                .size(
-                    Size::Grow(1.0),
-                    Size::Fixed(crate::theme_tokens::dense(38.0, 32.0)),
-                )
-                .padding(Edges::xy(8.0, 6.0))
-                .align(Align::Center)
-                .child(
-                    El::text(tr("shell.sidebar.no_sessions"), FS_LABEL, muted())
-                        .fit_content()
-                        .height(Size::Fixed(18.0)),
-                ),
-        );
+        let mut empty = row()
+            .size(
+                Size::Grow(1.0),
+                Size::Fixed(crate::theme_tokens::dense(38.0, 32.0)),
+            )
+            .padding(Edges::xy(8.0, 6.0))
+            .gap(6.0)
+            .align(Align::Center)
+            .child(
+                El::text(tr("shell.sidebar.no_sessions"), FS_LABEL, muted())
+                    .fit_content()
+                    .height(Size::Fixed(18.0)),
+            );
+        if !state.input().search.is_empty() {
+            empty = empty
+                .child(spacer())
+                .child(clear_search_button(state, "sessions.clear_search"));
+        }
+        out.push(empty);
         return out;
     }
     let max_offset = filtered.len().saturating_sub(session_slots);
