@@ -40,6 +40,6 @@ pub use image::decode_png;
 pub use lumen_input::{TextMeasureCache, invalidate_text_measure};
 pub use renderer::{Renderer, TextureStats, WindowShape};
 pub use text::{
-    MeasureStats, ellipsize_to_width, measure_stats, measure_text, measure_text_weight,
-    reset_measure_stats,
+    MeasureStats, ellipsize_to_width, measure_stats, measure_text, measure_text_in_family,
+    measure_text_weight, reset_measure_stats,
 };
