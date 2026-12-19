@@ -4,9 +4,9 @@
 
 | Platform | Status | Evidence |
 | --- | --- | --- |
-| macOS (aarch64) | Verified shipping target | Interactive window, input, GPU, IME, pixel gate, and packaging verified |
-| Linux (x86_64, aarch64) | Type-checked only | `cargo check --workspace --all-targets` passes. CI runs headless tests. Interactive window, input, GPU, and package run are unverified |
-| Windows (x86_64) | Type-checked only | `cargo check --workspace --all-targets` passes. Linking, running, and packaging are unverified |
+| macOS (aarch64, universal build) | Verified shipping target | Interactive window, input, GPU, IME, pixel gate, and packaging verified; the release workflow merges arm64 and x86_64 into one binary |
+| Linux (x86_64, aarch64) | CI headless smoke verified | `cargo check --workspace --all-targets` passes. CI builds the app, runs `lumen --version`, `lumen --help` and a headless scene capture under `xvfb-run` when present, and the release workflow builds the tar.gz and desktop entry. Interactive window, input, GPU, and package run are unverified |
+| Windows (x86_64) | CI smoke verified | `cargo check --workspace --all-targets` passes. CI builds the app and runs `lumen --version` and `lumen --help`; the release workflow builds the zip. Interactive window, input, GPU, and linking locally are unverified |
 
 Platform code branches with `#[cfg(...)]`. Unix-only APIs sit behind `#[cfg(unix)]`. Test modules use separate `#[cfg(unix)]` and `#[cfg(test)]` attributes because clippy's test exception does not recognize `cfg(all(test, unix))`.
 
@@ -40,6 +40,8 @@ Platform code branches with `#[cfg(...)]`. Unix-only APIs sit behind `#[cfg(unix
 | Dock/taskbar badge | not available (needs AppKit `dockTile`; `osascript`/`lsappinfo` cannot set it) | not available (no portable panel API) | not available (needs shell overlay API) |
 | Rounded borderless window | used (transparent surface + shape pass) | not implemented | not implemented |
 | First-key Hangul repair | `window/first_key.rs` | not applicable | not applicable |
+| Reduce motion | `defaults read com.apple.universalaccess reduceMotion` | `gsettings get org.gnome.desktop.interface enable-animations` (off = reduced) | `reg.exe query HKCU\Control Panel\Desktop\WindowMetrics /v MinAnimate` (`0` = reduced) |
+| High contrast | `defaults read com.apple.universalaccess increaseContrast` | `gsettings get org.gnome.desktop.a11y.interface high-contrast` | `reg.exe query HKCU\Control Panel\Accessibility\HighContrast /v Flags` (bit 0 set = on) |
 
 ## macOS details
 
@@ -98,7 +100,9 @@ cargo check --offline --workspace --all-targets --target aarch64-unknown-linux-g
 
 ## Unverified list
 
-- Windows and Linux interactive window, input, GPU, IME, trash, and process-tree kill.
-- Linux AppImage execution and desktop file installation.
+- Windows and Linux interactive window, decorations, controls, input, GPU, IME, trash, and process-tree kill.
+- Actual Linux `gsettings` and Windows `reg.exe` output on real desktops; the parsers are covered by unit tests and the probes stay off the UI thread.
+- Linux AppImage execution and desktop file installation; Windows zip extraction and running `lumen.exe`.
+- Release workflow execution on GitHub runners until the first tag push.
 - macOS fullscreen, snap, Dock/Cmd+Q, VoiceOver, real-device PWA, and real TLS proxy.
 - Root fix for winit first-key handling; currently covered by a repair layer.
