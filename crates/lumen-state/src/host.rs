@@ -27,9 +27,14 @@ impl State {
     /// True while the host must keep ticking and redrawing even without input.
     pub fn wants_frames(&self) -> bool {
         if self.waiting_on_approval_only() {
-            return self.tooltip_pending() || self.terminal_visible_live();
+            return self.tooltip_pending()
+                || self.terminal_visible_live()
+                || self.image_animation_playing();
         }
-        self.is_active() || self.has_pending_io() || self.tooltip_pending()
+        self.is_active()
+            || self.has_pending_io()
+            || self.tooltip_pending()
+            || self.image_animation_playing()
     }
 
     /// How long the host may sleep before the next idle tick.
