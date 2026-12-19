@@ -70,7 +70,9 @@ impl State {
             return;
         }
         let Some(trash) = self.trash_dir.clone() else {
-            self.status = StatusMessage::error("Trash is unavailable; /rm can delete permanently");
+            self.status = StatusMessage::error(crate::i18n::tr(
+                "state.msg.trash_is_unavailable_rm_can_delete_permanently",
+            ));
             return;
         };
         let cwd = self.cwd.clone();
@@ -113,21 +115,52 @@ impl State {
                 self.tree.explorer.cursor = self.tree.explorer.selected.last().cloned();
                 self.refresh_files();
                 let done = if count == 1 {
-                    format!(
-                        "Moved {} to the Trash · undo with {}",
-                        requested[0],
-                        undo_hint()
+                    crate::i18n::tr_args(
+                        "state.msg.moved_path_to_the_trash_undo_with_hint",
+                        &[
+                            (
+                                "path",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(requested[0]))),
+                            ),
+                            (
+                                "hint",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(undo_hint()))),
+                            ),
+                        ],
                     )
                 } else {
-                    format!(
-                        "Moved {count} items to the Trash · undo with {}",
-                        undo_hint()
+                    crate::i18n::tr_args(
+                        "state.msg.moved_count_items_to_the_trash_undo_with_hint",
+                        &[
+                            (
+                                "count",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                            ),
+                            (
+                                "hint",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(undo_hint()))),
+                            ),
+                        ],
                     )
                 };
                 self.status = if outcome.failed.is_empty() {
                     StatusMessage::success(done)
                 } else {
-                    StatusMessage::error(format!("{done} · {}", outcome.failed.join("; ")))
+                    StatusMessage::error(crate::i18n::tr_args(
+                        "state.msg.done_arg0",
+                        &[
+                            (
+                                "done",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&done)),
+                            ),
+                            (
+                                "arg0",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                    &(outcome.failed.join("; ")),
+                                )),
+                            ),
+                        ],
+                    ))
                 };
                 return;
             }
@@ -135,7 +168,9 @@ impl State {
         if !outcome.failed.is_empty() {
             self.status = StatusMessage::error(outcome.failed.join("; "));
         } else if !current {
-            self.status = StatusMessage::info("Workspace changed; nothing was deleted");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.workspace_changed_nothing_was_deleted",
+            ));
         }
     }
 
@@ -149,7 +184,13 @@ impl State {
                 continue;
             }
             if path == dest || dest.starts_with(&format!("{path}/")) {
-                error = Some(format!("Cannot move {path} into itself"));
+                error = Some(crate::i18n::tr_args(
+                    "state.msg.cannot_move_path_into_itself",
+                    &[(
+                        "path",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    )],
+                ));
                 break;
             }
             if parent_of(path) == dest {
@@ -167,7 +208,7 @@ impl State {
             return;
         }
         if pairs.is_empty() {
-            self.status = StatusMessage::info("Nothing to move");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_move"));
             return;
         }
         let cwd = self.cwd.clone();
@@ -187,14 +228,40 @@ impl State {
                         pairs: pairs.clone(),
                     });
                     let done = if pairs.len() == 1 {
-                        format!("Moved {} to {dest}", pairs[0].0)
+                        crate::i18n::tr_args(
+                            "state.msg.moved_path_to_dest",
+                            &[
+                                (
+                                    "path",
+                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(pairs[0].0))),
+                                ),
+                                (
+                                    "dest",
+                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&dest)),
+                                ),
+                            ],
+                        )
                     } else {
-                        format!("Moved {} items to {dest}", pairs.len())
+                        crate::i18n::tr_args(
+                            "state.msg.moved_count_items_to_dest",
+                            &[
+                                (
+                                    "count",
+                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                        &(pairs.len()),
+                                    )),
+                                ),
+                                (
+                                    "dest",
+                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&dest)),
+                                ),
+                            ],
+                        )
                     };
                     let select = pairs.last().map(|(_, to)| to.clone());
                     s.finish_tree_op(done, select.as_deref());
                 }
-                Err(message) => s.status = StatusMessage::error(message),
+                Err(err) => s.status = StatusMessage::error(err.to_string()),
             },
         );
     }
@@ -202,30 +269,64 @@ impl State {
     /// "Reveal in Finder" for the first target path.
     pub fn reveal_file_path(&mut self, path: &str) {
         let Some(abs) = workspace_path(&self.cwd, path) else {
-            self.status =
-                StatusMessage::error(format!("Path must be inside the workspace: {path}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.path_must_be_inside_the_workspace_path",
+                &[(
+                    "path",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                )],
+            ));
             return;
         };
         self.status =
             StatusMessage::from(if crate::menus::file_ops::reveal_in_file_manager(&abs) {
-                format!("Revealed {path}")
+                crate::i18n::tr_args(
+                    "state.msg.revealed_path",
+                    &[(
+                        "path",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    )],
+                )
             } else {
-                "Could not open the file manager".to_owned()
+                crate::i18n::tr("state.msg.could_not_open_the_file_manager")
             });
     }
 
     pub fn open_in_app(&mut self, app: OpenInApp, path: &str) {
         let Some(abs) = workspace_path(&self.cwd, path) else {
-            self.status =
-                StatusMessage::error(format!("Path must be inside the workspace: {path}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.path_must_be_inside_the_workspace_path",
+                &[(
+                    "path",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                )],
+            ));
             return;
         };
         let mut command = Command::new(app.program());
         command.args(app.launch_args(&abs));
         self.status = if crate::crash::spawn_reaped(command).is_some() {
-            StatusMessage::success(format!("Opened {path} in {}", app.label()))
+            StatusMessage::success(crate::i18n::tr_args(
+                "state.msg.opened_path_in_arg0",
+                &[
+                    (
+                        "path",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    ),
+                    (
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(app.label()))),
+                    ),
+                ],
+            ))
         } else {
-            StatusMessage::error(format!("Could not open in {}", app.label()))
+            StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.could_not_open_in_arg0",
+                &[(
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(app.label()))),
+                )],
+            ))
         };
     }
 
@@ -289,7 +390,7 @@ impl State {
                     s.close_viewer_if_missing();
                     s.finish_tree_op(done_text, None);
                 }
-                Err(message) => s.status = StatusMessage::error(message),
+                Err(err) => s.status = StatusMessage::error(err.to_string()),
             },
         );
     }
@@ -308,7 +409,7 @@ impl State {
         self.tree.expanded_dirs.clear();
         self.bump_file_tree();
         self.file_rows_changed();
-        self.status = StatusMessage::info("Collapsed folders");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.collapsed_folders"));
     }
 
     /// Open the explorer toolbar menu at the top-right of the inspector.
