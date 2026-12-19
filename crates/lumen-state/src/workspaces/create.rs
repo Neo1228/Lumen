@@ -47,30 +47,33 @@ pub enum CreateField {
 }
 
 impl CreateField {
-    fn next(self) -> Self {
-        match self {
-            Self::Repo => Self::Link,
-            Self::Link => Self::Name,
-            Self::Name => Self::Base,
-            Self::Base => Self::Prompt,
-            Self::Prompt => Self::Queue,
-            Self::Queue => Self::Sparse,
-            Self::Sparse => Self::Setup,
-            Self::Setup => Self::Repo,
-        }
-    }
+    /// Tab order, top to bottom as the dialog lays the controls out.
+    const ORDER: [Self; 8] = [
+        Self::Repo,
+        Self::Link,
+        Self::Name,
+        Self::Prompt,
+        Self::Base,
+        Self::Setup,
+        Self::Sparse,
+        Self::Queue,
+    ];
 
-    fn prev(self) -> Self {
-        match self {
-            Self::Repo => Self::Setup,
-            Self::Link => Self::Repo,
-            Self::Name => Self::Link,
-            Self::Base => Self::Name,
-            Self::Prompt => Self::Base,
-            Self::Queue => Self::Prompt,
-            Self::Sparse => Self::Queue,
-            Self::Setup => Self::Sparse,
+    fn step(self, forward: bool, visible: impl Fn(Self) -> bool) -> Self {
+        let count = Self::ORDER.len();
+        let at = Self::ORDER.iter().position(|f| *f == self).unwrap_or(0);
+        for offset in 1..=count {
+            let index = if forward {
+                (at + offset) % count
+            } else {
+                (at + count - offset % count) % count
+            };
+            let field = Self::ORDER[index];
+            if visible(field) {
+                return field;
+            }
         }
+        self
     }
 }
 
@@ -125,6 +128,9 @@ pub struct NewWorkspaceView {
     /// Prompts already added to the queue.
     pub queued: Vec<String>,
     pub focus: CreateField,
+    pub advanced_open: bool,
+    pub more_open: bool,
+    pub from_link: bool,
     /// The branch the worktree gets.
     pub branch: String,
     /// Where the worktree is created.
@@ -204,6 +210,12 @@ pub(crate) struct CreateState {
     pub(crate) queue: TextField,
     pub(crate) base_touched: bool,
     pub(crate) focus: CreateField,
+    /// `Advanced` section open (base branch and setup rows).
+    pub(crate) advanced: bool,
+    /// `More options` open inside Advanced (prompt queue and sparse checkout).
+    pub(crate) more: bool,
+    /// The `Create from` source is an issue or pull request link instead of a name.
+    pub(crate) from_link: bool,
     run_setup: bool,
     setup: SetupSummary,
     problem: Option<String>,
@@ -213,6 +225,9 @@ pub(crate) struct CreateState {
     /// Branch chosen by a linked pull request; empty means `wt/<name>`.
     pub(crate) branch: Option<String>,
     repo_settings: RepoSettings,
+    /// Where the worktree goes (Settings > General > Workspace folder), refreshed on every check.
+    placement: lumen_workspace::placement::Placement,
+    home: Option<PathBuf>,
     script_trusted: bool,
     presets: Vec<SparsePreset>,
     preset: usize,
@@ -247,6 +262,9 @@ impl Default for CreateState {
             queue: field(""),
             base_touched: false,
             focus: CreateField::Name,
+            advanced: false,
+            more: false,
+            from_link: false,
             run_setup: true,
             setup: SetupSummary::default(),
             problem: None,
@@ -255,6 +273,8 @@ impl Default for CreateState {
             run: None,
             branch: None,
             repo_settings: RepoSettings::default(),
+            placement: lumen_workspace::placement::Placement::default(),
+            home: None,
             script_trusted: false,
             presets: Vec::new(),
             preset: 0,
@@ -270,6 +290,18 @@ impl Default for CreateState {
 }
 
 impl CreateState {
+    /// Whether the dialog draws the control for `field` (collapsed sections and the inactive
+    /// `Create from` source are not in the tab order).
+    pub(crate) fn shows(&self, field: CreateField) -> bool {
+        match field {
+            CreateField::Repo | CreateField::Prompt => true,
+            CreateField::Link => self.from_link,
+            CreateField::Name => !self.from_link,
+            CreateField::Base | CreateField::Setup => self.advanced,
+            CreateField::Sparse | CreateField::Queue => self.advanced && self.more,
+        }
+    }
+
     pub(crate) fn root(&self) -> Option<&PathBuf> {
         self.repos.get(self.repo)
     }
@@ -299,6 +331,8 @@ impl CreateState {
             fetch: self.fetch_base,
             sparse: self.sparse_paths(),
             include_globs: self.repo_settings.include_globs.clone(),
+            placement: self.placement.clone(),
+            home: self.home.clone(),
         }
     }
 }
@@ -389,7 +423,11 @@ impl State {
     }
 
     pub(crate) fn create_revalidate(&mut self) {
+        let placement = self.workspace_placement();
+        let home = self.home_for_settings();
         let create = &mut self.nav.create;
+        create.placement = placement;
+        create.home = home;
         create.problem = match create.root() {
             Some(root) => worktree_scan::validate_spec(root, &create.spec()),
             None => Some("No repository".to_owned()),
@@ -403,10 +441,11 @@ impl State {
         }
         let create = &self.nav.create;
         let root = create.root()?;
-        let destination =
-            lumen_workspace::worktree::sibling_destination(root, create.name.text().trim())
-                .map(|path| crate::util::tilde_display(&path, crate::util::home_dir().as_deref()))
-                .unwrap_or_default();
+        let destination = create
+            .spec()
+            .destination(root)
+            .map(|path| crate::util::tilde_display(&path, crate::util::home_dir().as_deref()))
+            .unwrap_or_default();
         let progress = create
             .run
             .as_ref()
@@ -446,6 +485,9 @@ impl State {
             queue: FieldView::of(&create.queue),
             queued: create.queued.clone(),
             focus: create.focus,
+            advanced_open: create.advanced,
+            more_open: create.more,
+            from_link: create.from_link,
             branch: create.branch(),
             destination,
             branch_count: create.branches.len(),
@@ -467,8 +509,47 @@ impl State {
         })
     }
 
+    /// Focus `field`, opening the collapsed section or `Create from` source that holds it.
     pub fn new_workspace_focus(&mut self, field: CreateField) {
-        self.nav.create.focus = field;
+        let create = &mut self.nav.create;
+        match field {
+            CreateField::Link => create.from_link = true,
+            CreateField::Name => create.from_link = false,
+            CreateField::Base | CreateField::Setup => create.advanced = true,
+            CreateField::Sparse | CreateField::Queue => {
+                create.advanced = true;
+                create.more = true;
+            }
+            CreateField::Repo | CreateField::Prompt => {}
+        }
+        create.focus = field;
+    }
+
+    /// Open or close `Advanced`; focus leaves a field that disappears with it.
+    pub fn new_workspace_toggle_advanced(&mut self) {
+        let create = &mut self.nav.create;
+        create.advanced = !create.advanced;
+        if !create.shows(create.focus) {
+            create.focus = CreateField::Prompt;
+        }
+    }
+
+    /// Open or close `More options` (it only exists inside an open `Advanced`).
+    pub fn new_workspace_toggle_more(&mut self) {
+        let create = &mut self.nav.create;
+        create.more = !create.more;
+        if !create.shows(create.focus) {
+            create.focus = CreateField::Setup;
+        }
+    }
+
+    /// Choose the `Create from` source: a name (`false`) or an issue or pull request link.
+    pub fn new_workspace_set_source(&mut self, link: bool) {
+        self.new_workspace_focus(if link {
+            CreateField::Link
+        } else {
+            CreateField::Name
+        });
     }
 
     /// Step to the next (`1`) or previous (`-1`) repository.
@@ -539,6 +620,14 @@ impl State {
         }
     }
 
+    /// The base-branch chip: step to the next (`1`) or previous (`-1`) known branch.
+    pub fn new_workspace_cycle_base(&mut self, delta: i32) {
+        if self.nav.create.run.is_none() {
+            self.create_cycle_base(delta);
+            self.create_revalidate();
+        }
+    }
+
     /// Step through the known branches for the base field.
     fn create_cycle_base(&mut self, delta: i32) {
         let create = &mut self.nav.create;
@@ -567,8 +656,14 @@ impl State {
         }
         match key {
             KeyInput::Escape => self.close_nav_overlay(),
-            KeyInput::Tab => self.nav.create.focus = self.nav.create.focus.next(),
-            KeyInput::BackTab => self.nav.create.focus = self.nav.create.focus.prev(),
+            KeyInput::Tab => {
+                let create = &self.nav.create;
+                self.nav.create.focus = create.focus.step(true, |f| create.shows(f));
+            }
+            KeyInput::BackTab => {
+                let create = &self.nav.create;
+                self.nav.create.focus = create.focus.step(false, |f| create.shows(f));
+            }
             KeyInput::Enter => match self.nav.create.focus {
                 CreateField::Link if !self.nav.create.link.text().trim().is_empty() => {
                     self.new_workspace_lookup_link();
