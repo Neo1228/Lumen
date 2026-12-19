@@ -1074,24 +1074,36 @@ impl State {
         }
     }
 
-    /// Deterministic content for screenshots and view tests: no network, no secret store.
+    /// Deterministic content for screenshots and view tests: no network, no secret store. The plain
+    /// scene is the pane as a first run shows it (nothing installed, nothing connected).
     pub(crate) fn scene_settings_integrations(&mut self) {
+        // Loaded first, so entering the pane does not probe the machine's own `gh` and `glab`.
+        self.settings_ui.integrations.loaded = true;
         self.show_settings_pane(super::SettingsPane::Integrations);
         let ui = &mut self.settings_ui.integrations;
-        ui.loaded = true;
-        for (provider, cli, authed) in [
-            (Provider::GitHub, true, true),
-            (Provider::GitLab, false, false),
-        ] {
+        for provider in [Provider::GitHub, Provider::GitLab] {
             ui.providers.insert(
                 provider,
                 ProviderState {
-                    cli_present: Some(cli),
-                    cli_authed: authed,
+                    cli_present: Some(false),
                     ..ProviderState::default()
                 },
             );
         }
+    }
+
+    /// The pane with a connected Linear workspace, a connected GitHub CLI and the Gitea form open.
+    pub(crate) fn scene_settings_integrations_open(&mut self) {
+        self.scene_settings_integrations();
+        let ui = &mut self.settings_ui.integrations;
+        ui.providers.insert(
+            Provider::GitHub,
+            ProviderState {
+                cli_present: Some(true),
+                cli_authed: true,
+                ..ProviderState::default()
+            },
+        );
         let linear = Account {
             id: "acme".into(),
             provider: Provider::Linear.id().into(),
