@@ -6,8 +6,6 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-#[cfg(target_os = "macos")]
-use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use lumen_core::textfield::{Lines, TextField};
@@ -333,6 +331,24 @@ pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "terminal-font",
         "Terminal font size",
         "text size pixels typography",
+    ),
+    entry(
+        P::Terminal,
+        "terminal-line-height",
+        "Terminal line height",
+        "row height spacing leading pixels",
+    ),
+    entry(
+        P::Terminal,
+        "terminal-font-family",
+        "Terminal font family",
+        "monospace menlo sf mono jetbrains fira code consolas font",
+    ),
+    entry(
+        P::Terminal,
+        "terminal-bell",
+        "Terminal bell notifications",
+        "bell alert notify flash ring",
     ),
     entry(
         P::Terminal,
@@ -751,14 +767,20 @@ pub struct SettingsUi {
     pub(crate) themes: ThemesUi,
     /// Cached OS Reduce Motion flag, filled on a background thread.
     pub(crate) os_reduce_motion: Arc<AtomicBool>,
+    /// Cached OS High Contrast flag, filled on a background thread.
+    pub(crate) os_high_contrast: Arc<AtomicBool>,
     /// Whether the view has a Shortcuts pane to show.
     shortcuts_available: bool,
+    /// Row dropdown currently expanded (`settings_select_row`).
+    open_select: Option<&'static str>,
 }
 
 impl SettingsUi {
     pub(crate) fn new(data_dir: &std::path::Path) -> Self {
         let os_reduce_motion = Arc::new(AtomicBool::new(false));
-        probe_os_reduce_motion(Arc::clone(&os_reduce_motion));
+        let os_high_contrast = Arc::new(AtomicBool::new(false));
+        crate::os::probe_os_reduce_motion(Arc::clone(&os_reduce_motion));
+        crate::os::probe_os_high_contrast(Arc::clone(&os_high_contrast));
         Self {
             prefs: Prefs::load(data_dir),
             pane: SettingsPane::General,
@@ -787,7 +809,9 @@ impl SettingsUi {
             privacy: PrivacyUi::default(),
             themes: ThemesUi::load(data_dir),
             os_reduce_motion,
+            os_high_contrast,
             shortcuts_available: true,
+            open_select: None,
         }
     }
 
@@ -797,6 +821,23 @@ impl SettingsUi {
 
     pub const fn pane(&self) -> SettingsPane {
         self.pane
+    }
+
+    /// The row dropdown currently expanded, keyed by its id.
+    pub const fn open_select(&self) -> Option<&'static str> {
+        self.open_select
+    }
+
+    pub(crate) fn toggle_select(&mut self, id: &'static str) {
+        self.open_select = if self.open_select == Some(id) {
+            None
+        } else {
+            Some(id)
+        };
+    }
+
+    pub(crate) fn close_select(&mut self) {
+        self.open_select = None;
     }
 
     pub fn query(&self) -> &str {
@@ -940,6 +981,7 @@ impl State {
         ui.highlight = None;
         ui.confirm = None;
         ui.mcp.form = None;
+        ui.open_select = None;
         self.settings_scroll = 0.0;
         self.enter_settings_pane(pane);
     }
@@ -974,6 +1016,16 @@ impl State {
 
     pub fn settings_toggle_nav(&mut self) {
         self.settings_ui.nav_open = !self.settings_ui.nav_open;
+    }
+
+    /// Expand or collapse a row dropdown in Settings.
+    pub fn settings_toggle_select(&mut self, id: &'static str) {
+        self.settings_ui.toggle_select(id);
+    }
+
+    /// Collapse whichever row dropdown is expanded.
+    pub fn settings_close_select(&mut self) {
+        self.settings_ui.close_select();
     }
 
     pub fn settings_set_query(&mut self, query: &str) {
@@ -1375,28 +1427,4 @@ impl State {
     pub(crate) fn settings_note(&mut self, text: impl Into<String>) {
         self.status = StatusMessage::info(text.into());
     }
-}
-
-/// Ask the OS (macOS) for the Reduce Motion flag off the UI thread. Any other platform reads as
-/// full motion. Tests skip the process so they stay deterministic and fast.
-fn probe_os_reduce_motion(flag: Arc<AtomicBool>) {
-    #[cfg(target_os = "macos")]
-    if !cfg!(test) {
-        std::thread::spawn(move || {
-            let output = std::process::Command::new("defaults")
-                .args(["read", "com.apple.universalaccess", "reduceMotion"])
-                .output();
-            let Ok(output) = output else {
-                return;
-            };
-            let text = String::from_utf8_lossy(&output.stdout);
-            let value = text.trim();
-            let reduced = value == "1"
-                || value.eq_ignore_ascii_case("true")
-                || value.eq_ignore_ascii_case("yes");
-            flag.store(reduced, Ordering::Relaxed);
-        });
-    }
-    #[cfg(not(target_os = "macos"))]
-    let _ = flag;
 }
