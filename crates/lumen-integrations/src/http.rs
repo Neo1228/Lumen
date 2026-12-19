@@ -2,12 +2,15 @@
 //! policy-checked readable fetch helper.
 
 use std::io::Read;
+use std::net::SocketAddr;
 use std::time::Duration;
 
 use lumen_common::web_policy::{
     FetchLimits, extract_readable, is_html_type, readable_content_type, resolve_redirect,
-    truncate_chars, validate_url,
+    truncate_chars, validate_url_with,
 };
+use ureq::unversioned::resolver::{ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
 
 use crate::error::IntegrationsError;
 
@@ -65,24 +68,65 @@ pub fn fetch_readable_text(url: &str) -> Result<String, String> {
     fetch_with_limits(url, FetchLimits::default())
 }
 
+/// Resolver that answers with addresses already validated by [`validate_url_with`], so the
+/// connection cannot be redirected by a second DNS answer.
+#[derive(Debug)]
+struct PinnedResolver {
+    addrs: Vec<SocketAddr>,
+}
+
+impl Resolver for PinnedResolver {
+    fn resolve(
+        &self,
+        _uri: &ureq::http::Uri,
+        _config: &ureq::config::Config,
+        _timeout: NextTimeout,
+    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+        let mut out = self.empty();
+        for addr in self.addrs.iter().take(16) {
+            out.push(*addr);
+        }
+        if out.is_empty() {
+            return Err(ureq::Error::HostNotFound);
+        }
+        Ok(out)
+    }
+}
+
+fn pinned_client(limits: FetchLimits, addrs: &[SocketAddr]) -> ureq::Agent {
+    let config = ureq::Agent::config_builder()
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .provider(ureq::tls::TlsProvider::NativeTls)
+                .build(),
+        )
+        .http_status_as_error(false)
+        .timeout_global(Some(limits.timeout))
+        .timeout_connect(Some(limits.connect_timeout))
+        .max_redirects(0)
+        .build();
+    ureq::Agent::with_parts(
+        config,
+        DefaultConnector::default(),
+        PinnedResolver {
+            addrs: addrs.to_vec(),
+        },
+    )
+}
+
 /// [`fetch_readable_text`] with explicit limits (tests and callers with tighter budgets).
 pub fn fetch_with_limits(url: &str, limits: FetchLimits) -> Result<String, String> {
-    let client = ureq::Agent::new_with_config(
-        ureq::Agent::config_builder()
-            .tls_config(
-                ureq::tls::TlsConfig::builder()
-                    .provider(ureq::tls::TlsProvider::NativeTls)
-                    .build(),
-            )
-            .http_status_as_error(false)
-            .timeout_global(Some(limits.timeout))
-            .timeout_connect(Some(limits.connect_timeout))
-            .max_redirects(0)
-            .build(),
-    );
     let mut current = url.trim().to_string();
     for hop in 0..=limits.max_redirects {
-        let checked = validate_url(&current)?.normalized;
+        let validated = validate_url_with(&current, &|host, port| {
+            use std::net::ToSocketAddrs;
+            (host, port)
+                .to_socket_addrs()
+                .map(|addrs| addrs.collect())
+                .map_err(|err| format!("could not resolve host '{host}': {err}"))
+        })?;
+        let checked = validated.normalized;
+        let client = pinned_client(limits, &validated.addrs);
         let mut resp = client
             .get(&checked)
             .header("User-Agent", "lumen-fetch/1.0")
