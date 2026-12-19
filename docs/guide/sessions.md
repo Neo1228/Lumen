@@ -9,7 +9,7 @@ A session groups a chat transcript, title, fork lineage, workspace, and usage to
 | New session | `Cmd/Ctrl+N`, `/new [title]`, command palette |
 | Switch session | Jump palette `Cmd/Ctrl+J`, `Alt+↑` and `Alt+↓`, macOS `Cmd+Alt+1…9`, other `Ctrl+Shift+1…9` |
 | Rename | `/rename <title>`, or rename the active tab (`Cmd/Ctrl+R`) |
-| Search sessions | `/search <query>` or the sidebar search |
+| Search sessions | `/search <query>` or the sidebar search (also matches workspace names; hover shows the shortcut keycap) |
 | Close a tab | `Cmd/Ctrl+W`. History stays in the store |
 | Delete session | `/delete`. Restore the last deletion with `/undelete` |
 
