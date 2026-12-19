@@ -8,10 +8,14 @@ A session groups a chat transcript, title, fork lineage, workspace, and usage to
 | --- | --- |
 | New session | `Cmd/Ctrl+N`, `/new [title]`, command palette |
 | Switch session | Jump palette `Cmd/Ctrl+J`, `Alt+↑` and `Alt+↓`, macOS `Cmd+Alt+1…9`, other `Ctrl+Shift+1…9` |
-| Rename | `/rename <title>`, or rename the active tab (`Cmd/Ctrl+R`) |
+| Rename | `/rename <title>`, rename the active tab (`Cmd/Ctrl+R`), or palette **Rename current session…** (a dialog with a title field) |
 | Search sessions | `/search <query>` or the sidebar search (also matches workspace names; hover shows the shortcut keycap) |
-| Close a tab | `Cmd/Ctrl+W`. History stays in the store |
-| Delete session | `/delete`. Restore the last deletion with `/undelete` |
+| Close a tab | `Cmd/Ctrl+W`, or middle-click the tab or a split-pane tab. History stays in the store |
+| New tab | The `+` button opens a menu: **New chat**, **New terminal**, **Open browser**, **New workspace**, **Tasks** and **Settings**; arrow keys and Enter/Space choose a row |
+| Fold sidebar sections | Press the chevron beside **Sessions**; folded sessions keep the header and count, and the choice persists in `workspace-nav.json` |
+| Onboarding checklist | The sidebar shows an **Onboarding checklist** row with a progress ring; press **Hide** to fold it away |
+| Usage details | Press the tokens/cost status-bar chip to open the usage popover (session tokens, cached tokens and cost; app provider, totals and cost); Escape or a press outside closes it |
+| Delete session | `/delete`, or palette **Delete current session…** (a confirmation that starts on Cancel). Restore the last deletion with `/undelete` |
 
 Session history persists across restarts. Open tabs and the active session return on launch; terminal processes do not restart automatically.
 
@@ -33,7 +37,16 @@ Session history persists across restarts. Open tabs and the active session retur
 - `/fork [title]` forks the current session into a new session with `parent_id`.
 - `/tree` prints the session fork tree.
 - `/compact [focus]` summarizes older turns with the active model into a pinned system message while keeping recent messages (deterministic local fallback when no model is available). It requires more than 6 messages. Automatic compaction runs the same path when the conversation no longer fits the model window.
-- `/export` writes a Markdown file under `exports/` in the data directory by default, or to the path you give.
+- `/export` writes a Markdown file under `exports/` in the data directory by default, or to the path you give. Palette **Export session…** opens a card with the session title, message and character counts, and the exact destination path before **Export Markdown** writes it.
+
+## Confirmation and recovery dialogs
+
+The palette and context actions use the same dialog shell: a centred panel over the 55% scrim, `Esc` and a scrim press close it, and the keyboard stays inside its buttons and fields.
+
+- **Rename current session…** and **Rename current workspace…** show the current title in a text field; **Enter** saves, **Esc** cancels, and an empty title is refused with an inline message.
+- **Delete current session…**, **Remove current workspace…** and **Discard unsaved changes…** focus **Cancel** first, so a stray `Enter` does not confirm. **Tab** moves to the destructive button.
+- **Review workspace trust** previews the exact `.lumen/hooks.json` and `mcp.json` files waiting for approval; **Trust project** grants both, **Not now** leaves them inactive.
+- **Discard unsaved changes…** restores the open file from disk after confirmation; with a clean buffer it reports that there is nothing to discard.
 - Rewinding the transcript also checks the file checkpoints of the removed turns and prepares a file restore when files changed; `/rewind confirm` applies it (or use the **Restore files** button and **Confirm restore** on the turn's changed-files list). Restores always ask for confirmation and include files the agent created or deleted.
 
 ## Session history page
