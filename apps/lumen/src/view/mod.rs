@@ -7,6 +7,7 @@ use lumen_framework::Cx;
 
 use self::browser::browser_overlay;
 use self::context_menu::context_menu_overlay;
+use self::i18n::tr;
 use self::inspector::inspector;
 use self::overlays::tooltip_overlay;
 use self::pickers::picker_dialog_overlay;
@@ -44,6 +45,7 @@ mod prelude;
 mod settings;
 mod shell;
 mod skills;
+mod slash_popup;
 mod stats;
 mod terminal;
 mod text;
@@ -167,9 +169,9 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
 
 fn resize_seam(key: &str, x: f32, y: f32, w: f32, h: f32, active: bool) -> El {
     let label = match key {
-        "resize.left" => "Resize sidebar",
-        "resize.right" => "Resize inspector",
-        _ => "Resize pane",
+        "resize.left" => tr("shell.resize_sidebar"),
+        "resize.right" => tr("shell.resize_inspector"),
+        _ => tr("shell.resize_pane"),
     };
     let mut seam = col()
         .key(key)
