@@ -11,6 +11,7 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, short_time_ago, wrap_to_width};
 use crate::view::theme::{
     FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, cyan, dim, divider, edges, fg_text, muted,
+    red, yellow,
 };
 use crate::view::widgets::{
     blank, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered,
@@ -221,14 +222,60 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());
     // `scrollable_page` measures direct children, so the rows live in one list column whose
-    // fixed height is their exact sum (the page's scroll extent is unchanged).
+    // fixed height is their exact sum. Entries sit in buckets: Needs you (unread approvals and
+    // errors), Unread, then Read; entry indices stay those of the full inbox so actions address
+    // the right record.
+    const BUCKET_H: f32 = 26.0;
+    let mut bucket_entries: Vec<(usize, &crate::state::InboxEntry)> = entries;
+    bucket_entries.sort_by_key(|(index, entry)| {
+        let bucket = inbox_bucket(entry);
+        (bucket, *index)
+    });
     let mut list = col()
         .key(format!("{key_prefix}inbox.list"))
         .role("list")
         .label(tr("inbox.list_aria"))
         .gap(0.0);
     let mut list_h = 0.0_f32;
-    for (index, entry) in entries {
+    let mut current_bucket: Option<u8> = None;
+    for (index, entry) in bucket_entries {
+        let bucket = inbox_bucket(entry);
+        if current_bucket != Some(bucket) {
+            current_bucket = Some(bucket);
+            let (key, label, color) = match bucket {
+                0 => ("needs_you", tr("inbox.bucket.needs_you"), yellow()),
+                1 => ("unread", tr("inbox.bucket.unread"), fg_text()),
+                _ => ("read", tr("inbox.bucket.read"), muted()),
+            };
+            let count = state
+                .inbox_filtered()
+                .iter()
+                .filter(|(_, e)| inbox_bucket(e) == bucket)
+                .count();
+            list = list.child(
+                row()
+                    .key(format!("{key_prefix}inbox.bucket.{key}"))
+                    .heading(2)
+                    .label(label.clone())
+                    .size(Size::Grow(1.0), Size::Fixed(BUCKET_H))
+                    .padding(edges(4.0, 0.0, 4.0, 0.0))
+                    .align(Align::End)
+                    .gap(6.0)
+                    .child(
+                        El::text(label, FS_SMALL, color)
+                            .semibold()
+                            .fit_content()
+                            .height(Size::Fixed(17.0)),
+                    )
+                    .child(
+                        El::text(count.to_string(), FS_TINY, dim())
+                            .medium()
+                            .fit_content()
+                            .height(Size::Fixed(16.0)),
+                    ),
+            );
+            list_h += BUCKET_H + 4.0;
+        }
         let row_el = inbox_row(state, index, entry, content_w, key_prefix, now);
         list_h += match row_el.style.height {
             Size::Fixed(h) => h + INBOX_ROW_SPACER_H,
@@ -237,6 +284,8 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         list = list.child(row_el).child(blank(INBOX_ROW_SPACER_H));
     }
     page = page.child(list.size(Size::Grow(1.0), Size::Fixed(list_h)));
+    let (paired, paired_h) = paired_clients_section(state, content_w, now);
+    page = page.child(paired.size(Size::Grow(1.0), Size::Fixed(paired_h)));
     let viewport = scrollable_page(
         state,
         Some(ScrollRegion::Inbox),
@@ -251,6 +300,93 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         .align(Align::Start)
         .justify(Justify::Center)
         .child(viewport)
+}
+
+/// Bucket of an inbox entry: 0 = needs you (unread approval/error), 1 = unread, 2 = read.
+fn inbox_bucket(entry: &crate::state::InboxEntry) -> u8 {
+    if entry.read {
+        2
+    } else if matches!(entry.kind.as_str(), "approval" | "error") {
+        0
+    } else {
+        1
+    }
+}
+
+/// Paired clients section at the end of the Activity page: phones/devices paired through the
+/// companion server, newest seen first, or a short hint when none are paired.
+fn paired_clients_section(state: &State, content_w: f32, now: u64) -> (El, f32) {
+    let devices = state.settings_ui().mobile().devices();
+    let header_h = 30.0;
+    let mut rows: Vec<El> = Vec::new();
+    let mut height = header_h;
+    let title = tr("inbox.paired.title");
+    let count_text = tr_args("inbox.paired.count", &[("n", Arg::Usize(devices.len()))]);
+    rows.push(
+        row()
+            .key("inbox.paired.header")
+            .size(Size::Grow(1.0), Size::Fixed(header_h))
+            .padding(edges(4.0, 0.0, 4.0, 0.0))
+            .align(Align::Center)
+            .gap(6.0)
+            .child(fixed_label_semibold(&title, FS_SMALL, fg_text(), 17.0))
+            .child(fixed_label(&count_text, FS_TINY, muted(), 16.0)),
+    );
+    if devices.is_empty() {
+        rows.push(
+            row()
+                .key("inbox.paired.empty")
+                .size(Size::Grow(1.0), Size::Fixed(24.0))
+                .padding(edges(4.0, 0.0, 4.0, 0.0))
+                .align(Align::Center)
+                .child(fixed_label(
+                    &fit_text(&tr("inbox.paired.empty"), FS_SMALL, content_w - 8.0, false),
+                    FS_SMALL,
+                    muted(),
+                    17.0,
+                )),
+        );
+        height += 24.0;
+    } else {
+        let mut sorted: Vec<_> = devices.iter().collect();
+        sorted.sort_by_key(|device| std::cmp::Reverse(device.last_seen_unix));
+        for (index, device) in sorted.into_iter().enumerate() {
+            let seen = if device.last_seen_unix == 0 {
+                tr("inbox.paired.never_seen")
+            } else {
+                short_time_ago(device.last_seen_unix, now)
+            };
+            let age_w = 56.0;
+            rows.push(
+                row()
+                    .key(format!("inbox.paired.device.{index}"))
+                    .size(Size::Grow(1.0), Size::Fixed(28.0))
+                    .padding(edges(4.0, 0.0, 4.0, 0.0))
+                    .align(Align::Center)
+                    .gap(8.0)
+                    .child(El::icon(icons::svg(AppIcon::Server), 14.0, muted()))
+                    .child(fixed_label_medium(
+                        &fit_text(&device.name, FS_BODY, content_w - age_w - 64.0, false),
+                        FS_BODY,
+                        fg_text(),
+                        18.0,
+                    ))
+                    .child(spacer())
+                    .child(fixed_label(&seen, FS_TINY, muted(), 16.0)),
+            );
+            height += 28.0;
+        }
+    }
+    let box_h = height + 16.0;
+    let section = col()
+        .key("inbox.paired")
+        .role("region")
+        .label(title)
+        .size(Size::Grow(1.0), Size::Fixed(box_h))
+        .padding(edges(0.0, 12.0, 0.0, 4.0))
+        .gap(0.0)
+        .children(rows);
+    (section, box_h)
 }
 
 /// Inbox row card: a borderless `rounded-lg` card with
@@ -322,7 +458,20 @@ pub(super) fn inbox_row(
             row()
                 .size(Size::Fixed(16.0), Size::Fixed(20.0))
                 .padding(edges(0.0, 2.0, 0.0, 0.0))
-                .child(El::icon(icons::svg(avatar_icon), 16.0, muted())),
+                .child(El::icon(
+                    icons::svg(avatar_icon),
+                    16.0,
+                    if entry.read {
+                        muted()
+                    } else {
+                        match kind {
+                            "approval" => yellow(),
+                            "error" => red(),
+                            "agent" => cyan(),
+                            _ => fg_text(),
+                        }
+                    },
+                )),
         )
         .child(column)
         .child(pill)
