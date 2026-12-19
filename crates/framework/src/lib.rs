@@ -30,6 +30,7 @@ mod tests;
 
 pub use app::{Announce, AppSpec, SceneEntry, SceneList, run};
 pub use error::{RunError, ScriptError, UsageError};
+pub use headless::render_scene;
 pub use host::install_host_services;
 pub use lumen_ui::{
     AccessInfo, Align, Anchor, AnchorAlign, Announcement, CaretMotion, Color, Cx, Direction, Edges,
@@ -40,10 +41,15 @@ pub use lumen_ui::{
     Size, Style, TextField, TextPrimitive, TextSpec, Theme, ViewFn, build_scene, col, el, motion,
     resolve_corner_radii, row, text, tok, type_,
 };
+pub use lumen_ui::{
+    DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, SCROLLBAR_IDLE,
+    SHIMMER_PERIOD, SPINNER_PERIOD, Transition, loop_phase, transitions,
+};
+pub use window::{GLASS_BACKEND_CODES, GLASS_BLOCKER_CODES};
 // `RoundedClip` appears in the public fields of the scene primitives.
 pub use input::{
-    Chord, ChordKey, ChordMods, CursorKind, FocusRequest, ImeEvent, KeyInput, PointerDown,
-    RawChord, WindowCommand,
+    Chord, ChordKey, ChordMods, CursorKind, FocusRequest, HoldChord, ImeEvent, KeyInput,
+    PointerDown, RawChord, WindowCommand,
 };
 pub use lumen_ui::RoundedClip;
 // Host-service traits of the leaf, for apps that install their own clipboard or measure.
@@ -52,7 +58,9 @@ pub use lumen_input::{
     invalidate_text_measure,
 };
 // Native menu bar description the app hands to `AppSpec::native_menu`.
-pub use lumen_input::{MenuRole, NativeMenu, NativeMenuBar, NativeMenuItem, NativeMenuKind};
+pub use lumen_input::{
+    GlassPhase, GlassStatus, MenuRole, NativeMenu, NativeMenuBar, NativeMenuItem, NativeMenuKind,
+};
 
 /// The renderer, for apps that measure text or drive a GPU target themselves.
 pub mod render {
