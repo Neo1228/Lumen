@@ -831,10 +831,16 @@ fn failure_overlay(state: &State, width: f32, height: f32) -> Option<El> {
         .align(Align::Center);
     // Up to two follow-ups the classification suggests (install, sign in, trust the folder, copy
     // the output), then Dismiss and Retry.
+    // Dismiss, Retry and the gaps always fit; follow-ups are added while the card has room.
+    let mut used = 74.0 + 68.0 + 8.0 * 2.0;
     for (index, action) in failure.actions.iter().enumerate() {
         let Some((label, width)) = action_label(action) else {
             continue;
         };
+        if used + width + 8.0 > inner_w {
+            continue;
+        }
+        used += width + 8.0;
         buttons = buttons.child(
             small_button(
                 state,
