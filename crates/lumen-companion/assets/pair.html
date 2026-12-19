@@ -3,34 +3,98 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0b0b0c">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <title>Pair Lumen Companion</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon-192.png">
 <style>
 *{box-sizing:border-box}
 body{margin:0;background:#0b0b0c;color:#e8e8ea;font:15px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;display:grid;place-items:center;min-height:100vh}
-form{background:#141416;border:1px solid #232327;border-radius:14px;padding:18px;display:grid;gap:12px;width:min(360px,calc(100vw - 32px))}
+form{background:#141416;border:1px solid #232327;border-radius:14px;padding:18px;display:grid;gap:12px;width:min(390px,calc(100vw - 32px))}
 input{width:100%}
 input,button{font:inherit;color:inherit;border-radius:10px;padding:10px 12px}
 input{background:#0e0e10;border:1px solid #2a2a2f}
 button{background:#e8e8ea;color:#0b0b0c;border:0;font-weight:600;cursor:pointer}
+button:disabled{opacity:.5;cursor:not-allowed}
 label{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:#8a8a93}
 p{margin:0;font-size:12px;color:#8a8a93;min-height:18px}
 p.error{color:#ff8f8f}
+.tls{font-size:11px;line-height:1.45;color:#a1a1aa;border:1px solid #232327;border-radius:10px;padding:9px 10px;display:grid;gap:6px;word-break:break-all}
+.tls.ok{border-color:#22402e;color:#9bd4ae}
+.tls.error{border-color:#5b2525;color:#ff8f8f}
+.tls a{color:#e8e8ea}
 </style>
 </head>
 <body>
 <form id="pair">
+<div id="tls" class="tls" hidden></div>
 <label for="code">Pairing code</label>
 <input id="code" name="code" inputmode="numeric" pattern="[0-9]{6}" autocomplete="one-time-code" required>
 <label for="name">Device name</label>
 <input id="name" name="name" maxlength="64" placeholder="Mobile device">
-<button type="submit">Pair</button>
+<button type="submit" id="submit">Pair</button>
 <p id="status" role="status"></p>
 </form>
 <script>
 const form = document.getElementById('pair');
 const status = document.getElementById('status');
+const tlsBox = document.getElementById('tls');
+const submit = document.getElementById('submit');
+const match = /[?&]fp=([0-9a-fA-F]+)/.exec(location.search);
+const pinned = match ? match[1].toLowerCase() : '';
+let tlsOk = true;
+
+function failTls(message) {
+  tlsOk = false;
+  tlsBox.hidden = false;
+  tlsBox.className = 'tls error';
+  tlsBox.textContent = message;
+  submit.disabled = true;
+}
+
+(async () => {
+  try {
+    const response = await fetch('/api/tls');
+    const info = await response.json();
+    if (!info.fingerprint) {
+      const local = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+      if (location.protocol === 'http:' && !local) {
+        tlsBox.hidden = false;
+        tlsBox.className = 'tls error';
+        tlsBox.textContent = 'Not encrypted: plain HTTP on a network address. The pairing code and device token are visible on the network.';
+      }
+      return;
+    }
+    tlsBox.hidden = false;
+    if (pinned) {
+      if (pinned === info.fingerprint) {
+        tlsBox.className = 'tls ok';
+        tlsBox.textContent = 'Certificate verified. SHA-256 ' + info.fingerprint;
+      } else {
+        failTls('Certificate fingerprint mismatch. Do not pair: expected ' + pinned + ' but this server presented ' + info.fingerprint + '.');
+      }
+      return;
+    }
+    tlsBox.className = 'tls';
+    const line = document.createElement('span');
+    line.textContent = 'SHA-256 ' + info.fingerprint;
+    tlsBox.appendChild(line);
+    if (info.ca_url) {
+      const link = document.createElement('a');
+      link.href = info.ca_url;
+      link.textContent = 'Install the local certificate';
+      tlsBox.appendChild(link);
+    }
+  } catch (_) {
+    if (pinned) failTls('Could not verify the certificate fingerprint.');
+  }
+})();
+
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
+  if (!tlsOk) return;
   status.className = '';
   status.textContent = 'Pairing…';
   const body = JSON.stringify({
