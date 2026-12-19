@@ -3,7 +3,6 @@
 
 use lumen_input::{Chord, ChordKey, KeyInput};
 
-use lumen_core::layout::VIEWER_ROW_H;
 use lumen_core::textfield::code;
 use lumen_editor::vim::{Buffer, Mode, ScrollTo, ViewInfo, VimEvent, VimHost, VimKey};
 
@@ -224,7 +223,7 @@ impl State {
         if known > 0 {
             return known;
         }
-        let width = self.layout_widths().inspector;
+        let width = self.viewer_pane_width();
         if width > 0.0 {
             code::max_chars_for(width)
         } else {
@@ -310,10 +309,11 @@ impl State {
     /// screen rows fit. Wrapped lines take several rows, as the view draws them.
     fn vim_view(&self) -> (ViewInfo, usize) {
         let max_chars = self.vim_wrap_chars();
-        let first_row = (self.viewer_scroll.max(0.0) / VIEWER_ROW_H).ceil();
+        let row_h = self.editor_row_height();
+        let first_row = (self.viewer_scroll.max(0.0) / row_h).ceil();
         // The row cut off at the top does not count as visible.
-        let hidden = first_row * VIEWER_ROW_H - self.viewer_scroll.max(0.0);
-        let rows = (((self.vim_text_height() - hidden) / VIEWER_ROW_H).floor() as usize).max(2);
+        let hidden = first_row * row_h - self.viewer_scroll.max(0.0);
+        let rows = (((self.vim_text_height() - hidden) / row_h).floor() as usize).max(2);
         let first_row = first_row as usize;
         let top = if max_chars == 0 {
             first_row
@@ -508,11 +508,12 @@ impl State {
         }
         let (view, max_chars) = self.vim_view();
         let rows = view.rows as f32;
-        let top = self.vim_caret_row(max_chars) as f32 * VIEWER_ROW_H;
+        let row_h = self.editor_row_height();
+        let top = self.vim_caret_row(max_chars) as f32 * row_h;
         self.viewer_scroll = match target {
             ScrollTo::Top => top,
-            ScrollTo::Center => top - (rows * VIEWER_ROW_H - VIEWER_ROW_H) / 2.0,
-            ScrollTo::Bottom => top - (rows - 1.0) * VIEWER_ROW_H,
+            ScrollTo::Center => top - (rows * row_h - row_h) / 2.0,
+            ScrollTo::Bottom => top - (rows - 1.0) * row_h,
         }
         .max(0.0);
     }
