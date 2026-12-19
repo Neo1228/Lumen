@@ -10,7 +10,8 @@ use super::json::{array, lenient, names, number, object, objects, text};
 use super::process::run_cli;
 use super::{
     CLI_OUTPUT_CAP, CLI_PROBE_TIMEOUT, CLI_TIMEOUT, CheckItem, CommentItem, CreatedItem, Forge,
-    ForgeKind, IssueItem, MergeMethod, PrDetail, PrStatus, clamp_limit, or_else_empty,
+    ForgeKind, IssueItem, MergeMethod, PrDetail, PrFile, PrRow, PrStatus, PrThreads, Reviewer,
+    clamp_limit, or_else_empty,
 };
 use crate::codec::percent_encode;
 use crate::error::IntegrationsError;
@@ -18,7 +19,7 @@ use crate::error::IntegrationsError;
 /// Page size requested from GitLab list endpoints.
 const PER_PAGE: usize = 100;
 
-fn run_glab(cwd: &Path, args: &[&str]) -> Result<String, IntegrationsError> {
+pub(super) fn run_glab(cwd: &Path, args: &[&str]) -> Result<String, IntegrationsError> {
     run_cli("glab", args, Some(cwd), CLI_TIMEOUT, CLI_OUTPUT_CAP)
 }
 
@@ -34,7 +35,7 @@ pub fn gitlab_available() -> bool {
     .is_ok()
 }
 
-fn non_empty_selector(selector: &str) -> Result<&str, IntegrationsError> {
+pub(super) fn non_empty_selector(selector: &str) -> Result<&str, IntegrationsError> {
     let trimmed = selector.trim();
     if trimmed.is_empty() {
         Err("merge request selector is required".to_owned().into())
@@ -119,6 +120,41 @@ struct RawMr {
     head_pipeline: RawPipeline,
     #[serde(deserialize_with = "text")]
     sha: String,
+    #[serde(deserialize_with = "lenient")]
+    assignees: Vec<Value>,
+    #[serde(deserialize_with = "lenient")]
+    reviewers: Vec<Value>,
+    #[serde(deserialize_with = "lenient")]
+    labels: Vec<Value>,
+    #[serde(rename = "updated_at", deserialize_with = "text")]
+    updated_at: String,
+    #[serde(deserialize_with = "lenient")]
+    draft: bool,
+    #[serde(rename = "work_in_progress", deserialize_with = "lenient")]
+    work_in_progress: bool,
+    #[serde(rename = "merge_when_pipeline_succeeds", deserialize_with = "lenient")]
+    merge_when_pipeline_succeeds: bool,
+}
+
+/// GitLab's `detailed_merge_status` word in the GitHub `mergeStateStatus` vocabulary the page
+/// reads: `CLEAN`, `BLOCKED`, `DIRTY`, `DRAFT`, `UNKNOWN`.
+fn merge_state_word(raw: &RawMr) -> String {
+    let status = or_else_empty(raw.detailed_merge_status.clone(), raw.merge_status.clone());
+    match status.trim().to_ascii_lowercase().as_str() {
+        "mergeable" | "can_be_merged" => "CLEAN",
+        "ci_must_pass"
+        | "ci_still_running"
+        | "not_approved"
+        | "discussions_not_resolved"
+        | "blocked_status"
+        | "requested_changes"
+        | "merge_request_blocked" => "BLOCKED",
+        "need_rebase" => "BEHIND",
+        "conflict" | "cannot_be_merged" => "DIRTY",
+        "draft_status" => "DRAFT",
+        _ => "UNKNOWN",
+    }
+    .to_owned()
 }
 
 fn normalize_pr_state(state: &str) -> String {
@@ -174,6 +210,60 @@ impl From<RawMr> for PrStatus {
     }
 }
 
+/// Parse a `glab api` merge request JSON array with the Tasks-page columns.
+pub(super) fn parse_gitlab_pr_rows(json: &str) -> Vec<PrRow> {
+    objects::<RawMr>(array(json))
+        .into_iter()
+        .map(|raw| {
+            let author = raw.author.display();
+            let assignees: Vec<String> = authors(&raw.assignees);
+            let reviewers: Vec<String> = authors(&raw.reviewers);
+            let labels = names(&raw.labels, "name");
+            let draft = raw.draft || raw.work_in_progress;
+            let updated_at = raw.updated_at.clone();
+            let merge_state = merge_state_word(&raw);
+            PrRow {
+                pr: PrStatus::from(raw),
+                author,
+                assignees,
+                labels,
+                reviewers,
+                review_decision: String::new(),
+                draft,
+                updated_at,
+                merge_state,
+            }
+        })
+        .collect()
+}
+
+/// Display names of GitLab user objects.
+fn authors(entries: &[Value]) -> Vec<String> {
+    entries
+        .iter()
+        .filter_map(|entry| serde_json::from_value::<RawAuthor>(entry.clone()).ok())
+        .map(|author| author.display())
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+/// List merge requests with the Tasks-page columns.
+pub fn gitlab_pr_rows(
+    cwd: &Path,
+    limit: usize,
+    state: &str,
+    query: Option<&str>,
+) -> Result<Vec<PrRow>, IntegrationsError> {
+    let per_page = clamp_limit(limit);
+    let state = gl_state(state, true);
+    let mut endpoint = format!("projects/:id/merge_requests?state={state}&per_page={per_page}");
+    if let Some(query) = query.map(str::trim).filter(|query| !query.is_empty()) {
+        endpoint.push_str("&search=");
+        endpoint.push_str(&percent_encode(query));
+    }
+    Ok(parse_gitlab_pr_rows(&run_glab(cwd, &["api", &endpoint])?))
+}
+
 /// Parse a `glab api` merge request JSON array defensively.
 pub(super) fn parse_gitlab_pr_list(json: &str) -> Vec<PrStatus> {
     objects::<RawMr>(array(json))
@@ -216,7 +306,7 @@ pub fn gitlab_pr_list_filtered(
 }
 
 /// Resolve an MR selector (IID, URL ending in the IID, or source branch) to the IID.
-fn resolve_mr_iid(cwd: &Path, selector: &str) -> Result<String, IntegrationsError> {
+pub(super) fn resolve_mr_iid(cwd: &Path, selector: &str) -> Result<String, IntegrationsError> {
     let selector = non_empty_selector(selector)?;
     if selector.chars().all(|c| c.is_ascii_digit()) {
         return Ok(selector.to_owned());
@@ -282,6 +372,7 @@ impl From<RawNote> for CommentItem {
             body: raw.body,
             created_at: raw.created_at,
             url: String::new(),
+            reactions: Vec::new(),
         }
     }
 }
@@ -292,6 +383,17 @@ pub fn gitlab_pr_detail(cwd: &Path, selector: &str) -> Result<PrDetail, Integrat
     let raw = fetch_mr(cwd, &iid)?;
     let description = raw.description.clone();
     let author = raw.author.display();
+    let draft = raw.draft || raw.work_in_progress;
+    let merge_state = merge_state_word(&raw);
+    let reviewers: Vec<Reviewer> = authors(&raw.reviewers)
+        .into_iter()
+        .map(|name| Reviewer {
+            name,
+            state: "REQUESTED".to_owned(),
+        })
+        .collect();
+    let auto_merge = raw.merge_when_pipeline_succeeds.then(|| "merge".to_owned());
+    let head_oid = raw.sha.clone();
     let pr = PrStatus::from(raw);
     let endpoint = format!(
         "projects/:id/merge_requests/{iid}/notes?per_page={PER_PAGE}&sort=asc&order_by=created_at"
@@ -307,6 +409,55 @@ pub fn gitlab_pr_detail(cwd: &Path, selector: &str) -> Result<PrDetail, Integrat
         body: description,
         author,
         comments,
+        draft,
+        merge_state,
+        review_decision: String::new(),
+        auto_merge,
+        reviewers,
+        head_oid,
+    })
+}
+
+/// Issue title, description, author and comments, in the merge request detail shape.
+pub fn gitlab_issue_detail(cwd: &Path, selector: &str) -> Result<PrDetail, IntegrationsError> {
+    let iid = non_empty_selector(selector)?
+        .trim_start_matches('#')
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .to_owned();
+    if iid.is_empty() || !iid.chars().all(|c| c.is_ascii_digit()) {
+        return Err(format!("not an issue number: '{selector}'").into());
+    }
+    let endpoint = format!("projects/:id/issues/{iid}");
+    let stdout = run_glab(cwd, &["api", &endpoint])?;
+    let value: Value =
+        serde_json::from_str(&stdout).map_err(|err| format!("invalid glab issue JSON: {err}"))?;
+    let raw: RawIssue =
+        serde_json::from_value(value).map_err(|err| format!("invalid glab issue JSON: {err}"))?;
+    let author = raw.author.display();
+    let description = raw.description.clone();
+    let item = IssueItem::from(raw);
+    let notes_endpoint =
+        format!("projects/:id/issues/{iid}/notes?per_page={PER_PAGE}&sort=asc&order_by=created_at");
+    let notes = run_glab(cwd, &["api", &notes_endpoint])?;
+    let comments = objects::<RawNote>(array(&notes))
+        .into_iter()
+        .filter(|note| !note.system && !note.body.is_empty())
+        .map(CommentItem::from)
+        .collect();
+    Ok(PrDetail {
+        pr: PrStatus {
+            number: iid.parse().unwrap_or(0),
+            title: item.title,
+            state: item.state,
+            url: item.url,
+            ..PrStatus::default()
+        },
+        body: description,
+        author,
+        comments,
+        ..PrDetail::default()
     })
 }
 
@@ -479,6 +630,14 @@ struct RawIssue {
     labels: Vec<Value>,
     #[serde(deserialize_with = "object")]
     assignee: RawAuthor,
+    #[serde(deserialize_with = "lenient")]
+    assignees: Vec<Value>,
+    #[serde(deserialize_with = "object")]
+    author: RawAuthor,
+    #[serde(rename = "updated_at", deserialize_with = "text")]
+    updated_at: String,
+    #[serde(deserialize_with = "text")]
+    description: String,
 }
 
 impl From<RawIssue> for IssueItem {
@@ -498,8 +657,21 @@ impl From<RawIssue> for IssueItem {
             state,
             url: or_else_empty(raw.web_url, raw.url),
             labels: names(&raw.labels, "name"),
+            assignees: {
+                let list = authors(&raw.assignees);
+                if list.is_empty() {
+                    Some(raw.assignee.display())
+                        .filter(|name| !name.is_empty())
+                        .into_iter()
+                        .collect()
+                } else {
+                    list
+                }
+            },
             assignee: raw.assignee.display(),
             source: "gitlab".to_owned(),
+            author: raw.author.display(),
+            updated_at: raw.updated_at,
         }
     }
 }
@@ -568,6 +740,59 @@ pub fn gitlab_issue_create(
 pub struct GitLabForge;
 
 impl Forge for GitLabForge {
+    fn pr_files(&self, cwd: &Path, number: u64) -> Result<Vec<PrFile>, String> {
+        super::review_gitlab::gitlab_pr_files(cwd, number).map_err(String::from)
+    }
+
+    fn pr_threads(&self, cwd: &Path, number: u64) -> Result<PrThreads, String> {
+        super::review_gitlab::gitlab_pr_threads(cwd, number).map_err(String::from)
+    }
+
+    fn pr_auto_merge(
+        &self,
+        cwd: &Path,
+        number: u64,
+        enable: bool,
+        method: MergeMethod,
+    ) -> Result<String, String> {
+        super::review_gitlab::gitlab_pr_auto_merge(cwd, number, enable, method)
+            .map_err(String::from)
+    }
+
+    fn pr_resolve_thread(
+        &self,
+        cwd: &Path,
+        number: u64,
+        thread_id: &str,
+        resolved: bool,
+    ) -> Result<(), String> {
+        super::review_gitlab::gitlab_resolve_thread(cwd, number, thread_id, resolved)
+            .map_err(String::from)
+    }
+
+    fn pr_thread_reply(
+        &self,
+        cwd: &Path,
+        number: u64,
+        thread_id: &str,
+        body: &str,
+    ) -> Result<(), String> {
+        super::review_gitlab::gitlab_thread_reply(cwd, number, thread_id, body)
+            .map_err(String::from)
+    }
+
+    fn pr_file_comment(
+        &self,
+        cwd: &Path,
+        number: u64,
+        head_oid: &str,
+        path: &str,
+        body: &str,
+    ) -> Result<(), String> {
+        super::review_gitlab::gitlab_file_comment(cwd, number, head_oid, path, body)
+            .map_err(String::from)
+    }
+
     fn kind(&self) -> ForgeKind {
         ForgeKind::GitLab
     }
@@ -586,8 +811,22 @@ impl Forge for GitLabForge {
         gitlab_pr_list_filtered(cwd, limit, state, query).map_err(String::from)
     }
 
+    fn pr_rows(
+        &self,
+        cwd: &Path,
+        limit: usize,
+        state: &str,
+        query: Option<&str>,
+    ) -> Result<Vec<PrRow>, String> {
+        gitlab_pr_rows(cwd, limit, state, query).map_err(String::from)
+    }
+
     fn pr_detail(&self, cwd: &Path, selector: &str) -> Result<PrDetail, String> {
         gitlab_pr_detail(cwd, selector).map_err(String::from)
+    }
+
+    fn issue_detail(&self, cwd: &Path, selector: &str) -> Result<PrDetail, String> {
+        gitlab_issue_detail(cwd, selector).map_err(String::from)
     }
 
     fn pr_create(
@@ -637,6 +876,34 @@ impl Forge for GitLabForge {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn parse_gitlab_pr_rows_reads_people_labels_and_merge_state() {
+        let rows = parse_gitlab_pr_rows(
+            &json!([{
+                "iid": 9, "title": "Retry", "state": "opened", "web_url": "u",
+                "author": {"username": "mira"},
+                "assignees": [{"username": "jun"}],
+                "reviewers": [{"username": "ana"}, {"name": "Bo"}],
+                "labels": ["bug"],
+                "updated_at": "2026-12-19T10:00:00Z",
+                "draft": false, "work_in_progress": true,
+                "detailed_merge_status": "ci_must_pass",
+                "head_pipeline": {"status": "failed"}
+            }])
+            .to_string(),
+        );
+        let row = &rows[0];
+        assert_eq!(row.pr.number, 9);
+        assert_eq!(row.author, "mira");
+        assert_eq!(row.assignees, vec!["jun"]);
+        assert_eq!(row.reviewers, vec!["ana", "Bo"]);
+        assert_eq!(row.labels, vec!["bug"]);
+        assert!(row.draft);
+        assert_eq!(row.merge_state, "BLOCKED");
+        assert_eq!(row.pr.checks, "1 failed");
+        assert_eq!(row.updated_at, "2026-12-19T10:00:00Z");
+    }
 
     #[test]
     fn parses_gitlab_merge_requests_defensively() {
