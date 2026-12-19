@@ -127,7 +127,7 @@ fn tab_pills_size_to_content_with_outer_padding() {
     assert!((88.0..=220.0).contains(&nw), "{nw}");
     // Hovering an inactive tab's close target keeps that close button rendered.
     let (_, _, ch, _) = tree_rect(&narrow, "key=tab.close.__inbox__");
-    assert_eq!(ch, 16.0);
+    assert_eq!(ch, 24.0, "close target meets the 24px minimum");
 
     // Group split strip sizes its Terminal tab to content, not the full pane.
     let mut split = State::new_with_data_dir(dir.to_path_buf());
