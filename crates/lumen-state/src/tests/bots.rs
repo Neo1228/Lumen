@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use lumen_bots::fakes::{FakeTelegram, eventually};
 
 use super::support::*;
-use crate::bots::{BotMode, ConnectorKind, ConnectorStatus};
+use crate::bots::{BotMode, BotScope, Category, ConnectorKind, ConnectorStatus};
 use crate::*;
 
 fn pump(state: &mut State, mut done: impl FnMut(&State) -> bool) -> bool {
@@ -70,7 +70,7 @@ fn page_edits_save_name_instructions_agent_scope_and_pause() {
         ("Ada", "Be brief.")
     );
     assert_eq!(bot.agent.mode, BotMode::Plan);
-    assert!(bot.paused && matches!(bot.scope, crate::bots::BotScope::Project { .. }));
+    assert!(bot.paused && matches!(bot.scope, BotScope::Project { .. }));
     // A second bot cannot take the same name.
     state.bots_create("").expect("second");
     state.settings_set_text(SettingsField::BotName, "Ada");
@@ -116,7 +116,7 @@ fn the_templates_dialog_filters_and_creates_from_the_highlighted_template() {
     assert!(state.bots_templates().open);
     let all = state.bots_template_matches().len();
     assert!(all >= 20);
-    state.bots_set_template_category(Some(crate::bots::Category::Ops));
+    state.bots_set_template_category(Some(Category::Ops));
     assert_eq!(state.bots_template_matches().len(), 2);
     state.bots_set_template_category(None);
     state.settings_set_text(SettingsField::BotTemplateSearch, "release notes");
