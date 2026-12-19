@@ -244,7 +244,9 @@ impl State {
             })
             .map(|m| m.match_length);
         let Some(length) = length else {
-            self.status = StatusMessage::info("That match is no longer in the results");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.that_match_is_no_longer_in_the_results",
+            ));
             return;
         };
         self.spawn_replace(ReplaceTarget::Match {
@@ -269,7 +271,7 @@ impl State {
             .map(|file| file.path.clone())
             .collect();
         if paths.is_empty() {
-            self.status = StatusMessage::info("No matches to replace");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_matches_to_replace"));
             return;
         }
         self.spawn_replace(ReplaceTarget::Paths(paths));
@@ -278,7 +280,8 @@ impl State {
     /// Put back every file the last apply wrote. Uses the checkpoint before the replace.
     pub fn search_undo_replace(&mut self) {
         if self.search_panel.replace_job.is_some() {
-            self.status = StatusMessage::info("Replace is already running");
+            self.status =
+                StatusMessage::info(crate::i18n::tr("state.msg.replace_is_already_running"));
             return;
         }
         let Some(checkpoint) = self.search_panel.checkpoint.clone() else {
@@ -291,21 +294,28 @@ impl State {
             job: Job::spawn(move || run_undo(root, files)),
             kind: ReplaceKind::Undo,
         });
-        self.status = StatusMessage::info("Restoring files…");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.restoring_files"));
     }
 
     fn spawn_replace(&mut self, target: ReplaceTarget) {
         if self.search_panel.replace_job.is_some() {
-            self.status = StatusMessage::info("Replace is already running");
+            self.status =
+                StatusMessage::info(crate::i18n::tr("state.msg.replace_is_already_running"));
             return;
         }
         let options = self.search_options();
         if options.query.trim().is_empty() {
-            self.status = StatusMessage::info("Nothing to replace");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_replace"));
             return;
         }
         if let Err(error) = replace_all_in_text("", &options, "") {
-            self.status = StatusMessage::error(format!("Search failed: {error}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.search_failed_error",
+                &[(
+                    "error",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&error)),
+                )],
+            ));
             return;
         }
         let replacement = self.search_panel.replacement.text().to_owned();
@@ -324,7 +334,13 @@ impl State {
             job: Job::spawn(move || run_apply(root, options, target, replacement)),
             kind: ReplaceKind::Apply,
         });
-        self.status = StatusMessage::info(format!("Replacing {count} matches…"));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.replacing_count_matches",
+            &[(
+                "count",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+            )],
+        ));
     }
 
     /// Drain the replacement job; `true` when it finished.
@@ -341,7 +357,8 @@ impl State {
             return false;
         };
         let Some(outcome) = outcome else {
-            self.status = StatusMessage::error("Replace stopped unexpectedly");
+            self.status =
+                StatusMessage::error(crate::i18n::tr("state.msg.replace_stopped_unexpectedly"));
             return true;
         };
         match job.kind {
@@ -361,27 +378,86 @@ impl State {
         }
         let error = outcome.errors.first();
         let mut text = if outcome.replacements == 0 {
-            "No matches replaced".to_owned()
+            crate::i18n::tr("state.msg.no_matches_replaced")
         } else {
-            format!(
-                "Replaced {} {} in {changed} {}",
-                outcome.replacements,
-                if outcome.replacements == 1 {
-                    "match"
-                } else {
-                    "matches"
-                },
-                if changed == 1 { "file" } else { "files" }
+            let m = if outcome.replacements == 1 {
+                crate::i18n::tr_args(
+                    "state.msg.n_match",
+                    &[(
+                        "n",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(outcome.replacements))),
+                    )],
+                )
+            } else {
+                crate::i18n::tr_args(
+                    "state.msg.n_matches",
+                    &[(
+                        "n",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(outcome.replacements))),
+                    )],
+                )
+            };
+            let f = if changed == 1 {
+                crate::i18n::tr_args(
+                    "state.msg.n_file",
+                    &[(
+                        "n",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&changed)),
+                    )],
+                )
+            } else {
+                crate::i18n::tr_args(
+                    "state.msg.n_files",
+                    &[(
+                        "n",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&changed)),
+                    )],
+                )
+            };
+            crate::i18n::tr_args(
+                "state.msg.replaced_matches_in_files",
+                &[
+                    (
+                        "matches",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&m)),
+                    ),
+                    (
+                        "files",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&f)),
+                    ),
+                ],
             )
         };
         if outcome.stopped {
-            text.push_str(" · stopped at the checkpoint limit");
+            text.push_str(&crate::i18n::tr(
+                "state.msg.stopped_at_the_checkpoint_limit",
+            ));
         }
         if let Some(error) = error {
             if outcome.errors.len() > 1 {
-                text.push_str(&format!(" · {error} (+{} more)", outcome.errors.len() - 1));
+                text.push_str(&crate::i18n::tr_args(
+                    "state.msg.error_n_more",
+                    &[
+                        (
+                            "error",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&error)),
+                        ),
+                        (
+                            "n",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                &(outcome.errors.len() - 1),
+                            )),
+                        ),
+                    ],
+                ));
             } else {
-                text.push_str(&format!(" · {error}"));
+                text.push_str(&crate::i18n::tr_args(
+                    "state.msg.error",
+                    &[(
+                        "error",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&error)),
+                    )],
+                ));
             }
         }
         self.status = if outcome.errors.is_empty() && outcome.replacements > 0 {
@@ -401,20 +477,41 @@ impl State {
             self.search_panel.checkpoint = None;
         }
         let mut text = if outcome.restored == 0 {
-            "Nothing restored".to_owned()
+            crate::i18n::tr("state.msg.nothing_restored")
         } else {
-            format!(
-                "Restored {} {}",
-                outcome.restored,
-                if outcome.restored == 1 {
-                    "file"
-                } else {
-                    "files"
-                }
+            let f = if outcome.restored == 1 {
+                crate::i18n::tr_args(
+                    "state.msg.n_file",
+                    &[(
+                        "n",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(outcome.restored))),
+                    )],
+                )
+            } else {
+                crate::i18n::tr_args(
+                    "state.msg.n_files",
+                    &[(
+                        "n",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(outcome.restored))),
+                    )],
+                )
+            };
+            crate::i18n::tr_args(
+                "state.msg.restored_files",
+                &[(
+                    "files",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&f)),
+                )],
             )
         };
         if let Some(error) = outcome.errors.first() {
-            text.push_str(&format!(" · {error}"));
+            text.push_str(&crate::i18n::tr_args(
+                "state.msg.error",
+                &[(
+                    "error",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&error)),
+                )],
+            ));
         }
         self.status = if outcome.errors.is_empty() && outcome.restored > 0 {
             StatusMessage::success(text)
