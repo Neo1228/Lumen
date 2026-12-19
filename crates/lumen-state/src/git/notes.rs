@@ -36,7 +36,16 @@ pub struct ReviewNote {
     /// Already sent to the agent.
     #[serde(default)]
     pub sent: bool,
+    /// Last line of a range note (`0` for a note on one line); `line` is the first.
+    #[serde(default)]
+    pub end: u32,
+    /// The code of the range, at most four lines (a final `…` when it was cut).
+    #[serde(default)]
+    pub quote: String,
 }
+
+/// Lines of code a range note keeps as its quote.
+pub(crate) const QUOTE_LINES: usize = 4;
 
 impl ReviewNote {
     /// A quote-safe block an agent reads without guessing.
@@ -47,14 +56,43 @@ impl ReviewNote {
             .replace('"', "\\\"")
             .replace('\r', "\\r")
             .replace('\n', "\\n");
+        let removed = if self.side == NoteSide::Old {
+            " (removed)"
+        } else {
+            ""
+        };
         let place = if self.line == 0 {
             "Scope: file".to_owned()
-        } else if self.side == NoteSide::Old {
-            format!("Line: {} (removed)", self.line)
+        } else if self.is_range() {
+            format!("Lines: {}-{}{removed}", self.line, self.end)
         } else {
-            format!("Line: {}", self.line)
+            format!("Line: {}{removed}", self.line)
         };
-        format!("File: {}\n{place}\nUser comment: \"{escaped}\"", self.path)
+        let quote = if self.quote.is_empty() {
+            String::new()
+        } else {
+            let lines: Vec<String> = self.quote.lines().map(|l| format!("> {l}")).collect();
+            format!("\nQuote:\n{}", lines.join("\n"))
+        };
+        format!(
+            "File: {}\n{place}{quote}\nUser comment: \"{escaped}\"",
+            self.path
+        )
+    }
+
+    /// The note covers more than one line.
+    pub fn is_range(&self) -> bool {
+        self.end > self.line && self.line > 0
+    }
+
+    /// Last line the note covers.
+    pub fn last_line(&self) -> u32 {
+        if self.is_range() { self.end } else { self.line }
+    }
+
+    /// The quoted code, line by line.
+    pub fn quote_lines(&self) -> Vec<&str> {
+        self.quote.lines().collect()
     }
 }
 
@@ -244,12 +282,79 @@ impl State {
             side: anchor.0,
             number: anchor.1,
             edit: None,
+            from: line,
+            end_number: anchor.1,
         });
         self.scm.note.set_text("");
         self.scm.note.clear_history();
         self.diff_rebuild();
         self.diff_reveal_draft();
         self.scm_focus_field(super::scm::ScmField::Note);
+    }
+
+    /// The `+` of a line: opens a note on it. With Shift held it makes a range instead, from the
+    /// line the draft or the last click is on to this one.
+    pub fn note_open_press(&mut self, line: usize) {
+        let shift = self
+            .scm
+            .depth
+            .press_mods
+            .take()
+            .filter(|(_, _, at)| at.elapsed() < std::time::Duration::from_secs(3))
+            .is_some_and(|(shift, _, _)| shift);
+        if shift && self.note_extend_range(line) {
+            return;
+        }
+        self.note_open(line);
+    }
+
+    /// Make the note being typed (or a new one starting at the selected line) cover the lines
+    /// from its first line to `line`. `false` when there is nothing to extend or the lines have
+    /// no common side.
+    pub fn note_extend_range(&mut self, line: usize) -> bool {
+        let Some(diff) = self.scm.diff.as_mut() else {
+            return false;
+        };
+        let (side, first) = match diff.draft {
+            Some(d) if d.edit.is_none() => (d.side, d.from),
+            Some(_) => return false,
+            None => {
+                let Some(sel) = diff.selected else {
+                    return false;
+                };
+                let side = match diff.lines.get(sel).map(|l| l.kind) {
+                    Some(LineKind::Removed) => NoteSide::Old,
+                    _ => NoteSide::New,
+                };
+                (side, sel)
+            }
+        };
+        let Some((from, last)) = diff.range_bounds(side, first, line) else {
+            return false;
+        };
+        let (Some(number), Some(end_number)) =
+            (diff.number_on(side, from), diff.number_on(side, last))
+        else {
+            return false;
+        };
+        let keep = diff.draft.and_then(|d| d.edit);
+        diff.selected = Some(last);
+        diff.draft = Some(super::diff::DraftAnchor {
+            line: last,
+            side,
+            number,
+            edit: keep,
+            from,
+            end_number,
+        });
+        let fresh = self.scm.note.text().is_empty();
+        if fresh {
+            self.scm.note.clear_history();
+        }
+        self.diff_rebuild();
+        self.diff_reveal_draft();
+        self.scm_focus_field(super::scm::ScmField::Note);
+        true
     }
 
     /// Cmd+Shift+A: add a note on the line last clicked.
@@ -277,11 +382,13 @@ impl State {
         let Some(diff) = self.scm.diff.as_mut() else {
             return;
         };
-        let at = diff.lines.iter().position(|l| match note.side {
-            NoteSide::Old => l.kind == LineKind::Removed && l.old == Some(note.line),
-            NoteSide::New => l.kind != LineKind::Removed && l.new == Some(note.line),
-        });
-        let Some(line) = at else {
+        let find = |number: u32| {
+            diff.lines.iter().position(|l| match note.side {
+                NoteSide::Old => l.kind == LineKind::Removed && l.old == Some(number),
+                NoteSide::New => l.kind != LineKind::Removed && l.new == Some(number),
+            })
+        };
+        let (Some(from), Some(line)) = (find(note.line), find(note.last_line())) else {
             return;
         };
         diff.selected = Some(line);
@@ -290,6 +397,8 @@ impl State {
             side: note.side,
             number: note.line,
             edit: Some(id),
+            from,
+            end_number: note.last_line(),
         });
         self.scm.note.set_text(&note.body);
         self.scm.note.clear_history();
@@ -329,10 +438,19 @@ impl State {
         }
         let path = diff.path.clone();
         diff.draft = None;
+        let range_end = if draft.end_number > draft.number {
+            draft.end_number
+        } else {
+            0
+        };
+        let quote = diff.range_quote(draft.side, draft.from, draft.line);
         if let Some(edit) = draft.edit {
             if let Some(note) = self.scm.notes.items.iter_mut().find(|n| n.id == edit) {
                 note.body = body;
                 note.sent = false;
+                note.line = draft.number;
+                note.end = range_end;
+                note.quote = quote;
             }
             self.scm.note.set_text("");
             self.fields.kb_focus = None;
@@ -351,6 +469,8 @@ impl State {
             body,
             created: now_secs(),
             sent: false,
+            end: range_end,
+            quote,
         });
         self.scm.note.set_text("");
         self.fields.kb_focus = None;
@@ -473,12 +593,11 @@ impl State {
         self.open_diff_for(&note.path, old.as_deref(), source, Some(id));
     }
 
-    /// The layout the diff opens in follows the width the inspector has.
+    /// The layout new diffs open in, from Settings.
     pub(crate) fn default_diff_layout(&self) -> DiffLayout {
-        if self.inspector_wide {
-            DiffLayout::Split
-        } else {
-            DiffLayout::Inline
+        match self.settings_ui.prefs.diff_default_view {
+            crate::settings::DiffDefaultView::SideBySide => DiffLayout::Split,
+            crate::settings::DiffDefaultView::Inline => DiffLayout::Inline,
         }
     }
 }
