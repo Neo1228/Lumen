@@ -25,6 +25,17 @@ fn span_width(text: &str, size: f32, mono: bool, bold: bool) -> f32 {
     }
 }
 
+/// Gap that puts an inline code chip's left edge on a whole pixel: its fill and border are a
+/// rounded box, so a fractional left edge (the sum of the prose widths before it) would blur.
+fn blank_w(w: f32, h: f32) -> El {
+    row().size(Size::Fixed(w), Size::Fixed(h))
+}
+
+fn chip_gap(x: f32) -> f32 {
+    let gap = x.ceil() - x;
+    if gap < 0.01 || gap > 0.99 { 0.0 } else { gap }
+}
+
 pub(in crate::view) fn inline_line_width(text: &str, size: f32) -> f32 {
     let mut scanner = InlineScanner::new(size);
     scanner.feed(text);
@@ -400,9 +411,16 @@ pub(in crate::view) fn rich_line_weighted(
         return out;
     }
     let mono_size = inline_code_size(size);
+    let mut x = 0.0_f32;
     for span in spans {
         if span.mono {
             let w = (mono_width(&span.text, mono_size) + INLINE_CODE_EXTRA_W_PX).ceil();
+            let gap = chip_gap(x);
+            if gap > 0.0 {
+                out = out.child(blank_w(gap, line_h));
+                x += gap;
+            }
+            x += w.max(INLINE_CODE_MIN_W_PX);
             if looks_like_file_path(&span.text) {
                 let path = span.text;
                 let label = tr_args("chat.inline.open_file", &[("path", Arg::Str(&path))]);
@@ -448,6 +466,7 @@ pub(in crate::view) fn rich_line_weighted(
                 if index == last {
                     w += INLINE_BOLD_SLACK_PX;
                 }
+                x += w.max(INLINE_MIN_RUN_W_PX);
                 if let Some(target) = target {
                     let key = stable_key("chat.link", &piece, &target, 0);
                     let label = tr_args("chat.inline.open_link", &[("target", Arg::Str(&target))]);
@@ -496,6 +515,7 @@ pub(in crate::view) fn rich_line_boundaries_weighted(
     let mut end = 0.0_f32;
     for span in inline_spans(line) {
         if span.mono {
+            x += chip_gap(x);
             let text_left = x + INLINE_CODE_PAD_X_PX;
             let mut prefix = String::new();
             for ch in span.text.chars() {
