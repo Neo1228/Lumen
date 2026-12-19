@@ -534,6 +534,17 @@ fn pastes_are_bracketed_and_modified_keys_use_xterm_forms() {
             .is_some_and(|s| s.modes().bracketed_paste && s.modes().focus_events)
     });
     h.state.handle_key(KeyInput::Text("one\ntwo".into()));
+    assert!(
+        h.state
+            .terminal_view()
+            .is_some_and(|view| view.paste.is_some()),
+        "a multi-line paste waits for confirmation"
+    );
+    assert!(
+        !h.screen().contains("^[[200~one"),
+        "nothing reached the program before the prompt was confirmed"
+    );
+    h.state.handle_key(KeyInput::Enter);
     h.wait_text("^[[200~one");
     // A typed character is not a paste.
     h.state.handle_key(KeyInput::Text("z".into()));
