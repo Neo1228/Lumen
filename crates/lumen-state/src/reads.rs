@@ -60,6 +60,8 @@ pub struct PickerView<'a> {
     pub quick_results: &'a [String],
     pub jump_results: &'a [JumpEntry],
     pub jump_filter: JumpFilter,
+    /// The Filter menu of the Jump palette is open.
+    pub jump_filter_open: bool,
 }
 
 /// Settings the settings page and the composer show.
@@ -126,6 +128,7 @@ pub struct InputView<'a> {
 pub struct InspectorView<'a> {
     pub viewer: Option<&'a ViewerState>,
     pub viewer_preview: bool,
+    pub viewer_split_preview: bool,
     pub edit_mode: bool,
     pub editor: Option<&'a EditorState>,
     pub lsp_diagnostics: &'a [LspDiagnostic],
@@ -211,6 +214,7 @@ impl State {
             quick_results: &self.quick_results,
             jump_results: &self.jump_results,
             jump_filter: self.jump_filter,
+            jump_filter_open: self.jump_filter_open,
         }
     }
 
@@ -285,6 +289,7 @@ impl State {
         InspectorView {
             viewer: self.viewer.as_ref(),
             viewer_preview: self.viewer_preview,
+            viewer_split_preview: self.viewer_split_preview,
             edit_mode: self.edit_mode,
             editor: self.editor.as_ref(),
             lsp_diagnostics: &self.lsp_diagnostics,
