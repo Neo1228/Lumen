@@ -104,7 +104,8 @@ fn composer_footer_chips_copy_the_folder_and_the_branch() {
 fn terminal_copy_goes_through_the_clipboard() {
     let (_dir, state, recorder) = fresh("click-terminal-copy");
     let mut runtime = runtime_for(state, WIDE);
-    click(&mut runtime, "rail.terminal");
+    click(&mut runtime, "rail.more");
+    click(&mut runtime, "context.item.0");
     click(&mut runtime, "terminal.copy");
     assert_eq!(recorder.texts().len(), 1, "one copy of the screen text");
     assert_eq!(runtime.state().status(), "Copied terminal output");
@@ -203,6 +204,9 @@ fn settings_automation_buttons_toggle_and_remove() {
         runtime.state().extensions().automations.items[0].enabled,
         enabled
     );
+    // The first press arms the button, the second removes the automation.
+    click(&mut runtime, &format!("settings.auto.remove.{id}"));
+    assert_eq!(runtime.state().extensions().automations.items.len(), 1);
     click(&mut runtime, &format!("settings.auto.remove.{id}"));
     assert!(runtime.state().extensions().automations.items.is_empty());
 }
