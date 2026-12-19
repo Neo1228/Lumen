@@ -18,6 +18,7 @@
 
 mod host;
 mod key;
+mod menu;
 
 pub use host::{
     Clipboard, MEASURE_GENERATION_CAP, TextMeasure, TextMeasureCache, clipboard_text,
@@ -30,3 +31,4 @@ pub use key::{
     Chord, ChordKey, ChordMods, CursorKind, FocusRequest, FocusTarget, ImeEvent, KeyInput,
     PointerDown, RawChord, TreeId, WindowCommand,
 };
+pub use menu::{MenuRole, NativeMenu, NativeMenuBar, NativeMenuItem, NativeMenuKind};
