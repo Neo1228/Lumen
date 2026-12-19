@@ -54,17 +54,19 @@ Test groups:
 | Store schema | `crates/lumen-state/src/tests/persist_golden.rs` | Pins `sessions.json` bytes |
 | View state structure | `apps/lumen/src/view/tests/golden.rs` | Structure hash per state. `LUMEN_GOLDEN_DUMP`, `LUMEN_GOLDEN_LIST` | 
 | Layout | `lumen-ui/tests/layout_oracle.rs` | 2,000 random Fixed/Grow/Auto trees compared with a copy of the previous algorithm for identical rects |
-| Pixel regression | `scripts/regression_gate.sh` | 36 scenes at 2x PNG hashes plus normalized tree hashes for 3 live-PTY scenes |
+| Pixel regression | `scripts/regression_gate.sh` | All 112 scenes at 2x PNG hashes plus normalized tree hashes for 7 live-PTY or time-driven scenes |
 | Vim behaviour | `crates/lumen-editor/src/vim/tests/corpus.rs` | Text and cursor must match a 5,533-case corpus recorded from Vim 9.1 |
 | Pickers and palette | `lumen-workspace/src/quick/tests.rs` | New fuzzy score compared with the previous implementation on random queries |
 | Forge parsers | `lumen-integrations` | Typed parser compared with the previous parser on 3,000 payloads |
 
 ### Pixel gate
 
-- 36 scenes: `home`, `viewer`, `agents`, `quick`, `jump`, `settings`, `inbox`, `inbox-populated`, `light`, `light-settings`, `split`, `nested`, `nested-light`, `approval`, `approval-full`, `worker`, `context`, `editor-tabs`, `editor-split`, `editor-symbols`, `editor-table`, `stats`, `history`, `artifacts`, `skills`, `settings-accounts`, `toasts`, `approval-diff`, `context-panel`, `workspace-board`, `light-toasts`, `light-workspace-board`, `app-menu`, `app-menu-recent`, `about-dialog`, `browser-live`.
-- `split`, `nested`, and `nested-light` contain a live PTY prompt, so the gate compares a normalized tree hash (terminal body rows, session IDs, and timing stripped). The rest compare the SHA-1 of a 1512×948 @2x PNG.
-- Record: `scripts/regression_gate.sh record <baseline>`. Check: `scripts/regression_gate.sh check <baseline>`. Runs serialize on `/tmp/lumen-gate.lock` and use a fixed `/tmp/lumen-gate-ws` workspace.
-- Re-record the baseline only after an intentional pixel change. `scripts/check.sh --gate` defaults to `/tmp/lumen-gate-baseline.txt`.
+- The scene list is read from `crates/lumen-state/src/scenes.rs` (`pub const SCENES`), so every scene is covered without editing the script — currently 112.
+- `split`, `nested`, and `nested-light` contain a live PTY prompt; `settings-privacy` and `light-settings-privacy` show the data directory size; `worker` and `light-worker` show elapsed seconds. Those 7 scenes compare a normalized tree hash (terminal body rows, session IDs, random tab suffixes, approval ids, temp paths, data sizes and elapsed seconds stripped). The rest compare the SHA-1 of a 1512×948 @2x PNG; the gate workspace includes the small files the viewer and editor scenes open so those buffers render deterministically.
+- Rendering runs in a parallel pool of `GATE_JOBS` workers (default 4); each render is bounded by `GATE_SCENE_TIMEOUT` seconds (default 60, via `timeout`, `gtimeout`, or perl `alarm`). A mismatching scene is retried up to `GATE_ATTEMPTS` times in total (default 3); a scene that only matches on a retry is listed as unstable.
+- Mismatching scenes are copied with their rendered PNG/tree and `mismatches.txt` into `GATE_ARTIFACTS` (default `target/pixel-gate`), which the CI job uploads as an artifact.
+- Record: `scripts/regression_gate.sh record [baseline]`. Check: `scripts/regression_gate.sh check [baseline]`. Both default to the committed hash baseline `tests/pixel-gate-baseline.txt`. Runs serialize on `/tmp/lumen-gate.lock` and use a fixed `/tmp/lumen-gate-ws` workspace.
+- Re-record the baseline only after an intentional pixel change. `scripts/check.sh --gate` defaults to `tests/pixel-gate-baseline.txt`; override with `GATE_BASELINE`.
 
 ### Vim corpus
 
@@ -116,7 +118,8 @@ Deterministic seeded loops and adversarial inputs, with no external property-tes
 | `scripts/alloc_probe.sh` | Frame allocation counts via the counting allocator in `tools/alloc-probe` (release) |
 | `scripts/window_shape_check.sh` | macOS live capture check for rounded transparent window corners, opaque body, and no fringe (opt-in) |
 | `scripts/verify_icons.sh` | Verify `assets/icons/*.svg` are byte-identical to a pinned lucide-static version (network) |
-| `scripts/capture.sh` | Fixed-resolution 2x capture |
+| `scripts/capture.sh` | Fixed-resolution 2x QA captures |
+| `scripts/screenshots.sh` | Regenerates the 2x documentation screenshots in `docs/screenshots` from scenes |
 | `scripts/check.sh` | Combined quality gate |
 
 ## Ignored benchmarks
