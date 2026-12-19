@@ -310,7 +310,7 @@ fn radius_scale_matches_the_token_steps() {
 #[test]
 fn geometry_and_mode_switch() {
     assert_eq!(APP_HEADER_H, 36.0);
-    assert_eq!(STATUS_H, 23.0);
+    assert_eq!(STATUS_H, 24.0);
     assert_eq!(PILL_H, 26.0);
     assert_eq!(CHAT_MAX_WIDTH, 736.0);
     set_dark(false);
