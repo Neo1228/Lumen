@@ -13,7 +13,7 @@ use crate::view::theme::{
 };
 
 pub(super) use overlay::{dialog_surface, modal_overlay, overlay_root, popover_surface, scrim};
-pub(super) use segmented::{segment_group, switch_control};
+pub(super) use segmented::{segment_group, segment_group_height, switch_control};
 
 pub(super) fn is_hovered(state: &State, key: &str) -> bool {
     state.input().hovered == Some(key)
