@@ -16,7 +16,9 @@ use super::fsio::{open_private_append, read_capped};
 
 const APPROVALS_FILE: &str = "approvals.queue.json";
 const APPROVALS_LOCK_FILE: &str = "approvals.queue.lock";
-const APPROVALS_LOCK_TIMEOUT: Duration = Duration::from_millis(500);
+/// Long enough for a holder that is descheduled for a moment to release the lock; the lock is
+/// only held for one file append or rename.
+const APPROVALS_LOCK_TIMEOUT: Duration = Duration::from_secs(5);
 /// A decision older than this is dropped when the desktop claims the queue: a tap that sat in the file
 /// (desktop closed, phone offline) must not approve whatever request later reuses its number. Ids are
 /// per-process counters, so after a restart `#3` means a different tool call than it did.
