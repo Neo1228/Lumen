@@ -19,7 +19,7 @@ const WIDE_INSPECTOR_MAIN_MIN: f32 = 320.0;
 const WIDE_INSPECTOR_MIN: f32 = 220.0;
 
 /// Hover time before a tooltip shows.
-pub(super) const TOOLTIP_DELAY: Duration = Duration::from_millis(450);
+pub(super) const TOOLTIP_DELAY: Duration = Duration::from_millis(600);
 
 impl State {
     /// Height of the window menu bar while shown.
@@ -240,6 +240,7 @@ impl State {
             self.hovered = key;
             self.hover_since = self.hovered.as_ref().map(|_| Instant::now());
             self.tooltip_shown = false;
+            self.tooltip_pinned = false;
         }
     }
 
@@ -258,8 +259,41 @@ impl State {
                 .is_some_and(|since| since.elapsed() < Duration::from_millis(500))
     }
 
+    /// A centre page that fills the window beside the rail: no sidebar, inspector or status bar.
+    pub fn page_fullscreen(&self) -> bool {
+        !self.settings_fullscreen()
+            && (self.center_tab() == CenterTab::Tasks || self.pages.open.is_some())
+    }
+
     pub fn layout_widths(&self) -> LayoutWidths {
         let width = self.viewport.0.max(1.0);
+        if self.settings_fullscreen() {
+            // Settings takes over the whole window: no rail, sidebar or inspector.
+            return LayoutWidths {
+                rail: 0.0,
+                sidebar: 0.0,
+                inspector: 0.0,
+                main: width,
+            };
+        }
+        if self.page_fullscreen() {
+            // Full-width rail pages (Tasks): the rail stays, no sidebar. The checks panel keeps
+            // its explicit inspector column when open.
+            let rail = lumen_core::layout::RAIL_W;
+            let inspector = if self.forge.checks.open && width >= 760.0 {
+                self.inspector_width
+                    .clamp(220.0, 480.0)
+                    .min((width - rail - 320.0).max(0.0))
+            } else {
+                0.0
+            };
+            return LayoutWidths {
+                rail,
+                sidebar: 0.0,
+                inspector,
+                main: (width - rail - inspector).max(0.0),
+            };
+        }
         let rail = lumen_core::layout::RAIL_W;
         let sidebar = if self.sidebar_open {
             self.sidebar_width.clamp(
@@ -270,8 +304,11 @@ impl State {
             0.0
         };
         let available_after_rail = (width - rail - sidebar).max(0.0);
+        // Widening is the old viewer's affordance: with files in the centre the inspector keeps
+        // its own width.
+        let wide = self.inspector_wide && !self.editor_in_centre();
         let mut inspector = if self.inspector_open && width >= 1040.0 {
-            if self.inspector_wide {
+            if wide {
                 // Widen: everything the rail, the sidebar and a 320 px chat column leave over.
                 (available_after_rail - WIDE_INSPECTOR_MAIN_MIN).max(WIDE_INSPECTOR_MIN)
             } else {
@@ -281,11 +318,7 @@ impl State {
             0.0
         };
         if inspector > 0.0 {
-            let main_min = if self.inspector_wide {
-                WIDE_INSPECTOR_MAIN_MIN
-            } else {
-                340.0
-            };
+            let main_min = if wide { WIDE_INSPECTOR_MAIN_MIN } else { 340.0 };
             let max_inspector = (available_after_rail - main_min).max(0.0);
             inspector = inspector.min(max_inspector);
             if max_inspector < 200.0 {
