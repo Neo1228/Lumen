@@ -1,0 +1,659 @@
+//! Composer popovers anchored to their chips: the combined model + effort popover over the model
+//! pill (`NativeChatSessionOptionPickers`: search, provider groups, effort slider) and the
+//! permission-mode menu over the mode chip (`NativeChatPermissionModePicker`).
+
+use crate::icons::{self, AppIcon};
+use crate::state::PickerKind;
+use crate::state::i18n::Arg;
+use crate::view::composer_chrome;
+use crate::view::i18n::{tr, tr_args};
+use crate::view::prelude::*;
+use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::{
+    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, dim, edges, fg_text, muted, over, yellow,
+};
+use crate::view::widgets::{
+    fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered, spacer,
+};
+use lumen_framework::{AccessInfo, Live};
+use lumen_provider::{Effort, HarnessMode, ModelSpec};
+
+/// Model popover: `w-96`, `rounded-xl` border.
+const MODEL_W: f32 = 384.0;
+const SEARCH_H: f32 = 48.0;
+const ROW_H: f32 = 32.0;
+const HEADER_H: f32 = 24.0;
+/// `CommandList` cap (`max-h-[233px]`) and the list's `p-1`.
+const LIST_MAX_H: f32 = 233.0;
+const LIST_PAD: f32 = 4.0;
+const FOOTER_H: f32 = 37.0;
+const SIDE_OFFSET: f32 = 4.0;
+/// Slider geometry (`NativeChatEffortSlider`): `h-7` hit area, `h-4` track, `size-5.5` thumb.
+const SLIDER_H: f32 = 28.0;
+const TRACK_H: f32 = 16.0;
+const THUMB: f32 = 22.0;
+const STOP_GAP: f32 = 48.0;
+/// Permission menu: `w-72`.
+const MODE_W: f32 = 288.0;
+const MODE_ROW_H: f32 = 46.0;
+
+/// Where the pill and chip sit, from the composer card's edges (see `composer::composer_row`).
+const CARD_PAD: f32 = 7.0;
+/// Right of the pill: Send, mic and the context ring with their gaps.
+const PILL_RIGHT_FROM_CARD: f32 = CARD_PAD + 38.0 + 6.0 + 32.0 + 6.0 + 28.0 + 6.0;
+
+macro_rules! lucide {
+    ($body:expr) => {
+        concat!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">"#,
+            $body,
+            "</svg>"
+        )
+    };
+}
+
+const ASTERISK: &str =
+    lucide!(r#"<path d="M12 6v12"/><path d="M17.196 9 6.804 15"/><path d="m6.804 9 10.392 6"/>"#);
+const HEXAGON: &str = lucide!(
+    r#"<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>"#
+);
+const SPARKLES: &str = lucide!(
+    r#"<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>"#
+);
+
+/// The glyph and tint of an agent / backend (`AgentIcon`): the CLIs keep their own mark.
+pub(in crate::view) fn provider_glyph(provider: &str) -> (&'static str, Color) {
+    match provider {
+        "claude-cli" | "anthropic" => (ASTERISK, Color::rgb(0xd9, 0x77, 0x57)),
+        "codex-cli" => (HEXAGON, fg_text()),
+        _ => (SPARKLES, muted()),
+    }
+}
+
+/// Agent rail (`NativeChatHarnessSwitcher`): one tile per provider, narrowing the list.
+const RAIL_W: f32 = 44.0;
+const TILE: f32 = 28.0;
+const TILE_GAP: f32 = 2.0;
+
+fn agent_rail(state: &State, h: f32) -> El {
+    let mut rail = col()
+        .key("picker.agents")
+        .role("group")
+        .label(tr("picker.agents"))
+        .size(Size::Fixed(RAIL_W), Size::Fixed(h))
+        .padding(Edges::all((RAIL_W - TILE) / 2.0))
+        .gap(TILE_GAP)
+        .clip();
+    let current = state.settings().provider.to_owned();
+    let only = state.provider_filter().map(str::to_owned);
+    for (id, label) in state.model_providers() {
+        let key = format!("provider.{id}");
+        let active = only.as_deref() == Some(id.as_str()) || (only.is_none() && id == current);
+        let hovered = is_hovered(state, &key);
+        let (glyph, tint) = provider_glyph(&id);
+        let pick = id.clone();
+        rail = rail.child(
+            row()
+                .key(key)
+                .role("button")
+                .label(label)
+                .checked(only.as_deref() == Some(id.as_str()))
+                .size(Size::Fixed(TILE), Size::Fixed(TILE))
+                .radius(RADIUS_MD)
+                .fill(if active || hovered {
+                    t().accent
+                } else {
+                    Color::TRANSPARENT
+                })
+                .center()
+                .on_press(move |s: &mut State| s.toggle_provider_filter(&pick))
+                .child(El::icon(glyph, 18.0, tint)),
+        );
+    }
+    rail
+}
+
+/// One entry of the model list: a provider header or a model (index into `filtered_models`).
+enum Item {
+    Header(String),
+    Model(usize),
+}
+
+pub(in crate::view) fn is_anchored(kind: PickerKind) -> bool {
+    matches!(
+        kind,
+        PickerKind::Models | PickerKind::Efforts | PickerKind::Modes
+    )
+}
+
+fn items(models: &[ModelSpec]) -> Vec<Item> {
+    let grouped = models
+        .iter()
+        .skip(1)
+        .any(|model| model.provider != models[0].provider);
+    let mut out = Vec::with_capacity(models.len() + 4);
+    let mut last: Option<&str> = None;
+    for (index, model) in models.iter().enumerate() {
+        if grouped && last != Some(model.provider.as_str()) {
+            out.push(Item::Header(model.provider_label.clone()));
+        }
+        last = Some(model.provider.as_str());
+        out.push(Item::Model(index));
+    }
+    out
+}
+
+fn item_h(item: &Item) -> f32 {
+    match item {
+        Item::Header(_) => HEADER_H,
+        Item::Model(_) => ROW_H,
+    }
+}
+
+/// The items to draw: the window that keeps `active` in view inside the list cap, and its height.
+fn window(items: &[Item], active: usize, cap: f32) -> (usize, usize, f32) {
+    let at = items
+        .iter()
+        .position(|item| matches!(item, Item::Model(i) if *i == active))
+        .unwrap_or(0);
+    let mut start = 0;
+    let mut end = items.len();
+    let total: f32 = items.iter().map(item_h).sum();
+    if total > cap {
+        // Slide so the active row is the last whole row visible, then fill what is left.
+        let mut used = 0.0;
+        start = at;
+        end = at + 1;
+        used += items.get(at).map_or(0.0, item_h);
+        while start > 0 && used + item_h(&items[start - 1]) <= cap / 2.0 {
+            start -= 1;
+            used += item_h(&items[start]);
+        }
+        while end < items.len() && used + item_h(&items[end]) <= cap {
+            used += item_h(&items[end]);
+            end += 1;
+        }
+        while start > 0 && used + item_h(&items[start - 1]) <= cap {
+            start -= 1;
+            used += item_h(&items[start]);
+        }
+    }
+    // A header whose models were cut off the end is left out.
+    while end > start + 1 && matches!(items[end - 1], Item::Header(_)) {
+        end -= 1;
+    }
+    let h = items[start..end].iter().map(item_h).sum();
+    (start, end, h)
+}
+
+/// The popover for the open composer picker, with its click-away scrim; `None` for other pickers.
+pub(in crate::view) fn composer_popover(
+    state: &State,
+    chat_w: f32,
+    pane_w: f32,
+    body_h: f32,
+    composer_h: f32,
+) -> Option<El> {
+    let kind = state.picker().kind;
+    if !is_anchored(kind) {
+        return None;
+    }
+    let paint = state.composer_paint(chat_w, body_h);
+    let card_top = body_h - composer_h + 8.0;
+    let card_bottom = card_top + paint.geometry.card_h();
+    // The 32 px control row sits 7 px above the card's bottom edge.
+    let row_center = card_bottom - CARD_PAD - 16.0;
+    let lane_left = ((pane_w - chat_w) / 2.0).max(0.0);
+    let (panel, w, h, anchor_x, anchor_top) = if kind == PickerKind::Modes {
+        let (panel, h) = mode_panel(state);
+        let chip_left = lane_left + CARD_PAD + composer_chrome::ICON_BTN_PX + 2.0;
+        (panel, MODE_W, h, chip_left, row_center - 14.0)
+    } else {
+        let (panel, h) = model_panel(state);
+        let pill_right =
+            lane_left + chat_w - PILL_RIGHT_FROM_CARD - composer_chrome::draft_mark_width(state);
+        (panel, MODEL_W, h, pill_right - MODEL_W, row_center - 12.0)
+    };
+    let x = anchor_x.clamp(8.0, (pane_w - w - 8.0).max(8.0));
+    let y = (anchor_top - SIDE_OFFSET - h).max(8.0);
+    let scrim = row()
+        .key("picker.scrim")
+        .role("button")
+        .label(tr("picker.close"))
+        .size(Size::Fixed(pane_w), Size::Fixed(body_h))
+        .absolute(0.0, 0.0)
+        .on_press(|s: &mut State| s.set_picker(PickerKind::None));
+    let mut layers = vec![scrim];
+    layers.extend(crate::view::widgets::drop_shadow(
+        x,
+        y,
+        w,
+        h,
+        12.0,
+        8.0,
+        24.0,
+        (0.5, 0.18),
+    ));
+    layers.push(panel.absolute(x, y));
+    Some(
+        row()
+            .size(Size::Fixed(pane_w), Size::Fixed(body_h))
+            .absolute(0.0, 0.0)
+            .layer(1)
+            .children(layers),
+    )
+}
+
+fn surface(key: &str, label: String, w: f32, h: f32) -> El {
+    col()
+        .key(key)
+        .role("dialog")
+        .label(label)
+        .size(Size::Fixed(w), Size::Fixed(h))
+        .fill(t().popover)
+        .border(over(t().menu_border, t().popover), 1.0)
+        .radius(12.0)
+        .clip()
+        .gap(0.0)
+}
+
+fn model_panel(state: &State) -> (El, f32) {
+    let models = state.filtered_models();
+    let list = items(&models);
+    let active = state.picker().index.min(models.len().saturating_sub(1));
+    let (start, end, rows_h) = if models.is_empty() {
+        (0, 0, 56.0)
+    } else {
+        window(&list, active, LIST_MAX_H - 2.0 * LIST_PAD)
+    };
+    let providers = state.model_providers().len();
+    let rail_need = if providers > 1 {
+        providers as f32 * (TILE + TILE_GAP) + (RAIL_W - TILE) - TILE_GAP
+    } else {
+        0.0
+    };
+    let list_h = (rows_h + 2.0 * LIST_PAD).max(rail_need.min(LIST_MAX_H + 8.0));
+    let stops = state.effort_stops();
+    let footer_h = if stops.len() > 1 { FOOTER_H } else { 0.0 };
+    // Border 1 + search + rule + list + footer.
+    let h = 2.0 + SEARCH_H + 1.0 + list_h + footer_h;
+    let inner_w = MODEL_W - 2.0;
+    let rail = providers > 1;
+    let list_w = if rail {
+        inner_w - RAIL_W - 1.0
+    } else {
+        inner_w
+    };
+    let mut panel = surface("picker.panel", tr("picker.title.models"), MODEL_W, h)
+        .child(search_row(state, inner_w))
+        .child(hairline(t().menu_border, 1.0));
+    let mut listbox = col()
+        .key("picker.list")
+        .role("listbox")
+        .label(tr("picker.title.models"))
+        .access(AccessInfo::default().with_live(Live::Polite))
+        .size(Size::Fixed(list_w), Size::Fixed(list_h))
+        .padding(Edges::all(LIST_PAD))
+        .gap(0.0);
+    if models.is_empty() {
+        listbox = listbox.child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(rows_h))
+                .center()
+                .child(fixed_label(
+                    &fit_text(&tr("picker.empty.models"), FS_BODY, list_w - 16.0, false),
+                    FS_BODY,
+                    muted(),
+                    20.0,
+                )),
+        );
+    }
+    let row_w = list_w - 2.0 * LIST_PAD;
+    for item in &list[start..end] {
+        listbox = listbox.child(match item {
+            Item::Header(label) => header_row(label, row_w),
+            Item::Model(i) => model_item(state, &models[*i], *i, *i == active, row_w),
+        });
+    }
+    if rail {
+        panel = panel.child(
+            row()
+                .size(Size::Fixed(inner_w), Size::Fixed(list_h))
+                .child(agent_rail(state, list_h))
+                .child(
+                    row()
+                        .size(Size::Fixed(1.0), Size::Fixed(list_h))
+                        .fill(t().menu_border),
+                )
+                .child(listbox),
+        );
+    } else {
+        panel = panel.child(listbox);
+    }
+    if footer_h > 0.0 {
+        panel = panel
+            .child(hairline(t().menu_border, 1.0))
+            .child(effort_footer(state, &stops, inner_w, footer_h - 1.0));
+    }
+    (panel, h)
+}
+
+fn search_row(state: &State, w: f32) -> El {
+    let query = state.picker().query;
+    let (text, color) = if query.is_empty() {
+        (tr("picker.placeholder.models"), dim())
+    } else {
+        (query.to_owned(), fg_text())
+    };
+    let chip = account_chip(state);
+    let chip_w = chip.as_ref().map_or(0.0, |_| ACCOUNT_W + 10.0);
+    let shown = fit_text(&text, FS_BODY + 1.0, w - 32.0 - 16.0 - 12.0 - chip_w, false);
+    let access = AccessInfo::default()
+        .with_value(query)
+        .with_selection(query.len(), query.len());
+    let mut bar = row()
+        .key("picker.query")
+        .role("text")
+        .label(tr("picker.placeholder.models"))
+        .access(access)
+        .size(Size::Fixed(w), Size::Fixed(SEARCH_H))
+        .padding(edges(16.0, 0.0, 16.0, 0.0))
+        .gap(10.0)
+        .align(Align::Center)
+        .child(El::icon(icons::svg(AppIcon::Search), 16.0, muted()))
+        .child(fixed_label(&shown, FS_BODY + 1.0, color, 20.0))
+        .child(
+            row()
+                .size(Size::Fixed(1.5), Size::Fixed(16.0))
+                .fill(if query.is_empty() { dim() } else { fg_text() })
+                .radius(0.75),
+        )
+        .child(spacer());
+    if let Some(chip) = chip {
+        bar = bar.child(chip);
+    }
+    bar
+}
+
+const ACCOUNT_W: f32 = 150.0;
+
+/// The account the models are listed for; pressing it cycles the saved profiles.
+fn account_chip(state: &State) -> Option<El> {
+    let name = state.account_active_name();
+    let count = state.accounts_profile_count();
+    let shown = fit_text(&name, FS_TINY, 96.0, false);
+    let label = if count > 1 {
+        tr_args(
+            "picker.account.label_count",
+            &[("name", Arg::Str(&shown)), ("count", Arg::Usize(count))],
+        )
+    } else {
+        tr_args("picker.account.label", &[("name", Arg::Str(&shown))])
+    };
+    let key = "picker.account";
+    let hovered = is_hovered(state, key);
+    Some(
+        row()
+            .button(
+                key,
+                tr_args("picker.account.switch_aria", &[("name", Arg::Str(&name))]),
+            )
+            .size(Size::Fixed(ACCOUNT_W), Size::Fixed(20.0))
+            .fill(if hovered {
+                crate::theme_tokens::fg_u8(24)
+            } else {
+                Color::TRANSPARENT
+            })
+            .radius(6.0)
+            .padding(Edges::xy(6.0, 0.0))
+            .align(Align::Center)
+            .on_press(|s: &mut State| s.accounts_cycle_profile())
+            .child(fixed_label_medium(
+                &fit_text(&label, FS_TINY, ACCOUNT_W - 12.0, false),
+                FS_TINY,
+                if hovered { fg_text() } else { muted() },
+                15.0,
+            )),
+    )
+}
+
+fn header_row(label: &str, w: f32) -> El {
+    row()
+        .size(Size::Fixed(w), Size::Fixed(HEADER_H))
+        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .align(Align::End)
+        .child(fixed_label_semibold(
+            &fit_text(label, FS_TINY, w - 16.0, true),
+            FS_TINY,
+            dim(),
+            16.0,
+        ))
+}
+
+fn model_item(state: &State, model: &ModelSpec, index: usize, active: bool, w: f32) -> El {
+    let key = format!("pick.{}::{}", model.provider, model.id);
+    let hovered = is_hovered(state, &key);
+    let selected =
+        state.settings().provider == model.provider && state.settings().model == model.id;
+    let note = if model.available {
+        String::new()
+    } else {
+        fit_text(&model.note, FS_SMALL, w * 0.4, false)
+    };
+    let note_w = if note.is_empty() {
+        0.0
+    } else {
+        text_width_px(&note, FS_SMALL, false) + 1.0
+    };
+    let label = fit_text(
+        &model.label,
+        FS_BODY + 1.0,
+        w - 16.0 - 24.0 - note_w - 8.0,
+        false,
+    );
+    let mut item = row()
+        .key(key)
+        .role("option")
+        .label(model.label.clone())
+        .checked(selected)
+        .focusable(active)
+        .size(Size::Fixed(w), Size::Fixed(ROW_H))
+        .radius(RADIUS_MD)
+        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .on_press(move |s: &mut State| s.picker_pick(index))
+        .child(fixed_label(
+            &label,
+            FS_BODY + 1.0,
+            if model.available { fg_text() } else { dim() },
+            20.0,
+        ))
+        .child(spacer());
+    if !note.is_empty() {
+        item = item.child(fixed_label(&note, FS_SMALL, yellow(), 16.0));
+    }
+    item = item.child(if selected {
+        El::icon(icons::svg(AppIcon::Check), 16.0, fg_text())
+    } else {
+        row().size(Size::Fixed(16.0), Size::Fixed(16.0))
+    });
+    if active || hovered {
+        item = item.fill(t().accent);
+    }
+    item
+}
+
+/// Label column, then the slider: `[High] (====o---)`.
+fn effort_footer(state: &State, stops: &[Effort], w: f32, h: f32) -> El {
+    let current = state.settings().effort;
+    let label_w = stops
+        .iter()
+        .map(|e| text_width_px(e.label(), FS_BODY + 1.0, true))
+        .fold(0.0_f32, f32::max)
+        .ceil()
+        + 1.0;
+    let room = (w - 12.0 - label_w - 8.0 - 12.0).max(THUMB * 2.0);
+    let spacing = STOP_GAP.min((room - THUMB) / (stops.len() - 1).max(1) as f32);
+    let track_w = THUMB + spacing * (stops.len() - 1) as f32;
+    row()
+        .key("effort.footer")
+        .size(Size::Fixed(w), Size::Fixed(h))
+        .padding(edges(12.0, 0.0, 12.0, 0.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(
+            El::text(current.label(), FS_BODY + 1.0, fg_text())
+                .medium()
+                .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+        )
+        .child(slider(state, stops, current, track_w, spacing))
+}
+
+fn slider(state: &State, stops: &[Effort], current: Effort, track_w: f32, spacing: f32) -> El {
+    let at = stops.iter().position(|e| *e == current).unwrap_or(0);
+    let thumb_x = spacing * at as f32;
+    let primary = t().primary;
+    let a = |alpha: f32| Color::rgba(primary.r, primary.g, primary.b, (alpha * 255.0) as u8);
+    let hovered = stops
+        .iter()
+        .any(|effort| is_hovered(state, &format!("effort.{effort:?}")));
+    let track_top = (SLIDER_H - TRACK_H) / 2.0;
+    let mut slider = row()
+        .key("effort.slider")
+        .role("slider")
+        .label(tr("picker.title.efforts"))
+        .size(Size::Fixed(track_w), Size::Fixed(SLIDER_H))
+        .child(
+            row()
+                .size(Size::Fixed(track_w), Size::Fixed(TRACK_H))
+                .fill(a(if hovered { 0.28 } else { 0.20 }))
+                .radius(TRACK_H / 2.0)
+                .absolute(0.0, track_top),
+        )
+        .child(
+            row()
+                .size(
+                    Size::Fixed(thumb_x + THUMB / 2.0 + 1.0),
+                    Size::Fixed(TRACK_H),
+                )
+                .fill(primary)
+                .radius(TRACK_H / 2.0)
+                .absolute(0.0, track_top),
+        );
+    for index in 0..stops.len() {
+        if index == at {
+            continue;
+        }
+        let on = index < at;
+        let dot = if on {
+            let f = t().primary_foreground;
+            Color::rgba(f.r, f.g, f.b, 178)
+        } else {
+            a(0.45)
+        };
+        slider = slider.child(
+            row()
+                .size(Size::Fixed(4.0), Size::Fixed(4.0))
+                .radius(2.0)
+                .fill(dot)
+                .absolute(
+                    spacing * index as f32 + THUMB / 2.0 - 2.0,
+                    SLIDER_H / 2.0 - 2.0,
+                ),
+        );
+    }
+    slider = slider.child(
+        row()
+            .size(Size::Fixed(THUMB), Size::Fixed(THUMB))
+            .radius(THUMB / 2.0)
+            .fill(t().primary_foreground)
+            .border(a(0.40), 1.0)
+            .absolute(thumb_x, (SLIDER_H - THUMB) / 2.0),
+    );
+    // Hit areas centred on each stop (a press jumps to it).
+    let hit_w = spacing.max(24.0);
+    for (index, effort) in stops.iter().copied().enumerate() {
+        let centre = THUMB / 2.0 + spacing * index as f32;
+        let left = (centre - hit_w / 2.0).max(0.0);
+        let right = (centre + hit_w / 2.0).min(track_w);
+        slider = slider.child(
+            row()
+                .key(format!("effort.{effort:?}"))
+                .role("radio")
+                .label(effort.label())
+                .checked(effort == current)
+                .size(Size::Fixed(right - left), Size::Fixed(SLIDER_H))
+                .absolute(left, 0.0)
+                .on_press(move |s: &mut State| s.set_effort_stop(effort)),
+        );
+    }
+    slider
+}
+
+/// `PermissionChoiceRadioItem`: glyph, name over a faint description, check on the current one.
+fn mode_panel(state: &State) -> (El, f32) {
+    let modes = [HarnessMode::Plan, HarnessMode::Build, HarnessMode::Full];
+    let h = 2.0 + 8.0 + MODE_ROW_H * modes.len() as f32;
+    let inner = MODE_W - 2.0 - 8.0;
+    let mut panel = surface("picker.panel", tr("picker.title.modes"), MODE_W, h)
+        .padding(Edges::all(4.0))
+        .role("menu");
+    for (index, mode) in modes.into_iter().enumerate() {
+        let key = format!("mode.{mode:?}");
+        let current = state.settings().mode == mode;
+        let hovered = is_hovered(state, &key) || state.picker().index == index;
+        let (name, desc) = mode_text(mode);
+        let mut item = row()
+            .key(key)
+            .role("menuitemradio")
+            .label(name.clone())
+            .checked(current)
+            .focusable(state.picker().index == index)
+            .size(Size::Fixed(inner), Size::Fixed(MODE_ROW_H))
+            .radius(RADIUS_MD)
+            .padding(edges(10.0, 0.0, 10.0, 0.0))
+            .gap(10.0)
+            .align(Align::Center)
+            .on_press(move |s: &mut State| s.select_mode(mode))
+            .child(El::icon(
+                composer_chrome::mode_glyph(mode),
+                16.0,
+                if mode == HarnessMode::Full {
+                    yellow()
+                } else {
+                    muted()
+                },
+            ))
+            .child(
+                col()
+                    .size(Size::Grow(1.0), Size::Fixed(34.0))
+                    .gap(2.0)
+                    .child(fixed_label_medium(&name, FS_BODY, fg_text(), 18.0))
+                    .child(fixed_label(
+                        &fit_text(&desc, FS_SMALL, inner - 20.0 - 16.0 - 20.0 - 16.0, false),
+                        FS_SMALL,
+                        dim(),
+                        16.0,
+                    )),
+            );
+        item = item.child(if current {
+            El::icon(icons::svg(AppIcon::Check), 16.0, fg_text())
+        } else {
+            row().size(Size::Fixed(16.0), Size::Fixed(16.0))
+        });
+        if hovered {
+            item = item.fill(t().accent);
+        }
+        panel = panel.child(item);
+    }
+    (panel, h)
+}
+
+fn mode_text(mode: HarnessMode) -> (String, String) {
+    match mode {
+        HarnessMode::Plan => (tr("picker.mode.plan"), tr("picker.mode.plan_desc")),
+        HarnessMode::Build => (tr("picker.mode.build"), tr("picker.mode.build_desc")),
+        HarnessMode::Full => (tr("picker.mode.full"), tr("picker.mode.full_desc")),
+    }
+}
