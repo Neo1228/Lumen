@@ -244,6 +244,8 @@ pub(super) fn viewer_state(
 ) -> (TempDir, State) {
     let dir = temp_dir(name);
     let mut state = State::new_with_data_dir(dir.to_path_buf());
+    // These helpers draw the viewer with the inspector's own functions.
+    state.set_open_files_in_side_panel(true);
     // `ViewerState` is not exported: open a real file, then swap in the benchmark's lines.
     let name = path.rsplit('/').next().unwrap_or(path);
     let _ = std::fs::write(dir.join(name), "seed\n");
