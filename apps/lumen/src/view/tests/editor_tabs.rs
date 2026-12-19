@@ -13,6 +13,15 @@ fn layer_of(el: &El, key: &str) -> Option<u8> {
     el.children.iter().find_map(|child| layer_of(child, key))
 }
 
+fn el_width(el: &El, key: &str) -> Option<f32> {
+    if el.key.as_deref() == Some(key)
+        && let Size::Fixed(w) = el.style.width
+    {
+        return Some(w);
+    }
+    el.children.iter().find_map(|child| el_width(child, key))
+}
+
 fn has_key(el: &El, key: &str) -> bool {
     if el.key.as_deref() == Some(key) {
         return true;
@@ -283,4 +292,82 @@ fn find_bar_select_all_button_makes_a_cursor_per_match() {
         2,
         "one selection cursor per match"
     );
+}
+
+#[test]
+fn pinned_tabs_are_compact_preview_tabs_marked_and_switcher_overlay_paints() {
+    let (dir, mut state) = viewer_state(
+        "editor-pin-view",
+        "a_very_long_file_name_for_width.rs",
+        vec!["fn a() {}".into()],
+        false,
+    );
+    open_second(&mut state, &dir, "b.rs");
+    // Single-click open another file as a preview tab.
+    std::fs::write(dir.join("c.rs"), "seed\n").expect("write third");
+    state.open_file_preview("c.rs");
+    for _ in 0..200 {
+        state.tick();
+        if state.editor_tabs().len() == 3 {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(state.editor_tabs().iter().any(|tab| tab.preview));
+    let before = inspector_viewer_body(&state, 420.0, 720.0);
+    let normal_w = el_width(&before, "editor.tab.0").expect("tab 0 width");
+    assert!(
+        normal_w > 96.0,
+        "long unpinned title is wider than compact: {normal_w}"
+    );
+    state.pin_editor_tab(0);
+    let tabs = state.editor_tabs();
+    assert!(tabs[0].pinned, "{tabs:?}");
+    let body = inspector_viewer_body(&state, 420.0, 720.0);
+    assert!(has_key(&body, "editor.tabs"));
+    assert!(has_key(&body, "editor.tab.0"));
+    let pinned_w = el_width(&body, "editor.tab.0").expect("pinned tab width");
+    assert!(pinned_w <= 96.0, "pinned tab compact width, got {pinned_w}");
+    assert!(
+        pinned_w < normal_w,
+        "pinned {pinned_w} narrower than normal {normal_w}"
+    );
+
+    // The Ctrl+Tab switcher overlay paints its rows.
+    let (_dir2, mut switcher_state) = viewer_state(
+        "editor-switcher-view",
+        "a.rs",
+        vec!["fn a() {}".into()],
+        false,
+    );
+    open_second(&mut switcher_state, &_dir2, "b.rs");
+    switcher_state.cycle_editor_tab(1);
+    let runtime = runtime_for(switcher_state, (1512.0, 948.0));
+    let text = runtime.tree_text();
+    assert!(
+        text.contains("key=tab.switcher "),
+        "switcher overlay painted"
+    );
+    assert!(
+        text.contains("key=tab.switcher.row.0"),
+        "switcher rows painted"
+    );
+}
+
+#[test]
+fn settings_general_shows_preview_tabs_and_pinned_close_switches() {
+    let (_dir, mut state) = viewer_state(
+        "editor-settings-tabs",
+        "a.rs",
+        vec!["fn a() {}".into()],
+        false,
+    );
+    state.show_settings();
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    assert!(runtime.state().settings_ui().prefs().preview_tabs);
+    assert!(runtime.state().settings_ui().prefs().confirm_close_pinned);
+    click(&mut runtime, "settings.preview_tabs");
+    assert!(!runtime.state().settings_ui().prefs().preview_tabs);
+    click(&mut runtime, "settings.confirm.close_pinned");
+    assert!(!runtime.state().settings_ui().prefs().confirm_close_pinned);
 }
