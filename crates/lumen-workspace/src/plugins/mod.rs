@@ -15,6 +15,7 @@ mod summary;
 #[cfg(test)]
 mod test_support;
 mod trust;
+pub mod v2;
 
 use std::path::PathBuf;
 
