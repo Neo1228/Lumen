@@ -34,6 +34,7 @@ pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> 
         PageKind::Skills => crate::view::skills::skills_body(state, content_w),
         PageKind::Automations => crate::view::automations::automations_body(state, content_w),
         PageKind::Dashboard => crate::view::dashboard::dashboard_body(state, content_w),
+        PageKind::Orchestration => crate::view::orchestration::orchestration_body(state, content_w),
     };
     let total_h = content_h.max(body_h);
     state.report_page_extent(total_h, body_h);
@@ -92,6 +93,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
     let title = match kind {
         PageKind::Automations => tr("automations.title"),
         PageKind::Dashboard => tr("dashboard.title"),
+        PageKind::Orchestration => tr("orchestration.title"),
         _ => kind.title().to_owned(),
     };
     let close = row()
