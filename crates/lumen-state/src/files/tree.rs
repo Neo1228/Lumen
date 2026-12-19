@@ -80,7 +80,7 @@ impl State {
     pub fn reload_files(&mut self) {
         self.refresh_files();
         self.files_scroll = 0;
-        self.status = StatusMessage::info("Refreshing files…");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.refreshing_files"));
     }
 
     pub(crate) fn refresh_files(&mut self) {
