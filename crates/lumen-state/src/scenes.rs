@@ -218,13 +218,14 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("notes", |state| state.show_notes()),
     ("notes-split", |state| {
-        state.open_note("plan.md");
-        for _ in 0..200 {
-            state.tick();
-            if state.edit_mode {
-                break;
+        if state.open_note("plan.md") {
+            for _ in 0..200 {
+                state.tick();
+                if state.edit_mode {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
             }
-            std::thread::sleep(Duration::from_millis(10));
         }
     }),
     ("about", |state| {
