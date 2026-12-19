@@ -29,6 +29,7 @@ Lumen keeps application state under the data directory and project-local configu
 | `companion-state.json` | JSON | Companion snapshot for the web app |
 | `companion-actions.jsonl` | JSON Lines | Companion action log |
 | `companion-tls/` | Directory | Local CA, leaf certificate and metadata for built-in HTTPS (`ca.pem`, `ca-key.pem`, `cert.pem`, `key.pem`, `meta.json`; all `0600` in a `0700` directory) |
+| `companion-tailscale/` | Directory | Tailscale certificate and key fetched by `--tailscale-cert` (`0600` in a `0700` directory) |
 | `approvals.queue.json` | JSON | Cross-process approval queue |
 | `cli-queue.json` | JSON | CLI requests for the desktop app or daemon |
 | `serve.lock` | Lock file | Single-daemon guard |
@@ -57,6 +58,10 @@ Lumen keeps application state under the data directory and project-local configu
 | `ssh_host_ed25519_key`, `authorized_keys`, `remote_password` | SSH material | Remote REPL identity and login |
 | `browser-profiles/<hash>/` | Directory | Per-workspace browser profile |
 | `browser-history.json` | JSON | Browser history keyed by workspace |
+| `browser-bookmarks.json` | JSON | Saved browser bookmarks (title and URL) |
+| `overlay_state.json` | JSON | Dialog state: What's new and update-detail dismissals, feature gallery marker, workspace-remove confirmation preference |
+| `pastes/` | Directory | Saved large-paste text files referenced from the composer |
+| `companion-tailscale/` | Directory | Tailscale certificate and key fetched by `--tailscale-cert` (0600 in a 0700 directory) |
 | `design-annotations.json` | JSON | Design annotations keyed by workspace |
 | `browser-screenshots/` | Directory | Clipboard screenshots with generated names |
 
@@ -184,6 +189,7 @@ A damaged file is kept aside and defaults load.
 - An empty list disables the action; an absent ID keeps defaults.
 - Fixed actions and unknown IDs produce diagnostics and are ignored.
 - Chord text accepts `Mod`, `Cmd`, `Ctrl`, `Alt`, `Shift` modifiers, key names such as `BracketLeft` or `comma`, and single characters. `Mod` is Command on macOS and Control elsewhere.
+- The hold-to-dictate action (`chat.dictationHold`) stores press-and-release combinations in the same list; `Ctrl` always names the Control key there (so `Ctrl+Space` stays distinct from `Cmd+Space` on macOS), and the combination needs `Ctrl` or `Mod`.
 - Maximum file size is 1 MiB. The file is written atomically and removed when empty.
 - Action IDs are listed in the [shortcut reference](shortcuts.md).
 
@@ -392,8 +398,9 @@ Per-repository settings read by the new-workspace dialog, the Repository setting
 | `precheck` | string | Optional shell precheck |
 | `enabled` | bool | Disabled right after creation |
 | `last_run_unix` | number or null | Last dispatch time |
+| `fresh_worktree` | bool (optional) | Create a fresh git worktree for every run |
 
-`automations.runs.jsonl` appends `{ "automation_id", "started_unix", "status", "detail" }` records. `status` is `ready`, `skipped_precheck`, `skipped_sleeping` or `skipped_archived` (unknown values are preserved). An automation whose workspace is sleeping or archived records the matching skipped status and leaves the workspace hidden.
+`automations.runs.jsonl` appends `{ "automation_id", "started_unix", "status", "detail" }` records. `status` is `ready`, `skipped_precheck`, `skipped_sleeping`, `skipped_archived` or `failed` (unknown values are preserved). An automation whose workspace is sleeping or archived records the matching skipped status and leaves the workspace hidden.
 
 ## Launch and task configuration
 
