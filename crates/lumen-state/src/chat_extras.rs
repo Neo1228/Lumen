@@ -90,9 +90,20 @@ pub(crate) struct ChatExtras {
     seen: RefCell<(String, usize)>,
     /// Message index keyboard navigation last jumped to.
     nav_index: Option<usize>,
+    /// The standing objective (`/goal`) that rides on every request's system prompt.
+    pub(crate) goal: Option<String>,
+    /// The provider the model popover is narrowed to (its agent rail).
+    pub(crate) provider_filter: Option<String>,
     /// Opens an `http(s)` URL; swapped in tests so no browser starts.
     pub(crate) link_opener: fn(&str) -> bool,
+    /// Clock a scene pinned (Unix seconds, UTC) so message times render the same every run.
+    pub(crate) clock_pin: Option<i64>,
+    /// Line diffs of rollup files, built once (`turn id`, `path`).
+    pub(crate) rollup_diffs: RefCell<RollupDiffs>,
 }
+
+pub(crate) type RollupDiffs =
+    std::collections::HashMap<(u64, String), Option<std::sync::Arc<lumen_provider::PreviewFile>>>;
 
 impl Default for ChatExtras {
     fn default() -> Self {
@@ -102,7 +113,11 @@ impl Default for ChatExtras {
             reveal: RefCell::new(None),
             seen: RefCell::new((String::new(), 0)),
             nav_index: None,
+            goal: None,
+            provider_filter: None,
             link_opener: crate::os::open_in_browser,
+            clock_pin: None,
+            rollup_diffs: RefCell::new(RollupDiffs::new()),
         }
     }
 }
@@ -581,6 +596,61 @@ impl State {
                 ),
             ],
         ));
+    }
+
+    /// Bring message `index` to the top of the transcript (the row action "Scroll this message
+    /// to top"). False when there is no such message.
+    pub fn scroll_message_to_top(&mut self, index: usize) -> bool {
+        let exists = self
+            .active_session()
+            .is_some_and(|session| index < session.messages.len());
+        if exists {
+            self.request_chat_reveal(index, 0);
+        }
+        exists
+    }
+
+    /// Now in Unix seconds: the wall clock unless a scene pinned it.
+    #[must_use]
+    pub fn chat_now_secs(&self) -> i64 {
+        self.chat_extras
+            .clock_pin
+            .unwrap_or_else(|| i64::try_from(lumen_core::timeutil::now_secs()).unwrap_or(i64::MAX))
+    }
+
+    /// Pin the state's clock to `now` (Unix seconds) so every time label a scene draws is fixed.
+    pub(crate) fn pin_scene_clock(&mut self, now: u64) {
+        self.chat_extras.clock_pin = Some(i64::try_from(now).unwrap_or(i64::MAX));
+    }
+
+    /// The pinned scene clock, or the wall clock when no scene pinned it.
+    #[must_use]
+    pub fn display_now_secs(&self) -> u64 {
+        u64::try_from(self.chat_now_secs()).unwrap_or(0)
+    }
+
+    /// The label under message `index`: its time in the viewer's zone (`None` for a message
+    /// saved without a time).
+    #[must_use]
+    pub fn message_time_label(&self, index: usize) -> Option<String> {
+        let stamp = self.active_session()?.messages.get(index)?.timestamp;
+        if stamp == 0 {
+            return None;
+        }
+        // A pinned clock reads in UTC so a scene is the same on every machine.
+        let offset = if self.chat_extras.clock_pin.is_some() {
+            0
+        } else {
+            i64::from(crate::notify::local_utc_offset_minutes()) * 60
+        };
+        let then = i64::try_from(stamp)
+            .unwrap_or(i64::MAX)
+            .saturating_add(offset);
+        Some(crate::i18n::message_time(
+            self.lang(),
+            then,
+            self.chat_now_secs().saturating_add(offset),
+        ))
     }
 
     // ---- copy feedback ----------------------------------------------------------------
