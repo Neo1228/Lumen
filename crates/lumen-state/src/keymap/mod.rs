@@ -15,15 +15,19 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use lumen_core::tabs::TabKind;
-use lumen_input::{Chord, ChordKey};
+use lumen_input::{Chord, ChordKey, HoldChord};
+
+use crate::dictation::hold_key;
 
 pub(crate) use self::chord::normalize as normalize_chord;
 pub(crate) use self::table::action;
-pub use self::table::{ACTIONS, ActionDef, Kind, Scope};
-pub use self::view::{ShortcutGroup, ShortcutRow};
+pub use self::table::{ACTIONS, ActionDef, Category, Kind, Scope};
+pub use self::view::{ShortcutConflict, ShortcutGroup, ShortcutRow};
 
 /// File name inside Lumen's data directory.
 pub const KEYBINDINGS_FILE: &str = "keybindings.json";
+/// SetPanesC43: file written by the Shortcuts pane's Export button.
+pub(crate) const KEYBINDINGS_EXPORT_FILE: &str = "keybindings-export.json";
 
 /// UI zoom bounds and step (`Mod+=` / `Mod+-`).
 pub(crate) const ZOOM_MIN: f32 = 0.5;
@@ -45,8 +49,24 @@ pub struct Keymap {
     overrides: BTreeMap<String, Vec<Chord>>,
     /// Effective chords, parallel to [`ACTIONS`].
     effective: Vec<Vec<Chord>>,
+    /// User hold bindings for the press-and-release action (`None` = defaults).
+    hold_override: Option<Vec<HoldChord>>,
+    /// Effective hold bindings for `chat.dictationHold`.
+    hold: Vec<HoldChord>,
     /// Problems found while reading the file or building the map.
     diagnostics: Vec<String>,
+}
+
+/// Default hold shortcuts from the table.
+fn default_hold_chords() -> Vec<HoldChord> {
+    action(table::HOLD_ACTION)
+        .map(|def| {
+            def.defaults()
+                .iter()
+                .filter_map(|text| hold_key::parse(text).ok())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn parse_all(texts: &[&str]) -> Vec<Chord> {
@@ -89,6 +109,8 @@ impl Keymap {
         Self {
             overrides: BTreeMap::new(),
             effective: Vec::new(),
+            hold_override: None,
+            hold: Vec::new(),
             diagnostics: Vec::new(),
         }
     }
@@ -109,6 +131,7 @@ impl Keymap {
         match file::read(&data_dir.join(KEYBINDINGS_FILE)) {
             Ok(read) => {
                 map.overrides = read.overrides;
+                map.hold_override = read.hold;
                 map.diagnostics = read.problems;
             }
             Err(problem) => map.diagnostics.push(problem),
@@ -119,24 +142,43 @@ impl Keymap {
 
     /// Recompute the effective chords. A default chord a user binding took over yields to it.
     fn rebuild(&mut self) {
+        let mac = cfg!(target_os = "macos");
         let user_claims: Vec<(Chord, bool, Scope)> = ACTIONS
             .iter()
+            .filter(|def| !table::is_hold_action(def.id))
             .filter_map(|def| self.overrides.get(def.id).map(|chords| (def, chords)))
             .flat_map(|(def, chords)| chords.iter().map(move |c| (*c, def.digits, def.scope)))
             .collect();
+        self.hold = match &self.hold_override {
+            Some(chords) => chords.clone(),
+            None => default_hold_chords()
+                .into_iter()
+                .filter(|chord| {
+                    !user_claims.iter().any(|(other, _digits, scope)| {
+                        table::scopes_overlap(*scope, Scope::Global)
+                            && hold_key::overlaps_chord(*chord, *other, mac)
+                    })
+                })
+                .collect(),
+        };
         self.effective = ACTIONS
             .iter()
-            .map(|def| match self.overrides.get(def.id) {
-                Some(chords) => chords.clone(),
-                None => parse_all(def.defaults())
-                    .into_iter()
-                    .filter(|chord| {
-                        !user_claims.iter().any(|(other, digits, scope)| {
-                            table::scopes_overlap(*scope, def.scope)
-                                && overlap((*chord, def.digits), (*other, *digits))
+            .map(|def| {
+                if table::is_hold_action(def.id) {
+                    return Vec::new();
+                }
+                match self.overrides.get(def.id) {
+                    Some(chords) => chords.clone(),
+                    None => parse_all(def.defaults())
+                        .into_iter()
+                        .filter(|chord| {
+                            !user_claims.iter().any(|(other, digits, scope)| {
+                                table::scopes_overlap(*scope, def.scope)
+                                    && overlap((*chord, def.digits), (*other, *digits))
+                            })
                         })
-                    })
-                    .collect(),
+                        .collect(),
+                }
             })
             .collect();
         self.diagnostics
@@ -148,9 +190,13 @@ impl Keymap {
     /// `Conflict:` lines for chords two actions share in the effective map.
     fn conflicts(&self) -> Vec<String> {
         let mut out = Vec::new();
+        let mac = cfg!(target_os = "macos");
         for (i, a) in ACTIONS.iter().enumerate() {
+            if table::is_hold_action(a.id) {
+                continue;
+            }
             for (j, b) in ACTIONS.iter().enumerate().skip(i + 1) {
-                if !table::scopes_overlap(a.scope, b.scope) {
+                if table::is_hold_action(b.id) || !table::scopes_overlap(a.scope, b.scope) {
                     continue;
                 }
                 for x in &self.effective[i] {
@@ -160,11 +206,32 @@ impl Keymap {
                     {
                         out.push(format!(
                             "Conflict: {} is bound to both {} and {}",
-                            chord::display(*x, cfg!(target_os = "macos")),
+                            chord::display(*x, mac),
                             a.title,
                             b.title
                         ));
                     }
+                }
+            }
+        }
+        let Some(hold_def) = action(table::HOLD_ACTION) else {
+            return out;
+        };
+        for x in &self.hold {
+            for (i, other) in ACTIONS.iter().enumerate() {
+                if table::is_hold_action(other.id) {
+                    continue;
+                }
+                let claimed = self.effective[i]
+                    .iter()
+                    .any(|y| hold_key::overlaps_chord(*x, *y, mac));
+                if claimed && table::scopes_overlap(Scope::Global, other.scope) {
+                    out.push(format!(
+                        "Conflict: {} is bound to both {} and {}",
+                        hold_key::display(*x, mac),
+                        hold_def.title,
+                        other.title
+                    ));
                 }
             }
         }
@@ -180,7 +247,7 @@ impl Keymap {
         ACTIONS.iter().position(|def| def.id == id)
     }
 
-    /// Effective chords of `id`.
+    /// Effective chords of `id` (empty for the hold action).
     #[must_use]
     pub fn chords(&self, id: &str) -> &[Chord] {
         Self::index(id)
@@ -188,10 +255,31 @@ impl Keymap {
             .map_or(&[][..], Vec::as_slice)
     }
 
+    /// Effective hold bindings of the press-and-release action.
+    #[must_use]
+    pub fn hold_chords(&self) -> &[HoldChord] {
+        &self.hold
+    }
+
+    /// Whether `pressed` fires the hold-to-dictate binding.
+    #[must_use]
+    pub fn matches_hold(&self, pressed: HoldChord) -> bool {
+        self.hold
+            .iter()
+            .any(|binding| hold_key::matches(*binding, pressed))
+    }
+
     /// Effective chords of `id` as shown to the user.
     #[must_use]
     pub fn labels(&self, id: &str) -> Vec<String> {
         let mac = cfg!(target_os = "macos");
+        if table::is_hold_action(id) {
+            return self
+                .hold
+                .iter()
+                .map(|chord| hold_key::display(*chord, mac))
+                .collect();
+        }
         match action(id) {
             Some(def) if def.kind == Kind::Fixed => def
                 .defaults()
@@ -210,6 +298,13 @@ impl Keymap {
     #[must_use]
     pub fn label_parts(&self, id: &str) -> Vec<Vec<String>> {
         let mac = cfg!(target_os = "macos");
+        if table::is_hold_action(id) {
+            return self
+                .hold
+                .iter()
+                .map(|chord| hold_key::display_parts(*chord, mac))
+                .collect();
+        }
         match action(id) {
             Some(def) if def.kind == Kind::Fixed => def
                 .defaults()
@@ -236,12 +331,15 @@ impl Keymap {
     /// The user changed `id` from its defaults.
     #[must_use]
     pub fn is_modified(&self, id: &str) -> bool {
+        if table::is_hold_action(id) {
+            return self.hold_override.is_some();
+        }
         self.overrides.contains_key(id)
     }
 
     #[must_use]
     pub fn any_modified(&self) -> bool {
-        !self.overrides.is_empty()
+        !self.overrides.is_empty() || self.hold_override.is_some()
     }
 
     /// The bindable action a pressed chord fires.
@@ -272,6 +370,7 @@ impl Keymap {
         let pressed = chord::normalize(pressed);
         ACTIONS.iter().any(|def| {
             def.kind == Kind::Bindable
+                && !table::is_hold_action(def.id)
                 && def
                     .defaults()
                     .iter()
@@ -280,9 +379,9 @@ impl Keymap {
         }) && self.resolve(pressed).is_none()
     }
 
-    /// Why `chord` cannot go on `id`, or `None` when it can.
+    /// The action that already owns `chord` for `id`, or `None` when the chord is free.
     #[must_use]
-    pub fn conflict_for(&self, id: &str, chord: Chord) -> Option<String> {
+    pub fn conflicting_def(&self, id: &str, chord: Chord) -> Option<&'static ActionDef> {
         let def = action(id)?;
         let chord = chord::normalize(chord);
         let mac = cfg!(target_os = "macos");
@@ -300,14 +399,124 @@ impl Keymap {
                     .any(|c| overlap((chord, def.digits), (*c, other.digits)))
             };
             if taken {
-                return Some(format!(
-                    "{} is already used by {}",
-                    chord::display(chord, mac),
-                    other.title
-                ));
+                return Some(other);
             }
         }
+        let hold_def = action(table::HOLD_ACTION)?;
+        if self
+            .hold
+            .iter()
+            .any(|h| hold_key::overlaps_chord(*h, chord, mac))
+        {
+            return Some(hold_def);
+        }
         None
+    }
+
+    /// Why `chord` cannot go on `id`, or `None` when it can.
+    #[must_use]
+    pub fn conflict_for(&self, id: &str, chord: Chord) -> Option<String> {
+        let other = self.conflicting_def(id, chord)?;
+        let mac = cfg!(target_os = "macos");
+        Some(format!(
+            "{} is already used by {}",
+            chord::display(chord::normalize(chord), mac),
+            other.title
+        ))
+    }
+
+    /// Put `chord` on slot `slot` of `id` and take it from the bindable actions that own it.
+    /// With `swap`, they receive the chord the slot held before.
+    ///
+    /// # Errors
+    /// The action cannot be rebound, or the chord belongs to a fixed or hold action.
+    pub fn bind_taking(
+        &mut self,
+        id: &str,
+        slot: usize,
+        chord: Chord,
+        swap: bool,
+    ) -> Result<(), String> {
+        let def = action(id).ok_or_else(|| format!("Unknown action {id}"))?;
+        if def.kind == Kind::Fixed {
+            return Err(format!("{} cannot be rebound", def.title));
+        }
+        let chord = chord::normalize(chord);
+        let previous = self.chords(id).get(slot).copied();
+        for (i, other) in ACTIONS.iter().enumerate() {
+            if other.id == id || !table::scopes_overlap(def.scope, other.scope) {
+                continue;
+            }
+            let owns = |c: &Chord| overlap((chord, def.digits), (*c, other.digits));
+            if other.kind == Kind::Fixed || table::is_hold_action(other.id) {
+                let taken = if other.kind == Kind::Fixed {
+                    parse_all(other.defaults()).iter().any(owns)
+                } else {
+                    false
+                };
+                if taken {
+                    return Err(format!(
+                        "{} is already used by {}",
+                        chord::display(chord, cfg!(target_os = "macos")),
+                        other.title
+                    ));
+                }
+                continue;
+            }
+            if !self.effective[i].iter().any(owns) {
+                continue;
+            }
+            let mut next: Vec<Chord> = self.effective[i]
+                .iter()
+                .copied()
+                .filter(|c| !owns(c))
+                .collect();
+            if swap
+                && let Some(old) = previous
+                && !next.contains(&old)
+            {
+                next.push(old);
+            }
+            self.set_override(other.id, next);
+        }
+        let mut list = self.current_list(id);
+        if slot >= list.len() {
+            list.push(chord);
+        } else {
+            list[slot] = chord;
+        }
+        list.dedup();
+        self.set_override(id, list);
+        Ok(())
+    }
+
+    /// Titles of the actions that share a chord with `id` (empty when it has no clash).
+    #[must_use]
+    pub fn clash_titles(&self, id: &str) -> Vec<&'static str> {
+        let Some(def) = action(id) else {
+            return Vec::new();
+        };
+        let Some(index) = ACTIONS.iter().position(|a| a.id == id) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for (j, other) in ACTIONS.iter().enumerate() {
+            if j == index
+                || table::is_hold_action(other.id)
+                || !table::scopes_overlap(def.scope, other.scope)
+            {
+                continue;
+            }
+            let clash = self.effective[index].iter().any(|x| {
+                self.effective[j]
+                    .iter()
+                    .any(|y| overlap((*x, def.digits), (*y, other.digits)))
+            });
+            if clash {
+                out.push(other.title);
+            }
+        }
+        out
     }
 
     fn current_list(&self, id: &str) -> Vec<Chord> {
@@ -322,6 +531,9 @@ impl Keymap {
         let def = action(id).ok_or_else(|| format!("Unknown action {id}"))?;
         if def.kind == Kind::Fixed {
             return Err(format!("{} cannot be rebound", def.title));
+        }
+        if table::is_hold_action(id) {
+            return Err(format!("{} takes a hold key combination", def.title));
         }
         let chord = chord::normalize(chord);
         if let Some(problem) = self.conflict_for(id, chord) {
@@ -338,9 +550,74 @@ impl Keymap {
         Ok(())
     }
 
+    /// Why `chord` cannot go on the hold action, or `None` when it can.
+    #[must_use]
+    pub fn conflict_for_hold(&self, chord: HoldChord) -> Option<String> {
+        let mac = cfg!(target_os = "macos");
+        let chord = hold_key::normalize(chord);
+        for (i, other) in ACTIONS.iter().enumerate() {
+            if table::is_hold_action(other.id) || !table::scopes_overlap(Scope::Global, other.scope)
+            {
+                continue;
+            }
+            let taken = if other.kind == Kind::Fixed {
+                parse_all(other.defaults())
+                    .iter()
+                    .any(|c| hold_key::overlaps_chord(chord, *c, mac))
+            } else {
+                self.effective[i]
+                    .iter()
+                    .any(|c| hold_key::overlaps_chord(chord, *c, mac))
+            };
+            if taken {
+                return Some(format!(
+                    "{} is already used by {}",
+                    hold_key::display(chord, mac),
+                    other.title
+                ));
+            }
+        }
+        None
+    }
+
+    /// Put hold combination `chord` in slot `slot` of the hold action.
+    ///
+    /// # Errors
+    /// The action cannot be rebound, or the combination is taken.
+    pub fn bind_hold(&mut self, id: &str, slot: usize, chord: HoldChord) -> Result<(), String> {
+        let def = action(id).ok_or_else(|| format!("Unknown action {id}"))?;
+        if def.kind == Kind::Fixed || !table::is_hold_action(id) {
+            return Err(format!(
+                "{} does not take a hold key combination",
+                def.title
+            ));
+        }
+        let chord = hold_key::normalize(chord);
+        if let Some(problem) = self.conflict_for_hold(chord) {
+            return Err(problem);
+        }
+        let mut list = self.hold.clone();
+        if slot >= list.len() {
+            list.push(chord);
+        } else {
+            list[slot] = chord;
+        }
+        list.dedup();
+        self.set_hold_override(list);
+        Ok(())
+    }
+
     /// Remove slot `slot` of `id` (the last one leaves the action unbound).
     pub fn unbind(&mut self, id: &str, slot: usize) {
         if action(id).is_none_or(|def| def.kind == Kind::Fixed) {
+            return;
+        }
+        if table::is_hold_action(id) {
+            let mut list = self.hold.clone();
+            if slot < list.len() {
+                list.remove(slot);
+                self.set_hold_override(list);
+            }
             return;
         }
         let mut list = self.current_list(id);
@@ -350,8 +627,22 @@ impl Keymap {
         }
     }
 
+    /// Replace the hold binding list (no conflict check: the list was bound before).
+    pub(crate) fn set_hold_chords(&mut self, id: &str, list: Vec<HoldChord>) {
+        if !table::is_hold_action(id) {
+            return;
+        }
+        self.set_hold_override(list);
+    }
+
     /// Drop the override of `id`.
     pub fn reset(&mut self, id: &str) {
+        if table::is_hold_action(id) {
+            if self.hold_override.take().is_some() {
+                self.rebuild();
+            }
+            return;
+        }
         if self.overrides.remove(id).is_some() {
             self.rebuild();
         }
@@ -359,6 +650,7 @@ impl Keymap {
 
     pub fn reset_all(&mut self) {
         self.overrides.clear();
+        self.hold_override = None;
         self.rebuild();
     }
 
@@ -374,12 +666,26 @@ impl Keymap {
         self.rebuild();
     }
 
+    fn set_hold_override(&mut self, list: Vec<HoldChord>) {
+        let defaults = default_hold_chords();
+        if list == defaults {
+            self.hold_override = None;
+        } else {
+            self.hold_override = Some(list);
+        }
+        self.rebuild();
+    }
+
     /// Write the overrides; a map equal to the defaults removes the file.
     ///
     /// # Errors
     /// The file system error text.
     pub fn save(&self, data_dir: &Path) -> Result<(), String> {
-        file::write(&data_dir.join(KEYBINDINGS_FILE), &self.overrides)
+        file::write(
+            &data_dir.join(KEYBINDINGS_FILE),
+            &self.overrides,
+            self.hold_override.as_deref(),
+        )
     }
 
     /// The bindings file for `data_dir`.
@@ -407,8 +713,23 @@ pub(crate) struct KeyState {
     pub(crate) recording: Option<(String, usize)>,
     /// Why the last recorded chord was refused, with the action it belongs to.
     pub(crate) error: Option<(String, String)>,
+    /// A captured chord another bindable action owns, waiting for Swap, Reassign or Cancel.
+    pub(crate) conflict: Option<PendingConflict>,
+    /// A key pressed while recording that carries no modifier (the action it was meant for).
+    pub(crate) needs_modifier: Option<String>,
+    /// Reset all was asked for and waits for its confirmation.
+    pub(crate) confirm_reset_all: bool,
     /// UI zoom factor (1.0 = native).
     pub(crate) zoom: f32,
+}
+
+/// A captured chord that another action owns.
+#[derive(Clone, Debug)]
+pub(crate) struct PendingConflict {
+    pub(crate) action: String,
+    pub(crate) slot: usize,
+    pub(crate) chord: Chord,
+    pub(crate) other: &'static ActionDef,
 }
 
 impl KeyState {
@@ -418,7 +739,17 @@ impl KeyState {
             closed_tabs: Vec::new(),
             recording: None,
             error: None,
+            conflict: None,
+            needs_modifier: None,
+            confirm_reset_all: false,
             zoom: 1.0,
         }
+    }
+
+    /// Forget the last refused or pending chord.
+    pub(crate) fn clear_issue(&mut self) {
+        self.error = None;
+        self.conflict = None;
+        self.needs_modifier = None;
     }
 }
