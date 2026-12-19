@@ -7,10 +7,6 @@ on:
     - cron: "23 3 * * *"
   workflow_dispatch:
     inputs:
-      pixel_gate:
-        description: "Run the pixel regression gate (needs LUMEN_GATE_BASELINE secret)"
-        type: boolean
-        default: false
       real_tools:
         description: "Run the real-tool suite (rust-analyzer, lldb-dap/debugpy, Chrome)"
         type: boolean
@@ -88,6 +84,49 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  smoke:
+    name: smoke (${{ matrix.os }})
+    if: github.event_name != 'schedule'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux system packages
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev xvfb
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked -p lumen
+      - name: Launch the built binary headlessly
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            BIN="target/debug/lumen.exe"
+          else
+            BIN="target/debug/lumen"
+          fi
+          LUMEN_HOME="$(mktemp -d)"
+          export LUMEN_HOME
+          run() {
+            if [ "$RUNNER_OS" = "Linux" ] && command -v xvfb-run >/dev/null 2>&1; then
+              xvfb-run -a "$@"
+            else
+              "$@"
+            fi
+          }
+          run "$BIN" --version
+          run "$BIN" --help
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            run "$BIN" --scene home --snap "$LUMEN_HOME/smoke.png" --size 900x640
+            test -s "$LUMEN_HOME/smoke.png"
+          fi
+          rm -rf "$LUMEN_HOME"
+
   doc:
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -119,26 +158,27 @@ jobs:
         with:
           command: check
 
-  # Opt-in: needs a recorded baseline. Record locally with `scripts/regression_gate.sh record` and
-  # store the file in the LUMEN_GATE_BASELINE repository secret. macOS runner: needs a GPU adapter.
+  # Renders every scene in crates/lumen-state/src/scenes.rs and compares the hashes with the
+  # committed baseline in tests/pixel-gate-baseline.txt. macOS runner: needs a GPU adapter.
+  # Non-required check until the baseline survives a full round of PRs; a mismatch fails the
+  # job and uploads the rendered PNG/tree outputs and mismatches.txt as an artifact.
   pixel-gate:
-    if: github.event_name == 'workflow_dispatch' && inputs.pixel_gate
     runs-on: macos-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Recorded baseline
-        env:
-          BASELINE: ${{ secrets.LUMEN_GATE_BASELINE }}
-        run: |
-          if [ -z "$BASELINE" ]; then
-            echo "LUMEN_GATE_BASELINE secret is not set; record one with scripts/regression_gate.sh record" >&2
-            exit 1
-          fi
-          printf '%s\n' "$BASELINE" > "$RUNNER_TEMP/pixel-baseline.txt"
-      - run: scripts/regression_gate.sh check "$RUNNER_TEMP/pixel-baseline.txt"
+      - name: Pixel regression gate (all scenes)
+        run: scripts/regression_gate.sh check tests/pixel-gate-baseline.txt
+      - name: Upload mismatch images
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pixel-gate-mismatches
+          path: target/pixel-gate/
+          if-no-files-found: ignore
+          retention-days: 14
 
   # Opt-in real tools: rust-analyzer, a DAP adapter, and Chrome (scripts/real-tools.sh skips tools
   # that are not installed and reports what it ran). Never part of the default PR gate.
