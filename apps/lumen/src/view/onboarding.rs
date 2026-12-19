@@ -1,33 +1,42 @@
 //! First-run onboarding card and the local crash report dialog.
 
+use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{ApprovalMode, CrashReport, FieldBox, OnboardingStep, ProviderCheck};
 use crate::theme_tokens::fg_u8;
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width};
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
     ALPHA_HOVER, ALPHA_SOFT, FS_BODY, FS_CAPTION, FS_SMALL, RADIUS_MD, RADIUS_SM, SCRIM_ALPHA, dim,
-    fg_body, fg_text, green, muted, over, red, yellow,
+    divider, edges, fg_body, fg_text, green, muted, over, red, yellow,
 };
 use crate::view::widgets::{
-    dialog_surface, fixed_label, fixed_label_medium, modal_overlay, scrim, spacer,
+    dialog_surface, fixed_label, fixed_label_medium, hairline, modal_overlay, scrim, spacer,
 };
 
 const PANEL_PAD: f32 = 24.0;
-const BODY_H: f32 = 352.0;
+const BODY_H: f32 = 391.0;
 
-fn card_button(
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one button builder covers plain, icon-leading and shortcut-hinted footer buttons"
+)]
+fn card_button_with(
     state: &State,
     key: &str,
     label: &str,
     primary: bool,
     enabled: bool,
+    icon: Option<AppIcon>,
+    hint: Option<&str>,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let text_w = text_width(label, FS_SMALL, true);
-    let width = (text_w + 24.0).max(48.0);
+    let text_w = text_width_px(label, FS_SMALL, true);
+    let icon_w = if icon.is_some() { 16.0 + 4.0 } else { 0.0 };
+    let hint_w = if hint.is_some() { 20.0 + 6.0 } else { 0.0 };
+    let width = ((text_w + 24.0 + icon_w + hint_w).max(48.0) / 4.0).ceil() * 4.0;
     let is_hovered = state.input().hovered == Some(key);
     let (fill, color) = if primary {
         (
@@ -48,19 +57,48 @@ fn card_button(
     };
     let mut button = row()
         .button(key, label.to_owned())
-        .size(Size::Fixed(width), Size::Fixed(30.0))
+        .size(Size::Fixed(width), Size::Fixed(32.0))
         .fill(fill)
         .radius(RADIUS_MD)
-        .center()
-        .child(
-            El::text(label.to_owned(), FS_SMALL, color)
-                .medium()
-                .size(Size::Fixed(text_w + 1.0), Size::Fixed(16.0)),
+        .gap(4.0)
+        .center();
+    if let Some(icon) = icon {
+        button = button.child(El::icon(icons::svg(icon), 14.0, color));
+    }
+    button = button.child(
+        El::text(label.to_owned(), FS_SMALL, color)
+            .medium()
+            .size(Size::Fixed(text_w + 1.0), Size::Fixed(16.0)),
+    );
+    if let Some(hint) = hint {
+        button = button.child(
+            row()
+                .size(Size::Fixed(20.0), Size::Fixed(16.0))
+                .radius(4.0)
+                .border(Color::rgba(color.r, color.g, color.b, 64), 1.0)
+                .center()
+                .child(
+                    El::text(hint.to_owned(), 10.0, color)
+                        .medium()
+                        .size(Size::Fixed(10.0), Size::Fixed(14.0)),
+                ),
         );
+    }
     if enabled {
         button = button.on_press(press);
     }
     button
+}
+
+fn card_button(
+    state: &State,
+    key: &str,
+    label: &str,
+    primary: bool,
+    enabled: bool,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    card_button_with(state, key, label, primary, enabled, None, None, press)
 }
 
 /// The onboarding card overlay, when the first-run flow is open.
@@ -85,7 +123,7 @@ pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32
         .child(title_block(step, inner_w))
         .child(step_body(state, step, inner_w))
         .child(spacer())
-        .child(footer_row(state, step));
+        .child(footer_block(state, step));
     if step == OnboardingStep::Folder {
         // Panel border 1 + padding, then progress (18+12), title (50+12), body to the field.
         let field_y = top + 1.0 + PANEL_PAD + 18.0 + 12.0 + 50.0 + 12.0 + 16.0 + 6.0 + 9.0;
@@ -117,26 +155,57 @@ pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32
 }
 
 fn progress_row(step: OnboardingStep, width: f32) -> El {
-    let mut dots = row().gap(5.0).align(Align::Center);
+    let mut bars = row()
+        .size(Size::Auto, Size::Fixed(18.0))
+        .gap(8.0)
+        .align(Align::Center);
+    let active_fill = t().foreground;
+    let done_base = muted();
+    let done_fill = Color::rgba(
+        done_base.r,
+        done_base.g,
+        done_base.b,
+        (f32::from(done_base.a) * 0.7).round() as u8,
+    );
+    let upcoming_fill = Color::rgba(
+        done_base.r,
+        done_base.g,
+        done_base.b,
+        (f32::from(done_base.a) * 0.25).round() as u8,
+    );
     for candidate in OnboardingStep::ALL {
         let active = candidate == step;
         let done = candidate.index() < step.index();
         let fill = if active {
-            t().primary
+            active_fill
         } else if done {
-            t().ring
+            done_fill
         } else {
-            fg_u8(60)
+            upcoming_fill
         };
-        dots = dots.child(
-            row()
-                .size(
-                    Size::Fixed(if active { 16.0 } else { 6.0 }),
-                    Size::Fixed(6.0),
-                )
-                .radius(3.0)
-                .fill(fill),
-        );
+        let bar_w = if active { 40.0 } else { 24.0 };
+        let title = match candidate {
+            OnboardingStep::Welcome => tr("onboarding.welcome.title"),
+            OnboardingStep::Provider => tr("onboarding.provider.title"),
+            OnboardingStep::Approval => tr("onboarding.approval.title"),
+            OnboardingStep::Folder => tr("onboarding.folder.title"),
+        };
+        let key = format!("onboarding.step.{}", candidate.index());
+        let mut item = row()
+            .button(key, title)
+            .size(Size::Fixed(bar_w), Size::Fixed(18.0))
+            .align(Align::Center)
+            .on_press(move |s: &mut State| s.onboarding_go(candidate))
+            .child(
+                row()
+                    .size(Size::Fixed(bar_w), Size::Fixed(4.0))
+                    .radius(2.0)
+                    .fill(fill),
+            );
+        if active {
+            item = item.checked(true);
+        }
+        bars = bars.child(item);
     }
     let current = step.index() + 1;
     let label = tr_args(
@@ -148,12 +217,12 @@ fn progress_row(step: OnboardingStep, width: f32) -> El {
     );
     row()
         .size(Size::Grow(1.0), Size::Fixed(18.0))
-        .gap(10.0)
+        .gap(12.0)
         .align(Align::Center)
-        .child(dots)
+        .child(bars)
         .child(spacer())
         .child(fixed_label(
-            &fit_text(&label, FS_CAPTION, (width - 60.0).max(40.0), false),
+            &fit_text(&label, FS_CAPTION, (width - 100.0).max(40.0), false),
             FS_CAPTION,
             muted(),
             16.0,
@@ -175,7 +244,7 @@ fn title_block(step: OnboardingStep, width: f32) -> El {
         .child(
             El::text(fit_text(&title, 18.0, width, true), 18.0, fg_text())
                 .semibold()
-                .size(Size::Fixed(width), Size::Fixed(22.0)),
+                .size(Size::Fixed(width), Size::Fixed(26.0)),
         )
         .child(
             El::text(fit_text(&subtitle, FS_BODY, width, false), FS_BODY, muted())
@@ -433,6 +502,18 @@ fn step_body(state: &State, step: OnboardingStep, width: f32) -> El {
     body
 }
 
+fn footer_block(state: &State, step: OnboardingStep) -> El {
+    col()
+        .size(Size::Grow(1.0), Size::Fixed(45.0))
+        .gap(0.0)
+        .child(hairline(divider(), 1.0))
+        .child(
+            footer_row(state, step)
+                .size(Size::Grow(1.0), Size::Grow(1.0))
+                .padding(edges(0.0, 12.0, 0.0, 0.0)),
+        )
+}
+
 fn footer_row(state: &State, step: OnboardingStep) -> El {
     let mut row_el = row()
         .size(Size::Grow(1.0), Size::Fixed(32.0))
@@ -448,12 +529,14 @@ fn footer_row(state: &State, step: OnboardingStep) -> El {
         ))
         .child(spacer());
     if step.previous().is_some() {
-        row_el = row_el.child(card_button(
+        row_el = row_el.child(card_button_with(
             state,
             "onboarding.back",
             &tr("onboarding.back"),
             false,
             true,
+            Some(AppIcon::ChevronLeft),
+            None,
             |s: &mut State| s.onboarding_back(),
         ));
     }
@@ -476,12 +559,14 @@ fn footer_row(state: &State, step: OnboardingStep) -> El {
                 |s: &mut State| s.onboarding_next(),
             ));
     } else {
-        row_el = row_el.child(card_button(
+        row_el = row_el.child(card_button_with(
             state,
             "onboarding.next",
             &tr("onboarding.next"),
             true,
             true,
+            None,
+            Some("↵"),
             |s: &mut State| s.onboarding_next(),
         ));
     }
