@@ -44,23 +44,6 @@ pub(crate) fn indexing_text() -> String {
     crate::i18n::tr("state.status.indexing")
 }
 
-/// The agent card's headline labels (`sidebar_plan`): the status line is redundant when it equals one.
-pub(crate) fn card_waiting_for_approval() -> String {
-    crate::i18n::tr("state.status.card.waiting")
-}
-
-pub(crate) fn card_thinking() -> String {
-    crate::i18n::tr("state.status.card.thinking")
-}
-
-pub(crate) fn card_agents_running() -> String {
-    crate::i18n::tr("state.status.card.agents_running")
-}
-
-pub(crate) fn card_working() -> String {
-    crate::i18n::tr("state.status.card.working")
-}
-
 /// The line shown while the background command `label` runs.
 pub(crate) fn working(label: &str) -> String {
     crate::i18n::tr_args(
