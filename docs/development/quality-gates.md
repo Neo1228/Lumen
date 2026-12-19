@@ -29,17 +29,17 @@ Offline, `cargo deny` checks licenses, bans, and sources only (advisories need t
 | `fmt` | Ubuntu | `cargo fmt --all --check` |
 | `clippy` | Ubuntu | Install Linux system packages, then `cargo clippy --locked --workspace --all-targets -- -D warnings` |
 | `nextest` | macOS + Ubuntu matrix | `cargo nextest run --locked --workspace --profile ci --no-fail-fast`, `cargo test --doc`, upload JUnit artifact |
-| `smoke` | macOS, Ubuntu, Windows matrix | Build `lumen`, run `--version` and `--help`; Linux also captures one headless scene (`--scene home --snap ...`) under `xvfb-run` when available |
+| `smoke` | macOS, Ubuntu, Windows matrix | Build `lumen`, run `--version` and `--help`; Linux also captures one headless scene (`--scene home --snap ...`) under `xvfb-run` when available (Mesa Vulkan drivers provide the software adapter) |
 | `doc` | Ubuntu | `RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps` |
 | `machete` | Ubuntu | `cargo machete` |
 | `deny` | Ubuntu | `EmbarkStudios/cargo-deny-action` |
 | `flaky-hunt` | Ubuntu, nightly schedule and manual | `LOCKED=1 OFFLINE=0 scripts/check.sh --flaky 15` |
-| `pixel-gate` | macOS, every push and pull request | `scripts/regression_gate.sh check tests/pixel-gate-baseline.txt`; uploads `target/pixel-gate/` (rendered PNG/tree outputs and `mismatches.txt`) on failure. Not a required check yet |
+| `pixel-gate` | macOS, every push and pull request | `scripts/regression_gate.sh check-structure tests/pixel-gate-structure-baseline.txt`; uploads `target/pixel-gate/` (rendered tree outputs and `mismatches.txt`) on failure. Not a required check yet |
 | `real-tools` | macOS, manual opt-in | `scripts/real-tools.sh` |
 
 - Global env: `CARGO_INCREMENTAL=0`, `RUSTFLAGS=-D warnings`.
-- Linux system packages: `libssl-dev`, `pkg-config`, `libx11-dev`, `libxkbcommon-dev`, `libwayland-dev`, `libxcb1-dev`, `libasound2-dev`; the `smoke` job also installs `xvfb`. CI does not verify the interactive Linux host.
-- The pixel gate renders every scene in `crates/lumen-state/src/scenes.rs` in parallel (`GATE_JOBS`, default 4) with a per-scene timeout (`GATE_SCENE_TIMEOUT`, default 60 s) and compares hashes against the committed baseline `tests/pixel-gate-baseline.txt`. It needs a GPU adapter, so it runs only on the macOS job; it is not a required branch-protection check until the baseline survives a full round of pull requests.
+- Linux system packages: `libssl-dev`, `pkg-config`, `libx11-dev`, `libxkbcommon-dev`, `libwayland-dev`, `libxcb1-dev`, `libasound2-dev`; the `smoke` job also installs `xvfb`, `mesa-vulkan-drivers` and `libvulkan1` so the headless renderer finds a software Vulkan adapter. CI does not verify the interactive Linux host.
+- The pixel gate renders every scene in `crates/lumen-state/src/scenes.rs` in parallel (`GATE_JOBS`, default 4) with a per-scene timeout (`GATE_SCENE_TIMEOUT`, default 60 s) and compares hashes against the committed baseline. CI runs `check-structure` against `tests/pixel-gate-structure-baseline.txt`; pixel hashes in `tests/pixel-gate-baseline.txt` are verified locally on Apple silicon because PNG output varies by a few ±1 channel pixels across GPUs. It needs a GPU adapter, so it runs only on the macOS job; it is not a required branch-protection check until the baseline survives a full round of pull requests.
 - The release workflow (`.github/workflows/release.yml`) runs on `v*` tag pushes: macOS universal app zip and DMG, Linux tar.gz and desktop entry, Windows zip, `SHA256SUMS`, and release attachment. Manual dispatches upload the same artifacts without publishing a release.
 
 ## Workspace lints
@@ -86,6 +86,6 @@ Framework crates and several Lumen crates enable additional lints: `unreachable_
 - No `unsafe`, no new dependencies.
 - Run `cargo check --offline --workspace --all-targets` after code changes.
 - Pair behavior changes with tests; prefer a failing test before a bug fix.
-- An intentional pixel change requires re-recording the baseline with `scripts/regression_gate.sh record tests/pixel-gate-baseline.txt`.
+- An intentional pixel change requires re-recording `tests/pixel-gate-baseline.txt` with `scripts/regression_gate.sh record tests/pixel-gate-baseline.txt` and `tests/pixel-gate-structure-baseline.txt` with `scripts/regression_gate.sh record-structure tests/pixel-gate-structure-baseline.txt`.
 - Do not compare Lumen to other products in docs, comments, or identifiers.
 - Module boundaries, job slots, path constants, and status strings follow [style.md](style.md).
