@@ -368,7 +368,12 @@ impl State {
             create.cancel = Arc::new(AtomicBool::new(false));
         }
         let work_root = root.clone();
-        let settings_base = settings.default_base.trim().to_owned();
+        // The repository's own base wins; the Git settings base fills in when it sets none.
+        let settings_base = if settings.default_base.trim().is_empty() {
+            self.settings_ui.workflow.default_base.trim().to_owned()
+        } else {
+            settings.default_base.trim().to_owned()
+        };
         self.nav.create.branches_job = Some((
             root,
             Job::spawn(move || {
