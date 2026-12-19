@@ -54,6 +54,7 @@ pub enum SettingsPane {
     Browser,
     Voice,
     Remote,
+    Orchestration,
     Experimental,
 }
 
@@ -89,7 +90,7 @@ impl SettingsGroup {
 
 impl SettingsPane {
     /// Every pane in sidebar order.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::General,
         Self::Plugins,
         Self::Agent,
@@ -99,6 +100,7 @@ impl SettingsPane {
         Self::Automations,
         Self::Artifacts,
         Self::Remote,
+        Self::Orchestration,
         Self::Mobile,
         Self::Projects,
         Self::Editor,
@@ -143,6 +145,7 @@ impl SettingsPane {
             Self::Browser => "Browser",
             Self::Voice => "Voice",
             Self::Remote => "Remote hosts",
+            Self::Orchestration => "Orchestration",
             Self::Experimental => "Experimental",
         }
     }
@@ -184,6 +187,9 @@ impl SettingsPane {
             Self::Browser => "Home page, link routing, and session cookies.",
             Self::Voice => "Dictation backend and model.",
             Self::Remote => "Remote hosts Lumen can open workspaces on.",
+            Self::Orchestration => {
+                "Concurrency limits, default agents and the coordinator prompt for multi-agent runs."
+            }
             Self::Experimental => "Features that are still taking shape.",
         })
     }
@@ -214,6 +220,7 @@ impl SettingsPane {
             Self::Browser => "browser",
             Self::Voice => "voice",
             Self::Remote => "remote",
+            Self::Orchestration => "orchestration",
             Self::Experimental => "experimental",
         }
     }
@@ -235,7 +242,7 @@ impl SettingsPane {
             | Self::Skills
             | Self::Automations
             | Self::Artifacts => SettingsGroup::Agents,
-            Self::Remote | Self::Mobile => SettingsGroup::Connections,
+            Self::Remote | Self::Orchestration | Self::Mobile => SettingsGroup::Connections,
             Self::Projects
             | Self::Editor
             | Self::Terminal
@@ -1004,6 +1011,12 @@ pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "Open skills",
         "page catalogue new create refresh",
     ),
+    entry(
+        P::Orchestration,
+        "orchestration-parallel",
+        "Parallel tasks",
+        "concurrency workers agents limit",
+    ),
 ];
 
 /// Which part of an entry a query matched, best tier first.
@@ -1199,6 +1212,7 @@ pub enum SettingsField {
     KeybindingsPath,
     MobileMachineName,
     PluginSearch,
+    OrchestrationPrompt,
 }
 
 impl SettingsField {
@@ -1243,10 +1257,11 @@ impl SettingsField {
             Self::KeybindingsPath => "keybindings-path",
             Self::MobileMachineName => "mobile-machine-name",
             Self::PluginSearch => "plugin-search",
+            Self::OrchestrationPrompt => "orchestration-prompt",
         }
     }
 
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 39] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -1285,6 +1300,7 @@ impl SettingsField {
         Self::KeybindingsPath,
         Self::MobileMachineName,
         Self::PluginSearch,
+        Self::OrchestrationPrompt,
     ];
 
     pub(crate) const REMOTE_FORM: [Self; 3] =
@@ -2023,6 +2039,11 @@ impl State {
                 self.set_dictation_whisper_model(&path);
                 self.settings_blur();
             }
+            SettingsField::OrchestrationPrompt => {
+                let prompt = self.settings_ui.text(field).to_owned();
+                self.orchestration_set_prompt(&prompt);
+                self.settings_blur();
+            }
         }
     }
 
@@ -2046,7 +2067,8 @@ impl State {
             | SettingsField::KeybindingsPath
             | SettingsField::DictationEndpoint
             | SettingsField::DictationModel
-            | SettingsField::DictationWhisperModel => self.settings_blur(),
+            | SettingsField::DictationWhisperModel
+            | SettingsField::OrchestrationPrompt => self.settings_blur(),
             SettingsField::AccountName
             | SettingsField::AccountBaseUrl
             | SettingsField::AccountKeys
@@ -2269,6 +2291,10 @@ impl State {
             SettingsPane::Browser => {
                 let home = self.settings_ui.workflow.browser_home.clone();
                 self.settings_set_text(SettingsField::BrowserHome, &home);
+            }
+            SettingsPane::Orchestration => {
+                self.orchestration_refresh();
+                self.settings_set_text(SettingsField::OrchestrationPrompt, "");
             }
             _ => {}
         }
