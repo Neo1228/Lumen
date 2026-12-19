@@ -117,7 +117,9 @@ impl State {
     /// Make the hover tooltip appear on the next frame without waiting for the real delay.
     pub fn prime_tooltip(&mut self) {
         self.tooltip_shown = true;
-        self.hover_since = Some(Instant::now() - Duration::from_millis(500));
+        self.tooltip_pinned = true;
+        self.hover_since =
+            Some(Instant::now() - crate::layout::TOOLTIP_DELAY - Duration::from_millis(50));
     }
 
     /// Settings rows for plugins (one untrusted, one trusted and enabled), automations (one
@@ -283,6 +285,13 @@ impl State {
             CenterTab::Terminal => TabKind::Terminal,
             CenterTab::Tasks => TabKind::Tasks,
             CenterTab::PullRequest => TabKind::PullRequest,
+            CenterTab::Diff => TabKind::Diff,
+            CenterTab::Browser => TabKind::Browser,
+            // A buffer tab needs its path: show the foreground buffer, or leave the centre alone.
+            CenterTab::Editor => match self.viewer.as_ref().map(|viewer| viewer.path.clone()) {
+                Some(path) => TabKind::Editor(path),
+                None => return,
+            },
             CenterTab::Chat => match self.active_session().map(|session| session.id.clone()) {
                 Some(id) if !id.is_empty() => TabKind::Session(id),
                 _ => return,
