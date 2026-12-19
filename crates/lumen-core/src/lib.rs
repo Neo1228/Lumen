@@ -23,6 +23,7 @@ pub mod hash;
 pub mod jobs;
 pub mod layout;
 pub mod markdown;
+pub mod natural;
 pub mod paths;
 pub mod session;
 pub mod tabs;

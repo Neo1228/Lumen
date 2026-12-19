@@ -36,7 +36,7 @@ pub struct QuickIndex {
 /// Paths are relative, use `/` separators, and never start with `./`.
 pub fn build_index(root: &Path) -> QuickIndex {
     let mut tracked = git_files(root).unwrap_or_else(|| walk_primary(root));
-    tracked.sort();
+    tracked.sort_by(|a, b| lumen_core::natural::natural_cmp(a, b));
     tracked.dedup();
     tracked.truncate(MAX_PRIMARY_PATHS);
 
