@@ -28,6 +28,10 @@ pub struct EditorTabInfo {
     pub dirty: bool,
     pub editing: bool,
     pub active: bool,
+    /// Pinned tabs sit left, stay compact and survive "close others".
+    pub pinned: bool,
+    /// A preview tab (italic title) is reused by the next single-click file open.
+    pub preview: bool,
 }
 
 /// A saved open buffer for session restore: path, scroll offset and caret byte offset.
@@ -43,6 +47,10 @@ pub(crate) struct OpenBufferRecord {
     pub editing: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub active: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub pinned: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub preview: bool,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -74,17 +82,23 @@ struct PendingRestore {
     scroll: f32,
     cursor: Option<usize>,
     editing: bool,
+    pinned: bool,
+    preview: bool,
 }
 
 struct TabSlot {
     id: u64,
     path: String,
     payload: Option<StashedBuffer>,
+    pinned: bool,
+    preview: bool,
 }
 
 struct ClosedTab {
     payload: StashedBuffer,
     index: usize,
+    pinned: bool,
+    preview: bool,
 }
 
 /// The second editor pane: a read-only view of a buffer beside the primary pane, with its own
@@ -128,6 +142,16 @@ pub(crate) struct EditorTabs {
     restoring: bool,
     /// Tab drag in progress: source index and the x where the press started.
     tab_drag: Option<(usize, f32)>,
+    /// The next file open requested a preview tab (single click in the file tree).
+    pub(crate) open_preview: bool,
+    /// The in-flight async open is a preview (consumed when it lands).
+    pub(crate) pending_preview_intent: bool,
+    /// While the landing open is in flight: the new tab is a preview.
+    pub(crate) pending_new_preview: bool,
+    /// Slot index where a reused preview tab's replacement lands.
+    replace_preview_index: Option<usize>,
+    /// While set, bringing a buffer forward leaves the centre strip's choice alone (restore).
+    pub(crate) quiet_centre: bool,
 }
 
 fn file_title(path: &str) -> String {
@@ -153,6 +177,8 @@ impl State {
                     dirty: self.editor.as_ref().is_some_and(|editor| editor.dirty),
                     editing: self.edit_mode,
                     active: index == self.tools.tabs.active,
+                    pinned: slot.pinned,
+                    preview: slot.preview && self.settings_ui.prefs.preview_tabs,
                 });
             } else if let Some(payload) = slot.payload.as_ref() {
                 out.push(EditorTabInfo {
@@ -162,6 +188,8 @@ impl State {
                     dirty: payload.editor.as_ref().is_some_and(|editor| editor.dirty),
                     editing: payload.edit_mode,
                     active: false,
+                    pinned: slot.pinned,
+                    preview: slot.preview && self.settings_ui.prefs.preview_tabs,
                 });
             }
         }
@@ -240,9 +268,187 @@ impl State {
         self.tools.tabs.recent_buffers.truncate(RECENT_BUFFERS_MAX);
     }
 
-    /// Before a freshly opened file becomes the active buffer: stash the current one in its tab
-    /// and add a new active slot. Called from the file-open landing path.
+    /// Open `raw_path` as a preview tab when the Preview tabs setting is on (single click in
+    /// the file tree). A double-click, edit, pin or move makes a preview tab permanent.
+    pub fn open_file_preview(&mut self, raw_path: &str) {
+        self.tools.tabs.open_preview = self.settings_ui.prefs.preview_tabs;
+        self.open_file(raw_path);
+        self.tools.tabs.open_preview = false;
+    }
+
+    /// Whether the slot at `index` is pinned.
+    pub fn editor_tab_pinned(&self, index: usize) -> bool {
+        self.tools
+            .tabs
+            .slots
+            .get(index)
+            .is_some_and(|slot| slot.id != 0 && slot.pinned)
+    }
+
+    /// The preview slot a single click may reuse: unpinned, undirtied and not in editing.
+    fn preview_slot_index(&self) -> Option<usize> {
+        let active = self.tools.tabs.active;
+        self.tools
+            .tabs
+            .slots
+            .iter()
+            .enumerate()
+            .find_map(|(index, slot)| {
+                if slot.id == 0 || !slot.preview || slot.pinned {
+                    return None;
+                }
+                let dirty = if index == active && slot.payload.is_none() {
+                    self.editor.as_ref().is_some_and(|editor| editor.dirty) || self.edit_mode
+                } else {
+                    slot.payload
+                        .as_ref()
+                        .is_some_and(|payload| payload.edit_mode && payload.editor.is_some())
+                };
+                (!dirty).then_some(index)
+            })
+    }
+
+    /// Index where the next pinned tab goes (end of the pinned prefix).
+    fn pinned_insert_index(&self) -> usize {
+        self.tools
+            .tabs
+            .slots
+            .iter()
+            .take_while(|slot| slot.id != 0 && slot.pinned)
+            .count()
+    }
+
+    /// Clear the foreground buffer fields without remembering it.
+    fn clear_live_viewer_fields(&mut self) {
+        self.lsp_close_editor();
+        self.viewer = None;
+        self.editor = None;
+        self.edit_mode = false;
+        self.tools.field = TextField::default();
+        self.tools.bar = None;
+        self.tools.prompt = None;
+        self.tools.metrics = std::cell::RefCell::new(EditorMetrics::default());
+        self.tools.text_rev = self.tools.text_rev.wrapping_add(1);
+        self.tools.folded_lines.clear();
+        self.tools.fold_path.clear();
+        self.viewer_scroll = 0.0;
+    }
+
+    /// Turn the active tab from a preview into a permanent tab (on edit, double-click or pin).
+    pub(crate) fn promote_preview_active(&mut self) {
+        let active = self.tools.tabs.active;
+        if let Some(slot) = self.tools.tabs.slots.get_mut(active)
+            && slot.preview
+        {
+            slot.preview = false;
+            self.save();
+        }
+    }
+
+    /// Double-click on a preview tab makes it permanent.
+    pub fn make_editor_tab_permanent(&mut self, index: usize) {
+        if let Some(slot) = self.tools.tabs.slots.get_mut(index)
+            && slot.id != 0
+            && slot.preview
+        {
+            slot.preview = false;
+            self.save();
+        }
+    }
+
+    /// Pin the tab at `index`: it moves to the end of the pinned group and stays open through
+    /// "close others".
+    pub fn pin_editor_tab(&mut self, index: usize) {
+        self.set_editor_tab_pinned(index, true);
+    }
+
+    /// Unpin the tab at `index`: it moves to the start of the unpinned group.
+    pub fn unpin_editor_tab(&mut self, index: usize) {
+        self.set_editor_tab_pinned(index, false);
+    }
+
+    /// Pin or unpin the tab at `index`.
+    pub fn toggle_pin_editor_tab(&mut self, index: usize) {
+        let pinned = self.editor_tab_pinned(index);
+        self.set_editor_tab_pinned(index, !pinned);
+    }
+
+    fn set_editor_tab_pinned(&mut self, index: usize, pinned: bool) {
+        self.set_editor_tab_pinned_inner(index, pinned);
+        self.sync_centre_tabs();
+    }
+
+    fn set_editor_tab_pinned_inner(&mut self, index: usize, pinned: bool) {
+        if self
+            .tools
+            .tabs
+            .slots
+            .get(index)
+            .is_none_or(|slot| slot.id == 0 || slot.pinned == pinned)
+        {
+            return;
+        }
+        let active_id = self
+            .tools
+            .tabs
+            .slots
+            .get(self.tools.tabs.active)
+            .map(|slot| slot.id);
+        let mut slot = self.tools.tabs.slots.remove(index);
+        slot.pinned = pinned;
+        if pinned {
+            slot.preview = false;
+        }
+        let insert_at = self.pinned_insert_index();
+        self.tools.tabs.slots.insert(insert_at, slot);
+        if let Some(active_id) = active_id
+            && let Some(active) = self
+                .tools
+                .tabs
+                .slots
+                .iter()
+                .position(|slot| slot.id == active_id)
+        {
+            self.tools.tabs.active = active;
+        }
+        self.save();
+    }
+
+    /// Before a freshly opened file becomes the active buffer: reuse a preview tab or stash the
+    /// current buffer in its tab and add a new active slot. Called from the file-open path.
     pub(crate) fn begin_opened_tab(&mut self) {
+        let preview_enabled = self.settings_ui.prefs.preview_tabs;
+        let preview_intent =
+            std::mem::take(&mut self.tools.tabs.pending_preview_intent) && preview_enabled;
+        self.tools.tabs.pending_new_preview = false;
+        self.tools.tabs.replace_preview_index = None;
+        let mut live_dropped = false;
+        if preview_intent {
+            if let Some(index) = self.preview_slot_index() {
+                let was_active = index == self.tools.tabs.active;
+                self.tools.tabs.slots.remove(index);
+                self.tools.tabs.replace_preview_index =
+                    Some(index.min(self.tools.tabs.slots.len()));
+                self.tools.tabs.pending_new_preview = true;
+                if was_active {
+                    self.clear_live_viewer_fields();
+                    self.tools.tabs.active = self
+                        .tools
+                        .tabs
+                        .replace_preview_index
+                        .unwrap_or(0)
+                        .min(self.tools.tabs.slots.len().saturating_sub(1));
+                    live_dropped = true;
+                } else if index < self.tools.tabs.active {
+                    self.tools.tabs.active -= 1;
+                }
+            } else {
+                self.tools.tabs.pending_new_preview = true;
+            }
+        }
+        if live_dropped {
+            return;
+        }
         let active = self.tools.tabs.active;
         let active_valid = self
             .tools
@@ -257,17 +463,7 @@ impl State {
             self.tools.tabs.slots.retain(|slot| slot.id != 0);
             self.tools.tabs.active = 0;
         }
-        self.lsp_close_editor();
-        self.editor = None;
-        self.edit_mode = false;
-        self.tools.field = TextField::default();
-        self.tools.bar = None;
-        self.tools.prompt = None;
-        self.tools.metrics = std::cell::RefCell::new(EditorMetrics::default());
-        self.tools.text_rev = self.tools.text_rev.wrapping_add(1);
-        self.tools.folded_lines.clear();
-        self.tools.fold_path.clear();
-        self.viewer_scroll = 0.0;
+        self.clear_live_viewer_fields();
     }
 
     /// After the viewer fields were filled with a freshly read file: name the active slot and
@@ -276,10 +472,27 @@ impl State {
         let Some(path) = self.viewer.as_ref().map(|viewer| viewer.path.clone()) else {
             return;
         };
+        let preview_enabled = self.settings_ui.prefs.preview_tabs;
+        let preview_intent = std::mem::take(&mut self.tools.tabs.pending_new_preview);
+        let restore = self.tools.tabs.pending_restore.remove(&path);
+        let pinned = restore.is_some_and(|restore| restore.pinned);
+        let restored_preview = restore.is_some_and(|restore| restore.preview);
+        let preview = if pinned {
+            false
+        } else if restored_preview {
+            preview_enabled
+        } else {
+            preview_intent && preview_enabled
+        };
         self.tools.tabs.next_id = self.tools.tabs.next_id.saturating_add(1);
         let id = self.tools.tabs.next_id;
-        // The new buffer takes the slot right after the previously active one, and becomes active.
-        let insert_at = if self.tools.tabs.slots.is_empty() {
+        // A reused preview keeps its place; a new pinned tab joins the pinned group; any other
+        // tab takes the slot right after the previously active one, and becomes active.
+        let insert_at = if let Some(at) = self.tools.tabs.replace_preview_index.take() {
+            at.min(self.tools.tabs.slots.len())
+        } else if pinned {
+            self.pinned_insert_index()
+        } else if self.tools.tabs.slots.is_empty() {
             0
         } else {
             (self.tools.tabs.active + 1).min(self.tools.tabs.slots.len())
@@ -290,10 +503,12 @@ impl State {
                 id,
                 path: path.clone(),
                 payload: None,
+                pinned,
+                preview,
             },
         );
         self.tools.tabs.active = insert_at;
-        if let Some(restore) = self.tools.tabs.pending_restore.remove(&path) {
+        if let Some(restore) = restore {
             if restore.editing {
                 self.enter_edit_mode();
             }
@@ -346,6 +561,8 @@ impl State {
                 id: 0,
                 path: String::new(),
                 payload: None,
+                pinned: false,
+                preview: false,
             });
             self.tools.tabs.active = 0;
         }
@@ -423,10 +640,15 @@ impl State {
                 return;
             }
         }
-        self.inspector_open = true;
+        if !self.editor_in_centre() {
+            self.inspector_open = true;
+        }
         self.viewer_preview = false;
         self.set_focus(FocusArea::Viewer);
         self.set_focused_group(lumen_core::dock::PRIMARY_GROUP);
+        if let Some(path) = self.viewer.as_ref().map(|viewer| viewer.path.clone()) {
+            self.show_editor_centre(&path);
+        }
         if let Some(viewer) = self.viewer.as_ref() {
             self.status = StatusMessage::info(crate::i18n::tr_args(
                 "state.msg.viewing_arg0",
@@ -438,8 +660,50 @@ impl State {
         }
     }
 
-    /// Close the tab at `index`. A dirty buffer asks first; the closed buffer can be reopened.
+    /// Close the tab at `index`. A pinned tab asks first when the setting is on; a dirty buffer
+    /// asks next; the closed buffer can be reopened.
     pub fn close_editor_tab(&mut self, index: usize) {
+        let Some(slot) = self.tools.tabs.slots.get(index) else {
+            return;
+        };
+        if slot.id == 0 {
+            return;
+        }
+        if slot.pinned && self.settings_ui.prefs.confirm_close_pinned {
+            let label = file_title(&slot.path.clone());
+            self.open_confirm_close_pinned_tab(&format!("editor.tab.{index}"), &label);
+            return;
+        }
+        self.close_editor_tab_confirmed(index);
+    }
+
+    /// Close the editor tab `key` (`editor.tab.N`) after its pinned-tab confirmation.
+    pub(crate) fn close_pinned_editor_tab_key(&mut self, key: &str) -> bool {
+        let Some(index) = key
+            .strip_prefix("editor.tab.")
+            .and_then(|rest| rest.parse::<usize>().ok())
+        else {
+            return false;
+        };
+        if self
+            .tools
+            .tabs
+            .slots
+            .get(index)
+            .is_none_or(|slot| slot.id == 0)
+        {
+            return false;
+        }
+        self.close_editor_tab_confirmed(index);
+        true
+    }
+
+    pub(crate) fn close_editor_tab_confirmed(&mut self, index: usize) {
+        self.close_editor_tab_confirmed_inner(index);
+        self.sync_centre_tabs();
+    }
+
+    fn close_editor_tab_confirmed_inner(&mut self, index: usize) {
         if index >= self.tools.tabs.slots.len() || self.tools.tabs.slots[index].id == 0 {
             return;
         }
@@ -459,8 +723,10 @@ impl State {
                 }
             }
             let removed = self.tools.tabs.slots.remove(index);
+            let pinned = removed.pinned;
+            let preview = removed.preview;
             if let Some(payload) = removed.payload {
-                self.remember_closed(payload, index);
+                self.remember_closed(payload, index, pinned, preview);
             }
             let active = if index < active {
                 active.saturating_sub(1)
@@ -478,6 +744,11 @@ impl State {
     }
 
     fn close_active_tab_now(&mut self) {
+        self.close_active_tab_now_inner();
+        self.sync_centre_tabs();
+    }
+
+    fn close_active_tab_now_inner(&mut self) {
         let active = self
             .tools
             .tabs
@@ -491,6 +762,8 @@ impl State {
             self.lsp_close_editor();
         }
         let removed = self.tools.tabs.slots.remove(active);
+        let pinned = removed.pinned;
+        let preview = removed.preview;
         // The active slot holds the live buffer; move it into the closed stack.
         let mut closed_now: Option<StashedBuffer> = removed.payload;
         if let Some(viewer) = self.viewer.take() {
@@ -511,7 +784,7 @@ impl State {
         self.tools.metrics = std::cell::RefCell::new(EditorMetrics::default());
         self.tools.text_rev = self.tools.text_rev.wrapping_add(1);
         if let Some(payload) = closed_now {
-            self.remember_closed(payload, active);
+            self.remember_closed(payload, active, pinned, preview);
         }
         self.tools.tabs.slots.retain(|slot| slot.id != 0);
         if self.tools.tabs.slots.is_empty() {
@@ -530,8 +803,19 @@ impl State {
         self.save();
     }
 
-    fn remember_closed(&mut self, payload: StashedBuffer, index: usize) {
-        self.tools.tabs.closed.push(ClosedTab { payload, index });
+    fn remember_closed(
+        &mut self,
+        payload: StashedBuffer,
+        index: usize,
+        pinned: bool,
+        preview: bool,
+    ) {
+        self.tools.tabs.closed.push(ClosedTab {
+            payload,
+            index,
+            pinned,
+            preview,
+        });
         if self.tools.tabs.closed.len() > CLOSED_BUFFERS_MAX {
             self.tools.tabs.closed.remove(0);
         }
@@ -553,6 +837,178 @@ impl State {
         }
     }
 
+    /// Close every buffer except the tab at `keep` and every pinned tab.
+    pub fn close_other_editor_tabs(&mut self, keep: usize) {
+        self.close_other_editor_tabs_inner(keep);
+        self.sync_centre_tabs();
+    }
+
+    fn close_other_editor_tabs_inner(&mut self, keep: usize) {
+        let len = self.tools.tabs.slots.len();
+        if keep >= len || self.tools.tabs.slots[keep].id == 0 {
+            return;
+        }
+        let targets: Vec<usize> = self
+            .tools
+            .tabs
+            .slots
+            .iter()
+            .enumerate()
+            .filter(|(index, slot)| slot.id != 0 && *index != keep && !slot.pinned)
+            .map(|(index, _)| index)
+            .collect();
+        if targets.is_empty() {
+            return;
+        }
+        // Make the kept tab active so its live buffer is never dropped with the others.
+        if targets.contains(&self.tools.tabs.active) {
+            let active_dirty = self.editor.as_ref().is_some_and(|editor| editor.dirty);
+            if active_dirty {
+                return;
+            }
+            self.switch_editor_tab(keep);
+        }
+        for index in targets.into_iter().rev() {
+            if index >= self.tools.tabs.slots.len() {
+                continue;
+            }
+            let slot = &self.tools.tabs.slots[index];
+            if slot.id == 0 || slot.pinned {
+                continue;
+            }
+            let dirty = slot
+                .payload
+                .as_ref()
+                .and_then(|payload| payload.editor.as_ref())
+                .is_some_and(|editor| editor.dirty);
+            if dirty || index == self.tools.tabs.active {
+                continue;
+            }
+            let removed = self.tools.tabs.slots.remove(index);
+            if index < self.tools.tabs.active {
+                self.tools.tabs.active -= 1;
+            }
+            if let Some(payload) = removed.payload {
+                self.remember_closed(payload, index, removed.pinned, removed.preview);
+            }
+        }
+        self.save();
+    }
+
+    /// End preview mode on every tab (the Preview tabs setting was turned off).
+    pub(crate) fn clear_preview_flags(&mut self) {
+        for slot in self.tools.tabs.slots.iter_mut() {
+            slot.preview = false;
+        }
+    }
+
+    /// True when a closed editor buffer is waiting to be reopened.
+    pub fn can_reopen_editor_buffer(&self) -> bool {
+        !self.tools.tabs.closed.is_empty()
+    }
+
+    /// Slot index of the active editor tab (when a real buffer is in front).
+    pub fn active_editor_tab_index(&self) -> Option<usize> {
+        let active = self.tools.tabs.active;
+        self.tools
+            .tabs
+            .slots
+            .get(active)
+            .is_some_and(|slot| slot.id != 0)
+            .then_some(active)
+    }
+
+    /// Open editor tabs in cycling order: most-recent for `TabOrder::MostRecent`, strip order
+    /// otherwise.
+    fn editor_tab_cycle_order(&self) -> Vec<usize> {
+        let slots = &self.tools.tabs.slots;
+        if self.settings_ui.prefs.tab_order != crate::TabOrder::MostRecent {
+            return slots
+                .iter()
+                .enumerate()
+                .filter(|(_, slot)| slot.id != 0)
+                .map(|(index, _)| index)
+                .collect();
+        }
+        let path_of = |index: usize| -> Option<&str> {
+            let slot = slots.get(index)?;
+            if slot.id == 0 {
+                return None;
+            }
+            if slot.payload.is_none() {
+                self.viewer.as_ref().map(|viewer| viewer.path.as_str())
+            } else {
+                slot.payload.as_ref().map(|p| p.viewer.path.as_str())
+            }
+        };
+        let mut order = Vec::new();
+        for path in &self.tools.tabs.recent_buffers {
+            if let Some(index) = slots.iter().enumerate().find_map(|(index, slot)| {
+                (slot.id != 0 && path_of(index) == Some(path.as_str())).then_some(index)
+            }) && !order.contains(&index)
+            {
+                order.push(index);
+            }
+        }
+        for (index, slot) in slots.iter().enumerate() {
+            if slot.id != 0 && !order.contains(&index) {
+                order.push(index);
+            }
+        }
+        order
+    }
+
+    /// Ctrl+Tab over the editor tab strip: step in recency or strip order and show the switcher.
+    pub fn cycle_editor_tab(&mut self, delta: i32) {
+        let order = self.editor_tab_cycle_order();
+        let len = order.len();
+        if len <= 1 {
+            return;
+        }
+        let current = order
+            .iter()
+            .position(|index| *index == self.tools.tabs.active)
+            .unwrap_or(0);
+        let next_pos = ((current as i32 + delta).rem_euclid(len as i32)) as usize;
+        let Some(&target) = order.get(next_pos) else {
+            return;
+        };
+        self.switch_editor_tab(target);
+        let slots = &self.tools.tabs.slots;
+        let items: Vec<crate::TabSwitcherItem> = order
+            .iter()
+            .map(|&index| {
+                let slot = &slots[index];
+                let (path, dirty) = if slot.payload.is_none() {
+                    (
+                        self.viewer
+                            .as_ref()
+                            .map(|v| v.path.clone())
+                            .unwrap_or_default(),
+                        self.editor.as_ref().is_some_and(|editor| editor.dirty),
+                    )
+                } else {
+                    let payload = slot.payload.as_ref();
+                    (
+                        payload.map(|p| p.viewer.path.clone()).unwrap_or_default(),
+                        payload
+                            .and_then(|p| p.editor.as_ref())
+                            .is_some_and(|editor| editor.dirty),
+                    )
+                };
+                crate::TabSwitcherItem {
+                    label: file_title(&path),
+                    detail: path,
+                    active: index == target,
+                    dirty,
+                    pinned: slot.pinned,
+                    preview: slot.preview && self.settings_ui.prefs.preview_tabs,
+                }
+            })
+            .collect();
+        self.show_tab_switcher(items, next_pos);
+    }
+
     /// Bring back the most recently closed buffer in its tab position.
     pub fn reopen_closed_buffer(&mut self) -> bool {
         let Some(closed) = self.tools.tabs.closed.pop() else {
@@ -571,19 +1027,32 @@ impl State {
         }
         self.tools.tabs.next_id = self.tools.tabs.next_id.saturating_add(1);
         let id = self.tools.tabs.next_id;
-        let index = closed.index.min(self.tools.tabs.slots.len());
+        let pinned = closed.pinned && !closed.preview;
+        let pinned_count = self.pinned_insert_index();
+        let index = if pinned {
+            closed.index.min(pinned_count)
+        } else {
+            closed
+                .index
+                .clamp(pinned_count, self.tools.tabs.slots.len())
+        };
         self.tools.tabs.slots.insert(
             index,
             TabSlot {
                 id,
                 path: path.clone(),
                 payload: Some(closed.payload),
+                pinned,
+                preview: closed.preview && !pinned,
             },
         );
         self.tools.tabs.active = index;
         self.restore_buffer_into_active(index);
-        self.inspector_open = true;
+        if !self.editor_in_centre() {
+            self.inspector_open = true;
+        }
         self.set_focus(FocusArea::Viewer);
+        self.show_editor_centre(&path);
         self.status = StatusMessage::info(crate::i18n::tr_args(
             "state.msg.reopened_path",
             &[(
@@ -595,29 +1064,41 @@ impl State {
         true
     }
 
-    /// Middle-click on a tab key (`editor.tab.N`) closes that buffer without switching to it.
+    /// Middle-click closes the tab under the pointer without switching to it: `editor.tab.N`
+    /// closes a buffer, and the shell tab keys (`tab.*`, `dock.<n>.tab.*`) close that tab.
+    /// Pinned tabs never close on middle-click.
     pub fn handle_middle_click(&mut self, key: Option<&str>) -> bool {
-        let Some(rest) = key.and_then(|key| key.strip_prefix("editor.tab.")) else {
+        if let Some(rest) = key.and_then(|key| key.strip_prefix("editor.tab.")) {
+            if let Ok(index) = rest.parse::<usize>()
+                && self.editor_tabs().iter().any(|tab| tab.index == index)
+            {
+                if self.editor_tab_pinned(index) {
+                    return false;
+                }
+                self.close_editor_tab(index);
+                return true;
+            }
             return false;
-        };
-        let Ok(index) = rest.parse::<usize>() else {
-            return false;
-        };
-        if self.editor_tabs().iter().any(|tab| tab.index == index) {
-            self.close_editor_tab(index);
-            return true;
         }
-        false
+        self.handle_tab_middle_click(key)
     }
 
-    /// Move the tab at `from` so it sits at index `to` (both clamped into the strip).
+    /// Move the tab at `from` so it sits at index `to` (both clamped into the strip and the
+    /// tab's pin group). Moving makes a preview tab permanent.
     pub fn move_editor_tab(&mut self, from: usize, to: usize) -> bool {
         let len = self.tools.tabs.slots.len();
-        if from >= len || len < 2 {
+        if from >= len || len < 2 || self.tools.tabs.slots[from].id == 0 {
             return false;
         }
-        let to = to.min(len - 1);
-        if from == to || self.tools.tabs.slots[from].id == 0 {
+        let pinned_count = self.pinned_insert_index();
+        let slot_pinned = self.tools.tabs.slots[from].pinned;
+        let (lo, hi) = if slot_pinned {
+            (0, pinned_count.saturating_sub(1))
+        } else {
+            (pinned_count, len - 1)
+        };
+        let to = to.clamp(lo, hi);
+        if from == to {
             return false;
         }
         let active_id = self
@@ -626,7 +1107,8 @@ impl State {
             .slots
             .get(self.tools.tabs.active)
             .map(|slot| slot.id);
-        let slot = self.tools.tabs.slots.remove(from);
+        let mut slot = self.tools.tabs.slots.remove(from);
+        slot.preview = false;
         self.tools.tabs.slots.insert(to, slot);
         if let Some(active_id) = active_id
             && let Some(index) = self
@@ -703,6 +1185,11 @@ impl State {
 
     /// Drop every tab and buffer; used when leaving the viewer for the file list.
     pub(crate) fn reset_editor_tabs(&mut self) {
+        self.reset_editor_tabs_inner();
+        self.sync_centre_tabs();
+    }
+
+    fn reset_editor_tabs_inner(&mut self) {
         self.tools.table_reset();
         self.tools.tabs.slots.clear();
         self.tools.tabs.active = 0;
@@ -711,6 +1198,11 @@ impl State {
         self.tools.tabs.restore_queue.clear();
         self.tools.tabs.restoring = false;
         self.tools.tabs.restore_active = None;
+        self.tools.tabs.open_preview = false;
+        self.tools.tabs.pending_preview_intent = false;
+        self.tools.tabs.pending_new_preview = false;
+        self.tools.tabs.replace_preview_index = None;
+        self.tools.tabs.tab_drag = None;
     }
 
     // ---- split pane --------------------------------------------------------------------------
@@ -910,7 +1402,7 @@ impl State {
             return 0.0;
         };
         let lines = self.split_editor_view().map_or(0, |view| view.lines.len());
-        let row_h = lumen_core::layout::VIEWER_ROW_H;
+        let row_h = self.editor_row_height();
         let view_h = split.view_h.get();
         let view_h = if view_h > 1.0 {
             view_h
@@ -922,7 +1414,7 @@ impl State {
 
     /// Row height used by the split pane's plain rows.
     pub fn split_row_height(&self) -> f32 {
-        lumen_core::layout::VIEWER_ROW_H
+        self.editor_row_height()
     }
 
     /// Scroll the split pane by `delta` pixels (positive scrolls down).
@@ -1043,6 +1535,8 @@ impl State {
                     cursor: self.editor.as_ref().map(|editor| editor.cursor),
                     editing: self.edit_mode && self.editor.is_some(),
                     active: index == active,
+                    pinned: slot.pinned,
+                    preview: slot.preview,
                 });
             } else if let Some(payload) = slot.payload.as_ref() {
                 out.push(OpenBufferRecord {
@@ -1051,6 +1545,8 @@ impl State {
                     cursor: payload.editor.as_ref().map(|editor| editor.cursor),
                     editing: payload.edit_mode && payload.editor.is_some(),
                     active: false,
+                    pinned: slot.pinned,
+                    preview: slot.preview,
                 });
             }
         }
@@ -1076,6 +1572,8 @@ impl State {
                         scroll: self.viewer_scroll.max(0.0),
                         cursor: active_cursor.filter(|c| *c > 0),
                         editing: false,
+                        pinned: false,
+                        preview: false,
                     },
                 );
             }
@@ -1098,6 +1596,8 @@ impl State {
                     scroll: record.scroll,
                     cursor: cursor.filter(|c| *c > 0),
                     editing: record.editing,
+                    pinned: record.pinned,
+                    preview: record.preview,
                 },
             );
         }
@@ -1115,8 +1615,11 @@ impl State {
                     && let Some(index) = self.editor_tab_for_path(&path)
                     && index != self.tools.tabs.active
                 {
+                    self.tools.tabs.quiet_centre = true;
                     self.switch_editor_tab(index);
+                    self.tools.tabs.quiet_centre = false;
                 }
+                self.sync_centre_tabs();
             }
             return None;
         }
