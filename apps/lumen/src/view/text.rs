@@ -200,6 +200,15 @@ pub(super) fn text_width(text: &str, size: f32, bold: bool) -> f32 {
     lumen_framework::render::measure_text_weight(text, size, false, weight)
 }
 
+/// Whole-pixel width of `text` set at an exact `weight` (the face the run is painted with).
+pub(super) fn text_width_px_weight(
+    text: &str,
+    size: f32,
+    weight: lumen_framework::FontWeight,
+) -> f32 {
+    lumen_framework::render::measure_text_weight(text, size, false, weight).ceil()
+}
+
 /// Measured width rounded up to a whole pixel: boxes sized from it stay on the pixel grid.
 pub(super) fn text_width_px(text: &str, size: f32, bold: bool) -> f32 {
     text_width(text, size, bold).ceil()
