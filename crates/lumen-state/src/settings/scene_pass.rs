@@ -1,0 +1,46 @@
+//! Settings scenes for visual passes: seeded hosts, and one scene whose pane, language, theme and
+//! density come from the environment so every pane can be captured in every combination.
+
+use super::{Density, Lang, SettingsPane};
+use crate::State;
+use crate::settings::experimental::RemoteHost;
+
+impl State {
+    /// The Remote hosts pane with two saved hosts, one with a long label.
+    pub(crate) fn scene_settings_remote(&mut self) {
+        self.settings_ui.workflow.remote_hosts = vec![
+            RemoteHost {
+                label: "Build machine".to_owned(),
+                host: "build.internal".to_owned(),
+                port: 2222,
+            },
+            RemoteHost {
+                label: "Staging server in the Seoul data centre with a very long label".to_owned(),
+                host: "10.20.30.40".to_owned(),
+                port: 2200,
+            },
+        ];
+        self.show_settings_pane(SettingsPane::Remote);
+    }
+
+    /// `LUMEN_SCENE_PANE` (slug), `LUMEN_SCENE_LANG` (`ko`), `LUMEN_SCENE_THEME` (`light`) and
+    /// `LUMEN_SCENE_DENSITY` (`compact`) pick the combination; unset values keep the defaults.
+    pub(crate) fn scene_settings_pass(&mut self) {
+        let var = |name: &str| std::env::var(name).unwrap_or_default();
+        if var("LUMEN_SCENE_LANG") == "ko" {
+            self.set_language(Lang::Ko);
+        }
+        if var("LUMEN_SCENE_THEME") == "light" {
+            self.set_theme(false);
+        }
+        if var("LUMEN_SCENE_DENSITY") == "compact" {
+            self.set_density(Density::Compact);
+        }
+        let pane = SettingsPane::parse(&var("LUMEN_SCENE_PANE")).unwrap_or(SettingsPane::General);
+        if pane == SettingsPane::Remote {
+            self.scene_settings_remote();
+        } else {
+            self.show_settings_pane(pane);
+        }
+    }
+}
