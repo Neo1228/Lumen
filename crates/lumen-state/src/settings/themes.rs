@@ -378,6 +378,35 @@ impl State {
         self.status = StatusMessage::info(message);
     }
 
+    /// Every colour theme the picker offers: the built-in one first, then each custom theme from
+    /// the themes folder. Each entry is its display name and whether it is the active one.
+    #[must_use]
+    pub fn colour_theme_choices(&self) -> Vec<(String, bool)> {
+        let current = &self.settings_ui.prefs.theme_id;
+        let builtin = if self.theme_dark { "Dark" } else { "Light" };
+        let mut out = vec![(builtin.to_owned(), current.is_empty())];
+        out.extend(
+            self.settings_ui
+                .themes
+                .loaded
+                .iter()
+                .map(|loaded| (loaded.theme.name.clone(), loaded.id == *current)),
+        );
+        out
+    }
+
+    /// Select the colour theme at `index` of [`Self::colour_theme_choices`].
+    pub fn set_colour_theme_index(&mut self, index: usize) {
+        let id = match index.checked_sub(1) {
+            None => String::new(),
+            Some(at) => match self.settings_ui.themes.loaded.get(at) {
+                Some(loaded) => loaded.id.clone(),
+                None => return,
+            },
+        };
+        self.set_theme_id(&id);
+    }
+
     /// Cycle the built-in theme and the custom themes. `delta` is `1` or `-1`.
     pub fn step_colour_theme(&mut self, delta: i32) {
         let mut ids: Vec<String> = vec![String::new()];
