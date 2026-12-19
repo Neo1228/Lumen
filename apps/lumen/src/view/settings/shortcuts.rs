@@ -10,7 +10,9 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::{outline_button, text_field};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{TITLE_FS_PX, TITLE_LINE_H_PX};
-use crate::view::settings::rows::{SettingsCols, settings_control_row, settings_group_marker};
+use crate::view::settings::rows::{
+    SettingsCols, controls_width, fixed_w, settings_control_row, settings_group_marker,
+};
 use crate::view::text::{text_width_px, wrap_to_width};
 use crate::view::theme::{FS_SMALL, RADIUS_MD, RADIUS_XS, dim, fg_body, muted, over, red};
 use crate::view::widgets::{is_hovered, segment_group, segment_group_natural_width, small_button};
@@ -246,23 +248,18 @@ fn caps(parts: &[String]) -> Vec<El> {
 
 /// Width of a small text button: label plus 12px padding each side.
 fn small_button_width(label: &str) -> f32 {
-    (text_width_px(label, FS_SMALL, false).ceil() + 28.0).max(46.0)
+    (text_width_px(label, FS_SMALL, false).ceil() + 24.0).max(46.0)
 }
 
-/// The clickable chord: key caps, or "Press keys..." while it records.
-fn recorder(
-    state: &State,
-    shortcut: &ShortcutRow,
-    slot: usize,
-    key: &str,
-    recording: bool,
-) -> (El, f32) {
+/// The clickable chord: key caps, or "Press keys..." while it records. Its width is fixed and
+/// measured from its own labels, so the row reads it back instead of repeating the sum.
+fn recorder(state: &State, shortcut: &ShortcutRow, slot: usize, key: &str, recording: bool) -> El {
     let id = shortcut.id;
     let name = shortcut.title;
     if recording {
         let label = tr("settings.press_keys");
         let width = text_width_px(&label, FS_SMALL, false) + 24.0;
-        let el = row()
+        return row()
             .button(
                 key,
                 tr_args(
@@ -279,12 +276,11 @@ fn recorder(
                 Size::Fixed(text_width_px(&label, FS_SMALL, false) + 1.0),
                 Size::Fixed(16.0),
             ));
-        return (el, width);
     }
     let parts = &shortcut.parts[slot];
     let width = caps_width(parts) + 12.0;
     let hovered = is_hovered(state, key);
-    let el = row()
+    row()
         .button(
             key,
             tr_args(
@@ -306,54 +302,107 @@ fn recorder(
         })
         .radius(RADIUS_MD)
         .children(caps(parts))
-        .on_press(move |s: &mut State| s.start_shortcut_recording(id, slot));
-    (el, width)
+        .on_press(move |s: &mut State| s.start_shortcut_recording(id, slot))
 }
 
-fn shortcut_row(state: &State, shortcut: &ShortcutRow, content_w: f32, key_prefix: &str) -> El {
+/// Gap between a row's controls, and between the title and the first control.
+const CONTROL_GAP: f32 = 6.0;
+
+/// Splits `controls` into lines no wider than `max_w`, filling each line from the left. A control
+/// wider than `max_w` still gets a line of its own (it cannot shrink).
+fn wrap_controls(controls: Vec<El>, max_w: f32) -> Vec<Vec<El>> {
+    let mut lines: Vec<Vec<El>> = Vec::new();
+    let mut line_w = 0.0_f32;
+    for el in controls {
+        let width = fixed_w(&el);
+        match lines.last_mut() {
+            Some(line) if line_w + CONTROL_GAP + width <= max_w => {
+                line_w += CONTROL_GAP + width;
+                line.push(el);
+            }
+            _ => {
+                line_w = width;
+                lines.push(vec![el]);
+            }
+        }
+    }
+    lines
+}
+
+/// Height of `lines` stacked controls lines.
+fn controls_block_height(lines: usize) -> f32 {
+    lines as f32 * RECORDER_H + lines.saturating_sub(1) as f32 * CONTROL_GAP
+}
+
+/// The controls under the title, wrapped to `content_w`: one row when they fit, else a column of
+/// rows. Returns the block and its height.
+fn stacked_controls(controls: Vec<El>, content_w: f32) -> (El, f32) {
+    let lines = wrap_controls(controls, content_w);
+    let height = controls_block_height(lines.len());
+    let line_row = |children: Vec<El>| {
+        row()
+            .size(Size::Fixed(content_w), Size::Fixed(RECORDER_H))
+            .gap(CONTROL_GAP)
+            .align(Align::Center)
+            .children(children)
+    };
+    let mut lines = lines;
+    if lines.len() == 1 {
+        return (line_row(lines.remove(0)), height);
+    }
+    let block = col()
+        .size(Size::Fixed(content_w), Size::Fixed(height))
+        .gap(CONTROL_GAP)
+        .children(lines.into_iter().map(line_row));
+    (block, height)
+}
+
+pub(in crate::view) fn shortcut_row(
+    state: &State,
+    shortcut: &ShortcutRow,
+    content_w: f32,
+    key_prefix: &str,
+) -> El {
     let id = shortcut.id;
     let slug = |part: &str| format!("{key_prefix}settings.shortcut.{id}.{part}");
     let mut controls: Vec<El> = Vec::new();
-    let mut controls_w = 0.0_f32;
-    let mut push = |el: El, width: f32, controls: &mut Vec<El>| {
-        controls_w += width + 6.0;
-        controls.push(el);
-    };
     let editing = shortcut.recording;
     let count = shortcut.chords.len();
     if shortcut.fixed {
         for parts in &shortcut.parts {
-            let width = caps_width(parts);
-            let el = row()
-                .size(Size::Fixed(width), Size::Fixed(CAP_H))
-                .gap(4.0)
-                .align(Align::Center)
-                .children(caps(parts));
-            push(el, width, &mut controls);
+            controls.push(
+                row()
+                    .size(Size::Fixed(caps_width(parts)), Size::Fixed(CAP_H))
+                    .gap(4.0)
+                    .align(Align::Center)
+                    .children(caps(parts)),
+            );
         }
     } else {
         for slot in 0..count {
             let recording = editing == Some(slot);
-            let (el, width) = recorder(state, shortcut, slot, &slug(&slot.to_string()), recording);
-            push(el, width, &mut controls);
+            controls.push(recorder(
+                state,
+                shortcut,
+                slot,
+                &slug(&slot.to_string()),
+                recording,
+            ));
             // Several chords: each can be dropped without opening the recorder.
             if count > 1 && editing.is_none() {
-                push(
+                controls.push(
                     small_button(state, "\u{d7}", &slug(&format!("drop.{slot}")), 24.0)
                         .label(tr_args(
                             "settings.remove_this_shortcut_of_name",
                             &[("name", Arg::Str(shortcut.title))],
                         ))
                         .on_press(move |s: &mut State| s.remove_shortcut(id, slot)),
-                    24.0,
-                    &mut controls,
                 );
             }
         }
         match editing {
             Some(slot) if slot >= count => {
-                let (el, width) = recorder(state, shortcut, slot, &slug("new"), true);
-                push(el, width, &mut controls);
+                controls.push(recorder(state, shortcut, slot, &slug("new"), true));
             }
             None if count == 0 => {
                 let label = if shortcut.modified {
@@ -362,84 +411,73 @@ fn shortcut_row(state: &State, shortcut: &ShortcutRow, content_w: f32, key_prefi
                     "settings.unassigned"
                 };
                 let width = text_width_px(label, FS_SMALL, false) + 1.0;
-                push(
+                controls.push(
                     El::text(label, FS_SMALL, dim()).size(Size::Fixed(width), Size::Fixed(16.0)),
-                    width,
-                    &mut controls,
                 );
             }
             _ => {}
         }
         if editing.is_some() {
-            push(
+            controls.push(
                 small_button(state, &tr("settings.cancel"), &slug("cancel"), 52.0)
                     .label(tr_args(
                         "settings.cancel_recording_for_name",
                         &[("name", Arg::Str(shortcut.title))],
                     ))
                     .on_press(|s: &mut State| s.cancel_shortcut_recording()),
-                52.0,
-                &mut controls,
             );
             if let Some(slot) = editing.filter(|slot| *slot < count) {
-                push(
+                controls.push(
                     small_button(state, &tr("settings.remove"), &slug("remove"), 58.0)
                         .label(tr_args(
                             "settings.remove_this_shortcut_of_name",
                             &[("name", Arg::Str(shortcut.title))],
                         ))
                         .on_press(move |s: &mut State| s.remove_shortcut(id, slot)),
-                    58.0,
-                    &mut controls,
                 );
             }
         } else {
-            push(
+            controls.push(
                 small_button(state, "+", &slug("add"), 24.0)
                     .label(tr_args(
                         "settings.add_shortcut_for_name",
                         &[("name", Arg::Str(shortcut.title))],
                     ))
                     .on_press(move |s: &mut State| s.start_shortcut_recording(id, count)),
-                24.0,
-                &mut controls,
             );
         }
         if editing.is_none() && count > 0 {
             let label = tr("settings.shortcuts_disable");
             let width = small_button_width(&label);
-            push(
+            controls.push(
                 small_button(state, &label, &slug("disable"), width)
                     .label(format!("{} {}", label, shortcut.title))
                     .on_press(move |s: &mut State| s.disable_shortcut(id)),
-                width,
-                &mut controls,
             );
         } else if editing.is_none() && count == 0 && shortcut.restorable {
             let label = tr("settings.shortcuts_enable");
             let width = small_button_width(&label);
-            push(
+            controls.push(
                 small_button(state, &label, &slug("enable"), width)
                     .label(format!("{} {}", label, shortcut.title))
                     .on_press(move |s: &mut State| s.enable_shortcut(id)),
-                width,
-                &mut controls,
             );
         }
         if shortcut.modified {
-            push(
+            controls.push(
                 small_button(state, &tr("settings.reset"), &slug("reset"), 46.0)
                     .label(tr_args(
                         "settings.reset_shortcut_for_name",
                         &[("name", Arg::Str(shortcut.title))],
                     ))
                     .on_press(move |s: &mut State| s.reset_shortcut(id)),
-                46.0,
-                &mut controls,
             );
         }
     }
+    // The controls' width is read back from the elements themselves, whatever labels the key
+    // caps carry (glyphs on macOS, words such as "Ctrl" and "Shift" elsewhere).
     // The title wraps; when the chords leave it less than 140px they drop under it instead.
+    let controls_w = controls_width(&controls) + CONTROL_GAP;
     let title_w = (content_w - controls_w - 12.0).max(80.0);
     let stacked = title_w < 140.0;
     let lines = wrap_to_width(
@@ -466,7 +504,8 @@ fn shortcut_row(state: &State, shortcut: &ShortcutRow, content_w: f32, key_prefi
         );
     }
     let line = if stacked {
-        let controls_h = RECORDER_H;
+        // Controls that outgrow the pane wrap onto further lines instead of running past its edge.
+        let (block, controls_h) = stacked_controls(controls, content_w);
         col()
             .size(
                 Size::Grow(1.0),
@@ -475,18 +514,12 @@ fn shortcut_row(state: &State, shortcut: &ShortcutRow, content_w: f32, key_prefi
             .justify(Justify::Center)
             .gap(8.0)
             .child(title)
-            .child(
-                row()
-                    .size(Size::Fixed(content_w), Size::Fixed(controls_h))
-                    .gap(6.0)
-                    .align(Align::Center)
-                    .children(controls),
-            )
+            .child(block)
     } else {
         row()
             .size(Size::Grow(1.0), Size::Fixed(ROW_H.max(title_h + 16.0)))
             .align(Align::Center)
-            .gap(6.0)
+            .gap(CONTROL_GAP)
             .child(title)
             .children(controls)
     };
