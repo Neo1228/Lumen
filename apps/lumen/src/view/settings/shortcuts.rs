@@ -246,7 +246,7 @@ fn caps(parts: &[String]) -> Vec<El> {
 
 /// Width of a small text button: label plus 12px padding each side.
 fn small_button_width(label: &str) -> f32 {
-    (text_width_px(label, FS_SMALL, false).ceil() + 24.0).max(46.0)
+    (text_width_px(label, FS_SMALL, false).ceil() + 28.0).max(46.0)
 }
 
 /// The clickable chord: key caps, or "Press keys..." while it records.
