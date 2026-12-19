@@ -10,7 +10,7 @@ Local-first PWA companion server and file-backed CLI queue for remote access fro
 
 ## Dependencies
 
-`lumen-core`, `serde`, `serde_json`, `sha2`.
+`lumen-core`, `serde`, `serde_json`, `sha2`, `rustls` (ring provider) and `rcgen` for built-in HTTPS on network binds.
 
 ## Test
 
@@ -20,6 +20,6 @@ cargo test -p lumen-companion
 
 ## Status
 
-Stable; never depends on app state. TLS notes in docs/architecture/companion-tls.md.
+Stable; never depends on app state. Network binds serve HTTPS with a local CA and fingerprint-pinned pairing; reverse-proxy and Tailscale notes in docs/architecture/companion-tls.md.
 
 See [docs/architecture/crates.md](../../docs/architecture/crates.md) for the workspace map.
