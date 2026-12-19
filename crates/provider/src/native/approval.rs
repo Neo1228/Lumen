@@ -180,7 +180,12 @@ fn execute_untraced(
         "file_hash" => (tool_file_hash(root, args, allow_outside), Vec::new()),
         "search_files" => (tool_search_files(root, args, allow_outside), Vec::new()),
         "glob" => (tool_glob(root, args, allow_outside), Vec::new()),
-        "run_command" => (tool_run_command(root, args), Vec::new()),
+        "run_command" => {
+            let before = super::workspace_snapshot::capture(root);
+            let outcome = tool_run_command(root, args);
+            let after = super::workspace_snapshot::capture(root);
+            (outcome, super::workspace_snapshot::diff(&before, &after))
+        }
         "web_fetch" => (crate::native::web_fetch::tool_web_fetch(args), Vec::new()),
         "todo" => (crate::todo::tool_todo(root, args), Vec::new()),
         other => (
