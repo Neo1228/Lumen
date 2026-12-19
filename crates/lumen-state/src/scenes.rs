@@ -226,6 +226,29 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     ("settings-skills", |state| {
         state.show_settings_pane(crate::SettingsPane::Skills);
     }),
+    // --- Bots scenes ---
+    ("settings-bots", |state| state.scene_bots("list")),
+    ("settings-bot-page", |state| state.scene_bots("page")),
+    ("dialog-bot-templates", |state| {
+        state.scene_bots("templates")
+    }),
+    ("sidebar-bots", |state| state.scene_bots("sidebar")),
+    ("light-settings-bots", |state| {
+        state.set_theme(false);
+        state.scene_bots("list");
+    }),
+    ("light-dialog-bot-templates", |state| {
+        state.set_theme(false);
+        state.scene_bots("templates");
+    }),
+    ("ko-settings-bots", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_bots("list");
+    }),
+    ("ko-dialog-bot-templates", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_bots("templates");
+    }),
     // --- Settings panes A scenes ---
     ("settings-plugins", |state| {
         state.show_settings_pane(crate::SettingsPane::Plugins);

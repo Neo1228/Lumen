@@ -16,7 +16,7 @@ use crate::view::theme::{
     muted, sidebar_surface,
 };
 use crate::view::widgets::{
-    fixed_label_medium, fixed_label_semibold, is_hovered, section_header, spacer,
+    fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, section_header, spacer,
 };
 
 /// Gap between the sidebar's edge and its rows: every block pads itself by this, so the one
@@ -46,6 +46,7 @@ pub(in crate::view) fn sidebar(state: &State, width: f32, height: f32) -> El {
         side = side.children(workspaces_scanning(state, width));
     }
     side = side.children(remote_section(state, width));
+    side = side.children(bots_section(state, width));
     side = side.children(sessions_section(state, width, &filtered, &plan));
     side.child(spacer())
 }
@@ -291,6 +292,81 @@ fn remote_section(state: &State, width: f32) -> Vec<El> {
                 )),
         );
     }
+    let mut out = vec![inset(section_header(&title, ""))];
+    out.push(inset(fixed_list(list)));
+    out
+}
+
+/// Bots: one compact row per bot (avatar, name, a dot while it listens) and a New bot row. Shown
+/// only once a bot exists, so a fresh install keeps the sidebar as it was.
+fn bots_section(state: &State, width: f32) -> Vec<El> {
+    let rows = state.bots_sidebar_rows();
+    if rows.is_empty() {
+        return Vec::new();
+    }
+    let title = tr("shell.sidebar.bots");
+    let mut list = list_box("sidebar.bots", &title);
+    for bot in &rows {
+        let key = format!("sidebar.bot.{}", bot.id);
+        let hovered = is_hovered(state, &key);
+        let id = bot.id.clone();
+        let dot = if bot.running {
+            crate::view::theme::green()
+        } else {
+            crate::view::theme::dim()
+        };
+        list = list.child(
+            row()
+                .button(key, bot.name.clone())
+                .role("listitem")
+                .size(Size::Grow(1.0), Size::Fixed(24.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .padding(Edges::xy(12.0, 0.0))
+                .radius(RADIUS_MD)
+                .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
+                .on_press(move |s: &mut State| s.bots_open(Some(&id)))
+                .child(crate::view::bot_avatar::avatar(&bot.id, &bot.name, 16.0))
+                .child(fixed_label_medium(
+                    &fit_text(
+                        &bot.name,
+                        FS_LABEL,
+                        (width - 36.0 - 24.0 - 16.0).max(40.0),
+                        false,
+                    ),
+                    FS_LABEL,
+                    if bot.paused { muted() } else { fg_text() },
+                    16.0,
+                ))
+                .child(
+                    row()
+                        .size(Size::Fixed(6.0), Size::Fixed(6.0))
+                        .radius(3.0)
+                        .fill(dot),
+                ),
+        );
+    }
+    let new_key = "sidebar.bots.new";
+    let hovered = is_hovered(state, new_key);
+    list = list.child(
+        row()
+            .button(new_key, tr("shell.sidebar.new_bot"))
+            .role("listitem")
+            .size(Size::Grow(1.0), Size::Fixed(24.0))
+            .align(Align::Center)
+            .gap(8.0)
+            .padding(Edges::xy(12.0, 0.0))
+            .radius(RADIUS_MD)
+            .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
+            .on_press(|s: &mut State| s.bots_open_templates())
+            .child(El::icon(icons::svg(AppIcon::Plus), 14.0, muted()))
+            .child(fixed_label(
+                &tr("shell.sidebar.new_bot"),
+                FS_LABEL,
+                muted(),
+                16.0,
+            )),
+    );
     let mut out = vec![inset(section_header(&title, ""))];
     out.push(inset(fixed_list(list)));
     out

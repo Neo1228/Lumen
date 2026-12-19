@@ -123,10 +123,12 @@ pub struct Template {
 }
 
 impl Template {
-    /// Whether the template needs an outside service set up before it is fully useful.
+    /// Whether the template needs a chat connector set up before it is useful.
     #[must_use]
     pub fn needs_setup(&self) -> bool {
-        !self.services.is_empty()
+        self.services
+            .iter()
+            .any(|service| service.connector.is_some())
     }
 
     /// The bundled skill assets this template ships.

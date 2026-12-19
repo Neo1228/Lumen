@@ -148,7 +148,13 @@ fn nav_item(
 }
 
 /// A bot's entry under the Bots item: its avatar and name, indented one step.
-fn bot_nav_item(state: &State, key_prefix: &str, bot: &crate::state::bots::Bot, on_pane: bool, width: f32) -> El {
+fn bot_nav_item(
+    state: &State,
+    key_prefix: &str,
+    bot: &crate::state::bots::Bot,
+    on_pane: bool,
+    width: f32,
+) -> El {
     let key = format!("{key_prefix}settings.nav.bot.{}", bot.id);
     let active = on_pane && state.bots_selected().is_some_and(|open| open.id == bot.id);
     let hovered = is_hovered(state, &key);
@@ -211,14 +217,21 @@ fn pane_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
                 out.push(row().size(Size::Fixed(width), Size::Fixed(2.0)));
                 height += 2.0;
             }
-            let on_list = ui.pane() == *pane && (*pane != SettingsPane::Bots || state.bots_selected().is_none());
+            let on_list = ui.pane() == *pane
+                && (*pane != SettingsPane::Bots || state.bots_selected().is_none());
             let (item, item_h) = nav_item(state, key_prefix, *pane, on_list, width);
             out.push(item);
             height += item_h;
             if *pane == SettingsPane::Bots && state.bots_enabled() {
                 for bot in state.bots_list() {
                     out.push(row().size(Size::Fixed(width), Size::Fixed(2.0)));
-                    out.push(bot_nav_item(state, key_prefix, bot, ui.pane() == *pane, width));
+                    out.push(bot_nav_item(
+                        state,
+                        key_prefix,
+                        bot,
+                        ui.pane() == *pane,
+                        width,
+                    ));
                     height += 2.0 + ITEM_H;
                 }
             }
