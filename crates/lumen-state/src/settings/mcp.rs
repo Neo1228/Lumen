@@ -331,7 +331,13 @@ impl State {
                 found = file.section(DISABLED_KEY);
             }
             let Some(value) = found.get(editing).and_then(Value::as_object) else {
-                return self.mcp_fail(format!("No MCP server named {editing}"));
+                return self.mcp_fail(crate::i18n::tr_args(
+                    "state.msg.no_mcp_server_named_name",
+                    &[(
+                        "name",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&editing)),
+                    )],
+                ));
             };
             editing.clone_into(&mut name);
             if let Some(url) = value.get("url").and_then(Value::as_str) {
@@ -388,8 +394,12 @@ impl State {
             Ok(name) => {
                 self.mcp_form_close();
                 self.mcp_reload();
-                self.status = StatusMessage::success(format!(
-                    "MCP server {name} saved · it starts when a tool needs it"
+                self.status = StatusMessage::success(crate::i18n::tr_args(
+                    "state.msg.mcp_server_name_saved_it_starts_when_a_tool_needs_it",
+                    &[(
+                        "name",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                    )],
                 ));
             }
             Err(err) => self.settings_ui.mcp.form_error = Some(err),
@@ -512,10 +522,23 @@ impl State {
         match result {
             Ok(()) => {
                 self.mcp_reload();
-                self.settings_note(format!(
-                    "MCP server {name} {}",
-                    if enable { "enabled" } else { "disabled" }
-                ));
+                self.settings_note(if enable {
+                    crate::i18n::tr_args(
+                        "state.msg.mcp_server_name_enabled",
+                        &[(
+                            "name",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                        )],
+                    )
+                } else {
+                    crate::i18n::tr_args(
+                        "state.msg.mcp_server_name_disabled",
+                        &[(
+                            "name",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                        )],
+                    )
+                });
             }
             Err(err) => self.mcp_fail(err),
         }
@@ -539,7 +562,13 @@ impl State {
         match result {
             Ok(()) => {
                 self.mcp_reload();
-                self.settings_note(format!("MCP server {name} removed"));
+                self.settings_note(crate::i18n::tr_args(
+                    "state.msg.mcp_server_name_removed",
+                    &[(
+                        "name",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                    )],
+                ));
             }
             Err(err) => self.mcp_fail(err),
         }
@@ -548,17 +577,23 @@ impl State {
     /// Approve the workspace's MCP files as they are now.
     pub fn mcp_trust_workspace(&mut self) {
         match lumen_provider::pending_workspace_mcp_in(&self.data_dir, &self.cwd) {
-            None => self.settings_note("There is no workspace MCP configuration to trust"),
+            None => self.settings_note(crate::i18n::tr(
+                "state.msg.there_is_no_workspace_mcp_configuration_to_trust",
+            )),
             Some(pending) => {
                 match lumen_provider::trust_workspace_mcp_in(&self.data_dir, &pending) {
                     Ok(()) => {
                         self.mcp_announced = None;
                         self.mcp_reload();
-                        self.settings_note(
-                            "Workspace MCP servers trusted · they start when a tool needs them",
-                        );
+                        self.settings_note(crate::i18n::tr("state.msg.workspace_mcp_servers_trusted_they_start_when_a_tool_needs_them"));
                     }
-                    Err(err) => self.mcp_fail(format!("Could not trust the MCP servers: {err}")),
+                    Err(err) => self.mcp_fail(crate::i18n::tr_args(
+                        "state.msg.could_not_trust_the_mcp_servers_err",
+                        &[(
+                            "err",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                        )],
+                    )),
                 }
             }
         }
@@ -569,9 +604,17 @@ impl State {
             Ok(()) => {
                 self.mcp_announced = None;
                 self.mcp_reload();
-                self.settings_note("Workspace MCP servers are no longer trusted");
+                self.settings_note(crate::i18n::tr(
+                    "state.msg.workspace_mcp_servers_are_no_longer_trusted",
+                ));
             }
-            Err(err) => self.mcp_fail(format!("Could not withdraw trust: {err}")),
+            Err(err) => self.mcp_fail(crate::i18n::tr_args(
+                "state.msg.could_not_withdraw_trust_err",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                )],
+            )),
         }
     }
 }
