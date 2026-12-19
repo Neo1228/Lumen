@@ -3,7 +3,9 @@
 //! `lumen_editor::symbols` (the same language names the highlighter uses) is the fallback.
 
 use lumen_core::textfield::boundary;
-use lumen_editor::symbols::{OutlineSymbol, breadcrumbs as symbol_trail, scan_symbols};
+use lumen_editor::symbols::{
+    OutlineSymbol, SymbolKind, breadcrumbs as symbol_trail, enclosing_symbol, scan_symbols,
+};
 
 use crate::State;
 use crate::status::StatusMessage;
@@ -101,6 +103,14 @@ fn row_from_symbol(symbol: &OutlineSymbol) -> SymbolRow {
     }
 }
 
+/// The enclosing symbol pinned to the top of the viewer while its header is scrolled past.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StickySymbol {
+    pub name: String,
+    pub kind: SymbolKind,
+    pub line: usize,
+}
+
 impl State {
     /// Outline symbols of the open buffer (scanner fallback), cached per path and text revision.
     pub fn outline_symbols(&self) -> Vec<OutlineSymbol> {
@@ -122,6 +132,44 @@ impl State {
         let symbols = scan_symbols(&lang, &viewer.lines);
         *self.tools.outline.cache.borrow_mut() = Some((path, len, revision, symbols.clone()));
         symbols
+    }
+
+    /// The enclosing symbol of the top visible line when its own line is scrolled above the
+    /// viewport, for the sticky header. Empty at the top of the file, outside symbols, and for
+    /// images or tables.
+    #[must_use]
+    pub fn viewer_sticky_symbol(&self) -> Option<StickySymbol> {
+        let viewer = self.viewer.as_ref()?;
+        if viewer.is_binary || viewer.lines.is_empty() {
+            return None;
+        }
+        let row_h = lumen_core::layout::VIEWER_ROW_H;
+        let scroll = self.viewer_scroll.max(0.0);
+        if scroll <= 0.0 {
+            return None;
+        }
+        if self.tools.metrics.borrow().total_rows() == 0 {
+            let max_chars =
+                lumen_core::textfield::code::max_chars_for(self.layout_widths().inspector.max(1.0));
+            self.viewer_total_rows(max_chars, false);
+        }
+        let top_row = (scroll / row_h).floor() as usize;
+        let top_line = self.viewer_line_at_row(top_row).0;
+        let symbols = self.outline_symbols();
+        let symbol = enclosing_symbol(&symbols, top_line)?;
+        if let Some((_, end)) = self
+            .editor_fold_ranges()
+            .into_iter()
+            .find(|(first, _)| *first == symbol.line)
+            && top_line > end
+        {
+            return None;
+        }
+        Some(StickySymbol {
+            name: symbol.name.clone(),
+            kind: symbol.kind,
+            line: symbol.line,
+        })
     }
 
     /// Breadcrumb trail of the open buffer: path segments followed by the enclosing symbol chain
@@ -161,7 +209,7 @@ impl State {
     /// scanned symbols open in the in-file picker.
     pub fn open_go_to_symbol(&mut self) {
         if self.viewer.is_none() {
-            self.status = StatusMessage::info("No open file");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_open_file"));
             return;
         }
         if self.edit_mode
@@ -177,14 +225,18 @@ impl State {
         }
         let symbols = self.outline_symbols();
         if symbols.is_empty() {
-            self.status = StatusMessage::info("No symbols in this file");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_symbols_in_this_file"));
             return;
         }
         let rows: Vec<SymbolRow> = symbols.iter().map(row_from_symbol).collect();
         let count = rows.len();
         self.tools.outline.picker = Some(SymbolPicker::new(rows));
-        self.status = StatusMessage::info(format!(
-            "Go to symbol · {count} symbols · type to filter · Enter jumps"
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.go_to_symbol_count_symbols_type_to_filter_enter_jumps",
+            &[(
+                "count",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+            )],
         ));
         self.mark_dirty();
     }
@@ -224,8 +276,19 @@ impl State {
                 boundary::at_column(text, start, row.column).min(end)
             };
             self.set_caret(offset);
-            self.status =
-                StatusMessage::info(format!("Jumped to {} · line {}", row.label, row.line + 1));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.jumped_to_arg0_line_arg1",
+                &[
+                    (
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.label))),
+                    ),
+                    (
+                        "arg1",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.line + 1))),
+                    ),
+                ],
+            ));
         } else {
             let line = row.line;
             let target = self.viewer_scroll_for_line(line);
@@ -236,8 +299,19 @@ impl State {
                 viewer.rev = viewer.rev.wrapping_add(1);
             }
             self.set_focus(FocusArea::Viewer);
-            self.status =
-                StatusMessage::info(format!("Jumped to {} · line {}", row.label, row.line + 1));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.jumped_to_arg0_line_arg1",
+                &[
+                    (
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.label))),
+                    ),
+                    (
+                        "arg1",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.line + 1))),
+                    ),
+                ],
+            ));
         }
         self.mark_dirty();
     }
@@ -251,7 +325,7 @@ impl State {
         match key {
             KeyInput::Escape => {
                 self.close_symbol_picker();
-                self.status = StatusMessage::info("Symbol list closed");
+                self.status = StatusMessage::info(crate::i18n::tr("state.msg.symbol_list_closed"));
             }
             KeyInput::Up => {
                 if let Some(picker) = self.tools.outline.picker.as_mut()
