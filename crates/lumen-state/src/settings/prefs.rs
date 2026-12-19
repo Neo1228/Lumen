@@ -123,7 +123,7 @@ pub const TERMINAL_SCROLLBACK_CHOICES: [u32; 3] = [2_000, 10_000, 50_000];
 const TERMINAL_SCROLLBACK_MIN: u32 = 100;
 const TERMINAL_SCROLLBACK_MAX: u32 = 200_000;
 
-/// Interface language: follow the system locale, or force English or Korean.
+/// Interface language: follow the system locale, or force one of the built-in languages.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Lang {
@@ -132,17 +132,69 @@ pub enum Lang {
     #[default]
     En,
     Ko,
+    Zh,
+    #[serde(rename = "zh-hant")]
+    ZhHant,
+    Ja,
+    Es,
+    Fr,
+    Pt,
+    Ru,
+    Tr,
+    De,
 }
 
 impl Lang {
-    pub const ALL: [Self; 3] = [Self::System, Self::En, Self::Ko];
+    /// Every preference value: System followed by [`crate::Language::ALL`].
+    pub const ALL: [Self; 12] = [
+        Self::System,
+        Self::En,
+        Self::Ko,
+        Self::Zh,
+        Self::ZhHant,
+        Self::Ja,
+        Self::Es,
+        Self::Fr,
+        Self::Pt,
+        Self::Ru,
+        Self::Tr,
+        Self::De,
+    ];
 
-    /// The language written in itself, as shown in the language switch.
+    /// The language written in itself, as shown in the language switch; `System` is translated by
+    /// the view (`settings.system`).
     pub const fn native_name(self) -> &'static str {
         match self {
             Self::System => "System",
-            Self::En => "English",
-            Self::Ko => "한국어",
+            Self::En => crate::Language::En.native_name(),
+            Self::Ko => crate::Language::Ko.native_name(),
+            Self::Zh => crate::Language::Zh.native_name(),
+            Self::ZhHant => crate::Language::ZhHant.native_name(),
+            Self::Ja => crate::Language::Ja.native_name(),
+            Self::Es => crate::Language::Es.native_name(),
+            Self::Fr => crate::Language::Fr.native_name(),
+            Self::Pt => crate::Language::Pt.native_name(),
+            Self::Ru => crate::Language::Ru.native_name(),
+            Self::Tr => crate::Language::Tr.native_name(),
+            Self::De => crate::Language::De.native_name(),
+        }
+    }
+
+    /// The catalog key used for the selector row (`settings.lang.<code>`).
+    pub const fn catalog_key(self) -> &'static str {
+        match self {
+            Self::System => "settings.lang.system",
+            Self::En => "settings.lang.en",
+            Self::Ko => "settings.lang.ko",
+            Self::Zh => "settings.lang.zh",
+            Self::ZhHant => "settings.lang.zh_hant",
+            Self::Ja => "settings.lang.ja",
+            Self::Es => "settings.lang.es",
+            Self::Fr => "settings.lang.fr",
+            Self::Pt => "settings.lang.pt",
+            Self::Ru => "settings.lang.ru",
+            Self::Tr => "settings.lang.tr",
+            Self::De => "settings.lang.de",
         }
     }
 
