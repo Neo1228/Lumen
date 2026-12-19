@@ -235,10 +235,12 @@ impl State {
         self.remove_approval_toasts(id);
         self.status = StatusMessage::from(if applied {
             match decision {
-                ApprovalDecision::Approve | ApprovalDecision::ApproveAlways => crate::i18n::tr_args(
-                    "state.msg.approved_tool_call_id",
-                    &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
-                ),
+                ApprovalDecision::Approve | ApprovalDecision::ApproveAlways => {
+                    crate::i18n::tr_args(
+                        "state.msg.approved_tool_call_id",
+                        &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                    )
+                }
                 ApprovalDecision::Answers(_) => crate::i18n::tr_args(
                     "state.msg.answered_request_id",
                     &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],

@@ -208,7 +208,7 @@ fn ask_user_question_returns_answers_keyed_by_question_text() {
     let questions = json!({"questions": [
         {"question": "How should I format the output?", "header": "Format", "multiSelect": false,
          "options": [{"label": "Summary", "description": "Brief overview of key points"},
-                     {"label": "Detailed", "description": "Full explanation with examples"}]},
+                     {"label": "Detailed", "description": "Full explanation with detail"}]},
         {"question": "Which sections should I include?", "header": "Sections", "multiSelect": true,
          "options": [{"label": "Introduction", "description": "Opening context"},
                      {"label": "Conclusion", "description": "Final summary"}]}]});

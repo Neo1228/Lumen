@@ -338,7 +338,8 @@ impl State {
         if raw.is_empty() && !has_images {
             return;
         }
-        if !raw.starts_with('!') && !is_slash_command(&raw) && self.answer_pending_with_draft(&raw) {
+        if !raw.starts_with('!') && !is_slash_command(&raw) && self.answer_pending_with_draft(&raw)
+        {
             return;
         }
         if let Some(command) = raw.strip_prefix('!') {

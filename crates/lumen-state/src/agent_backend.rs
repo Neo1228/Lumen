@@ -5,9 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use lumen_provider::{
-    AgentQuestion, AgentSession, ApprovalDecision, ApprovalKind, QuestionAnswer,
-};
+use lumen_provider::{AgentQuestion, AgentSession, ApprovalDecision, ApprovalKind, QuestionAnswer};
 use serde::{Deserialize, Serialize};
 
 use crate::State;
@@ -134,7 +132,9 @@ impl AgentSessions {
 
     #[cfg(test)]
     pub(crate) fn stored_id(&self, session_id: &str, provider: &str) -> Option<String> {
-        self.entries.get(&key(session_id, provider)).map(|s| s.id.clone())
+        self.entries
+            .get(&key(session_id, provider))
+            .map(|s| s.id.clone())
     }
 }
 
@@ -181,7 +181,12 @@ fn answers_of(questions: &[AgentQuestion], ui: &QuestionUi) -> Vec<QuestionAnswe
                         .collect()
                 })
                 .unwrap_or_default();
-            if let Some(text) = ui.other.get(index).map(|t| t.trim()).filter(|t| !t.is_empty()) {
+            if let Some(text) = ui
+                .other
+                .get(index)
+                .map(|t| t.trim())
+                .filter(|t| !t.is_empty())
+            {
                 answers.push(text.to_string());
             }
             QuestionAnswer {
@@ -213,7 +218,13 @@ impl State {
     #[must_use]
     pub fn question_ui(&self, id: u64) -> QuestionUi {
         let count = self.approval_questions(id).len();
-        let mut ui = self.approval.ui.questions.get(&id).cloned().unwrap_or_default();
+        let mut ui = self
+            .approval
+            .ui
+            .questions
+            .get(&id)
+            .cloned()
+            .unwrap_or_default();
         if ui.picks.len() != count {
             ui = QuestionUi::sized(count);
         }
@@ -387,7 +398,9 @@ impl State {
                             return false;
                         };
                         if text.chars().count() != 1
-                            || questions.get(current).is_none_or(|q| option >= q.options.len())
+                            || questions
+                                .get(current)
+                                .is_none_or(|q| option >= q.options.len())
                         {
                             return false;
                         }

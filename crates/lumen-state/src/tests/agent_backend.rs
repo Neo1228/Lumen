@@ -78,7 +78,11 @@ fn question_card_collects_picks_and_submits_answers() {
     assert_eq!(state.approval_questions(id).len(), 2);
     assert!(!state.question_complete(id));
     state.question_submit(id);
-    assert_eq!(state.pending_approvals().len(), 1, "incomplete answers are not sent");
+    assert_eq!(
+        state.pending_approvals().len(),
+        1,
+        "incomplete answers are not sent"
+    );
     // A single choice auto-advances to the next unanswered question.
     state.question_pick(id, 0, 1);
     assert_eq!(state.question_ui(id).current, 1);
@@ -141,7 +145,10 @@ fn composer_text_answers_the_current_question_and_plan_feedback() {
         handle.join().unwrap(),
         ApprovalDecision::DenyWith("split step 1".into())
     );
-    assert!(state.sessions.iter().all(|s| s.messages.is_empty()), "no chat turn started");
+    assert!(
+        state.sessions.iter().all(|s| s.messages.is_empty()),
+        "no chat turn started"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -171,11 +178,18 @@ fn external_agents_get_a_hook_in_every_mode_and_auto_only_approves_tools() {
     let _ = fs::remove_dir_all(&dir);
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     state.approval_mode = ApprovalMode::Auto;
-    assert!(state.approval_hook_for(MAIN_TURN_OWNER, "opengateway").is_none());
+    assert!(
+        state
+            .approval_hook_for(MAIN_TURN_OWNER, "opengateway")
+            .is_none()
+    );
     let hook = state
         .approval_hook_for(MAIN_TURN_OWNER, "claude-cli")
         .expect("external agents always get a hook");
-    assert_eq!(hook(ApprovalRequest::tool("Bash", "ls")), ApprovalDecision::Approve);
+    assert_eq!(
+        hook(ApprovalRequest::tool("Bash", "ls")),
+        ApprovalDecision::Approve
+    );
     assert!(state.pending_approvals().is_empty());
     let asked = std::thread::spawn(move || {
         hook(request_of(ApprovalKind::PlanReview {
@@ -192,7 +206,10 @@ fn external_agents_get_a_hook_in_every_mode_and_auto_only_approves_tools() {
 
     state.approval_mode = ApprovalMode::Deny;
     let hook = state.approval_hook_for(MAIN_TURN_OWNER, "acp-omp").unwrap();
-    assert_eq!(hook(ApprovalRequest::tool("Bash", "ls")), ApprovalDecision::Deny);
+    assert_eq!(
+        hook(ApprovalRequest::tool("Bash", "ls")),
+        ApprovalDecision::Deny
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -202,37 +219,57 @@ fn agent_sessions_resume_only_while_the_transcript_matches() {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let mut state = State::new_with_data_dir(dir.to_path_buf());
-    assert!(state.agent_slot("s1", "opengateway", 0, 2).is_none(), "native providers have none");
+    assert!(
+        state.agent_slot("s1", "opengateway", 0, 2).is_none(),
+        "native providers have none"
+    );
     let slot = state.agent_slot("s1", "claude-cli", 0, 2).unwrap();
     assert_eq!(slot.id(), None);
     slot.set_id(Some("agent-abc".into()));
     state.flush_agent_sessions();
     assert_eq!(
-        state.approval.agent_sessions.stored_id("s1", "claude-cli").as_deref(),
+        state
+            .approval
+            .agent_sessions
+            .stored_id("s1", "claude-cli")
+            .as_deref(),
         Some("agent-abc")
     );
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = fs::metadata(dir.join("agent_sessions.json")).unwrap().permissions().mode();
+        let mode = fs::metadata(dir.join("agent_sessions.json"))
+            .unwrap()
+            .permissions()
+            .mode();
         assert_eq!(mode & 0o777, 0o600);
     }
     // Same history length as after the last turn: resume.
     let next = state.agent_slot("s1", "claude-cli", 2, 4).unwrap();
     assert_eq!(next.id().as_deref(), Some("agent-abc"));
     // A different provider or a rewound transcript starts fresh.
-    assert_eq!(state.agent_slot("s1", "codex-cli", 2, 4).unwrap().id(), None);
+    assert_eq!(
+        state.agent_slot("s1", "codex-cli", 2, 4).unwrap().id(),
+        None
+    );
     let rewound = state.agent_slot("s1", "claude-cli", 0, 2).unwrap();
     assert_eq!(rewound.id(), None);
     state.flush_agent_sessions();
-    assert_eq!(state.approval.agent_sessions.stored_id("s1", "claude-cli"), None);
+    assert_eq!(
+        state.approval.agent_sessions.stored_id("s1", "claude-cli"),
+        None
+    );
     // The store survives a restart.
     let slot = state.agent_slot("s2", "codex-cli", 4, 6).unwrap();
     slot.set_id(Some("thread-9".into()));
     state.flush_agent_sessions();
     let mut restarted = State::new_with_data_dir(dir.to_path_buf());
     assert_eq!(
-        restarted.agent_slot("s2", "codex-cli", 6, 8).unwrap().id().as_deref(),
+        restarted
+            .agent_slot("s2", "codex-cli", 6, 8)
+            .unwrap()
+            .id()
+            .as_deref(),
         Some("thread-9")
     );
     let _ = fs::remove_dir_all(&dir);

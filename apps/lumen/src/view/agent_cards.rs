@@ -7,9 +7,7 @@ use crate::view::approval::{approval_option, shield_icon};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, accent, dim, edges, fg_body, fg_text, muted,
-};
+use crate::view::theme::{FS_BODY, FS_SMALL, accent, dim, edges, fg_body, fg_text, muted};
 use crate::view::widgets::{fixed_label, fixed_label_semibold, is_hovered};
 use lumen_provider::{AgentQuestion, ApprovalKind};
 
@@ -87,7 +85,10 @@ fn option_rows(question: &AgentQuestion) -> usize {
 
 pub(super) fn question_metrics(state: &State, id: u64, chat_w: f32) -> AgentCardMetrics {
     let questions = state.approval_questions(id);
-    let current = state.question_ui(id).current.min(questions.len().saturating_sub(1));
+    let current = state
+        .question_ui(id)
+        .current
+        .min(questions.len().saturating_sub(1));
     let Some(question) = questions.get(current) else {
         return AgentCardMetrics {
             card_h: 24.0 + 20.0 + 8.0 + 32.0,
@@ -151,7 +152,8 @@ fn option_row(
     let label_budget = (width - 20.0 - 18.0 - 8.0).max(60.0);
     let label = fit_text(&option.label, FS_BODY, label_budget * 0.55, true);
     let label_w = pad(&label, FS_BODY, true);
-    let desc_w = (label_budget - label_w - 8.0 - if marker.is_empty() { 0.0 } else { 28.0 }).max(0.0);
+    let desc_w =
+        (label_budget - label_w - 8.0 - if marker.is_empty() { 0.0 } else { 28.0 }).max(0.0);
     let description = if option.description.is_empty() {
         String::new()
     } else {
@@ -168,11 +170,11 @@ fn option_row(
     if selected {
         button = button.border(accent(), 1.0);
     }
-    button = button.child(
-        El::text(&number, FS_SMALL, dim()).size(Size::Fixed(10.0), Size::Fixed(20.0)),
-    );
+    button =
+        button.child(El::text(&number, FS_SMALL, dim()).size(Size::Fixed(10.0), Size::Fixed(20.0)));
     if !marker.is_empty() {
-        button = button.child(El::mono(marker, FS_SMALL, muted()).size(Size::Fixed(20.0), Size::Fixed(20.0)));
+        button = button
+            .child(El::mono(marker, FS_SMALL, muted()).size(Size::Fixed(28.0), Size::Fixed(20.0)));
     }
     button = button.child(fixed_label_semibold(&label, FS_BODY, fg_text(), 20.0));
     if !description.is_empty() {
@@ -197,13 +199,7 @@ fn header(title: &str) -> El {
 
 /// The question card: tabs, the current question, numbered options, a typed-answer hint and the
 /// Next/Submit and Dismiss buttons.
-pub(super) fn question_card(
-    card: El,
-    state: &State,
-    chat_w: f32,
-    id: u64,
-    extra: &str,
-) -> El {
+pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra: &str) -> El {
     let questions = state.approval_questions(id);
     let ui = state.question_ui(id);
     let current = ui.current.min(questions.len().saturating_sub(1));
@@ -228,7 +224,10 @@ pub(super) fn question_card(
         .gap(8.0)
         .child(header(&fit_text(&header_text, FS_BODY, width - 24.0, true)));
     if questions.len() > 1 {
-        let mut tabs = row().size(Size::Grow(1.0), Size::Fixed(24.0)).gap(6.0).align(Align::Center);
+        let mut tabs = row()
+            .size(Size::Grow(1.0), Size::Fixed(24.0))
+            .gap(6.0)
+            .align(Align::Center);
         for (index, tab) in questions.iter().enumerate() {
             let answered = ui.picks.get(index).is_some_and(|p| !p.is_empty())
                 || ui.other.get(index).is_some_and(|t| !t.trim().is_empty());
@@ -249,7 +248,10 @@ pub(super) fn question_card(
             tabs = tabs.child(
                 row()
                     .button(key, &label)
-                    .size(Size::Fixed(pad(&label, FS_SMALL, false) + 16.0), Size::Fixed(24.0))
+                    .size(
+                        Size::Fixed(pad(&label, FS_SMALL, false) + 16.0),
+                        Size::Fixed(24.0),
+                    )
                     .fill(fill)
                     .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
                     .center()
@@ -263,28 +265,47 @@ pub(super) fn question_card(
         card = card.child(fixed_label(&line, FS_BODY, fg_body(), 20.0));
     }
     if !question.options.is_empty() {
-        let mut list = col().size(Size::Grow(1.0), Size::Fixed(
-            option_rows(question) as f32 * OPTION_H
-                + option_rows(question).saturating_sub(1) as f32 * OPTION_GAP,
-        )).gap(OPTION_GAP);
+        let mut list = col()
+            .size(
+                Size::Grow(1.0),
+                Size::Fixed(
+                    option_rows(question) as f32 * OPTION_H
+                        + option_rows(question).saturating_sub(1) as f32 * OPTION_GAP,
+                ),
+            )
+            .gap(OPTION_GAP);
         for index in 0..option_rows(question) {
             let selected = ui.picks.get(current).is_some_and(|p| p.contains(&index));
-            list = list.child(option_row(state, id, current, index, question, selected, width));
+            list = list.child(option_row(
+                state, id, current, index, question, selected, width,
+            ));
         }
         card = card.child(list);
     }
-    let typed = ui.other.get(current).map(|t| t.trim().to_string()).unwrap_or_default();
+    let typed = ui
+        .other
+        .get(current)
+        .map(|t| t.trim().to_string())
+        .unwrap_or_default();
     let hint = if !typed.is_empty() {
         tr_args(
             "chat.agent_card.typed_answer",
-            &[("text", Arg::Str(&fit_text(&typed, FS_BODY, width * 0.6, false)))],
+            &[(
+                "text",
+                Arg::Str(&fit_text(&typed, FS_BODY, width * 0.6, false)),
+            )],
         )
     } else if question.allow_other {
         tr("chat.agent_card.type_answer_hint")
     } else {
         tr("chat.agent_card.pick_option_hint")
     };
-    card = card.child(fixed_label(&fit_text(&hint, FS_BODY, width, false), FS_BODY, dim(), 20.0));
+    card = card.child(fixed_label(
+        &fit_text(&hint, FS_BODY, width, false),
+        FS_BODY,
+        dim(),
+        20.0,
+    ));
     let last = current + 1 >= questions.len();
     let complete = state.question_complete(id);
     let primary_label = if complete || last && complete {
@@ -292,14 +313,20 @@ pub(super) fn question_card(
     } else {
         tr("chat.agent_card.next")
     };
-    let primary = approval_option(state, format!("agent.question.submit.{id}"), &primary_label, true, false)
-        .on_press(move |s: &mut State| {
-            if s.question_complete(id) {
-                s.question_submit(id);
-            } else {
-                s.question_advance(id);
-            }
-        });
+    let primary = approval_option(
+        state,
+        format!("agent.question.submit.{id}"),
+        &primary_label,
+        true,
+        false,
+    )
+    .on_press(move |s: &mut State| {
+        if s.question_complete(id) {
+            s.question_submit(id);
+        } else {
+            s.question_advance(id);
+        }
+    });
     let dismiss = approval_option(
         state,
         format!("agent.question.dismiss.{id}"),
@@ -308,7 +335,11 @@ pub(super) fn question_card(
         false,
     )
     .on_press(move |s: &mut State| s.question_dismiss(id));
-    let mut buttons = row().size(Size::Grow(1.0), Size::Fixed(32.0)).gap(8.0).child(primary).child(dismiss);
+    let mut buttons = row()
+        .size(Size::Grow(1.0), Size::Fixed(32.0))
+        .gap(8.0)
+        .child(primary)
+        .child(dismiss);
     if !extra.is_empty() {
         buttons = buttons.child(fixed_label(extra, FS_BODY, muted(), 32.0));
     }
@@ -331,7 +362,10 @@ pub(super) fn plan_card(
         .child(header(title));
     let lines = plan_lines(markdown, card_width(chat_w));
     let mut body = col()
-        .size(Size::Grow(1.0), Size::Fixed(lines.len().max(1) as f32 * 20.0))
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(lines.len().max(1) as f32 * 20.0),
+        )
         .gap(0.0);
     for (text, heading) in lines {
         body = body.child(if heading {
@@ -342,7 +376,12 @@ pub(super) fn plan_card(
     }
     card = card.child(body);
     card = card.child(fixed_label(
-        &fit_text(&tr("chat.agent_card.plan_hint"), FS_BODY, card_width(chat_w), false),
+        &fit_text(
+            &tr("chat.agent_card.plan_hint"),
+            FS_BODY,
+            card_width(chat_w),
+            false,
+        ),
         FS_BODY,
         dim(),
         20.0,
