@@ -14,6 +14,7 @@ pub use error::IntegrationsError;
 pub mod forge;
 mod http;
 pub mod keepawake;
+pub mod oauth;
 pub mod rest;
 #[cfg(test)]
 mod testserver;
