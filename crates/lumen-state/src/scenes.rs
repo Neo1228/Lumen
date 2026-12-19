@@ -131,6 +131,18 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_language(crate::Lang::Ko);
         state.scene_automations_editor();
     }),
+    ("orchestration", |state| state.scene_orchestration_fixture()),
+    ("light-orchestration", |state| {
+        state.set_theme(false);
+        state.scene_orchestration_fixture();
+    }),
+    ("orchestration-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_orchestration_fixture();
+    }),
+    ("settings-orchestration", |state| {
+        state.show_settings_pane(crate::SettingsPane::Orchestration);
+    }),
     ("dashboard", |state| state.scene_dashboard()),
     ("light-dashboard", |state| {
         state.set_theme(false);
