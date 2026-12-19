@@ -1,7 +1,6 @@
 //! Draining a chat turn's provider events into the streaming message.
 
 use std::sync::mpsc::{Receiver, TryRecvError};
-use std::time::Instant;
 
 use lumen_core::session::ToolStatus;
 use lumen_core::timeutil::now_secs;
@@ -32,7 +31,7 @@ impl State {
         let waiting = self.approval.gate.has_pending(MAIN_TURN_OWNER);
         let parked = self.turn.sync_approval(waiting);
         if !self.turn.busy() {
-            return self.turn.poll_stopping(Instant::now()) || parked;
+            return self.turn.poll_stopping(self.store.clock.now()) || parked;
         }
         let Some(rx) = self.turn.take_rx() else {
             return parked;
@@ -244,6 +243,7 @@ impl State {
 
     fn apply_turn_error(&mut self, error: &str, elapsed: u32) {
         let shown = crate::errors::friendly_error(error, &self.provider_agent_label());
+        self.note_usage_limit(error);
         self.with_stream_msg(|msg| {
             if msg.text.trim().is_empty() {
                 msg.text = shown;
