@@ -337,6 +337,112 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         }
         "Open skills" => "스킬 열기",
         "Installed skills" => "설치된 스킬",
+        // Sharing pane and skill import
+        "Sharing" => "공유",
+        "Share sessions, artifacts and skills, or export a bundle." => {
+            "세션, 산출물, 스킬을 공유하거나 번들로 내보냅니다."
+        }
+        "Share HTML, Markdown, sessions and skills with your team and manage their links." => {
+            "HTML, Markdown, 세션, 스킬을 팀과 공유하고 링크를 관리합니다."
+        }
+        "Allow publishing public artifact links" => "공개 산출물 링크 게시 허용",
+        "Anyone with the link can view or install what you publish. Links stay active until revoked." => {
+            "링크를 가진 사람은 게시한 내용을 보고 설치할 수 있습니다. 링크는 폐기할 때까지 유지됩니다."
+        }
+        "Show artifacts button" => "산출물 버튼 표시",
+        "Show the Artifacts shortcut in the sidebar." => "사이드바에 산출물 바로가기를 표시합니다.",
+        "Share destination" => "공유 대상",
+        "Where new links and exported bundles go. No Lumen account is needed." => {
+            "새 링크와 내보낸 번들이 저장될 위치입니다. Lumen 계정은 필요 없습니다."
+        }
+        "Where new skill links go. No Lumen account is needed." => {
+            "새 스킬 링크가 저장될 위치입니다. Lumen 계정은 필요 없습니다."
+        }
+        "File export (.lumenshare)" => "파일 내보내기 (.lumenshare)",
+        "This computer (unlisted link)" => "이 컴퓨터 (비공개 링크)",
+        "GitHub secret gist" => "GitHub 비공개 gist",
+        "S3-compatible bucket" => "S3 호환 버킷",
+        "Files the agent created or changed, with a Share button in the preview." => {
+            "에이전트가 만들거나 바꾼 파일입니다. 미리보기에 공유 버튼이 있습니다."
+        }
+        "Bundles are written to the Lumen data folder as private .lumenshare files." => {
+            "번들은 Lumen 데이터 폴더에 비공개 .lumenshare 파일로 저장됩니다."
+        }
+        "Links are served by the companion server with an expiring token. Start the companion in Mobile settings first." => {
+            "링크는 만료되는 토큰과 함께 컴패니언 서버가 제공합니다. 먼저 모바일 설정에서 컴패니언을 시작하세요."
+        }
+        "Uses sharing.json (gist token) or the gh CLI to create secret gists." => {
+            "sharing.json(gist 토큰) 또는 gh CLI로 비공개 gist를 만듭니다."
+        }
+        "Uses the bucket, endpoint, region and credentials stored in sharing.json." => {
+            "sharing.json에 저장된 버킷, 엔드포인트, 리전, 자격 증명을 사용합니다."
+        }
+        "Sharing targets" => "공유 대상",
+        "Share session or artifact" => "세션 또는 산출물 공유",
+        "Session export dialog and the Artifacts preview carry a Share button. Settings → Skills imports skills from a link or bundle." => {
+            "세션 내보내기 대화상자와 산출물 미리보기에 공유 버튼이 있습니다. 설정 → 스킬에서 링크나 번들로 스킬을 가져옵니다."
+        }
+        "How to use Artifacts" => "산출물 사용 방법",
+        "Export a bundle or publish an unlisted link, then share the path or URL." => {
+            "번들을 내보내거나 비공개 링크를 게시한 뒤 경로나 URL을 공유합니다."
+        }
+        "Choose a destination" => "대상 선택",
+        "Pick file export, this computer, a GitHub secret gist or an S3-compatible bucket above." => {
+            "위에서 파일 내보내기, 이 컴퓨터, GitHub 비공개 gist 또는 S3 호환 버킷을 고릅니다."
+        }
+        "Choose a file or session to share" => "공유할 파일 또는 세션 선택",
+        "Use Share in the Artifacts preview or the session export dialog, or Share skills on a skill row." => {
+            "산출물 미리보기나 세션 내보내기 대화상자의 공유를 쓰거나 스킬 행의 스킬 공유를 누릅니다."
+        }
+        "Review and redact" => "검토 및 가리기",
+        "Secrets and absolute home paths are replaced before packing; scripts and executables are listed in skills." => {
+            "묶기 전에 비밀과 절대 홈 경로를 바꿉니다. 스킬에서는 스크립트와 실행 파일을 표시합니다."
+        }
+        "Copy the link or path" => "링크 또는 경로 복사",
+        "Revoke from Shared links below or on the shelf; revoked links stop working immediately." => {
+            "아래 공유 링크에서 폐기하면 즉시 작동을 멈춥니다."
+        }
+        "Shared links" => "공유 링크",
+        "Links you've published." => "게시한 링크입니다.",
+        "No shared links yet" => "아직 공유 링크가 없습니다",
+        "Share a session, artifact or skill and it will appear here with Copy and Revoke." => {
+            "세션, 산출물, 스킬을 공유하면 복사와 폐기 버튼과 함께 여기에 나타납니다."
+        }
+        "More links" => "더 많은 링크",
+        "older links are kept in the share index." => "오래된 링크도 공유 색인에 보관됩니다.",
+        "Revoked" => "폐기됨",
+        "Expired" => "만료됨",
+        "Import skills from a link or bundle" => "링크나 번들에서 스킬 가져오기",
+        "Import skills" => "스킬 가져오기",
+        "Import skills from link" => "링크에서 스킬 가져오기",
+        "Inspect files, scripts and executables before trusting and installing." => {
+            "신뢰하고 설치하기 전에 파일, 스크립트, 실행 파일을 검사합니다."
+        }
+        "Installed from links" => "링크에서 설치됨",
+        "Skills installed from bundles, URLs or git, with their source and digest." => {
+            "번들, URL, git에서 설치한 스킬과 출처 및 다이제스트입니다."
+        }
+        "No imported skills" => "가져온 스킬 없음",
+        "Skills you install from a link or bundle appear here with provenance." => {
+            "링크나 번들에서 설치한 스킬이 출처 정보와 함께 여기에 나타납니다."
+        }
+        "Skill import preview" => "스킬 가져오기 미리보기",
+        "Trust and install" => "신뢰하고 설치",
+        "Scripts" => "스크립트",
+        "Executables" => "실행 파일",
+        "Secrets detected" => "비밀 감지됨",
+        "Freshness" => "최신성",
+        "No scripts or executables" => "스크립트나 실행 파일 없음",
+        "Review every file before trusting this source." => {
+            "이 출처를 신뢰하기 전에 모든 파일을 검토하세요."
+        }
+        "This source includes scripts or executables. Install it only if you trust where it came from." => {
+            "이 출처에는 스크립트나 실행 파일이 있습니다. 신뢰하는 곳에서 온 경우에만 설치하세요."
+        }        "Files" => "파일",
+        "Share" => "공유",
+        "Share artifact" => "산출물 공유",
+        "Share session" => "세션 공유",
+        "Share ready" => "공유 준비됨",
         // Plugins
         "Plugins" => "플러그인",
         "Install and manage plugins." => "플러그인을 설치하고 관리합니다.",

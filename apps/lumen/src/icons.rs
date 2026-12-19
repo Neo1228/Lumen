@@ -77,6 +77,7 @@ pub(crate) enum AppIcon {
     TriangleAlert,
     OctagonX,
     Loader,
+    Share,
 }
 
 /// Sidebar-toggle icon (16px viewBox): 13x9 rounded
@@ -175,6 +176,7 @@ pub(crate) fn svg(icon: AppIcon) -> &'static str {
         AppIcon::TriangleAlert => include_str!("../../../assets/icons/triangle-alert.svg"),
         AppIcon::OctagonX => OCTAGON_X,
         AppIcon::Loader => include_str!("../../../assets/icons/loader-circle.svg"),
+        AppIcon::Share => include_str!("../../../assets/icons/link.svg"),
     }
 }
 
@@ -332,6 +334,7 @@ mod tests {
         AppIcon::GitCompareArrows,
         AppIcon::Pin,
         AppIcon::Files,
+        AppIcon::Share,
     ];
 
     #[test]
@@ -413,6 +416,7 @@ mod tests {
             AppIcon::GitCompareArrows,
             AppIcon::Pin,
             AppIcon::Files,
+            AppIcon::Share,
         ];
         assert_eq!(ALL.len(), all_variants.len());
         for (a, b) in ALL.iter().zip(all_variants.iter()) {

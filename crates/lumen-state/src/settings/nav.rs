@@ -54,6 +54,7 @@ pub enum SettingsPane {
     Browser,
     Voice,
     Remote,
+    Sharing,
     Experimental,
 }
 
@@ -89,7 +90,7 @@ impl SettingsGroup {
 
 impl SettingsPane {
     /// Every pane in sidebar order.
-    pub const ALL: [Self; 25] = [
+    pub const ALL: [Self; 26] = [
         Self::General,
         Self::Plugins,
         Self::Agent,
@@ -100,6 +101,7 @@ impl SettingsPane {
         Self::Artifacts,
         Self::Remote,
         Self::Mobile,
+        Self::Sharing,
         Self::Projects,
         Self::Editor,
         Self::Terminal,
@@ -143,6 +145,7 @@ impl SettingsPane {
             Self::Browser => "Browser",
             Self::Voice => "Voice",
             Self::Remote => "Remote hosts",
+            Self::Sharing => "Sharing",
             Self::Experimental => "Experimental",
         }
     }
@@ -184,6 +187,7 @@ impl SettingsPane {
             Self::Browser => "Home page, link routing, and session cookies.",
             Self::Voice => "Dictation backend and model.",
             Self::Remote => "Remote hosts Lumen can open workspaces on.",
+            Self::Sharing => "Share sessions, artifacts and skills, or export a bundle.",
             Self::Experimental => "Features that are still taking shape.",
         })
     }
@@ -214,6 +218,7 @@ impl SettingsPane {
             Self::Browser => "browser",
             Self::Voice => "voice",
             Self::Remote => "remote",
+            Self::Sharing => "sharing",
             Self::Experimental => "experimental",
         }
     }
@@ -235,7 +240,7 @@ impl SettingsPane {
             | Self::Skills
             | Self::Automations
             | Self::Artifacts => SettingsGroup::Agents,
-            Self::Remote | Self::Mobile => SettingsGroup::Connections,
+            Self::Remote | Self::Mobile | Self::Sharing => SettingsGroup::Connections,
             Self::Projects
             | Self::Editor
             | Self::Terminal
@@ -1003,6 +1008,30 @@ pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "skills-open",
         "Open skills",
         "page catalogue new create refresh",
+    ),
+    entry(
+        P::Sharing,
+        "share-artifact-links",
+        "Allow publishing public artifact links",
+        "artifacts sharing links publish public team",
+    ),
+    entry(
+        P::Sharing,
+        "share-destination",
+        "Share destination",
+        "export file companion link gist github s3 bucket upload",
+    ),
+    entry(
+        P::Sharing,
+        "share-links",
+        "Shared links",
+        "published links revoke copy manage sessions skills artifacts",
+    ),
+    entry(
+        P::Skills,
+        "skills-import",
+        "Import skills from link",
+        "install bundle url git trust preview provenance",
     ),
 ];
 
@@ -2253,7 +2282,7 @@ impl State {
                 self.refresh_dictation_backends();
                 self.settings_ui.prefill_dictation_fields();
             }
-            SettingsPane::Artifacts => self.artifacts_refresh(),
+            SettingsPane::Artifacts | SettingsPane::Sharing => self.artifacts_refresh(),
             SettingsPane::Skills => self.refresh_skills(),
             SettingsPane::Git => {
                 self.refresh_git_facts();

@@ -665,7 +665,7 @@ pub fn import_from(
             }
             let files = folders_to_bundle_files(&folders);
             let digest = digest_files(&files);
-            preview_from_files(
+            let mut preview = preview_from_files(
                 &files,
                 "git",
                 url,
@@ -675,7 +675,9 @@ pub fn import_from(
                     commit,
                     ..Freshness::default()
                 },
-            )
+            )?;
+            preview.archive = archive_from_files(&files, "git-skills", now)?;
+            Ok(preview)
         }
         ImportSource::Folder(path) => {
             if !path.exists() {
@@ -697,7 +699,7 @@ pub fn import_from(
             }
             let files = folders_to_bundle_files(&folders);
             let digest = digest_files(&files);
-            preview_from_files(
+            let mut preview = preview_from_files(
                 &files,
                 "path",
                 &path.display().to_string(),
@@ -706,7 +708,9 @@ pub fn import_from(
                     fetched_at: now,
                     ..Freshness::default()
                 },
-            )
+            )?;
+            preview.archive = archive_from_files(&files, "local-skills", now)?;
+            Ok(preview)
         }
         ImportSource::Bundle(bytes) => {
             let mut preview = import_bundle(bytes, "bundle", "bundle", Freshness::default())?;
@@ -759,6 +763,7 @@ pub fn import_bundle(
     let mut preview = preview_from_files(&files, source_kind, source_url, digest, freshness)?;
     preview.description = unpacked.manifest.description.clone();
     preview.bundle_name = unpacked.manifest.name.clone();
+    preview.archive = raw;
     Ok(preview)
 }
 
@@ -810,7 +815,22 @@ fn preview_from_files(
         executables,
         secret_warnings,
         total_bytes,
+        archive: Vec::new(),
     })
+}
+
+fn archive_from_files(files: &[BundleFile], name: &str, now: u64) -> Result<Vec<u8>, ShareError> {
+    if files.is_empty() {
+        return Err(ShareError::Import("bundle has no skills".to_owned()));
+    }
+    let meta = BundleMeta {
+        name: name.to_owned(),
+        description: String::new(),
+        creator: "lumen".to_owned(),
+        created_at: now,
+    };
+    let packed = bundle::pack(BundleKind::Skills, &meta, files.to_vec())?;
+    Ok(packed.bytes)
 }
 
 fn split_skill_path(path: &str) -> (String, String) {
@@ -909,6 +929,9 @@ pub struct ImportPreview {
     pub executables: Vec<String>,
     pub secret_warnings: Vec<String>,
     pub total_bytes: usize,
+    /// Verified archive bytes kept for installation; never serialised with the preview.
+    #[serde(skip)]
+    pub archive: Vec<u8>,
 }
 
 impl ImportPreview {

@@ -1449,6 +1449,16 @@ fn export_overlay(state: &State, export: &ExportDialog, width: f32, height: f32)
                 ),
                 dialog_button(
                     state,
+                    "export.share",
+                    &tr("overlay.export.share"),
+                    ButtonTone::Outline,
+                    false,
+                    |s: &mut State| {
+                        s.share_active_session();
+                    },
+                ),
+                dialog_button(
+                    state,
                     "export.accept",
                     &tr("overlay.export.confirm"),
                     ButtonTone::Primary,

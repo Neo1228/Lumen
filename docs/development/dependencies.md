@@ -18,6 +18,7 @@ Every direct third-party dependency of the workspace crates (`[workspace.depende
 | `serde`, `serde_json`, `thiserror`, `sha2`, `rand` | MIT OR Apache-2.0 | Serialisation, typed errors, content hashes, randomness. |
 | `unicode-width`, `unicode-segmentation` | MIT OR Apache-2.0 | Cell widths and grapheme clusters. |
 | `keepawake` | MIT | Keep-awake assertions. |
+| **`flate2`** (=1.1.11, direct in `lumen-share`) | MIT OR Apache-2.0 | Gzip deflate/inflate for `.lumenshare` bundles (miniz_oxide backend; already a transitive dependency in `Cargo.lock`). ustar is written and parsed by hand in `lumen-share::bundle`. |
 | **`rustls`** (=0.23.46, `default-features = false`, features `std`, `ring`, `tls12`, `logging`; direct in `lumen-companion`) | Apache-2.0 OR ISC OR MIT | Built-in local HTTPS for `lumen-companion` network binds; picks the `ring` provider so no aws-lc-sys/cmake build is needed. |
 | **`rcgen`** (=0.14.12, `default-features = false`, features `crypto`, `pem`, `ring`; direct in `lumen-companion`) | MIT OR Apache-2.0 | Signs the local companion CA and ECDSA leaf with the `ring` backend and emits PEM. |
 

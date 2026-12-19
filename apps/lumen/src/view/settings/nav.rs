@@ -81,6 +81,7 @@ fn pane_icon(pane: SettingsPane) -> &'static str {
         SettingsPane::Browser => icons::svg(AppIcon::Globe),
         SettingsPane::Voice => MIC,
         SettingsPane::Remote => icons::svg(AppIcon::Server),
+        SettingsPane::Sharing => icons::svg(AppIcon::Share),
         SettingsPane::Experimental => FLASK,
     }
 }
