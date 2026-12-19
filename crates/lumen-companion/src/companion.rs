@@ -2,7 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::pwa::{self, DEFAULT_BIND as DEFAULT_COMPANION_BIND, DEFAULT_PORT};
+use crate::pwa::{self, DEFAULT_BIND as DEFAULT_COMPANION_BIND};
 
 /// Parsed `lumen companion` command line.
 #[derive(Debug, PartialEq, Eq)]
@@ -59,11 +59,11 @@ pub fn parse_args(args: &[String]) -> Result<CompanionCommand, String> {
             workspace.display()
         ));
     }
-    if !is_loopback(&bind) && !insecure_http {
+    if !is_loopback(&bind) && tls_proxy && !insecure_http {
         return Err(format!(
-            "refusing to serve plain HTTP on {bind}: the device token and every approval would cross the network \
-             unencrypted. Keep the default {DEFAULT_COMPANION_BIND} and reach it through an SSH tunnel \
-             (ssh -L {DEFAULT_PORT}:127.0.0.1:{DEFAULT_PORT} host), or pass --insecure-http to accept the risk on a network you trust"
+            "refusing to serve plain HTTP on {bind} behind --tls-proxy without --insecure-http: a proxy on \
+             another machine reaches this listener unencrypted. Keep the default {DEFAULT_COMPANION_BIND} with \
+             --tls-proxy, or drop --tls-proxy to let the companion serve HTTPS itself"
         ));
     }
     Ok(CompanionCommand::Serve {
@@ -98,7 +98,18 @@ pub fn run(
                 out,
                 "Usage: lumen companion [--bind {DEFAULT_COMPANION_BIND}] [--workspace DIR] [--insecure-http] [--tls-proxy]"
             )
-            .and_then(|()| writeln!(out, "  Serves the Lumen companion web app (PWA) over HTTP"))
+            .and_then(|()| {
+                writeln!(
+                    out,
+                    "  Serves the Lumen companion web app (PWA); a network bind uses HTTPS with a local CA"
+                )
+            })
+            .and_then(|()| {
+                writeln!(
+                    out,
+                    "  --insecure-http: force plain HTTP on a network address (unencrypted; explicit opt-in)"
+                )
+            })
             .and_then(|()| {
                 writeln!(
                     out,
@@ -125,6 +136,15 @@ pub fn run(
     let server = pwa::start(config)?;
     let banner = writeln!(out, "Lumen companion listening on {}", server.addr())
         .and_then(|()| writeln!(out, "Pair URL: {}", server.pair_url()))
+        .and_then(|()| {
+            if let Some(fingerprint) = server.tls_fingerprint() {
+                writeln!(out, "TLS: local CA, SHA-256 {fingerprint}")?;
+                if let Some(ca_url) = server.ca_url() {
+                    writeln!(out, "Local CA certificate: {ca_url}")?;
+                }
+            }
+            Ok(())
+        })
         .and_then(|()| writeln!(out, "Pairing code: {}", server.pairing_code()))
         .and_then(|()| {
             writeln!(
@@ -199,16 +219,19 @@ mod tests {
     }
 
     #[test]
-    fn plain_http_on_the_network_needs_an_explicit_flag() {
+    fn network_binds_default_to_tls_and_insecure_http_is_explicit() {
         for bind in ["0.0.0.0:7341", "192.168.1.20:7341", "[::]:7341"] {
-            let refused = parse_args(&args(&["--bind", bind, "-w", "/tmp"]))
-                .err()
-                .unwrap_or_default();
+            let tls = parse_args(&args(&["--bind", bind, "-w", "/tmp"]));
             assert!(
-                refused.contains("refusing to serve plain HTTP")
-                    && refused.contains("ssh -L")
-                    && refused.contains("--insecure-http"),
-                "{bind}: {refused}"
+                matches!(
+                    tls,
+                    Ok(CompanionCommand::Serve {
+                        insecure_http: false,
+                        tls_proxy: false,
+                        ..
+                    })
+                ),
+                "{bind}: {tls:?}"
             );
             let allowed = parse_args(&args(&["--bind", bind, "-w", "/tmp", "--insecure-http"]));
             assert!(
@@ -263,6 +286,26 @@ mod tests {
             "-w",
             "/tmp",
         ]));
-        assert!(refused.is_err(), "{refused:?}");
+        let err = refused.err().unwrap_or_default();
+        assert!(err.contains("refusing to serve plain HTTP"), "{err}");
+        let explicit = parse_args(&args(&[
+            "--tls-proxy",
+            "--bind",
+            "0.0.0.0:7341",
+            "-w",
+            "/tmp",
+            "--insecure-http",
+        ]));
+        assert!(
+            matches!(
+                explicit,
+                Ok(CompanionCommand::Serve {
+                    insecure_http: true,
+                    tls_proxy: true,
+                    ..
+                })
+            ),
+            "{explicit:?}"
+        );
     }
 }
