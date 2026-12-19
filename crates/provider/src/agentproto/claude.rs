@@ -406,6 +406,12 @@ impl Turn<'_> {
         if subtype != "can_use_tool" {
             return self.respond(&request_id, Err(format!("unsupported control request: {subtype}")));
         }
+        if self.cancel_at.is_some() {
+            return self.respond(
+                &request_id,
+                Ok(json!({"behavior": "deny", "message": "Cancelled by the user", "interrupt": true})),
+            );
+        }
         let tool = body.get("tool_name").and_then(Value::as_str).unwrap_or("tool").to_string();
         let input = body.get("input").cloned().unwrap_or_else(|| json!({}));
         let suggestions = body

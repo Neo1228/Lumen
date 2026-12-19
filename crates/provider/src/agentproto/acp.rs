@@ -974,6 +974,20 @@ fn outcome(option: Option<String>) -> Value {
 
 impl Turn<'_> {
     fn on_request(&mut self, id: &Value, method: &str, params: &Value) -> Result<(), ProviderError> {
+        if self.cancel_at.is_some() {
+            match method {
+                "session/request_permission" => {
+                    return self.reply(id, Ok(json!({"outcome": {"outcome": "cancelled"}})));
+                }
+                "elicitation/create" | "session/elicitation" => {
+                    return self.reply(id, Ok(json!({"action": "cancel"})));
+                }
+                "fs/write_text_file" | "terminal/create" => {
+                    return self.host_error(id, "cancelled by user");
+                }
+                _ => {}
+            }
+        }
         match method {
             "session/request_permission" => self.permission(id, params),
             "fs/read_text_file" => self.fs_read(id, params),
