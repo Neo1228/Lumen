@@ -9,6 +9,7 @@ Every default action in `crates/lumen-state/src/keymap/table.rs`. `Mod` is Comma
 | `palette.quickOpen` | Go to file | Global | `Mod+P` | `Mod+P` | bindable |
 | `palette.jump` | Jump to session or workspace | Global | `Mod+J` | `Mod+J` | bindable |
 | `session.new` | New session | Global | `Mod+N` | `Mod+N` | bindable |
+| `window.new` | New window | Global | `Mod+Shift+N` | `Mod+Shift+N` | bindable |
 | `sidebar.toggle` | Toggle sidebar | Global | `Mod+B` | `Mod+B` | bindable |
 | `inspector.toggle` | Toggle inspector | Global | `Mod+I` | `Mod+I` | bindable |
 | `run.stop` | Stop generation | Global | `Mod+.` | `Mod+.` | bindable |
