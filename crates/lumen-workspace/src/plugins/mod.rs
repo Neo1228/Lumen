@@ -8,8 +8,8 @@
 //! `trust` persisted trust/enable state, `resolve` aliases, hooks and MCP
 //! servers of active plugins, [`summary`] the `/plugin` text.
 
-mod discover;
-mod manifest;
+pub(crate) mod discover;
+pub(crate) mod manifest;
 mod resolve;
 mod summary;
 #[cfg(test)]

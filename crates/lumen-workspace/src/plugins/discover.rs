@@ -183,6 +183,17 @@ fn load_plugin(
     })
 }
 
+/// The content hash a plugin folder has once it sits in the data directory: what consent binds to.
+pub(crate) fn installed_content_hash(dir: &Path) -> Result<String, String> {
+    let manifest = [MANIFEST_FILE, MANIFEST_TOML_FILE]
+        .into_iter()
+        .map(|name| dir.join(name))
+        .find(|path| path.exists())
+        .ok_or_else(|| format!("no {MANIFEST_FILE} or {MANIFEST_TOML_FILE} in {}", dir.display()))?;
+    let (_, hash) = read_manifest_file(&manifest, v2::manifest::MAX_MANIFEST_BYTES)?;
+    bind_hash(dir, &hash, "local", Path::new("")).map_err(String::from)
+}
+
 const MAX_DIGEST_FILES: usize = 256;
 const MAX_DIGEST_BYTES: u64 = 8 * 1024 * 1024;
 
