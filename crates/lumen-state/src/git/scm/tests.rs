@@ -89,6 +89,10 @@ fn state_in(dir: &Path, data: &Path) -> State {
     let mut state = State::new_with_data_dir(data.to_path_buf());
     state.cwd = dir.to_path_buf();
     state.shell_timeout = Duration::from_secs(300);
+    // The panel tests drive dozens of actions each; with immediate saves every action fsyncs the
+    // store, and 45 tests doing that at once starves the git subprocesses. The panel reads git
+    // directly, and `State::drop` flushes whatever was deferred.
+    state.store.save_debounce = Duration::from_secs(60);
     state
 }
 
@@ -330,7 +334,11 @@ fn a_failed_commit_reports_what_git_said() {
     open_panel(&mut state);
     state.scm.message.set_text("will fail");
     state.scm_commit();
-    settle(&mut state);
+    // Wait for the failure itself, not the quiet refresh that follows: a loaded machine can take
+    // longer than the status-line lifetime to finish the refresh, and the status would age out.
+    wait_until(&mut state, "commit failure", |s| {
+        s.status().contains("Commit failed")
+    });
     let notice = state.scm.notice.clone();
     assert!(
         notice
@@ -340,6 +348,7 @@ fn a_failed_commit_reports_what_git_said() {
     assert!(state.status().contains("Commit failed"));
     assert_eq!(count(&state, ScmArea::Staged), 1, "the file stays staged");
     assert_eq!(state.scm.message.text(), "will fail", "the message is kept");
+    settle(&mut state);
 }
 
 #[test]
@@ -576,7 +585,11 @@ fn a_failed_push_is_reported_honestly() {
     );
     open_panel(&mut state);
     state.scm_push(false);
-    settle(&mut state);
+    // The failure status ages out after its lifetime; wait for it before the slow refresh, so a
+    // loaded machine cannot turn it into "Ready" while `settle` waits for quiet.
+    wait_until(&mut state, "push failure", |s| {
+        s.status().contains("Push failed")
+    });
     assert!(state.status().contains("Push failed"));
     assert!(
         state
@@ -586,6 +599,7 @@ fn a_failed_push_is_reported_honestly() {
             .is_some_and(|n| n.kind == super::NoticeKind::Error)
     );
     assert!(state.scm.busy.is_none());
+    settle(&mut state);
 }
 
 #[test]
@@ -950,12 +964,12 @@ fn selected_inspector_tab_persists_across_restart() {
     let (repo, data, mut state) = seeded();
     assert_eq!(state.inspector_tab(), InspectorTab::Files);
     state.set_inspector_tab(InspectorTab::SourceControl);
-    state.save();
+    state.flush_saves();
     let reloaded = state_in(&repo.0, &data.0.join("state"));
     assert_eq!(reloaded.inspector_tab(), InspectorTab::SourceControl);
     let mut state = state_in(&repo.0, &data.0.join("state"));
     state.set_inspector_tab(InspectorTab::Search);
-    state.save();
+    state.flush_saves();
     let reloaded = state_in(&repo.0, &data.0.join("state"));
     assert_eq!(reloaded.inspector_tab(), InspectorTab::Search);
 }
@@ -1213,3 +1227,6 @@ fn a_file_row_menu_offers_view_stage_discard_and_the_path_actions() {
         Some(ScmConfirm::Discard { .. })
     ));
 }
+
+mod depth_tests;
+mod scope_tests;
