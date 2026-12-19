@@ -75,8 +75,13 @@ impl State {
         };
         let language = language_id_for_path(Path::new(&editor.path));
         let Some(leader) = indent::line_comment(language) else {
-            self.status =
-                StatusMessage::info(format!("No line comment syntax for {language} files"));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.no_line_comment_syntax_for_language_files",
+                &[(
+                    "language",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&language)),
+                )],
+            ));
             return;
         };
         let text = &editor.text;
@@ -120,9 +125,9 @@ impl State {
             });
         }
         self.status = StatusMessage::from(if new.contains(&format!("{leader} ")) {
-            "Commented lines".to_owned()
+            crate::i18n::tr("state.msg.commented_lines")
         } else {
-            "Uncommented lines".to_owned()
+            crate::i18n::tr("state.msg.uncommented_lines")
         });
     }
 
@@ -151,16 +156,24 @@ impl State {
             return false;
         }
         if editor.dirty {
-            self.status = StatusMessage::info(format!(
-                "{} changed on disk · Overwrite or Reload",
-                editor.path
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.arg0_changed_on_disk_overwrite_or_reload",
+                &[(
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(editor.path))),
+                )],
             ));
             self.tools.prompt = Some(EditPrompt::Conflict);
         } else {
             self.reload_editor();
-            self.status = StatusMessage::info(format!(
-                "{} changed on disk · reloaded",
-                self.editor.as_ref().map_or("file", |e| e.path.as_str())
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.arg0_changed_on_disk_reloaded",
+                &[(
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                        &(self.editor.as_ref().map_or("file", |e| e.path.as_str())),
+                    )),
+                )],
             ));
         }
         true
