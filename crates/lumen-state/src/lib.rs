@@ -19,6 +19,7 @@ mod agent_launch_detect;
 mod agent_launch_sessions;
 mod agents;
 mod app_menu;
+mod app_menu_native;
 mod approvals;
 mod artifacts;
 mod attachments;
@@ -37,6 +38,7 @@ mod composer_field;
 mod context_info;
 mod crash;
 mod dap;
+mod dictation;
 mod dock;
 mod draft;
 mod drag;
@@ -68,6 +70,7 @@ mod onboarding;
 mod os;
 mod pages;
 mod palette;
+mod palette_sources;
 mod persist;
 mod pet;
 mod plugins;
@@ -77,6 +80,8 @@ mod reads;
 mod report;
 mod sample;
 mod scenes;
+mod scenes_chat;
+mod scenes_forge;
 mod selection;
 mod session;
 mod session_nav;
@@ -87,6 +92,7 @@ mod slash;
 mod slash_popup;
 mod stats;
 mod status;
+pub mod tour;
 pub use status::{StatusKind, StatusMessage};
 mod tabs;
 mod tasks;
@@ -97,6 +103,7 @@ mod turn_machine;
 mod types;
 mod updates;
 mod util;
+pub mod window_registry;
 mod workspace;
 mod workspace_info;
 mod workspace_search;
@@ -142,6 +149,9 @@ pub use self::context_info::{
     ContextPanelRow, ContextSummary, ContextUsage, MemoryFileInfo, format_context_tokens,
 };
 pub use self::crash::{CrashReport, install_panic_hook};
+pub use self::dictation::{
+    DictationBackends, DictationEngine, DictationLanguage, DictationPhase, Recorder, RecorderKind,
+};
 pub use self::editor::{
     BarAction, BarField, BarKind, BarView, BpMark, BpRow, BpSpec, COMPLETION_ROWS, Category,
     CompletionRow, CompletionView, ConsoleLine, DebugView, EDITOR_BAR_H, EDITOR_FOOTER_H,
@@ -184,6 +194,7 @@ pub use self::notify::{
 pub use self::onboarding::{OnboardingState, OnboardingStep, ProviderCheck};
 pub use self::os::shift_prefix;
 pub use self::pages::PageKind;
+pub use self::palette_sources::JumpFilter;
 pub use self::persist::SaveStatus;
 pub use self::pet::PetMood;
 pub use self::reads::{
@@ -192,6 +203,12 @@ pub use self::reads::{
 };
 pub use self::scenes::SCENES;
 pub use self::selection::{SelectableLine, TextPos};
+pub use self::settings::MenuBarMode;
+pub use self::settings::{
+    ARTIFACT_LIMIT_CHOICES, ARTIFACT_PREVIEW_CHOICES, DEFAULT_REMOTE_PORT, FETCH_MINUTES_CHOICES,
+    FeatureFlag, MAX_REMOTE_HOSTS, REMOTE_USER, RemoteHost, SearchEngine, WorkflowPrefs,
+    valid_host,
+};
 pub use self::settings::{
     Confirm, Density, DoctorState, EDITOR_FONT_DEFAULT, EDITOR_FONT_MAX, EDITOR_FONT_MIN, GitFacts,
     Lang, LoadedTheme, McpEntry, McpForm, McpTransport, McpUi, MobileUi, NotifyEvent, NotifySound,
@@ -211,12 +228,13 @@ pub use self::terminal::{
     GridRect, HistoryPickerView, PastePromptView, SearchBarView, TerminalAction, TerminalGrid,
     TerminalTabInfo, TerminalView,
 };
+pub use self::tour::TourStep;
 pub use self::types::CenterTab;
 pub use self::types::DragKind;
 pub use self::types::InboxEntry;
 pub use self::types::LayoutWidths;
-pub use self::types::PickerKind;
 pub use self::types::WorkspaceMeta;
+pub use self::types::{JumpKind, PickerKind};
 pub use self::updates::{NO_CHANNEL, UpdateStatus};
 pub use self::workspace_info::is_detached_head;
 pub use self::workspace_search::{
@@ -231,6 +249,7 @@ pub use self::workspaces::{
     WorkspaceListView, WorkspacePr, WorkspaceRowView, WorkspaceSection, fetch_linked_item,
     hidden_kind_for, set_hidden_kind,
 };
+pub use lumen_companion::pwa::TlsMode;
 pub use lumen_editor::image_info::ImageInfo;
 pub use lumen_editor::table::Table;
 pub use lumen_integrations::forge::{ForgeTask, TaskKind};
@@ -347,6 +366,8 @@ pub struct State {
     agent_workspaces: HashMap<u32, PathBuf>,
     /// External CLI agent catalog: detection, launch settings, sessions and failures.
     agent_launch: agent_launch::AgentLaunchState,
+    /// Composer voice dictation: backends, recording/transcription pipeline and input level.
+    dictation: dictation::DictationState,
     pub(crate) approval_mode: ApprovalMode,
     pub(crate) keepawake_mode: KeepAwakeMode,
     keepawake_guard: Option<KeepAwakeGuard>,
@@ -405,6 +426,8 @@ pub struct State {
     pub(crate) picker_query: String,
     pub(crate) quick_results: Vec<String>,
     pub(crate) jump_results: Vec<JumpEntry>,
+    pub(crate) jump_filter: JumpFilter,
+    pub(crate) tour: tour::TourState,
     quick_index: lumen_workspace::quick::QuickIndex,
     quick_root: Option<PathBuf>,
     quick_refresh_attempted: bool,
@@ -463,6 +486,7 @@ pub struct State {
     slash_popup: slash_popup::SlashPopupState,
     tree: FileTreeState,
     store: PersistState,
+    pub(crate) windows: window_registry::WindowsState,
     diag: DiagState,
     turn: TurnMachine,
     term: TerminalState,
@@ -564,6 +588,11 @@ impl State {
             state.seed_first_run();
         }
         state.finish_startup();
+        if !headless {
+            state.apply_window_startup_requests();
+            let cwd = state.cwd.clone();
+            state.windows.register(&cwd);
+        }
         state
     }
 
@@ -632,6 +661,7 @@ impl State {
             agent_sessions: HashMap::new(),
             agent_workspaces: HashMap::new(),
             agent_launch: agent_launch::AgentLaunchState::new(&data_dir),
+            dictation: dictation::DictationState::default(),
             approval_mode: ApprovalMode::Ask,
             keepawake_mode: KeepAwakeMode::Busy,
             keepawake_guard: None,
@@ -674,6 +704,8 @@ impl State {
             picker_query: String::new(),
             quick_results: Vec::new(),
             jump_results: Vec::new(),
+            jump_filter: JumpFilter::All,
+            tour: tour::TourState::default(),
             quick_index: lumen_workspace::quick::QuickIndex::default(),
             quick_root: None,
             quick_refresh_attempted: false,
@@ -719,6 +751,7 @@ impl State {
             slash_popup: slash_popup::SlashPopupState::default(),
             tree: FileTreeState::default(),
             store: PersistState::new(persist_path, log_path),
+            windows: window_registry::WindowsState::new(&data_dir),
             diag: DiagState::default(),
             turn: TurnMachine::default(),
             term: TerminalState::default(),
