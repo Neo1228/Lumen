@@ -223,3 +223,223 @@ fn model_picker_shows_the_account_chip_and_switches_profiles() {
     assert_eq!(runtime.state().account_active_name(), "Fast lane");
     assert!(runtime.state().settings_ui().pane() != SettingsPane::About);
 }
+
+#[test]
+fn automations_page_lists_runs_editor_and_delete_dialog() {
+    let (state, dir) = scene_state("automations");
+    assert_eq!(state.page(), Some(PageKind::Automations));
+    let mut runtime = runtime_for(state, WIDE);
+    let tree = runtime.tree_text().to_owned();
+    assert!(tree.contains("key=page.surface.automations"), "{tree}");
+    assert!(tree.contains("key=automations.new"), "{tree}");
+    assert!(tree.contains("key=automation.row.nightly-audit"), "{tree}");
+    assert!(tree.contains("Nightly dependency audit"), "{tree}");
+    assert!(tree.contains("automations.tab.runs"), "{tree}");
+    click(&mut runtime, "automations.tab.runs");
+    assert_eq!(
+        runtime.state().automation_tab(),
+        crate::state::AutomationTab::Runs
+    );
+    let tree = runtime.tree_text().to_owned();
+    assert!(tree.contains("key=automation.run.row.0"), "{tree}");
+    assert!(tree.contains("key=automations.run.open.0"), "{tree}");
+    click(&mut runtime, "automations.tab.automations");
+
+    click(&mut runtime, "automations.new");
+    assert!(runtime.state().automation_editor_open());
+    let tree = runtime.tree_text().to_owned();
+    assert!(tree.contains("key=automations.editor"), "{tree}");
+    assert!(tree.contains("automation.field.name"), "{tree}");
+    assert!(tree.contains("automations.editor.preset.weekly"), "{tree}");
+    assert!(tree.contains("automations.editor.timezone.next"), "{tree}");
+    assert!(tree.contains("automations.editor.catchup.once"), "{tree}");
+    assert!(tree.contains("automations.editor.fresh_worktree"), "{tree}");
+    click(&mut runtime, "automations.editor.mode.new_run");
+    assert!(
+        runtime
+            .state()
+            .automation_editor()
+            .is_some_and(|draft| draft.fresh_worktree)
+    );
+    click(&mut runtime, "automations.editor.timezone.next");
+    assert_eq!(
+        runtime
+            .state()
+            .automation_editor()
+            .map(|draft| draft.timezone.clone())
+            .unwrap_or_default(),
+        "America/Los_Angeles"
+    );
+    click(&mut runtime, "automations.editor.catchup.once");
+    assert_eq!(
+        runtime
+            .state()
+            .automation_editor()
+            .map(|draft| draft.catchup),
+        Some(crate::state::CatchUp::Once)
+    );
+    {
+        let draft = runtime
+            .state_mut()
+            .automation_editor_draft_mut()
+            .expect("draft");
+        draft.name.set_text("Review queue");
+        draft.prompt.set_text("Review the pull queue");
+        draft.workspace.set_text(&dir.to_string_lossy());
+    }
+    click(&mut runtime, "automations.editor.save");
+    assert!(!runtime.state().automation_editor_open());
+    assert!(
+        runtime
+            .state()
+            .automation_rows()
+            .iter()
+            .any(|item| item.name == "Review queue" && item.fresh_worktree)
+    );
+    let id = runtime
+        .state()
+        .automation_rows()
+        .into_iter()
+        .find(|item| item.name == "Review queue")
+        .map(|item| item.id)
+        .unwrap_or_default();
+    click(&mut runtime, &format!("automations.delete.{id}"));
+    let tree = runtime.tree_text().to_owned();
+    assert!(tree.contains("key=automation.delete.dialog"), "{tree}");
+    click(&mut runtime, "automation.delete.confirm");
+    assert!(
+        !runtime
+            .state()
+            .automation_rows()
+            .iter()
+            .any(|item| item.id == id)
+    );
+}
+
+#[test]
+fn dashboard_page_groups_cards_and_moves_between_buckets() {
+    let (state, _dir) = scene_state("dashboard");
+    assert_eq!(state.page(), Some(PageKind::Dashboard));
+    let mut runtime = runtime_for(state, WIDE);
+    let tree = runtime.tree_text().to_owned();
+    assert!(tree.contains("key=page.surface.dashboard"), "{tree}");
+    for lane in ["needs_you", "working", "idle", "done"] {
+        assert!(
+            tree.contains(&format!("key=dashboard.column.{lane}")),
+            "{tree}"
+        );
+    }
+    assert!(tree.contains("key=dashboard.card.0"), "{tree}");
+    assert!(tree.contains("key=dashboard.move.right.0"), "{tree}");
+    assert!(tree.contains("key=dashboard.open.0"), "{tree}");
+    let cards_before = runtime.state().dashboard_cards();
+    let target = cards_before
+        .iter()
+        .find(|card| !card.archived && card.lane != crate::state::DashboardLane::Done)
+        .cloned()
+        .expect("movable card");
+    let index = cards_before
+        .iter()
+        .position(|card| card.path == target.path)
+        .unwrap_or(0);
+    click(&mut runtime, &format!("dashboard.move.right.{index}"));
+    let after = runtime
+        .state()
+        .dashboard_cards()
+        .into_iter()
+        .find(|card| card.path == target.path)
+        .expect("card");
+    assert_eq!(after.lane, target.lane.next());
+    click(&mut runtime, &format!("dashboard.reset.{index}"));
+    let reset = runtime
+        .state()
+        .dashboard_cards()
+        .into_iter()
+        .find(|card| card.path == target.path)
+        .expect("card");
+    assert_eq!(reset.lane, target.lane);
+}
+
+#[test]
+fn skills_page_installs_checks_freshness_and_shares() {
+    // A bare state: the `skills` scene seeds an installed skill with an update of its own.
+    let dir = temp_dir("page-skills-install");
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    state.set_workspace(&dir);
+    let source = dir.join("upstream/extra-skill");
+    let _ = std::fs::create_dir_all(&source);
+    let _ = std::fs::write(
+        source.join("SKILL.md"),
+        "---\nname: extra-skill\ndescription: Extra installed skill\n---\nBody\n",
+    );
+    state.open_skills_page();
+    let mut runtime = runtime_for(state, WIDE);
+    click(&mut runtime, "skills.install");
+    let tree = runtime.tree_text().to_owned();
+    assert!(tree.contains("key=skills.install.dialog"), "{tree}");
+    assert!(tree.contains("skills.field.install"), "{tree}");
+    {
+        let state = runtime.state_mut();
+        state.skills_install_set_source(&source.to_string_lossy());
+    }
+    click(&mut runtime, "skills.install.confirm");
+    let tree = runtime.tree_text().to_owned();
+    assert!(tree.contains("extra-skill"), "{tree}");
+    assert!(tree.contains("Up to date"), "{tree}");
+    let _ = std::fs::write(
+        source.join("SKILL.md"),
+        "---\nname: extra-skill\ndescription: Extra installed skill\n---\nNew body\n",
+    );
+    assert_eq!(runtime.state_mut().skills_check_updates(), 1);
+    runtime.mark_dirty();
+    runtime.frame(0.0);
+    let tree = runtime.tree_text().to_owned();
+    assert!(tree.contains("Update available"), "{tree}");
+    assert!(tree.contains("key=skills.update."), "{tree}");
+    // Narrow the list to the new skill so its row sits on the first screen.
+    runtime.state_mut().skills_set_query("extra-skill");
+    runtime.mark_dirty();
+    runtime.frame(0.0);
+    let index = runtime
+        .state()
+        .skills_visible()
+        .iter()
+        .position(|entry| entry.name == "extra-skill")
+        .unwrap_or(0);
+    click(&mut runtime, &format!("skills.update.{index}"));
+    let tree = runtime.tree_text().to_owned();
+    assert!(!tree.contains("Update available"), "{tree}");
+    let share_index = runtime
+        .state()
+        .skills_visible()
+        .iter()
+        .position(|entry| entry.name == "extra-skill")
+        .unwrap_or(0);
+    click(&mut runtime, &format!("skills.share.{share_index}"));
+    let tree = runtime.tree_text().to_owned();
+    assert!(tree.contains("key=skills.share.dialog"), "{tree}");
+    click(&mut runtime, "skills.share.close");
+    assert!(runtime.state().skills_share_path_open().is_none());
+}
+
+#[test]
+fn artifacts_page_filters_searches_and_selects_rows() {
+    let (state, _dir) = scene_state("artifacts");
+    let mut runtime = runtime_for(state, WIDE);
+    let tree = runtime.tree_text().to_owned();
+    assert!(tree.contains("key=artifacts.search"), "{tree}");
+    assert!(tree.contains("key=artifacts.action.all"), "{tree}");
+    assert!(tree.contains("key=artifacts.table.header"), "{tree}");
+    click(&mut runtime, "artifacts.action.edited");
+    assert_eq!(
+        runtime.state().artifacts_action_filter(),
+        crate::state::ArtifactActionFilter::Edited
+    );
+    click(&mut runtime, "artifacts.action.all");
+    click(&mut runtime, "artifacts.check.0");
+    let tree = runtime.tree_text().to_owned();
+    assert!(tree.contains("key=artifacts.selection"), "{tree}");
+    assert_eq!(runtime.state().artifacts_checked_count(), 1);
+    click(&mut runtime, "artifacts.selection.clear");
+    assert_eq!(runtime.state().artifacts_checked_count(), 0);
+}
