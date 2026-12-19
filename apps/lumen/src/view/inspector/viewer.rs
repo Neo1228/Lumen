@@ -1,6 +1,7 @@
 //! Body of the inspector's file viewer: line rows with gutter and diagnostics, wrapped or plain, and the edit-mode body.
 
 use std::cell::RefCell;
+use std::fmt::Write as _;
 use std::sync::Arc;
 
 use lumen_framework::Image;
@@ -23,12 +24,12 @@ use crate::view::inspector::viewer_tabs::{
     viewer_tab_strip,
 };
 use crate::view::prelude::*;
-use crate::view::text::{file_lang, fit_text, format_bytes, mono_width, shorten, text_width};
+use crate::view::text::{file_lang, fit_text, format_bytes, mono_width, shorten, text_width_px};
 use crate::view::theme::{
-    ALPHA_SOFT, FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_XS, accent, dim, divider, edges,
-    fg_text, muted, red, sidebar_surface, yellow,
+    ALPHA_SOFT, FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_XS, accent, dim,
+    divider, edges, fg_text, muted, red, sidebar_surface, yellow,
 };
-use crate::view::widgets::{ScrollThumb, scroll_thumb, small_button, thumb_len};
+use crate::view::widgets::{ScrollThumb, hairline, scroll_thumb, small_button, spacer, thumb_len};
 use lumen_core::textfield::code::{max_chars_for, wrap_code_line, wrap_code_line_count_with};
 /// Height of the unsaved/conflict banner above the editor.
 const PROMPT_H: f32 = 68.0;
@@ -61,7 +62,7 @@ fn image_fingerprint(png: &[u8]) -> u64 {
     hash ^ (png.len() as u64)
 }
 
-/// Decode PNG, JPEG or GIF bytes into a GPU-ready image; `None` for other formats or bad data.
+/// Decode PNG, JPEG, GIF or WebP bytes into a GPU-ready image; `None` for other formats or bad data.
 fn decode_image_bytes(state: &State, bytes: &[u8]) -> Option<Arc<Image>> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return lumen_framework::render::decode_png(bytes).ok();
@@ -84,27 +85,85 @@ fn decoded_viewer_image(state: &State, png: &[u8]) -> Option<Arc<Image>> {
     Some(image)
 }
 
-/// A PNG opened in the viewer: the picture scaled down to fit the pane, centred.
+/// Height of the image viewer's bottom information bar.
+const IMAGE_BAR_H: f32 = 28.0;
+
+/// A decoded image opened in the viewer: the picture scaled down to fit the pane, centred,
+/// with a bottom bar naming the file, its format, dimensions, fit scale and size.
 fn viewer_image_body(state: &State, png: &[u8], width: f32, body_h: f32) -> Option<El> {
     let image = decoded_viewer_image(state, png)?;
+    let bar_h = IMAGE_BAR_H + 1.0;
+    let image_h = (body_h - bar_h).max(40.0);
     let avail_w = (width - 32.0).max(40.0);
-    let avail_h = (body_h - 32.0).max(40.0);
+    let avail_h = (image_h - 24.0).max(24.0);
     let (iw, ih) = (image.width() as f32, image.height() as f32);
     let scale = (avail_w / iw.max(1.0))
         .min(avail_h / ih.max(1.0))
         .clamp(0.01, 1.0);
     let (w, h) = ((iw * scale).floor().max(1.0), (ih * scale).floor().max(1.0));
+    let (path, size) = state.inspector().viewer.as_ref().map_or_else(
+        || (String::new(), 0),
+        |viewer| (viewer.path.clone(), viewer.size),
+    );
+    let name = path.rsplit('/').next().unwrap_or(path.as_str());
+    let extension = path
+        .rsplit_once('.')
+        .map(|(_, ext)| ext.to_uppercase())
+        .filter(|ext| ext.len() <= 5 && !ext.contains('/'))
+        .unwrap_or_default();
+    let percent = (scale * 100.0).round() as u32;
+    let mut meta = format!("{} × {}", iw as u32, ih as u32);
+    if !extension.is_empty() {
+        let _ = write!(meta, " · {extension}");
+    }
+    meta.push_str(&tr_args(
+        "inspector.viewer.image_fit_meta",
+        &[
+            ("percent", Arg::Usize(percent as usize)),
+            ("size", Arg::Str(&format_bytes(size))),
+        ],
+    ));
+    let name_w = ((width - 200.0) * 0.5).clamp(48.0, 180.0);
+    let name_shown = fit_text(name, FS_TINY, name_w, false);
+    let meta_w = (width - name_w - 48.0).max(60.0);
+    let meta_shown = fit_text(&meta, FS_TINY, meta_w, false);
     Some(
         col()
             .key("viewer.image")
             .role("image")
             .label(tr("inspector.viewer.image_preview"))
             .size(Size::Grow(1.0), Size::Fixed(body_h))
-            .center()
+            .gap(0.0)
             .child(
-                El::image(image)
-                    .size(Size::Fixed(w), Size::Fixed(h))
-                    .radius(RADIUS_XS),
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(image_h))
+                    .center()
+                    .child(
+                        El::image(image)
+                            .size(Size::Fixed(w), Size::Fixed(h))
+                            .radius(RADIUS_XS),
+                    ),
+            )
+            .child(hairline(divider(), 1.0))
+            .child(
+                row()
+                    .key("viewer.image.bar")
+                    .size(Size::Grow(1.0), Size::Fixed(IMAGE_BAR_H))
+                    .padding(Edges::xy(12.0, 0.0))
+                    .gap(8.0)
+                    .align(Align::Center)
+                    .child(
+                        El::text(name_shown, FS_TINY, fg_text())
+                            .key("viewer.image.name")
+                            .medium()
+                            .size(Size::Fixed(name_w), Size::Fixed(16.0)),
+                    )
+                    .child(spacer())
+                    .child(
+                        El::text(meta_shown, FS_TINY, muted())
+                            .key("viewer.image.details")
+                            .size(Size::Fixed(meta_w), Size::Fixed(16.0)),
+                    ),
             ),
     )
 }
@@ -148,7 +207,7 @@ pub(in crate::view) fn viewer_prompt_and_body(state: &State, width: f32, body_h:
         return col()
             .size(Size::Grow(1.0), Size::Fixed(body_h))
             .child(edit_prompt_banner(state, prompt, width))
-            .child(crate::view::widgets::hairline(divider(), 1.0))
+            .child(hairline(divider(), 1.0))
             .child(viewer_body_inner(
                 state,
                 width,
@@ -224,7 +283,7 @@ fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32) -> El {
         .gap(6.0)
         .align(Align::Center);
     for (label, key, choice) in buttons {
-        let w = (text_width(&label, FS_SMALL, false) + 24.0).max(54.0);
+        let w = (text_width_px(&label, FS_SMALL, false) + 24.0).max(54.0);
         buttons_row = buttons_row.child(
             small_button(state, &label, key, w)
                 .border(fg_u8(60), 1.0)
@@ -477,11 +536,11 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                     .align(Align::Center)
                     .child(
                         El::mono(sticky.kind.glyph(), FS_CAPTION, accent())
-                            .size(Size::Fixed(16.0), Size::Fixed(row_h)),
+                            .size(Size::Fixed(16.0), Size::Fixed(LINE_H_SMALL)),
                     )
                     .child(
                         El::mono(shorten(&sticky.name, 36), FS_SMALL, fg_text())
-                            .size(Size::Grow(1.0), Size::Fixed(row_h)),
+                            .size(Size::Grow(1.0), Size::Fixed(LINE_H_SMALL)),
                     )
                     .child(
                         El::mono(
@@ -492,7 +551,7 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                             FS_TINY,
                             muted(),
                         )
-                        .size(Size::Fixed(52.0), Size::Fixed(row_h)),
+                        .size(Size::Fixed(52.0), Size::Fixed(LINE_H_SMALL)),
                     ),
             );
         }
@@ -694,7 +753,7 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                 // Only the first wrapped row carries the line's gutter key: continuation rows
                 // stay a plain spacer so one line never produces duplicate accessibility keys.
                 let gutter = if chunk_index == 0 {
-                    El::mono(number, FS_CAPTION, dim())
+                    row()
                         .key(format!("edit.gutter.{line_index}"))
                         .button(
                             format!("edit.gutter.{line_index}"),
@@ -705,6 +764,11 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                         )
                         .on_press(move |s: &mut State| s.toggle_breakpoint(line_index))
                         .size(Size::Fixed(40.0), Size::Fixed(row_h))
+                        .align(Align::Center)
+                        .child(
+                            El::mono(number, FS_CAPTION, dim())
+                                .size(Size::Fixed(40.0), Size::Fixed(LINE_H_SMALL)),
+                        )
                 } else {
                     El::mono(String::new(), FS_CAPTION, dim())
                         .size(Size::Fixed(40.0), Size::Fixed(row_h))
