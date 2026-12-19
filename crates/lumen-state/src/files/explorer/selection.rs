@@ -33,9 +33,9 @@ impl State {
         self.file_rows_changed();
         let shown = self.tree.explorer.visible.dotfiles;
         self.status = StatusMessage::info(if shown {
-            "Showing dotfiles"
+            crate::i18n::tr("state.msg.showing_dotfiles")
         } else {
-            "Hiding dotfiles"
+            crate::i18n::tr("state.msg.hiding_dotfiles")
         });
     }
 
@@ -46,9 +46,9 @@ impl State {
         self.file_rows_changed();
         let shown = self.tree.explorer.visible.ignored;
         self.status = StatusMessage::info(if shown {
-            "Showing git-ignored files"
+            crate::i18n::tr("state.msg.showing_git_ignored_files")
         } else {
-            "Hiding git-ignored files"
+            crate::i18n::tr("state.msg.hiding_git_ignored_files")
         });
     }
 
@@ -356,7 +356,9 @@ impl State {
         self.tree.explorer.cursor = Some(path.to_owned());
         self.tree.explorer.selected = vec![path.to_owned()];
         self.focus_files_pane();
-        self.status = StatusMessage::info("Rename · Enter to confirm, Esc to cancel");
+        self.status = StatusMessage::info(crate::i18n::tr(
+            "state.msg.rename_enter_to_confirm_esc_to_cancel",
+        ));
     }
 
     pub fn start_inline_new(&mut self, dir: &str, is_dir: bool) {
@@ -372,15 +374,15 @@ impl State {
         });
         self.focus_files_pane();
         self.status = StatusMessage::info(if is_dir {
-            "New folder · Enter to create, Esc to cancel"
+            crate::i18n::tr("state.msg.new_folder_enter_to_create_esc_to_cancel")
         } else {
-            "New file · Enter to create, Esc to cancel"
+            crate::i18n::tr("state.msg.new_file_enter_to_create_esc_to_cancel")
         });
     }
 
     pub fn cancel_inline(&mut self) {
         if self.tree.explorer.inline.take().is_some() {
-            self.status = StatusMessage::info("Cancelled");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.cancelled"));
         }
     }
 
@@ -402,7 +404,16 @@ impl State {
             || name.contains('/')
             || name.contains('\\')
         {
-            self.inline_commit_error(format!("Invalid name: {name}"), inline);
+            self.inline_commit_error(
+                crate::i18n::tr_args(
+                    "state.msg.invalid_name_name",
+                    &[(
+                        "name",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                    )],
+                ),
+                inline,
+            );
             return;
         }
         match inline.mode {
@@ -415,7 +426,7 @@ impl State {
         let parent = parent_of(&inline.target);
         let to = join_rel(&parent, name);
         if to == inline.target {
-            self.status = StatusMessage::info("Unchanged");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.unchanged"));
             return;
         }
         let cwd = self.cwd.clone();
@@ -432,9 +443,21 @@ impl State {
                     if s.viewer.as_ref().is_some_and(|viewer| viewer.path == from) {
                         s.close_viewer();
                     }
-                    s.finish_tree_op(format!("Renamed {from} to {to}"), Some(&to));
+                    s.finish_tree_op(
+                        crate::i18n::tr_args(
+                            "state.msg.renamed_from_to_to",
+                            &[
+                                (
+                                    "from",
+                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&from)),
+                                ),
+                                ("to", crate::i18n::Arg::Str(&crate::i18n::display_arg(&to))),
+                            ],
+                        ),
+                        Some(&to),
+                    );
                 }
-                Err(message) => s.status = StatusMessage::error(message),
+                Err(err) => s.status = StatusMessage::error(err.to_string()),
             },
         );
     }
@@ -454,15 +477,24 @@ impl State {
                         paths: vec![rel.clone()],
                         is_dir,
                     });
-                    s.finish_tree_op(format!("Created {rel}"), Some(&rel));
+                    s.finish_tree_op(
+                        crate::i18n::tr_args(
+                            "state.msg.created_rel",
+                            &[(
+                                "rel",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&rel)),
+                            )],
+                        ),
+                        Some(&rel),
+                    );
                 }
-                Err(message) => {
+                Err(err) => {
                     let inline = InlineEdit {
                         mode: inline.mode,
                         target: inline.target.clone(),
                         field: inline_field(&typed),
                     };
-                    s.inline_commit_error(message, inline);
+                    s.inline_commit_error(err.to_string(), inline);
                 }
             },
         );
@@ -478,7 +510,13 @@ impl State {
 
     pub(super) fn finish_tree_op(&mut self, done: String, select: Option<&str>) {
         if !self.task_workspace_is_current() {
-            self.status = StatusMessage::from(format!("{done} (in the previous workspace)"));
+            self.status = StatusMessage::from(crate::i18n::tr_args(
+                "state.msg.done_in_the_previous_workspace",
+                &[(
+                    "done",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&done)),
+                )],
+            ));
             return;
         }
         self.status = StatusMessage::success(done);
@@ -520,7 +558,9 @@ impl State {
         self.focus_files_pane();
         self.bump_file_tree();
         self.file_rows_changed();
-        self.status = StatusMessage::info("Filter files · Enter to apply, Esc to clear");
+        self.status = StatusMessage::info(crate::i18n::tr(
+            "state.msg.filter_files_enter_to_apply_esc_to_clear",
+        ));
     }
 
     pub fn focus_file_filter(&mut self) {
