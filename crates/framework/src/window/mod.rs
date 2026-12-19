@@ -180,6 +180,8 @@ struct WindowState<S: 'static> {
     on_pinch: Option<fn(&mut S, f32, f32, f32)>,
     on_context: Option<fn(&mut S, f32, f32, Option<String>)>,
     on_file_drop: Option<fn(&mut S, std::path::PathBuf)>,
+    on_file_drop_at: Option<fn(&mut S, std::path::PathBuf, f32, f32)>,
+    on_file_hover: Option<fn(&mut S, Option<std::path::PathBuf>, f32, f32)>,
     on_focus_change: Option<fn(&mut S, Option<&str>)>,
     on_window_focus: Option<fn(&mut S, bool)>,
     last_focus_sent: Option<Option<String>>,
