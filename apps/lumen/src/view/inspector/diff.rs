@@ -10,6 +10,7 @@ pub(super) use conflict_view::inspector_conflict;
 
 use std::fmt::Write as _;
 
+use super::fit_path::text_width;
 use super::source_control::{git_color, glyph_button};
 use super::source_control_field::scm_text_field;
 use super::source_control_icons as glyphs;
@@ -29,7 +30,7 @@ use crate::view::inspector::metrics::{
     SUBTITLE_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX, TITLE_ROW_H_PX,
 };
 use crate::view::prelude::*;
-use crate::view::text::{file_lang, fit_text, mono_width, text_width, wrap_to_width};
+use crate::view::text::{file_lang, fit_text, mono_width, wrap_to_width};
 use crate::view::theme::{
     FS_MICRO, FS_SMALL, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, dim,
     divider_strong, edges, fg_text, inspector_surface, muted, over,
@@ -72,10 +73,46 @@ pub(super) fn inspector_diff(state: &State, width: f32, height: f32) -> El {
                 muted(),
             )
             .size(Size::Fixed(width), Size::Fixed(summary_h))
-            .padding(edges(12.0, 3.0, 12.0, 0.0)),
+            .padding(edges(12.0, 4.0, 12.0, 0.0)),
         );
     }
     panel.child(body(state, diff, width, body_h))
+}
+
+/// Middle-ellipsis a directory prefix so its root and its last folder stay visible.
+pub(super) fn fit_path_tail(text: &str, size: f32, max_width: f32) -> String {
+    if text_width(text, size, false) <= max_width {
+        return text.to_owned();
+    }
+    let ell_w = text_width("…", size, false);
+    if max_width <= ell_w * 2.0 {
+        return "…".to_owned();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    let mut left = 0usize;
+    let mut left_w = 0.0_f32;
+    while left < chars.len() {
+        let w = text_width(&chars[left].to_string(), size, false);
+        if left_w + w > (max_width - ell_w) * 0.5 {
+            break;
+        }
+        left_w += w;
+        left += 1;
+    }
+    let mut right = chars.len();
+    let mut right_w = 0.0_f32;
+    while right > left {
+        let w = text_width(&chars[right - 1].to_string(), size, false);
+        if left_w + right_w + w + ell_w > max_width {
+            break;
+        }
+        right_w += w;
+        right -= 1;
+    }
+    let mut out: String = chars[..left].iter().collect();
+    out.push('…');
+    out.extend(chars[right..].iter());
+    out
 }
 
 fn header(state: &State, diff: &DiffView, width: f32) -> El {
@@ -91,21 +128,17 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
     let mut title = row()
         .gap(HEADER_GAP_PX)
         .align(Align::Center)
-        .size(Size::Grow(1.0), Size::Fixed(TITLE_ROW_H_PX))
-        .child(
-            El::text(shown, TITLE_FS_PX, fg_text())
-                .medium()
-                .size(Size::Fixed(name_w), Size::Fixed(TITLE_LINE_H_PX)),
-        );
+        .size(Size::Grow(1.0), Size::Fixed(TITLE_ROW_H_PX));
     let dir_budget = name_budget - name_w - HEADER_GAP_PX;
     if !dir.is_empty() && dir_budget > 30.0 {
-        title = title.child(fixed_label(
-            &fit_text(dir, FS_TINY, dir_budget, false),
-            FS_TINY,
-            muted(),
-            SUBTITLE_LINE_H_PX,
-        ));
+        let prefix = fit_path_tail(&format!("{dir}/"), FS_TINY, dir_budget);
+        title = title.child(fixed_label(&prefix, FS_TINY, muted(), SUBTITLE_LINE_H_PX));
     }
+    title = title.child(
+        El::text(shown, TITLE_FS_PX, fg_text())
+            .medium()
+            .size(Size::Fixed(name_w), Size::Fixed(TITLE_LINE_H_PX)),
+    );
     let row1 = row()
         .size(Size::Fixed(width), Size::Fixed(HEADER_ROW1_H_PX))
         .padding(edges(HEADER_PAD_LEFT_PX, 0.0, HEADER_PAD_RIGHT_PX, 0.0))
@@ -323,7 +356,7 @@ fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
     let mut canvas = col().size(Size::Fixed(width), Size::Fixed(height)).clip();
     let scroll = diff.scroll.clamp(0.0, (diff.content_h() - height).max(0.0));
     let char_w = mono_width("0", CODE_SIZE).max(1.0);
-    let gutter = (mono_width("0", 11.0).max(1.0) * diff.number_digits as f32 + 12.0).ceil();
+    let gutter = (mono_width("0", 11.0).max(1.0) * diff.number_digits as f32 + 16.0).ceil();
     let inline_budget = (width - (gutter * 2.0 + 16.0) - 8.0).max(20.0);
     let half_w = ((width - 1.0) / 2.0).floor();
     let half_budget = (half_w - gutter - 12.0).max(20.0);
@@ -350,7 +383,7 @@ fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
         gutter,
         cols,
         wrap,
-        notes: state.scm().notes().for_path(&diff.path),
+        notes: state.diff_notes(),
     };
     for index in diff.window(scroll, height) {
         let y = diff.row_top(index) - scroll;
@@ -381,7 +414,7 @@ fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
     let total = diff.content_h();
     if total > height {
         let track = (height - 16.0).max(1.0);
-        let thumb = thumb_len(track, height, total);
+        let thumb = thumb_len(track, height, total).round();
         canvas = canvas.child(scroll_thumb(
             ScrollThumb::Radix,
             width - 12.0,
@@ -496,10 +529,10 @@ impl Ctx<'_> {
         row()
             .size(Size::Fixed(w), Size::Fixed(height))
             .fill(bg)
-            .padding(edges(0.0, 0.0, 6.0, 0.0))
+            .padding(edges(0.0, 0.0, 8.0, 0.0))
             .justify(Justify::End)
-            .align(Align::Start)
-            .child(El::mono(shown, 11.0, dim()).size(Size::Auto, Size::Fixed(LINE_H)))
+            .align(Align::Center)
+            .child(El::mono(shown, 11.0, dim()).size(Size::Auto, Size::Fixed(16.0)))
     }
 
     fn selected(&self, line: usize) -> bool {
@@ -581,7 +614,7 @@ impl Ctx<'_> {
             .child(
                 El::mono(marker, CODE_SIZE, marker_color)
                     .size(Size::Fixed(16.0), Size::Fixed(LINE_H))
-                    .padding(edges(5.0, 0.0, 0.0, 0.0)),
+                    .padding(edges(4.0, 0.0, 0.0, 0.0)),
             )
             .child(self.code(
                 &line.text,
@@ -800,7 +833,7 @@ impl Ctx<'_> {
             .fill(mix_alpha(t().muted_foreground, 10.0, 255))
             .border(over(t().border, inspector_surface()), 1.0)
             .radius(RADIUS_MD)
-            .padding(edges(8.0, 5.0, 8.0, 5.0))
+            .padding(edges(8.0, 4.0, 8.0, 4.0))
     }
 
     fn note_card(&self, index: usize) -> El {
@@ -829,11 +862,23 @@ impl Ctx<'_> {
             .gap(2.0)
             .child(
                 row()
-                    .size(Size::Grow(1.0), Size::Fixed(16.0))
+                    .size(Size::Grow(1.0), Size::Fixed(24.0))
                     .align(Align::Center)
                     .child(
                         El::text(place, FS_MICRO, muted())
                             .size(Size::Grow(1.0), Size::Fixed(LINE_H_MICRO)),
+                    )
+                    .child(
+                        glyph_button(
+                            self.state,
+                            &format!("scm.diff.note.{id}|note-edit"),
+                            glyphs::PENCIL,
+                            &tr("inspector.diff.edit_note"),
+                            11.0,
+                            muted(),
+                        )
+                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                        .on_press(move |s: &mut State| s.note_edit(id)),
                     )
                     .child(
                         glyph_button(
@@ -844,7 +889,7 @@ impl Ctx<'_> {
                             11.0,
                             muted(),
                         )
-                        .size(Size::Fixed(18.0), Size::Fixed(16.0))
+                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
                         .on_press(move |s: &mut State| s.note_delete(id)),
                     ),
             )
@@ -878,6 +923,11 @@ impl Ctx<'_> {
             .text()
             .trim()
             .is_empty();
+        let add_label = if draft.edit.is_some() {
+            tr("inspector.diff.save_note")
+        } else {
+            tr("inspector.diff.add_note")
+        };
         let add_hover = is_hovered(self.state, "scm.note.add") && !empty;
         let cancel_hover = is_hovered(self.state, "scm.note.cancel");
         let card = self
@@ -921,7 +971,7 @@ impl Ctx<'_> {
                     )
                     .child(
                         row()
-                            .button("scm.note.add", tr("inspector.diff.add_note"))
+                            .button("scm.note.add", add_label.clone())
                             .size(Size::Fixed(68.0), Size::Fixed(24.0))
                             .fill(if empty {
                                 mix_alpha(t().primary, 40.0, 255)
@@ -934,13 +984,9 @@ impl Ctx<'_> {
                             .center()
                             .on_press(|s: &mut State| s.note_submit())
                             .child(
-                                El::text(
-                                    tr("inspector.diff.add_note"),
-                                    FS_TINY,
-                                    t().primary_foreground,
-                                )
-                                .medium()
-                                .fit_content(),
+                                El::text(add_label.clone(), FS_TINY, t().primary_foreground)
+                                    .medium()
+                                    .fit_content(),
                             ),
                     ),
             );
