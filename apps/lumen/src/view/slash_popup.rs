@@ -5,12 +5,12 @@
 use crate::state::SlashSuggestionKind;
 use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width};
+use crate::view::text::{fit_text, mono_width};
 use crate::view::theme::{FS_LABEL, FS_TINY, RADIUS_MD, dim, edges, fg_text, muted, over};
-use crate::view::widgets::spacer;
+use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, spacer, thumb_len};
 
 /// One suggestion row height.
-const ROW_H: f32 = 27.0;
+const ROW_H: f32 = 28.0;
 /// Most rows drawn at once; the window follows the selection.
 const MAX_ROWS: usize = 6;
 /// Panel padding (top/bottom and sides).
@@ -83,9 +83,11 @@ pub(in crate::view) fn slash_popup(
                 suggestion.detail.trim()
             )
         };
+        let key = format!("slash.row.{index}");
+        let hovered = !is_selected && is_hovered(state, &key);
         let command_color = if is_selected { fg_text() } else { muted() };
         let row_el = row()
-            .key(format!("slash.row.{index}"))
+            .key(key)
             .role("option")
             .label(row_label)
             .checked(is_selected)
@@ -96,19 +98,37 @@ pub(in crate::view) fn slash_popup(
             .align(Align::Center)
             .fill(if is_selected {
                 fg_u8(24)
+            } else if hovered {
+                fg_u8(12)
             } else {
                 Color::TRANSPARENT
             })
             .child(El::mono(command.clone(), FS_LABEL, command_color).size(
-                Size::Fixed(text_width(&command, FS_LABEL, false) + 1.0),
-                Size::Fixed(16.0),
+                Size::Fixed(mono_width(&command, FS_LABEL) + 1.0),
+                Size::Fixed(18.0),
             ))
             .child(spacer())
             .child(
                 El::text(detail, FS_TINY, if is_selected { muted() } else { dim() })
-                    .size(Size::Fixed(detail_w), Size::Fixed(14.0)),
-            );
+                    .size(Size::Fixed(detail_w), Size::Fixed(16.0)),
+            )
+            .on_press(move |s: &mut State| s.slash_popup_accept(index));
         panel = panel.child(row_el);
+    }
+    if rows.len() > shown {
+        // The window follows the selection: a thumb in the panel's right gutter shows where it is.
+        let track_h = panel_h - PAD_Y * 2.0;
+        let thumb_h = thumb_len(track_h, shown as f32, rows.len() as f32);
+        let travel = (track_h - thumb_h).max(0.0);
+        let at = start as f32 / (rows.len() - shown) as f32;
+        panel = panel.child(scroll_thumb(
+            ScrollThumb::Sleek,
+            width - 12.0 - 1.0,
+            PAD_Y,
+            track_h,
+            thumb_h,
+            travel * at,
+        ));
     }
     let y = (body_h - composer_h - approval_h - todo_h - panel_h - GAP).max(0.0);
     let outer = row()
