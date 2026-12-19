@@ -412,6 +412,45 @@ mod tests {
     }
 
     #[test]
+    fn every_icon_uses_the_shared_stroke_grid() {
+        for &icon in ALL {
+            let markup = svg(icon);
+            let doc = roxmltree::Document::parse(markup)
+                .unwrap_or_else(|err| panic!("{icon:?}: invalid SVG XML: {err}"));
+            let root = doc.root_element();
+            assert_eq!(
+                root.attribute("fill"),
+                Some("none"),
+                "{icon:?}: icons paint with strokes only"
+            );
+            let view_box = root.attribute("viewBox").unwrap_or_default();
+            match view_box {
+                "0 0 24 24" => {
+                    assert_eq!(root.attribute("stroke"), Some("currentColor"), "{icon:?}");
+                    assert_eq!(
+                        root.attribute("stroke-width"),
+                        Some("2"),
+                        "{icon:?}: 24px-grid icons use a 2px stroke"
+                    );
+                    assert_eq!(root.attribute("stroke-linecap"), Some("round"), "{icon:?}");
+                    assert_eq!(root.attribute("stroke-linejoin"), Some("round"), "{icon:?}");
+                }
+                "0 0 16 16" => {
+                    // The custom sidebar toggles draw on a 16px grid with a 1.4px stroke,
+                    // which matches the 2px stroke weight of the 24px set when scaled.
+                    assert!(
+                        doc.descendants().any(|node| {
+                            node.is_element() && node.attribute("stroke-width") == Some("1.4")
+                        }),
+                        "{icon:?}: 16px-grid icon must use the 1.4px stroke"
+                    );
+                }
+                other => panic!("{icon:?}: unexpected viewBox {other:?}"),
+            }
+        }
+    }
+
+    #[test]
     fn every_icon_asset_is_valid_svg() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/icons");
         let mut count = 0usize;
