@@ -347,8 +347,7 @@ fn editor_selection_chords_and_cmd_a() {
 #[test]
 fn editor_click_places_the_caret_and_cmd_s_saves() {
     let (mut state, dir) = editing_state("ti-editor-click", "alpha\nbeta gamma\n");
-    let widths = state.layout_widths();
-    let left = state.viewport.0 - widths.inspector + 50.0;
+    let left = state.viewer_pane().0 + 50.0;
     // Click on line 1 ("beta gamma"), after "beta ".
     let x = left + editor::editor_measure("beta ") + 1.0;
     state.handle_pointer_down(x, 100.0, Some("edit.1.0.10".into()));
@@ -371,8 +370,7 @@ fn editor_click_places_the_caret_and_cmd_s_saves() {
 #[test]
 fn editor_drag_extends_the_selection_over_hovered_rows() {
     let (mut state, _dir) = editing_state("ti-editor-drag", "alpha\nbeta gamma\n");
-    let widths = state.layout_widths();
-    let left = state.viewport.0 - widths.inspector + 50.0;
+    let left = state.viewer_pane().0 + 50.0;
     state.handle_pointer_down(left + 1.0, 100.0, Some("edit.0.0.5".into()));
     state.set_hover(Some("edit.1.0.10".into()));
     state.handle_pointer_move(left + editor::editor_measure("beta") + 1.0, 120.0);
@@ -542,8 +540,7 @@ fn shift_click_extends_the_composer_selection() {
 #[test]
 fn shift_click_extends_the_editor_selection() {
     let (mut state, _dir) = editing_state("ti-editor-shift", "alpha\nbeta gamma\n");
-    let widths = state.layout_widths();
-    let left = state.viewport.0 - widths.inspector + 50.0;
+    let left = state.viewer_pane().0 + 50.0;
     press_ext(&mut state, left + 1.0, 100.0, "edit.0.0.5", false, 1);
     let x = left + editor::editor_measure("beta") + 1.0;
     press_ext(&mut state, x, 120.0, "edit.1.0.10", true, 1);
@@ -757,8 +754,7 @@ fn focused_field_caret_rect_follows_the_reported_box() {
 #[test]
 fn editor_click_hit_metrics_follow_editor_font_size() {
     let (mut state, _dir) = editing_state("ti-editor-font-hit", "alpha\nbeta gamma\n");
-    let widths = state.layout_widths();
-    let left = state.viewport.0 - widths.inspector + 50.0;
+    let left = state.viewer_pane().0 + 50.0;
     let after_space = "alpha\nbeta ".len();
     // At 20 px the space after "beta" sits at 20px metrics; clicking there places the caret
     // after the space instead of using the fixed 13px metric.
@@ -779,8 +775,7 @@ fn editor_click_hit_metrics_follow_editor_font_size() {
 
     // A fresh state at the default 13 px places the caret after the space at the same x.
     let (mut state13, _dir13) = editing_state("ti-editor-font-hit-13", "alpha\nbeta gamma\n");
-    let widths13 = state13.layout_widths();
-    let left13 = state13.viewport.0 - widths13.inspector + 50.0;
+    let left13 = state13.viewer_pane().0 + 50.0;
     let x13_default = left13 + editor::editor_measure_at("beta ", 13.0) + 1.0;
     state13.handle_pointer_down(x13_default, 100.0, Some("edit.1.0.10".into()));
     state13.handle_pointer_up(x13_default, 100.0, Some("edit.1.0.10".into()));
