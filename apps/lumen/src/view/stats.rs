@@ -57,6 +57,10 @@ pub(super) fn stats_body(state: &State, width: f32) -> (El, f32) {
     blocks.push(summary_row(width, &snapshot));
     total += SUMMARY_H + BLOCK_GAP;
 
+    let (external, external_h) = external_usage_card(state, width);
+    blocks.push(external);
+    total += external_h + BLOCK_GAP;
+
     if snapshot.days.is_empty() {
         let h = 120.0;
         blocks.push(empty_card(width, h));
@@ -190,6 +194,168 @@ fn summary_row(width: f32, snapshot: &StatsSnapshot) -> El {
         );
     }
     row_el
+}
+
+fn external_usage_card(state: &State, width: f32) -> (El, f32) {
+    let inner_w = width - CARD_PAD * 2.0;
+    let usage = state.agent_history_usage();
+    let prefs = state.agent_history_prefs();
+    let sessions = state.agent_history_sessions().len();
+    let mut lines: Vec<El> = Vec::new();
+    let push = |lines: &mut Vec<El>, text: String, color: Color| {
+        lines.push(line(
+            fit_text(&text, FS_SMALL, inner_w, false),
+            FS_SMALL,
+            color,
+            18.0,
+        ));
+    };
+    if prefs.enabled.is_empty() {
+        push(&mut lines, tr("stats.agent_no_sources"), muted());
+    } else {
+        push(
+            &mut lines,
+            tr_args(
+                "stats.agent_total",
+                &[
+                    (
+                        "tokens",
+                        Arg::Str(format_tokens(usage.totals.total()).as_str()),
+                    ),
+                    (
+                        "cost",
+                        Arg::Str(format!("${}", format_cost(usage.cost_usd)).as_str()),
+                    ),
+                ],
+            ),
+            fg_text(),
+        );
+        push(
+            &mut lines,
+            tr_args(
+                "stats.agent_active_days",
+                &[("n", Arg::Usize(usage.active_days))],
+            ),
+            muted(),
+        );
+        push(
+            &mut lines,
+            tr_args(
+                "stats.agent_cache_share",
+                &[(
+                    "pct",
+                    Arg::Str(&format!("{}", (usage.cache_share * 100.0).round() as i64)),
+                )],
+            ),
+            muted(),
+        );
+        if let Some(best) = &usage.best_day {
+            push(
+                &mut lines,
+                tr_args("stats.agent_best_day", &[("day", Arg::Str(best.as_str()))]),
+                muted(),
+            );
+        }
+        for provider in &usage.providers {
+            push(
+                &mut lines,
+                format!(
+                    "{}: {}",
+                    provider.source.label(),
+                    tr_args(
+                        "stats.agent_provider_row",
+                        &[
+                            (
+                                "tokens",
+                                Arg::Str(format_tokens(provider.tokens.total()).as_str()),
+                            ),
+                            (
+                                "cost",
+                                Arg::Str(format!("${}", format_cost(provider.cost_usd)).as_str())
+                            ),
+                            ("events", Arg::Str(&provider.events.to_string())),
+                        ],
+                    )
+                ),
+                fg_text(),
+            );
+        }
+        if !usage.unpriced_models.is_empty() {
+            push(
+                &mut lines,
+                tr_args(
+                    "stats.agent_unpriced",
+                    &[("models", Arg::Str(&usage.unpriced_models.join(", ")))],
+                ),
+                muted(),
+            );
+        }
+        push(
+            &mut lines,
+            tr_args(
+                "stats.agent_sessions_indexed",
+                &[("n", Arg::Usize(sessions))],
+            ),
+            muted(),
+        );
+        for limits in state.agent_history_limits() {
+            let plan = limits.plan.as_deref().unwrap_or("plan");
+            let text = if limits.status == "ok" {
+                limits
+                    .windows
+                    .iter()
+                    .map(|window| {
+                        tr_args(
+                            "shell.popovers.agent_rate",
+                            &[
+                                ("provider", Arg::Str(limits.provider.as_str())),
+                                ("plan", Arg::Str(plan)),
+                                (
+                                    "percent",
+                                    Arg::Str(&format!("{}", window.used_percent.round() as i64)),
+                                ),
+                            ],
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            } else {
+                limits.error.clone().unwrap_or_default()
+            };
+            if !text.is_empty() {
+                push(&mut lines, text, muted());
+            }
+        }
+    }
+    let count = lines.len().max(1);
+    let height = CARD_PAD_Y * 2.0 + CARD_TITLE_H + count as f32 * (18.0 + CARD_GAP);
+    let mut rows: Vec<El> = vec![
+        row()
+            .size(Size::Fixed(inner_w), Size::Fixed(CARD_TITLE_H))
+            .align(Align::Center)
+            .gap(8.0)
+            .child(fixed_label_semibold(
+                &tr("stats.agent_external"),
+                FS_LABEL,
+                fg_text(),
+                20.0,
+            ))
+            .child(spacer())
+            .child(fixed_label(
+                &tr_args(
+                    "stats.agent_sessions_indexed",
+                    &[("n", Arg::Usize(sessions))],
+                ),
+                FS_TINY,
+                muted(),
+                16.0,
+            )),
+    ];
+    rows.extend(lines);
+    (
+        card("stats.external".to_owned(), width, height, rows),
+        height,
+    )
 }
 
 fn empty_card(width: f32, height: f32) -> El {
