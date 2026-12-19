@@ -506,7 +506,7 @@ fn inspector_file_row_with(
     row_el
 }
 
-fn file_icon(name: &str) -> AppIcon {
+pub(in crate::view) fn file_icon(name: &str) -> AppIcon {
     let lower = name.to_lowercase();
     let ext = lower.rsplit_once('.').map(|(_, ext)| ext).unwrap_or("");
     match ext {
