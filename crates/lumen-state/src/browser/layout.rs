@@ -1,14 +1,14 @@
-//! Geometry of the browser panel shared by the view and pointer routing.
+//! Geometry of the browser pane shared by the view and pointer routing.
 //!
-//! The panel is a centered overlay whose size is clamped to the window. The
-//! page viewport sits right of the tab list and above the console/network
-//! logs; pointer positions are converted to page-local CSS pixels with the
-//! same numbers the view lays out.
+//! The browser fills the centre pane (below the tab strip, above the status bar) like any other
+//! pane. The page viewport sits right of the tab list and above the console/network logs;
+//! pointer positions are converted to page-local CSS pixels with the same numbers the view
+//! lays out.
 
-/// Panel header height.
-const HEADER_H: f32 = 44.0;
-/// Address row height.
-const ADDRESS_H: f32 = 44.0;
+/// Pane header height: the toolbar is the first row, so there is none.
+const HEADER_H: f32 = 0.0;
+/// Toolbar (address row) height.
+const ADDRESS_H: f32 = 41.0;
 /// Find row height when open.
 const FIND_H: f32 = 38.0;
 /// Footer height.
@@ -37,22 +37,18 @@ pub(super) struct BrowserLayout {
 }
 
 impl BrowserLayout {
-    /// Compute the panel and viewport rectangles for a window of `width` x `height`.
-    pub(super) fn for_window(width: f32, height: f32, find_open: bool) -> Self {
-        let panel_w = (width - 96.0)
-            .clamp(720.0, 1180.0)
-            .min((width - 24.0).max(320.0));
-        let panel_h = (height - 72.0)
-            .clamp(460.0, 760.0)
-            .min((height - 24.0).max(260.0));
-        let panel_x = ((width - panel_w) * 0.5).floor();
-        let panel_y = ((height - panel_h) * 0.5).floor();
+    /// Compute the pane and viewport rectangles for a centre pane at `(x, y)` of `w` x `h`.
+    pub(super) fn for_pane(x: f32, y: f32, w: f32, h: f32, find_open: bool) -> Self {
+        let panel_w = w.max(320.0);
+        let panel_h = h.max(260.0);
+        let panel_x = x.floor();
+        let panel_y = y.floor();
         let find_extra = if find_open { FIND_H + 1.0 } else { 0.0 };
-        let body_h = (panel_h - HEADER_H - ADDRESS_H - FOOTER_H - 3.0 - find_extra).max(160.0);
+        let body_h = (panel_h - HEADER_H - ADDRESS_H - FOOTER_H - 2.0 - find_extra).max(160.0);
         let page_w = (panel_w - TABS_W).max(240.0);
         let viewport_x = panel_x + TABS_W + 1.0;
         let viewport_y =
-            panel_y + HEADER_H + 1.0 + ADDRESS_H + if find_open { 1.0 + FIND_H } else { 0.0 } + 1.0;
+            panel_y + HEADER_H + ADDRESS_H + if find_open { 1.0 + FIND_H } else { 0.0 } + 1.0;
         let viewport_w = page_w;
         let viewport_h = (body_h - LOGS_H).max(80.0);
         Self {
@@ -104,26 +100,24 @@ mod tests {
     use super::*;
 
     #[test]
-    fn layout_matches_window_clamps_and_find_row() {
-        let wide = BrowserLayout::for_window(1440.0, 900.0, false);
-        assert_eq!(wide.panel_w, 1180.0);
-        assert_eq!(wide.panel_h, 760.0);
-        assert_eq!(wide.panel_x, 130.0);
-        assert_eq!(wide.panel_y, 70.0);
-        assert_eq!(wide.viewport_x, 130.0 + TABS_W + 1.0);
-        assert_eq!(wide.viewport_y, 70.0 + 90.0);
-        let with_find = BrowserLayout::for_window(1440.0, 900.0, true);
+    fn layout_fills_the_pane_and_shifts_for_the_find_row() {
+        let wide = BrowserLayout::for_pane(296.0, 63.0, 866.0, 895.0, false);
+        assert_eq!(wide.panel_w, 866.0);
+        assert_eq!(wide.panel_h, 895.0);
+        assert_eq!(wide.panel_x, 296.0);
+        assert_eq!(wide.viewport_x, 296.0 + TABS_W + 1.0);
+        assert_eq!(wide.viewport_y, 63.0 + ADDRESS_H + 1.0);
+        let with_find = BrowserLayout::for_pane(296.0, 63.0, 866.0, 895.0, true);
         assert_eq!(with_find.viewport_y - wide.viewport_y, FIND_H + 1.0);
         assert_eq!(wide.body_h - with_find.body_h, FIND_H + 1.0);
-        // Small windows clamp to their available space.
-        let small = BrowserLayout::for_window(500.0, 400.0, false);
-        assert!(small.panel_x >= 0.0 && small.panel_w <= 500.0);
-        assert!(small.panel_y >= 0.0 && small.panel_h <= 400.0);
+        // Tiny panes clamp to a usable minimum.
+        let small = BrowserLayout::for_pane(0.0, 0.0, 200.0, 100.0, false);
+        assert!(small.panel_w >= 320.0 && small.panel_h >= 260.0);
     }
 
     #[test]
     fn pointer_conversion_stays_inside_the_page_viewport() {
-        let layout = BrowserLayout::for_window(1440.0, 900.0, false);
+        let layout = BrowserLayout::for_pane(296.0, 63.0, 866.0, 895.0, false);
         assert_eq!(
             layout.page_point(layout.viewport_x + 10.0, layout.viewport_y + 20.0),
             Some((10.0, 20.0))
