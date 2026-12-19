@@ -243,7 +243,13 @@ impl State {
             if let Some(text) = selected.filter(|text| !text.is_empty()) {
                 let count = text.chars().count();
                 if self.clipboard_set(&text) {
-                    self.status = StatusMessage::success(format!("Copied {count} characters"));
+                    self.status = StatusMessage::success(crate::i18n::tr_args(
+                        "state.msg.copied_count_characters",
+                        &[(
+                            "count",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                        )],
+                    ));
                 }
             }
         }
@@ -323,9 +329,21 @@ impl State {
         if lower.starts_with("http://") || lower.starts_with("https://") {
             let opened = (self.term.link_opener)(target);
             self.status = StatusMessage::from(if opened {
-                format!("Opened {target}")
+                crate::i18n::tr_args(
+                    "state.msg.opened_target",
+                    &[(
+                        "target",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&target)),
+                    )],
+                )
             } else {
-                format!("Could not open {target}")
+                crate::i18n::tr_args(
+                    "state.msg.could_not_open_target",
+                    &[(
+                        "target",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&target)),
+                    )],
+                )
             });
         } else if let Some(path) = target.strip_prefix("file://") {
             // `file://host/path` and `file:///path`: only local paths are opened.
@@ -333,15 +351,22 @@ impl State {
             if path.starts_with('/') {
                 self.open_file(&percent_decode(path));
             } else {
-                self.status = StatusMessage::error("Not opening a file link to another host");
+                self.status = StatusMessage::error(crate::i18n::tr(
+                    "state.msg.not_opening_a_file_link_to_another_host",
+                ));
             }
         } else if looks_like_path_line(target) {
             let resolved = self.resolve_terminal_path(target);
             self.open_file(&resolved);
         } else {
             let scheme = target.split(':').next().unwrap_or("");
-            self.status =
-                StatusMessage::error(format!("Not opening {scheme}: links from a terminal"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.not_opening_scheme_links_from_a_terminal",
+                &[(
+                    "scheme",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&scheme)),
+                )],
+            ));
         }
     }
 
