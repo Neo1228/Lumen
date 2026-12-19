@@ -2,7 +2,7 @@
 
 use lumen_ui::Scene;
 
-use super::tree::visible_entries;
+use super::tree::{active_layer, visible_entries};
 
 /// Stable fingerprint of everything the native accessibility tree depends on,
 /// including the window title.
@@ -93,6 +93,25 @@ pub(crate) fn tree_signature(
                 hash = fnv_mix(hash, u64::from(clip.h.to_bits()));
                 hash
             }
+            None => fnv_mix(hash, 0),
+        };
+    }
+    // Static text: what is painted without an element naming it is part of the tree.
+    let layer = active_layer(scene);
+    for text in scene.texts.iter().filter(|text| text.layer >= layer) {
+        if text.content.trim().is_empty() {
+            continue;
+        }
+        hash = hash_str(hash, &text.content);
+        for value in [text.rect.x, text.rect.y, text.rect.w, text.rect.h] {
+            hash = fnv_mix(hash, u64::from(value.to_bits()));
+        }
+        hash = match text.clip {
+            Some(clip) => [clip.x, clip.y, clip.w, clip.h]
+                .into_iter()
+                .fold(fnv_mix(hash, 1), |hash, value| {
+                    fnv_mix(hash, u64::from(value.to_bits()))
+                }),
             None => fnv_mix(hash, 0),
         };
     }
