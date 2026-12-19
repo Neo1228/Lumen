@@ -95,6 +95,8 @@ pub struct WorkflowPrefs {
     pub artifact_preview_kib: u32,
     /// Most artifacts listed.
     pub artifact_limit: u32,
+    /// Branch prefix mode for `/worktree new`: `git-username`, `custom` or `none`.
+    pub branch_prefix_mode: String,
     /// Branch prefix `/worktree new` puts before the name when no branch is given.
     pub branch_prefix: String,
     /// Where `/worktree new` puts a worktree (`sibling` or `data`).
@@ -107,6 +109,13 @@ pub struct WorkflowPrefs {
     pub commit_hint: String,
     /// Branch (or ref) `/worktree new` starts new branches from; empty uses the current commit.
     pub default_base: String,
+    /// Delete a merged worktree branch when its workspace is removed.
+    pub delete_branch_on_remove: bool,
+    /// Generate the PR title and description when the PR dialog opens.
+    pub pr_generate_on_open: bool,
+    /// Custom instructions for the commit message prompt; empty uses the built-in prompt.
+    /// `{diff}` inserts the staged diff.
+    pub commit_prompt: String,
     /// Feature flag overrides by flag id.
     pub flags: std::collections::BTreeMap<String, bool>,
     /// Saved SSH hosts.
@@ -132,12 +141,16 @@ impl Default for WorkflowPrefs {
             browser_home: String::new(),
             artifact_preview_kib: ARTIFACT_PREVIEW_DEFAULT,
             artifact_limit: ARTIFACT_LIMIT_DEFAULT,
+            branch_prefix_mode: "custom".to_owned(),
             branch_prefix: BRANCH_PREFIX_DEFAULT.to_owned(),
             worktree_location: "sibling".to_owned(),
             fetch_minutes: 0,
             commit_style: "plain".to_owned(),
             commit_hint: String::new(),
             default_base: String::new(),
+            delete_branch_on_remove: true,
+            pr_generate_on_open: true,
+            commit_prompt: String::new(),
             flags: std::collections::BTreeMap::new(),
             remote_hosts: Vec::new(),
             fetch_due: None,
@@ -227,6 +240,23 @@ impl WorkflowPrefs {
         MergeMethod::parse(&self.merge_method).unwrap_or(MergeMethod::Merge)
     }
 
+    /// Prefix put before generated branch names, from the chosen mode.
+    #[must_use]
+    pub fn branch_prefix_for(&self, git_user: &str) -> String {
+        match self.branch_prefix_mode.as_str() {
+            "none" => String::new(),
+            "git-username" => {
+                let user = git_user.trim().to_lowercase().replace(' ', "-");
+                if user.is_empty() {
+                    String::new()
+                } else {
+                    format!("{user}/")
+                }
+            }
+            _ => self.branch_prefix.clone(),
+        }
+    }
+
     /// Whether generated commit messages ask for Conventional Commits subjects.
     #[must_use]
     pub fn commit_conventional(&self) -> bool {
@@ -274,6 +304,11 @@ impl State {
         }
     }
 
+    /// Short note in the status line (for view actions without their own state method).
+    pub fn settings_show_note(&mut self, text: &str) {
+        self.settings_note(text.to_owned());
+    }
+
     /// Status text in the interface language.
     pub(super) fn workflow_note(&mut self, en: &str, ko: &str) {
         let text = match self.lang() {
@@ -293,6 +328,18 @@ impl State {
         self.forge.tasks.source = source;
         self.forge.tasks.kind = kind;
         self.forge.tasks.state = state;
+        // The page shows one tab at a time: a default of "all" opens on pull requests.
+        if kind == TaskKindFilter::All {
+            self.forge.tasks.kind = TaskKindFilter::PullRequests;
+        }
+        if source == TaskSourceFilter::All {
+            self.forge.tasks.source = TaskSourceFilter::GitHub;
+        }
+        let tab = self.forge.tasks.tab_kind();
+        self.forge.tasks.query = crate::forge_pages::preset_query(tab).to_owned();
+        if state == TaskStateFilter::All {
+            self.forge.tasks.query = self.forge.tasks.query.replace("is:open", "is:any");
+        }
     }
 
     /// Merge strategy a freshly opened pull request page starts on.
@@ -428,6 +475,10 @@ impl State {
         let before = self.nav.quick.commands.len();
         self.nav.quick.label.set_text(&label);
         self.nav.quick.command.set_text(&command);
+        self.nav.quick.scope = crate::QuickScope::Global;
+        self.nav.quick.action = crate::QuickAction::Command;
+        self.nav.quick.agent.clear();
+        self.nav.quick.new_tab = false;
         self.add_quick_command();
         if self.nav.quick.commands.len() > before {
             self.settings_set_text(SettingsField::QuickLabel, "");
@@ -475,6 +526,43 @@ impl State {
         self.settings_ui.workflow.commit_style =
             if on { "conventional" } else { "plain" }.to_owned();
         self.save_workflow();
+    }
+
+    pub fn settings_set_branch_prefix_mode(&mut self, mode: &str) {
+        if !matches!(mode, "git-username" | "custom" | "none") {
+            return;
+        }
+        self.settings_ui.workflow.branch_prefix_mode = mode.to_owned();
+        self.save_workflow();
+    }
+
+    /// Choice wrapper for the Settings segmented row.
+    pub fn settings_set_branch_prefix_mode_choice(&mut self, mode: &'static str) {
+        self.settings_set_branch_prefix_mode(mode);
+    }
+
+    pub fn settings_set_delete_branch_on_remove(&mut self, on: bool) {
+        self.settings_ui.workflow.delete_branch_on_remove = on;
+        self.save_workflow();
+    }
+
+    pub fn settings_set_pr_generate_on_open(&mut self, on: bool) {
+        self.settings_ui.workflow.pr_generate_on_open = on;
+        self.save_workflow();
+    }
+
+    /// Save the custom commit message prompt typed in the field.
+    pub fn settings_save_commit_prompt(&mut self) {
+        let prompt: String = self
+            .settings_ui
+            .text(SettingsField::GitCommitPrompt)
+            .trim()
+            .chars()
+            .take(1000)
+            .collect();
+        self.settings_ui.workflow.commit_prompt = prompt;
+        self.save_workflow();
+        self.workflow_note("Commit prompt saved", "커밋 프롬프트를 저장했습니다");
     }
 
     pub fn settings_set_fetch_minutes(&mut self, minutes: u32) {
