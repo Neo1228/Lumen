@@ -13,7 +13,7 @@ mod model;
 mod selection;
 mod view;
 
-pub(crate) use self::model::ExplorerState;
+pub(crate) use self::model::{ExplorerState, drop_dir_from_key};
 pub use self::view::{FileInlineView, InlineMode, OpenInApp, SelectMode};
 
 #[cfg(test)]

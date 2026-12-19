@@ -10,6 +10,9 @@ use crate::State;
 use crate::types::FocusArea;
 
 pub(crate) mod watcher;
+mod clipboard_files;
+mod import;
+mod os_drop;
 
 mod explorer;
 mod git_status;
