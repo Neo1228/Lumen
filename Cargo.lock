@@ -2493,6 +2493,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "lumen-platform"
+version = "0.1.0"
+dependencies = [
+ "blake2",
+ "ed25519-dalek",
+ "flate2",
+ "lumen-common",
+ "lumen-core",
+ "rand",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "ureq",
+]
+
+[[package]]
 name = "lumen-provider"
 version = "0.1.0"
 dependencies = [
