@@ -34,7 +34,7 @@ impl State {
             });
         }
         self.simulate_turn(None);
-        self.status = StatusMessage::info("Waiting for an answer");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.thinking"));
     }
 
     pub(crate) fn scene_agent_question(&mut self) {
@@ -73,7 +73,12 @@ impl State {
                 always_label: None,
             },
         );
-        let id = self.approval.gate.pending().first().map_or(0, |item| item.id);
+        let id = self
+            .approval
+            .gate
+            .pending()
+            .first()
+            .map_or(0, |item| item.id);
         self.question_pick(id, 0, 1);
         self.question_go(id, 1);
     }

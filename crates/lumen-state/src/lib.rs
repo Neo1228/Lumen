@@ -15,10 +15,10 @@
 
 mod accounts;
 mod agent_backend;
-mod agent_scenes;
 mod agent_launch;
 mod agent_launch_detect;
 mod agent_launch_sessions;
+mod agent_scenes;
 mod agents;
 mod app_menu;
 mod app_menu_native;

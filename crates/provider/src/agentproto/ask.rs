@@ -362,7 +362,7 @@ mod tests {
         json!({"questions": [
             {"question": "How should I format the output?", "header": "Format",
              "options": [{"label": "Summary", "description": "Brief overview of key points"},
-                         {"label": "Detailed", "description": "Full explanation with examples"}],
+                         {"label": "Detailed", "description": "Full explanation with detail"}],
              "multiSelect": false},
             {"question": "Which sections should I include?", "header": "Sections",
              "options": [{"label": "Introduction", "description": "Opening context"},

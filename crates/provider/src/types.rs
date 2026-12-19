@@ -399,7 +399,7 @@ pub struct ApprovalRequest {
     pub detail: String,
     pub preview: Option<ApprovalPreview>,
     pub kind: ApprovalKind,
-    /// Label of the provider's "always allow" choice (for example `Always allow npm test`);
+    /// Label of the provider's "always allow" choice (such as `Always allow npm test`);
     /// `None` when the provider cannot remember a decision.
     pub always_label: Option<String>,
 }

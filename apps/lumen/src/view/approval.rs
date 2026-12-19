@@ -1,11 +1,11 @@
 //! The tool-approval card above the composer: kind of request, compact and full layouts, answer buttons.
 
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
+use crate::theme_tokens::mix_alpha;
 use crate::view::agent_cards::{
     AgentCardKind, agent_card_kind, plan_card, plan_metrics, question_card, question_metrics,
 };
-use crate::state::i18n::Arg;
-use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::diff_preview;
 use crate::view::prelude::*;
@@ -407,7 +407,7 @@ pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
 /// Width of an [`approval_option`] button with `label`.
 fn option_width(label: &str, quiet: bool) -> f32 {
     let (size, pad) = if quiet { (12.0, 10.0) } else { (13.0, 16.0) };
-    (text_width_px(label, size, !quiet) + 1.0 + pad * 2.0).ceil()
+    (text_width_px(label, size, !quiet || label.chars().count() > 12) + 1.0 + pad * 2.0).ceil()
 }
 
 pub(super) fn approval_option(
@@ -423,7 +423,8 @@ pub(super) fn approval_option(
     } else {
         (13.0, 32.0, 16.0)
     };
-    let label_w = text_width_px(label, size, !quiet) + 1.0;
+    // Long quiet labels (agent "always allow" choices) render medium weight: measure bold.
+    let label_w = text_width_px(label, size, !quiet || label.chars().count() > 12) + 1.0;
     let fill = if primary {
         if hovered {
             crate::theme_tokens::mix(accent(), t().card, 90.0)
@@ -543,15 +544,13 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
     let deny = match always_label.filter(|_| !has_preview && !full) {
         Some(label) => {
             let label = fit_text(&label, 12.0, (chat_w * 0.45).max(80.0), false);
-            let always = approval_option(
-                state,
-                format!("approval.always.{id}"),
-                &label,
-                false,
-                true,
-            )
-            .on_press(move |s: &mut State| s.decide_approval(id, ApprovalDecision::ApproveAlways));
-            let width = option_width(&tr("chat.approval.deny"), true) + 6.0 + option_width(&label, true);
+            let always =
+                approval_option(state, format!("approval.always.{id}"), &label, false, true)
+                    .on_press(move |s: &mut State| {
+                        s.decide_approval(id, ApprovalDecision::ApproveAlways)
+                    });
+            let width =
+                option_width(&tr("chat.approval.deny"), true) + 6.0 + option_width(&label, true);
             row()
                 .size(Size::Fixed(width), Size::Fixed(24.0))
                 .gap(6.0)

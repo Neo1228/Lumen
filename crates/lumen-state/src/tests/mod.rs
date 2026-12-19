@@ -1,7 +1,7 @@
 //! State unit tests.
 
-mod agent_launch;
 mod agent_backend;
+mod agent_launch;
 mod agents_approvals;
 mod app_menu;
 mod app_menu_native;
