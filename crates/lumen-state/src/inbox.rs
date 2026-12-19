@@ -110,6 +110,18 @@ impl State {
         self.inbox.iter().filter(|entry| !entry.read).count()
     }
 
+    /// The rail bell's dot: an unread inbox entry, or an agent in some workspace that needs the
+    /// user (waiting for an approval) or finished while the user was elsewhere.
+    pub fn inbox_attention(&self) -> bool {
+        self.unread_count() > 0
+            || self
+                .workspace_list_view()
+                .groups
+                .iter()
+                .flat_map(|group| group.rows.iter())
+                .any(|row| row.needs_you || row.unread)
+    }
+
     pub fn toggle_inbox_unread(&mut self, index: usize) {
         if let Some(entry) = self.inbox.get_mut(index) {
             entry.read = !entry.read;
@@ -219,6 +231,14 @@ impl State {
     ) {
         let active_id = self.active_session().map(|session| session.id.clone());
         self.push_inbox(title, body, kind, session_id);
+        if matches!(kind, "turn" | "agent" | "error") {
+            let glyph = if kind == "agent" {
+                "lumen".to_owned()
+            } else {
+                self.provider.clone()
+            };
+            self.mark_workspace_unread(cwd, &glyph);
+        }
         let viewing =
             active_id.as_deref() == Some(session_id) && self.center_tab() == CenterTab::Chat;
         if !(viewing && kind == "turn") {
