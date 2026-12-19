@@ -79,6 +79,7 @@ fn task_filters_narrow_sources_kinds_and_states() {
                 source: "github".into(),
                 kind: TaskKind::Issue,
                 number: Some(1),
+                ..ForgeTask::default()
             },
             ForgeTask {
                 id: "#2".into(),
@@ -90,6 +91,7 @@ fn task_filters_narrow_sources_kinds_and_states() {
                 source: "github".into(),
                 kind: TaskKind::PullRequest,
                 number: Some(2),
+                ..ForgeTask::default()
             },
         ];
         tasks.linear.items = vec![ForgeTask {
@@ -102,8 +104,10 @@ fn task_filters_narrow_sources_kinds_and_states() {
             source: "linear".into(),
             kind: TaskKind::Issue,
             number: None,
+            ..ForgeTask::default()
         }];
     }
+    state.set_tasks_source(TaskSourceFilter::All);
     assert_eq!(state.forge_tasks().visible_tasks().len(), 2);
     state.set_tasks_source(TaskSourceFilter::GitHub);
     assert_eq!(state.forge_tasks().visible_tasks().len(), 1);
@@ -137,6 +141,7 @@ fn merge_requires_a_second_confirmation_and_reports_failure() {
         body: String::new(),
         author: "alice".into(),
         comments: Vec::new(),
+        ..PrDetail::default()
     });
     state.confirm_forge_merge();
     assert!(state.forge_pr().confirm_merge);
@@ -259,6 +264,7 @@ fn gitlab_remote_uses_glab_for_pages_end_to_end() {
         let repo = root.join("repo");
         let mut state = State::new_with_data_dir(root.join("data"));
         state.set_workspace(&repo);
+        state.set_tasks_source(TaskSourceFilter::GitLab);
         state.refresh_forge_tasks();
         settle(&mut state);
         let tasks = state.forge_tasks().visible_tasks();
@@ -340,5 +346,368 @@ fn gitlab_remote_uses_glab_for_pages_end_to_end() {
             String::from_utf8_lossy(&output.stderr)
         ),
         Err(err) => panic!("failed to spawn glab test process: {err}"),
+    }
+}
+
+#[cfg(unix)]
+const STUB_GH_MULTI: &str = r#"#!/bin/sh
+if [ "$1" = "--version" ]; then echo "gh 2.0"; exit 0; fi
+if [ "$1" = "api" ] && [ "$2" = "user" ]; then echo '{"login":"mira"}'; exit 0; fi
+if [ "$1" = "pr" ] && [ "$2" = "list" ]; then
+  repo=$(basename "$(pwd)")
+  case "$repo" in
+    repo1) echo '[{"number":1,"title":"First PR","state":"OPEN","url":"https://github.com/acme/repo1/pull/1","headRefName":"a","baseRefName":"main","mergeable":"MERGEABLE","statusCheckRollup":[],"author":{"login":"mira"},"assignees":[],"labels":[],"reviewRequests":[],"latestReviews":[],"reviewDecision":"","isDraft":false,"updatedAt":"2026-12-19T10:00:00Z","mergeStateStatus":"CLEAN"}]';;
+    repo2) echo '[{"number":2,"title":"Second PR","state":"OPEN","url":"https://github.com/acme/repo2/pull/2","headRefName":"b","baseRefName":"main","mergeable":"MERGEABLE","statusCheckRollup":[],"author":{"login":"bob"},"assignees":[],"labels":[],"reviewRequests":[],"latestReviews":[],"reviewDecision":"","isDraft":false,"updatedAt":"2026-12-19T12:00:00Z","mergeStateStatus":"CLEAN"}]';;
+    *) echo '[]';;
+  esac
+  exit 0
+fi
+if [ "$1" = "issue" ] && [ "$2" = "list" ]; then echo '[]'; exit 0; fi
+echo "unexpected gh args: $*" >&2
+exit 1
+"#;
+
+#[cfg(unix)]
+fn write_shim(bin: &std::path::Path, name: &str, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let path = bin.join(name);
+    assert!(fs::write(&path, body).is_ok());
+    let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o755));
+}
+
+#[cfg(unix)]
+#[test]
+fn multi_repo_gh_shim_aggregates_scope_viewer_and_at_me() {
+    use lumen_workspace::projects::{Project, RepoMember};
+    if let Some(dir) = std::env::var_os("LUMEN_STATE_GH_MULTI_DIR") {
+        let root = PathBuf::from(dir);
+        let repo1 = root.join("repo1");
+        let repo2 = root.join("repo2");
+        let root_str = root.to_string_lossy().into_owned();
+        let store = lumen_workspace::projects::ProjectStore {
+            data_dir: root.join("data"),
+            projects: vec![Project {
+                id: "p".into(),
+                name: "P".into(),
+                task_root: root_str,
+                members: vec![
+                    RepoMember {
+                        name: "repo1".into(),
+                        path: repo1.to_string_lossy().into_owned(),
+                        base_ref: String::new(),
+                    },
+                    RepoMember {
+                        name: "repo2".into(),
+                        path: repo2.to_string_lossy().into_owned(),
+                        base_ref: String::new(),
+                    },
+                ],
+            }],
+            active: None,
+        };
+        assert!(lumen_workspace::projects::save(&store).is_ok());
+        let mut state = State::new_with_data_dir(root.join("data"));
+        state.set_workspace(&repo1);
+        state.open_tasks();
+        settle(&mut state);
+        let tasks = state.forge_tasks();
+        let rows = tasks.visible_tasks();
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        let labels: Vec<String> = rows.iter().map(|row| row.repo.clone()).collect();
+        assert!(labels.contains(&"repo1".to_owned()), "{labels:?}");
+        assert!(labels.contains(&"repo2".to_owned()), "{labels:?}");
+        assert_eq!(tasks.viewer_login.as_deref(), Some("mira"));
+        state.set_tasks_source(TaskSourceFilter::GitHub);
+        state.forge.tasks.query = "is:pr is:open author:@me".into();
+        assert_eq!(state.forge_tasks().visible_tasks().len(), 1);
+        assert_eq!(state.forge_tasks().visible_tasks()[0].title, "First PR");
+        state.forge.tasks.query = "is:pr is:open author:bob".into();
+        assert_eq!(state.forge_tasks().visible_tasks().len(), 1);
+        assert_eq!(state.forge_tasks().visible_tasks()[0].title, "Second PR");
+        state.forge.tasks.query = "is:pr is:open".into();
+        let repo2_path = fs::canonicalize(&repo2)
+            .unwrap_or(repo2)
+            .to_string_lossy()
+            .into_owned();
+        state.tasks_scope_toggle(&repo2_path);
+        settle(&mut state);
+        assert_eq!(state.task_selected_repos().len(), 1);
+        assert_eq!(state.forge_tasks().visible_tasks().len(), 1);
+        assert_eq!(state.forge_tasks().visible_tasks()[0].title, "First PR");
+        state.tasks_scope_all();
+        settle(&mut state);
+        assert_eq!(
+            state.forge_tasks().visible_tasks().len(),
+            2,
+            "repos={:?} filter={:?} github={:?}",
+            state.task_selected_repos(),
+            state.forge_tasks().repo_filter,
+            state.forge_tasks().github
+        );
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("lumen-state-gh-multi-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let bin = root.join("bin");
+    let repo1 = root.join("repo1");
+    let repo2 = root.join("repo2");
+    assert!(fs::create_dir_all(&bin).is_ok());
+    assert!(fs::create_dir_all(&repo1).is_ok());
+    assert!(fs::create_dir_all(&repo2).is_ok());
+    write_shim(&bin, "gh", STUB_GH_MULTI);
+    assert!(git_ok(&repo1, &["init", "-q"]));
+    assert!(git_ok(
+        &repo1,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/acme/repo1.git"
+        ]
+    ));
+    assert!(git_ok(&repo2, &["init", "-q"]));
+    assert!(git_ok(
+        &repo2,
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/acme/repo2.git"
+        ]
+    ));
+    let exe = std::env::current_exe().unwrap_or_default();
+    let output = std::process::Command::new(exe)
+        .arg("--exact")
+        .arg("forge_pages::tests::multi_repo_gh_shim_aggregates_scope_viewer_and_at_me")
+        .arg("--nocapture")
+        .env("PATH", {
+            let mut joined = std::ffi::OsString::from(&bin);
+            joined.push(":");
+            joined.push(std::env::var_os("PATH").unwrap_or_default());
+            joined
+        })
+        .env("LUMEN_STATE_GH_MULTI_DIR", &root)
+        .output();
+    let _ = fs::remove_dir_all(&root);
+    match output {
+        Ok(output) => assert!(
+            output.status.success(),
+            "gh multi child failed:\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        ),
+        Err(err) => panic!("failed to spawn gh multi test process: {err}"),
+    }
+}
+
+#[cfg(unix)]
+const STUB_GH_PROJECTS: &str = r#"#!/bin/sh
+if [ -n "$LUMEN_GH_LOG" ]; then printf '%s\n' "$*" >> "$LUMEN_GH_LOG"; fi
+if [ "$1" = "--version" ]; then echo "gh 2.0"; exit 0; fi
+if [ "$1" = "api" ] && [ "$2" = "user" ]; then echo '{"login":"mira"}'; exit 0; fi
+if [ "$1" = "api" ] && [ "$2" = "graphql" ]; then
+  case "$*" in
+    *"updateProjectV2ItemFieldValue"*)
+      echo '{"data":{"updateProjectV2ItemFieldValue":{"projectV2Item":{"id":"ITEM1"}}}}'; exit 0;;
+    *"clearProjectV2ItemFieldValue"*)
+      echo '{"data":{"clearProjectV2ItemFieldValue":{"projectV2Item":{"id":"ITEM1"}}}}'; exit 0;;
+    *"viewer {"*"projectsV2(first: 40)"*)
+      echo '{"data":{"viewer":{"login":"mira","projectsV2":{"nodes":[{"id":"P1","number":7,"title":"Roadmap","url":"https://github.com/orgs/acme/projects/7","owner":{"__typename":"Organization","login":"acme"}}]}}}}'; exit 0;;
+    *"organizations(first: 20)"*)
+      echo '{"data":{"viewer":{"organizations":{"nodes":[]}}}}'; exit 0;;
+    *"items(first:"*)
+      echo '{"data":{"organization":{"projectV2":{"items":{"totalCount":2,"pageInfo":{"hasNextPage":false,"endCursor":null},"nodes":[{"id":"ITEM1","type":"ISSUE","updatedAt":"2026-12-19T10:00:00Z","content":{"__typename":"Issue","number":1,"title":"Fix crash","url":"https://github.com/acme/repo/issues/1","state":"OPEN","repository":{"nameWithOwner":"acme/repo"},"assignees":{"nodes":[{"login":"mira"}]},"labels":{"nodes":[{"name":"bug"}]}},"fieldValues":{"nodes":[{"__typename":"ProjectV2ItemFieldSingleSelectValue","field":{"id":"F_STATUS"},"name":"Todo","color":"GRAY","optionId":"O_TODO"},{"__typename":"ProjectV2ItemFieldTextValue","field":{"id":"F_NOTE"},"text":"first"}]}},{"id":"ITEM2","type":"PULL_REQUEST","updatedAt":"2026-12-18T10:00:00Z","content":{"__typename":"PullRequest","number":2,"title":"Ship it","url":"https://github.com/acme/repo/pull/2","state":"OPEN","isDraft":false,"repository":{"nameWithOwner":"acme/repo"},"assignees":{"nodes":[]},"labels":{"nodes":[]}},"fieldValues":{"nodes":[{"__typename":"ProjectV2ItemFieldSingleSelectValue","field":{"id":"F_STATUS"},"name":"Done","color":"GREEN","optionId":"O_DONE"},{"__typename":"ProjectV2ItemFieldTextValue","field":{"id":"F_NOTE"},"text":"second"}]}}]}}}}}'; exit 0;;
+    *"fields(first: 50)"*)
+      echo '{"data":{"organization":{"projectV2":{"id":"P1","title":"Roadmap","url":"https://github.com/orgs/acme/projects/7","views":{"nodes":[{"id":"V1","number":1,"name":"Table","layout":"TABLE_LAYOUT","filter":"","fields":{"nodes":[{"__typename":"ProjectV2Field","id":"F_TITLE","name":"Title","dataType":"TITLE"},{"__typename":"ProjectV2SingleSelectField","id":"F_STATUS","name":"Status","dataType":"SINGLE_SELECT","options":[{"id":"O_TODO","name":"Todo","color":"GRAY"},{"id":"O_DONE","name":"Done","color":"GREEN"}]},{"__typename":"ProjectV2Field","id":"F_NOTE","name":"Note","dataType":"TEXT"}]},"groupByFields":{"nodes":[{"__typename":"ProjectV2SingleSelectField","id":"F_STATUS","name":"Status","dataType":"SINGLE_SELECT","options":[{"id":"O_TODO","name":"Todo","color":"GRAY"},{"id":"O_DONE","name":"Done","color":"GREEN"}]}]},"verticalGroupByFields":{"nodes":[]},"sortByFields":{"nodes":[]}},{"id":"V2","number":2,"name":"Board","layout":"BOARD_LAYOUT","filter":"","fields":{"nodes":[{"__typename":"ProjectV2Field","id":"F_TITLE","name":"Title","dataType":"TITLE"},{"__typename":"ProjectV2SingleSelectField","id":"F_STATUS","name":"Status","dataType":"SINGLE_SELECT","options":[{"id":"O_TODO","name":"Todo","color":"GRAY"},{"id":"O_DONE","name":"Done","color":"GREEN"}]}]},"groupByFields":{"nodes":[]},"verticalGroupByFields":{"nodes":[{"__typename":"ProjectV2SingleSelectField","id":"F_STATUS","name":"Status","dataType":"SINGLE_SELECT","options":[{"id":"O_TODO","name":"Todo","color":"GRAY"},{"id":"O_DONE","name":"Done","color":"GREEN"}]}]},"sortByFields":{"nodes":[]}}]}}}}}'; exit 0;;
+    *"views(first: 20)"*"nodes { id number name layout }"*)
+      echo '{"data":{"organization":{"projectV2":{"id":"P1","title":"Roadmap","url":"https://github.com/orgs/acme/projects/7","views":{"nodes":[{"id":"V1","number":1,"name":"Table","layout":"TABLE_LAYOUT"},{"id":"V2","number":2,"name":"Board","layout":"BOARD_LAYOUT"}]}}}}}'; exit 0;;
+    *"projectV2(number:\$num) { id title url }"*)
+      echo '{"data":{"organization":{"projectV2":{"id":"P1","title":"Roadmap","url":"https://github.com/orgs/acme/projects/7"}}}}'; exit 0;;
+    *)
+      echo '{"errors":[{"message":"unexpected query"}]}'; exit 1;;
+  esac
+fi
+echo "unexpected gh args: $*" >&2
+exit 1
+"#;
+
+#[cfg(unix)]
+#[allow(
+    clippy::too_many_lines,
+    reason = "end-to-end shim scenario across picker, edits, board and paste"
+)]
+#[test]
+fn projects_tab_gh_shim_loads_views_edits_board_and_paste() {
+    if let Some(dir) = std::env::var_os("LUMEN_STATE_GH_PROJECTS_DIR") {
+        let root = PathBuf::from(dir);
+        let log = root.join("gh.log");
+        let repo = root.join("workspace");
+        let mut state = State::new_with_data_dir(root.join("data"));
+        state.set_workspace(&repo);
+        state.open_tasks();
+        state.open_tasks_projects();
+        settle(&mut state);
+        assert!(state.forge_tasks().projects_tab);
+        assert_eq!(state.forge_tasks().projects.list.len(), 1);
+        assert!(state.forge_tasks().projects.list_error.is_none());
+        state.projects_pick(0);
+        settle(&mut state);
+        let projects = &state.forge_tasks().projects;
+        assert_eq!(projects.views.len(), 2, "{:?}", projects.table_error);
+        assert_eq!(projects.active_view.as_deref(), Some("V1"));
+        let table = projects.table.clone().expect("table");
+        assert_eq!(table.view.layout, "TABLE_LAYOUT");
+        assert_eq!(table.rows.len(), 2);
+        assert_eq!(table.total_count, 2);
+        assert_eq!(projects.visible_rows().len(), 2);
+        // Single-select edit through updateProjectV2ItemFieldValue.
+        state.projects_begin_edit("ITEM1", "F_STATUS");
+        assert!(
+            state
+                .forge_tasks()
+                .projects
+                .edit
+                .as_ref()
+                .is_some_and(|e| e.draft.is_none())
+        );
+        state.projects_set_option("O_DONE");
+        settle(&mut state);
+        assert!(!state.forge_tasks().projects.pending_mutation);
+        assert!(state.forge_tasks().projects.mutation_error.is_none());
+        let row = state
+            .forge_tasks()
+            .projects
+            .table
+            .as_ref()
+            .unwrap()
+            .rows
+            .iter()
+            .find(|row| row.id == "ITEM1")
+            .unwrap()
+            .clone();
+        assert_eq!(
+            row.value("F_STATUS").and_then(|v| v.single_select()),
+            Some(("O_DONE", "Done"))
+        );
+        // Text cell edit commits the draft.
+        state.projects_begin_edit("ITEM1", "F_NOTE");
+        assert_eq!(
+            state
+                .forge_tasks()
+                .projects
+                .edit
+                .as_ref()
+                .and_then(|e| e.draft.clone()),
+            Some("first".to_owned())
+        );
+        state.forge.tasks.projects.edit.as_mut().unwrap().draft = Some("updated".into());
+        state.projects_finish_edit();
+        settle(&mut state);
+        let row = state
+            .forge_tasks()
+            .projects
+            .table
+            .as_ref()
+            .unwrap()
+            .rows
+            .iter()
+            .find(|row| row.id == "ITEM1")
+            .unwrap()
+            .clone();
+        assert_eq!(
+            row.value("F_NOTE").map(|value| value.display()),
+            Some("updated".to_owned())
+        );
+        // Clearing a field.
+        state.projects_clear_value("ITEM1", "F_NOTE");
+        settle(&mut state);
+        let row = state
+            .forge_tasks()
+            .projects
+            .table
+            .as_ref()
+            .unwrap()
+            .rows
+            .iter()
+            .find(|row| row.id == "ITEM1")
+            .unwrap()
+            .clone();
+        assert!(row.value("F_NOTE").is_none());
+        // Switch to the board view; status field drives the columns.
+        state.projects_select_view("V2");
+        settle(&mut state);
+        let table = state
+            .forge_tasks()
+            .projects
+            .table
+            .clone()
+            .expect("board table");
+        assert_eq!(table.view.layout, "BOARD_LAYOUT");
+        assert_eq!(
+            table.view.board_field().map(|field| field.id.as_str()),
+            Some("F_STATUS")
+        );
+        // Paste a project reference into the picker.
+        state.projects_submit_paste_with("acme/7");
+        settle(&mut state);
+        assert!(state.forge_tasks().projects.paste_error.is_none());
+        assert_eq!(
+            state
+                .forge_tasks()
+                .projects
+                .active
+                .as_ref()
+                .map(|p| p.id.as_str()),
+            Some("P1")
+        );
+        // Picker search and keyboard focus.
+        state.toggle_projects_picker();
+        state.projects_focus_picker_search();
+        state.handle_key(lumen_input::KeyInput::Text("road".into()));
+        assert_eq!(state.forge_tasks().projects.picker_query, "road");
+        state.handle_key(lumen_input::KeyInput::Escape);
+        assert_eq!(
+            state.forge_tasks().projects.input_focus,
+            ProjectInputFocus::None
+        );
+        let logged = fs::read_to_string(&log).unwrap_or_default();
+        assert!(logged.contains("updateProjectV2ItemFieldValue"), "{logged}");
+        assert!(logged.contains("singleSelectOptionId: $value"), "{logged}");
+        assert!(logged.contains("clearProjectV2ItemFieldValue"), "{logged}");
+        assert!(logged.contains("text: $value"), "{logged}");
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("lumen-state-gh-projects-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&root);
+    let bin = root.join("bin");
+    let repo = root.join("workspace");
+    assert!(fs::create_dir_all(&bin).is_ok());
+    assert!(fs::create_dir_all(&repo).is_ok());
+    write_shim(&bin, "gh", STUB_GH_PROJECTS);
+    assert!(git_ok(&repo, &["init", "-q"]));
+    let exe = std::env::current_exe().unwrap_or_default();
+    let log = root.join("gh.log");
+    let output = std::process::Command::new(exe)
+        .arg("--exact")
+        .arg("forge_pages::tests::projects_tab_gh_shim_loads_views_edits_board_and_paste")
+        .arg("--nocapture")
+        .env("PATH", {
+            let mut joined = std::ffi::OsString::from(&bin);
+            joined.push(":");
+            joined.push(std::env::var_os("PATH").unwrap_or_default());
+            joined
+        })
+        .env("LUMEN_STATE_GH_PROJECTS_DIR", &root)
+        .env("LUMEN_GH_LOG", &log)
+        .output();
+    let _ = fs::remove_dir_all(&root);
+    match output {
+        Ok(output) => assert!(
+            output.status.success(),
+            "gh projects child failed:\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        ),
+        Err(err) => panic!("failed to spawn gh projects test process: {err}"),
     }
 }
