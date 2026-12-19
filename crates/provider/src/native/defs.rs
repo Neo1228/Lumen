@@ -494,8 +494,13 @@ fn tool_summary_raw(name: &str, args: &Value) -> String {
             let url = arg_str(args, "url").unwrap_or("(missing url)");
             format!("browser_navigate {}", truncate_chars(url, SUMMARY_CHARS))
         }
-        "browser_click" | "browser_type" | "browser_evaluate" | "browser_wait" | "browser_tabs"
-        | "browser_allow_origin" | "computer_key" => {
+        "browser_click"
+        | "browser_type"
+        | "browser_evaluate"
+        | "browser_wait"
+        | "browser_tabs"
+        | "browser_allow_origin"
+        | "computer_key" => {
             let detail = arg_str(args, "selector")
                 .or_else(|| arg_str(args, "url"))
                 .or_else(|| arg_str(args, "origin"))
@@ -521,8 +526,14 @@ fn tool_summary_raw(name: &str, args: &Value) -> String {
             name.to_owned()
         }
         "computer_mouse_move" | "computer_click" | "computer_scroll" | "computer_drag" => {
-            let x = args.get("x").or_else(|| args.get("from_x")).and_then(Value::as_f64);
-            let y = args.get("y").or_else(|| args.get("from_y")).and_then(Value::as_f64);
+            let x = args
+                .get("x")
+                .or_else(|| args.get("from_x"))
+                .and_then(Value::as_f64);
+            let y = args
+                .get("y")
+                .or_else(|| args.get("from_y"))
+                .and_then(Value::as_f64);
             match (x, y) {
                 (Some(x), Some(y)) => format!("{name} {x:.0},{y:.0}"),
                 _ => name.to_owned(),
