@@ -29,30 +29,43 @@ impl State {
         supported: impl Fn(&ServerCaps) -> bool,
     ) -> Option<PathBuf> {
         let Some(path) = self.editor_abs_path() else {
-            self.status = StatusMessage::info("Open a file in the editor first");
+            self.status =
+                StatusMessage::info(crate::i18n::tr("state.msg.open_a_file_in_the_editor_first"));
             return None;
         };
         if self.tools.lsp.is_none() {
             self.lsp_open_editor_as(true);
         }
         if self.tools.lsp.is_none() {
-            self.status = StatusMessage::from(
-                self.tools
-                    .lsp_note
-                    .clone()
-                    .unwrap_or_else(|| format!("No language server is running for {what}")),
-            );
+            self.status = StatusMessage::from(self.tools.lsp_note.clone().unwrap_or_else(|| {
+                crate::i18n::tr_args(
+                    "state.msg.no_language_server_is_running_for_what",
+                    &[(
+                        "what",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&what)),
+                    )],
+                )
+            }));
             return None;
         }
         let Some(caps) = self.lsp_caps() else {
-            self.status = StatusMessage::info(format!(
-                "The language server is still starting · try {what} again in a moment"
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.the_language_server_is_still_starting_try_what_again_in_a_moment",
+                &[(
+                    "what",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&what)),
+                )],
             ));
             return None;
         };
         if !supported(caps) {
-            self.status =
-                StatusMessage::info(format!("The language server does not support {what}"));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.the_language_server_does_not_support_what",
+                &[(
+                    "what",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&what)),
+                )],
+            ));
             return None;
         }
         Some(path)
@@ -75,7 +88,7 @@ impl State {
         if let Some(session) = self.tools.lsp.as_mut() {
             session.request(Kind::Hover, &path, offset, Value::Null, token);
         }
-        self.status = StatusMessage::info("Hover…");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.hover"));
     }
 
     pub fn editor_hover(&self) -> Option<&HoverPopup> {
@@ -97,7 +110,7 @@ impl State {
         if let Some(session) = self.tools.lsp.as_mut() {
             session.request(Kind::Definition, &path, offset, Value::Null, token);
         }
-        self.status = StatusMessage::info("Looking up definition…");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.looking_up_definition"));
     }
 
     /// Put the caret on `line`/`character` of `path`, opening the file when it is another one.
@@ -125,14 +138,28 @@ impl State {
             return;
         };
         let Ok(real) = std::fs::canonicalize(path) else {
-            self.status = StatusMessage::info(format!("Not found on disk: {}", path.display()));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.not_found_on_disk_arg0",
+                &[(
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(path.display()))),
+                )],
+            ));
             return;
         };
         let Ok(relative) = real.strip_prefix(&root) else {
-            self.status = StatusMessage::info(format!(
-                "Outside the workspace: {}:{}",
-                real.display(),
-                line + 1
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.outside_the_workspace_arg0_arg1",
+                &[
+                    (
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(real.display()))),
+                    ),
+                    (
+                        "arg1",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(line + 1))),
+                    ),
+                ],
             ));
             return;
         };
@@ -215,7 +242,9 @@ impl State {
         };
         let name = new_name.trim();
         if name.is_empty() || name.chars().any(char::is_whitespace) {
-            self.status = StatusMessage::info("Rename needs a name without spaces");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.rename_needs_a_name_without_spaces",
+            ));
             return;
         }
         let (offset, token) = (
@@ -225,7 +254,13 @@ impl State {
         if let Some(session) = self.tools.lsp.as_mut() {
             session.request(Kind::Rename, &path, offset, json!(name), token);
         }
-        self.status = StatusMessage::info(format!("Renaming to {name}…"));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.renaming_to_name",
+            &[(
+                "name",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+            )],
+        ));
     }
 
     /// The server's verdict on the symbol under the caret, after the rename bar opened.
@@ -241,7 +276,8 @@ impl State {
         match result {
             Ok(Value::Null) => {
                 self.close_bar();
-                self.status = StatusMessage::info("Nothing to rename here");
+                self.status =
+                    StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_rename_here"));
             }
             Ok(value) => {
                 // `{range, placeholder}`, a bare range, or `{defaultBehavior: true}`.
@@ -276,7 +312,13 @@ impl State {
             Err(err) if lumen_editor::lsp::is_transient_error(&err) => {}
             Err(err) => {
                 self.close_bar();
-                self.status = StatusMessage::info(format!("Cannot rename here: {err}"));
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.cannot_rename_here_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ));
             }
         }
     }
