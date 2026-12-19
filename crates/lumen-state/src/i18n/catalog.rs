@@ -1302,6 +1302,566 @@ pub static CATALOG: &[Message] = &[
         ko: "깨우기",
     },
     Message {
+        id: "bots.a_git_worktree",
+        source: "A git worktree",
+        ko: "git 워크트리",
+    },
+    Message {
+        id: "bots.a_paused_bot_ignores_messages_and_skips_its_sche",
+        source: "A paused bot ignores messages and skips its schedules.",
+        ko: "일시 중지된 봇은 메시지를 무시하고 일정을 건너뜁니다.",
+    },
+    Message {
+        id: "bots.a_project_folder",
+        source: "A project folder",
+        ko: "프로젝트 폴더",
+    },
+    Message {
+        id: "bots.absolute_path_press_enter_to_save",
+        source: "Absolute path. Press Enter to save.",
+        ko: "절대 경로입니다. Enter로 저장합니다.",
+    },
+    Message {
+        id: "bots.access.asked",
+        source: "{who} asked on {service}",
+        ko: "{who}님이 {service}에서 물었습니다",
+    },
+    Message {
+        id: "bots.access.detail",
+        source: "Chat {chat}, {n} message(s). Not allowed yet.",
+        ko: "채팅 {chat}, 메시지 {n}개. 아직 허용되지 않았습니다.",
+    },
+    Message {
+        id: "bots.add_a_fact",
+        source: "Add a fact",
+        ko: "기억 추가",
+    },
+    Message {
+        id: "bots.add_a_fact_below_or_let_the_bot_add_its_own",
+        source: "Add a fact below, or let the bot add its own.",
+        ko: "아래에 내용을 추가하거나 봇이 직접 추가하게 두세요.",
+    },
+    Message {
+        id: "bots.added_after_the_soul_on_every_run_press_enter_to",
+        source: "Added after the soul on every run. Press Enter to save.",
+        ko: "실행할 때마다 소울 뒤에 덧붙습니다. Enter로 저장합니다.",
+    },
+    Message {
+        id: "bots.all_bots_and_the_global_switches",
+        source: "All bots and the global switches.",
+        ko: "모든 봇과 전체 설정입니다.",
+    },
+    Message {
+        id: "bots.allowed_chats",
+        source: "Allowed chats",
+        ko: "허용된 채팅",
+    },
+    Message {
+        id: "bots.allowed_people",
+        source: "Allowed people",
+        ko: "허용된 사람",
+    },
+    Message {
+        id: "bots.always_answer_in_korean",
+        source: "Always answer in Korean",
+        ko: "항상 한국어로 답하기",
+    },
+    Message {
+        id: "bots.ask_before_switching_a_bot_s_agent",
+        source: "Ask before switching a bot's agent",
+        ko: "봇의 에이전트를 바꾸기 전에 확인",
+    },
+    Message {
+        id: "bots.automatic_cleanup",
+        source: "Automatic cleanup",
+        ko: "자동 정리",
+    },
+    Message {
+        id: "bots.back_to_bots",
+        source: "Back to bots",
+        ko: "봇 목록으로",
+    },
+    Message {
+        id: "bots.blank_bot",
+        source: "Blank bot",
+        ko: "빈 봇",
+    },
+    Message {
+        id: "bots.bot",
+        source: "Bot",
+        ko: "봇",
+    },
+    Message {
+        id: "bots.bot_name",
+        source: "Bot name",
+        ko: "봇 이름",
+    },
+    Message {
+        id: "bots.bot_templates",
+        source: "Bot templates",
+        ko: "봇 템플릿",
+    },
+    Message {
+        id: "bots.bots",
+        source: "Bots",
+        ko: "봇",
+    },
+    Message {
+        id: "bots.bots_run_here_while_lumen_is_open",
+        source: "Bots run here while Lumen is open.",
+        ko: "Lumen이 열려 있는 동안 봇이 여기서 실행됩니다.",
+    },
+    Message {
+        id: "bots.build",
+        source: "build",
+        ko: "빌드",
+    },
+    Message {
+        id: "bots.by_lumen",
+        source: "by Lumen",
+        ko: "Lumen 제공",
+    },
+    Message {
+        id: "bots.chat_or_channel_ids_separated_by_commas_everyone",
+        source: "Chat or channel ids, separated by commas. Everyone in them may ask.",
+        ko: "채팅 또는 채널 ID를 쉼표로 구분해 입력합니다. 그 안의 모든 사람이 물을 수 있습니다.",
+    },
+    Message {
+        id: "bots.chat_services_the_bot_listens_on_tokens_are_stor",
+        source: "Chat services the bot listens on. Tokens are stored apart from the bot's files.",
+        ko: "봇이 메시지를 받는 채팅 서비스입니다. 토큰은 봇 파일과 따로 저장됩니다.",
+    },
+    Message {
+        id: "bots.comes_with",
+        source: "Comes with",
+        ko: "함께 제공되는 것",
+    },
+    Message {
+        id: "bots.connected",
+        source: "Connected",
+        ko: "연결됨",
+    },
+    Message {
+        id: "bots.connecting",
+        source: "Connecting…",
+        ko: "연결 중…",
+    },
+    Message {
+        id: "bots.connectors",
+        source: "Connectors",
+        ko: "커넥터",
+    },
+    Message {
+        id: "bots.declined",
+        source: "Declined",
+        ko: "거절함",
+    },
+    Message {
+        id: "bots.delete_after_the_bot_s_work_lands_or_after_7_idl",
+        source: "Delete after the bot's work lands or after 7 idle days. Keep workspaces with uncommitted changes and retain unmerged branches.",
+        ko: "봇의 작업이 반영된 뒤 또는 7일간 사용하지 않으면 삭제합니다. 커밋하지 않은 변경이 있는 워크스페이스와 병합되지 않은 브랜치는 남깁니다.",
+    },
+    Message {
+        id: "bots.delete_bot",
+        source: "Delete bot",
+        ko: "봇 삭제",
+    },
+    Message {
+        id: "bots.delete_bot_2",
+        source: "Delete bot…",
+        ko: "봇 삭제…",
+    },
+    Message {
+        id: "bots.delete_finished_bot_workspaces",
+        source: "Delete finished bot workspaces",
+        ko: "끝난 봇 워크스페이스 삭제",
+    },
+    Message {
+        id: "bots.delete_this_bot",
+        source: "Delete this bot",
+        ko: "이 봇 삭제",
+    },
+    Message {
+        id: "bots.enable_bots",
+        source: "Enable bots",
+        ko: "봇 사용",
+    },
+    Message {
+        id: "bots.error",
+        source: "Error",
+        ko: "오류",
+    },
+    Message {
+        id: "bots.first_chat",
+        source: "First chat",
+        ko: "첫 대화",
+    },
+    Message {
+        id: "bots.five_field_cron_for_example_0_9_1_5_for_weekdays",
+        source: "Five-field cron, for example 0 9 * * 1-5 for weekdays at 9.",
+        ko: "5필드 cron입니다. 예: 0 9 * * 1-5는 평일 9시입니다.",
+    },
+    Message {
+        id: "bots.follow_the_app_default",
+        source: "Follow the app default",
+        ko: "앱 기본값 따르기",
+    },
+    Message {
+        id: "bots.forget",
+        source: "Forget",
+        ko: "잊기",
+    },
+    Message {
+        id: "bots.from_a_link",
+        source: "From a link",
+        ko: "링크에서",
+    },
+    Message {
+        id: "bots.full",
+        source: "full",
+        ko: "전체",
+    },
+    Message {
+        id: "bots.home_folder",
+        source: "Home folder",
+        ko: "홈 폴더",
+    },
+    Message {
+        id: "bots.in_its_chat",
+        source: "in its chat",
+        ko: "봇의 대화에서",
+    },
+    Message {
+        id: "bots.its_home_folder",
+        source: "Its home folder",
+        ko: "봇의 홈 폴더",
+    },
+    Message {
+        id: "bots.keep_bot_workspaces_from_piling_up",
+        source: "Keep bot workspaces from piling up.",
+        ko: "봇 워크스페이스가 쌓이지 않게 합니다.",
+    },
+    Message {
+        id: "bots.listening",
+        source: "Listening",
+        ko: "수신 중",
+    },
+    Message {
+        id: "bots.memory.history_row",
+        source: "{op} by {source}",
+        ko: "{source}의 {op}",
+    },
+    Message {
+        id: "bots.memory_md_in_the_bot_s_folder",
+        source: "MEMORY.md in the bot's folder.",
+        ko: "봇 폴더의 MEMORY.md입니다.",
+    },
+    Message {
+        id: "bots.messages_replies_and_runs_show_up_here",
+        source: "Messages, replies and runs show up here.",
+        ko: "메시지, 답변, 실행이 여기에 표시됩니다.",
+    },
+    Message {
+        id: "bots.name_home_folder_and_whether_it_listens",
+        source: "Name, home folder and whether it listens.",
+        ko: "이름, 홈 폴더, 수신 여부입니다.",
+    },
+    Message {
+        id: "bots.needs_setup",
+        source: "Needs setup",
+        ko: "설정 필요",
+    },
+    Message {
+        id: "bots.new_bot",
+        source: "New bot",
+        ko: "새 봇",
+    },
+    Message {
+        id: "bots.no_templates_match",
+        source: "No templates match.",
+        ko: "일치하는 템플릿이 없습니다.",
+    },
+    Message {
+        id: "bots.not_connected",
+        source: "Not connected",
+        ko: "연결 안 됨",
+    },
+    Message {
+        id: "bots.not_running",
+        source: "Not running",
+        ko: "실행 중 아님",
+    },
+    Message {
+        id: "bots.not_set_up",
+        source: "Not set up",
+        ko: "설정 안 됨",
+    },
+    Message {
+        id: "bots.nothing_remembered_yet",
+        source: "Nothing remembered yet",
+        ko: "아직 기억한 것이 없습니다",
+    },
+    Message {
+        id: "bots.nothing_yet",
+        source: "Nothing yet",
+        ko: "아직 없습니다",
+    },
+    Message {
+        id: "bots.notify_me_when_this_bot_needs_me",
+        source: "Notify me when this bot needs me.",
+        ko: "이 봇이 나를 필요로 할 때 알립니다.",
+    },
+    Message {
+        id: "bots.one_short_fact_press_enter_to_save",
+        source: "One short fact. Press Enter to save.",
+        ko: "짧은 내용 하나입니다. Enter로 저장합니다.",
+    },
+    Message {
+        id: "bots.open_memory_file",
+        source: "Open memory file",
+        ko: "기억 파일 열기",
+    },
+    Message {
+        id: "bots.open_soul_file",
+        source: "Open soul file",
+        ko: "소울 파일 열기",
+    },
+    Message {
+        id: "bots.paste_it_here_it_is_stored_apart_from_the_bot_s",
+        source: "Paste it here. It is stored apart from the bot's files.",
+        ko: "여기에 붙여 넣으세요. 봇 파일과 따로 저장됩니다.",
+    },
+    Message {
+        id: "bots.plan",
+        source: "plan",
+        ko: "계획",
+    },
+    Message {
+        id: "bots.plan_only_reads_build_edits_files_full_runs_ever",
+        source: "Plan only reads. Build edits files. Full runs everything without asking.",
+        ko: "계획은 읽기만 합니다. 빌드는 파일을 수정합니다. 전체는 묻지 않고 모두 실행합니다.",
+    },
+    Message {
+        id: "bots.prefers_short_answers",
+        source: "Prefers short answers",
+        ko: "짧은 답변을 선호함",
+    },
+    Message {
+        id: "bots.press_enter_to_save_a_taken_name_gets_a_number",
+        source: "Press Enter to save. A taken name gets a number.",
+        ko: "Enter로 저장합니다. 이미 쓰는 이름에는 번호가 붙습니다.",
+    },
+    Message {
+        id: "bots.project_folder",
+        source: "Project folder",
+        ko: "프로젝트 폴더",
+    },
+    Message {
+        id: "bots.prompts_the_bot_runs_by_itself_the_answer_goes_t",
+        source: "Prompts the bot runs by itself. The answer goes to its first allowed chat.",
+        ko: "봇이 스스로 실행하는 프롬프트입니다. 결과는 허용된 첫 채팅으로 갑니다.",
+    },
+    Message {
+        id: "bots.queue_follow_ups_while_a_bot_works",
+        source: "Queue follow-ups while a bot works",
+        ko: "봇이 일하는 동안 후속 메시지를 대기열에 추가",
+    },
+    Message {
+        id: "bots.rate_limited",
+        source: "Rate limited",
+        ko: "요청 제한",
+    },
+    Message {
+        id: "bots.remove_duplicates",
+        source: "Remove duplicates",
+        ko: "중복 제거",
+    },
+    Message {
+        id: "bots.removes_the_bot_its_home_folder_memory_and_saved",
+        source: "Removes the bot, its home folder, memory and saved tokens.",
+        ko: "봇과 홈 폴더, 기억, 저장된 토큰을 지웁니다.",
+    },
+    Message {
+        id: "bots.replied",
+        source: "Replied",
+        ko: "답변함",
+    },
+    Message {
+        id: "bots.save_and_connect",
+        source: "Save and connect",
+        ko: "저장하고 연결",
+    },
+    Message {
+        id: "bots.saved_type_to_replace_it",
+        source: "Saved. Type to replace it.",
+        ko: "저장되어 있습니다. 바꾸려면 입력하세요.",
+    },
+    Message {
+        id: "bots.saving_restarts_this_connector",
+        source: "Saving restarts this connector.",
+        ko: "저장하면 이 커넥터가 다시 시작됩니다.",
+    },
+    Message {
+        id: "bots.scheduled_run",
+        source: "Scheduled run",
+        ko: "예약 실행",
+    },
+    Message {
+        id: "bots.schedules",
+        source: "Schedules",
+        ko: "일정",
+    },
+    Message {
+        id: "bots.search_templates",
+        source: "Search templates",
+        ko: "템플릿 검색",
+    },
+    Message {
+        id: "bots.set_up",
+        source: "Set up",
+        ko: "설정",
+    },
+    Message {
+        id: "bots.show_bots_and_let_them_receive_messages_and_run",
+        source: "Show bots and let them receive messages and run schedules. Turning this off hides bots but keeps their files, memory and chats.",
+        ko: "봇을 표시하고 메시지를 받고 일정을 실행하게 합니다. 끄면 봇이 숨겨지지만 파일, 기억, 대화는 그대로 남습니다.",
+    },
+    Message {
+        id: "bots.soul",
+        source: "Soul",
+        ko: "소울",
+    },
+    Message {
+        id: "bots.standing_instructions",
+        source: "Standing instructions",
+        ko: "상시 지침",
+    },
+    Message {
+        id: "bots.start_from_a_template_or_a_blank_bot",
+        source: "Start from a template or a blank bot.",
+        ko: "템플릿이나 빈 봇으로 시작합니다.",
+    },
+    Message {
+        id: "bots.started",
+        source: "Started",
+        ko: "시작됨",
+    },
+    Message {
+        id: "bots.starts_off",
+        source: "Starts off",
+        ko: "꺼진 상태로 시작",
+    },
+    Message {
+        id: "bots.status.connected",
+        source: "Connected as {name}",
+        ko: "연결됨: {name}",
+    },
+    Message {
+        id: "bots.status.retrying",
+        source: "Reconnecting: {reason}",
+        ko: "다시 연결하는 중: {reason}",
+    },
+    Message {
+        id: "bots.still_the_starter_text_the_bot_rewrites_it_in_it",
+        source: "Still the starter text. The bot rewrites it in its first chat.",
+        ko: "아직 기본 문구입니다. 봇이 첫 대화에서 다시 씁니다.",
+    },
+    Message {
+        id: "bots.summarise_yesterday_s_pull_requests",
+        source: "Summarise yesterday's pull requests",
+        ko: "어제의 풀 리퀘스트 요약",
+    },
+    Message {
+        id: "bots.switching_agents_in_a_chat_also_changes_the_bot",
+        source: "Switching agents in a chat also changes the bot's default agent.",
+        ko: "대화에서 에이전트를 바꾸면 봇의 기본 에이전트도 바뀝니다.",
+    },
+    Message {
+        id: "bots.templates",
+        source: "Templates…",
+        ko: "템플릿…",
+    },
+    Message {
+        id: "bots.the_folder_the_agent_runs_in",
+        source: "The folder the agent runs in.",
+        ko: "에이전트가 실행되는 폴더입니다.",
+    },
+    Message {
+        id: "bots.the_last_things_this_bot_did",
+        source: "The last things this bot did.",
+        ko: "이 봇이 최근에 한 일입니다.",
+    },
+    Message {
+        id: "bots.the_model_that_answers_this_bot",
+        source: "The model that answers this bot.",
+        ko: "이 봇에 답하는 모델입니다.",
+    },
+    Message {
+        id: "bots.this_cannot_be_undone",
+        source: "This cannot be undone.",
+        ko: "되돌릴 수 없습니다.",
+    },
+    Message {
+        id: "bots.token",
+        source: "Token",
+        ko: "토큰",
+    },
+    Message {
+        id: "bots.use_template",
+        source: "Use template…",
+        ko: "템플릿 사용…",
+    },
+    Message {
+        id: "bots.user_ids_separated_by_commas_nobody_else_gets_an",
+        source: "User ids, separated by commas. Nobody else gets an answer.",
+        ko: "사용자 ID를 쉼표로 구분해 입력합니다. 그 외에는 답을 받지 못합니다.",
+    },
+    Message {
+        id: "bots.wait_until_the_bot_finishes_when_off_it_reads_fo",
+        source: "Wait until the bot finishes. When off, it reads follow-ups at its next step.",
+        ko: "봇이 끝날 때까지 기다립니다. 끄면 다음 단계에서 후속 메시지를 읽습니다.",
+    },
+    Message {
+        id: "bots.what_it_does_first",
+        source: "What it does first",
+        ko: "처음에 하는 일",
+    },
+    Message {
+        id: "bots.what_the_bot_knows_added_to_every_run",
+        source: "What the bot knows. Added to every run.",
+        ko: "봇이 아는 내용입니다. 실행할 때마다 함께 전달됩니다.",
+    },
+    Message {
+        id: "bots.what_the_bot_should_do_press_enter_to_add_it_tur",
+        source: "What the bot should do. Press Enter to add it, turned off.",
+        ko: "봇이 할 일입니다. Enter로 꺼진 상태로 추가합니다.",
+    },
+    Message {
+        id: "bots.when",
+        source: "When",
+        ko: "실행 시점",
+    },
+    Message {
+        id: "bots.which_agent_answers_how_much_it_may_do_and_where",
+        source: "Which agent answers, how much it may do and where it works.",
+        ko: "어떤 에이전트가 답하는지, 어디까지 할 수 있는지, 어디서 일하는지 정합니다.",
+    },
+    Message {
+        id: "bots.who_the_bot_is_in_its_own_file_edit_it_like_any",
+        source: "Who the bot is, in its own file. Edit it like any other file.",
+        ko: "봇이 누구인지 담은 파일입니다. 다른 파일처럼 편집하세요.",
+    },
+    Message {
+        id: "bots.works_in",
+        source: "Works in",
+        ko: "작업 위치",
+    },
+    Message {
+        id: "bots.your_ai_teammate_with_a_name_memory_and_automati",
+        source: "Your AI teammate with a name, memory and automations.",
+        ko: "이름과 기억, 자동화를 가진 나만의 AI 팀원입니다.",
+    },
+    Message {
         id: "browser.back",
         source: "Back",
         ko: "뒤로",
@@ -13897,6 +14457,11 @@ pub static CATALOG: &[Message] = &[
         ko: "{active}개 활성 · 전체 {total}개",
     },
     Message {
+        id: "shell.sidebar.bots",
+        source: "Bots",
+        ko: "봇",
+    },
+    Message {
         id: "shell.sidebar.checklist",
         source: "Onboarding checklist",
         ko: "온보딩 체크리스트",
@@ -13915,6 +14480,11 @@ pub static CATALOG: &[Message] = &[
         id: "shell.sidebar.expand_section",
         source: "Expand {title}",
         ko: "{title} 펼치기",
+    },
+    Message {
+        id: "shell.sidebar.new_bot",
+        source: "New bot",
+        ko: "새 봇",
     },
     Message {
         id: "shell.sidebar.no_sessions",

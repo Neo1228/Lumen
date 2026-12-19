@@ -78,6 +78,8 @@ pub(crate) struct BotsUi {
     pub(crate) selected: Option<String>,
     pub(crate) templates: TemplatesUi,
     pub(crate) connector_open: Option<ConnectorKind>,
+    /// Set by the scene builders: show data-relative paths so renders are identical everywhere.
+    scene: bool,
     last_poll: Option<Instant>,
     fingerprint: String,
     prefs_path: PathBuf,
@@ -124,6 +126,7 @@ impl BotsUi {
             selected: None,
             templates: TemplatesUi::default(),
             connector_open: None,
+            scene: false,
             last_poll: None,
             fingerprint: String::new(),
             prefs_path,
@@ -211,6 +214,15 @@ impl State {
     /// The bot's home folder.
     pub fn bots_home_dir(&self, bot: &Bot) -> PathBuf {
         self.bots.store.home_dir(bot)
+    }
+
+    /// The home folder as shown on the page: the full path, or a data-relative one in scenes.
+    pub fn bots_home_label(&self, bot: &Bot) -> String {
+        if self.bots.scene {
+            format!("bots/{}", bot.folder)
+        } else {
+            self.bots.store.home_dir(bot).to_string_lossy().into_owned()
+        }
     }
 
     /// Live status of each enabled connector of `bot_id`.
@@ -826,5 +838,51 @@ impl State {
         let changed = fingerprint != self.bots.fingerprint;
         self.bots.fingerprint = fingerprint;
         changed
+    }
+}
+
+// ---- scenes ------------------------------------------------------------------------------------
+
+impl State {
+    /// Two fixed bots, held in memory only, so scenes render the same on every run.
+    fn scene_bots_seed(&mut self) {
+        self.bots.prefs.enabled = true;
+        self.bots.scene = true;
+        let mut cos = Bot {
+            id: "bot_scene_cos".to_owned(),
+            name: "CoS".to_owned(),
+            folder: "cos".to_owned(),
+            ..Bot::default()
+        };
+        cos.connectors
+            .push(ConnectorConfig::new(ConnectorKind::Telegram));
+        let review = Bot {
+            id: "bot_scene_review".to_owned(),
+            name: "Pull request review".to_owned(),
+            folder: "pull-request-review".to_owned(),
+            template: "pr-review".to_owned(),
+            ..Bot::default()
+        };
+        self.bots.bots = vec![cos, review];
+    }
+
+    /// `list`, `page` and `templates`: the Bots pane, one bot's page and the templates dialog.
+    pub(crate) fn scene_bots(&mut self, kind: &str) {
+        self.scene_bots_seed();
+        match kind {
+            "page" => {
+                self.bots.selected = Some("bot_scene_cos".to_owned());
+                self.bots.connector_open = Some(ConnectorKind::Telegram);
+                self.show_settings_pane(SettingsPane::Bots);
+                self.settings_set_text(SettingsField::BotName, "CoS");
+            }
+            "templates" => {
+                self.home();
+                self.bots_open_templates();
+                self.settings_blur();
+            }
+            "sidebar" => self.home(),
+            _ => self.show_settings_pane(SettingsPane::Bots),
+        }
     }
 }
