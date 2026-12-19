@@ -9,6 +9,10 @@ use std::marker::PhantomData;
 
 mod a11y;
 mod animate;
+mod animate_fade;
+mod animate_fill;
+mod animate_pulse;
+pub(crate) mod animate_spec;
 mod blink;
 mod build;
 mod focus;
@@ -17,6 +21,10 @@ pub(crate) mod pointer;
 mod scroll;
 mod spring;
 
+pub use animate_spec::{
+    DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, SCROLLBAR_IDLE,
+    SHIMMER_PERIOD, SPINNER_PERIOD, Transition, loop_phase, transitions,
+};
 pub use focus::FOCUS_REQUEST_FRAMES;
 
 /// Longest slice of a frame, in seconds, that spring motion integrates in one step.
@@ -146,6 +154,18 @@ pub struct Runtime<S: 'static> {
     blink: blink::Blinkers,
     /// Accessibility preference: no caret blink, no spring motion, no scroll smoothing.
     reduce_motion: bool,
+    /// Timed fades of hover tint, press tint, focus ring and scrollbar thumbs.
+    fades: animate_fade::Fades,
+    /// The current frame has zero length: fades land at once (settled captures).
+    instant_frame: bool,
+    /// Overlay scrollbars fade out after [`SCROLLBAR_IDLE`] without activity.
+    scrollbar_autohide: bool,
+    /// Runtime time of the last scroll, thumb hover or drag.
+    scroll_activity: f64,
+    /// Fills of the pulsing loading rects as built ([`crate::El::pulse`]).
+    pulse_saved: Vec<crate::geometry::Color>,
+    /// Fill transitions of [`crate::El::fade_fill`] elements by key.
+    fill_fades: animate_fill::FillFades,
     announcements: Vec<Announcement>,
 }
 
@@ -229,6 +249,12 @@ impl<S: 'static> Runtime<S> {
             drop_caret: None,
             blink: blink::Blinkers::default(),
             reduce_motion: false,
+            fades: animate_fade::Fades::default(),
+            instant_frame: true,
+            scrollbar_autohide: false,
+            scroll_activity: 0.0,
+            pulse_saved: Vec::new(),
+            fill_fades: animate_fill::FillFades::default(),
             announcements: Vec::new(),
         };
         runtime.commit();
@@ -383,17 +409,20 @@ impl<S: 'static> Runtime<S> {
     pub fn frame(&mut self, dt: f32) -> bool {
         let dt = if dt.is_finite() { dt.max(0.0) } else { 0.0 };
         self.time += f64::from(dt);
+        self.instant_frame = dt <= 0.0;
         self.start_blink_frame();
         let was_dirty = self.dirty;
         if was_dirty {
             self.commit();
         }
         let moved = self.step_motions(dt.min(MOTION_STEP_MAX));
+        let moved = self.step_fades() || moved;
         if was_dirty || moved {
             self.rebuild_scene();
         } else {
             // A caret flip alone patches the retained scene: no view, no layout.
             self.sync_blink();
+            self.sync_pulse();
         }
         std::mem::take(&mut self.scene_dirty)
     }
