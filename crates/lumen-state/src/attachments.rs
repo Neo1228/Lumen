@@ -26,7 +26,7 @@ const MAX_STORE_BYTES: u64 = 64 * 1024 * 1024;
 /// Most stored attachment files.
 const MAX_STORE_FILES: usize = 512;
 
-fn decode_base64(data: &str) -> Option<Vec<u8>> {
+pub(crate) fn decode_base64(data: &str) -> Option<Vec<u8>> {
     let bytes = data.as_bytes();
     if !bytes.len().is_multiple_of(4) {
         return None;
