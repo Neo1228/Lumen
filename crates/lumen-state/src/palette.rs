@@ -393,7 +393,7 @@ pub(super) struct QuickJob {
     pub(super) refresh: bool,
 }
 
-fn quick_scan(root: &Path, dir: &Path, query: &str, depth: usize, out: &mut Vec<String>) {
+pub(crate) fn quick_scan(root: &Path, dir: &Path, query: &str, depth: usize, out: &mut Vec<String>) {
     if depth > QUICK_SCAN_DEPTH || out.len() >= QUICK_SCAN_RESULTS {
         return;
     }
@@ -555,8 +555,9 @@ impl State {
                     &self.recent_files,
                     24,
                 );
+                let path_query = lumen_workspace::quick::parse_location(&self.picker_query).query;
                 if results.is_empty()
-                    && !self.picker_query.trim().is_empty()
+                    && !path_query.trim().is_empty()
                     && !self.quick_refresh_attempted
                 {
                     // Files may have appeared since the index was built: rebuild once.
@@ -821,9 +822,15 @@ impl State {
             }
             PickerKind::Quick => {
                 if let Some(path) = self.quick_results.get(index).cloned() {
+                    let location = lumen_workspace::quick::parse_location(&self.picker_query);
+                    let target = match (location.line, location.column) {
+                        (Some(line), Some(column)) => format!("{path}:{line}:{column}"),
+                        (Some(line), None) => format!("{path}:{line}"),
+                        (None, _) => path,
+                    };
                     self.picker = PickerKind::None;
                     self.picker_query.clear();
-                    self.open_file(&path);
+                    self.open_file(&target);
                 }
             }
             PickerKind::Context => {

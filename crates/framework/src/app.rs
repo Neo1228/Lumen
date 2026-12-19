@@ -130,6 +130,10 @@ pub struct AppSpec<S: 'static> {
     pub on_pinch: Option<fn(&mut S, f32, f32, f32)>,
     pub on_context: Option<fn(&mut S, f32, f32, Option<String>)>,
     pub on_file_drop: Option<fn(&mut S, std::path::PathBuf)>,
+    /// Like [`AppSpec::on_file_drop`], with the window pointer position at the drop.
+    pub on_file_drop_at: Option<fn(&mut S, std::path::PathBuf, f32, f32)>,
+    /// An OS drag hovered a file over the window (`None` when it left); pointer position.
+    pub on_file_hover: Option<fn(&mut S, Option<std::path::PathBuf>, f32, f32)>,
     pub on_focus_change: Option<fn(&mut S, Option<&str>)>,
     /// Called when the OS window gains or loses focus (foreground vs background).
     pub on_window_focus: Option<fn(&mut S, bool)>,
@@ -231,6 +235,8 @@ impl<S: 'static> AppSpec<S> {
             on_pinch: None,
             on_context: None,
             on_file_drop: None,
+            on_file_drop_at: None,
+            on_file_hover: None,
             on_focus_change: None,
             on_window_focus: None,
             window_command: None,
@@ -473,6 +479,24 @@ impl<S: 'static> AppSpec<S> {
     /// Callback for a file dropped on the window.
     pub const fn on_file_drop(mut self, callback: fn(&mut S, std::path::PathBuf)) -> Self {
         self.on_file_drop = Some(callback);
+        self
+    }
+
+    /// Callback for a file dropped on the window with the pointer position.
+    pub const fn on_file_drop_at(
+        mut self,
+        callback: fn(&mut S, std::path::PathBuf, f32, f32),
+    ) -> Self {
+        self.on_file_drop_at = Some(callback);
+        self
+    }
+
+    /// Callback when an OS file drag enters, moves over or leaves the window.
+    pub const fn on_file_hover(
+        mut self,
+        callback: fn(&mut S, Option<std::path::PathBuf>, f32, f32),
+    ) -> Self {
+        self.on_file_hover = Some(callback);
         self
     }
 

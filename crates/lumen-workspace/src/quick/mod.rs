@@ -46,6 +46,76 @@ pub fn build_index(root: &Path) -> QuickIndex {
     QuickIndex { tracked, ignored }
 }
 
+/// A Quick Open query split into a path query and an optional 1-based line (and column).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LocationQuery {
+    /// The path part the fuzzy ranker matches.
+    pub query: String,
+    pub line: Option<usize>,
+    pub column: Option<usize>,
+}
+
+/// Split a trailing `:line` or `:line:column` (or `#Lline`) off a Quick Open query.
+///
+/// Digits after the last colon become a location only when a path precedes them, so a bare
+/// numeric query still searches file names. `path:42` gives line 42, `path:42:7` gives line 42
+/// and column 7.
+#[must_use]
+pub fn parse_location(raw: &str) -> LocationQuery {
+    let trimmed = raw.trim();
+    if let Some((path, rest)) = trimmed.rsplit_once("#L")
+        && !path.is_empty()
+        && let Ok(line) = rest.parse::<usize>()
+        && line > 0
+    {
+        return LocationQuery {
+            query: path.to_owned(),
+            line: Some(line),
+            column: None,
+        };
+    }
+    let mut base = trimmed;
+    let mut numbers: Vec<usize> = Vec::new();
+    while numbers.len() < 2 {
+        let Some((prefix, suffix)) = base.rsplit_once(':') else {
+            break;
+        };
+        if prefix.is_empty() || suffix.is_empty() || !suffix.bytes().all(|b| b.is_ascii_digit()) {
+            break;
+        }
+        let Ok(value) = suffix.parse::<usize>() else {
+            break;
+        };
+        if value == 0 {
+            break;
+        }
+        numbers.push(value);
+        base = prefix;
+    }
+    match numbers.as_slice() {
+        [] => LocationQuery {
+            query: trimmed.to_owned(),
+            line: None,
+            column: None,
+        },
+        [line] => LocationQuery {
+            query: base.to_owned(),
+            line: Some(*line),
+            column: None,
+        },
+        [column, line] => LocationQuery {
+            query: base.to_owned(),
+            line: Some(*line),
+            column: Some(*column),
+        },
+        _ => LocationQuery {
+            query: trimmed.to_owned(),
+            line: None,
+            column: None,
+        },
+    }
+}
+
 /// Score a candidate path against a fuzzy query.
 ///
 /// Filename matches score higher than parent-path matches. Multi-segment
@@ -182,7 +252,7 @@ pub fn rank(index: &QuickIndex, query: &str, recent: &[String], limit: usize) ->
     if limit == 0 {
         return Vec::new();
     }
-    let query = PreparedQuery::new(query);
+    let query = PreparedQuery::new(&parse_location(query).query);
     if query.text.is_empty() {
         let known: HashSet<&str> = index
             .tracked
@@ -590,5 +660,42 @@ mod path_tests {
             fuzzy_score("src/provider/main.rs", "provider/main")
         );
         assert!(fuzzy_score("src\\provider\\main.rs", "main").is_some());
+    }
+}
+
+#[cfg(test)]
+mod location_tests {
+    use super::*;
+
+    #[test]
+    fn location_suffix_is_split_from_the_path_query() {
+        let parsed = parse_location("src/main.rs:42");
+        assert_eq!(parsed.query, "src/main.rs");
+        assert_eq!(parsed.line, Some(42));
+        assert_eq!(parsed.column, None);
+
+        let parsed = parse_location("src/lib.rs:42:7");
+        assert_eq!(parsed.query, "src/lib.rs");
+        assert_eq!(parsed.line, Some(42));
+        assert_eq!(parsed.column, Some(7));
+
+        let parsed = parse_location("docs/guide.md#L120");
+        assert_eq!(parsed.query, "docs/guide.md");
+        assert_eq!(parsed.line, Some(120));
+
+        assert_eq!(parse_location("main").query, "main");
+        assert_eq!(parse_location("main").line, None);
+        assert_eq!(parse_location(":42").query, ":42");
+        assert_eq!(parse_location("a:0").query, "a:0");
+    }
+
+    #[test]
+    fn ranking_matches_the_path_part_of_a_location_query() {
+        let index = QuickIndex {
+            tracked: vec!["src/main.rs".to_owned(), "src/lib.rs".to_owned()],
+            ignored: Vec::new(),
+        };
+        let hits = rank(&index, "src/main.rs:42", &[], 10);
+        assert_eq!(hits, vec!["src/main.rs".to_owned()]);
     }
 }
