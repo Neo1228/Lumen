@@ -10,7 +10,7 @@ use lumen_workspace::worktree_scan::{self, Evidence, WorktreeEntry};
 use serde::{Deserialize, Serialize};
 
 use super::pr::WorkspacePr;
-use super::prefs::{self, Prefs};
+use super::prefs::{self, Prefs, SidebarSection};
 use crate::State;
 use crate::agents::RunState;
 use crate::status::StatusMessage;
@@ -22,6 +22,8 @@ const MAX_REPOS: usize = 12;
 const MAX_ITEMS_PER_REPO: usize = 40;
 /// Most paths one scan starts from (the workspace, recents and project members).
 const MAX_START_PATHS: usize = 24;
+/// An agent CLI that printed nothing for this long sits at its prompt instead of working.
+const CLI_QUIET: Duration = Duration::from_secs(4);
 
 /// How the list groups its rows.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -32,6 +34,10 @@ pub enum GroupBy {
     Repo,
     /// One flat list.
     None,
+    /// Groups by the workspace checkpoint status.
+    Status,
+    /// Groups by the pull-request state on the branch.
+    Pr,
 }
 
 impl GroupBy {
@@ -39,13 +45,17 @@ impl GroupBy {
         match self {
             Self::Repo => "Group by repository",
             Self::None => "Flat list",
+            Self::Status => "Group by status",
+            Self::Pr => "Group by pull request",
         }
     }
 
-    fn other(self) -> Self {
+    fn next(self) -> Self {
         match self {
             Self::Repo => Self::None,
-            Self::None => Self::Repo,
+            Self::None => Self::Status,
+            Self::Status => Self::Pr,
+            Self::Pr => Self::Repo,
         }
     }
 }
@@ -60,6 +70,8 @@ pub enum SortBy {
     Name,
     /// Running agents first, then uncommitted work.
     Status,
+    /// The order the user dragged workspaces into.
+    Manual,
 }
 
 impl SortBy {
@@ -68,6 +80,7 @@ impl SortBy {
             Self::Recent => "Sort: recent",
             Self::Name => "Sort: name",
             Self::Status => "Sort: status",
+            Self::Manual => "Sort: manual",
         }
     }
 
@@ -75,7 +88,8 @@ impl SortBy {
         match self {
             Self::Recent => Self::Name,
             Self::Name => Self::Status,
-            Self::Status => Self::Recent,
+            Self::Status => Self::Manual,
+            Self::Manual => Self::Recent,
         }
     }
 }
@@ -121,6 +135,16 @@ pub(crate) struct ScanRepo {
     pub(crate) root: PathBuf,
     pub(crate) base: String,
     pub(crate) items: Vec<ScanItem>,
+    /// Worktrees the Settings sources hide (the hidden inbox).
+    pub(crate) hidden: Vec<WorktreeEntry>,
+}
+
+/// Work that finished in a workspace the user is not looking at: which agent finished (its glyph)
+/// and when. The card turns bold with a done mark until the workspace is opened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct UnreadMark {
+    pub(crate) glyph: String,
+    pub(crate) at: u64,
 }
 
 #[derive(Debug, Default)]
@@ -130,6 +154,10 @@ pub(crate) struct ListState {
     job: Option<Job<Vec<ScanRepo>>>,
     last: Option<Instant>,
     refresh: bool,
+    /// Canonical workspace path to what finished there unseen.
+    pub(crate) unread: std::collections::HashMap<String, UnreadMark>,
+    /// Scenes: agents a headless run cannot start (other providers, CLIs), keyed by path.
+    pub(crate) scene_marks: std::collections::HashMap<String, Vec<AgentMark>>,
 }
 
 impl ListState {
@@ -149,6 +177,17 @@ impl ListState {
     pub(crate) fn scanning(&self) -> bool {
         self.job.is_some()
     }
+}
+
+/// Scan facts about one workspace, for the Jump palette.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct JumpWorkspaceFacts {
+    pub(crate) known: bool,
+    pub(crate) branch: String,
+    pub(crate) repo: String,
+    pub(crate) last_commit: Option<u64>,
+    pub(crate) sleeping: bool,
+    pub(crate) unread: bool,
 }
 
 /// A worktree row as the sidebar draws it.
@@ -179,6 +218,46 @@ pub struct WorkspaceRowView {
     pub last_commit: Option<u64>,
     /// Open pull/merge request on this branch, when the forge cache knows one.
     pub pr: Option<WorkspacePr>,
+    /// A tool call in this workspace waits for the user's approval.
+    pub needs_you: bool,
+    /// The agents in this workspace, the card's second line: glyph kind and state of each.
+    pub marks: Vec<AgentMark>,
+    /// Work finished here while the user was elsewhere: the title turns bold.
+    pub unread: bool,
+    /// Unix seconds of the newest activity: a commit, a finished agent or the open session.
+    pub activity: Option<u64>,
+    /// Pinned to the top of its list.
+    pub pinned: bool,
+    /// Notifications from this workspace are muted.
+    pub muted: bool,
+    /// Accent colour chosen in Edit Details (`#rrggbb`); empty when none.
+    pub color: String,
+    /// Notes written in Edit Details.
+    pub notes: String,
+}
+
+/// What one agent in a workspace is doing, as the card's status dot reads it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AgentMarkState {
+    /// A turn or run is in flight (amber dot).
+    Working,
+    /// It waits for an approval or an answer (orange dot, "Needs you").
+    Waiting,
+    /// It finished or sits at its prompt (no dot).
+    Done,
+    /// The run failed (red dot).
+    Failed,
+}
+
+/// One agent in a workspace card: which glyph to draw and what it is doing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentMark {
+    /// `lumen` for the built-in agent, else the provider id (`anthropic`, `openai`, ...) or the
+    /// CLI id (`claude`, `codex`, ...) the glyph is chosen from.
+    pub glyph: String,
+    pub state: AgentMarkState,
+    /// Agents of the same glyph and state folded into this mark.
+    pub count: usize,
 }
 
 /// One repository group of the list.
@@ -211,7 +290,7 @@ pub struct WorkspaceListView {
 impl WorkspaceListView {
     /// Lines the section takes: a header per group (when grouped) plus the unfolded rows.
     pub fn line_count(&self) -> usize {
-        let headers = if self.group_by == GroupBy::Repo {
+        let headers = if self.group_by != GroupBy::None {
             self.groups.len()
         } else {
             0
@@ -225,13 +304,40 @@ impl WorkspaceListView {
     }
 }
 
-/// Height of a repository header, a worktree card and the "N more" row, in px (the view draws
-/// exactly these; the sidebar plan budgets with them).
-pub const WORKSPACE_GROUP_H: f32 = 28.0;
-pub const WORKSPACE_ROW_H: f32 = 46.0;
+/// Slot of a repository header: the 28px row plus the 6px before its first card.
+pub const WORKSPACE_GROUP_H: f32 = 34.0;
+/// Gap under every card (and under the group header), drawn as the row's bottom padding.
+pub const WORKSPACE_CARD_GAP: f32 = 6.0;
+/// Pitch of the tallest card: 64px (two lines and a review icon) plus the gap.
+pub const WORKSPACE_ROW_H: f32 = 70.0;
+/// Card heights by content: title, agent line and review icon / title and agent line / title only.
+pub const WORKSPACE_CARD_REVIEW_H: f32 = 64.0;
+pub const WORKSPACE_CARD_AGENT_H: f32 = 56.0;
+pub const WORKSPACE_CARD_SINGLE_H: f32 = 38.0;
 pub const WORKSPACE_NOTE_H: f32 = 28.0;
-/// Height of the section header.
-pub const WORKSPACE_HEADER_H: f32 = 36.0;
+/// Height of the section header band: 4px above, the 32px header and the 1px before the list.
+pub const WORKSPACE_HEADER_H: f32 = 37.0;
+
+/// Whether the card shows the second line (the agent marks and the review icon).
+pub fn row_two_line(row: &WorkspaceRowView) -> bool {
+    !row.marks.is_empty()
+}
+
+/// Drawn height of the card itself, without the gap under it.
+pub fn card_height(row: &WorkspaceRowView) -> f32 {
+    if !row_two_line(row) {
+        WORKSPACE_CARD_SINGLE_H
+    } else if row.pr.is_some() {
+        WORKSPACE_CARD_REVIEW_H
+    } else {
+        WORKSPACE_CARD_AGENT_H
+    }
+}
+
+/// Pitch of one card row: the card and the gap under it.
+pub fn row_height(row: &WorkspaceRowView) -> f32 {
+    card_height(row) + WORKSPACE_CARD_GAP
+}
 
 /// One drawn line of the section: a group header or a worktree card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -255,15 +361,22 @@ pub struct WorkspaceSection {
 }
 
 impl WorkspaceSection {
-    /// Children the section adds to the sidebar column (header, lines and the note row).
+    /// Children the section adds to the sidebar column: one block holding everything.
     pub fn children(&self) -> usize {
-        1 + usize::from(self.filter_row)
-            + self.lines.len()
-            + usize::from(self.hidden > 0 || self.view.total == 0)
+        1
     }
 }
 
-fn scan(paths: &[PathBuf]) -> Vec<ScanRepo> {
+/// What a scan needs from the settings: which sources of worktrees to show and Lumen's own
+/// worktree folder.
+struct ScanRules {
+    visibility: lumen_workspace::worktree_sources::Visibility,
+    managed_base: Option<PathBuf>,
+    /// The workspace the app is in: always shown, whatever its source says.
+    current: PathBuf,
+}
+
+fn scan(paths: &[PathBuf], rules: &ScanRules) -> Vec<ScanRepo> {
     let mut repos: Vec<ScanRepo> = Vec::new();
     for path in paths {
         if repos.len() >= MAX_REPOS {
@@ -288,9 +401,22 @@ fn scan(paths: &[PathBuf]) -> Vec<ScanRepo> {
             continue;
         }
         let base = worktree_scan::default_base(&root);
-        let items = entries
+        let (entries, hidden): (Vec<_>, Vec<_>) = entries
             .into_iter()
             .filter(|entry| !entry.bare)
+            .partition(|entry| {
+                let path =
+                    std::fs::canonicalize(&entry.path).unwrap_or_else(|_| entry.path.clone());
+                if path == rules.current {
+                    return true;
+                }
+                let origin = rules
+                    .visibility
+                    .origin(&root, &path, rules.managed_base.as_deref());
+                rules.visibility.shows(&origin)
+            });
+        let items = entries
+            .into_iter()
             .take(MAX_ITEMS_PER_REPO)
             .map(|mut entry| {
                 entry.path = std::fs::canonicalize(&entry.path).unwrap_or(entry.path);
@@ -302,9 +428,24 @@ fn scan(paths: &[PathBuf]) -> Vec<ScanRepo> {
                 ScanItem { entry, evidence }
             })
             .collect();
-        repos.push(ScanRepo { root, base, items });
+        repos.push(ScanRepo {
+            root,
+            base,
+            items,
+            hidden: hidden.into_iter().take(MAX_ITEMS_PER_REPO).collect(),
+        });
     }
     repos
+}
+
+/// Sort key of a mark: waiting first, then working, failed and done.
+fn mark_rank(state: AgentMarkState) -> u8 {
+    match state {
+        AgentMarkState::Waiting => 0,
+        AgentMarkState::Working => 1,
+        AgentMarkState::Failed => 2,
+        AgentMarkState::Done => 3,
+    }
 }
 
 fn dir_name(path: &Path) -> String {
@@ -315,9 +456,33 @@ fn dir_name(path: &Path) -> String {
 }
 
 impl State {
+    /// Roots of the repositories the workspace scan found (main checkouts).
+    pub(crate) fn scanned_repo_roots(&self) -> Vec<PathBuf> {
+        self.nav
+            .list
+            .repos
+            .iter()
+            .map(|repo| repo.root.clone())
+            .collect()
+    }
+
     /// Ask for a rescan at the next tick (a workspace changed, was created or removed).
     pub(crate) fn request_workspace_scan(&mut self) {
         self.nav.list.refresh = true;
+    }
+
+    /// Worktrees the Settings sources hid in the last scan, with their repository roots.
+    pub(crate) fn hidden_worktree_entries(&self) -> Vec<(PathBuf, WorktreeEntry)> {
+        self.nav
+            .list
+            .repos
+            .iter()
+            .flat_map(|repo| {
+                repo.hidden
+                    .iter()
+                    .map(move |entry| (repo.root.clone(), entry.clone()))
+            })
+            .collect()
     }
 
     /// Paths a scan starts from: the workspace, recent workspaces, project members and the
@@ -363,7 +528,12 @@ impl State {
             let paths = self.scan_start_paths();
             self.nav.list.refresh = false;
             self.nav.list.last = Some(Instant::now());
-            self.nav.list.job = Some(Job::spawn(move || scan(&paths)));
+            let rules = ScanRules {
+                visibility: self.worktree_visibility(),
+                managed_base: self.managed_base(),
+                current: std::fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone()),
+            };
+            self.nav.list.job = Some(Job::spawn(move || scan(&paths, &rules)));
         }
         changed
     }
@@ -437,6 +607,43 @@ impl State {
             .get(&key)
             .map(|meta| meta.status.clone())
             .unwrap_or_default();
+        let approvals = self.pending_approvals();
+        let main_waiting = is_active && approvals.iter().any(|a| a.owner == 0);
+        let needs_you = main_waiting
+            || approvals.iter().any(|a| {
+                a.owner != 0 && self.agent_workspaces.get(&a.owner) == Some(&item.entry.path)
+            })
+            || self.agents.iter().any(|run| {
+                run.status == RunState::Running
+                    && self.agent_workspaces.get(&run.id) == Some(&item.entry.path)
+                    && (run.detail.contains("Waiting") || run.detail.contains("approval"))
+            });
+        let busy = is_active && self.busy();
+        let unread_mark = if is_active {
+            None
+        } else {
+            self.nav.list.unread.get(&key)
+        };
+        let mut marks = self.workspace_marks(path, is_active, main_waiting, unread_mark);
+        if let Some(seeded) = self.nav.list.scene_marks.get(&key) {
+            marks.extend(seeded.iter().cloned());
+            marks.sort_by_key(|mark| mark_rank(mark.state));
+        }
+        let session_activity = if is_active {
+            self.active_session()
+                .map(|session| session.updated)
+                .filter(|at| *at > 0)
+        } else {
+            None
+        };
+        let activity = [
+            item.evidence.last_commit,
+            session_activity,
+            unread_mark.map(|mark| mark.at),
+        ]
+        .into_iter()
+        .flatten()
+        .max();
         WorkspaceRowView {
             main,
             active: is_active,
@@ -449,7 +656,7 @@ impl State {
             behind: item.evidence.behind.unwrap_or(0),
             status,
             agents: self.running_agents_in(path),
-            busy: is_active && self.busy(),
+            busy,
             last_commit: item.evidence.last_commit,
             pr: self
                 .nav
@@ -457,8 +664,125 @@ impl State {
                 .badge_for(&repo.root, item.entry.branch.as_deref().unwrap_or("")),
             branch: item.entry.branch.clone().unwrap_or_default(),
             name,
+            needs_you,
+            marks,
+            unread: unread_mark.is_some(),
+            activity,
+            pinned: self.nav.list.prefs.pinned.contains(&key),
+            muted: self.is_workspace_muted(path),
+            color: self
+                .nav
+                .list
+                .prefs
+                .colors
+                .get(&key)
+                .cloned()
+                .unwrap_or_default(),
+            notes: self
+                .nav
+                .list
+                .prefs
+                .notes
+                .get(&key)
+                .cloned()
+                .unwrap_or_default(),
             path: key,
         }
+    }
+
+    /// The agents the card shows on its second line, in a stable order: waiting first, then
+    /// working, failed and done; agents with the same glyph and state fold into one mark.
+    fn workspace_marks(
+        &self,
+        path: &Path,
+        is_active: bool,
+        main_waiting: bool,
+        unread: Option<&UnreadMark>,
+    ) -> Vec<AgentMark> {
+        let mut found: Vec<(String, AgentMarkState)> = Vec::new();
+        for run in &self.agents {
+            if self.agent_workspaces.get(&run.id).map(PathBuf::as_path) != Some(path) {
+                continue;
+            }
+            let state = match run.status {
+                RunState::Running
+                    if run.detail.contains("Waiting") || run.detail.contains("approval") =>
+                {
+                    AgentMarkState::Waiting
+                }
+                RunState::Running => AgentMarkState::Working,
+                RunState::Done => AgentMarkState::Done,
+                RunState::Failed => AgentMarkState::Failed,
+                RunState::Cancelled => continue,
+            };
+            found.push(("lumen".to_owned(), state));
+        }
+        if is_active {
+            if main_waiting {
+                found.push((self.provider.clone(), AgentMarkState::Waiting));
+            } else if self.busy() {
+                found.push((self.provider.clone(), AgentMarkState::Working));
+            }
+            if let (Some(cli), Some(session)) =
+                (self.agent_launch.running_cli(), self.term.session.as_ref())
+                && self.term.title.is_some()
+                && session.exit_info().is_none()
+            {
+                let state = if session.quiet_for() < CLI_QUIET {
+                    AgentMarkState::Working
+                } else {
+                    AgentMarkState::Done
+                };
+                found.push((cli.to_owned(), state));
+            }
+        }
+        if let Some(unread) = unread
+            && !found.iter().any(|(glyph, _)| *glyph == unread.glyph)
+        {
+            found.push((unread.glyph.clone(), AgentMarkState::Done));
+        }
+        found.sort_by_key(|(_, state)| mark_rank(*state));
+        let mut marks: Vec<AgentMark> = Vec::new();
+        for (glyph, state) in found {
+            if let Some(mark) = marks
+                .iter_mut()
+                .find(|mark| mark.glyph == glyph && mark.state == state)
+            {
+                mark.count += 1;
+            } else {
+                marks.push(AgentMark {
+                    glyph,
+                    state,
+                    count: 1,
+                });
+            }
+        }
+        marks
+    }
+
+    /// Remember that `glyph`'s agent finished in `cwd` while the user was elsewhere; the card
+    /// turns bold until the workspace is opened. Finishing in the open workspace leaves no mark.
+    pub(crate) fn mark_workspace_unread(&mut self, cwd: &Path, glyph: &str) {
+        let key = std::fs::canonicalize(cwd)
+            .unwrap_or_else(|_| cwd.to_path_buf())
+            .to_string_lossy()
+            .into_owned();
+        let here = std::fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        if here.to_string_lossy() == key {
+            return;
+        }
+        self.nav.list.unread.insert(
+            key,
+            UnreadMark {
+                glyph: glyph.to_owned(),
+                at: lumen_core::timeutil::now_secs(),
+            },
+        );
+    }
+
+    /// Opening a workspace reads what finished there.
+    pub(crate) fn clear_workspace_unread(&mut self, path: &str) {
+        self.nav.list.unread.remove(path);
     }
 
     /// The list as drawn: filtered by view and search, sorted, grouped.
@@ -469,6 +793,7 @@ impl State {
         let mut sleeping = 0usize;
         let mut archived = 0usize;
         let mut groups: Vec<WorkspaceGroupView> = Vec::new();
+        let mut all_rows: Vec<WorkspaceRowView> = Vec::new();
         for repo in &self.nav.list.repos {
             let mut rows: Vec<WorkspaceRowView> = Vec::new();
             for item in &repo.items {
@@ -479,7 +804,7 @@ impl State {
                     sleeping += 1;
                 }
                 let shown = match prefs.view {
-                    ViewFilter::Active => !row.archived && !row.sleeping,
+                    ViewFilter::Active => !row.archived,
                     ViewFilter::Sleeping => row.sleeping && !row.archived,
                     ViewFilter::Archived => row.archived,
                 };
@@ -496,10 +821,11 @@ impl State {
                 }
                 rows.push(row);
             }
-            sort_rows(&mut rows, prefs.sort);
+            sort_rows(&mut rows, prefs.sort, &prefs.order);
             if rows.is_empty() {
                 continue;
             }
+            all_rows.extend(rows.iter().cloned());
             let root = repo.root.to_string_lossy().into_owned();
             let collapsed = prefs.group_by == GroupBy::Repo && prefs.collapsed.contains(&root);
             let total = rows.len();
@@ -511,10 +837,29 @@ impl State {
                 root,
             });
         }
-        groups.sort_by_key(|group| group.name.to_lowercase());
-        if prefs.group_by == GroupBy::None {
-            groups = flatten(groups, prefs.sort);
-        }
+        let active_root = self
+            .active_worktree()
+            .and_then(|path| {
+                self.nav
+                    .list
+                    .repos
+                    .iter()
+                    .find(|repo| path.starts_with(&repo.root))
+                    .map(|repo| repo.root.to_string_lossy().into_owned())
+            })
+            .unwrap_or_default();
+        groups.sort_by(|a, b| {
+            (b.root == active_root)
+                .cmp(&(a.root == active_root))
+                .then(a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
+        groups = match prefs.group_by {
+            GroupBy::Repo => groups,
+            GroupBy::None => flatten(groups, prefs.sort, &prefs.order),
+            GroupBy::Status | GroupBy::Pr => {
+                group_rows(all_rows, prefs.group_by, prefs.sort, prefs)
+            }
+        };
         let total = groups.iter().map(|group| group.total).sum();
         WorkspaceListView {
             groups,
@@ -545,19 +890,24 @@ impl State {
             return None;
         }
         let view = self.workspace_list_view();
+        if self.sidebar_section_collapsed(SidebarSection::Projects) {
+            return Some(WorkspaceSection {
+                view,
+                lines: Vec::new(),
+                hidden: 0,
+                filter_row: false,
+                height: WORKSPACE_HEADER_H,
+            });
+        }
         let budget = Self::workspace_budget(height);
-        let grouped = view.group_by == GroupBy::Repo;
+        let grouped = view.group_by != GroupBy::None;
         let mut lines = Vec::new();
         let mut used = 0.0_f32;
         let mut hidden = 0usize;
         for (gi, group) in view.groups.iter().enumerate() {
             let header = if grouped { WORKSPACE_GROUP_H } else { 0.0 };
             // A header with no room for even its first row is left out with its rows.
-            let first = if group.rows.is_empty() {
-                0.0
-            } else {
-                WORKSPACE_ROW_H
-            };
+            let first = group.rows.first().map_or(0.0, row_height);
             if used + header + first > budget && !lines.is_empty() {
                 hidden += group.total;
                 continue;
@@ -566,23 +916,28 @@ impl State {
                 lines.push(WorkspaceLine::Group(gi));
                 used += header;
             }
-            for ri in 0..group.rows.len() {
-                if used + WORKSPACE_ROW_H > budget && lines.len() > usize::from(grouped) {
+            for (ri, row) in group.rows.iter().enumerate() {
+                let row_h = row_height(row);
+                if used + row_h > budget && lines.len() > usize::from(grouped) {
                     hidden += 1;
                     continue;
                 }
                 lines.push(WorkspaceLine::Row(gi, ri));
-                used += WORKSPACE_ROW_H;
+                used += row_h;
             }
         }
         let note = hidden > 0 || view.total == 0;
-        let filter_row = view.sleeping + view.archived > 0 || view.view != ViewFilter::Active;
+        let filter_row = false;
         let mut section_height = WORKSPACE_HEADER_H
             + lines
                 .iter()
-                .map(|line| match line {
+                .map(|line| match *line {
                     WorkspaceLine::Group(_) => WORKSPACE_GROUP_H,
-                    WorkspaceLine::Row(..) => WORKSPACE_ROW_H,
+                    WorkspaceLine::Row(gi, ri) => view
+                        .groups
+                        .get(gi)
+                        .and_then(|group| group.rows.get(ri))
+                        .map_or(WORKSPACE_ROW_H, row_height),
                 })
                 .sum::<f32>();
         if note {
@@ -628,6 +983,7 @@ impl State {
                     behind,
                     merged,
                     last_commit: Some(now.saturating_sub(age)),
+                    ..Evidence::default()
                 },
             }
         };
@@ -644,6 +1000,7 @@ impl State {
             ScanRepo {
                 root: root.clone(),
                 base: "main".to_owned(),
+                hidden: Vec::new(),
                 items: vec![
                     item(root.clone(), "main", 0, Some(0), Some(0), true, 3_600),
                     item(
@@ -653,7 +1010,7 @@ impl State {
                         Some(2),
                         Some(0),
                         false,
-                        7_200,
+                        2_400,
                     ),
                     item(
                         sibling("fix-sidebar"),
@@ -662,7 +1019,7 @@ impl State {
                         Some(1),
                         Some(0),
                         false,
-                        600,
+                        1_800,
                     ),
                     item(
                         sibling("review-pr-42"),
@@ -689,13 +1046,14 @@ impl State {
                         Some(0),
                         Some(0),
                         true,
-                        864_000,
+                        300,
                     ),
                 ],
             },
             ScanRepo {
                 root: atlas.clone(),
                 base: "main".to_owned(),
+                hidden: Vec::new(),
                 items: vec![
                     item(atlas.clone(), "main", 0, Some(0), Some(0), true, 90_000),
                     item(
@@ -725,19 +1083,64 @@ impl State {
         for id in running {
             self.agent_workspaces.insert(id, working.clone());
         }
+        // Marks no headless run can produce: other providers and CLIs, a failed run, and work
+        // that finished unseen (the card turns bold).
+        let mark = |glyph: &str, state, count| AgentMark {
+            glyph: glyph.to_owned(),
+            state,
+            count,
+        };
+        let path_text = |path: &Path| path.to_string_lossy().into_owned();
+        let now_secs = lumen_core::timeutil::now_secs();
+        self.nav.list.scene_marks.insert(
+            path_text(&root),
+            vec![mark("anthropic", AgentMarkState::Working, 1)],
+        );
+        self.nav.list.scene_marks.insert(
+            path_text(&sibling("review-pr-42")),
+            vec![mark("openai", AgentMarkState::Done, 1)],
+        );
+        self.nav.list.scene_marks.insert(
+            path_text(&atlas.with_file_name("atlas-metrics")),
+            vec![mark("gemini", AgentMarkState::Failed, 1)],
+        );
+        self.nav.list.unread.insert(
+            path_text(&sibling("feature-login")),
+            UnreadMark {
+                glyph: "anthropic".to_owned(),
+                at: now_secs.saturating_sub(2_400),
+            },
+        );
         self.nav.list.repos = repos;
-        self.nav.pr.seed(
-            &root,
-            &[lumen_integrations::forge::PrStatus {
-                number: 42,
-                title: "Login redirect".into(),
-                state: "OPEN".into(),
-                url: "https://example.test/pull/42".into(),
-                head_ref: "wt/feature-login".into(),
+        let pr = |number, title: &str, state: &str, head_ref: &str, checks: &str| {
+            lumen_integrations::forge::PrStatus {
+                number,
+                title: title.to_owned(),
+                state: state.to_owned(),
+                url: format!("https://lumen.test/pull/{number}"),
+                head_ref: head_ref.to_owned(),
                 base_ref: "main".into(),
                 mergeable: "MERGEABLE".into(),
-                checks: "passing".into(),
-            }],
+                checks: checks.to_owned(),
+            }
+        };
+        self.nav.pr.seed(
+            &root,
+            &[
+                pr(42, "Login redirect", "OPEN", "wt/feature-login", "passing"),
+                pr(43, "Sidebar width", "DRAFT", "wt/fix-sidebar", "none"),
+                pr(44, "Docs pass", "MERGED", "wt/docs-pass", "3 passed"),
+            ],
+        );
+        self.nav.pr.seed(
+            &atlas,
+            &[pr(
+                45,
+                "Metrics",
+                "CLOSED",
+                "wt/metrics",
+                "1 failed, 1 pending",
+            )],
         );
     }
 
@@ -754,6 +1157,7 @@ impl State {
     pub fn open_workspace_row(&mut self, path: &str) {
         let target = PathBuf::from(path);
         self.nav.list.prefs.sleeping.remove(path);
+        self.clear_workspace_unread(path);
         self.set_workspace(&target);
         self.request_workspace_scan();
         self.save_nav_prefs();
@@ -789,8 +1193,44 @@ impl State {
 
     pub fn toggle_workspace_group_by(&mut self) {
         let prefs = &mut self.nav.list.prefs;
-        prefs.group_by = prefs.group_by.other();
+        prefs.group_by = prefs.group_by.next();
         self.save_nav_prefs();
+    }
+
+    /// The workspace card being dragged and the card it is over, for the drop indicator.
+    pub fn workspace_drag_paths(&self) -> (Option<&str>, Option<&str>) {
+        match self.drag.workspace() {
+            Some(drag) => (Some(drag.path()), drag.over()),
+            None => (None, None),
+        }
+    }
+
+    /// Drag `dragged` onto `target`: put it in front of the target, remember the order and
+    /// switch the list to manual sorting so the move is visible.
+    pub fn move_workspace_row(&mut self, dragged: &str, target: &str) -> bool {
+        if dragged == target {
+            return false;
+        }
+        let visible = self.workspace_list_view();
+        let mut order: Vec<String> = visible
+            .groups
+            .into_iter()
+            .flat_map(|group| group.rows)
+            .map(|row| row.path)
+            .collect();
+        let Some(from) = order.iter().position(|path| path == dragged) else {
+            return false;
+        };
+        order.remove(from);
+        let Some(to) = order.iter().position(|path| path == target) else {
+            return false;
+        };
+        order.insert(to, dragged.to_owned());
+        let prefs = &mut self.nav.list.prefs;
+        prefs.order = order;
+        prefs.sort = SortBy::Manual;
+        self.save_nav_prefs();
+        true
     }
 
     pub fn cycle_workspace_sort(&mut self) {
@@ -808,6 +1248,101 @@ impl State {
     /// Show the Active, Sleeping or Archived worktrees.
     pub fn set_workspace_view(&mut self, view: ViewFilter) {
         self.nav.list.prefs.view = view;
+        self.save_nav_prefs();
+    }
+
+    /// What the Jump palette shows for the workspace at `path`, from the last worktree scan:
+    /// branch, repository folder name, newest commit time, sleeping and unread marks.
+    pub(crate) fn jump_workspace_facts(&self, path: &str) -> JumpWorkspaceFacts {
+        let mut facts = JumpWorkspaceFacts {
+            sleeping: self.nav.list.prefs.sleeping.contains(path),
+            unread: self.nav.list.unread.contains_key(path),
+            ..JumpWorkspaceFacts::default()
+        };
+        for repo in &self.nav.list.repos {
+            if let Some(item) = repo
+                .items
+                .iter()
+                .find(|item| item.entry.path.to_string_lossy() == path)
+            {
+                facts.known = true;
+                facts.branch = item.entry.branch.clone().unwrap_or_default();
+                facts.repo = repo
+                    .root
+                    .file_name()
+                    .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+                facts.last_commit = item.evidence.last_commit;
+                break;
+            }
+        }
+        facts
+    }
+
+    /// Progress of the Onboarding checklist: how many of the eight "Getting started" milestones
+    /// are done.
+    pub fn checklist_progress(&self) -> (usize, usize) {
+        self.setup_guide_progress()
+    }
+
+    /// Whether the Onboarding checklist row was hidden from the sidebar.
+    pub fn checklist_hidden(&self) -> bool {
+        self.nav.list.prefs.checklist_hidden
+    }
+
+    /// Hide the Onboarding checklist row and remember the choice.
+    pub fn hide_checklist(&mut self) {
+        self.nav.list.prefs.checklist_hidden = true;
+        self.save_nav_prefs();
+    }
+
+    /// Open the Onboarding checklist: the "Getting started" dialog.
+    pub fn open_checklist(&mut self) {
+        self.open_setup_guide();
+    }
+
+    /// Whether a top-level sidebar section (Agents, Activity, Sessions) is folded.
+    pub fn sidebar_section_collapsed(&self, section: SidebarSection) -> bool {
+        self.nav
+            .list
+            .prefs
+            .collapsed_sections
+            .contains(section.key())
+    }
+
+    /// Bring the workspace the app is in into view: show the Active list without a search
+    /// filter, unfold its repository group and the Projects section, and open the sidebar.
+    pub fn reveal_active_workspace(&mut self) {
+        self.search.clear();
+        self.searching = false;
+        self.search_cache.borrow_mut().take();
+        let root = self.active_worktree().and_then(|path| {
+            self.nav
+                .list
+                .repos
+                .iter()
+                .find(|repo| path.starts_with(&repo.root))
+                .map(|repo| repo.root.to_string_lossy().into_owned())
+        });
+        let prefs = &mut self.nav.list.prefs;
+        prefs.view = ViewFilter::Active;
+        prefs
+            .collapsed_sections
+            .remove(SidebarSection::Projects.key());
+        if let Some(root) = root {
+            prefs.collapsed.remove(&root);
+        }
+        self.save_nav_prefs();
+        if !self.panels().sidebar_open {
+            self.toggle_sidebar();
+        }
+    }
+
+    /// Fold or unfold a top-level sidebar section and remember the choice.
+    pub fn toggle_sidebar_section(&mut self, section: SidebarSection) {
+        let folded = &mut self.nav.list.prefs.collapsed_sections;
+        if !folded.remove(section.key()) {
+            folded.insert(section.key().to_owned());
+        }
         self.save_nav_prefs();
     }
 
@@ -882,27 +1417,47 @@ fn repo_name(repo: &ScanRepo) -> String {
     dir_name(&repo.root)
 }
 
-fn sort_rows(rows: &mut [WorkspaceRowView], sort: SortBy) {
+fn sort_rows(rows: &mut [WorkspaceRowView], sort: SortBy, order: &[String]) {
     rows.sort_by(|a, b| {
         let by_name = a.name.to_lowercase().cmp(&b.name.to_lowercase());
-        match sort {
-            SortBy::Name => by_name,
-            SortBy::Recent => b.last_commit.cmp(&a.last_commit).then(by_name),
+        // Pinned worktrees stay on top whatever the sort.
+        let pinned = b.pinned.cmp(&a.pinned);
+        pinned.then_with(|| match sort {
+            SortBy::Name => b.active.cmp(&a.active).then(by_name),
+            SortBy::Recent => b
+                .active
+                .cmp(&a.active)
+                .then(b.activity.cmp(&a.activity))
+                .then(by_name),
             SortBy::Status => b
-                .agents
-                .cmp(&a.agents)
+                .active
+                .cmp(&a.active)
+                .then(b.agents.cmp(&a.agents))
                 .then(b.busy.cmp(&a.busy))
                 .then((b.dirty > 0).cmp(&(a.dirty > 0)))
                 .then(by_name),
-        }
+            SortBy::Manual => {
+                let rank = |path: &str| {
+                    order
+                        .iter()
+                        .position(|stored| stored == path)
+                        .unwrap_or(usize::MAX)
+                };
+                rank(&a.path).cmp(&rank(&b.path)).then(by_name)
+            }
+        })
     });
 }
 
 /// One header-less group holding every row (the flat list).
-fn flatten(groups: Vec<WorkspaceGroupView>, sort: SortBy) -> Vec<WorkspaceGroupView> {
+fn flatten(
+    groups: Vec<WorkspaceGroupView>,
+    sort: SortBy,
+    order: &[String],
+) -> Vec<WorkspaceGroupView> {
     let total = groups.iter().map(|group| group.total).sum();
     let mut rows: Vec<WorkspaceRowView> = groups.into_iter().flat_map(|group| group.rows).collect();
-    sort_rows(&mut rows, sort);
+    sort_rows(&mut rows, sort, order);
     if rows.is_empty() {
         return Vec::new();
     }
@@ -913,4 +1468,61 @@ fn flatten(groups: Vec<WorkspaceGroupView>, sort: SortBy) -> Vec<WorkspaceGroupV
         total,
         rows,
     }]
+}
+
+/// Group key, group title and ordering rank for a row under the status or pull-request grouping.
+fn row_group(row: &WorkspaceRowView, group_by: GroupBy) -> (String, String, u8) {
+    match group_by {
+        GroupBy::Status => match row.status.as_str() {
+            "in-progress" | "doing" => ("status:in-progress".into(), "In progress".into(), 0),
+            "in-review" => ("status:in-review".into(), "In review".into(), 1),
+            "blocked" | "failed" => ("status:blocked".into(), "Blocked".into(), 2),
+            "completed" | "done" => ("status:completed".into(), "Completed".into(), 3),
+            "todo" => ("status:todo".into(), "Todo".into(), 4),
+            "" => ("status:none".into(), "No status".into(), 5),
+            other => (format!("status:{other}"), other.to_owned(), 6),
+        },
+        GroupBy::Pr => match row.pr.as_ref().map(WorkspacePr::state_label) {
+            Some("open") => ("pr:open".into(), "Open".into(), 0),
+            Some("draft") => ("pr:draft".into(), "Draft".into(), 1),
+            Some("merged") => ("pr:merged".into(), "Merged".into(), 2),
+            Some("closed") => ("pr:closed".into(), "Closed".into(), 3),
+            _ => ("pr:none".into(), "No pull request".into(), 4),
+        },
+        GroupBy::Repo | GroupBy::None => (String::new(), String::new(), 0),
+    }
+}
+
+/// Regroup a flat row list by status or pull-request state, preserving sort order inside groups.
+fn group_rows(
+    rows: Vec<WorkspaceRowView>,
+    group_by: GroupBy,
+    sort: SortBy,
+    prefs: &Prefs,
+) -> Vec<WorkspaceGroupView> {
+    let mut keyed: Vec<(String, String, u8, Vec<WorkspaceRowView>)> = Vec::new();
+    for row in rows {
+        let (key, name, rank) = row_group(&row, group_by);
+        if let Some(group) = keyed.iter_mut().find(|group| group.0 == key) {
+            group.3.push(row);
+        } else {
+            keyed.push((key, name, rank, vec![row]));
+        }
+    }
+    keyed.sort_by(|a, b| a.2.cmp(&b.2).then(a.1.cmp(&b.1)));
+    keyed
+        .into_iter()
+        .map(|(key, name, _, mut rows)| {
+            sort_rows(&mut rows, sort, &prefs.order);
+            let collapsed = prefs.collapsed.contains(&key);
+            let total = rows.len();
+            WorkspaceGroupView {
+                root: key,
+                name,
+                collapsed,
+                total,
+                rows: if collapsed { Vec::new() } else { rows },
+            }
+        })
+        .collect()
 }
