@@ -72,7 +72,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: needs.changes.outputs.code == 'true'
         with:
-          shared-key: linux
+          shared-key: linux-clippy
       - name: Clippy
         if: needs.changes.outputs.code == 'true'
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
@@ -112,7 +112,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: linux
+          shared-key: linux-nextest
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
