@@ -97,6 +97,7 @@ impl Effort {
             ],
             "claude-cli" => vec![Effort::Low, Effort::Medium, Effort::High, Effort::Max],
             "ollama" => vec![Effort::Medium],
+            acp if acp.starts_with("acp-") => vec![Effort::Medium],
             _ => Self::ALL.to_vec(),
         }
     }
