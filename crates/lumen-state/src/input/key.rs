@@ -45,6 +45,9 @@ impl State {
         if self.nav_overlay_open() && self.nav_key(&key) {
             return;
         }
+        if self.bots_templates_key(&key) {
+            return;
+        }
         if self.agent_catalog_key(&key) {
             return;
         }

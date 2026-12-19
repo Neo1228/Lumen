@@ -24,6 +24,7 @@ lumen-companion.workspace = true
 lumen-input.workspace = true
 lumen-common.workspace = true
 lumen-provider.workspace = true
+lumen-bots.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 unicode-segmentation.workspace = true
@@ -31,7 +32,8 @@ unicode-segmentation.workspace = true
 [dev-dependencies]
 lumen-core = { workspace = true, features = ["test-support"] }
 lumen-provider = { workspace = true, features = ["test-support"] }
+lumen-bots = { workspace = true, features = ["test-support"] }
 
 [features]
 # Test hooks (`State::raw`, `apply_scene`, `seed_*`, `prime_tooltip`) for the app's view tests. Additive; never enable in release builds.
-test-support = ["lumen-provider/test-support"]
+test-support = ["lumen-provider/test-support", "lumen-bots/test-support"]
