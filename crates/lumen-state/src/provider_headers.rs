@@ -1,7 +1,6 @@
 //! Last provider HTTP response headers (rate limit, reset, retry-after, request id) captured from
 //! the adapters and shown in the Accounts pane and the composer footer tooltip.
 
-use lumen_core::timeutil::now_secs;
 use lumen_provider::ResponseHeaders;
 
 use crate::State;
@@ -11,6 +10,17 @@ use crate::State;
 pub(crate) struct ProviderHeadersState {
     headers: Option<ResponseHeaders>,
     received_at: u64,
+    /// The usage-limit banner raised by the last 402/429 turn.
+    pub(crate) notice: Option<crate::usage_limit::UsageLimitNotice>,
+}
+
+impl ProviderHeadersState {
+    /// The last headers with the unix second they arrived.
+    pub(crate) fn headers_with_age(&self) -> Option<(&ResponseHeaders, u64)> {
+        self.headers
+            .as_ref()
+            .map(|headers| (headers, self.received_at))
+    }
 }
 
 /// Short relative duration for reset windows and ages.
@@ -102,8 +112,9 @@ pub(crate) fn headers_detail(headers: &ResponseHeaders, now: u64) -> String {
 impl State {
     /// Store the newest response headers from a provider turn.
     pub(crate) fn record_provider_headers(&mut self, headers: ResponseHeaders) {
+        let now = self.display_now_secs();
         self.provider_headers.headers = Some(headers);
-        self.provider_headers.received_at = now_secs();
+        self.provider_headers.received_at = now;
     }
 
     /// Last captured response headers, if any.
@@ -122,7 +133,7 @@ impl State {
     /// Compact footer tooltip text for the last provider response headers.
     pub fn provider_headers_tooltip(&self) -> Option<String> {
         let headers = self.provider_headers.headers.as_ref()?;
-        let now = now_secs();
+        let now = self.display_now_secs();
         let summary = headers_summary(headers, now);
         if summary.is_empty() {
             return None;
@@ -150,7 +161,7 @@ impl State {
     /// Accounts pane detail row for the last provider response headers.
     pub fn provider_headers_detail(&self) -> Option<String> {
         let headers = self.provider_headers.headers.as_ref()?;
-        let now = now_secs();
+        let now = self.display_now_secs();
         let detail = headers_detail(headers, now);
         if detail.is_empty() {
             return None;
