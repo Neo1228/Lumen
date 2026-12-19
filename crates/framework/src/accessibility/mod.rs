@@ -10,13 +10,14 @@ mod actions;
 mod nodes;
 mod roles;
 mod signature;
+mod statics;
 mod text;
 mod tree;
 
 #[cfg(test)]
 mod tests;
 
-pub(crate) use actions::apply_action;
+pub(crate) use actions::{apply_action, text_keys};
 pub(crate) use signature::tree_signature;
 pub(crate) use tree::{AccessTree, TreeInput};
 
