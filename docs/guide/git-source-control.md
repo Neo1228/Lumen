@@ -17,7 +17,7 @@ The Source Control panel and diff viewer cover staging, commits, branch work, re
 | Untracked | New untracked files |
 | Committed on Branch | Commits on this branch since the comparison base |
 
-Stage, unstage, and discard paths or sections from row controls. Discarding asks for confirmation first. Choose the comparison base branch from the base picker to change the **Committed on Branch** range.
+Stage, unstage, and discard paths or sections from row controls. Discarding asks for confirmation first. In the tree view, hovering a folder row shows **Stage folder**, **Unstage folder** and **Discard folder** (the discard asks first). Right-click a file row for **View Changes**, **Open File**, **Stage** or **Unstage**, **Discard Changes**, **Copy Path**, **Copy Relative Path** and the file-manager reveal; a folder row offers the path actions. Row names are cut in the middle so the extension stays visible, and hovering a row shows the full path. Choose the comparison base branch from the base picker to change the **Committed on Branch** range.
 
 ## Commit and remote actions
 
@@ -57,6 +57,7 @@ Open a diff from the panel or `/diff [staged] [path]`.
 - Split and inline layouts, wrap toggle, and fold expansion.
 - Hunk actions stage, unstage, or discard individual hunks where allowed.
 - Line selection supports review notes. `/note <text>` sends the selected viewer line to the chat as a review note.
+- A note card has **Edit note** and **Delete note**. Editing turns the card into the draft with its text filled in; saving replaces the text and marks the note unsent again.
 - Review notes are stored per repository under `review-notes/<hash>.json` in the data directory.
 
 ## Merge conflicts
