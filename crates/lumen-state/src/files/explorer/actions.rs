@@ -405,6 +405,11 @@ impl State {
         }
     }
 
+    /// Whether any folder is expanded (the toolbar's Collapse All is disabled otherwise).
+    pub fn file_any_expanded(&self) -> bool {
+        !self.tree.expanded_dirs.is_empty()
+    }
+
     pub fn file_collapse_all(&mut self) {
         self.tree.expanded_dirs.clear();
         self.bump_file_tree();
