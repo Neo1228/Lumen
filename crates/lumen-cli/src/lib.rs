@@ -27,6 +27,13 @@ const CLI_COMMANDS: &[&str] = &[
     "file",
     "session",
     "completions",
+    "ipc",
+    "workspaces",
+    "approvals",
+    "open",
+    "mcp",
+    "update",
+    "telemetry",
     "version",
     "help",
 ];
