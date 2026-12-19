@@ -543,8 +543,7 @@ fn cmd_click_goes_to_the_definition_of_the_word_under_the_pointer() {
         return;
     };
     ready(&mut state);
-    let widths = state.layout_widths();
-    let left = state.viewport.0 - widths.inspector + 50.0;
+    let left = state.viewer_pane().0 + 50.0;
     state.handle_pointer_down_ext(lumen_input::PointerDown {
         x: left + editor::editor_measure("use tar") + 1.0,
         y: 100.0,
