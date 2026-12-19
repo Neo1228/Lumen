@@ -71,12 +71,12 @@ impl State {
                         drain.thought.push('\n');
                     }
                     drain.thought.push_str(&thought);
-                    self.status = StatusMessage::info("Thinking…");
+                    self.status = StatusMessage::info(crate::i18n::tr("state.msg.thinking"));
                     drain.changed = true;
                 }
                 Ok(ChatEvent::Delta(delta)) => {
                     drain.delta.push_str(&delta);
-                    self.status = StatusMessage::info("Streaming…");
+                    self.status = StatusMessage::info(crate::i18n::tr("state.msg.streaming"));
                     drain.changed = true;
                 }
                 Ok(ChatEvent::Tool(tool)) => {
@@ -85,6 +85,10 @@ impl State {
                 }
                 Ok(ChatEvent::FileChange(change)) => {
                     self.checkpoint_record_change(change);
+                    drain.changed = true;
+                }
+                Ok(ChatEvent::ResponseHeaders(headers)) => {
+                    self.record_provider_headers(headers);
                     drain.changed = true;
                 }
                 Ok(ChatEvent::Compacted { summary }) => {
@@ -185,7 +189,7 @@ impl State {
                 session.updated = now_secs();
             }
         }
-        self.status = StatusMessage::info("Compacted context");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.compacted_context"));
     }
 
     fn apply_usage_event(
@@ -252,7 +256,13 @@ impl State {
                 msg.thought_secs = Some(elapsed);
             }
         });
-        self.status = StatusMessage::error(format!("Error: {}", shorten(error, 60)));
+        self.status = StatusMessage::error(crate::i18n::tr_args(
+            "state.msg.error_arg0",
+            &[(
+                "arg0",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(shorten(error, 60)))),
+            )],
+        ));
     }
 
     fn apply_turn_done(&mut self, text: String, elapsed: u32) {
@@ -286,15 +296,33 @@ impl State {
             self.complete_attention_in(
                 session_id,
                 &turn_cwd,
-                &format!("Turn complete · {}", shorten(session_title, 42)),
+                &crate::i18n::tr_args(
+                    "state.msg.turn_complete_title",
+                    &[(
+                        "title",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                            &(shorten(session_title, 42)),
+                        )),
+                    )],
+                ),
                 &body,
                 "turn",
             );
             self.save();
         } else if !turn_ok {
             let title = turn_session.as_ref().map_or_else(
-                || "Turn failed".to_owned(),
-                |(_, session_title)| format!("Turn failed · {}", shorten(session_title, 42)),
+                || crate::i18n::tr("state.msg.turn_failed"),
+                |(_, session_title)| {
+                    crate::i18n::tr_args(
+                        "state.msg.turn_failed_title",
+                        &[(
+                            "title",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                &(shorten(session_title, 42)),
+                            )),
+                        )],
+                    )
+                },
             );
             self.record_error(&title, &body);
             self.save();
