@@ -27,9 +27,12 @@ pub fn validation_problem(account: &Account, secret: &str) -> Option<String> {
         return Some(problem);
     }
     match provider {
-        Provider::Jira if account.user.trim().is_empty() && account.auth != AuthKind::OAuth => {
-            Some("Jira needs the account email (Server/Data Center: leave the email empty and use a personal access token)".to_owned())
-                .filter(|_| account.base_url.contains("atlassian.net"))
+        Provider::Jira
+            if account.user.trim().is_empty()
+                && account.auth != AuthKind::OAuth
+                && account.base_url.contains("atlassian.net") =>
+        {
+            Some("Jira Cloud needs the account email (Server/Data Center: leave the email empty and use a personal access token)".to_owned())
         }
         Provider::AzureDevOps if account.workspace.trim().is_empty() && account.base_url.trim().is_empty() => {
             Some("Azure DevOps needs the organization".to_owned())
