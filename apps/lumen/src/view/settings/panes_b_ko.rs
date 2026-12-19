@@ -32,6 +32,14 @@ pub(super) fn ko(text: &str) -> Option<&'static str> {
         "Turned off" => "꺼짐",
         "Detect again" => "다시 감지",
         "Look for agent CLIs on PATH once more." => "PATH에서 에이전트 CLI를 다시 찾습니다.",
+        "Status" => "상태",
+        "Live agent state from hooks, OSC 7501 and window titles." => {
+            "훅, OSC 7501, 창 제목에서 읽는 실시간 에이전트 상태입니다."
+        }
+        "Agent status hooks" => "에이전트 상태 훅",
+        "Install Lumen's hook in each agent CLI config after one consent dialog. Feeds sidebar dots, notifications and the attention pill." => {
+            "동의 대화상자 한 번 뒤 각 에이전트 CLI 설정에 Lumen 훅을 설치합니다. 사이드바 점, 알림, 주의 표시를 채웁니다."
+        }
         "Chats" => "채팅",
         "Resume running chats on restart" => "재시작 시 진행 중이던 채팅 이어가기",
         "A reply that was cut off by closing the app is requested again when Lumen starts." => {

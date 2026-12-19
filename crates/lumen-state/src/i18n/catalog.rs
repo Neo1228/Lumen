@@ -7192,6 +7192,26 @@ pub static CATALOG: &[Message] = &[
         ko: "저장",
     },
     Message {
+        id: "overlay.agent_hooks.body",
+        source: "Lumen writes a hook into each agent CLI's own config (Claude settings.json hooks, Codex config.toml notify, Gemini and other managed configs) and runs a loopback server on 127.0.0.1 with a per-launch token. The hook lives in Lumen's data directory, re-reads the endpoint file on every call, prints an empty JSON object so it never blocks the agent, and can be removed from Settings → Agents at any time. Original files are restored byte-for-byte on uninstall.",
+        ko: "Lumen은 각 에이전트 CLI의 자체 설정(Claude settings.json 훅, Codex config.toml notify, Gemini 및 기타 관리 설정)에 훅을 기록하고 127.0.0.1 루프백 서버를 실행마다 바뀌는 토큰으로 엽니다. 훅은 Lumen 데이터 폴더에 있으며 호출마다 엔드포인트 파일을 다시 읽고, 에이전트를 막지 않도록 빈 JSON 객체를 출력합니다. 설정 → 에이전트에서 언제든 제거할 수 있고, 제거하면 원래 파일을 바이트 단위로 되돌립니다.",
+    },
+    Message {
+        id: "overlay.agent_hooks.cancel",
+        source: "Not now",
+        ko: "나중에",
+    },
+    Message {
+        id: "overlay.agent_hooks.confirm",
+        source: "Install hooks",
+        ko: "훅 설치",
+    },
+    Message {
+        id: "overlay.agent_hooks.title",
+        source: "Enable agent status hooks?",
+        ko: "에이전트 상태 훅을 켤까요?",
+    },
+    Message {
         id: "overlay.confirm.close_pinned.body",
         source: "This tab is pinned. Are you sure you want to close it?",
         ko: "이 탭은 고정되어 있습니다. 정말 닫으시겠습니까?",
@@ -14905,6 +14925,21 @@ pub static CATALOG: &[Message] = &[
         id: "state.msg.agent_is_turned_off_in_settings",
         source: "{name} is turned off in Settings",
         ko: "{name, josa, 은, 는} 설정에서 꺼져 있습니다",
+    },
+    Message {
+        id: "state.msg.agent_status_hooks_disabled",
+        source: "Agent status hooks removed.",
+        ko: "에이전트 상태 훅을 제거했습니다.",
+    },
+    Message {
+        id: "state.msg.agent_status_hooks_enabled",
+        source: "Agent status hooks installed.",
+        ko: "에이전트 상태 훅을 설치했습니다.",
+    },
+    Message {
+        id: "state.msg.agent_status_hooks_failed",
+        source: "Could not install agent status hooks: {err}",
+        ko: "에이전트 상태 훅을 설치하지 못했습니다: {err}",
     },
     Message {
         id: "state.msg.all_breakpoints_removed",
