@@ -41,6 +41,32 @@ impl State {
         }
     }
 
+    /// Headless snapshots (`AppSpec::settle`): wait up to `max` for every background job that
+    /// finishes by itself, polling each as it lands. True when any was in flight, so the caller
+    /// ticks again: a landed job may start the next one.
+    pub fn settle_for_snapshot(&mut self, max: Duration) -> bool {
+        let in_flight = JOBS
+            .iter()
+            .any(|slot| slot.settle() && slot.is_pending(self));
+        if in_flight {
+            self.settle_background_jobs(max);
+        }
+        // A snapshot shows one instant: waiting for slow jobs must not age the status line out
+        // (it would read "Ready" instead of the scene's message on a loaded machine).
+        self.status_age.1 = Instant::now();
+        self.hold_toasts_for_snapshot();
+        // Same for the hover tooltip: it appears after a rest of wall-clock time, so a slow
+        // render must not decide whether a scene shows one. A tooltip that appeared only because
+        // the tick was delayed is dropped again; a pinned one (a scene that wants it) stays.
+        if self.tooltip_shown && !self.tooltip_pinned {
+            self.tooltip_shown = false;
+        }
+        if !self.tooltip_shown && self.hovered.is_some() {
+            self.hover_since = Some(Instant::now());
+        }
+        in_flight
+    }
+
     /// True while any registered job or pending write is in flight.
     pub fn has_pending_io(&self) -> bool {
         JOBS.iter().any(|slot| slot.is_pending(self))
@@ -52,6 +78,11 @@ impl State {
             changed |= slot.poll(self);
         }
         changed |= self.sync_todos();
+        changed |= self.sync_centre_tabs();
+        self.note_tab_active();
+        changed |= self.autosave_tick();
+        changed |= self.image_animation_tick();
+        changed |= self.usage_limit_tick();
         changed
     }
 
