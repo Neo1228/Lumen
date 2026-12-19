@@ -11,15 +11,18 @@ impl State {
 
     pub fn enter_edit_mode(&mut self) {
         let Some(viewer) = self.viewer.as_ref() else {
-            self.status = StatusMessage::error("No open file to edit");
+            self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_open_file_to_edit"));
             return;
         };
         if viewer.is_binary {
-            self.status = StatusMessage::info("Binary files cannot be edited");
+            self.status =
+                StatusMessage::info(crate::i18n::tr("state.msg.binary_files_cannot_be_edited"));
             return;
         }
         if viewer.path.starts_with("git diff") || viewer.path.starts_with("git status") {
-            self.status = StatusMessage::info("Generated output cannot be edited");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.generated_output_cannot_be_edited",
+            ));
             return;
         }
         if let Some(existing) = self.editor.as_ref().filter(|editor| editor.dirty) {
@@ -31,25 +34,50 @@ impl State {
                 if let Some(viewer) = self.viewer.as_mut() {
                     viewer.lines = lines;
                 }
-                self.status = StatusMessage::info(format!(
-                    "Editing {} · unsaved · Esc to leave · {}+S to save",
-                    path_label(&path),
-                    crate::os::mod_name()
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.editing_arg0_unsaved_esc_to_leave_arg1_s_to_save",
+                    &[
+                        (
+                            "arg0",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(path_label(&path)))),
+                        ),
+                        (
+                            "arg1",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                &(crate::os::mod_name()),
+                            )),
+                        ),
+                    ],
                 ));
             } else {
-                self.status = StatusMessage::info(format!(
-                    "Unsaved edits for {} · /save or /reload before editing another file",
-                    existing.path
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.unsaved_edits_for_arg0_save_or_reload_before_editing_ano_882e385",
+                    &[(
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(existing.path))),
+                    )],
                 ));
             }
             return;
         }
         match lumen_editor::editor::load(&self.cwd, &viewer.path, EDITOR_MAX_BYTES) {
             Ok(editor) => {
-                self.status = StatusMessage::info(format!(
-                    "Editing {} · Esc to leave · {}+S to save",
-                    path_label(&editor.path),
-                    crate::os::mod_name()
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.editing_arg0_esc_to_leave_arg1_s_to_save",
+                    &[
+                        (
+                            "arg0",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                &(path_label(&editor.path)),
+                            )),
+                        ),
+                        (
+                            "arg1",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                &(crate::os::mod_name()),
+                            )),
+                        ),
+                    ],
                 ));
                 let lines = editor_plain_lines(&editor.text);
                 if let Some(viewer) = self.viewer.as_mut() {
@@ -63,13 +91,33 @@ impl State {
                 self.lsp_open_editor();
             }
             Err(err) if err == "file exceeds max_bytes" => {
-                self.status = StatusMessage::info(format!(
-                    "{} is larger than {} KB: it stays read-only in the viewer (no editing, no language server)",
-                    path_label(&viewer.path),
-                    EDITOR_MAX_BYTES / 1024
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.arg0_is_larger_than_arg1_kb_it_stays_read_only_in_the_vi_3287ef3",
+                    &[
+                        (
+                            "arg0",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                &(path_label(&viewer.path)),
+                            )),
+                        ),
+                        (
+                            "arg1",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                &(EDITOR_MAX_BYTES / 1024),
+                            )),
+                        ),
+                    ],
                 ));
             }
-            Err(err) => self.status = StatusMessage::error(format!("Edit failed: {err}")),
+            Err(err) => {
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.edit_failed_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ))
+            }
         }
     }
 
@@ -92,19 +140,20 @@ impl State {
             let dirty = self.editor.as_ref().is_some_and(|editor| editor.dirty);
             self.edit_mode = false;
             if dirty {
-                self.status =
-                    StatusMessage::info("Left edit mode with unsaved changes (editor kept)");
+                self.status = StatusMessage::info(crate::i18n::tr(
+                    "state.msg.left_edit_mode_with_unsaved_changes_editor_kept",
+                ));
             } else {
                 self.editor = None;
                 self.clear_editor_history();
-                self.status = StatusMessage::info("Viewer");
+                self.status = StatusMessage::info(crate::i18n::tr("state.msg.viewer"));
             }
         }
     }
 
     pub fn save_editor(&mut self, force: bool) {
         if self.editor.is_none() {
-            self.status = StatusMessage::info("Nothing to save");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_save"));
             return;
         }
         if self.format_on_save {
@@ -131,26 +180,45 @@ impl State {
                     viewer.truncated = false;
                     viewer.size = editor.text.len() as u64;
                 }
-                self.status = StatusMessage::success(format!("Saved {}", path_label(&editor.path)));
+                self.status = StatusMessage::success(crate::i18n::tr_args(
+                    "state.msg.saved_arg0",
+                    &[(
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                            &(path_label(&editor.path)),
+                        )),
+                    )],
+                ));
                 // Saving keeps editing: the buffer, caret and undo history stay.
                 self.notify_lsp_saved();
                 self.save();
                 self.run_after_save();
             }
             Err(err) if err == "disk changed" => {
-                self.status = StatusMessage::info(format!(
-                    "{} changed on disk · /save! to overwrite · /reload to reload",
-                    editor.path
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.arg0_changed_on_disk_save_to_overwrite_reload_to_reload",
+                    &[(
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(editor.path))),
+                    )],
                 ));
                 self.tools.prompt = Some(EditPrompt::Conflict);
             }
-            Err(err) => self.status = StatusMessage::error(format!("Save failed: {err}")),
+            Err(err) => {
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.save_failed_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ))
+            }
         }
     }
 
     pub fn reload_editor(&mut self) {
         let Some(editor) = self.editor.as_mut() else {
-            self.status = StatusMessage::info("Nothing to reload");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_reload"));
             return;
         };
         match editor.reload_with_limit(&self.cwd, Some(EDITOR_MAX_BYTES)) {
@@ -165,9 +233,23 @@ impl State {
                     viewer.truncated = false;
                 }
                 self.clear_editor_history();
-                self.status = StatusMessage::success(format!("Reloaded {}", path_label(&path)));
+                self.status = StatusMessage::success(crate::i18n::tr_args(
+                    "state.msg.reloaded_arg0",
+                    &[(
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(path_label(&path)))),
+                    )],
+                ));
             }
-            Err(err) => self.status = StatusMessage::error(format!("Reload failed: {err}")),
+            Err(err) => {
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.reload_failed_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ))
+            }
         }
     }
 
@@ -183,9 +265,12 @@ impl State {
         let Some(editor) = self.editor.as_ref().filter(|editor| editor.dirty) else {
             return false;
         };
-        self.status = StatusMessage::info(format!(
-            "Unsaved edits for {} · choose Save, Discard or Cancel",
-            editor.path
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.unsaved_edits_for_arg0_choose_save_discard_or_cancel",
+            &[(
+                "arg0",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(editor.path))),
+            )],
         ));
         self.tools.prompt = Some(EditPrompt::Unsaved(action));
         true
@@ -216,7 +301,7 @@ impl State {
         }
         self.edit_mode = false;
         self.clear_editor_history();
-        self.status = StatusMessage::info("Discarded unsaved edits");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.discarded_unsaved_edits"));
     }
 
     pub fn resolve_edit_prompt(&mut self, choice: PromptChoice) {
@@ -227,7 +312,7 @@ impl State {
             (_, PromptChoice::Cancel) => {
                 self.tools.prompt = None;
                 self.tools.after_save = None;
-                self.status = StatusMessage::info("Kept editing");
+                self.status = StatusMessage::info(crate::i18n::tr("state.msg.kept_editing"));
             }
             (EditPrompt::Unsaved(action), PromptChoice::Save) => {
                 self.tools.prompt = None;
