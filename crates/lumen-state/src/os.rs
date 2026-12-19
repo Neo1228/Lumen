@@ -3,6 +3,8 @@
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::State;
 use crate::status::StatusMessage;
@@ -11,9 +13,15 @@ impl State {
     /// Put `text` on the clipboard and report it in the status line as "Copied `what`".
     pub fn copy_text(&mut self, text: &str, what: &str) {
         self.status = StatusMessage::from(if self.clipboard_set(text) {
-            format!("Copied {what}")
+            crate::i18n::tr_args(
+                "state.msg.copied_what",
+                &[(
+                    "what",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&what)),
+                )],
+            )
         } else {
-            "Clipboard unavailable".to_owned()
+            crate::i18n::tr("state.msg.clipboard_unavailable")
         });
     }
 }
@@ -59,6 +67,166 @@ pub(super) fn play_system_sound(sound: crate::settings::NotifySound) {
     }
     #[cfg(not(target_os = "macos"))]
     let _ = sound;
+}
+
+/// Read the Reduce Motion setting from the host off the UI thread. Unsupported hosts stay
+/// false (full motion). Tests skip the probe so they stay deterministic and fast.
+pub(crate) fn probe_os_reduce_motion(flag: Arc<AtomicBool>) {
+    if cfg!(test) {
+        return;
+    }
+    std::thread::spawn(move || {
+        if let Some(reduced) = read_reduce_motion() {
+            flag.store(reduced, Ordering::Relaxed);
+        }
+    });
+}
+
+/// Read the host High Contrast setting off the UI thread. Unsupported hosts stay false.
+pub(crate) fn probe_os_high_contrast(flag: Arc<AtomicBool>) {
+    if cfg!(test) {
+        return;
+    }
+    std::thread::spawn(move || {
+        if let Some(contrast) = read_high_contrast() {
+            flag.store(contrast, Ordering::Relaxed);
+        }
+    });
+}
+
+#[cfg(any(target_os = "macos", target_os = "linux", windows))]
+fn probe_output(mut command: Command) -> Option<String> {
+    command
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// `defaults` prints `1`/`0` or `true`/`false`; `gsettings` prints `true`/`false`.
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub(crate) fn parse_bool_setting(text: &str) -> Option<bool> {
+    let value = text.trim().trim_matches('\'').trim();
+    if value.eq_ignore_ascii_case("true") || value == "1" || value.eq_ignore_ascii_case("yes") {
+        Some(true)
+    } else if value.eq_ignore_ascii_case("false")
+        || value == "0"
+        || value.eq_ignore_ascii_case("no")
+    {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// Value of `name` in `reg query` output (`    Name    REG_SZ    data`, data may be empty).
+#[cfg(any(windows, test))]
+pub(crate) fn parse_reg_value(output: &str, name: &str) -> Option<String> {
+    for line in output.lines() {
+        let mut parts = line.split_whitespace();
+        let Some(key) = parts.next() else {
+            continue;
+        };
+        let Some(kind) = parts.next() else {
+            continue;
+        };
+        if !key.eq_ignore_ascii_case(name) || !kind.to_ascii_uppercase().starts_with("REG_") {
+            continue;
+        }
+        return Some(parts.collect::<Vec<_>>().join(" "));
+    }
+    None
+}
+
+/// `MinAnimate` is `0` when Windows animations are off (Reduce Motion equivalent).
+#[cfg(any(windows, test))]
+pub(crate) fn parse_windows_min_animate(output: &str) -> Option<bool> {
+    let value = parse_reg_value(output, "MinAnimate")?;
+    match value.trim() {
+        "0" => Some(true),
+        "1" => Some(false),
+        _ => None,
+    }
+}
+
+/// High Contrast is on when bit 0 of the `Flags` value is set (`126` off, `127` on).
+#[cfg(any(windows, test))]
+pub(crate) fn parse_windows_high_contrast(output: &str) -> Option<bool> {
+    let value = parse_reg_value(output, "Flags")?;
+    let value = value.trim();
+    if value.eq_ignore_ascii_case("true") {
+        return Some(true);
+    }
+    if value.eq_ignore_ascii_case("false") {
+        return Some(false);
+    }
+    value.parse::<u32>().ok().map(|flags| flags & 1 != 0)
+}
+
+#[cfg(target_os = "macos")]
+fn read_reduce_motion() -> Option<bool> {
+    let mut command = Command::new("defaults");
+    command.args(["read", "com.apple.universalaccess", "reduceMotion"]);
+    probe_output(command).and_then(|text| parse_bool_setting(&text))
+}
+
+#[cfg(target_os = "linux")]
+fn read_reduce_motion() -> Option<bool> {
+    let mut command = Command::new("gsettings");
+    command.args(["get", "org.gnome.desktop.interface", "enable-animations"]);
+    // GNOME has one animations switch: off means reduced motion.
+    probe_output(command)
+        .and_then(|text| parse_bool_setting(&text))
+        .map(|animations| !animations)
+}
+
+#[cfg(windows)]
+fn read_reduce_motion() -> Option<bool> {
+    let mut command = Command::new("reg.exe");
+    command.args([
+        "query",
+        r"HKCU\Control Panel\Desktop\WindowMetrics",
+        "/v",
+        "MinAnimate",
+    ]);
+    probe_output(command).and_then(|text| parse_windows_min_animate(&text))
+}
+
+#[cfg(target_os = "macos")]
+fn read_high_contrast() -> Option<bool> {
+    let mut command = Command::new("defaults");
+    command.args(["read", "com.apple.universalaccess", "increaseContrast"]);
+    probe_output(command).and_then(|text| parse_bool_setting(&text))
+}
+
+#[cfg(target_os = "linux")]
+fn read_high_contrast() -> Option<bool> {
+    let mut command = Command::new("gsettings");
+    command.args(["get", "org.gnome.desktop.a11y.interface", "high-contrast"]);
+    probe_output(command).and_then(|text| parse_bool_setting(&text))
+}
+
+#[cfg(windows)]
+fn read_high_contrast() -> Option<bool> {
+    let mut command = Command::new("reg.exe");
+    command.args([
+        "query",
+        r"HKCU\Control Panel\Accessibility\HighContrast",
+        "/v",
+        "Flags",
+    ]);
+    probe_output(command).and_then(|text| parse_windows_high_contrast(&text))
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+fn read_reduce_motion() -> Option<bool> {
+    None
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
+fn read_high_contrast() -> Option<bool> {
+    None
 }
 
 /// True for an `http://` or `https://` URL with a host and no whitespace or control characters:
@@ -170,6 +338,45 @@ mod tests {
         ] {
             assert!(!is_web_url(bad), "{bad}");
         }
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn os_bool_setting_outputs_parse_on_nix_hosts() {
+        for yes in ["true", "true\n", "'true'", "1", "YES"] {
+            assert_eq!(super::parse_bool_setting(yes), Some(true), "{yes}");
+        }
+        for no in ["false", " false \n", "'false'", "0", "no"] {
+            assert_eq!(super::parse_bool_setting(no), Some(false), "{no}");
+        }
+        assert_eq!(super::parse_bool_setting(""), None);
+        assert_eq!(super::parse_bool_setting("maybe"), None);
+    }
+
+    #[test]
+    fn windows_registry_outputs_parse_on_every_host() {
+        let min_animate_off = "\r\nHKEY_CURRENT_USER\\Control Panel\\Desktop\\WindowMetrics\r\n    MinAnimate    REG_SZ    0\r\n\r\n";
+        assert_eq!(
+            super::parse_windows_min_animate(min_animate_off),
+            Some(true)
+        );
+        let min_animate_on = "HKEY_CURRENT_USER\n    MinAnimate    REG_SZ    1\n";
+        assert_eq!(
+            super::parse_windows_min_animate(min_animate_on),
+            Some(false)
+        );
+
+        let high_contrast_off = "    Flags    REG_SZ    126\n";
+        assert_eq!(
+            super::parse_windows_high_contrast(high_contrast_off),
+            Some(false)
+        );
+        let high_contrast_on = "    Flags    REG_SZ    127\n";
+        assert_eq!(
+            super::parse_windows_high_contrast(high_contrast_on),
+            Some(true)
+        );
+        assert_eq!(super::parse_windows_high_contrast(""), None);
     }
 
     #[cfg(windows)]
