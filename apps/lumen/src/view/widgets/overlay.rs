@@ -30,9 +30,12 @@ pub(in crate::view) fn scrim(
         .on_press(press)
 }
 
-/// Overlay root holding a scrim under an absolutely positioned panel.
+/// Overlay root holding a scrim under an absolutely positioned panel. The panel is exposed as a
+/// modal dialog, so assistive technology keeps focus inside it while it is open.
 pub(in crate::view) fn modal_overlay(width: f32, height: f32, scrim: El, panel: El) -> El {
-    overlay_root(width, height).child(scrim).child(panel)
+    overlay_root(width, height)
+        .child(scrim)
+        .child(panel.modal())
 }
 
 /// Centred dialog panel surface: `rounded-lg border border-floating-border` on the
@@ -44,6 +47,41 @@ pub(in crate::view) fn dialog_surface(key: impl Into<String>) -> El {
         .border(over(floating_border(), t().dialog_surface), 1.0)
         .radius(RADIUS_LG)
         .clip()
+}
+
+/// Soft drop shadow behind a panel at `(left, top)` of size `w x h`, drawn as stacked translucent
+/// rounded rectangles (the framework has no blur): offset `dy`, blur `blur` and the peak alpha of
+/// each theme, as in `shadow-[0_12px_32px_rgba(0,0,0,0.45)]`. Add the returned layers to the
+/// overlay root before the panel.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "a panel rectangle, its radius, offset, blur and the two theme alphas"
+)]
+pub(in crate::view) fn drop_shadow(
+    left: f32,
+    top: f32,
+    w: f32,
+    h: f32,
+    radius: f32,
+    dy: f32,
+    blur: f32,
+    (dark_alpha, light_alpha): (f32, f32),
+) -> Vec<El> {
+    const LAYERS: usize = 6;
+    let total = if t().dark { dark_alpha } else { light_alpha };
+    // Each layer adds its alpha where layers overlap, so the centre reaches roughly `total`
+    // and the rim fades out over `blur / 2` (a gaussian of sigma `blur / 2` has about that reach).
+    let per_layer = 1.0 - (1.0 - total).powf(1.0 / LAYERS as f32);
+    (0..LAYERS)
+        .map(|index| {
+            let spread = blur * 0.5 * (LAYERS - index) as f32 / LAYERS as f32;
+            row()
+                .size(Size::Fixed(w + 2.0 * spread), Size::Fixed(h + 2.0 * spread))
+                .absolute(left - spread, top + dy - spread)
+                .radius(radius + spread)
+                .fill(Color::rgba(0, 0, 0, (per_layer * 255.0).round() as u8))
+        })
+        .collect()
 }
 
 /// Menu/popover panel surface: `rounded-[12px] border p-[6px]` (the 1px border folded into 7px).
@@ -92,6 +130,20 @@ mod tests {
         assert_eq!(root.children.len(), 2);
         assert_eq!(root.children[0].key.as_deref(), Some("x.scrim"));
         assert_eq!(root.children[1].key.as_deref(), Some("x.dialog"));
+        assert!(
+            root.children[1]
+                .access
+                .as_deref()
+                .is_some_and(|access| access.modal),
+            "the panel of a modal overlay carries the modal flag"
+        );
+        assert!(
+            root.children[0]
+                .access
+                .as_deref()
+                .is_none_or(|access| !access.modal),
+            "the scrim stays a plain button"
+        );
     }
 
     #[test]
