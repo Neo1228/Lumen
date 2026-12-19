@@ -139,8 +139,22 @@ impl State {
                 None => return,
             }
         }
-        if level_rows.get(index).is_some_and(NavItem::enabled) {
+        if level_rows
+            .get(index)
+            .is_some_and(|row| row.enabled && NavItem::enabled(row))
+        {
             self.menu.levels.set_active_at(level, index);
+            // Hovering a submenu trigger opens its submenu, as menus do with a pointer.
+            if level_rows
+                .get(index)
+                .is_some_and(|row| !row.submenu.is_empty())
+            {
+                let now = self.store.clock.now();
+                let _ = self
+                    .menu
+                    .levels
+                    .press(NavKey::Right, &rows, NavConfig::MENU, now);
+            }
         }
     }
 
