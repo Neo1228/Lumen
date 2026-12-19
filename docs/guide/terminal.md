@@ -16,8 +16,9 @@ Lumen embeds a PTY terminal with its own screen model, scrollback, search, and t
 | Print working directory | `/terminal cwd` |
 | Split right | `Cmd+D` (macOS), `Cmd/Ctrl+Shift+D` (other) |
 | Split down | `Mod+Shift+D` (macOS), `Ctrl+Shift+\` (other) |
-| Previous / next prompt | `Cmd+Up` / `Cmd+Down` (OSC 133 shell integration) |
+| Command history picker | `Cmd+R` (macOS), `Ctrl+Shift+R` (other), toolbar History button, `/terminal history` |
 | Toggle split | `/split [on|off]`, `/split axis` |
+| Broadcast input toggle | Toolbar **Broadcast** button, `/terminal broadcast [on|off|toggle]` |
 | Open terminal in split | `/split vertical` or `/split horizontal` |
 | Interrupt foreground process | `Cmd/Ctrl+.` |
 | Close split pane | `/split off`, command palette |
@@ -30,10 +31,12 @@ Lumen embeds a PTY terminal with its own screen model, scrollback, search, and t
 - Supports SGR styling (including curly underline, strikethrough, dim), 256-color and truecolor, alternate screen, scroll regions, wide and combining characters, reflow on resize, bracketed paste, mouse reporting, focus events, and cursor shapes.
 - xterm key encodings cover modifiers, function keys, and Alt as Meta.
 - Mouse wheel scrolls with a scrollbar and a jump-to-bottom chip.
-- `Cmd/Ctrl+F` opens terminal search. `Enter`, `n`, and `N` cycle matches with highlights and a match count.
+- `Cmd/Ctrl+F` opens terminal search. `Enter`, `n`, and `N` cycle matches with highlights and a match count. The **All tabs** toggle searches every terminal tab in the pane: the count covers all tabs, and stepping onto a hit in another tab switches to that tab and reveals the line. Case-sensitive and regular-expression toggles apply to both modes. The current hit is painted in orange and all other visible hits in yellow; the scrollbar and summary show the current position (`3 of 12`, `1000+ matches` on the per-tab cap or `5000+` across tabs).
 - Mouse drag selects; double-click selects a word; triple-click selects a line. `Cmd/Ctrl+C` copies a selection, or sends Ctrl-C when there is no selection.
-- URLs, OSC 8 links, and printed `path:line` or `path:line:column` references open with `Cmd/Ctrl+click`; a path opens in the viewer at that line, resolved against the shell's working directory when relative.
-- Split panes own their terminal session and tab list: splitting the terminal starts a fresh shell in the new pane, each pane keeps its own tabs, focus follows the pointer and keys, resize follows the drawn grid, closing a pane stops its shells, and saved snapshots restore per pane.
+- URLs, OSC 8 hyperlinks (the label opens the OSC 8 target, never the visible text), and printed `path:line` or `path:line:column` references open with `Cmd/Ctrl+click`; hovering underlines the link. A path opens in the viewer at that line, resolved against the shell's working directory when relative. `ssh:` and other program-chosen schemes are refused.
+- Multi-line pastes are held behind a confirmation card showing the line count and a short preview: **Paste** or `Enter` sends the text sanitised and bracketed as the program asked, **Cancel** or `Esc` discards it. Single-line pastes go straight through. Pasting from the context menu or the window follows the same rule.
+- Split panes own their terminal session and tab list: splitting the terminal starts a fresh shell in the new pane, each pane keeps its own tabs, focus follows the pointer and keys, resize follows the drawn grid, closing a pane stops its shells, and saved snapshots restore per pane. Each dock split seam can be dragged (or moved from the keyboard when focused) and every split's ratio persists independently in the dock tree.
+- **Broadcast** in the toolbar (visible when more than one terminal pane exists) selects a pane for broadcast input. While the typed-in pane is also selected, keystrokes, pastes and picked history commands go to every selected terminal pane; deselecting the source stops fan-out. A bell rings the pane's border briefly and flashes a yellow overlay; when the terminal pane is not focused (or the window is unfocused) it also raises a **Terminal bell** inbox entry, in-app toast and, when allowed, a desktop notification.
 - When the shell exits, an exit banner offers **Restart**.
 - Closing a terminal tab stops its shell process tree. Sessions are not daemonized and do not survive app exit. On restart, saved terminal screens show as `restored-stopped`.
 
@@ -44,6 +47,7 @@ Lumen reads OSC 133 shell integration markers (`A` prompt start, `B` prompt end,
 - `Cmd+Up` and `Cmd+Down` jump to the previous and next prompt while the view is in the scrollback.
 - Finished commands show a small exit badge at the right edge of their last row; a non-zero exit is red.
 - The terminal context menu's **Copy last command output** copies the output between the last command's `C` and `D` markers.
+- The command history picker (toolbar History button, `Cmd+R` / `Ctrl+Shift+R`, **Command history…** in the context menu, `/terminal history`) lists the finished commands of this session newest first, extracted from the text between each command's `B` and `C` marks. Typing filters case-insensitively, `Up`/`Down` select, `Enter` pastes and runs the command (broadcast when active), and `Esc` closes. The picker reports when no commands with marks have finished yet.
 
 ## Shell and appearance
 
@@ -53,11 +57,14 @@ Configure terminal preferences in **Settings → Terminal** or `preferences.json
 | --- | --- | --- |
 | Shell | Account shell from `$SHELL` (or `COMSPEC` on Windows) | Empty uses the account shell |
 | Terminal font size | 12.5 px | Range 9–24 px, step 0.5 |
+| Terminal line height | 1.52 × font size (19 px at 12.5 px) | Range 1.0–2.4, step 0.05; the row height in pixels is font size times the multiple |
+| Terminal font family | Built-in | Built-in, Menlo, SF Mono, Monaco, JetBrains Mono, Fira Code, Cascadia Mono, Consolas, DejaVu Sans Mono, Liberation Mono, Noto Sans Mono. A missing face falls back to the built-in monospace face |
+| Terminal bell notifications | On | Flash on every bell; inbox entry, toast and desktop banner when unfocused |
 | Scrollback | 10,000 rows | Choices in Settings: 2,000, 10,000, 50,000. Clamped to 100–200,000 |
 | Copy on select | Off | Copy a mouse selection as soon as the button releases |
 | Color scheme | Midnight | Named palettes: Midnight, Paper, Tundra, Ember, Slate, Orchid. Sets foreground, background and the sixteen ANSI colours |
 
-Changing the color scheme or scrollback applies to running shells immediately. The terminal font size also drives the grid metrics used to size the PTY before the first frame and while the terminal is hidden.
+Changing the color scheme, scrollback, font family or line height applies immediately. The font size and line height drive the grid metrics and cell advance used by the view and by the PTY-size estimate before the first frame and while the terminal is hidden.
 
 Workspace directory (`cwd`) is the shell startup directory unless the terminal session changed directories.
 
