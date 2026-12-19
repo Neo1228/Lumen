@@ -9,10 +9,16 @@ pub(super) mod metrics;
 pub(super) mod notes;
 pub(super) mod search;
 pub(super) mod source_control;
+pub(super) mod source_control_bulk;
 pub(super) mod source_control_field;
+pub(super) mod source_control_history;
 pub(super) mod source_control_icons;
 pub(super) mod source_control_list;
 pub(super) mod source_control_menus;
+pub(super) mod source_control_pr;
+pub(super) mod source_control_refs;
+pub(super) mod source_control_scope;
+pub(super) mod source_control_widgets;
 pub(super) mod viewer;
 pub(super) mod viewer_editor;
 pub(super) mod viewer_editor_lsp;
@@ -46,7 +52,7 @@ pub(super) fn inspector(state: &State, width: f32, height: f32) -> El {
                 width,
                 (height - 36.0).max(80.0),
             ));
-    } else if state.inspector().viewer.is_some() {
+    } else if state.viewer_in_inspector() {
         panel = panel
             .child(inspector_viewer_header(state, width))
             .child(hairline(divider_strong(), 1.0))
