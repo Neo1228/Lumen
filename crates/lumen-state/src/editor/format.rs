@@ -27,11 +27,11 @@ impl State {
     /// The formatter command (rustfmt, prettier, ...) on a worker thread.
     pub(crate) fn start_external_format(&mut self, save_after: Option<bool>) {
         let Some(editor) = self.editor.as_ref() else {
-            self.status = StatusMessage::info("Nothing to format");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_format"));
             return;
         };
         if self.tools.format_job.is_some() {
-            self.status = StatusMessage::info("Formatting…");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.formatting"));
             return;
         }
         let path = editor.path.clone();
@@ -44,7 +44,7 @@ impl State {
         let runner = self.tools.format_runner;
         let timeout = self.tools.tool_timeout;
         let snapshot = text.clone();
-        self.status = StatusMessage::info("Formatting…");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.formatting"));
         self.tools.format_job = Some(FormatJob {
             job: Job::spawn(move || runner(&full, &snapshot, timeout)),
             path,
@@ -71,11 +71,11 @@ impl State {
             .is_some_and(|editor| editor.path == done.path && editor.text == done.text);
         if !current {
             self.status = StatusMessage::info(if done.save_after.is_some() {
-                "Save cancelled · buffer changed while formatting".to_owned()
+                crate::i18n::tr("state.msg.save_cancelled_buffer_changed_while_formatting")
             } else if self.editor.is_some() {
-                "Format discarded · buffer changed".to_owned()
+                crate::i18n::tr("state.msg.format_discarded_buffer_changed")
             } else {
-                "Format discarded · editor closed".to_owned()
+                crate::i18n::tr("state.msg.format_discarded_editor_closed")
             });
             return true;
         }
@@ -84,14 +84,31 @@ impl State {
                 self.apply_formatted_text(&formatted, "Formatted", "Already formatted");
             }
             Ok(None) => {
-                self.status =
-                    StatusMessage::error(format!("No formatter configured for {}", done.path))
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.no_formatter_configured_for_arg0",
+                    &[(
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(done.path))),
+                    )],
+                ))
             }
             Err(err) => {
                 self.status = StatusMessage::info(if done.save_after.is_some() {
-                    format!("Format failed; save aborted: {err}")
+                    crate::i18n::tr_args(
+                        "state.msg.format_failed_save_aborted_err",
+                        &[(
+                            "err",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                        )],
+                    )
                 } else {
-                    format!("Format failed: {err}")
+                    crate::i18n::tr_args(
+                        "state.msg.format_failed_err",
+                        &[(
+                            "err",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                        )],
+                    )
                 });
                 return true;
             }
@@ -114,11 +131,35 @@ impl State {
         };
         let path = editor.path.clone();
         if formatted == editor.text.as_str() {
-            self.status = StatusMessage::info(format!("{same_verb} {}", path_label(&path)));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.same_verb_arg0",
+                &[
+                    (
+                        "same_verb",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&same_verb)),
+                    ),
+                    (
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(path_label(&path)))),
+                    ),
+                ],
+            ));
             return;
         }
         // One undoable step, so Cmd+Z brings the unformatted text back.
         self.edit_buffer(|field| field.replace_all(formatted));
-        self.status = StatusMessage::info(format!("{changed_verb} {}", path_label(&path)));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.changed_verb_arg0",
+            &[
+                (
+                    "changed_verb",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&changed_verb)),
+                ),
+                (
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(path_label(&path)))),
+                ),
+            ],
+        ));
     }
 }
