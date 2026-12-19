@@ -108,6 +108,7 @@ pub enum Outcome {
 const PENDING_FILE: &str = "pending.json";
 const RESULT_FILE: &str = "result.txt";
 const BACKUP_DIR: &str = "backup";
+const BACKUP_RECORD: &str = "backup.json";
 
 /// Directory holding downloads, staging, the backup and install records.
 #[must_use]
@@ -238,7 +239,20 @@ pub fn write_helper(plan: &Plan, target: Target) -> Result<()> {
         started: lumen_core::timeutil::now_secs(),
     };
     lumen_core::fsutil::write_private(&dir.join(PENDING_FILE), serde_json::to_vec_pretty(&pending)?)?;
+    lumen_core::fsutil::write_private(
+        &dir.join(BACKUP_RECORD),
+        serde_json::to_vec_pretty(&serde_json::json!({ "version": plan.from_version }))?,
+    )?;
     Ok(())
+}
+
+/// The version held by the retained backup, when a rollback is possible.
+#[must_use]
+pub fn rollback_version(data_dir: &Path) -> Option<String> {
+    rollback_source(data_dir)?;
+    let text = std::fs::read_to_string(updates_dir(data_dir).join(BACKUP_RECORD)).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    value.get("version")?.as_str().map(str::to_owned)
 }
 
 /// The helper as a command: argv only, `pid` is the process to wait for (`0` skips the wait).
@@ -373,6 +387,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&plan.backup).expect("backup"), "old");
         assert!(marker.exists());
         assert_eq!(fs::read_to_string(&plan.result).expect("result").trim(), "ok");
+        assert_eq!(rollback_version(&work).as_deref(), Some("0.1.0"));
         assert_eq!(finish_pending(&work, "0.2.0"), Some(Outcome::Applied { version: "0.2.0".to_owned() }));
         assert_eq!(finish_pending(&work, "0.2.0"), None);
     }
