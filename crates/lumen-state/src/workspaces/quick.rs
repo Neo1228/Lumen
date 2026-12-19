@@ -218,7 +218,13 @@ impl State {
     fn save_quick_commands(&mut self) {
         if let Err(err) = self.nav.quick.save() {
             self.nav.quick.error = Some(format!("Could not save: {err}"));
-            self.status = StatusMessage::error(format!("Could not save quick commands: {err}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.could_not_save_quick_commands_err",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                )],
+            ));
         }
     }
 
@@ -240,14 +246,21 @@ impl State {
             self.terminal_restart();
         }
         if self.term.session.is_none() {
-            self.status = StatusMessage::error("No terminal to type into");
+            self.status =
+                StatusMessage::error(crate::i18n::tr("state.msg.no_terminal_to_type_into"));
             return;
         }
         self.terminal_text(&saved.command);
         if saved.enter {
             self.terminal_send(b"\r");
         }
-        self.status = StatusMessage::info(format!("Ran quick command: {}", saved.label));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.ran_quick_command_arg0",
+            &[(
+                "arg0",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(saved.label))),
+            )],
+        ));
     }
 
     fn quick_menu_key(&mut self, key: &KeyInput) {
