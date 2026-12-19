@@ -1349,7 +1349,14 @@ fn build_hunk(
     }
 }
 
-pub(super) fn single_file_preview(
+/// The line diff of one file's text before and after (`None` = the file does not exist), as the
+/// hunks an approval card shows. Long diffs are cut and flagged `truncated`.
+#[must_use]
+pub fn text_diff_preview(path: &str, before: Option<&str>, after: Option<&str>) -> ApprovalPreview {
+    single_file_preview(path, before, after)
+}
+
+pub(crate) fn single_file_preview(
     path: &str,
     before: Option<&str>,
     after: Option<&str>,
