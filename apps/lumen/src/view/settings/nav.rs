@@ -2,9 +2,11 @@
 //! the page header with its breadcrumb.
 
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
 use crate::state::{SettingsField, SettingsGroup, SettingsPane};
 use crate::theme_tokens::{fg_u8, mix};
 use crate::view::field::{FieldLook, single_line_body};
+use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::field_key;
 use crate::view::settings::i18n::tr;
@@ -70,7 +72,7 @@ fn panes_in(group: SettingsGroup, shortcuts: bool) -> Vec<SettingsPane> {
 fn nav_item(state: &State, key_prefix: &str, pane: SettingsPane, active: bool, width: f32) -> El {
     let key = format!("{key_prefix}settings.nav.{}", pane.slug());
     let hovered = is_hovered(state, &key);
-    let title = tr(pane.title()).into_owned();
+    let title = tr(pane.title()).to_string();
     let tone = if active { fg_text() } else { side_fg(80.0) };
     let fill = if active {
         t().worktree_sidebar_accent
@@ -119,7 +121,7 @@ fn pane_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
         first = false;
         if let Some(title) = group.title() {
             // `px-3 text-xs font-medium` at 65% of the sidebar foreground, then `space-y-1`.
-            let label = tr(title).into_owned();
+            let label = tr(title).to_string();
             out.push(
                 row()
                     .size(Size::Fixed(width), Size::Fixed(16.0))
@@ -236,8 +238,8 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
     let selected = index == ui.result_index();
     let key = format!("{key_prefix}settings.result.{index}");
     let hovered = is_hovered(state, &key);
-    let title = tr(hit.entry.title).into_owned();
-    let context = tr(hit.entry.pane.title()).into_owned();
+    let title = tr(hit.entry.title).to_string();
+    let context = tr(hit.entry.pane.title()).to_string();
     let keycap_w = if selected { 26.0 } else { 0.0 };
     let text_w = width - 24.0 - 16.0 - 8.0 - keycap_w - if selected { 8.0 } else { 0.0 };
     let fill = if selected {
@@ -249,7 +251,13 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
     };
     Some(
         row()
-            .button(key, format!("{title}, {context}"))
+            .button(
+                key,
+                tr_args(
+                    "settings.title_context",
+                    &[("title", Arg::Str(&title)), ("context", Arg::Str(&context))],
+                ),
+            )
             .size(Size::Fixed(width), Size::Fixed(RESULT_H))
             .fill(fill)
             .radius(RADIUS_MD)
@@ -301,12 +309,10 @@ fn results_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
     let mut out = Vec::new();
     let mut height = 0.0;
     if hits.is_empty() {
-        let message = match crate::view::settings::i18n::lang() {
-            crate::state::Language::En => format!("No settings match “{}”", ui.query().trim()),
-            crate::state::Language::Ko => {
-                format!("“{}”와 일치하는 설정이 없습니다", ui.query().trim())
-            }
-        };
+        let message = tr_args(
+            "settings.no_settings_match_query",
+            &[("query", Arg::Str(ui.query().trim()))],
+        );
         let shown = fit_text(&message, FS_BODY, width - 24.0, false);
         out.push(
             row()
@@ -319,14 +325,14 @@ fn results_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
             row()
                 .button(
                     format!("{key_prefix}settings.search.reset"),
-                    tr("Clear search").into_owned(),
+                    tr("settings.clear_search").to_string(),
                 )
                 .size(Size::Fixed(width), Size::Fixed(ITEM_H))
                 .center()
                 .radius(RADIUS_MD)
                 .on_press(|s: &mut State| s.settings_clear_query())
                 .child(fixed_label_medium(
-                    &tr("Clear search"),
+                    &tr("settings.clear_search"),
                     FS_SMALL,
                     muted(),
                     16.0,
@@ -346,10 +352,10 @@ fn results_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
     }
     let hidden = ui.hidden_results();
     if hidden > 0 {
-        let text = match crate::view::settings::i18n::lang() {
-            crate::state::Language::En => format!("{hidden} more · keep typing to narrow"),
-            crate::state::Language::Ko => format!("{hidden}개 더 있음 · 계속 입력해 좁히세요"),
-        };
+        let text = tr_args(
+            "settings.hidden_more_keep_typing_to_narrow",
+            &[("hidden", Arg::Usize(hidden))],
+        );
         out.push(
             row()
                 .size(Size::Fixed(width), Size::Fixed(28.0))
@@ -371,7 +377,7 @@ fn search_field(state: &State, key_prefix: &str, width: f32) -> El {
     let field = SettingsField::Search;
     let focused = state.settings_ui().focus() == Some(field);
     let key = field_key(key_prefix, field);
-    let placeholder = tr("Search settings").into_owned();
+    let placeholder = tr("settings.search_settings").to_string();
     let inner = state.settings_ui().field(field);
     let has_text = inner.is_some_and(|f| !f.is_empty());
     let clear_w = if has_text { 28.0 } else { 0.0 };
@@ -434,7 +440,7 @@ fn search_field(state: &State, key_prefix: &str, width: f32) -> El {
             el.child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
                 .child(
                     row()
-                        .button(key, tr("Clear search").into_owned())
+                        .button(key, tr("settings.clear_search").to_string())
                         .size(Size::Fixed(20.0), Size::Fixed(20.0))
                         .radius(6.0)
                         .fill(if hovered {
@@ -468,7 +474,7 @@ pub(in crate::view) fn settings_sidebar(
         .padding(Edges::xy(12.0, 8.0))
         .child(
             row()
-                .button(back_key, tr("Back to app").into_owned())
+                .button(back_key, tr("settings.back_to_app").to_string())
                 .size(Size::Fixed(inner_w), Size::Fixed(ITEM_H))
                 .fill(if back_hover {
                     fg_u8(22)
@@ -486,7 +492,7 @@ pub(in crate::view) fn settings_sidebar(
                     if back_hover { fg_text() } else { side_fg(80.0) },
                 ))
                 .child(fixed_label(
-                    &fit_text(&tr("Back to app"), FS_BODY, inner_w - 40.0, false),
+                    &fit_text(&tr("settings.back_to_app"), FS_BODY, inner_w - 40.0, false),
                     FS_BODY,
                     if back_hover { fg_text() } else { side_fg(80.0) },
                     20.0,
@@ -550,8 +556,8 @@ pub(in crate::view) fn settings_header(
     scrolled: bool,
 ) -> El {
     let pane = state.settings_ui().pane();
-    let title = tr(pane.title()).into_owned();
-    let root = tr("Settings").into_owned();
+    let title = tr(pane.title()).to_string();
+    let root = tr("settings.settings").to_string();
     let mut bar = row()
         .size(Size::Fixed(width), Size::Fixed(HEADER_H - 1.0))
         .padding(Edges::xy(if narrow { 12.0 } else { 16.0 }, 0.0))
@@ -563,7 +569,7 @@ pub(in crate::view) fn settings_header(
                 state,
                 AppIcon::SidebarToggle,
                 &format!("{key_prefix}settings.nav.toggle"),
-                "Show settings navigation",
+                &tr("settings.show_settings_navigation"),
                 16.0,
                 muted(),
             )
@@ -594,7 +600,7 @@ pub(in crate::view) fn settings_header(
                 state,
                 AppIcon::Close,
                 &format!("{key_prefix}settings.close"),
-                "Close settings",
+                &tr("settings.close_settings"),
                 16.0,
                 muted(),
             )
