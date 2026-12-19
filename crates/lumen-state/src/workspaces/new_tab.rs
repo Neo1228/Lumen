@@ -1,0 +1,537 @@
+//! The new-tab popover under the tab strip's plus button: a filter field, agent launch rows with
+//! model submenus, create actions and recent items. Rendering lives in the view; this module
+//! owns the rows, the keyboard cursor, the submenu and the actions they run.
+
+use lumen_core::textfield::TextField;
+use lumen_input::KeyInput;
+
+use crate::State;
+use crate::status::StatusMessage;
+
+use super::dialog::{NavOverlay, edit_field, field};
+
+/// What activating a row runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NewTabAction {
+    /// Launch an installed CLI agent, optionally with a `--model` override.
+    LaunchAgent(String, Option<String>),
+    NewChat,
+    NewTerminal,
+    Browser,
+    NewFile,
+    NewWorkspace,
+    Tasks,
+    Settings,
+    AgentSettings,
+    Workspace(String),
+    Session(String),
+}
+
+/// How a row draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewTabRowKind {
+    Agent,
+    Action,
+    Workspace,
+    Session,
+    /// A muted group caption such as "Recent"; not selectable.
+    Header,
+}
+
+/// One row of the popover.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewTabRow {
+    pub key: String,
+    pub label: String,
+    pub detail: String,
+    pub kind: NewTabRowKind,
+    /// The action Enter or a click runs; `None` on headers.
+    pub action: Option<NewTabAction>,
+    /// The row opens an agent launch submenu.
+    pub submenu: bool,
+}
+
+/// One row of an agent's launch submenu.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewTabSubRow {
+    pub key: String,
+    pub label: String,
+    pub detail: String,
+    pub action: NewTabAction,
+}
+
+#[derive(Debug)]
+pub(crate) struct NewTabState {
+    pub(crate) query: TextField,
+    cursor: usize,
+    submenu: Option<String>,
+    submenu_cursor: usize,
+    anchor: (f32, f32),
+    keyboard: bool,
+}
+
+impl Default for NewTabState {
+    fn default() -> Self {
+        Self {
+            query: field(""),
+            cursor: 0,
+            submenu: None,
+            submenu_cursor: 0,
+            anchor: (0.0, 0.0),
+            keyboard: false,
+        }
+    }
+}
+
+fn matches(text: &str, query: &str) -> bool {
+    query.is_empty() || text.to_ascii_lowercase().contains(query)
+}
+
+impl State {
+    /// Open the new-tab popover anchored under the plus button at `(x, y)`.
+    pub fn open_new_tab_menu(&mut self, x: f32, y: f32) {
+        self.close_context_menu();
+        self.nav.new_tab.query.set_text("");
+        self.nav.new_tab.query.move_doc_end(false);
+        self.nav.new_tab.cursor = 0;
+        self.nav.new_tab.submenu = None;
+        self.nav.new_tab.submenu_cursor = 0;
+        self.nav.new_tab.keyboard = false;
+        self.nav.new_tab.anchor = (x, y);
+        self.nav.overlay = NavOverlay::NewTab;
+        self.fields.kb_focus = Some("newtab.query".to_owned());
+    }
+
+    pub fn new_tab_menu_open(&self) -> bool {
+        self.nav.overlay == NavOverlay::NewTab
+    }
+
+    pub fn new_tab_query(&self) -> &TextField {
+        &self.nav.new_tab.query
+    }
+
+    pub fn new_tab_anchor(&self) -> (f32, f32) {
+        self.nav.new_tab.anchor
+    }
+
+    pub fn new_tab_cursor(&self) -> usize {
+        self.nav.new_tab.cursor
+    }
+
+    pub fn new_tab_submenu(&self) -> Option<&str> {
+        self.nav.new_tab.submenu.as_deref()
+    }
+
+    pub fn new_tab_submenu_cursor(&self) -> usize {
+        self.nav.new_tab.submenu_cursor
+    }
+
+    /// True once an arrow key moved the cursor, so the highlight stays hidden on a fresh open.
+    pub fn new_tab_keyboard(&self) -> bool {
+        self.nav.new_tab.keyboard
+    }
+
+    pub fn close_new_tab_menu(&mut self) {
+        if self.nav.overlay == NavOverlay::NewTab {
+            self.nav.overlay = NavOverlay::None;
+        }
+    }
+
+    /// Rows of the popover for the current query.
+    pub fn new_tab_rows(&self) -> Vec<NewTabRow> {
+        let query = self.nav.new_tab.query.text().trim().to_ascii_lowercase();
+        let mut rows: Vec<NewTabRow> = Vec::new();
+        let agents: Vec<_> = self
+            .agent_clis()
+            .iter()
+            .filter(|cli| cli.status.installed())
+            .collect();
+        if query.is_empty() {
+            if agents.is_empty() {
+                rows.push(NewTabRow {
+                    key: "newtab.empty".to_owned(),
+                    label: crate::i18n::tr("shell.newtab.no_agents"),
+                    detail: String::new(),
+                    kind: NewTabRowKind::Header,
+                    action: None,
+                    submenu: false,
+                });
+            }
+            for cli in &agents {
+                rows.push(NewTabRow {
+                    key: format!("newtab.agent.{}", cli.id),
+                    label: cli.name.to_owned(),
+                    detail: String::new(),
+                    kind: NewTabRowKind::Agent,
+                    action: Some(NewTabAction::LaunchAgent(cli.id.to_owned(), None)),
+                    submenu: true,
+                });
+            }
+            rows.push(NewTabRow {
+                key: "newtab.agent_settings".to_owned(),
+                label: crate::i18n::tr("shell.newtab.agent_settings"),
+                detail: String::new(),
+                kind: NewTabRowKind::Action,
+                action: Some(NewTabAction::AgentSettings),
+                submenu: false,
+            });
+            let recents = self.new_tab_recent_items();
+            if !recents.is_empty() {
+                rows.push(NewTabRow {
+                    key: "newtab.recent".to_owned(),
+                    label: crate::i18n::tr("shell.newtab.recent"),
+                    detail: String::new(),
+                    kind: NewTabRowKind::Header,
+                    action: None,
+                    submenu: false,
+                });
+                for row in recents {
+                    rows.push(row);
+                }
+            }
+            return rows;
+        }
+        // Typed query: agents first, then create actions, then matching workspaces and sessions.
+        for cli in &agents {
+            let models_match = cli.models.iter().any(|model| matches(model, &query));
+            if matches(cli.name, &query) || matches(cli.id, &query) || models_match {
+                rows.push(NewTabRow {
+                    key: format!("newtab.agent.{}", cli.id),
+                    label: cli.name.to_owned(),
+                    detail: String::new(),
+                    kind: NewTabRowKind::Agent,
+                    action: Some(NewTabAction::LaunchAgent(cli.id.to_owned(), None)),
+                    submenu: true,
+                });
+            }
+        }
+        let actions: [(NewTabAction, &str, &str); 8] = [
+            (NewTabAction::NewChat, "shell.newtab.new_chat", "newchat"),
+            (
+                NewTabAction::NewTerminal,
+                "shell.newtab.new_terminal",
+                "newterminal",
+            ),
+            (NewTabAction::Browser, "shell.newtab.new_browser", "browser"),
+            (NewTabAction::NewFile, "shell.newtab.new_file", "newfile"),
+            (
+                NewTabAction::NewWorkspace,
+                "shell.newtab.new_workspace",
+                "newworkspace",
+            ),
+            (NewTabAction::Tasks, "shell.newtab.tasks", "tasks"),
+            (NewTabAction::Settings, "shell.newtab.settings", "settings"),
+            (
+                NewTabAction::AgentSettings,
+                "shell.newtab.agent_settings",
+                "agentsettings",
+            ),
+        ];
+        for (action, key, id) in actions {
+            let label = crate::i18n::tr(key);
+            if matches(&label, &query) {
+                rows.push(NewTabRow {
+                    key: format!("newtab.action.{id}"),
+                    label,
+                    detail: String::new(),
+                    kind: NewTabRowKind::Action,
+                    action: Some(action),
+                    submenu: false,
+                });
+            }
+        }
+        for row in self.new_tab_recent_items() {
+            let hay = format!("{} {}", row.label, row.detail);
+            if matches(&hay, &query) {
+                rows.push(row);
+            }
+        }
+        rows
+    }
+
+    fn new_tab_recent_items(&self) -> Vec<NewTabRow> {
+        let mut out = Vec::new();
+        let view = self.workspace_list_view();
+        let mut rows: Vec<_> = view
+            .groups
+            .iter()
+            .flat_map(|group| group.rows.iter())
+            .filter(|row| !row.archived && !row.sleeping)
+            .collect();
+        rows.sort_by_key(|row| std::cmp::Reverse(row.activity.unwrap_or(0)));
+        for (index, row) in rows.into_iter().take(4).enumerate() {
+            out.push(NewTabRow {
+                key: format!("newtab.ws.{index}"),
+                label: row.name.clone(),
+                detail: row.branch.clone(),
+                kind: NewTabRowKind::Workspace,
+                action: Some(NewTabAction::Workspace(row.path.clone())),
+                submenu: false,
+            });
+        }
+        if out.is_empty() {
+            for (index, session) in self.sessions().iter().take(4).enumerate() {
+                out.push(NewTabRow {
+                    key: format!("newtab.session.{index}"),
+                    label: session.title.clone(),
+                    detail: crate::i18n::tr("shell.newtab.session"),
+                    kind: NewTabRowKind::Session,
+                    action: Some(NewTabAction::Session(session.id.clone())),
+                    submenu: false,
+                });
+            }
+        }
+        out
+    }
+
+    /// The launch variants of an agent's submenu: the default, then its model choices.
+    pub fn new_tab_submenu_rows(&self, agent_id: &str) -> Vec<NewTabSubRow> {
+        let Some(cli) = self.agent_cli(agent_id) else {
+            return Vec::new();
+        };
+        let mut rows = vec![NewTabSubRow {
+            key: format!("newtab.sub.{agent_id}.0"),
+            label: crate::i18n::tr_args(
+                "shell.newtab.launch_agent",
+                &[("name", crate::i18n::Arg::Str(cli.name))],
+            ),
+            detail: cli.version_detail(),
+            action: NewTabAction::LaunchAgent(cli.id.to_owned(), None),
+        }];
+        if cli.model_flag.is_some() {
+            for (index, model) in cli.models.iter().enumerate() {
+                rows.push(NewTabSubRow {
+                    key: format!("newtab.sub.{agent_id}.{}", index + 1),
+                    label: crate::i18n::tr_args(
+                        "shell.newtab.launch_model",
+                        &[
+                            ("name", crate::i18n::Arg::Str(cli.name)),
+                            ("model", crate::i18n::Arg::Str(model)),
+                        ],
+                    ),
+                    detail: String::new(),
+                    action: NewTabAction::LaunchAgent(cli.id.to_owned(), Some((*model).to_owned())),
+                });
+            }
+        }
+        rows.push(NewTabSubRow {
+            key: format!("newtab.sub.{agent_id}.settings"),
+            label: crate::i18n::tr("shell.newtab.agent_settings"),
+            detail: String::new(),
+            action: NewTabAction::AgentSettings,
+        });
+        rows
+    }
+
+    /// Selectable rows only (headers are skipped).
+    fn new_tab_selectable(&self, rows: &[NewTabRow]) -> Vec<usize> {
+        rows.iter()
+            .enumerate()
+            .filter(|(_, row)| row.action.is_some())
+            .map(|(index, _)| index)
+            .collect()
+    }
+
+    fn clamp_new_tab_cursor(&mut self, rows: &[NewTabRow]) {
+        let selectable = self.new_tab_selectable(rows);
+        if selectable.is_empty() {
+            self.nav.new_tab.cursor = 0;
+            return;
+        }
+        if !selectable.contains(&self.nav.new_tab.cursor) {
+            self.nav.new_tab.cursor = selectable[0];
+        }
+    }
+
+    fn step_new_tab_cursor(&mut self, rows: &[NewTabRow], delta: i64) {
+        let selectable = self.new_tab_selectable(rows);
+        let Some(pos) = selectable
+            .iter()
+            .position(|index| *index == self.nav.new_tab.cursor)
+        else {
+            self.nav.new_tab.cursor = selectable.first().copied().unwrap_or(0);
+            return;
+        };
+        if selectable.is_empty() {
+            return;
+        }
+        let len = selectable.len() as i64;
+        let next = ((pos as i64 + delta).rem_euclid(len)) as usize;
+        self.nav.new_tab.cursor = selectable[next];
+    }
+
+    /// Run a popover action and close the overlay.
+    pub fn new_tab_run(&mut self, action: NewTabAction) {
+        self.close_nav_overlay();
+        match action {
+            NewTabAction::LaunchAgent(id, model) => {
+                let ok = self.launch_agent_cli_with(&id, model.as_deref(), None);
+                if ok {
+                    let name = self.agent_cli_name(&id);
+                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                        "shell.newtab.launched",
+                        &[("name", crate::i18n::Arg::Str(&name))],
+                    ));
+                }
+            }
+            NewTabAction::NewChat => self.new_session(),
+            NewTabAction::NewTerminal => {
+                self.run_menu_action(crate::menus::MenuAction::OpenTerminalTab)
+            }
+            NewTabAction::Browser => {
+                self.run_menu_action(crate::menus::MenuAction::OpenBrowserPanel)
+            }
+            NewTabAction::NewFile => {
+                self.show_files();
+                self.start_inline_new("", false);
+            }
+            NewTabAction::NewWorkspace => {
+                self.run_menu_action(crate::menus::MenuAction::NewWorkspace)
+            }
+            NewTabAction::Tasks => self.run_menu_action(crate::menus::MenuAction::OpenTasks),
+            NewTabAction::Settings => self.run_menu_action(crate::menus::MenuAction::OpenSettings),
+            NewTabAction::AgentSettings => self.open_agent_catalog(),
+            NewTabAction::Workspace(path) => self.open_workspace_row(&path),
+            NewTabAction::Session(id) => {
+                if let Some(index) = self.sessions().iter().position(|session| session.id == id) {
+                    self.select_session(index);
+                }
+            }
+        }
+    }
+
+    fn agent_cli_name(&self, id: &str) -> String {
+        self.agent_cli(id)
+            .map(|cli| cli.name.to_owned())
+            .unwrap_or_else(|| id.to_owned())
+    }
+
+    /// Keys while the new-tab popover is open.
+    pub(crate) fn new_tab_key(&mut self, key: &KeyInput) {
+        let rows = self.new_tab_rows();
+        self.clamp_new_tab_cursor(&rows);
+        if let Some(agent_id) = self.nav.new_tab.submenu.clone() {
+            let sub = self.new_tab_submenu_rows(&agent_id);
+            match key {
+                KeyInput::Escape | KeyInput::Left => {
+                    self.nav.new_tab.submenu = None;
+                }
+                KeyInput::Up => {
+                    let len = sub.len();
+                    if len > 0 {
+                        self.nav.new_tab.submenu_cursor =
+                            (self.nav.new_tab.submenu_cursor + len - 1) % len;
+                    }
+                }
+                KeyInput::Down => {
+                    let len = sub.len();
+                    if len > 0 {
+                        self.nav.new_tab.submenu_cursor =
+                            (self.nav.new_tab.submenu_cursor + 1) % len;
+                    }
+                }
+                KeyInput::Enter => {
+                    if let Some(row) = sub.get(self.nav.new_tab.submenu_cursor).cloned() {
+                        self.new_tab_run(row.action);
+                    }
+                }
+                KeyInput::Text(_)
+                | KeyInput::Preedit(_)
+                | KeyInput::Backspace
+                | KeyInput::Delete => {
+                    self.nav.new_tab.submenu = None;
+                    let before = self.nav.new_tab.query.text().to_owned();
+                    if edit_field(&mut self.nav.new_tab.query, key)
+                        && self.nav.new_tab.query.text() != before
+                    {
+                        self.nav.new_tab.cursor = 0;
+                    }
+                }
+                _ => {}
+            }
+            return;
+        }
+        match key {
+            KeyInput::Escape => self.close_new_tab_menu(),
+            KeyInput::Up => {
+                self.nav.new_tab.keyboard = true;
+                self.step_new_tab_cursor(&rows, -1);
+            }
+            KeyInput::Down => {
+                self.nav.new_tab.keyboard = true;
+                self.step_new_tab_cursor(&rows, 1);
+            }
+            KeyInput::Right => {
+                self.nav.new_tab.keyboard = true;
+                if let Some(row) = rows.get(self.nav.new_tab.cursor)
+                    && row.submenu
+                    && let Some(NewTabAction::LaunchAgent(id, _)) = &row.action
+                {
+                    self.nav.new_tab.submenu = Some(id.clone());
+                    self.nav.new_tab.submenu_cursor = 0;
+                }
+            }
+            KeyInput::Enter => {
+                if let Some(row) = rows.get(self.nav.new_tab.cursor) {
+                    if row.submenu {
+                        if let Some(NewTabAction::LaunchAgent(id, _)) = &row.action {
+                            self.nav.new_tab.submenu = Some(id.clone());
+                            self.nav.new_tab.submenu_cursor = 0;
+                        }
+                    } else if let Some(action) = row.action.clone() {
+                        self.new_tab_run(action);
+                    }
+                } else if self.nav.new_tab.query.text().trim().is_empty() {
+                    self.new_tab_run(NewTabAction::NewTerminal);
+                }
+            }
+            KeyInput::Text(_) | KeyInput::Preedit(_) | KeyInput::Backspace | KeyInput::Delete => {
+                let before = self.nav.new_tab.query.text().to_owned();
+                if edit_field(&mut self.nav.new_tab.query, key)
+                    && self.nav.new_tab.query.text() != before
+                {
+                    self.nav.new_tab.keyboard = false;
+                    let rows = self.new_tab_rows();
+                    self.nav.new_tab.cursor =
+                        self.new_tab_selectable(&rows).first().copied().unwrap_or(0);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Click a row (or its chevron): agent rows open their submenu, other rows run.
+    pub fn new_tab_click_row(&mut self, key: &str) {
+        let rows = self.new_tab_rows();
+        let Some(index) = rows.iter().position(|row| row.key == key) else {
+            return;
+        };
+        let row = &rows[index];
+        if row.submenu {
+            self.nav.new_tab.cursor = index;
+            self.nav.new_tab.keyboard = false;
+            if let Some(NewTabAction::LaunchAgent(id, _)) = &row.action {
+                let id = id.clone();
+                if self.nav.new_tab.submenu.as_deref() == Some(id.as_str()) {
+                    self.nav.new_tab.submenu = None;
+                } else {
+                    self.nav.new_tab.submenu = Some(id);
+                    self.nav.new_tab.submenu_cursor = 0;
+                }
+            }
+            return;
+        }
+        if let Some(action) = row.action.clone() {
+            self.new_tab_run(action);
+        }
+    }
+
+    pub fn new_tab_click_sub(&mut self, key: &str) {
+        if let Some(agent_id) = self.nav.new_tab.submenu.clone() {
+            let sub = self.new_tab_submenu_rows(&agent_id);
+            if let Some(row) = sub.into_iter().find(|row| row.key == key) {
+                self.new_tab_run(row.action);
+            }
+        }
+    }
+}
