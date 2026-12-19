@@ -1,6 +1,7 @@
 //! Golden launch plans: the exact program, argv, environment and post-start paste of every
 //! catalog agent in six scenarios. A diff here means a launch changed; review it, then
 //! regenerate with `UPDATE_GOLDEN=1 cargo test -p lumen-agents --test golden`.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::fmt::Write;
 use std::path::PathBuf;
@@ -89,6 +90,8 @@ fn the_golden_file_covers_every_agent_and_scenario() {
     assert_eq!(text.matches("\n## ").count() + 1, 47 * 6);
     // Spot-check the reference behaviours the file pins down.
     assert!(text.contains("## codex / prompt (argv)\nprogram: codex\nargs:\n  - \"--\""));
-    assert!(text.contains("## kiro / fresh (stdin-after-start)\nprogram: kiro-cli\nargs:\n  - \"chat\"\n  - \"--tui\""));
+    assert!(text.contains(
+        "## kiro / fresh (stdin-after-start)\nprogram: kiro-cli\nargs:\n  - \"chat\"\n  - \"--tui\""
+    ));
     assert!(text.contains("## hermes / prompt (hermes-query)"));
 }

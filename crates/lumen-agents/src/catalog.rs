@@ -1,7 +1,7 @@
 //! The catalog of agent CLIs: 47 launch modes with detection, launch, prompt injection, permission
 //! presets, resume, install and update data.
 //!
-//! The table is `const` data. Order: the ten agents earlier Lumen versions listed first (so
+//! The table is static data. Order: the ten agents earlier Lumen versions listed first (so
 //! settings and index-based callers keep their meaning), then the rest.
 
 use crate::spec::{
@@ -69,7 +69,7 @@ const BASE: AgentSpec = AgentSpec {
 };
 
 /// Every launch mode, in listing order.
-pub const AGENTS: [AgentSpec; 47] = [
+pub static AGENTS: [AgentSpec; 47] = [
     AgentSpec {
         id: "claude",
         label: "Claude",
@@ -82,15 +82,33 @@ pub const AGENTS: [AgentSpec; 47] = [
         paste_needs_typed_request: true,
         trust: Some(TrustKind::Claude),
         ready: Some(ReadySignal::ClaudeComposerPrompt),
-        keys: KeyQuirks { ctrl_enter_csi_u: true, ctrl_delete_esc_d: true, ..KeyQuirks::NONE },
+        keys: KeyQuirks {
+            ctrl_enter_csi_u: true,
+            ctrl_delete_esc_d: true,
+            ..KeyQuirks::NONE
+        },
         yolo_args: &["--dangerously-skip-permissions"],
         auto_args: &["--permission-mode", "auto"],
         resume: Some(ResumeSpec::id(&["--resume"])),
         model_flag: Some("--model"),
         models: &["sonnet", "opus", "haiku"],
-        install: &[InstallCommand { platform: None, command: "curl -fsSL https://claude.ai/install.sh | bash" }, InstallCommand { platform: Some(Platform::Windows), command: "irm https://claude.ai/install.ps1 | iex" }],
+        install: &[
+            InstallCommand {
+                platform: None,
+                command: "curl -fsSL https://claude.ai/install.sh | bash",
+            },
+            InstallCommand {
+                platform: Some(Platform::Windows),
+                command: "irm https://claude.ai/install.ps1 | iex",
+            },
+        ],
         login: &["claude", "auth", "login"],
-        update: UpdateHint { source: ReleaseSource::Npm("@anthropic-ai/claude-code"), self_update: Some(&["update"]), self_update_since: None, manual: None },
+        update: UpdateHint {
+            source: ReleaseSource::Npm("@anthropic-ai/claude-code"),
+            self_update: Some(&["update"]),
+            self_update_since: None,
+            manual: None,
+        },
         homepage: "https://claude.ai/code",
         icon: "burst",
         ..BASE
@@ -107,15 +125,35 @@ pub const AGENTS: [AgentSpec; 47] = [
         ready: Some(ReadySignal::CodexComposerPrompt),
         ready_timeout_ms: 20000,
         submit_retry_delay_ms: 1200,
-        keys: KeyQuirks { windows_paste_alt_enter: true, ..KeyQuirks::NONE },
+        keys: KeyQuirks {
+            windows_paste_alt_enter: true,
+            ..KeyQuirks::NONE
+        },
         yolo_args: &["--dangerously-bypass-approvals-and-sandbox"],
         auto_args: &["--approve-for-me"],
         resume: Some(ResumeSpec::id(&["resume"])),
         model_flag: Some("--model"),
         models: &["gpt-5-codex", "gpt-5", "o3"],
-        install: &[InstallCommand { platform: None, command: "curl -fsSL https://chatgpt.com/codex/install.sh | sh" }, InstallCommand { platform: Some(Platform::Windows), command: "irm https://chatgpt.com/codex/install.ps1 | iex" }],
+        install: &[
+            InstallCommand {
+                platform: None,
+                command: "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
+            },
+            InstallCommand {
+                platform: Some(Platform::Windows),
+                command: "irm https://chatgpt.com/codex/install.ps1 | iex",
+            },
+        ],
         login: &["codex", "login"],
-        update: UpdateHint { source: ReleaseSource::Github { repo: "openai/codex", tag_prefix: "rust-v" }, self_update: Some(&["update"]), self_update_since: Some("0.126.0"), manual: Some("npm install -g @openai/codex@latest") },
+        update: UpdateHint {
+            source: ReleaseSource::Github {
+                repo: "openai/codex",
+                tag_prefix: "rust-v",
+            },
+            self_update: Some(&["update"]),
+            self_update_since: Some("0.126.0"),
+            manual: Some("npm install -g @openai/codex@latest"),
+        },
         homepage: "https://github.com/openai/codex",
         icon: "atom",
         ..BASE
@@ -132,7 +170,10 @@ pub const AGENTS: [AgentSpec; 47] = [
         resume: Some(ResumeSpec::id(&["--resume"])),
         model_flag: Some("--model"),
         models: &["gemini-2.5-pro", "gemini-2.5-flash"],
-        install: &[InstallCommand { platform: None, command: "npm install -g @google/gemini-cli" }],
+        install: &[InstallCommand {
+            platform: None,
+            command: "npm install -g @google/gemini-cli",
+        }],
         login: &["gemini"],
         login_slash: Some("/auth"),
         homepage: "https://github.com/google-gemini/gemini-cli",
@@ -151,12 +192,24 @@ pub const AGENTS: [AgentSpec; 47] = [
         submit_ready: Some(ReadySignal::OpencodeAgentRow),
         ready_timeout_ms: 20000,
         submit_retry_budget_ms: 1000,
-        keys: KeyQuirks { ctrl_enter_csi_u: true, cmd_arrow_ctrl_a_e: true, ..KeyQuirks::NONE },
+        keys: KeyQuirks {
+            ctrl_enter_csi_u: true,
+            cmd_arrow_ctrl_a_e: true,
+            ..KeyQuirks::NONE
+        },
         resume: Some(ResumeSpec::id(&["--session"])),
         model_flag: Some("--model"),
-        install: &[InstallCommand { platform: None, command: "curl -fsSL https://opencode.ai/install | bash" }],
+        install: &[InstallCommand {
+            platform: None,
+            command: "curl -fsSL https://opencode.ai/install | bash",
+        }],
         login: &["opencode", "auth", "login"],
-        update: UpdateHint { source: ReleaseSource::Npm("opencode-ai"), self_update: Some(&["upgrade"]), self_update_since: None, manual: None },
+        update: UpdateHint {
+            source: ReleaseSource::Npm("opencode-ai"),
+            self_update: Some(&["upgrade"]),
+            self_update_since: None,
+            manual: None,
+        },
         homepage: "https://opencode.ai",
         icon: "prompt",
         ..BASE
@@ -176,9 +229,17 @@ pub const AGENTS: [AgentSpec; 47] = [
         resume: Some(ResumeSpec::id(&["--resume"])),
         model_flag: Some("--model"),
         models: &["auto", "sonnet-4", "gpt-5"],
-        install: &[InstallCommand { platform: None, command: "curl https://cursor.com/install -fsS | bash" }],
+        install: &[InstallCommand {
+            platform: None,
+            command: "curl https://cursor.com/install -fsS | bash",
+        }],
         login: &["cursor-agent", "login"],
-        update: UpdateHint { source: ReleaseSource::None, self_update: Some(&["update"]), self_update_since: None, manual: None },
+        update: UpdateHint {
+            source: ReleaseSource::None,
+            self_update: Some(&["update"]),
+            self_update_since: None,
+            manual: None,
+        },
         homepage: "https://cursor.com/cli",
         icon: "hex",
         favicon: Some("cursor.com"),
@@ -195,12 +256,25 @@ pub const AGENTS: [AgentSpec; 47] = [
         ready: Some(ReadySignal::CopilotComposerPrompt),
         submit_retry_budget_ms: 15000,
         yolo_args: &["--yolo"],
-        resume: Some(ResumeSpec { args: &["--resume="], joined: true, transcript_path: false, program: None }),
+        resume: Some(ResumeSpec {
+            args: &["--resume="],
+            joined: true,
+            transcript_path: false,
+            program: None,
+        }),
         model_flag: Some("--model"),
         models: &["gpt-5", "claude-sonnet-4"],
-        install: &[InstallCommand { platform: None, command: "curl -fsSL https://gh.io/copilot-install | bash" }],
+        install: &[InstallCommand {
+            platform: None,
+            command: "curl -fsSL https://gh.io/copilot-install | bash",
+        }],
         login: &["copilot", "login"],
-        update: UpdateHint { source: ReleaseSource::Npm("@github/copilot"), self_update: Some(&["update"]), self_update_since: None, manual: None },
+        update: UpdateHint {
+            source: ReleaseSource::Npm("@github/copilot"),
+            self_update: Some(&["update"]),
+            self_update_since: None,
+            manual: None,
+        },
         homepage: "https://github.com/github/copilot-cli",
         icon: "hex",
         ..BASE
@@ -212,13 +286,20 @@ pub const AGENTS: [AgentSpec; 47] = [
         launch: &["droid"],
         expected_process: "droid",
         injection: PromptInjection::Argv,
-        keys: KeyQuirks { windows_shift_enter_csi_u: true, ctrl_enter_csi_u: true, ..KeyQuirks::NONE },
+        keys: KeyQuirks {
+            windows_shift_enter_csi_u: true,
+            ctrl_enter_csi_u: true,
+            ..KeyQuirks::NONE
+        },
         yolo_args: &["--auto", "high"],
         auto_args: &["--auto", "medium"],
         resume: Some(ResumeSpec::id(&["--resume"])),
         model_flag: Some("--model"),
         models: &["claude-sonnet-4", "gpt-5"],
-        install: &[InstallCommand { platform: None, command: "curl -fsSL https://app.factory.ai/cli | sh" }],
+        install: &[InstallCommand {
+            platform: None,
+            command: "curl -fsSL https://app.factory.ai/cli | sh",
+        }],
         login: &["droid"],
         login_slash: Some("/login"),
         homepage: "https://factory.ai",
@@ -235,7 +316,10 @@ pub const AGENTS: [AgentSpec; 47] = [
         yolo_args: &["--yes-always"],
         auto_args: &["--yes-always"],
         model_flag: Some("--model"),
-        install: &[InstallCommand { platform: None, command: "pip install aider-chat" }],
+        install: &[InstallCommand {
+            platform: None,
+            command: "pip install aider-chat",
+        }],
         homepage: "https://aider.chat",
         icon: "prompt",
         ..BASE
@@ -249,9 +333,26 @@ pub const AGENTS: [AgentSpec; 47] = [
         injection: PromptInjection::StdinAfterStart,
         yolo_env: &[("GOOSE_MODE", "auto")],
         model_flag: Some("--model"),
-        install: &[InstallCommand { platform: None, command: "curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | bash" }, InstallCommand { platform: Some(Platform::Windows), command: "irm https://raw.githubusercontent.com/aaif-goose/goose/main/download_cli.ps1 | iex" }],
+        install: &[
+            InstallCommand {
+                platform: None,
+                command: "curl -fsSL https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh | bash",
+            },
+            InstallCommand {
+                platform: Some(Platform::Windows),
+                command: "irm https://raw.githubusercontent.com/aaif-goose/goose/main/download_cli.ps1 | iex",
+            },
+        ],
         login: &["goose", "configure"],
-        update: UpdateHint { source: ReleaseSource::Github { repo: "aaif-goose/goose", tag_prefix: "v" }, self_update: Some(&["update"]), self_update_since: None, manual: None },
+        update: UpdateHint {
+            source: ReleaseSource::Github {
+                repo: "aaif-goose/goose",
+                tag_prefix: "v",
+            },
+            self_update: Some(&["update"]),
+            self_update_since: None,
+            manual: None,
+        },
         homepage: "https://block.github.io/goose",
         icon: "orbit",
         favicon: Some("goose-docs.ai"),
@@ -267,7 +368,10 @@ pub const AGENTS: [AgentSpec; 47] = [
         yolo_args: &["--dangerously-allow-all"],
         model_flag: Some("--model"),
         models: &["smart", "rush", "deep"],
-        install: &[InstallCommand { platform: None, command: "npm install -g @sourcegraph/amp" }],
+        install: &[InstallCommand {
+            platform: None,
+            command: "npm install -g @sourcegraph/amp",
+        }],
         homepage: "https://ampcode.com",
         icon: "bolt",
         favicon: Some("ampcode.com"),
@@ -283,7 +387,11 @@ pub const AGENTS: [AgentSpec; 47] = [
         paste_needs_typed_request: true,
         trust: Some(TrustKind::Claude),
         ready: Some(ReadySignal::ClaudeComposerPrompt),
-        keys: KeyQuirks { ctrl_enter_csi_u: true, ctrl_delete_esc_d: true, ..KeyQuirks::NONE },
+        keys: KeyQuirks {
+            ctrl_enter_csi_u: true,
+            ctrl_delete_esc_d: true,
+            ..KeyQuirks::NONE
+        },
         env: &[("CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS", "1")],
         yolo_args: &["--dangerously-skip-permissions"],
         auto_args: &["--permission-mode", "auto"],
@@ -304,10 +412,18 @@ pub const AGENTS: [AgentSpec; 47] = [
         separator: true,
         yolo_args: &["--dangerously-skip-permissions"],
         resume: Some(ResumeSpec::id(&["--resume"])),
-        install: &[InstallCommand { platform: None, command: "npm install -g @tencent-ai/codebuddy-code" }],
+        install: &[InstallCommand {
+            platform: None,
+            command: "npm install -g @tencent-ai/codebuddy-code",
+        }],
         login: &["codebuddy"],
         login_slash: Some("/login"),
-        update: UpdateHint { source: ReleaseSource::Npm("@tencent-ai/codebuddy-code"), self_update: Some(&["update"]), self_update_since: None, manual: None },
+        update: UpdateHint {
+            source: ReleaseSource::Npm("@tencent-ai/codebuddy-code"),
+            self_update: Some(&["update"]),
+            self_update_since: None,
+            manual: None,
+        },
         homepage: "https://www.codebuddy.ai",
         icon: "cube",
         favicon: Some("codebuddy.ai"),
@@ -379,11 +495,19 @@ pub const AGENTS: [AgentSpec; 47] = [
         submit_ready: Some(ReadySignal::OpencodeAgentRow),
         ready_timeout_ms: 20000,
         submit_retry_budget_ms: 1000,
-        keys: KeyQuirks { cmd_arrow_ctrl_a_e: true, ..KeyQuirks::NONE },
+        keys: KeyQuirks {
+            cmd_arrow_ctrl_a_e: true,
+            ..KeyQuirks::NONE
+        },
         resume: Some(ResumeSpec::id(&["--session"])),
         model_flag: Some("--model"),
         login: &["opencode2", "auth", "login"],
-        update: UpdateHint { source: ReleaseSource::Npm("@opencode/cli"), self_update: Some(&["upgrade"]), self_update_since: None, manual: None },
+        update: UpdateHint {
+            source: ReleaseSource::Npm("@opencode/cli"),
+            self_update: Some(&["upgrade"]),
+            self_update_since: None,
+            manual: None,
+        },
         homepage: "https://opencode.ai",
         icon: "prompt",
         ..BASE
@@ -398,9 +522,23 @@ pub const AGENTS: [AgentSpec; 47] = [
         ready: Some(ReadySignal::RenderCursorAfterBracketedPaste),
         resume: Some(ResumeSpec::id(&["--session"])),
         model_flag: Some("--model"),
-        install: &[InstallCommand { platform: None, command: "curl -fsSL https://mimo.xiaomi.com/install | bash" }, InstallCommand { platform: Some(Platform::Windows), command: "irm https://mimo.xiaomi.com/install.ps1 | iex" }],
+        install: &[
+            InstallCommand {
+                platform: None,
+                command: "curl -fsSL https://mimo.xiaomi.com/install | bash",
+            },
+            InstallCommand {
+                platform: Some(Platform::Windows),
+                command: "irm https://mimo.xiaomi.com/install.ps1 | iex",
+            },
+        ],
         login: &["mimo", "auth", "login"],
-        update: UpdateHint { source: ReleaseSource::Npm("@mimo-ai/cli"), self_update: Some(&["upgrade"]), self_update_since: None, manual: None },
+        update: UpdateHint {
+            source: ReleaseSource::Npm("@mimo-ai/cli"),
+            self_update: Some(&["upgrade"]),
+            self_update_since: None,
+            manual: None,
+        },
         homepage: "https://mimo.xiaomi.com",
         icon: "wave",
         favicon: Some("mimo.xiaomi.com"),
@@ -428,8 +566,16 @@ pub const AGENTS: [AgentSpec; 47] = [
         expected_process: "pi",
         injection: PromptInjection::Argv,
         submit_retry_budget_ms: 20000,
-        keys: KeyQuirks { windows_shift_enter_csi_u: true, ..KeyQuirks::NONE },
-        resume: Some(ResumeSpec { args: &["--session"], joined: false, transcript_path: true, program: None }),
+        keys: KeyQuirks {
+            windows_shift_enter_csi_u: true,
+            ..KeyQuirks::NONE
+        },
+        resume: Some(ResumeSpec {
+            args: &["--session"],
+            joined: false,
+            transcript_path: true,
+            program: None,
+        }),
         model_flag: Some("--model"),
         login: &["pi"],
         login_slash: Some("/login"),
@@ -446,12 +592,20 @@ pub const AGENTS: [AgentSpec; 47] = [
         injection: PromptInjection::Argv,
         separator: true,
         submit_retry_budget_ms: 20000,
-        keys: KeyQuirks { windows_shift_enter_csi_u: true, ..KeyQuirks::NONE },
+        keys: KeyQuirks {
+            windows_shift_enter_csi_u: true,
+            ..KeyQuirks::NONE
+        },
         resume: Some(ResumeSpec::id(&["--resume"])),
         model_flag: Some("--model"),
         login: &["omp"],
         login_slash: Some("/login"),
-        update: UpdateHint { source: ReleaseSource::Npm("@oh-my-pi/pi-coding-agent"), self_update: Some(&["update"]), self_update_since: None, manual: None },
+        update: UpdateHint {
+            source: ReleaseSource::Npm("@oh-my-pi/pi-coding-agent"),
+            self_update: Some(&["update"]),
+            self_update_since: None,
+            manual: None,
+        },
         homepage: "https://github.com/can1357/oh-my-pi",
         icon: "diamond",
         ..BASE
@@ -464,8 +618,16 @@ pub const AGENTS: [AgentSpec; 47] = [
         expected_process: "prime-agent",
         injection: PromptInjection::Argv,
         separator: true,
-        keys: KeyQuirks { windows_shift_enter_csi_u: true, ..KeyQuirks::NONE },
-        resume: Some(ResumeSpec { args: &["--resume"], joined: false, transcript_path: true, program: None }),
+        keys: KeyQuirks {
+            windows_shift_enter_csi_u: true,
+            ..KeyQuirks::NONE
+        },
+        resume: Some(ResumeSpec {
+            args: &["--resume"],
+            joined: false,
+            transcript_path: true,
+            program: None,
+        }),
         homepage: "https://www.primeintellect.ai",
         icon: "diamond",
         favicon: Some("primeintellect.ai"),
@@ -496,7 +658,16 @@ pub const AGENTS: [AgentSpec; 47] = [
         trust: Some(TrustKind::QoderCn),
         yolo_args: &["--dangerously-skip-permissions"],
         resume: Some(ResumeSpec::id(&["--resume"])),
-        install: &[InstallCommand { platform: None, command: "curl -fsSL https://qoder.com.cn/install | bash" }, InstallCommand { platform: Some(Platform::Windows), command: "irm https://qoder.com.cn/install.ps1 | iex" }],
+        install: &[
+            InstallCommand {
+                platform: None,
+                command: "curl -fsSL https://qoder.com.cn/install | bash",
+            },
+            InstallCommand {
+                platform: Some(Platform::Windows),
+                command: "irm https://qoder.com.cn/install.ps1 | iex",
+            },
+        ],
         login: &["qoderclicn"],
         login_slash: Some("/login"),
         homepage: "https://qoder.com.cn",
@@ -519,8 +690,22 @@ pub const AGENTS: [AgentSpec; 47] = [
         yolo_args: &["--dangerously-skip-permissions"],
         auto_args: &["--mode", "auto"],
         resume: Some(ResumeSpec::id(&["--conversation"])),
-        install: &[InstallCommand { platform: None, command: "curl -fsSL https://antigravity.google/cli/install.sh | bash" }, InstallCommand { platform: Some(Platform::Windows), command: "irm https://antigravity.google/cli/install.ps1 | iex" }],
-        update: UpdateHint { source: ReleaseSource::None, self_update: Some(&["update"]), self_update_since: None, manual: None },
+        install: &[
+            InstallCommand {
+                platform: None,
+                command: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+            },
+            InstallCommand {
+                platform: Some(Platform::Windows),
+                command: "irm https://antigravity.google/cli/install.ps1 | iex",
+            },
+        ],
+        update: UpdateHint {
+            source: ReleaseSource::None,
+            self_update: Some(&["update"]),
+            self_update_since: None,
+            manual: None,
+        },
         homepage: "https://antigravity.google",
         icon: "spark",
         favicon: Some("antigravity.google"),
@@ -534,9 +719,17 @@ pub const AGENTS: [AgentSpec; 47] = [
         expected_process: "kilo",
         injection: PromptInjection::StdinAfterStart,
         model_flag: Some("--model"),
-        install: &[InstallCommand { platform: None, command: "curl -fsSL https://kilo.ai/cli/install | bash" }],
+        install: &[InstallCommand {
+            platform: None,
+            command: "curl -fsSL https://kilo.ai/cli/install | bash",
+        }],
         login: &["kilo", "auth", "login"],
-        update: UpdateHint { source: ReleaseSource::Npm("@kilocode/cli"), self_update: Some(&["upgrade"]), self_update_since: None, manual: None },
+        update: UpdateHint {
+            source: ReleaseSource::Npm("@kilocode/cli"),
+            self_update: Some(&["upgrade"]),
+            self_update_since: None,
+            manual: None,
+        },
         homepage: "https://kilo.ai",
         icon: "prompt",
         ..BASE
@@ -550,7 +743,10 @@ pub const AGENTS: [AgentSpec; 47] = [
         injection: PromptInjection::StdinAfterStart,
         yolo_args: &["--trust-all-tools"],
         resume: Some(ResumeSpec::id(&["--resume-id"])),
-        install: &[InstallCommand { platform: None, command: "curl -fsSL https://cli.kiro.dev/install | bash" }],
+        install: &[InstallCommand {
+            platform: None,
+            command: "curl -fsSL https://cli.kiro.dev/install | bash",
+        }],
         login: &["kiro-cli", "login"],
         homepage: "https://kiro.dev",
         icon: "ring",
@@ -577,9 +773,17 @@ pub const AGENTS: [AgentSpec; 47] = [
         launch: &["auggie"],
         expected_process: "auggie",
         injection: PromptInjection::StdinAfterStart,
-        install: &[InstallCommand { platform: None, command: "npm install -g @augmentcode/auggie" }],
+        install: &[InstallCommand {
+            platform: None,
+            command: "npm install -g @augmentcode/auggie",
+        }],
         login: &["auggie", "auth", "login", "--headless"],
-        update: UpdateHint { source: ReleaseSource::Npm("@augmentcode/auggie"), self_update: None, self_update_since: None, manual: Some("npm install -g @augmentcode/auggie@latest") },
+        update: UpdateHint {
+            source: ReleaseSource::Npm("@augmentcode/auggie"),
+            self_update: None,
+            self_update_since: None,
+            manual: Some("npm install -g @augmentcode/auggie@latest"),
+        },
         homepage: "https://www.augmentcode.com",
         icon: "bolt",
         favicon: Some("augmentcode.com"),
@@ -593,7 +797,10 @@ pub const AGENTS: [AgentSpec; 47] = [
         expected_process: "cline",
         injection: PromptInjection::StdinAfterStart,
         yolo_args: &["--auto-approve", "true"],
-        install: &[InstallCommand { platform: None, command: "npm install -g cline" }],
+        install: &[InstallCommand {
+            platform: None,
+            command: "npm install -g cline",
+        }],
         login: &["cline", "auth"],
         homepage: "https://cline.bot",
         icon: "orbit",
@@ -662,9 +869,17 @@ pub const AGENTS: [AgentSpec; 47] = [
         yolo_args: &["--auto"],
         resume: Some(ResumeSpec::id(&["--session"])),
         model_flag: Some("--model"),
-        install: &[InstallCommand { platform: None, command: "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash" }],
+        install: &[InstallCommand {
+            platform: None,
+            command: "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash",
+        }],
         login: &["kimi", "login"],
-        update: UpdateHint { source: ReleaseSource::Npm("@moonshot-ai/kimi-code"), self_update: Some(&["update", "--yes"]), self_update_since: Some("2.0.0"), manual: Some("https://moonshotai.github.io/kimi-code/") },
+        update: UpdateHint {
+            source: ReleaseSource::Npm("@moonshot-ai/kimi-code"),
+            self_update: Some(&["update", "--yes"]),
+            self_update_since: Some("2.0.0"),
+            manual: Some("https://moonshotai.github.io/kimi-code/"),
+        },
         homepage: "https://moonshotai.github.io/kimi-code/",
         icon: "wave",
         favicon: Some("moonshot.cn"),
@@ -695,10 +910,24 @@ pub const AGENTS: [AgentSpec; 47] = [
         yolo_args: &["--approval-mode", "yolo"],
         resume: Some(ResumeSpec::id(&["--resume"])),
         model_flag: Some("--model"),
-        install: &[InstallCommand { platform: None, command: "curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash" }, InstallCommand { platform: Some(Platform::Windows), command: "irm https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.ps1 | iex" }],
+        install: &[
+            InstallCommand {
+                platform: None,
+                command: "curl -fsSL https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.sh | bash",
+            },
+            InstallCommand {
+                platform: Some(Platform::Windows),
+                command: "irm https://qwen-code-assets.oss-cn-hangzhou.aliyuncs.com/installation/install-qwen-standalone.ps1 | iex",
+            },
+        ],
         login: &["qwen"],
         login_slash: Some("/auth"),
-        update: UpdateHint { source: ReleaseSource::Npm("@qwen-code/qwen-code"), self_update: Some(&["update"]), self_update_since: Some("0.20.0"), manual: Some("npm install -g @qwen-code/qwen-code@latest") },
+        update: UpdateHint {
+            source: ReleaseSource::Npm("@qwen-code/qwen-code"),
+            self_update: Some(&["update"]),
+            self_update_since: Some("0.20.0"),
+            manual: Some("npm install -g @qwen-code/qwen-code@latest"),
+        },
         homepage: "https://github.com/QwenLM/qwen-code",
         icon: "wave",
         favicon: Some("qwenlm.github.io"),
@@ -726,9 +955,20 @@ pub const AGENTS: [AgentSpec; 47] = [
         injection: PromptInjection::HermesQuery,
         yolo_args: &["--yolo"],
         resume: Some(ResumeSpec::id(&["--resume"])),
-        install: &[InstallCommand { platform: None, command: "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash" }],
+        install: &[InstallCommand {
+            platform: None,
+            command: "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash",
+        }],
         login: &["hermes", "model"],
-        update: UpdateHint { source: ReleaseSource::Github { repo: "NousResearch/hermes-agent", tag_prefix: "v" }, self_update: None, self_update_since: None, manual: Some("hermes update") },
+        update: UpdateHint {
+            source: ReleaseSource::Github {
+                repo: "NousResearch/hermes-agent",
+                tag_prefix: "v",
+            },
+            self_update: None,
+            self_update_since: None,
+            manual: Some("hermes update"),
+        },
         homepage: "https://hermes-agent.nousresearch.com",
         icon: "wave",
         favicon: Some("nousresearch.com"),
@@ -755,12 +995,20 @@ pub const AGENTS: [AgentSpec; 47] = [
         injection: PromptInjection::Argv,
         separator: true,
         ready: Some(ReadySignal::GrokComposerPrompt),
-        keys: KeyQuirks { ctrl_enter_csi_u: true, ..KeyQuirks::NONE },
+        keys: KeyQuirks {
+            ctrl_enter_csi_u: true,
+            ..KeyQuirks::NONE
+        },
         yolo_args: &["--permission-mode", "bypassPermissions"],
         resume: Some(ResumeSpec::id(&["--resume"])),
         model_flag: Some("--model"),
         login: &["grok", "login"],
-        update: UpdateHint { source: ReleaseSource::None, self_update: Some(&["update"]), self_update_since: None, manual: None },
+        update: UpdateHint {
+            source: ReleaseSource::None,
+            self_update: Some(&["update"]),
+            self_update_since: None,
+            manual: None,
+        },
         homepage: "https://x.ai",
         icon: "cross",
         favicon: Some("x.ai"),
@@ -773,7 +1021,10 @@ pub const AGENTS: [AgentSpec; 47] = [
         launch: &["muse", "--trust-workspace"],
         expected_process: "muse",
         injection: PromptInjection::StdinAfterStart,
-        keys: KeyQuirks { windows_paste_alt_enter: true, ..KeyQuirks::NONE },
+        keys: KeyQuirks {
+            windows_paste_alt_enter: true,
+            ..KeyQuirks::NONE
+        },
         yolo_args: &["--yolo"],
         resume: Some(ResumeSpec::id(&["resume"])),
         homepage: "https://dev.meta.ai",
@@ -794,9 +1045,17 @@ pub const AGENTS: [AgentSpec; 47] = [
         submit_retry_budget_ms: 30000,
         yolo_env: &[("DSH_PERMISSION_MODE", "danger-full-access")],
         resume: Some(ResumeSpec::id(&["--backend=dsh", "--resume"])),
-        install: &[InstallCommand { platform: None, command: "npm install -g @deepseek-ai/dsh" }],
+        install: &[InstallCommand {
+            platform: None,
+            command: "npm install -g @deepseek-ai/dsh",
+        }],
         login: &["dsh", "web"],
-        update: UpdateHint { source: ReleaseSource::Npm("@deepseek-ai/dsh"), self_update: None, self_update_since: None, manual: Some("npm install -g @deepseek-ai/dsh@latest") },
+        update: UpdateHint {
+            source: ReleaseSource::Npm("@deepseek-ai/dsh"),
+            self_update: None,
+            self_update_since: None,
+            manual: Some("npm install -g @deepseek-ai/dsh@latest"),
+        },
         homepage: "https://deepseek-harness.github.io/deepseek-harness/",
         icon: "wave",
         ..BASE
@@ -824,11 +1083,30 @@ pub const AGENTS: [AgentSpec; 47] = [
         expected_process: "devin",
         injection: PromptInjection::Argv,
         separator: true,
-        yolo_args: &["--permission-mode", "bypass", "--respect-workspace-trust", "false"],
+        yolo_args: &[
+            "--permission-mode",
+            "bypass",
+            "--respect-workspace-trust",
+            "false",
+        ],
         resume: Some(ResumeSpec::id(&["--resume"])),
-        install: &[InstallCommand { platform: None, command: "curl -fsSL https://cli.devin.ai/install.sh | bash" }, InstallCommand { platform: Some(Platform::Windows), command: "irm https://cli.devin.ai/install.ps1 | iex" }],
+        install: &[
+            InstallCommand {
+                platform: None,
+                command: "curl -fsSL https://cli.devin.ai/install.sh | bash",
+            },
+            InstallCommand {
+                platform: Some(Platform::Windows),
+                command: "irm https://cli.devin.ai/install.ps1 | iex",
+            },
+        ],
         login: &["devin", "auth", "login"],
-        update: UpdateHint { source: ReleaseSource::None, self_update: None, self_update_since: None, manual: Some("devin update") },
+        update: UpdateHint {
+            source: ReleaseSource::None,
+            self_update: None,
+            self_update_since: None,
+            manual: Some("devin update"),
+        },
         homepage: "https://devin.ai",
         icon: "hex",
         favicon: Some("devin.ai"),

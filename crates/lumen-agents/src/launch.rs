@@ -572,7 +572,10 @@ mod tests {
     #[test]
     fn reserved_prompts_keep_a_trailing_space() {
         assert_eq!(argv("minimax-code", "update"), ["--", "update "]);
-        assert_eq!(argv("minimax-code", "update the deps"), ["--", "update the deps"]);
+        assert_eq!(
+            argv("minimax-code", "update the deps"),
+            ["--", "update the deps"]
+        );
     }
 
     #[test]
@@ -616,7 +619,12 @@ mod tests {
 
     #[test]
     fn hermes_query_rebuilds_the_command() {
-        let user = vec!["--model".to_owned(), "x".to_owned(), "--query".to_owned(), "old".to_owned()];
+        let user = vec![
+            "--model".to_owned(),
+            "x".to_owned(),
+            "--query".to_owned(),
+            "old".to_owned(),
+        ];
         let mut req = LaunchRequest::new(spec("hermes"), Platform::Linux);
         req.user_args = &user;
         req.prompt = Some("do it");
@@ -640,10 +648,7 @@ mod tests {
         req.delivery = Delivery::Draft;
         let planned = plan(&req);
         assert!(planned.args.is_empty());
-        assert_eq!(
-            planned.env,
-            [("LUMEN_SEED".to_owned(), "hello".to_owned())]
-        );
+        assert_eq!(planned.env, [("LUMEN_SEED".to_owned(), "hello".to_owned())]);
         let mut req = LaunchRequest::new(spec("aider"), Platform::Linux);
         req.prompt = Some("hello");
         req.delivery = Delivery::Draft;

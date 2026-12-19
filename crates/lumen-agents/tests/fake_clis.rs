@@ -1,6 +1,7 @@
 //! Fake agent CLIs on a temporary PATH: detection, version probes and a real exec of planned
 //! launches. Unix only (the fakes are shell scripts); no network, no installed tools, no HOME.
 #![cfg(unix)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -84,12 +85,18 @@ fn detection_reads_versions_aliases_and_required_commands() {
         }
     );
     // Agent Teams reuses the Claude binary.
-    assert_eq!(at("claude-agent-teams").path(), Some(bin.join("claude").as_path()));
+    assert_eq!(
+        at("claude-agent-teams").path(),
+        Some(bin.join("claude").as_path())
+    );
     // `dst` without `dsh`: not installed.
     assert_eq!(*at("dsh"), Detected::Missing);
     script(&bin, "dsh", "echo dsh");
     let found = detect_all(&search(&bin), Duration::from_millis(400));
-    assert_eq!(found[index_of("dsh").unwrap()].path(), Some(bin.join("dst").as_path()));
+    assert_eq!(
+        found[index_of("dsh").unwrap()].path(),
+        Some(bin.join("dst").as_path())
+    );
     // Nothing else appeared.
     let installed = found.iter().filter(|d| d.installed()).count();
     assert_eq!(installed, 7);
@@ -147,7 +154,10 @@ fn a_planned_launch_runs_with_hostile_prompt_text_as_plain_arguments() {
     let root = temp_dir("agents-exec");
     let (program, args_file, _) = recorder(&root, "codex");
     let canary = root.join("pwned");
-    let prompt = format!("$(touch {c}) `touch {c}` ; touch {c} && - [ ] done 'q' \"d\"", c = canary.display());
+    let prompt = format!(
+        "$(touch {c}) `touch {c}` ; touch {c} && - [ ] done 'q' \"d\"",
+        c = canary.display()
+    );
     let mut req = LaunchRequest::new(spec("codex").unwrap(), Platform::Linux);
     req.program = Some(program.to_str().unwrap());
     req.prompt = Some(&prompt);

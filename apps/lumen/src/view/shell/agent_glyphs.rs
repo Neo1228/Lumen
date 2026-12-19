@@ -157,10 +157,13 @@ mod tests {
         }
         assert_eq!(glyph_svg("cursor-agent"), glyph_svg("cursor"));
         // Twelve families, twelve different shapes.
-        let mut shapes: Vec<&str> = ["burst", "atom", "spark", "prompt", "hex", "orbit", "diamond", "bolt", "wave", "cube", "ring", "cross"]
-            .iter()
-            .filter_map(|icon| family_svg(icon))
-            .collect();
+        let mut shapes: Vec<&str> = [
+            "burst", "atom", "spark", "prompt", "hex", "orbit", "diamond", "bolt", "wave", "cube",
+            "ring", "cross",
+        ]
+        .iter()
+        .filter_map(|icon| family_svg(icon))
+        .collect();
         shapes.sort_unstable();
         shapes.dedup();
         assert_eq!(shapes.len(), 12);

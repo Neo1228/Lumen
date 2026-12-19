@@ -6,8 +6,7 @@ use std::time::{Duration, Instant};
 
 use lumen_agents::Platform;
 use lumen_agents::launch::{
-    LaunchPlan, LaunchRequest, Permission, PlanNote, PostStart, ResumeTarget, plan,
-    running_as_root,
+    LaunchPlan, LaunchRequest, Permission, PlanNote, PostStart, ResumeTarget, plan, running_as_root,
 };
 use lumen_agents::ready::{Readiness, Screen, check};
 use lumen_agents::trust::{self, Outcome, TrustContext};
@@ -34,6 +33,18 @@ const TRUST_ENV: [&str; 8] = [
     "QWEN_HOME",
     "KIMI_CODE_HOME",
 ];
+
+/// What one launch is made of, besides the catalog row.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LaunchChoices<'a> {
+    /// The resolved executable.
+    pub(crate) program: &'a str,
+    pub(crate) user_args: &'a [String],
+    pub(crate) env: &'a [(String, String)],
+    pub(crate) model: Option<&'a str>,
+    pub(crate) prompt: Option<&'a str>,
+    pub(crate) resume: Option<ResumeTarget<'a>>,
+}
 
 /// A prompt waiting to be typed into a started TUI.
 #[derive(Clone, Debug)]
@@ -77,17 +88,19 @@ pub(crate) const fn permission_of(mode: AgentPermission) -> Permission {
 
 impl State {
     /// The exact program, arguments, environment and post-start paste for one launch.
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn plan_agent_launch(
         &mut self,
         row: &AgentCli,
-        program: &str,
-        user_args: &[String],
-        env: &[(String, String)],
-        model: Option<&str>,
-        prompt: Option<&str>,
-        resume: Option<ResumeTarget<'_>>,
+        choices: &LaunchChoices<'_>,
     ) -> LaunchPlan {
+        let LaunchChoices {
+            program,
+            user_args,
+            env,
+            model,
+            prompt,
+            resume,
+        } = *choices;
         let permission = permission_of(self.agent_launch.prefs.permission_for(row.id));
         let mut req = LaunchRequest::new(row.spec, Platform::current());
         req.program = Some(program);
@@ -298,7 +311,10 @@ impl State {
         let program = row
             .as_ref()
             .and_then(|row| row.status.path())
-            .filter(|_| row.as_ref().is_some_and(|r| r.spec.launch_program() == program))
+            .filter(|_| {
+                row.as_ref()
+                    .is_some_and(|r| r.spec.launch_program() == program)
+            })
             .unwrap_or(program)
             .to_owned();
         let env = row

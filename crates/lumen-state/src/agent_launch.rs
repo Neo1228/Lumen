@@ -17,15 +17,15 @@ use lumen_input::{Chord, ChordKey, KeyInput};
 use serde::{Deserialize, Serialize};
 
 use crate::State;
+use crate::agent_hibernate::{AgentLaunchRecord, HibernateState};
 use crate::agent_launch_detect::{AGENT_CLIS, AgentCliSpec, AgentCliStatus, detect_clis};
-use crate::agent_hibernate::HibernateState;
-use crate::agent_launch_plan::{PostStartRun, permission_of};
-use lumen_agents::failure::{FailureAction, FailureKind};
+use crate::agent_launch_plan::{LaunchChoices, PostStartRun, permission_of};
 use crate::agent_launch_sessions::{AgentSessionEntry, discover_agent_sessions};
 use crate::composer_field::field::edit_field_key;
 use crate::status::StatusMessage;
 use crate::types::PickerKind;
 use crate::util::{home_dir, split_tokens};
+use lumen_agents::failure::{FailureAction, FailureKind};
 
 /// File in the data directory that keeps per-agent launch settings.
 pub const AGENT_CATALOG_FILE: &str = "agent_catalog.json";
@@ -39,6 +39,9 @@ const MAX_MODEL_CHARS: usize = 120;
 const FAILURE_TAIL_LINES: usize = 3;
 /// A non-zero exit inside this window is a quick failure and raises a card.
 pub const QUICK_FAILURE_WINDOW: Duration = Duration::from_secs(10);
+
+/// The row, resolved executable and parsed environment a launch starts from.
+type LaunchTarget = (AgentCli, String, Vec<(String, String)>);
 
 /// One installed-or-missing agent CLI with its saved launch settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -292,7 +295,6 @@ impl AgentLaunchState {
     pub(crate) fn sessions_home(&self) -> Option<PathBuf> {
         self.sessions_home.clone()
     }
-
 }
 
 fn load_catalog_file(path: &Path) -> AgentCatalogFile {
@@ -469,7 +471,7 @@ impl State {
         if !self.agent_launch.catalog_open {
             return false;
         }
-        let max = 2_000.0;
+        let max = 6_000.0;
         self.agent_launch.catalog_scroll =
             (self.agent_launch.catalog_scroll - delta).clamp(0.0, max);
         true
@@ -853,12 +855,14 @@ impl State {
         let args = split_tokens(&row.args);
         let planned = self.plan_agent_launch(
             &row,
-            &program,
-            &args,
-            &env,
-            model.as_deref(),
-            prompt.as_deref(),
-            None,
+            &LaunchChoices {
+                program: &program,
+                user_args: &args,
+                env: &env,
+                model: model.as_deref(),
+                prompt: prompt.as_deref(),
+                resume: None,
+            },
         );
         self.agent_launch.last_request = Some(LaunchRequest {
             agent_id: row.id.to_owned(),
@@ -868,7 +872,14 @@ impl State {
         let ok = self.spawn_agent_program(&row, planned, row.name, true);
         if ok {
             let permission = permission_of(self.agent_launch.prefs.permission_for(row.id));
-            self.register_tab_agent(row.spec.id, args, env, model, permission, None);
+            self.register_tab_agent(AgentLaunchRecord {
+                agent: row.spec.id,
+                user_args: args,
+                user_env: env,
+                model,
+                permission,
+                session: None,
+            });
         }
         ok
     }
@@ -887,12 +898,14 @@ impl State {
         };
         let planned = self.plan_agent_launch(
             &row,
-            &program,
-            &args,
-            &env,
-            model.as_deref(),
-            None,
-            Some(resume),
+            &LaunchChoices {
+                program: &program,
+                user_args: &args,
+                env: &env,
+                model: model.as_deref(),
+                prompt: None,
+                resume: Some(resume),
+            },
         );
         let title = format!("{} resume", row.name);
         self.agent_launch.last_request = None;
@@ -903,14 +916,21 @@ impl State {
                 id: session_id.to_owned(),
                 transcript_path: None,
             };
-            self.register_tab_agent(row.spec.id, args, env, model, permission, Some(session));
+            self.register_tab_agent(AgentLaunchRecord {
+                agent: row.spec.id,
+                user_args: args,
+                user_env: env,
+                model,
+                permission,
+                session: Some(session),
+            });
         }
         ok
     }
 
     /// The catalog row, its resolved executable and its parsed environment, or a status error
     /// when the agent is unknown, missing, turned off or has a malformed environment.
-    fn launch_target(&mut self, id: &str) -> Option<(AgentCli, String, Vec<(String, String)>)> {
+    fn launch_target(&mut self, id: &str) -> Option<LaunchTarget> {
         let Some(row) = self.agent_cli(id).cloned() else {
             self.status = StatusMessage::error(crate::i18n::tr_args(
                 "state.msg.unknown_agent_id",

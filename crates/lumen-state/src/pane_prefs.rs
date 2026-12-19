@@ -70,8 +70,9 @@ pub fn permission_flags(
 /// True when the CLI has a launch flag for `mode` (Ask is always available).
 #[must_use]
 pub fn supports_permission(agent: &str, mode: AgentPermission) -> bool {
-    lumen_agents::spec(agent)
-        .is_some_and(|spec| lumen_agents::launch::supports_permission(spec, catalog_permission(mode)))
+    lumen_agents::spec(agent).is_some_and(|spec| {
+        lumen_agents::launch::supports_permission(spec, catalog_permission(mode))
+    })
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -276,7 +277,9 @@ impl PanePrefs {
 
     #[must_use]
     pub fn agent_enabled(&self, agent: &str) -> bool {
-        !self.disabled_agents.contains(lumen_agents::canonical_id(agent))
+        !self
+            .disabled_agents
+            .contains(lumen_agents::canonical_id(agent))
     }
 
     /// A new branch name from the template; `None` when no template is set.
