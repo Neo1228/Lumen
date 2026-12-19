@@ -22,8 +22,8 @@ impl Clock {
         self.now().saturating_duration_since(earlier)
     }
 
-    /// Stop the clock at the current instant.
-    #[cfg(test)]
+    /// Stop the clock at the current instant. Tests use it to step rules without sleeping;
+    /// scenes use it to pin time-driven animation.
     pub(crate) fn freeze(&self) {
         self.frozen.set(Some(self.now()));
     }
