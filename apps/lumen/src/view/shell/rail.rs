@@ -7,14 +7,14 @@ use crate::theme_tokens::{compact_density, dense, fg_u8};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::metrics::SEARCH_CARET_RESERVE_PX;
-use crate::view::text::{fit_text, tail_chars, text_width};
+use crate::view::text::{fit_text, tail_chars, text_width_px};
 use crate::view::theme::{
-    FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_MICRO, RADIUS_LG, RADIUS_MD, RADIUS_SM, RADIUS_XS,
-    canvas, cyan, dim, edges, fg_body, fg_text, frame_divider, green, muted, sidebar_surface,
-    yellow,
+    FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, LINE_H_MICRO, RADIUS_LG, RADIUS_MD, RADIUS_SM,
+    RADIUS_XS, canvas, cyan, dim, edges, fg_body, fg_text, frame_divider, green, muted,
+    sidebar_surface, yellow,
 };
 use crate::view::widgets::{
-    fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, sized_label, spacer,
+    fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, keycap, sized_label, spacer,
 };
 use lumen_framework::FontWeight;
 
@@ -29,14 +29,14 @@ pub(in crate::view) fn left_header(state: &State, width: f32) -> El {
     } else {
         10.0
     };
-    let brand_w = text_width("lumen", FS_SMALL, true) + 1.0;
+    let brand_w = text_width_px("lumen", FS_SMALL, true) + 1.0;
     let mut header = row()
         .key("titlebar.drag")
         .size(
             Size::Fixed(width),
             Size::Fixed(crate::theme_tokens::APP_HEADER_H),
         )
-        .fill(sidebar_surface())
+        .fill(crate::view::glass::chrome(sidebar_surface()))
         .padding(edges(pad_left, 0.0, 12.0, 0.0))
         .align(Align::Center)
         .clip();
@@ -102,7 +102,7 @@ pub(in crate::view) fn history_button(state: &State, dir: HistoryDir) -> El {
     };
     let mut button = row()
         .button(key, &label)
-        .size(Size::Fixed(22.0), Size::Fixed(20.0))
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
         .radius(RADIUS_XS)
         .fill(if hovered {
             t().accent
@@ -147,16 +147,14 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             Size::Fixed(crate::theme_tokens::RAIL_W),
             Size::Fixed(height),
         )
-        .fill(sidebar_surface())
+        .fill(crate::view::glass::chrome(sidebar_surface()))
         .padding(Edges {
             left: 0.0,
             top: 8.0,
             right: 0.0,
-            // Settings glyph spans y=900-914 over a status top at y=925 (box bottom 921),
-            // 5px lower than an 8px pad.
-            bottom: 3.0,
+            bottom: 4.0,
         })
-        .gap(14.0)
+        .gap(12.0)
         .align(Align::Center);
     // AppRailFrame `after:right-0`: a 1px divider on the rail's right edge (x=39), inset 10px
     // from the top and bottom, in the worktree-sidebar border color.
@@ -254,10 +252,10 @@ pub(in crate::view) fn rail_button(
         .then_if(unread, |button| {
             button.child(
                 row()
-                    .size(Size::Fixed(5.0), Size::Fixed(5.0))
-                    .absolute(18.0, 3.0)
+                    .size(Size::Fixed(6.0), Size::Fixed(6.0))
+                    .absolute(18.0, 2.0)
                     .fill(t().chat_unread)
-                    .radius(2.5),
+                    .radius(3.0),
             )
         });
     if active {
@@ -281,7 +279,16 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
     } else {
         tr("shell.rail.search")
     };
-    let cursor_w = if state.input().searching {
+    let searching = state.input().searching;
+    let hovered = is_hovered(state, "nav.search");
+    // The search shortcut appears on hover, as a keycap after the label.
+    let shortcut = (!searching && state.input().search.is_empty() && hovered)
+        .then(|| state.shortcut_label("sidebar.search.toggle"))
+        .filter(|label| !label.is_empty());
+    let shortcut_w = shortcut
+        .as_deref()
+        .map_or(0.0, |label| text_width_px(label, 10.0, false) + 16.0 + 8.0);
+    let cursor_w = if searching {
         SEARCH_CARET_RESERVE_PX
     } else {
         0.0
@@ -291,11 +298,11 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
     } else {
         28.0
     };
-    let label_budget = (width - 16.0 - 16.0 - 16.0 - 8.0 - cursor_w - clear_w - 2.0).max(40.0);
+    let label_budget =
+        (width - 16.0 - 16.0 - 16.0 - 8.0 - cursor_w - clear_w - shortcut_w - 2.0).max(40.0);
     let text_label = fit_text(&raw_label, FS_BODY, label_budget, false);
     // Sidebar nav rows: `px-2 gap-2 text-[13px] font-medium` in the sidebar
     // foreground at 60%, 16px icon; the typed query reads at full foreground.
-    let searching = state.input().searching;
     let tone = if searching {
         fg_text()
     } else {
@@ -304,11 +311,7 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
     row()
         .button("nav.search", tr("shell.rail.search"))
         .size(Size::Grow(1.0), Size::Fixed(dense(32.0, 28.0)))
-        .fill(if is_hovered(state, "nav.search") {
-            fg_u8(22)
-        } else {
-            fg_u8(13)
-        })
+        .fill(if hovered { fg_u8(22) } else { fg_u8(13) })
         .radius(RADIUS_MD)
         .padding(Edges::xy(8.0, 0.0))
         .align(Align::Center)
@@ -316,7 +319,12 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
         .gap(8.0)
         .child(El::icon(icons::svg(AppIcon::Search), 16.0, tone))
         .child(fixed_label_medium(&text_label, FS_BODY, tone, 18.0))
-        .then_if(state.input().searching, |row_el| {
+        .then_if(shortcut.is_some(), |row_el| {
+            row_el
+                .child(spacer())
+                .child(keycap(shortcut.as_deref().unwrap_or_default()))
+        })
+        .then_if(searching, |row_el| {
             row_el.child(
                 row()
                     .size(Size::Fixed(1.5), Size::Fixed(LINE_H_MICRO))
@@ -325,13 +333,13 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
             )
         })
         .then_if(!state.input().search.is_empty(), |row_el| {
-            let hovered = is_hovered(state, "nav.search.clear");
+            let clear_hovered = is_hovered(state, "nav.search.clear");
             row_el.child(spacer()).child(
                 row()
                     .button("nav.search.clear", tr("shell.rail.clear_search"))
-                    .size(Size::Fixed(20.0), Size::Fixed(20.0))
+                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
                     .radius(RADIUS_SM)
-                    .fill(if hovered {
+                    .fill(if clear_hovered {
                         fg_u8(22)
                     } else {
                         Color::TRANSPARENT
@@ -341,21 +349,47 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
                     .child(El::icon(
                         icons::svg(AppIcon::Close),
                         12.0,
-                        if hovered { fg_text() } else { muted() },
+                        if clear_hovered { fg_text() } else { muted() },
                     )),
             )
         })
 }
 
+/// The compact text button that clears an empty-state sidebar search.
+pub(in crate::view) fn clear_search_button(state: &State, key: &str) -> El {
+    let hovered = is_hovered(state, key);
+    let label = tr("shell.rail.clear_search");
+    let label_w = (text_width_px(&label, FS_TINY, false) + 1.0).ceil();
+    row()
+        .button(key, label.clone())
+        .size(Size::Fixed(label_w + 12.0), Size::Fixed(24.0))
+        .radius(RADIUS_SM)
+        .fill(if hovered {
+            fg_u8(22)
+        } else {
+            Color::TRANSPARENT
+        })
+        .center()
+        .on_press(|s: &mut State| s.clear_search())
+        .child(fixed_label_medium(
+            &label,
+            FS_TINY,
+            if hovered { fg_text() } else { muted() },
+            15.0,
+        ))
+}
+
 /// Original "Refraction L" mark rendered with Lumen rounded-rect primitives.
 pub(in crate::view) fn lumen_mark(size: f32) -> El {
     let k = size / 30.0;
+    // The logo is drawn on a 30px grid; every box snaps to the half-pixel grid of the screen.
+    let snap = |v: f32| (v * 2.0).round() / 2.0;
     let rect = |x: f32, y: f32, w: f32, h: f32, r: f32, color: Color| {
         row()
-            .size(Size::Fixed(w * k), Size::Fixed(h * k))
+            .size(Size::Fixed(snap(w * k)), Size::Fixed(snap(h * k)))
             .radius(r * k)
             .fill(color)
-            .absolute(x * k, y * k)
+            .absolute(snap(x * k), snap(y * k))
     };
     row()
         .size(Size::Fixed(size), Size::Fixed(size))
@@ -369,10 +403,10 @@ pub(in crate::view) fn lumen_mark(size: f32) -> El {
         .child(rect(20.23, 18.26, 3.09, 3.09, 0.70, fg_body()))
         .child(
             row()
-                .size(Size::Fixed(29.30 * k), Size::Fixed(29.30 * k))
+                .size(Size::Fixed(snap(29.30 * k)), Size::Fixed(snap(29.30 * k)))
                 .radius(7.0 * k)
                 .border(fg_u8(58), (0.7 * k).max(0.7))
-                .absolute(0.35 * k, 0.35 * k),
+                .absolute(snap(0.35 * k), snap(0.35 * k)),
         )
         .child(rect(8.44, 1.45, 13.13, 0.9, 0.45, fg_u8(40)))
 }
@@ -399,7 +433,7 @@ pub(in crate::view) fn session_row(
         )
         .radius(RADIUS_LG)
         .padding(Edges::xy(8.0, 0.0))
-        .gap(6.0)
+        .gap(8.0)
         .align(Align::Center)
         .on_press(move |s: &mut State| s.select_session(index));
     // main.css:3272-3296 v2 card: active = worktree-sidebar-foreground 9% (dark) / 7.5% (light)
@@ -465,7 +499,7 @@ pub(in crate::view) fn workspace_checkpoint_row(
                 ],
             ),
             FS_CAPTION,
-            (width - 26.0).max(40.0),
+            (width - 28.0).max(40.0),
             false,
         )
     };
@@ -473,7 +507,7 @@ pub(in crate::view) fn workspace_checkpoint_row(
         .key("workspace.checkpoint")
         .size(Size::Grow(1.0), Size::Fixed(24.0))
         .padding(Edges::xy(4.0, 0.0))
-        .gap(6.0)
+        .gap(8.0)
         .align(Align::Center)
         .child(fixed_label(&text, FS_CAPTION, color, 16.0))
 }
