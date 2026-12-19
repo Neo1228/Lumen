@@ -105,11 +105,19 @@ impl State {
                 mobile.network = network;
                 mobile.error = None;
                 self.mobile_refresh_devices();
-                self.settings_note("Companion started · enter the code on your phone");
+                self.settings_note(crate::i18n::tr(
+                    "state.msg.companion_started_enter_the_code_on_your_phone",
+                ));
             }
             Err(err) => {
                 self.settings_ui.mobile.error = Some(err.clone());
-                self.status = StatusMessage::error(format!("Companion did not start: {err}"));
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.companion_did_not_start_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ));
             }
         }
     }
@@ -117,7 +125,7 @@ impl State {
     pub fn mobile_stop(&mut self) {
         if let Some(server) = self.settings_ui.mobile.server.take() {
             server.stop();
-            self.settings_note("Companion stopped");
+            self.settings_note(crate::i18n::tr("state.msg.companion_stopped"));
         }
         self.settings_ui.mobile.started = None;
     }
@@ -150,9 +158,19 @@ impl State {
             None => revoke_paired_device(&self.data_dir, id),
         };
         match result {
-            Ok(true) => self.settings_note("Device revoked"),
-            Ok(false) => self.settings_note("That device is no longer paired"),
-            Err(err) => self.status = StatusMessage::error(format!("Could not revoke: {err}")),
+            Ok(true) => self.settings_note(crate::i18n::tr("state.msg.device_revoked")),
+            Ok(false) => {
+                self.settings_note(crate::i18n::tr("state.msg.that_device_is_no_longer_paired"))
+            }
+            Err(err) => {
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.could_not_revoke_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ))
+            }
         }
         self.mobile_refresh_devices();
     }
