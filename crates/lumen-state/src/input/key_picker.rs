@@ -29,6 +29,13 @@ impl NavItem for Choice {
 
 impl State {
     pub(super) fn picker_key(&mut self, key: KeyInput) {
+        // The model popover carries the effort slider: Left/Right move it without closing.
+        if matches!(self.picker, PickerKind::Models | PickerKind::Efforts)
+            && matches!(key, KeyInput::Left | KeyInput::Right)
+        {
+            self.step_effort_stop(matches!(key, KeyInput::Right));
+            return;
+        }
         if matches!(
             self.picker,
             PickerKind::Quick | PickerKind::Jump | PickerKind::Models | PickerKind::Commands
@@ -65,6 +72,10 @@ impl State {
                 if changed {
                     self.picker_query_changed();
                 }
+            }
+            // Escape closes an open Filter menu before it closes the palette.
+            KeyInput::Escape if self.picker == PickerKind::Jump && self.jump_filter_open => {
+                self.jump_filter_open = false;
             }
             KeyInput::Escape => self.dismiss_picker(),
             KeyInput::Tab | KeyInput::BackTab if self.picker == PickerKind::Jump => {
