@@ -394,7 +394,16 @@ fn natural_width(spec: &TextSpec) -> f32 {
 fn wrapped_line_count(spec: &TextSpec, width: f32) -> usize {
     let width = width.max(1.0);
     let bold = spec.weight.value() >= 600;
-    let measure = |text: &str| lumen_input::measure_text(text, spec.size, spec.mono, bold);
+    let measure = |text: &str| match spec.family.as_deref() {
+        Some(family) => lumen_input::measure_text_family(
+            text,
+            spec.size,
+            spec.mono,
+            if bold { 700 } else { 400 },
+            family,
+        ),
+        None => lumen_input::measure_text(text, spec.size, spec.mono, bold),
+    };
     let space = measure(" ");
     let mut lines = 0_usize;
     for paragraph in spec.content.split('\n') {
