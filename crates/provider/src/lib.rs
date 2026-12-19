@@ -14,6 +14,7 @@
     clippy::allow_attributes_without_reason
 )]
 
+mod agentproto;
 mod anthropic;
 mod audio;
 mod chunk;
