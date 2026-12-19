@@ -1,16 +1,16 @@
 //! Pickers (models, modes, efforts, commands, quick open, jump): panel and dialog layout, header hint, row metrics.
 
 use crate::icons::{self, AppIcon};
-use crate::state::PickerKind;
 use crate::state::i18n::Arg;
+use crate::state::{JumpFilter, PickerKind};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
-use crate::view::pickers::rows::picker_items;
+use crate::view::pickers::rows::{jump_list_items, picker_items};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width};
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
-    COMPOSER_H, FS_LABEL, FS_TINY, PICKER_CHROME_H, PICKER_ROW_GAP, PICKER_ROW_H, SCRIM_ALPHA, dim,
-    divider, edges, fg_text, muted, over,
+    COMPOSER_H, FS_BODY, FS_LABEL, FS_TINY, PICKER_CHROME_H, PICKER_ROW_GAP, PICKER_ROW_H,
+    SCRIM_ALPHA, dim, divider, edges, fg_text, muted, over,
 };
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, hairline, is_hovered, keycap, modal_overlay, scrim, spacer,
@@ -23,7 +23,7 @@ pub(super) mod rows;
 
 pub(super) fn picker_rows_cols(state: &State, _chat_w: f32) -> (usize, usize) {
     match state.picker().kind {
-        PickerKind::Models => (state.filtered_models().len().clamp(1, 9), 1),
+        PickerKind::Models => (state.filtered_models().len().min(9), 1),
         PickerKind::Modes => (3, 1),
         PickerKind::Efforts => (
             state
@@ -33,10 +33,10 @@ pub(super) fn picker_rows_cols(state: &State, _chat_w: f32) -> (usize, usize) {
                 .max(1),
             1,
         ),
-        PickerKind::Commands => (state.filtered_palette_commands().len().clamp(1, 10), 1),
-        PickerKind::Quick => (state.picker().quick_results.len().clamp(1, 9), 1),
-        PickerKind::Jump => (state.picker().jump_results.len().clamp(1, 10), 1),
-        PickerKind::Context => (state.context_panel_rows().len().clamp(1, 12), 1),
+        PickerKind::Commands => (state.filtered_palette_commands().len().min(10), 1),
+        PickerKind::Quick => (state.picker().quick_results.len().min(9), 1),
+        PickerKind::Jump => (state.picker().jump_results.len().min(14), 1),
+        PickerKind::Context => (state.context_panel_rows().len().min(12), 1),
         PickerKind::None => (0, 1),
     }
 }
@@ -52,6 +52,9 @@ pub(super) fn picker_is_dialog(state: &State) -> bool {
 pub(super) fn picker_dialog_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     if !picker_is_dialog(state) {
         return None;
+    }
+    if state.picker().kind == PickerKind::Jump {
+        return Some(jump_dialog_overlay(state, width, height));
     }
     let dialog_w = 660.0_f32.min(width * 0.9);
     let top = (height * 0.2).round();
@@ -76,19 +79,22 @@ pub(super) fn picker_dialog_overlay(state: &State, width: f32, height: f32) -> O
     ))
 }
 
+/// Height of the centered empty/loading state: `py-6 text-center text-sm`.
+pub(super) const PICKER_EMPTY_H: f32 = 68.0;
+
 pub(super) fn picker_empty(message: &str, width: f32) -> El {
     row()
-        .size(Size::Grow(1.0), Size::Fixed(PICKER_ROW_H))
-        .align(Align::Center)
-        .padding(Edges::xy(10.0, 0.0))
+        .size(Size::Grow(1.0), Size::Fixed(PICKER_EMPTY_H))
+        .center()
+        .padding(Edges::xy(16.0, 0.0))
         .child(
             El::text(
-                fit_text(message, FS_LABEL, (width - 20.0).max(40.0), false),
-                FS_LABEL,
+                fit_text(message, FS_BODY, (width - 32.0).max(40.0), false),
+                FS_BODY,
                 muted(),
             )
             .fit_content()
-            .height(Size::Fixed(18.0)),
+            .height(Size::Fixed(20.0)),
         )
 }
 
@@ -112,7 +118,11 @@ pub(super) fn picker_row_metrics(kind: PickerKind) -> (f32, f32, f32) {
 
 pub(super) fn picker_panel_height(kind: PickerKind, rows: usize) -> f32 {
     let (row_h, gap, chrome) = picker_row_metrics(kind);
-    chrome + (row_h + gap) * rows as f32
+    if rows == 0 {
+        chrome + PICKER_EMPTY_H
+    } else {
+        chrome + (row_h + gap) * rows as f32
+    }
 }
 
 pub(super) fn picker_total_height(state: &State, chat_w: f32, height: f32) -> f32 {
@@ -161,12 +171,12 @@ pub(super) fn picker_row(state: &State, chat_w: f32, pane_w: f32, height: f32) -
     let max_rows = (((outer_h - chrome_h) / (row_h + row_gap)).floor() as usize).max(1);
     if kind == PickerKind::Quick {
         let total_items = state.picker().quick_results.len();
-        let shown_rows = total_items.clamp(1, max_rows);
+        let shown_rows = total_items.min(max_rows);
         let panel_h = picker_panel_height(kind, shown_rows).min(outer_h);
         return quick_open_row(state, chat_w, pane_w, height, panel_h, max_rows);
     }
     let (items, total_items) = picker_items(state, inner_w, max_rows);
-    let shown_rows = total_items.clamp(1, max_rows);
+    let shown_rows = total_items.min(max_rows);
     let panel_h = picker_panel_height(kind, shown_rows).min(outer_h);
     let header = picker_header_layout(
         state,
@@ -198,6 +208,114 @@ fn picker_dock_row(panel: El, width: f32, height: f32) -> El {
         .child(spacer())
         .child(panel)
         .child(spacer())
+}
+
+/// Jump palette dialog: a wide search surface with section headings on browse results, 40px
+/// bordered rows and a keycap footer.
+const JUMP_W: f32 = 900.0;
+const JUMP_TOP_FRAC: f32 = 0.10;
+const JUMP_TOP_MAX: f32 = 64.0;
+const JUMP_HEADER_H: f32 = 48.0;
+const JUMP_FOOTER_H: f32 = 36.0;
+const JUMP_CHIPS_H: f32 = 36.0;
+const JUMP_LIST_PAD: f32 = 12.0;
+const JUMP_ROW_H: f32 = 40.0;
+const JUMP_SECTION_H: f32 = 32.0;
+const JUMP_MAX_ROWS: usize = 14;
+/// Input row, rules, list padding and keycap footer.
+const JUMP_CHROME_H: f32 =
+    JUMP_HEADER_H + JUMP_CHIPS_H + 1.0 + 2.0 * JUMP_LIST_PAD + 1.0 + JUMP_FOOTER_H;
+
+fn jump_max_rows(available: f32) -> usize {
+    // Reserve room for both section headings so a browse list never clips its last row.
+    let budget = (available - JUMP_CHROME_H - 2.0 * JUMP_SECTION_H).max(JUMP_ROW_H);
+    ((budget / JUMP_ROW_H).floor() as usize).clamp(1, JUMP_MAX_ROWS)
+}
+
+fn jump_dialog_overlay(state: &State, width: f32, height: f32) -> El {
+    let dialog_w = JUMP_W.min(width * 0.96);
+    let top = (height * JUMP_TOP_FRAC).min(JUMP_TOP_MAX).round();
+    let available = (height - top - 16.0).max(160.0);
+    let (panel, _panel_h) = jump_open_row(state, dialog_w, available);
+    let scrim_el = scrim(
+        "picker.scrim",
+        &tr("picker.close"),
+        width,
+        height,
+        SCRIM_ALPHA,
+        |s: &mut State| s.set_picker(PickerKind::None),
+    );
+    modal_overlay(
+        width,
+        height,
+        scrim_el,
+        panel.absolute(((width - dialog_w) / 2.0).round(), top),
+    )
+}
+
+/// The Jump palette body: search input, sectioned result list, keycap footer.
+fn jump_open_row(state: &State, dialog_w: f32, outer_h: f32) -> (El, f32) {
+    let placeholder = tr("picker.placeholder.jump");
+    let empty = state.picker().query.is_empty();
+    let query_text = if empty {
+        placeholder.clone()
+    } else {
+        state.picker().query.to_owned()
+    };
+    let max_rows = jump_max_rows(outer_h);
+    let list_w = (dialog_w - 2.0 - 2.0 * JUMP_LIST_PAD).max(120.0);
+    let (items, count, headers) = jump_list_items(state, list_w, max_rows);
+    let rows_shown = count.min(max_rows);
+    let list_h = if rows_shown == 0 {
+        PICKER_EMPTY_H
+    } else {
+        rows_shown as f32 * JUMP_ROW_H + headers as f32 * JUMP_SECTION_H
+    };
+    let panel_h = (JUMP_CHROME_H + list_h).min(outer_h);
+    let query = fit_text(
+        &query_text,
+        FS_BODY,
+        (list_w - 16.0 - 10.0 - 1.5 - 12.0).max(40.0),
+        false,
+    );
+    let header = row()
+        .key("picker.query")
+        .role("text")
+        .label(placeholder)
+        .access(query_access(state))
+        .size(Size::Grow(1.0), Size::Fixed(JUMP_HEADER_H))
+        .padding(Edges::xy(16.0, 0.0))
+        .gap(10.0)
+        .align(Align::Center)
+        .child(El::icon(icons::svg(AppIcon::Search), 14.0, muted()))
+        .child(fixed_label(
+            &query,
+            FS_BODY,
+            if empty { dim() } else { fg_text() },
+            18.0,
+        ))
+        .child(
+            row()
+                .size(Size::Fixed(1.5), Size::Fixed(16.0))
+                .fill(if empty { dim() } else { fg_text() })
+                .radius(0.75),
+        );
+    let chips = jump_filter_chips(state, list_w);
+    let title = picker_title(PickerKind::Jump);
+    let list = picker_listbox(&title, count, items)
+        .size(Size::Grow(1.0), Size::Grow(1.0))
+        .padding(Edges::all(JUMP_LIST_PAD))
+        .gap(0.0);
+    let panel = picker_panel_shell(state, dialog_w, panel_h)
+        .padding(Edges::all(0.0))
+        .gap(0.0)
+        .child(header)
+        .child(chips)
+        .child(hairline(divider(), 1.0))
+        .child(list)
+        .child(hairline(divider(), 1.0))
+        .child(quick_footer(true));
+    (panel, panel_h)
 }
 
 /// The Quick Open dialog body: input row, result list, keycap footer.
@@ -257,15 +375,73 @@ fn quick_open_row(
         .child(hairline(divider(), 1.0))
         .child(list)
         .child(hairline(divider(), 1.0))
-        .child(quick_footer());
+        .child(quick_footer(false));
     picker_dock_row(panel, chat_w.max(pane_w), height)
 }
 
+/// Filter chips under the Jump input: All, Workspaces, Sessions, PRs, Issues, Tabs.
+fn jump_filter_chips(state: &State, width: f32) -> El {
+    let active = state.picker().jump_filter;
+    let mut row_el = row()
+        .size(Size::Grow(1.0), Size::Fixed(JUMP_CHIPS_H))
+        .padding(Edges::xy(16.0, 0.0))
+        .gap(6.0)
+        .align(Align::Center);
+    let label_budget = (width - 28.0 - 5.0 * 6.0).max(80.0);
+    let mut per_chip = label_budget / JumpFilter::ALL.len() as f32;
+    for filter in JumpFilter::ALL {
+        let label = fit_text(
+            &tr(&format!("picker.filter.{}", filter.slug())),
+            FS_TINY,
+            (per_chip - 16.0).max(24.0),
+            false,
+        );
+        let text_w = text_width_px(&label, FS_TINY, false) + 1.0;
+        let chip_w = ((text_w + 16.0).max(36.0) / 4.0).ceil() * 4.0;
+        per_chip = per_chip.max(chip_w);
+        let selected = filter == active;
+        let key = format!("jump.filter.{}", filter.slug());
+        let hovered = is_hovered(state, &key);
+        let mut chip = row()
+            .button(key.clone(), label.clone())
+            .checked(selected)
+            .size(Size::Fixed(chip_w), Size::Fixed(24.0))
+            .radius(6.0)
+            .padding(Edges::xy(8.0, 0.0))
+            .center()
+            .on_press(move |s: &mut State| s.set_jump_filter(filter))
+            .child(
+                El::text(
+                    label,
+                    FS_TINY,
+                    if selected {
+                        t().accent_foreground
+                    } else if hovered {
+                        fg_text()
+                    } else {
+                        muted()
+                    },
+                )
+                .medium()
+                .size(Size::Fixed(text_w), Size::Fixed(16.0)),
+            );
+        if selected {
+            chip = chip.fill(t().accent);
+        } else if hovered {
+            chip = chip.fill(fg_u8(24));
+        }
+        row_el = row_el.child(chip);
+    }
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(JUMP_CHIPS_H))
+        .child(row_el)
+}
+
 /// `Enter Open  Esc Close  ↑↓ Move` (`QuickOpen.tsx:358-372`): 10px pill keycaps, 11px captions.
-fn quick_footer() -> El {
+fn quick_footer(show_filter: bool) -> El {
     let mut footer = row()
         .size(Size::Grow(1.0), Size::Fixed(QUICK_FOOTER_H))
-        .padding(Edges::xy(14.0, 0.0))
+        .padding(Edges::xy(16.0, 0.0))
         .gap(8.0)
         .align(Align::Center)
         .justify(Justify::End);
@@ -278,6 +454,14 @@ fn quick_footer() -> El {
         footer = footer
             .child(keycap(key))
             .child(fixed_label(&caption, FS_TINY, muted(), 15.0));
+    }
+    if show_filter {
+        footer = footer.child(keycap("Tab")).child(fixed_label(
+            &tr("picker.key.filter"),
+            FS_TINY,
+            muted(),
+            15.0,
+        ));
     }
     footer
 }
@@ -293,7 +477,7 @@ fn picker_header_layout(
     let compact = inner_w < 360.0;
     let show_title = !(compact && query_filterable);
     // command-list-variants.ts:11 menu group heading: `text-2xs font-semibold`, sentence case.
-    let title_w = text_width(title, FS_TINY, true) + 1.0;
+    let title_w = text_width_px(title, FS_TINY, true) + 1.0;
     let position = state.picker().index + 1;
     let position = position.min(total_items.max(1));
     let show_position = total_items > 0 && (query_filterable || total_items > max_rows);
@@ -355,10 +539,10 @@ fn picker_header_layout(
     }
     let hint = candidates
         .iter()
-        .find(|candidate| text_width(candidate, FS_TINY, false) <= hint_avail)
+        .find(|candidate| text_width_px(candidate, FS_TINY, false) <= hint_avail)
         .cloned()
         .unwrap_or_else(|| fit_text(&candidates[0], FS_TINY, hint_avail, false));
-    let hint_w = text_width(&hint, FS_TINY, false) + 1.0;
+    let hint_w = text_width_px(&hint, FS_TINY, false) + 1.0;
     PickerHeader {
         show_title,
         title_w,
