@@ -315,6 +315,7 @@ impl State {
             cancel: Arc::clone(&cancel),
             approval,
             mcp_servers: plugin_mcp_servers(&self.plugins),
+            agent_session: None,
         };
         let rx = spawn_provider_turn(providers, request);
         let title = shorten(prompt.lines().next().unwrap_or(prompt), 42);

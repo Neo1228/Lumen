@@ -143,6 +143,7 @@ fn registry_prices_usage_with_the_model_table_when_the_provider_reports_no_cost(
         cancel: Arc::new(AtomicBool::new(false)),
         approval: None,
         mcp_servers: Vec::new(),
+        agent_session: None,
     };
     let mut events = Vec::new();
     let result = registry.send(&request, &mut |event| events.push(event));

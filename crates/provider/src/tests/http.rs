@@ -53,6 +53,7 @@ fn request() -> ChatRequest {
         cancel: Arc::new(AtomicBool::new(false)),
         approval: None,
         mcp_servers: Vec::new(),
+        agent_session: None,
     }
 }
 
