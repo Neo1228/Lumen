@@ -12,6 +12,7 @@ use crate::*;
 
 fn open_in_vim(tag: &str, text: &str) -> (State, TestDir) {
     let (mut state, dir) = fresh_state(tag);
+    state.set_open_files_in_side_panel(true);
     fs::write(state.cwd.join("note.txt"), text).expect("write fixture");
     state.set_vim_mode(true);
     state.open_file("note.txt");
