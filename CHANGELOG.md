@@ -95,6 +95,7 @@ First public release of the Lumen coding-agent workspace and its native UI frame
 - Sandbox refusal records `Denied` instead of stranding a run in `AwaitingApproval`.
 - Terminal session kill works on macOS without `pkill -s`, kills descendants and process groups with a pid-reuse guard, errors on missing cwd, and protects `terminals.json` with 0600 and `.corrupt` copies.
 - Exited terminal tabs no longer swallow app shortcuts; closing a busy tab asks twice; a freshly spawned shell no longer reads as busy.
+- Settings > Shortcuts rows wrap their controls (chords, add, Disable, Reset) onto further lines under the title when the key caps are wide, instead of running past the pane edge; the word key caps of Linux and Windows (`Ctrl`, `Shift`, `Backspace`) no longer clip the Disable button in a narrow window.
 - Explorer and file operations stay inside the workspace; delete keeps the active session when removing another; rename, move, and delete are undoable.
 - Export defaults to `<data dir>/exports/`; file menu actions follow state; context menus support keyboard navigation and focus restore.
 - Tab drag moves the tab, not the window; exited terminals release shortcuts; pickers select the current value on open.
