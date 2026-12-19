@@ -149,7 +149,7 @@ fn rail_button_opens_catalog_and_scrim_closes_it() {
     missing_all(&mut state);
     state.set_agent_cli_status_for_test("claude", installed("/usr/local/bin/claude", "2.1.0"));
     let mut runtime = runtime_for(state, (1512.0, 948.0));
-    click(&mut runtime, "rail.agents");
+    click(&mut runtime, "sidebar.agents.launch");
     assert!(runtime.state().agent_catalog_open());
     let text = runtime.tree_text().to_owned();
     assert!(text.contains("key=agents.dialog"));
