@@ -127,6 +127,241 @@ pub static CATALOG: &[Message] = &[
         ko: "스트리밍: …{tail}",
     },
     Message {
+        id: "addrepo.added",
+        source: "Added {path}",
+        ko: "프로젝트 추가됨: {path}",
+    },
+    Message {
+        id: "addrepo.back",
+        source: "Back",
+        ko: "뒤로",
+    },
+    Message {
+        id: "addrepo.cancel",
+        source: "Cancel",
+        ko: "취소",
+    },
+    Message {
+        id: "addrepo.clone.button",
+        source: "Clone",
+        ko: "복제",
+    },
+    Message {
+        id: "addrepo.clone.desc",
+        source: "Download a repository with git.",
+        ko: "git으로 저장소를 내려받습니다.",
+    },
+    Message {
+        id: "addrepo.clone.hint",
+        source: "Enter the Git URL and choose where to clone it.",
+        ko: "Git URL을 입력하고 복제할 위치를 선택하세요.",
+    },
+    Message {
+        id: "addrepo.clone.title",
+        source: "Clone from URL",
+        ko: "URL에서 복제",
+    },
+    Message {
+        id: "addrepo.cloning",
+        source: "Cloning…",
+        ko: "복제 중…",
+    },
+    Message {
+        id: "addrepo.create.button",
+        source: "Create",
+        ko: "만들기",
+    },
+    Message {
+        id: "addrepo.create.desc",
+        source: "Make a folder and run git init in it.",
+        ko: "폴더를 만들고 git init을 실행합니다.",
+    },
+    Message {
+        id: "addrepo.create.hint",
+        source: "Lumen makes the folder and runs git init in it.",
+        ko: "Lumen이 폴더를 만들고 git init을 실행합니다.",
+    },
+    Message {
+        id: "addrepo.create.title",
+        source: "Create a new project",
+        ko: "새 프로젝트 만들기",
+    },
+    Message {
+        id: "addrepo.err.auth",
+        source: "Git could not sign in. Check the URL and your credentials (SSH key or credential helper).",
+        ko: "Git이 로그인하지 못했습니다. URL과 자격 증명(SSH 키 또는 자격 증명 도우미)을 확인하세요.",
+    },
+    Message {
+        id: "addrepo.err.cancelled",
+        source: "Clone cancelled.",
+        ko: "복제를 취소했습니다.",
+    },
+    Message {
+        id: "addrepo.err.exists",
+        source: "That folder already exists and is not empty.",
+        ko: "해당 폴더가 이미 있고 비어 있지 않습니다.",
+    },
+    Message {
+        id: "addrepo.err.failed",
+        source: "Git failed without a message.",
+        ko: "Git이 메시지 없이 실패했습니다.",
+    },
+    Message {
+        id: "addrepo.err.name_empty",
+        source: "Enter a name for the project.",
+        ko: "프로젝트 이름을 입력하세요.",
+    },
+    Message {
+        id: "addrepo.err.name_invalid",
+        source: "A name cannot contain slashes or start with a dash.",
+        ko: "이름에는 슬래시를 넣거나 대시로 시작할 수 없습니다.",
+    },
+    Message {
+        id: "addrepo.err.network",
+        source: "Could not reach the host. Check the network and the URL.",
+        ko: "호스트에 연결할 수 없습니다. 네트워크와 URL을 확인하세요.",
+    },
+    Message {
+        id: "addrepo.err.not_a_folder",
+        source: "That path is not a folder.",
+        ko: "해당 경로는 폴더가 아닙니다.",
+    },
+    Message {
+        id: "addrepo.err.not_found",
+        source: "Repository not found. Check the URL.",
+        ko: "저장소를 찾을 수 없습니다. URL을 확인하세요.",
+    },
+    Message {
+        id: "addrepo.err.parent_create",
+        source: "Could not create the folder: {reason}",
+        ko: "폴더를 만들 수 없습니다: {reason}",
+    },
+    Message {
+        id: "addrepo.err.parent_empty",
+        source: "Choose a parent folder.",
+        ko: "상위 폴더를 선택하세요.",
+    },
+    Message {
+        id: "addrepo.err.parent_file",
+        source: "The parent folder is a file.",
+        ko: "상위 폴더가 파일입니다.",
+    },
+    Message {
+        id: "addrepo.err.path_empty",
+        source: "Enter the folder to open.",
+        ko: "열 폴더 경로를 입력하세요.",
+    },
+    Message {
+        id: "addrepo.err.url_empty",
+        source: "Enter a Git URL.",
+        ko: "Git URL을 입력하세요.",
+    },
+    Message {
+        id: "addrepo.err.url_invalid",
+        source: "That does not look like a Git URL.",
+        ko: "Git URL 형식이 아닙니다.",
+    },
+    Message {
+        id: "addrepo.host",
+        source: "Host",
+        ko: "호스트",
+    },
+    Message {
+        id: "addrepo.host_local",
+        source: "This computer",
+        ko: "이 컴퓨터",
+    },
+    Message {
+        id: "addrepo.host_local_mac",
+        source: "Local Mac",
+        ko: "로컬 Mac",
+    },
+    Message {
+        id: "addrepo.host_menu",
+        source: "Choose host",
+        ko: "호스트 선택",
+    },
+    Message {
+        id: "addrepo.name",
+        source: "Project name",
+        ko: "프로젝트 이름",
+    },
+    Message {
+        id: "addrepo.name.placeholder",
+        source: "my-project",
+        ko: "my-project",
+    },
+    Message {
+        id: "addrepo.open.button",
+        source: "Open",
+        ko: "열기",
+    },
+    Message {
+        id: "addrepo.open.desc",
+        source: "Use a Git repository or folder already on this computer.",
+        ko: "이 컴퓨터에 있는 Git 저장소나 폴더를 사용합니다.",
+    },
+    Message {
+        id: "addrepo.open.hint",
+        source: "Enter the path of the folder.",
+        ko: "폴더 경로를 입력하세요.",
+    },
+    Message {
+        id: "addrepo.open.title",
+        source: "Open a folder",
+        ko: "폴더 열기",
+    },
+    Message {
+        id: "addrepo.other",
+        source: "Other ways to add",
+        ko: "다른 추가 방법",
+    },
+    Message {
+        id: "addrepo.parent",
+        source: "Parent folder",
+        ko: "상위 폴더",
+    },
+    Message {
+        id: "addrepo.parent.placeholder",
+        source: "/path/to/projects",
+        ko: "/path/to/projects",
+    },
+    Message {
+        id: "addrepo.path",
+        source: "Folder path",
+        ko: "폴더 경로",
+    },
+    Message {
+        id: "addrepo.preparing",
+        source: "Preparing…",
+        ko: "준비 중…",
+    },
+    Message {
+        id: "addrepo.subtitle_empty",
+        source: "Add a project to get started with Lumen.",
+        ko: "Lumen을 시작하려면 프로젝트를 추가하세요.",
+    },
+    Message {
+        id: "addrepo.target",
+        source: "Will be created at {path}",
+        ko: "{path}에 만들어집니다",
+    },
+    Message {
+        id: "addrepo.title",
+        source: "Add a project",
+        ko: "프로젝트 추가",
+    },
+    Message {
+        id: "addrepo.url",
+        source: "Git URL",
+        ko: "Git URL",
+    },
+    Message {
+        id: "addrepo.url.placeholder",
+        source: "https://github.com/user/repo.git",
+        ko: "https://github.com/user/repo.git",
+    },
+    Message {
         id: "agents.agents",
         source: "Agents",
         ko: "에이전트",
@@ -199,7 +434,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "agents.install_note",
         source: "Install {cli} to launch it here, then Refresh.",
-        ko: "여기서 실행하려면 {cli}을(를) 설치한 뒤 새로고침하세요.",
+        ko: "여기서 실행하려면 {cli, josa, 을, 를} 설치한 뒤 새로고침하세요.",
     },
     Message {
         id: "agents.installed",
@@ -317,6 +552,26 @@ pub static CATALOG: &[Message] = &[
         ko: "{title} 하위 메뉴",
     },
     Message {
+        id: "artifacts.action.all",
+        source: "All",
+        ko: "전체",
+    },
+    Message {
+        id: "artifacts.action.created",
+        source: "Created",
+        ko: "생성됨",
+    },
+    Message {
+        id: "artifacts.action.edited",
+        source: "Edited",
+        ko: "수정됨",
+    },
+    Message {
+        id: "artifacts.action.written",
+        source: "Written",
+        ko: "작성됨",
+    },
+    Message {
         id: "artifacts.all_sessions",
         source: "All sessions",
         ko: "모든 세션",
@@ -330,6 +585,26 @@ pub static CATALOG: &[Message] = &[
         id: "artifacts.binary_unavailable",
         source: "{size} — text preview is unavailable",
         ko: "{size} — 텍스트 미리보기를 쓸 수 없습니다",
+    },
+    Message {
+        id: "artifacts.check_aria",
+        source: "Select {path}",
+        ko: "{path} 선택",
+    },
+    Message {
+        id: "artifacts.column.action",
+        source: "Action",
+        ko: "작업",
+    },
+    Message {
+        id: "artifacts.column.name",
+        source: "Name",
+        ko: "이름",
+    },
+    Message {
+        id: "artifacts.column.session",
+        source: "Session",
+        ko: "세션",
     },
     Message {
         id: "artifacts.copy_content",
@@ -402,9 +677,34 @@ pub static CATALOG: &[Message] = &[
         ko: "보기는 파일이 있으면 인스펙터에서 엽니다.",
     },
     Message {
+        id: "artifacts.search_clear",
+        source: "Clear",
+        ko: "지우기",
+    },
+    Message {
+        id: "artifacts.search_placeholder",
+        source: "Search artifacts by path, session or tool",
+        ko: "경로, 세션 또는 도구로 결과물 검색",
+    },
+    Message {
         id: "artifacts.select_hint",
         source: "Select a file to preview it.",
         ko: "미리 볼 파일을 선택하세요.",
+    },
+    Message {
+        id: "artifacts.selection_all",
+        source: "Select all",
+        ko: "모두 선택",
+    },
+    Message {
+        id: "artifacts.selection_clear",
+        source: "Clear",
+        ko: "지우기",
+    },
+    Message {
+        id: "artifacts.selection_count",
+        source: "{n} selected",
+        ko: "{n}개 선택됨",
     },
     Message {
         id: "artifacts.session",
@@ -415,6 +715,486 @@ pub static CATALOG: &[Message] = &[
         id: "artifacts.title",
         source: "Artifacts",
         ko: "아티팩트",
+    },
+    Message {
+        id: "automations.count_summary",
+        source: "{total} automations · {active} active",
+        ko: "자동화 {total}개 · 활성 {active}개",
+    },
+    Message {
+        id: "automations.delete.cancel",
+        source: "Cancel",
+        ko: "취소",
+    },
+    Message {
+        id: "automations.delete.confirm",
+        source: "Delete",
+        ko: "삭제",
+    },
+    Message {
+        id: "automations.delete.detail",
+        source: "{name} will stop running and its schedule will be removed.",
+        ko: "{name} 자동화가 중지되고 예약이 삭제됩니다.",
+    },
+    Message {
+        id: "automations.delete.title",
+        source: "Delete automation?",
+        ko: "자동화를 삭제할까요?",
+    },
+    Message {
+        id: "automations.disable",
+        source: "Disable",
+        ko: "비활성화",
+    },
+    Message {
+        id: "automations.editor.cancel",
+        source: "Cancel",
+        ko: "취소",
+    },
+    Message {
+        id: "automations.editor.catchup",
+        source: "Missed runs",
+        ko: "놓친 실행",
+    },
+    Message {
+        id: "automations.editor.catchup.all",
+        source: "All",
+        ko: "모두",
+    },
+    Message {
+        id: "automations.editor.catchup.all_hint",
+        source: "Run every missed slot, oldest first, up to 24 runs.",
+        ko: "놓친 슬롯을 모두 오래된 순으로 최대 24회 실행합니다.",
+    },
+    Message {
+        id: "automations.editor.catchup.once",
+        source: "Once",
+        ko: "한 번",
+    },
+    Message {
+        id: "automations.editor.catchup.once_hint",
+        source: "Run one catch-up for slots missed in the last 7 days.",
+        ko: "지난 7일 안에 놓친 슬롯을 한 번 따라잡습니다.",
+    },
+    Message {
+        id: "automations.editor.catchup.skip",
+        source: "Skip",
+        ko: "건너뛰기",
+    },
+    Message {
+        id: "automations.editor.catchup.skip_hint",
+        source: "Run a missed slot only while it is at most 5 minutes late.",
+        ko: "5분 이내로 늦은 슬롯만 실행합니다.",
+    },
+    Message {
+        id: "automations.editor.close",
+        source: "Close editor",
+        ko: "편집기 닫기",
+    },
+    Message {
+        id: "automations.editor.cron",
+        source: "Cron expression",
+        ko: "Cron 표현식",
+    },
+    Message {
+        id: "automations.editor.cron_placeholder",
+        source: "minute hour day month weekday",
+        ko: "분 시 일 월 요일",
+    },
+    Message {
+        id: "automations.editor.footer_note",
+        source: "Once saved, this automation runs automatically until paused.",
+        ko: "저장하면 일시 중지할 때까지 자동으로 실행됩니다.",
+    },
+    Message {
+        id: "automations.editor.fresh_worktree",
+        source: "Fresh worktree per run",
+        ko: "실행마다 새 워크트리",
+    },
+    Message {
+        id: "automations.editor.fresh_worktree_hint",
+        source: "Each run branches a clean sibling worktree and leaves the original workspace untouched.",
+        ko: "각 실행이 깨끗한 형제 워크트리를 만들고 원래 작업 공간은 그대로 둡니다.",
+    },
+    Message {
+        id: "automations.editor.fresh_worktree_option",
+        source: "Create a new git worktree for every run",
+        ko: "실행할 때마다 새 git 워크트리 만들기",
+    },
+    Message {
+        id: "automations.editor.minute",
+        source: "Minute",
+        ko: "분",
+    },
+    Message {
+        id: "automations.editor.mode.existing",
+        source: "Existing",
+        ko: "기존",
+    },
+    Message {
+        id: "automations.editor.mode.new_run",
+        source: "New run",
+        ko: "새 실행",
+    },
+    Message {
+        id: "automations.editor.name",
+        source: "Name",
+        ko: "이름",
+    },
+    Message {
+        id: "automations.editor.name_placeholder",
+        source: "Nightly dependency audit",
+        ko: "야간 의존성 점검",
+    },
+    Message {
+        id: "automations.editor.precheck",
+        source: "Precheck command",
+        ko: "사전 검사 명령",
+    },
+    Message {
+        id: "automations.editor.precheck_hint",
+        source: "Optional shell command run before each prompt; a failed precheck skips the run.",
+        ko: "각 프롬프트 전에 실행할 셸 명령(선택). 실패하면 실행을 건너뜁니다.",
+    },
+    Message {
+        id: "automations.editor.precheck_placeholder",
+        source: "test -x ./scripts/check.sh",
+        ko: "test -x ./scripts/check.sh",
+    },
+    Message {
+        id: "automations.editor.prompt",
+        source: "Prompt",
+        ko: "프롬프트",
+    },
+    Message {
+        id: "automations.editor.prompt_placeholder",
+        source: "Describe what the agent should do on each run…",
+        ko: "각 실행에서 에이전트가 할 일을 적으세요…",
+    },
+    Message {
+        id: "automations.editor.save",
+        source: "Save Changes",
+        ko: "변경 저장",
+    },
+    Message {
+        id: "automations.editor.schedule",
+        source: "Schedule",
+        ko: "일정",
+    },
+    Message {
+        id: "automations.editor.time",
+        source: "Time",
+        ko: "시간",
+    },
+    Message {
+        id: "automations.editor.time.minus",
+        source: "Earlier",
+        ko: "이전",
+    },
+    Message {
+        id: "automations.editor.time.plus",
+        source: "Later",
+        ko: "다음",
+    },
+    Message {
+        id: "automations.editor.time_placeholder",
+        source: "09:00",
+        ko: "09:00",
+    },
+    Message {
+        id: "automations.editor.timezone",
+        source: "Time zone",
+        ko: "시간대",
+    },
+    Message {
+        id: "automations.editor.timezone.next",
+        source: "Next time zone",
+        ko: "다음 시간대",
+    },
+    Message {
+        id: "automations.editor.timezone.prev",
+        source: "Previous time zone",
+        ko: "이전 시간대",
+    },
+    Message {
+        id: "automations.editor.timezone_aria",
+        source: "Time zone {zone}",
+        ko: "시간대 {zone}",
+    },
+    Message {
+        id: "automations.editor.title_edit",
+        source: "Edit automation",
+        ko: "자동화 편집",
+    },
+    Message {
+        id: "automations.editor.title_new",
+        source: "New automation",
+        ko: "새 자동화",
+    },
+    Message {
+        id: "automations.editor.weekday",
+        source: "Day",
+        ko: "요일",
+    },
+    Message {
+        id: "automations.editor.weekday.next",
+        source: "Next day",
+        ko: "다음 요일",
+    },
+    Message {
+        id: "automations.editor.weekday.prev",
+        source: "Previous day",
+        ko: "이전 요일",
+    },
+    Message {
+        id: "automations.editor.workspace",
+        source: "Workspace",
+        ko: "작업 공간",
+    },
+    Message {
+        id: "automations.editor.workspace_mode",
+        source: "Workspace mode",
+        ko: "작업 공간 모드",
+    },
+    Message {
+        id: "automations.editor.workspace_placeholder",
+        source: "/path/to/repository",
+        ko: "/저장소/경로",
+    },
+    Message {
+        id: "automations.empty_detail",
+        source: "Create one to run a prompt on a schedule, in this workspace or a fresh worktree.",
+        ko: "예약에 따라 이 작업 공간이나 새 워크트리에서 프롬프트를 실행할 자동화를 만드세요.",
+    },
+    Message {
+        id: "automations.empty_title",
+        source: "No automations yet",
+        ko: "아직 자동화가 없습니다",
+    },
+    Message {
+        id: "automations.enable",
+        source: "Enable",
+        ko: "활성화",
+    },
+    Message {
+        id: "automations.group.active",
+        source: "Active",
+        ko: "활성",
+    },
+    Message {
+        id: "automations.group.paused",
+        source: "Paused",
+        ko: "일시 중지",
+    },
+    Message {
+        id: "automations.group_count",
+        source: "{label} · {n}",
+        ko: "{label} · {n}",
+    },
+    Message {
+        id: "automations.never_run",
+        source: "Never",
+        ko: "없음",
+    },
+    Message {
+        id: "automations.new",
+        source: "New Automation",
+        ko: "새 자동화",
+    },
+    Message {
+        id: "automations.preset.custom",
+        source: "Custom cron",
+        ko: "사용자 지정 cron",
+    },
+    Message {
+        id: "automations.preset.daily",
+        source: "Daily",
+        ko: "매일",
+    },
+    Message {
+        id: "automations.preset.hourly",
+        source: "Hourly",
+        ko: "매시간",
+    },
+    Message {
+        id: "automations.preset.weekdays",
+        source: "Weekdays",
+        ko: "평일",
+    },
+    Message {
+        id: "automations.preset.weekly",
+        source: "Weekly",
+        ko: "매주",
+    },
+    Message {
+        id: "automations.refresh",
+        source: "Refresh automations",
+        ko: "자동화 새로 고침",
+    },
+    Message {
+        id: "automations.row.delete_aria",
+        source: "Delete {name}",
+        ko: "{name} 삭제",
+    },
+    Message {
+        id: "automations.row.edit_aria",
+        source: "Edit {name}",
+        ko: "{name} 편집",
+    },
+    Message {
+        id: "automations.row.toggle_aria",
+        source: "{action} {name}",
+        ko: "{name} {action}",
+    },
+    Message {
+        id: "automations.run.open",
+        source: "Open",
+        ko: "열기",
+    },
+    Message {
+        id: "automations.run.status.failed",
+        source: "Failed",
+        ko: "실패",
+    },
+    Message {
+        id: "automations.run.status.other",
+        source: "Recorded",
+        ko: "기록됨",
+    },
+    Message {
+        id: "automations.run.status.ready",
+        source: "Ready",
+        ko: "준비됨",
+    },
+    Message {
+        id: "automations.run.status.skipped_archived",
+        source: "Skipped · archived",
+        ko: "건너뜀 · 보관됨",
+    },
+    Message {
+        id: "automations.run.status.skipped_precheck",
+        source: "Skipped · precheck",
+        ko: "건너뜀 · 사전 검사",
+    },
+    Message {
+        id: "automations.run.status.skipped_sleeping",
+        source: "Skipped · sleeping",
+        ko: "건너뜀 · 절전",
+    },
+    Message {
+        id: "automations.run_now",
+        source: "Run now",
+        ko: "지금 실행",
+    },
+    Message {
+        id: "automations.runs.count",
+        source: "{n} recorded runs",
+        ko: "기록된 실행 {n}개",
+    },
+    Message {
+        id: "automations.runs.empty_detail",
+        source: "Runs appear here with their status after an automation fires.",
+        ko: "자동화가 실행되면 상태와 함께 여기에 기록됩니다.",
+    },
+    Message {
+        id: "automations.runs.empty_title",
+        source: "No runs yet",
+        ko: "아직 실행 기록이 없습니다",
+    },
+    Message {
+        id: "automations.schedule.daily",
+        source: "Daily at {time}",
+        ko: "매일 {time}",
+    },
+    Message {
+        id: "automations.schedule.hourly",
+        source: "Hourly at minute {minute}",
+        ko: "매시 {minute}분",
+    },
+    Message {
+        id: "automations.schedule.weekdays",
+        source: "Weekdays at {time}",
+        ko: "평일 {time}",
+    },
+    Message {
+        id: "automations.schedule.weekly",
+        source: "Day {dow} at {time}",
+        ko: "요일 {dow} {time}",
+    },
+    Message {
+        id: "automations.schedule.with_catchup",
+        source: "{schedule} · catch-up {catchup}",
+        ko: "{schedule} · 따라잡기 {catchup}",
+    },
+    Message {
+        id: "automations.schedule.with_zone",
+        source: "{schedule} · {zone}",
+        ko: "{schedule} · {zone}",
+    },
+    Message {
+        id: "automations.schedule.with_zone_catchup",
+        source: "{schedule} · {zone} · catch-up {catchup}",
+        ko: "{schedule} · {zone} · 따라잡기 {catchup}",
+    },
+    Message {
+        id: "automations.state.off",
+        source: "Off",
+        ko: "끔",
+    },
+    Message {
+        id: "automations.state.on",
+        source: "On",
+        ko: "켬",
+    },
+    Message {
+        id: "automations.tab.automations",
+        source: "Automations",
+        ko: "자동화",
+    },
+    Message {
+        id: "automations.tab.runs",
+        source: "Runs",
+        ko: "실행",
+    },
+    Message {
+        id: "automations.title",
+        source: "Automations",
+        ko: "자동화",
+    },
+    Message {
+        id: "automations.weekday.friday",
+        source: "Friday",
+        ko: "금요일",
+    },
+    Message {
+        id: "automations.weekday.monday",
+        source: "Monday",
+        ko: "월요일",
+    },
+    Message {
+        id: "automations.weekday.saturday",
+        source: "Saturday",
+        ko: "토요일",
+    },
+    Message {
+        id: "automations.weekday.sunday",
+        source: "Sunday",
+        ko: "일요일",
+    },
+    Message {
+        id: "automations.weekday.thursday",
+        source: "Thursday",
+        ko: "목요일",
+    },
+    Message {
+        id: "automations.weekday.tuesday",
+        source: "Tuesday",
+        ko: "화요일",
+    },
+    Message {
+        id: "automations.weekday.wednesday",
+        source: "Wednesday",
+        ko: "수요일",
     },
     Message {
         id: "board.archived",
@@ -504,12 +1284,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "board.sleep",
         source: "Sleep",
-        ko: "잠자기",
+        ko: "절전",
     },
     Message {
         id: "board.sleeping",
         source: "sleeping",
-        ko: "잠자는 중",
+        ko: "절전 중",
     },
     Message {
         id: "board.title",
@@ -525,6 +1305,21 @@ pub static CATALOG: &[Message] = &[
         id: "browser.back",
         source: "Back",
         ko: "뒤로",
+    },
+    Message {
+        id: "browser.bookmark.add",
+        source: "Bookmark this page",
+        ko: "이 페이지 북마크",
+    },
+    Message {
+        id: "browser.bookmark.remove",
+        source: "Remove bookmark",
+        ko: "북마크 삭제",
+    },
+    Message {
+        id: "browser.bookmarks.empty",
+        source: "No bookmarks yet. Press the star next to the address bar to save a page.",
+        ko: "아직 북마크가 없습니다. 주소창 옆 별을 눌러 페이지를 저장하세요.",
     },
     Message {
         id: "browser.browser_page",
@@ -592,6 +1387,16 @@ pub static CATALOG: &[Message] = &[
         ko: "닫기",
     },
     Message {
+        id: "browser.downloads.empty",
+        source: "No downloads in this session",
+        ko: "이번 세션에는 다운로드가 없습니다",
+    },
+    Message {
+        id: "browser.drawer.close",
+        source: "Close panel",
+        ko: "패널 닫기",
+    },
+    Message {
         id: "browser.emulate",
         source: "Emulate {label}",
         ko: "{label} 에뮬레이션",
@@ -622,6 +1427,16 @@ pub static CATALOG: &[Message] = &[
         ko: "이동",
     },
     Message {
+        id: "browser.history.empty",
+        source: "No pages match this view",
+        ko: "이 보기에 맞는 페이지가 없습니다",
+    },
+    Message {
+        id: "browser.history.search",
+        source: "Search history",
+        ko: "방문 기록 검색",
+    },
+    Message {
         id: "browser.load_hint",
         source: "Use the address bar or /browser open <url> to load a page",
         ko: "주소 표시줄이나 /browser open <url>로 페이지를 여세요",
@@ -647,6 +1462,61 @@ pub static CATALOG: &[Message] = &[
         ko: "대소문자 구분",
     },
     Message {
+        id: "browser.menu.bookmarks",
+        source: "Bookmarks",
+        ko: "북마크",
+    },
+    Message {
+        id: "browser.menu.devtools",
+        source: "Console & network",
+        ko: "콘솔 및 네트워크",
+    },
+    Message {
+        id: "browser.menu.downloads",
+        source: "Downloads",
+        ko: "다운로드",
+    },
+    Message {
+        id: "browser.menu.external",
+        source: "Open in default browser",
+        ko: "기본 브라우저에서 열기",
+    },
+    Message {
+        id: "browser.menu.find",
+        source: "Find on page",
+        ko: "페이지에서 찾기",
+    },
+    Message {
+        id: "browser.menu.history",
+        source: "History",
+        ko: "방문 기록",
+    },
+    Message {
+        id: "browser.menu.reload",
+        source: "Reload",
+        ko: "새로고침",
+    },
+    Message {
+        id: "browser.menu.settings",
+        source: "Browser settings…",
+        ko: "브라우저 설정…",
+    },
+    Message {
+        id: "browser.menu.title",
+        source: "Browser menu",
+        ko: "브라우저 메뉴",
+    },
+    Message {
+        id: "browser.menu.zoom",
+        source: "Zoom",
+        ko: "확대/축소",
+    },
+    Message {
+        id: "browser.menu.zoom_reset",
+        source: "Reset zoom",
+        ko: "확대/축소 초기화",
+    },
+    Message {
         id: "browser.network_count",
         source: "Network · {n}",
         ko: "네트워크 · {n}",
@@ -655,6 +1525,21 @@ pub static CATALOG: &[Message] = &[
         id: "browser.new_tab",
         source: "New tab",
         ko: "새 탭",
+    },
+    Message {
+        id: "browser.newtab.empty",
+        source: "Pages you bookmark and visit will show up here.",
+        ko: "북마크하거나 방문한 페이지가 여기에 표시됩니다.",
+    },
+    Message {
+        id: "browser.newtab.hint",
+        source: "Type a URL in the address bar, or pick a saved page below.",
+        ko: "주소창에 URL을 입력하거나 아래 저장된 페이지를 고르세요.",
+    },
+    Message {
+        id: "browser.newtab.recent",
+        source: "Recent",
+        ko: "최근",
     },
     Message {
         id: "browser.next",
@@ -680,6 +1565,11 @@ pub static CATALOG: &[Message] = &[
         id: "browser.open_pages",
         source: "Open pages",
         ko: "열린 페이지",
+    },
+    Message {
+        id: "browser.page_unavailable",
+        source: "Page unavailable",
+        ko: "페이지를 열 수 없습니다",
     },
     Message {
         id: "browser.pages_count",
@@ -712,6 +1602,11 @@ pub static CATALOG: &[Message] = &[
         ko: "페이지 새로고침",
     },
     Message {
+        id: "browser.row.open",
+        source: "Open {name}",
+        ko: "{name} 열기",
+    },
+    Message {
         id: "browser.screenshot",
         source: "Screenshot",
         ko: "스크린샷",
@@ -734,7 +1629,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "chat.approval.allow_tool",
         source: "Allow {tool}?",
-        ko: "{tool}을(를) 허용할까요?",
+        ko: "{tool, josa, 을, 를} 허용할까요?",
     },
     Message {
         id: "chat.approval.approve_plan",
@@ -779,12 +1674,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "chat.approval.inline_diff",
         source: "inline diff",
-        ko: "인라인 차이",
+        ko: "인라인 diff",
     },
     Message {
         id: "chat.approval.keep_planning",
         source: "Keep planning",
-        ko: "계획 계속",
+        ko: "계획 계속하기",
     },
     Message {
         id: "chat.approval.kind_stats",
@@ -854,12 +1749,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "chat.approval.split_diff",
         source: "split diff",
-        ko: "분할 차이",
+        ko: "나란히 diff",
     },
     Message {
         id: "chat.approval.terminal_choice",
         source: "{tool} is waiting for a choice in the terminal",
-        ko: "{tool}이(가) 터미널에서 선택을 기다리는 중입니다",
+        ko: "{tool, josa, 이, 가} 터미널에서 선택을 기다리는 중입니다",
     },
     Message {
         id: "chat.approval.tool_prefix",
@@ -887,16 +1782,6 @@ pub static CATALOG: &[Message] = &[
         ko: "취소",
     },
     Message {
-        id: "chat.changed_files",
-        source: "Changed {files, plural, one {1 file} other {# files}} · +{added} −{removed}",
-        ko: "변경된 파일 {files} · +{added} −{removed}",
-    },
-    Message {
-        id: "chat.changed_more",
-        source: "… {n, plural, one {1 more changed file} other {# more changed files}}",
-        ko: "… 변경된 파일 {n}개 더",
-    },
-    Message {
         id: "chat.code.copy",
         source: "Copy code",
         ko: "코드 복사",
@@ -922,6 +1807,11 @@ pub static CATALOG: &[Message] = &[
         ko: "메시지 입력창",
     },
     Message {
+        id: "chat.composer.attach",
+        source: "Attach file",
+        ko: "파일 첨부",
+    },
+    Message {
         id: "chat.composer.attached_images",
         source: "Attached images",
         ko: "첨부된 이미지",
@@ -934,7 +1824,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "chat.composer.context_usage",
         source: "Context usage: {used} of {total} tokens, {percent}% of window ({kind})",
-        ko: "컨텍스트 사용량: {total} 토큰 중 {used}, 창의 {percent}% ({kind})",
+        ko: "컨텍스트 사용량: {total} 토큰 중 {used} 사용 · 컨텍스트 창의 {percent}% ({kind})",
     },
     Message {
         id: "chat.composer.copy",
@@ -967,9 +1857,29 @@ pub static CATALOG: &[Message] = &[
         ko: "초안 · Enter로 대기열에 추가",
     },
     Message {
+        id: "chat.composer.draft_not_saved",
+        source: "This draft couldn't be saved yet. Lumen keeps trying.",
+        ko: "이 초안을 아직 저장하지 못했습니다. 계속 시도합니다.",
+    },
+    Message {
         id: "chat.composer.effort",
         source: "Reasoning effort: {effort}",
         ko: "추론 강도: {effort}",
+    },
+    Message {
+        id: "chat.composer.exit_goal",
+        source: "Exit goal mode",
+        ko: "목표 모드 종료",
+    },
+    Message {
+        id: "chat.composer.exit_plan",
+        source: "Exit plan mode",
+        ko: "계획 모드 종료",
+    },
+    Message {
+        id: "chat.composer.goal",
+        source: "Goal",
+        ko: "목표",
     },
     Message {
         id: "chat.composer.image_aria",
@@ -997,9 +1907,29 @@ pub static CATALOG: &[Message] = &[
         ko: "모델: {model}",
     },
     Message {
+        id: "chat.composer.open_image",
+        source: "Preview {name}",
+        ko: "{name} 미리보기",
+    },
+    Message {
         id: "chat.composer.placeholder",
         source: "Ask anything, @ to mention files, / for commands",
-        ko: "무엇이든 물어보세요. @로 파일 언급, /로 명령",
+        ko: "무엇이든 물어보세요. @로 파일 언급, /로 명령 실행",
+    },
+    Message {
+        id: "chat.composer.plan",
+        source: "Plan",
+        ko: "계획",
+    },
+    Message {
+        id: "chat.composer.queue",
+        source: "Queue message",
+        ko: "메시지 대기열에 추가",
+    },
+    Message {
+        id: "chat.composer.queue_hint",
+        source: "Enter queues · ⌘Enter steers",
+        ko: "Enter 대기열 · ⌘Enter 즉시 전송",
     },
     Message {
         id: "chat.composer.queued_n",
@@ -1069,12 +1999,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "chat.find_next",
         source: "Next match",
-        ko: "다음 일치",
+        ko: "다음 일치 항목",
     },
     Message {
         id: "chat.find_prev",
         source: "Previous match",
-        ko: "이전 일치",
+        ko: "이전 일치 항목",
     },
     Message {
         id: "chat.find_title",
@@ -1084,7 +2014,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "chat.fork",
         source: "Fork from this response",
-        ko: "이 응답에서 갈래 만들기",
+        ko: "이 응답에서 포크",
     },
     Message {
         id: "chat.inline.open_file",
@@ -1105,6 +2035,116 @@ pub static CATALOG: &[Message] = &[
         id: "chat.jump_latest_unread",
         source: "Jump to latest ({n} unread)",
         ko: "최신으로 이동 ({n}개 읽지 않음)",
+    },
+    Message {
+        id: "chat.lightbox.close",
+        source: "Close image",
+        ko: "이미지 닫기",
+    },
+    Message {
+        id: "chat.lightbox.next",
+        source: "Next image",
+        ko: "다음 이미지",
+    },
+    Message {
+        id: "chat.lightbox.position",
+        source: "{n} of {total}",
+        ko: "{n}/{total}",
+    },
+    Message {
+        id: "chat.lightbox.prev",
+        source: "Previous image",
+        ko: "이전 이미지",
+    },
+    Message {
+        id: "chat.lightbox.title",
+        source: "Image preview",
+        ko: "이미지 미리보기",
+    },
+    Message {
+        id: "chat.lightbox.unreadable",
+        source: "This image can no longer be read.",
+        ko: "이미지를 더 이상 읽을 수 없습니다.",
+    },
+    Message {
+        id: "chat.mention.aria",
+        source: "File suggestions, {n} matches. Use Up and Down to select, Tab or Enter to insert, Escape to dismiss.",
+        ko: "파일 제안 {n}개. 위/아래 키로 선택하고 Tab 또는 Enter로 삽입, Esc로 닫습니다.",
+    },
+    Message {
+        id: "chat.mention.loading",
+        source: "Indexing workspace files…",
+        ko: "워크스페이스 파일 색인 중…",
+    },
+    Message {
+        id: "chat.queue.count",
+        source: "{n} queued",
+        ko: "{n}개 대기 중",
+    },
+    Message {
+        id: "chat.queue.down",
+        source: "Move down",
+        ko: "아래로 이동",
+    },
+    Message {
+        id: "chat.queue.edit",
+        source: "Edit queued message",
+        ko: "대기 중인 메시지 편집",
+    },
+    Message {
+        id: "chat.queue.fold",
+        source: "Show or hide queued messages",
+        ko: "대기 중인 메시지 접기/펼치기",
+    },
+    Message {
+        id: "chat.queue.header",
+        source: "Queued · {n}",
+        ko: "대기 중 · {n}",
+    },
+    Message {
+        id: "chat.queue.list",
+        source: "Queued messages",
+        ko: "대기 중인 메시지",
+    },
+    Message {
+        id: "chat.queue.more",
+        source: "+{n} more",
+        ko: "+{n}개 더",
+    },
+    Message {
+        id: "chat.queue.more_lines",
+        source: "+{n} lines",
+        ko: "+{n}줄",
+    },
+    Message {
+        id: "chat.queue.remove",
+        source: "Remove from queue",
+        ko: "대기열에서 삭제",
+    },
+    Message {
+        id: "chat.queue.row_aria",
+        source: "Queued message {n} of {total}: {text}",
+        ko: "대기 중인 메시지 {n}/{total}: {text}",
+    },
+    Message {
+        id: "chat.queue.send_now",
+        source: "Send now (stops the current reply)",
+        ko: "지금 보내기 (현재 응답 중단)",
+    },
+    Message {
+        id: "chat.queue.steer",
+        source: "Steer",
+        ko: "바로 보내기",
+    },
+    Message {
+        id: "chat.queue.title",
+        source: "Queued",
+        ko: "대기 중",
+    },
+    Message {
+        id: "chat.queue.up",
+        source: "Move up",
+        ko: "위로 이동",
     },
     Message {
         id: "chat.reasoning",
@@ -1144,7 +2184,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "chat.rewind_here",
         source: "Rewind to here",
-        ko: "여기로 되감기",
+        ko: "여기로 되돌리기",
+    },
+    Message {
+        id: "chat.scroll_to_top",
+        source: "Scroll this message to top",
+        ko: "이 메시지를 맨 위로 스크롤",
     },
     Message {
         id: "chat.thought",
@@ -1155,6 +2200,46 @@ pub static CATALOG: &[Message] = &[
         id: "chat.thought_for",
         source: "Thought for {duration}",
         ko: "{duration} 동안 생각함",
+    },
+    Message {
+        id: "chat.tool.card_aria",
+        source: "Tool output, {status}",
+        ko: "도구 출력, {status}",
+    },
+    Message {
+        id: "chat.tool.copy_command",
+        source: "Copy command",
+        ko: "명령 복사",
+    },
+    Message {
+        id: "chat.tool.copy_output",
+        source: "Copy output",
+        ko: "출력 복사",
+    },
+    Message {
+        id: "chat.tool.earlier",
+        source: "{n} earlier lines",
+        ko: "이전 {n}줄",
+    },
+    Message {
+        id: "chat.tool.exit_code",
+        source: "Exit {code}",
+        ko: "종료 {code}",
+    },
+    Message {
+        id: "chat.tool.exit_ok",
+        source: "Exit 0",
+        ko: "종료 0",
+    },
+    Message {
+        id: "chat.tool.more",
+        source: "{n} more lines",
+        ko: "{n}줄 더 있음",
+    },
+    Message {
+        id: "chat.tool.output",
+        source: "Output",
+        ko: "출력",
     },
     Message {
         id: "chat.tools.agent.past",
@@ -1402,6 +2487,131 @@ pub static CATALOG: &[Message] = &[
         ko: "채팅 기록",
     },
     Message {
+        id: "chat.turn_diff.changed_files",
+        source: "{files, plural, one {# changed file} other {# changed files}}",
+        ko: "변경된 파일 {files}개",
+    },
+    Message {
+        id: "chat.turn_diff.created",
+        source: "Created",
+        ko: "생성함",
+    },
+    Message {
+        id: "chat.turn_diff.deleted",
+        source: "Deleted",
+        ko: "삭제됨",
+    },
+    Message {
+        id: "chat.turn_diff.deleted_verb",
+        source: "Deleted",
+        ko: "삭제함",
+    },
+    Message {
+        id: "chat.turn_diff.edited",
+        source: "Edited",
+        ko: "수정함",
+    },
+    Message {
+        id: "chat.turn_diff.more_lines",
+        source: "… {n, plural, one {1 more line} other {# more lines}}",
+        ko: "… {n}줄 더",
+    },
+    Message {
+        id: "chat.turn_diff.open",
+        source: "Open",
+        ko: "열기",
+    },
+    Message {
+        id: "chat.turn_diff.review",
+        source: "Review",
+        ko: "검토",
+    },
+    Message {
+        id: "chat.turn_diff.show_diff",
+        source: "Show diff: {path}",
+        ko: "변경 내용 보기: {path}",
+    },
+    Message {
+        id: "chat.turn_diff.show_more",
+        source: "Show {n} more",
+        ko: "{n}개 더 보기",
+    },
+    Message {
+        id: "chat.turn_diff.unavailable",
+        source: "No text diff is stored for this file.",
+        ko: "이 파일의 텍스트 변경 내용이 저장되어 있지 않습니다.",
+    },
+    Message {
+        id: "chat.usage_limit.auto_off",
+        source: "Don't continue automatically",
+        ko: "자동으로 계속하지 않음",
+    },
+    Message {
+        id: "chat.usage_limit.auto_on",
+        source: "Continue automatically when the limit lifts",
+        ko: "한도가 풀리면 자동으로 계속",
+    },
+    Message {
+        id: "chat.usage_limit.back_at",
+        source: "Back at {time}",
+        ko: "{time}에 복귀",
+    },
+    Message {
+        id: "chat.usage_limit.back_on",
+        source: "Back on {date} at {time}",
+        ko: "{date} {time}에 복귀",
+    },
+    Message {
+        id: "chat.usage_limit.banner",
+        source: "{title}. {status}",
+        ko: "{title}. {status}",
+    },
+    Message {
+        id: "chat.usage_limit.continue",
+        source: "Continue",
+        ko: "계속",
+    },
+    Message {
+        id: "chat.usage_limit.continue_prompt",
+        source: "Continue",
+        ko: "계속",
+    },
+    Message {
+        id: "chat.usage_limit.copy_error",
+        source: "Copy error",
+        ko: "오류 복사",
+    },
+    Message {
+        id: "chat.usage_limit.dismiss",
+        source: "Dismiss",
+        ko: "닫기",
+    },
+    Message {
+        id: "chat.usage_limit.more",
+        source: "More",
+        ko: "더 보기",
+    },
+    Message {
+        id: "chat.usage_limit.ready",
+        source: "Ready to continue",
+        ko: "계속할 수 있습니다",
+    },
+    Message {
+        id: "chat.usage_limit.title_rate",
+        source: "{agent} rate limit hit",
+        ko: "{agent} 요청 한도 도달",
+    },
+    Message {
+        id: "chat.usage_limit.title_usage",
+        source: "{agent} limit hit",
+        ko: "{agent} 사용 한도 도달",
+    },
+    Message {
+        id: "chat.usage_limit.used",
+        source: "{percent}% of the window used",
+        ko: "한도의 {percent}% 사용",
+    },
+    Message {
         id: "chat.user_message",
         source: "User message",
         ko: "사용자 메시지",
@@ -1502,14 +2712,64 @@ pub static CATALOG: &[Message] = &[
         ko: "정리 완료",
     },
     Message {
+        id: "cleanup.filter.all",
+        source: "All",
+        ko: "전체",
+    },
+    Message {
+        id: "cleanup.filter.changed",
+        source: "Has changes",
+        ko: "변경 있음",
+    },
+    Message {
+        id: "cleanup.filter.clean",
+        source: "No changes",
+        ko: "변경 없음",
+    },
+    Message {
+        id: "cleanup.filter.idle",
+        source: "Idle",
+        ko: "오래됨",
+    },
+    Message {
+        id: "cleanup.filter.idle_days",
+        source: "Idle {n}d+",
+        ko: "{n}일 이상 유휴",
+    },
+    Message {
+        id: "cleanup.filter.merged",
+        source: "Merged",
+        ko: "병합됨",
+    },
+    Message {
         id: "cleanup.looking",
         source: "Looking for removable workspaces…",
         ko: "삭제 가능한 워크스페이스를 찾는 중…",
     },
     Message {
+        id: "cleanup.n_shown",
+        source: "{n} shown",
+        ko: "{n}개 표시",
+    },
+    Message {
+        id: "cleanup.newest_first",
+        source: "Newest first",
+        ko: "최신순",
+    },
+    Message {
         id: "cleanup.none",
         source: "No other workspaces to clean up",
         ko: "정리할 다른 워크스페이스가 없습니다",
+    },
+    Message {
+        id: "cleanup.oldest_first",
+        source: "Oldest first",
+        ko: "오래된 순",
+    },
+    Message {
+        id: "cleanup.refresh",
+        source: "Refresh",
+        ko: "새로고침",
     },
     Message {
         id: "cleanup.removable_list",
@@ -1552,9 +2812,29 @@ pub static CATALOG: &[Message] = &[
         ko: "삭제 가능 {safe}개 · Space로 선택, A는 가능한 항목 모두 선택",
     },
     Message {
+        id: "cleanup.scanned_ago",
+        source: "Scanned {n}s ago",
+        ko: "{n}초 전에 검사함",
+    },
+    Message {
         id: "cleanup.scanning",
         source: "Scanning worktrees…",
         ko: "워크트리 찾는 중…",
+    },
+    Message {
+        id: "cleanup.scanning_short",
+        source: "Scanning…",
+        ko: "검사 중…",
+    },
+    Message {
+        id: "cleanup.search",
+        source: "Search workspaces",
+        ko: "워크스페이스 검색",
+    },
+    Message {
+        id: "cleanup.select_all",
+        source: "Select all",
+        ko: "모두 선택",
     },
     Message {
         id: "cleanup.select_safe",
@@ -1584,7 +2864,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "common.close_dialog",
         source: "Close dialog",
-        ko: "대화 상자 닫기",
+        ko: "대화상자 닫기",
     },
     Message {
         id: "context.kind.estimated",
@@ -1655,6 +2935,231 @@ pub static CATALOG: &[Message] = &[
         id: "crash.version",
         source: "Version",
         ko: "버전",
+    },
+    Message {
+        id: "dashboard.activity_moved",
+        source: "{activity} · {moved}",
+        ko: "{activity} · {moved}",
+    },
+    Message {
+        id: "dashboard.card_aria",
+        source: "{name}, {status}",
+        ko: "{name}, {status}",
+    },
+    Message {
+        id: "dashboard.empty_detail",
+        source: "Open a workspace to see its agents grouped by state.",
+        ko: "작업 공간을 열면 에이전트가 상태별로 묶여 표시됩니다.",
+    },
+    Message {
+        id: "dashboard.empty_title",
+        source: "No workspaces to show",
+        ko: "표시할 작업 공간이 없습니다",
+    },
+    Message {
+        id: "dashboard.lane.done",
+        source: "Done",
+        ko: "완료",
+    },
+    Message {
+        id: "dashboard.lane.idle",
+        source: "Idle",
+        ko: "대기",
+    },
+    Message {
+        id: "dashboard.lane.needs_you",
+        source: "Needs you",
+        ko: "확인 필요",
+    },
+    Message {
+        id: "dashboard.lane.working",
+        source: "Working",
+        ko: "작업 중",
+    },
+    Message {
+        id: "dashboard.lane_aria",
+        source: "{lane}, {n} cards",
+        ko: "{lane}, 카드 {n}개",
+    },
+    Message {
+        id: "dashboard.lane_empty",
+        source: "Nothing here",
+        ko: "비어 있음",
+    },
+    Message {
+        id: "dashboard.move_left_aria",
+        source: "Move {name} to the previous bucket",
+        ko: "{name, josa, 을, 를} 이전 버킷으로 이동",
+    },
+    Message {
+        id: "dashboard.move_right_aria",
+        source: "Move {name} to the next bucket",
+        ko: "{name, josa, 을, 를} 다음 버킷으로 이동",
+    },
+    Message {
+        id: "dashboard.moved",
+        source: "Moved",
+        ko: "이동됨",
+    },
+    Message {
+        id: "dashboard.open_aria",
+        source: "Open {name}",
+        ko: "{name} 열기",
+    },
+    Message {
+        id: "dashboard.reset",
+        source: "Reset",
+        ko: "초기화",
+    },
+    Message {
+        id: "dashboard.reset_aria",
+        source: "Reset the bucket for {name}",
+        ko: "{name}의 버킷 초기화",
+    },
+    Message {
+        id: "dashboard.state.archived",
+        source: "Archived",
+        ko: "보관됨",
+    },
+    Message {
+        id: "dashboard.state.sleeping",
+        source: "Sleeping",
+        ko: "절전",
+    },
+    Message {
+        id: "dashboard.summary",
+        source: "{total} workspaces · {needs} need you · {working} working",
+        ko: "작업 공간 {total}개 · 확인 필요 {needs}개 · 작업 중 {working}개",
+    },
+    Message {
+        id: "dashboard.title",
+        source: "Dashboard",
+        ko: "대시보드",
+    },
+    Message {
+        id: "feature.step.agents.lede",
+        source: "Run several agents in parallel and keep track of each worker from the inbox, rail and toasts.",
+        ko: "여러 에이전트를 병렬로 실행하고 받은편지함, 레일, 토스트에서 각 워커를 추적합니다.",
+    },
+    Message {
+        id: "feature.step.agents.point1",
+        source: "Launch an installed CLI agent from the agent picker.",
+        ko: "에이전트 선택기에서 설치된 CLI 에이전트를 실행합니다.",
+    },
+    Message {
+        id: "feature.step.agents.point2",
+        source: "Approve tool calls in place or from the approval toast.",
+        ko: "도구 호출을 대화 안이나 승인 토스트에서 승인합니다.",
+    },
+    Message {
+        id: "feature.step.agents.point3",
+        source: "Review checkpoints and restore files when a turn goes wrong.",
+        ko: "체크포인트를 검토하고 턴이 잘못됐을 때 파일을 복원합니다.",
+    },
+    Message {
+        id: "feature.step.agents.title",
+        source: "Agents",
+        ko: "에이전트",
+    },
+    Message {
+        id: "feature.step.review.lede",
+        source: "Read diffs, stage hunks and leave notes before you commit or open a pull request.",
+        ko: "커밋하거나 풀 리퀘스트를 열기 전에 diff를 읽고 변경 구간을 스테이징하며 노트를 남깁니다.",
+    },
+    Message {
+        id: "feature.step.review.point1",
+        source: "Stage, unstage and discard with a confirmation before anything is removed.",
+        ko: "스테이징, 스테이징 해제, 버리기는 무엇이든 제거하기 전에 확인을 거칩니다.",
+    },
+    Message {
+        id: "feature.step.review.point2",
+        source: "Switch between split and inline diff layouts.",
+        ko: "분할 diff와 인라인 diff 레이아웃을 전환합니다.",
+    },
+    Message {
+        id: "feature.step.review.point3",
+        source: "Ask the agent to draft the commit message.",
+        ko: "에이전트에게 커밋 메시지 초안을 요청합니다.",
+    },
+    Message {
+        id: "feature.step.review.title",
+        source: "Review",
+        ko: "리뷰",
+    },
+    Message {
+        id: "feature.step.tasks.lede",
+        source: "Follow pull and merge requests, task lists and check results without leaving the window.",
+        ko: "창을 떠나지 않고 풀 리퀘스트와 병합 요청, 작업 목록, 검사 결과를 확인합니다.",
+    },
+    Message {
+        id: "feature.step.tasks.point1",
+        source: "Open the Tasks page from the sidebar or the command palette.",
+        ko: "사이드바 또는 명령 팔레트에서 작업 페이지를 엽니다.",
+    },
+    Message {
+        id: "feature.step.tasks.point2",
+        source: "Review changed files and checks beside the conversation.",
+        ko: "대화 옆에서 변경 파일과 검사를 검토합니다.",
+    },
+    Message {
+        id: "feature.step.tasks.point3",
+        source: "Jump to a request or issue from the palettes with the filter chips.",
+        ko: "필터 칩으로 팔레트에서 요청이나 이슈로 이동합니다.",
+    },
+    Message {
+        id: "feature.step.tasks.title",
+        source: "Tasks and checks",
+        ko: "작업 및 검사",
+    },
+    Message {
+        id: "feature.step.workbench.lede",
+        source: "Split panes for terminals, editors and the browser, and keep every tab one chord away.",
+        ko: "터미널, 편집기, 브라우저를 분할하고 모든 탭을 단축키로 오갑니다.",
+    },
+    Message {
+        id: "feature.step.workbench.point1",
+        source: "Open the editor with live diagnostics and go-to-symbol.",
+        ko: "실시간 진단과 기호 이동이 있는 편집기를 엽니다.",
+    },
+    Message {
+        id: "feature.step.workbench.point2",
+        source: "Search the whole workspace and replace across files.",
+        ko: "전체 워크스페이스를 검색하고 여러 파일에서 바꿉니다.",
+    },
+    Message {
+        id: "feature.step.workbench.point3",
+        source: "Keep listening ports and quick commands in the header.",
+        ko: "수신 포트와 빠른 명령을 헤더에 유지합니다.",
+    },
+    Message {
+        id: "feature.step.workbench.title",
+        source: "Workbench",
+        ko: "워크벤치",
+    },
+    Message {
+        id: "feature.step.workspaces.lede",
+        source: "Keep each task in its own folder and branch, with its agent sessions, editor tabs and terminal side by side.",
+        ko: "각 워크스페이스를 자체 폴더와 브랜치에 두고 에이전트 세션, 편집기 탭, 터미널을 나란히 사용합니다.",
+    },
+    Message {
+        id: "feature.step.workspaces.point1",
+        source: "Switch workspaces from the sidebar or jump straight to one with the jump palette.",
+        ko: "사이드바에서 워크스페이스를 전환하거나 점프 팔레트로 바로 이동합니다.",
+    },
+    Message {
+        id: "feature.step.workspaces.point2",
+        source: "Sleep, archive or remove workspaces without touching your files.",
+        ko: "파일을 건드리지 않고 워크스페이스를 절전, 보관 또는 제거합니다.",
+    },
+    Message {
+        id: "feature.step.workspaces.point3",
+        source: "Rename the display title and keep the branch name unchanged.",
+        ko: "표시 이름을 바꾸면서 브랜치 이름은 그대로 둡니다.",
+    },
+    Message {
+        id: "feature.step.workspaces.title",
+        source: "Workspaces",
+        ko: "워크스페이스",
     },
     Message {
         id: "forge.check.cancelled",
@@ -1742,6 +3247,61 @@ pub static CATALOG: &[Message] = &[
         ko: "불러오는 중…",
     },
     Message {
+        id: "forge.pr.able_to_merge",
+        source: "Able to merge",
+        ko: "병합 가능",
+    },
+    Message {
+        id: "forge.pr.auto_merge.armed",
+        source: "Auto-merge on ({method})",
+        ko: "자동 병합 켜짐 ({method})",
+    },
+    Message {
+        id: "forge.pr.auto_merge.enable",
+        source: "Auto-merge",
+        ko: "자동 병합",
+    },
+    Message {
+        id: "forge.pr.auto_merge.tip_armed",
+        source: "Turn auto-merge off",
+        ko: "자동 병합 끄기",
+    },
+    Message {
+        id: "forge.pr.auto_merge.tip_behind",
+        source: "Update the branch with its base first",
+        ko: "먼저 브랜치를 기준 브랜치로 갱신하세요",
+    },
+    Message {
+        id: "forge.pr.auto_merge.tip_checks_failing",
+        source: "Fix the failing checks first",
+        ko: "먼저 실패한 검사를 고치세요",
+    },
+    Message {
+        id: "forge.pr.auto_merge.tip_conflicts",
+        source: "Resolve the merge conflicts first",
+        ko: "먼저 병합 충돌을 해결하세요",
+    },
+    Message {
+        id: "forge.pr.auto_merge.tip_draft",
+        source: "Mark the pull request ready for review first",
+        ko: "먼저 리뷰 준비 상태로 바꾸세요",
+    },
+    Message {
+        id: "forge.pr.auto_merge.tip_enable",
+        source: "Merge automatically once the blockers clear",
+        ko: "차단 사유가 사라지면 자동으로 병합",
+    },
+    Message {
+        id: "forge.pr.auto_merge_working",
+        source: "Updating auto-merge…",
+        ko: "자동 병합을 변경하는 중…",
+    },
+    Message {
+        id: "forge.pr.back",
+        source: "Back to Tasks",
+        ko: "작업으로 돌아가기",
+    },
+    Message {
         id: "forge.pr.checks_heading",
         source: "Checks ({n})",
         ko: "검사 ({n})",
@@ -1767,6 +3327,111 @@ pub static CATALOG: &[Message] = &[
         ko: "설명",
     },
     Message {
+        id: "forge.pr.draft.cancel",
+        source: "Cancel",
+        ko: "취소",
+    },
+    Message {
+        id: "forge.pr.draft.file_hint",
+        source: "Write a comment on this file — Enter to send, Esc to cancel",
+        ko: "이 파일에 댓글 작성 — Enter로 전송, Esc로 취소",
+    },
+    Message {
+        id: "forge.pr.draft.reply_hint",
+        source: "Write a reply — Enter to send, Esc to cancel",
+        ko: "답글 작성 — Enter로 전송, Esc로 취소",
+    },
+    Message {
+        id: "forge.pr.draft.send",
+        source: "Send",
+        ko: "보내기",
+    },
+    Message {
+        id: "forge.pr.files.added",
+        source: "Added",
+        ko: "추가됨",
+    },
+    Message {
+        id: "forge.pr.files.collapse",
+        source: "Hide the diff of {path}",
+        ko: "{path}의 변경 내용 숨기기",
+    },
+    Message {
+        id: "forge.pr.files.comment",
+        source: "Comment on {path}",
+        ko: "{path}에 댓글 남기기",
+    },
+    Message {
+        id: "forge.pr.files.copied",
+        source: "Copied",
+        ko: "복사됨",
+    },
+    Message {
+        id: "forge.pr.files.expand",
+        source: "Show the diff of {path}",
+        ko: "{path}의 변경 내용 보기",
+    },
+    Message {
+        id: "forge.pr.files.failed",
+        source: "Could not read the changed files",
+        ko: "변경된 파일을 읽지 못했습니다",
+    },
+    Message {
+        id: "forge.pr.files.loading",
+        source: "Reading the changed files…",
+        ko: "변경된 파일을 읽는 중…",
+    },
+    Message {
+        id: "forge.pr.files.mark_viewed",
+        source: "Mark {path} as viewed",
+        ko: "{path} 확인함으로 표시",
+    },
+    Message {
+        id: "forge.pr.files.modified",
+        source: "Modified",
+        ko: "수정됨",
+    },
+    Message {
+        id: "forge.pr.files.no_patch",
+        source: "No text diff for this file",
+        ko: "이 파일은 텍스트 변경 내용이 없습니다",
+    },
+    Message {
+        id: "forge.pr.files.none",
+        source: "No files changed",
+        ko: "변경된 파일이 없습니다",
+    },
+    Message {
+        id: "forge.pr.files.removed",
+        source: "Removed",
+        ko: "삭제됨",
+    },
+    Message {
+        id: "forge.pr.files.renamed",
+        source: "Renamed",
+        ko: "이름 변경됨",
+    },
+    Message {
+        id: "forge.pr.files.summary",
+        source: "{viewed} of {total} files viewed",
+        ko: "파일 {total}개 중 {viewed}개 확인함",
+    },
+    Message {
+        id: "forge.pr.files.unmark_viewed",
+        source: "Mark {path} as not viewed",
+        ko: "{path} 확인 표시 해제",
+    },
+    Message {
+        id: "forge.pr.files.viewed",
+        source: "Viewed",
+        ko: "확인함",
+    },
+    Message {
+        id: "forge.pr.issue_title",
+        source: "Issue #{number}",
+        ko: "이슈 #{number}",
+    },
+    Message {
         id: "forge.pr.loading",
         source: "Loading pull request…",
         ko: "풀 리퀘스트 불러오는 중…",
@@ -1775,6 +3440,156 @@ pub static CATALOG: &[Message] = &[
         id: "forge.pr.merge",
         source: "Merge",
         ko: "병합",
+    },
+    Message {
+        id: "forge.pr.merge.status.behind",
+        source: "Behind the base branch",
+        ko: "기준 브랜치보다 뒤처짐",
+    },
+    Message {
+        id: "forge.pr.merge.status.blocked",
+        source: "Merging is blocked",
+        ko: "병합이 차단됨",
+    },
+    Message {
+        id: "forge.pr.merge.status.changes_requested",
+        source: "Changes requested",
+        ko: "변경 요청됨",
+    },
+    Message {
+        id: "forge.pr.merge.status.checking",
+        source: "Checking mergeability…",
+        ko: "병합 가능 여부 확인 중…",
+    },
+    Message {
+        id: "forge.pr.merge.status.checks_failing",
+        source: "Checks are failing",
+        ko: "검사 실패",
+    },
+    Message {
+        id: "forge.pr.merge.status.checks_running",
+        source: "Checks are running",
+        ko: "검사 진행 중",
+    },
+    Message {
+        id: "forge.pr.merge.status.closed",
+        source: "Closed",
+        ko: "닫힘",
+    },
+    Message {
+        id: "forge.pr.merge.status.conflicts",
+        source: "Has merge conflicts",
+        ko: "병합 충돌 있음",
+    },
+    Message {
+        id: "forge.pr.merge.status.draft",
+        source: "Draft",
+        ko: "초안",
+    },
+    Message {
+        id: "forge.pr.merge.status.merged",
+        source: "Merged",
+        ko: "병합됨",
+    },
+    Message {
+        id: "forge.pr.merge.status.optional_failing",
+        source: "Able to merge, optional checks failed",
+        ko: "병합 가능, 선택 검사 실패",
+    },
+    Message {
+        id: "forge.pr.merge.status.ready",
+        source: "Able to merge",
+        ko: "병합 가능",
+    },
+    Message {
+        id: "forge.pr.merge.status.review_required",
+        source: "Review required",
+        ko: "리뷰 필요",
+    },
+    Message {
+        id: "forge.pr.merge.status.unstable",
+        source: "Optional checks are failing",
+        ko: "선택 검사 실패",
+    },
+    Message {
+        id: "forge.pr.merge.tip.behind",
+        source: "Update the branch with its base before merging",
+        ko: "병합 전에 브랜치를 기준 브랜치로 갱신하세요",
+    },
+    Message {
+        id: "forge.pr.merge.tip.blocked",
+        source: "The base branch rules block this merge",
+        ko: "기준 브랜치 규칙이 병합을 막고 있음",
+    },
+    Message {
+        id: "forge.pr.merge.tip.changes_requested",
+        source: "A reviewer requested changes",
+        ko: "리뷰어가 변경을 요청했음",
+    },
+    Message {
+        id: "forge.pr.merge.tip.checking",
+        source: "The host is still computing mergeability",
+        ko: "호스트가 병합 가능 여부를 계산 중",
+    },
+    Message {
+        id: "forge.pr.merge.tip.checks_failing",
+        source: "Required checks are failing",
+        ko: "필수 검사가 실패하고 있음",
+    },
+    Message {
+        id: "forge.pr.merge.tip.checks_running",
+        source: "Wait for the required checks to finish, or turn on auto-merge",
+        ko: "필수 검사가 끝날 때까지 기다리거나 자동 병합을 켜세요",
+    },
+    Message {
+        id: "forge.pr.merge.tip.closed",
+        source: "Closed pull requests cannot be merged",
+        ko: "닫힌 풀 리퀘스트는 병합할 수 없음",
+    },
+    Message {
+        id: "forge.pr.merge.tip.conflicts",
+        source: "Resolve the merge conflicts before merging",
+        ko: "병합 전에 충돌을 해결하세요",
+    },
+    Message {
+        id: "forge.pr.merge.tip.draft",
+        source: "Draft pull requests cannot be merged; mark it ready for review first",
+        ko: "초안은 병합할 수 없음. 먼저 리뷰 준비 상태로 바꾸세요",
+    },
+    Message {
+        id: "forge.pr.merge.tip.merged",
+        source: "Already merged",
+        ko: "이미 병합됨",
+    },
+    Message {
+        id: "forge.pr.merge.tip.optional_failing",
+        source: "Optional checks failed; merging is still allowed",
+        ko: "선택 검사가 실패했지만 병합은 가능",
+    },
+    Message {
+        id: "forge.pr.merge.tip.ready",
+        source: "Merge this pull request",
+        ko: "이 풀 리퀘스트 병합",
+    },
+    Message {
+        id: "forge.pr.merge.tip.review_required",
+        source: "An approving review is required",
+        ko: "승인 리뷰가 필요함",
+    },
+    Message {
+        id: "forge.pr.merge.tip.unstable",
+        source: "Optional checks are failing; merging is still allowed",
+        ko: "선택 검사가 실패했지만 병합은 가능",
+    },
+    Message {
+        id: "forge.pr.merge_rebase",
+        source: "Rebase and merge",
+        ko: "리베이스 후 병합",
+    },
+    Message {
+        id: "forge.pr.merge_squash",
+        source: "Squash and merge",
+        ko: "스쿼시 후 병합",
     },
     Message {
         id: "forge.pr.meta",
@@ -1797,6 +3612,141 @@ pub static CATALOG: &[Message] = &[
         ko: "/forge pr-view <number>로 풀 리퀘스트를 여세요",
     },
     Message {
+        id: "forge.pr.posting",
+        source: "Posting…",
+        ko: "게시하는 중…",
+    },
+    Message {
+        id: "forge.pr.reactions",
+        source: "{n} reactions",
+        ko: "반응 {n}개",
+    },
+    Message {
+        id: "forge.pr.repo_fallback",
+        source: "Repository",
+        ko: "저장소",
+    },
+    Message {
+        id: "forge.pr.reviewers.APPROVED",
+        source: "Approved",
+        ko: "승인함",
+    },
+    Message {
+        id: "forge.pr.reviewers.CHANGES_REQUESTED",
+        source: "Changes requested",
+        ko: "변경 요청함",
+    },
+    Message {
+        id: "forge.pr.reviewers.COMMENTED",
+        source: "Commented",
+        ko: "의견 남김",
+    },
+    Message {
+        id: "forge.pr.reviewers.DISMISSED",
+        source: "Dismissed",
+        ko: "기각됨",
+    },
+    Message {
+        id: "forge.pr.reviewers.REQUESTED",
+        source: "Requested",
+        ko: "요청함",
+    },
+    Message {
+        id: "forge.pr.reviewers.heading",
+        source: "Reviewers",
+        ko: "리뷰어",
+    },
+    Message {
+        id: "forge.pr.reviewers.none",
+        source: "No reviewers requested",
+        ko: "요청된 리뷰어가 없습니다",
+    },
+    Message {
+        id: "forge.pr.tab_checks",
+        source: "Checks",
+        ko: "체크",
+    },
+    Message {
+        id: "forge.pr.tab_conversation",
+        source: "Conversation",
+        ko: "대화",
+    },
+    Message {
+        id: "forge.pr.tab_files",
+        source: "Files",
+        ko: "파일",
+    },
+    Message {
+        id: "forge.pr.threads.failed",
+        source: "Could not read review threads",
+        ko: "리뷰 스레드를 읽지 못했습니다",
+    },
+    Message {
+        id: "forge.pr.threads.heading",
+        source: "Review threads ({n})",
+        ko: "리뷰 스레드 ({n})",
+    },
+    Message {
+        id: "forge.pr.threads.hide",
+        source: "Hide thread on {path}",
+        ko: "{path}의 스레드 숨기기",
+    },
+    Message {
+        id: "forge.pr.threads.line",
+        source: "Line {n}",
+        ko: "{n}행",
+    },
+    Message {
+        id: "forge.pr.threads.loading",
+        source: "Reading review threads…",
+        ko: "리뷰 스레드를 읽는 중…",
+    },
+    Message {
+        id: "forge.pr.threads.none",
+        source: "No review threads",
+        ko: "리뷰 스레드가 없습니다",
+    },
+    Message {
+        id: "forge.pr.threads.outdated",
+        source: "Outdated",
+        ko: "오래됨",
+    },
+    Message {
+        id: "forge.pr.threads.replies",
+        source: "{n} replies",
+        ko: "답글 {n}개",
+    },
+    Message {
+        id: "forge.pr.threads.reply",
+        source: "Reply",
+        ko: "답글",
+    },
+    Message {
+        id: "forge.pr.threads.resolve",
+        source: "Resolve",
+        ko: "해결",
+    },
+    Message {
+        id: "forge.pr.threads.resolved",
+        source: "Resolved",
+        ko: "해결됨",
+    },
+    Message {
+        id: "forge.pr.threads.show",
+        source: "Show resolved thread on {path}",
+        ko: "{path}의 해결된 스레드 보기",
+    },
+    Message {
+        id: "forge.pr.threads.unresolve",
+        source: "Unresolve",
+        ko: "다시 열기",
+    },
+    Message {
+        id: "forge.pr.threads.unresolved",
+        source: "Unresolved",
+        ko: "미해결",
+    },
+    Message {
         id: "forge.pr.unknown_author",
         source: "unknown author",
         ko: "알 수 없는 작성자",
@@ -1805,6 +3755,281 @@ pub static CATALOG: &[Message] = &[
         id: "forge.pr.working",
         source: "Working…",
         ko: "작업 중…",
+    },
+    Message {
+        id: "forge.projects.add",
+        source: "Add",
+        ko: "추가",
+    },
+    Message {
+        id: "forge.projects.choose",
+        source: "Choose a project",
+        ko: "프로젝트 선택",
+    },
+    Message {
+        id: "forge.projects.choose_hint",
+        source: "Choose a project to get started.",
+        ko: "시작할 프로젝트를 선택하세요.",
+    },
+    Message {
+        id: "forge.projects.choose_sub",
+        source: "Use the project picker above or paste a project URL.",
+        ko: "위의 프로젝트 선택기나 프로젝트 URL을 사용하세요.",
+    },
+    Message {
+        id: "forge.projects.clear_field",
+        source: "Clear field",
+        ko: "필드 지우기",
+    },
+    Message {
+        id: "forge.projects.clear_filter",
+        source: "Clear filter",
+        ko: "필터 지우기",
+    },
+    Message {
+        id: "forge.projects.close_editor",
+        source: "Close editor",
+        ko: "편집기 닫기",
+    },
+    Message {
+        id: "forge.projects.count",
+        source: "{count} items",
+        ko: "항목 {count}개",
+    },
+    Message {
+        id: "forge.projects.filter_aria",
+        source: "Filter project items",
+        ko: "프로젝트 항목 필터",
+    },
+    Message {
+        id: "forge.projects.filter_placeholder",
+        source: "Filter items…",
+        ko: "항목 필터…",
+    },
+    Message {
+        id: "forge.projects.loading",
+        source: "Loading project…",
+        ko: "프로젝트 불러오는 중…",
+    },
+    Message {
+        id: "forge.projects.move",
+        source: "Move",
+        ko: "이동",
+    },
+    Message {
+        id: "forge.projects.no_fields",
+        source: "This view has no fields to show.",
+        ko: "이 보기에는 표시할 필드가 없습니다.",
+    },
+    Message {
+        id: "forge.projects.no_items",
+        source: "No items",
+        ko: "항목 없음",
+    },
+    Message {
+        id: "forge.projects.no_rows",
+        source: "No items match the filter.",
+        ko: "필터와 맞는 항목이 없습니다.",
+    },
+    Message {
+        id: "forge.projects.open_github",
+        source: "Open in GitHub",
+        ko: "GitHub에서 열기",
+    },
+    Message {
+        id: "forge.projects.open_item",
+        source: "Open item in browser",
+        ko: "브라우저에서 항목 열기",
+    },
+    Message {
+        id: "forge.projects.paste_placeholder",
+        source: "Add by URL or owner/number",
+        ko: "URL 또는 owner/number 로 추가",
+    },
+    Message {
+        id: "forge.projects.picker_close",
+        source: "Close project picker",
+        ko: "프로젝트 선택기 닫기",
+    },
+    Message {
+        id: "forge.projects.picker_none",
+        source: "No projects found.",
+        ko: "프로젝트를 찾을 수 없습니다.",
+    },
+    Message {
+        id: "forge.projects.picker_search",
+        source: "Search projects",
+        ko: "프로젝트 검색",
+    },
+    Message {
+        id: "forge.projects.refresh",
+        source: "Refresh project",
+        ko: "프로젝트 새로고침",
+    },
+    Message {
+        id: "forge.projects.retry",
+        source: "Retry",
+        ko: "다시 시도",
+    },
+    Message {
+        id: "forge.projects.roadmap_no_dates",
+        source: "No date or iteration fields with values to draw.",
+        ko: "표시할 날짜나 반복 필드 값이 없습니다.",
+    },
+    Message {
+        id: "forge.tasks.checks.failing",
+        source: "{count} failing",
+        ko: "{count}개 실패",
+    },
+    Message {
+        id: "forge.tasks.checks.none",
+        source: "No checks",
+        ko: "체크 없음",
+    },
+    Message {
+        id: "forge.tasks.checks.open",
+        source: "Open PR checks",
+        ko: "PR 체크 열기",
+    },
+    Message {
+        id: "forge.tasks.checks.passing",
+        source: "{passed} of {total} passing",
+        ko: "{total}개 중 {passed}개 통과",
+    },
+    Message {
+        id: "forge.tasks.checks.pending",
+        source: "{count} pending",
+        ko: "{count}개 대기",
+    },
+    Message {
+        id: "forge.tasks.col.assignee",
+        source: "Assignee",
+        ko: "담당자",
+    },
+    Message {
+        id: "forge.tasks.col.assignees",
+        source: "Assignees",
+        ko: "담당자",
+    },
+    Message {
+        id: "forge.tasks.col.checks",
+        source: "Checks",
+        ko: "체크",
+    },
+    Message {
+        id: "forge.tasks.col.id",
+        source: "ID",
+        ko: "ID",
+    },
+    Message {
+        id: "forge.tasks.col.merge",
+        source: "Merge",
+        ko: "병합",
+    },
+    Message {
+        id: "forge.tasks.col.reviewers",
+        source: "Reviewers",
+        ko: "리뷰어",
+    },
+    Message {
+        id: "forge.tasks.col.source",
+        source: "Source",
+        ko: "소스",
+    },
+    Message {
+        id: "forge.tasks.col.state",
+        source: "State",
+        ko: "상태",
+    },
+    Message {
+        id: "forge.tasks.col.status",
+        source: "Status",
+        ko: "상태",
+    },
+    Message {
+        id: "forge.tasks.col.title",
+        source: "Title / context",
+        ko: "제목 / 맥락",
+    },
+    Message {
+        id: "forge.tasks.col.updated",
+        source: "Updated",
+        ko: "업데이트",
+    },
+    Message {
+        id: "forge.tasks.copy_link",
+        source: "Copy link",
+        ko: "링크 복사",
+    },
+    Message {
+        id: "forge.tasks.draft",
+        source: "Draft",
+        ko: "초안",
+    },
+    Message {
+        id: "forge.tasks.filter.any",
+        source: "Any",
+        ko: "전체",
+    },
+    Message {
+        id: "forge.tasks.filter.assignee",
+        source: "Assignee",
+        ko: "담당자",
+    },
+    Message {
+        id: "forge.tasks.filter.author",
+        source: "Author",
+        ko: "작성자",
+    },
+    Message {
+        id: "forge.tasks.filter.closed",
+        source: "Closed",
+        ko: "닫힘",
+    },
+    Message {
+        id: "forge.tasks.filter.draft",
+        source: "Draft",
+        ko: "초안",
+    },
+    Message {
+        id: "forge.tasks.filter.drafts",
+        source: "Drafts",
+        ko: "초안만",
+    },
+    Message {
+        id: "forge.tasks.filter.label",
+        source: "Label",
+        ko: "레이블",
+    },
+    Message {
+        id: "forge.tasks.filter.merged",
+        source: "Merged",
+        ko: "병합됨",
+    },
+    Message {
+        id: "forge.tasks.filter.none",
+        source: "None in the loaded rows",
+        ko: "불러온 항목에 없음",
+    },
+    Message {
+        id: "forge.tasks.filter.open",
+        source: "Open",
+        ko: "열림",
+    },
+    Message {
+        id: "forge.tasks.filter.ready",
+        source: "Ready",
+        ko: "준비됨",
+    },
+    Message {
+        id: "forge.tasks.filter.reviewer",
+        source: "Reviewer",
+        ko: "리뷰어",
+    },
+    Message {
+        id: "forge.tasks.filter.state",
+        source: "State",
+        ko: "상태",
     },
     Message {
         id: "forge.tasks.filter_source",
@@ -1822,6 +4047,16 @@ pub static CATALOG: &[Message] = &[
         ko: "유형: {value}",
     },
     Message {
+        id: "forge.tasks.filters",
+        source: "Filters",
+        ko: "필터",
+    },
+    Message {
+        id: "forge.tasks.filters_aria",
+        source: "Filter tasks",
+        ko: "작업 필터",
+    },
+    Message {
         id: "forge.tasks.kind.issue",
         source: "Issue",
         ko: "이슈",
@@ -1837,14 +4072,134 @@ pub static CATALOG: &[Message] = &[
         ko: "작업 불러오는 중…",
     },
     Message {
+        id: "forge.tasks.merge.blocked",
+        source: "Blocked",
+        ko: "차단됨",
+    },
+    Message {
+        id: "forge.tasks.merge.checking",
+        source: "Checking",
+        ko: "확인 중",
+    },
+    Message {
+        id: "forge.tasks.merge.closed",
+        source: "Closed",
+        ko: "닫힘",
+    },
+    Message {
+        id: "forge.tasks.merge.conflicts",
+        source: "Conflicts",
+        ko: "충돌",
+    },
+    Message {
+        id: "forge.tasks.merge.draft",
+        source: "Draft",
+        ko: "초안",
+    },
+    Message {
+        id: "forge.tasks.merge.merged",
+        source: "Merged",
+        ko: "병합됨",
+    },
+    Message {
+        id: "forge.tasks.merge.ready",
+        source: "Ready",
+        ko: "병합 가능",
+    },
+    Message {
+        id: "forge.tasks.more_actions",
+        source: "More actions",
+        ko: "더 보기",
+    },
+    Message {
+        id: "forge.tasks.new",
+        source: "New",
+        ko: "새로 만들기",
+    },
+    Message {
+        id: "forge.tasks.new_issue_hint",
+        source: "Describe the new issue as /forge create-issue <title>",
+        ko: "새 이슈는 /forge create-issue <제목> 으로 만드세요",
+    },
+    Message {
         id: "forge.tasks.no_description",
         source: "(no description)",
         ko: "(설명 없음)",
     },
     Message {
+        id: "forge.tasks.no_reviewers",
+        source: "No reviewers",
+        ko: "리뷰어 없음",
+    },
+    Message {
         id: "forge.tasks.none",
         source: "No tasks match these filters",
         ko: "이 필터에 맞는 작업이 없습니다",
+    },
+    Message {
+        id: "forge.tasks.open_browser",
+        source: "Open in browser",
+        ko: "브라우저에서 열기",
+    },
+    Message {
+        id: "forge.tasks.open_external",
+        source: "Open in browser",
+        ko: "브라우저에서 열기",
+    },
+    Message {
+        id: "forge.tasks.pagination_aria",
+        source: "Pagination",
+        ko: "페이지 나누기",
+    },
+    Message {
+        id: "forge.tasks.pagination_next",
+        source: "Next",
+        ko: "다음",
+    },
+    Message {
+        id: "forge.tasks.pagination_page",
+        source: "Page {page}",
+        ko: "페이지 {page}",
+    },
+    Message {
+        id: "forge.tasks.pagination_prev",
+        source: "Previous",
+        ko: "이전",
+    },
+    Message {
+        id: "forge.tasks.project_aria",
+        source: "Project: {value}",
+        ko: "프로젝트: {value}",
+    },
+    Message {
+        id: "forge.tasks.projects_failed",
+        source: "{failed} of {count} projects failed to load",
+        ko: "{count}개 중 {failed}개 프로젝트를 불러오지 못했습니다",
+    },
+    Message {
+        id: "forge.tasks.projects_failed_one",
+        source: "{failed} of {count} project failed to load",
+        ko: "{count}개 중 {failed}개 프로젝트를 불러오지 못했습니다",
+    },
+    Message {
+        id: "forge.tasks.provider.github",
+        source: "GitHub",
+        ko: "GitHub",
+    },
+    Message {
+        id: "forge.tasks.provider.gitlab",
+        source: "GitLab",
+        ko: "GitLab",
+    },
+    Message {
+        id: "forge.tasks.provider.jira",
+        source: "Jira",
+        ko: "Jira",
+    },
+    Message {
+        id: "forge.tasks.provider.linear",
+        source: "Linear",
+        ko: "Linear",
     },
     Message {
         id: "forge.tasks.refresh",
@@ -1857,14 +4212,824 @@ pub static CATALOG: &[Message] = &[
         ko: "{kind}: {title}",
     },
     Message {
+        id: "forge.tasks.scope.all",
+        source: "All projects",
+        ko: "모든 프로젝트",
+    },
+    Message {
+        id: "forge.tasks.scope.count",
+        source: "{count} projects",
+        ko: "프로젝트 {count}개",
+    },
+    Message {
+        id: "forge.tasks.scope.none",
+        source: "No projects",
+        ko: "프로젝트 없음",
+    },
+    Message {
+        id: "forge.tasks.scope.one",
+        source: "1 project",
+        ko: "프로젝트 1개",
+    },
+    Message {
+        id: "forge.tasks.scope_aria",
+        source: "Repository scope: {value}",
+        ko: "저장소 범위: {value}",
+    },
+    Message {
+        id: "forge.tasks.search_aria",
+        source: "Search tasks",
+        ko: "작업 검색",
+    },
+    Message {
+        id: "forge.tasks.search_clear",
+        source: "Clear search",
+        ko: "검색어 지우기",
+    },
+    Message {
+        id: "forge.tasks.search_placeholder",
+        source: "Search or filter, e.g. is:pr author:name",
+        ko: "검색 또는 필터, 예: is:pr author:이름",
+    },
+    Message {
+        id: "forge.tasks.source_aria",
+        source: "Source: {value}",
+        ko: "소스: {value}",
+    },
+    Message {
+        id: "forge.tasks.start",
+        source: "Start",
+        ko: "시작",
+    },
+    Message {
+        id: "forge.tasks.start_aria",
+        source: "Start workspace from {kind}: {title}",
+        ko: "{kind}에서 워크스페이스 시작: {title}",
+    },
+    Message {
+        id: "forge.tasks.status.closed",
+        source: "Closed",
+        ko: "닫힘",
+    },
+    Message {
+        id: "forge.tasks.status.done",
+        source: "Done",
+        ko: "완료",
+    },
+    Message {
+        id: "forge.tasks.status.open",
+        source: "Open",
+        ko: "열림",
+    },
+    Message {
+        id: "forge.tasks.tab.all",
+        source: "All",
+        ko: "전체",
+    },
+    Message {
+        id: "forge.tasks.tab.issues",
+        source: "Issues",
+        ko: "이슈",
+    },
+    Message {
+        id: "forge.tasks.tab.projects",
+        source: "Projects",
+        ko: "프로젝트",
+    },
+    Message {
+        id: "forge.tasks.tab.prs",
+        source: "PRs",
+        ko: "PR",
+    },
+    Message {
         id: "forge.tasks.title",
         source: "Tasks",
         ko: "작업",
     },
     Message {
+        id: "forge.tasks.unassigned",
+        source: "Unassigned",
+        ko: "담당자 없음",
+    },
+    Message {
+        id: "forge.tasks.unavailable",
+        source: "{source} source unavailable: {detail}",
+        ko: "{source} 소스를 쓸 수 없습니다: {detail}",
+    },
+    Message {
+        id: "forge.tasks.unknown_author",
+        source: "unknown author",
+        ko: "작성자 모름",
+    },
+    Message {
         id: "forge.tasks.use_hint",
         source: "Use /forge or /linear /jira, then Refresh to reload.",
         ko: "/forge 또는 /linear /jira를 쓰고 새로고침으로 다시 불러오세요.",
+    },
+    Message {
+        id: "git.branch.cancel",
+        source: "Cancel",
+        ko: "취소",
+    },
+    Message {
+        id: "git.branch.create",
+        source: "Create",
+        ko: "만들기",
+    },
+    Message {
+        id: "git.branch.delete",
+        source: "Delete branch",
+        ko: "브랜치 삭제",
+    },
+    Message {
+        id: "git.branch.delete_body",
+        source: "The branch is removed. Its commits stay in the reflog for a while.",
+        ko: "브랜치가 삭제됩니다. 커밋은 한동안 reflog에 남아 있습니다.",
+    },
+    Message {
+        id: "git.branch.delete_btn",
+        source: "Delete",
+        ko: "삭제",
+    },
+    Message {
+        id: "git.branch.delete_title",
+        source: "Delete branch {name}?",
+        ko: "브랜치 {name, josa, 을, 를} 삭제할까요?",
+    },
+    Message {
+        id: "git.branch.empty",
+        source: "No branches",
+        ko: "브랜치가 없습니다",
+    },
+    Message {
+        id: "git.branch.failed",
+        source: "Could not read the branches",
+        ko: "브랜치를 읽을 수 없습니다",
+    },
+    Message {
+        id: "git.branch.filter",
+        source: "Filter branches",
+        ko: "브랜치 필터",
+    },
+    Message {
+        id: "git.branch.force_body",
+        source: "It has commits that are not merged anywhere else. Deleting it can lose that work.",
+        ko: "다른 곳에 병합되지 않은 커밋이 있습니다. 삭제하면 그 작업을 잃을 수 있습니다.",
+    },
+    Message {
+        id: "git.branch.force_btn",
+        source: "Force delete",
+        ko: "강제 삭제",
+    },
+    Message {
+        id: "git.branch.force_title",
+        source: "Force delete {name}?",
+        ko: "{name, josa, 을, 를} 강제로 삭제할까요?",
+    },
+    Message {
+        id: "git.branch.loading",
+        source: "Reading branches…",
+        ko: "브랜치를 읽는 중…",
+    },
+    Message {
+        id: "git.branch.local",
+        source: "Local",
+        ko: "로컬",
+    },
+    Message {
+        id: "git.branch.new",
+        source: "New",
+        ko: "새 브랜치",
+    },
+    Message {
+        id: "git.branch.placeholder_create",
+        source: "New branch name",
+        ko: "새 브랜치 이름",
+    },
+    Message {
+        id: "git.branch.placeholder_rename",
+        source: "New name",
+        ko: "새 이름",
+    },
+    Message {
+        id: "git.branch.remote",
+        source: "Remote",
+        ko: "원격",
+    },
+    Message {
+        id: "git.branch.rename",
+        source: "Rename branch",
+        ko: "브랜치 이름 변경",
+    },
+    Message {
+        id: "git.branch.rename_do",
+        source: "Rename",
+        ko: "이름 변경",
+    },
+    Message {
+        id: "git.branch.switch",
+        source: "Switch to this branch",
+        ko: "이 브랜치로 전환",
+    },
+    Message {
+        id: "git.bulk.clear",
+        source: "Clear selection",
+        ko: "선택 해제",
+    },
+    Message {
+        id: "git.bulk.discard",
+        source: "Discard selected changes",
+        ko: "선택한 변경 되돌리기",
+    },
+    Message {
+        id: "git.bulk.discard_body",
+        source: "Tracked files are restored and untracked files are deleted. This cannot be undone.",
+        ko: "추적 중인 파일은 복원되고 추적하지 않는 파일은 삭제됩니다. 되돌릴 수 없습니다.",
+    },
+    Message {
+        id: "git.bulk.discard_title",
+        source: "Discard the selected files?",
+        ko: "선택한 파일을 되돌릴까요?",
+    },
+    Message {
+        id: "git.bulk.select",
+        source: "Select file",
+        ko: "파일 선택",
+    },
+    Message {
+        id: "git.bulk.selected",
+        source: "{n} selected",
+        ko: "{n}개 선택됨",
+    },
+    Message {
+        id: "git.bulk.stage",
+        source: "Stage selected files",
+        ko: "선택한 파일 스테이징",
+    },
+    Message {
+        id: "git.bulk.unstage",
+        source: "Unstage selected files",
+        ko: "선택한 파일 스테이징 해제",
+    },
+    Message {
+        id: "git.commit.by",
+        source: "{author} · {when}",
+        ko: "{author} · {when}",
+    },
+    Message {
+        id: "git.commit.copied",
+        source: "Copied the commit hash",
+        ko: "커밋 해시를 복사했습니다",
+    },
+    Message {
+        id: "git.commit.copy",
+        source: "Copy commit hash",
+        ko: "커밋 해시 복사",
+    },
+    Message {
+        id: "git.commit.files",
+        source: "Changed files ({n})",
+        ko: "변경된 파일 ({n})",
+    },
+    Message {
+        id: "git.commit.merge",
+        source: "Merge commit: changes are shown against the first parent",
+        ko: "병합 커밋: 첫 번째 부모와 비교한 변경 사항입니다",
+    },
+    Message {
+        id: "git.commit.no_files",
+        source: "No files changed",
+        ko: "변경된 파일이 없습니다",
+    },
+    Message {
+        id: "git.depth.branch_created",
+        source: "Created and switched to the new branch",
+        ko: "새 브랜치를 만들고 전환했습니다",
+    },
+    Message {
+        id: "git.depth.branch_deleted",
+        source: "Deleted the branch",
+        ko: "브랜치를 삭제했습니다",
+    },
+    Message {
+        id: "git.depth.branch_renamed",
+        source: "Renamed the branch",
+        ko: "브랜치 이름을 바꿨습니다",
+    },
+    Message {
+        id: "git.depth.cannot_delete_current",
+        source: "Switch to another branch before deleting this one",
+        ko: "이 브랜치를 삭제하려면 먼저 다른 브랜치로 전환하세요",
+    },
+    Message {
+        id: "git.depth.commit_undone",
+        source: "Undid the last commit; its changes are staged",
+        ko: "마지막 커밋을 되돌렸습니다. 변경 사항은 스테이징되어 있습니다",
+    },
+    Message {
+        id: "git.depth.discarded_n",
+        source: "Discarded {n} selected files",
+        ko: "선택한 파일 {n}개를 되돌렸습니다",
+    },
+    Message {
+        id: "git.depth.name_empty",
+        source: "Enter a branch name",
+        ko: "브랜치 이름을 입력하세요",
+    },
+    Message {
+        id: "git.depth.name_invalid",
+        source: "This is not a valid branch name",
+        ko: "올바른 브랜치 이름이 아닙니다",
+    },
+    Message {
+        id: "git.depth.name_taken",
+        source: "A branch with this name already exists",
+        ko: "같은 이름의 브랜치가 이미 있습니다",
+    },
+    Message {
+        id: "git.depth.no_base",
+        source: "There is no comparison base to rebase onto",
+        ko: "리베이스할 비교 기준 브랜치가 없습니다",
+    },
+    Message {
+        id: "git.depth.no_skip",
+        source: "A merge cannot be skipped; continue or abort it",
+        ko: "병합은 건너뛸 수 없습니다. 계속하거나 중단하세요",
+    },
+    Message {
+        id: "git.depth.nothing_to_stash",
+        source: "There are no changes to stash",
+        ko: "보관할 변경 사항이 없습니다",
+    },
+    Message {
+        id: "git.depth.nothing_to_undo",
+        source: "There is no commit to undo",
+        ko: "되돌릴 커밋이 없습니다",
+    },
+    Message {
+        id: "git.depth.operation_aborted",
+        source: "Aborted the operation",
+        ko: "작업을 중단했습니다",
+    },
+    Message {
+        id: "git.depth.operation_continued",
+        source: "Continued the operation",
+        ko: "작업을 계속했습니다",
+    },
+    Message {
+        id: "git.depth.rebased",
+        source: "Rebased onto {base}",
+        ko: "{base} 위로 리베이스했습니다",
+    },
+    Message {
+        id: "git.depth.resolve_first",
+        source: "Resolve the conflicts first",
+        ko: "먼저 충돌을 해결하세요",
+    },
+    Message {
+        id: "git.depth.sent_to_agent",
+        source: "Sent the failure to the agent",
+        ko: "실패 내용을 에이전트에 보냈습니다",
+    },
+    Message {
+        id: "git.depth.stash_applied",
+        source: "Applied the stash",
+        ko: "스태시를 적용했습니다",
+    },
+    Message {
+        id: "git.depth.stash_dropped",
+        source: "Dropped the stash",
+        ko: "스태시를 삭제했습니다",
+    },
+    Message {
+        id: "git.depth.stash_popped",
+        source: "Applied and dropped the stash",
+        ko: "스태시를 적용하고 삭제했습니다",
+    },
+    Message {
+        id: "git.depth.stashed",
+        source: "Stashed the changes",
+        ko: "변경 사항을 스태시에 보관했습니다",
+    },
+    Message {
+        id: "git.depth.switched",
+        source: "Switched to {name}",
+        ko: "{name, josa, 으로, 로} 전환했습니다",
+    },
+    Message {
+        id: "git.history.all",
+        source: "All branches",
+        ko: "모든 브랜치",
+    },
+    Message {
+        id: "git.history.back",
+        source: "Back to history",
+        ko: "기록으로 돌아가기",
+    },
+    Message {
+        id: "git.history.current",
+        source: "Current branch",
+        ko: "현재 브랜치",
+    },
+    Message {
+        id: "git.history.empty",
+        source: "No commits yet",
+        ko: "아직 커밋이 없습니다",
+    },
+    Message {
+        id: "git.history.empty_detail",
+        source: "Commit your changes and they appear here with the branch graph.",
+        ko: "변경 사항을 커밋하면 브랜치 그래프와 함께 여기에 표시됩니다.",
+    },
+    Message {
+        id: "git.history.failed",
+        source: "Could not read the history",
+        ko: "기록을 읽을 수 없습니다",
+    },
+    Message {
+        id: "git.history.loading",
+        source: "Reading commits…",
+        ko: "커밋을 읽는 중…",
+    },
+    Message {
+        id: "git.history.more",
+        source: "Load more",
+        ko: "더 보기",
+    },
+    Message {
+        id: "git.history.refresh",
+        source: "Refresh history",
+        ko: "기록 새로고침",
+    },
+    Message {
+        id: "git.history.scope",
+        source: "Switch between all branches and the current branch",
+        ko: "모든 브랜치와 현재 브랜치 전환",
+    },
+    Message {
+        id: "git.history.title",
+        source: "Recent commits",
+        ko: "최근 커밋",
+    },
+    Message {
+        id: "git.menu.pr",
+        source: "Create pull request…",
+        ko: "풀 리퀘스트 만들기…",
+    },
+    Message {
+        id: "git.menu.rebase",
+        source: "Rebase onto base",
+        ko: "기준 브랜치 위로 리베이스",
+    },
+    Message {
+        id: "git.menu.stash",
+        source: "Stash changes",
+        ko: "변경 사항 보관",
+    },
+    Message {
+        id: "git.menu.undo",
+        source: "Undo last commit",
+        ko: "마지막 커밋 되돌리기",
+    },
+    Message {
+        id: "git.op.abort",
+        source: "Abort",
+        ko: "중단",
+    },
+    Message {
+        id: "git.op.cherry_pick",
+        source: "Cherry-pick in progress",
+        ko: "체리픽 진행 중",
+    },
+    Message {
+        id: "git.op.conflicts",
+        source: "{n} files still have conflicts. Resolve them, then continue.",
+        ko: "아직 충돌이 있는 파일이 {n}개 있습니다. 해결한 뒤 계속하세요.",
+    },
+    Message {
+        id: "git.op.continue",
+        source: "Continue",
+        ko: "계속",
+    },
+    Message {
+        id: "git.op.merge",
+        source: "Merge in progress",
+        ko: "병합 진행 중",
+    },
+    Message {
+        id: "git.op.ready",
+        source: "All conflicts are resolved. Continue to finish.",
+        ko: "모든 충돌이 해결되었습니다. 계속하면 마무리됩니다.",
+    },
+    Message {
+        id: "git.op.rebase",
+        source: "Rebase in progress",
+        ko: "리베이스 진행 중",
+    },
+    Message {
+        id: "git.op.revert",
+        source: "Revert in progress",
+        ko: "되돌리기 진행 중",
+    },
+    Message {
+        id: "git.op.skip",
+        source: "Skip",
+        ko: "건너뛰기",
+    },
+    Message {
+        id: "git.pr.cancel",
+        source: "Cancel",
+        ko: "취소",
+    },
+    Message {
+        id: "git.pr.close",
+        source: "Close",
+        ko: "닫기",
+    },
+    Message {
+        id: "git.pr.copy",
+        source: "Copy link",
+        ko: "링크 복사",
+    },
+    Message {
+        id: "git.pr.create",
+        source: "Create",
+        ko: "만들기",
+    },
+    Message {
+        id: "git.pr.created",
+        source: "Created the pull request",
+        ko: "풀 리퀘스트를 만들었습니다",
+    },
+    Message {
+        id: "git.pr.created_already",
+        source: "The pull request is already created",
+        ko: "풀 리퀘스트가 이미 만들어졌습니다",
+    },
+    Message {
+        id: "git.pr.creating",
+        source: "Creating the pull request…",
+        ko: "풀 리퀘스트를 만드는 중…",
+    },
+    Message {
+        id: "git.pr.creating_short",
+        source: "Creating…",
+        ko: "만드는 중…",
+    },
+    Message {
+        id: "git.pr.detached",
+        source: "Check out a branch before opening a pull request",
+        ko: "풀 리퀘스트를 열기 전에 브랜치를 체크아웃하세요",
+    },
+    Message {
+        id: "git.pr.done",
+        source: "Pull request created",
+        ko: "풀 리퀘스트를 만들었습니다",
+    },
+    Message {
+        id: "git.pr.draft",
+        source: "Open as draft",
+        ko: "초안으로 열기",
+    },
+    Message {
+        id: "git.pr.facts",
+        source: "{commits} commits · {files} files",
+        ko: "커밋 {commits}개 · 파일 {files}개",
+    },
+    Message {
+        id: "git.pr.failed",
+        source: "Could not create the pull request",
+        ko: "풀 리퀘스트를 만들 수 없습니다",
+    },
+    Message {
+        id: "git.pr.field_body",
+        source: "Description",
+        ko: "설명",
+    },
+    Message {
+        id: "git.pr.field_reviewers",
+        source: "Reviewers",
+        ko: "리뷰어",
+    },
+    Message {
+        id: "git.pr.field_title",
+        source: "Title",
+        ko: "제목",
+    },
+    Message {
+        id: "git.pr.placeholder_body",
+        source: "Describe the change",
+        ko: "변경 내용을 설명하세요",
+    },
+    Message {
+        id: "git.pr.placeholder_reviewers",
+        source: "Usernames, separated by commas",
+        ko: "사용자 이름을 쉼표로 구분",
+    },
+    Message {
+        id: "git.pr.placeholder_title",
+        source: "Pull request title",
+        ko: "풀 리퀘스트 제목",
+    },
+    Message {
+        id: "git.pr.publish_hint",
+        source: "The branch is pushed first.",
+        ko: "브랜치를 먼저 푸시합니다.",
+    },
+    Message {
+        id: "git.pr.regenerate",
+        source: "Regenerate",
+        ko: "다시 생성",
+    },
+    Message {
+        id: "git.pr.title",
+        source: "Create pull request",
+        ko: "풀 리퀘스트 만들기",
+    },
+    Message {
+        id: "git.pr.title_empty",
+        source: "Enter a title",
+        ko: "제목을 입력하세요",
+    },
+    Message {
+        id: "git.pr.url_copied",
+        source: "Copied the pull request link",
+        ko: "풀 리퀘스트 링크를 복사했습니다",
+    },
+    Message {
+        id: "git.recover.ai",
+        source: "Fix with AI",
+        ko: "AI로 해결",
+    },
+    Message {
+        id: "git.recover.auth",
+        source: "The remote refused your credentials",
+        ko: "원격이 인증을 거부했습니다",
+    },
+    Message {
+        id: "git.recover.conflict",
+        source: "The pull stopped on merge conflicts",
+        ko: "풀이 병합 충돌로 중단되었습니다",
+    },
+    Message {
+        id: "git.recover.conflicts",
+        source: "Open conflicts",
+        ko: "충돌 열기",
+    },
+    Message {
+        id: "git.recover.dirty",
+        source: "Local changes would be overwritten",
+        ko: "로컬 변경 사항이 덮어씌워질 수 있습니다",
+    },
+    Message {
+        id: "git.recover.diverged",
+        source: "The remote has commits you do not have",
+        ko: "원격에 로컬에 없는 커밋이 있습니다",
+    },
+    Message {
+        id: "git.recover.force",
+        source: "Force push (with lease)",
+        ko: "강제 푸시(--force-with-lease)",
+    },
+    Message {
+        id: "git.recover.network",
+        source: "The remote could not be reached",
+        ko: "원격에 연결할 수 없습니다",
+    },
+    Message {
+        id: "git.recover.no_upstream",
+        source: "This branch is not published yet",
+        ko: "이 브랜치는 아직 게시되지 않았습니다",
+    },
+    Message {
+        id: "git.recover.other",
+        source: "git {op} failed",
+        ko: "git {op} 실패",
+    },
+    Message {
+        id: "git.recover.publish",
+        source: "Publish branch",
+        ko: "브랜치 게시",
+    },
+    Message {
+        id: "git.recover.pull",
+        source: "Pull",
+        ko: "풀",
+    },
+    Message {
+        id: "git.recover.retry",
+        source: "Try again",
+        ko: "다시 시도",
+    },
+    Message {
+        id: "git.recover.stash",
+        source: "Stash changes",
+        ko: "변경 사항 보관",
+    },
+    Message {
+        id: "git.stash.apply",
+        source: "Apply",
+        ko: "적용",
+    },
+    Message {
+        id: "git.stash.drop",
+        source: "Drop",
+        ko: "삭제",
+    },
+    Message {
+        id: "git.stash.drop_body",
+        source: "{name} and the changes in it are deleted. This cannot be undone.",
+        ko: "{name}과 그 안의 변경 사항이 삭제됩니다. 되돌릴 수 없습니다.",
+    },
+    Message {
+        id: "git.stash.drop_title",
+        source: "Drop this stash?",
+        ko: "이 스태시를 삭제할까요?",
+    },
+    Message {
+        id: "git.stash.empty",
+        source: "No stashes",
+        ko: "스태시가 없습니다",
+    },
+    Message {
+        id: "git.stash.empty_detail",
+        source: "A stash saves your working changes so you can switch tasks. Type an optional message and press Stash.",
+        ko: "스태시는 작업 중인 변경 사항을 보관해 다른 작업으로 옮겨갈 수 있게 합니다. 메시지를 입력하고 보관을 누르세요.",
+    },
+    Message {
+        id: "git.stash.failed",
+        source: "Could not read the stashes",
+        ko: "스태시를 읽을 수 없습니다",
+    },
+    Message {
+        id: "git.stash.loading",
+        source: "Reading stashes…",
+        ko: "스태시를 읽는 중…",
+    },
+    Message {
+        id: "git.stash.message",
+        source: "Stash message",
+        ko: "스태시 메시지",
+    },
+    Message {
+        id: "git.stash.meta",
+        source: "{name} · {branch} · {when}",
+        ko: "{name} · {branch} · {when}",
+    },
+    Message {
+        id: "git.stash.placeholder",
+        source: "Stash message (optional)",
+        ko: "스태시 메시지 (선택)",
+    },
+    Message {
+        id: "git.stash.pop",
+        source: "Pop",
+        ko: "꺼내기",
+    },
+    Message {
+        id: "git.stash.push",
+        source: "Stash",
+        ko: "보관",
+    },
+    Message {
+        id: "git.stash.unnamed",
+        source: "Stashed changes",
+        ko: "보관된 변경 사항",
+    },
+    Message {
+        id: "git.undo.body",
+        source: "The commit is removed from the branch. Its changes stay staged and its message returns to the commit box.",
+        ko: "커밋이 브랜치에서 제거됩니다. 변경 사항은 스테이징된 채 남고 메시지는 커밋 상자로 돌아옵니다.",
+    },
+    Message {
+        id: "git.undo.btn",
+        source: "Undo commit",
+        ko: "커밋 되돌리기",
+    },
+    Message {
+        id: "git.undo.title",
+        source: "Undo the last commit?",
+        ko: "마지막 커밋을 되돌릴까요?",
+    },
+    Message {
+        id: "git.view.branches",
+        source: "Branches",
+        ko: "브랜치",
+    },
+    Message {
+        id: "git.view.changes",
+        source: "Changes",
+        ko: "변경",
+    },
+    Message {
+        id: "git.view.history",
+        source: "History",
+        ko: "기록",
+    },
+    Message {
+        id: "git.view.stashes",
+        source: "Stashes",
+        ko: "스태시",
     },
     Message {
         id: "history.all_models",
@@ -1947,6 +5112,11 @@ pub static CATALOG: &[Message] = &[
         ko: "오류 있음",
     },
     Message {
+        id: "history.list_label",
+        source: "Session history",
+        ko: "세션 기록",
+    },
+    Message {
         id: "history.model_filter",
         source: "Model: {name}",
         ko: "모델: {name}",
@@ -2005,6 +5175,21 @@ pub static CATALOG: &[Message] = &[
         id: "history.ws_filter",
         source: "WS: {name}",
         ko: "WS: {name}",
+    },
+    Message {
+        id: "inbox.bucket.needs_you",
+        source: "Needs you",
+        ko: "확인 필요",
+    },
+    Message {
+        id: "inbox.bucket.read",
+        source: "Read",
+        ko: "읽음",
+    },
+    Message {
+        id: "inbox.bucket.unread",
+        source: "Unread",
+        ko: "안 읽음",
     },
     Message {
         id: "inbox.clear",
@@ -2072,14 +5257,34 @@ pub static CATALOG: &[Message] = &[
         ko: "원본 세션 열기: {title}",
     },
     Message {
+        id: "inbox.paired.count",
+        source: "{n} paired",
+        ko: "{n}대 연결됨",
+    },
+    Message {
+        id: "inbox.paired.empty",
+        source: "No paired clients. Pair a phone from Settings → Mobile.",
+        ko: "연결된 클라이언트가 없습니다. 설정 → 모바일에서 휴대폰을 연결하세요.",
+    },
+    Message {
+        id: "inbox.paired.never_seen",
+        source: "Never",
+        ko: "없음",
+    },
+    Message {
+        id: "inbox.paired.title",
+        source: "Paired clients",
+        ko: "연결된 클라이언트",
+    },
+    Message {
         id: "inbox.show_all",
         source: "Show all",
         ko: "모두 보기",
     },
     Message {
         id: "inbox.title",
-        source: "Inbox",
-        ko: "받은편지함",
+        source: "Activity",
+        ko: "활동",
     },
     Message {
         id: "inbox.toggle_aria",
@@ -2094,7 +5299,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "inspector.conflict.back",
         source: "Back to Source Control",
-        ko: "소스 컨트롤로 돌아가기",
+        ko: "소스 관리로 돌아가기",
     },
     Message {
         id: "inspector.conflict.base",
@@ -2144,7 +5349,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "inspector.conflict.resolved_detail",
         source: "The resolved file was staged. Go back to Source Control.",
-        ko: "해결된 파일을 스테이지했습니다. 소스 컨트롤로 돌아가세요.",
+        ko: "해결된 파일을 스테이지했습니다. 소스 관리로 돌아가세요.",
     },
     Message {
         id: "inspector.conflict.resolved_title",
@@ -2344,7 +5549,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "inspector.debug.switch_session",
         source: "Switch to debug session {label}",
-        ko: "디버그 세션 {label}(으)로 전환",
+        ko: "디버그 세션 {label, josa, 으로, 로} 전환",
     },
     Message {
         id: "inspector.debug.thread_name",
@@ -2389,7 +5594,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "inspector.diff.back",
         source: "Back to Source Control",
-        ko: "소스 컨트롤로 돌아가기",
+        ko: "소스 관리로 돌아가기",
     },
     Message {
         id: "inspector.diff.binary",
@@ -2424,7 +5629,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "inspector.diff.discard",
         source: "Discard",
-        ko: "되돌리기",
+        ko: "변경 버리기",
     },
     Message {
         id: "inspector.diff.draft_new",
@@ -2435,6 +5640,16 @@ pub static CATALOG: &[Message] = &[
         id: "inspector.diff.draft_old",
         source: "Add note for the AI · removed line {n}",
         ko: "AI용 노트 추가 · 제거된 {n}행",
+    },
+    Message {
+        id: "inspector.diff.draft_range_new",
+        source: "Add note for the AI · lines {a}–{b}",
+        ko: "AI용 노트 추가 · {a}–{b}행",
+    },
+    Message {
+        id: "inspector.diff.draft_range_old",
+        source: "Add note for the AI · removed lines {a}–{b}",
+        ko: "AI용 노트 추가 · 제거된 {a}–{b}행",
     },
     Message {
         id: "inspector.diff.edit_note",
@@ -2484,7 +5699,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "inspector.diff.no_differences",
         source: "This file has no differences in this view.",
-        ko: "이 보기에는 이 파일의 차이가 없습니다.",
+        ko: "이 보기에는 이 파일의 diff가 없습니다.",
     },
     Message {
         id: "inspector.diff.note_new",
@@ -2502,6 +5717,16 @@ pub static CATALOG: &[Message] = &[
         ko: "노트 입력",
     },
     Message {
+        id: "inspector.diff.note_range_new",
+        source: "Note · lines {a}–{b}",
+        ko: "노트 · {a}–{b}행",
+    },
+    Message {
+        id: "inspector.diff.note_range_old",
+        source: "Note · removed lines {a}–{b}",
+        ko: "노트 · 제거된 {a}–{b}행",
+    },
+    Message {
         id: "inspector.diff.note_review",
         source: "Review note",
         ko: "검토 노트",
@@ -2515,6 +5740,31 @@ pub static CATALOG: &[Message] = &[
         id: "inspector.diff.prev_change",
         source: "Previous change (Shift+F7)",
         ko: "이전 변경 (Shift+F7)",
+    },
+    Message {
+        id: "inspector.diff.row_added",
+        source: "Added: {text}",
+        ko: "추가: {text}",
+    },
+    Message {
+        id: "inspector.diff.row_blank",
+        source: "Diff line",
+        ko: "Diff 줄",
+    },
+    Message {
+        id: "inspector.diff.row_context",
+        source: "Unchanged: {text}",
+        ko: "변경 없음: {text}",
+    },
+    Message {
+        id: "inspector.diff.row_meta",
+        source: "Diff note",
+        ko: "Diff 안내",
+    },
+    Message {
+        id: "inspector.diff.row_removed",
+        source: "Removed: {text}",
+        ko: "삭제: {text}",
     },
     Message {
         id: "inspector.diff.save_note",
@@ -2560,6 +5810,11 @@ pub static CATALOG: &[Message] = &[
         id: "inspector.editor.all",
         source: "All",
         ko: "모두",
+    },
+    Message {
+        id: "inspector.editor.change_segment",
+        source: "Change {label}",
+        ko: "{label} 변경",
     },
     Message {
         id: "inspector.editor.close",
@@ -2609,7 +5864,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "inspector.editor.go_to_problem",
         source: "Go to problem {n}",
-        ko: "문제 {n}(으)로 이동",
+        ko: "문제 {n, josa, 으로, 로} 이동",
     },
     Message {
         id: "inspector.editor.hover",
@@ -2625,6 +5880,11 @@ pub static CATALOG: &[Message] = &[
         id: "inspector.editor.invalid",
         source: "invalid",
         ko: "잘못됨",
+    },
+    Message {
+        id: "inspector.editor.line_col",
+        source: "Ln {line}, Col {col}",
+        ko: "줄 {line}, 열 {col}",
     },
     Message {
         id: "inspector.editor.match_case",
@@ -2660,6 +5920,26 @@ pub static CATALOG: &[Message] = &[
         id: "inspector.editor.no_problems",
         source: "No problems in this file",
         ko: "이 파일에 문제가 없습니다",
+    },
+    Message {
+        id: "inspector.editor.picker_encoding",
+        source: "Encoding",
+        ko: "인코딩",
+    },
+    Message {
+        id: "inspector.editor.picker_eol",
+        source: "Line ending",
+        ko: "줄 끝",
+    },
+    Message {
+        id: "inspector.editor.picker_indent",
+        source: "Indentation",
+        ko: "들여쓰기",
+    },
+    Message {
+        id: "inspector.editor.picker_option",
+        source: "{title}: {label}",
+        ko: "{title}: {label}",
     },
     Message {
         id: "inspector.editor.placeholder_goto",
@@ -2707,6 +5987,11 @@ pub static CATALOG: &[Message] = &[
         ko: "모두 바꾸기",
     },
     Message {
+        id: "inspector.editor.segment_status",
+        source: "{label} status",
+        ko: "{label} 상태",
+    },
+    Message {
         id: "inspector.editor.select_all_matches",
         source: "Select all matches as cursors",
         ko: "모든 일치 항목을 커서로 선택",
@@ -2714,7 +5999,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "inspector.editor.toggle_problems",
         source: "Toggle problems list",
-        ko: "문제 목록 토글",
+        ko: "문제 목록 전환",
     },
     Message {
         id: "inspector.editor.whole_word",
@@ -2924,7 +6209,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "inspector.search.toggle_replace",
         source: "Toggle replace",
-        ko: "바꾸기 토글",
+        ko: "바꾸기 전환",
     },
     Message {
         id: "inspector.search.undo",
@@ -2969,7 +6254,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "inspector.table.no_decoder",
         source: "Pixels are not decoded in this build (no image decoder is bundled for this format). Metadata is read from the file header.",
-        ko: "이 빌드에서는 픽셀을 디코딩하지 않습니다(이 형식용 이미지 디코더가 포함되지 않음). 메타데이터는 파일 헤더에서 읽습니다.",
+        ko: "이 빌드에는 이 형식의 이미지 디코더가 없어 픽셀을 디코딩하지 않습니다. 메타데이터는 파일 헤더에서 읽습니다.",
     },
     Message {
         id: "inspector.table.summary",
@@ -2989,7 +6274,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "inspector.table.truncated_hint",
         source: "Showing the first {n} rows · toggle Raw for the whole file",
-        ko: "처음 {n}행만 표시합니다 · 전체 파일은 Raw로 전환하세요",
+        ko: "처음 {n}행만 표시합니다 · 전체 파일은 원본으로 전환하세요",
     },
     Message {
         id: "inspector.tabs.breadcrumbs",
@@ -3032,6 +6317,11 @@ pub static CATALOG: &[Message] = &[
         ko: "열린 버퍼",
     },
     Message {
+        id: "inspector.tabs.pinned",
+        source: "pinned",
+        ko: "고정됨",
+    },
+    Message {
         id: "inspector.tabs.scroll_sync_off",
         source: "Scroll sync off",
         ko: "스크롤 동기화 꺼짐",
@@ -3059,7 +6349,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "inspector.tabs.to_symbol",
         source: "Go to {label}",
-        ko: "{label}(으)로 이동",
+        ko: "{label, josa, 으로, 로} 이동",
     },
     Message {
         id: "inspector.tabs.turn_scroll_sync_off",
@@ -3080,6 +6370,26 @@ pub static CATALOG: &[Message] = &[
         id: "inspector.tabs.unsaved",
         source: " (unsaved)",
         ko: " (저장 안 됨)",
+    },
+    Message {
+        id: "inspector.viewer.action.back",
+        source: "Go back",
+        ko: "뒤로 가기",
+    },
+    Message {
+        id: "inspector.viewer.action.close",
+        source: "Close the buffer",
+        ko: "버퍼 닫기",
+    },
+    Message {
+        id: "inspector.viewer.action.leave",
+        source: "Leave edit mode",
+        ko: "편집 나가기",
+    },
+    Message {
+        id: "inspector.viewer.action.open_path",
+        source: "Open {path}",
+        ko: "{path} 열기",
     },
     Message {
         id: "inspector.viewer.back",
@@ -3104,7 +6414,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "inspector.viewer.changed_on_disk",
         source: "{file} changed on disk since you opened it.",
-        ko: "연 뒤로 디스크에서 {file}이(가) 바뀌었습니다.",
+        ko: "연 뒤로 디스크에서 {file, josa, 이, 가} 바뀌었습니다.",
     },
     Message {
         id: "inspector.viewer.code",
@@ -3129,7 +6439,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "inspector.viewer.discard",
         source: "Discard",
-        ko: "되돌리기",
+        ko: "변경 버리기",
     },
     Message {
         id: "inspector.viewer.edit",
@@ -3177,14 +6487,69 @@ pub static CATALOG: &[Message] = &[
         ko: "건 일치",
     },
     Message {
+        id: "inspector.viewer.image_actual",
+        source: "1:1",
+        ko: "1:1",
+    },
+    Message {
+        id: "inspector.viewer.image_checker",
+        source: "Checker",
+        ko: "체크무늬",
+    },
+    Message {
+        id: "inspector.viewer.image_copy",
+        source: "Copy",
+        ko: "복사",
+    },
+    Message {
+        id: "inspector.viewer.image_fit",
+        source: "Fit",
+        ko: "맞춤",
+    },
+    Message {
         id: "inspector.viewer.image_fit_meta",
         source: " · Fit {percent}% · {size}",
         ko: " · 맞춤 {percent}% · {size}",
     },
     Message {
+        id: "inspector.viewer.image_next",
+        source: "Next",
+        ko: "다음",
+    },
+    Message {
+        id: "inspector.viewer.image_pause",
+        source: "Pause",
+        ko: "일시정지",
+    },
+    Message {
+        id: "inspector.viewer.image_play",
+        source: "Play",
+        ko: "재생",
+    },
+    Message {
+        id: "inspector.viewer.image_prev",
+        source: "Prev",
+        ko: "이전",
+    },
+    Message {
         id: "inspector.viewer.image_preview",
         source: "Image preview",
         ko: "이미지 미리보기",
+    },
+    Message {
+        id: "inspector.viewer.image_rotate",
+        source: "Rotate",
+        ko: "회전",
+    },
+    Message {
+        id: "inspector.viewer.image_zoom_in",
+        source: "Zoom in",
+        ko: "확대",
+    },
+    Message {
+        id: "inspector.viewer.image_zoom_meta",
+        source: " · {percent}% · {size}",
+        ko: " · {percent}% · {size}",
     },
     Message {
         id: "inspector.viewer.keep_editing",
@@ -3214,7 +6579,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "inspector.viewer.preview_markdown",
         source: "Preview Markdown",
-        ko: "Markdown 미리보기",
+        ko: "마크다운 미리보기",
     },
     Message {
         id: "inspector.viewer.preview_truncated_hex",
@@ -3230,6 +6595,21 @@ pub static CATALOG: &[Message] = &[
         id: "inspector.viewer.raw",
         source: "Raw",
         ko: "원본",
+    },
+    Message {
+        id: "inspector.viewer.read_only_binary",
+        source: "Read-only · binary",
+        ko: "읽기 전용 · 바이너리",
+    },
+    Message {
+        id: "inspector.viewer.read_only_generated",
+        source: "Read-only · generated",
+        ko: "읽기 전용 · 생성됨",
+    },
+    Message {
+        id: "inspector.viewer.read_only_large",
+        source: "Read-only · large file",
+        ko: "읽기 전용 · 큰 파일",
     },
     Message {
         id: "inspector.viewer.reload",
@@ -3292,6 +6672,16 @@ pub static CATALOG: &[Message] = &[
         ko: "소스 보기",
     },
     Message {
+        id: "inspector.viewer.source",
+        source: "Source",
+        ko: "소스",
+    },
+    Message {
+        id: "inspector.viewer.split_preview",
+        source: "Split preview",
+        ko: "분할 미리보기",
+    },
+    Message {
         id: "inspector.viewer.table",
         source: "Table",
         ko: "표",
@@ -3299,7 +6689,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "inspector.viewer.toggle_breakpoint",
         source: "Toggle breakpoint on line {n}",
-        ko: "{n}행 중단점 토글",
+        ko: "{n}행 중단점 전환",
     },
     Message {
         id: "inspector.viewer.truncated",
@@ -3319,7 +6709,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "inspector.viewer.unsaved_changes_in",
         source: "Unsaved changes in {file}. Save before you {action}?",
-        ko: "{file}에 저장하지 않은 변경이 있습니다. {action}하기 전에 저장할까요?",
+        ko: "{file}에 저장하지 않은 변경이 있습니다. {action} 전에 저장할까요?",
     },
     Message {
         id: "inspector.viewer.widen",
@@ -3330,6 +6720,16 @@ pub static CATALOG: &[Message] = &[
         id: "inspector.viewer.widen_inspector",
         source: "Widen inspector",
         ko: "인스펙터 넓히기",
+    },
+    Message {
+        id: "newws.add_repo",
+        source: "Add a project",
+        ko: "프로젝트 추가",
+    },
+    Message {
+        id: "newws.advanced",
+        source: "Advanced",
+        ko: "고급",
     },
     Message {
         id: "newws.base",
@@ -3347,6 +6747,26 @@ pub static CATALOG: &[Message] = &[
         ko: "기준 브랜치 · ↑↓ {count}",
     },
     Message {
+        id: "newws.base_count",
+        source: "↑↓ {count}",
+        ko: "↑↓ {count}",
+    },
+    Message {
+        id: "newws.base_default",
+        source: "Project default",
+        ko: "프로젝트 기본값",
+    },
+    Message {
+        id: "newws.branch",
+        source: "Branch",
+        ko: "브랜치",
+    },
+    Message {
+        id: "newws.branch_auto",
+        source: "Auto",
+        ko: "자동",
+    },
+    Message {
         id: "newws.cancel_setup",
         source: "Cancel setup",
         ko: "설정 취소",
@@ -3358,8 +6778,13 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "newws.create",
-        source: "Create workspace",
-        ko: "워크스페이스 만들기",
+        source: "Create",
+        ko: "만들기",
+    },
+    Message {
+        id: "newws.create_from",
+        source: "Create from",
+        ko: "만들 기준",
     },
     Message {
         id: "newws.creating",
@@ -3397,6 +6822,11 @@ pub static CATALOG: &[Message] = &[
         ko: "포지에서 찾는 중…",
     },
     Message {
+        id: "newws.more",
+        source: "More options",
+        ko: "옵션 더 보기",
+    },
+    Message {
         id: "newws.name",
         source: "Name",
         ko: "이름",
@@ -3405,6 +6835,11 @@ pub static CATALOG: &[Message] = &[
         id: "newws.name_placeholder",
         source: "feature-name",
         ko: "기능-이름",
+    },
+    Message {
+        id: "newws.optional",
+        source: "[Optional]",
+        ko: "[선택]",
     },
     Message {
         id: "newws.preview_branch",
@@ -3450,6 +6885,11 @@ pub static CATALOG: &[Message] = &[
         id: "newws.queue_summary",
         source: "{n} queued · {list}",
         ko: "{n}개 대기 중 · {list}",
+    },
+    Message {
+        id: "newws.queued_count",
+        source: "{n} queued",
+        ko: "{n}개 대기",
     },
     Message {
         id: "newws.repositories",
@@ -3525,6 +6965,16 @@ pub static CATALOG: &[Message] = &[
         id: "newws.sparse_preset",
         source: "Sparse checkout preset",
         ko: "스파스 체크아웃 프리셋",
+    },
+    Message {
+        id: "newws.tab_link",
+        source: "Issue or PR",
+        ko: "이슈 또는 PR",
+    },
+    Message {
+        id: "newws.tab_name",
+        source: "Name",
+        ko: "이름",
     },
     Message {
         id: "newws.title",
@@ -3634,7 +7084,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "onboarding.provider.env_hint",
         source: "Set OPENGATEWAY_API_KEY in your environment or ~/.omp/agent/.env",
-        ko: "환경 변수 또는 ~/.omp/agent/.env 에 OPENGATEWAY_API_KEY를 설정하세요",
+        ko: "환경 변수 또는 ~/.omp/agent/.env에 OPENGATEWAY_API_KEY를 설정하세요",
     },
     Message {
         id: "onboarding.provider.environment",
@@ -3699,7 +7149,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "onboarding.welcome.bullet_privacy",
         source: "Telemetry stays off; only the provider you choose is contacted",
-        ko: "텔레메트리는 사용하지 않으며 선택한 제공자와만 통신합니다",
+        ko: "원격 측정은 사용하지 않으며 선택한 제공자와만 통신합니다",
     },
     Message {
         id: "onboarding.welcome.subtitle",
@@ -3710,6 +7160,591 @@ pub static CATALOG: &[Message] = &[
         id: "onboarding.welcome.title",
         source: "Welcome to Lumen",
         ko: "Lumen에 오신 것을 환영합니다",
+    },
+    Message {
+        id: "overlay.action.cancel",
+        source: "Cancel",
+        ko: "취소",
+    },
+    Message {
+        id: "overlay.action.close",
+        source: "Close",
+        ko: "닫기",
+    },
+    Message {
+        id: "overlay.action.delete",
+        source: "Delete",
+        ko: "삭제",
+    },
+    Message {
+        id: "overlay.action.discard",
+        source: "Discard changes",
+        ko: "변경 사항 버리기",
+    },
+    Message {
+        id: "overlay.action.remove",
+        source: "Remove",
+        ko: "제거",
+    },
+    Message {
+        id: "overlay.action.save",
+        source: "Save",
+        ko: "저장",
+    },
+    Message {
+        id: "overlay.confirm.close_pinned.body",
+        source: "This tab is pinned. Are you sure you want to close it?",
+        ko: "이 탭은 고정되어 있습니다. 정말 닫으시겠습니까?",
+    },
+    Message {
+        id: "overlay.confirm.close_pinned.title",
+        source: "Close pinned tab?",
+        ko: "고정된 탭을 닫으시겠습니까?",
+    },
+    Message {
+        id: "overlay.confirm.delete_session.body",
+        source: "“{title}” and its transcript will be removed from this window. This cannot be undone.",
+        ko: "‘{title}’ 세션과 그 대화 내용이 이 창에서 제거됩니다. 되돌릴 수 없습니다.",
+    },
+    Message {
+        id: "overlay.confirm.delete_session.title",
+        source: "Delete session?",
+        ko: "세션을 삭제할까요?",
+    },
+    Message {
+        id: "overlay.confirm.delete_workspace.body",
+        source: "“{name}” will be removed from Lumen’s workspace list. Its folder at {path} stays on disk.",
+        ko: "‘{name}’ 워크스페이스가 Lumen 목록에서 제거됩니다. {path} 폴더는 디스크에 남습니다.",
+    },
+    Message {
+        id: "overlay.confirm.delete_workspace.title",
+        source: "Remove workspace?",
+        ko: "워크스페이스를 제거할까요?",
+    },
+    Message {
+        id: "overlay.confirm.delete_workspace.warning",
+        source: "Files stay on disk; only the workspace entry is removed",
+        ko: "파일은 디스크에 남고 워크스페이스 항목만 제거됩니다",
+    },
+    Message {
+        id: "overlay.confirm.discard.body",
+        source: "{path} will reload from disk and your unsaved edits cannot be recovered.",
+        ko: "{path, josa, 이, 가} 디스크에서 다시 로드되며 저장하지 않은 편집 내용은 복구할 수 없습니다.",
+    },
+    Message {
+        id: "overlay.confirm.discard.title",
+        source: "Discard unsaved changes?",
+        ko: "저장되지 않은 변경 사항을 버릴까요?",
+    },
+    Message {
+        id: "overlay.confirm.dont_ask",
+        source: "Don't ask again",
+        ko: "다시 묻지 않기",
+    },
+    Message {
+        id: "overlay.confirm.rename_empty",
+        source: "Enter a title.",
+        ko: "제목을 입력하세요.",
+    },
+    Message {
+        id: "overlay.confirm.rename_label",
+        source: "Title",
+        ko: "제목",
+    },
+    Message {
+        id: "overlay.confirm.rename_placeholder",
+        source: "Session title",
+        ko: "세션 제목",
+    },
+    Message {
+        id: "overlay.confirm.rename_session.body",
+        source: "Choose a short title for this session.",
+        ko: "이 세션에 짧은 제목을 입력하세요.",
+    },
+    Message {
+        id: "overlay.confirm.rename_session.title",
+        source: "Rename session",
+        ko: "세션 이름 바꾸기",
+    },
+    Message {
+        id: "overlay.confirm.rename_workspace.body",
+        source: "This display title is shown only in Lumen. The folder and branch keep their names.",
+        ko: "이 표시 이름은 Lumen에서만 보입니다. 폴더와 브랜치는 이름을 유지합니다.",
+    },
+    Message {
+        id: "overlay.confirm.rename_workspace.title",
+        source: "Rename workspace",
+        ko: "워크스페이스 이름 바꾸기",
+    },
+    Message {
+        id: "overlay.details.color",
+        source: "Colour",
+        ko: "색상",
+    },
+    Message {
+        id: "overlay.details.color_none",
+        source: "None",
+        ko: "없음",
+    },
+    Message {
+        id: "overlay.details.description",
+        source: "Give this workspace a custom label. It only changes how the workspace appears in the list; the folder and branch keep their names.",
+        ko: "이 워크스페이스에 사용자 지정 이름을 지정합니다. 목록에 표시되는 이름만 바뀌고 폴더와 브랜치는 그대로입니다.",
+    },
+    Message {
+        id: "overlay.details.display_name",
+        source: "Display Name",
+        ko: "표시 이름",
+    },
+    Message {
+        id: "overlay.details.footer",
+        source: "Changes apply without restarting.",
+        ko: "다시 시작하지 않아도 변경 사항이 적용됩니다.",
+    },
+    Message {
+        id: "overlay.details.name_helper",
+        source: "Leave blank to use the folder name.",
+        ko: "비워 두면 폴더 이름을 사용합니다.",
+    },
+    Message {
+        id: "overlay.details.name_placeholder",
+        source: "Use the folder name",
+        ko: "폴더 이름 사용",
+    },
+    Message {
+        id: "overlay.details.notes",
+        source: "Notes",
+        ko: "메모",
+    },
+    Message {
+        id: "overlay.details.notes_placeholder",
+        source: "Notes about this workspace",
+        ko: "이 워크스페이스에 대한 메모",
+    },
+    Message {
+        id: "overlay.details.title",
+        source: "Workspace details",
+        ko: "워크스페이스 세부 정보",
+    },
+    Message {
+        id: "overlay.details.workspace",
+        source: "Workspace",
+        ko: "워크스페이스",
+    },
+    Message {
+        id: "overlay.discard.nothing_to_discard",
+        source: "There are no unsaved changes to discard.",
+        ko: "버릴 저장되지 않은 변경 사항이 없습니다.",
+    },
+    Message {
+        id: "overlay.export.characters",
+        source: "{count} characters",
+        ko: "문자 {count}개",
+    },
+    Message {
+        id: "overlay.export.confirm",
+        source: "Export Markdown",
+        ko: "마크다운 내보내기",
+    },
+    Message {
+        id: "overlay.export.messages",
+        source: "{count} messages",
+        ko: "메시지 {count}개",
+    },
+    Message {
+        id: "overlay.export.no_session",
+        source: "There is no session to export.",
+        ko: "내보낼 세션이 없습니다.",
+    },
+    Message {
+        id: "overlay.export.note",
+        source: "Writes a Markdown transcript under Lumen’s exports folder. Your workspace stays untouched.",
+        ko: "Lumen 내보내기 폴더에 마크다운 대화록을 작성합니다. 워크스페이스는 변경되지 않습니다.",
+    },
+    Message {
+        id: "overlay.export.title",
+        source: "Export session",
+        ko: "세션 내보내기",
+    },
+    Message {
+        id: "overlay.feature.back",
+        source: "Back",
+        ko: "뒤로",
+    },
+    Message {
+        id: "overlay.feature.close",
+        source: "Close feature gallery",
+        ko: "기능 갤러리 닫기",
+    },
+    Message {
+        id: "overlay.feature.continue",
+        source: "Continue",
+        ko: "계속",
+    },
+    Message {
+        id: "overlay.feature.done",
+        source: "Done",
+        ko: "완료",
+    },
+    Message {
+        id: "overlay.feature.footer",
+        source: "Reopen any time from the command palette.",
+        ko: "명령 팔레트에서 언제든 다시 열 수 있습니다.",
+    },
+    Message {
+        id: "overlay.feature.preview.task1",
+        source: "Set up project hooks",
+        ko: "프로젝트 훅 설정",
+    },
+    Message {
+        id: "overlay.feature.preview.task2",
+        source: "Fix session reconnect race",
+        ko: "세션 재연결 경합 수정",
+    },
+    Message {
+        id: "overlay.feature.preview.task3",
+        source: "Speed up CI checks",
+        ko: "CI 검사 속도 향상",
+    },
+    Message {
+        id: "overlay.feature.rail",
+        source: "Workflows",
+        ko: "워크플로",
+    },
+    Message {
+        id: "overlay.feature.step",
+        source: "{current} of {total}",
+        ko: "{total}개 중 {current}",
+    },
+    Message {
+        id: "overlay.feature.title",
+        source: "Explore Lumen",
+        ko: "Lumen 살펴보기",
+    },
+    Message {
+        id: "overlay.notify.backend",
+        source: "{platform} · {backend}",
+        ko: "{platform} · {backend}",
+    },
+    Message {
+        id: "overlay.notify.blocked",
+        source: "Desktop notifications are paused",
+        ko: "데스크톱 알림이 일시정지되었습니다",
+    },
+    Message {
+        id: "overlay.notify.disabled_now",
+        source: "Notifications are now off.",
+        ko: "알림이 꺼졌습니다.",
+    },
+    Message {
+        id: "overlay.notify.enabled_now",
+        source: "Notifications are now on.",
+        ko: "알림이 켜졌습니다.",
+    },
+    Message {
+        id: "overlay.notify.off",
+        source: "Notifications are off",
+        ko: "알림이 꺼져 있습니다",
+    },
+    Message {
+        id: "overlay.notify.off_body",
+        source: "Turn notifications on to get desktop banners, inbox entries and completion toasts.",
+        ko: "데스크톱 배너, 받은편지함 항목, 완료 토스트를 받으려면 알림을 켜세요.",
+    },
+    Message {
+        id: "overlay.notify.on",
+        source: "Notifications are enabled",
+        ko: "알림이 켜져 있습니다",
+    },
+    Message {
+        id: "overlay.notify.open_settings",
+        source: "Open settings",
+        ko: "설정 열기",
+    },
+    Message {
+        id: "overlay.notify.send_test",
+        source: "Send test",
+        ko: "테스트 보내기",
+    },
+    Message {
+        id: "overlay.notify.title",
+        source: "Notifications",
+        ko: "알림",
+    },
+    Message {
+        id: "overlay.notify.turn_off",
+        source: "Turn off",
+        ko: "끄기",
+    },
+    Message {
+        id: "overlay.notify.turn_on",
+        source: "Turn on",
+        ko: "켜기",
+    },
+    Message {
+        id: "overlay.notify.unsupported",
+        source: "Desktop notifications are not available",
+        ko: "데스크톱 알림을 사용할 수 없습니다",
+    },
+    Message {
+        id: "overlay.paste.body",
+        source: "This paste has {chars} characters across {lines} lines. Insert it into the message or save it as a file first.",
+        ko: "이 붙여넣기는 {lines}줄에 {chars}자입니다. 메시지에 삽입하거나 먼저 파일로 저장하세요.",
+    },
+    Message {
+        id: "overlay.paste.insert",
+        source: "Insert text",
+        ko: "텍스트 삽입",
+    },
+    Message {
+        id: "overlay.paste.note",
+        source: "Saving writes the text to a file in Lumen’s data folder and inserts its path.",
+        ko: "저장하면 Lumen 데이터 폴더의 파일에 텍스트를 쓰고 그 경로를 삽입합니다.",
+    },
+    Message {
+        id: "overlay.paste.save",
+        source: "Save to file",
+        ko: "파일로 저장",
+    },
+    Message {
+        id: "overlay.paste.save_failed",
+        source: "Could not save the paste: {err}",
+        ko: "붙여넣기를 저장할 수 없습니다: {err}",
+    },
+    Message {
+        id: "overlay.paste.saved",
+        source: "Saved pasted text to {path}",
+        ko: "붙여넣은 텍스트를 {path}에 저장했습니다",
+    },
+    Message {
+        id: "overlay.paste.title",
+        source: "Paste large text?",
+        ko: "큰 텍스트를 붙여넣을까요?",
+    },
+    Message {
+        id: "overlay.sheet.close",
+        source: "Close shortcuts",
+        ko: "단축키 닫기",
+    },
+    Message {
+        id: "overlay.sheet.empty",
+        source: "No shortcuts match this filter.",
+        ko: "이 필터와 일치하는 단축키가 없습니다.",
+    },
+    Message {
+        id: "overlay.sheet.hint",
+        source: "Esc Close  ·  Tab Category  ·  ↑↓ Scroll  ·  ⌘/ Toggle",
+        ko: "Esc 닫기  ·  Tab 범주  ·  ↑↓ 스크롤  ·  ⌘/ 전환",
+    },
+    Message {
+        id: "overlay.sheet.search",
+        source: "Search shortcuts",
+        ko: "단축키 검색",
+    },
+    Message {
+        id: "overlay.sheet.search_placeholder",
+        source: "Filter shortcuts…",
+        ko: "단축키 필터…",
+    },
+    Message {
+        id: "overlay.sheet.title",
+        source: "Keyboard shortcuts",
+        ko: "키보드 단축키",
+    },
+    Message {
+        id: "overlay.sheet.unassigned",
+        source: "Not bound",
+        ko: "할당되지 않음",
+    },
+    Message {
+        id: "overlay.trust.body",
+        source: "Files in this workspace can run commands on app events or start MCP servers. Review them before allowing them to run.",
+        ko: "이 워크스페이스의 파일은 앱 이벤트에서 명령을 실행하거나 MCP 서버를 시작할 수 있습니다. 실행을 허용하기 전에 검토하세요.",
+    },
+    Message {
+        id: "overlay.trust.cancel",
+        source: "Not now",
+        ko: "나중에",
+    },
+    Message {
+        id: "overlay.trust.failed",
+        source: "Could not save trust: {err}",
+        ko: "신뢰를 저장할 수 없습니다: {err}",
+    },
+    Message {
+        id: "overlay.trust.hint",
+        source: "Change later from Settings",
+        ko: "나중에 설정에서 변경",
+    },
+    Message {
+        id: "overlay.trust.hooks",
+        source: "Workspace hooks",
+        ko: "워크스페이스 훅",
+    },
+    Message {
+        id: "overlay.trust.mcp",
+        source: "MCP servers",
+        ko: "MCP 서버",
+    },
+    Message {
+        id: "overlay.trust.more_files",
+        source: "+{count} more files",
+        ko: "파일 {count}개 더 있음",
+    },
+    Message {
+        id: "overlay.trust.nothing_pending",
+        source: "Nothing in this workspace is waiting for a trust decision.",
+        ko: "이 워크스페이스에 신뢰 결정을 기다리는 항목이 없습니다.",
+    },
+    Message {
+        id: "overlay.trust.title",
+        source: "Trust this workspace?",
+        ko: "이 워크스페이스를 신뢰할까요?",
+    },
+    Message {
+        id: "overlay.trust.trust",
+        source: "Trust project",
+        ko: "프로젝트 신뢰",
+    },
+    Message {
+        id: "overlay.trust.trusted",
+        source: "Trusted this workspace’s files.",
+        ko: "이 워크스페이스의 파일을 신뢰했습니다.",
+    },
+    Message {
+        id: "overlay.update.available_heading",
+        source: "Update available: {latest}",
+        ko: "업데이트 있음: {latest}",
+    },
+    Message {
+        id: "overlay.update.body",
+        source: "You are on {current}. Release {latest} is available from the configured feed.",
+        ko: "현재 버전은 {current}입니다. 설정된 피드에서 릴리스 {latest, josa, 을, 를} 사용할 수 있습니다.",
+    },
+    Message {
+        id: "overlay.update.check_again",
+        source: "Check again",
+        ko: "다시 확인",
+    },
+    Message {
+        id: "overlay.update.checking",
+        source: "Checking for updates…",
+        ko: "업데이트 확인 중…",
+    },
+    Message {
+        id: "overlay.update.checking_body",
+        source: "The configured feed is being read in the background.",
+        ko: "구성된 피드를 백그라운드에서 읽고 있습니다.",
+    },
+    Message {
+        id: "overlay.update.could_not_open",
+        source: "Could not open the release page.",
+        ko: "릴리스 페이지를 열 수 없습니다.",
+    },
+    Message {
+        id: "overlay.update.failed_heading",
+        source: "Update check failed",
+        ko: "업데이트 확인 실패",
+    },
+    Message {
+        id: "overlay.update.idle",
+        source: "Update channel ready",
+        ko: "업데이트 채널 준비됨",
+    },
+    Message {
+        id: "overlay.update.idle_body",
+        source: "Run a check to read the configured release feed.",
+        ko: "확인을 실행해 구성된 릴리스 피드를 읽으세요.",
+    },
+    Message {
+        id: "overlay.update.no_channel",
+        source: "No update channel configured",
+        ko: "업데이트 채널이 설정되지 않았습니다",
+    },
+    Message {
+        id: "overlay.update.no_channel_body",
+        source: "Set a releases URL in Settings → About to check for new versions.",
+        ko: "새 버전을 확인하려면 설정 → 정보에서 릴리스 URL을 설정하세요.",
+    },
+    Message {
+        id: "overlay.update.opened_browser",
+        source: "Opened the release page in your browser.",
+        ko: "브라우저에서 릴리스 페이지를 열었습니다.",
+    },
+    Message {
+        id: "overlay.update.release_notes",
+        source: "Release notes",
+        ko: "릴리스 노트",
+    },
+    Message {
+        id: "overlay.update.title",
+        source: "Updates",
+        ko: "업데이트",
+    },
+    Message {
+        id: "overlay.update.up_to_date",
+        source: "You’re on the latest version",
+        ko: "최신 버전입니다",
+    },
+    Message {
+        id: "overlay.update.up_to_date_body",
+        source: "The feed reports {latest} as the newest release.",
+        ko: "피드는 {latest, josa, 을, 를} 최신 릴리스로 보고합니다.",
+    },
+    Message {
+        id: "overlay.whatsnew.item1.body",
+        source: "Press Cmd+/ to open the keyboard shortcut sheet and search or filter every binding.",
+        ko: "Cmd+/ 단축키로 키보드 단축키 시트를 열고 모든 바인딩을 검색하거나 필터링합니다.",
+    },
+    Message {
+        id: "overlay.whatsnew.item1.title",
+        source: "Shortcuts at a glance",
+        ko: "단축키 한눈에 보기",
+    },
+    Message {
+        id: "overlay.whatsnew.item2.body",
+        source: "Explore workspaces, tasks, agents, the workbench and review in one built-in tour from the palette.",
+        ko: "팔레트에서 내장 둘러보기로 워크스페이스, 작업, 에이전트, 워크벤치, 리뷰를 살펴봅니다.",
+    },
+    Message {
+        id: "overlay.whatsnew.item2.title",
+        source: "A feature gallery",
+        ko: "기능 갤러리",
+    },
+    Message {
+        id: "overlay.whatsnew.item3.body",
+        source: "Workspace hooks and MCP servers wait for one trust decision with the files shown before anything runs.",
+        ko: "워크스페이스 훅과 MCP 서버는 실행 전에 파일을 보여 주고 신뢰 여부를 한 번만 확인합니다.",
+    },
+    Message {
+        id: "overlay.whatsnew.item3.title",
+        source: "Trust with a clear preview",
+        ko: "명확한 미리보기로 신뢰",
+    },
+    Message {
+        id: "overlay.whatsnew.item4.body",
+        source: "Very long pastes open a review card so you can insert them or save them as a file.",
+        ko: "매우 긴 붙여넣기는 검토 카드를 열어 삽입하거나 파일로 저장할 수 있습니다.",
+    },
+    Message {
+        id: "overlay.whatsnew.item4.title",
+        source: "Large pastes stay tidy",
+        ko: "큰 붙여넣기 정리",
+    },
+    Message {
+        id: "overlay.whatsnew.subtitle",
+        source: "Version {version} highlights",
+        ko: "버전 {version} 주요 기능",
+    },
+    Message {
+        id: "overlay.whatsnew.title",
+        source: "What’s new in Lumen",
+        ko: "Lumen의 새로운 기능",
+    },
+    Message {
+        id: "overlay.whatsnew.tour",
+        source: "Show product tour",
+        ko: "둘러보기 열기",
     },
     Message {
         id: "overlays.back_to_chat",
@@ -3867,6 +7902,11 @@ pub static CATALOG: &[Message] = &[
         ko: "새 세션 ({shortcut})",
     },
     Message {
+        id: "overlays.new_tab",
+        source: "New tab",
+        ko: "새 탭",
+    },
+    Message {
         id: "overlays.new_workspace",
         source: "New workspace",
         ko: "새 워크스페이스",
@@ -3879,7 +7919,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "overlays.preview_markdown",
         source: "Preview Markdown",
-        ko: "Markdown 미리보기",
+        ko: "마크다운 미리보기",
     },
     Message {
         id: "overlays.previous_match",
@@ -3977,6 +8017,16 @@ pub static CATALOG: &[Message] = &[
         ko: "서브에이전트 중지",
     },
     Message {
+        id: "overlays.switch_tab",
+        source: "Switch Tab",
+        ko: "탭 전환",
+    },
+    Message {
+        id: "overlays.switch_tabs",
+        source: "Switch tabs",
+        ko: "탭 전환",
+    },
+    Message {
         id: "overlays.terminal",
         source: "Terminal",
         ko: "터미널",
@@ -3984,22 +8034,32 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "overlays.toggle_inspector_key",
         source: "Toggle inspector ({shortcut})",
-        ko: "인스펙터 토글 ({shortcut})",
+        ko: "인스펙터 전환 ({shortcut})",
     },
     Message {
         id: "overlays.toggle_inspector_width",
         source: "Toggle inspector width",
-        ko: "인스펙터 너비 토글",
+        ko: "인스펙터 너비 전환",
     },
     Message {
         id: "overlays.toggle_sidebar_key",
         source: "Toggle sidebar ({shortcut})",
-        ko: "사이드바 토글 ({shortcut})",
+        ko: "사이드바 전환 ({shortcut})",
     },
     Message {
         id: "overlays.toggle_split",
         source: "Toggle split orientation",
-        ko: "분할 방향 토글",
+        ko: "분할 방향 전환",
+    },
+    Message {
+        id: "overlays.tooltip_in_folder",
+        source: "In {folder}: {path}",
+        ko: "{folder} 안: {path}",
+    },
+    Message {
+        id: "overlays.tooltip_session_detail",
+        source: "{messages} messages · click to open",
+        ko: "메시지 {messages}개 · 눌러서 열기",
     },
     Message {
         id: "overlays.unwrap_lines",
@@ -4042,6 +8102,11 @@ pub static CATALOG: &[Message] = &[
         ko: "계정 프로필 전환, 활성 {name}",
     },
     Message {
+        id: "picker.agents",
+        source: "Agents",
+        ko: "에이전트",
+    },
+    Message {
         id: "picker.close",
         source: "Close picker",
         ko: "선택 창 닫기",
@@ -4074,7 +8139,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "picker.empty.loading",
         source: "Loading files...",
-        ko: "파일 불러오는 중...",
+        ko: "파일 불러오는 중…",
     },
     Message {
         id: "picker.empty.models",
@@ -4152,6 +8217,11 @@ pub static CATALOG: &[Message] = &[
         ko: "{position}/{total} · Enter {verb} · Esc",
     },
     Message {
+        id: "picker.jump.current",
+        source: "Current",
+        ko: "현재",
+    },
+    Message {
         id: "picker.key.close",
         source: "Close",
         ko: "닫기",
@@ -4182,6 +8252,36 @@ pub static CATALOG: &[Message] = &[
         ko: "{title}, 결과 {n}개",
     },
     Message {
+        id: "picker.mode.build",
+        source: "Build",
+        ko: "빌드",
+    },
+    Message {
+        id: "picker.mode.build_desc",
+        source: "Asks before edits and commands",
+        ko: "편집과 명령 전에 승인 요청",
+    },
+    Message {
+        id: "picker.mode.full",
+        source: "Full access",
+        ko: "전체 권한",
+    },
+    Message {
+        id: "picker.mode.full_desc",
+        source: "No prompts, whole disk",
+        ko: "승인 없이 디스크 전체",
+    },
+    Message {
+        id: "picker.mode.plan",
+        source: "Plan",
+        ko: "계획",
+    },
+    Message {
+        id: "picker.mode.plan_desc",
+        source: "Read-only, plans before editing",
+        ko: "읽기 전용, 편집 전에 계획 제안",
+    },
+    Message {
         id: "picker.model.agent",
         source: " · agent",
         ko: " · 에이전트",
@@ -4204,7 +8304,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "picker.placeholder.quick",
         source: "Go to file (or #symbol)...",
-        ko: "파일로 이동 (또는 #기호)...",
+        ko: "파일로 이동 (또는 #기호)…",
     },
     Message {
         id: "picker.section.issues",
@@ -4215,6 +8315,11 @@ pub static CATALOG: &[Message] = &[
         id: "picker.section.prs",
         source: "Pull requests",
         ko: "풀 리퀘스트",
+    },
+    Message {
+        id: "picker.section.recent_workspaces",
+        source: "Recent workspaces",
+        ko: "최근 워크스페이스",
     },
     Message {
         id: "picker.section.sessions",
@@ -4282,9 +8387,44 @@ pub static CATALOG: &[Message] = &[
         ko: "실행",
     },
     Message {
+        id: "quick.action_agent",
+        source: "Agent prompt",
+        ko: "에이전트 프롬프트",
+    },
+    Message {
+        id: "quick.action_command",
+        source: "Terminal command",
+        ko: "터미널 명령",
+    },
+    Message {
         id: "quick.add",
         source: "Add command",
         ko: "명령 추가",
+    },
+    Message {
+        id: "quick.agent_default",
+        source: "Default agent",
+        ko: "기본 에이전트",
+    },
+    Message {
+        id: "quick.agent_value",
+        source: "Agent: {agent}",
+        ko: "에이전트: {agent}",
+    },
+    Message {
+        id: "quick.badge_agent",
+        source: "Agent",
+        ko: "에이전트",
+    },
+    Message {
+        id: "quick.badge_agent_new_tab",
+        source: "Agent · New tab",
+        ko: "에이전트 · 새 탭",
+    },
+    Message {
+        id: "quick.badge_new_tab",
+        source: "New tab",
+        ko: "새 탭",
     },
     Message {
         id: "quick.command",
@@ -4307,6 +8447,11 @@ pub static CATALOG: &[Message] = &[
         ko: "아직 빠른 명령이 없습니다",
     },
     Message {
+        id: "quick.empty_menu",
+        source: "No quick commands in this workspace",
+        ko: "이 작업 공간에 빠른 명령이 없습니다",
+    },
+    Message {
         id: "quick.enter",
         source: "Press Enter after typing",
         ko: "입력 후 Enter 누르기",
@@ -4327,9 +8472,44 @@ pub static CATALOG: &[Message] = &[
         ko: "{label} 삭제",
     },
     Message {
+        id: "quick.run_current",
+        source: "Run in current terminal",
+        ko: "현재 터미널에서 실행",
+    },
+    Message {
+        id: "quick.run_new_tab",
+        source: "Run in new tab",
+        ko: "새 탭에서 실행",
+    },
+    Message {
         id: "quick.saved_list",
         source: "Saved commands",
         ko: "저장된 명령",
+    },
+    Message {
+        id: "quick.scope_global",
+        source: "Global",
+        ko: "전역",
+    },
+    Message {
+        id: "quick.scope_value",
+        source: "Scope: {scope}",
+        ko: "범위: {scope}",
+    },
+    Message {
+        id: "quick.scope_workspace",
+        source: "Workspace",
+        ko: "작업 공간",
+    },
+    Message {
+        id: "quick.section_global",
+        source: "GLOBAL",
+        ko: "전역",
+    },
+    Message {
+        id: "quick.section_workspace",
+        source: "WORKSPACE",
+        ko: "작업 공간",
     },
     Message {
         id: "quick.title",
@@ -4384,7 +8564,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "scm.action.ours",
         source: "Accept ours",
-        ko: "내 변경 수용",
+        ko: "내 쪽 수용",
     },
     Message {
         id: "scm.action.stage",
@@ -4409,7 +8589,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "scm.action.theirs",
         source: "Accept theirs",
-        ko: "상대 변경 수용",
+        ko: "상대 쪽 수용",
     },
     Message {
         id: "scm.action.unstage",
@@ -4434,7 +8614,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "scm.ahead",
         source: "{n, plural, one {# commit ahead of} other {# commits ahead of}}",
-        ko: "{n}커밋 앞섬",
+        ko: "커밋 {n}개 앞섬",
     },
     Message {
         id: "scm.ai_commit",
@@ -4454,7 +8634,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "scm.behind",
         source: " · {n} behind of",
-        ko: " · {n}커밋 뒤처짐",
+        ko: " · 커밋 {n}개 뒤처짐",
     },
     Message {
         id: "scm.cancel",
@@ -4502,6 +8682,11 @@ pub static CATALOG: &[Message] = &[
         ko: "저장소를 읽을 수 없습니다",
     },
     Message {
+        id: "scm.create_pr",
+        source: "Create PR",
+        ko: "PR 만들기",
+    },
+    Message {
         id: "scm.delete",
         source: "Delete",
         ko: "삭제",
@@ -4509,7 +8694,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "scm.delete_untracked_body",
         source: "{files} will be deleted permanently: {names}. This cannot be undone.",
-        ko: "{files}이(가) 영구 삭제됩니다: {names}. 되돌릴 수 없습니다.",
+        ko: "{files, josa, 이, 가} 영구 삭제됩니다: {names}. 되돌릴 수 없습니다.",
     },
     Message {
         id: "scm.delete_untracked_confirm",
@@ -4664,12 +8849,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "scm.refresh",
         source: "Refresh",
-        ko: "새로 고침",
+        ko: "새로고침",
     },
     Message {
         id: "scm.refresh_panel",
         source: "Refresh Source Control",
-        ko: "소스 관리 새로 고침",
+        ko: "소스 관리 새로고침",
     },
     Message {
         id: "scm.retry",
@@ -4685,6 +8870,126 @@ pub static CATALOG: &[Message] = &[
         id: "scm.review_notes_upper",
         source: "REVIEW NOTES",
         ko: "리뷰 노트",
+    },
+    Message {
+        id: "scm.scope.clear",
+        source: "Show all changes",
+        ko: "모든 변경 보기",
+    },
+    Message {
+        id: "scm.scope.commit",
+        source: "{n} commit",
+        ko: "커밋 {n}개",
+    },
+    Message {
+        id: "scm.scope.commits",
+        source: "{n} commits",
+        ko: "커밋 {n}개",
+    },
+    Message {
+        id: "scm.scope.commits_branch",
+        source: "Commits on this branch",
+        ko: "이 브랜치의 커밋",
+    },
+    Message {
+        id: "scm.scope.commits_recent",
+        source: "Recent commits",
+        ko: "최근 커밋",
+    },
+    Message {
+        id: "scm.scope.compare_to",
+        source: "Compare to {ref}",
+        ko: "{ref}와 비교",
+    },
+    Message {
+        id: "scm.scope.empty",
+        source: "No commits yet",
+        ko: "아직 커밋이 없습니다",
+    },
+    Message {
+        id: "scm.scope.failed",
+        source: "Could not read the files of this scope",
+        ko: "이 범위의 파일을 읽지 못했습니다",
+    },
+    Message {
+        id: "scm.scope.file",
+        source: "{n} file",
+        ko: "파일 {n}개",
+    },
+    Message {
+        id: "scm.scope.files",
+        source: "{n} files",
+        ko: "파일 {n}개",
+    },
+    Message {
+        id: "scm.scope.hint",
+        source: "Shift-click a second commit to list a range",
+        ko: "Shift를 누른 채 다른 커밋을 눌러 범위 선택",
+    },
+    Message {
+        id: "scm.scope.lines",
+        source: "+{added} −{removed}",
+        ko: "+{added} −{removed}",
+    },
+    Message {
+        id: "scm.scope.loading",
+        source: "Loading commits…",
+        ko: "커밋을 불러오는 중…",
+    },
+    Message {
+        id: "scm.scope.menu",
+        source: "Change scope",
+        ko: "변경 범위",
+    },
+    Message {
+        id: "scm.scope.no_files",
+        source: "No files changed in this scope",
+        ko: "이 범위에는 변경된 파일이 없습니다",
+    },
+    Message {
+        id: "scm.scope.none",
+        source: "None",
+        ko: "없음",
+    },
+    Message {
+        id: "scm.scope.older",
+        source: "Older commits in History",
+        ko: "더 오래된 커밋은 기록에서 보기",
+    },
+    Message {
+        id: "scm.scope.pick",
+        source: "Choose which changes to list",
+        ko: "표시할 변경 범위 선택",
+    },
+    Message {
+        id: "scm.scope.reading",
+        source: "Reading the files of this scope…",
+        ko: "이 범위의 파일을 읽는 중…",
+    },
+    Message {
+        id: "scm.scope.section_commit",
+        source: "In this commit",
+        ko: "이 커밋의 변경",
+    },
+    Message {
+        id: "scm.scope.section_range",
+        source: "In these commits",
+        ko: "이 커밋 범위의 변경",
+    },
+    Message {
+        id: "scm.scope.title.all",
+        source: "All changes",
+        ko: "모든 변경",
+    },
+    Message {
+        id: "scm.scope.title.last",
+        source: "Last commit",
+        ko: "마지막 커밋",
+    },
+    Message {
+        id: "scm.scope.title.uncommitted",
+        source: "Uncommitted",
+        ko: "커밋되지 않음",
     },
     Message {
         id: "scm.send_n",
@@ -4767,9 +9072,24 @@ pub static CATALOG: &[Message] = &[
         ko: "긴 줄 바꿈",
     },
     Message {
+        id: "settings.100_to_900_400_is_regular",
+        source: "100 to 900. 400 is regular.",
+        ko: "100에서 900 사이이며 400이 보통입니다.",
+    },
+    Message {
+        id: "settings.a_font_size_multiplier_pixels_from_8_up_or_auto",
+        source: "A font size multiplier, pixels from 8 up, or Auto.",
+        ko: "글꼴 크기 배율, 8 이상의 픽셀, 또는 자동입니다.",
+    },
+    Message {
         id: "settings.a_program_to_run_or_an_https_address",
         source: "A program to run or an https:// address.",
         ko: "실행할 프로그램 또는 https:// 주소입니다.",
+    },
+    Message {
+        id: "settings.a_schedule_starts_a_prompt_in_the_folder_you_pick",
+        source: "A schedule starts a prompt in the folder you pick. Missed runs follow the catch-up rule, and every run is kept in the history.",
+        ko: "일정이 되면 고른 폴더에서 프롬프트를 시작합니다. 놓친 실행은 따라잡기 규칙을 따르고 모든 실행은 기록에 남습니다.",
     },
     Message {
         id: "settings.about",
@@ -4809,7 +9129,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.active",
         source: "Active",
-        ko: "사용 중",
+        ko: "활성",
     },
     Message {
         id: "settings.active_2",
@@ -4837,9 +9157,24 @@ pub static CATALOG: &[Message] = &[
         ko: "추가",
     },
     Message {
+        id: "settings.add_a_local_command_or_a_url_to_give_agents_extra_tools",
+        source: "Add a local command or a URL to give agents extra tools.",
+        ko: "에이전트에 도구를 더 주려면 로컬 명령이나 URL을 추가하세요.",
+    },
+    Message {
         id: "settings.add_mcp_server",
         source: "Add MCP server",
         ko: "MCP 서버 추가",
+    },
+    Message {
+        id: "settings.add_or_edit_a_provider_profile",
+        source: "Add or edit a provider profile.",
+        ko: "제공자 프로필을 추가하거나 편집합니다.",
+    },
+    Message {
+        id: "settings.add_plugin",
+        source: "+ Add plugin",
+        ko: "+ 플러그인 추가",
     },
     Message {
         id: "settings.add_server",
@@ -4862,6 +9197,16 @@ pub static CATALOG: &[Message] = &[
         ko: "고급",
     },
     Message {
+        id: "settings.advertise_this_computer_on_the_local_network_so_the_app_and_cli_can_fi",
+        source: "Advertise this computer on the local network so the app and CLI can find it.",
+        ko: "앱과 CLI가 이 컴퓨터를 찾도록 로컬 네트워크에 알립니다.",
+    },
+    Message {
+        id: "settings.after_a_rate_or_usage_limit_move_to_the_next_provider",
+        source: "After a rate or usage limit, move to the next provider profile. Needs two or more profiles.",
+        ko: "요청 또는 사용 한도에 걸리면 다음 제공자 프로필로 옮깁니다. 프로필이 두 개 이상 필요합니다.",
+    },
+    Message {
         id: "settings.agent",
         source: "Agent",
         ko: "에이전트",
@@ -4882,6 +9227,11 @@ pub static CATALOG: &[Message] = &[
         ko: "모델이 답하기 전에 얼마나 깊이 추론할지 정합니다.",
     },
     Message {
+        id: "settings.agent_mobile_emulator_control",
+        source: "Agent mobile emulator control",
+        ko: "에이전트 모바일 에뮬레이터 제어",
+    },
+    Message {
         id: "settings.agent_mode_prevents_idle_sleep_while_agents_work_keep_the_lid_op",
         source: "Agent mode prevents idle sleep while agents work. Keep the lid open.",
         ko: "에이전트 모드는 작업 중 유휴 절전을 막습니다. 덮개는 열어 두세요.",
@@ -4897,6 +9247,31 @@ pub static CATALOG: &[Message] = &[
         ko: "에이전트",
     },
     Message {
+        id: "settings.all_plugins_total",
+        source: "All plugins  {total}",
+        ko: "플러그인 전체  {total}",
+    },
+    Message {
+        id: "settings.allow_clipboard_writes_osc_52",
+        source: "Allow clipboard writes (OSC 52)",
+        ko: "클립보드 쓰기 허용 (OSC 52)",
+    },
+    Message {
+        id: "settings.allow_this_workspace_s_settings_hooks_and_mcp_servers_to_run",
+        source: "Allow this workspace's settings, hooks and MCP servers to run.",
+        ko: "이 워크스페이스의 설정, 훅, MCP 서버가 실행되도록 허용합니다.",
+    },
+    Message {
+        id: "settings.always",
+        source: "Always",
+        ko: "항상",
+    },
+    Message {
+        id: "settings.android_apk",
+        source: "Android APK",
+        ko: "Android APK",
+    },
+    Message {
         id: "settings.ansi_colours_used_by_terminal_programs",
         source: "ANSI colours used by terminal programs.",
         ko: "터미널 프로그램이 쓰는 ANSI 색상입니다.",
@@ -4907,9 +9282,29 @@ pub static CATALOG: &[Message] = &[
         ko: "API 키",
     },
     Message {
+        id: "settings.api_keys_files",
+        source: "Stored in environment variables and owner-only files. No OS keychain is used.",
+        ko: "환경 변수와 소유자 전용 파일에 보관합니다. OS 키체인은 사용하지 않습니다.",
+    },
+    Message {
+        id: "settings.api_keys_keychain",
+        source: "Stored in the OS keychain.",
+        ko: "OS 키체인에 보관합니다.",
+    },
+    Message {
         id: "settings.app",
         source: "App",
         ko: "앱",
+    },
+    Message {
+        id: "settings.app_store",
+        source: "App Store",
+        ko: "App Store",
+    },
+    Message {
+        id: "settings.app_version_build_platform_and_release_channel",
+        source: "App version, build platform and release channel.",
+        ko: "앱 버전, 빌드 플랫폼, 릴리스 채널입니다.",
     },
     Message {
         id: "settings.appearance",
@@ -4917,9 +9312,24 @@ pub static CATALOG: &[Message] = &[
         ko: "화면",
     },
     Message {
+        id: "settings.applies_to_editors_and_diffs_empty_follows_the_terminal_font",
+        source: "Applies to editors and diffs. Empty follows the terminal font.",
+        ko: "편집기와 diff에 적용됩니다. 비우면 터미널 글꼴을 따릅니다.",
+    },
+    Message {
+        id: "settings.applies_to_new_bash_zsh_and_fish_sessions_in_this",
+        source: "Applies to new Bash, zsh and fish sessions in this workspace.",
+        ko: "이 워크스페이스의 새 Bash, zsh, fish 세션에 적용됩니다.",
+    },
+    Message {
         id: "settings.apply",
         source: "Apply",
         ko: "적용",
+    },
+    Message {
+        id: "settings.approval_needed",
+        source: "Approval needed",
+        ko: "승인 필요",
     },
     Message {
         id: "settings.approval_policy",
@@ -4942,6 +9352,31 @@ pub static CATALOG: &[Message] = &[
         ko: "자동",
     },
     Message {
+        id: "settings.auto_detects_the_macos_keyboard_layout_off_keeps_option",
+        source: "Auto detects the macOS keyboard layout. Off keeps Option for special characters.",
+        ko: "자동은 macOS 키보드 배열을 감지합니다. 끄면 Option은 특수 문자 입력에 사용됩니다.",
+    },
+    Message {
+        id: "settings.auto_keeps_existing_line_endings_lf_or_crlf_rewrites_them_on_save",
+        source: "Auto keeps existing line endings; LF or CRLF rewrites them on save.",
+        ko: "자동은 기존 줄바꿈을 유지하고, LF나 CRLF는 저장할 때 다시 씁니다.",
+    },
+    Message {
+        id: "settings.auto_save_delay",
+        source: "Auto save delay",
+        ko: "자동 저장 지연",
+    },
+    Message {
+        id: "settings.auto_tries_webgl_with_dom_fallback_for_unsupported_or",
+        source: "Auto tries WebGL, with DOM fallback for unsupported or risky renderers.",
+        ko: "자동은 WebGL을 시도하고 지원하지 않거나 위험한 렌더러는 DOM으로 대체합니다.",
+    },
+    Message {
+        id: "settings.automatic",
+        source: "Automatic",
+        ko: "자동",
+    },
+    Message {
         id: "settings.automations",
         source: "Automations",
         ko: "자동화",
@@ -4952,9 +9387,44 @@ pub static CATALOG: &[Message] = &[
         ko: "앱으로 돌아가기",
     },
     Message {
+        id: "settings.backend_available",
+        source: "available",
+        ko: "사용 가능",
+    },
+    Message {
+        id: "settings.backend_missing",
+        source: "helper not found",
+        ko: "도우미를 찾을 수 없음",
+    },
+    Message {
+        id: "settings.background_job_done",
+        source: "Background job done",
+        ko: "백그라운드 작업 완료",
+    },
+    Message {
+        id: "settings.balances_readability_with_your_terminal_theme",
+        source: "Balances readability with your terminal theme. Recommended.",
+        ko: "터미널 테마와 가독성 사이의 균형을 맞춥니다. 권장.",
+    },
+    Message {
+        id: "settings.base_branch_setup_script_and_extra_files_for_new_worktrees",
+        source: "Base branch, setup script and extra files for new worktrees.",
+        ko: "새 워크트리의 베이스 브랜치, 설정 스크립트, 추가 파일입니다.",
+    },
+    Message {
         id: "settings.base_url",
         source: "Base URL",
         ko: "기본 URL",
+    },
+    Message {
+        id: "settings.bell_notifications_and_scrollback_size",
+        source: "Bell notifications and scrollback size.",
+        ko: "벨 알림과 스크롤백 크기입니다.",
+    },
+    Message {
+        id: "settings.bold_text_in_bright_colors",
+        source: "Bold text in bright colors",
+        ko: "굵은 글씨를 밝은 색으로",
     },
     Message {
         id: "settings.branch",
@@ -5032,6 +9502,11 @@ pub static CATALOG: &[Message] = &[
         ko: "점검",
     },
     Message {
+        id: "settings.check_for_app_updates_and_install_a_newer_version",
+        source: "Check for app updates and install a newer version.",
+        ko: "앱 업데이트를 확인하고 새 버전을 설치합니다.",
+    },
+    Message {
         id: "settings.check_for_updates",
         source: "Check for updates",
         ko: "업데이트 확인",
@@ -5045,6 +9520,11 @@ pub static CATALOG: &[Message] = &[
         id: "settings.check_the_configured_release_feed_for_a_newer_version",
         source: "Check the configured release feed for a newer version.",
         ko: "설정된 릴리스 피드에서 새 버전을 확인합니다.",
+    },
+    Message {
+        id: "settings.check_which_tools_lumen_relies_on_are_installed",
+        source: "Check which tools Lumen relies on are installed.",
+        ko: "Lumen이 쓰는 도구가 설치되어 있는지 확인합니다.",
     },
     Message {
         id: "settings.checked",
@@ -5070,6 +9550,11 @@ pub static CATALOG: &[Message] = &[
         id: "settings.checkpoint",
         source: "Checkpoint",
         ko: "체크포인트",
+    },
+    Message {
+        id: "settings.choose_what_lumen_opens_for_new_local_terminal_panes",
+        source: "Choose what Lumen opens for new local terminal panes.",
+        ko: "새 로컬 터미널 창에서 연 셸을 선택합니다.",
     },
     Message {
         id: "settings.clear",
@@ -5104,7 +9589,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.click_a_shortcut_to_rebind_it_or_edit_file_directly",
         source: "Click a shortcut to rebind it, or edit {file} directly.",
-        ko: "단축키를 눌러 다시 바인딩하거나 {file}을(를) 직접 편집하세요.",
+        ko: "단축키를 눌러 다시 바인딩하거나 {file, josa, 을, 를} 직접 편집하세요.",
     },
     Message {
         id: "settings.close_settings",
@@ -5112,9 +9597,19 @@ pub static CATALOG: &[Message] = &[
         ko: "설정 닫기",
     },
     Message {
+        id: "settings.collapse_unchanged_lines",
+        source: "Collapse unchanged lines",
+        ko: "변경 없는 줄 접기",
+    },
+    Message {
+        id: "settings.color_contrast",
+        source: "Color contrast",
+        ko: "색 대비",
+    },
+    Message {
         id: "settings.color_scheme",
         source: "Color scheme",
-        ko: "색 구성",
+        ko: "색상 구성",
     },
     Message {
         id: "settings.colour_scheme_file_path",
@@ -5139,7 +9634,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.comma_separated_globs_of_extra_files_copied_into_new_worktrees",
         source: "Comma-separated globs of extra files copied into new worktrees.",
-        ko: "새 워크트리에 복사할 추가 파일의 쉼표 구분 글로브입니다.",
+        ko: "새 워크트리에 복사할 추가 파일의 쉼표 구분 글롭입니다.",
     },
     Message {
         id: "settings.command_or_url",
@@ -5157,6 +9652,16 @@ pub static CATALOG: &[Message] = &[
         ko: "조밀",
     },
     Message {
+        id: "settings.configure_mobile_emulator_support_for_lumen_and_coding_agents",
+        source: "Configure mobile emulator support for Lumen and coding agents.",
+        ko: "Lumen과 코딩 에이전트의 모바일 에뮬레이터 지원을 설정합니다.",
+    },
+    Message {
+        id: "settings.configure_mobile_emulator_support_pair_this_web_client",
+        source: "Configure mobile emulator support. Pair this web client with a Lumen server first to run emulators.",
+        ko: "모바일 에뮬레이터 지원을 설정합니다. 에뮬레이터를 실행하려면 먼저 Lumen 서버와 페어링하세요.",
+    },
+    Message {
         id: "settings.configured_configured_enabled_enabled",
         source: "{configured} configured · {enabled} enabled",
         ko: "{configured}개 설정됨 · {enabled}개 사용 중",
@@ -5167,9 +9672,19 @@ pub static CATALOG: &[Message] = &[
         ko: "확인",
     },
     Message {
+        id: "settings.connection",
+        source: "Connection",
+        ko: "연결",
+    },
+    Message {
         id: "settings.copy",
         source: "Copy",
         ko: "복사",
+    },
+    Message {
+        id: "settings.copy_from_android_to_this_computer",
+        source: "Copy from Android to this computer",
+        ko: "Android에서 이 컴퓨터로 복사",
     },
     Message {
         id: "settings.copy_on_select",
@@ -5180,6 +9695,31 @@ pub static CATALOG: &[Message] = &[
         id: "settings.copy_selected_terminal_text_as_soon_as_the_mouse_is_released",
         source: "Copy selected terminal text as soon as the mouse is released.",
         ko: "마우스를 놓자마자 선택한 터미널 텍스트를 복사합니다.",
+    },
+    Message {
+        id: "settings.copy_selected_text_in_terminals_as_soon_as_you_release",
+        source: "Copy selected text in terminals as soon as you release the mouse.",
+        ko: "터미널에서 텍스트를 선택하면 마우스를 놓는 즉시 복사합니다.",
+    },
+    Message {
+        id: "settings.copy_version_info",
+        source: "Copy version info",
+        ko: "버전 정보 복사",
+    },
+    Message {
+        id: "settings.crlf",
+        source: "CRLF",
+        ko: "CRLF",
+    },
+    Message {
+        id: "settings.custom",
+        source: "Custom",
+        ko: "사용자 지정",
+    },
+    Message {
+        id: "settings.custom_shell",
+        source: "Custom shell",
+        ko: "사용자 지정 셸",
     },
     Message {
         id: "settings.customize_shortcuts",
@@ -5207,9 +9747,19 @@ pub static CATALOG: &[Message] = &[
         ko: "데이터 디렉터리",
     },
     Message {
+        id: "settings.decrease_auto_save_delay",
+        source: "Decrease auto save delay",
+        ko: "자동 저장 지연 줄이기",
+    },
+    Message {
         id: "settings.decrease_font_size",
         source: "Decrease font size",
         ko: "글꼴 크기 줄이기",
+    },
+    Message {
+        id: "settings.decrease_font_weight",
+        source: "Decrease font weight",
+        ko: "글꼴 굵기 줄이기",
     },
     Message {
         id: "settings.decrease_line_height",
@@ -5227,9 +9777,19 @@ pub static CATALOG: &[Message] = &[
         ko: "기본 베이스 브랜치",
     },
     Message {
+        id: "settings.default_diff_view",
+        source: "Default diff view",
+        ko: "기본 diff 보기",
+    },
+    Message {
         id: "settings.default_indentation",
         source: "Default indentation",
         ko: "기본 들여쓰기",
+    },
+    Message {
+        id: "settings.default_markdown_view",
+        source: "Default Markdown view",
+        ko: "기본 Markdown 보기",
     },
     Message {
         id: "settings.default_model",
@@ -5240,6 +9800,21 @@ pub static CATALOG: &[Message] = &[
         id: "settings.defaults",
         source: "Defaults",
         ko: "기본값",
+    },
+    Message {
+        id: "settings.delete_history_and_trust_data_from_this_computer",
+        source: "Delete history and trust data from this computer.",
+        ko: "이 컴퓨터에서 기록과 신뢰 데이터를 지웁니다.",
+    },
+    Message {
+        id: "settings.delete_old_workspaces_after_reviewing_unsaved_work_first",
+        source: "Delete old workspaces after reviewing unsaved work first.",
+        ko: "저장하지 않은 작업을 먼저 검토한 뒤 오래된 워크스페이스를 삭제합니다.",
+    },
+    Message {
+        id: "settings.delete_workspaces_you_pick_lumen_rechecks_unsaved_work_first",
+        source: "Pick workspaces to remove; Lumen checks for unsaved work first.",
+        ko: "삭제할 워크스페이스를 고르며, Lumen이 먼저 저장되지 않은 작업을 확인합니다.",
     },
     Message {
         id: "settings.deletes_every_session_and_leaves_one_empty_one",
@@ -5280,6 +9855,11 @@ pub static CATALOG: &[Message] = &[
         id: "settings.diagnostics",
         source: "Diagnostics",
         ko: "진단",
+    },
+    Message {
+        id: "settings.dictation_backend_language_and_model",
+        source: "Dictation backend, language and model.",
+        ko: "받아쓰기 백엔드, 언어, 모델입니다.",
     },
     Message {
         id: "settings.dictation_backends",
@@ -5462,6 +10042,16 @@ pub static CATALOG: &[Message] = &[
         ko: "마이크 녹음기: 찾을 수 없음. ffmpeg 또는 sox를 설치하세요.",
     },
     Message {
+        id: "settings.dictation_silence_stop",
+        source: "Stop after silence",
+        ko: "무음 시 자동 종료",
+    },
+    Message {
+        id: "settings.dictation_silence_stop_desc",
+        source: "End a recording after about a second of silence once speech was heard. Hold-to-talk still ends on key release.",
+        ko: "말소리가 감지된 뒤 약 1초 동안 조용하면 녹음을 끝냅니다. 길게 누르기 받아쓰기는 키를 놓을 때도 끝납니다.",
+    },
+    Message {
         id: "settings.dictation_whisper_model",
         source: "Whisper model path",
         ko: "Whisper 모델 경로",
@@ -5477,6 +10067,16 @@ pub static CATALOG: &[Message] = &[
         ko: "ggml 모델 경로",
     },
     Message {
+        id: "settings.diffs",
+        source: "Diffs",
+        ko: "diff",
+    },
+    Message {
+        id: "settings.dim",
+        source: "Dim",
+        ko: "흐리게",
+    },
+    Message {
         id: "settings.dir_size",
         source: "{dir} · {size}",
         ko: "{dir} · {size}",
@@ -5489,7 +10089,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.disabled",
         source: "disabled",
-        ko: "꺼짐",
+        ko: "사용 안 함",
     },
     Message {
         id: "settings.disabled_2",
@@ -5497,9 +10097,44 @@ pub static CATALOG: &[Message] = &[
         ko: "비활성",
     },
     Message {
+        id: "settings.disabled_every_keystroke_waits_for_the_remote_host_to",
+        source: "Disabled. Every keystroke waits for the remote host to echo it.",
+        ko: "사용 안 함. 모든 키 입력이 원격 호스트의 에코를 기다립니다.",
+    },
+    Message {
         id: "settings.discovered_discovered_active_active",
         source: "{discovered} discovered · {active} active",
         ko: "{discovered}개 발견 · {active}개 사용 중",
+    },
+    Message {
+        id: "settings.discrete_wheel_reports_for_full_screen_terminal_apps",
+        source: "Discrete wheel reports for full-screen terminal apps.",
+        ko: "전체 화면 터미널 앱에 개별 휠 이벤트를 보냅니다.",
+    },
+    Message {
+        id: "settings.display_sixel_iterm2_iip_and_kitty_graphics_in_terminals",
+        source: "Display SIXEL, iTerm2 (IIP) and Kitty graphics in terminals.",
+        ko: "터미널에서 SIXEL, iTerm2(IIP), Kitty 그래픽을 표시합니다.",
+    },
+    Message {
+        id: "settings.do_not_disturb",
+        source: "Do not disturb",
+        ko: "방해 금지",
+    },
+    Message {
+        id: "settings.dotenv_file",
+        source: "Dotenv file",
+        ko: "Dotenv 파일",
+    },
+    Message {
+        id: "settings.dotenv_state",
+        source: "{path} — {state}",
+        ko: "{path} — {state}",
+    },
+    Message {
+        id: "settings.drop_um_uh_and_er_from_english_dictation_before_it",
+        source: "Drop \\u{201c}um\\u{201d}, \\u{201c}uh\\u{201d} and \\u{201c}er\\u{201d} from English dictation before it reaches the message box.",
+        ko: "영어 음성 받아쓰기에서 \\u{201c}음\\u{201d}, \\u{201c}어\\u{201d}, \\u{201c}에\\u{201d} 같은 군말을 메시지 입력창에 넣기 전에 제거합니다.",
     },
     Message {
         id: "settings.edit",
@@ -5542,14 +10177,34 @@ pub static CATALOG: &[Message] = &[
         ko: "편집기",
     },
     Message {
+        id: "settings.editor_font_family",
+        source: "Editor font family",
+        ko: "편집기 글꼴 모음",
+    },
+    Message {
+        id: "settings.editor_font_ligatures",
+        source: "Editor font ligatures",
+        ko: "편집기 글꼴 합자",
+    },
+    Message {
         id: "settings.editor_font_size",
         source: "Editor font size",
         ko: "편집기 글꼴 크기",
     },
     Message {
+        id: "settings.editor_font_weight",
+        source: "Editor font weight",
+        ko: "편집기 글꼴 굵기",
+    },
+    Message {
         id: "settings.editor_keybindings",
         source: "Editor keybindings",
-        ko: "편집기 키 입력",
+        ko: "편집기 키 바인딩",
+    },
+    Message {
+        id: "settings.editor_line_height",
+        source: "Editor line height",
+        ko: "편집기 줄 높이",
     },
     Message {
         id: "settings.ember",
@@ -5567,9 +10222,24 @@ pub static CATALOG: &[Message] = &[
         ko: "켜기",
     },
     Message {
+        id: "settings.enable_mobile_emulator",
+        source: "Enable mobile emulator",
+        ko: "모바일 에뮬레이터 사용",
+    },
+    Message {
         id: "settings.enabled",
         source: "enabled",
         ko: "사용 중",
+    },
+    Message {
+        id: "settings.end_non_empty_files_with_a_line_break_when_you_save_off",
+        source: "End non-empty files with a line break when you save. Off by default.",
+        ko: "저장할 때 내용이 있는 파일을 줄바꿈으로 끝냅니다. 기본값은 꺼짐입니다.",
+    },
+    Message {
+        id: "settings.enter_a_name_on_path_or_an_executable_path_lumen",
+        source: "Enter a name on PATH or an executable path. Lumen launches a login shell.",
+        ko: "PATH의 이름이나 실행 파일 경로를 입력하세요. 로그인 셸로 실행합니다.",
     },
     Message {
         id: "settings.env_config_toml",
@@ -5587,9 +10257,44 @@ pub static CATALOG: &[Message] = &[
         ko: "환경 변수 또는 헤더",
     },
     Message {
+        id: "settings.environment_variables",
+        source: "Environment variables",
+        ko: "환경 변수",
+    },
+    Message {
+        id: "settings.errors",
+        source: "Errors",
+        ko: "오류",
+    },
+    Message {
         id: "settings.events",
         source: "Events",
         ko: "이벤트",
+    },
+    Message {
+        id: "settings.every_emulator_tab",
+        source: "Every emulator tab",
+        ko: "모든 에뮬레이터 탭",
+    },
+    Message {
+        id: "settings.export",
+        source: "Export",
+        ko: "내보내기",
+    },
+    Message {
+        id: "settings.export_keybindings_to_file",
+        source: "Export keybindings to keybindings-export.json and copy its path",
+        ko: "단축키를 keybindings-export.json으로 내보내고 경로를 복사합니다",
+    },
+    Message {
+        id: "settings.extra_multiplier_while_scrolling_with_a_modifier_key",
+        source: "Extra multiplier while scrolling with a modifier key.",
+        ko: "보조 키를 누른 채 스크롤할 때의 추가 배율입니다.",
+    },
+    Message {
+        id: "settings.fast",
+        source: "Fast",
+        ko: "빠르게",
     },
     Message {
         id: "settings.files",
@@ -5602,6 +10307,21 @@ pub static CATALOG: &[Message] = &[
         ko: "오른쪽의 파일, 변경 내용, 열린 파일입니다.",
     },
     Message {
+        id: "settings.fish_nu_or_bin_zsh",
+        source: "fish, nu, or /bin/zsh",
+        ko: "fish, nu 또는 /bin/zsh",
+    },
+    Message {
+        id: "settings.focus_follows_mouse",
+        source: "Focus follows mouse",
+        ko: "마우스를 따라 포커스 이동",
+    },
+    Message {
+        id: "settings.font_line_height_palette_and_imported_colour_schemes",
+        source: "Font, line height, palette and imported colour schemes.",
+        ko: "글꼴, 줄 높이, 팔레트, 가져온 색 구성입니다.",
+    },
+    Message {
         id: "settings.forget_workspace_trust",
         source: "Forget workspace trust",
         ko: "워크스페이스 신뢰 지우기",
@@ -5609,7 +10329,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.forgets_recent_files_and_workspaces",
         source: "Forgets recent files and workspaces.",
-        ko: "최근 파일과 워크스페이스를 잊습니다.",
+        ko: "최근 파일과 워크스페이스 기록을 지웁니다.",
     },
     Message {
         id: "settings.format_on_save",
@@ -5637,9 +10357,139 @@ pub static CATALOG: &[Message] = &[
         ko: "일반",
     },
     Message {
+        id: "settings.general.auto_save",
+        source: "Auto save",
+        ko: "자동 저장",
+    },
+    Message {
+        id: "settings.general.auto_save_desc",
+        source: "Save edits after a short pause.",
+        ko: "입력을 잠시 멈추면 편집 내용을 저장합니다.",
+    },
+    Message {
+        id: "settings.general.confirm_close_pinned",
+        source: "Closing a pinned tab",
+        ko: "고정된 탭 닫기",
+    },
+    Message {
+        id: "settings.general.confirm_close_running",
+        source: "Closing a running chat or terminal",
+        ko: "실행 중인 채팅 또는 터미널 닫기",
+    },
+    Message {
+        id: "settings.general.confirm_close_running_desc",
+        source: "Ask before stopping an agent or command that is still running.",
+        ko: "아직 실행 중인 에이전트나 명령을 멈추기 전에 확인합니다.",
+    },
+    Message {
+        id: "settings.general.confirm_delete_automation",
+        source: "Deleting an automation",
+        ko: "자동화 삭제",
+    },
+    Message {
+        id: "settings.general.confirm_delete_workspace",
+        source: "Deleting a workspace",
+        ko: "워크스페이스 삭제",
+    },
+    Message {
+        id: "settings.general.confirmations",
+        source: "Confirmations",
+        ko: "확인 대화상자",
+    },
+    Message {
+        id: "settings.general.editor_link",
+        source: "Editor and diffs",
+        ko: "편집기와 diff",
+    },
+    Message {
+        id: "settings.general.editor_link_desc",
+        source: "Font size, wrapping, keybindings and formatting",
+        ko: "글꼴 크기, 줄 바꿈, 키 바인딩, 서식",
+    },
+    Message {
+        id: "settings.general.interface",
+        source: "Interface",
+        ko: "인터페이스",
+    },
+    Message {
+        id: "settings.general.no_apps",
+        source: "No apps added",
+        ko: "추가한 앱 없음",
+    },
+    Message {
+        id: "settings.general.open_in",
+        source: "Open in",
+        ko: "열기 앱",
+    },
+    Message {
+        id: "settings.general.open_in_desc",
+        source: "Apps in a workspace’s Open in menu",
+        ko: "워크스페이스의 열기 메뉴에 표시되는 앱",
+    },
+    Message {
+        id: "settings.general.preview_tabs",
+        source: "Preview tabs",
+        ko: "미리보기 탭",
+    },
+    Message {
+        id: "settings.general.preview_tabs_desc",
+        source: "Single-click to reuse a preview tab until you edit or pin it.",
+        ko: "한 번 클릭하면 편집하거나 고정할 때까지 미리보기 탭을 재사용합니다.",
+    },
+    Message {
+        id: "settings.general.tab_order",
+        source: "Tab order",
+        ko: "탭 순서",
+    },
+    Message {
+        id: "settings.general.tab_order_desc",
+        source: "Cycle through tabs by last use or by position.",
+        ko: "마지막으로 사용한 순서 또는 위치 순서로 탭을 전환합니다.",
+    },
+    Message {
+        id: "settings.general.tabs",
+        source: "Tabs",
+        ko: "탭",
+    },
+    Message {
+        id: "settings.general.workspace_folder",
+        source: "Workspace folder",
+        ko: "워크스페이스 폴더",
+    },
+    Message {
+        id: "settings.general.workspaces",
+        source: "Workspaces",
+        ko: "워크스페이스",
+    },
+    Message {
+        id: "settings.general.worktree_sources",
+        source: "Worktrees from other tools",
+        ko: "다른 도구의 워크트리",
+    },
+    Message {
+        id: "settings.general.worktree_sources_desc",
+        source: "Claude Code, GSD and other locations",
+        ko: "Claude Code, GSD 및 기타 위치",
+    },
+    Message {
+        id: "settings.generate_a_qr_code_then_scan_it_with_lumen_mobile_the",
+        source: "Generate a QR code, then scan it with Lumen Mobile. The phone must be on this Wi-Fi or reachable over Tailscale.",
+        ko: "QR 코드를 만든 뒤 Lumen Mobile로 스캔하세요. 휴대폰이 같은 Wi-Fi이거나 Tailscale로 연결되어야 합니다.",
+    },
+    Message {
+        id: "settings.generate_qr_code",
+        source: "Generate QR code",
+        ko: "QR 코드 만들기",
+    },
+    Message {
         id: "settings.git",
         source: "Git",
         ko: "Git",
+    },
+    Message {
+        id: "settings.git_author_name_and_email_from_your_configuration",
+        source: "Git author name and email from your configuration.",
+        ko: "설정의 Git 작성자 이름과 이메일입니다.",
     },
     Message {
         id: "settings.git_identity",
@@ -5652,6 +10502,11 @@ pub static CATALOG: &[Message] = &[
         ko: "채팅 옆 인스펙터를 더 넓게 씁니다.",
     },
     Message {
+        id: "settings.gpu_acceleration",
+        source: "GPU acceleration",
+        ko: "GPU 가속",
+    },
+    Message {
         id: "settings.hidden_more_keep_typing_to_narrow",
         source: "{hidden} more · keep typing to narrow",
         ko: "{hidden}개 더 있음 · 계속 입력해 좁히세요",
@@ -5660,6 +10515,31 @@ pub static CATALOG: &[Message] = &[
         id: "settings.hooks_and_mcp_servers_must_be_trusted_again_in_every_workspace",
         source: "Hooks and MCP servers must be trusted again in every workspace.",
         ko: "모든 워크스페이스에서 훅과 MCP 서버를 다시 신뢰해야 합니다.",
+    },
+    Message {
+        id: "settings.hovering_a_terminal_pane_activates_it_without_a_click",
+        source: "Hovering a terminal pane activates it without a click.",
+        ko: "터미널 창 위에 마우스를 올리면 클릭 없이 활성화됩니다.",
+    },
+    Message {
+        id: "settings.how_automations_work",
+        source: "How automations work",
+        ko: "자동화 작동 방식",
+    },
+    Message {
+        id: "settings.how_automations_work_2",
+        source: "How Automations work",
+        ko: "자동화 작동 방식",
+    },
+    Message {
+        id: "settings.how_long_the_editor_waits_after_your_last_edit_before_saving_automatic",
+        source: "How long the editor waits after your last edit before saving automatically.",
+        ko: "마지막 편집 뒤 자동 저장까지 편집기가 기다리는 시간입니다.",
+    },
+    Message {
+        id: "settings.how_markdown_files_open_in_the_viewer_the_header_toggle_still_switches",
+        source: "How Markdown files open in the viewer. The header toggle still switches the open file.",
+        ko: "뷰어에서 Markdown 파일을 여는 방식입니다. 헤더 토글로 열린 파일을 바꿀 수 있습니다.",
     },
     Message {
         id: "settings.how_much_the_model_thinks_before_it_answers",
@@ -5687,6 +10567,11 @@ pub static CATALOG: &[Message] = &[
         ko: "신원",
     },
     Message {
+        id: "settings.image_previews_in_pane_headers",
+        source: "Image previews in pane headers",
+        ko: "창 헤더 이미지 미리보기",
+    },
+    Message {
         id: "settings.import",
         source: "Import",
         ko: "가져오기",
@@ -5697,9 +10582,19 @@ pub static CATALOG: &[Message] = &[
         ko: "색상 구성 가져오기",
     },
     Message {
+        id: "settings.import_keybindings_from_path",
+        source: "Import keybindings from this keybindings.json path",
+        ko: "이 keybindings.json 경로에서 단축키를 가져옵니다",
+    },
+    Message {
         id: "settings.include_globs",
         source: "Include globs",
         ko: "포함 글롭",
+    },
+    Message {
+        id: "settings.increase_auto_save_delay",
+        source: "Increase auto save delay",
+        ko: "자동 저장 지연 늘리기",
     },
     Message {
         id: "settings.increase_font_size",
@@ -5707,9 +10602,24 @@ pub static CATALOG: &[Message] = &[
         ko: "글꼴 크기 늘리기",
     },
     Message {
+        id: "settings.increase_font_weight",
+        source: "Increase font weight",
+        ko: "글꼴 굵기 늘리기",
+    },
+    Message {
         id: "settings.increase_line_height",
         source: "Increase line height",
         ko: "줄 높이 늘리기",
+    },
+    Message {
+        id: "settings.inline_images",
+        source: "Inline images",
+        ko: "인라인 이미지",
+    },
+    Message {
+        id: "settings.insert_final_newline",
+        source: "Insert final newline",
+        ko: "마지막 줄바꿈 넣기",
     },
     Message {
         id: "settings.inspector",
@@ -5717,9 +10627,34 @@ pub static CATALOG: &[Message] = &[
         ko: "인스펙터",
     },
     Message {
+        id: "settings.install_lumen_mobile_from_the_app_store_or_google_play",
+        source: "Install Lumen Mobile from the App Store or Google Play",
+        ko: "App Store 또는 Google Play에서 Lumen Mobile 설치",
+    },
+    Message {
+        id: "settings.its_run_history_is_deleted_too",
+        source: "Its run history is deleted too.",
+        ko: "실행 기록도 함께 삭제됩니다.",
+    },
+    Message {
         id: "settings.its_setup_script_runs_in_new_worktrees",
         source: "its setup script runs in new worktrees",
         ko: "새 워크트리에서 설정 스크립트를 실행합니다",
+    },
+    Message {
+        id: "settings.jis_yen_to_backslash",
+        source: "JIS Yen (¥) to Backslash (\\\\)",
+        ko: "JIS 엔(¥) 키를 백슬래시(\\\\)로 입력",
+    },
+    Message {
+        id: "settings.jump_to_the_latest_output_when_you_type_in_a_scrolled",
+        source: "Jump to the latest output when you type in a scrolled-up terminal.",
+        ko: "위로 스크롤한 터미널에서 입력하면 최신 출력으로 이동합니다.",
+    },
+    Message {
+        id: "settings.keep_at_phone_size_default",
+        source: "Keep at phone size (default)",
+        ko: "휴대폰 크기 유지 (기본)",
     },
     Message {
         id: "settings.keep_computer_awake",
@@ -5727,14 +10662,34 @@ pub static CATALOG: &[Message] = &[
         ko: "컴퓨터 깨어 있게 유지",
     },
     Message {
+        id: "settings.keep_the_automations_button_in_the_left_rail_the",
+        source: "Keep the Automations button in the left rail. The Automations page stays in Settings.",
+        ko: "왼쪽 레일에 자동화 버튼을 둡니다. 자동화 페이지는 설정에 남습니다.",
+    },
+    Message {
+        id: "settings.keep_the_phone_size_to_avoid_reflowing_the_terminal",
+        source: "Keep the phone size to avoid reflowing the terminal when you disconnect.",
+        ko: "연결을 끊을 때 터미널이 다시 흐르지 않도록 휴대폰 크기를 유지합니다.",
+    },
+    Message {
         id: "settings.key_one_key_two",
         source: "key-one, key-two",
         ko: "key-one, key-two",
     },
     Message {
+        id: "settings.key_storage",
+        source: "API key storage",
+        ko: "API 키 보관",
+    },
+    Message {
         id: "settings.key_value_pairs_headers_for_a_url",
         source: "KEY=VALUE pairs (headers for a URL).",
         ko: "KEY=VALUE 쌍 (URL이면 헤더)",
+    },
+    Message {
+        id: "settings.keybindings_path",
+        source: "Path to a keybindings.json file",
+        ko: "keybindings.json 파일 경로",
     },
     Message {
         id: "settings.keyboard_shortcuts",
@@ -5757,14 +10712,39 @@ pub static CATALOG: &[Message] = &[
         ko: "설정 화면에 쓰는 언어입니다.",
     },
     Message {
+        id: "settings.language_sleep_menu_bar_and_onboarding_for_this_app",
+        source: "Language, sleep, menu bar and onboarding for this app.",
+        ko: "이 앱의 언어, 절전, 메뉴 막대, 온보딩입니다.",
+    },
+    Message {
         id: "settings.last_seen_ago_ago",
         source: "last seen {ago} ago",
-        ko: "{ago} 전 마지막 접속",
+        ko: "마지막 접속 {ago} 전",
     },
     Message {
         id: "settings.layout",
         source: "Layout",
         ko: "레이아웃",
+    },
+    Message {
+        id: "settings.layout_new_diffs_open_in_the_diff_header_toggle_still_switches_the_ope",
+        source: "Layout new diffs open in. The diff header toggle still switches the open file.",
+        ko: "새 diff가 열리는 배치입니다. diff 헤더 토글로 열린 파일을 바꿀 수 있습니다.",
+    },
+    Message {
+        id: "settings.leave_the_pane_as_it_is",
+        source: "Leave the pane as it is",
+        ko: "창을 그대로 둠",
+    },
+    Message {
+        id: "settings.left",
+        source: "Left",
+        ko: "왼쪽",
+    },
+    Message {
+        id: "settings.let_terminal_apps_write_to_your_clipboard_like_tmux_and",
+        source: "Let terminal apps write to your clipboard, like tmux and nvim copy commands.",
+        ko: "tmux, nvim 복사 명령처럼 터미널 앱이 클립보드에 쓰도록 허용합니다.",
     },
     Message {
         id: "settings.license",
@@ -5777,9 +10757,39 @@ pub static CATALOG: &[Message] = &[
         ko: "라이트",
     },
     Message {
+        id: "settings.limits_your_running_terminals_while_keeping_the_most",
+        source: "Limits your running terminals while keeping the most recently used ones alive.",
+        ko: "최근 사용한 터미널을 유지하며 실행 중인 터미널 수를 제한합니다.",
+    },
+    Message {
+        id: "settings.line_endings",
+        source: "Line endings",
+        ko: "줄바꿈",
+    },
+    Message {
         id: "settings.listening_url",
         source: "Listening · {url}",
         ko: "수신 중 · {url}",
+    },
+    Message {
+        id: "settings.local_discovery",
+        source: "Local discovery",
+        ko: "로컬 검색",
+    },
+    Message {
+        id: "settings.local_discovery_info",
+        source: "Advertised as _lumen._tcp on local while the companion runs, so the phone app and CLI can find it.",
+        ko: "컴패니언이 실행되는 동안 로컬 네트워크에 _lumen._tcp로 광고되어 휴대폰 앱과 CLI가 찾을 수 있습니다.",
+    },
+    Message {
+        id: "settings.local_discovery_missing",
+        source: "No mDNS publisher found (dns-sd on macOS, avahi-publish-service on Linux).",
+        ko: "mDNS 게시자를 찾을 수 없습니다 (macOS는 dns-sd, Linux는 avahi-publish-service).",
+    },
+    Message {
+        id: "settings.local_discovery_not_advertised",
+        source: "Not advertised: {error}",
+        ko: "광고하지 않음: {error}",
     },
     Message {
         id: "settings.local_network",
@@ -5789,7 +10799,17 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.local_network_serves_plain_http_use_it_on_a_network_you_trust",
         source: "Local network serves HTTPS with a certificate from this computer's local CA; install that certificate on the phone once.",
-        ko: "로컬 네트워크는 이 컴퓨터의 로컬 CA 인증서로 HTTPS를 제공합니다. 휴대폰에 그 인증서를 한 번 설치하세요.",
+        ko: "로컬 네트워크는 이 컴퓨터의 로컬 루트 인증서로 HTTPS를 제공합니다. 휴대폰에 그 인증서를 한 번 설치하세요.",
+    },
+    Message {
+        id: "settings.local_time_the_do_not_disturb_schedule_ends",
+        source: "Local time the do-not-disturb schedule ends.",
+        ko: "방해 금지 일정이 끝나는 현지 시간입니다.",
+    },
+    Message {
+        id: "settings.local_time_the_do_not_disturb_schedule_starts",
+        source: "Local time the do-not-disturb schedule starts.",
+        ko: "방해 금지 일정이 시작되는 현지 시간입니다.",
     },
     Message {
         id: "settings.lumen",
@@ -5802,14 +10822,69 @@ pub static CATALOG: &[Message] = &[
         ko: "최신 버전입니다 · 최신 릴리스 {latest}",
     },
     Message {
+        id: "settings.lumen_mobile_apk_is_not_published_yet",
+        source: "Lumen Mobile APK is not published yet",
+        ko: "Lumen Mobile APK는 아직 공개되지 않았습니다",
+    },
+    Message {
+        id: "settings.lumen_mobile_is_in_beta_pair_it_with_this_computer_to",
+        source: "Lumen Mobile is in beta. Pair it with this computer to read sessions and answer approvals.",
+        ko: "Lumen Mobile은 베타입니다. 이 컴퓨터와 페어링해 세션을 읽고 승인을 처리합니다.",
+    },
+    Message {
+        id: "settings.lumen_mobile_is_not_on_the_app_store_yet",
+        source: "Lumen Mobile is not on the App Store yet",
+        ko: "Lumen Mobile은 아직 App Store에 없습니다",
+    },
+    Message {
         id: "settings.lumen_sends_no_telemetry_analytics_or_crash_reports",
         source: "Lumen sends no telemetry, analytics or crash reports.",
         ko: "Lumen은 원격 측정, 분석, 충돌 보고를 보내지 않습니다.",
     },
     Message {
+        id: "settings.machine_name",
+        source: "Machine name",
+        ko: "컴퓨터 이름",
+    },
+    Message {
+        id: "settings.manage_sessions",
+        source: "Manage sessions",
+        ko: "세션 관리",
+    },
+    Message {
+        id: "settings.markdown",
+        source: "Markdown",
+        ko: "Markdown",
+    },
+    Message {
+        id: "settings.match_terminal_palette_to_app_theme",
+        source: "Match terminal palette to app theme",
+        ko: "터미널 팔레트를 앱 테마에 맞추기",
+    },
+    Message {
+        id: "settings.maximum_running_terminals",
+        source: "Maximum running terminals",
+        ko: "최대 실행 터미널 수",
+    },
+    Message {
         id: "settings.mcp_servers",
         source: "MCP servers",
         ko: "MCP 서버",
+    },
+    Message {
+        id: "settings.mcp_servers_configured_on_this_computer",
+        source: "MCP servers configured on this computer.",
+        ko: "이 컴퓨터에 설정된 MCP 서버입니다.",
+    },
+    Message {
+        id: "settings.mcp_servers_defined_in_this_workspace_s_mcp_json",
+        source: "MCP servers defined in this workspace's .mcp.json.",
+        ko: "이 워크스페이스의 .mcp.json에 정의된 MCP 서버입니다.",
+    },
+    Message {
+        id: "settings.mdns_service",
+        source: "mDNS service",
+        ko: "mDNS 서비스",
     },
     Message {
         id: "settings.menu_bar",
@@ -5837,9 +10912,24 @@ pub static CATALOG: &[Message] = &[
         ko: "파일, 편집, 보기, 이동, 창, 도움말 메뉴를 시스템 메뉴 막대(macOS), 창 안, 숨김 중 어디에 둘지 고릅니다.",
     },
     Message {
+        id: "settings.microphone_permission",
+        source: "Microphone",
+        ko: "마이크",
+    },
+    Message {
+        id: "settings.microphone_permission_note",
+        source: "Asked by the system the first time dictation starts; Lumen records through ffmpeg or sox.",
+        ko: "받아쓰기를 처음 시작할 때 시스템이 권한을 요청합니다. Lumen은 ffmpeg 또는 sox로 녹음합니다.",
+    },
+    Message {
         id: "settings.midnight",
         source: "Midnight",
         ko: "미드나이트",
+    },
+    Message {
+        id: "settings.missing",
+        source: "missing",
+        ko: "없음",
     },
     Message {
         id: "settings.mobile",
@@ -5850,6 +10940,16 @@ pub static CATALOG: &[Message] = &[
         id: "settings.mobile_companion",
         source: "Mobile companion",
         ko: "모바일 컴패니언",
+    },
+    Message {
+        id: "settings.mobile_emulator",
+        source: "Mobile emulator",
+        ko: "모바일 에뮬레이터",
+    },
+    Message {
+        id: "settings.mobile_emulator_agent_control_hint",
+        source: "Enables agents to use Android emulator tools through the Lumen CLI. Requires an installed Android SDK.",
+        ko: "에이전트가 Lumen CLI로 Android 에뮬레이터 도구를 쓰게 합니다. Android SDK가 필요합니다.",
     },
     Message {
         id: "settings.mode",
@@ -5877,6 +10977,11 @@ pub static CATALOG: &[Message] = &[
         ko: "모델 선택기",
     },
     Message {
+        id: "settings.model_reasoning_effort_mode_and_approval_for_new_chats",
+        source: "Model, reasoning effort, mode and approval for new chats.",
+        ko: "새 채팅의 모델, 추론 강도, 모드, 승인 정책입니다.",
+    },
+    Message {
         id: "settings.models",
         source: "Models",
         ko: "모델",
@@ -5889,7 +10994,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.more_keep_typing_to_narrow",
         source: "more · keep typing to narrow",
-        ko: "개 더 있음 · 계속 입력해 좁히세요",
+        ko: "더 있음 · 계속 입력해 좁히세요",
+    },
+    Message {
+        id: "settings.most_installed",
+        source: "Most installed",
+        ko: "설치 많은 순",
     },
     Message {
         id: "settings.mute_a_workspace_from_its_repository_settings",
@@ -5897,14 +11007,29 @@ pub static CATALOG: &[Message] = &[
         ko: "워크스페이스 알림은 저장소 설정에서 끌 수 있습니다.",
     },
     Message {
+        id: "settings.mute_notifications_and_inspect_files_copied_into_worktrees",
+        source: "Mute notifications and inspect files copied into worktrees.",
+        ko: "알림을 끄고 워크트리로 복사된 파일을 확인합니다.",
+    },
+    Message {
         id: "settings.mute_this_workspace",
         source: "Mute this workspace",
         ko: "이 워크스페이스 알림 끄기",
     },
     Message {
+        id: "settings.mute_while_focused",
+        source: "Mute while focused",
+        ko: "창이 활성일 때 소리 끄기",
+    },
+    Message {
         id: "settings.muted_workspaces",
         source: "Muted workspaces",
         ko: "알림을 끈 워크스페이스",
+    },
+    Message {
+        id: "settings.my_mac",
+        source: "My Mac",
+        ko: "내 Mac",
     },
     Message {
         id: "settings.n_plural_one_changed_file_other_changed_files",
@@ -5949,7 +11074,17 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.named_terminal_palette_for_background_text_and_the_sixteen_ansi",
         source: "Named terminal palette for background, text and the sixteen ANSI colours.",
-        ko: "배경, 글자, 16개 ANSI 색의 이름 있는 터미널 팔레트입니다.",
+        ko: "배경, 글자, 16가지 ANSI 색을 지정한 이름 있는 터미널 팔레트입니다.",
+    },
+    Message {
+        id: "settings.narrow_sidebar",
+        source: "Narrow sidebar",
+        ko: "사이드바 좁히기",
+    },
+    Message {
+        id: "settings.network",
+        source: "Network",
+        ko: "네트워크",
     },
     Message {
         id: "settings.network_access",
@@ -6002,6 +11137,11 @@ pub static CATALOG: &[Message] = &[
         ko: "파일 없음",
     },
     Message {
+        id: "settings.no_key_configured",
+        source: "no key configured",
+        ko: "키가 설정되지 않음",
+    },
+    Message {
         id: "settings.no_lumen_hooks_json_in_this_workspace",
         source: "No .lumen/hooks.json in this workspace",
         ko: "이 워크스페이스에 .lumen/hooks.json이 없습니다",
@@ -6022,6 +11162,11 @@ pub static CATALOG: &[Message] = &[
         ko: "설정된 MCP 서버가 없습니다",
     },
     Message {
+        id: "settings.no_mcp_servers_on_this_computer",
+        source: "No MCP servers on this computer",
+        ko: "이 컴퓨터에 MCP 서버가 없습니다",
+    },
+    Message {
         id: "settings.no_multi_repo_projects_yet",
         source: "No multi-repo projects yet",
         ko: "아직 다중 저장소 프로젝트가 없습니다",
@@ -6037,6 +11182,11 @@ pub static CATALOG: &[Message] = &[
         ko: "연결된 휴대폰이 없습니다.",
     },
     Message {
+        id: "settings.no_plugins_found",
+        source: "No plugins found",
+        ko: "플러그인을 찾을 수 없습니다",
+    },
+    Message {
         id: "settings.no_plugins_installed_yet",
         source: "No plugins installed yet",
         ko: "설치된 플러그인이 없습니다",
@@ -6047,9 +11197,24 @@ pub static CATALOG: &[Message] = &[
         ko: "아직 프로필이 없습니다",
     },
     Message {
+        id: "settings.no_provider_endpoints_configured",
+        source: "No provider endpoints are configured.",
+        ko: "설정된 제공자 엔드포인트가 없습니다.",
+    },
+    Message {
+        id: "settings.no_provider_env_vars_set",
+        source: "None set",
+        ko: "설정된 항목 없음",
+    },
+    Message {
         id: "settings.no_rate_limit_or_quota_event_in_the_sessions_header_figures_from",
         source: "No rate-limit or quota event in the sessions. Header figures from the last provider response appear above when the adapter returns them.",
         ko: "세션에 속도 제한이나 할당량 이벤트가 없습니다. 어댑터가 반환하면 마지막 제공자 응답의 헤더 수치가 위에 표시됩니다.",
+    },
+    Message {
+        id: "settings.no_sessions_stop_sessions_or_restart_the_desktop_app_to",
+        source: "No sessions. Stop sessions or restart the desktop app to apply changes.",
+        ko: "세션이 없습니다. 세션을 중지하거나 데스크톱 앱을 다시 시작하면 변경이 적용됩니다.",
     },
     Message {
         id: "settings.no_settings_match",
@@ -6059,7 +11224,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.no_settings_match_query",
         source: "No settings match “{query}”",
-        ko: "“{query}”와 일치하는 설정이 없습니다",
+        ko: "‘{query}’에 해당하는 설정이 없습니다",
     },
     Message {
         id: "settings.no_update_channel_configured",
@@ -6084,7 +11249,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.none_yet_set_one_with_worktree_set_comment",
         source: "None yet · set one with /worktree set --comment",
-        ko: "아직 없음 · /worktree set --comment 로 설정",
+        ko: "아직 없음 · /worktree set --comment 명령으로 설정",
+    },
+    Message {
+        id: "settings.normal",
+        source: "Normal",
+        ko: "보통",
     },
     Message {
         id: "settings.not_found",
@@ -6105,6 +11275,21 @@ pub static CATALOG: &[Message] = &[
         id: "settings.not_set",
         source: "Not set",
         ko: "설정되지 않음",
+    },
+    Message {
+        id: "settings.notification_backend",
+        source: "How banners are delivered",
+        ko: "배너 전달 방식",
+    },
+    Message {
+        id: "settings.notification_permission",
+        source: "Notifications",
+        ko: "알림",
+    },
+    Message {
+        id: "settings.notification_permission_note_short",
+        source: "system permission is checked by the host",
+        ko: "시스템 권한은 호스트가 확인합니다",
     },
     Message {
         id: "settings.notification_sounds",
@@ -6142,6 +11327,16 @@ pub static CATALOG: &[Message] = &[
         ko: "켜짐",
     },
     Message {
+        id: "settings.only_new_emulator_tabs",
+        source: "Only new emulator tabs",
+        ko: "새 에뮬레이터 탭만",
+    },
+    Message {
+        id: "settings.only_new_emulator_tabs_on_this_computer_use_the",
+        source: "Only new emulator tabs on this computer use the selected mode.",
+        ko: "이 컴퓨터의 새 에뮬레이터 탭에만 선택한 모드를 사용합니다.",
+    },
+    Message {
         id: "settings.only_the_model_provider_you_choose_and_the_tools_you_run_are_con",
         source: "Only the model provider you choose and the tools you run are contacted.",
         ko: "선택한 모델 제공자와 직접 실행한 도구에만 연결합니다.",
@@ -6152,14 +11347,39 @@ pub static CATALOG: &[Message] = &[
         ko: "열기",
     },
     Message {
+        id: "settings.open_files_in_side_panel",
+        source: "Open files in side panel",
+        ko: "파일을 사이드 패널에서 열기",
+    },
+    Message {
+        id: "settings.open_files_in_side_panel_desc",
+        source: "Show files, Markdown previews and diffs in the right panel instead of as tabs next to your chats and terminals.",
+        ko: "파일, 마크다운 미리보기, diff를 채팅·터미널 옆 탭 대신 오른쪽 패널에 표시합니다.",
+    },
+    Message {
+        id: "settings.open_system_settings",
+        source: "Open system settings",
+        ko: "시스템 설정 열기",
+    },
+    Message {
         id: "settings.opengateway_endpoint_for_this_profile_empty_uses_the_default",
         source: "OpenGateway endpoint for this profile; empty uses the default.",
         ko: "이 프로필의 OpenGateway 엔드포인트입니다. 비우면 기본값을 씁니다.",
     },
     Message {
+        id: "settings.opening_files",
+        source: "Opening files",
+        ko: "파일 열기",
+    },
+    Message {
+        id: "settings.option_as_alt",
+        source: "Option as Alt",
+        ko: "Option을 Alt로",
+    },
+    Message {
         id: "settings.optional_id_name_entries_comma_or_newline_separated",
         source: "Optional `id=Name` entries, comma or newline separated.",
-        ko: "선택 `id=Name` 항목, 쉼표 또는 줄바꿈 구분.",
+        ko: "선택 사항: `id=Name` 항목 (쉼표 또는 줄바꿈으로 구분)",
     },
     Message {
         id: "settings.orchid",
@@ -6167,9 +11387,29 @@ pub static CATALOG: &[Message] = &[
         ko: "오키드",
     },
     Message {
+        id: "settings.other_devices_and_hosts_see_this_name_in_the_pairing",
+        source: "Other devices and hosts see this name in the pairing list.",
+        ko: "페어링 목록에서 다른 기기와 호스트에 표시되는 이름입니다.",
+    },
+    Message {
+        id: "settings.owner_only",
+        source: "owner-only",
+        ko: "소유자만 접근",
+    },
+    Message {
+        id: "settings.pair_a_phone",
+        source: "Pair a phone",
+        ko: "휴대폰 페어링",
+    },
+    Message {
         id: "settings.pair_a_phone_to_read_sessions_and_answer_approvals_nothing_leave",
         source: "Pair a phone to read sessions and answer approvals. Nothing leaves this machine unless you allow the network.",
         ko: "휴대폰을 연결해 세션을 보고 승인에 응답합니다. 네트워크를 허용하지 않으면 이 컴퓨터 밖으로 나가지 않습니다.",
+    },
+    Message {
+        id: "settings.pair_a_phone_with_this_computer_over_lan_or_tailscale",
+        source: "Pair a phone with this computer over LAN or Tailscale.",
+        ko: "LAN이나 Tailscale로 휴대폰을 이 컴퓨터에 연결합니다.",
     },
     Message {
         id: "settings.paired",
@@ -6197,6 +11437,16 @@ pub static CATALOG: &[Message] = &[
         ko: "페어링 QR 코드",
     },
     Message {
+        id: "settings.pane.privacy_security",
+        source: "Privacy & security",
+        ko: "개인정보 및 보안",
+    },
+    Message {
+        id: "settings.pane.workspaces_input",
+        source: "Workspaces & input",
+        ko: "워크스페이스 및 입력",
+    },
+    Message {
         id: "settings.paper",
         source: "Paper",
         ko: "페이퍼",
@@ -6222,6 +11472,16 @@ pub static CATALOG: &[Message] = &[
         ko: "{percent}%",
     },
     Message {
+        id: "settings.permissions",
+        source: "Permissions",
+        ko: "권한",
+    },
+    Message {
+        id: "settings.phones_that_can_control_this_computer",
+        source: "Phones that can control this computer.",
+        ko: "이 컴퓨터를 제어할 수 있는 휴대폰입니다.",
+    },
+    Message {
         id: "settings.plan",
         source: "Plan",
         ko: "Plan",
@@ -6242,14 +11502,44 @@ pub static CATALOG: &[Message] = &[
         ko: "데스크톱 알림과 함께 시스템 소리를 냅니다(macOS).",
     },
     Message {
+        id: "settings.plugin_sources_are_read_from_the_data_folder",
+        source: "Plugin sources are read from the data folder",
+        ko: "플러그인 소스는 데이터 폴더에서 읽습니다",
+    },
+    Message {
         id: "settings.plugins",
         source: "Plugins",
         ko: "플러그인",
     },
     Message {
+        id: "settings.plugins_empty_hint",
+        source: "Themes, languages, commands, and more. Use Add plugin to install one.",
+        ko: "테마, 언어, 명령 등입니다. 플러그인 추가로 설치하세요.",
+    },
+    Message {
+        id: "settings.plugins_no_match",
+        source: "No plugin matches this search.",
+        ko: "검색과 일치하는 플러그인이 없습니다.",
+    },
+    Message {
+        id: "settings.predict_typing_in_remote_terminals",
+        source: "Predict typing in remote terminals",
+        ko: "원격 터미널 입력 예측",
+    },
+    Message {
+        id: "settings.predicted_text_style",
+        source: "Predicted text style",
+        ko: "예측 텍스트 스타일",
+    },
+    Message {
         id: "settings.preferences",
         source: "Preferences",
         ko: "기본 설정",
+    },
+    Message {
+        id: "settings.present",
+        source: "present",
+        ko: "있음",
     },
     Message {
         id: "settings.press_again_to_confirm",
@@ -6259,7 +11549,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.press_enter_in_a_field_or_use_save",
         source: "Press Enter in a field or use Save.",
-        ko: "필드에서 Enter를 누르거나 저장을 누르세요.",
+        ko: "입력란에서 Enter를 누르거나 저장을 누르세요.",
     },
     Message {
         id: "settings.press_keys",
@@ -6269,12 +11559,17 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.press_shortcut_keys_for_name_escape_cancels",
         source: "Press shortcut keys for {name}. Escape cancels.",
-        ko: "단축키 키를 누르세요: {name}. Esc로 취소합니다.",
+        ko: "단축키를 누르세요: {name}. Esc로 취소합니다.",
     },
     Message {
         id: "settings.press_the_new_shortcut_esc_cancels",
         source: "Press the new shortcut. Esc cancels.",
         ko: "새 단축키를 누르세요. Esc로 취소합니다.",
+    },
+    Message {
+        id: "settings.pressing_the_jis_yen_key_sends_a_backslash_instead",
+        source: "Pressing the JIS Yen key sends a backslash instead.",
+        ko: "JIS 엔화 키를 누르면 백슬래시를 보냅니다.",
     },
     Message {
         id: "settings.previous_colour_theme",
@@ -6307,9 +11602,39 @@ pub static CATALOG: &[Message] = &[
         ko: "프로젝트",
     },
     Message {
+        id: "settings.projects_registered_on_this_computer_and_their_checkouts",
+        source: "Projects registered on this computer and their checkouts.",
+        ko: "이 컴퓨터에 등록된 프로젝트와 체크아웃입니다.",
+    },
+    Message {
         id: "settings.provider_accounts",
         source: "Provider accounts",
         ko: "제공자 계정",
+    },
+    Message {
+        id: "settings.provider_accounts_file",
+        source: "Provider accounts file",
+        ko: "제공자 계정 파일",
+    },
+    Message {
+        id: "settings.provider_endpoints",
+        source: "Provider endpoints",
+        ko: "제공자 엔드포인트",
+    },
+    Message {
+        id: "settings.provider_endpoints_that_can_leave_this_computer",
+        source: "Provider endpoints that can leave this computer.",
+        ko: "이 컴퓨터 밖으로 나갈 수 있는 제공자 엔드포인트입니다.",
+    },
+    Message {
+        id: "settings.provider_file_missing",
+        source: "{path} — not created yet",
+        ko: "{path} — 아직 생성되지 않음",
+    },
+    Message {
+        id: "settings.provider_file_state",
+        source: "{path} — {keys} profile keys, {mode}",
+        ko: "{path} — 프로필 키 {keys}개, {mode}",
     },
     Message {
         id: "settings.provider_host_keys_plural_one_key_other_keys_model",
@@ -6317,14 +11642,59 @@ pub static CATALOG: &[Message] = &[
         ko: "{provider} · {host} · 키 {keys}개 · {model}",
     },
     Message {
+        id: "settings.provider_profiles_and_the_api_keys_and_endpoints_they_use",
+        source: "Provider profiles and the API keys and endpoints they use.",
+        ko: "제공자 프로필과 사용하는 API 키 및 엔드포인트입니다.",
+    },
+    Message {
         id: "settings.provider_response_headers",
         source: "Provider response headers",
         ko: "제공자 응답 헤더",
     },
     Message {
+        id: "settings.quiet_hours",
+        source: "Quiet hours",
+        ko: "조용한 시간",
+    },
+    Message {
+        id: "settings.quiet_hours_end",
+        source: "Quiet hours end",
+        ko: "방해 금지 종료",
+    },
+    Message {
+        id: "settings.quiet_hours_end_30_minutes_earlier",
+        source: "Quiet hours end 30 minutes earlier",
+        ko: "방해 금지 종료 30분 앞당기기",
+    },
+    Message {
+        id: "settings.quiet_hours_end_30_minutes_later",
+        source: "Quiet hours end 30 minutes later",
+        ko: "방해 금지 종료 30분 늦추기",
+    },
+    Message {
+        id: "settings.quiet_hours_start",
+        source: "Quiet hours start",
+        ko: "방해 금지 시작",
+    },
+    Message {
+        id: "settings.quiet_hours_start_30_minutes_earlier",
+        source: "Quiet hours start 30 minutes earlier",
+        ko: "방해 금지 시작 30분 앞당기기",
+    },
+    Message {
+        id: "settings.quiet_hours_start_30_minutes_later",
+        source: "Quiet hours start 30 minutes later",
+        ko: "방해 금지 시작 30분 늦추기",
+    },
+    Message {
         id: "settings.rate_limit_quota",
         source: "Rate limit & quota",
         ko: "속도 제한 및 할당량",
+    },
+    Message {
+        id: "settings.readable_by_others",
+        source: "readable by others",
+        ko: "다른 사용자도 읽기 가능",
     },
     Message {
         id: "settings.reasoning_effort",
@@ -6344,7 +11714,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.refresh",
         source: "Refresh",
-        ko: "새로 고침",
+        ko: "새로고침",
     },
     Message {
         id: "settings.release_feed",
@@ -6382,14 +11752,34 @@ pub static CATALOG: &[Message] = &[
         ko: "{name} 자동화 제거",
     },
     Message {
+        id: "settings.remove_filler_words",
+        source: "Remove filler words",
+        ko: "군더더기 말 제거",
+    },
+    Message {
         id: "settings.remove_mcp_server_name",
         source: "Remove MCP server {name}",
         ko: "{name} MCP 서버 제거",
     },
     Message {
+        id: "settings.remove_only_the_shared_leading_spaces_when_copying",
+        source: "Remove only the shared leading spaces when copying multiple lines. Relative indentation stays.",
+        ko: "여러 줄을 복사할 때 공통 앞쪽 공백만 제거합니다. 상대 들여쓰기는 유지됩니다.",
+    },
+    Message {
+        id: "settings.remove_spaces_and_tabs_at_the_end_of_each_line_when_you",
+        source: "Remove spaces and tabs at the end of each line when you save. Off by default.",
+        ko: "저장할 때 각 줄 끝의 공백과 탭을 지웁니다. 기본값은 꺼짐입니다.",
+    },
+    Message {
         id: "settings.remove_this_shortcut_of_name",
         source: "Remove this shortcut of {name}",
-        ko: "{name}의 이 단축키 제거",
+        ko: "{name}의 단축키 하나 제거",
+    },
+    Message {
+        id: "settings.rendering",
+        source: "Rendering",
+        ko: "렌더링",
     },
     Message {
         id: "settings.repository",
@@ -6400,6 +11790,11 @@ pub static CATALOG: &[Message] = &[
         id: "settings.repository_root",
         source: "Repository root",
         ko: "저장소 루트",
+    },
+    Message {
+        id: "settings.repository_root_current_branch_and_origin_remote",
+        source: "Repository root, current branch and origin remote.",
+        ko: "저장소 루트, 현재 브랜치, origin 원격입니다.",
     },
     Message {
         id: "settings.repository_settings",
@@ -6442,6 +11837,21 @@ pub static CATALOG: &[Message] = &[
         ko: "다시 시작",
     },
     Message {
+        id: "settings.restart_the_terminal_session_or_open_a_new_one_when_a_pane_stops_respo",
+        source: "Restart the terminal session or open a new one when a pane stops responding.",
+        ko: "터미널 세션을 다시 시작하거나 응답하지 않는 창 대신 새 창을 엽니다.",
+    },
+    Message {
+        id: "settings.restore_desktop_size",
+        source: "Restore desktop size",
+        ko: "데스크톱 크기로 복원",
+    },
+    Message {
+        id: "settings.review_workspaces",
+        source: "Review workspaces",
+        ko: "워크스페이스 검토",
+    },
+    Message {
         id: "settings.revoke",
         source: "Revoke",
         ko: "해제",
@@ -6450,6 +11860,21 @@ pub static CATALOG: &[Message] = &[
         id: "settings.revoke_name",
         source: "Revoke {name}",
         ko: "{name} 연결 해제",
+    },
+    Message {
+        id: "settings.right",
+        source: "Right",
+        ko: "오른쪽",
+    },
+    Message {
+        id: "settings.right_click_pastes_the_clipboard_off_opens_the_context",
+        source: "Right-click pastes the clipboard. Off opens the context menu instead.",
+        ko: "오른쪽 클릭으로 클립보드 내용을 붙여넣습니다. 끄면 상황 메뉴를 엽니다.",
+    },
+    Message {
+        id: "settings.right_click_to_paste",
+        source: "Right-click to paste",
+        ko: "오른쪽 클릭으로 붙여넣기",
     },
     Message {
         id: "settings.row_height_of_the_terminal_grid_in_pixels",
@@ -6482,9 +11907,19 @@ pub static CATALOG: &[Message] = &[
         ko: "{name} 자동화 실행",
     },
     Message {
+        id: "settings.run_checks_on_the_files_lumen_reads",
+        source: "Run checks on the files Lumen reads.",
+        ko: "Lumen이 읽는 파일을 점검합니다.",
+    },
+    Message {
         id: "settings.run_the_project_formatter_on_manual_and_automatic_saves_off_by_d",
         source: "Run the project formatter on manual and automatic saves. Off by default.",
         ko: "수동 저장과 자동 저장 때 프로젝트 포매터를 실행합니다. 기본값은 꺼짐입니다.",
+    },
+    Message {
+        id: "settings.running_terminal_limits_shell_history_and_keyboard_behavior",
+        source: "Running terminal limits, shell history and keyboard behavior.",
+        ko: "실행 중 터미널 제한, 셸 기록, 키보드 동작입니다.",
     },
     Message {
         id: "settings.runs_an_interactive_shell_in_the_current_workspace",
@@ -6495,6 +11930,11 @@ pub static CATALOG: &[Message] = &[
         id: "settings.runs_on_the_events_it_names",
         source: "runs on the events it names",
         ko: "지정한 이벤트에서 실행됩니다",
+    },
+    Message {
+        id: "settings.same_as_terminal_font",
+        source: "Same as terminal font",
+        ko: "터미널 글꼴과 같음",
     },
     Message {
         id: "settings.save",
@@ -6517,6 +11957,11 @@ pub static CATALOG: &[Message] = &[
         ko: "설정 저장",
     },
     Message {
+        id: "settings.save_shell_history_by_workspace",
+        source: "Save shell history by workspace",
+        ko: "워크스페이스별 셸 기록 저장",
+    },
+    Message {
         id: "settings.saved_saved_on_enabled",
         source: "{saved} saved · {on} enabled",
         ko: "{saved}개 저장됨 · {on}개 사용 중",
@@ -6525,6 +11970,16 @@ pub static CATALOG: &[Message] = &[
         id: "settings.saved_to_your_mcp_json_used_on_the_next_tool_call",
         source: "Saved to your mcp.json; used on the next tool call.",
         ko: "mcp.json에 저장되며 다음 도구 호출부터 쓰입니다.",
+    },
+    Message {
+        id: "settings.saving",
+        source: "Saving",
+        ko: "저장",
+    },
+    Message {
+        id: "settings.saving_editor_diff_and_markdown_options",
+        source: "Saving, editor, diff and Markdown options",
+        ko: "저장, 편집기, diff, Markdown 옵션",
     },
     Message {
         id: "settings.scale_of_the_whole_interface_cmd_cmd_cmd_0",
@@ -6537,9 +11992,44 @@ pub static CATALOG: &[Message] = &[
         ko: "휴대폰으로 스캔해 연결 주소를 엽니다.",
     },
     Message {
+        id: "settings.schedule_agent_runs_and_review_their_results_together",
+        source: "Schedule agent runs and review their results together.",
+        ko: "에이전트 실행을 예약하고 결과를 함께 검토합니다.",
+    },
+    Message {
+        id: "settings.scheduled_hours_that_silence_banners_and_sound",
+        source: "Scheduled hours that silence banners and sound.",
+        ko: "배너와 소리를 끄는 예약 시간입니다.",
+    },
+    Message {
+        id: "settings.scroll_speed",
+        source: "Scroll speed",
+        ko: "스크롤 속도",
+    },
+    Message {
+        id: "settings.scroll_to_bottom_on_input",
+        source: "Scroll to bottom on input",
+        ko: "입력 시 아래로 스크롤",
+    },
+    Message {
         id: "settings.scrollback",
         source: "Scrollback",
         ko: "스크롤백",
+    },
+    Message {
+        id: "settings.scrollback_wheel_multiplier",
+        source: "Scrollback wheel multiplier.",
+        ko: "스크롤백 휠 배율입니다.",
+    },
+    Message {
+        id: "settings.scrolling_mouse_and_clipboard_behavior_for_terminal_panes",
+        source: "Scrolling, mouse, and clipboard behavior for terminal panes.",
+        ko: "터미널 창의 스크롤, 마우스, 클립보드 동작입니다.",
+    },
+    Message {
+        id: "settings.search_plugins",
+        source: "Search plugins",
+        ko: "플러그인 검색",
     },
     Message {
         id: "settings.search_settings",
@@ -6552,6 +12042,11 @@ pub static CATALOG: &[Message] = &[
         ko: "설정 스크립트가 중지되기 전까지 실행할 수 있는 초입니다.",
     },
     Message {
+        id: "settings.secrets",
+        source: "Secrets",
+        ko: "비밀 정보",
+    },
+    Message {
         id: "settings.send",
         source: "Send",
         ko: "보내기",
@@ -6560,6 +12055,11 @@ pub static CATALOG: &[Message] = &[
         id: "settings.send_a_test_notification",
         source: "Send a test notification",
         ko: "테스트 알림 보내기",
+    },
+    Message {
+        id: "settings.serve_the_companion_over_tailscale_with_a_trusted_certificate",
+        source: "Serve the companion over Tailscale with a trusted certificate.",
+        ko: "신뢰할 수 있는 인증서와 함께 Tailscale로 컴패니언을 제공합니다.",
     },
     Message {
         id: "settings.servers",
@@ -6587,6 +12087,11 @@ pub static CATALOG: &[Message] = &[
         ko: "데이터 폴더의 updates.json 또는 LUMEN_RELEASES_URL 환경 변수로 릴리스 URL을 설정합니다.",
     },
     Message {
+        id: "settings.set_wheel_speed_for_scrollback_and_interactive_apps",
+        source: "Set wheel speed for scrollback and interactive apps.",
+        ko: "스크롤백과 대화형 앱의 휠 속도를 설정합니다.",
+    },
+    Message {
         id: "settings.settings",
         source: "Settings",
         ko: "설정",
@@ -6602,6 +12107,16 @@ pub static CATALOG: &[Message] = &[
         ko: "설정 제한 시간",
     },
     Message {
+        id: "settings.shape_ligatures_such_as_and_in_editors_and_diffs",
+        source: "Shape ligatures such as => and !== in editors and diffs.",
+        ko: "편집기와 diff에서 =>, !== 같은 합자를 표시합니다.",
+    },
+    Message {
+        id: "settings.share_anonymous_usage_data",
+        source: "Share anonymous usage data",
+        ko: "익명 사용 데이터 공유",
+    },
+    Message {
         id: "settings.shell",
         source: "Shell",
         ko: "셸",
@@ -6612,9 +12127,49 @@ pub static CATALOG: &[Message] = &[
         ko: "이 파일을 신뢰하면 새 워크트리마다 실행할 셸 명령입니다.",
     },
     Message {
+        id: "settings.shell_program_used_for_new_terminal_panes",
+        source: "Shell program used for new terminal panes.",
+        ko: "새 터미널 창에 쓰는 셸 프로그램입니다.",
+    },
+    Message {
         id: "settings.shortcuts",
         source: "Shortcuts",
         ko: "단축키",
+    },
+    Message {
+        id: "settings.shortcuts_actions_for",
+        source: "Actions for {name}",
+        ko: "{name} 작업",
+    },
+    Message {
+        id: "settings.shortcuts_add_another_shortcut",
+        source: "Add another shortcut",
+        ko: "단축키 더 추가",
+    },
+    Message {
+        id: "settings.shortcuts_add_shortcut",
+        source: "Add shortcut",
+        ko: "단축키 추가",
+    },
+    Message {
+        id: "settings.shortcuts_built_in",
+        source: "Built in",
+        ko: "기본 제공",
+    },
+    Message {
+        id: "settings.shortcuts_category",
+        source: "Category",
+        ko: "분류",
+    },
+    Message {
+        id: "settings.shortcuts_category_shortcut",
+        source: "{category} shortcut",
+        ko: "{category} 단축키",
+    },
+    Message {
+        id: "settings.shortcuts_chord_used",
+        source: "{chord} is already used by {other}.",
+        ko: "{chord, josa, 은, 는} {other}에서 이미 사용 중입니다.",
     },
     Message {
         id: "settings.shortcuts_conflict_note",
@@ -6622,14 +12177,39 @@ pub static CATALOG: &[Message] = &[
         ko: "다른 단축키와 같은 키 조합을 씁니다.",
     },
     Message {
+        id: "settings.shortcuts_customize_desc",
+        source: "Customize shortcuts visually or edit {file} directly.",
+        ko: "단축키를 시각적으로 바꾸거나 {file, josa, 을, 를} 직접 편집하세요.",
+    },
+    Message {
         id: "settings.shortcuts_disable",
         source: "Disable",
         ko: "끄기",
     },
     Message {
+        id: "settings.shortcuts_disable_shortcut",
+        source: "Disable shortcut",
+        ko: "단축키 끄기",
+    },
+    Message {
+        id: "settings.shortcuts_edit_chord",
+        source: "Edit {chord}",
+        ko: "{chord} 편집",
+    },
+    Message {
+        id: "settings.shortcuts_edit_shortcut",
+        source: "Edit shortcut",
+        ko: "단축키 편집",
+    },
+    Message {
         id: "settings.shortcuts_enable",
         source: "Enable",
         ko: "켜기",
+    },
+    Message {
+        id: "settings.shortcuts_enable_shortcut",
+        source: "Enable shortcut",
+        ko: "단축키 켜기",
     },
     Message {
         id: "settings.shortcuts_filter_all",
@@ -6662,9 +12242,84 @@ pub static CATALOG: &[Message] = &[
         ko: "단축키 찾기",
     },
     Message {
+        id: "settings.shortcuts_find_shortcuts",
+        source: "Find shortcuts",
+        ko: "단축키 찾기",
+    },
+    Message {
+        id: "settings.shortcuts_needs_modifier",
+        source: "A shortcut needs a modifier: hold {mods} with the key. Esc cancels.",
+        ko: "단축키에는 보조 키가 필요합니다: {mods}와 함께 키를 누르세요. Esc로 취소합니다.",
+    },
+    Message {
         id: "settings.shortcuts_no_match",
         source: "No shortcuts match those filters.",
         ko: "필터에 맞는 단축키가 없습니다.",
+    },
+    Message {
+        id: "settings.shortcuts_reassign",
+        source: "Reassign",
+        ko: "재할당",
+    },
+    Message {
+        id: "settings.shortcuts_remove_chord",
+        source: "Remove {chord}",
+        ko: "{chord} 삭제",
+    },
+    Message {
+        id: "settings.shortcuts_reset_all_confirm",
+        source: "Reset all {n} changed shortcuts to their defaults?",
+        ko: "변경된 단축키 {n}개를 모두 기본값으로 되돌릴까요?",
+    },
+    Message {
+        id: "settings.shortcuts_reset_shortcuts",
+        source: "Reset shortcuts",
+        ko: "단축키 초기화",
+    },
+    Message {
+        id: "settings.shortcuts_reset_to_default",
+        source: "Reset to default",
+        ko: "기본값으로 초기화",
+    },
+    Message {
+        id: "settings.shortcuts_scope",
+        source: "Scope",
+        ko: "범위",
+    },
+    Message {
+        id: "settings.shortcuts_search_command_or_keys",
+        source: "Search command or keys",
+        ko: "명령 또는 키 검색",
+    },
+    Message {
+        id: "settings.shortcuts_shares_chord",
+        source: "Shares a chord with {names}.",
+        ko: "{names, josa, 과, 와} 같은 키를 씁니다.",
+    },
+    Message {
+        id: "settings.shortcuts_swap",
+        source: "Swap",
+        ko: "바꾸기",
+    },
+    Message {
+        id: "settings.show_automations_button",
+        source: "Show Automations button",
+        ko: "자동화 버튼 표시",
+    },
+    Message {
+        id: "settings.show_lumen_mobile_button",
+        source: "Show Lumen Mobile button",
+        ko: "Lumen Mobile 버튼 표시",
+    },
+    Message {
+        id: "settings.show_new_mobile_emulator_and_let_agents_drive_it",
+        source: "Show New Mobile Emulator and let agents drive it.",
+        ko: "새 모바일 에뮬레이터를 표시하고 에이전트가 조작하게 합니다.",
+    },
+    Message {
+        id: "settings.show_recent_local_images_you_paste_or_drop",
+        source: "Show recent local images you paste or drop.",
+        ko: "붙여넣거나 드롭한 최근 로컬 이미지를 표시합니다.",
     },
     Message {
         id: "settings.show_settings_navigation",
@@ -6677,14 +12332,49 @@ pub static CATALOG: &[Message] = &[
         ko: "창 안에 파일, 편집, 보기, 이동, 창, 도움말 메뉴를 표시합니다.",
     },
     Message {
+        id: "settings.show_the_lumen_mobile_shortcut_in_the_sidebar",
+        source: "Show the Lumen Mobile shortcut in the sidebar.",
+        ko: "사이드바에 Lumen Mobile 바로가기를 표시합니다.",
+    },
+    Message {
+        id: "settings.show_the_whole_file_with_unchanged_regions_folded_in_new_diffs",
+        source: "Show the whole file with unchanged regions folded in new diffs.",
+        ko: "새 diff에서 변경 없는 영역을 접어 전체 파일을 표시합니다.",
+    },
+    Message {
+        id: "settings.side_by_side",
+        source: "Side-by-side",
+        ko: "나란히",
+    },
+    Message {
         id: "settings.sidebar",
         source: "Sidebar",
         ko: "사이드바",
     },
     Message {
+        id: "settings.sidebar_width",
+        source: "Sidebar width",
+        ko: "사이드바 너비",
+    },
+    Message {
+        id: "settings.silence_desktop_banners_and_sounds_keep_the_inbox",
+        source: "Silence desktop banners and sounds; the inbox still records events.",
+        ko: "데스크톱 배너와 소리를 끄지만 받은편지함에는 계속 기록합니다.",
+    },
+    Message {
+        id: "settings.skip_desktop_banners_when_the_window_is_focused_the_inbox_still_record",
+        source: "Skip desktop banners when the window is focused. The inbox still records events.",
+        ko: "창이 활성일 때 데스크톱 배너를 건너뜁니다. 받은 알림에는 계속 기록됩니다.",
+    },
+    Message {
         id: "settings.slate",
         source: "Slate",
         ko: "슬레이트",
+    },
+    Message {
+        id: "settings.sort",
+        source: "Sort",
+        ko: "정렬",
     },
     Message {
         id: "settings.sound_played_for_this_event",
@@ -6694,7 +12384,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.space_separated_quote_ones_with_spaces",
         source: "Space-separated; quote ones with spaces.",
-        ko: "공백으로 구분, 공백이 있으면 따옴표로 감싸세요.",
+        ko: "공백으로 구분하며, 공백이 있는 항목은 따옴표로 감싸세요.",
     },
     Message {
         id: "settings.spacing_in_the_settings_page",
@@ -6737,9 +12427,129 @@ pub static CATALOG: &[Message] = &[
         ko: "커서 깜빡임, 펫 애니메이션, 전환 애니메이션을 끕니다. 시스템은 OS 설정을 따릅니다.",
     },
     Message {
+        id: "settings.style_typed_text_until_the_remote_host_confirms_it",
+        source: "Style typed text until the remote host confirms it.",
+        ko: "원격 호스트가 확인할 때까지 입력한 텍스트의 스타일을 정합니다.",
+    },
+    Message {
+        id: "settings.switch_profile_when_a_limit_is_hit",
+        source: "Switch profile when a limit is hit",
+        ko: "한도에 걸리면 프로필 전환",
+    },
+    Message {
+        id: "settings.sync_copied_android_text_to_the_computer_clipboard",
+        source: "Sync copied Android text to the computer clipboard.",
+        ko: "Android에서 복사한 텍스트를 컴퓨터 클립보드로 동기화합니다.",
+    },
+    Message {
         id: "settings.system",
         source: "System",
         ko: "시스템",
+    },
+    Message {
+        id: "settings.system_permissions_for_notifications_and_the_microphone",
+        source: "System permissions for notifications and the microphone.",
+        ko: "알림과 마이크에 대한 시스템 권한입니다.",
+    },
+    Message {
+        id: "settings.system_shell_bin_zsh",
+        source: "System shell (/bin/zsh)",
+        ko: "시스템 셸 (/bin/zsh)",
+    },
+    Message {
+        id: "settings.tailscale",
+        source: "Tailscale",
+        ko: "Tailscale",
+    },
+    Message {
+        id: "settings.tailscale_access",
+        source: "Tailscale access",
+        ko: "Tailscale 연결",
+    },
+    Message {
+        id: "settings.tailscale_cert",
+        source: "Tailscale certificate",
+        ko: "Tailscale 인증서",
+    },
+    Message {
+        id: "settings.tailscale_check",
+        source: "Check",
+        ko: "확인",
+    },
+    Message {
+        id: "settings.tailscale_cli_missing",
+        source: "tailscale CLI not found. Install Tailscale to use a MagicDNS name.",
+        ko: "tailscale CLI를 찾을 수 없습니다. MagicDNS 이름을 쓰려면 Tailscale을 설치하세요.",
+    },
+    Message {
+        id: "settings.tailscale_connected_as",
+        source: "Connected as {name}",
+        ko: "연결된 이름 {name}",
+    },
+    Message {
+        id: "settings.tailscale_desc",
+        source: "MagicDNS gives the companion a real certificate so phones need no CA profile.",
+        ko: "MagicDNS를 쓰면 컴패니언이 신뢰할 수 있는 인증서를 받아 휴대폰에 CA 프로필이 필요 없습니다.",
+    },
+    Message {
+        id: "settings.tailscale_desc_line",
+        source: "{status} {desc}",
+        ko: "{status} {desc}",
+    },
+    Message {
+        id: "settings.tailscale_fetch_cert",
+        source: "Get certificate",
+        ko: "인증서 받기",
+    },
+    Message {
+        id: "settings.tailscale_help",
+        source: "Serve runs tailscale serve in front of the loopback listener; Get certificate fetches a certificate with tailscale cert and serves it directly.",
+        ko: "제공은 루프백 리스너 앞에 tailscale serve를 두고, 인증서 받기는 tailscale cert로 받은 인증서를 직접 제공합니다.",
+    },
+    Message {
+        id: "settings.tailscale_no_dns",
+        source: "No MagicDNS name for this machine. Enable MagicDNS and HTTPS certificates in the tailnet admin console.",
+        ko: "이 기기의 MagicDNS 이름이 없습니다. 테일넷 관리 콘솔에서 MagicDNS와 HTTPS 인증서를 켜세요.",
+    },
+    Message {
+        id: "settings.tailscale_not_checked",
+        source: "Not checked yet.",
+        ko: "아직 확인하지 않았습니다.",
+    },
+    Message {
+        id: "settings.tailscale_not_running",
+        source: "Tailscale is not running ({state}).",
+        ko: "Tailscale이 실행 중이 아닙니다 ({state}).",
+    },
+    Message {
+        id: "settings.tailscale_remove_cert",
+        source: "Remove certificate",
+        ko: "인증서 제거",
+    },
+    Message {
+        id: "settings.tailscale_serve",
+        source: "Serve on tailnet",
+        ko: "테일넷에서 제공",
+    },
+    Message {
+        id: "settings.tailscale_serving_cert",
+        source: "Serving with a tailscale certificate: {url}",
+        ko: "tailscale 인증서로 제공 중: {url}",
+    },
+    Message {
+        id: "settings.tailscale_serving_serve",
+        source: "Serving on the tailnet: {url}",
+        ko: "테일넷에서 제공 중: {url}",
+    },
+    Message {
+        id: "settings.tailscale_stop",
+        source: "Stop serving",
+        ko: "제공 중지",
+    },
+    Message {
+        id: "settings.tailscale_url",
+        source: "Tailscale address",
+        ko: "Tailscale 주소",
     },
     Message {
         id: "settings.target_n_plural_one_arg_other_args",
@@ -6752,9 +12562,39 @@ pub static CATALOG: &[Message] = &[
         ko: "원격 측정",
     },
     Message {
+        id: "settings.telemetry_off",
+        source: "Off",
+        ko: "꺼짐",
+    },
+    Message {
+        id: "settings.telemetry_on",
+        source: "On",
+        ko: "켜짐",
+    },
+    Message {
+        id: "settings.telemetry_state_note",
+        source: "Telemetry is {state}. Off by default; Lumen sends no usage data.",
+        ko: "텔레메트리: {state}. 기본값은 꺼짐이며 Lumen은 사용 데이터를 보내지 않습니다.",
+    },
+    Message {
         id: "settings.terminal",
         source: "Terminal",
         ko: "터미널",
+    },
+    Message {
+        id: "settings.terminal.behaviour",
+        source: "Behaviour",
+        ko: "동작",
+    },
+    Message {
+        id: "settings.terminal_appearance",
+        source: "Terminal appearance",
+        ko: "터미널 화면",
+    },
+    Message {
+        id: "settings.terminal_bell",
+        source: "Terminal bell",
+        ko: "터미널 벨",
     },
     Message {
         id: "settings.terminal_bell_notifications",
@@ -6772,6 +12612,11 @@ pub static CATALOG: &[Message] = &[
         ko: "터미널 글꼴 크기",
     },
     Message {
+        id: "settings.terminal_interaction",
+        source: "Terminal interaction",
+        ko: "터미널 상호 작용",
+    },
+    Message {
         id: "settings.terminal_line_height",
         source: "Terminal line height",
         ko: "터미널 줄 높이",
@@ -6782,9 +12627,24 @@ pub static CATALOG: &[Message] = &[
         ko: "터미널 팔레트",
     },
     Message {
+        id: "settings.terminal_renderer_behavior_for_live_panes_and_new_panes",
+        source: "Terminal renderer behavior for live panes and new panes.",
+        ko: "실행 중인 창과 새 창의 터미널 렌더러 동작입니다.",
+    },
+    Message {
         id: "settings.terminal_session",
         source: "Terminal session",
         ko: "터미널 세션",
+    },
+    Message {
+        id: "settings.terminal_shell",
+        source: "Terminal shell",
+        ko: "터미널 셸",
+    },
+    Message {
+        id: "settings.terminal_size_after_leaving_mobile",
+        source: "Terminal size after leaving mobile",
+        ko: "모바일을 나간 뒤 터미널 크기",
     },
     Message {
         id: "settings.test",
@@ -6857,6 +12717,16 @@ pub static CATALOG: &[Message] = &[
         ko: "Lumen이 쓰는 도구를 새 터미널과 같은 방식으로 찾습니다.",
     },
     Message {
+        id: "settings.trim_indentation_on_copy",
+        source: "Trim indentation on copy",
+        ko: "복사 시 들여쓰기 정리",
+    },
+    Message {
+        id: "settings.trim_trailing_whitespace",
+        source: "Trim trailing whitespace",
+        ko: "줄 끝 공백 제거",
+    },
+    Message {
         id: "settings.trust",
         source: "Trust",
         ko: "신뢰",
@@ -6870,6 +12740,11 @@ pub static CATALOG: &[Message] = &[
         id: "settings.trusted_detail",
         source: "{trusted} · {detail}",
         ko: "{trusted} · {detail}",
+    },
+    Message {
+        id: "settings.tui",
+        source: "TUI",
+        ko: "TUI",
     },
     Message {
         id: "settings.tundra",
@@ -6894,7 +12769,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.type_this_code_on_the_phone_it_works_once_for_minutes_more_min",
         source: "Type this code on the phone. It works once, for {minutes} more min.",
-        ko: "휴대폰에 이 코드를 입력하세요. 한 번만, {minutes}분 더 쓸 수 있습니다.",
+        ko: "휴대폰에 이 코드를 입력하세요. 한 번만 쓸 수 있으며 {minutes}분 남았습니다.",
     },
     Message {
         id: "settings.typography",
@@ -6912,14 +12787,19 @@ pub static CATALOG: &[Message] = &[
         ko: "할당 안 됨",
     },
     Message {
+        id: "settings.underline",
+        source: "Underline",
+        ko: "밑줄",
+    },
+    Message {
         id: "settings.unmute",
         source: "Unmute",
-        ko: "해제",
+        ko: "알림 켜기",
     },
     Message {
         id: "settings.unmute_path",
         source: "Unmute {path}",
-        ko: "{path} 음소거 해제",
+        ko: "{path} 알림 켜기",
     },
     Message {
         id: "settings.untrust",
@@ -6952,6 +12832,11 @@ pub static CATALOG: &[Message] = &[
         ko: "업데이트",
     },
     Message {
+        id: "settings.usage_data_sharing_and_what_leaves_this_computer",
+        source: "Usage data sharing and what leaves this computer.",
+        ko: "사용 데이터 공유와 이 컴퓨터 밖으로 나가는 정보입니다.",
+    },
+    Message {
         id: "settings.use",
         source: "Use",
         ko: "사용",
@@ -6962,6 +12847,16 @@ pub static CATALOG: &[Message] = &[
         ko: "{name} 계정 프로필 사용",
     },
     Message {
+        id: "settings.use_brighter_versions_of_the_eight_base_ansi_colors_for",
+        source: "Use brighter versions of the eight base ANSI colors for bold text.",
+        ko: "굵은 글씨에 기본 ANSI 8색의 밝은 버전을 사용합니다.",
+    },
+    Message {
+        id: "settings.use_paper_on_light_themes_and_midnight_on_dark_themes_whichever_palett",
+        source: "Use Paper on light themes and Midnight on dark themes, whichever palette is chosen.",
+        ko: "밝은 테마에 Paper, 어두운 테마에 Midnight를 씁니다. 선택한 팔레트와 관계없습니다.",
+    },
+    Message {
         id: "settings.use_project_name",
         source: "Use project: {name}",
         ko: "{name} 프로젝트 사용",
@@ -6969,22 +12864,32 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.use_the_form_below_to_save_an_api_key_set_base_url_and_default_m",
         source: "Use the form below to save an API key set, base URL and default model.",
-        ko: "아래 양식으로 API 키 집합, 기본 URL, 기본 모델을 저장하세요.",
+        ko: "아래 양식으로 API 키 세트, 기본 URL, 기본 모델을 저장하세요.",
     },
     Message {
         id: "settings.use_vim_motions_and_commands_in_editable_files_and_diffs",
         source: "Use Vim motions and commands in editable files and diffs.",
-        ko: "편집 가능한 파일과 변경 내용에서 Vim 이동과 명령을 씁니다.",
+        ko: "편집 가능한 파일과 diff에서 Vim 모션과 명령을 씁니다.",
     },
     Message {
         id: "settings.used_or_expired_press_new_code_for_another",
         source: "Used or expired. Press New code for another.",
-        ko: "사용했거나 만료되었습니다. 새 코드를 누르세요.",
+        ko: "사용했거나 만료되었습니다. ‘새 코드’를 눌러 새로 받으세요.",
     },
     Message {
         id: "settings.user_name_and_user_email_as_git_sees_them_here",
         source: "user.name and user.email as git sees them here.",
         ko: "여기서 git이 보는 user.name과 user.email입니다.",
+    },
+    Message {
+        id: "settings.value_ms",
+        source: "{value} ms",
+        ko: "{value} ms",
+    },
+    Message {
+        id: "settings.value_multiplier",
+        source: "{value}×",
+        ko: "{value}×",
     },
     Message {
         id: "settings.value_px",
@@ -7007,6 +12912,11 @@ pub static CATALOG: &[Message] = &[
         ko: "버전",
     },
     Message {
+        id: "settings.version_platform_and_release_feed",
+        source: "Version, platform and build.",
+        ko: "버전, 플랫폼 및 빌드입니다.",
+    },
+    Message {
         id: "settings.vim",
         source: "Vim",
         ko: "Vim",
@@ -7017,14 +12927,49 @@ pub static CATALOG: &[Message] = &[
         ko: "음성 입력",
     },
     Message {
+        id: "settings.when_a_long_file_operation_finishes",
+        source: "When a long file operation finishes.",
+        ko: "긴 파일 작업이 끝나면 알립니다.",
+    },
+    Message {
         id: "settings.when_a_reply_finishes",
         source: "When a reply finishes.",
-        ko: "답변이 끝났을 때입니다.",
+        ko: "답변이 끝나면 알립니다.",
     },
     Message {
         id: "settings.when_a_scout_reviewer_worker_or_tester_finishes",
         source: "When a scout, reviewer, worker or tester finishes.",
-        ko: "탐색, 리뷰, 작업, 테스트 에이전트가 끝났을 때입니다.",
+        ko: "스카우트, 리뷰어, 워커, 테스터가 끝나면 알립니다.",
+    },
+    Message {
+        id: "settings.when_a_terminal_emits_a_bell_character",
+        source: "When a terminal emits a bell character.",
+        ko: "터미널이 벨 문자를 내면 알립니다.",
+    },
+    Message {
+        id: "settings.when_a_tool_call_waits_for_your_answer",
+        source: "When a tool call waits for your answer.",
+        ko: "도구 호출이 답을 기다리면 알립니다.",
+    },
+    Message {
+        id: "settings.when_a_turn_file_job_or_background_command_fails",
+        source: "When a turn, file job or background command fails.",
+        ko: "턴, 파일 작업 또는 백그라운드 명령이 실패하면 알립니다.",
+    },
+    Message {
+        id: "settings.when_opening",
+        source: "When opening",
+        ko: "열 때",
+    },
+    Message {
+        id: "settings.where_api_keys_and_account_files_are_stored_and_who_can_read_them",
+        source: "Where API keys and account files are stored, and who can read them.",
+        ko: "API 키와 계정 파일이 저장되는 위치와 읽을 수 있는 사용자입니다.",
+    },
+    Message {
+        id: "settings.where_lumen_keeps_your_settings_sessions_and_files",
+        source: "Where Lumen keeps your settings, sessions and files.",
+        ko: "Lumen이 설정, 세션, 파일을 보관하는 위치입니다.",
     },
     Message {
         id: "settings.wide_inspector",
@@ -7032,9 +12977,24 @@ pub static CATALOG: &[Message] = &[
         ko: "넓은 인스펙터",
     },
     Message {
+        id: "settings.widen_sidebar",
+        source: "Widen sidebar",
+        ko: "사이드바 넓히기",
+    },
+    Message {
         id: "settings.width_for_files_that_show_none_files_keep_the_indentation_they_a",
         source: "Width for files that show none. Files keep the indentation they already use.",
         ko: "들여쓰기가 없는 파일에 쓰는 너비입니다. 기존 파일은 쓰던 들여쓰기를 유지합니다.",
+    },
+    Message {
+        id: "settings.width_of_the_left_sidebar_in_pixels_drag_its_edge_or_focus_it_for_arro",
+        source: "Width of the left sidebar in pixels. Drag its edge or focus it for arrow keys.",
+        ko: "왼쪽 사이드바의 너비(픽셀)입니다. 가장자리를 끌거나 포커스해 방향 키로 조절합니다.",
+    },
+    Message {
+        id: "settings.window_sidebar",
+        source: "Window & sidebar",
+        ko: "창과 사이드바",
     },
     Message {
         id: "settings.window_translucency",
@@ -7042,14 +13002,79 @@ pub static CATALOG: &[Message] = &[
         ko: "창 투명도",
     },
     Message {
+        id: "settings.window_translucency_blocked_apply_failed",
+        source: "The system refused the blur request, so the window stays opaque.",
+        ko: "시스템이 흐림 요청을 거부하여 창은 불투명하게 유지됩니다.",
+    },
+    Message {
+        id: "settings.window_translucency_blocked_no_alpha_surface",
+        source: "The graphics driver offers no transparent surface for this window, so it stays opaque.",
+        ko: "그래픽 드라이버가 이 창에 투명 표면을 제공하지 않아 창은 불투명하게 유지됩니다.",
+    },
+    Message {
+        id: "settings.window_translucency_blocked_no_session",
+        source: "No Wayland or X11 session could be reached, so the window stays opaque.",
+        ko: "Wayland나 X11 세션에 연결할 수 없어 창은 불투명하게 유지됩니다.",
+    },
+    Message {
+        id: "settings.window_translucency_blocked_opaque_window",
+        source: "This window has no transparent surface, so it stays opaque.",
+        ko: "이 창에는 투명 표면이 없어 불투명하게 유지됩니다.",
+    },
+    Message {
+        id: "settings.window_translucency_blocked_wayland_ext_only",
+        source: "This compositor offers only the standard ext-background-effect blur protocol, which this build cannot use yet.",
+        ko: "이 컴포지터는 표준 ext-background-effect 흐림 프로토콜만 제공하며, 이 빌드는 아직 사용할 수 없습니다.",
+    },
+    Message {
+        id: "settings.window_translucency_blocked_wayland_no_blur",
+        source: "This compositor offers no background blur protocol, so the window stays opaque.",
+        ko: "이 컴포지터는 배경 흐림 프로토콜을 제공하지 않아 창은 불투명하게 유지됩니다.",
+    },
+    Message {
+        id: "settings.window_translucency_blocked_windows_too_old",
+        source: "Needs Windows 11 version 22H2 (build 22621) or newer for the Mica backdrop.",
+        ko: "Mica 배경에는 Windows 11 22H2(빌드 22621) 이상이 필요합니다.",
+    },
+    Message {
+        id: "settings.window_translucency_blocked_windows_unknown",
+        source: "The Windows build number could not be read, so the window stays opaque.",
+        ko: "Windows 빌드 번호를 읽지 못해 창은 불투명하게 유지됩니다.",
+    },
+    Message {
+        id: "settings.window_translucency_blocked_x11_no_blur_hint",
+        source: "This window manager does not offer the KDE blur hint (KWin does), so the window stays opaque.",
+        ko: "이 창 관리자는 KDE 흐림 힌트(KWin이 제공)를 지원하지 않아 창은 불투명하게 유지됩니다.",
+    },
+    Message {
         id: "settings.window_translucency_description",
         source: "Blur the desktop behind the sidebar and window frame. Chat, editor and terminal stay opaque.",
         ko: "사이드바와 창 프레임 뒤의 바탕화면을 흐리게 비춥니다. 채팅, 편집기, 터미널은 불투명하게 유지됩니다.",
     },
     Message {
+        id: "settings.window_translucency_restart",
+        source: "Takes effect after you restart Lumen: the window has to be created with a transparent surface.",
+        ko: "Lumen을 다시 시작하면 적용됩니다. 창을 투명 표면으로 새로 만들어야 합니다.",
+    },
+    Message {
         id: "settings.window_translucency_unavailable",
-        source: "Blurred translucency needs macOS; this setting has no effect on this system.",
-        ko: "흐린 투명 효과는 macOS에서만 지원되며 이 시스템에서는 적용되지 않습니다.",
+        source: "Blurred translucency is not available on this system, so this setting has no effect.",
+        ko: "이 시스템에서는 흐린 투명 효과를 쓸 수 없어 이 설정은 적용되지 않습니다.",
+    },
+    Message {
+        id: "settings.window_translucency_via_kde_wayland",
+        source: "Blur the desktop behind the sidebar and window frame through the KDE blur protocol. Chat, editor and terminal stay opaque.",
+        ko: "KDE 흐림 프로토콜로 사이드바와 창 프레임 뒤의 바탕화면을 흐리게 비춥니다. 채팅, 편집기, 터미널은 불투명하게 유지됩니다.",
+    },
+    Message {
+        id: "settings.window_translucency_via_kde_x11",
+        source: "Blur the desktop behind the sidebar and window frame through the KWin blur hint. Chat, editor and terminal stay opaque.",
+        ko: "KWin 흐림 힌트로 사이드바와 창 프레임 뒤의 바탕화면을 흐리게 비춥니다. 채팅, 편집기, 터미널은 불투명하게 유지됩니다.",
+    },
+    Message {
+        id: "settings.window_translucency_via_windows_mica",
+        source: "Show the Windows 11 Mica backdrop behind the sidebar and window frame. Chat, editor and terminal stay opaque.",
+        ko: "사이드바와 창 프레임 뒤에 Windows 11 Mica 배경을 보여 줍니다. 채팅, 편집기, 터미널은 불투명하게 유지됩니다.",
     },
     Message {
         id: "settings.word_wrap",
@@ -7072,6 +13097,11 @@ pub static CATALOG: &[Message] = &[
         ko: "워크스페이스",
     },
     Message {
+        id: "settings.workspace_cleanup",
+        source: "Workspace cleanup",
+        ko: "워크스페이스 정리",
+    },
+    Message {
         id: "settings.workspace_hooks",
         source: "Workspace hooks",
         ko: "워크스페이스 훅",
@@ -7092,9 +13122,19 @@ pub static CATALOG: &[Message] = &[
         ko: "개 워크스페이스 알림 끔",
     },
     Message {
+        id: "settings.workspace_servers",
+        source: "Workspace servers",
+        ko: "워크스페이스 서버",
+    },
+    Message {
         id: "settings.workspaces_muted",
         source: "workspaces muted",
         ko: "개 워크스페이스 알림 끔",
+    },
+    Message {
+        id: "settings.workspaces_whose_notifications_are_turned_off",
+        source: "Workspaces whose notifications are turned off.",
+        ko: "알림이 꺼진 워크스페이스입니다.",
     },
     Message {
         id: "settings.worktree_include_file",
@@ -7112,6 +13152,26 @@ pub static CATALOG: &[Message] = &[
         ko: "{worktrees} · {changed}",
     },
     Message {
+        id: "settings.wrap_lines_in_diffs",
+        source: "Wrap lines in diffs",
+        ko: "diff 줄 바꿈",
+    },
+    Message {
+        id: "settings.wrap_lines_in_the_editor",
+        source: "Wrap lines in the editor",
+        ko: "편집기에서 줄 바꿈",
+    },
+    Message {
+        id: "settings.wrap_long_lines_in_file_editors_instead_of_requiring_horizontal_scroll",
+        source: "Wrap long lines in file editors instead of requiring horizontal scrolling.",
+        ko: "가로 스크롤 대신 파일 편집기에서 긴 줄을 바꿉니다.",
+    },
+    Message {
+        id: "settings.wrap_long_lines_in_new_diffs_instead_of_scrolling_sideways",
+        source: "Wrap long lines in new diffs instead of scrolling sideways.",
+        ko: "옆으로 스크롤하는 대신 새 diff에서 긴 줄을 바꿉니다.",
+    },
+    Message {
         id: "settings.wrap_long_lines_off_scrolls_wide_lines_sideways",
         source: "Wrap long lines. Off scrolls wide lines sideways.",
         ko: "긴 줄을 다음 줄로 넘깁니다. 끄면 긴 줄을 가로로 스크롤합니다.",
@@ -7122,6 +13182,11 @@ pub static CATALOG: &[Message] = &[
         ko: "-y @scope/server",
     },
     Message {
+        id: "settings.yours",
+        source: "Yours",
+        ko: "내 서버",
+    },
+    Message {
         id: "settings.zoom_in",
         source: "Zoom in",
         ko: "확대",
@@ -7130,6 +13195,201 @@ pub static CATALOG: &[Message] = &[
         id: "settings.zoom_out",
         source: "Zoom out",
         ko: "축소",
+    },
+    Message {
+        id: "setup.browser.action",
+        source: "Open the browser",
+        ko: "브라우저 열기",
+    },
+    Message {
+        id: "setup.browser.desc",
+        source: "Open the built-in browser to preview your app and let agents drive pages.",
+        ko: "내장 브라우저로 앱을 미리 보고 에이전트가 페이지를 조작하게 하세요.",
+    },
+    Message {
+        id: "setup.browser.title",
+        source: "Use Lumen's browser",
+        ko: "Lumen 브라우저 사용",
+    },
+    Message {
+        id: "setup.default_agent.action",
+        source: "Choose a model",
+        ko: "모델 선택",
+    },
+    Message {
+        id: "setup.default_agent.desc",
+        source: "Start new work faster with your preferred model already selected.",
+        ko: "선호하는 모델을 미리 골라 두면 새 작업을 더 빨리 시작할 수 있습니다.",
+    },
+    Message {
+        id: "setup.default_agent.fact",
+        source: "Current model: {value}",
+        ko: "현재 모델: {value}",
+    },
+    Message {
+        id: "setup.default_agent.title",
+        source: "Choose your default agent",
+        ko: "기본 에이전트 선택",
+    },
+    Message {
+        id: "setup.done",
+        source: "Done",
+        ko: "완료",
+    },
+    Message {
+        id: "setup.group.milestones",
+        source: "Milestones",
+        ko: "마일스톤",
+    },
+    Message {
+        id: "setup.group.setup",
+        source: "Setup",
+        ko: "설정",
+    },
+    Message {
+        id: "setup.hide",
+        source: "Hide checklist",
+        ko: "체크리스트 숨기기",
+    },
+    Message {
+        id: "setup.integrations.action",
+        source: "Open MCP settings",
+        ko: "MCP 설정 열기",
+    },
+    Message {
+        id: "setup.integrations.desc",
+        source: "Connect MCP servers and issue trackers so agents can read tickets and use your tools.",
+        ko: "MCP 서버와 이슈 트래커를 연결하면 에이전트가 티켓을 읽고 도구를 사용할 수 있습니다.",
+    },
+    Message {
+        id: "setup.integrations.fact",
+        source: "Connected: {value}",
+        ko: "연결됨: {value}",
+    },
+    Message {
+        id: "setup.integrations.title",
+        source: "Connect integrations",
+        ko: "연동 연결",
+    },
+    Message {
+        id: "setup.multiple_repos.action",
+        source: "Add a project",
+        ko: "프로젝트 추가",
+    },
+    Message {
+        id: "setup.multiple_repos.desc",
+        source: "Add a second project and switch between repositories without losing context.",
+        ko: "두 번째 프로젝트를 추가하고 맥락을 잃지 않은 채 저장소 사이를 오가세요.",
+    },
+    Message {
+        id: "setup.multiple_repos.fact",
+        source: "Projects added: {value}",
+        ko: "추가한 프로젝트: {value}",
+    },
+    Message {
+        id: "setup.multiple_repos.title",
+        source: "Start work in multiple repos",
+        ko: "여러 저장소에서 작업 시작",
+    },
+    Message {
+        id: "setup.notifications.action",
+        source: "Open notification settings",
+        ko: "알림 설정 열기",
+    },
+    Message {
+        id: "setup.notifications.desc",
+        source: "Hear back when an agent finishes, needs approval or fails, even while you work elsewhere.",
+        ko: "에이전트가 끝나거나 승인이 필요하거나 실패할 때 다른 곳에서 작업 중이어도 알려 줍니다.",
+    },
+    Message {
+        id: "setup.notifications.title",
+        source: "Turn on notifications",
+        ko: "알림 켜기",
+    },
+    Message {
+        id: "setup.progress_hint",
+        source: "{done} of {total} milestones done",
+        ko: "마일스톤 {total}개 중 {done}개 완료",
+    },
+    Message {
+        id: "setup.show",
+        source: "Show checklist in the sidebar",
+        ko: "사이드바에 체크리스트 표시",
+    },
+    Message {
+        id: "setup.skills.action",
+        source: "Open Skills",
+        ko: "스킬 열기",
+    },
+    Message {
+        id: "setup.skills.desc",
+        source: "Skills are reusable instructions an agent loads on demand: code review, release notes, your own playbooks.",
+        ko: "스킬은 에이전트가 필요할 때 불러오는 재사용 지침입니다. 코드 리뷰, 릴리스 노트, 나만의 플레이북 등.",
+    },
+    Message {
+        id: "setup.skills.fact",
+        source: "Enabled skills: {value}",
+        ko: "사용 중인 스킬: {value}",
+    },
+    Message {
+        id: "setup.skills.title",
+        source: "Give agents Lumen skills",
+        ko: "에이전트에 Lumen 스킬 주기",
+    },
+    Message {
+        id: "setup.subtitle",
+        source: "Finish the core workflows that make Lumen useful for parallel agent work.",
+        ko: "여러 에이전트를 병렬로 쓰기 위한 핵심 작업을 마무리하세요.",
+    },
+    Message {
+        id: "setup.title",
+        source: "Getting started",
+        ko: "시작하기",
+    },
+    Message {
+        id: "setup.todo",
+        source: "Not done yet",
+        ko: "아직 완료하지 않음",
+    },
+    Message {
+        id: "setup.two_tasks.action",
+        source: "New workspace",
+        ko: "새 워크스페이스",
+    },
+    Message {
+        id: "setup.two_tasks.desc",
+        source: "Start a second workspace while the first agent is still working.",
+        ko: "첫 에이전트가 작업하는 동안 두 번째 워크스페이스를 시작하세요.",
+    },
+    Message {
+        id: "setup.two_tasks.fact",
+        source: "Agents working now: {value}",
+        ko: "지금 작업 중인 에이전트: {value}",
+    },
+    Message {
+        id: "setup.two_tasks.title",
+        source: "Work on two tasks at once",
+        ko: "두 작업을 동시에 진행",
+    },
+    Message {
+        id: "setup.workspace_setup.action",
+        source: "Open repository settings",
+        ko: "저장소 설정 열기",
+    },
+    Message {
+        id: "setup.workspace_setup.desc",
+        source: "Run a setup script and copy local files into every new worktree, so a fresh workspace is ready to work in.",
+        ko: "설정 스크립트를 실행하고 로컬 파일을 새 워크트리마다 복사해 새 워크스페이스를 바로 쓸 수 있게 합니다.",
+    },
+    Message {
+        id: "setup.workspace_setup.title",
+        source: "Automate workspace setup",
+        ko: "워크스페이스 설정 자동화",
+    },
+    Message {
+        id: "sheet.category.all",
+        source: "All",
+        ko: "전체",
     },
     Message {
         id: "shell.agents.diag",
@@ -7217,6 +13477,111 @@ pub static CATALOG: &[Message] = &[
         ko: "인스펙터 전환",
     },
     Message {
+        id: "shell.newtab.agent_settings",
+        source: "Agent settings…",
+        ko: "에이전트 설정…",
+    },
+    Message {
+        id: "shell.newtab.create_browser",
+        source: "New Browser Tab",
+        ko: "새 브라우저 탭",
+    },
+    Message {
+        id: "shell.newtab.create_chat",
+        source: "New chat",
+        ko: "새 채팅",
+    },
+    Message {
+        id: "shell.newtab.create_file",
+        source: "New Markdown",
+        ko: "새 마크다운",
+    },
+    Message {
+        id: "shell.newtab.create_settings",
+        source: "Settings",
+        ko: "설정",
+    },
+    Message {
+        id: "shell.newtab.create_terminal",
+        source: "New Terminal",
+        ko: "새 터미널",
+    },
+    Message {
+        id: "shell.newtab.launch_agent",
+        source: "Launch {name}",
+        ko: "{name} 실행",
+    },
+    Message {
+        id: "shell.newtab.launch_agent_menu",
+        source: "Launch agent",
+        ko: "에이전트 실행",
+    },
+    Message {
+        id: "shell.newtab.launch_model",
+        source: "{name} · {model}",
+        ko: "{name} · {model}",
+    },
+    Message {
+        id: "shell.newtab.launched",
+        source: "Launched {name}",
+        ko: "{name} 실행됨",
+    },
+    Message {
+        id: "shell.newtab.new_browser",
+        source: "New browser",
+        ko: "새 브라우저",
+    },
+    Message {
+        id: "shell.newtab.new_chat",
+        source: "New chat",
+        ko: "새 채팅",
+    },
+    Message {
+        id: "shell.newtab.new_file",
+        source: "New file",
+        ko: "새 파일",
+    },
+    Message {
+        id: "shell.newtab.new_terminal",
+        source: "New terminal",
+        ko: "새 터미널",
+    },
+    Message {
+        id: "shell.newtab.new_workspace",
+        source: "New workspace",
+        ko: "새 워크스페이스",
+    },
+    Message {
+        id: "shell.newtab.no_agents",
+        source: "No agents detected",
+        ko: "감지된 에이전트 없음",
+    },
+    Message {
+        id: "shell.newtab.recent",
+        source: "Recent",
+        ko: "최근 항목",
+    },
+    Message {
+        id: "shell.newtab.search_placeholder",
+        source: "Search, e.g. Opus 5.5…",
+        ko: "검색, 예: Opus 5.5…",
+    },
+    Message {
+        id: "shell.newtab.session",
+        source: "Session",
+        ko: "세션",
+    },
+    Message {
+        id: "shell.newtab.settings",
+        source: "Settings",
+        ko: "설정",
+    },
+    Message {
+        id: "shell.newtab.tasks",
+        source: "Tasks",
+        ko: "작업",
+    },
+    Message {
         id: "shell.panes.chat",
         source: "Chat",
         ko: "채팅",
@@ -7242,6 +13607,11 @@ pub static CATALOG: &[Message] = &[
         ko: "세션을 찾을 수 없음",
     },
     Message {
+        id: "shell.percent",
+        source: "{pct}%",
+        ko: "{pct}%",
+    },
+    Message {
         id: "shell.pet.aria",
         source: "Pet, {mood}",
         ko: "펫, {mood}",
@@ -7252,9 +13622,29 @@ pub static CATALOG: &[Message] = &[
         ko: " — 숨기기",
     },
     Message {
+        id: "shell.popovers.cached_tokens",
+        source: "Cached tokens",
+        ko: "캐시된 토큰",
+    },
+    Message {
         id: "shell.popovers.close_menu",
         source: "Close menu",
         ko: "메뉴 닫기",
+    },
+    Message {
+        id: "shell.popovers.cost",
+        source: "Cost",
+        ko: "비용",
+    },
+    Message {
+        id: "shell.popovers.disconnected",
+        source: "Disconnected",
+        ko: "연결 끊김",
+    },
+    Message {
+        id: "shell.popovers.label_desc",
+        source: "{label} · {desc}",
+        ko: "{label} · {desc}",
     },
     Message {
         id: "shell.popovers.listening",
@@ -7267,6 +13657,16 @@ pub static CATALOG: &[Message] = &[
         ko: "빠른 명령 관리…",
     },
     Message {
+        id: "shell.popovers.model",
+        source: "Model",
+        ko: "모델",
+    },
+    Message {
+        id: "shell.popovers.name_detail",
+        source: "{name} · {detail}",
+        ko: "{name} · {detail}",
+    },
+    Message {
         id: "shell.popovers.no_ports",
         source: "No listening ports in your workspaces",
         ko: "워크스페이스에 수신 중인 포트가 없습니다",
@@ -7277,14 +13677,104 @@ pub static CATALOG: &[Message] = &[
         ko: "열기",
     },
     Message {
+        id: "shell.popovers.open_port",
+        source: "Open localhost:{port} in browser",
+        ko: "브라우저에서 localhost:{port} 열기",
+    },
+    Message {
+        id: "shell.popovers.port_kill_failed",
+        source: "Couldn't stop the process on :{port}",
+        ko: ":{port} 프로세스를 중지하지 못했습니다",
+    },
+    Message {
+        id: "shell.popovers.port_killed",
+        source: "Stopped the process on :{port}",
+        ko: ":{port} 프로세스 중지됨",
+    },
+    Message {
         id: "shell.popovers.ports",
         source: "Ports",
         ko: "포트",
     },
     Message {
+        id: "shell.popovers.provider",
+        source: "Provider",
+        ko: "제공자",
+    },
+    Message {
         id: "shell.popovers.quick_commands",
         source: "Quick commands",
         ko: "빠른 명령",
+    },
+    Message {
+        id: "shell.popovers.quick_count",
+        source: "{n} saved",
+        ko: "{n}개 저장됨",
+    },
+    Message {
+        id: "shell.popovers.quick_run",
+        source: "Run",
+        ko: "실행",
+    },
+    Message {
+        id: "shell.popovers.quick_run_aria",
+        source: "Run most recent quick command",
+        ko: "최근 빠른 명령 실행",
+    },
+    Message {
+        id: "shell.popovers.span_hours_minutes",
+        source: "{hours}h {rest}m",
+        ko: "{hours}시간 {rest}분",
+    },
+    Message {
+        id: "shell.popovers.span_under_minute",
+        source: "<1m",
+        ko: "<1분",
+    },
+    Message {
+        id: "shell.popovers.ssh_detail",
+        source: "{user}@{host}:{port} · {status}",
+        ko: "{user}@{host}:{port} · {status}",
+    },
+    Message {
+        id: "shell.popovers.stop_port",
+        source: "Stop process on :{port}",
+        ko: ":{port} 프로세스 중지",
+    },
+    Message {
+        id: "shell.popovers.tokens",
+        source: "Tokens",
+        ko: "토큰",
+    },
+    Message {
+        id: "shell.popovers.total",
+        source: "Total",
+        ko: "합계",
+    },
+    Message {
+        id: "shell.popovers.usage",
+        source: "Usage",
+        ko: "사용량",
+    },
+    Message {
+        id: "shell.popovers.usage_app",
+        source: "This app",
+        ko: "이 앱",
+    },
+    Message {
+        id: "shell.popovers.usage_empty",
+        source: "No usage yet",
+        ko: "아직 사용량이 없습니다",
+    },
+    Message {
+        id: "shell.popovers.usage_session",
+        source: "This session",
+        ko: "이 세션",
+    },
+    Message {
+        id: "shell.rail.automations",
+        source: "Automations",
+        ko: "자동화",
     },
     Message {
         id: "shell.rail.checkpoint",
@@ -7322,6 +13812,16 @@ pub static CATALOG: &[Message] = &[
         ko: "에이전트 실행",
     },
     Message {
+        id: "shell.rail.more",
+        source: "More",
+        ko: "더 보기",
+    },
+    Message {
+        id: "shell.rail.reveal",
+        source: "Reveal current workspace",
+        ko: "현재 워크스페이스 보기",
+    },
+    Message {
         id: "shell.rail.search",
         source: "Search",
         ko: "검색",
@@ -7347,6 +13847,11 @@ pub static CATALOG: &[Message] = &[
         ko: "터미널로 분할",
     },
     Message {
+        id: "shell.rail.tasks",
+        source: "Tasks",
+        ko: "작업",
+    },
+    Message {
         id: "shell.rail.terminal",
         source: "Terminal",
         ko: "터미널",
@@ -7355,6 +13860,11 @@ pub static CATALOG: &[Message] = &[
         id: "shell.rail.toggle_sidebar",
         source: "Toggle sidebar",
         ko: "사이드바 전환",
+    },
+    Message {
+        id: "shell.rail.usage",
+        source: "Usage",
+        ko: "사용량",
     },
     Message {
         id: "shell.resize_inspector",
@@ -7387,6 +13897,26 @@ pub static CATALOG: &[Message] = &[
         ko: "{active}개 활성 · 전체 {total}개",
     },
     Message {
+        id: "shell.sidebar.checklist",
+        source: "Onboarding checklist",
+        ko: "온보딩 체크리스트",
+    },
+    Message {
+        id: "shell.sidebar.checklist_hide",
+        source: "Hide",
+        ko: "숨기기",
+    },
+    Message {
+        id: "shell.sidebar.collapse_section",
+        source: "Collapse {title}",
+        ko: "{title} 접기",
+    },
+    Message {
+        id: "shell.sidebar.expand_section",
+        source: "Expand {title}",
+        ko: "{title} 펼치기",
+    },
+    Message {
         id: "shell.sidebar.no_sessions",
         source: "No sessions match",
         ko: "일치하는 세션이 없습니다",
@@ -7395,6 +13925,16 @@ pub static CATALOG: &[Message] = &[
         id: "shell.sidebar.recent",
         source: "{n} recent",
         ko: "최근 {n}개",
+    },
+    Message {
+        id: "shell.sidebar.remote_hosts",
+        source: "Remote hosts",
+        ko: "원격 호스트",
+    },
+    Message {
+        id: "shell.sidebar.remote_row",
+        source: "{label} · {status}",
+        ko: "{label} · {status}",
     },
     Message {
         id: "shell.sidebar.scroll_above",
@@ -7427,9 +13967,54 @@ pub static CATALOG: &[Message] = &[
         ko: "전체 {n}개",
     },
     Message {
+        id: "shell.status.accounts",
+        source: "Accounts: {name}",
+        ko: "계정: {name}",
+    },
+    Message {
+        id: "shell.status.accounts_title",
+        source: "Accounts",
+        ko: "계정",
+    },
+    Message {
         id: "shell.status.agents_busy",
         source: "{n, plural, one {# agent} other {# agents}} · {status}",
-        ko: "{n}개 에이전트 · {status}",
+        ko: "에이전트 {n}개 · {status}",
+    },
+    Message {
+        id: "shell.status.agents_count",
+        source: "Agents",
+        ko: "에이전트",
+    },
+    Message {
+        id: "shell.status.attention",
+        source: "{n} need attention",
+        ko: "{n}개 확인 필요",
+    },
+    Message {
+        id: "shell.status.attention_pill",
+        source: "Agents needing you",
+        ko: "확인 필요한 에이전트",
+    },
+    Message {
+        id: "shell.status.attention_title",
+        source: "Needs you",
+        ko: "확인 필요",
+    },
+    Message {
+        id: "shell.status.caffeinate",
+        source: "Keep computer awake: {mode}",
+        ko: "컴퓨터 절전 방지: {mode}",
+    },
+    Message {
+        id: "shell.status.caffeinate_title",
+        source: "Keep computer awake",
+        ko: "컴퓨터 절전 방지",
+    },
+    Message {
+        id: "shell.status.cwd",
+        source: "Files · {cwd}",
+        ko: "파일 · {cwd}",
     },
     Message {
         id: "shell.status.hide_pet",
@@ -7437,9 +14022,49 @@ pub static CATALOG: &[Message] = &[
         ko: "펫 숨기기",
     },
     Message {
+        id: "shell.status.keepawake_always",
+        source: "On",
+        ko: "켜짐",
+    },
+    Message {
+        id: "shell.status.keepawake_always_desc",
+        source: "Keep this computer awake continuously",
+        ko: "이 컴퓨터를 계속 깨어 있게 유지",
+    },
+    Message {
+        id: "shell.status.keepawake_busy",
+        source: "Auto",
+        ko: "자동",
+    },
+    Message {
+        id: "shell.status.keepawake_busy_desc",
+        source: "Stay awake while an agent is working",
+        ko: "에이전트가 작업하는 동안 깨어 있기",
+    },
+    Message {
+        id: "shell.status.keepawake_off",
+        source: "Off",
+        ko: "꺼짐",
+    },
+    Message {
+        id: "shell.status.keepawake_off_desc",
+        source: "Allow normal system sleep behavior",
+        ko: "일반 절전 동작 허용",
+    },
+    Message {
         id: "shell.status.listening_ports",
         source: "Listening ports: {text}",
         ko: "수신 중인 포트: {text}",
+    },
+    Message {
+        id: "shell.status.memory",
+        source: "Memory",
+        ko: "메모리",
+    },
+    Message {
+        id: "shell.status.no_attention",
+        source: "Nothing needs you",
+        ko: "확인할 항목 없음",
     },
     Message {
         id: "shell.status.open_commit",
@@ -7447,9 +14072,39 @@ pub static CATALOG: &[Message] = &[
         ko: "커밋 열기 · {commit}",
     },
     Message {
+        id: "shell.status.pet_label",
+        source: "{label} · {text}",
+        ko: "{label} · {text}",
+    },
+    Message {
         id: "shell.status.ports",
         source: "{n, plural, one {1 port} other {# ports}}",
         ko: "{n}개 포트",
+    },
+    Message {
+        id: "shell.status.ports_zero",
+        source: "Ports — {n} listening",
+        ko: "포트 — {n}개 수신 중",
+    },
+    Message {
+        id: "shell.status.remaining_left",
+        source: "{remaining} left",
+        ko: "{remaining}개 남음",
+    },
+    Message {
+        id: "shell.status.resources",
+        source: "Resources",
+        ko: "리소스",
+    },
+    Message {
+        id: "shell.status.resources_title",
+        source: "Resource usage",
+        ko: "리소스 사용량",
+    },
+    Message {
+        id: "shell.status.sessions_count",
+        source: "Sessions",
+        ko: "세션",
     },
     Message {
         id: "shell.status.show_files",
@@ -7462,9 +14117,119 @@ pub static CATALOG: &[Message] = &[
         ko: "펫 보기",
     },
     Message {
+        id: "shell.status.ssh",
+        source: "SSH",
+        ko: "SSH",
+    },
+    Message {
+        id: "shell.status.ssh_none",
+        source: "No SSH hosts saved",
+        ko: "저장된 SSH 호스트 없음",
+    },
+    Message {
+        id: "shell.status.ssh_status_connected",
+        source: "connected",
+        ko: "연결됨",
+    },
+    Message {
+        id: "shell.status.ssh_status_disconnected",
+        source: "disconnected",
+        ko: "연결 안 됨",
+    },
+    Message {
+        id: "shell.status.ssh_title",
+        source: "SSH hosts",
+        ko: "SSH 호스트",
+    },
+    Message {
+        id: "shell.status.terminals_count",
+        source: "Terminal processes",
+        ko: "터미널 프로세스",
+    },
+    Message {
+        id: "shell.status.tokens_total",
+        source: "Tokens: {value}",
+        ko: "토큰: {value}",
+    },
+    Message {
         id: "shell.status.usage",
         source: "Usage: {text}",
         ko: "사용량: {text}",
+    },
+    Message {
+        id: "shell.status.usage_accounts",
+        source: "Profiles",
+        ko: "프로필",
+    },
+    Message {
+        id: "shell.status.usage_cost",
+        source: "Cost",
+        ko: "비용",
+    },
+    Message {
+        id: "shell.status.usage_limit_active",
+        source: "{kind} · {status}",
+        ko: "{kind} · {status}",
+    },
+    Message {
+        id: "shell.status.usage_no_limit",
+        source: "No provider rate-limit headers yet",
+        ko: "공급자 요청 한도 헤더 없음",
+    },
+    Message {
+        id: "shell.status.usage_provider",
+        source: "Provider",
+        ko: "공급자",
+    },
+    Message {
+        id: "shell.status.usage_quota",
+        source: "Rate limit",
+        ko: "요청 한도",
+    },
+    Message {
+        id: "shell.status.usage_remaining",
+        source: "{remaining} of {limit} remaining",
+        ko: "{limit}개 중 {remaining}개 남음",
+    },
+    Message {
+        id: "shell.status.usage_remaining_only",
+        source: "{remaining} remaining",
+        ko: "{remaining}개 남음",
+    },
+    Message {
+        id: "shell.status.usage_reset",
+        source: "Resets in {time}",
+        ko: "{time} 후 재설정",
+    },
+    Message {
+        id: "shell.status.usage_reset_label",
+        source: "Reset",
+        ko: "재설정",
+    },
+    Message {
+        id: "shell.status.usage_retry",
+        source: "Retry in {n}s",
+        ko: "{n}초 후 재시도",
+    },
+    Message {
+        id: "shell.status.usage_retry_label",
+        source: "Retry",
+        ko: "재시도",
+    },
+    Message {
+        id: "shell.status.usage_tokens",
+        source: "Tokens",
+        ko: "토큰",
+    },
+    Message {
+        id: "shell.status.usage_used",
+        source: "{pct}% used",
+        ko: "{pct}% 사용",
+    },
+    Message {
+        id: "shell.status.usage_used_unit",
+        source: "Used",
+        ko: "사용",
     },
     Message {
         id: "shell.tabs.close_split",
@@ -7480,6 +14245,11 @@ pub static CATALOG: &[Message] = &[
         id: "shell.tabs.new_session",
         source: "New session",
         ko: "새 세션",
+    },
+    Message {
+        id: "shell.tabs.new_tab",
+        source: "New tab",
+        ko: "새 탭",
     },
     Message {
         id: "shell.tabs.session_tabs",
@@ -7612,6 +14382,31 @@ pub static CATALOG: &[Message] = &[
         ko: "저장소별로 묶기",
     },
     Message {
+        id: "shell.workspaces.mark_aria",
+        source: "{agent} {state}",
+        ko: "{agent} {state}",
+    },
+    Message {
+        id: "shell.workspaces.mark_done",
+        source: "done",
+        ko: "완료",
+    },
+    Message {
+        id: "shell.workspaces.mark_failed",
+        source: "failed",
+        ko: "실패",
+    },
+    Message {
+        id: "shell.workspaces.mark_waiting",
+        source: "waiting for you",
+        ko: "확인 대기 중",
+    },
+    Message {
+        id: "shell.workspaces.mark_working",
+        source: "working",
+        ko: "작업 중",
+    },
+    Message {
         id: "shell.workspaces.missing",
         source: "folder missing",
         ko: "폴더 없음",
@@ -7622,14 +14417,34 @@ pub static CATALOG: &[Message] = &[
         ko: "{n}개 더 있음 · 그룹 접기",
     },
     Message {
+        id: "shell.workspaces.needs_you",
+        source: "Needs you",
+        ko: "확인 필요",
+    },
+    Message {
         id: "shell.workspaces.new",
         source: "New workspace",
         ko: "새 워크스페이스",
     },
     Message {
+        id: "shell.workspaces.none_found",
+        source: "No workspaces found",
+        ko: "워크스페이스가 없습니다",
+    },
+    Message {
         id: "shell.workspaces.pr_aria",
-        source: ", PR {label} {state}",
-        ko: ", PR {label} {state}",
+        source: ", PR {label} {state}{checks}",
+        ko: ", PR {label} {state}{checks}",
+    },
+    Message {
+        id: "shell.workspaces.pr_checks",
+        source: ", checks {checks}",
+        ko: ", 검사 {checks}",
+    },
+    Message {
+        id: "shell.workspaces.projects",
+        source: "Projects",
+        ko: "프로젝트",
     },
     Message {
         id: "shell.workspaces.show_active",
@@ -7679,7 +14494,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "skills.empty_hint",
         source: "Add a SKILL.md under .claude/skills, .agents/skills or .lumen/skills, or a markdown file under commands.",
-        ko: ".claude/skills, .agents/skills 또는 .lumen/skills에 SKILL.md를 두거나 commands 아래에 마크다운 파일을 추가하세요.",
+        ko: ".claude/skills, .agents/skills 또는 .lumen/skills에 SKILL.md를 두거나 commands 폴더 아래에 마크다운 파일을 추가하세요.",
     },
     Message {
         id: "skills.empty_new_hint",
@@ -7705,6 +14520,56 @@ pub static CATALOG: &[Message] = &[
         id: "skills.filter",
         source: "Show: {label}",
         ko: "표시: {label}",
+    },
+    Message {
+        id: "skills.freshness.up_to_date",
+        source: "Up to date",
+        ko: "최신",
+    },
+    Message {
+        id: "skills.freshness.update_available",
+        source: "Update available",
+        ko: "업데이트 가능",
+    },
+    Message {
+        id: "skills.install",
+        source: "Install",
+        ko: "설치",
+    },
+    Message {
+        id: "skills.install_cancel",
+        source: "Cancel",
+        ko: "취소",
+    },
+    Message {
+        id: "skills.install_confirm",
+        source: "Install skill",
+        ko: "스킬 설치",
+    },
+    Message {
+        id: "skills.install_detail",
+        source: "Install a skill from a git URL or a local folder into this workspace.",
+        ko: "git URL 또는 로컬 폴더에서 이 작업 공간으로 스킬을 설치합니다.",
+    },
+    Message {
+        id: "skills.install_hint",
+        source: "Accepts https://host/repo.git or /path/to/skill-folder",
+        ko: "https://host/repo.git 또는 /스킬-폴더/경로",
+    },
+    Message {
+        id: "skills.install_placeholder",
+        source: "git URL or local path",
+        ko: "git URL 또는 로컬 경로",
+    },
+    Message {
+        id: "skills.install_title",
+        source: "Install skill",
+        ko: "스킬 설치",
+    },
+    Message {
+        id: "skills.list_label",
+        source: "Skills and commands",
+        ko: "스킬과 명령",
     },
     Message {
         id: "skills.new_command",
@@ -7762,9 +14627,34 @@ pub static CATALOG: &[Message] = &[
         ko: "스킬과 명령 검색(입력해서 필터)",
     },
     Message {
+        id: "skills.share",
+        source: "Share",
+        ko: "공유",
+    },
+    Message {
+        id: "skills.share_close",
+        source: "Done",
+        ko: "완료",
+    },
+    Message {
+        id: "skills.share_detail",
+        source: "A shareable copy of the skill was written and its path copied to the clipboard.",
+        ko: "공유용 스킬 사본을 저장하고 경로를 클립보드에 복사했습니다.",
+    },
+    Message {
+        id: "skills.share_title",
+        source: "Share skill",
+        ko: "스킬 공유",
+    },
+    Message {
         id: "skills.shown_n",
         source: "{n} shown · type to search names, descriptions and roots",
         ko: "{n}개 표시 · 이름, 설명, 위치를 검색하려면 입력하세요",
+    },
+    Message {
+        id: "skills.update",
+        source: "Update",
+        ko: "업데이트",
     },
     Message {
         id: "state.dictation.cancelled",
@@ -7779,7 +14669,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.dictation.done",
         source: "Dictated {chars} characters",
-        ko: "{chars}자를 받아쓰기 했습니다",
+        ko: "{chars}자를 받아쓰기했습니다",
     },
     Message {
         id: "state.dictation.endpoint_failed",
@@ -7807,6 +14697,11 @@ pub static CATALOG: &[Message] = &[
         ko: "받아쓰기 엔진: {engine}",
     },
     Message {
+        id: "state.dictation.hold_too_short",
+        source: "Hold the shortcut longer to dictate.",
+        ko: "받아쓰려면 단축키를 더 오래 누르세요.",
+    },
+    Message {
         id: "state.dictation.language_set",
         source: "Dictation language: {language}",
         ko: "받아쓰기 언어: {language}",
@@ -7819,7 +14714,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.dictation.local_model_missing",
         source: "Whisper model not found at {path}. Check the path in Settings > Chat & agent.",
-        ko: "{path}에서 Whisper 모델을 찾을 수 없습니다. 설정 > 채팅 및 에이전트의 경로를 확인하세요.",
+        ko: "{path}에서 Whisper 모델을 찾을 수 없습니다. 설정 → 채팅 및 에이전트에서 경로를 확인하세요.",
     },
     Message {
         id: "state.dictation.local_no_binary",
@@ -7829,7 +14724,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.dictation.local_no_model",
         source: "Local Whisper has no model path. Set the Whisper model path in Settings > Chat & agent.",
-        ko: "로컬 Whisper 모델 경로가 없습니다. 설정 > 채팅 및 에이전트에서 Whisper 모델 경로를 지정하세요.",
+        ko: "로컬 Whisper 모델 경로가 없습니다. 설정 → 채팅 및 에이전트에서 Whisper 모델 경로를 지정하세요.",
     },
     Message {
         id: "state.dictation.local_start_failed",
@@ -7899,7 +14794,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.dictation.recorder_produced_nothing",
         source: "{program} produced no audio.",
-        ko: "{program}이(가) 오디오를 만들지 않았습니다.",
+        ko: "{program, josa, 이, 가} 오디오를 만들지 않았습니다.",
     },
     Message {
         id: "state.dictation.recorder_start_failed",
@@ -7910,6 +14805,16 @@ pub static CATALOG: &[Message] = &[
         id: "state.dictation.recording_hint",
         source: "Recording… Press Ctrl+Shift+M or Stop to transcribe, Esc to cancel.",
         ko: "녹음 중… Ctrl+Shift+M 또는 중지를 눌러 전사하고, Esc로 취소하세요.",
+    },
+    Message {
+        id: "state.dictation.silence_stop_off",
+        source: "Silence auto-stop off",
+        ko: "무음 자동 종료 끔",
+    },
+    Message {
+        id: "state.dictation.silence_stop_on",
+        source: "Silence auto-stop on",
+        ko: "무음 자동 종료 켬",
     },
     Message {
         id: "state.dictation.thread_failed",
@@ -7997,6 +14902,11 @@ pub static CATALOG: &[Message] = &[
         ko: "에이전트 CLI 감지 실패",
     },
     Message {
+        id: "state.msg.agent_is_turned_off_in_settings",
+        source: "{name} is turned off in Settings",
+        ko: "{name, josa, 은, 는} 설정에서 꺼져 있습니다",
+    },
+    Message {
         id: "state.msg.all_breakpoints_removed",
         source: "All breakpoints removed",
         ko: "모든 중단점 제거됨",
@@ -8049,7 +14959,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.approval_id_is_no_longer_pending",
         source: "Approval #{id} is no longer pending",
-        ko: "승인 #{id}은(는) 더 이상 대기 중이 아닙니다",
+        ko: "승인 #{id, josa, 은, 는} 더 이상 대기 중이 아닙니다",
     },
     Message {
         id: "state.msg.approval_needed_tool",
@@ -8069,7 +14979,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.approved_tool_call_id",
         source: "Approved tool call #{id}",
-        ko: "도구 호출 #{id}을(를) 승인했습니다",
+        ko: "도구 호출 #{id, josa, 을, 를} 승인했습니다",
     },
     Message {
         id: "state.msg.arg0",
@@ -8109,17 +15019,17 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.arg0_changed_on_disk_overwrite_or_reload",
         source: "{arg0} changed on disk · Overwrite or Reload",
-        ko: "{arg0}이(가) 디스크에서 변경됨 · 덮어쓰기 또는 다시 불러오기",
+        ko: "{arg0, josa, 이, 가} 디스크에서 변경됨 · 덮어쓰기 또는 다시 불러오기",
     },
     Message {
         id: "state.msg.arg0_changed_on_disk_reloaded",
         source: "{arg0} changed on disk · reloaded",
-        ko: "{arg0}이(가) 디스크에서 변경됨 · 다시 불러옴",
+        ko: "{arg0, josa, 이, 가} 디스크에서 변경됨 · 다시 불러옴",
     },
     Message {
         id: "state.msg.arg0_changed_on_disk_save_to_overwrite_reload_to_reload",
         source: "{arg0} changed on disk · /save! to overwrite · /reload to reload",
-        ko: "{arg0}이(가) 디스크에서 변경됨 · 덮어쓰려면 /save! · 다시 불러오려면 /reload",
+        ko: "{arg0, josa, 이, 가} 디스크에서 변경됨 · 덮어쓰려면 /save! · 다시 불러오려면 /reload",
     },
     Message {
         id: "state.msg.arg0_count_items",
@@ -8154,17 +15064,17 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.arg0_is_larger_than_arg1_kb_it_stays_read_only_in_the_vi_3287ef3",
         source: "{arg0} is larger than {arg1} KB: it stays read-only in the viewer (no editing, no language server)",
-        ko: "{arg0}이(가) {arg1} KB보다 커서 뷰어에서 읽기 전용으로 유지됩니다 (편집 불가, 언어 서버 없음)",
+        ko: "{arg0, josa, 이, 가} {arg1} KB보다 커서 뷰어에서 읽기 전용으로 유지됩니다 (편집 불가, 언어 서버 없음)",
     },
     Message {
         id: "state.msg.arg0_is_not_available_reason",
         source: "{arg0} is not available: {reason}",
-        ko: "{arg0}을(를) 사용할 수 없습니다: {reason}",
+        ko: "{arg0, josa, 을, 를} 사용할 수 없습니다: {reason}",
     },
     Message {
         id: "state.msg.arg0_isn_t_installed_arg1",
         source: "{arg0} isn't installed · {arg1}",
-        ko: "{arg0}이(가) 설치되어 있지 않습니다 · {arg1}",
+        ko: "{arg0, josa, 이, 가} 설치되어 있지 않습니다 · {arg1}",
     },
     Message {
         id: "state.msg.arg0_match_arg1_arg2_at_line_arg3",
@@ -8192,6 +15102,11 @@ pub static CATALOG: &[Message] = &[
         ko: "메시지당 최대 {MAX_IMAGES_PER_MESSAGE}개 이미지",
     },
     Message {
+        id: "state.msg.attach_picker_unavailable",
+        source: "No file chooser is available on this system.",
+        ko: "이 시스템에서는 파일 선택 창을 쓸 수 없습니다.",
+    },
+    Message {
         id: "state.msg.attached_arg0",
         source: "Attached {arg0}",
         ko: "{arg0} 첨부됨",
@@ -8200,6 +15115,11 @@ pub static CATALOG: &[Message] = &[
         id: "state.msg.attached_image_name",
         source: "Attached image {name}",
         ko: "이미지 {name} 첨부됨",
+    },
+    Message {
+        id: "state.msg.automation_deleted_id",
+        source: "Deleted automation {id}",
+        ko: "자동화 {id} 삭제됨",
     },
     Message {
         id: "state.msg.automation_error_err",
@@ -8227,6 +15147,11 @@ pub static CATALOG: &[Message] = &[
         ko: "자동화 {id} · {status} · 워크스페이스 {workspace}",
     },
     Message {
+        id: "state.msg.automation_saved_name",
+        source: "Saved automation {name}",
+        ko: "자동화 {name} 저장됨",
+    },
+    Message {
         id: "state.msg.automation_workspace_could_not_be_activated_path",
         source: "automation workspace could not be activated: {path}",
         ko: "자동화 워크스페이스를 활성화하지 못했습니다: {path}",
@@ -8235,6 +15160,11 @@ pub static CATALOG: &[Message] = &[
         id: "state.msg.automation_workspace_is_not_a_directory_path",
         source: "automation workspace is not a directory: {path}",
         ko: "자동화 워크스페이스가 디렉터리가 아닙니다: {path}",
+    },
+    Message {
+        id: "state.msg.automations_refreshed",
+        source: "Automations refreshed",
+        ko: "자동화를 새로 고쳤습니다",
     },
     Message {
         id: "state.msg.background_command_failed",
@@ -8282,6 +15212,16 @@ pub static CATALOG: &[Message] = &[
         ko: "차단됨 (비밀 경로): {path}",
     },
     Message {
+        id: "state.msg.bookmark_removed",
+        source: "Bookmark removed",
+        ko: "북마크를 삭제했습니다",
+    },
+    Message {
+        id: "state.msg.bookmark_saved",
+        source: "Bookmark saved",
+        ko: "북마크를 저장했습니다",
+    },
+    Message {
         id: "state.msg.breakpoint_removed_from_line_arg0",
         source: "Breakpoint removed from line {arg0}",
         ko: "{arg0}번 줄에서 중단점 제거됨",
@@ -8327,6 +15267,21 @@ pub static CATALOG: &[Message] = &[
         ko: "브라우저 기록 오류: {err}",
     },
     Message {
+        id: "state.msg.browser_new_tab",
+        source: "New tab",
+        ko: "새 탭",
+    },
+    Message {
+        id: "state.msg.browser_open_external_failed",
+        source: "Could not open the default browser",
+        ko: "기본 브라우저를 열 수 없습니다",
+    },
+    Message {
+        id: "state.msg.browser_opened_external",
+        source: "Opened in the default browser",
+        ko: "기본 브라우저에서 열었습니다",
+    },
+    Message {
         id: "state.msg.busy_press_esc_or_stop_first",
         source: "Busy — press Esc or /stop first",
         ko: "사용 중 — 먼저 Esc 또는 /stop을 누르세요",
@@ -8349,7 +15304,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.cancelled_shown_was_not_created",
         source: "Cancelled · {shown} was not created",
-        ko: "취소됨 · {shown}이(가) 만들어지지 않았습니다",
+        ko: "취소됨 · {shown, josa, 이, 가} 만들어지지 않았습니다",
     },
     Message {
         id: "state.msg.cannot_duplicate_a_link_rel",
@@ -8364,7 +15319,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.cannot_move_path_into_itself",
         source: "Cannot move {path} into itself",
-        ko: "{path}을(를) 자기 안으로 옮길 수 없습니다",
+        ko: "{path, josa, 을, 를} 자기 안으로 옮길 수 없습니다",
     },
     Message {
         id: "state.msg.cannot_move_the_only_primary_tab_into_a_split_pane",
@@ -8374,7 +15329,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.cannot_read_path_err",
         source: "Cannot read {path}: {err}",
-        ko: "{path}을(를) 읽지 못했습니다: {err}",
+        ko: "{path, josa, 을, 를} 읽지 못했습니다: {err}",
     },
     Message {
         id: "state.msg.cannot_rename_here_err",
@@ -8405,6 +15360,11 @@ pub static CATALOG: &[Message] = &[
         id: "state.msg.changed_verb_arg0",
         source: "{changed_verb} {arg0}",
         ko: "{changed_verb} {arg0}",
+    },
+    Message {
+        id: "state.msg.chat_is_running_close_the_tab_again_to_stop_it",
+        source: "Chat is running · close the tab again to stop it",
+        ko: "채팅이 실행 중입니다 · 중지하려면 탭을 다시 닫으세요",
     },
     Message {
         id: "state.msg.check_out_a_branch_before_pushing",
@@ -8499,7 +15459,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.code_action_discarded_the_buffer_changed_meanwhile",
         source: "Code action discarded · the buffer changed meanwhile",
-        ko: "코드 작업 버림 · 그사이 버퍼가 변경되었습니다",
+        ko: "코드 작업 버림 · 그 사이 버퍼가 변경되었습니다",
     },
     Message {
         id: "state.msg.code_actions_enter_runs_esc_closes",
@@ -8524,7 +15484,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.command_is_not_on_path_install",
         source: "`{command}` is not on PATH: {install}",
-        ko: "PATH에 `{command}`이(가) 없습니다: {install}",
+        ko: "PATH에 없는 명령 `{command}`: {install}",
     },
     Message {
         id: "state.msg.comment_failed_err",
@@ -8549,7 +15509,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.commit_commit_is_empty",
         source: "Commit {commit} is empty",
-        ko: "커밋 {commit}이(가) 비어 있습니다",
+        ko: "커밋 {commit, josa, 이, 가} 비어 있습니다",
     },
     Message {
         id: "state.msg.commit_message_request_failed_detail",
@@ -8704,12 +15664,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.copied_what",
         source: "Copied {what}",
-        ko: "{what}을(를) 복사했습니다",
+        ko: "{what, josa, 을, 를} 복사했습니다",
     },
     Message {
         id: "state.msg.copying_to_shown",
         source: "Copying to {shown}",
-        ko: "{shown}(으)로 복사 중",
+        ko: "{shown, josa, 으로, 로} 복사 중",
     },
     Message {
         id: "state.msg.could_not_create_config_folder_err",
@@ -8739,7 +15699,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.could_not_create_rel_err",
         source: "Could not create {rel}: {err}",
-        ko: "{rel}을(를) 만들지 못했습니다: {err}",
+        ko: "{rel, josa, 을, 를} 만들지 못했습니다: {err}",
     },
     Message {
         id: "state.msg.could_not_create_the_attachment_folder",
@@ -8754,32 +15714,32 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.could_not_delete_shown",
         source: "Could not delete {shown}",
-        ko: "{shown}을(를) 삭제하지 못했습니다",
+        ko: "{shown, josa, 을, 를} 삭제하지 못했습니다",
     },
     Message {
         id: "state.msg.could_not_delete_shown_err",
         source: "Could not delete {shown}: {err}",
-        ko: "{shown}을(를) 삭제하지 못했습니다: {err}",
+        ko: "{shown, josa, 을, 를} 삭제하지 못했습니다: {err}",
     },
     Message {
         id: "state.msg.could_not_delete_target_err",
         source: "Could not delete {target}: {err}",
-        ko: "{target}을(를) 삭제하지 못했습니다: {err}",
+        ko: "{target, josa, 을, 를} 삭제하지 못했습니다: {err}",
     },
     Message {
         id: "state.msg.could_not_delete_target_folders_with_content_need_rm_r",
         source: "Could not delete {target}: folders with content need /rm -r",
-        ko: "{target}을(를) 삭제하지 못했습니다: 내용이 있는 폴더는 /rm -r이 필요합니다",
+        ko: "{target, josa, 을, 를} 삭제하지 못했습니다: 내용이 있는 폴더는 /rm -r이 필요합니다",
     },
     Message {
         id: "state.msg.could_not_duplicate_to_shown",
         source: "Could not duplicate to {shown}",
-        ko: "{shown}(으)로 복제하지 못했습니다",
+        ko: "{shown, josa, 으로, 로} 복제하지 못했습니다",
     },
     Message {
         id: "state.msg.could_not_duplicate_to_shown_err",
         source: "Could not duplicate to {shown}: {err}",
-        ko: "{shown}(으)로 복제하지 못했습니다: {err}",
+        ko: "{shown, josa, 으로, 로} 복제하지 못했습니다: {err}",
     },
     Message {
         id: "state.msg.could_not_export_usage_err",
@@ -8789,12 +15749,17 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.could_not_forget_trust_err",
         source: "Could not forget trust: {err}",
-        ko: "신뢰를 잊지 못했습니다: {err}",
+        ko: "신뢰를 지우지 못했습니다: {err}",
+    },
+    Message {
+        id: "state.msg.could_not_import_keybindings_err",
+        source: "Could not import keybindings: {err}",
+        ko: "단축키를 가져오지 못했습니다: {err}",
     },
     Message {
         id: "state.msg.could_not_import_stem_err",
         source: "Could not import {stem}: {err}",
-        ko: "{stem}을(를) 가져오지 못했습니다: {err}",
+        ko: "{stem, josa, 을, 를} 가져오지 못했습니다: {err}",
     },
     Message {
         id: "state.msg.could_not_list_workspace_error",
@@ -8804,12 +15769,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.could_not_move_from_err",
         source: "Could not move {from}: {err}",
-        ko: "{from}을(를) 옮기지 못했습니다: {err}",
+        ko: "{from, josa, 을, 를} 옮기지 못했습니다: {err}",
     },
     Message {
         id: "state.msg.could_not_open_arg0",
         source: "Could not open {arg0}",
-        ko: "{arg0}을(를) 열지 못했습니다",
+        ko: "{arg0, josa, 을, 를} 열지 못했습니다",
     },
     Message {
         id: "state.msg.could_not_open_in_arg0",
@@ -8819,7 +15784,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.could_not_open_target",
         source: "Could not open {target}",
-        ko: "{target}을(를) 열지 못했습니다",
+        ko: "{target, josa, 을, 를} 열지 못했습니다",
     },
     Message {
         id: "state.msg.could_not_open_the_file_manager",
@@ -8829,17 +15794,17 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.could_not_open_url",
         source: "Could not open {url}",
-        ko: "{url}을(를) 열지 못했습니다",
+        ko: "{url, josa, 을, 를} 열지 못했습니다",
     },
     Message {
         id: "state.msg.could_not_read_snapshot_object_hash_err",
         source: "could not read snapshot object {hash}: {err}",
-        ko: "스냅샷 객체 {hash}을(를) 읽지 못했습니다: {err}",
+        ko: "스냅샷 객체 {hash, josa, 을, 를} 읽지 못했습니다: {err}",
     },
     Message {
         id: "state.msg.could_not_read_target_err",
         source: "Could not read {target}: {err}",
-        ko: "{target}을(를) 읽지 못했습니다: {err}",
+        ko: "{target, josa, 을, 를} 읽지 못했습니다: {err}",
     },
     Message {
         id: "state.msg.could_not_read_the_workspace_err",
@@ -8854,12 +15819,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.could_not_read_trimmed_as_a_text_file",
         source: "Could not read {trimmed} as a text file",
-        ko: "{trimmed}을(를) 텍스트 파일로 읽지 못했습니다",
+        ko: "{trimmed, josa, 을, 를} 텍스트 파일로 읽지 못했습니다",
     },
     Message {
         id: "state.msg.could_not_remove_name_err",
         source: "Could not remove {name}: {err}",
-        ko: "{name}을(를) 제거하지 못했습니다: {err}",
+        ko: "{name, josa, 을, 를} 제거하지 못했습니다: {err}",
     },
     Message {
         id: "state.msg.could_not_restore_err",
@@ -8869,7 +15834,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.could_not_revoke_err",
         source: "Could not revoke: {err}",
-        ko: "철회하지 못했습니다: {err}",
+        ko: "해제하지 못했습니다: {err}",
     },
     Message {
         id: "state.msg.could_not_save_accounts_err",
@@ -8939,7 +15904,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.could_not_switch_to_path",
         source: "Could not switch to {path}",
-        ko: "{path}(으)로 전환하지 못했습니다",
+        ko: "{path, josa, 으로, 로} 전환하지 못했습니다",
     },
     Message {
         id: "state.msg.could_not_trust_repository_settings_err",
@@ -8959,12 +15924,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.could_not_withdraw_repository_settings_trust_err",
         source: "Could not withdraw repository settings trust: {err}",
-        ko: "저장소 설정 신뢰를 철회하지 못했습니다: {err}",
+        ko: "저장소 설정 신뢰를 해제하지 못했습니다: {err}",
     },
     Message {
         id: "state.msg.could_not_withdraw_trust_err",
         source: "Could not withdraw trust: {err}",
-        ko: "신뢰를 철회하지 못했습니다: {err}",
+        ko: "신뢰를 해제하지 못했습니다: {err}",
     },
     Message {
         id: "state.msg.could_not_write_image_err",
@@ -9194,7 +16159,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.denied_tool_call_id",
         source: "Denied tool call #{id}",
-        ko: "도구 호출 #{id}을(를) 거부했습니다",
+        ko: "도구 호출 #{id, josa, 을, 를} 거부했습니다",
     },
     Message {
         id: "state.msg.desktop_notifications_are_off",
@@ -9259,7 +16224,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.duplicated_to_shown",
         source: "Duplicated to {shown}",
-        ko: "{shown}(으)로 복제됨",
+        ko: "{shown, josa, 으로, 로} 복제됨",
     },
     Message {
         id: "state.msg.e13_file_exists_add_to_override",
@@ -9279,32 +16244,32 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.e212_can_t_write_path_w_file_only_writes_inside_the_workspace",
         source: "E212: Can't write \"{path}\": `:w <file>` only writes inside the workspace",
-        ko: "E212: \"{path}\"에 쓰기 실패: `:w <file>`은(는) 워크스페이스 안에만 씁니다",
+        ko: "E212: \"{path}\"에 쓰기 실패: `:w <file>`로는 워크스페이스 안에만 쓸 수 있습니다",
     },
     Message {
         id: "state.msg.e212_can_t_write_path_w_only_writes_inside_the_workspace_why",
         source: "E212: Can't write \"{path}\": `:w` only writes inside the workspace ({why})",
-        ko: "E212: \"{path}\"에 쓰기 실패: `:w`은(는) 워크스페이스 안에만 씁니다 ({why})",
+        ko: "E212: \"{path}\"에 쓰기 실패: `:w`로는 워크스페이스 안에만 쓸 수 있습니다 ({why})",
     },
     Message {
         id: "state.msg.e484_can_t_open_file_path_error",
         source: "E484: Can't open file {path}: {error}",
-        ko: "E484: 파일 {path}을(를) 열 수 없습니다: {error}",
+        ko: "E484: 파일 {path, josa, 을, 를} 열 수 없습니다: {error}",
     },
     Message {
         id: "state.msg.e484_can_t_open_file_path_over_8_mib",
         source: "E484: Can't open file {path} (over 8 MiB)",
-        ko: "E484: 파일 {path}을(를) 열 수 없습니다 (8 MiB 초과)",
+        ko: "E484: 파일 {path, josa, 을, 를} 열 수 없습니다 (8 MiB 초과)",
     },
     Message {
         id: "state.msg.e484_can_t_open_file_path_why",
         source: "E484: Can't open file {path} ({why})",
-        ko: "E484: 파일 {path}을(를) 열 수 없습니다 ({why})",
+        ko: "E484: 파일 {path, josa, 을, 를} 열 수 없습니다 ({why})",
     },
     Message {
         id: "state.msg.e502_path_is_a_directory",
         source: "E502: \"{path}\" is a directory",
-        ko: "E502: \"{path}\"은(는) 디렉터리입니다",
+        ko: "E502: \"{path}\" 경로는 디렉터리입니다",
     },
     Message {
         id: "state.msg.earlier_files_were_rolled_back",
@@ -9359,7 +16324,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.empty_file_path",
         source: "Empty file path",
-        ko: "빈 파일 경로",
+        ko: "파일 경로가 비어 있습니다",
     },
     Message {
         id: "state.msg.emulating_name",
@@ -9374,7 +16339,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.enter_a_colour_scheme_file_path",
         source: "Enter a colour-scheme file path",
-        ko: "색 구성표 파일 경로를 입력하세요",
+        ko: "색상 구성 파일 경로를 입력하세요",
     },
     Message {
         id: "state.msg.enter_a_commit_message",
@@ -9399,12 +16364,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.environment_doctor_every_tool_found",
         source: "Environment doctor: every tool found",
-        ko: "환경 진단: 모든 도구를 찾았습니다",
+        ko: "환경 점검: 모든 도구를 찾았습니다",
     },
     Message {
         id: "state.msg.environment_doctor_n_not_found",
         source: "Environment doctor: {n} not found",
-        ko: "환경 진단: {n}개를 찾지 못했습니다",
+        ko: "환경 점검: {n}개를 찾지 못했습니다",
     },
     Message {
         id: "state.msg.environment_line_line_expected_key_value",
@@ -9464,7 +16429,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.exported_usage_to_shown",
         source: "Exported usage to {shown}",
-        ko: "사용량을 {shown}(으)로 내보냄",
+        ko: "사용량을 {shown, josa, 으로, 로} 내보냄",
     },
     Message {
         id: "state.msg.failed_workspaces_could_not_be_removed",
@@ -9539,7 +16504,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.find_no_match_for_query",
         source: "Find · no match for {query}",
-        ko: "찾기 · {query}에 대한 일치 항목 없음",
+        ko: "찾기 · '{query}' 일치 항목 없음",
     },
     Message {
         id: "state.msg.find_position",
@@ -9569,7 +16534,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.force_pushed_with_lease",
         source: "Force-pushed with lease",
-        ko: "lease 옵션으로 강제 푸시했습니다",
+        ko: "--force-with-lease로 강제 푸시했습니다",
     },
     Message {
         id: "state.msg.forked_session_title",
@@ -9604,7 +16569,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.from_does_not_exist",
         source: "{from} does not exist",
-        ko: "{from}이(가) 없습니다",
+        ko: "{from, josa, 이, 가} 없습니다",
     },
     Message {
         id: "state.msg.function_breakpoint_name_removed",
@@ -9634,7 +16599,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.go_to_line_text_is_not_a_line_number",
         source: "Go to line: `{text}` is not a line number",
-        ko: "줄로 이동: `{text}`은(는) 줄 번호가 아닙니다",
+        ko: "줄로 이동: `{text}` 값은 줄 번호가 아닙니다",
     },
     Message {
         id: "state.msg.go_to_line_type_a_number_enter_jumps",
@@ -9644,17 +16609,37 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.go_to_symbol_count_symbols_type_to_filter_enter_jumps",
         source: "Go to symbol · {count} symbols · type to filter · Enter jumps",
-        ko: "심벌로 이동 · 심벌 {count}개 · 입력해서 필터 · Enter 이동",
+        ko: "기호로 이동 · 기호 {count}개 · 입력해서 필터 · Enter로 이동",
+    },
+    Message {
+        id: "state.msg.goal_cleared",
+        source: "Goal cleared",
+        ko: "목표를 해제했습니다",
+    },
+    Message {
+        id: "state.msg.goal_current",
+        source: "Goal: {goal}",
+        ko: "목표: {goal}",
+    },
+    Message {
+        id: "state.msg.goal_none",
+        source: "No goal set. Use /goal <objective>.",
+        ko: "설정된 목표가 없습니다. /goal <목표> 로 설정합니다.",
+    },
+    Message {
+        id: "state.msg.goal_set",
+        source: "Goal set: {goal}",
+        ko: "목표 설정: {goal}",
     },
     Message {
         id: "state.msg.hiding_dotfiles",
         source: "Hiding dotfiles",
-        ko: "숨김 파일 숨김",
+        ko: "숨김 파일 감춤",
     },
     Message {
         id: "state.msg.hiding_git_ignored_files",
         source: "Hiding git-ignored files",
-        ko: "git 무시 파일 숨김",
+        ko: "git 무시 파일 감춤",
     },
     Message {
         id: "state.msg.hover",
@@ -9667,6 +16652,16 @@ pub static CATALOG: &[Message] = &[
         ko: "오래된 승인 #{id} 무시됨",
     },
     Message {
+        id: "state.msg.image_copied",
+        source: "Image copied",
+        ko: "이미지를 복사했습니다",
+    },
+    Message {
+        id: "state.msg.image_copy_failed",
+        source: "Could not copy the image",
+        ko: "이미지를 복사하지 못했습니다",
+    },
+    Message {
         id: "state.msg.image_not_attached_reason",
         source: "Image not attached: {reason}",
         ko: "이미지를 첨부하지 못했습니다: {reason}",
@@ -9675,6 +16670,11 @@ pub static CATALOG: &[Message] = &[
         id: "state.msg.image_storage_is_full",
         source: "image storage is full",
         ko: "이미지 저장소가 가득 찼습니다",
+    },
+    Message {
+        id: "state.msg.imported_n_keybindings_from_path",
+        source: "Imported {n} keybindings from {path}",
+        ko: "{path}에서 단축키 {n}개를 가져왔습니다",
     },
     Message {
         id: "state.msg.imported_theme_arg0",
@@ -9734,12 +16734,17 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.jumped_to_arg0_line_arg1",
         source: "Jumped to {arg0} · line {arg1}",
-        ko: "{arg0}(으)로 이동 · {arg1}번째 줄",
+        ko: "{arg0, josa, 으로, 로} 이동 · {arg1}번째 줄",
     },
     Message {
         id: "state.msg.kept_editing",
         source: "Kept editing",
         ko: "편집 계속함",
+    },
+    Message {
+        id: "state.msg.keybindings_import_path_missing",
+        source: "Enter the path of a keybindings.json file to import.",
+        ko: "가져올 keybindings.json 파일 경로를 입력하세요.",
     },
     Message {
         id: "state.msg.kind_set_on_line_arg0",
@@ -9849,7 +16854,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.leaves_the_workspace",
         source: "`..` leaves the workspace",
-        ko: "`..`은(는) 워크스페이스를 벗어납니다",
+        ko: "`..` 경로는 워크스페이스를 벗어납니다",
     },
     Message {
         id: "state.msg.left_edit_mode_with_unsaved_changes_editor_kept",
@@ -9884,7 +16889,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.lookup_discarded_the_buffer_changed_meanwhile",
         source: "Lookup discarded · the buffer changed meanwhile",
-        ko: "조회 버림 · 그사이 버퍼가 변경되었습니다",
+        ko: "조회 버림 · 그 사이 버퍼가 변경되었습니다",
     },
     Message {
         id: "state.msg.lsp_already_formatted",
@@ -9919,7 +16924,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.lsp_start_failed_command_was_not_found_on_path",
         source: "LSP start failed: `{command}` was not found on PATH",
-        ko: "LSP 시작 실패: PATH에서 `{command}`을(를) 찾을 수 없습니다",
+        ko: "LSP 시작 실패: PATH에서 `{command}` 명령을 찾을 수 없습니다",
     },
     Message {
         id: "state.msg.lsp_starting",
@@ -9934,12 +16939,17 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.lumen_current_is_up_to_date",
         source: "Lumen {current} is up to date",
-        ko: "Lumen {current}이(가) 최신입니다",
+        ko: "Lumen {current, josa, 이, 가} 최신입니다",
     },
     Message {
         id: "state.msg.markdown_preview",
         source: "Markdown preview",
         ko: "마크다운 미리보기",
+    },
+    Message {
+        id: "state.msg.markdown_split_preview",
+        source: "Markdown split preview",
+        ko: "마크다운 분할 미리보기",
     },
     Message {
         id: "state.msg.mcp_server_name_disabled",
@@ -9999,32 +17009,32 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.moved_count_items_to_dest",
         source: "Moved {count} items to {dest}",
-        ko: "항목 {count}개를 {dest}(으)로 옮김",
+        ko: "항목 {count}개를 {dest, josa, 으로, 로} 옮김",
     },
     Message {
         id: "state.msg.moved_count_items_to_the_trash_undo_with_hint",
         source: "Moved {count} items to the Trash · undo with {hint}",
-        ko: "항목 {count}개를 휴지통으로 옮김 · {hint}(으)로 되돌리기",
+        ko: "항목 {count}개를 휴지통으로 옮김 · {hint, josa, 으로, 로} 되돌리기",
     },
     Message {
         id: "state.msg.moved_from_to_to",
         source: "Moved {from} to {to}",
-        ko: "{from}을(를) {to}(으)로 옮김",
+        ko: "{from, josa, 을, 를} {to, josa, 으로, 로} 옮김",
     },
     Message {
         id: "state.msg.moved_path_to_dest",
         source: "Moved {path} to {dest}",
-        ko: "{path}을(를) {dest}(으)로 옮김",
+        ko: "{path, josa, 을, 를} {dest, josa, 으로, 로} 옮김",
     },
     Message {
         id: "state.msg.moved_path_to_the_trash_undo_with_hint",
         source: "Moved {path} to the Trash · undo with {hint}",
-        ko: "{path}을(를) 휴지통으로 옮김 · {hint}(으)로 되돌리기",
+        ko: "{path, josa, 을, 를} 휴지통으로 옮김 · {hint, josa, 으로, 로} 되돌리기",
     },
     Message {
         id: "state.msg.moved_target_to_the_trash_undelete_brings_it_back",
         source: "Moved {target} to the Trash · /undelete brings it back",
-        ko: "{target}을(를) 휴지통으로 옮김 · /undelete로 되돌릴 수 있습니다",
+        ko: "{target, josa, 을, 를} 휴지통으로 옮김 · /undelete로 되돌릴 수 있습니다",
     },
     Message {
         id: "state.msg.moving_files",
@@ -10034,7 +17044,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.moving_from_to_to",
         source: "moving {from} to {to}",
-        ko: "{from}을(를) {to}(으)로 옮기는 중",
+        ko: "{from, josa, 을, 를} {to, josa, 으로, 로} 옮기는 중",
     },
     Message {
         id: "state.msg.n_file",
@@ -10079,7 +17089,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.navigated_to_url",
         source: "Navigated to {url}",
-        ko: "{url}(으)로 이동했습니다",
+        ko: "{url, josa, 으로, 로} 이동했습니다",
     },
     Message {
         id: "state.msg.new_file_enter_to_create_esc_to_cancel",
@@ -10099,12 +17109,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.no_annotation_id_in_this_workspace",
         source: "No annotation {id} in this workspace",
-        ko: "이 워크스페이스에 주석 {id}이(가) 없습니다",
+        ko: "이 워크스페이스에 주석 {id, josa, 이, 가} 없습니다",
     },
     Message {
         id: "state.msg.no_arg0_found",
         source: "No {arg0} found",
-        ko: "{arg0}을(를) 찾지 못했습니다",
+        ko: "{arg0, josa, 을, 를} 찾지 못했습니다",
     },
     Message {
         id: "state.msg.no_artifact_preview",
@@ -10134,7 +17144,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.no_debug_adapter_knows_arg0_debug_adapter_program_or_a_l_5f15bfc",
         source: "No debug adapter knows `{arg0}`: /debug <adapter> <program> or a launch.json",
-        ko: "`{arg0}`을(를) 아는 디버그 어댑터 없음: /debug <adapter> <program> 또는 launch.json",
+        ko: "`{arg0}` 명령을 아는 디버그 어댑터 없음: /debug <adapter> <program> 또는 launch.json",
     },
     Message {
         id: "state.msg.no_debug_session_run_starts_one_watch_expr_adds_a_watch",
@@ -10192,6 +17202,11 @@ pub static CATALOG: &[Message] = &[
         ko: "{arg0}에 구성된 포매터가 없습니다",
     },
     Message {
+        id: "state.msg.no_free_ssh_port",
+        source: "No free local port for the SSH forward",
+        ko: "SSH 포워딩에 사용할 수 있는 로컬 포트가 없습니다",
+    },
+    Message {
         id: "state.msg.no_hover_information_here",
         source: "No hover information here",
         ko: "여기에 호버 정보 없음",
@@ -10224,12 +17239,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.no_matches_for_arg0",
         source: "No matches for '{arg0}'",
-        ko: "'{arg0}'에 대한 일치 항목 없음",
+        ko: "'{arg0}' 일치 항목 없음",
     },
     Message {
         id: "state.msg.no_matches_for_q",
         source: "No matches for '{q}'",
-        ko: "'{q}'에 대한 일치 항목 없음",
+        ko: "'{q}' 일치 항목 없음",
     },
     Message {
         id: "state.msg.no_matches_replaced",
@@ -10254,7 +17269,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.no_more_matches_for_needle",
         source: "No more matches for {needle}",
-        ko: "{needle}에 대한 더 이상 일치 항목 없음",
+        ko: "'{needle}' 일치 항목 없음",
     },
     Message {
         id: "state.msg.no_open_file",
@@ -10272,6 +17287,11 @@ pub static CATALOG: &[Message] = &[
         ko: "분할할 열린 파일 없음",
     },
     Message {
+        id: "state.msg.no_remote_connected",
+        source: "No remote host is connected",
+        ko: "연결된 원격 호스트가 없습니다",
+    },
+    Message {
         id: "state.msg.no_reply",
         source: "no reply",
         ko: "응답 없음",
@@ -10284,7 +17304,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.no_symbols_in_this_file",
         source: "No symbols in this file",
-        ko: "이 파일에 심벌 없음",
+        ko: "이 파일에 기호 없음",
     },
     Message {
         id: "state.msg.no_terminal_is_open",
@@ -10304,7 +17324,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.no_tool_install_one_for_image_paste_or_attach_an_image_file",
         source: "{NO_TOOL}. Install one for image paste or attach an image file.",
-        ko: "{NO_TOOL}. 이미지 붙여넣기를 위해 설치하거나 이미지 파일을 첨부하세요.",
+        ko: "{NO_TOOL}. 이미지를 붙여넣으려면 설치하거나 이미지 파일을 첨부하세요.",
     },
     Message {
         id: "state.msg.no_trash_for_shown_run_the_same_rm_again_to_delete_it_pe_292e096",
@@ -10319,7 +17339,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.no_what_found",
         source: "No {what} found",
-        ko: "{what}을(를) 찾지 못했습니다",
+        ko: "{what, josa, 을, 를} 찾지 못했습니다",
     },
     Message {
         id: "state.msg.no_workspace",
@@ -10372,6 +17392,11 @@ pub static CATALOG: &[Message] = &[
         ko: "올바른 브랜치 접두사가 아닙니다",
     },
     Message {
+        id: "state.msg.not_a_valid_branch_template",
+        source: "Not a valid branch template",
+        ko: "올바른 브랜치 템플릿이 아닙니다",
+    },
+    Message {
         id: "state.msg.not_available_in_terminal",
         source: "Not available in terminal",
         ko: "터미널에서는 사용할 수 없습니다",
@@ -10414,7 +17439,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.nothing_is_watched_as_tail",
         source: "Nothing is watched as `{tail}`",
-        ko: "`{tail}`(으)로 감시 중인 항목 없음",
+        ko: "`{tail}` 패턴으로 감시 중인 항목 없음",
     },
     Message {
         id: "state.msg.nothing_restored",
@@ -10534,12 +17559,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.open_a_pull_request_first_forge_pr_view_selector_then_comment",
         source: "Open a pull request first (/forge pr-view <selector>) then comment",
-        ko: "먼저 풀 리퀘스트를 여세요 (/forge pr-view <selector>) 그다음 댓글을 다세요",
+        ko: "먼저 풀 리퀘스트를 여세요 (/forge pr-view <selector>). 그런 다음 댓글을 다세요",
     },
     Message {
         id: "state.msg.open_the_split_editor_to_sync_scrolling",
         source: "Open the split editor to sync scrolling",
-        ko: "스크롤 동기화하려면 분할 편집기를 여세요",
+        ko: "스크롤을 동기화하려면 분할 편집기를 여세요",
     },
     Message {
         id: "state.msg.opened_arg0",
@@ -10574,7 +17599,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.opened_target",
         source: "Opened {target}",
-        ko: "{target}을(를) 열었습니다",
+        ko: "{target, josa, 을, 를} 열었습니다",
     },
     Message {
         id: "state.msg.opening_arg0",
@@ -10605,6 +17630,36 @@ pub static CATALOG: &[Message] = &[
         id: "state.msg.page_is_no_longer_open",
         source: "Page is no longer open",
         ko: "페이지가 더 이상 열려 있지 않습니다",
+    },
+    Message {
+        id: "state.msg.pane_already_even",
+        source: "Pane sizes are already even",
+        ko: "창 크기가 이미 균등합니다",
+    },
+    Message {
+        id: "state.msg.pane_equalized",
+        source: "Pane sizes equalized",
+        ko: "창 크기를 균등하게 맞췄습니다",
+    },
+    Message {
+        id: "state.msg.pane_expanded",
+        source: "Pane expanded",
+        ko: "창을 확장했습니다",
+    },
+    Message {
+        id: "state.msg.pane_no_splits",
+        source: "No split panes to equalize",
+        ko: "균등하게 맞출 분할 창이 없습니다",
+    },
+    Message {
+        id: "state.msg.pane_nothing_to_expand",
+        source: "Nothing to expand",
+        ko: "확장할 창이 없습니다",
+    },
+    Message {
+        id: "state.msg.pane_sizes_restored",
+        source: "Pane sizes restored",
+        ko: "창 크기를 복원했습니다",
     },
     Message {
         id: "state.msg.pane_too_narrow_to_split_horizontally",
@@ -10649,7 +17704,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.paused_reason",
         source: "Paused ({reason})",
-        ko: "일시중지됨 ({reason})",
+        ko: "일시정지됨 ({reason})",
     },
     Message {
         id: "state.msg.pet_disabled",
@@ -10670,6 +17725,16 @@ pub static CATALOG: &[Message] = &[
         id: "state.msg.pet_shown",
         source: "Pet shown",
         ko: "펫 표시",
+    },
+    Message {
+        id: "state.msg.plan_off",
+        source: "Plan mode off",
+        ko: "계획 모드를 껐습니다",
+    },
+    Message {
+        id: "state.msg.plan_on",
+        source: "Plan mode on: Lumen proposes a plan before editing.",
+        ko: "계획 모드: 편집 전에 계획을 먼저 제안합니다.",
     },
     Message {
         id: "state.msg.plugin_error_err",
@@ -10694,7 +17759,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.pre_launch_task_name_could_not_start_the_integrated_term_33e0325",
         source: "Pre-launch task `{name}` could not start: the integrated terminal failed",
-        ko: "사전 실행 작업 `{name}`을(를) 시작하지 못했습니다: 통합 터미널 실패",
+        ko: "사전 실행 작업 `{name}` 시작 실패: 통합 터미널 실패",
     },
     Message {
         id: "state.msg.pre_launch_task_name_failed_exit_code",
@@ -10732,6 +17797,11 @@ pub static CATALOG: &[Message] = &[
         ko: "프로필을 삭제했습니다",
     },
     Message {
+        id: "state.msg.program_failed_to_run",
+        source: "could not run {program}: {err}",
+        ko: "{program, josa, 을, 를} 실행할 수 없습니다: {err}",
+    },
+    Message {
         id: "state.msg.project_cleared",
         source: "Project cleared",
         ko: "프로젝트 선택을 해제했습니다",
@@ -10754,7 +17824,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.provider_unavailable_for_arg0_arg1",
         source: "Provider unavailable for {arg0}: {arg1}",
-        ko: "{arg0} 공급자를 사용할 수 없습니다: {arg1}",
+        ko: "{arg0} 제공자를 사용할 수 없습니다: {arg1}",
     },
     Message {
         id: "state.msg.published_the_branch",
@@ -10780,6 +17850,16 @@ pub static CATALOG: &[Message] = &[
         id: "state.msg.pushed",
         source: "Pushed",
         ko: "푸시했습니다",
+    },
+    Message {
+        id: "state.msg.queued_message_moved_to_the_composer",
+        source: "Queued message moved to the composer",
+        ko: "대기 중인 메시지를 입력창으로 옮겼습니다",
+    },
+    Message {
+        id: "state.msg.queued_message_removed",
+        source: "Queued message removed",
+        ko: "대기 중인 메시지를 삭제했습니다",
     },
     Message {
         id: "state.msg.queued_prompt",
@@ -10829,7 +17909,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.ran_history_command_arg0",
         source: "Ran history command: {arg0}",
-        ko: "기록 명령 실행됨: {arg0}",
+        ko: "명령 기록에서 실행: {arg0}",
     },
     Message {
         id: "state.msg.ran_quick_command_arg0",
@@ -10889,7 +17969,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.refreshing_live_page",
         source: "Refreshing live page",
-        ko: "실시간 페이지 새로 고침 중",
+        ko: "실시간 페이지 새로고침 중",
     },
     Message {
         id: "state.msg.refusing_to_restore_through_symlink_path",
@@ -10904,7 +17984,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.rel_already_exists",
         source: "{rel} already exists",
-        ko: "{rel}이(가) 이미 있습니다",
+        ko: "{rel, josa, 이, 가} 이미 있습니다",
     },
     Message {
         id: "state.msg.releases_url_must_start_with_http_or_https",
@@ -10964,7 +18044,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.rename_discarded_the_buffer_changed_meanwhile",
         source: "Rename discarded · the buffer changed meanwhile",
-        ko: "이름 바꾸기 버림 · 그사이 버퍼가 변경되었습니다",
+        ko: "이름 바꾸기 버림 · 그 사이 버퍼가 변경되었습니다",
     },
     Message {
         id: "state.msg.rename_enter_to_confirm_esc_to_cancel",
@@ -10979,22 +18059,22 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.rename_symbol_type_the_new_name_enter_applies",
         source: "Rename symbol · type the new name, Enter applies",
-        ko: "심벌 이름 바꾸기 · 새 이름을 입력하고 Enter",
+        ko: "기호 이름 바꾸기 · 새 이름을 입력하고 Enter",
     },
     Message {
         id: "state.msg.renamed_from_to_to",
         source: "Renamed {from} to {to}",
-        ko: "{from}을(를) {to}(으)로 이름 바꿈",
+        ko: "{from, josa, 을, 를} {to, josa, 으로, 로} 이름 바꿈",
     },
     Message {
         id: "state.msg.renamed_session_to_arg0",
         source: "Renamed session to {arg0}",
-        ko: "세션 이름을 {arg0}(으)로 바꿈",
+        ko: "세션 이름을 {arg0, josa, 으로, 로} 바꿈",
     },
     Message {
         id: "state.msg.renaming_to_name",
         source: "Renaming to {name}…",
-        ko: "{name}(으)로 이름 바꾸는 중…",
+        ko: "{name, josa, 으로, 로} 이름 바꾸는 중…",
     },
     Message {
         id: "state.msg.reopened_path",
@@ -11014,7 +18094,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.replace_no_match_for_arg0",
         source: "Replace · no match for {arg0}",
-        ko: "바꾸기 · {arg0}에 대한 일치 항목 없음",
+        ko: "바꾸기 · '{arg0}' 일치 항목 없음",
     },
     Message {
         id: "state.msg.replace_stopped_unexpectedly",
@@ -11054,7 +18134,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.repository_settings_are_no_longer_trusted",
         source: "Repository settings are no longer trusted",
-        ko: "저장소 설정 신뢰를 철회했습니다",
+        ko: "저장소 설정 신뢰를 해제했습니다",
     },
     Message {
         id: "state.msg.repository_settings_saved_to_lumen_repo_json",
@@ -11089,7 +18169,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.restore_count_file_s_to_turn_turn_id_run_rewind_confirm_7ddd03c",
         source: "Restore {count} file(s) to turn #{turn_id}? Run /rewind confirm or press Restore",
-        ko: "{count}개 파일을 턴 #{turn_id}(으)로 복원할까요? /rewind confirm을 실행하거나 복원을 누르세요",
+        ko: "{count}개 파일을 턴 #{turn_id, josa, 으로, 로} 복원할까요? /rewind confirm을 실행하거나 복원을 누르세요",
     },
     Message {
         id: "state.msg.restore_failed_for_path_err_suffix",
@@ -11124,17 +18204,17 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.revealed_path",
         source: "Revealed {path}",
-        ko: "{path}을(를) Finder에서 표시했습니다",
+        ko: "{path, josa, 을, 를} Finder에서 표시했습니다",
     },
     Message {
         id: "state.msg.revealed_rel",
         source: "Revealed {rel}",
-        ko: "{rel}을(를) Finder에서 표시했습니다",
+        ko: "{rel, josa, 을, 를} Finder에서 표시했습니다",
     },
     Message {
         id: "state.msg.reviewing_sidebar_ordering_race",
         source: "Reviewing sidebar ordering race…",
-        ko: "사이드바 정렬 경쟁 검토 중…",
+        ko: "사이드바 정렬 순서 경합 검사 중…",
     },
     Message {
         id: "state.msg.rollback_could_not_restore_n_file_s",
@@ -11249,12 +18329,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.select_a_workspace_to_remove_first",
         source: "Select a workspace to remove first",
-        ko: "먼저 제거할 워크스페이스를 선택하세요",
+        ko: "먼저 삭제할 워크스페이스를 선택하세요",
     },
     Message {
         id: "state.msg.select_all_is_available_in_the_composer_and_the_file_editor",
         source: "Select all is available in the composer and the file editor",
-        ko: "모두 선택은 컴포저와 파일 편집기에서 사용할 수 있습니다",
+        ko: "모두 선택은 메시지 입력창과 파일 편집기에서 사용할 수 있습니다",
     },
     Message {
         id: "state.msg.select_text_to_copy",
@@ -11314,7 +18394,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.setup_timeout_must_be_a_whole_number_of_seconds",
         source: "Setup timeout must be a whole number of seconds",
-        ko: "설정 시간 초과는 정수 초여야 합니다",
+        ko: "설정 제한 시간은 정수 초여야 합니다",
     },
     Message {
         id: "state.msg.shortcut_saved",
@@ -11367,6 +18447,36 @@ pub static CATALOG: &[Message] = &[
         ko: "스킬 파일이 없습니다",
     },
     Message {
+        id: "state.msg.skill_install_failed_err",
+        source: "Could not install the skill: {err}",
+        ko: "스킬을 설치할 수 없습니다: {err}",
+    },
+    Message {
+        id: "state.msg.skill_installed_name",
+        source: "Installed skill {name}",
+        ko: "스킬 {name} 설치됨",
+    },
+    Message {
+        id: "state.msg.skill_share_ready_path",
+        source: "Share file saved at {path}",
+        ko: "공유 파일을 {path}에 저장했습니다",
+    },
+    Message {
+        id: "state.msg.skill_update_failed",
+        source: "Could not update the skill.",
+        ko: "스킬을 업데이트할 수 없습니다.",
+    },
+    Message {
+        id: "state.msg.skill_updated",
+        source: "Skill updated",
+        ko: "스킬을 업데이트했습니다",
+    },
+    Message {
+        id: "state.msg.skill_updates_found_n",
+        source: "{n} skill updates available",
+        ko: "스킬 업데이트 {n}개 있음",
+    },
+    Message {
         id: "state.msg.snapshot_for_path_was_too_large_to_keep_cannot_restore_it",
         source: "snapshot for {path} was too large to keep; cannot restore it",
         ko: "{path}의 스냅샷이 너무 커서 보관하지 못했습니다; 복원할 수 없습니다",
@@ -11374,17 +18484,17 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.snapshot_object_hash_is_corrupt",
         source: "snapshot object {hash} is corrupt",
-        ko: "스냅샷 객체 {hash}이(가) 손상되었습니다",
+        ko: "스냅샷 객체 {hash, josa, 이, 가} 손상되었습니다",
     },
     Message {
         id: "state.msg.snapshot_object_hash_is_missing_err",
         source: "snapshot object {hash} is missing: {err}",
-        ko: "스냅샷 객체 {hash}이(가) 없습니다: {err}",
+        ko: "스냅샷 객체 {hash, josa, 이, 가} 없습니다: {err}",
     },
     Message {
         id: "state.msg.snapshot_object_hash_is_too_large",
         source: "snapshot object {hash} is too large",
-        ko: "스냅샷 객체 {hash}이(가) 너무 큽니다",
+        ko: "스냅샷 객체 {hash, josa, 이, 가} 너무 큽니다",
     },
     Message {
         id: "state.msg.source_view",
@@ -11454,7 +18564,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.staged_changes_finished_after_the_workspace_changed",
         source: "Staged changes finished after the workspace changed",
-        ko: "워크스페이스 변경 후 스테이징된 변경을 마쳤습니다",
+        ko: "워크스페이스 변경 후 스테이징이 완료되었습니다",
     },
     Message {
         id: "state.msg.staged_path",
@@ -11470,6 +18580,11 @@ pub static CATALOG: &[Message] = &[
         id: "state.msg.state_diagnostics",
         source: "{state} · {diagnostics}",
         ko: "{state} · {diagnostics}",
+    },
+    Message {
+        id: "state.msg.steering",
+        source: "Steering: sending now and interrupting the run",
+        ko: "조정: 실행을 멈추고 지금 보냅니다",
     },
     Message {
         id: "state.msg.stop_the_active_turn_before_generating_a_commit_message",
@@ -11524,7 +18639,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.symbol_list_closed",
         source: "Symbol list closed",
-        ko: "심벌 목록 닫힘",
+        ko: "기호 목록 닫힘",
     },
     Message {
         id: "state.msg.synced",
@@ -11547,14 +18662,54 @@ pub static CATALOG: &[Message] = &[
         ko: "표 보기 사용 불가: {err}",
     },
     Message {
+        id: "state.msg.tailscale_cert_failed",
+        source: "tailscale cert failed: {err}",
+        ko: "tailscale cert 실패: {err}",
+    },
+    Message {
+        id: "state.msg.tailscale_missing",
+        source: "tailscale CLI not found",
+        ko: "tailscale CLI를 찾을 수 없습니다",
+    },
+    Message {
+        id: "state.msg.tailscale_no_magicdns",
+        source: "Tailscale has no MagicDNS name for this machine",
+        ko: "이 컴퓨터에는 Tailscale MagicDNS 이름이 없습니다",
+    },
+    Message {
+        id: "state.msg.tailscale_serve_failed",
+        source: "tailscale serve failed: {err}",
+        ko: "tailscale serve 실패: {err}",
+    },
+    Message {
         id: "state.msg.target_does_not_exist",
         source: "{target} does not exist",
-        ko: "{target}이(가) 없습니다",
+        ko: "{target, josa, 이, 가} 없습니다",
     },
     Message {
         id: "state.msg.target_pane_not_found",
         source: "Target pane not found",
         ko: "대상 창을 찾을 수 없습니다",
+    },
+    Message {
+        id: "state.msg.task_has_no_link",
+        source: "This item has no link to open.",
+        ko: "이 항목에는 열 수 있는 링크가 없습니다.",
+    },
+    Message {
+        id: "state.msg.task_new_issue_hint",
+        source: "Complete the command to create the issue, then press Enter.",
+        ko: "명령을 완성한 뒤 Enter를 눌러 이슈를 만드세요.",
+    },
+    Message {
+        id: "state.msg.telemetry_opted_in_saved",
+        source: "Telemetry opt-in saved. Nothing is sent yet.",
+        ko: "텔레메트리 선택을 저장했습니다. 아직 전송하는 항목은 없습니다.",
+    },
+    Message {
+        id: "state.msg.telemetry_opted_out_saved",
+        source: "Telemetry opt-out saved. Nothing is sent.",
+        ko: "텔레메트리 거부를 저장했습니다. 아무것도 전송하지 않습니다.",
     },
     Message {
         id: "state.msg.terminal_bell",
@@ -11634,7 +18789,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.terminal_renamed_to_title",
         source: "Terminal renamed to {title}",
-        ko: "터미널 이름을 {title}(으)로 바꿈",
+        ko: "터미널 이름을 {title, josa, 으로, 로} 바꿈",
     },
     Message {
         id: "state.msg.terminal_restarted",
@@ -11682,6 +18837,11 @@ pub static CATALOG: &[Message] = &[
         ko: "그 일치 항목은 더 이상 결과에 없습니다",
     },
     Message {
+        id: "state.msg.that_run_workspace_is_no_longer_available",
+        source: "That run workspace is no longer available.",
+        ko: "해당 실행의 작업 공간을 더 이상 사용할 수 없습니다.",
+    },
+    Message {
         id: "state.msg.that_session_no_longer_exists",
         source: "That session no longer exists",
         ko: "해당 세션이 더 이상 없습니다",
@@ -11719,12 +18879,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.the_language_server_does_not_support_what",
         source: "The language server does not support {what}",
-        ko: "언어 서버가 {what}을(를) 지원하지 않습니다",
+        ko: "언어 서버가 {what, josa, 을, 를} 지원하지 않습니다",
     },
     Message {
         id: "state.msg.the_language_server_is_still_starting_try_what_again_in_a_moment",
         source: "The language server is still starting · try {what} again in a moment",
-        ko: "언어 서버가 아직 시작 중입니다 · 잠시 후 {what}을(를) 다시 시도하세요",
+        ko: "언어 서버가 아직 시작 중입니다 · 잠시 후 {what, josa, 을, 를} 다시 시도하세요",
     },
     Message {
         id: "state.msg.the_language_server_is_stopped_lsp_start",
@@ -11739,7 +18899,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.the_open_file_changed_meanwhile_so_its_edits_were_not_applied",
         source: "the open file changed meanwhile, so its edits were not applied",
-        ko: "열린 파일이 그사이 변경되어 편집 내용을 적용하지 않았습니다",
+        ko: "열린 파일이 그 사이 변경되어 편집 내용을 적용하지 않았습니다",
     },
     Message {
         id: "state.msg.the_open_file_moved_with_it",
@@ -11759,7 +18919,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.the_program_is_running_pause_it_first",
         source: "The program is running: pause it first",
-        ko: "프로그램이 실행 중입니다: 먼저 일시중지하세요",
+        ko: "프로그램이 실행 중입니다: 먼저 일시정지하세요",
     },
     Message {
         id: "state.msg.the_server_could_not_resolve_the_code_action",
@@ -11804,7 +18964,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.this_diff_cannot_be_applied_hunk_by_hunk",
         source: "This diff cannot be applied hunk by hunk",
-        ko: "이 diff는 헌크 단위로 적용할 수 없습니다",
+        ko: "이 diff는 변경 구간 단위로 적용할 수 없습니다",
     },
     Message {
         id: "state.msg.this_repository_has_no_remote",
@@ -11814,7 +18974,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.threads_can_be_selected_while_the_program_is_paused",
         source: "Threads can be selected while the program is paused",
-        ko: "스레드는 프로그램이 일시중지 상태일 때 선택할 수 있습니다",
+        ko: "스레드는 프로그램이 일시정지 상태일 때 선택할 수 있습니다",
     },
     Message {
         id: "state.msg.title_enter_opens_esc_closes",
@@ -11824,7 +18984,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.to_already_exists",
         source: "{to} already exists",
-        ko: "{to}이(가) 이미 있습니다",
+        ko: "{to, josa, 이, 가} 이미 있습니다",
     },
     Message {
         id: "state.msg.too_many_account_profiles",
@@ -11884,7 +19044,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.uncommitted_line_no_commit_to_open",
         source: "Uncommitted line · no commit to open",
-        ko: "커밋되지 않은 줄 · 열 커밋 없음",
+        ko: "커밋되지 않은 줄 · 열 커밋이 없습니다",
     },
     Message {
         id: "state.msg.unknown_agent_agent",
@@ -11954,7 +19114,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.unterminated_quote_quote",
         source: "unterminated {quote} quote",
-        ko: "닫히지 않은 {quote} 따옴표",
+        ko: "닫히지 않은 따옴표 {quote}",
     },
     Message {
         id: "state.msg.update_available_lumen_arg0",
@@ -12164,17 +19324,17 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.workspace_changed_rel_was_not_duplicated",
         source: "Workspace changed; {rel} was not duplicated",
-        ko: "워크스페이스 변경됨; {rel}을(를) 복제하지 않았습니다",
+        ko: "워크스페이스 변경됨; {rel, josa, 을, 를} 복제하지 않았습니다",
     },
     Message {
         id: "state.msg.workspace_changed_target_was_not_deleted",
         source: "Workspace changed; {target} was not deleted",
-        ko: "워크스페이스 변경됨; {target}을(를) 삭제하지 않았습니다",
+        ko: "워크스페이스 변경됨; {target, josa, 을, 를} 삭제하지 않았습니다",
     },
     Message {
         id: "state.msg.workspace_hooks_are_no_longer_trusted",
         source: "Workspace hooks are no longer trusted",
-        ko: "워크스페이스 훅 신뢰를 철회했습니다",
+        ko: "워크스페이스 훅 신뢰를 해제했습니다",
     },
     Message {
         id: "state.msg.workspace_hooks_need_approval_hooks_trust",
@@ -12194,7 +19354,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.workspace_mcp_servers_are_no_longer_trusted",
         source: "Workspace MCP servers are no longer trusted",
-        ko: "워크스페이스 MCP 서버 신뢰를 철회했습니다",
+        ko: "워크스페이스 MCP 서버 신뢰를 해제했습니다",
     },
     Message {
         id: "state.msg.workspace_mcp_servers_need_approval_mcp_trust",
@@ -12234,7 +19394,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.workspace_renamed_to_title",
         source: "Workspace renamed to {title}",
-        ko: "워크스페이스 이름을 {title}(으)로 바꿨습니다",
+        ko: "워크스페이스 이름을 {title, josa, 으로, 로} 바꿨습니다",
     },
     Message {
         id: "state.msg.workspace_restored",
@@ -12249,7 +19409,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.workspace_trust_forgotten",
         source: "Workspace trust forgotten",
-        ko: "워크스페이스 신뢰를 삭제했습니다",
+        ko: "워크스페이스 신뢰를 해제했습니다",
     },
     Message {
         id: "state.msg.workspace_unavailable",
@@ -12264,12 +19424,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.workspace_workspace_is_archived_restore_it_to_run_this_a_6cf8b63",
         source: "workspace {workspace} is archived; restore it to run this automation",
-        ko: "워크스페이스 {workspace}이(가) 보관됨; 자동화를 실행하려면 복원하세요",
+        ko: "워크스페이스 {workspace, josa, 이, 가} 보관됨; 자동화를 실행하려면 복원하세요",
     },
     Message {
         id: "state.msg.workspace_workspace_is_sleeping_wake_it_to_run_this_automation",
         source: "workspace {workspace} is sleeping; wake it to run this automation",
-        ko: "워크스페이스 {workspace}이(가) 절전 중입니다; 자동화를 실행하려면 깨우세요",
+        ko: "워크스페이스 {workspace, josa, 이, 가} 절전 중입니다; 자동화를 실행하려면 깨우세요",
     },
     Message {
         id: "state.msg.worktree_name_branch",
@@ -12334,7 +19494,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.prefs.save_failed",
         source: "Could not save preferences: {err}",
-        ko: "환경설정을 저장하지 못했습니다: {err}",
+        ko: "설정을 저장하지 못했습니다: {err}",
     },
     Message {
         id: "state.prefs.scrollback",
@@ -12394,7 +19554,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.settings.effort_unsupported",
         source: "Effort {value} is not supported by {model}",
-        ko: "{model}은(는) 추론 강도 {value}을(를) 지원하지 않습니다",
+        ko: "{model, josa, 은, 는} 추론 강도 {value, josa, 을, 를} 지원하지 않습니다",
     },
     Message {
         id: "state.settings.format_on_save_off",
@@ -12430,6 +19590,11 @@ pub static CATALOG: &[Message] = &[
         id: "state.settings.notifications_on",
         source: "Notifications on",
         ko: "알림 켜짐",
+    },
+    Message {
+        id: "state.settings.open_privacy_settings_failed",
+        source: "Could not open system privacy settings.",
+        ko: "시스템 개인정보 설정을 열지 못했습니다.",
     },
     Message {
         id: "state.settings.theme_dark",
@@ -12529,7 +19694,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.status.rate_limited",
         source: "{agent} is rate-limited. Wait a little and send your message again.",
-        ko: "{agent}의 요청 한도에 걸렸습니다. 잠시 기다린 뒤 메시지를 다시 보내세요.",
+        ko: "{agent}의 요청 한도에 도달했습니다. 잠시 기다린 뒤 메시지를 다시 보내세요.",
     },
     Message {
         id: "state.status.ready",
@@ -12539,12 +19704,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.status.response_failed",
         source: "{agent} couldn't finish this response: {detail}.",
-        ko: "{agent}이(가) 이 응답을 끝내지 못했습니다: {detail}.",
+        ko: "{agent, josa, 이, 가} 이 응답을 끝내지 못했습니다: {detail}.",
     },
     Message {
         id: "state.status.service_busy",
         source: "{agent} couldn't respond because the service is busy. Pick another model, or wait a little and send again.",
-        ko: "{agent}이(가) 서비스가 분주해 응답하지 못했습니다. 다른 모델을 고르거나 잠시 후 다시 보내세요.",
+        ko: "{agent, josa, 이, 가} 서버가 바빠 응답하지 못했습니다. 다른 모델을 고르거나 잠시 후 다시 보내세요.",
     },
     Message {
         id: "state.status.undone",
@@ -12564,12 +19729,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.tour.off",
         source: "The product tour is turned off in Settings → Experimental.",
-        ko: "제품 투어가 설정 → 실험 기능에서 꺼져 있습니다.",
+        ko: "둘러보기가 설정 → 실험 기능에서 꺼져 있습니다.",
     },
     Message {
         id: "state.window.already_open",
         source: "{workspace} is already open in another Lumen window; bringing that window forward.",
-        ko: "{workspace}은(는) 다른 Lumen 창에서 이미 열려 있어 그 창을 앞으로 가져옵니다.",
+        ko: "{workspace, josa, 은, 는} 다른 Lumen 창에서 이미 열려 있어 그 창을 앞으로 가져옵니다.",
     },
     Message {
         id: "state.window.brought_forward",
@@ -12584,12 +19749,12 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.window.move_failed",
         source: "Could not move the workspace: {err}.",
-        ko: "작업 공간을 옮기지 못했습니다: {err}.",
+        ko: "워크스페이스를 옮기지 못했습니다: {err}.",
     },
     Message {
         id: "state.window.moved",
         source: "Moved {workspace} to a new window (process {pid}).",
-        ko: "{workspace}을(를) 새 창(프로세스 {pid})으로 옮겼습니다.",
+        ko: "{workspace, josa, 을, 를} 새 창으로 옮겼습니다(프로세스 {pid}).",
     },
     Message {
         id: "state.window.multi_off",
@@ -12599,7 +19764,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.window.no_free_workspace",
         source: "Every open workspace already has a window; close one or pick another folder first.",
-        ko: "열린 모든 작업 공간에 이미 창이 있습니다. 하나를 닫거나 다른 폴더를 먼저 고르세요.",
+        ko: "열린 모든 워크스페이스에 이미 창이 있습니다. 하나를 닫거나 다른 폴더를 먼저 고르세요.",
     },
     Message {
         id: "state.window.open_failed",
@@ -12609,7 +19774,7 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.window.opened",
         source: "Opened {workspace} in a new window (process {pid}).",
-        ko: "{workspace}을(를) 새 창(프로세스 {pid})에서 열었습니다.",
+        ko: "{workspace, josa, 을, 를} 새 창에서 열었습니다(프로세스 {pid}).",
     },
     Message {
         id: "stats.by_model",
@@ -12655,6 +19820,21 @@ pub static CATALOG: &[Message] = &[
         id: "stats.export_csv",
         source: "Export CSV",
         ko: "CSV 내보내기",
+    },
+    Message {
+        id: "stats.legend.cache_read",
+        source: "Cache read",
+        ko: "캐시 읽기",
+    },
+    Message {
+        id: "stats.legend.input",
+        source: "Input",
+        ko: "입력",
+    },
+    Message {
+        id: "stats.legend.output",
+        source: "Output",
+        ko: "출력",
     },
     Message {
         id: "stats.model_count",
@@ -12749,7 +19929,22 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "stats.usd_note",
         source: "USD reported by the provider (or its model price table).",
-        ko: "제공자(또는 모델 가격표)가 보고한 USD입니다.",
+        ko: "제공자(또는 모델 가격표)가 보고한 USD 금액입니다.",
+    },
+    Message {
+        id: "tab.browser",
+        source: "Browser",
+        ko: "브라우저",
+    },
+    Message {
+        id: "tab.diff",
+        source: "Diff",
+        ko: "diff",
+    },
+    Message {
+        id: "tab.diff_of",
+        source: "{name} (diff)",
+        ko: "{name} (diff)",
     },
     Message {
         id: "tab.inbox",
@@ -12780,6 +19975,21 @@ pub static CATALOG: &[Message] = &[
         id: "terminal.back_to_chat",
         source: "Back to chat",
         ko: "채팅으로 돌아가기",
+    },
+    Message {
+        id: "terminal.bell_aria",
+        source: "Terminal bell",
+        ko: "터미널 벨",
+    },
+    Message {
+        id: "terminal.broadcast",
+        source: "Broadcast",
+        ko: "동시 입력",
+    },
+    Message {
+        id: "terminal.broadcast_aria",
+        source: "Broadcast input to selected panes",
+        ko: "선택한 창에 입력 동시 전송",
     },
     Message {
         id: "terminal.close_find",
@@ -12827,6 +20037,61 @@ pub static CATALOG: &[Message] = &[
         ko: "터미널에서 찾기",
     },
     Message {
+        id: "terminal.floating_close",
+        source: "Close floating terminal",
+        ko: "플로팅 터미널 닫기",
+    },
+    Message {
+        id: "terminal.floating_drag_aria",
+        source: "Move floating terminal",
+        ko: "플로팅 터미널 이동",
+    },
+    Message {
+        id: "terminal.floating_maximize",
+        source: "Maximize floating terminal",
+        ko: "플로팅 터미널 최대화",
+    },
+    Message {
+        id: "terminal.floating_minimize",
+        source: "Minimize floating terminal",
+        ko: "플로팅 터미널 최소화",
+    },
+    Message {
+        id: "terminal.floating_minimized",
+        source: "Floating terminal minimized",
+        ko: "플로팅 터미널을 최소화했습니다",
+    },
+    Message {
+        id: "terminal.floating_opened",
+        source: "Floating terminal opened",
+        ko: "플로팅 터미널을 열었습니다",
+    },
+    Message {
+        id: "terminal.floating_resize",
+        source: "Resize floating terminal",
+        ko: "플로팅 터미널 크기 조절",
+    },
+    Message {
+        id: "terminal.floating_restore",
+        source: "Restore floating terminal",
+        ko: "플로팅 터미널 복원",
+    },
+    Message {
+        id: "terminal.floating_split_unavailable",
+        source: "Close the floating terminal before splitting it",
+        ko: "플로팅 터미널을 분할하려면 먼저 닫으세요",
+    },
+    Message {
+        id: "terminal.floating_title",
+        source: "Floating terminal",
+        ko: "플로팅 터미널",
+    },
+    Message {
+        id: "terminal.floating_toggle_aria",
+        source: "Toggle floating terminal",
+        ko: "플로팅 터미널 전환",
+    },
+    Message {
         id: "terminal.focus",
         source: "Focus terminal",
         ko: "터미널 포커스",
@@ -12852,6 +20117,31 @@ pub static CATALOG: &[Message] = &[
         ko: "{key}F 찾기 · {key}C 복사 · {key}W 닫기",
     },
     Message {
+        id: "terminal.history.empty",
+        source: "No matching commands",
+        ko: "일치하는 명령 없음",
+    },
+    Message {
+        id: "terminal.history.filter_aria",
+        source: "Filter command history",
+        ko: "명령 기록 필터",
+    },
+    Message {
+        id: "terminal.history.filter_placeholder",
+        source: "Filter commands",
+        ko: "명령 필터",
+    },
+    Message {
+        id: "terminal.history.found",
+        source: "{n} found",
+        ko: "{n}개 찾음",
+    },
+    Message {
+        id: "terminal.history.title",
+        source: "Command history",
+        ko: "명령 기록",
+    },
+    Message {
         id: "terminal.jump_bottom",
         source: "Jump to bottom",
         ko: "맨 아래로 이동",
@@ -12860,6 +20150,11 @@ pub static CATALOG: &[Message] = &[
         id: "terminal.match_case",
         source: "Match case",
         ko: "대소문자 구분",
+    },
+    Message {
+        id: "terminal.more",
+        source: "More terminal actions",
+        ko: "터미널 작업 더 보기",
     },
     Message {
         id: "terminal.new_tab",
@@ -12872,6 +20167,11 @@ pub static CATALOG: &[Message] = &[
         ko: "다음 일치 항목",
     },
     Message {
+        id: "terminal.no_integration",
+        source: "No integration",
+        ko: "통합 없음",
+    },
+    Message {
         id: "terminal.not_started",
         source: "Terminal not started. Press Restart or use /terminal.",
         ko: "터미널이 시작되지 않았습니다. 다시 시작을 누르거나 /terminal을 사용하세요.",
@@ -12882,6 +20182,31 @@ pub static CATALOG: &[Message] = &[
         ko: "터미널 출력",
     },
     Message {
+        id: "terminal.paste.aria",
+        source: "Confirm multi-line paste",
+        ko: "여러 줄 붙여넣기 확인",
+    },
+    Message {
+        id: "terminal.paste.confirm",
+        source: "Paste",
+        ko: "붙여넣기",
+    },
+    Message {
+        id: "terminal.paste.only_breaks",
+        source: "The clipboard holds only line breaks.",
+        ko: "클립보드에 줄바꿈만 들어 있습니다.",
+    },
+    Message {
+        id: "terminal.paste.title",
+        source: "Paste {n} lines into the terminal?",
+        ko: "터미널에 {n}줄을 붙여넣을까요?",
+    },
+    Message {
+        id: "terminal.paste.truncated",
+        source: "… preview truncated",
+        ko: "… 미리보기 일부만 표시",
+    },
+    Message {
         id: "terminal.prev_match",
         source: "Previous match",
         ko: "이전 일치 항목",
@@ -12890,6 +20215,16 @@ pub static CATALOG: &[Message] = &[
         id: "terminal.process_exited",
         source: "Process {how} · Enter restarts · Esc returns to chat",
         ko: "프로세스 {how} · Enter로 다시 시작 · Esc로 채팅 복귀",
+    },
+    Message {
+        id: "terminal.rename_placeholder",
+        source: "Terminal title",
+        ko: "터미널 제목",
+    },
+    Message {
+        id: "terminal.rename_title_aria",
+        source: "Rename terminal",
+        ko: "터미널 이름 변경",
     },
     Message {
         id: "terminal.restart",
@@ -12912,9 +20247,34 @@ pub static CATALOG: &[Message] = &[
         ko: "터미널 스크롤백 위치",
     },
     Message {
+        id: "terminal.search.all_tabs",
+        source: "All tabs",
+        ko: "모든 탭",
+    },
+    Message {
+        id: "terminal.search.all_tabs_aria",
+        source: "Search every terminal tab in the pane",
+        ko: "창의 모든 터미널 탭에서 검색",
+    },
+    Message {
         id: "terminal.search_aria",
         source: "Terminal search",
         ko: "터미널 검색",
+    },
+    Message {
+        id: "terminal.shell_integration",
+        source: "Shell integration",
+        ko: "셸 통합",
+    },
+    Message {
+        id: "terminal.split_down",
+        source: "Split terminal down",
+        ko: "터미널 아래로 분할",
+    },
+    Message {
+        id: "terminal.split_right",
+        source: "Split terminal right",
+        ko: "터미널 오른쪽으로 분할",
     },
     Message {
         id: "terminal.tab_aria",
@@ -12995,6 +20355,11 @@ pub static CATALOG: &[Message] = &[
         id: "time.years_ago",
         source: "{n, plural, one {1 year ago} other {# years ago}}",
         ko: "{n}년 전",
+    },
+    Message {
+        id: "time.yesterday_at",
+        source: "Yesterday {time}",
+        ko: "어제 {time}",
     },
     Message {
         id: "toast.approve",
