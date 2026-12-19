@@ -330,6 +330,7 @@ impl Emulator {
             return;
         }
         let line = self.cursor_line();
+        let col = u16::try_from(self.term.grid().cursor.point.column.0).unwrap_or(u16::MAX);
         match event.kind {
             MarkKind::PromptStart => {
                 if self.prompt_marks.last() != Some(&line) {
@@ -338,7 +339,9 @@ impl Emulator {
                 self.pending_command = Some(ShellCommand {
                     prompt_line: line,
                     input_line: line,
+                    input_col: col,
                     output_line: line,
+                    output_col: col,
                     end_line: None,
                     exit: None,
                 });
@@ -346,17 +349,21 @@ impl Emulator {
             MarkKind::PromptEnd => {
                 if let Some(command) = &mut self.pending_command {
                     command.input_line = line;
+                    command.input_col = col;
                 }
             }
             MarkKind::CommandStart => {
                 let command = self.pending_command.get_or_insert(ShellCommand {
                     prompt_line: line,
                     input_line: line,
+                    input_col: col,
                     output_line: line,
+                    output_col: col,
                     end_line: None,
                     exit: None,
                 });
                 command.output_line = line;
+                command.output_col = col;
             }
             MarkKind::CommandFinished => {
                 let Some(mut command) = self.pending_command.take() else {
@@ -558,6 +565,72 @@ impl Emulator {
     /// Commands tracked from the markers, oldest first.
     pub(super) fn commands(&self) -> &[ShellCommand] {
         &self.commands
+    }
+
+    /// Text of grid line `line` between columns `start_col` and `end_col` (exclusive).
+    fn line_text_cols(&self, line: Line, start_col: usize, end_col: usize) -> String {
+        let row = &self.term.grid()[line];
+        let cols = self.term.columns();
+        let mut text = String::new();
+        for col in start_col.min(cols)..end_col.min(cols) {
+            let cell = &row[Column(col)];
+            if cell
+                .flags
+                .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+            {
+                continue;
+            }
+            text.push(cell.c);
+            for mark in cell.zerowidth().into_iter().flatten() {
+                text.push(*mark);
+            }
+        }
+        text.trim_end().to_owned()
+    }
+
+    /// The command line(s) between the `B` mark and the `C` mark of a finished command.
+    fn command_text(&self, command: &ShellCommand) -> Option<String> {
+        let start_line = command.input_line.min(command.output_line);
+        let end_line = command.input_line.max(command.output_line);
+        let cols = self.term.columns();
+        let mut lines = Vec::new();
+        for line in start_line..=end_line {
+            let from = if line == command.input_line {
+                usize::from(command.input_col)
+            } else {
+                0
+            };
+            let to = if line == command.output_line {
+                usize::from(command.output_col)
+            } else {
+                cols
+            };
+            let text = if line == start_line && line == end_line && to < from {
+                self.line_text_cols(Line(line), from, cols)
+            } else {
+                self.line_text_cols(Line(line), from, to)
+            };
+            lines.push(text);
+        }
+        while lines.last().is_some_and(String::is_empty) {
+            lines.pop();
+        }
+        while lines.first().is_some_and(String::is_empty) {
+            lines.remove(0);
+        }
+        if lines.is_empty() {
+            None
+        } else {
+            Some(lines.join("\n").trim().to_owned()).filter(|text| !text.is_empty())
+        }
+    }
+
+    /// Command lines finished in this session (from OSC 133 marks), oldest first.
+    pub(super) fn command_history(&self) -> Vec<String> {
+        self.commands
+            .iter()
+            .filter_map(|command| self.command_text(command))
+            .collect()
     }
 
     /// Scroll so `line` sits at the top of the view (clamped to the history).
