@@ -2,12 +2,14 @@
 //! mode, position, format and problem counts, the problems list, and the hover and completion
 //! popups.
 
+use crate::state::i18n::Arg;
 use crate::state::{
     BarAction, BarKind, BarView, CompletionView, EDITOR_BAR_H, EDITOR_FOOTER_H, HoverPopup,
     PROBLEM_ROW_H, PROBLEM_ROWS, ProblemRow, SemanticClass, SemanticSpan,
 };
 use crate::theme_tokens::fg_u8;
 use crate::view::chat::code::highlight_code_line;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::metrics::COMPACT_BUTTON_PAD_X_PX;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width};
@@ -156,9 +158,9 @@ pub(super) fn severity_color(severity: u8) -> Color {
 
 fn toggle(
     state: &State,
-    label: &'static str,
+    label: &str,
     key: &'static str,
-    help: &'static str,
+    help: &str,
     on: bool,
     action: BarAction,
 ) -> El {
@@ -216,7 +218,13 @@ fn input_box(
 
 /// One row standing in for a closed fold: its line count and the first hidden line's text.
 pub(super) fn fold_placeholder(lines: usize, first_line: &str) -> String {
-    format!("+-- {lines} lines: {first_line}")
+    tr_args(
+        "inspector.editor.fold_placeholder",
+        &[
+            ("lines", Arg::Usize(lines)),
+            ("first_line", Arg::Str(first_line)),
+        ],
+    )
 }
 
 /// The bar above the text: one row for find, go to line and rename, two for replace.
@@ -225,19 +233,19 @@ pub(super) fn editor_bar(state: &State, view: &BarView, width: f32) -> El {
     let inner = (width - 20.0).max(120.0);
     let mut first = row()
         .size(Size::Grow(1.0), Size::Fixed(EDITOR_BAR_H))
-        .gap(6.0)
+        .gap(4.0)
         .align(Align::Center);
     match bar.kind {
         BarKind::GotoLine => {
             first = first
                 .child(
-                    El::text("Go to line", FS_SMALL, muted())
+                    El::text(tr("inspector.editor.go_to_line"), FS_SMALL, muted())
                         .size(Size::Fixed(64.0), Size::Fixed(16.0)),
                 )
                 .child(input_box(
                     &bar.goto,
                     true,
-                    "line or line:column",
+                    &tr("inspector.editor.placeholder_goto"),
                     (inner - 140.0).clamp(80.0, 240.0),
                     "bar.goto",
                     BarAction::FocusQuery,
@@ -246,13 +254,13 @@ pub(super) fn editor_bar(state: &State, view: &BarView, width: f32) -> El {
         BarKind::Rename => {
             first = first
                 .child(
-                    El::text("Rename to", FS_SMALL, muted())
+                    El::text(tr("inspector.editor.rename_to"), FS_SMALL, muted())
                         .size(Size::Fixed(64.0), Size::Fixed(16.0)),
                 )
                 .child(input_box(
                     &bar.query,
                     true,
-                    "new name",
+                    &tr("inspector.editor.new_name"),
                     (inner - 140.0).clamp(80.0, 240.0),
                     "bar.rename",
                     BarAction::FocusQuery,
@@ -261,24 +269,29 @@ pub(super) fn editor_bar(state: &State, view: &BarView, width: f32) -> El {
         BarKind::Find | BarKind::Replace => {
             let focused_query = bar.focus == crate::state::BarField::Query;
             let count = match (view.current, view.total) {
-                _ if bar.error.is_some() => "invalid".to_owned(),
+                _ if bar.error.is_some() => tr("inspector.editor.invalid"),
                 (_, 0) if bar.query.is_empty() => String::new(),
-                (_, 0) => "no match".to_owned(),
-                (Some(current), total) => {
-                    format!("{current} of {total}{}", if view.capped { "+" } else { "" })
-                }
+                (_, 0) => tr("inspector.editor.no_match"),
+                (Some(current), total) => tr_args(
+                    "inspector.editor.match_count",
+                    &[
+                        ("current", Arg::Usize(current)),
+                        ("total", Arg::Usize(total)),
+                        ("plus", Arg::Str(if view.capped { "+" } else { "" })),
+                    ],
+                ),
                 (None, total) => format!("{total}{}", if view.capped { "+" } else { "" }),
             };
-            let count_w = 62.0;
-            // Toggles (up to 30 each), the count, prev/next/close buttons and all eight
-            // gaps: the field takes what is left so the close button stays inside the bar.
+            let count_w = 52.0;
+            // Toggles (up to 30 each), the count, prev/next/select-all/close buttons and all
+            // nine gaps: the field takes what is left so the close button stays inside the bar.
             let field_w =
-                (inner - 3.0 * 30.0 - count_w - 3.0 * 26.0 - 8.0 * 6.0).clamp(60.0, 260.0);
+                (inner - 3.0 * 30.0 - count_w - 4.0 * 26.0 - 9.0 * 4.0).clamp(40.0, 260.0);
             first = first
                 .child(input_box(
                     &bar.query,
                     focused_query,
-                    "Find",
+                    &tr("inspector.editor.find"),
                     field_w,
                     "bar.query",
                     BarAction::FocusQuery,
@@ -287,7 +300,7 @@ pub(super) fn editor_bar(state: &State, view: &BarView, width: f32) -> El {
                     state,
                     "Aa",
                     "bar.case",
-                    "Match case",
+                    &tr("inspector.editor.match_case"),
                     bar.options.case_sensitive,
                     BarAction::ToggleCase,
                 ))
@@ -295,7 +308,7 @@ pub(super) fn editor_bar(state: &State, view: &BarView, width: f32) -> El {
                     state,
                     "W",
                     "bar.word",
-                    "Whole word",
+                    &tr("inspector.editor.whole_word"),
                     bar.options.whole_word,
                     BarAction::ToggleWord,
                 ))
@@ -303,7 +316,7 @@ pub(super) fn editor_bar(state: &State, view: &BarView, width: f32) -> El {
                     state,
                     ".*",
                     "bar.regex",
-                    "Regular expression",
+                    &tr("inspector.editor.regular_expression"),
                     bar.options.regex,
                     BarAction::ToggleRegex,
                 ))
@@ -321,29 +334,34 @@ pub(super) fn editor_bar(state: &State, view: &BarView, width: f32) -> El {
                 )
                 .child(
                     small_button(state, "\u{2191}", "bar.prev", 26.0)
-                        .label("Previous match")
+                        .label(tr("inspector.editor.prev_match"))
                         .on_press(|s: &mut State| s.bar_action(BarAction::Previous)),
                 )
                 .child(
                     small_button(state, "\u{2193}", "bar.next", 26.0)
-                        .label("Next match")
+                        .label(tr("inspector.editor.next_match"))
                         .on_press(|s: &mut State| s.bar_action(BarAction::Next)),
+                )
+                .child(
+                    small_button(state, "\u{2261}", "bar.select_all", 26.0)
+                        .label(tr("inspector.editor.select_all_matches"))
+                        .on_press(|s: &mut State| s.bar_action(BarAction::SelectAllMatches)),
                 );
         }
     }
     first = first.child(spacer()).child(
         small_button(state, "\u{00d7}", "bar.close", 26.0)
-            .label("Close")
+            .label(tr("inspector.editor.close"))
             .on_press(|s: &mut State| s.bar_action(BarAction::Close)),
     );
     let mut bar_col = col()
         .key("editor.bar")
         .role("group")
         .label(match bar.kind {
-            BarKind::Find => "Find in file",
-            BarKind::Replace => "Find and replace",
-            BarKind::GotoLine => "Go to line",
-            BarKind::Rename => "Rename symbol",
+            BarKind::Find => tr("inspector.editor.find_in_file"),
+            BarKind::Replace => tr("inspector.editor.find_and_replace"),
+            BarKind::GotoLine => tr("inspector.editor.go_to_line"),
+            BarKind::Rename => tr("inspector.editor.rename_symbol"),
         })
         .size(
             Size::Grow(1.0),
@@ -367,18 +385,18 @@ pub(super) fn editor_bar(state: &State, view: &BarView, width: f32) -> El {
                 .child(input_box(
                     &bar.replacement,
                     focused,
-                    "Replace",
+                    &tr("inspector.editor.replace"),
                     field_w,
                     "bar.replacement",
                     BarAction::FocusReplacement,
                 ))
                 .child(
-                    small_button(state, "Replace", "bar.replace", 62.0)
+                    small_button(state, &tr("inspector.editor.replace"), "bar.replace", 62.0)
                         .on_press(|s: &mut State| s.bar_action(BarAction::Replace)),
                 )
                 .child(
-                    small_button(state, "All", "bar.replace_all", 40.0)
-                        .label("Replace all")
+                    small_button(state, &tr("inspector.editor.all"), "bar.replace_all", 40.0)
+                        .label(tr("inspector.editor.replace_all"))
                         .on_press(|s: &mut State| s.bar_action(BarAction::ReplaceAll)),
                 ),
         );
@@ -408,17 +426,25 @@ pub(super) fn editor_footer(state: &State, width: f32) -> Option<El> {
                 ),
         );
     }
-    let right = format!(
-        "Ln {}, Col {} · {} · {} · {}",
-        footer.line, footer.column, footer.eol, footer.encoding, footer.indent
+    let right = tr_args(
+        "inspector.editor.footer",
+        &[
+            ("line", Arg::Usize(footer.line)),
+            ("col", Arg::Usize(footer.column)),
+            ("eol", Arg::Str(footer.eol)),
+            ("encoding", Arg::Str(footer.encoding)),
+            ("indent", Arg::Str(&footer.indent)),
+        ],
     );
     let right_w = (text_width(&right, FS_CAPTION, false) + 8.0).min(width * 0.6);
     let problems_label = format!("\u{25cf} {}  \u{25cf} {}", footer.errors, footer.warnings);
     let problems_w = text_width(&problems_label, FS_CAPTION, false) + 12.0;
     let server_label = match (&footer.server, footer.indexing) {
-        (Some(server), true) => format!("{server}: indexing…"),
+        (Some(server), true) => {
+            tr_args("inspector.editor.indexing", &[("server", Arg::Str(server))])
+        }
         (Some(server), false) => server.clone(),
-        (None, _) => "no language server".to_owned(),
+        (None, _) => tr("inspector.editor.no_language_server"),
     };
     let server_w = (text_width(&server_label, FS_CAPTION, false) + 8.0).min(width * 0.25);
     let command_w = (width
@@ -444,8 +470,8 @@ pub(super) fn editor_footer(state: &State, width: f32) -> Option<El> {
         left = left.child(spacer());
     }
     let problems = row()
-        .button("editor.problems", "Problems")
-        .label("Toggle problems list")
+        .button("editor.problems", tr("inspector.editor.problems"))
+        .label(tr("inspector.editor.toggle_problems"))
         .size(Size::Fixed(problems_w), Size::Fixed(18.0))
         .radius(RADIUS_XS)
         .align(Align::Center)
@@ -469,7 +495,7 @@ pub(super) fn editor_footer(state: &State, width: f32) -> Option<El> {
         row()
             .key("editor.footer")
             .role("status")
-            .label("Editor status")
+            .label(tr("inspector.editor.editor_status"))
             .size(Size::Grow(1.0), Size::Fixed(EDITOR_FOOTER_H))
             .padding(Edges::xy(10.0, 0.0))
             .gap(8.0)
@@ -500,20 +526,27 @@ pub(super) fn problems_panel(state: &State, width: f32) -> El {
     let mut panel = col()
         .key("editor.problems.panel")
         .role("list")
-        .label("Problems")
+        .label(tr("inspector.editor.problems"))
         .size(
             Size::Grow(1.0),
             Size::Fixed(24.0 + rows.len().clamp(1, PROBLEM_ROWS) as f32 * PROBLEM_ROW_H),
         )
         .fill(fg_u8(ALPHA_SOFT))
         .child(
-            El::text(format!("Problems · {}", rows.len()), FS_CAPTION, muted())
-                .size(Size::Grow(1.0), Size::Fixed(24.0))
-                .padding(Edges::xy(10.0, 4.0)),
+            El::text(
+                tr_args(
+                    "inspector.editor.problems_count",
+                    &[("n", Arg::Usize(rows.len()))],
+                ),
+                FS_CAPTION,
+                muted(),
+            )
+            .size(Size::Grow(1.0), Size::Fixed(24.0))
+            .padding(Edges::xy(10.0, 4.0)),
         );
     if rows.is_empty() {
         return panel.child(
-            El::text("No problems in this file", FS_CAPTION, muted())
+            El::text(tr("inspector.editor.no_problems"), FS_CAPTION, muted())
                 .size(Size::Grow(1.0), Size::Fixed(PROBLEM_ROW_H))
                 .padding(Edges::xy(10.0, 3.0)),
         );
@@ -530,7 +563,10 @@ pub(super) fn problems_panel(state: &State, width: f32) -> El {
             row()
                 .button(
                     format!("problem.{index}"),
-                    format!("Go to problem {}", index + 1),
+                    tr_args(
+                        "inspector.editor.go_to_problem",
+                        &[("n", Arg::Usize(index + 1))],
+                    ),
                 )
                 .size(Size::Grow(1.0), Size::Fixed(PROBLEM_ROW_H))
                 .padding(Edges::xy(10.0, 0.0))
@@ -594,7 +630,7 @@ pub(super) fn hover_popup(hover: &HoverPopup, width: f32, x: f32, y: f32) -> El 
     let mut shell = popup_shell(w, h)
         .key("editor.hover")
         .role("tooltip")
-        .label("Hover")
+        .label(tr("inspector.editor.hover"))
         .absolute(x.min((width - w - 8.0).max(0.0)), y);
     for line in &rows {
         shell = shell.child(markdown_row(line));
@@ -620,7 +656,7 @@ pub(super) fn completion_popup(view: &CompletionView, width: f32, x: f32, y: f32
     let mut shell = popup_shell(w, h)
         .key("editor.completion")
         .role("listbox")
-        .label("Completions")
+        .label(tr("inspector.editor.completions"))
         .absolute(x.min((width - w - 8.0).max(0.0)), y)
         .padding(Edges::xy(4.0, 4.0));
     for row_item in &view.rows {
