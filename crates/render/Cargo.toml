@@ -14,6 +14,11 @@ categories = ["rendering", "graphics"]
 [lints]
 workspace = true
 
+[features]
+# Use only the bundled fonts (no system font scan) so text measures the same on every
+# machine. Enabled for test builds of the app; `LUMEN_FONTS=bundled` does the same at run time.
+bundled-fonts-only = []
+
 [dependencies]
 lumen-ui.workspace = true
 lumen-input.workspace = true
