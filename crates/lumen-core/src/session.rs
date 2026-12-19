@@ -72,6 +72,14 @@ pub struct Msg {
     pub cached_tokens: u64,
     #[serde(default)]
     pub cost_usd: f64,
+    /// When the message was created, in Unix seconds. `0` means unknown (sessions saved by
+    /// earlier builds); an unknown time is not written, so old files keep their exact bytes.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub timestamp: u64,
+}
+
+fn is_zero(value: &u64) -> bool {
+    *value == 0
 }
 
 impl Msg {
@@ -87,7 +95,15 @@ impl Msg {
             tokens: 0,
             cached_tokens: 0,
             cost_usd: 0.0,
+            timestamp: 0,
         }
+    }
+
+    /// The same message stamped with `unix_secs`.
+    #[must_use]
+    pub fn at(mut self, unix_secs: u64) -> Self {
+        self.timestamp = unix_secs;
+        self
     }
 
     pub fn user(text: impl Into<String>) -> Self {
@@ -200,6 +216,10 @@ pub fn message_fingerprint(msg: &Msg) -> u64 {
     fp_mix(&mut hash, msg.tokens);
     fp_mix(&mut hash, msg.cached_tokens);
     fp_mix(&mut hash, msg.cost_usd.to_bits());
+    // Mixed only when set, so a message without a time keeps its earlier fingerprint.
+    if msg.timestamp != 0 {
+        fp_mix(&mut hash, msg.timestamp);
+    }
     fp_mix(&mut hash, msg.tools.len() as u64);
     for tool in &msg.tools {
         fp_mix_text(&mut hash, &tool.name);
