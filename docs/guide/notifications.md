@@ -18,7 +18,13 @@ Toasts appear in the bottom-right corner, above the status bar and below any ope
 - At most 6 cards stay in the stack; the oldest auto-dismissing card is dropped first.
 - Repeated `turn`, `agent` and `job` completions from the same session collapse into one card with a count.
 - Each card can carry **Open** (switch to the source session), **Approve** (when it mirrors a pending tool call) and a dismiss button.
+- Hovering a card or one of its actions pauses its auto-dismiss countdown; leaving the card resumes it with the time that was left.
+- Dragging a card sideways past 72 px dismisses it, the same as the close button.
 - Toasts update even when desktop banners are off, muted, or blocked by do-not-disturb or quiet hours.
+
+## Notification setup card
+
+Pick **Notification setup** in the command palette for a single card over the workspace that shows the current notification state: on with the platform backend and permission note, off, unsupported, or paused by a block such as do-not-disturb. **Turn on** / **Turn off** flips the master switch, **Send test** runs the same path as a real completion (inbox entry, toast and, when allowed, a desktop banner), and **Open settings** closes the card on the Notifications pane. `Esc` closes it.
 
 ## Inbox
 
