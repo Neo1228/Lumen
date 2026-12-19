@@ -1,5 +1,6 @@
 //! A scriptable loopback HTTP server for tests: routes match on method and a path substring, replies
-//! are served in order (the last one repeats), and every request is recorded.
+//! are served in order (the last one repeats), and every request is recorded. `{BASE}` in a reply body
+//! becomes the server's own base URL.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -87,6 +88,7 @@ impl Fake {
         let routes = Arc::new(Mutex::new(routes));
         let thread = {
             let (seen, stop) = (Arc::clone(&seen), Arc::clone(&stop));
+            let base = format!("http://{addr}");
             std::thread::spawn(move || {
                 for stream in listener.incoming() {
                     if stop.load(Ordering::SeqCst) {
@@ -94,7 +96,7 @@ impl Fake {
                     }
                     let Ok(stream) = stream else { continue };
                     let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
-                    serve(stream, &routes, &seen);
+                    serve(stream, &base, &routes, &seen);
                 }
             })
         };
@@ -124,7 +126,12 @@ impl Drop for Fake {
     }
 }
 
-fn serve(stream: std::net::TcpStream, routes: &Mutex<Vec<Route>>, seen: &Mutex<Vec<Seen>>) {
+fn serve(
+    stream: std::net::TcpStream,
+    base: &str,
+    routes: &Mutex<Vec<Route>>,
+    seen: &Mutex<Vec<Seen>>,
+) {
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
     if reader.read_line(&mut line).unwrap_or(0) == 0 {
@@ -167,7 +174,8 @@ fn serve(stream: std::net::TcpStream, routes: &Mutex<Vec<Route>>, seen: &Mutex<V
         route.next += 1;
         route.replies.get(index).cloned()
     });
-    let reply = reply.unwrap_or_else(|| Resp::json(599, r#"{"message":"no route"}"#));
+    let mut reply = reply.unwrap_or_else(|| Resp::json(599, r#"{"message":"no route"}"#));
+    reply.body = reply.body.replace("{BASE}", base);
     let mut out = format!("HTTP/1.1 {} X\r\n", reply.status);
     for (name, value) in &reply.headers {
         out.push_str(&format!("{name}: {value}\r\n"));
