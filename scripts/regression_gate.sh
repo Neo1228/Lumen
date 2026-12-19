@@ -11,8 +11,13 @@
 # still differ the rendered PNG/tree and `mismatches.txt` are written to
 # GATE_ARTIFACTS (default `target/pixel-gate`) for CI upload.
 #
-# Usage: scripts/regression_gate.sh record|check [BASELINE_FILE]
-# Default baseline: tests/pixel-gate-baseline.txt
+# Structure mode compares normalised --tree hashes for every scene instead of PNGs.
+# PNG hashes differ by a few +-1 channel pixels between GPU drivers/machines, so the CI
+# job uses structure mode and pixel hashes are verified locally.
+#
+# Usage: scripts/regression_gate.sh record|check|record-structure|check-structure [BASELINE_FILE]
+# Default baseline: tests/pixel-gate-baseline.txt (pixels) or
+# tests/pixel-gate-structure-baseline.txt (structure)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -63,8 +68,8 @@ normalise_tree() {
     -e 's#GATE_HOME[^ "]*#GATE_HOME#g' \
     -e 's#/private/tmp/lumen-gate-ws#GATE_WS#g' \
     -e 's#/tmp/lumen-gate-ws#GATE_WS#g' \
-    -e 's#/private/tmp/lg-[^ ]*#GATE_HOME#g' \
-    -e 's#/tmp/lg-[^ ]*#GATE_HOME#g' \
+    -e 's#/private/tmp/lg-[^ "]*#GATE_HOME#g' \
+    -e 's#/tmp/lg-[^ "]*#GATE_HOME#g' \
     -e 's/(s[0-9]+)-[0-9]{9,}/\1-T/g' \
     -e 's/(s[0-9]+-T)-[0-9a-f]{4,}/\1-X/g' \
     -e 's/(approval\.[a-z]+\.)[0-9]{5,}/\1N/g' \
@@ -103,7 +108,7 @@ if [ "${1:-}" = "__render" ]; then
   tree="$home/tree.txt"
   status=0
   hash=""
-  if is_tree_scene "$scene"; then
+  if [ "${GATE_STRUCTURE:-0}" = 1 ] || is_tree_scene "$scene"; then
     (cd "$WS" && timeout_run "$TIMEOUT" env LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
       --scene "$scene" --tree "$tree" --size 1512x948 --scale 2 >/dev/null) || status=$?
     if [ -f "$tree" ]; then
@@ -125,7 +130,20 @@ if [ "${1:-}" = "__render" ]; then
 fi
 
 MODE="${1:-check}"
-BASELINE="${2:-$ROOT/tests/pixel-gate-baseline.txt}"
+STRUCTURE=0
+case "$MODE" in
+  record-structure) MODE=record; STRUCTURE=1 ;;
+  check-structure) MODE=check; STRUCTURE=1 ;;
+esac
+if [ -z "${2:-}" ]; then
+  if [ "$STRUCTURE" = 1 ]; then
+    BASELINE="$ROOT/tests/pixel-gate-structure-baseline.txt"
+  else
+    BASELINE="$ROOT/tests/pixel-gate-baseline.txt"
+  fi
+else
+  BASELINE="$2"
+fi
 JOBS="${GATE_JOBS:-4}"
 SCENE_TIMEOUT="${GATE_SCENE_TIMEOUT:-60}"
 ATTEMPTS="${GATE_ATTEMPTS:-3}"
@@ -214,6 +232,7 @@ cp "$ROOT/crates/lumen-editor/tests/fixtures/photo.jpg" \
   "$WS/crates/lumen-editor/tests/fixtures/photo.jpg"
 
 export GATE_BIN="$BIN" GATE_WS="$WS" GATE_TIMEOUT="$SCENE_TIMEOUT"
+export GATE_STRUCTURE="$STRUCTURE"
 export GATE_OUT="$TMP_OUT"
 # Portable parallel pool: each worker invocation renders one scene.
 printf '%s\n' "${SCENES[@]}" | xargs -P "$JOBS" -n 1 "$SELF" __render
@@ -274,6 +293,6 @@ case "$MODE" in
       exit 1
     fi
     ;;
-  *) echo "usage: $0 record|check [BASELINE]" >&2; exit 2 ;;
+  *) echo "usage: $0 record|check|record-structure|check-structure [BASELINE]" >&2; exit 2 ;;
 esac
 rm -f "$out"
