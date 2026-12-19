@@ -13,6 +13,7 @@ thread_local! {
     static TERMINAL_COLORS: Cell<Option<lumen_terminal::terminal::TerminalColors>> =
         const { Cell::new(None) };
     static COMPACT_DENSITY: Cell<bool> = const { Cell::new(false) };
+    static HIGH_CONTRAST: Cell<bool> = const { Cell::new(false) };
     /// Active custom theme and the leaked tokens for it (clicked only when the file changes).
     static CUSTOM: RefCell<(Option<crate::state::ThemeFile>, Option<&'static ThemeTokens>)> =
         const { RefCell::new((None, None)) };
@@ -21,6 +22,15 @@ thread_local! {
 /// Set the app-wide compact density used by list and chrome rows.
 pub(crate) fn set_density(compact: bool) {
     COMPACT_DENSITY.with(|cell| cell.set(compact));
+}
+
+/// Use the high-contrast token set (the host's High Contrast accessibility setting).
+pub(crate) fn set_high_contrast(on: bool) {
+    HIGH_CONTRAST.with(|cell| cell.set(on));
+}
+
+pub(crate) fn high_contrast() -> bool {
+    HIGH_CONTRAST.with(Cell::get)
 }
 
 pub(crate) fn compact_density() -> bool {
@@ -604,8 +614,19 @@ impl ThemeTokens {
 
 static DARK_TOKENS: LazyLock<ThemeTokens> = LazyLock::new(ThemeTokens::dark);
 static LIGHT_TOKENS: LazyLock<ThemeTokens> = LazyLock::new(ThemeTokens::light);
+static DARK_HC_TOKENS: LazyLock<ThemeTokens> =
+    LazyLock::new(|| ThemeTokens::dark().high_contrast());
+static LIGHT_HC_TOKENS: LazyLock<ThemeTokens> =
+    LazyLock::new(|| ThemeTokens::light().high_contrast());
 
 pub(crate) fn tokens() -> &'static ThemeTokens {
+    if high_contrast() {
+        return if is_dark() {
+            &DARK_HC_TOKENS
+        } else {
+            &LIGHT_HC_TOKENS
+        };
+    }
     if let Some(custom) = CUSTOM.with(|cell| cell.borrow().1) {
         return custom;
     }
@@ -627,6 +648,11 @@ pub(crate) fn tab_active_over(base: Color) -> Color {
     let token = tokens();
     mix(token.foreground, base, if token.dark { 20.0 } else { 14.0 })
 }
+
+#[path = "theme_tokens_contrast.rs"]
+mod contrast;
+#[path = "theme_tokens_motion.rs"]
+pub(crate) mod motion;
 
 #[cfg(test)]
 #[path = "theme_tokens_tests.rs"]
