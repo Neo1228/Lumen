@@ -836,8 +836,13 @@ fn failure_overlay(state: &State, width: f32, height: f32) -> Option<El> {
             continue;
         };
         buttons = buttons.child(
-            small_button(state, &tr(label), &format!("agent.failure.action.{index}"), width)
-                .on_press(move |s: &mut State| s.agent_failure_act(index)),
+            small_button(
+                state,
+                &tr(label),
+                &format!("agent.failure.action.{index}"),
+                width,
+            )
+            .on_press(move |s: &mut State| s.agent_failure_act(index)),
         );
     }
     card = card.child(

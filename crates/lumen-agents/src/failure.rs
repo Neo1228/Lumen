@@ -399,7 +399,10 @@ mod tests {
         );
         assert_eq!(c.kind, FailureKind::Auth);
         // gemini signs in through its TUI command.
-        assert!(matches!(c.actions[0], FailureAction::SignIn(_) | FailureAction::SignInSlash(_)));
+        assert!(matches!(
+            c.actions[0],
+            FailureAction::SignIn(_) | FailureAction::SignInSlash(_)
+        ));
     }
 
     #[test]
@@ -440,10 +443,19 @@ mod tests {
             )
             .kind
         };
-        assert_eq!(kind("error: requires Node.js >= 20", None), FailureKind::MissingRuntime);
+        assert_eq!(
+            kind("error: requires Node.js >= 20", None),
+            FailureKind::MissingRuntime
+        );
         assert_eq!(kind("429 Too Many Requests", None), FailureKind::UsageLimit);
-        assert_eq!(kind("getaddrinfo ENOTFOUND api.x", None), FailureKind::Network);
-        assert_eq!(kind("thread 'main' panicked at src/x.rs:1", None), FailureKind::Crash);
+        assert_eq!(
+            kind("getaddrinfo ENOTFOUND api.x", None),
+            FailureKind::Network
+        );
+        assert_eq!(
+            kind("thread 'main' panicked at src/x.rs:1", None),
+            FailureKind::Crash
+        );
         assert_eq!(kind("", Some(11)), FailureKind::Crash);
         assert_eq!(kind("bye", None), FailureKind::Exited);
     }

@@ -412,7 +412,8 @@ fn opening_catalog_refreshes_workspace_sessions_with_the_test_home() {
 
 /// A TUI that turns on bracketed paste, reads one line and records it.
 #[cfg(unix)]
-const PASTE_CLI: &str = "#!/bin/sh\nprintf '\\033[?2004h'\nIFS= read -r line\nprintf '%s' \"$line\" > \"$OUT_FILE\"\n";
+const PASTE_CLI: &str =
+    "#!/bin/sh\nprintf '\\033[?2004h'\nIFS= read -r line\nprintf '%s' \"$line\" > \"$OUT_FILE\"\n";
 
 #[cfg(unix)]
 #[test]
@@ -452,7 +453,7 @@ fn folder_trust_is_written_only_when_the_user_opted_in() {
     assert!(state.launch_agent_cli("claude"));
     let text = fs::read_to_string(home.join(".claude.json")).expect("trust file");
     let value: serde_json::Value = serde_json::from_str(&text).expect("json");
-    let key = std::fs::canonicalize(dir.join("workspace")).expect("workspace");
+    let key = fs::canonicalize(dir.join("workspace")).expect("workspace");
     assert_eq!(
         value["projects"][key.to_string_lossy().as_ref()]["hasTrustDialogAccepted"],
         true
@@ -492,15 +493,26 @@ fn failure_cards_are_classified_with_follow_up_actions() {
     wait_for(&mut state, |s| s.agent_failure().is_some());
     let failure = state.agent_failure().cloned().expect("failure card");
     assert_eq!(failure.kind, FailureKind::CommandNotFound);
-    assert!(matches!(failure.actions.first(), Some(FailureAction::Install(_))));
+    assert!(matches!(
+        failure.actions.first(),
+        Some(FailureAction::Install(_))
+    ));
 }
 
 #[test]
 fn every_catalog_agent_has_a_row_and_old_ids_still_resolve() {
     let (state, _dir) = fresh_state("agent-rows");
     assert_eq!(state.agent_clis().len(), 47);
-    assert_eq!(state.agent_cli("cursor-agent").map(|c| c.id), Some("cursor"));
-    assert!(state.agent_clis().iter().all(|c| !c.install_hint.is_empty()));
+    assert_eq!(
+        state.agent_cli("cursor-agent").map(|c| c.id),
+        Some("cursor")
+    );
+    assert!(
+        state
+            .agent_clis()
+            .iter()
+            .all(|c| !c.install_hint.is_empty())
+    );
 }
 
 #[cfg(unix)]
@@ -528,7 +540,7 @@ fn an_idle_background_agent_tab_sleeps_and_wakes_with_the_same_conversation() {
     let workspace = fs::canonicalize(dir.join("workspace")).expect("workspace");
     let slug_dir = home
         .join(".claude/projects")
-        .join(crate::agent_launch_sessions::claude_project_slug(&workspace));
+        .join(agent_launch_sessions::claude_project_slug(&workspace));
     fs::create_dir_all(&slug_dir).expect("claude project dir");
     fs::write(
         slug_dir.join("sess-h1.jsonl"),
@@ -546,7 +558,12 @@ fn an_idle_background_agent_tab_sleeps_and_wakes_with_the_same_conversation() {
     state.set_hibernate_agents(true);
     state.skew_hibernation_clock_for_test(Duration::from_secs(7_200));
     wait_for(&mut state, |s| s.sleeping_agent_tabs() == 1);
-    assert!(state.terminal_tab_info().iter().any(|t| t.title.contains("asleep")));
+    assert!(
+        state
+            .terminal_tab_info()
+            .iter()
+            .any(|t| t.title.contains("asleep"))
+    );
     // Showing it again resumes the same conversation with the same launch choices.
     state.terminal_select_tab(0);
     wait_for(&mut state, |_| {

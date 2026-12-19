@@ -276,7 +276,12 @@ fn claude_config_file(ctx: &TrustContext<'_>) -> PathBuf {
     let legacy = dir
         .unwrap_or_else(|| ctx.home.join(".claude"))
         .join(".config.json");
-    let size = |p: &Path| std::fs::metadata(p).ok().filter(|m| m.is_file()).map(|m| m.len());
+    let size = |p: &Path| {
+        std::fs::metadata(p)
+            .ok()
+            .filter(|m| m.is_file())
+            .map(|m| m.len())
+    };
     // Claude 2.1 reads the legacy file only while it holds data and the primary does not.
     match (size(&legacy), size(&primary)) {
         (Some(l), None | Some(0)) if l > 0 => legacy,
@@ -337,13 +342,11 @@ fn grant_codex(folder: &Path, ctx: &TrustContext<'_>) -> Result<Outcome, TrustEr
         return Ok(Outcome::Skipped(SkipReason::Unparseable(path)));
     };
     let key = folder_key(folder, ctx.platform);
-    let projects = doc
-        .entry("projects")
-        .or_insert_with(|| {
-            let mut table = Table::new();
-            table.set_implicit(true);
-            Item::Table(table)
-        });
+    let projects = doc.entry("projects").or_insert_with(|| {
+        let mut table = Table::new();
+        table.set_implicit(true);
+        Item::Table(table)
+    });
     let Some(projects) = projects.as_table_like_mut() else {
         return Ok(Outcome::Skipped(SkipReason::Unparseable(path)));
     };
@@ -428,18 +431,16 @@ fn qwen_config_dir(ctx: &TrustContext<'_>) -> PathBuf {
         .unwrap_or_else(|| ctx.home.join(".qwen"))
 }
 
-fn grant_json_array(
-    path: &Path,
-    key_path: &[&str],
-    folder: &Path,
-) -> Result<Outcome, TrustError> {
+fn grant_json_array(path: &Path, key_path: &[&str], folder: &Path) -> Result<Outcome, TrustError> {
     let entry = folder.to_string_lossy().into_owned();
     let text = read_text(path)?;
     let existed = text.is_some();
     let body = text.unwrap_or_default();
     if !body.trim().is_empty() {
         let Some(parsed) = jsonc::parse(&body) else {
-            return Ok(Outcome::Skipped(SkipReason::Unparseable(path.to_path_buf())));
+            return Ok(Outcome::Skipped(SkipReason::Unparseable(
+                path.to_path_buf(),
+            )));
         };
         let mut cursor = &parsed;
         for key in key_path {
@@ -459,7 +460,11 @@ fn grant_json_array(
     }
     let edited = match jsonc::append_to_string_array(&body, key_path, &entry) {
         Ok(text) => text,
-        Err(_) => return Ok(Outcome::Skipped(SkipReason::Unparseable(path.to_path_buf()))),
+        Err(_) => {
+            return Ok(Outcome::Skipped(SkipReason::Unparseable(
+                path.to_path_buf(),
+            )));
+        }
     };
     write_file(path, &edited, existed)?;
     Ok(Outcome::Granted(path.to_path_buf()))
@@ -471,7 +476,8 @@ fn kimi_trust_file(folder: &Path, ctx: &TrustContext<'_>) -> PathBuf {
     let home = ctx
         .dir_override("KIMI_CODE_HOME")
         .unwrap_or_else(|| ctx.home.join(".kimi-code"));
-    home.join("workspace-trust").join(kimi_trust_key(folder, ctx.platform))
+    home.join("workspace-trust")
+        .join(kimi_trust_key(folder, ctx.platform))
 }
 
 /// Kimi's `wd_<slug>_<sha256(root)[..12]>`: the slug is the last path part, lowercased.
@@ -488,7 +494,11 @@ pub fn kimi_trust_key(root: &Path, platform: Platform) -> String {
     } else {
         trimmed.to_owned()
     };
-    let last = normalized.rsplit('/').next().unwrap_or_default().to_lowercase();
+    let last = normalized
+        .rsplit('/')
+        .next()
+        .unwrap_or_default()
+        .to_lowercase();
     let mut slug = String::new();
     let mut dash = false;
     for ch in last.chars() {
@@ -614,7 +624,10 @@ mod tests {
         assert_eq!(path, dir.join(".claude.json"));
         std::fs::write(&path, "{not json").unwrap();
         let outcome = grant(TrustKind::Claude, &f.project, &ctx(&f, &env)).unwrap();
-        assert_eq!(outcome, Outcome::Skipped(SkipReason::Unparseable(path.clone())));
+        assert_eq!(
+            outcome,
+            Outcome::Skipped(SkipReason::Unparseable(path.clone()))
+        );
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{not json");
     }
 
@@ -633,8 +646,14 @@ mod tests {
         assert!(text.starts_with("# my codex\nmodel = \"gpt-5\""));
         let doc: DocumentMut = text.parse().unwrap();
         let key = f.project.to_string_lossy().into_owned();
-        assert_eq!(doc["projects"][&key]["trust_level"].as_str(), Some("trusted"));
-        assert_eq!(doc["projects"]["/other"]["trust_level"].as_str(), Some("trusted"));
+        assert_eq!(
+            doc["projects"][&key]["trust_level"].as_str(),
+            Some("trusted")
+        );
+        assert_eq!(
+            doc["projects"]["/other"]["trust_level"].as_str(),
+            Some("trusted")
+        );
         assert!(text.contains("[projects.\"/other\"]"));
         assert_eq!(
             grant(TrustKind::Codex, &f.project, &ctx(&f, &[])).unwrap(),
@@ -737,7 +756,10 @@ mod tests {
     fn copilot_home_env_moves_the_config() {
         let f = fixture();
         let alt = f.home.join("cp");
-        let env = vec![("COPILOT_HOME".to_owned(), alt.to_string_lossy().into_owned())];
+        let env = vec![(
+            "COPILOT_HOME".to_owned(),
+            alt.to_string_lossy().into_owned(),
+        )];
         let path = granted(grant(TrustKind::Copilot, &f.project, &ctx(&f, &env)));
         assert_eq!(path, alt.join("config.json"));
     }
@@ -747,10 +769,7 @@ mod tests {
         let f = fixture();
         let folder = f.project.to_string_lossy().into_owned();
         let path = granted(grant(TrustKind::Antigravity, &f.project, &ctx(&f, &[])));
-        assert_eq!(
-            path,
-            f.home.join(".gemini/antigravity-cli/settings.json")
-        );
+        assert_eq!(path, f.home.join(".gemini/antigravity-cli/settings.json"));
         let value: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(value["trustedWorkspaces"][0], folder.as_str());
 
@@ -767,9 +786,18 @@ mod tests {
         // QWEN_CONFIG_DIR beats QWEN_CLI_HOME beats QWEN_HOME.
         let cfg = f.home.join("qcfg");
         let env = vec![
-            ("QWEN_HOME".to_owned(), f.home.join("qh").to_string_lossy().into_owned()),
-            ("QWEN_CLI_HOME".to_owned(), f.home.join("qcli").to_string_lossy().into_owned()),
-            ("QWEN_CONFIG_DIR".to_owned(), cfg.to_string_lossy().into_owned()),
+            (
+                "QWEN_HOME".to_owned(),
+                f.home.join("qh").to_string_lossy().into_owned(),
+            ),
+            (
+                "QWEN_CLI_HOME".to_owned(),
+                f.home.join("qcli").to_string_lossy().into_owned(),
+            ),
+            (
+                "QWEN_CONFIG_DIR".to_owned(),
+                cfg.to_string_lossy().into_owned(),
+            ),
         ];
         assert_eq!(qwen_config_dir(&ctx(&f, &env)), cfg);
         let env = &env[..2];

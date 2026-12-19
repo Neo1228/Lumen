@@ -165,7 +165,9 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
 
     let hibernate_options: Vec<(&str, &str, bool, u32)> = HIBERNATE_STEPS
         .iter()
-        .map(|&(label, key, minutes)| (label, key, prefs.hibernate_idle_minutes == minutes, minutes))
+        .map(|&(label, key, minutes)| {
+            (label, key, prefs.hibernate_idle_minutes == minutes, minutes)
+        })
         .collect();
     let mut rows = vec![
         settings_group_marker_desc("New agents", "Defaults for new agents on this computer."),

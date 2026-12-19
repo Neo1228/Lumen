@@ -41,11 +41,7 @@ fn agent_glyph(id: &str, size: f32, color: Color) -> El {
             size,
             Color::rgb(CLAUDE_ORANGE.0, CLAUDE_ORANGE.1, CLAUDE_ORANGE.2),
         ),
-        _ => El::icon(
-            crate::view::shell::agent_glyphs::glyph_svg(id),
-            size,
-            color,
-        ),
+        _ => El::icon(crate::view::shell::agent_glyphs::glyph_svg(id), size, color),
     }
 }
 

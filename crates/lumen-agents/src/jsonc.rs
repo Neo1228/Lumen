@@ -207,10 +207,7 @@ pub(crate) fn append_to_string_array(
     let body = bom.unwrap_or(text);
     let prefix = if bom.is_some() { "\u{feff}" } else { "" };
     if body.trim().is_empty() {
-        return Ok(format!(
-            "{prefix}{}\n",
-            nested_json(path, value)
-        ));
+        return Ok(format!("{prefix}{}\n", nested_json(path, value)));
     }
     let b = body.as_bytes();
     let mut open = skip_trivia(b, 0);
@@ -277,7 +274,7 @@ pub(crate) fn append_to_string_array(
 fn nested_json(path: &[&str], value: &str) -> String {
     match path.split_first() {
         None => format!("[{}]", json_string(value)),
-        Some((key, rest)) if rest.is_empty() => {
+        Some((key, [])) => {
             format!("{{\"{key}\": [{}]}}", json_string(value))
         }
         Some((key, rest)) => format!("{{\"{key}\": {}}}", nested_json(rest, value)),
@@ -346,16 +343,21 @@ mod tests {
         let out = append_to_string_array("{\n  \"x\": 1\n}\n", &["t"], "/b").unwrap();
         assert_eq!(out, "{\n  \"x\": 1,\n  \"t\": [\"/b\"]\n}\n");
         let out = append_to_string_array("{}", &["permissions", "trustDirectories"], "/b").unwrap();
-        assert_eq!(parse(&out).unwrap()["permissions"]["trustDirectories"][0], "/b");
+        assert_eq!(
+            parse(&out).unwrap()["permissions"]["trustDirectories"][0],
+            "/b"
+        );
         let out = append_to_string_array("", &["permissions", "trustDirectories"], "/b").unwrap();
-        assert_eq!(parse(&out).unwrap()["permissions"]["trustDirectories"][0], "/b");
+        assert_eq!(
+            parse(&out).unwrap()["permissions"]["trustDirectories"][0],
+            "/b"
+        );
     }
 
     #[test]
     fn descends_into_existing_objects() {
         let text = "{\n  \"permissions\": {\n    \"allow\": [],\n    \"trustDirectories\": [\"/a\"]\n  }\n}";
-        let out =
-            append_to_string_array(text, &["permissions", "trustDirectories"], "/b").unwrap();
+        let out = append_to_string_array(text, &["permissions", "trustDirectories"], "/b").unwrap();
         let value = parse(&out).unwrap();
         assert_eq!(value["permissions"]["trustDirectories"][1], "/b");
         assert!(out.contains("\"allow\": []"));
@@ -366,7 +368,10 @@ mod tests {
             "/b",
         )
         .unwrap();
-        assert_eq!(parse(&out).unwrap()["permissions"]["trustDirectories"][0], "/b");
+        assert_eq!(
+            parse(&out).unwrap()["permissions"]["trustDirectories"][0],
+            "/b"
+        );
     }
 
     #[test]

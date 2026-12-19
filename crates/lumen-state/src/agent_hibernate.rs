@@ -89,28 +89,29 @@ impl HibernateState {
     }
 }
 
+/// How an agent was launched, remembered so a sleeping tab can be woken the same way.
+#[derive(Clone, Debug)]
+pub(crate) struct AgentLaunchRecord {
+    pub(crate) agent: &'static str,
+    pub(crate) user_args: Vec<String>,
+    pub(crate) user_env: Vec<(String, String)>,
+    pub(crate) model: Option<String>,
+    pub(crate) permission: Permission,
+    pub(crate) session: Option<SessionRef>,
+}
+
 impl TabAgent {
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new(
-        id: u64,
-        agent: &'static str,
-        user_args: Vec<String>,
-        user_env: Vec<(String, String)>,
-        model: Option<String>,
-        permission: Permission,
-        cwd: PathBuf,
-        session: Option<SessionRef>,
-    ) -> Self {
+    pub(crate) fn new(id: u64, launch: AgentLaunchRecord, cwd: PathBuf) -> Self {
         Self {
             id,
-            agent,
-            user_args,
-            user_env,
-            model,
-            permission,
+            agent: launch.agent,
+            user_args: launch.user_args,
+            user_env: launch.user_env,
+            model: launch.model,
+            permission: launch.permission,
             cwd,
             launched: lumen_core::timeutil::now_secs(),
-            session,
+            session: launch.session,
             retry_after: None,
             sleeping: None,
         }
@@ -350,26 +351,9 @@ impl State {
     }
 
     /// Remember how the agent in the active tab was launched, for hibernation.
-    pub(crate) fn register_tab_agent(
-        &mut self,
-        agent: &'static str,
-        user_args: Vec<String>,
-        user_env: Vec<(String, String)>,
-        model: Option<String>,
-        permission: Permission,
-        session: Option<SessionRef>,
-    ) {
+    pub(crate) fn register_tab_agent(&mut self, launch: AgentLaunchRecord) {
         let id = self.agent_launch.hibernate.next_id();
-        self.term.agent = Some(TabAgent::new(
-            id,
-            agent,
-            user_args,
-            user_env,
-            model,
-            permission,
-            self.cwd.clone(),
-            session,
-        ));
+        self.term.agent = Some(TabAgent::new(id, launch, self.cwd.clone()));
     }
 
     #[cfg(test)]
@@ -400,6 +384,11 @@ impl State {
     /// Turn hibernation of idle agent tabs on or off.
     pub fn set_hibernate_agents(&mut self, on: bool) {
         self.edit_pane_prefs(|p| p.hibernate_agents = on);
+    }
+
+    /// Set the idle window in minutes (1 to 1440).
+    pub fn set_hibernate_idle_minutes(&mut self, minutes: u32) {
+        self.edit_pane_prefs(|p| p.hibernate_idle_minutes = minutes.clamp(1, 1_440));
     }
 
     /// Step the idle window through the offered values (5 minutes to 4 hours).

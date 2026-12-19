@@ -88,7 +88,7 @@ fn catalog_lists_installed_agents_install_hints_and_workspace_sessions() {
     assert!(text.contains("Fix the build"), "{text}");
     assert!(text.contains("15 tokens"));
     assert!(text.contains("v2.1.0"));
-    assert!(text.contains("npm install -g @openai/codex"));
+    assert!(text.contains("chatgpt.com/codex/install.sh"), "{text}");
     assert!(is_pressable(&runtime, "agents.launch.claude"));
     assert!(is_pressable(&runtime, "agents.resume.claude.sess-1"));
 }

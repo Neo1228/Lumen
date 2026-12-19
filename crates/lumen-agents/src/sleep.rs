@@ -295,15 +295,40 @@ mod tests {
     #[test]
     fn every_guard_keeps_the_agent_running() {
         let now = 24 * 60 * MIN;
-        let cases: [(&str, Box<dyn Fn(&mut TabSnapshot)>, Keep); 8] = [
-            ("working", Box::new(|t| t.state = AgentState::Working), Keep::NotDone),
-            ("waiting", Box::new(|t| t.state = AgentState::Waiting), Keep::NotDone),
+        type Edit = Box<dyn Fn(&mut TabSnapshot)>;
+        let cases: [(&str, Edit, Keep); 8] = [
+            (
+                "working",
+                Box::new(|t| t.state = AgentState::Working),
+                Keep::NotDone,
+            ),
+            (
+                "waiting",
+                Box::new(|t| t.state = AgentState::Waiting),
+                Keep::NotDone,
+            ),
             ("visible", Box::new(|t| t.visible = true), Keep::Visible),
-            ("subagents", Box::new(|t| t.live_subagents = 2), Keep::SubagentsAttached),
-            ("dispatch", Box::new(|t| t.dispatch_pending = true), Keep::DispatchPending),
-            ("remote", Box::new(|t| t.remote_driving = true), Keep::RemoteDriving),
+            (
+                "subagents",
+                Box::new(|t| t.live_subagents = 2),
+                Keep::SubagentsAttached,
+            ),
+            (
+                "dispatch",
+                Box::new(|t| t.dispatch_pending = true),
+                Keep::DispatchPending,
+            ),
+            (
+                "remote",
+                Box::new(|t| t.remote_driving = true),
+                Keep::RemoteDriving,
+            ),
             ("nosession", Box::new(|t| t.session = None), Keep::NoSession),
-            ("dead", Box::new(|t| t.process_alive = false), Keep::NotRunning),
+            (
+                "dead",
+                Box::new(|t| t.process_alive = false),
+                Keep::NotRunning,
+            ),
         ];
         for (name, edit, reason) in cases {
             let mut t = tab();
@@ -376,11 +401,22 @@ mod tests {
             permission: Permission::Yolo,
             slept_at: 1,
         };
-        let planned = record.wake_plan(spec("claude").unwrap(), Some("/bin/claude"), Platform::Linux);
+        let planned = record.wake_plan(
+            spec("claude").unwrap(),
+            Some("/bin/claude"),
+            Platform::Linux,
+        );
         assert_eq!(planned.program, "/bin/claude");
         assert_eq!(
             planned.args,
-            ["--resume", "abc", "--verbose", "--dangerously-skip-permissions", "--model", "opus"]
+            [
+                "--resume",
+                "abc",
+                "--verbose",
+                "--dangerously-skip-permissions",
+                "--model",
+                "opus"
+            ]
         );
         assert_eq!(planned.env, [("K".to_owned(), "v".to_owned())]);
         assert!(planned.post_start.is_none());

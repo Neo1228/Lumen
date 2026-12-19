@@ -1,4 +1,5 @@
 //! Invariants of the 47-entry catalog.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeSet;
 
@@ -58,7 +59,8 @@ fn every_entry_is_complete() {
         }
         for (key, _) in agent.env.iter().chain(agent.yolo_env).chain(agent.auto_env) {
             assert!(
-                key.bytes().all(|b| b.is_ascii_uppercase() || b == b'_' || b.is_ascii_digit()),
+                key.bytes()
+                    .all(|b| b.is_ascii_uppercase() || b == b'_' || b.is_ascii_digit()),
                 "{id} env {key}"
             );
         }
@@ -146,7 +148,14 @@ fn permission_presets_cover_the_reference_agents() {
     assert_eq!(spec("kimi").map(|a| a.yolo_args), Some(&["--auto"][..]));
     assert_eq!(
         spec("devin").map(|a| a.yolo_args),
-        Some(&["--permission-mode", "bypass", "--respect-workspace-trust", "false"][..])
+        Some(
+            &[
+                "--permission-mode",
+                "bypass",
+                "--respect-workspace-trust",
+                "false"
+            ][..]
+        )
     );
 }
 
@@ -175,10 +184,22 @@ fn trust_preflight_agents() {
 
 #[test]
 fn aliases_and_required_commands() {
-    assert_eq!(spec("codebuddy").map(|a| a.detect), Some(&["codebuddy", "cbc"][..]));
+    assert_eq!(
+        spec("codebuddy").map(|a| a.detect),
+        Some(&["codebuddy", "cbc"][..])
+    );
     assert_eq!(spec("dsh").map(|a| a.required), Some(&["dsh"][..]));
-    assert_eq!(spec("kiro").map(|a| a.launch), Some(&["kiro-cli", "chat", "--tui"][..]));
-    assert_eq!(spec("rovo").map(|a| a.launch), Some(&["acli", "rovodev", "run"][..]));
-    assert_eq!(spec("minimax-code").map(|a| a.expected_process), Some("minimax-code"));
+    assert_eq!(
+        spec("kiro").map(|a| a.launch),
+        Some(&["kiro-cli", "chat", "--tui"][..])
+    );
+    assert_eq!(
+        spec("rovo").map(|a| a.launch),
+        Some(&["acli", "rovodev", "run"][..])
+    );
+    assert_eq!(
+        spec("minimax-code").map(|a| a.expected_process),
+        Some("minimax-code")
+    );
     assert_eq!(spec("zcode").map(|a| a.expected_process), Some("zcode-cli"));
 }

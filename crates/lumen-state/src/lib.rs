@@ -136,7 +136,6 @@ pub use self::agent_launch::{
     AGENT_CATALOG_FILE, AgentCli, AgentFailure, AgentField, QUICK_FAILURE_WINDOW,
 };
 pub use self::agent_launch_detect::{AGENT_CLIS, AgentCliSpec, AgentCliStatus, agent_spec};
-pub use lumen_agents::failure::{FailureAction as AgentFailureAction, FailureKind as AgentFailureKind};
 pub use self::agent_launch_sessions::{AgentSessionEntry, discover_agent_sessions};
 pub use self::agents::AgentRole;
 pub use self::agents::AgentRun;
@@ -314,6 +313,9 @@ pub use self::workspaces::{
 #[cfg(test)]
 pub(crate) use editor::set_image_copy_writer;
 pub use editor::{ImageView, ImageZoom, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM};
+pub use lumen_agents::failure::{
+    FailureAction as AgentFailureAction, FailureKind as AgentFailureKind,
+};
 pub use lumen_companion::mdns::MdnsTool;
 pub use lumen_companion::pwa::TlsMode;
 pub use lumen_companion::tailscale::TailscaleStatus;
