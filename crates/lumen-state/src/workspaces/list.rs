@@ -379,7 +379,13 @@ impl State {
 
     pub(crate) fn save_nav_prefs(&mut self) {
         if let Err(err) = prefs::save(&self.nav.dir, &self.nav.list.prefs) {
-            self.status = StatusMessage::error(format!("Could not save workspace list: {err}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.could_not_save_workspace_list_err",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                )],
+            ));
         }
     }
 
@@ -810,9 +816,9 @@ impl State {
         let target = Path::new(path);
         let is_main = self.nav.list.repos.iter().any(|repo| repo.root == target);
         if self.active_worktree() == Some(target) {
-            Some("Switch to another workspace first")
+            Some("state.msg.switch_to_another_workspace_first")
         } else if is_main {
-            Some("The main checkout stays in the list")
+            Some("state.msg.the_main_checkout_stays_in_the_list")
         } else {
             None
         }
@@ -821,14 +827,14 @@ impl State {
     /// Put the worktree to sleep (dimmed, out of the default list), or wake it.
     pub fn toggle_workspace_sleep(&mut self, path: &str) {
         if self.nav.list.prefs.sleeping.remove(path) {
-            self.status = StatusMessage::info("Workspace awake");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.workspace_awake"));
         } else if let Some(reason) = self.refuse_hiding(path) {
-            self.status = StatusMessage::info(reason);
+            self.status = StatusMessage::info(crate::i18n::tr(reason));
             return;
         } else {
             self.nav.list.prefs.archived.remove(path);
             self.nav.list.prefs.sleeping.insert(path.to_owned());
-            self.status = StatusMessage::info("Workspace sleeping");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.workspace_sleeping"));
         }
         self.save_nav_prefs();
     }
@@ -836,14 +842,14 @@ impl State {
     /// Archive the worktree (only the Archived view lists it), or restore it.
     pub fn toggle_workspace_archive(&mut self, path: &str) {
         if self.nav.list.prefs.archived.remove(path) {
-            self.status = StatusMessage::info("Workspace restored");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.workspace_restored"));
         } else if let Some(reason) = self.refuse_hiding(path) {
-            self.status = StatusMessage::info(reason);
+            self.status = StatusMessage::info(crate::i18n::tr(reason));
             return;
         } else {
             self.nav.list.prefs.sleeping.remove(path);
             self.nav.list.prefs.archived.insert(path.to_owned());
-            self.status = StatusMessage::info("Workspace archived");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.workspace_archived"));
         }
         self.save_nav_prefs();
     }
