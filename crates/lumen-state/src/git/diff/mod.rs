@@ -44,6 +44,10 @@ pub enum DiffSource {
     Untracked,
     /// `HEAD` against the merge base with this ref.
     Branch(String),
+    /// A commit against its first parent (the root commit against nothing).
+    Commit(String),
+    /// Two revisions against each other (a range of commits against its first parent).
+    Range { from: String, to: String },
 }
 
 impl DiffSource {
@@ -53,6 +57,12 @@ impl DiffSource {
             Self::Unstaged => "Changes".to_owned(),
             Self::Untracked => "Untracked".to_owned(),
             Self::Branch(base) => format!("vs {base}"),
+            Self::Commit(id) => id.get(..7).unwrap_or(id).to_owned(),
+            Self::Range { from, to } => format!(
+                "{}..{}",
+                from.get(..7).unwrap_or(from),
+                to.get(..7).unwrap_or(to)
+            ),
         }
     }
 }
@@ -124,12 +134,31 @@ pub enum DiffLoad {
     Failed(String),
 }
 
+/// Height a quote block of `quote` adds to a card.
+pub(crate) fn quote_extra(quote: &str) -> f32 {
+    let lines = quote.lines().count();
+    if lines == 0 {
+        0.0
+    } else {
+        lines as f32 * QUOTE_LINE_H + 8.0
+    }
+}
+
+/// Height of one quoted code line.
+pub const QUOTE_LINE_H: f32 = 15.0;
+
 /// Where a note being typed goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DraftAnchor {
+    /// Last line of the draft's range; the card sits under it.
     pub line: usize,
     pub side: NoteSide,
+    /// Number of the first line on `side`.
     pub number: u32,
+    /// First line of the range (`line` again for a note on one line).
+    pub from: usize,
+    /// Number of the last line on `side` (`number` for a note on one line).
+    pub end_number: u32,
     /// The note being edited: its card stays hidden while the draft card replaces it.
     pub edit: Option<u64>,
 }
@@ -177,6 +206,10 @@ pub struct DiffView {
     /// The line the user clicked last (Cmd+Shift+A adds a note there).
     pub selected: Option<usize>,
     pub draft: Option<DraftAnchor>,
+    /// Extra height of each note card for its quoted code (`rebuild` fills it).
+    pub note_extra: Vec<f32>,
+    /// Extra height of the draft card for the code it quotes.
+    pub draft_extra: f32,
     pub(crate) job: Option<DiffJob>,
     /// A note to bring into view once the rows are laid out (a jump from the notes list).
     pub(crate) reveal_note: Option<u64>,
@@ -226,11 +259,46 @@ impl DiffView {
             scroll: 0.0,
             view_h: Cell::new(0.0),
             selected: None,
+            note_extra: Vec::new(),
+            draft_extra: 0.0,
             draft: None,
             job: None,
             reveal_note: None,
             number_digits: 1,
         }
+    }
+
+    /// A diff built from a patch text (hunks onward) that is already in hand, laid out in
+    /// `layout` without notes: the pull request page shows one per file.
+    pub fn from_patch(
+        path: &str,
+        old_path: Option<&str>,
+        source: DiffSource,
+        layout: DiffLayout,
+        patch: String,
+    ) -> Self {
+        let parsed = parse_diff(patch);
+        let mut view = Self::new(path, old_path, source, layout);
+        view.summary = parsed.summary;
+        view.header = parsed.header;
+        view.raw = parsed.raw;
+        view.lines = parsed.lines;
+        view.hunks = parsed.hunks;
+        view.truncated = parsed.truncated;
+        view.load = if parsed.binary {
+            DiffLoad::Binary
+        } else if view.hunks.is_empty() {
+            DiffLoad::Empty
+        } else {
+            DiffLoad::Ready
+        };
+        view.rebuild(&[]);
+        view
+    }
+
+    /// The patch text the view was built from.
+    pub fn raw_patch(&self) -> &str {
+        &self.raw
     }
 
     /// Total height of the rows.
@@ -296,6 +364,60 @@ impl DiffView {
         self.wrap_metrics.set((inline_cols, half_cols));
     }
 
+    /// The number of `line` on `side`, when it has one there.
+    pub(crate) fn number_on(&self, side: NoteSide, line: usize) -> Option<u32> {
+        let l = self.lines.get(line)?;
+        match (side, l.kind) {
+            (_, LineKind::Meta) => None,
+            (NoteSide::Old, LineKind::Removed) => l.old,
+            (NoteSide::Old, LineKind::Context) => l.old,
+            (NoteSide::Old, LineKind::Added) => None,
+            (NoteSide::New, LineKind::Removed) => None,
+            (NoteSide::New, _) => l.new,
+        }
+    }
+
+    /// First and last line of `a..=b` (either order) that have a number on `side`.
+    pub(crate) fn range_bounds(
+        &self,
+        side: NoteSide,
+        a: usize,
+        b: usize,
+    ) -> Option<(usize, usize)> {
+        let (lo, hi) = (a.min(b), a.max(b));
+        let mut found = (lo..=hi).filter(|i| self.number_on(side, *i).is_some());
+        let first = found.next()?;
+        let last = found.last().unwrap_or(first);
+        Some((first, last))
+    }
+
+    /// The code of the lines `from..=to` that have a number on `side`, as a quote of at most
+    /// four lines; empty for a single line.
+    pub fn range_quote(&self, side: NoteSide, from: usize, to: usize) -> String {
+        if from >= to {
+            return String::new();
+        }
+        let lines: Vec<&str> = (from..=to)
+            .filter(|i| self.number_on(side, *i).is_some())
+            .map(|i| self.lines[i].text.as_str())
+            .collect();
+        if lines.len() < 2 {
+            return String::new();
+        }
+        let max = crate::git::notes::QUOTE_LINES;
+        let mut out: Vec<String> = lines.iter().take(max).map(|l| (*l).to_owned()).collect();
+        if lines.len() > max {
+            out.push("…".to_owned());
+        }
+        out.join("\n")
+    }
+
+    /// Whether `line` lies inside the range of the draft or of a saved note.
+    pub fn in_draft_range(&self, line: usize) -> bool {
+        self.draft
+            .is_some_and(|d| d.from != d.line && line >= d.from && line <= d.line)
+    }
+
     /// Columns the current layout wraps at, as last reported by the view; 0 until reported.
     pub(crate) fn active_cols(&self) -> usize {
         let (inline, half) = self.wrap_metrics.get();
@@ -341,10 +463,16 @@ impl DiffView {
                     .map(|n| (n, i))
             })
             .collect();
+        self.note_extra = notes.iter().map(|n| quote_extra(&n.quote)).collect();
+        self.draft_extra = self.draft.map_or(0.0, |d| {
+            let quote = self.range_quote(d.side, d.from, d.line);
+            quote_extra(&quote)
+        });
         for (index, note) in notes.iter().enumerate() {
+            let last = note.last_line();
             let at = match note.side {
-                NoteSide::New => by_new.get(&note.line),
-                NoteSide::Old => by_old.get(&note.line),
+                NoteSide::New => by_new.get(&last),
+                NoteSide::Old => by_old.get(&last),
             };
             if let Some(line) = at {
                 anchored.entry(*line).or_default().push(index);
@@ -562,8 +690,8 @@ impl DiffView {
                 DiffRow::Pair(a, b) => {
                     self.wrapped_rows(a).max(self.wrapped_rows(b)) as f32 * LINE_H
                 }
-                DiffRow::Note(_) => NOTE_H,
-                DiffRow::Draft => DRAFT_H,
+                DiffRow::Note(i) => NOTE_H + self.note_extra.get(i).copied().unwrap_or(0.0),
+                DiffRow::Draft => DRAFT_H + self.draft_extra,
                 DiffRow::Fold(..) => FOLD_H,
             };
             offsets.push(y);
@@ -727,6 +855,8 @@ mod tests {
             body: "why".into(),
             created: 0,
             sent: false,
+            end: 0,
+            quote: String::new(),
         };
         let mut inline = view(DiffLayout::Inline);
         inline.draft = Some(DraftAnchor {
@@ -734,6 +864,8 @@ mod tests {
             line: 0,
             side: NoteSide::New,
             number: 1,
+            from: 0,
+            end_number: 1,
         });
         inline.reveal_note = Some(4);
         inline.rebuild(&[&note]);
