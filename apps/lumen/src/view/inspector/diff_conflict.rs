@@ -35,7 +35,7 @@ pub(in crate::view) fn inspector_conflict(state: &State, width: f32, height: f32
     let body_h = (height - CONFLICT_HEAD_H - 1.0).max(40.0);
     let mut panel = col()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .fill(inspector_surface())
+        .fill(crate::view::theme::viewer_host_surface(state))
         .clip()
         .child(header(state, view, width))
         .child(hairline(divider_strong(), 1.0));
