@@ -22,13 +22,18 @@ mod app_menu;
 mod app_menu_native;
 mod approvals;
 mod artifacts;
+mod attach_picker;
 mod attachments;
 mod automation;
+mod automations_ui;
 mod browser;
 mod chat;
 mod chat_compact;
 mod chat_context;
 mod chat_extras;
+mod chat_mention;
+mod chat_options;
+mod chat_queue;
 mod checkpoints;
 mod clipboard;
 mod clipboard_image;
@@ -38,6 +43,7 @@ mod composer_field;
 mod context_info;
 mod crash;
 mod dap;
+mod dashboard;
 mod dictation;
 mod dock;
 mod draft;
@@ -55,6 +61,7 @@ mod history;
 mod hooks_trust;
 mod host;
 pub mod i18n;
+mod image_lightbox;
 mod inbox;
 mod input;
 mod keymap;
@@ -68,15 +75,18 @@ mod notes;
 mod notify;
 mod onboarding;
 mod os;
+pub mod overlay_dialogs;
 mod pages;
 mod palette;
 mod palette_sources;
+mod pane_prefs;
 mod persist;
 mod pet;
 mod plugins;
 mod projects;
 mod provider_headers;
 mod reads;
+mod remote_hosts;
 mod report;
 mod sample;
 mod scenes;
@@ -92,9 +102,12 @@ mod slash;
 mod slash_popup;
 mod stats;
 mod status;
+mod status_bar;
 pub mod tour;
+mod usage_limit;
 pub use status::{StatusKind, StatusMessage};
 mod tabs;
+pub use tabs::{BROWSER_TAB, DIFF_TAB, EDITOR_TAB_PREFIX};
 mod tasks;
 mod terminal;
 mod tick;
@@ -127,12 +140,19 @@ pub use self::agents::AgentRun;
 pub use self::agents::RunState;
 pub use self::app_menu::{AppMenuAction, AppMenuId, AppMenuItem, AppMenuState};
 pub use self::approvals::ApprovalMode;
-pub use self::artifacts::{Artifact, ArtifactPreview};
+pub use self::artifacts::{Artifact, ArtifactActionFilter, ArtifactPreview};
 pub use self::attachments::COMPOSER_CHIPS_H;
-pub use self::browser::{BrowserClearKind, BrowserLogTab, BrowserUi};
+pub use self::automations_ui::{
+    AUTOMATION_ZONES, AutomationField, AutomationPreset, AutomationRunRow, AutomationTab, WEEKDAYS,
+};
+pub use self::browser::{
+    BrowserBookmark, BrowserClearKind, BrowserLogTab, BrowserOverlay, BrowserUi,
+};
 pub use self::chat_extras::{
     COPY_FEEDBACK_TTL, ChatFindBarView, ChatFindMatch, draft_mentions, mention_spans,
 };
+pub use self::chat_mention::{MENTION_ROWS, MentionRow, mention_token_at};
+pub use self::chat_queue::QueuedCard;
 pub use self::checkpoints::{
     CheckpointTurn, FileAction, PendingFileRewind, RewindPath, TurnChange,
 };
@@ -142,45 +162,57 @@ pub use self::composer_field::field::{
 };
 pub use self::composer_field::{
     COMPOSER_FONT_PX, COMPOSER_FOOTER_CHIP_H, COMPOSER_FOOTER_H, COMPOSER_FOOTER_MT,
-    COMPOSER_LINE_H, ComposerGeometry, ComposerPaint, FIELD_PAD_Y, TEXT_INSET_X, chat_lane_width,
-    composer_measure,
+    COMPOSER_LINE_H, ComposerGeometry, ComposerPaint, FIELD_PAD_Y, TEXT_INSET_X, USAGE_BANNER_H,
+    chat_lane_width, composer_measure,
 };
 pub use self::context_info::{
     ContextPanelRow, ContextSummary, ContextUsage, MemoryFileInfo, format_context_tokens,
 };
 pub use self::crash::{CrashReport, install_panic_hook};
+pub use self::dashboard::{DashboardCard, DashboardLane};
 pub use self::dictation::{
     DictationBackends, DictationEngine, DictationLanguage, DictationPhase, Recorder, RecorderKind,
 };
 pub use self::editor::{
     BarAction, BarField, BarKind, BarView, BpMark, BpRow, BpSpec, COMPLETION_ROWS, Category,
     CompletionRow, CompletionView, ConsoleLine, DebugView, EDITOR_BAR_H, EDITOR_FOOTER_H,
-    EditPrompt, EditorBar, EditorDecor, EditorFooter, EditorMarks, EditorTabInfo, Frame,
-    FunctionBp, HoverPopup, InlayHintSpan, LineSpan, LspMenuRow, LspMenuView, MENU_ROWS, MdBlock,
-    MdLine, MdLineKind, MdSpan, MdStyle, PROBLEM_ROW_H, PROBLEM_ROWS, PendingAction, Phase,
-    ProblemRow, PromptChoice, Section, SemanticClass, SemanticSpan, SignaturePopup, SplitView,
-    Squiggle, SymbolPicker, SymbolRow, ThreadRow, VarRow, WatchRow, layout_markdown,
+    EditPrompt, EditorBar, EditorDecor, EditorFooter, EditorMarks, EditorStatusPicker,
+    EditorTabInfo, Frame, FunctionBp, HoverPopup, InlayHintSpan, LineSpan, LspMenuRow, LspMenuView,
+    MENU_ROWS, MdBlock, MdLine, MdLineKind, MdSpan, MdStyle, PROBLEM_ROW_H, PROBLEM_ROWS,
+    PendingAction, Phase, ProblemRow, PromptChoice, Section, SemanticClass, SemanticSpan,
+    SignaturePopup, SplitView, Squiggle, SymbolPicker, SymbolRow, ThreadRow, VarRow, WatchRow,
+    layout_markdown,
 };
 pub use self::extents::ScrollRegion;
 pub use self::files::{FileInlineView, FileTreeEntry, GitMark, InlineMode, OpenInApp, SelectMode};
 pub use self::forge_pages::{
-    ChecksPanel, PrPage, TaskKindFilter, TaskSourceFilter, TaskStateFilter, TasksPage,
+    AutoMerge, ChecksPanel, MergeButton, MergeDecision, MergeTone, PrDiff, PrDraft, PrDraftTarget,
+    PrFileView, PrFilesState, PrLoad, PrPage, PrTab, ProjectCellEdit, ProjectInputFocus,
+    ProjectsPage, QueryState, ReviewKind, TaskKindFilter, TaskQuery, TaskRepo, TaskSourceFilter,
+    TaskStateFilter, TasksPage, merge_decision, parse_task_query, review_kind,
 };
 pub use self::git::{
-    BranchCompare, CONFLICT_HEAD_H, CONFLICT_LINE_H, ConflictBlock, ConflictChoice, ConflictLoad,
-    ConflictRow, ConflictView, DRAFT_H, DiffLayout, DiffLine, DiffLoad, DiffRow, DiffSource,
-    DiffView, DraftAnchor, FOLD_H, HUNK_H, InspectorTab, LINE_H, LineKind, NOTE_H, NoteSide,
-    NoticeKind, PrimaryKind, ROW_H, ReviewNote, ReviewNotes, SECTION_H, ScmAction, ScmArea,
-    ScmBusy, ScmConfirm, ScmEntry, ScmField, ScmKind, ScmLoad, ScmMenu, ScmMenuItem, ScmNotice,
-    ScmPrimary, ScmRow, ScmSnapshot, ScmState,
+    BottomPiece, BranchEdit, BranchInfo, CommitDetail, CommitRef, CommitRow, DepthConfirm,
+    FailureKind, GraphRow, HistoryLoad, LANE_COLORS, OperationKind, OperationStep, PrDialog,
+    PrField, Recovery, RecoveryAction, RefKind, ScmDepth, ScmView, StashEntry, TopPiece,
+};
+pub use self::git::{
+    BranchCompare, CONFLICT_HEAD_H, CONFLICT_LINE_H, ChangeScope, ConflictBlock, ConflictChoice,
+    ConflictLoad, ConflictRow, ConflictView, DRAFT_H, DiffLayout, DiffLine, DiffLoad, DiffRow,
+    DiffSource, DiffView, DraftAnchor, FOLD_H, HUNK_H, InspectorTab, LINE_H, LineKind, NOTE_H,
+    NoteSide, NoticeKind, PrimaryKind, QUOTE_LINE_H, ROW_H, ReviewNote, ReviewNotes, SECTION_H,
+    ScmAction, ScmArea, ScmBusy, ScmConfirm, ScmEntry, ScmField, ScmKind, ScmLoad, ScmMenu,
+    ScmMenuItem, ScmNotice, ScmPrimary, ScmRow, ScmSnapshot, ScmState, ScopeFiles,
 };
 pub use self::history::{HistoryRange, HistoryRow};
 pub use self::i18n::Language;
+pub use self::image_lightbox::LightboxView;
 pub use self::keymap::{
-    ACTIONS as KEYMAP_ACTIONS, KEYBINDINGS_FILE, Keymap, ShortcutGroup, ShortcutRow,
+    ACTIONS as KEYMAP_ACTIONS, Category as ShortcutCategory, KEYBINDINGS_FILE, Keymap,
+    Scope as ShortcutScope, ShortcutConflict, ShortcutGroup, ShortcutRow,
 };
 pub use self::menu_nav::MenuCursor;
-pub use self::menus::{MenuAction, MenuEntry};
+pub use self::menus::{MenuAction, MenuEntry, ScmRowOp};
 pub use self::model::Msg;
 pub use self::model::RoleKind;
 pub use self::model::Session;
@@ -193,40 +225,61 @@ pub use self::notify::{
 };
 pub use self::onboarding::{OnboardingState, OnboardingStep, ProviderCheck};
 pub use self::os::shift_prefix;
+pub use self::overlay_dialogs::{
+    ConfirmFocus, ConfirmKind, ConfirmState, ExportDialog, FeatureStep, FeatureWall, LargePaste,
+    NotificationCard, OverlayDialogs, ShortcutsSheet, TrustItem, TrustKind, TrustState,
+    UpdateDialog, WORKSPACE_COLORS, WorkspaceDetails,
+};
 pub use self::pages::PageKind;
 pub use self::palette_sources::JumpFilter;
+pub use self::pane_prefs::{
+    AgentPermission, BRANCH_TEMPLATES, PanePrefs, permission_flags, pre_trust_folder,
+    supports_permission, valid_branch_template,
+};
 pub use self::persist::SaveStatus;
 pub use self::pet::PetMood;
 pub use self::reads::{
     ComposerView, ExtensionsView, InputView, InspectorView, PanelsView, PickerView, ScrollView,
     SettingsView, TabDragView,
 };
+pub use self::remote_hosts::{
+    RemoteEntry, RemoteHostsUi, RemoteMessage, RemoteSession, RemoteStatus, RemoteWorkspace,
+};
 pub use self::scenes::SCENES;
 pub use self::selection::{SelectableLine, TextPos};
-pub use self::settings::MenuBarMode;
 pub use self::settings::{
     ARTIFACT_LIMIT_CHOICES, ARTIFACT_PREVIEW_CHOICES, DEFAULT_REMOTE_PORT, FETCH_MINUTES_CHOICES,
     FeatureFlag, MAX_REMOTE_HOSTS, REMOTE_USER, RemoteHost, SearchEngine, WorkflowPrefs,
     valid_host,
 };
 pub use self::settings::{
-    Confirm, Density, DoctorState, EDITOR_FONT_DEFAULT, EDITOR_FONT_MAX, EDITOR_FONT_MIN, GitFacts,
-    Lang, LoadedTheme, McpEntry, McpForm, McpTransport, McpUi, MobileUi, NotifyEvent, NotifySound,
-    Prefs, PrivacyUi, ReduceMotion, SEARCH_RESULT_LIMIT, SETTINGS_ENTRIES, SettingsEntry,
-    SettingsField, SettingsGroup, SettingsHit, SettingsPane, SettingsUi, TERMINAL_FONT_DEFAULT,
-    TERMINAL_FONT_MAX, TERMINAL_FONT_MIN, TERMINAL_LINE_HEIGHT_DEFAULT, TERMINAL_LINE_HEIGHT_MAX,
-    TERMINAL_LINE_HEIGHT_MIN, TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily, TerminalScheme,
-    TerminalSchemeColors, ThemeFile, ToolProbe, WorkspaceMcpTrust, parse_alacritty_toml,
-    parse_alacritty_yaml, parse_ghostty_conf, parse_hex_rgba, parse_itermcolors, parse_kitty_conf,
-    parse_terminal_scheme, quote_word, search_settings, split_words,
+    AUTO_SAVE_DELAY_DEFAULT, AUTO_SAVE_DELAY_MAX, AUTO_SAVE_DELAY_MIN, AUTO_SAVE_DELAY_STEP,
+    Confirm, Density, DiffDefaultView, DoctorState, EDITOR_FONT_DEFAULT, EDITOR_FONT_MAX,
+    EDITOR_FONT_MIN, EDITOR_LINE_HEIGHT_MAX, EDITOR_LINE_HEIGHT_MIN, EDITOR_WEIGHT_DEFAULT,
+    EDITOR_WEIGHT_MAX, EDITOR_WEIGHT_MIN, EditorEndOfLine, EditorLigatures, GitFacts, Lang,
+    LoadedTheme, MarkdownDefaultView, McpEntry, McpForm, McpTransport, McpUi, MobileUi,
+    NotifyEvent, NotifySound, Prefs, PrivacySecrets, PrivacyUi, ReduceMotion, SEARCH_RESULT_LIMIT,
+    SETTINGS_ENTRIES, SettingsEntry, SettingsField, SettingsGroup, SettingsHit, SettingsMatch,
+    SettingsPane, SettingsUi, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MAX, TERMINAL_FONT_MIN,
+    TERMINAL_LINE_HEIGHT_DEFAULT, TERMINAL_LINE_HEIGHT_MAX, TERMINAL_LINE_HEIGHT_MIN,
+    TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily, TerminalScheme, TerminalSchemeColors,
+    ThemeFile, ToolProbe, WorkspaceMcpTrust, parse_alacritty_toml, parse_alacritty_yaml,
+    parse_ghostty_conf, parse_hex_rgba, parse_itermcolors, parse_kitty_conf, parse_terminal_scheme,
+    quote_word, search_settings, split_words,
+};
+pub use self::settings::{
+    AUTO_SAVE_PAUSE, HiddenWorktree, MenuBarMode, SettingsSub, TabOrder, TabSwitcherItem,
+    TabSwitcherView,
 };
 pub use self::sidebar_plan::SidebarPlan;
-pub use self::skills::{SkillEntry, SkillFilter, SkillKind, SkillScope};
+pub use self::skills::{
+    InstalledSkill, SkillEntry, SkillFilter, SkillFreshness, SkillKind, SkillScope,
+};
 pub use self::slash_popup::{SlashSuggestion, SlashSuggestionKind};
 pub use self::stats::{DayStat, ModelStat, SessionStat, StatsRange, StatsSnapshot, UsageEntry};
 pub use self::terminal::{
-    GridRect, HistoryPickerView, PastePromptView, SearchBarView, TerminalAction, TerminalGrid,
-    TerminalTabInfo, TerminalView,
+    FloatingBounds, GridRect, HistoryPickerView, PastePromptView, RenameView, SearchBarView,
+    TerminalAction, TerminalGrid, TerminalTabInfo, TerminalView,
 };
 pub use self::tour::TourStep;
 pub use self::types::CenterTab;
@@ -234,25 +287,38 @@ pub use self::types::DragKind;
 pub use self::types::InboxEntry;
 pub use self::types::LayoutWidths;
 pub use self::types::WorkspaceMeta;
-pub use self::types::{JumpKind, PickerKind};
+pub use self::types::{JumpEntry, JumpKind, JumpMeta, JumpStatus, PickerKind};
 pub use self::updates::{NO_CHANNEL, UpdateStatus};
+pub use self::usage_limit::{UsageLimitKind, UsageLimitPhase, UsageLimitView};
 pub use self::workspace_info::is_detached_head;
 pub use self::workspace_search::{
     ActiveMatch, ReplaceCheckpoint, ReplacedFile, SearchField, SearchPhase, SearchRow,
 };
 pub use self::workspaces::{
-    BOARD_VISIBLE_ROWS, BoardRowView, BoardView, CLEANUP_ROWS, CleanupPhase, CleanupRowView,
-    CleanupView, CreateField, EvidenceTag, EvidenceTone, FieldView, GroupBy, HiddenKind, LinkKind,
-    LinkedItem, MAX_QUICK_COMMANDS, NavOverlay, NewWorkspaceView, PortView, QuickCommand,
-    QuickField, QuickManageView, SortBy, TabAction, ViewFilter, WORKSPACE_GROUP_H,
+    ADD_REPO_ACTIONS, AddRepoField, AddRepoStep, AddRepoView, AgentMark, AgentMarkState,
+    BOARD_VISIBLE_ROWS, BoardRowView, BoardView, CLEANUP_IDLE_DAYS, CLEANUP_ROWS, CleanupFilter,
+    CleanupPhase, CleanupRowView, CleanupView, CreateField, EvidenceTag, EvidenceTone, FieldView,
+    GroupBy, HiddenKind, LinkKind, LinkedItem, MAX_QUICK_COMMANDS, NavOverlay, NewTabAction,
+    NewTabRow, NewTabRowKind, NewTabSubRow, NewWorkspaceView, PortView, QuickAction, QuickCommand,
+    QuickField, QuickManageView, QuickScope, SetupAction, SetupGuideView, SetupMilestone,
+    SetupStepView, SidebarSection, SortBy, TabAction, ViewFilter, WORKSPACE_CARD_AGENT_H,
+    WORKSPACE_CARD_GAP, WORKSPACE_CARD_REVIEW_H, WORKSPACE_CARD_SINGLE_H, WORKSPACE_GROUP_H,
     WORKSPACE_HEADER_H, WORKSPACE_NOTE_H, WORKSPACE_ROW_H, WorkspaceGroupView, WorkspaceLine,
-    WorkspaceListView, WorkspacePr, WorkspaceRowView, WorkspaceSection, fetch_linked_item,
-    hidden_kind_for, set_hidden_kind,
+    WorkspaceListView, WorkspacePr, WorkspaceRowView, WorkspaceSection, card_height,
+    fetch_linked_item, hidden_kind_for, looks_like_git_url, parse_clone_progress,
+    repo_name_from_url, row_height, row_two_line, set_hidden_kind,
 };
+#[cfg(test)]
+pub(crate) use editor::set_image_copy_writer;
+pub use editor::{ImageView, ImageZoom, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM};
+pub use lumen_companion::mdns::MdnsTool;
 pub use lumen_companion::pwa::TlsMode;
+pub use lumen_companion::tailscale::TailscaleStatus;
 pub use lumen_editor::image_info::ImageInfo;
 pub use lumen_editor::table::Table;
 pub use lumen_integrations::forge::{ForgeTask, TaskKind};
+pub use lumen_workspace::automations::{Automation, CatchUp, RunStatus};
+pub use lumen_workspace::{open_in, worktree_sources};
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -285,7 +351,7 @@ use crate::sample::seed_sample_data;
 use crate::terminal::TerminalState;
 use crate::tick::ExternalPollState;
 use crate::turn_machine::TurnMachine;
-use crate::types::{ContextMenuState, FocusArea, FocusedSeam, JumpEntry, ViewerState};
+use crate::types::{ContextMenuState, FocusArea, FocusedSeam, ViewerState};
 use crate::util::{home_dir, tilde_display};
 
 pub const DEFAULT_SIZE: (f32, f32) = (1568.0, 1005.0);
@@ -350,6 +416,8 @@ pub struct State {
     /// Every tab, pane and focus fact in one value; the centre view is derived from it.
     pub(crate) bench: Workbench,
     focused_seam: Option<FocusedSeam>,
+    /// Expanded split pane, drawn over the whole dock card until collapsed.
+    pub(crate) expanded_group: Option<u32>,
     pending_window_command: Option<lumen_input::WindowCommand>,
     pub(crate) context_menu: Option<ContextMenuState>,
     pub(crate) menu: MenuSession,
@@ -358,8 +426,12 @@ pub struct State {
     pub(crate) worker_sheet_scroll: f32,
     pub(crate) files_scroll: usize,
     pub(crate) viewer: Option<ViewerState>,
+    /// Image viewer controls: zoom, pan, rotation, checkerboard, playback frame.
+    pub(crate) image_view: ImageView,
     pub(crate) viewer_scroll: f32,
     pub(crate) viewer_preview: bool,
+    /// Markdown preview side by side with the source in the viewer.
+    pub(crate) viewer_split_preview: bool,
     pub(crate) agents: Vec<AgentRun>,
     pub(crate) selected_agent: Option<u32>,
     agent_sessions: HashMap<u32, String>,
@@ -379,6 +451,8 @@ pub struct State {
     pub(crate) hovered: Option<String>,
     hover_since: Option<Instant>,
     tooltip_shown: bool,
+    /// The tooltip was pinned by a scene or test, so a snapshot keeps it (see `prime_tooltip`).
+    tooltip_pinned: bool,
     pub(crate) settings_scroll: f32,
     /// Settings page navigation, search, preferences and the state of its panes.
     pub(crate) settings_ui: SettingsUi,
@@ -397,10 +471,7 @@ pub struct State {
     /// Issuer of the task continuation that is running right now, if any.
     task_origin: Option<tasks::TaskOrigin>,
     /// Automation precheck running off the UI thread, with the automation it belongs to.
-    automation_job: Option<(
-        Job<Result<(), String>>,
-        lumen_workspace::automations::Automation,
-    )>,
+    automation_job: Option<(Job<Result<(), String>>, Automation)>,
     quick_job: Option<QuickJob>,
     grep_job: Option<GrepJob>,
     /// Workspace search panel: fields, streaming results, replace checkpoint.
@@ -421,12 +492,17 @@ pub struct State {
     onboarding: OnboardingState,
     /// Update check state for the About pane.
     updates: updates::UpdatesState,
+    /// Product dialogs: shortcut sheet, what's new, update, trust, confirm, export, notifications,
+    /// large paste and the feature gallery.
+    overlay_dialogs: OverlayDialogs,
     /// Crash record left by the previous run, shown on this start until dismissed.
     pub(crate) crash_report: Option<CrashReport>,
     pub(crate) picker_query: String,
     pub(crate) quick_results: Vec<String>,
     pub(crate) jump_results: Vec<JumpEntry>,
     pub(crate) jump_filter: JumpFilter,
+    /// The Jump palette's Filter menu is open.
+    pub(crate) jump_filter_open: bool,
     pub(crate) tour: tour::TourState,
     quick_index: lumen_workspace::quick::QuickIndex,
     quick_root: Option<PathBuf>,
@@ -482,8 +558,12 @@ pub struct State {
     provider_headers: provider_headers::ProviderHeadersState,
     /// Off-thread clipboard image export result.
     clipboard_image: clipboard_image::ClipboardImage,
+    /// Open native file chooser behind the composer's + button.
+    attach_picker: attach_picker::AttachPicker,
     /// Slash suggestion popover selection and dynamic row cache.
     slash_popup: slash_popup::SlashPopupState,
+    mention_popup: chat_mention::MentionPopupState,
+    lightbox: image_lightbox::LightboxState,
     tree: FileTreeState,
     store: PersistState,
     pub(crate) windows: window_registry::WindowsState,
@@ -492,6 +572,7 @@ pub struct State {
     term: TerminalState,
     /// Terminal state for split panes other than the pane currently synced into `term`.
     pub(crate) term_panes: std::collections::BTreeMap<u32, TerminalState>,
+    floating: terminal::FloatingTerminalState,
     tools: EditorToolsState,
     scm: ScmState,
     markdown_cache: MarkdownCache,
@@ -542,7 +623,15 @@ impl State {
     /// The desktop app's state: [`State::new`] with saves coalesced and written from `tick`
     /// (and on drop) instead of synchronously at every request.
     pub fn desktop() -> Self {
-        let mut state = Self::new();
+        Self::desktop_in(default_data_dir(), None, false)
+    }
+
+    /// [`State::desktop`] over an explicit data directory and, when given, workspace, so a
+    /// hermetic run (the scene determinism tests) never reads or writes the user's data nor
+    /// scans the directory it was started from. `seed_data` fills a first run with the seeded
+    /// sessions the way `LUMEN_SEED_DATA=1` does; the variable still applies too.
+    pub fn desktop_in(data_dir: PathBuf, workspace: Option<PathBuf>, seed_data: bool) -> Self {
+        let mut state = Self::open(data_dir, false, seed_data, workspace);
         state.store.save_debounce = persist::SAVE_DEBOUNCE;
         // Only the desktop app starts language servers by itself.
         state.tools.lsp_auto = true;
@@ -565,7 +654,7 @@ impl State {
     }
 
     pub fn new_with_data_dir(data_dir: PathBuf) -> Self {
-        Self::open(data_dir, false)
+        Self::open(data_dir, false, false, None)
     }
 
     /// Opens the store for a headless run (CLI, SSH remote, daemon). Same sessions and saved
@@ -578,14 +667,22 @@ impl State {
 
     /// [`State::headless`] for an explicit data directory.
     pub fn headless_with_data_dir(data_dir: PathBuf) -> Self {
-        Self::open(data_dir, true)
+        Self::open(data_dir, true, false, None)
     }
 
-    fn open(data_dir: PathBuf, headless: bool) -> Self {
+    fn open(
+        data_dir: PathBuf,
+        headless: bool,
+        seed_data: bool,
+        workspace: Option<PathBuf>,
+    ) -> Self {
         let mut state = Self::blank(data_dir);
+        if let Some(workspace) = workspace {
+            state.cwd = workspace;
+        }
         state.headless = headless;
         if !state.load() {
-            state.seed_first_run();
+            state.seed_first_run(seed_data);
         }
         state.finish_startup();
         if !headless {
@@ -646,6 +743,7 @@ impl State {
             drag: Drag::None,
             bench: Workbench::empty(),
             focused_seam: None,
+            expanded_group: None,
             pending_window_command: None,
             context_menu: None,
             menu: MenuSession::default(),
@@ -654,8 +752,10 @@ impl State {
             worker_sheet_scroll: 0.0,
             files_scroll: 0,
             viewer: None,
+            image_view: ImageView::default(),
             viewer_scroll: 0.0,
             viewer_preview: false,
+            viewer_split_preview: false,
             agents: Vec::new(),
             selected_agent: None,
             agent_sessions: HashMap::new(),
@@ -672,6 +772,7 @@ impl State {
             hovered: None,
             hover_since: None,
             tooltip_shown: false,
+            tooltip_pinned: false,
             settings_scroll: 0.0,
             settings_ui: SettingsUi::new(&data_dir),
             inbox_scroll: 0,
@@ -700,11 +801,13 @@ impl State {
             notes: notes::NotesState::default(),
             onboarding: OnboardingState::load(&data_dir),
             updates: updates::UpdatesState::load(&data_dir),
+            overlay_dialogs: OverlayDialogs::load(&data_dir),
             crash_report: None,
             picker_query: String::new(),
             quick_results: Vec::new(),
             jump_results: Vec::new(),
             jump_filter: JumpFilter::All,
+            jump_filter_open: false,
             tour: tour::TourState::default(),
             quick_index: lumen_workspace::quick::QuickIndex::default(),
             quick_root: None,
@@ -748,7 +851,10 @@ impl State {
             checkpoints: checkpoints::CheckpointState::new(&data_dir),
             provider_headers: provider_headers::ProviderHeadersState::default(),
             clipboard_image: clipboard_image::ClipboardImage::default(),
+            attach_picker: attach_picker::AttachPicker::default(),
             slash_popup: slash_popup::SlashPopupState::default(),
+            mention_popup: chat_mention::MentionPopupState::default(),
+            lightbox: image_lightbox::LightboxState::default(),
             tree: FileTreeState::default(),
             store: PersistState::new(persist_path, log_path),
             windows: window_registry::WindowsState::new(&data_dir),
@@ -756,6 +862,7 @@ impl State {
             turn: TurnMachine::default(),
             term: TerminalState::default(),
             term_panes: std::collections::BTreeMap::new(),
+            floating: terminal::FloatingTerminalState::load(&data_dir),
             tools: EditorToolsState::new(),
             scm: ScmState::default(),
             markdown_cache: RefCell::default(),
@@ -768,9 +875,10 @@ impl State {
     }
 
     /// First run (no stored sessions): one empty session, or the demo data when asked for.
-    fn seed_first_run(&mut self) {
-        let sample_data = std::env::var("LUMEN_SEED_DATA")
-            .is_ok_and(|value| sample_data_flag_enabled(Some(&value)));
+    fn seed_first_run(&mut self, seed_data: bool) {
+        let sample_data = seed_data
+            || std::env::var("LUMEN_SEED_DATA")
+                .is_ok_and(|value| sample_data_flag_enabled(Some(&value)));
         if sample_data {
             self.sample_data = true;
         }
@@ -805,11 +913,13 @@ impl State {
         self.ensure_session_ids();
         self.accounts_ensure_loaded_at();
         i18n::set_current(self.lang());
+        self.relocalize_status();
         if !self.headless {
             self.load_crash_report();
         }
         if self.repair_interrupted_turns() {
             self.save();
+            self.resume_interrupted_active_turn();
         }
         let stamp = self.store_stamp();
         self.mark_sessions_synced(stamp);
