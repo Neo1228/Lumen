@@ -58,6 +58,39 @@ pub fn github_status(base: &str, token: &str) -> Result<AuthStatus, String> {
     })
 }
 
+/// Whether `cli auth status` (`gh` or `glab`) succeeds: some account is signed in.
+#[must_use]
+pub fn cli_authenticated(cli: &str) -> bool {
+    super::process::run_cli(
+        cli,
+        &["auth", "status"],
+        None,
+        super::CLI_PROBE_TIMEOUT,
+        64 * 1024,
+    )
+    .is_ok()
+}
+
+/// The token `program auth token` prints for `hostname` (empty: the default host).
+///
+/// # Errors
+/// The CLI is missing, not signed in, or printed nothing.
+pub fn cli_token(program: &str, hostname: &str) -> Result<String, String> {
+    let mut args = vec!["auth", "token"];
+    if !hostname.trim().is_empty() {
+        args.extend(["--hostname", hostname.trim()]);
+    }
+    let out = super::process::run_cli(program, &args, None, super::CLI_PROBE_TIMEOUT, 16 * 1024)
+        .map_err(|e| e.to_string())?;
+    let token = out.trim().to_owned();
+    if token.is_empty() || token.contains(char::is_whitespace) {
+        return Err(format!(
+            "{program} did not print a token; run `{program} auth login`"
+        ));
+    }
+    Ok(token)
+}
+
 /// API root of a GitLab web base (`https://gitlab.com` when empty).
 #[must_use]
 pub fn gitlab_api_root(base: &str) -> String {
@@ -117,6 +150,56 @@ pub fn gitlab_status(base: &str, token: &str) -> Result<AuthStatus, String> {
 mod tests {
     use super::*;
     use crate::testserver::{Fake, Resp, Route};
+
+    #[cfg(unix)]
+    fn fake_cli(dir: &std::path::Path, body: &str) -> String {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(dir).unwrap();
+        let path = dir.join("gh");
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path.display().to_string()
+    }
+
+    /// A freshly written script can hit ETXTBSY while another test thread forks; try again.
+    #[cfg(unix)]
+    fn retry_value<T>(mut f: impl FnMut() -> Option<T>) -> Option<T> {
+        for _ in 0..5 {
+            if let Some(v) = f() {
+                return Some(v);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        None
+    }
+
+    #[cfg(unix)]
+    fn retry(mut f: impl FnMut() -> bool) -> bool {
+        retry_value(|| f().then_some(())).is_some()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_fake_cli_supplies_the_token_and_the_signed_in_state() {
+        let dir = std::env::temp_dir().join(format!("lumen-fakegh-{}", std::process::id()));
+        let ok = fake_cli(
+            &dir,
+            r#"case "$1 $2" in "auth token") [ "$3" = "--hostname" ] && echo "ghe-$4" || echo gho_fromcli;; "auth status") exit 0;; esac"#,
+        );
+        assert_eq!(cli_token(&ok, "").unwrap(), "gho_fromcli");
+        assert_eq!(
+            cli_token(&ok, "ghe.corp.test").unwrap(),
+            "ghe-ghe.corp.test"
+        );
+        assert!(retry(|| cli_authenticated(&ok)));
+        let dir2 = std::env::temp_dir().join(format!("lumen-fakegh2-{}", std::process::id()));
+        let out = fake_cli(&dir2, "echo 'You are not logged in' >&2; exit 1");
+        assert!(cli_token(&out, "").is_err());
+        assert!(!cli_authenticated(&out));
+        assert!(cli_token("/nonexistent/gh", "").is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&dir2);
+    }
 
     #[test]
     fn api_roots_follow_the_host() {
