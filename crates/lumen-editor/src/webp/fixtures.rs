@@ -1,5 +1,7 @@
 //! Embedded WebP files for the decoder tests, written by the reference encoder, with the FNV-1a
-//! hash of the straight-alpha RGBA8 pixels the reference decoder produces for each.
+//! hash of the straight-alpha RGBA8 pixels the reference decoder produces for each. The
+//! animation file is hashed after compositing its first frame (a fully transparent frame pixel
+//! leaves the canvas pixel at 0,0,0,0).
 
 pub(super) struct Fixture {
     pub name: &'static str,
@@ -160,7 +162,7 @@ pub(super) const FIXTURES: &[Fixture] = &[
         name: "animation_first_frame",
         width: 29,
         height: 21,
-        hash: 0x5e26dd021dd06edd,
+        hash: 0xfe1ebf8f6be3a0d2,
         hex: "\
             524946461203000057454250565038580a000000120000001c0000140000414e494d06000000ffffffff0000414e\
             4d46480100000100000200001000000a0000780000005650384c2f0100002f10800210b92e44f43f7611d1ffb040\
