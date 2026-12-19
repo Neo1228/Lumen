@@ -1,0 +1,33 @@
+[package]
+name = "lumen-bots"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Bots: persistent agent teammates with a home folder, memory, schedules and chat connectors (Telegram, Slack, Discord)."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "bots", "telegram", "slack", "discord"]
+categories = ["api-bindings"]
+
+[lints]
+workspace = true
+
+[dependencies]
+lumen-core.workspace = true
+lumen-common.workspace = true
+lumen-integrations.workspace = true
+lumen-provider.workspace = true
+lumen-workspace.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+
+[dev-dependencies]
+lumen-core = { workspace = true, features = ["test-support"] }
+lumen-provider = { workspace = true, features = ["test-support"] }
+
+[features]
+# Hermetic fake Telegram, Slack and Discord servers for the app's own tests. Additive; never enable in release builds.
+test-support = ["lumen-provider/test-support", "lumen-core/test-support"]
