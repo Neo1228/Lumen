@@ -1,20 +1,26 @@
 //! The cleanup dialog: lists the worktrees that could be removed with the evidence for each
-//! (merged into the base branch, clean, ahead/behind, age), asks once more before it deletes
-//! anything and removes the confirmed ones on a worker.
+//! (merged into the base branch incl. rebase and squash merges, no remote branch, idle days,
+//! uncommitted and unpushed work), lets the person filter, search and sort them, asks once more
+//! before it deletes anything and removes the confirmed ones on a worker that re-reads each
+//! worktree's state right before it deletes it.
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use lumen_core::jobs::{Job, JobPoll};
 use lumen_input::KeyInput;
-use lumen_workspace::worktree_scan::{self, Evidence};
+use lumen_workspace::worktree_scan::{self, Evidence, MergeKind, RemoteBranch};
 
 use super::dialog::NavOverlay;
 use crate::State;
 use crate::status::StatusMessage;
 
 /// Rows the dialog draws at once.
-pub const CLEANUP_ROWS: usize = 7;
+pub const CLEANUP_ROWS: usize = 9;
+
+/// A worktree with no commit for this long counts as idle (the "Idle 30d+" preset).
+pub const CLEANUP_IDLE_DAYS: u64 = 30;
+const IDLE_SECS: u64 = CLEANUP_IDLE_DAYS * 86_400;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum CleanupPhase {
@@ -25,6 +31,41 @@ pub enum CleanupPhase {
     Confirm,
     Removing,
     Done,
+}
+
+/// The preset chips above the list; each shows how many rows it would list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CleanupFilter {
+    #[default]
+    All,
+    /// Merged into the base branch (merge commit, rebase or squash).
+    Merged,
+    /// No commit for 30 days or more.
+    Idle,
+    /// Nothing uncommitted and nothing unpushed.
+    Clean,
+    /// Uncommitted or unpushed work that removing would lose.
+    Changed,
+}
+
+impl CleanupFilter {
+    pub const ALL: [Self; 5] = [
+        Self::All,
+        Self::Merged,
+        Self::Idle,
+        Self::Clean,
+        Self::Changed,
+    ];
+
+    pub fn slug(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Merged => "merged",
+            Self::Idle => "idle",
+            Self::Clean => "clean",
+            Self::Changed => "changed",
+        }
+    }
 }
 
 /// How a piece of evidence reads.
@@ -49,13 +90,18 @@ pub struct CleanupRowView {
     pub path: String,
     pub name: String,
     pub branch: String,
+    /// The repository the worktree belongs to.
+    pub project: String,
     pub selected: bool,
     pub cursor: bool,
     /// Merged, clean and fully pushed: removing loses nothing.
     pub safe: bool,
     /// Why it cannot be removed (locked); such a row cannot be selected.
     pub blocked: Option<String>,
+    /// Why the row is listed: merged (how), no remote branch, idle days, then what would be lost.
     pub tags: Vec<EvidenceTag>,
+    /// Age of the newest commit, `3d ago`; empty when unknown.
+    pub age: String,
 }
 
 /// What the dialog draws.
@@ -64,6 +110,7 @@ pub struct CleanupView {
     pub phase: CleanupPhase,
     /// The visible window of rows (the picking list, or the confirm list).
     pub rows: Vec<CleanupRowView>,
+    /// Rows the current filter and search list (all selected rows while confirming).
     pub total: usize,
     pub offset: usize,
     pub selected: usize,
@@ -73,12 +120,24 @@ pub struct CleanupView {
     pub scanning: bool,
     pub progress: String,
     pub results: Vec<String>,
+    pub filter: CleanupFilter,
+    /// Rows per preset under the current search, in `CleanupFilter::ALL` order.
+    pub counts: [usize; 5],
+    pub query: String,
+    /// The search field has the keyboard.
+    pub searching: bool,
+    pub newest_first: bool,
+    /// Every selectable listed row is ticked (the header checkbox).
+    pub all_selected: bool,
+    /// Seconds since the last scan finished (`None` while the first one runs).
+    pub scanned_secs_ago: Option<u64>,
 }
 
 #[derive(Clone, Debug)]
 struct Candidate {
     path: PathBuf,
     root: PathBuf,
+    repo: String,
     base: String,
     branch: Option<String>,
     evidence: Evidence,
@@ -95,6 +154,45 @@ impl Candidate {
             && self.evidence.dirty == 0
             && self.evidence.ahead.unwrap_or(0) == 0
     }
+
+    /// Uncommitted or unpushed work: deleting the worktree would lose it.
+    fn changed(&self) -> bool {
+        self.evidence.dirty > 0 || self.evidence.ahead.unwrap_or(0) > 0
+    }
+
+    fn idle(&self, now: u64) -> bool {
+        self.evidence
+            .last_commit
+            .is_some_and(|time| now.saturating_sub(time) >= IDLE_SECS)
+    }
+
+    fn in_filter(&self, filter: CleanupFilter, now: u64) -> bool {
+        match filter {
+            CleanupFilter::All => true,
+            CleanupFilter::Merged => self.evidence.merged,
+            CleanupFilter::Idle => self.idle(now),
+            CleanupFilter::Clean => !self.changed(),
+            CleanupFilter::Changed => self.changed(),
+        }
+    }
+
+    fn name(&self) -> String {
+        self.path
+            .file_name()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+    }
+
+    fn matches_query(&self, needle: &str) -> bool {
+        needle.is_empty()
+            || format!(
+                "{} {} {}",
+                self.name(),
+                self.repo,
+                self.branch.as_deref().unwrap_or_default()
+            )
+            .to_lowercase()
+            .contains(needle)
+    }
 }
 
 struct RemoveRun {
@@ -105,10 +203,17 @@ struct RemoveRun {
 #[derive(Default)]
 pub(crate) struct CleanupState {
     candidates: Vec<Candidate>,
+    /// Position in the listed rows (`State::cleanup_listed`).
     cursor: usize,
     phase: CleanupPhase,
     run: Option<RemoveRun>,
     results: Vec<String>,
+    filter: CleanupFilter,
+    query: String,
+    searching: bool,
+    newest_first: bool,
+    /// Unix seconds the candidate list was last rebuilt from a finished scan.
+    scanned_at: Option<u64>,
 }
 
 impl std::fmt::Debug for CleanupState {
@@ -142,13 +247,45 @@ fn tags_for(candidate: &Candidate, now: u64) -> Vec<EvidenceTag> {
     } else if candidate.sleeping {
         tags.push(tag("Sleeping".to_owned(), EvidenceTone::Neutral));
     }
-    if evidence.merged {
-        tags.push(tag(
+    // A seeded or older scan only knows `merged`: read it as a plain merge.
+    let merge = if evidence.merged && evidence.merge == MergeKind::None {
+        MergeKind::Ancestor
+    } else {
+        evidence.merge
+    };
+    match merge {
+        MergeKind::Ancestor => tags.push(tag(
             format!("Merged into {}", candidate.base),
             EvidenceTone::Good,
+        )),
+        MergeKind::Cherry => tags.push(tag(
+            format!("Rebased into {}", candidate.base),
+            EvidenceTone::Good,
+        )),
+        MergeKind::Squash => tags.push(tag(
+            format!("Squash-merged into {}", candidate.base),
+            EvidenceTone::Good,
+        )),
+        MergeKind::None => tags.push(tag("Not merged".to_owned(), EvidenceTone::Neutral)),
+    }
+    if evidence.remote == RemoteBranch::Missing {
+        // Gone from the remote after a merge is routine; gone with local-only commits is a risk.
+        tags.push(tag(
+            "No remote branch".to_owned(),
+            if evidence.merged {
+                EvidenceTone::Good
+            } else {
+                EvidenceTone::Warn
+            },
         ));
-    } else {
-        tags.push(tag("Not merged".to_owned(), EvidenceTone::Neutral));
+    }
+    if let Some(time) = evidence.last_commit
+        && candidate.idle(now)
+    {
+        tags.push(tag(
+            format!("Idle {}d", now.saturating_sub(time) / 86_400),
+            EvidenceTone::Neutral,
+        ));
     }
     if evidence.dirty == 0 {
         tags.push(tag("Clean".to_owned(), EvidenceTone::Good));
@@ -167,13 +304,10 @@ fn tags_for(candidate: &Candidate, now: u64) -> Vec<EvidenceTag> {
                 tags.push(tag(format!("{behind} behind"), EvidenceTone::Neutral));
             }
         }
-        (None, _) if !evidence.merged => {
+        (None, _) if !evidence.merged && evidence.remote != RemoteBranch::Missing => {
             tags.push(tag("No upstream".to_owned(), EvidenceTone::Warn));
         }
         (None, _) => {}
-    }
-    if let Some(time) = evidence.last_commit {
-        tags.push(tag(age_label(now, time), EvidenceTone::Neutral));
     }
     tags
 }
@@ -184,6 +318,10 @@ impl State {
         let previous = &self.nav.cleanup.candidates;
         let mut out = Vec::new();
         for repo in &self.nav.list.repos {
+            let repo_name = repo
+                .root
+                .file_name()
+                .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
             for item in &repo.items {
                 let path = &item.entry.path;
                 if *path == repo.root || self.cwd.starts_with(path) {
@@ -197,6 +335,7 @@ impl State {
                 out.push(Candidate {
                     path: path.clone(),
                     root: repo.root.clone(),
+                    repo: repo_name.clone(),
                     base: repo.base.clone(),
                     branch: item.entry.branch.clone(),
                     evidence: item.evidence.clone(),
@@ -207,12 +346,10 @@ impl State {
                 });
             }
         }
-        // Removable-for-free first, then the rest by age (oldest first: likeliest abandoned).
+        // Oldest activity first (likeliest abandoned); unknown ages last.
         out.sort_by(|a, b| {
-            b.safe()
-                .cmp(&a.safe())
-                .then(a.evidence.last_commit.cmp(&b.evidence.last_commit))
-                .then(a.path.cmp(&b.path))
+            let age = |c: &Candidate| c.evidence.last_commit.unwrap_or(u64::MAX);
+            age(a).cmp(&age(b)).then(a.path.cmp(&b.path))
         });
         out
     }
@@ -231,8 +368,34 @@ impl State {
             return;
         }
         self.nav.cleanup.candidates = self.build_cleanup_candidates();
-        let last = self.nav.cleanup.candidates.len().saturating_sub(1);
+        self.nav.cleanup.scanned_at = Some(lumen_core::timeutil::now_secs());
+        let last = self.cleanup_listed().len().saturating_sub(1);
         self.nav.cleanup.cursor = self.nav.cleanup.cursor.min(last);
+    }
+
+    /// Candidate indexes the dialog lists: while picking, those passing the preset and the
+    /// search, in the chosen order; while confirming, every selected one.
+    fn cleanup_listed(&self) -> Vec<usize> {
+        let cleanup = &self.nav.cleanup;
+        let now = lumen_core::timeutil::now_secs();
+        let needle = cleanup.query.trim().to_lowercase();
+        let mut listed: Vec<usize> = cleanup
+            .candidates
+            .iter()
+            .enumerate()
+            .filter(|(_, candidate)| {
+                if cleanup.phase == CleanupPhase::Pick {
+                    candidate.in_filter(cleanup.filter, now) && candidate.matches_query(&needle)
+                } else {
+                    candidate.selected
+                }
+            })
+            .map(|(index, _)| index)
+            .collect();
+        if cleanup.newest_first {
+            listed.reverse();
+        }
+        listed
     }
 
     /// The dialog as drawn; `None` while it is closed.
@@ -243,33 +406,31 @@ impl State {
         let cleanup = &self.nav.cleanup;
         let now = lumen_core::timeutil::now_secs();
         let confirming = cleanup.phase != CleanupPhase::Pick;
-        let listed: Vec<(usize, &Candidate)> = cleanup
-            .candidates
-            .iter()
-            .enumerate()
-            .filter(|(_, candidate)| !confirming || candidate.selected)
-            .collect();
-        let cursor_pos = listed
-            .iter()
-            .position(|(index, _)| *index == cleanup.cursor)
-            .unwrap_or(0);
-        let offset = cursor_pos.saturating_sub(CLEANUP_ROWS - 1);
+        let listed = self.cleanup_listed();
+        let offset = cleanup.cursor.saturating_sub(CLEANUP_ROWS - 1);
         let rows = listed
             .iter()
+            .enumerate()
             .skip(offset)
             .take(CLEANUP_ROWS)
-            .map(|(index, candidate)| CleanupRowView {
-                path: candidate.path.to_string_lossy().into_owned(),
-                name: candidate
-                    .path
-                    .file_name()
-                    .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
-                branch: candidate.branch.clone().unwrap_or_default(),
-                selected: candidate.selected,
-                cursor: *index == cleanup.cursor && !confirming,
-                safe: candidate.safe(),
-                blocked: candidate.locked.then(|| "Locked".to_owned()),
-                tags: tags_for(candidate, now),
+            .map(|(position, index)| {
+                let candidate = &cleanup.candidates[*index];
+                CleanupRowView {
+                    path: candidate.path.to_string_lossy().into_owned(),
+                    name: candidate.name(),
+                    branch: candidate.branch.clone().unwrap_or_default(),
+                    project: candidate.repo.clone(),
+                    selected: candidate.selected,
+                    cursor: position == cleanup.cursor && !confirming,
+                    safe: candidate.safe(),
+                    blocked: candidate.locked.then(|| "Locked".to_owned()),
+                    tags: tags_for(candidate, now),
+                    age: candidate
+                        .evidence
+                        .last_commit
+                        .map(|time| age_label(now, time))
+                        .unwrap_or_default(),
+                }
             })
             .collect();
         let progress = cleanup
@@ -277,6 +438,23 @@ impl State {
             .as_ref()
             .and_then(|run| run.progress.lock().ok().map(|text| text.clone()))
             .unwrap_or_default();
+        let needle = cleanup.query.trim().to_lowercase();
+        let mut counts = [0usize; 5];
+        for candidate in &cleanup.candidates {
+            if !candidate.matches_query(&needle) {
+                continue;
+            }
+            for (slot, filter) in counts.iter_mut().zip(CleanupFilter::ALL) {
+                if candidate.in_filter(filter, now) {
+                    *slot += 1;
+                }
+            }
+        }
+        let selectable: Vec<&Candidate> = listed
+            .iter()
+            .map(|index| &cleanup.candidates[*index])
+            .filter(|candidate| !candidate.locked)
+            .collect();
         Some(CleanupView {
             phase: cleanup.phase,
             rows,
@@ -292,40 +470,51 @@ impl State {
             scanning: self.nav.list.scanning(),
             progress,
             results: cleanup.results.clone(),
+            filter: cleanup.filter,
+            counts,
+            query: cleanup.query.clone(),
+            searching: cleanup.searching,
+            newest_first: cleanup.newest_first,
+            all_selected: !selectable.is_empty() && selectable.iter().all(|c| c.selected),
+            scanned_secs_ago: cleanup.scanned_at.map(|at| now.saturating_sub(at)),
         })
     }
 
     pub fn cleanup_move(&mut self, delta: i32) {
-        let cleanup = &mut self.nav.cleanup;
-        if cleanup.phase != CleanupPhase::Pick || cleanup.candidates.is_empty() {
+        if self.nav.cleanup.phase != CleanupPhase::Pick {
             return;
         }
-        let last = cleanup.candidates.len() as i32 - 1;
-        cleanup.cursor = (cleanup.cursor as i32 + delta).clamp(0, last) as usize;
+        let len = self.cleanup_listed().len();
+        if len == 0 {
+            return;
+        }
+        let cleanup = &mut self.nav.cleanup;
+        cleanup.cursor = (cleanup.cursor as i32 + delta).clamp(0, len as i32 - 1) as usize;
     }
 
     /// Put the cursor on the row of `path` (a click) and toggle it.
     pub fn cleanup_toggle_path(&mut self, path: &str) {
-        let cleanup = &mut self.nav.cleanup;
-        if cleanup.phase != CleanupPhase::Pick {
+        if self.nav.cleanup.phase != CleanupPhase::Pick {
             return;
         }
-        if let Some(index) = cleanup
-            .candidates
+        let listed = self.cleanup_listed();
+        if let Some(position) = listed
             .iter()
-            .position(|candidate| candidate.path.to_string_lossy() == path)
+            .position(|index| self.nav.cleanup.candidates[*index].path.to_string_lossy() == path)
         {
-            cleanup.cursor = index;
+            self.nav.cleanup.cursor = position;
             self.cleanup_toggle_cursor();
         }
     }
 
     pub fn cleanup_toggle_cursor(&mut self) {
-        let cleanup = &mut self.nav.cleanup;
-        if cleanup.phase != CleanupPhase::Pick {
+        if self.nav.cleanup.phase != CleanupPhase::Pick {
             return;
         }
-        if let Some(candidate) = cleanup.candidates.get_mut(cleanup.cursor)
+        let listed = self.cleanup_listed();
+        let cleanup = &mut self.nav.cleanup;
+        if let Some(index) = listed.get(cleanup.cursor)
+            && let Some(candidate) = cleanup.candidates.get_mut(*index)
             && !candidate.locked
         {
             candidate.selected = !candidate.selected;
@@ -342,6 +531,56 @@ impl State {
         }
     }
 
+    /// The header checkbox: tick every unlocked listed row, or clear them when all are ticked.
+    pub fn cleanup_toggle_all(&mut self) {
+        if self.nav.cleanup.phase != CleanupPhase::Pick {
+            return;
+        }
+        let listed = self.cleanup_listed();
+        let cleanup = &mut self.nav.cleanup;
+        let all = listed
+            .iter()
+            .map(|index| &cleanup.candidates[*index])
+            .filter(|candidate| !candidate.locked)
+            .all(|candidate| candidate.selected);
+        for index in listed {
+            let candidate = &mut cleanup.candidates[index];
+            if !candidate.locked {
+                candidate.selected = !all;
+            }
+        }
+    }
+
+    pub fn cleanup_set_filter(&mut self, filter: CleanupFilter) {
+        let cleanup = &mut self.nav.cleanup;
+        if cleanup.phase == CleanupPhase::Pick {
+            cleanup.filter = filter;
+            cleanup.cursor = 0;
+        }
+    }
+
+    pub fn cleanup_toggle_sort(&mut self) {
+        let cleanup = &mut self.nav.cleanup;
+        if cleanup.phase == CleanupPhase::Pick {
+            cleanup.newest_first = !cleanup.newest_first;
+            cleanup.cursor = 0;
+        }
+    }
+
+    /// Give or take the keyboard from the search field.
+    pub fn cleanup_focus_search(&mut self, focus: bool) {
+        if self.nav.cleanup.phase == CleanupPhase::Pick {
+            self.nav.cleanup.searching = focus;
+        }
+    }
+
+    /// Scan the worktrees again (the header's Refresh).
+    pub fn cleanup_refresh(&mut self) {
+        if self.nav.cleanup.phase == CleanupPhase::Pick {
+            self.request_workspace_scan();
+        }
+    }
+
     /// Go from picking to the confirmation step.
     pub fn cleanup_review(&mut self) {
         let cleanup = &mut self.nav.cleanup;
@@ -354,6 +593,8 @@ impl State {
             .any(|candidate| candidate.selected)
         {
             cleanup.phase = CleanupPhase::Confirm;
+            cleanup.searching = false;
+            cleanup.cursor = 0;
         } else {
             self.status = StatusMessage::info(crate::i18n::tr(
                 "state.msg.select_a_workspace_to_remove_first",
@@ -364,6 +605,7 @@ impl State {
     pub fn cleanup_back(&mut self) {
         if self.nav.cleanup.phase == CleanupPhase::Confirm {
             self.nav.cleanup.phase = CleanupPhase::Pick;
+            self.nav.cleanup.cursor = 0;
         }
     }
 
@@ -400,7 +642,7 @@ impl State {
             JobPoll::Done(results) => {
                 let failed = results
                     .iter()
-                    .filter(|line| line.starts_with("Failed"))
+                    .filter(|line| line.starts_with("Failed") || line.starts_with("Skipped"))
                     .count();
                 self.status = if failed == 0 {
                     StatusMessage::success(crate::i18n::tr_args(
@@ -419,12 +661,24 @@ impl State {
                         )],
                     ))
                 };
+                // A worktree the worker skipped or failed on is still there: keep it listed.
+                let kept: Vec<String> = results
+                    .iter()
+                    .filter_map(|line| {
+                        line.strip_prefix("Failed ")
+                            .or_else(|| line.strip_prefix("Skipped "))
+                            .map(|rest| rest.split(':').next().unwrap_or(rest).to_owned())
+                    })
+                    .collect();
                 self.nav.cleanup.results = results;
                 self.nav.cleanup.phase = CleanupPhase::Done;
                 self.nav
                     .cleanup
                     .candidates
-                    .retain(|candidate| !candidate.selected);
+                    .retain(|candidate| !candidate.selected || kept.contains(&candidate.name()));
+                for candidate in &mut self.nav.cleanup.candidates {
+                    candidate.selected = false;
+                }
                 self.nav.cleanup.cursor = 0;
                 self.request_workspace_scan();
                 true
@@ -436,6 +690,11 @@ impl State {
                 true
             }
         }
+    }
+
+    /// The search field has the keyboard (typed text goes to it, not to the row shortcuts).
+    pub(crate) fn cleanup_searching(&self) -> bool {
+        self.nav.cleanup.phase == CleanupPhase::Pick && self.nav.cleanup.searching
     }
 
     pub(super) fn cleanup_pending(&self) -> bool {
@@ -456,6 +715,27 @@ impl State {
                 KeyInput::Escape | KeyInput::Left | KeyInput::Backspace => self.cleanup_back(),
                 _ => {}
             },
+            CleanupPhase::Pick if self.nav.cleanup.searching => match key {
+                KeyInput::Escape => {
+                    // First Escape clears the search, the next one closes the dialog.
+                    if self.nav.cleanup.query.is_empty() {
+                        self.nav.cleanup.searching = false;
+                    } else {
+                        self.nav.cleanup.query.clear();
+                        self.nav.cleanup.cursor = 0;
+                    }
+                }
+                KeyInput::Enter | KeyInput::Down => self.nav.cleanup.searching = false,
+                KeyInput::Backspace => {
+                    self.nav.cleanup.query.pop();
+                    self.nav.cleanup.cursor = 0;
+                }
+                KeyInput::Text(text) => {
+                    self.nav.cleanup.query.push_str(text);
+                    self.nav.cleanup.cursor = 0;
+                }
+                _ => {}
+            },
             CleanupPhase::Pick => match key {
                 KeyInput::Escape => self.close_nav_overlay(),
                 KeyInput::Up => self.cleanup_move(-1),
@@ -465,6 +745,15 @@ impl State {
                 KeyInput::Enter => self.cleanup_review(),
                 KeyInput::Text(text) if text == " " => self.cleanup_toggle_cursor(),
                 KeyInput::Text(text) if text == "a" => self.cleanup_select_safe(),
+                KeyInput::Text(text) if text == "/" => self.nav.cleanup.searching = true,
+                KeyInput::Tab => {
+                    let filters = CleanupFilter::ALL;
+                    let at = filters
+                        .iter()
+                        .position(|filter| *filter == self.nav.cleanup.filter)
+                        .unwrap_or(0);
+                    self.cleanup_set_filter(filters[(at + 1) % filters.len()]);
+                }
                 _ => {}
             },
         }
@@ -481,6 +770,20 @@ fn remove_worker(jobs: &[Candidate], progress: &Mutex<String>) -> Vec<String> {
             .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
         if let Ok(mut slot) = progress.lock() {
             *slot = format!("Removing {name} ({} of {})", index + 1, jobs.len());
+        }
+        // The scan may be minutes old: read the worktree again and refuse to delete work that
+        // appeared since the review (new uncommitted files, new unpushed commits).
+        let fresh = worktree_scan::evidence(&candidate.path, &candidate.base);
+        let new_dirty = fresh.dirty.saturating_sub(candidate.evidence.dirty);
+        let new_ahead = fresh
+            .ahead
+            .unwrap_or(0)
+            .saturating_sub(candidate.evidence.ahead.unwrap_or(0));
+        if new_dirty > 0 || new_ahead > 0 {
+            results.push(format!(
+                "Skipped {name}: it changed after the review ({new_dirty} uncommitted, {new_ahead} unpushed new)"
+            ));
+            continue;
         }
         // A worktree with uncommitted changes needs `--force`: the confirmation said so.
         let force = candidate.evidence.dirty > 0;
