@@ -59,6 +59,9 @@ fn tab_keys(state: &State) -> Vec<String> {
                 TabKind::Terminal => "tab.terminal".to_owned(),
                 TabKind::Tasks => "tab.tasks".to_owned(),
                 TabKind::PullRequest => "tab.pull_request".to_owned(),
+                TabKind::Diff => "tab.diff".to_owned(),
+                TabKind::Browser => "tab.browser".to_owned(),
+                TabKind::Editor(path) => format!("tab.editor.{path}"),
                 TabKind::Session(id) => format!("tab.session.{id}"),
             };
             keys.push(if group == PRIMARY_GROUP {
@@ -119,7 +122,7 @@ fn apply(state: &mut State, rng: &mut Rng) -> String {
                 TabKind::Terminal => "__terminal__".to_owned(),
                 TabKind::Tasks => TASKS_TAB.to_owned(),
                 TabKind::PullRequest => PULL_REQUEST_TAB.to_owned(),
-                TabKind::Session(id) => id.clone(),
+                other => tabs::tab_id_from_kind(other),
             };
             state.close_tab(&id);
             format!("close_tab({kind:?})")
@@ -228,6 +231,9 @@ fn check(state: &State, trail: &[String]) {
 
 fn run(seed: u64, steps: usize) {
     let (mut state, dir) = fresh_state(&format!("tab-inv-{seed}"));
+    // 250 steps per seed save on almost every action; keep the invariant walk off the fsync path.
+    // `drop(state)` still flushes once.
+    state.store.save_debounce = Duration::from_secs(60);
     let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
     let mut trail: Vec<String> = Vec::new();
     for _ in 0..steps {
@@ -245,6 +251,9 @@ fn run(seed: u64, steps: usize) {
             TabKind::Terminal => CenterTab::Terminal,
             TabKind::Tasks => CenterTab::Tasks,
             TabKind::PullRequest => CenterTab::PullRequest,
+            TabKind::Editor(_) => CenterTab::Editor,
+            TabKind::Diff => CenterTab::Diff,
+            TabKind::Browser => CenterTab::Browser,
             TabKind::Session(_) => CenterTab::Chat,
         };
         assert_eq!(state.center_tab(), expected, "{trail:#?}");
