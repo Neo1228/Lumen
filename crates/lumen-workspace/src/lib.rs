@@ -16,6 +16,8 @@ mod error;
 pub use error::WorkspaceError;
 pub mod automations;
 pub mod hooks;
+pub mod open_in;
+pub mod placement;
 pub mod plugins;
 pub mod ports;
 pub mod projects;
@@ -24,6 +26,7 @@ pub mod repo_config;
 pub mod search;
 pub mod worktree;
 pub mod worktree_scan;
+pub mod worktree_sources;
 
 #[cfg(test)]
 mod test_dir;
