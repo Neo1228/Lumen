@@ -2549,6 +2549,7 @@ dependencies = [
 name = "lumen-state"
 version = "0.1.0"
 dependencies = [
+ "lumen-bots",
  "lumen-common",
  "lumen-companion",
  "lumen-core",
