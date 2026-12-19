@@ -27,6 +27,23 @@ pub enum BrowserLogTab {
     Network,
 }
 
+/// Library drawer shown over the page viewport: history, bookmarks or downloads.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BrowserOverlay {
+    #[default]
+    None,
+    History,
+    Bookmarks,
+    Downloads,
+}
+
+/// One saved page, persisted in `browser-bookmarks.json`.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct BrowserBookmark {
+    pub url: String,
+    pub title: String,
+}
+
 /// State shown by the browser panel and driven by browser worker tasks.
 #[derive(Clone, Debug)]
 pub struct BrowserUi {
@@ -71,6 +88,22 @@ pub struct BrowserUi {
     pub dropped_frames: u64,
     /// Last live frame sequence the view was told about.
     pub visible_frame_seq: u64,
+    /// Library drawer over the viewport (history, bookmarks, downloads).
+    pub overlay: BrowserOverlay,
+    /// Case-insensitive filter typed in the history drawer.
+    pub history_query: String,
+    /// Recent visits loaded from the workspace history file while the drawer is open.
+    pub history: Vec<lumen_integrations::browser::BrowserHistoryEntry>,
+    /// Saved bookmarks, loaded from `browser-bookmarks.json`.
+    pub bookmarks: Vec<BrowserBookmark>,
+    /// The local New Tab page is showing instead of the page frame.
+    pub new_tab: bool,
+    /// Tab id being dragged along the tab strip, with the row it started on and the row it is over.
+    pub tab_drag: Option<(String, usize, usize)>,
+    /// The toolbar overflow menu is open.
+    pub menu_open: bool,
+    /// Page zoom percentage shown by the toolbar menu (50..=300).
+    pub zoom: u16,
 }
 
 impl Default for BrowserUi {
@@ -116,6 +149,14 @@ impl Default for BrowserUi {
             mouse_down: false,
             dropped_frames: 0,
             visible_frame_seq: 0,
+            overlay: BrowserOverlay::None,
+            history_query: String::new(),
+            history: Vec::new(),
+            bookmarks: Vec::new(),
+            new_tab: false,
+            tab_drag: None,
+            menu_open: false,
+            zoom: 100,
         }
     }
 }
@@ -215,6 +256,34 @@ impl BrowserUi {
     /// Load progress as whole percent for the status text.
     pub fn load_percent(&self) -> u32 {
         (self.load_progress.clamp(0.0, 1.0) * 100.0).round() as u32
+    }
+
+    /// URL of the page a bookmark would save or open.
+    pub fn current_url(&self) -> Option<&str> {
+        let url = if !self.page.url.trim().is_empty() {
+            self.page.url.as_str()
+        } else {
+            self.address.as_str()
+        };
+        (!url.trim().is_empty()).then_some(url.trim())
+    }
+
+    /// True when `url` is saved in the bookmark list.
+    pub fn is_bookmarked(&self, url: &str) -> bool {
+        self.bookmarks.iter().any(|bookmark| bookmark.url == url)
+    }
+
+    /// History entries matching `history_query`, newest first.
+    pub fn filtered_history(&self) -> Vec<&lumen_integrations::browser::BrowserHistoryEntry> {
+        let query = self.history_query.trim().to_lowercase();
+        self.history
+            .iter()
+            .filter(|entry| {
+                query.is_empty()
+                    || entry.url.to_lowercase().contains(&query)
+                    || entry.title.to_lowercase().contains(&query)
+            })
+            .collect()
     }
 }
 
