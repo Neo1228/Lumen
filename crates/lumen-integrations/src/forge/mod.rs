@@ -20,7 +20,10 @@ mod json;
 mod linear;
 mod net;
 mod process;
+mod project;
 mod remote;
+mod review;
+mod review_gitlab;
 
 use serde::{Deserialize, Serialize};
 
@@ -36,17 +39,33 @@ pub(super) const CLI_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 pub(super) const ERROR_TEXT_CHARS: usize = 300;
 pub use github::{
     GitHubForge, github_available, github_checks, github_comment, github_issue_create,
-    github_issues, github_issues_filtered, github_merge, github_pr_create, github_pr_detail,
-    github_pr_list, github_pr_list_filtered, github_pr_view, parse_pr_list,
+    github_issue_detail, github_issues, github_issues_filtered, github_merge, github_pr_create,
+    github_pr_detail, github_pr_list, github_pr_list_filtered, github_pr_rows, github_pr_view,
+    github_viewer_login, parse_pr_list, parse_pr_rows,
 };
 pub use gitlab::{
     GitLabForge, gitlab_available, gitlab_checks, gitlab_comment, gitlab_issue_create,
-    gitlab_issues, gitlab_issues_filtered, gitlab_merge, gitlab_pr_create, gitlab_pr_detail,
-    gitlab_pr_list, gitlab_pr_list_filtered, gitlab_pr_view,
+    gitlab_issue_detail, gitlab_issues, gitlab_issues_filtered, gitlab_merge, gitlab_pr_create,
+    gitlab_pr_detail, gitlab_pr_list, gitlab_pr_list_filtered, gitlab_pr_rows, gitlab_pr_view,
 };
 pub use jira::{jira_configured, jira_create_issue, jira_issues};
 pub use linear::{linear_configured, linear_create_issue, linear_issues};
+pub use project::{
+    ProjectField, ProjectFieldOption, ProjectFieldValue, ProjectIteration, ProjectMutationValue,
+    ProjectOwnerType, ProjectRef, ProjectRow, ProjectSummary, ProjectTable, ProjectView,
+    ProjectViewSummary, clear_project_field, fetch_project_table, github_list_project_views,
+    github_list_projects, parse_project_ref, picker_filter_projects, resolve_project_ref,
+    update_project_field,
+};
 pub use remote::{ForgeKind, ForgeRemote, detect_remote, parse_remote};
+pub use review::{
+    github_file_comment, github_pr_auto_merge, github_pr_files, github_pr_threads,
+    github_resolve_thread, github_thread_reply, parse_diff_sections, parse_pr_threads,
+};
+pub use review_gitlab::{
+    gitlab_file_comment, gitlab_pr_auto_merge, gitlab_pr_files, gitlab_pr_threads,
+    gitlab_resolve_thread, gitlab_thread_reply,
+};
 
 /// Merge strategy requested from a forge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,6 +95,14 @@ impl MergeMethod {
     }
 }
 
+/// One reaction kind on a comment and how many people used it.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Reaction {
+    /// The host's word (`THUMBS_UP`, `HEART`, ...), or the emoji name GitLab reports.
+    pub content: String,
+    pub count: u32,
+}
+
 /// One comment on a pull/merge request.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct CommentItem {
@@ -83,6 +110,66 @@ pub struct CommentItem {
     pub body: String,
     pub created_at: String,
     pub url: String,
+    #[serde(default)]
+    pub reactions: Vec<Reaction>,
+}
+
+/// A person or team asked to review, or who reviewed.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Reviewer {
+    pub name: String,
+    /// `REQUESTED`, `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED` or `DISMISSED`.
+    pub state: String,
+}
+
+/// One changed file of a pull/merge request with its patch.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PrFile {
+    pub path: String,
+    /// The previous path of a renamed file (empty otherwise).
+    pub old_path: String,
+    /// `added`, `modified`, `removed`, `renamed` or `copied`.
+    pub status: String,
+    pub additions: u32,
+    pub deletions: u32,
+    /// Unified diff of the file (hunks onward); empty for binary or oversized files.
+    pub patch: String,
+}
+
+/// One comment inside a review thread.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ThreadComment {
+    pub id: String,
+    pub author: String,
+    pub body: String,
+    pub created_at: String,
+    pub url: String,
+    pub reactions: Vec<Reaction>,
+}
+
+/// A review thread anchored to a line (or a whole file) of the diff.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReviewThread {
+    pub id: String,
+    pub path: String,
+    /// Line the thread sits on; `None` for a file-level thread.
+    pub line: Option<u32>,
+    pub resolved: bool,
+    /// The code the thread points at changed since it was written.
+    pub outdated: bool,
+    /// The host lets the viewer resolve this thread.
+    pub can_resolve: bool,
+    pub comments: Vec<ThreadComment>,
+}
+
+/// Review threads and the reactions of the conversation comments.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PrThreads {
+    pub threads: Vec<ReviewThread>,
+    /// Reactions of conversation comments, by comment URL.
+    pub comment_reactions: Vec<(String, Vec<Reaction>)>,
+    /// Commit the request's head points at (the anchor of a new file comment).
+    pub head_oid: String,
 }
 
 /// Pull/merge request page data: summary, description, author and comments.
@@ -92,27 +179,101 @@ pub struct PrDetail {
     pub body: String,
     pub author: String,
     pub comments: Vec<CommentItem>,
+    #[serde(default)]
+    pub draft: bool,
+    /// Merge state word as the host reports it (`CLEAN`, `BLOCKED`, `BEHIND`, `DIRTY`, ...).
+    #[serde(default)]
+    pub merge_state: String,
+    /// `APPROVED`, `CHANGES_REQUESTED`, `REVIEW_REQUIRED` or empty.
+    #[serde(default)]
+    pub review_decision: String,
+    /// The merge method auto-merge is armed with (`merge`, `squash`, `rebase`), when it is.
+    #[serde(default)]
+    pub auto_merge: Option<String>,
+    #[serde(default)]
+    pub reviewers: Vec<Reviewer>,
+    /// Commit the head points at.
+    #[serde(default)]
+    pub head_oid: String,
 }
 
 /// A task row on the Tasks page: an issue or a pull request from any forge.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub enum TaskKind {
+    #[default]
     Issue,
     PullRequest,
 }
 
 /// Unified task row used by the Tasks page.
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ForgeTask {
     pub id: String,
     pub title: String,
     pub state: String,
     pub url: String,
     pub labels: Vec<String>,
+    /// First assignee (or all, comma separated), kept for the compact views.
     pub assignee: String,
     pub source: String,
     pub kind: TaskKind,
     pub number: Option<u64>,
+    /// Login of whoever opened the item.
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub assignees: Vec<String>,
+    /// Requested reviewers plus those who already reviewed (pull requests).
+    #[serde(default)]
+    pub reviewers: Vec<String>,
+    /// Review decision word as the host reports it (`APPROVED`, `CHANGES_REQUESTED`, ...).
+    #[serde(default)]
+    pub review_decision: String,
+    /// Checks summary such as `3 passed, 1 failed` (`none` when the head has no checks).
+    #[serde(default)]
+    pub checks: String,
+    /// Merge state word as the host reports it (`CLEAN`, `BLOCKED`, `DIRTY`, ...).
+    #[serde(default)]
+    pub merge_state: String,
+    /// `OPEN`-style `mergeable` word (`MERGEABLE`, `CONFLICTING`, `UNKNOWN`).
+    #[serde(default)]
+    pub mergeable: String,
+    #[serde(default)]
+    pub draft: bool,
+    /// ISO-8601 time of the last update, as the host sent it.
+    #[serde(default)]
+    pub updated_at: String,
+    /// Source branch of a pull request.
+    #[serde(default)]
+    pub head_ref: String,
+    /// Repository label the row came from (a file name), shown as a chip when several repos
+    /// share the list.
+    #[serde(default)]
+    pub repo: String,
+}
+
+/// A pull request with the columns the Tasks page shows.
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PrRow {
+    pub pr: PrStatus,
+    pub author: String,
+    pub assignees: Vec<String>,
+    pub labels: Vec<String>,
+    pub reviewers: Vec<String>,
+    pub review_decision: String,
+    pub draft: bool,
+    pub updated_at: String,
+    pub merge_state: String,
+}
+
+impl PrRow {
+    /// A row with no extra columns, from a bare status.
+    pub fn from_status(pr: PrStatus) -> Self {
+        Self {
+            pr,
+            ..Self::default()
+        }
+    }
 }
 
 /// Convert issue results to task rows.
@@ -129,6 +290,10 @@ pub fn tasks_from_issues(items: &[IssueItem]) -> Vec<ForgeTask> {
             source: item.source.clone(),
             kind: TaskKind::Issue,
             number: item.id.parse::<u64>().ok(),
+            author: item.author.clone(),
+            assignees: item.assignees.clone(),
+            updated_at: item.updated_at.clone(),
+            ..ForgeTask::default()
         })
         .collect()
 }
@@ -147,6 +312,38 @@ pub fn tasks_from_prs(source: &str, items: &[PrStatus]) -> Vec<ForgeTask> {
             source: source.to_owned(),
             kind: TaskKind::PullRequest,
             number: Some(pr.number),
+            checks: pr.checks.clone(),
+            mergeable: pr.mergeable.clone(),
+            head_ref: pr.head_ref.clone(),
+            ..ForgeTask::default()
+        })
+        .collect()
+}
+
+/// Convert pull request rows to task rows for `source`.
+pub fn tasks_from_pr_rows(source: &str, rows: &[PrRow]) -> Vec<ForgeTask> {
+    rows.iter()
+        .map(|row| ForgeTask {
+            id: format!("#{}", row.pr.number),
+            title: row.pr.title.clone(),
+            state: row.pr.state.clone(),
+            url: row.pr.url.clone(),
+            labels: row.labels.clone(),
+            assignee: row.assignees.join(", "),
+            source: source.to_owned(),
+            kind: TaskKind::PullRequest,
+            number: Some(row.pr.number),
+            author: row.author.clone(),
+            assignees: row.assignees.clone(),
+            reviewers: row.reviewers.clone(),
+            review_decision: row.review_decision.clone(),
+            checks: row.pr.checks.clone(),
+            merge_state: row.merge_state.clone(),
+            mergeable: row.pr.mergeable.clone(),
+            draft: row.draft,
+            updated_at: row.updated_at.clone(),
+            head_ref: row.pr.head_ref.clone(),
+            repo: String::new(),
         })
         .collect()
 }
@@ -167,7 +364,79 @@ pub trait Forge: Send + Sync {
         query: Option<&str>,
     ) -> Result<Vec<PrStatus>, String>;
     /// Summary, description, author and comments for one request.
+    /// Pull requests with author, assignees, reviewers and update time for the Tasks page.
+    /// Hosts that report no extras fall back to the bare list.
+    fn pr_rows(
+        &self,
+        cwd: &Path,
+        limit: usize,
+        state: &str,
+        query: Option<&str>,
+    ) -> Result<Vec<PrRow>, String> {
+        Ok(self
+            .pr_list(cwd, limit, state, query)?
+            .into_iter()
+            .map(PrRow::from_status)
+            .collect())
+    }
     fn pr_detail(&self, cwd: &Path, selector: &str) -> Result<PrDetail, String>;
+    /// Changed files of request `number` with +/- counts and patches.
+    fn pr_files(&self, cwd: &Path, number: u64) -> Result<Vec<PrFile>, String> {
+        let _ = (cwd, number);
+        Err("changed files are not available for this host".to_owned())
+    }
+    /// Review threads and comment reactions of request `number`.
+    fn pr_threads(&self, cwd: &Path, number: u64) -> Result<PrThreads, String> {
+        let _ = (cwd, number);
+        Ok(PrThreads::default())
+    }
+    /// Arm (`enable`) or disarm auto-merge on request `number`.
+    fn pr_auto_merge(
+        &self,
+        cwd: &Path,
+        number: u64,
+        enable: bool,
+        method: MergeMethod,
+    ) -> Result<String, String> {
+        let _ = (cwd, number, enable, method);
+        Err("auto-merge is not available for this host".to_owned())
+    }
+    /// Resolve or reopen a review thread.
+    fn pr_resolve_thread(
+        &self,
+        cwd: &Path,
+        number: u64,
+        thread_id: &str,
+        resolved: bool,
+    ) -> Result<(), String> {
+        let _ = (cwd, number, thread_id, resolved);
+        Err("review threads are not available for this host".to_owned())
+    }
+    /// Reply in a review thread.
+    fn pr_thread_reply(
+        &self,
+        cwd: &Path,
+        number: u64,
+        thread_id: &str,
+        body: &str,
+    ) -> Result<(), String> {
+        let _ = (cwd, number, thread_id, body);
+        Err("review threads are not available for this host".to_owned())
+    }
+    /// Comment on a whole file of request `number` (anchored to `head_oid` where the host needs it).
+    fn pr_file_comment(
+        &self,
+        cwd: &Path,
+        number: u64,
+        head_oid: &str,
+        path: &str,
+        body: &str,
+    ) -> Result<(), String> {
+        let _ = (cwd, number, head_oid, path, body);
+        Err("file comments are not available for this host".to_owned())
+    }
+    /// Title, body, author and comments of one issue (`selector` is its number or URL).
+    fn issue_detail(&self, cwd: &Path, selector: &str) -> Result<PrDetail, String>;
     fn pr_create(
         &self,
         cwd: &Path,
@@ -232,7 +501,7 @@ pub struct PrStatus {
     pub checks: String,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct IssueItem {
     pub id: String,
     pub title: String,
@@ -241,6 +510,14 @@ pub struct IssueItem {
     pub labels: Vec<String>,
     pub assignee: String,
     pub source: String,
+    /// Login of whoever opened the issue.
+    #[serde(default)]
+    pub author: String,
+    #[serde(default)]
+    pub assignees: Vec<String>,
+    /// ISO-8601 time of the last update, as the host sent it.
+    #[serde(default)]
+    pub updated_at: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
