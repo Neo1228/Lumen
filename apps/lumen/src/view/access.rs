@@ -15,7 +15,7 @@ use lumen_provider::HarnessMode;
 use crate::state::i18n::Arg;
 use crate::state::{PickerKind, State};
 use crate::view::i18n::{tr, tr_args};
-use crate::view::text::text_width;
+use crate::view::text::text_width_px;
 use crate::view::theme::FS_LABEL;
 
 thread_local! {
@@ -151,7 +151,7 @@ pub(crate) fn ime_cursor_area(state: &State) -> Option<Rect> {
             let query = if picker.query.is_empty() {
                 0.0
             } else {
-                text_width(picker.query, FS_LABEL, false)
+                text_width_px(picker.query, FS_LABEL, false)
             };
             // Header padding 12, search glyph 13 and the 8px gap, then the typed text.
             Some(Rect::new(
@@ -162,7 +162,7 @@ pub(crate) fn ime_cursor_area(state: &State) -> Option<Rect> {
             ))
         }
         PickerKind::None if state.input().searching => {
-            let query = text_width(state.input().search, crate::view::theme::FS_BODY, false);
+            let query = text_width_px(state.input().search, crate::view::theme::FS_BODY, false);
             let x = lumen_core::layout::RAIL_W + 8.0 + 8.0 + 16.0 + 8.0 + query;
             let y = lumen_core::layout::APP_HEADER_H + 8.0 + 9.0;
             Some(Rect::new(x, y, 1.5, 14.0))
