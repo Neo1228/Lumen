@@ -27,6 +27,7 @@ const CLI_COMMANDS: &[&str] = &[
     "file",
     "session",
     "completions",
+    "version",
     "help",
 ];
 
@@ -40,6 +41,13 @@ pub fn dispatch(args: &[String]) -> Option<i32> {
     match first {
         "remote" => Some(run_remote(&args[1..])),
         "companion" => Some(run_companion(&args[1..])),
+        "--version" | "-V" => Some(match cli::run(args) {
+            Ok(code) => code,
+            Err(err) => {
+                eprintln!("lumen: {err}");
+                err.exit_code()
+            }
+        }),
         name if CLI_COMMANDS.contains(&name) => Some(match cli::run(args) {
             Ok(code) => code,
             Err(err) => {
