@@ -21,7 +21,7 @@ use crate::view::theme::{
 };
 use crate::view::widgets::{fixed_label, is_hovered};
 
-pub(in crate::view) fn app_header(state: &State, main_w: f32) -> El {
+pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> El {
     let compact = main_w < HEADER_COMPACT_BELOW_PX;
     let inspector_visible = state.layout_widths().inspector > 0.0;
     // The toggle stays while the panel is closed (it only needs room to open): defect 24.
@@ -108,7 +108,19 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32) -> El {
     if !state.panels().sidebar_open {
         bar = bar.child(sidebar_toggle(state));
     }
-    bar = bar.child(session_tabs(state, tabs_w, header_surface(state)));
+    let tabs_origin = origin_x
+        + pad_left
+        + if show_sidebar_toggle {
+            SIDEBAR_TOGGLE_W_PX + HEADER_GAP_PX
+        } else {
+            0.0
+        };
+    bar = bar.child(session_tabs(
+        state,
+        tabs_w,
+        header_surface(state),
+        tabs_origin,
+    ));
     if !compact {
         bar = bar.child(fixed_label(&cost_text, FS_SMALL, muted(), LINE_H_SMALL));
     }
