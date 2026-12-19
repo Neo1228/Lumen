@@ -31,6 +31,8 @@ pub struct Span {
     pub mono: bool,
     pub bold: bool,
     pub italic: bool,
+    /// Target of a `[label](target)` link this run belongs to.
+    pub link: Option<String>,
 }
 
 pub fn parse_blocks(text: &str) -> Vec<Block> {
@@ -213,6 +215,7 @@ enum Inline {
         mono: bool,
         bold: u16,
         italic: u16,
+        link: u16,
     },
     Delim {
         ch: char,
@@ -224,7 +227,37 @@ enum Inline {
         can_close: bool,
         bold: u16,
         italic: u16,
+        link: u16,
     },
+}
+
+/// `[label](target)` starting at `chars[at]` (a `[`): the index of the closing `]` and `)` and the
+/// target. The label may hold code spans but no nested `[`; the target has no whitespace.
+pub fn link_at(chars: &[char], at: usize) -> Option<(usize, usize, String)> {
+    if at > 0 && chars[at - 1].is_alphanumeric() {
+        return None;
+    }
+    let mut index = at + 1;
+    let mut mono = false;
+    while let Some(&ch) = chars.get(index) {
+        match ch {
+            '`' => mono = !mono,
+            '[' if !mono => return None,
+            ']' if !mono => break,
+            _ => {}
+        }
+        index += 1;
+    }
+    let close = index;
+    if close == at + 1 || chars.get(close + 1) != Some(&'(') {
+        return None;
+    }
+    let end = chars[close + 2..].iter().position(|&ch| ch == ')')? + close + 2;
+    let target: String = chars[close + 2..end].iter().collect();
+    if target.is_empty() || target.contains(char::is_whitespace) {
+        return None;
+    }
+    Some((close, end, target))
 }
 
 fn is_punct(ch: char) -> bool {
@@ -238,10 +271,31 @@ pub fn inline_spans(line: &str) -> Vec<Span> {
     let mut nodes: Vec<Inline> = Vec::with_capacity(chars.len());
     let mut mono = false;
     let mut index = 0usize;
+    let mut targets: Vec<String> = Vec::new();
+    // Link in force: its target index (1-based), where its label ends and where the whole link ends.
+    let mut link = 0u16;
+    let (mut label_end, mut link_end) = (0usize, 0usize);
     while index < chars.len() {
         let ch = chars[index];
+        if link > 0 && index == label_end {
+            index = link_end + 1;
+            link = 0;
+            continue;
+        }
         if ch == '`' {
             mono = !mono;
+            index += 1;
+            continue;
+        }
+        if !mono
+            && link == 0
+            && ch == '['
+            && targets.len() < usize::from(u16::MAX)
+            && let Some((close, end, target)) = link_at(&chars, index)
+        {
+            targets.push(target);
+            link = targets.len() as u16;
+            (label_end, link_end) = (close, end);
             index += 1;
             continue;
         }
@@ -251,6 +305,7 @@ pub fn inline_spans(line: &str) -> Vec<Span> {
                 mono,
                 bold: 0,
                 italic: 0,
+                link,
             });
             index += 1;
             continue;
@@ -287,11 +342,12 @@ pub fn inline_spans(line: &str) -> Vec<Span> {
             can_close,
             bold: 0,
             italic: 0,
+            link,
         });
         index = end;
     }
     resolve_emphasis(&mut nodes);
-    collect_spans(&nodes)
+    collect_spans(&nodes, &targets)
 }
 
 fn resolve_emphasis(nodes: &mut [Inline]) {
@@ -357,16 +413,20 @@ fn resolve_emphasis(nodes: &mut [Inline]) {
     }
 }
 
-fn collect_spans(nodes: &[Inline]) -> Vec<Span> {
+fn collect_spans(nodes: &[Inline], targets: &[String]) -> Vec<Span> {
     let mut spans: Vec<Span> = Vec::new();
-    let mut push = |text: &str, mono: bool, bold: bool, italic: bool| {
+    let mut push = |text: &str, mono: bool, bold: bool, italic: bool, link: u16| {
         if text.is_empty() {
             return;
         }
+        let target = usize::from(link)
+            .checked_sub(1)
+            .and_then(|at| targets.get(at));
         if let Some(last) = spans.last_mut()
             && last.mono == mono
             && last.bold == bold
             && last.italic == italic
+            && last.link.as_ref() == target
         {
             last.text.push_str(text);
         } else {
@@ -375,6 +435,7 @@ fn collect_spans(nodes: &[Inline]) -> Vec<Span> {
                 mono,
                 bold,
                 italic,
+                link: target.cloned(),
             });
         }
     };
@@ -386,14 +447,28 @@ fn collect_spans(nodes: &[Inline]) -> Vec<Span> {
                 mono,
                 bold,
                 italic,
-            } => push(ch.encode_utf8(&mut utf8), *mono, *bold > 0, *italic > 0),
+                link,
+            } => push(
+                ch.encode_utf8(&mut utf8),
+                *mono,
+                *bold > 0,
+                *italic > 0,
+                *link,
+            ),
             Inline::Delim {
                 ch,
                 left,
                 bold,
                 italic,
+                link,
                 ..
-            } => push(&ch.to_string().repeat(*left), false, *bold > 0, *italic > 0),
+            } => push(
+                &ch.to_string().repeat(*left),
+                false,
+                *bold > 0,
+                *italic > 0,
+                *link,
+            ),
         }
     }
     spans
@@ -557,6 +632,47 @@ mod tests {
         let spans = inline_spans("use `stream.ts` and **25 seconds**");
         assert!(spans.iter().any(|s| s.mono && s.text == "stream.ts"));
         assert!(spans.iter().any(|s| s.bold && s.text == "25 seconds"));
+    }
+
+    #[test]
+    fn links_become_labelled_spans_with_a_target() {
+        let spans = inline_spans("see [the notes](https://docs.invalid/a) now");
+        let texts: Vec<_> = spans
+            .iter()
+            .map(|s| (s.text.as_str(), s.link.as_deref()))
+            .collect();
+        assert_eq!(
+            texts,
+            [
+                ("see ", None),
+                ("the notes", Some("https://docs.invalid/a")),
+                (" now", None)
+            ]
+        );
+        let code = inline_spans("[`Cargo.toml`](Cargo.toml:3)");
+        assert!(code[0].mono && code[0].text == "Cargo.toml");
+        let bold = inline_spans("[**go**](src/a.rs)");
+        assert!(bold[0].bold && bold[0].link.as_deref() == Some("src/a.rs"));
+    }
+
+    #[test]
+    fn brackets_that_are_not_links_stay_literal() {
+        for text in [
+            "a[0](b)",
+            "[x] (y)",
+            "[](u)",
+            "[x]()",
+            "[a [b]](u)",
+            "[x](a b)",
+            "[open",
+        ] {
+            let joined = inline_plain(text);
+            assert_eq!(joined, text, "{text}");
+            assert!(
+                inline_spans(text).iter().all(|s| s.link.is_none()),
+                "{text}"
+            );
+        }
     }
 
     fn plain(text: &str) -> Vec<(String, bool, bool, bool)> {
