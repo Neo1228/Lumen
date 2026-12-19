@@ -23,6 +23,7 @@ mod hosted;
 mod jira;
 mod json;
 mod linear;
+mod linear_api;
 mod net;
 mod process;
 mod project;
@@ -38,6 +39,9 @@ pub use bitbucket::BitbucketClient;
 pub use format::{format_issue_list, format_pr_list};
 pub use gitea::{GiteaClient, normalize_base as gitea_api_base};
 pub use hosted::{AuthStatus, BranchReview, ChecksSummary, HostedReview, NewReview};
+pub use linear_api::{
+    LinearClient, LinearComment, LinearIdentity, LinearIssue, LinearState, LinearTeam, LinearUpdate,
+};
 
 /// Upper bound for forge CLI (`gh`, `glab`) subprocess execution.
 pub(super) const CLI_TIMEOUT: Duration = Duration::from_secs(20);
