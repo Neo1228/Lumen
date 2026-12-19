@@ -19572,6 +19572,11 @@ pub static CATALOG: &[Message] = &[
         ko: "깨어 있기: {value}",
     },
     Message {
+        id: "state.settings.keys_moved",
+        source: "Moved {count} provider keys into secure storage",
+        ko: "제공자 키 {count}개를 보안 저장소로 옮겼습니다",
+    },
+    Message {
         id: "state.settings.mode",
         source: "Mode: {value}",
         ko: "모드: {value}",
@@ -19580,6 +19585,11 @@ pub static CATALOG: &[Message] = &[
         id: "state.settings.model_selected",
         source: "{provider} · {model}",
         ko: "{provider} · {model}",
+    },
+    Message {
+        id: "state.settings.no_plaintext_keys",
+        source: "No plaintext provider keys to move",
+        ko: "옮길 평문 제공자 키가 없습니다",
     },
     Message {
         id: "state.settings.notifications_off",
