@@ -165,7 +165,7 @@ impl State {
             }
             KeyInput::Escape => {
                 self.clear_file_filter();
-                self.status = StatusMessage::info("Filter cleared");
+                self.status = StatusMessage::info(crate::i18n::tr("state.msg.filter_cleared"));
                 true
             }
             KeyInput::Down => {
