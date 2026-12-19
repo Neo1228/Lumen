@@ -179,9 +179,22 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
     let usage = state.context_usage();
     let usage_label = usage.label();
     let usage_w = (mono_width(&usage_label, size) + 16.0).clamp(76.0, 180.0);
-    let chips_budget =
-        (budget - indicator_w - usage_w - if indicator.is_some() { gap } else { 0.0 } - gap)
-            .max(40.0);
+    let provider_chip = state.provider_headers_chip();
+    let provider_tooltip = state.provider_headers_tooltip();
+    let provider_w = provider_chip.as_ref().map_or(0.0, |label| {
+        (icon + 4.0 + text_width(label, size, false) + 12.0).min(120.0)
+    });
+    let chips_budget = (budget
+        - indicator_w
+        - usage_w
+        - if indicator.is_some() { gap } else { 0.0 }
+        - if provider_chip.is_some() {
+            provider_w + gap
+        } else {
+            0.0
+        }
+        - gap)
+        .max(40.0);
     // Chips `(icon, label, key, mono)`; the machine goes first when the lane is narrow
     // (`hidden @sm:flex`), then the folder.
     let mut chips: Vec<FooterChip> = Vec::new();
@@ -331,6 +344,25 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
             Size::Fixed(mono_width(&usage_fit, size) + 1.0),
             Size::Fixed(14.0),
         ));
+    if let (Some(label), Some(tooltip)) = (provider_chip, provider_tooltip) {
+        let fitted = fit_text(&label, size, (provider_w - icon - 8.0).max(20.0), false);
+        let mut el = row()
+            .key("composer.provider_headers")
+            .role("status")
+            .label(tooltip)
+            .size(Size::Fixed(provider_w), Size::Fixed(COMPOSER_FOOTER_CHIP_H))
+            .gap(4.0)
+            .padding(edges(6.0, 0.0, 6.0, 0.0))
+            .radius(RADIUS_MD)
+            .align(Align::Center)
+            .fill(inline_code())
+            .child(El::icon(icons::svg(AppIcon::Server), icon, dim()));
+        el = el.child(El::text(fitted.clone(), size, dim()).size(
+            Size::Fixed(text_width(&fitted, size, false) + 1.0),
+            Size::Fixed(14.0),
+        ));
+        line = line.child(el);
+    }
     line = line.child(spacer()).child(usage_chip);
     line
 }
