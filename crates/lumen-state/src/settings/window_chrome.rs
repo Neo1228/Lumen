@@ -5,6 +5,28 @@ use serde::{Deserialize, Serialize};
 use super::prefs::Prefs;
 use crate::State;
 use crate::status::StatusMessage;
+use lumen_input::{GlassPhase, GlassStatus};
+
+const DESCRIPTION_ID: &str = "settings.window_translucency_description";
+
+/// The catalogue message for a host report. Codes are the host's (`lumen_framework::GLASS_BACKEND_CODES` and `GLASS_BLOCKER_CODES`);
+/// `mac-vibrancy` keeps the plain description, which already says how it blurs there.
+fn glass_message_id(status: GlassStatus) -> String {
+    let code = status.code.replace('-', "_");
+    match status.phase {
+        GlassPhase::NeedsRestart => "settings.window_translucency_restart".to_owned(),
+        GlassPhase::Available | GlassPhase::Active if code == "mac_vibrancy" => {
+            DESCRIPTION_ID.to_owned()
+        }
+        GlassPhase::Available | GlassPhase::Active => {
+            format!("settings.window_translucency_via_{code}")
+        }
+        GlassPhase::Unavailable if code == "unsupported_os" => {
+            "settings.window_translucency_unavailable".to_owned()
+        }
+        GlassPhase::Unavailable => format!("settings.window_translucency_blocked_{code}"),
+    }
+}
 
 /// Where the File, Edit, View, Go, Window and Help menus are shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -96,10 +118,42 @@ impl State {
         self.settings_ui.prefs.window_translucency
     }
 
-    /// Whether translucency can work on this platform (a blurred backdrop behind the window).
+    /// The stored translucency preference, read before any `State` exists: Windows and Linux
+    /// create the window transparent only when it is on at launch.
     #[must_use]
-    pub const fn window_translucency_supported() -> bool {
-        cfg!(target_os = "macos")
+    pub fn window_translucency_at_launch() -> bool {
+        Self::translucency_preference_in(&crate::default_data_dir())
+    }
+
+    /// The stored translucency preference in `dir` (off when the file is absent or damaged).
+    pub(crate) fn translucency_preference_in(dir: &std::path::Path) -> bool {
+        Prefs::load(dir).window_translucency
+    }
+
+    /// What the window host says about translucency here, once it has probed the system.
+    #[must_use]
+    pub fn window_glass_status(&self) -> Option<GlassStatus> {
+        self.menu.app_menu.glass_status
+    }
+
+    /// The window host reports what the system can do, and why not. Honest status for Settings.
+    pub fn set_window_glass_status(&mut self, status: GlassStatus) {
+        self.menu.app_menu.glass_status = Some(status);
+    }
+
+    /// Whether translucency can work on this system (`true` until the host says otherwise).
+    #[must_use]
+    pub fn window_translucency_supported(&self) -> bool {
+        self.window_glass_status()
+            .is_none_or(GlassStatus::supported)
+    }
+
+    /// Catalogue id of the Appearance row's description: the plain description until the host
+    /// reports, then how it blurs here, that it needs a restart, or why it cannot.
+    #[must_use]
+    pub fn window_translucency_description_id(&self) -> String {
+        self.window_glass_status()
+            .map_or_else(|| DESCRIPTION_ID.to_owned(), glass_message_id)
     }
 
     /// Turn the translucent window on or off; persisted in `preferences.json`.
