@@ -19,7 +19,17 @@ pub(crate) enum WordsError {
 impl fmt::Display for WordsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::UnterminatedQuote(quote) => write!(f, "unterminated {quote} quote"),
+            Self::UnterminatedQuote(quote) => write!(
+                f,
+                "{}",
+                crate::i18n::tr_args(
+                    "state.msg.unterminated_quote_quote",
+                    &[(
+                        "quote",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&quote))
+                    )]
+                )
+            ),
         }
     }
 }
@@ -94,16 +104,40 @@ pub(crate) fn one_path(rest: &str, usage: &str) -> Result<String, String> {
     let rest = rest.trim();
     if !rest.contains(['\'', '"', '\\']) {
         return if rest.is_empty() {
-            Err(format!("Usage: {usage}"))
+            Err(crate::i18n::tr_args(
+                "state.msg.usage_usage",
+                &[(
+                    "usage",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&usage)),
+                )],
+            ))
         } else {
             Ok(rest.to_owned())
         };
     }
-    let mut words = split_words(rest).map_err(|err| format!("{usage}: {err}"))?;
+    let mut words = split_words(rest).map_err(|err| {
+        crate::i18n::tr_args(
+            "state.msg.usage_err",
+            &[
+                (
+                    "usage",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&usage)),
+                ),
+                (
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                ),
+            ],
+        )
+    })?;
     match (words.pop(), words.is_empty()) {
         (Some(word), true) if !word.is_empty() => Ok(word),
-        _ => Err(format!(
-            "Usage: {usage} (quote a path that contains spaces)"
+        _ => Err(crate::i18n::tr_args(
+            "state.msg.usage_usage_quote_a_path_that_contains_spaces",
+            &[(
+                "usage",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&usage)),
+            )],
         )),
     }
 }
