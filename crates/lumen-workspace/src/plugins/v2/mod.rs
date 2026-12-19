@@ -9,11 +9,25 @@
 //! Layout: `semver`, `fields`, `toml_json` (parsing helpers), `caps` (capabilities and consent
 //! fingerprints), `profile`, `contrib` (the 17 points), `ui_tree`, `manifest`.
 
+pub mod audit;
+pub mod bridge;
 pub mod caps;
+pub mod consent;
 pub mod contrib;
 mod fields;
+pub mod host;
+mod hostfs;
+mod hostnet;
+mod hostproc;
+pub mod live;
 pub mod manifest;
 pub mod profile;
 pub mod semver;
+pub mod store;
 mod toml_json;
 pub mod ui_tree;
+
+#[cfg(test)]
+mod host_tests;
+#[cfg(test)]
+mod testkit;
