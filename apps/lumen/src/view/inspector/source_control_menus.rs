@@ -23,6 +23,7 @@ const ITEM_H: f32 = 28.0;
 fn scrim(width: f32, height: f32) -> El {
     row()
         .key("scm.menu.scrim")
+        .role("presentation")
         .size(Size::Fixed(width), Size::Fixed(height))
         .on_press(|s: &mut State| s.scm_close_menu())
         .absolute(0.0, 0.0)
@@ -37,18 +38,29 @@ fn card(width: f32, height: f32) -> El {
         .padding(edges(4.0, 4.0, 4.0, 4.0))
 }
 
+/// The label of a menu row; the rows added by the depth views come from the catalog.
+fn menu_label(action: ScmAction, fallback: &'static str) -> String {
+    match action {
+        ScmAction::Stash => tr("git.menu.stash"),
+        ScmAction::UndoCommit => tr("git.menu.undo"),
+        ScmAction::RebaseBase => tr("git.menu.rebase"),
+        ScmAction::CreatePr => tr("git.menu.pr"),
+        _ => fallback.to_owned(),
+    }
+}
+
 /// The commit button's menu, `y` below the top of the panel.
 pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
     let items = state.scm_menu_items();
     let w = MENU_W.min(width - 16.0);
-    let separators = 1.0;
+    let separators = 2.0;
     let h = items.len() as f32 * ITEM_H + separators * 9.0 + 8.0 + 2.0;
     let mut menu = card(w, h)
         .key("scm.menu")
         .role("menu")
         .label(tr("scm.more_actions"));
     for (index, item) in items.iter().enumerate() {
-        if index == 3 {
+        if index == 3 || index == 8 {
             menu = menu.child(
                 col()
                     .size(Size::Fixed(w - 10.0), Size::Fixed(9.0))
@@ -60,8 +72,10 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
         let hovered = is_hovered(state, &key) && !item.disabled;
         let action: ScmAction = item.action;
         let color = if item.disabled { dim() } else { fg_text() };
+        let label = menu_label(item.action, item.label);
+        let label_w = text_width(&label, FS_SMALL, false) + 1.0;
         let mut line = row()
-            .button(key, item.label)
+            .button(key, label.clone())
             .role("menuitem")
             .size(Size::Fixed(w - 10.0), Size::Fixed(ITEM_H))
             .fill(if hovered {
@@ -74,7 +88,7 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
             .align(Align::Center)
             .child(
                 El::text(
-                    item.label,
+                    label,
                     FS_SMALL,
                     if hovered {
                         t().accent_foreground
@@ -82,14 +96,16 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
                         color
                     },
                 )
-                .size(Size::Auto, Size::Fixed(16.0)),
+                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
             )
             .child(spacer());
         if let Some(status) = item.status.as_ref().filter(|_| {
             !item.disabled
                 || item.action != ScmAction::CommitPush && item.action != ScmAction::CommitSync
         }) {
-            let shown = fit_text(status, FS_TINY, w * 0.5, false);
+            // What the label leaves in the row, less the padding and a gap.
+            let budget = (w - 10.0 - 16.0 - label_w - 8.0).clamp(16.0, w * 0.5);
+            let shown = fit_text(status, FS_TINY, budget, false);
             line = line.child(El::text(shown.clone(), FS_TINY, muted()).size(
                 Size::Fixed(text_width(&shown, FS_TINY, false) + 1.0),
                 Size::Fixed(15.0),
