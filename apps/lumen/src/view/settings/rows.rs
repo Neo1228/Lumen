@@ -515,7 +515,7 @@ pub(in crate::view) fn anchored(state: &State, key_prefix: &str, anchor: &str, e
 }
 
 /// Width of `el` when it has a fixed one, else 0.
-fn fixed_w(el: &El) -> f32 {
+pub(in crate::view) fn fixed_w(el: &El) -> f32 {
     match el.style.width {
         Size::Fixed(w) => w,
         _ => 0.0,
