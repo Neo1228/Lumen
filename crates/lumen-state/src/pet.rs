@@ -238,6 +238,11 @@ impl State {
         self.set_pet_enabled(true);
         self.status =
             StatusMessage::info(crate::i18n::tr("state.msg.reviewing_sidebar_ordering_race"));
+        // The pet's frame follows the store clock: stopped, the scene shows one fixed frame
+        // (the poll that follows lands on the fourth) however long the snapshot takes, instead
+        // of one more frame per interval.
+        self.pet.frame = 3;
+        self.store.clock.freeze();
     }
 }
 
