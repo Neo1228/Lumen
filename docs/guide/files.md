@@ -9,19 +9,20 @@ The right inspector hosts the file tree, viewer, editor, diff viewer, and notes.
 - The tree loads one directory at a time on worker threads. Hidden build directories, symlink directories, and excess entries are skipped; a directory shows at most 500 entries.
 - Click a directory to expand or collapse it; click a file to read it asynchronously into the viewer.
 - The explorer supports multi-select, inline create and rename, filtering, keyboard navigation with type-ahead, drag-and-drop moves, dotfile and git-ignored visibility toggles, and undo/redo of file operations.
+- The explorer toolbar has search, **Collapse All** (disabled while no folder is open), refresh and a more-actions menu. Long names are cut in the middle and the hover shows the full path.
 - File rows show Git status decorations.
 - Open a file with an external editor from the context menu (the app list includes common installed editors).
 - `Cmd/Ctrl+I` or `/files` opens the inspector; **Wide inspector** in Settings or the viewer control widens it.
 
 ## Viewer
 
-Open files with `/open <path>`, Quick Open (`Cmd/Ctrl+P`), the tree, a file-like inline code pill in chat, `File > Open Recent`, or `lumen <path>` / `lumen "lumen://open?path=...&line=N"` from a shell or the OS file manager. A launch URL with `line` reveals that line in the viewer.
+Open files with `/open <path>`, Quick Open (`Cmd/Ctrl+P`), the tree, a file-like inline code pill in chat, `File > Open Recent`, or `lumen <path>` / `lumen "lumen://open?path=...&line=N"` from a shell or the OS file manager. Quick Open shows a centered 68px message when the index is loading or no files match, and its footer carries `Enter Open`, `Esc Close` and `↑↓ Move` keycaps. A launch URL with `line` reveals that line in the viewer.
 
 | Feature | Behavior |
 | --- | --- |
 | Text | Line numbers, syntax highlighting, wrapping, virtualized rows, scroll |
 | Binary | Hex preview of the first 512 bytes |
-| Images | PNG, JPEG (baseline and progressive) and GIF (first frame) previews decoded in-tree; WebP shows format, dimensions, detail and size from the file header |
+| Images | PNG, JPEG (baseline and progressive), GIF (first frame) and WebP (lossy, lossless, alpha, first frame of animations) previews decoded in-tree |
 | Tabs | Every opened file gets a tab in the strip above the viewer |
 | Split | Two side-by-side panes with independent scroll and a **Sync** toggle for lockstep scrolling, same or different buffers |
 | Breadcrumbs | Path segments followed by the enclosing symbol trail at the caret or viewed line |
@@ -36,7 +37,8 @@ Open files with `/open <path>`, Quick Open (`Cmd/Ctrl+P`), the tree, a file-like
 ## Editor buffers and tabs
 
 - Opening a file adds it to the tab strip above the viewer in the inspector. The strip appears as soon as at least two buffers are open.
-- Each tab shows the file name, a dirty dot while its buffer has unsaved changes, and a close button (`×`). Click a tab to switch, drag a tab over another to reorder it, and middle-click a tab to close it without switching.
+- Each tab shows the file name and one trailing slot: an unsaved dot while its buffer has changes, replaced by the close button (`×`) when the tab is hovered or focused, or the close button for a clean active tab. Click a tab to switch, drag a tab over another to reorder it, and middle-click a tab to close it without switching. Hovering a tab shows its full file name and path.
+- The header separates the muted directory prefix from the bright file name and keeps the name whole while shortening the prefix from the left; hovering either part shows the full path, and hovering the line/size note shows the complete note. Mode buttons size to the active language so Korean labels fit.
 - Closing the active buffer with `Cmd/Ctrl+W` closes the editor tab while the viewer has focus; `Cmd/Ctrl+Shift+T` reopens the most recently closed buffer in its old position. The closed stack keeps the last 10 buffers, including unsaved text.
 - Switching tabs keeps each buffer's text, selection, undo history, indent folds, scroll offset and edit state.
 - A recent-buffer list (newest first, up to 24 paths) tracks the order buffers were focused; the file picker's recent-files list records every opened file and backs **File → Open Recent**.
@@ -60,9 +62,10 @@ Open files with `/open <path>`, Quick Open (`Cmd/Ctrl+P`), the tree, a file-like
 
 ## Images
 
-- PNG, JPEG and GIF files are decoded in-tree and painted scaled to fit the pane. The JPEG decoder handles baseline, extended sequential and progressive scans (spectral selection and successive approximation, 8-bit precision, grayscale and three-component YCbCr); the GIF decoder reads the first frame with LZW, global or local colour tables, transparency, and interlaced row order. Dimensions above 8192 px on a side or 16 megapixels are rejected from the header before any pixels are allocated.
-- WebP files are not decoded: the inspector shows a metadata card with the format, pixel dimensions, variant (lossy, lossless or extended) and file size, read from the file header. Any image whose pixels fail to decode falls back to the same card.
-- JPEG and GIF previews are cached per buffer content, so repaints do not decode again.
+- PNG, JPEG, GIF and WebP files are decoded in-tree and painted scaled to fit the pane. The JPEG decoder handles baseline, extended sequential and progressive scans (spectral selection and successive approximation, 8-bit precision, grayscale and three-component YCbCr); the GIF decoder reads the first frame with LZW, global or local colour tables, transparency, and interlaced row order. Dimensions above 8192 px on a side or 16 megapixels are rejected from the header before any pixels are allocated.
+- The WebP decoder reads the RIFF container and both bitstreams: lossless (`VP8L`, with the predictor, colour, subtract-green and palette transforms, colour cache and backward references) and lossy (`VP8 ` key frames with the loop filter and smooth chroma upsampling). It applies the `ALPH` transparency plane (raw or lossless, with the horizontal, vertical and gradient filters) and, for an animation, shows the first frame on a transparent canvas of the animation's size. Corrupt or truncated files are rejected, never trusted: every size is range-checked before it allocates, and the same dimension limits as the other formats apply. A WebP that cannot be decoded shows a metadata card instead, with the format, pixel dimensions, variant (lossy, lossless or extended) and file size read from the file header; any other image whose pixels fail to decode falls back to the same card.
+- A decoded image has a bottom information bar with the file name, pixel dimensions, format, fit percentage and byte size; both halves shorten independently and show the full text on hover.
+- JPEG, GIF and WebP previews are cached per buffer content, so repaints do not decode again.
 
 `/open <path>` resolves relative to the workspace and blocks paths outside the workspace. Secret path components (`.env`, `.git`, `.ssh`, `.aws`, `.gnupg`, `.kube`, `.azure`, credential files, key extensions) are blocked at open time.
 
