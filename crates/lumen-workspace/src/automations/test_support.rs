@@ -17,6 +17,7 @@ pub(super) fn dummy() -> Automation {
         precheck: String::new(),
         enabled: false,
         last_run_unix: None,
+        fresh_worktree: false,
     }
 }
 
