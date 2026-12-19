@@ -5,6 +5,7 @@
 //! subcommand: [`ask`], [`session`], [`file`], [`worktree`] (with [`git`] for the process
 //! plumbing); this file routes arguments and holds the shared error formatting.
 
+mod agent;
 mod ask;
 mod file;
 mod git;
@@ -92,6 +93,7 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
             Ok(0)
         }
         "ask" | "run" | "send" => ask::run_ask(&args[1..], data_dir),
+        "agent" => agent::run_agent(&args[1..], data_dir),
         "serve" => serve::run_serve(&args[1..], data_dir),
         "completions" => {
             let [shell] = &args[1..] else {
