@@ -434,3 +434,88 @@ fn wrong_pinned_fingerprint_does_not_match_server_info() -> Result<(), String> {
     );
     Ok(())
 }
+
+#[test]
+fn tailscale_cert_files_are_served_directly_on_a_network_bind() -> Result<(), String> {
+    use rcgen::{
+        BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose,
+        IsCa, Issuer, KeyPair, KeyUsagePurpose, PKCS_ECDSA_P256_SHA256,
+    };
+    use sha2::{Digest, Sha256};
+    let dir = TempDir::new("tls-tailscale")?;
+    let mut ca_params = CertificateParams::new(Vec::<String>::new()).map_err(|e| e.to_string())?;
+    ca_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    ca_params.distinguished_name = DistinguishedName::new();
+    ca_params
+        .distinguished_name
+        .push(DnType::CommonName, "Remote Test CA");
+    ca_params.key_usages = vec![
+        KeyUsagePurpose::KeyCertSign,
+        KeyUsagePurpose::CrlSign,
+        KeyUsagePurpose::DigitalSignature,
+    ];
+    let ca_key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).map_err(|e| e.to_string())?;
+    let ca_cert = ca_params.self_signed(&ca_key).map_err(|e| e.to_string())?;
+    let mut leaf_params =
+        CertificateParams::new(vec!["127.0.0.1".to_owned()]).map_err(|e| e.to_string())?;
+    leaf_params.is_ca = IsCa::NoCa;
+    leaf_params.distinguished_name = DistinguishedName::new();
+    leaf_params
+        .distinguished_name
+        .push(DnType::CommonName, "box.tailnet.test");
+    leaf_params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+    let leaf_key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).map_err(|e| e.to_string())?;
+    let issuer = Issuer::from_params(&ca_params, ca_key);
+    let leaf = leaf_params
+        .signed_by(&leaf_key, &issuer)
+        .map_err(|e| e.to_string())?;
+    let (cert_path, key_path) = crate::tailscale::cert_files(&dir.0);
+    std::fs::create_dir_all(cert_path.parent().ok_or("no cert dir")?).map_err(|e| e.to_string())?;
+    std::fs::write(&cert_path, leaf.pem()).map_err(|e| e.to_string())?;
+    std::fs::write(&key_path, leaf_key.serialize_pem()).map_err(|e| e.to_string())?;
+
+    let server = start_tls(&dir)?;
+    assert_eq!(server.tls_mode(), TlsMode::Https);
+    assert!(
+        server.ca_url().is_none(),
+        "external certificate has no local CA"
+    );
+    let expected: String = Sha256::digest(leaf.der())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(server.tls_fingerprint(), Some(expected.as_str()));
+    let ca = ca_cert.der().to_vec();
+    let info = tls_request(port_of(&server), ca.clone(), "GET", "/api/tls", "", "")?;
+    assert_eq!(info.status, 200);
+    let json = info.json()?;
+    assert_eq!(json["mode"], "https");
+    assert_eq!(json["fingerprint"], expected.as_str());
+    assert!(json["ca_url"].is_null());
+    let ca_response = tls_request(port_of(&server), ca, "GET", "/tls/ca.pem", "", "")?;
+    assert_eq!(
+        ca_response.status, 404,
+        "no local CA is served in external cert mode"
+    );
+    Ok(())
+}
+
+#[test]
+fn tailscale_cert_files_do_not_change_loopback_serving() -> Result<(), String> {
+    let dir = TempDir::new("tls-tailscale-loopback")?;
+    let (cert_path, key_path) = crate::tailscale::cert_files(&dir.0);
+    std::fs::create_dir_all(cert_path.parent().ok_or("no cert dir")?).map_err(|e| e.to_string())?;
+    std::fs::write(&cert_path, "not a certificate").map_err(|e| e.to_string())?;
+    std::fs::write(&key_path, "not a key").map_err(|e| e.to_string())?;
+    let workspace = dir.0.join("workspace");
+    std::fs::create_dir_all(&workspace).map_err(|e| e.to_string())?;
+    let server = start(CompanionConfig {
+        bind: "127.0.0.1:0".to_owned(),
+        data_dir: dir.0.clone(),
+        workspace,
+        insecure_http: false,
+        tls_proxy: false,
+    })?;
+    assert_eq!(server.tls_mode(), TlsMode::Http);
+    Ok(())
+}
