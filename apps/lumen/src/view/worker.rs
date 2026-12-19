@@ -8,7 +8,7 @@ use crate::view::chat::blocks::build_markdown_items;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::agents::run_state_color;
-use crate::view::text::{fit_text, fit_text_owned, format_duration, format_tokens, text_width};
+use crate::view::text::{fit_text, fit_text_owned, format_duration, format_tokens, text_width_px};
 use crate::view::theme::{
     ALPHA_ROW_HOVER, FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_SM, SHEET_SCRIM_ALPHA, dim,
     edges, fg_body, fg_text, muted, over,
@@ -25,10 +25,12 @@ pub(super) fn worker_sheet_overlay(state: &State, card_w: f32, card_h: f32, body
     let Some(run) = state.agents().iter().find(|run| run.id == id) else {
         return col().size(Size::Fixed(0.0), Size::Fixed(0.0));
     };
+    // Whole pixels: the card bottom is on the grid, so a whole height keeps the top there too.
     let sheet_h = (body_h * 0.80)
         .max(320.0)
         .min(body_h.max(320.0))
-        .min(card_h - 8.0);
+        .min(card_h - 8.0)
+        .floor();
     let top = (card_h - sheet_h).max(0.0);
     let title_raw = format!("{} #{}", run.role.label(), run.id);
     let output = if run.output.trim().is_empty() {
@@ -238,7 +240,7 @@ pub(super) fn subagent_row(run: &AgentRun, chat_w: f32, state: &State) -> El {
     let active = run.status.is_active();
     let status_color = run_state_color(run.status);
     let role = run.role.label();
-    let role_w = text_width(role, FS_TINY, false) + 1.0;
+    let role_w = text_width_px(role, FS_TINY, false) + 1.0;
     let stop_w = if active { 24.0 } else { 0.0 };
     let gaps = if active { 40.0 } else { 32.0 };
     let available = (chat_w - 12.0 - 6.0 - role_w - stop_w - gaps).max(60.0);
@@ -252,10 +254,10 @@ pub(super) fn subagent_row(run: &AgentRun, chat_w: f32, state: &State) -> El {
             ("tokens", Arg::Str(&tokens)),
         ],
     );
-    let meta_nat = (text_width(&meta, FS_TINY, false) + 1.0).min(126.0);
+    let meta_nat = (text_width_px(&meta, FS_TINY, false) + 1.0).min(126.0);
     let meta_budget = (available - 60.0).max(24.0).min(meta_nat);
     let meta_fit = fit_text_owned(meta, FS_TINY, meta_budget, false);
-    let meta_w = text_width(&meta_fit, FS_TINY, false) + 1.0;
+    let meta_w = text_width_px(&meta_fit, FS_TINY, false) + 1.0;
     let title = fit_text(&run.title, FS_SMALL, (available - meta_w).max(40.0), false);
     let stop_key = format!("worker.stop.{}", run.id);
     let id = run.id;
