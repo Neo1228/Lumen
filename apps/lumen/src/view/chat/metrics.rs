@@ -34,8 +34,8 @@ pub(super) const QUOTE_TEXT_INSET_PX: f32 = 14.0;
 pub(super) const QUOTE_TEXT_GAP_PX: f32 = 12.0;
 pub(super) const QUOTE_BAR_W_PX: f32 = 2.0;
 pub(super) const QUOTE_BAR_RADIUS_PX: f32 = 1.0;
-pub(super) const QUOTE_PAD_Y_PX: f32 = 4.0;
-pub(super) const QUOTE_VERTICAL_INSET_PX: f32 = 8.0;
+pub(super) const QUOTE_PAD_Y_PX: f32 = 0.0;
+pub(super) const QUOTE_VERTICAL_INSET_PX: f32 = 0.0;
 
 /// Fenced code block geometry (NativeChatCodeBlock.tsx:62-129).
 pub(super) const CODE_FONT_PX: f32 = 12.0;
