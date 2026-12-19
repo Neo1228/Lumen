@@ -7,12 +7,16 @@
 
 mod actions;
 mod cwd;
+mod history;
+mod paste;
 mod pointer;
 mod search;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_actions;
+#[cfg(test)]
+mod tests_round25;
 mod view;
 
 use std::cell::Cell;
@@ -26,7 +30,9 @@ use lumen_core::timeutil::now_secs;
 use lumen_terminal::terminal::{TerminalLink, TerminalPalette, TerminalSession};
 
 pub use self::actions::TerminalAction;
-pub use self::view::{GridRect, SearchBarView, TerminalGrid, TerminalView};
+pub use self::view::{
+    GridRect, HistoryPickerView, PastePromptView, SearchBarView, TerminalGrid, TerminalView,
+};
 
 use crate::State;
 use crate::status::StatusMessage;
@@ -36,6 +42,8 @@ use crate::types::{CenterTab, FocusArea, PickerKind, TerminalScreen};
 const TRANSCRIPT_LINES: usize = 20_000;
 /// Window during which a second close request confirms a busy terminal close.
 const CLOSE_CONFIRM_WINDOW: Duration = Duration::from_secs(5);
+/// How long a terminal bell keeps its pane highlighted.
+const BELL_FLASH: Duration = Duration::from_millis(180);
 
 impl State {
     /// The dock group whose terminal state should currently be synced into `self.term`.
@@ -187,8 +195,9 @@ impl State {
             return false;
         }
         self.term.close_armed = Some(Instant::now());
-        self.status =
-            StatusMessage::info("Terminal has a running command · close the tab again to stop it");
+        self.status = StatusMessage::info(crate::i18n::tr(
+            "state.msg.terminal_has_a_running_command_close_the_tab_again_to_stop_it",
+        ));
         true
     }
 
@@ -241,7 +250,10 @@ impl State {
     /// when the terminal is hidden.
     pub(super) fn terminal_metrics(&self) -> (f32, f32) {
         let font = self.settings_ui.prefs().terminal_font_size();
-        ((font * 0.6).max(1.0), font + 6.5)
+        (
+            (font * 0.6).max(1.0),
+            self.settings_ui.prefs().terminal_row_height(),
+        )
     }
 
     /// The named palette chosen in preferences.
@@ -351,7 +363,7 @@ impl State {
         self.picker = PickerKind::None;
         self.searching = false;
         if self.spawn_terminal_session() {
-            self.status = StatusMessage::info("Terminal");
+            self.status = StatusMessage::info(crate::i18n::tr("terminal.title"));
         }
     }
 
@@ -374,7 +386,13 @@ impl State {
             }
             Err(err) => {
                 self.terminal_error = Some(err.clone());
-                self.status = StatusMessage::error(format!("Terminal failed: {err}"));
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.terminal_failed_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ));
                 false
             }
         }
@@ -384,6 +402,8 @@ impl State {
     fn reset_terminal_transient(&mut self) {
         self.term.pointer = Default::default();
         self.term.search = Default::default();
+        self.term.history = Default::default();
+        self.term.paste_prompt = None;
         self.term.hover = None;
         self.term.context_link = None;
         self.term.preedit.clear();
@@ -447,7 +467,7 @@ impl State {
         if self.term.session.is_none() && self.term.tabs.iter().all(|tab| tab.session.is_none()) {
             let started = self.spawn_terminal_session();
             if started {
-                self.status = StatusMessage::info("Terminal");
+                self.status = StatusMessage::info(crate::i18n::tr("terminal.title"));
             }
             return started;
         }
@@ -469,13 +489,19 @@ impl State {
                 self.terminal_error = None;
                 self.reset_terminal_transient();
                 self.set_focus(FocusArea::Terminal);
-                self.status = StatusMessage::info("New terminal tab");
+                self.status = StatusMessage::info(crate::i18n::tr("terminal.new_tab"));
                 self.mark_dirty();
                 true
             }
             Err(err) => {
                 self.terminal_error = Some(err.clone());
-                self.status = StatusMessage::error(format!("Terminal failed: {err}"));
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.terminal_failed_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ));
                 false
             }
         }
@@ -483,6 +509,15 @@ impl State {
 
     /// Activate terminal tab `index` (0-based, as shown in the strip).
     pub fn terminal_select_tab(&mut self, index: usize) {
+        self.terminal_select_tab_mode(index, true);
+    }
+
+    /// Switch tabs without clearing the search bar (stepping through cross-tab hits).
+    pub(super) fn terminal_select_tab_keep_search(&mut self, index: usize) {
+        self.terminal_select_tab_mode(index, false);
+    }
+
+    fn terminal_select_tab_mode(&mut self, index: usize, clear_search: bool) {
         self.sync_terminal_pane();
         let total = self.term.tab_count();
         let current = self.term.active_tab_index();
@@ -504,10 +539,27 @@ impl State {
         self.term.tabs.insert(insert, old);
         self.term.load_tab(target);
         self.term.tab_index = index;
-        self.reset_terminal_transient();
+        if clear_search {
+            self.reset_terminal_transient();
+        } else {
+            self.reset_terminal_transient_keep_search();
+        }
         self.term.dirty = true;
         self.normalize_terminal_focus();
         self.mark_dirty();
+    }
+
+    /// Like [`Self::reset_terminal_transient`] but leaves the find bar and its hits open.
+    fn reset_terminal_transient_keep_search(&mut self) {
+        self.term.pointer = Default::default();
+        self.term.history = Default::default();
+        self.term.paste_prompt = None;
+        self.term.hover = None;
+        self.term.context_link = None;
+        self.term.preedit.clear();
+        self.term.focus_reported = None;
+        self.term.close_armed = None;
+        self.term.grid_report.set(None);
     }
 
     /// Step through terminal tabs with wrap-around (`delta` +1 next, -1 previous).
@@ -550,7 +602,7 @@ impl State {
         self.term.dirty = true;
         self.terminal_error = None;
         self.normalize_terminal_focus();
-        self.status = StatusMessage::info("Closed terminal tab");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.closed_terminal_tab"));
         self.mark_dirty();
     }
 
@@ -581,11 +633,17 @@ impl State {
                 self.term.session = Some(session);
                 self.term.grid = (rows, cols);
                 self.term.dirty = true;
-                self.status = StatusMessage::info("Terminal restarted");
+                self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_restarted"));
             }
             Err(err) => {
                 self.terminal_error = Some(err.clone());
-                self.status = StatusMessage::error(format!("Terminal failed: {err}"));
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.terminal_failed_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ));
             }
         }
         self.mark_dirty();
@@ -615,16 +673,24 @@ impl State {
             .as_ref()
             .and_then(TerminalSession::last_command_output);
         let Some(output) = output else {
-            self.status = StatusMessage::info("No finished command output yet");
+            self.status =
+                StatusMessage::info(crate::i18n::tr("state.msg.no_finished_command_output_yet"));
             return;
         };
         if output.is_empty() {
-            self.status = StatusMessage::info("Last command produced no output");
+            self.status =
+                StatusMessage::info(crate::i18n::tr("state.msg.last_command_produced_no_output"));
             return;
         }
         let count = output.chars().count();
         self.status = StatusMessage::from(if self.clipboard_set(&output) {
-            format!("Copied last command output ({count} characters)")
+            crate::i18n::tr_args(
+                "state.msg.copied_last_command_output_count_characters",
+                &[(
+                    "count",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                )],
+            )
         } else {
             crate::status::copy_failed().to_owned()
         });
@@ -645,6 +711,15 @@ impl State {
         self.sync_terminal_pane();
         if let Some(terminal) = self.term.session.as_mut() {
             terminal.write(bytes);
+        }
+        if self.term.broadcast {
+            for pane in self.term_panes.values_mut() {
+                if pane.broadcast
+                    && let Some(terminal) = pane.session.as_mut()
+                {
+                    terminal.write(bytes);
+                }
+            }
         }
     }
 
@@ -682,7 +757,7 @@ impl State {
         };
         let ok = self.clipboard_set(&text);
         self.status = StatusMessage::from(if ok {
-            "Copied terminal output".to_owned()
+            crate::i18n::tr("state.msg.copied_terminal_output")
         } else {
             crate::status::copy_failed().to_owned()
         });
@@ -700,7 +775,13 @@ impl State {
             Some(text) => {
                 let count = text.chars().count();
                 self.status = StatusMessage::from(if self.clipboard_set(&text) {
-                    format!("Copied {count} characters")
+                    crate::i18n::tr_args(
+                        "state.msg.copied_count_characters",
+                        &[(
+                            "count",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                        )],
+                    )
                 } else {
                     crate::status::copy_failed().to_owned()
                 });
@@ -736,10 +817,14 @@ impl State {
     pub(super) fn terminal_text(&mut self, text: &str) {
         self.term.preedit.clear();
         let is_paste = text.chars().nth(1).is_some() || text.contains(['\n', '\r']);
-        match self.term.session.as_mut() {
-            Some(session) if is_paste => session.paste(text),
-            Some(session) => session.write(text.as_bytes()),
-            None => {}
+        if is_paste {
+            if text.contains(['\n', '\r']) {
+                self.terminal_request_paste(text);
+            } else {
+                self.terminal_paste_now(text);
+            }
+        } else {
+            self.terminal_send(text.as_bytes());
         }
     }
 
@@ -747,18 +832,37 @@ impl State {
     /// says what happened.
     pub(super) fn terminal_close_command(&mut self) {
         if !self.terminal_tab_open() {
-            self.status = StatusMessage::error("No terminal is open");
+            self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_terminal_is_open"));
             return;
         }
         self.close_tab(crate::tabs::TERMINAL_TAB);
         if self.term.session.is_none() && !self.terminal_tab_open() {
-            self.status = StatusMessage::info("Terminal closed");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_closed"));
         }
     }
 
     /// Resize the PTY to the drawn grid, pull its output, answer its requests (title,
     /// clipboard, theme colours, focus) and snapshot it about once a second. True when the
     /// frame changes.
+    /// Raise the in-app and (when allowed) desktop notification for a terminal bell.
+    fn record_terminal_bell(&mut self, detail: &str) {
+        let session_id = self
+            .active_session()
+            .map(|session| session.id.clone())
+            .unwrap_or_default();
+        let cwd = self.cwd.clone();
+        let title = crate::i18n::tr("state.msg.terminal_bell_2");
+        self.push_inbox(&title, detail, "bell", &session_id);
+        self.push_toast(
+            crate::notify::ToastKind::Test,
+            &title,
+            detail,
+            &session_id,
+            None,
+        );
+        let _ = self.dispatch_desktop("bell", &cwd, &title, detail, false);
+    }
+
     pub(super) fn poll_terminal_session(&mut self) -> bool {
         self.sync_terminal_pane();
         if self.term.session.is_none()
@@ -770,15 +874,25 @@ impl State {
         }
         // Inactive terminal tabs still need polling so an exited shell is reaped and its screen
         // refresh/exit state is kept current without a visible frame.
+        let mut bells = 0_u32;
         for tab in &mut self.term.tabs {
             if let Some(session) = tab.session.as_mut() {
                 let _ = session.poll();
+                bells = bells.saturating_add(session.take_bells());
             }
         }
         if self.term.session.is_none() {
             return false;
         }
         let mut changed = false;
+        if self
+            .term
+            .bell_flash
+            .is_some_and(|at| at.elapsed() >= BELL_FLASH)
+        {
+            self.term.bell_flash = None;
+            changed = true;
+        }
         let (rows, cols) = self.terminal_grid_size();
         if self.term.grid != (rows, cols) {
             self.term.grid = (rows, cols);
@@ -811,15 +925,40 @@ impl State {
             for text in terminal.take_clipboard() {
                 // A program asked to copy (OSC 52): it may fill the clipboard, never read it.
                 if self.clipboard.set_text(&text) {
-                    self.status = StatusMessage::success(format!(
-                        "Copied {} characters from the terminal",
-                        text.chars().count()
+                    self.status = StatusMessage::success(crate::i18n::tr_args(
+                        "state.msg.copied_arg0_characters_from_the_terminal",
+                        &[(
+                            "arg0",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                &(text.chars().count()),
+                            )),
+                        )],
                     ));
                 }
             }
-            if terminal.take_bells() > 0 && !focused {
-                self.status = StatusMessage::info("Terminal: bell");
-                changed = true;
+            bells = bells.saturating_add(terminal.take_bells());
+        }
+        if bells > 0 {
+            self.term.bell_flash = Some(Instant::now());
+            changed = true;
+            self.term.dirty = true;
+            if !focused {
+                self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_bell"));
+            }
+            if !focused || !self.window_focused() {
+                let detail = self
+                    .terminal_cwd_label()
+                    .map(|cwd| {
+                        crate::i18n::tr_args(
+                            "state.msg.bell_in_cwd",
+                            &[(
+                                "cwd",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(cwd))),
+                            )],
+                        )
+                    })
+                    .unwrap_or_else(|| crate::i18n::tr("state.msg.bell_in_terminal"));
+                self.record_terminal_bell(&detail);
             }
         }
         if changed {
@@ -961,6 +1100,14 @@ pub(crate) struct TerminalState {
     pub(crate) grid_report: Cell<Option<TerminalGrid>>,
     pub(crate) pointer: pointer::TerminalPointer,
     pub(crate) search: search::TerminalSearch,
+    /// Command history picker (OSC 133 finished commands of this session).
+    pub(crate) history: history::TerminalHistoryPicker,
+    /// Multi-line paste waiting for confirmation.
+    pub(crate) paste_prompt: Option<paste::PendingPaste>,
+    /// This pane is selected for broadcast input from other selected terminal panes.
+    pub(crate) broadcast: bool,
+    /// When the last bell rang, for the visual flash.
+    pub(crate) bell_flash: Option<Instant>,
     /// Directory of the shell (reported or looked up).
     pub(crate) cwd: cwd::TerminalCwd,
     /// Name the user gave the terminal tab (`/terminal rename`).
@@ -999,6 +1146,10 @@ impl Default for TerminalState {
             grid_report: TerminalState::new_grid_report(),
             pointer: pointer::TerminalPointer::default(),
             search: search::TerminalSearch::default(),
+            history: history::TerminalHistoryPicker::default(),
+            paste_prompt: None,
+            broadcast: false,
+            bell_flash: None,
             cwd: cwd::TerminalCwd::default(),
             title: None,
             context_link: None,
@@ -1035,6 +1186,10 @@ impl TerminalState {
         self.restored = None;
         self.restore_job = None;
         self.dirty = false;
+        self.broadcast = false;
+        self.paste_prompt = None;
+        self.history = Default::default();
+        self.bell_flash = None;
     }
 
     /// A shell owns the screen (or the terminal closed): drop the restored scrollback and any
