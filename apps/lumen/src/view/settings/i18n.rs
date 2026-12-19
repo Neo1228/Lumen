@@ -356,9 +356,22 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         "No mcp.json in this workspace" => "이 워크스페이스에 mcp.json이 없습니다",
         "Account default" => "계정 기본값",
         "Network use" => "네트워크 사용",
+        "Workspaces cleanup, projects and input behavior." => {
+            "워크스페이스 정리, 프로젝트 및 입력 동작입니다."
+        }
+        "Stored data, provider endpoints, secrets, permissions and what leaves this computer." => {
+            "저장된 데이터, 제공자 엔드포인트, 비밀 정보, 권한 및 컴퓨터를 떠나는 정보입니다."
+        }
         "Only the model provider you choose and the tools you run are contacted." => {
             "선택한 모델 제공자와 직접 실행한 도구에만 연결합니다."
         }
+        "OpenGateway" => "OpenGateway",
+        "Anthropic API" => "Anthropic API",
+        "Gemini API" => "Gemini API",
+        "Ollama (local)" => "Ollama (로컬)",
+        "Codex CLI" => "Codex CLI",
+        "Claude CLI" => "Claude CLI",
+        "Dictation" => "받아쓰기",
         "No MCP servers configured" => "설정된 MCP 서버가 없습니다",
         "Edit MCP server" => "MCP 서버 편집",
         "How the server appears in tool names." => "도구 이름에 표시되는 서버 이름입니다.",
@@ -410,6 +423,72 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         "Import" => "가져오기",
         "Lumen" => "Lumen",
         "Platform" => "플랫폼",
-        _ => return super::i18n_workflow::ko(text),
+        "Tailscale" => "Tailscale",
+        "Not checked yet." => "아직 확인하지 않았습니다.",
+        "Tailscale is not running" => "Tailscale이 실행 중이 아닙니다",
+        "tailscale CLI not found. Install Tailscale to use a MagicDNS name." => {
+            "tailscale CLI를 찾을 수 없습니다. MagicDNS 이름을 쓰려면 Tailscale을 설치하세요."
+        }
+        "No MagicDNS name for this machine. Enable MagicDNS and HTTPS certificates in the tailnet admin console." => {
+            "이 기기의 MagicDNS 이름이 없습니다. 테일넷 관리 콘솔에서 MagicDNS와 HTTPS 인증서를 켜세요."
+        }
+        "Connected as" => "연결된 이름",
+        "Serving on the tailnet:" => "테일넷에서 제공 중:",
+        "Serving with a tailscale certificate:" => "tailscale 인증서로 제공 중:",
+        "MagicDNS gives the companion a real certificate so phones need no CA profile." => {
+            "MagicDNS를 쓰면 컴패니언이 신뢰할 수 있는 인증서를 받아 휴대폰에 CA 프로필이 필요 없습니다."
+        }
+        "Tailscale access" => "Tailscale 연결",
+        "Serve on tailnet" => "테일넷에서 제공",
+        "Stop serving" => "제공 중지",
+        "Get certificate" => "인증서 받기",
+        "Remove certificate" => "인증서 제거",
+        "Serve runs tailscale serve in front of the loopback listener; Get certificate fetches a certificate with tailscale cert and serves it directly." => {
+            "제공은 루프백 리스너 앞에 tailscale serve를 두고, 인증서 받기는 tailscale cert로 받은 인증서를 직접 제공합니다."
+        }
+        "Tailscale address" => "Tailscale 주소",
+        "Tailscale certificate" => "Tailscale 인증서",
+        "Local discovery" => "로컬 검색",
+        "mDNS service" => "mDNS 서비스",
+        "Not advertised" => "광고하지 않음",
+        "No mDNS publisher found (dns-sd on macOS, avahi-publish-service on Linux)." => {
+            "mDNS 게시자를 찾을 수 없습니다 (macOS는 dns-sd, Linux는 avahi-publish-service)."
+        }
+        "Advertised as _lumen._tcp on local while the companion runs, so the phone app and CLI can find it." => {
+            "컴패니언이 실행되는 동안 로컬 네트워크에 _lumen._tcp로 광고되어 휴대폰 앱과 CLI가 찾을 수 있습니다."
+        }
+        "Disconnect" => "연결 끊기",
+        "Reconnect" => "다시 연결",
+        "Session" => "세션",
+        "SSH forward" => "SSH 포워드",
+        "Forward" => "포워드",
+        "Reload" => "새로고침",
+        "Remote workspace" => "원격 워크스페이스",
+        "Remote file tree" => "원격 파일 트리",
+        "Remote agent" => "원격 에이전트",
+        "Prompt" => "프롬프트",
+        "Remote status" => "원격 상태",
+        "Expand" => "펼치기",
+        "Collapse" => "접기",
+        "No entries loaded." => "불러온 항목이 없습니다.",
+        "Disconnected" => "연결 끊김",
+        "Connected" => "연결됨",
+        "Connecting…" => "연결 중…",
+        "Reconnecting…" => "다시 연결 중…",
+        "Connection failed" => "연결 실패",
+        "Forward the remote companion port 7341 to a local loopback port with ssh -L." => {
+            "ssh -L로 원격 컴패니언 포트 7341을 로컬 루프백 포트로 포워드합니다."
+        }
+        "Runs on the remote host through lumen remote; only the remote REPL commands are allowed." => {
+            "lumen remote를 통해 원격 호스트에서 실행되며, 원격 REPL 명령만 허용됩니다."
+        }
+        _ => {
+            return super::group_desc_ko::ko(text)
+                .or_else(|| super::i18n_general::ko(text))
+                .or_else(|| super::i18n_workflow::ko(text))
+                .or_else(|| super::panes_b_ko::ko(text))
+                .or_else(|| super::ko_shortcuts::ko(text))
+                .or_else(|| super::ko_set_a::ko(text));
+        }
     })
 }
