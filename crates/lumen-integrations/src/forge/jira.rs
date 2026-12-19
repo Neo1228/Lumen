@@ -173,6 +173,10 @@ struct Fields {
     labels: Vec<Value>,
     #[serde(deserialize_with = "object")]
     assignee: Person,
+    #[serde(deserialize_with = "object")]
+    reporter: Person,
+    #[serde(deserialize_with = "text")]
+    updated: String,
 }
 
 #[derive(Deserialize, Default)]
@@ -200,10 +204,16 @@ fn parse_issues(base_url: &str, mut value: Value) -> Vec<IssueItem> {
             state: issue.fields.status.name,
             labels: strings(&issue.fields.labels),
             assignee: or_else_empty(
-                issue.fields.assignee.display_name,
-                issue.fields.assignee.email,
+                issue.fields.assignee.display_name.clone(),
+                issue.fields.assignee.email.clone(),
             ),
+            author: or_else_empty(
+                issue.fields.reporter.display_name,
+                issue.fields.reporter.email,
+            ),
+            updated_at: issue.fields.updated,
             source: "jira".to_owned(),
+            ..IssueItem::default()
         })
         .collect()
 }
@@ -229,7 +239,7 @@ fn search_issues(
         jql => jql,
     };
     let query_string = format!(
-        "jql={}&maxResults={}&fields=summary,status,labels,assignee",
+        "jql={}&maxResults={}&fields=summary,status,labels,assignee,reporter,updated",
         percent_encode(jql),
         clamp_limit(limit)
     );
@@ -439,7 +449,9 @@ mod tests {
                         "summary": "Rotate keys",
                         "status": {"name": "To Do"},
                         "labels": ["security", "", null],
-                        "assignee": {"displayName": "Grace"}
+                        "assignee": {"displayName": "Grace"},
+                        "reporter": {"displayName": "Ada"},
+                        "updated": "2026-12-19T10:00:00.000+0000"
                     }
                 },
                 {
@@ -460,6 +472,8 @@ mod tests {
         assert_eq!(issues[0].url, "https://jira.example.com/browse/OPS-4");
         assert_eq!(issues[0].labels, vec!["security".to_string()]);
         assert_eq!(issues[0].assignee, "Grace");
+        assert_eq!(issues[0].author, "Ada");
+        assert_eq!(issues[0].updated_at, "2026-12-19T10:00:00.000+0000");
         assert_eq!(issues[0].source, "jira");
         assert_eq!(issues[1].id, "10002");
         assert_eq!(issues[1].url, "");
