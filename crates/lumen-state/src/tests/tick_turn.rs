@@ -301,6 +301,8 @@ fn every_way_a_turn_ends_clears_the_whole_turn() {
 #[test]
 fn stop_cancels_at_once_and_the_turn_settles_when_the_provider_ends() {
     let (mut state, _dir, tx) = streaming_state("tt-end-stop");
+    // The grace period runs on the state clock: stopped, a busy machine cannot outlast it.
+    state.store.clock.freeze();
     let cancel = state.turn_cancel_flag();
     state.stop();
     assert!(
@@ -331,9 +333,19 @@ fn stop_cancels_at_once_and_the_turn_settles_when_the_provider_ends() {
 #[test]
 fn a_provider_that_ignores_the_cancel_is_given_up_on_after_the_grace_period() {
     let (mut state, _dir, _tx) = streaming_state("tt-grace");
+    state.store.clock.freeze();
     state.stop();
     assert_eq!(state.turn.kind(), PhaseKind::Stopping);
-    std::thread::sleep(STOP_GRACE + Duration::from_millis(50));
+    state.tick();
+    assert_eq!(
+        state.turn.kind(),
+        PhaseKind::Stopping,
+        "inside the grace period it waits"
+    );
+    state
+        .store
+        .clock
+        .advance(STOP_GRACE + Duration::from_millis(50));
     assert!(state.tick());
     assert_eq!(state.turn.kind(), PhaseKind::Idle);
 }
