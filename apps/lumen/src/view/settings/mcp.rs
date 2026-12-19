@@ -1,12 +1,14 @@
 //! MCP servers pane: the user's servers with add, edit, enable and remove, the add/edit form, and
 //! the trust state of the servers the workspace brings.
 
+use crate::state::i18n::Arg;
 use crate::state::{Confirm, McpEntry, McpTransport, SettingsField, WorkspaceMcpTrust};
+use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{
     action_button, danger_button, muted_line, named_button, status_word, text_field,
 };
-use crate::view::settings::i18n::{count, lang, tr};
+use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_info_row,
@@ -28,10 +30,12 @@ fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> E
     let detail = match entry.transport {
         McpTransport::Http => entry.target.clone(),
         McpTransport::Stdio if entry.arg_count == 0 => entry.target.clone(),
-        McpTransport::Stdio => format!(
-            "{} · {}",
-            entry.target,
-            count(entry.arg_count, "arg", "args", "개 인자")
+        McpTransport::Stdio => tr_args(
+            "settings.target_n_plural_one_arg_other_args",
+            &[
+                ("target", Arg::Str(&entry.target)),
+                ("n", Arg::Usize(entry.arg_count)),
+            ],
         ),
     };
     let armed = state
@@ -39,18 +43,25 @@ fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> E
         .confirm_armed(&Confirm::McpRemove(name.clone()));
     let id = &entry.name;
     let enable = !entry.enabled;
-    let toggle_label = if entry.enabled { "Disable" } else { "Enable" };
+    let toggle_label = if entry.enabled {
+        "settings.disable"
+    } else {
+        "settings.enable"
+    };
     let remove_el = danger_button(
         state,
         kp,
         &format!("mcp.remove.{id}"),
-        "Remove",
+        "settings.remove",
         armed,
         move |s| {
             s.mcp_remove(&remove_name);
         },
     )
-    .label(format!("Remove MCP server {}", entry.name));
+    .label(tr_args(
+        "settings.remove_mcp_server_name",
+        &[("name", Arg::Str(&entry.name))],
+    ));
     let fixed = 64.0 + 52.0 + 64.0 + 18.0;
     list_row()
         .child(
@@ -85,16 +96,19 @@ fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> E
                 ),
         )
         .child(if entry.enabled {
-            status_word("enabled", green(), 56.0)
+            status_word("settings.enabled", green(), 56.0)
         } else {
-            status_word("disabled", dim(), 56.0)
+            status_word("settings.disabled", dim(), 56.0)
         })
         .child(named_button(
             state,
             kp,
             &format!("mcp.edit.{id}"),
-            "Edit",
-            format!("Edit MCP server {}", entry.name),
+            "settings.edit",
+            tr_args(
+                "settings.edit_mcp_server_name",
+                &[("name", Arg::Str(&entry.name))],
+            ),
             move |s| s.mcp_form_open(Some(&edit_name)),
         ))
         .child(named_button(
@@ -102,7 +116,13 @@ fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> E
             kp,
             &format!("mcp.toggle.{id}"),
             toggle_label,
-            format!("{toggle_label} MCP server {}", entry.name),
+            tr_args(
+                "settings.action_mcp_server_name",
+                &[
+                    ("action", Arg::Str(&tr(toggle_label))),
+                    ("name", Arg::Str(&entry.name)),
+                ],
+            ),
             move |s| s.mcp_set_enabled(&toggle_name, enable),
         ))
         .child(remove_el)
@@ -136,9 +156,9 @@ fn form_rows(state: &State, kp: &str, cols: SettingsCols) -> Vec<El> {
         return Vec::new();
     };
     let heading = if form.editing.is_some() {
-        "Edit MCP server"
+        "settings.edit_mcp_server"
     } else {
-        "Add MCP server"
+        "settings.add_mcp_server"
     };
     let mut rows = vec![
         settings_group_marker(heading),
@@ -146,54 +166,56 @@ fn form_rows(state: &State, kp: &str, cols: SettingsCols) -> Vec<El> {
             state,
             kp,
             cols,
-            "Name",
-            "How the server appears in tool names.",
+            "settings.name",
+            "settings.how_the_server_appears_in_tool_names",
             SettingsField::McpName,
-            "files",
+            "settings.files",
         ),
         field_row(
             state,
             kp,
             cols,
-            "Command or URL",
-            "A program to run or an https:// address.",
+            "settings.command_or_url",
+            "settings.a_program_to_run_or_an_https_address",
             SettingsField::McpTarget,
-            "npx or https://…",
+            "settings.npx_or_https",
         ),
         field_row(
             state,
             kp,
             cols,
-            "Arguments",
-            "Space-separated; quote ones with spaces.",
+            "settings.arguments",
+            "settings.space_separated_quote_ones_with_spaces",
             SettingsField::McpArgs,
-            "-y @scope/server",
+            "settings.y_scope_server",
         ),
         field_row(
             state,
             kp,
             cols,
-            "Environment or headers",
-            "KEY=VALUE pairs (headers for a URL).",
+            "settings.environment_or_headers",
+            "settings.key_value_pairs_headers_for_a_url",
             SettingsField::McpExtra,
-            "TOKEN=…",
+            "settings.token",
         ),
     ];
     let note = ui.form_error().map_or_else(
-        || tr("Saved to your mcp.json; used on the next tool call.").into_owned(),
+        || tr("settings.saved_to_your_mcp_json_used_on_the_next_tool_call").to_string(),
         str::to_owned,
     );
     rows.push(settings_action_row(
         cols,
         if form.editing.is_some() {
-            "Save changes"
+            "settings.save_changes"
         } else {
-            "Add server"
+            "settings.add_server"
         },
         &note,
         vec![
-            action_button(state, kp, "mcp.form.save", "Save", |s| s.mcp_form_submit()),
-            action_button(state, kp, "mcp.form.cancel", "Cancel", |s| {
+            action_button(state, kp, "mcp.form.save", "settings.save", |s| {
+                s.mcp_form_submit()
+            }),
+            action_button(state, kp, "mcp.form.cancel", "settings.cancel", |s| {
                 s.mcp_form_close()
             }),
         ],
@@ -204,21 +226,20 @@ fn form_rows(state: &State, kp: &str, cols: SettingsCols) -> Vec<El> {
 pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let ui = state.settings_ui().mcp();
     let enabled = ui.entries().iter().filter(|entry| entry.enabled).count();
-    let summary = match lang() {
-        crate::state::Language::En => {
-            format!("{} configured · {enabled} enabled", ui.entries().len())
-        }
-        crate::state::Language::Ko => {
-            format!("{}개 설정됨 · {enabled}개 사용 중", ui.entries().len())
-        }
-    };
+    let summary = tr_args(
+        "settings.configured_configured_enabled_enabled",
+        &[
+            ("configured", Arg::Usize(ui.entries().len())),
+            ("enabled", Arg::Usize(enabled)),
+        ],
+    );
     let mut rows = vec![
-        settings_group_marker("Servers"),
+        settings_group_marker("settings.servers"),
         anchored(
             state,
             kp,
             "mcp-servers",
-            settings_info_row("MCP servers", summary),
+            settings_info_row("settings.mcp_servers", summary),
         ),
     ];
     if let Some(error) = ui.file_error() {
@@ -229,7 +250,7 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     }
     if ui.entries().is_empty() && ui.file_error().is_none() {
         rows.push(muted_line(
-            tr("No MCP servers configured").into_owned(),
+            tr("settings.no_mcp_servers_configured").to_string(),
             cols.content_w - 32.0,
         ));
     }
@@ -239,37 +260,50 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         "mcp-add",
         settings_action_row(
             cols,
-            "Add MCP server",
-            "Run a local command or connect to a URL.",
-            vec![action_button(state, kp, "mcp.add", "Add", |s| {
+            "settings.add_mcp_server",
+            "settings.run_a_local_command_or_connect_to_a_url",
+            vec![action_button(state, kp, "mcp.add", "settings.add", |s| {
                 s.mcp_form_open(None)
             })],
         ),
     ));
     rows.extend(form_rows(state, kp, cols));
-    rows.push(settings_group_marker("Workspace MCP servers"));
+    rows.push(settings_group_marker("settings.workspace_mcp_servers"));
     let names = ui.workspace_servers();
     let (status, buttons) = match ui.trust() {
-        WorkspaceMcpTrust::NoFile => (tr("No mcp.json in this workspace").into_owned(), Vec::new()),
+        WorkspaceMcpTrust::NoFile => (
+            tr("settings.no_mcp_json_in_this_workspace").to_string(),
+            Vec::new(),
+        ),
         WorkspaceMcpTrust::Trusted => (
-            format!("{} · {}", tr("Trusted"), names.join(", ")),
-            vec![action_button(state, kp, "mcp.untrust", "Untrust", |s| {
-                s.mcp_untrust_workspace();
-            })],
+            format!("{} · {}", tr("settings.trusted"), names.join(", ")),
+            vec![action_button(
+                state,
+                kp,
+                "mcp.untrust",
+                "settings.untrust",
+                |s| {
+                    s.mcp_untrust_workspace();
+                },
+            )],
         ),
         WorkspaceMcpTrust::Pending { changed } => (
             format!(
                 "{} · {}",
                 tr(if changed {
-                    "Changed since trusted"
+                    "settings.changed_since_trusted"
                 } else {
-                    "Pending approval"
+                    "settings.pending_approval"
                 }),
                 names.join(", ")
             ),
-            vec![action_button(state, kp, "mcp.trust", "Trust", |s| {
-                s.mcp_trust_workspace()
-            })],
+            vec![action_button(
+                state,
+                kp,
+                "mcp.trust",
+                "settings.trust",
+                |s| s.mcp_trust_workspace(),
+            )],
         ),
     };
     rows.push(anchored(
@@ -278,7 +312,7 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         "mcp-workspace",
         settings_action_row(
             cols,
-            "Workspace MCP servers",
+            "settings.workspace_mcp_servers",
             &fit_text(&status, FS_LABEL, (cols.content_w - 130.0).max(80.0), false),
             buttons,
         ),
