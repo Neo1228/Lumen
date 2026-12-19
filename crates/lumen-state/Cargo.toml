@@ -20,6 +20,7 @@ lumen-terminal.workspace = true
 lumen-editor.workspace = true
 lumen-workspace.workspace = true
 lumen-integrations.workspace = true
+lumen-computer.workspace = true
 lumen-companion.workspace = true
 lumen-input.workspace = true
 lumen-common.workspace = true

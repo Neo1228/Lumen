@@ -15597,6 +15597,16 @@ pub static CATALOG: &[Message] = &[
         ko: "컴파운드 `{arg0}`: `{member}` 실행 구성이 없습니다",
     },
     Message {
+        id: "state.msg.computer_use_released",
+        source: "Computer use released",
+        ko: "컴퓨터 사용 정지를 해제했습니다",
+    },
+    Message {
+        id: "state.msg.computer_use_stopped",
+        source: "Computer use stopped",
+        ko: "컴퓨터 사용을 정지했습니다",
+    },
+    Message {
         id: "state.msg.configuration_arg0_no_debug_adapter_for_type_arg1_arg2",
         source: "Configuration `{arg0}`: no debug adapter for type `{arg1}` ({arg2})",
         ko: "구성 `{arg0}`: `{arg1}` 유형의 디버그 어댑터 없음 ({arg2})",
@@ -17575,6 +17585,11 @@ pub static CATALOG: &[Message] = &[
         id: "state.msg.opened_path_in_arg0",
         source: "Opened {path} in {arg0}",
         ko: "{arg0}에서 {path} 열었습니다",
+    },
+    Message {
+        id: "state.msg.opened_permission_settings",
+        source: "Opened permission settings",
+        ko: "권한 설정을 열었습니다",
     },
     Message {
         id: "state.msg.opened_session_id",
