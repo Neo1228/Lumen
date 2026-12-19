@@ -250,7 +250,10 @@ impl AccessTree {
                 y1: f64::from(run.rect.bottom()) * scale,
             };
             let mut node = Node::new(Role::Label);
-            node.set_label(run.text);
+            node.set_label(run.text.as_str());
+            // AT-SPI and UI Automation read a Label's name from the value, so expose the
+            // painted run there as well; macOS keeps it as the accessibility value.
+            node.set_value(run.text.as_str());
             node.set_bounds(bounds);
             list.push((id, (bounds.y0, bounds.x0)));
             out.push(Built {
