@@ -8,6 +8,7 @@
 mod ask;
 mod file;
 mod git;
+pub(crate) mod orchestrate;
 mod serve;
 #[cfg(test)]
 mod serve_tests;
@@ -38,7 +39,7 @@ pub(super) fn state_with_data_dir(data_dir: Option<&Path>) -> State {
 
 fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError> {
     let Some(command) = args.first().map(String::as_str) else {
-        return Err("usage: lumen <remote|companion|serve|status|sessions|ask|worktree|file|session> [options], try: lumen help".into());
+        return Err("usage: lumen <remote|companion|serve|status|sessions|ask|worktree|file|session|orchestrate> [options], try: lumen help".into());
     };
     match command {
         "status" => {
@@ -103,6 +104,7 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
         "worktree" => worktree::run_worktree(&args[1..], data_dir),
         "file" => file::run_file(&args[1..], data_dir),
         "session" => session::run_session(&args[1..], data_dir),
+        "orchestrate" => orchestrate::run_orchestrate(&args[1..], data_dir),
         "--help" | "-h" | "help" => {
             print!("{}", help_text());
             Ok(0)

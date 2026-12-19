@@ -1,0 +1,846 @@
+//! `lumen orchestrate …`: multi-agent orchestration from the CLI.
+//!
+//! Verbs: start, run, add-task, list, status, tick, send, inbox, done, gate, cancel, recover,
+//! wait, config, serve, api, mcp. Agents use send/inbox/done to talk to the coordinator and report
+//! results; the driver (`run` / `tick --wait`) dispatches tasks into worktrees and evaluates
+//! gates. `--data-dir <dir>` selects the store (also `LUMEN_HOME`).
+
+use std::collections::{BTreeMap, HashSet};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use serde_json::json;
+
+use lumen_orchestration::mcp;
+use lumen_orchestration::model::{
+    AgentConfig, GateSpec, MessageKind, OrchestrationConfig, TaskSpec,
+};
+use lumen_orchestration::runtime::Orchestrator;
+use lumen_orchestration::server;
+use lumen_orchestration::store::Store;
+
+use crate::error::CliError;
+
+const USAGE: &str = "usage: lumen orchestrate <start|run|add-task|list|status|tick|send|inbox|done|gate|cancel|recover|wait|config|serve|api|mcp> [options]";
+
+/// Parsed flags of one orchestration verb.
+#[derive(Default)]
+struct Args {
+    values: BTreeMap<String, String>,
+    switches: HashSet<String>,
+}
+
+impl Args {
+    fn parse(rest: &[String], valued: &[&str], switches: &[&str]) -> Result<Self, CliError> {
+        let mut args = Self::default();
+        let mut index = 0;
+        while index < rest.len() {
+            let arg = rest[index].as_str();
+            index += 1;
+            if !arg.starts_with("--") {
+                return Err(invalid(format!("unexpected argument '{arg}'")));
+            }
+            let (name, inline) = match arg.split_once('=') {
+                Some((name, value)) => (name, Some(value.to_owned())),
+                None => (arg, None),
+            };
+            if switches.contains(&name) {
+                if inline.is_some() {
+                    return Err(invalid(format!("{name} takes no value")));
+                }
+                args.switches.insert(name.to_owned());
+            } else if valued.contains(&name) {
+                let value = match inline {
+                    Some(value) => value,
+                    None => {
+                        let Some(value) = rest.get(index) else {
+                            return Err(invalid(format!("{name} requires a value")));
+                        };
+                        index += 1;
+                        value.clone()
+                    }
+                };
+                args.values.insert(name.to_owned(), value);
+            } else {
+                return Err(invalid(format!("unknown flag '{name}'")));
+            }
+        }
+        Ok(args)
+    }
+
+    fn value(&self, name: &str) -> Option<&str> {
+        self.values.get(name).map(String::as_str)
+    }
+
+    fn required(&self, name: &str) -> Result<&str, CliError> {
+        self.value(name)
+            .filter(|value| !value.trim().is_empty())
+            .ok_or_else(|| invalid(format!("{name} is required")))
+    }
+
+    fn switch(&self, name: &str) -> bool {
+        self.switches.contains(name)
+    }
+
+    fn json(&self) -> bool {
+        self.switch("--json")
+    }
+}
+
+fn invalid(message: impl std::fmt::Display) -> CliError {
+    CliError::invalid_argument(message)
+}
+
+fn runtime(message: impl std::fmt::Display) -> CliError {
+    CliError::new(message.to_string())
+}
+
+fn data_dir_of(provided: Option<&Path>) -> PathBuf {
+    provided.map_or_else(lumen_state::default_data_dir, Path::to_path_buf)
+}
+
+/// Run one `lumen orchestrate` command.
+pub(crate) fn run_orchestrate(
+    raw: &[String],
+    data_dir: Option<&Path>,
+) -> Result<i32, CliError> {
+    let (args, override_dir) = extract_data_dir(raw)?;
+    let dir = match override_dir {
+        Some(dir) => dir,
+        None => data_dir_of(data_dir),
+    };
+    let Some(verb) = args.first().map(String::as_str) else {
+        return Err(invalid(USAGE));
+    };
+    let rest = &args[1..];
+    match verb {
+        "start" => cmd_start(rest, &dir, false),
+        "run" | "drive" => cmd_start(rest, &dir, true),
+        "plan" => cmd_plan(rest),
+        "add-task" | "task-add" => cmd_add_task(rest, &dir),
+        "list" | "runs" => cmd_list(rest, &dir),
+        "status" | "show" => cmd_status(rest, &dir),
+        "tick" | "dispatch" => cmd_tick(rest, &dir),
+        "send" => cmd_send(rest, &dir),
+        "inbox" | "recv" => cmd_inbox(rest, &dir),
+        "done" => cmd_done(rest, &dir),
+        "gate" => cmd_gate(rest, &dir),
+        "cancel" => cmd_cancel(rest, &dir),
+        "recover" => cmd_recover(rest, &dir),
+        "wait" => cmd_wait(rest, &dir),
+        "config" => cmd_config(rest, &dir),
+        "serve" => cmd_serve(rest, &dir),
+        "api" => cmd_api(rest, &dir),
+        "mcp" => cmd_mcp(&dir),
+        "--help" | "-h" | "help" => {
+            println!("{USAGE}");
+            println!("Run `lumen help` for the command summary.");
+            Ok(0)
+        }
+        other => Err(invalid(format!(
+            "unknown orchestrate command '{other}'. {USAGE}"
+        ))),
+    }
+}
+
+fn extract_data_dir(args: &[String]) -> Result<(Vec<String>, Option<PathBuf>), CliError> {
+    let mut rest = Vec::new();
+    let mut dir = None;
+    let mut index = 0;
+    while index < args.len() {
+        let arg = args[index].as_str();
+        if arg == "--data-dir" {
+            let Some(value) = args.get(index + 1) else {
+                return Err(invalid("--data-dir requires a directory"));
+            };
+            dir = Some(PathBuf::from(value));
+            index += 2;
+            continue;
+        }
+        if let Some(value) = arg.strip_prefix("--data-dir=") {
+            dir = Some(PathBuf::from(value));
+            index += 1;
+            continue;
+        }
+        rest.push(args[index].clone());
+        index += 1;
+    }
+    Ok((rest, dir))
+}
+
+fn print_json(value: &serde_json::Value) -> Result<(), CliError> {
+    let text = serde_json::to_string_pretty(value).map_err(|err| runtime(err.to_string()))?;
+    println!("{text}");
+    Ok(())
+}
+
+fn task_spec_from_args(args: &Args) -> Result<TaskSpec, CliError> {
+    let id = args.required("--id")?.to_owned();
+    let deps: Vec<String> = args
+        .value("--deps")
+        .map(|raw| {
+            raw.split(',')
+                .map(str::trim)
+                .filter(|dep| !dep.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut gates = Vec::new();
+    match args.value("--gate").unwrap_or("none").trim().to_ascii_lowercase().as_str() {
+        "tests" | "test" => {
+            let command = match args.value("--test-cmd") {
+                Some(raw) => raw.split_whitespace().map(str::to_owned).collect(),
+                None => vec!["cargo".into(), "test".into()],
+            };
+            gates.push(GateSpec::Tests { command });
+        }
+        "review" => gates.push(GateSpec::Review {
+            prompt: args.value("--review-prompt").unwrap_or("").to_owned(),
+        }),
+        "none" | "" => {}
+        other => return Err(invalid(format!("unknown gate '{other}' (tests, review or none)"))),
+    }
+    let max_retries = match args.value("--retries") {
+        Some(raw) => Some(raw.parse::<u32>().map_err(|_| invalid("--retries needs a number"))?),
+        None => None,
+    };
+    let timeout_secs = match args.value("--timeout") {
+        Some(raw) => Some(
+            raw.parse::<u64>()
+                .map_err(|_| invalid("--timeout needs seconds"))?,
+        ),
+        None => None,
+    };
+    Ok(TaskSpec {
+        id,
+        title: args.value("--title").unwrap_or("").to_owned(),
+        prompt: args
+            .value("--prompt")
+            .or_else(|| args.value("--body"))
+            .unwrap_or("")
+            .to_owned(),
+        deps,
+        agent: args.value("--agent").unwrap_or("").to_owned(),
+        gates,
+        max_retries,
+        timeout_secs,
+    })
+}
+
+fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32, CliError> {
+    let valued = [
+        "--goal",
+        "--spec",
+        "--repo",
+        "--base",
+        "--plan",
+        "--depth",
+        "--timeout",
+        "--poll-ms",
+        "--parent-run",
+        "--parent-task",
+    ];
+    let switches = ["--json", "--recover", "--no-recover"];
+    let args = Args::parse(rest, &valued, &switches)?;
+    let goal = args.value("--goal").or_else(|| args.value("--spec")).unwrap_or("");
+    let plan_file = args.value("--plan").map(PathBuf::from);
+    if goal.trim().is_empty() && plan_file.is_none() {
+        return Err(invalid("--goal or --plan is required"));
+    }
+    let repo = args.value("--repo").map(PathBuf::from);
+    let depth = match args.value("--depth") {
+        Some(raw) => raw.parse::<u32>().map_err(|_| invalid("--depth needs a number"))?,
+        None => {
+            let parent = std::env::var("LUMEN_ORCHESTRATION_DEPTH")
+                .ok()
+                .and_then(|raw| raw.parse::<u32>().ok())
+                .unwrap_or(0);
+            parent.saturating_add(1)
+        }
+    };
+    let goal_text = if goal.trim().is_empty() {
+        "Orchestrated plan".to_owned()
+    } else {
+        goal.to_owned()
+    };
+    let mut orchestrator = Orchestrator::open(dir);
+    let run = orchestrator
+        .start(
+            &goal_text,
+            repo.as_deref(),
+            args.value("--base"),
+            plan_file.as_deref(),
+            depth,
+        )
+        .map_err(runtime)?;
+    let run_id = run.meta.id.clone();
+    let run = if drive {
+        let timeout = parse_u64(args.value("--timeout"), 0, "--timeout")?;
+        let poll = parse_u64(args.value("--poll-ms"), 40, "--poll-ms")?;
+        let recover = !args.switch("--no-recover");
+        orchestrator
+            .drive(&run_id, timeout, poll, recover)
+            .map_err(runtime)?
+    } else {
+        run
+    };
+    if args.json() {
+        print_json(&json!(run))?;
+    } else {
+        println!("{}", run_line(&run));
+        for task in &run.tasks {
+            println!("{}", task_line(task));
+        }
+    }
+    Ok(if run.state == lumen_orchestration::RunState::Failed { 1 } else { 0 })
+}
+
+fn parse_u64(value: Option<&str>, default: u64, flag: &str) -> Result<u64, CliError> {
+    match value {
+        Some(raw) => raw
+            .parse::<u64>()
+            .map_err(|_| invalid(format!("{flag} needs a number"))),
+        None => Ok(default),
+    }
+}
+
+fn cmd_plan(rest: &[String]) -> Result<i32, CliError> {
+    let args = Args::parse(rest, &["--goal"], &["--json"])?;
+    let goal = args.required("--goal")?;
+    let config = OrchestrationConfig::default();
+    let prompt = lumen_orchestration::decompose::coordinator_prompt(&config, goal);
+    if args.json() {
+        print_json(&json!({"prompt": prompt}))?;
+    } else {
+        println!("{prompt}");
+    }
+    Ok(0)
+}
+
+fn cmd_add_task(rest: &[String], dir: &Path) -> Result<i32, CliError> {
+    let valued = [
+        "--run",
+        "--id",
+        "--title",
+        "--prompt",
+        "--body",
+        "--deps",
+        "--agent",
+        "--gate",
+        "--test-cmd",
+        "--review-prompt",
+        "--retries",
+        "--timeout",
+    ];
+    let args = Args::parse(rest, &valued, &["--json"])?;
+    let run_id = args.required("--run")?;
+    let spec = task_spec_from_args(&args)?;
+    let mut orchestrator = Orchestrator::open(dir);
+    let task = orchestrator.add_task(run_id, spec).map_err(runtime)?;
+    if args.json() {
+        print_json(&json!(task))?;
+    } else {
+        println!("{}", task_line(&task));
+    }
+    Ok(0)
+}
+
+fn cmd_list(rest: &[String], dir: &Path) -> Result<i32, CliError> {
+    let args = Args::parse(rest, &[], &["--json"])?;
+    let store = Store::new(dir);
+    let runs = store.list_runs().map_err(runtime)?;
+    if args.json() {
+        print_json(&json!(runs))?;
+    } else {
+        for run in &runs {
+            println!(
+                "{}  {}  {}/{} passed  {} failed  {} active  {}",
+                run.id,
+                run.state.label(),
+                run.passed,
+                run.tasks,
+                run.failed,
+                run.active,
+                run.goal
+            );
+        }
+    }
+    Ok(0)
+}
+
+fn run_line(run: &lumen_orchestration::Run) -> String {
+    format!(
+        "{}  {}  {}/{} tasks  {}",
+        run.meta.id,
+        run.state.label(),
+        run.tasks.iter().filter(|task| task.state == lumen_orchestration::TaskState::Passed).count(),
+        run.tasks.len(),
+        run.meta.goal
+    )
+}
+
+fn task_line(task: &lumen_orchestration::Task) -> String {
+    let deps = if task.deps.is_empty() {
+        "-".to_owned()
+    } else {
+        task.deps.join(",")
+    };
+    format!(
+        "  {}  {:10}  deps={deps}  attempts={}  {}",
+        task.id,
+        task.state.label(),
+        task.attempts,
+        task.title
+    )
+}
+
+fn cmd_status(rest: &[String], dir: &Path) -> Result<i32, CliError> {
+    let args = Args::parse(rest, &["--run"], &["--json"])?;
+    let mut orchestrator = Orchestrator::open(dir);
+    let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
+    orchestrator.poll(&run_id).map_err(runtime)?;
+    let run = orchestrator.run(&run_id).map_err(runtime)?;
+    if args.json() {
+        print_json(&json!(run))?;
+    } else {
+        println!("{}", run_line(&run));
+        for task in &run.tasks {
+            println!("{}", task_line(task));
+            if let Some(error) = &task.error {
+                println!("      error: {error}");
+            }
+            if let Some(summary) = &task.summary {
+                println!("      summary: {}", one_line(summary, 120));
+            }
+        }
+        let unread = run.messages.iter().filter(|message| !message.read).count();
+        if !run.messages.is_empty() {
+            println!(
+                "  messages: {} ({} unread)",
+                run.messages.len(),
+                unread
+            );
+        }
+    }
+    Ok(0)
+}
+
+fn one_line(text: &str, max: usize) -> String {
+    let joined = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if joined.chars().count() <= max {
+        joined
+    } else {
+        let mut out: String = joined.chars().take(max.saturating_sub(1)).collect();
+        out.push('…');
+        out
+    }
+}
+
+fn resolve_run_id(orchestrator: &Orchestrator, flag: Option<&str>) -> Result<String, CliError> {
+    match flag {
+        Some(id) => Ok(id.to_owned()),
+        None => orchestrator
+            .store()
+            .latest_run_id()
+            .map_err(runtime)?
+            .ok_or_else(|| runtime("no orchestration runs yet")),
+    }
+}
+
+fn cmd_tick(rest: &[String], dir: &Path) -> Result<i32, CliError> {
+    let args = Args::parse(
+        rest,
+        &["--run", "--timeout", "--poll-ms"],
+        &["--json", "--wait"],
+    )?;
+    let mut orchestrator = Orchestrator::open(dir);
+    let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
+    let run = if args.switch("--wait") {
+        let timeout = parse_u64(args.value("--timeout"), 0, "--timeout")?;
+        let poll = parse_u64(args.value("--poll-ms"), 40, "--poll-ms")?;
+        orchestrator
+            .drive(&run_id, timeout, poll, false)
+            .map_err(runtime)?
+    } else {
+        orchestrator.tick(&run_id).map_err(runtime)?.run
+    };
+    if args.json() {
+        print_json(&json!(run))?;
+    } else {
+        println!("{}", run_line(&run));
+        for task in &run.tasks {
+            println!("{}", task_line(task));
+        }
+    }
+    Ok(if run.state == lumen_orchestration::RunState::Failed { 1 } else { 0 })
+}
+
+fn cmd_send(rest: &[String], dir: &Path) -> Result<i32, CliError> {
+    let valued = ["--run", "--from", "--to", "--subject", "--body", "--kind", "--task"];
+    let args = Args::parse(rest, &valued, &["--json"])?;
+    let mut orchestrator = Orchestrator::open(dir);
+    let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
+    let from = args
+        .value("--from")
+        .unwrap_or("coordinator")
+        .to_owned();
+    let to = args.required("--to")?.to_owned();
+    let kind = MessageKind::parse(args.value("--kind").unwrap_or("status"));
+    let message = orchestrator
+        .send(
+            &run_id,
+            &from,
+            &to,
+            kind,
+            args.value("--subject").unwrap_or(""),
+            args.value("--body").unwrap_or(""),
+            args.value("--task"),
+        )
+        .map_err(runtime)?;
+    if args.json() {
+        print_json(&json!(message))?;
+    } else {
+        println!("{}  {} -> {}  {}", message.id, message.from, message.to, message.subject);
+    }
+    Ok(0)
+}
+
+fn cmd_inbox(rest: &[String], dir: &Path) -> Result<i32, CliError> {
+    let args = Args::parse(rest, &["--run", "--agent", "--to"], &["--json", "--peek"])?;
+    let mut orchestrator = Orchestrator::open(dir);
+    let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
+    let agent = args
+        .value("--agent")
+        .or_else(|| args.value("--to"))
+        .ok_or_else(|| invalid("--agent is required"))?;
+    let messages = orchestrator
+        .inbox(&run_id, agent, args.switch("--peek"))
+        .map_err(runtime)?;
+    if args.json() {
+        print_json(&json!(messages))?;
+    } else {
+        for message in &messages {
+            println!(
+                "{}  {} [{}] {} -> {}: {}",
+                message.id,
+                message.created_at,
+                message.kind.label(),
+                message.from,
+                message.to,
+                if message.subject.is_empty() {
+                    message.body.as_str()
+                } else {
+                    message.subject.as_str()
+                }
+            );
+            if !message.subject.is_empty() && !message.body.is_empty() {
+                println!("    {}", one_line(&message.body, 200));
+            }
+        }
+    }
+    Ok(0)
+}
+
+fn cmd_done(rest: &[String], dir: &Path) -> Result<i32, CliError> {
+    let args = Args::parse(
+        rest,
+        &["--run", "--task", "--status", "--summary", "--body"],
+        &["--json"],
+    )?;
+    let run_id = resolve_run_id(&Orchestrator::open(dir), args.value("--run"))?;
+    let task = args.required("--task")?;
+    let status = args.value("--status").unwrap_or("ok");
+    let ok = !matches!(
+        status.trim().to_ascii_lowercase().as_str(),
+        "failed" | "fail" | "error"
+    );
+    let summary = args.value("--summary").or_else(|| args.value("--body"));
+    let mut orchestrator = Orchestrator::open(dir);
+    let run = orchestrator
+        .mark_done(&run_id, task, ok, summary)
+        .map_err(runtime)?;
+    if args.json() {
+        print_json(&json!(run))?;
+    } else {
+        println!("{}", run_line(&run));
+    }
+    Ok(if run.state == lumen_orchestration::RunState::Failed { 1 } else { 0 })
+}
+
+fn cmd_gate(rest: &[String], dir: &Path) -> Result<i32, CliError> {
+    let args = Args::parse(
+        rest,
+        &["--run", "--task", "--note"],
+        &["--json", "--approve", "--reject"],
+    )?;
+    let run_id = resolve_run_id(&Orchestrator::open(dir), args.value("--run"))?;
+    let task = args.required("--task")?;
+    let approved = if args.switch("--reject") {
+        false
+    } else if args.switch("--approve") {
+        true
+    } else {
+        return Err(invalid("pass --approve or --reject"));
+    };
+    let mut orchestrator = Orchestrator::open(dir);
+    let run = orchestrator
+        .gate_decision(&run_id, task, approved, args.value("--note"))
+        .map_err(runtime)?;
+    if args.json() {
+        print_json(&json!(run))?;
+    } else {
+        println!("{}", run_line(&run));
+    }
+    Ok(if run.state == lumen_orchestration::RunState::Failed { 1 } else { 0 })
+}
+
+fn cmd_cancel(rest: &[String], dir: &Path) -> Result<i32, CliError> {
+    let args = Args::parse(rest, &["--run", "--task"], &["--json"])?;
+    let run_id = resolve_run_id(&Orchestrator::open(dir), args.value("--run"))?;
+    let mut orchestrator = Orchestrator::open(dir);
+    let run = orchestrator
+        .cancel(&run_id, args.value("--task"))
+        .map_err(runtime)?;
+    if args.json() {
+        print_json(&json!(run))?;
+    } else {
+        println!("{}", run_line(&run));
+    }
+    Ok(0)
+}
+
+fn cmd_recover(rest: &[String], dir: &Path) -> Result<i32, CliError> {
+    let args = Args::parse(
+        rest,
+        &["--run", "--timeout", "--poll-ms"],
+        &["--json", "--drive"],
+    )?;
+    let mut orchestrator = Orchestrator::open(dir);
+    let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
+    let requeued = orchestrator.recover(&run_id).map_err(runtime)?;
+    if args.switch("--drive") {
+        let timeout = parse_u64(args.value("--timeout"), 0, "--timeout")?;
+        let poll = parse_u64(args.value("--poll-ms"), 40, "--poll-ms")?;
+        let run = orchestrator
+            .drive(&run_id, timeout, poll, false)
+            .map_err(runtime)?;
+        if args.json() {
+            print_json(&json!({"requeued": requeued, "run": run}))?;
+        } else {
+            println!("requeued: {}", requeued.join(", "));
+            println!("{}", run_line(&run));
+        }
+        return Ok(0);
+    }
+    if args.json() {
+        print_json(&json!({"run": run_id, "requeued": requeued}))?;
+    } else {
+        println!("requeued: {}", requeued.join(", "));
+    }
+    Ok(0)
+}
+
+fn cmd_wait(rest: &[String], dir: &Path) -> Result<i32, CliError> {
+    let args = Args::parse(
+        rest,
+        &["--run", "--timeout", "--poll-ms"],
+        &["--json"],
+    )?;
+    let orchestrator = Orchestrator::open(dir);
+    let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
+    let timeout = parse_u64(args.value("--timeout"), 900, "--timeout")?;
+    let poll = parse_u64(args.value("--poll-ms"), 50, "--poll-ms")?;
+    let run = orchestrator.wait(&run_id, timeout, poll).map_err(runtime)?;
+    if args.json() {
+        print_json(&json!(run))?;
+    } else {
+        println!("{}", run_line(&run));
+        for task in &run.tasks {
+            println!("{}", task_line(task));
+        }
+    }
+    Ok(if run.state == lumen_orchestration::RunState::Failed { 1 } else { 0 })
+}
+
+fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
+    let valued = [
+        "--concurrency",
+        "--retries",
+        "--timeout",
+        "--coordinator-agent",
+        "--coordinator-args",
+        "--worker-agent",
+        "--worker-args",
+        "--reviewer-agent",
+        "--reviewer-args",
+        "--coordinator-prompt",
+        "--prompt-file",
+        "--tests-gate",
+        "--review-gate",
+        "--test-command",
+        "--max-depth",
+        "--auto-release",
+    ];
+    let args = Args::parse(rest, &valued, &["--json", "--reset"])?;
+    let store = Store::new(dir);
+    let mut config = store.load_config();
+    if args.switch("--reset") {
+        config = OrchestrationConfig::default();
+    }
+    if let Some(raw) = args.value("--concurrency") {
+        config.max_concurrent = raw
+            .parse::<u32>()
+            .map_err(|_| invalid("--concurrency needs a number"))?;
+    }
+    if let Some(raw) = args.value("--retries") {
+        config.max_retries = raw
+            .parse::<u32>()
+            .map_err(|_| invalid("--retries needs a number"))?;
+    }
+    if let Some(raw) = args.value("--timeout") {
+        config.timeout_secs = raw
+            .parse::<u64>()
+            .map_err(|_| invalid("--timeout needs seconds"))?;
+    }
+    if let Some(raw) = args.value("--max-depth") {
+        config.max_worker_depth = raw
+            .parse::<u32>()
+            .map_err(|_| invalid("--max-depth needs a number"))?;
+    }
+    if let Some(raw) = args.value("--tests-gate") {
+        config.default_tests_gate = parse_on_off(raw, "--tests-gate")?;
+    }
+    if let Some(raw) = args.value("--review-gate") {
+        config.default_review_gate = parse_on_off(raw, "--review-gate")?;
+    }
+    if let Some(raw) = args.value("--auto-release") {
+        config.worker_auto_release = parse_on_off(raw, "--auto-release")?;
+    }
+    if let Some(raw) = args.value("--test-command") {
+        let command: Vec<String> = raw.split_whitespace().map(str::to_owned).collect();
+        if command.is_empty() {
+            return Err(invalid("--test-command needs a command"));
+        }
+        config.test_command = command;
+    }
+    if let Some(program) = args.value("--coordinator-agent") {
+        config.coordinator_agent = agent_config(program, args.value("--coordinator-args"));
+    }
+    if let Some(program) = args.value("--worker-agent") {
+        config.worker_agent = agent_config(program, args.value("--worker-args"));
+    }
+    if let Some(program) = args.value("--reviewer-agent") {
+        config.reviewer_agent = agent_config(program, args.value("--reviewer-args"));
+    }
+    if let Some(file) = args.value("--prompt-file") {
+        config.coordinator_prompt = std::fs::read_to_string(file)
+            .map_err(|err| runtime(format!("cannot read {file}: {err}")))?
+            .trim()
+            .to_owned();
+    }
+    if let Some(prompt) = args.value("--coordinator-prompt") {
+        config.coordinator_prompt = prompt.to_owned();
+    }
+    let changed = !args.values.is_empty() || args.switch("--reset");
+    if changed {
+        store.save_config(&config).map_err(runtime)?;
+    }
+    if args.json() {
+        print_json(&json!(config))?;
+    } else {
+        println!("concurrency: {}", config.max_concurrent);
+        println!("retries: {}", config.max_retries);
+        println!("timeout: {}s", config.timeout_secs);
+        println!("worker depth: {}", config.max_worker_depth);
+        println!(
+            "tests gate: {} ({})",
+            if config.default_tests_gate { "on" } else { "off" },
+            config.test_command.join(" ")
+        );
+        println!("review gate: {}", if config.default_review_gate { "on" } else { "off" });
+        println!("auto release: {}", if config.worker_auto_release { "on" } else { "off" });
+        println!("coordinator agent: {}", agent_line(&config.coordinator_agent));
+        println!("worker agent: {}", agent_line(&config.worker_agent));
+        println!("reviewer agent: {}", agent_line(&config.reviewer_agent));
+        println!("coordinator prompt: {}", config.coordinator_prompt);
+    }
+    Ok(0)
+}
+
+fn parse_on_off(raw: &str, flag: &str) -> Result<bool, CliError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "on" | "true" | "1" | "yes" => Ok(true),
+        "off" | "false" | "0" | "no" => Ok(false),
+        _ => Err(invalid(format!("{flag} needs on or off"))),
+    }
+}
+
+fn agent_config(program: &str, args: Option<&str>) -> AgentConfig {
+    let args = args
+        .map(|raw| raw.split_whitespace().map(str::to_owned).collect())
+        .unwrap_or_default();
+    AgentConfig {
+        program: program.to_owned(),
+        args,
+    }
+}
+
+fn agent_line(agent: &AgentConfig) -> String {
+    if agent.args.is_empty() {
+        agent.program.clone()
+    } else {
+        format!("{} {}", agent.program, agent.args.join(" "))
+    }
+}
+
+fn cmd_serve(rest: &[String], dir: &Path) -> Result<i32, CliError> {
+    let args = Args::parse(rest, &["--bind", "--port"], &["--json"])?;
+    let bind = args.value("--bind").unwrap_or("127.0.0.1");
+    let port = match args.value("--port") {
+        Some(raw) => raw
+            .parse::<u16>()
+            .map_err(|_| invalid("--port needs a number"))?,
+        None => 47_823,
+    };
+    let handle = server::start_server(dir, bind, port).map_err(runtime)?;
+    let endpoint = lumen_orchestration::ApiEndpoint {
+        url: handle.url(),
+        token: handle.token.clone(),
+    };
+    if args.json() {
+        print_json(&json!(endpoint))?;
+    } else {
+        println!("orchestration API listening on {}", handle.url());
+        println!("token written to {}", Store::new(dir).root().join("api.json").display());
+    }
+    let _ = std::io::stdout().flush();
+    // Serve until interrupted (Ctrl-C); the endpoint file stays while this process runs.
+    loop {
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
+fn cmd_api(rest: &[String], dir: &Path) -> Result<i32, CliError> {
+    let args = Args::parse(rest, &[], &["--json"])?;
+    let store = Store::new(dir);
+    let endpoint = store
+        .read_api_endpoint()
+        .ok_or_else(|| runtime("no orchestration API is running"))?;
+    if args.json() {
+        print_json(&json!(endpoint))?;
+    } else {
+        println!("{}", endpoint.url);
+        println!("token: {}", endpoint.token);
+    }
+    Ok(0)
+}
+
+fn cmd_mcp(dir: &Path) -> Result<i32, CliError> {
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    let mut out = stdout.lock();
+    mcp::serve(dir, stdin.lock(), &mut out).map_err(|err| runtime(format!("mcp: {err}")))?;
+    Ok(0)
+}
