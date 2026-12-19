@@ -98,8 +98,8 @@ impl BrowserPolicy {
 
     /// Add an origin to the allow-list (idempotent) and return whether it was new.
     pub fn allow_origin(&mut self, origin: &str) -> Result<bool, String> {
-        let normalized = normalize_origin(origin)
-            .ok_or_else(|| format!("not an http(s) origin: {origin}"))?;
+        let normalized =
+            normalize_origin(origin).ok_or_else(|| format!("not an http(s) origin: {origin}"))?;
         if self.allowed_origins.contains(&normalized) {
             return Ok(false);
         }
@@ -159,14 +159,20 @@ fn parse_page_url(raw: &str) -> Result<(String, String, Option<u16>), String> {
         return Err("URL is empty".to_owned());
     }
     if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
-        return Err(format!("refused {raw}: URL contains whitespace or control characters"));
+        return Err(format!(
+            "refused {raw}: URL contains whitespace or control characters"
+        ));
     }
     let Some((scheme, rest)) = trimmed.split_once("://") else {
-        return Err(format!("refused {raw}: URL must start with http:// or https://"));
+        return Err(format!(
+            "refused {raw}: URL must start with http:// or https://"
+        ));
     };
     let scheme = scheme.to_ascii_lowercase();
     if scheme != "http" && scheme != "https" {
-        return Err(format!("refused {raw}: only http and https pages can be opened"));
+        return Err(format!(
+            "refused {raw}: only http and https pages can be opened"
+        ));
     }
     let rest = rest.split('#').next().unwrap_or(rest);
     let authority = match rest.find(['/', '?']) {
@@ -323,6 +329,58 @@ const DOM_SNAPSHOT_JS: &str = r#"(() => {
   return out;
 })()"#;
 
+/// Latest agent cursor position shown by the live browser pane.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AgentCursor {
+    /// Page CSS pixels from the left edge.
+    pub x: f32,
+    /// Page CSS pixels from the top edge.
+    pub y: f32,
+    pub label: String,
+    /// Increments on each click so the pane can show a ripple pulse.
+    pub pulse: u64,
+    /// Monotonic change counter.
+    pub seq: u64,
+}
+
+static AGENT_CURSOR: std::sync::Mutex<Option<AgentCursor>> = std::sync::Mutex::new(None);
+static AGENT_CURSOR_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Record a new agent cursor position for the browser pane; `pulse` marks a click.
+pub fn update_agent_cursor(x: f32, y: f32, label: &str, pulse: bool) {
+    let seq = AGENT_CURSOR_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    let mut guard = AGENT_CURSOR
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let previous_pulse = guard.as_ref().map_or(0, |cursor| cursor.pulse);
+    *guard = Some(AgentCursor {
+        x,
+        y,
+        label: label.to_owned(),
+        pulse: if pulse {
+            previous_pulse + 1
+        } else {
+            previous_pulse
+        },
+        seq,
+    });
+}
+
+/// Read the latest agent cursor position, if an agent has moved it.
+pub fn current_agent_cursor() -> Option<AgentCursor> {
+    AGENT_CURSOR
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
+
+/// Forget the agent cursor overlay.
+pub fn clear_agent_cursor() {
+    *AGENT_CURSOR
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+}
+
 /// In-page agent cursor overlay: an arrow rect, label pill, CSS transition and a click ripple.
 pub const AGENT_CURSOR_INSTALL_JS: &str = r#"(() => {
   if (window.__lumenAgentCursor) return true;
@@ -445,7 +503,11 @@ pub struct AgentBrowser {
 
 impl AgentBrowser {
     /// Connect to the page target on `port` (or the first page when `target_id` is `None`).
-    pub fn connect(port: u16, target_id: Option<&str>, policy: BrowserPolicy) -> Result<Self, IntegrationsError> {
+    pub fn connect(
+        port: u16,
+        target_id: Option<&str>,
+        policy: BrowserPolicy,
+    ) -> Result<Self, IntegrationsError> {
         let client = match target_id {
             Some(id) => CdpClient::connect_target(port, id)?,
             None => CdpClient::connect(port, None)?,
@@ -513,14 +575,24 @@ impl AgentBrowser {
         let mut text = String::new();
         let mut elements = Vec::new();
         for node in nodes {
-            if elements.len() >= MAX_SNAPSHOT_ELEMENTS || text.chars().count() >= MAX_SNAPSHOT_CHARS {
+            if elements.len() >= MAX_SNAPSHOT_ELEMENTS || text.chars().count() >= MAX_SNAPSHOT_CHARS
+            {
                 break;
             }
-            if node.get("ignored").and_then(Value::as_bool).unwrap_or(false) {
+            if node
+                .get("ignored")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
+            {
                 continue;
             }
             let role = ax_text(node, "role");
-            if role.is_empty() || matches!(role.as_str(), "none" | "generic" | "InlineTextBox" | "LineBreak") {
+            if role.is_empty()
+                || matches!(
+                    role.as_str(),
+                    "none" | "generic" | "InlineTextBox" | "LineBreak"
+                )
+            {
                 continue;
             }
             let name = ax_text(node, "name");
@@ -532,7 +604,12 @@ impl AgentBrowser {
             if !interactive && name.is_empty() && value.is_empty() {
                 continue;
             }
-            if !interactive && !matches!(role.as_str(), "StaticText" | "statictext" | "heading" | "paragraph" | "label" | "text") {
+            if !interactive
+                && !matches!(
+                    role.as_str(),
+                    "StaticText" | "statictext" | "heading" | "paragraph" | "label" | "text"
+                )
+            {
                 continue;
             }
             if role == "StaticText" && name.trim().is_empty() && value.trim().is_empty() {
@@ -574,13 +651,20 @@ impl AgentBrowser {
             if text.chars().count() >= MAX_SNAPSHOT_CHARS {
                 break;
             }
-            let role = item.get("role").and_then(Value::as_str).unwrap_or("generic").to_owned();
+            let role = item
+                .get("role")
+                .and_then(Value::as_str)
+                .unwrap_or("generic")
+                .to_owned();
             let name = item
                 .get("name")
                 .and_then(Value::as_str)
                 .unwrap_or_default()
                 .replace(['\n', '\r'], " ");
-            let value = item.get("value").and_then(Value::as_str).unwrap_or_default();
+            let value = item
+                .get("value")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let x = item.get("x").and_then(Value::as_f64).unwrap_or(0.0);
             let y = item.get("y").and_then(Value::as_f64).unwrap_or(0.0);
             let index = elements.len() + 1;
@@ -599,7 +683,13 @@ impl AgentBrowser {
         Ok(SnapshotCache { text, elements })
     }
 
-    fn resolve_point(&mut self, target: Option<usize>, selector: Option<&str>, x: Option<f64>, y: Option<f64>) -> Result<(f64, f64), String> {
+    fn resolve_point(
+        &mut self,
+        target: Option<usize>,
+        selector: Option<&str>,
+        x: Option<f64>,
+        y: Option<f64>,
+    ) -> Result<(f64, f64), String> {
         if let Some(index) = target {
             let entry = self
                 .snapshot
@@ -607,14 +697,18 @@ impl AgentBrowser {
                 .iter()
                 .find(|entry| entry.index == index)
                 .cloned()
-                .ok_or_else(|| format!("no snapshot element at index {index}; call browser_snapshot again"))?;
+                .ok_or_else(|| {
+                    format!("no snapshot element at index {index}; call browser_snapshot again")
+                })?;
             return match entry.target {
                 ElementTarget::Point { x, y } => Ok((x, y)),
                 ElementTarget::Backend(backend_id) => {
                     let model = self
                         .client
                         .call("DOM.getBoxModel", json!({"backendNodeId": backend_id}))
-                        .map_err(|err| format!("cannot locate {} at index {index}: {err}", entry.role))?;
+                        .map_err(|err| {
+                            format!("cannot locate {} at index {index}: {err}", entry.role)
+                        })?;
                     let quad = model
                         .get("model")
                         .and_then(|m| m.get("content"))
@@ -643,8 +737,14 @@ impl AgentBrowser {
             if value.is_null() {
                 return Err(format!("no element matches selector: {selector}"));
             }
-            let cx = value.get("x").and_then(Value::as_f64).ok_or_else(|| "selector returned no x".to_owned())?;
-            let cy = value.get("y").and_then(Value::as_f64).ok_or_else(|| "selector returned no y".to_owned())?;
+            let cx = value
+                .get("x")
+                .and_then(Value::as_f64)
+                .ok_or_else(|| "selector returned no x".to_owned())?;
+            let cy = value
+                .get("y")
+                .and_then(Value::as_f64)
+                .ok_or_else(|| "selector returned no y".to_owned())?;
             return Ok((cx, cy));
         }
         match (x, y) {
@@ -654,6 +754,7 @@ impl AgentBrowser {
     }
 
     fn push_cursor(&mut self, x: f64, y: f64, click: bool) -> Result<(), String> {
+        update_agent_cursor(x as f32, y as f32, "Lumen agent", click);
         let expr = if click {
             cursor_click_expr(x, y, "Lumen agent")
         } else {
@@ -665,7 +766,10 @@ impl AgentBrowser {
     }
 
     /// Click an element index, CSS selector or coordinates through `Input.dispatchMouseEvent`.
-    #[allow(clippy::too_many_arguments, reason = "mirrors the CDP mouse event parameters")]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "mirrors the CDP mouse event parameters"
+    )]
     pub fn click(
         &mut self,
         target: Option<usize>,
@@ -728,7 +832,12 @@ impl AgentBrowser {
     }
 
     /// Focus a field (by index or selector) and insert `text`.
-    pub fn type_text(&mut self, target: Option<usize>, selector: Option<&str>, text: &str) -> Result<String, String> {
+    pub fn type_text(
+        &mut self,
+        target: Option<usize>,
+        selector: Option<&str>,
+        text: &str,
+    ) -> Result<String, String> {
         if let Some(index) = target {
             let (cx, cy) = self.resolve_point(Some(index), None, None, None)?;
             self.push_cursor(cx, cy, true)?;
@@ -770,7 +879,9 @@ impl AgentBrowser {
         if let Ok(url) = self.client.current_url()
             && !self.policy.origin_allowed(&url)
         {
-            return Err(format!("evaluate refused: {url} is outside this workspace's browser allow-list"));
+            return Err(format!(
+                "evaluate refused: {url} is outside this workspace's browser allow-list"
+            ));
         }
         let value = self.client.evaluate(expr).map_err(|err| err.to_string())?;
         let text = serde_json::to_string_pretty(&value).unwrap_or_else(|_| "null".to_owned());
@@ -779,9 +890,15 @@ impl AgentBrowser {
 
     /// Take a PNG screenshot of the current page.
     pub fn screenshot(&mut self) -> Result<Vec<u8>, String> {
-        let bytes = self.client.screenshot_png().map_err(|err| err.to_string())?;
+        let bytes = self
+            .client
+            .screenshot_png()
+            .map_err(|err| err.to_string())?;
         if bytes.len() > MAX_SCREENSHOT_BYTES {
-            return Err(format!("screenshot is {} bytes; limit is {MAX_SCREENSHOT_BYTES}", bytes.len()));
+            return Err(format!(
+                "screenshot is {} bytes; limit is {MAX_SCREENSHOT_BYTES}",
+                bytes.len()
+            ));
         }
         Ok(bytes)
     }
@@ -817,7 +934,12 @@ impl AgentBrowser {
     }
 
     /// Create a new tab at `url` (validated against policy), activate a tab, or close one.
-    pub fn tab_action(&mut self, action: &str, id: Option<&str>, url: Option<&str>) -> Result<String, String> {
+    pub fn tab_action(
+        &mut self,
+        action: &str,
+        id: Option<&str>,
+        url: Option<&str>,
+    ) -> Result<String, String> {
         let base = format!("http://127.0.0.1:{}/json", self.port);
         let agent = http::agent(Duration::from_secs(5), Duration::from_millis(800));
         match action {
@@ -831,7 +953,9 @@ impl AgentBrowser {
                 let encoded: String = checked
                     .bytes()
                     .map(|b| {
-                        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b':' | b'/') {
+                        if b.is_ascii_alphanumeric()
+                            || matches!(b, b'-' | b'_' | b'.' | b'~' | b':' | b'/')
+                        {
                             (b as char).to_string()
                         } else {
                             format!("%{b:02X}")
@@ -868,7 +992,14 @@ impl AgentBrowser {
     }
 
     /// Wait until the page is complete or a condition matches, polling with a deadline.
-    pub fn wait(&mut self, selector: Option<&str>, text: Option<&str>, url_contains: Option<&str>, ms: Option<u64>, timeout_ms: Option<u64>) -> Result<String, String> {
+    pub fn wait(
+        &mut self,
+        selector: Option<&str>,
+        text: Option<&str>,
+        url_contains: Option<&str>,
+        ms: Option<u64>,
+        timeout_ms: Option<u64>,
+    ) -> Result<String, String> {
         if let Some(ms) = ms {
             let ms = ms.min(MAX_WAIT_MS);
             std::thread::sleep(Duration::from_millis(ms));
@@ -907,7 +1038,10 @@ impl AgentBrowser {
                 return Ok(format!("wait satisfied: {condition}"));
             }
             if Instant::now() >= deadline {
-                return Err(format!("wait timed out after {} ms: {condition}", timeout.as_millis()));
+                return Err(format!(
+                    "wait timed out after {} ms: {condition}",
+                    timeout.as_millis()
+                ));
             }
             std::thread::sleep(Duration::from_millis(40));
         }
@@ -917,7 +1051,14 @@ impl AgentBrowser {
     pub fn network_log(&mut self, limit: usize) -> String {
         let _ = self.client.poll_events(Duration::from_millis(30));
         let limit = limit.clamp(1, 200);
-        let entries: Vec<_> = self.client.network_log().iter().rev().take(limit).cloned().collect();
+        let entries: Vec<_> = self
+            .client
+            .network_log()
+            .iter()
+            .rev()
+            .take(limit)
+            .cloned()
+            .collect();
         if entries.is_empty() {
             return "(no network requests recorded)".to_owned();
         }
@@ -973,41 +1114,80 @@ fn modifier_bits(modifiers: &[String]) -> u32 {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic, reason = "tests assert directly")]
+    #![allow(
+        clippy::expect_used,
+        clippy::unwrap_used,
+        clippy::panic,
+        reason = "tests assert directly"
+    )]
 
     use super::*;
 
     #[test]
     fn origins_and_local_hosts_normalise() {
-        assert_eq!(origin_of("https://App.Test:443/path?q=1").as_deref(), Some("https://app.test"));
-        assert_eq!(origin_of("http://localhost:3000/x").as_deref(), Some("http://localhost:3000"));
+        assert_eq!(
+            origin_of("https://App.Test:443/path?q=1").as_deref(),
+            Some("https://app.test")
+        );
+        assert_eq!(
+            origin_of("http://localhost:3000/x").as_deref(),
+            Some("http://localhost:3000")
+        );
         assert_eq!(origin_of("javascript:alert(1)"), None);
-        assert_eq!(normalize_origin("https://app.test/"), Some("https://app.test".to_owned()));
+        assert_eq!(
+            normalize_origin("https://app.test/"),
+            Some("https://app.test".to_owned())
+        );
         assert_eq!(normalize_origin("ftp://app.test"), None);
     }
 
     #[test]
     fn policy_allows_localhost_and_allowlisted_remote_only() {
         let policy = BrowserPolicy::default();
-        let resolver: HostResolver<'_> = &|_host, port| {
-            Ok(vec![std::net::SocketAddr::from(([93, 184, 216, 34], port))])
-        };
-        assert!(policy.check_url_with("http://localhost:3000/app", resolver).is_ok());
-        assert!(policy.check_url_with("http://127.0.0.1:5173", resolver).is_ok());
-        let denied = policy.check_url_with("https://app.test/page", resolver).unwrap_err();
-        assert!(denied.contains("not allowed for this workspace"), "{denied}");
-        assert!(policy.check_url_with("file:///etc/passwd", resolver).is_err());
-        assert!(policy.check_url_with("javascript:alert(1)", resolver).is_err());
+        let resolver: HostResolver<'_> =
+            &|_host, port| Ok(vec![std::net::SocketAddr::from(([93, 184, 216, 34], port))]);
+        assert!(
+            policy
+                .check_url_with("http://localhost:3000/app", resolver)
+                .is_ok()
+        );
+        assert!(
+            policy
+                .check_url_with("http://127.0.0.1:5173", resolver)
+                .is_ok()
+        );
+        let denied = policy
+            .check_url_with("https://app.test/page", resolver)
+            .unwrap_err();
+        assert!(
+            denied.contains("not allowed for this workspace"),
+            "{denied}"
+        );
+        assert!(
+            policy
+                .check_url_with("file:///etc/passwd", resolver)
+                .is_err()
+        );
+        assert!(
+            policy
+                .check_url_with("javascript:alert(1)", resolver)
+                .is_err()
+        );
         let mut allowed = policy.clone();
         assert!(allowed.allow_origin("https://app.test").unwrap());
         assert!(!allowed.allow_origin("https://app.test").unwrap());
-        assert!(allowed.check_url_with("https://app.test/page", resolver).is_ok());
+        assert!(
+            allowed
+                .check_url_with("https://app.test/page", resolver)
+                .is_ok()
+        );
         assert!(allowed.origin_allowed("https://app.test/other"));
         // SSRF: an allow-listed origin resolving to loopback is refused.
-        let ssrf: HostResolver<'_> = &|_host, port| {
-            Ok(vec![std::net::SocketAddr::from(([127, 0, 0, 1], port))])
-        };
-        let err = allowed.check_url_with("https://app.test/page", ssrf).unwrap_err();
+        let ssrf: HostResolver<'_> =
+            &|_host, port| Ok(vec![std::net::SocketAddr::from(([127, 0, 0, 1], port))]);
+        let err = allowed
+            .check_url_with("https://app.test/page", ssrf)
+            .unwrap_err();
         assert!(err.contains("non-public"), "{err}");
     }
 
@@ -1044,13 +1224,38 @@ mod tests {
         assert!(AGENT_CURSOR_INSTALL_JS.contains("#5b8cff"));
         let expr = cursor_click_expr(10.0, 20.0, "Lumen agent").unwrap();
         assert!(expr.contains("click(10.0, 20.0, \"Lumen agent\")"));
-        assert!(cursor_move_expr(1.5, 2.5, "label").unwrap().contains("move(1.5, 2.5"));
+        assert!(
+            cursor_move_expr(1.5, 2.5, "label")
+                .unwrap()
+                .contains("move(1.5, 2.5")
+        );
+    }
+
+    #[test]
+    fn cursor_positions_publish_to_the_live_pane_channel() {
+        clear_agent_cursor();
+        assert!(current_agent_cursor().is_none());
+        update_agent_cursor(10.0, 20.0, "Lumen agent", false);
+        let first = current_agent_cursor().expect("cursor");
+        assert_eq!((first.x, first.y), (10.0, 20.0));
+        assert_eq!(first.pulse, 0);
+        update_agent_cursor(30.0, 40.0, "Lumen agent", true);
+        let second = current_agent_cursor().expect("cursor");
+        assert!(second.seq > first.seq);
+        assert_eq!(second.pulse, 1);
+        clear_agent_cursor();
+        assert!(current_agent_cursor().is_none());
     }
 
     #[test]
     fn modifier_bits_match_cdp() {
         assert_eq!(
-            modifier_bits(&["shift".to_owned(), "ctrl".to_owned(), "alt".to_owned(), "meta".to_owned()]),
+            modifier_bits(&[
+                "shift".to_owned(),
+                "ctrl".to_owned(),
+                "alt".to_owned(),
+                "meta".to_owned()
+            ]),
             15
         );
     }
@@ -1064,27 +1269,35 @@ mod tests {
     where
         F: FnMut(&str, &Value) -> Result<Value, String> + Send + 'static,
     {
-        use std::io::Write;
-        use std::net::TcpListener;
         use crate::browser::ws;
         use crate::browser::ws::test_support::{read_client_frame, server_text_frame};
+        use std::io::Write;
+        use std::net::TcpListener;
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind fake cdp");
         let port = listener.local_addr().expect("addr").port();
         let requests = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let recorded = std::sync::Arc::clone(&requests);
         std::thread::spawn(move || {
-            let Ok((mut stream, _)) = listener.accept() else { return; };
-            let Ok(head) = ws::read_http_head(&mut stream, 16 * 1024) else { return; };
+            let Ok((mut stream, _)) = listener.accept() else {
+                return;
+            };
+            let Ok(head) = ws::read_http_head(&mut stream, 16 * 1024) else {
+                return;
+            };
             let key = head
                 .split("\r\n")
                 .skip(1)
                 .find_map(|line| {
                     let (k, v) = line.split_once(':')?;
-                    k.trim().eq_ignore_ascii_case("sec-websocket-key").then(|| v.trim().to_owned())
+                    k.trim()
+                        .eq_ignore_ascii_case("sec-websocket-key")
+                        .then(|| v.trim().to_owned())
                 })
                 .unwrap_or_default();
             let accept = ws::accept_key(&key);
-            let upgrade = format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n");
+            let upgrade = format!(
+                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n\r\n"
+            );
             if stream.write_all(upgrade.as_bytes()).is_err() {
                 return;
             }
@@ -1092,9 +1305,15 @@ mod tests {
                 if opcode != 0x1 {
                     break;
                 }
-                let Ok(message) = serde_json::from_slice::<Value>(&payload) else { break; };
+                let Ok(message) = serde_json::from_slice::<Value>(&payload) else {
+                    break;
+                };
                 let id = message.get("id").and_then(Value::as_u64).unwrap_or(0);
-                let method = message.get("method").and_then(Value::as_str).unwrap_or_default().to_owned();
+                let method = message
+                    .get("method")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
                 let params = message.get("params").cloned().unwrap_or(Value::Null);
                 recorded.lock().expect("lock").push(message);
                 let response = match handler(&method, &params) {
@@ -1129,11 +1348,17 @@ mod tests {
         let server = fake_cdp(|method, params| match method {
             "Accessibility.getFullAXTree" => Ok(ax_nodes()),
             "DOM.getBoxModel" => {
-                assert_eq!(params.get("backendNodeId").and_then(Value::as_u64), Some(42));
+                assert_eq!(
+                    params.get("backendNodeId").and_then(Value::as_u64),
+                    Some(42)
+                );
                 Ok(json!({"model": {"content": [100, 50, 140, 50, 140, 70, 100, 70]}}))
             }
             "Runtime.evaluate" => {
-                let expr = params.get("expression").and_then(Value::as_str).unwrap_or_default();
+                let expr = params
+                    .get("expression")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
                 if expr.contains("location.href") {
                     Ok(json!({"result": {"type": "string", "value": "http://localhost:3000/page"}}))
                 } else {
@@ -1144,12 +1369,28 @@ mod tests {
             other => Err(format!("unexpected method {other}")),
         });
         let port = server.port;
-        let client = CdpClient::connect_url(&format!("ws://127.0.0.1:{port}/devtools/page/T1"), port).expect("connect");
+        let client =
+            CdpClient::connect_url(&format!("ws://127.0.0.1:{port}/devtools/page/T1"), port)
+                .expect("connect");
         let mut agent = AgentBrowser::from_client(client, port, BrowserPolicy::default());
         let cache = agent.snapshot().expect("snapshot");
-        assert!(cache.text().contains("[1] button \"Submit\""), "{}", cache.text());
-        assert!(cache.text().contains("textbox \"Email\" value=\"a@b.test\""), "{}", cache.text());
-        assert!(cache.text().contains("value=\"(masked)\""), "{}", cache.text());
+        assert!(
+            cache.text().contains("[1] button \"Submit\""),
+            "{}",
+            cache.text()
+        );
+        assert!(
+            cache
+                .text()
+                .contains("textbox \"Email\" value=\"a@b.test\""),
+            "{}",
+            cache.text()
+        );
+        assert!(
+            cache.text().contains("value=\"(masked)\""),
+            "{}",
+            cache.text()
+        );
         assert!(!cache.text().contains("hunter2"));
         assert!(!cache.text().contains("Hidden"));
         assert_eq!(cache.len(), 3);
@@ -1164,16 +1405,34 @@ mod tests {
             .filter_map(|r| r.pointer("/params/expression").and_then(Value::as_str))
             .find(|expr| expr.contains("__lumenAgentCursor.click"))
             .expect("cursor click expression");
-        assert!(cursor_expr.contains("click(120.0, 60.0, \"Lumen agent\")"), "{cursor_expr}");
+        assert!(
+            cursor_expr.contains("click(120.0, 60.0, \"Lumen agent\")"),
+            "{cursor_expr}"
+        );
         let mouse: Vec<&Value> = requests
             .iter()
             .filter(|r| r.get("method").and_then(Value::as_str) == Some("Input.dispatchMouseEvent"))
             .collect();
         assert_eq!(mouse.len(), 3);
-        assert_eq!(mouse[0].pointer("/params/type").and_then(Value::as_str), Some("mouseMoved"));
-        assert_eq!(mouse[1].pointer("/params/button").and_then(Value::as_str), Some("left"));
-        assert_eq!(mouse[1].pointer("/params/modifiers").and_then(Value::as_u64), Some(8));
-        assert!(agent.click(Some(9), None, None, None, "left", 1, &[]).is_err());
+        assert_eq!(
+            mouse[0].pointer("/params/type").and_then(Value::as_str),
+            Some("mouseMoved")
+        );
+        assert_eq!(
+            mouse[1].pointer("/params/button").and_then(Value::as_str),
+            Some("left")
+        );
+        assert_eq!(
+            mouse[1]
+                .pointer("/params/modifiers")
+                .and_then(Value::as_u64),
+            Some(8)
+        );
+        assert!(
+            agent
+                .click(Some(9), None, None, None, "left", 1, &[])
+                .is_err()
+        );
     }
 
     #[test]
@@ -1185,9 +1444,14 @@ mod tests {
         let server = fake_cdp(move |method, params| match method {
             "Page.captureScreenshot" => Ok(json!({"data": base64_encode(&png_for_handler)})),
             "Runtime.evaluate" => {
-                let expr = params.get("expression").and_then(Value::as_str).unwrap_or_default();
+                let expr = params
+                    .get("expression")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
                 if expr.contains("location.href") {
-                    return Ok(json!({"result": {"type": "string", "value": "http://localhost:3000/form"}}));
+                    return Ok(
+                        json!({"result": {"type": "string", "value": "http://localhost:3000/form"}}),
+                    );
                 }
                 if expr.contains("document.querySelector") && expr.contains("ready") {
                     let n = tracker_handler.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -1199,18 +1463,31 @@ mod tests {
             other => Err(format!("unexpected method {other}")),
         });
         let port = server.port;
-        let client = CdpClient::connect_url(&format!("ws://127.0.0.1:{port}/devtools/page/T2"), port).expect("connect");
+        let client =
+            CdpClient::connect_url(&format!("ws://127.0.0.1:{port}/devtools/page/T2"), port)
+                .expect("connect");
         let mut agent = AgentBrowser::from_client(client, port, BrowserPolicy::default());
         let (bytes, encoded) = agent.screenshot_base64().expect("screenshot");
         assert_eq!(bytes, png);
         assert!(!encoded.is_empty());
-        let typed = agent.type_text(None, Some("#email"), "me@site.test").expect("type");
+        let typed = agent
+            .type_text(None, Some("#email"), "me@site.test")
+            .expect("type");
         assert!(typed.contains("12 characters"), "{typed}");
-        let waited = agent.wait(Some("#ready"), None, None, None, Some(1000)).expect("wait");
+        let waited = agent
+            .wait(Some("#ready"), None, None, None, Some(1000))
+            .expect("wait");
         assert_eq!(waited, "wait satisfied: selector");
         let requests = server.requests.lock().expect("lock").clone();
-        assert!(requests.iter().any(|r| r.get("method").and_then(Value::as_str) == Some("Input.insertText")
-            && r.pointer("/params/text").and_then(Value::as_str) == Some("me@site.test")));
+        assert!(
+            requests
+                .iter()
+                .any(
+                    |r| r.get("method").and_then(Value::as_str) == Some("Input.insertText")
+                        && r.pointer("/params/text").and_then(Value::as_str)
+                            == Some("me@site.test")
+                )
+        );
         assert!(agent.type_text(None, None, "x").is_err());
     }
 
@@ -1219,7 +1496,10 @@ mod tests {
         let server = fake_cdp(|method, params| match method {
             "Accessibility.getFullAXTree" => Err("accessibility unavailable".to_owned()),
             "Runtime.evaluate" => {
-                let expr = params.get("expression").and_then(Value::as_str).unwrap_or_default();
+                let expr = params
+                    .get("expression")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default();
                 if expr.contains("querySelectorAll") {
                     Ok(json!({"result": {"type": "object", "value": [
                         {"role": "button", "name": "Go", "value": "", "x": 10, "y": 20},
@@ -1235,11 +1515,21 @@ mod tests {
             other => Err(format!("unexpected method {other}")),
         });
         let port = server.port;
-        let client = CdpClient::connect_url(&format!("ws://127.0.0.1:{port}/devtools/page/T3"), port).expect("connect");
+        let client =
+            CdpClient::connect_url(&format!("ws://127.0.0.1:{port}/devtools/page/T3"), port)
+                .expect("connect");
         let mut agent = AgentBrowser::from_client(client, port, BrowserPolicy::default());
         let cache = agent.snapshot().expect("dom snapshot");
-        assert!(cache.text().contains("[1] button \"Go\""), "{}", cache.text());
-        assert!(cache.text().contains("textbox \"Query\" value=\"rust\""), "{}", cache.text());
+        assert!(
+            cache.text().contains("[1] button \"Go\""),
+            "{}",
+            cache.text()
+        );
+        assert!(
+            cache.text().contains("textbox \"Query\" value=\"rust\""),
+            "{}",
+            cache.text()
+        );
         // DOM fallback elements are clicked at their known point.
         agent
             .click(Some(1), None, None, None, "left", 1, &[])
@@ -1251,7 +1541,12 @@ mod tests {
     #[test]
     fn localhost_is_local_without_dns() {
         let policy = BrowserPolicy::default();
-        let resolver: HostResolver<'_> = &|_host, _port| Err("must not resolve local hosts".to_owned());
-        assert!(policy.check_url_with("http://localhost:8080", resolver).is_ok());
+        let resolver: HostResolver<'_> =
+            &|_host, _port| Err("must not resolve local hosts".to_owned());
+        assert!(
+            policy
+                .check_url_with("http://localhost:8080", resolver)
+                .is_ok()
+        );
     }
 }
