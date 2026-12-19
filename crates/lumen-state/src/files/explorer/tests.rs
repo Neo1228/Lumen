@@ -329,11 +329,8 @@ fn open_in_submenu_toolbar_and_launch_arguments() {
         .collect();
     assert_eq!(labels, ["VS Code", "Zed", "Cursor", "Xcode"]);
     assert!(matches!(
-        open_in.submenu[0].action,
-        MenuAction::OpenIn {
-            app: OpenInApp::VsCode,
-            ..
-        }
+        &open_in.submenu[0].action,
+        MenuAction::OpenIn { app, .. } if app == "vscode"
     ));
     let rows = state.context_menu_entries("file.src/main.rs");
     assert!(rows.iter().any(|row| row.label == "Copy Path"));
