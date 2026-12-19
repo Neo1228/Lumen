@@ -4,61 +4,71 @@ use lumen_provider::HarnessMode;
 
 use crate::state::i18n::Arg;
 use crate::state::{
-    ApprovalMode, PickerKind, SettingsField, TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily,
+    ApprovalMode, DictationEngine, DictationLanguage, PickerKind, SettingsField,
+    TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily,
 };
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, named_button, text_field};
 use crate::view::settings::general::choice_options;
+use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_select_row,
-    settings_switch_row, settings_toggle_row,
+    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_info_row,
+    settings_picker_row, settings_select_row, settings_switch_row, settings_toggle_row,
 };
-use crate::view::text::fit_text;
-use crate::view::theme::{FS_LABEL, fg_text};
+use crate::view::theme::fg_text;
 use lumen_terminal::terminal::TerminalPalette;
 
 pub(super) fn agent_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let settings = state.settings();
     let model = format!("{} · {}", state.provider_label(), state.model_label());
-    vec![
+    // The efforts the current model accepts (all of them when no model is selected).
+    let efforts: Vec<lumen_provider::Effort> = state.selected_model().map_or_else(
+        || lumen_provider::Effort::ALL.to_vec(),
+        |spec| {
+            lumen_provider::Effort::ALL
+                .into_iter()
+                .filter(|effort| spec.efforts.contains(effort))
+                .collect()
+        },
+    );
+    let rows = vec![
         settings_group_marker("settings.defaults"),
         anchored(
             state,
             kp,
             "model",
-            settings_action_row(
+            settings_picker_row(
+                state,
                 cols,
                 "settings.model",
-                &fit_text(&model, FS_LABEL, (cols.content_w - 160.0).max(80.0), false),
-                vec![action_button(
-                    state,
-                    kp,
-                    "agent.model",
-                    "settings.change",
-                    |s| {
-                        s.set_picker(PickerKind::Models);
-                    },
-                )],
+                "settings.agent_model_hint",
+                &model,
+                &format!("{kp}settings.agent.model"),
+                |s| {
+                    s.set_picker(PickerKind::Models);
+                },
             ),
         ),
         anchored(
             state,
             kp,
             "effort",
-            settings_action_row(
+            settings_select_row(
+                state,
                 cols,
                 "settings.reasoning_effort",
-                settings.effort.label(),
-                vec![action_button(
-                    state,
-                    kp,
-                    "agent.effort",
-                    "settings.change",
-                    |s| {
-                        s.set_picker(PickerKind::Efforts);
-                    },
-                )],
+                "settings.agent_effort_hint",
+                &choice_options(
+                    settings.effort,
+                    &efforts
+                        .iter()
+                        .map(|&effort| (effort.label(), effort.as_str(), effort))
+                        .collect::<Vec<_>>(),
+                ),
+                "effort",
+                kp,
+                State::select_effort,
             ),
         ),
         anchored(
@@ -109,6 +119,275 @@ pub(super) fn agent_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
                 ),
                 kp,
                 State::set_approval_mode,
+            ),
+        ),
+    ];
+    rows
+}
+
+fn dictation_engine_id(engine: DictationEngine) -> &'static str {
+    match engine {
+        DictationEngine::Auto => "settings.dictation_engine_auto",
+        DictationEngine::Local => "settings.dictation_engine_local",
+        DictationEngine::Endpoint => "settings.dictation_engine_endpoint",
+    }
+}
+
+fn dictation_engine_key(engine: DictationEngine) -> &'static str {
+    match engine {
+        DictationEngine::Auto => "settings.dictation.engine.auto",
+        DictationEngine::Local => "settings.dictation.engine.local",
+        DictationEngine::Endpoint => "settings.dictation.engine.endpoint",
+    }
+}
+
+fn dictation_language_id(language: DictationLanguage) -> (&'static str, &'static str) {
+    match language {
+        DictationLanguage::Auto => (
+            "settings.dictation_lang_auto",
+            "settings.dictation.lang.auto",
+        ),
+        DictationLanguage::En => ("settings.dictation_lang_en", "settings.dictation.lang.en"),
+        DictationLanguage::Ko => ("settings.dictation_lang_ko", "settings.dictation.lang.ko"),
+        DictationLanguage::Ja => ("settings.dictation_lang_ja", "settings.dictation.lang.ja"),
+        DictationLanguage::Zh => ("settings.dictation_lang_zh", "settings.dictation.lang.zh"),
+        DictationLanguage::Es => ("settings.dictation_lang_es", "settings.dictation.lang.es"),
+        DictationLanguage::Fr => ("settings.dictation_lang_fr", "settings.dictation.lang.fr"),
+        DictationLanguage::De => ("settings.dictation_lang_de", "settings.dictation.lang.de"),
+    }
+}
+
+fn dictation_status_summary(state: &State) -> String {
+    let backends = state.dictation_backends();
+    if !backends.probed {
+        return tr("settings.dictation_not_checked").to_string();
+    }
+    let names = backends.recorder_names().join(", ");
+    let recorders = if names.is_empty() {
+        tr("settings.dictation_recorders_none").to_string()
+    } else {
+        tr_args(
+            "settings.dictation_recorders_arg0",
+            &[("names", Arg::Str(&names))],
+        )
+    };
+    let local = match (&backends.whisper, &backends.whisper_model) {
+        (None, _) => tr("settings.dictation_local_none").to_string(),
+        (Some(bin), None) => tr_args(
+            "settings.dictation_local_no_model",
+            &[("bin", Arg::Str(&file_name(bin)))],
+        ),
+        (Some(bin), Some(model)) if backends.whisper_model_exists => tr_args(
+            "settings.dictation_local_ready",
+            &[
+                ("bin", Arg::Str(&file_name(bin))),
+                ("model", Arg::Str(&file_name(model))),
+            ],
+        ),
+        (Some(bin), Some(model)) => tr_args(
+            "settings.dictation_local_model_missing",
+            &[
+                ("bin", Arg::Str(&file_name(bin))),
+                ("path", Arg::Str(&model.to_string_lossy())),
+            ],
+        ),
+    };
+    let endpoint = if let Some(problem) = &backends.endpoint_problem {
+        tr_args(
+            "settings.dictation_endpoint_problem",
+            &[("problem", Arg::Str(problem))],
+        )
+    } else if let Some(endpoint) = &backends.endpoint {
+        if backends.endpoint_keys > 0 {
+            tr_args(
+                "settings.dictation_endpoint_ready",
+                &[("endpoint", Arg::Str(endpoint))],
+            )
+        } else {
+            tr_args(
+                "settings.dictation_endpoint_no_key",
+                &[("endpoint", Arg::Str(endpoint))],
+            )
+        }
+    } else {
+        tr("settings.dictation_not_checked").to_string()
+    };
+    format!("{recorders}\n{local}\n{endpoint}")
+}
+
+fn file_name(path: &std::path::Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.to_string_lossy().into_owned())
+}
+
+pub(super) fn dictation_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.settings_ui().prefs();
+    let small = SettingsCols {
+        small: true,
+        ..cols
+    };
+    let field_w = if cols.stacked {
+        (cols.content_w - 8.0 - 66.0).max(80.0)
+    } else {
+        214.0 - 54.0
+    };
+    let summary = dictation_status_summary(state);
+    let engine_choices: Vec<(&str, &str, DictationEngine)> = DictationEngine::ALL
+        .iter()
+        .map(|engine| {
+            (
+                dictation_engine_id(*engine),
+                dictation_engine_key(*engine),
+                *engine,
+            )
+        })
+        .collect();
+    let language_choices: Vec<(&str, &str, DictationLanguage)> = DictationLanguage::ALL
+        .iter()
+        .map(|language| {
+            let (label, key) = dictation_language_id(*language);
+            (label, key, *language)
+        })
+        .collect();
+    let save_field = |field: SettingsField, label: &'static str, action: fn(&mut State, &str)| {
+        action_button(
+            state,
+            kp,
+            &format!("dictation.{label}"),
+            "settings.apply",
+            move |s| {
+                let value = s.settings_ui().text(field).to_owned();
+                action(s, &value);
+            },
+        )
+    };
+    vec![
+        settings_group_marker("settings.voice_input"),
+        anchored(
+            state,
+            kp,
+            "dictation-status",
+            settings_action_row(
+                cols,
+                "settings.dictation_backends",
+                &summary,
+                vec![action_button(
+                    state,
+                    kp,
+                    "dictation.detect",
+                    "settings.detect_again",
+                    |s| s.refresh_dictation_backends(),
+                )],
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "dictation-engine",
+            settings_toggle_row(
+                state,
+                cols,
+                "settings.dictation_engine",
+                "settings.dictation_engine_desc",
+                &choice_options(prefs.dictation_engine, &engine_choices),
+                kp,
+                State::set_dictation_engine,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "dictation-language",
+            settings_toggle_row(
+                state,
+                small,
+                "settings.dictation_language",
+                "settings.dictation_language_desc",
+                &choice_options(prefs.dictation_language, &language_choices),
+                kp,
+                State::set_dictation_language,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "dictation-endpoint",
+            settings_action_row(
+                cols,
+                "settings.dictation_endpoint",
+                "settings.dictation_endpoint_desc",
+                vec![
+                    text_field(
+                        state,
+                        kp,
+                        SettingsField::DictationEndpoint,
+                        "settings.dictation_endpoint_placeholder",
+                        field_w,
+                    ),
+                    save_field(SettingsField::DictationEndpoint, "endpoint", |s, value| {
+                        s.set_dictation_endpoint(value)
+                    }),
+                ],
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "dictation-model",
+            settings_action_row(
+                cols,
+                "settings.dictation_model",
+                "settings.dictation_model_desc",
+                vec![
+                    text_field(
+                        state,
+                        kp,
+                        SettingsField::DictationModel,
+                        "settings.dictation_model_placeholder",
+                        field_w,
+                    ),
+                    save_field(SettingsField::DictationModel, "model", |s, value| {
+                        s.set_dictation_model(value)
+                    }),
+                ],
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "dictation-whisper-model",
+            settings_action_row(
+                cols,
+                "settings.dictation_whisper_model",
+                "settings.dictation_whisper_model_desc",
+                vec![
+                    text_field(
+                        state,
+                        kp,
+                        SettingsField::DictationWhisperModel,
+                        "settings.dictation_whisper_model_placeholder",
+                        field_w,
+                    ),
+                    save_field(
+                        SettingsField::DictationWhisperModel,
+                        "whisper",
+                        |s, value| s.set_dictation_whisper_model(value),
+                    ),
+                ],
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "dictation-privacy",
+            settings_info_row(
+                "settings.dictation_privacy_title",
+                format!(
+                    "{}\n{}",
+                    tr("settings.dictation_privacy_note"),
+                    tr("settings.dictation_permission_note")
+                ),
             ),
         ),
     ]
