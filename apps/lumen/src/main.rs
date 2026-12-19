@@ -18,6 +18,47 @@ pub(crate) use lumen_terminal::terminal;
 use lumen_framework::AppSpec;
 use state::State;
 
+/// Restore the window set the previous run left behind: the first workspace opens in this
+/// process, every other one gets its own `--new-window` process.
+fn restore_previous_windows(data_dir: &std::path::Path) {
+    let mut workspaces: Vec<_> = state::window_registry::take_restore_workspaces(data_dir)
+        .into_iter()
+        .filter(|workspace| state::window_registry::workspace_owner(data_dir, workspace).is_none())
+        .collect();
+    let Some(first) = workspaces.first().cloned() else {
+        return;
+    };
+    let requests =
+        lumen_cli::open::open_target_requests(&[lumen_cli::open::OpenTarget::Workspace(first)]);
+    if let Err(err) = state::window_registry::write_startup_requests(data_dir, &requests) {
+        eprintln!("lumen: {err}");
+    }
+    workspaces.remove(0);
+    for workspace in workspaces {
+        if let Err(err) = lumen_cli::open::spawn_new_window(Some(&workspace)) {
+            eprintln!("lumen: {err}");
+        }
+    }
+}
+
+/// A workspace for a target-less `--new-window` launch: the launch directory, or the home
+/// directory when another live window already owns the launch directory.
+fn free_launch_workspace(data_dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    let mut candidates = Vec::new();
+    if let Ok(cwd) = std::env::current_dir() {
+        candidates.push(cwd);
+    }
+    if let Some(home) = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(std::path::PathBuf::from)
+    {
+        candidates.push(home);
+    }
+    candidates.into_iter().find(|path| {
+        path.is_dir() && state::window_registry::workspace_owner(data_dir, path).is_none()
+    })
+}
+
 #[allow(clippy::print_stdout)] // `--help` prints the subcommand list before the framework's flags.
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -42,17 +83,47 @@ fn main() {
             "--snap" | "--tree" | "--script" | "--a11y" | "--help" | "-h"
         )
     });
-    // One desktop window per data directory: the holder opens targets; later launches queue
-    // them into the running window through the existing CLI queue and exit.
+    // Each desktop window is its own process. The first window per data directory holds the
+    // desktop lock and consumes forwarded launches; `--new-window [path]` skips the lock and
+    // joins the shared window registry instead.
+    let new_window = lumen_cli::open::wants_new_window(&args);
     let _desktop_lock = if headless {
+        None
+    } else if new_window {
+        let data_dir = state::default_data_dir();
+        if let Some(workspace) = lumen_cli::open::workspace_for_targets(&targets)
+            && let Some(owner) = state::window_registry::workspace_owner(&data_dir, &workspace)
+        {
+            let _ = state::window_registry::request_focus(&data_dir, &owner.id, "launcher");
+            eprintln!(
+                "lumen: {} is already open in another Lumen window; focusing it.",
+                workspace.display()
+            );
+            return;
+        }
+        let mut requests = lumen_cli::open::open_target_requests(&targets);
+        if requests.is_empty()
+            && let Some(workspace) = free_launch_workspace(&data_dir)
+        {
+            requests =
+                lumen_cli::open::open_target_requests(&[lumen_cli::open::OpenTarget::Workspace(
+                    workspace,
+                )]);
+        }
+        if !requests.is_empty()
+            && let Err(err) = state::window_registry::write_startup_requests(&data_dir, &requests)
+        {
+            eprintln!("lumen: {err}");
+            std::process::exit(1);
+        }
         None
     } else {
         let data_dir = state::default_data_dir();
         match lumen_cli::open::acquire_desktop_lock(&data_dir) {
             Ok(Some(lock)) => {
-                if !targets.is_empty()
-                    && let Err(err) = lumen_cli::open::queue_open_targets(&data_dir, &targets)
-                {
+                if targets.is_empty() {
+                    restore_previous_windows(&data_dir);
+                } else if let Err(err) = lumen_cli::open::queue_open_targets(&data_dir, &targets) {
                     eprintln!("lumen: {err}");
                     std::process::exit(1);
                 }
@@ -111,6 +182,13 @@ fn main() {
             .on_focus_change(State::on_focus_key)
             .on_window_focus(State::set_window_focused)
             .window_command(State::take_window_command)
+            // macOS: the system menu bar is built from the same rows as the in-window bar.
+            .native_menu(State::native_menu)
+            .on_menu(State::native_menu_activate)
+            .on_native_menu(State::set_native_menu_active)
+            // Window translucency (macOS): blurred desktop behind the window chrome.
+            .window_translucent(State::window_translucency)
+            .on_window_glass(State::set_window_glass_active)
             .on_tick(State::tick)
             .busy(State::wants_frames)
             .idle_poll(State::idle_poll_interval)
