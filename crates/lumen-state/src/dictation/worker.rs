@@ -5,14 +5,30 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use lumen_common::proc::{self, CaptureLimits, WaitOutcome};
 
 use crate::dictation::MAX_WAV_BYTES;
 use crate::dictation::detect::RecorderPlan;
+use crate::dictation::vad::EnergyVad;
+use crate::dictation::wav::WavTail;
 use crate::i18n::{self, Arg, Language};
+
+/// How often the recording loop feeds new PCM to the energy VAD.
+const VAD_POLL_INTERVAL: Duration = Duration::from_millis(60);
+/// Wait between local partial transcription snapshots.
+const PARTIAL_INTERVAL: Duration = Duration::from_millis(1_200);
+/// New audio needed before a partial snapshot is taken (about 0.7 s of 16 kHz mono 16-bit).
+const PARTIAL_MIN_BYTES: u64 = 44 + 700 * 16_000 / 1000 * 2;
+/// Partial snapshots stop after this many seconds of recording; the final pass still runs.
+const PARTIAL_MAX_SECONDS: u64 = 30;
+/// Timeout for one partial whisper invocation.
+const PARTIAL_TIMEOUT: Duration = Duration::from_secs(8);
 
 /// Commands the UI sends to a running pipeline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,6 +43,7 @@ pub(crate) enum CaptureCmd {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum DictationEvent {
     Transcribing,
+    Partial(String),
     Done(String),
     Failed(String),
     Cancelled,
@@ -68,6 +85,8 @@ pub(crate) struct PipelineSpec {
     pub max_seconds: u32,
     pub transcriber: TranscriberPlan,
     pub language: Language,
+    /// Stop recording on its own after a silence once speech was heard.
+    pub silence_auto_stop: bool,
 }
 
 impl std::fmt::Debug for PipelineSpec {
@@ -78,6 +97,54 @@ impl std::fmt::Debug for PipelineSpec {
             .field("wav", &self.wav_path)
             .field("transcriber", &self.transcriber)
             .finish_non_exhaustive()
+    }
+}
+
+/// How the capture loop ended.
+enum CaptureEnd {
+    /// The UI asked to stop (or the deadline or the silence detector ended the clip).
+    Stopped,
+    /// The UI cancelled the recording; the clip is discarded.
+    Cancelled,
+}
+
+/// Poll the recorder, commands and the energy VAD until the recording ends.
+fn capture_loop(
+    spec: &PipelineSpec,
+    child: &mut Child,
+    cmd_rx: &Receiver<CaptureCmd>,
+) -> Result<CaptureEnd, String> {
+    let mut tail = WavTail::new(&spec.wav_path);
+    let mut vad = EnergyVad::default();
+    let mut vad_at = Instant::now();
+    let deadline = Instant::now() + Duration::from_secs(u64::from(spec.max_seconds) + 1);
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return Ok(CaptureEnd::Stopped),
+            Ok(None) => {}
+            Err(err) => return Err(err.to_string()),
+        }
+        match cmd_rx.try_recv() {
+            Ok(CaptureCmd::Stop) => return Ok(CaptureEnd::Stopped),
+            Ok(CaptureCmd::Cancel) | Err(TryRecvError::Disconnected) => {
+                return Ok(CaptureEnd::Cancelled);
+            }
+            Err(TryRecvError::Empty) => {}
+        }
+        if spec.silence_auto_stop && vad_at.elapsed() >= VAD_POLL_INTERVAL {
+            vad_at = Instant::now();
+            let pcm = tail.poll();
+            if !pcm.is_empty() && tail.info().is_some_and(|info| info.is_vad_layout()) {
+                let report = vad.feed(&pcm);
+                if report.stop {
+                    return Ok(CaptureEnd::Stopped);
+                }
+            }
+        }
+        if Instant::now() >= deadline {
+            return Ok(CaptureEnd::Stopped);
+        }
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 
@@ -96,41 +163,26 @@ pub(crate) fn run(
             return;
         }
     };
-    let mut cancelled = false;
-    let mut stop = false;
-    let deadline = Instant::now() + Duration::from_secs(u64::from(spec.max_seconds) + 1);
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) => {}
-            Err(err) => {
-                proc::kill_tree(&mut child);
-                let _ = child.wait();
-                cleanup(&spec);
-                let _ = event_tx.send(DictationEvent::Failed(i18n::tr_args(
-                    "state.dictation.recorder_failed",
-                    &[("detail", Arg::Str(&err.to_string()))],
-                )));
-                return;
-            }
+    let (mut partials, stop_partials) = match spawn_partials(&spec, event_tx.clone()) {
+        Some((handle, flag)) => (Some(handle), Some(flag)),
+        None => (None, None),
+    };
+    let outcome = capture_loop(&spec, &mut child, &cmd_rx);
+    stop_partial_thread(partials.take(), stop_partials);
+    let cancelled = match outcome {
+        Ok(CaptureEnd::Cancelled) => true,
+        Ok(CaptureEnd::Stopped) => false,
+        Err(detail) => {
+            proc::kill_tree(&mut child);
+            let _ = child.wait();
+            cleanup(&spec);
+            let _ = event_tx.send(DictationEvent::Failed(i18n::tr_args(
+                "state.dictation.recorder_failed",
+                &[("detail", Arg::Str(&detail))],
+            )));
+            return;
         }
-        match cmd_rx.try_recv() {
-            Ok(CaptureCmd::Stop) => {
-                stop = true;
-                break;
-            }
-            Ok(CaptureCmd::Cancel) | Err(TryRecvError::Disconnected) => {
-                cancelled = true;
-                break;
-            }
-            Err(TryRecvError::Empty) => {}
-        }
-        if Instant::now() >= deadline {
-            stop = true;
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    };
     if cancelled {
         if matches!(child.try_wait(), Ok(None)) {
             proc::kill_tree(&mut child);
@@ -140,9 +192,7 @@ pub(crate) fn run(
         let _ = event_tx.send(DictationEvent::Cancelled);
         return;
     }
-    if stop {
-        stop_recorder(&mut child);
-    }
+    stop_recorder(&mut child);
     let stderr = read_log(&spec.log_path);
     let size = fs::metadata(&spec.wav_path).map_or(0, |meta| meta.len());
     if size <= 44 {
@@ -277,6 +327,96 @@ fn read_log(path: &Path) -> String {
 fn cleanup(spec: &PipelineSpec) {
     let _ = fs::remove_file(&spec.wav_path);
     let _ = fs::remove_file(&spec.log_path);
+    let _ = fs::remove_file(partial_path(&spec.wav_path));
+}
+
+/// Where the local streaming pass writes its WAV snapshot.
+fn partial_path(wav: &Path) -> PathBuf {
+    wav.with_extension("partial.wav")
+}
+
+fn stop_partial_thread(handle: Option<JoinHandle<()>>, stop: Option<Arc<AtomicBool>>) {
+    if let Some(stop) = stop {
+        stop.store(true, Ordering::Relaxed);
+    }
+    if let Some(handle) = handle {
+        let _ = handle.join();
+    }
+}
+
+/// Local whisper has no stdin streaming interface: live partials re-run `whisper-cli` on a
+/// snapshot of the growing WAV on a helper thread. Failures and timeouts are ignored so the
+/// final transcription (or an endpoint run) still produces the transcript.
+fn spawn_partials(
+    spec: &PipelineSpec,
+    event_tx: Sender<DictationEvent>,
+) -> Option<(JoinHandle<()>, Arc<AtomicBool>)> {
+    let TranscriberPlan::Local {
+        bin,
+        model,
+        language,
+    } = &spec.transcriber
+    else {
+        return None;
+    };
+    let bin = bin.clone();
+    let model = model.clone();
+    let language = language.clone();
+    let wav_path = spec.wav_path.clone();
+    let snapshot = partial_path(&wav_path);
+    let stop = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&stop);
+    let handle = std::thread::Builder::new()
+        .name("lumen-dictation-partial".to_owned())
+        .spawn(move || {
+            let started = Instant::now();
+            let mut last_len = 0_u64;
+            let mut last_text = String::new();
+            while !flag.load(Ordering::Relaxed) {
+                let wait_until = Instant::now() + PARTIAL_INTERVAL;
+                while Instant::now() < wait_until {
+                    if flag.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                if started.elapsed() > Duration::from_secs(PARTIAL_MAX_SECONDS) {
+                    return;
+                }
+                let Ok(len) = fs::metadata(&wav_path).map(|meta| meta.len()) else {
+                    continue;
+                };
+                if len <= last_len || len < PARTIAL_MIN_BYTES {
+                    continue;
+                }
+                let Ok(bytes) = fs::read(&wav_path) else {
+                    continue;
+                };
+                let usable = bytes.len() - (bytes.len() % 2);
+                if fs::write(&snapshot, &bytes[..usable]).is_err() {
+                    continue;
+                }
+                last_len = len;
+                let Ok(text) = run_whisper_until(
+                    &bin,
+                    &model,
+                    &snapshot,
+                    &language,
+                    Some(&flag),
+                    PARTIAL_TIMEOUT,
+                ) else {
+                    continue;
+                };
+                if !text.is_empty() && text != last_text {
+                    last_text = text.clone();
+                    if event_tx.send(DictationEvent::Partial(text)).is_err() {
+                        return;
+                    }
+                }
+            }
+        })
+        .ok()?;
+    Some((handle, stop))
 }
 
 fn first_line(text: &str) -> String {
@@ -351,6 +491,17 @@ pub(crate) fn classify_recorder_failure(stderr: &str, program: &str) -> String {
 }
 
 fn run_whisper(bin: &Path, model: &Path, wav: &Path, language: &str) -> Result<String, String> {
+    run_whisper_until(bin, model, wav, language, None, Duration::from_secs(180))
+}
+
+fn run_whisper_until(
+    bin: &Path,
+    model: &Path,
+    wav: &Path,
+    language: &str,
+    stop: Option<&AtomicBool>,
+    timeout: Duration,
+) -> Result<String, String> {
     let model_text = model.to_string_lossy().into_owned();
     let wav_text = wav.to_string_lossy().into_owned();
     let mut command = Command::new(bin);
@@ -374,14 +525,16 @@ fn run_whisper(bin: &Path, model: &Path, wav: &Path, language: &str) -> Result<S
             &[("detail", Arg::Str(&err.to_string()))],
         )
     })?;
-    let captured = proc::capture(
+    let deadline = Instant::now() + timeout;
+    let captured = proc::capture_until(
         &mut child,
         CaptureLimits {
-            timeout: Duration::from_secs(180),
+            timeout,
             max_bytes: 1024 * 1024,
             grace: Duration::from_millis(250),
             timeout_grace: Duration::from_millis(120),
         },
+        &mut || Instant::now() >= deadline || stop.is_some_and(|flag| flag.load(Ordering::Relaxed)),
     );
     let stderr = String::from_utf8_lossy(&captured.stderr).trim().to_owned();
     match captured.outcome {
