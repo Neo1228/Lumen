@@ -7,7 +7,7 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{
-    fit_text, fit_text_owned, format_duration, mono_width, shorten, text_width,
+    fit_text, fit_text_owned, format_duration, mono_width, shorten, text_width_px,
 };
 use crate::view::theme::{
     ALPHA_EDGE, ALPHA_HOVER_STRONG, ALPHA_SOFT, ALPHA_SUBTLE, FS_CAPTION, FS_LABEL, FS_MICRO,
@@ -60,14 +60,14 @@ pub(in crate::view) fn agent_card(state: &State, width: f32) -> El {
     let diag_count = state.inspector().diagnostics.len();
     let inner_w = (width - 32.0).max(80.0);
     let main_label = tr("shell.agents.main");
-    let title_w = text_width(&main_label, 14.0, true) + 1.0;
+    let title_w = text_width_px(&main_label, 14.0, true) + 1.0;
     let label_budget = (inner_w - title_w - 6.0).max(40.0);
     let state_label = fit_text(&state_label, FS_CAPTION, label_budget, false);
     let diag_label =
         (diag_count > 0).then(|| tr_args("shell.agents.diag", &[("n", Arg::Usize(diag_count))]));
     let diag_w = diag_label
         .as_deref()
-        .map(|label| text_width(label, FS_TINY, false) + 1.0 + 6.0)
+        .map(|label| text_width_px(label, FS_TINY, false) + 1.0 + 6.0)
         .unwrap_or(0.0);
     let ready_label = tr("shell.agents.ready");
     let status_text = if state.status().eq_ignore_ascii_case(&ready_label)
@@ -83,6 +83,7 @@ pub(in crate::view) fn agent_card(state: &State, width: f32) -> El {
         )
     };
     col()
+        .key("agent.card")
         .size(Size::Grow(1.0), Size::Fixed(agent_card_height(state)))
         .padding(Edges::xy(8.0, 2.0))
         .gap(2.0)
@@ -206,7 +207,7 @@ pub(in crate::view) fn agent_row(state: &State, run: &AgentRun, selected: bool, 
     .child(
         col()
             .size(Size::Grow(1.0), Size::Fixed(36.0))
-            .gap(1.0)
+            .gap(2.0)
             .child(fixed_label_medium(
                 &title,
                 FS_LABEL,
@@ -235,7 +236,7 @@ pub(in crate::view) fn agent_detail(run: &AgentRun, width: f32) -> El {
         } else {
             &run.detail
         });
-    let inner_w = (width - 36.0).max(80.0);
+    let inner_w = (width - 32.0).max(80.0);
     let duration = format_duration(u64::from(run.elapsed()));
     let meta = tr_args(
         "shell.agents.meta",
@@ -247,7 +248,7 @@ pub(in crate::view) fn agent_detail(run: &AgentRun, width: f32) -> El {
             ),
         ],
     );
-    let meta_w = text_width(&meta, FS_TINY, false);
+    let meta_w = text_width_px(&meta, FS_TINY, false);
     let heading = fit_text(
         &format!("#{} {} · {}", run.id, run.role.label(), run.status.label()),
         FS_CAPTION,
@@ -257,17 +258,18 @@ pub(in crate::view) fn agent_detail(run: &AgentRun, width: f32) -> El {
     let detail = fit_text(&run.detail, FS_CAPTION, (inner_w - 2.0).max(30.0), false);
     let preview = fit_text(preview, FS_CAPTION, (inner_w - 2.0).max(30.0), false);
     col()
+        .key(format!("agent.detail.{}", run.id))
         .size(Size::Grow(1.0), Size::Fixed(84.0))
         .fill(fg_u8(ALPHA_SUBTLE))
         .border(fg_u8(28), 1.0)
         .radius(RADIUS_LG)
-        .padding(Edges::xy(10.0, 8.0))
-        .gap(3.0)
+        .padding(Edges::xy(8.0, 8.0))
+        .gap(4.0)
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(16.0))
                 .align(Align::Center)
-                .gap(6.0)
+                .gap(8.0)
                 .child(fixed_label_medium(&heading, FS_CAPTION, fg_body(), 16.0))
                 .child(spacer())
                 .child(fixed_label(&meta, FS_TINY, dim(), 15.0)),
@@ -276,12 +278,12 @@ pub(in crate::view) fn agent_detail(run: &AgentRun, width: f32) -> El {
         .child(fixed_label(&preview, FS_CAPTION, dim(), 17.0))
 }
 
-pub(in crate::view) fn activity_row(tool: &crate::state::ToolNote, width: f32) -> El {
+pub(in crate::view) fn activity_row(tool: &crate::state::ToolNote, index: usize, width: f32) -> El {
     let color = tool_status_color(&tool.status);
     let name = shorten(&tool.name, 14);
     let name_w = mono_width(&name, FS_CAPTION);
     let status = fit_text(&tool.status, FS_MICRO, 46.0, false);
-    let status_w = text_width(&status, FS_MICRO, false);
+    let status_w = text_width_px(&status, FS_MICRO, false);
     let detail = fit_text(
         &tool.detail,
         FS_CAPTION,
@@ -289,6 +291,7 @@ pub(in crate::view) fn activity_row(tool: &crate::state::ToolNote, width: f32) -
         false,
     );
     row()
+        .key(format!("activity.{index}"))
         .size(
             Size::Grow(1.0),
             Size::Fixed(crate::theme_tokens::dense(26.0, 22.0)),
