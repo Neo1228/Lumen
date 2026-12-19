@@ -24,6 +24,7 @@ lumen-framework.workspace = true
 lumen-cli.workspace = true
 lumen-core.workspace = true
 lumen-integrations.workspace = true
+lumen-computer.workspace = true
 lumen-state.workspace = true
 lumen-terminal.workspace = true
 lumen-provider.workspace = true
