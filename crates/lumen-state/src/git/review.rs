@@ -91,7 +91,13 @@ impl State {
         self.inspector_open = true;
         self.viewer_scroll = 0.0;
         self.set_focus(FocusArea::Viewer);
-        self.status = StatusMessage::info(format!("Viewing {}", path_label(path)));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.viewing_arg0",
+            &[(
+                "arg0",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(path_label(path)))),
+            )],
+        ));
         self.save();
     }
 
