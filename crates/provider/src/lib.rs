@@ -70,10 +70,10 @@ pub use tokens::{
     estimate_tokens, provider_count_available, vocab_path,
 };
 pub use types::{
-    ApprovalDecision, ApprovalHook, ApprovalPreview, ApprovalRequest, ChangeKind, ChangeKindLine,
-    ChatEvent, ChatMessage, ChatRequest, Effort, FileChange, HarnessMode, ImageAttachment,
-    ModelSpec, PreviewFile, PreviewHunk, PreviewLine, ProviderError, ResponseHeaders, Role,
-    ToolActivity,
+    AgentQuestion, AgentSession, ApprovalDecision, ApprovalHook, ApprovalKind, ApprovalPreview,
+    ApprovalRequest, ChangeKind, ChangeKindLine, ChatEvent, ChatMessage, ChatRequest, Effort, FileChange, HarnessMode, ImageAttachment,
+    ModelSpec, PreviewFile, PreviewHunk, PreviewLine, ProviderError, QuestionAnswer,
+    QuestionOption, ResponseHeaders, Role, ToolActivity,
 };
 
 #[cfg(test)]

@@ -337,11 +337,84 @@ pub struct ApprovalPreview {
     pub truncated: bool,
 }
 
+/// One selectable answer of an [`AgentQuestion`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionOption {
+    pub label: String,
+    #[serde(default)]
+    pub description: String,
+    /// Optional preview (markdown or code) shown beside the option.
+    #[serde(default)]
+    pub preview: Option<String>,
+}
+
+/// A question an external agent asks the user (Claude `AskUserQuestion`, Codex
+/// `item/tool/requestUserInput`, ACP elicitation forms).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentQuestion {
+    /// Stable id inside one request (answers are keyed by it).
+    pub id: String,
+    /// Short label (about 12 characters) shown as the card tab.
+    #[serde(default)]
+    pub header: String,
+    pub question: String,
+    #[serde(default)]
+    pub options: Vec<QuestionOption>,
+    #[serde(default)]
+    pub multi_select: bool,
+    /// A free-text answer is allowed besides (or instead of) the options.
+    #[serde(default)]
+    pub allow_other: bool,
+    /// The answer is a secret: never echoed into the transcript.
+    #[serde(default)]
+    pub secret: bool,
+}
+
+/// The user's answer to one [`AgentQuestion`].
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QuestionAnswer {
+    pub id: String,
+    /// The question text, echoed because some agents key answers by it.
+    pub question: String,
+    /// Selected option labels or the typed text; several for multi-select.
+    pub answers: Vec<String>,
+}
+
+/// What an [`ApprovalRequest`] asks the user for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum ApprovalKind {
+    /// Run a tool call (the default).
+    #[default]
+    Tool,
+    /// Review a plan the agent proposes before it starts working (`ExitPlanMode`, plan items).
+    PlanReview { markdown: String },
+    /// Answer one or more questions from the agent.
+    Questions(Vec<AgentQuestion>),
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApprovalRequest {
     pub tool: String,
     pub detail: String,
     pub preview: Option<ApprovalPreview>,
+    pub kind: ApprovalKind,
+    /// Label of the provider's "always allow" choice (for example `Always allow npm test`);
+    /// `None` when the provider cannot remember a decision.
+    pub always_label: Option<String>,
+}
+
+impl ApprovalRequest {
+    /// A plain tool-call approval.
+    #[must_use]
+    pub fn tool(tool: impl Into<String>, detail: impl Into<String>) -> Self {
+        Self {
+            tool: tool.into(),
+            detail: detail.into(),
+            preview: None,
+            kind: ApprovalKind::Tool,
+            always_label: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -350,6 +423,12 @@ pub enum ApprovalDecision {
     Deny,
     /// Approve only the listed preview hunk ids (`f{file}.h{hunk}`).
     ApproveHunks(Vec<String>),
+    /// Approve and let the provider remember the choice (its own scope, usually the session).
+    ApproveAlways,
+    /// Deny and tell the agent why (the free-text reply of the approval card).
+    DenyWith(String),
+    /// Answers to an [`ApprovalKind::Questions`] request.
+    Answers(Vec<QuestionAnswer>),
 }
 
 impl ApprovalDecision {
@@ -357,8 +436,8 @@ impl ApprovalDecision {
     #[must_use]
     pub fn is_approved(&self) -> bool {
         match self {
-            Self::Approve => true,
-            Self::Deny => false,
+            Self::Approve | Self::ApproveAlways | Self::Answers(_) => true,
+            Self::Deny | Self::DenyWith(_) => false,
             Self::ApproveHunks(ids) => !ids.is_empty(),
         }
     }
@@ -367,9 +446,45 @@ impl ApprovalDecision {
     #[must_use]
     pub fn allows_hunk(&self, id: &str) -> bool {
         match self {
-            Self::Approve => true,
-            Self::Deny => false,
+            Self::Approve | Self::ApproveAlways | Self::Answers(_) => true,
+            Self::Deny | Self::DenyWith(_) => false,
             Self::ApproveHunks(ids) => ids.iter().any(|selected| selected == id),
+        }
+    }
+
+    /// The reason text of a denial, when the user gave one.
+    #[must_use]
+    pub fn feedback(&self) -> Option<&str> {
+        match self {
+            Self::DenyWith(text) if !text.trim().is_empty() => Some(text.as_str()),
+            _ => None,
+        }
+    }
+}
+
+/// Provider-side session of an external agent: the id the host stored after the previous turn
+/// (read to resume) and the id the agent reported this turn (written back for the host).
+#[derive(Debug, Default)]
+pub struct AgentSession {
+    id: std::sync::Mutex<Option<String>>,
+}
+
+impl AgentSession {
+    #[must_use]
+    pub fn new(id: Option<String>) -> Self {
+        Self {
+            id: std::sync::Mutex::new(id),
+        }
+    }
+
+    #[must_use]
+    pub fn id(&self) -> Option<String> {
+        self.id.lock().ok().and_then(|guard| guard.clone())
+    }
+
+    pub fn set_id(&self, id: Option<String>) {
+        if let Ok(mut guard) = self.id.lock() {
+            *guard = id;
         }
     }
 }
@@ -387,6 +502,8 @@ pub struct ChatRequest {
     pub messages: Vec<ChatMessage>,
     pub cancel: Arc<AtomicBool>,
     pub approval: Option<ApprovalHook>,
+    /// Resumable session of an external agent backend (Claude, Codex, ACP); `None` runs one-shot.
+    pub agent_session: Option<Arc<AgentSession>>,
     /// Extra MCP servers supplied by the host (such as trusted local plugins).
     pub mcp_servers: Vec<crate::mcp::McpServerConfig>,
 }
@@ -403,6 +520,7 @@ impl std::fmt::Debug for ChatRequest {
             .field("system_bytes", &self.system.len())
             .field("messages", &self.messages.len())
             .field("approval", &self.approval.is_some())
+            .field("agent_session", &self.agent_session.is_some())
             .field("mcp_servers", &self.mcp_servers.len())
             .finish_non_exhaustive()
     }

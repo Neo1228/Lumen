@@ -82,13 +82,19 @@ pub(crate) fn request_approval(
         return Ok(None);
     };
     let has_preview = preview.is_some();
-    match hook(ApprovalRequest {
-        tool: name.to_string(),
-        detail,
+    let request = ApprovalRequest {
         preview,
-    }) {
-        ApprovalDecision::Approve => Ok(None),
+        ..ApprovalRequest::tool(name, detail)
+    };
+    match hook(request) {
+        ApprovalDecision::Approve | ApprovalDecision::ApproveAlways => Ok(None),
         ApprovalDecision::Deny => Err(format!("{name} denied by user approval").into()),
+        ApprovalDecision::DenyWith(reply) if !reply.trim().is_empty() => {
+            Err(format!("{name} denied by user approval: {}", reply.trim()).into())
+        }
+        ApprovalDecision::DenyWith(_) | ApprovalDecision::Answers(_) => {
+            Err(format!("{name} denied by user approval").into())
+        }
         ApprovalDecision::ApproveHunks(ids) => {
             if !has_preview {
                 Err(format!("{name} denied: partial hunk approval requires a diff preview").into())
