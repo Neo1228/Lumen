@@ -46,7 +46,7 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
     let inner_w = (card_w - 24.0).max(60.0);
     let mut card = col()
         .key("chat.todos")
-        .role("group")
+        .role("list")
         .label(tr("todo.list"))
         .size(Size::Fixed(card_w), Size::Fixed(height - 8.0))
         .fill(t().chat_composer_surface)
