@@ -1,0 +1,95 @@
+# Notifications and inbox
+
+Lumen reports agent and job activity in two places: transient toast cards inside the window and a durable inbox list in the sidebar. Native desktop banners are an additional layer for when the window is not focused.
+
+## In-app toasts
+
+Toasts appear in the top-right corner for five events:
+
+| Event | Kind | Behavior |
+| --- | --- | --- |
+| A turn finishes | `turn` | Fades after 8 seconds |
+| A subagent finishes | `agent` | Fades after 8 seconds |
+| A background job finishes | `job` | Fades after 8 seconds |
+| An approval is needed | `approval` | Stays until dismissed or decided |
+| A turn or tool reports an error | `error` | Stays until dismissed |
+| The test notification button | `test` | Fades after 5 seconds |
+
+- At most 6 cards stay in the stack; the oldest auto-dismissing card is dropped first.
+- Repeated `turn`, `agent` and `job` completions from the same session collapse into one card with a count.
+- Each card can carry **Open** (switch to the source session), **Approve** (when it mirrors a pending tool call) and a dismiss button.
+- Toasts update even when desktop banners are off, muted, or blocked by do-not-disturb or quiet hours.
+
+## Inbox
+
+The inbox keeps up to 50 entries with read state and the source session id. Open it with the header **Inbox** button or `/inbox`.
+
+- Filters: `All`, `Unread`, `Turns`, `Agents`, `Approvals`, `Jobs`, `Errors`. Use the filter chips or `/inbox filter <all|unread|turn|agent|approval|job|error>`.
+- Row actions mark an entry read/unread and open its source session; **Clear read** removes read entries and the clear action empties the inbox.
+- `/inbox <n>` opens entry `n` (1-based); `/inbox unread <n>` toggles its unread flag.
+- Finished turns and agents mark an inactive session unread. The Inbox button shows the unread count, because dock and taskbar badges are not available on any packaged backend (AppKit `dockTile` and shell overlay APIs have no in-tree binding).
+- Other commands: `/inbox read`, `/inbox unread <n>`, `/inbox clear`, `/inbox clear read`.
+
+## Native desktop banners
+
+When the Lumen window is unfocused, delivery goes through a native backend off the UI thread:
+
+| Platform | Backend |
+| --- | --- |
+| macOS | `osascript` notification |
+| Linux | `notify-send` |
+| Windows | PowerShell toast |
+
+Per-event switches cover turn complete, agent complete, approval needed, error, and background job done. Each event also has its own sound choice. On macOS the sound plays through the system sound name list (Glass, Ping, Pop, Submarine, Tink, Basso, Blow, Bottle, Frog, Funk, Hero, Morse, Purr, Sosumi or None); other backends use their own default or stay silent.
+
+Banners are suppressed, in this order, when:
+
+1. Desktop notifications are off globally (`/notify off`).
+2. The event kind is turned off.
+3. The workspace is muted (`/notify mute [path]`).
+4. Do not disturb is on (`/notify dnd on`).
+5. Local quiet hours are active (`/notify quiet on`).
+6. Lumen is in the foreground.
+7. No native notification tool exists on this system.
+
+The inbox and toasts still record every event regardless of these blocks.
+
+## Do not disturb, quiet hours and workspace mute
+
+```text
+/notify on | off                    master switch for desktop banners
+/notify dnd [on | off]              manual do-not-disturb
+/notify quiet [on | off | HH:MM-HH:MM]
+/notify mute [path]                 mute the active workspace, or the given path
+/notify unmute [path]               undo a workspace mute
+```
+
+- Quiet hours default to 22:00 to 07:00 in local time and wrap across midnight; `start == end` disables the window. The local UTC offset is captured at launch.
+- Quiet hours windows accept `HH:MM` or bare hours (`22-7`). Invalid input is rejected with a status message.
+- The muted workspace list persists in `sessions.json` as `muted_workspaces` and appears in **Settings → Repository → Mute this workspace** and **Settings → Notifications → Muted workspaces**.
+
+## Settings
+
+**Settings → Notifications** contains:
+
+- **Desktop notifications** master switch and **Notification sounds** switch.
+- Per-event switches and sound pickers for **Turn complete**, **Agent complete**, **Approval needed**, **Error**, and **Background job done**.
+- **Do not disturb** toggle and **Quiet hours** toggle with start and end fields.
+- **Send a test notification** (shows a 5-second card and exercises banner delivery off the UI thread).
+- A delivery status card showing the platform backend, tool availability, sound support, desktop readiness, the current blocked reason (if any), the quiet window, muted-workspace state and the last delivery decision.
+
+## Persistence
+
+| Store | Keys |
+| --- | --- |
+| `sessions.json` | `notify` (master switch), `muted_workspaces`, `inbox` entries |
+| `preferences.json` | `notify_turn`, `notify_agent`, `notify_approval`, `notify_error`, `notify_job`, `notify_sound`, `sound_turn`, `sound_agent`, `dnd`, `quiet_hours`, `quiet_start`, `quiet_end` |
+
+See [Settings keys and panes](../reference/settings.md) for defaults and ranges.
+
+## Related pages
+
+- [Sessions and history](sessions.md)
+- [Settings](settings.md)
+- [Slash commands reference](../reference/slash-commands.md)
+- [Documentation index](../README.md)
