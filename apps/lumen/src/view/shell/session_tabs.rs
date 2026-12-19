@@ -12,7 +12,7 @@ use crate::view::shell::tabs::{
 use crate::view::text::{distribute_tab_widths, fit_text_exact, tab_desired_width, text_width};
 use crate::view::theme::{
     FS_SMALL, FS_TINY, LINE_H_MICRO, RADIUS_MD, RADIUS_SM, TAB_ACTION_W_PX, TAB_GAP_PX,
-    TAB_MIN_W_PX, fg_text, muted, tab_active_for,
+    TAB_MIN_W_PX, edges, fg_text, muted, tab_active_for,
 };
 use crate::view::widgets::is_hovered;
 
@@ -104,7 +104,10 @@ pub(in crate::view) fn session_tabs(state: &State, width: f32, base: Color) -> E
             tab_desired_width(raw_title, &state.tabs().active == kind)
         })
         .collect();
-    let widths = distribute_tab_widths(&desired, available);
+    let widths: Vec<f32> = distribute_tab_widths(&desired, available)
+        .into_iter()
+        .map(f32::floor)
+        .collect();
     // Tab headers: 35px of content (pill centre y=17.5) plus a 1px bottom border.
     let mut strip = row()
         .key("tabs.primary")
@@ -114,6 +117,7 @@ pub(in crate::view) fn session_tabs(state: &State, width: f32, base: Color) -> E
             Size::Grow(1.0),
             Size::Fixed(crate::theme_tokens::APP_HEADER_H - 1.0),
         )
+        .padding(edges(0.0, 4.0, 0.0, 5.0))
         .gap(TAB_GAP_PX)
         .align(Align::Center);
     if hidden > 0 {
@@ -153,7 +157,7 @@ fn primary_tab_pill(
 ) -> El {
     let (raw_title, key_id, tab_key, leading) = meta;
     let active = state.tabs().active == kind;
-    let title = fit_text_exact(&raw_title, FS_SMALL, (tab_w - 54.0).max(0.0), active);
+    let title = fit_text_exact(&raw_title, FS_SMALL, (tab_w - 60.0).max(0.0), active);
     let close_id = key_id;
     let close_key = format!("tab.close.{close_id}");
     let hovered = is_hovered(state, &tab_key);
@@ -185,7 +189,7 @@ fn primary_tab_pill(
         .focusable(true)
         .size(Size::Fixed(tab_w), Size::Fixed(crate::theme_tokens::PILL_H))
         .radius(RADIUS_MD)
-        .padding(Edges::xy(9.0, 0.0))
+        .padding(Edges::xy(8.0, 0.0))
         .align(Align::Center)
         .gap(4.0)
         .on_press(move |s: &mut State| s.select_tab_kind(kind.clone()));
