@@ -1,13 +1,14 @@
 //! Popovers and the confirmation card of the Source Control tab: the commit button's menu,
 //! the base ref picker and the discard confirmation.
 
+use super::fit_path::text_width;
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{ScmAction, ScmArea, ScmConfirm, ScmField};
 use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_mono_head, fit_text, mono_width, text_width, wrap_to_width};
+use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
 use crate::view::theme::{
     FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, dim, edges, fg_text, muted, over,
 };
@@ -159,7 +160,7 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
         menu = menu.child(
             El::text(&message, FS_TINY, muted())
                 .size(Size::Fixed(w - 10.0), Size::Fixed(26.0))
-                .padding(edges(22.0, 5.0, 0.0, 0.0)),
+                .padding(edges(22.0, 4.0, 0.0, 0.0)),
         );
     }
     for name in refs.iter().take(8) {
