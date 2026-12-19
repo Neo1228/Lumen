@@ -1,0 +1,45 @@
+# Multi-agent orchestration
+
+Orchestration coordinates several agent CLI sessions on one goal: a coordinator turns the goal into a task graph with dependencies, each task runs in its own git worktree, and tests/review gates decide whether it passes.
+
+## Quick start
+
+```sh
+lumen orchestrate config --worker-agent claude --worker-args "-p" --reviewer-agent claude --reviewer-args "-p" --concurrency 3
+lumen orchestrate run --goal "Ship the 0.2 release notes" --repo ~/code/project --timeout 1800
+lumen orchestrate status --json
+```
+
+`--plan plan.json` skips the coordinator and loads a graph directly:
+
+```json
+{"tasks":[
+  {"id":"inspect","title":"Inspect changes","prompt":"Summarise merged pull requests","gate":"none"},
+  {"id":"write","title":"Write notes","prompt":"Draft the release notes","deps":["inspect"],"gate":"tests","test_command":"cargo test"},
+  {"id":"review","title":"Review","prompt":"Review the notes","deps":["write"],"gate":"review"}
+]}
+```
+
+## Task graph and scheduling
+
+Tasks have a unique `id`, a `prompt`, optional `deps` (which must form a DAG), an optional `agent` program override, `max_retries` and `timeout_secs`. Pending tasks become `ready` when every dependency is `passed`; a failed or cancelled dependency cancels them. Ready tasks are dispatched in insertion order up to `max_concurrent` active tasks. States: `pending`, `ready`, `running`, `verifying`, `review`, `passed`, `failed`, `cancelled`.
+
+## Worktrees and agents
+
+When a run has a repository, each task gets its own worktree and branch `lumen-orchestrate-<run>-<task>` created by the existing worktree service; without a repository the task runs in the workspace directory. The configured agent launches as `program args... <prompt>` with no shell, in the worktree directory, with orchestration environment variables. A worker reports its result by printing a JSON line (`{"status":"ok|failed","summary":"..."}`) or by calling `lumen orchestrate done`.
+
+## Gates, retries and timeouts
+
+A task may have gates in order: `tests` runs a command argv in the worktree (exit 0 passes) and `review` launches the reviewer agent, which must answer `{"approved":true|false,"summary":"..."}`. A review gate can also be resolved with `lumen orchestrate gate --task ID --approve|--reject`. Failed workers or gates retry up to `max_retries` after the first attempt; a worker exceeding `timeout_secs` is killed and counts as a failed attempt.
+
+## Messaging
+
+Every run has a mailbox stored in the run log. Agents read `lumen orchestrate inbox --agent <task>` and send with `lumen orchestrate send --from <task> --to <task|coordinator|*> --subject ... --body ...`. The human can read the same log in the task graph page or through `status --json`.
+
+## Settings and dashboard
+
+Settings → Orchestration edits `<data>/orchestration/config.json`: maximum parallel tasks, retries, timeout, nesting limit, default coordinator/worker/reviewer agents, default tests/review gates, worktree auto-release and the coordinator prompt. The Orchestration page (`/orchestration` command or Settings → Orchestration → Open task graph) shows the task graph with states, waiting gates, messages and stored runs. Launch `lumen orchestrate serve` for the bearer-token loopback API (`api.json`) or `lumen orchestrate mcp` for the MCP tools.
+
+## Recovery
+
+All run state is the JSONL log `<data>/orchestration/runs/<run>/events.jsonl`. After a crash or restart, `lumen orchestrate recover --run ID` (or starting `run`/`tick --wait` in a new process) marks interrupted dispatches as `interrupted`, refunds the attempt and returns those tasks to `ready`. A trailing line without a newline is dropped on replay.
