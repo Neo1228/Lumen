@@ -355,7 +355,8 @@ impl State {
             .iter()
             .position(|session| session.id == session_id)
         else {
-            self.status = StatusMessage::error("Session no longer exists");
+            self.status =
+                StatusMessage::error(crate::i18n::tr("state.msg.session_no_longer_exists"));
             return;
         };
         self.close_page();
@@ -422,7 +423,13 @@ impl State {
         }
         self.sync_open_tabs();
         self.pages.history.last_action = format!("Forked {title}");
-        self.status = StatusMessage::success(format!("Forked session: {title}"));
+        self.status = StatusMessage::success(crate::i18n::tr_args(
+            "state.msg.forked_session_title",
+            &[(
+                "title",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&title)),
+            )],
+        ));
         self.save();
         Some(title)
     }
@@ -437,7 +444,10 @@ impl State {
         };
         self.delete_session_at(index);
         self.pages.history.selected.remove(session_id);
-        self.pages.history.last_action = "Deleted 1 session".to_owned();
+        self.pages.history.last_action = crate::i18n::tr_args(
+            "state.msg.deleted_count_session",
+            &[("count", crate::i18n::Arg::Str("1"))],
+        );
     }
 
     /// Delete every selected session, newest-index first so indices stay valid.
@@ -463,10 +473,23 @@ impl State {
             self.pages.history.selected.remove(&id);
             self.pages.history.meta.remove(&id);
         }
-        let message = format!(
-            "Deleted {count} session{}",
-            if count == 1 { "" } else { "s" }
-        );
+        let message = if count == 1 {
+            crate::i18n::tr_args(
+                "state.msg.deleted_count_session",
+                &[(
+                    "count",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                )],
+            )
+        } else {
+            crate::i18n::tr_args(
+                "state.msg.deleted_count_sessions",
+                &[(
+                    "count",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                )],
+            )
+        };
         self.pages.history.last_action = message.clone();
         self.status = StatusMessage::info(message);
         count
@@ -498,10 +521,22 @@ impl State {
             },
             move |s, written| match written {
                 Ok(()) => {
-                    s.status = StatusMessage::success(format!("Exported {shown}"));
+                    s.status = StatusMessage::success(crate::i18n::tr_args(
+                        "state.msg.exported_shown",
+                        &[(
+                            "shown",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                        )],
+                    ));
                 }
                 Err(err) => {
-                    s.status = StatusMessage::error(format!("Export failed: {err}"));
+                    s.status = StatusMessage::error(crate::i18n::tr_args(
+                        "state.msg.export_failed_err",
+                        &[(
+                            "err",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                        )],
+                    ));
                 }
             },
         );
@@ -567,10 +602,19 @@ impl State {
             move |s, written| match written {
                 Ok(n) => {
                     s.pages.history.last_action = format!("Exported {n} sessions");
-                    s.status = StatusMessage::success(format!("Exported {n} sessions"));
+                    s.status = StatusMessage::success(crate::i18n::tr_args(
+                        "state.msg.exported_n_sessions",
+                        &[("n", crate::i18n::Arg::Str(&crate::i18n::display_arg(&n)))],
+                    ));
                 }
                 Err(err) => {
-                    s.status = StatusMessage::error(format!("Export failed: {err}"));
+                    s.status = StatusMessage::error(crate::i18n::tr_args(
+                        "state.msg.export_failed_err",
+                        &[(
+                            "err",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                        )],
+                    ));
                 }
             },
         );
