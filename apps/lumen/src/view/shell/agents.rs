@@ -1,5 +1,7 @@
 //! Agent cards, rows and detail panel of the sidebar, and the colours that mark run and tool status.
 
+#![allow(dead_code)]
+
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{AgentRole, AgentRun, RoleKind, RunState};
@@ -42,8 +44,9 @@ pub(in crate::view) fn agent_card_label(state: &State) -> (String, Color) {
 pub(in crate::view) fn agent_card_has_detail(state: &State) -> bool {
     let (label, _) = agent_card_label(state);
     let ready = tr("shell.agents.ready");
-    let redundant =
-        state.status().eq_ignore_ascii_case(&ready) || state.status().eq_ignore_ascii_case(&label);
+    let redundant = state.status_kind() == crate::state::StatusKind::Ready
+        || state.status().eq_ignore_ascii_case(&ready)
+        || state.status().eq_ignore_ascii_case(&label);
     !redundant || !state.inspector().diagnostics.is_empty()
 }
 
@@ -70,7 +73,8 @@ pub(in crate::view) fn agent_card(state: &State, width: f32) -> El {
         .map(|label| text_width_px(label, FS_TINY, false) + 1.0 + 6.0)
         .unwrap_or(0.0);
     let ready_label = tr("shell.agents.ready");
-    let status_text = if state.status().eq_ignore_ascii_case(&ready_label)
+    let status_text = if state.status_kind() == crate::state::StatusKind::Ready
+        || state.status().eq_ignore_ascii_case(&ready_label)
         || state.status().eq_ignore_ascii_case(&state_label)
     {
         String::new()
