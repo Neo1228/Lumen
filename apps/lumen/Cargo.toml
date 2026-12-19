@@ -38,3 +38,8 @@ accesskit.workspace = true
 lumen-state = { workspace = true, features = ["test-support"] }
 lumen-core = { workspace = true, features = ["test-support"] }
 roxmltree.workspace = true
+# Test builds measure text with the bundled fonts only, so layout is identical on every OS.
+lumen-render = { workspace = true, features = ["bundled-fonts-only"] }
+
+[package.metadata.cargo-machete]
+ignored = ["lumen-render"]
