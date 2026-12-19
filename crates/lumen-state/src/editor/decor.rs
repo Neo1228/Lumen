@@ -136,11 +136,39 @@ impl State {
         decor
     }
 
-    /// Rows of a Vim block selection, from the engine's own spans.
+    /// Rows of a Vim block selection or a plain editor column selection.
     fn decorate_block(&self, decor: &mut EditorDecor, lines: Range<usize>) {
         let Some(editor) = self.editor.as_ref() else {
             return;
         };
+        if let Some(((first, left), (last, right))) = self.editor_block_selection() {
+            let mut start = 0usize;
+            for _ in 0..first {
+                start = editor.text[start..]
+                    .find('\n')
+                    .map_or(editor.text.len(), |at| start + at + 1);
+            }
+            for line in first..=last.min(editor.text.lines().count().saturating_sub(1)) {
+                let end = boundary::line_end(&editor.text, start);
+                if lines.contains(&line) {
+                    let len = editor.text[start..end].chars().count();
+                    let from = left.min(len);
+                    let to = right.min(len).max(from);
+                    decor.block_rows.push(LineSpan {
+                        line,
+                        from,
+                        to,
+                        current: false,
+                    });
+                }
+                if line < last {
+                    start = editor.text[end..]
+                        .find('\n')
+                        .map_or(editor.text.len(), |at| end + at + 1);
+                }
+            }
+            return;
+        }
         if !self.vim_mode || !matches!(self.tools.vim.mode(), Mode::Visual(VisualKind::Block)) {
             return;
         }
