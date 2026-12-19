@@ -10,31 +10,37 @@ use std::collections::HashMap;
 
 use lumen_core::session::Session;
 use serde::{Deserialize, Serialize};
-use serde_json::value::RawValue;
 
-use super::store::{Persisted, Store};
+use super::store::Persisted;
 
-/// Checkpoint line (full store).
-#[derive(Serialize)]
-pub(super) struct CheckpointView<'a, S> {
-    pub(super) version: u32,
-    pub(super) ts: u64,
-    pub(super) snapshot: &'a Store<'a, S>,
+/// A change to one session relative to its previous stored copy: the session metadata and
+/// the messages after the unchanged prefix. Applying it truncates the old messages to
+/// `prefix` and extends them with `tail`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub(super) struct SessionPatch {
+    pub(super) id: String,
+    pub(super) prefix: usize,
+    pub(super) meta: Session,
+    pub(super) tail: Vec<lumen_core::session::Msg>,
 }
 
-/// Delta line: sessions changed since the previous line.
-#[derive(Serialize)]
-pub(super) struct DeltaLineView<'a> {
-    pub(super) version: u32,
-    pub(super) ts: u64,
-    pub(super) delta: DeltaView<'a>,
-}
-
-#[derive(Serialize)]
-pub(super) struct DeltaView<'a> {
-    pub(super) upsert: Vec<&'a RawValue>,
-    pub(super) order: Vec<&'a str>,
-    pub(super) rest: &'a Store<'a, &'a [Session]>,
+impl SessionPatch {
+    /// Apply to `session`; false when the base does not have enough messages for `prefix`.
+    pub(super) fn apply_to(&self, session: &mut Session) -> bool {
+        if self.prefix > session.messages.len() {
+            return false;
+        }
+        session.id.clone_from(&self.meta.id);
+        session.parent_id.clone_from(&self.meta.parent_id);
+        session.title.clone_from(&self.meta.title);
+        session.badge.clone_from(&self.meta.badge);
+        session.badge_color = self.meta.badge_color;
+        session.updated = self.meta.updated;
+        session.unread = self.meta.unread;
+        session.messages.truncate(self.prefix);
+        session.messages.extend(self.tail.iter().cloned());
+        true
+    }
 }
 
 #[derive(Deserialize)]
@@ -46,9 +52,11 @@ struct Line {
 }
 
 #[derive(Deserialize)]
-struct Delta {
+pub(super) struct Delta {
     #[serde(default)]
     upsert: Vec<Session>,
+    #[serde(default)]
+    patches: Vec<SessionPatch>,
     #[serde(default)]
     order: Vec<String>,
     rest: Persisted,
@@ -63,6 +71,11 @@ fn apply(base: Persisted, delta: Delta) -> Persisted {
     for session in delta.upsert {
         by_id.insert(session.id.clone(), session);
     }
+    for patch in delta.patches {
+        if let Some(session) = by_id.get_mut(&patch.id) {
+            let _ = patch.apply_to(session);
+        }
+    }
     let sessions = delta
         .order
         .iter()
@@ -72,6 +85,73 @@ fn apply(base: Persisted, delta: Delta) -> Persisted {
         sessions,
         ..delta.rest
     }
+}
+
+/// Apply a parsed delta line in place; returns false when the line had no delta.
+pub(super) fn apply_delta(base: &mut Persisted, delta: Delta) -> bool {
+    let mut by_id: HashMap<String, Session> = base
+        .sessions
+        .drain(..)
+        .map(|session| (session.id.clone(), session))
+        .collect();
+    for session in delta.upsert {
+        by_id.insert(session.id.clone(), session);
+    }
+    for patch in delta.patches {
+        if let Some(session) = by_id.get_mut(&patch.id) {
+            let _ = patch.apply_to(session);
+        }
+    }
+    let sessions = delta
+        .order
+        .iter()
+        .filter_map(|id| by_id.remove(id))
+        .collect();
+    base.sessions = sessions;
+    let rest = delta.rest;
+    base.version = rest.version;
+    base.active = rest.active;
+    base.provider = rest.provider;
+    base.model = rest.model;
+    base.effort = rest.effort;
+    base.mode = rest.mode;
+    base.total_tokens = rest.total_tokens;
+    base.total_cost = rest.total_cost;
+    base.cwd = rest.cwd;
+    base.counter = rest.counter;
+    base.keepawake = rest.keepawake;
+    base.notify = rest.notify;
+    base.tabs = rest.tabs;
+    base.theme_dark = rest.theme_dark;
+    base.open_tabs = rest.open_tabs;
+    base.sample_data = rest.sample_data;
+    base.draft = rest.draft;
+    base.cursor = rest.cursor;
+    base.sidebar_open = rest.sidebar_open;
+    base.sidebar_width = rest.sidebar_width;
+    base.inspector_open = rest.inspector_open;
+    base.inspector_width = rest.inspector_width;
+    base.inspector_wide = rest.inspector_wide;
+    base.inspector_tab = rest.inspector_tab;
+    base.ui_zoom = rest.ui_zoom;
+    base.split_terminal = rest.split_terminal;
+    base.split_ratio = rest.split_ratio;
+    base.dock = rest.dock;
+    base.approval = rest.approval;
+    base.focus = rest.focus;
+    base.viewer_path = rest.viewer_path;
+    base.viewer_scroll = rest.viewer_scroll;
+    base.open_buffers = rest.open_buffers;
+    base.viewer_cursor = rest.viewer_cursor;
+    base.recent_files = rest.recent_files;
+    base.recent_workspaces = rest.recent_workspaces;
+    base.inbox = rest.inbox;
+    base.muted_workspaces = rest.muted_workspaces;
+    base.workspace_meta = rest.workspace_meta;
+    base.diag_completed = rest.diag_completed;
+    base.vim_mode = rest.vim_mode;
+    base.format_on_save = rest.format_on_save;
+    true
 }
 
 /// Offer reconstructed stores from `text`, newest first, until `accept` takes one.
