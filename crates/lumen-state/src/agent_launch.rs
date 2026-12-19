@@ -268,9 +268,12 @@ pub(crate) fn parse_env(text: &str) -> Result<Vec<(String, String)>, String> {
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {
-            return Err(format!(
-                "Environment line {}: expected KEY=VALUE",
-                index + 1
+            return Err(crate::i18n::tr_args(
+                "state.msg.environment_line_line_expected_key_value",
+                &[(
+                    "line",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(index + 1))),
+                )],
             ));
         };
         let key = key.trim();
@@ -280,16 +283,28 @@ pub(crate) fn parse_env(text: &str) -> Result<Vec<(String, String)>, String> {
             .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
             && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
         if !valid {
-            return Err(format!(
-                "Environment line {}: invalid variable name '{key}'",
-                index + 1
+            return Err(crate::i18n::tr_args(
+                "state.msg.environment_line_line_invalid_variable_name_key",
+                &[
+                    (
+                        "line",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(index + 1))),
+                    ),
+                    (
+                        "key",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(key))),
+                    ),
+                ],
             ));
         }
         let value = value.trim();
         if value.contains('\0') {
-            return Err(format!(
-                "Environment line {}: value contains NUL",
-                index + 1
+            return Err(crate::i18n::tr_args(
+                "state.msg.environment_line_line_value_contains_nul",
+                &[(
+                    "line",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(index + 1))),
+                )],
             ));
         }
         out.push((key.to_owned(), value.to_owned()));
@@ -548,7 +563,13 @@ impl State {
         let text = match serde_json::to_string_pretty(&file) {
             Ok(text) => text,
             Err(err) => {
-                self.status = StatusMessage::error(format!("Could not save agent settings: {err}"));
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.could_not_save_agent_settings_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ));
                 return false;
             }
         };
@@ -560,7 +581,13 @@ impl State {
                     .map_err(|err| err.to_string())
             })
         {
-            self.status = StatusMessage::error(format!("Could not save agent settings: {err}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.could_not_save_agent_settings_err",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                )],
+            ));
             return false;
         }
         true
@@ -581,13 +608,24 @@ impl State {
         if !self.save_agent_catalog() {
             return false;
         }
-        self.status = StatusMessage::info(format!(
-            "{name} arguments: {}",
-            if self.agent_cli(id).is_some_and(|row| row.args.is_empty()) {
-                "default".to_owned()
-            } else {
-                "saved".to_owned()
-            }
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.name_arguments_arg0",
+            &[
+                (
+                    "name",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                ),
+                (
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                        &(if self.agent_cli(id).is_some_and(|row| row.args.is_empty()) {
+                            "default".to_owned()
+                        } else {
+                            "saved".to_owned()
+                        }),
+                    )),
+                ),
+            ],
         ));
         true
     }
@@ -610,7 +648,13 @@ impl State {
         if !self.save_agent_catalog() {
             return false;
         }
-        self.status = StatusMessage::info(format!("{name} environment saved"));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.name_environment_saved",
+            &[(
+                "name",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+            )],
+        ));
         true
     }
 
@@ -629,13 +673,24 @@ impl State {
         if !self.save_agent_catalog() {
             return false;
         }
-        self.status = StatusMessage::info(format!(
-            "{name} default prompt: {}",
-            if self.agent_cli(id).is_some_and(|row| row.prompt.is_empty()) {
-                "none".to_owned()
-            } else {
-                "saved".to_owned()
-            }
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.name_default_prompt_arg0",
+            &[
+                (
+                    "name",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                ),
+                (
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                        &(if self.agent_cli(id).is_some_and(|row| row.prompt.is_empty()) {
+                            "none".to_owned()
+                        } else {
+                            "saved".to_owned()
+                        }),
+                    )),
+                ),
+            ],
         ));
         true
     }
@@ -655,7 +710,13 @@ impl State {
         if !self.save_agent_catalog() {
             return false;
         }
-        self.status = StatusMessage::info(format!("{name} model saved"));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.name_model_saved",
+            &[(
+                "name",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+            )],
+        ));
         true
     }
 
@@ -668,7 +729,13 @@ impl State {
         let name = row.name;
         let ok = self.clipboard_set(&hint);
         self.status = StatusMessage::from(if ok {
-            format!("Copied {name} install command")
+            crate::i18n::tr_args(
+                "state.msg.copied_name_install_command",
+                &[(
+                    "name",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                )],
+            )
         } else {
             crate::status::copy_failed().to_owned()
         });
@@ -681,7 +748,13 @@ impl State {
         };
         let url = row.homepage;
         if !crate::os::open_in_browser(url) {
-            self.status = StatusMessage::error(format!("Could not open {url}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.could_not_open_url",
+                &[(
+                    "url",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&url)),
+                )],
+            ));
         }
     }
 
@@ -717,13 +790,25 @@ impl State {
         prompt_override: Option<&str>,
     ) -> bool {
         let Some(row) = self.agent_cli(id).cloned() else {
-            self.status = StatusMessage::error(format!("Unknown agent: {id}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.unknown_agent_id",
+                &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+            ));
             return false;
         };
         let Some(program) = row.status.path().map(str::to_owned) else {
-            self.status = StatusMessage::error(format!(
-                "{} isn't installed · {}",
-                row.name, row.install_hint
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.arg0_isn_t_installed_arg1",
+                &[
+                    (
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.name))),
+                    ),
+                    (
+                        "arg1",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.install_hint))),
+                    ),
+                ],
             ));
             return false;
         };
@@ -771,13 +856,28 @@ impl State {
     /// `codex resume <id>`.
     pub fn resume_agent_session(&mut self, agent: &str, session_id: &str) -> bool {
         let Some(row) = self.agent_cli(agent).cloned() else {
-            self.status = StatusMessage::error(format!("Unknown agent: {agent}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.unknown_agent_agent",
+                &[(
+                    "agent",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&agent)),
+                )],
+            ));
             return false;
         };
         let Some(program) = row.status.path().map(str::to_owned) else {
-            self.status = StatusMessage::error(format!(
-                "{} isn't installed · {}",
-                row.name, row.install_hint
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.arg0_isn_t_installed_arg1",
+                &[
+                    (
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.name))),
+                    ),
+                    (
+                        "arg1",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.install_hint))),
+                    ),
+                ],
             ));
             return false;
         };
@@ -858,7 +958,9 @@ impl State {
                     for row in &mut self.agent_launch.clis {
                         row.status = AgentCliStatus::Missing;
                     }
-                    self.status = StatusMessage::error("Agent CLI detection failed");
+                    self.status = StatusMessage::error(crate::i18n::tr(
+                        "state.msg.agent_cli_detection_failed",
+                    ));
                     changed = true;
                 }
             }
@@ -902,7 +1004,19 @@ impl State {
             if failed && track.started.elapsed() <= QUICK_FAILURE_WINDOW {
                 let output = self.terminal_output_tail();
                 let summary = exit.describe();
-                self.status = StatusMessage::error(format!("{} failed · {summary}", track.name));
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.arg0_failed_summary",
+                    &[
+                        (
+                            "arg0",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(track.name))),
+                        ),
+                        (
+                            "summary",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&summary)),
+                        ),
+                    ],
+                ));
                 self.agent_launch.failure = Some(AgentFailure {
                     agent_id: track.agent_id,
                     name: track.name,
