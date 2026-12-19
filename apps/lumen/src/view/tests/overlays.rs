@@ -6,25 +6,44 @@ fn picker_hints_fit_without_clipping() {
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     state.apply_scene("jump");
     let wide = tree(state, 1568.0, 1005.0);
-    let wide_hint = wide
-        .lines()
-        .find(|line| line.contains("↑↓") && line.contains("Text \""))
-        .expect("wide jump hint");
-    assert!(
-        wide_hint.contains("select · Enter open · Esc close"),
-        "{wide_hint}"
-    );
-    assert!(!wide_hint.contains('…'), "{wide_hint}");
+    for caption in ["Open", "Close", "Move"] {
+        assert!(
+            wide.contains(&format!("Text \"{caption}\"")),
+            "missing {caption} footer caption: {wide}"
+        );
+    }
+    assert!(wide.contains("Text \"SESSIONS\""), "{wide}");
+    assert!(wide.contains("Text \"WORKSPACES\""), "{wide}");
 
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     state.apply_scene("jump");
     let narrow = tree(state, 900.0, 640.0);
-    let narrow_hint = narrow
-        .lines()
-        .find(|line| line.contains("↑↓") && line.contains("Text \""))
-        .expect("narrow jump hint");
-    assert!(narrow_hint.contains("Enter"), "{narrow_hint}");
-    assert!(!narrow_hint.contains('…'), "{narrow_hint}");
+    for caption in ["Open", "Close", "Move"] {
+        assert!(
+            narrow.contains(&format!("Text \"{caption}\"")),
+            "missing {caption} footer caption: {narrow}"
+        );
+    }
+    for text in [
+        "Enter",
+        "Open",
+        "Esc",
+        "Close",
+        "↑↓",
+        "Move",
+        "Tab",
+        "Filter",
+        "All",
+        "Workspaces",
+        "Sessions",
+        "PRs",
+        "Issues",
+    ] {
+        assert!(
+            narrow.contains(&format!("Text \"{text}\"")),
+            "missing {text}: {narrow}"
+        );
+    }
 
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     state.apply_scene("quick");
@@ -189,9 +208,11 @@ fn quick_open_and_jump_are_centred_dialogs_not_composer_menus() {
         .lines()
         .find(|line| line.contains("key=picker.panel"))
         .unwrap_or_default();
-    // 660px wide, centred in the window; top = 20% of its height.
+    // The Jump palette is 900px wide (or 96vw), centred, with its top at min(10%, 64px).
     let (vw, vh) = (models_viewport.0.max(900.0), models_viewport.1.max(640.0));
-    let expected = format!("[{:.0},{:.0} 660x", (vw - 660.0) / 2.0, (vh * 0.2).round());
+    let dialog_w = 900.0_f32.min(vw * 0.96);
+    let top = (vh * 0.10).min(64.0).round();
+    let expected = format!("[{:.0},{:.0} {:.0}x", (vw - dialog_w) / 2.0, top, dialog_w);
     assert!(panel.contains(&expected), "{expected} in {panel}");
     let mut models = State::new_with_data_dir(dir.to_path_buf());
     models.set_picker(PickerKind::Models);
@@ -350,4 +371,102 @@ fn workspace_board_renders_rows_actions_and_prompt() {
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     state.apply_scene("workspace-board");
     assert_unique_keys("workspace-board", state);
+}
+
+#[test]
+fn quick_picker_empty_state_is_tall_and_centred() {
+    let dir = temp_dir("picker_empty_view");
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    state.set_picker(PickerKind::Commands);
+    *state.raw().picker_query = "zzzz-no-command".to_owned();
+    let text = tree(state, 1512.0, 948.0);
+    let (tx, _, tw, th) = tree_rect(&text, "Text \"No commands match this search.\"");
+    let (px, _, pw, ph) = tree_rect(&text, "key=picker.panel ");
+    assert!((th - 20.0).abs() < 0.5, "empty text line {th}");
+    assert!(
+        ((tx + tw / 2.0) - (px + pw / 2.0)).abs() <= 1.5,
+        "empty text centre {} vs panel centre {}",
+        tx + tw / 2.0,
+        px + pw / 2.0
+    );
+    // 49px chrome + the 68px centered empty state.
+    assert!((ph - 117.0).abs() <= 1.0, "panel height {ph}");
+}
+
+#[test]
+fn context_menu_rows_show_keymap_shortcut_labels() {
+    let dir = temp_dir("context_shortcuts");
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    state.handle_context(700.0, 180.0, Some("tab.settings".into()));
+    let close = state.shortcut_label("tab.close");
+    assert!(!close.is_empty());
+    let horizontal = state.shortcut_label("terminal.splitRight");
+    assert!(!horizontal.is_empty());
+    let text = tree(state, 1568.0, 1005.0);
+    assert!(text.contains(&close), "missing {close} in {text}");
+    assert!(text.contains(&horizontal), "missing {horizontal} in {text}");
+}
+
+#[test]
+fn chrome_shortened_text_exposes_full_tooltips() {
+    use crate::view::overlays::tooltip_label;
+    let (dir, state) = bench::viewer_state(
+        "chrome_tooltips",
+        "main.rs",
+        vec!["pub fn main() {}".into()],
+        false,
+    );
+    assert!(tooltip_label(&state, "viewer.breadcrumb.0").is_some());
+    assert!(
+        tooltip_label(&state, "viewer.path.name").is_some_and(|tip| tip.ends_with("main.rs")),
+        "path tooltip carries the whole path"
+    );
+    assert!(tooltip_label(&state, "viewer.meta").is_some());
+    if let Some(tab) = state.editor_tabs().first() {
+        let tip = tooltip_label(&state, &format!("editor.tab.{}", tab.index))
+            .expect("editor tab tooltip");
+        assert!(tip.contains(&tab.title), "{tip}");
+    }
+
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    state.apply_scene("browser-live");
+    assert_eq!(
+        tooltip_label(&state, "browser.header.title"),
+        Some(state.browser().page_label())
+    );
+    assert!(tooltip_label(&state, "browser.header.status").is_some());
+    assert_eq!(
+        tooltip_label(&state, "browser.address"),
+        Some("https://docs.lumen.test/guide/browser".to_owned())
+    );
+    assert!(
+        tooltip_label(&state, "browser.tab.0")
+            .is_some_and(|tip| tip.contains("https://docs.lumen.test/guide/browser"))
+    );
+    assert!(
+        tooltip_label(&state, "browser.logs.console").is_some_and(|tip| tip.contains("Console"))
+    );
+    assert!(tooltip_label(&state, "browser.notice").is_some());
+    assert!(tooltip_label(&state, "browser.download").is_some());
+
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    state.apply_scene("terminal-empty");
+    assert!(tooltip_label(&state, "terminal.empty").is_some());
+    assert!(tooltip_label(&state, "terminal.hint").is_some());
+    assert!(tooltip_label(&state, "terminal.title").is_some());
+
+    let (_jdir, mut state) = bench::viewer_state("chrome_tip_img", "photo.jpg", vec![], true);
+    let jpeg = include_bytes!("../../../../../crates/lumen-editor/tests/fixtures/photo.jpg");
+    {
+        let viewer = state.raw().viewer.as_mut().expect("viewer");
+        viewer.is_binary = true;
+        viewer.size = jpeg.len() as u64;
+        viewer.image_png = Some(jpeg.to_vec());
+        viewer.lines = vec!["ff d8".into()];
+    }
+    assert!(
+        tooltip_label(&state, "viewer.image.name")
+            .is_some_and(|tip| tip.starts_with("photo.jpg") && tip.contains("JPEG"))
+    );
+    assert!(tooltip_label(&state, "viewer.image.details").is_some());
 }
