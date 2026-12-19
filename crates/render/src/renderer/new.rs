@@ -47,6 +47,7 @@ impl Renderer {
             blur_pipeline: rect.blur_pipeline,
             mask_pipeline: rect.mask_pipeline,
             window_shape: None,
+            translucent: false,
             rect_layout: rect.rect_layout,
             blur_layout: rect.blur_layout,
             globals,
