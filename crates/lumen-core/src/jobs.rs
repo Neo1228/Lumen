@@ -7,9 +7,21 @@
 //! into the closure (such as a language server child process) are dropped
 //! on the worker thread, so cancelling or quitting never waits for them.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
+
+/// Microseconds every job's worker waits before it starts its closure (0 = none).
+static WORKER_START_DELAY_MICROS: AtomicU64 = AtomicU64::new(0);
+
+/// Make every job started from now on begin `delay` late, as on a machine that is saturated.
+/// A tooling and test knob (the determinism tests render each scene with and without it); the
+/// app never sets it, so jobs start at once.
+pub fn set_worker_start_delay(delay: Duration) {
+    let micros = u64::try_from(delay.as_micros()).unwrap_or(u64::MAX);
+    WORKER_START_DELAY_MICROS.store(micros, Ordering::Relaxed);
+}
 
 /// How often [`join_within`] checks whether the thread ended.
 const JOIN_POLL: Duration = Duration::from_millis(2);
@@ -49,6 +61,10 @@ impl<T: Send + 'static> Job<T> {
     pub fn spawn(work: impl FnOnce() -> T + Send + 'static) -> Self {
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
+            let delay = WORKER_START_DELAY_MICROS.load(Ordering::Relaxed);
+            if delay > 0 {
+                thread::sleep(Duration::from_micros(delay));
+            }
             // A closed receiver means the job was cancelled; the value drops here.
             let _ = tx.send(work());
         });
