@@ -32,8 +32,8 @@ See [data-flow.md](data-flow.md) for the step-by-step flow.
 | Top header | 36px. Tab strip, session and page tabs, window controls (custom title bar) |
 | App rail | 40px. Sessions, Inbox, Terminal, Split terminal, Settings |
 | Left sidebar | 280px default (220–500px). Sessions, search, agent status, recent tool activity |
-| Center | Chat (736px lane max), Settings, Inbox, Tasks, PR, Terminal, and editor/viewer tabs |
-| Right inspector | 350px default. Lazy file tree, viewer and editor, diff, notes |
+| Center | One tab strip: chat (736px lane max), Terminal, Browser, editor buffers (source, Markdown preview, images), Diff, Settings, Inbox, Tasks, PR |
+| Right inspector | 350px default. Lazy file tree, search, Source Control list, notes (and the viewer, editor and diff with the side-panel option) |
 | Status bar | 23px. Model, mode, approval policy, usage, branch, host |
 | Overlays | Command palette, Quick Open, Jump, context menus, approval cards, worker sheet, pet |
 
@@ -45,7 +45,7 @@ Geometry constants are shared between `crates/lumen-core/src/layout.rs` and the 
 - Persistence lives in `lumen-state/src/persist/`: schema, streaming reads, locked writes, delta log, cold transcripts.
 - Slash commands are one table in `slash/table.rs` (79 entries, 95 names including aliases) that drives routing and `/help`.
 - The keymap is one table in `keymap/table.rs` (58 actions) that drives dispatch, `/keys`, palette shortcut labels, and the Shortcuts settings page.
-- Settings has 17 panes: General, Appearance, Agent, MCP, Plugins, Automations, Editor, Terminal, Git, Projects, Repository, Notifications, Shortcuts, Mobile, Privacy, Advanced, About.
+- Settings is a full-window view with 25 panes in five groups: General and Plugins (General, Plugins); Agents (Chat & agent, Voice, MCP servers, Skills, Automations, Artifacts); Connections (Remote hosts, Mobile); Workspace (Workspaces, Editor, Terminal, Quick commands, Git, Repository, Tasks, Browser); App (Appearance, Notifications, Keyboard shortcuts, Privacy, Advanced, Experimental, About).
 
 ## Threading and jobs
 
