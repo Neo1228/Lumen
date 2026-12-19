@@ -1,0 +1,282 @@
+//! Usage & session history pane: per-source opt-in readers, token/cost rollups, provider rate
+//! limits and external sessions with import/resume actions.
+
+use lumen_agent_history::{ProviderLimits, SessionMeta, Source};
+
+use crate::view::prelude::*;
+use crate::view::settings::fields::{action_button, named_button};
+use crate::view::settings::i18n::tr;
+use crate::view::settings::rows::{
+    SettingsCols, anchored, settings_action_row, settings_control_row, settings_group_marker_desc,
+    settings_info_row, settings_switch_row,
+};
+use crate::view::widgets::switch_control_with;
+
+const LISTED_SESSIONS: usize = 12;
+
+fn source_description(source: Source) -> &'static str {
+    match source {
+        Source::Claude => "Reads ~/.claude/projects transcripts and ~/.claude usage limits.",
+        Source::Codex => "Reads ~/.codex/sessions, archived sessions and the threads database.",
+        Source::OpenCode => "Reads ~/.local/share/opencode SQLite databases (read-only).",
+        Source::Gemini => "Reads ~/.gemini/tmp chat files.",
+        Source::Copilot => "Reads ~/.copilot/session-state event logs.",
+        Source::Cursor => "Reads ~/.cursor/projects agent transcripts.",
+    }
+}
+
+fn source_row(state: &State, cols: SettingsCols, kp: &str, source: Source, enabled: bool) -> El {
+    let title = source.label();
+    let description = source_description(source);
+    let control = switch_control_with(
+        state,
+        &format!("{kp}settings.usage.source.{}", source.as_str()),
+        title,
+        enabled,
+        move |s: &mut State, on: bool| s.set_agent_history_source(source, on),
+    );
+    let _ = kp;
+    settings_control_row(cols, title, description, control, 36.0, 20.0)
+}
+
+fn format_tokens(count: u64) -> String {
+    match count {
+        0..=999 => count.to_string(),
+        1_000..=999_999 => format!("{:.1}K", count as f64 / 1_000.0),
+        1_000_000..=999_999_999 => format!("{:.1}M", count as f64 / 1_000_000.0),
+        _ => format!("{:.2}B", count as f64 / 1_000_000_000.0),
+    }
+}
+
+fn format_usd(cost: f64) -> String {
+    if cost > 0.0 && cost < 0.01 {
+        format!("${cost:.4}")
+    } else {
+        format!("${cost:.2}")
+    }
+}
+
+fn limit_row(limits: &ProviderLimits) -> El {
+    let title = match limits.provider.as_str() {
+        "claude" => "Claude",
+        "codex" => "Codex",
+        other => other,
+    };
+    let description = if limits.status == "ok" {
+        let plan = limits.plan.as_deref().unwrap_or("plan");
+        let windows: Vec<String> = limits
+            .windows
+            .iter()
+            .map(|window| {
+                format!(
+                    "{} {}% used",
+                    window.name,
+                    window.used_percent.round() as i64
+                )
+            })
+            .collect();
+        if windows.is_empty() {
+            format!("{title} · {plan}")
+        } else {
+            format!("{title} · {plan} · {}", windows.join(" · "))
+        }
+    } else {
+        limits
+            .error
+            .clone()
+            .unwrap_or_else(|| format!("{title}: unavailable"))
+    };
+    settings_info_row("Provider rate limit", description)
+}
+
+fn session_row(
+    state: &State,
+    cols: SettingsCols,
+    kp: &str,
+    index: usize,
+    meta: &SessionMeta,
+) -> El {
+    let cwd = meta
+        .cwd
+        .as_ref()
+        .map(|path| path.display().to_string())
+        .unwrap_or_default();
+    let model = if meta.model.is_empty() {
+        "unknown model".to_owned()
+    } else {
+        meta.model.clone()
+    };
+    let description = format!(
+        "{} · {} · {} · {} messages{}",
+        meta.source.label(),
+        model,
+        format_tokens(meta.tokens),
+        meta.message_count,
+        if cwd.is_empty() {
+            String::new()
+        } else {
+            format!(" · {cwd}")
+        }
+    );
+    let title = if meta.title.trim().is_empty() {
+        meta.id.clone()
+    } else {
+        meta.title.clone()
+    };
+    let resume = named_button(
+        state,
+        kp,
+        &format!("usage.session.{index}.resume"),
+        "Resume",
+        format!("Resume {}", title),
+        move |s| {
+            let _ = s.resume_agent_history_session(index);
+        },
+    );
+    let import = named_button(
+        state,
+        kp,
+        &format!("usage.session.{index}.import"),
+        "Import",
+        format!("Import {} into a new chat", title),
+        move |s| {
+            let _ = s.import_agent_session(index);
+        },
+    );
+    let copy = named_button(
+        state,
+        kp,
+        &format!("usage.session.{index}.copy"),
+        "Copy",
+        format!("Copy resume command for {}", title),
+        move |s| {
+            let _ = s.copy_agent_session_resume(index);
+        },
+    );
+    settings_action_row(cols, &title, &description, vec![resume, import, copy])
+}
+
+pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.agent_history_prefs();
+    let usage = state.agent_history_usage();
+    let sessions = state.agent_history_sessions();
+    let limits = state.agent_history_limits();
+    let notice = state.agent_history_notice().to_owned();
+    let mut rows: Vec<El> = Vec::new();
+
+    rows.push(settings_group_marker_desc(
+        "Agent session sources",
+        "Read-only local history from coding agents. Off by default; nothing is uploaded.",
+    ));
+    for source in Source::ALL {
+        rows.push(anchored(
+            state,
+            kp,
+            &format!("usage-source-{}", source.as_str()),
+            source_row(state, cols, kp, source, prefs.allows(source)),
+        ));
+    }
+
+    rows.push(settings_group_marker_desc(
+        "Provider rate limits",
+        "Reads the CLIs' own sign-in files and polls each provider's usage endpoint.",
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "usage-polling",
+        settings_switch_row(
+            state,
+            cols,
+            "Poll provider rate limits",
+            "Uses existing Claude Code and Codex logins read-only. Tokens stay on this computer and are never logged.",
+            prefs.rate_limit_polling,
+            &format!("{kp}settings.usage.rate_polling"),
+            State::set_agent_history_rate_polling,
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "usage-refresh",
+        settings_action_row(
+            cols,
+            "Refresh usage",
+            "Rescan enabled sources and refresh provider rate limits now.",
+            vec![action_button(state, kp, "usage.refresh", "Refresh", |s| {
+                s.agent_history_refresh();
+                s.refresh_agent_limits();
+            })],
+        ),
+    ));
+    for limit in limits {
+        rows.push(limit_row(limit));
+    }
+
+    rows.push(settings_group_marker_desc(
+        "Token usage and cost",
+        "Totals from enabled external agents, priced per model where a price is known.",
+    ));
+    let cache_percent = (usage.cache_share * 100.0).round() as i64;
+    rows.push(settings_info_row(
+        "Total usage",
+        format!(
+            "{} tokens · {} estimated · {} active days · {}% cached",
+            format_tokens(usage.totals.total()),
+            format_usd(usage.cost_usd),
+            usage.active_days,
+            cache_percent
+        ),
+    ));
+    if !usage.unpriced_models.is_empty() {
+        rows.push(settings_info_row(
+            "Unpriced models",
+            format!("Cost excludes: {}", usage.unpriced_models.join(", ")),
+        ));
+    }
+    for provider in &usage.providers {
+        rows.push(settings_info_row(
+            "Provider usage",
+            format!(
+                "{} · {} tokens · {} · {} events",
+                provider.source.label(),
+                format_tokens(provider.tokens.total()),
+                format_usd(provider.cost_usd),
+                provider.events
+            ),
+        ));
+    }
+
+    rows.push(settings_group_marker_desc(
+        "Session history",
+        "Recent sessions from enabled agents. Resume runs the CLI in a terminal tab; Import copies the transcript into a new chat.",
+    ));
+    if !notice.is_empty() {
+        rows.push(settings_info_row("Last action", notice));
+    }
+    if sessions.is_empty() {
+        rows.push(settings_info_row(
+            "No sessions yet",
+            "Enable a source above to list its sessions here.".to_owned(),
+        ));
+    }
+    for (index, meta) in sessions.iter().take(LISTED_SESSIONS).enumerate() {
+        rows.push(anchored(
+            state,
+            kp,
+            &format!("usage-session-{index}"),
+            session_row(state, cols, kp, index, meta),
+        ));
+    }
+    if sessions.len() > LISTED_SESSIONS {
+        rows.push(settings_info_row(
+            "More sessions",
+            format!(
+                "{} more sessions are indexed for search.",
+                sessions.len() - LISTED_SESSIONS
+            ),
+        ));
+    }
+    let _ = tr;
+    rows
+}
