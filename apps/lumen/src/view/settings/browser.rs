@@ -411,6 +411,111 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             State::set_browser_ssh_workspaces,
         ),
     ]);
+    let current_os = lumen_computer::TargetOs::current();
+    rows.push(settings_group_marker_desc(
+        "Computer use",
+        "Let agents take desktop screenshots and control apps through platform helpers. Off by default.",
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "computer-use",
+        settings_switch_row(
+            state,
+            cols,
+            "Computer use",
+            "Agents can take desktop screenshots and send pointer and keyboard input. Screenshots can contain passwords and private data; redaction is not automatic.",
+            prefs.computer_use,
+            &format!("{kp}settings.computer.use"),
+            State::set_computer_use,
+        ),
+    ));
+    if prefs.computer_use {
+        rows.push(settings_switch_row(
+            state,
+            cols,
+            "Ask before each action",
+            "Show an approval card naming the action, its target or text, and wait for your answer.",
+            prefs.computer_ask_each_action,
+            &format!("{kp}settings.computer.ask"),
+            State::set_computer_ask_each_action,
+        ));
+        for step in lumen_computer::permission_steps(current_os) {
+            let controls = if step.deep_link.is_some() {
+                let step_id = step.id;
+                vec![action_button(
+                    state,
+                    kp,
+                    &format!("computer.perm.{}", step.id),
+                    "Open System Settings",
+                    move |s| s.open_computer_permission_settings(step_id),
+                )]
+            } else {
+                Vec::new()
+            };
+            rows.push(settings_action_row(
+                cols,
+                step.title,
+                &step.detail,
+                controls,
+            ));
+            if let Some(command) = step.reset_command {
+                rows.push(settings_info_row("Reset command", command));
+            }
+        }
+        let helpers = state.computer_helper_status();
+        let found: Vec<&str> = helpers
+            .iter()
+            .filter(|(_, present)| *present)
+            .map(|(name, _)| *name)
+            .collect();
+        let missing: Vec<&str> = helpers
+            .iter()
+            .filter(|(_, present)| !*present)
+            .map(|(name, _)| *name)
+            .collect();
+        rows.push(settings_info_row(
+            "Helper programs",
+            format!(
+                "Found: {}. Missing: {}.",
+                if found.is_empty() {
+                    "none".to_owned()
+                } else {
+                    found.join(", ")
+                },
+                if missing.is_empty() {
+                    "none".to_owned()
+                } else {
+                    missing.join(", ")
+                }
+            ),
+        ));
+        let chord = prefs.computer_kill_chord.clone();
+        rows.push(settings_action_row(
+            cols,
+            "Kill switch",
+            &format!("Stops computer use immediately for every agent. Chord: {chord}."),
+            vec![if state.computer_kill_switch_engaged() {
+                action_button(state, kp, "computer.kill.release", "Release", |s| {
+                    s.release_computer_kill_switch();
+                })
+            } else {
+                action_button(
+                    state,
+                    kp,
+                    "computer.kill.engage",
+                    "Stop computer use",
+                    |s| {
+                        s.engage_computer_kill_switch();
+                    },
+                )
+            }],
+        ));
+        rows.push(settings_info_row(
+            "Screenshots are not redacted",
+            lumen_computer::SCREENSHOT_SECRET_WARNING.to_owned(),
+        ));
+    }
     // Lumen's own browsing data controls stay below the reference rows.
     rows.push(settings_group_marker_desc(
         "Stored data",
