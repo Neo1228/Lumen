@@ -18,6 +18,8 @@ const CARD_PAD_Y: f32 = 10.0;
 const CARD_GAP: f32 = 6.0;
 const CHART_CARD_H: f32 =
     CARD_PAD_Y * 2.0 + CARD_TITLE_H + CHART_H + CHART_LABEL_H + 16.0 + CARD_GAP * 3.0;
+const TOKEN_CARD_H: f32 =
+    CARD_PAD_Y * 2.0 + CARD_TITLE_H + 18.0 + CHART_H + CHART_LABEL_H + 24.0 + CARD_GAP * 6.0;
 const CARD_TITLE_H: f32 = 22.0;
 const CHART_H: f32 = 116.0;
 const CHART_LABEL_H: f32 = 18.0;
@@ -60,8 +62,8 @@ pub(super) fn stats_body(state: &State, width: f32) -> (El, f32) {
         blocks.push(empty_card(width, h));
         total += h + BLOCK_GAP;
     } else {
-        blocks.push(daily_chart_card(width, &snapshot, CHART_CARD_H));
-        total += CHART_CARD_H + BLOCK_GAP;
+        blocks.push(daily_chart_card(width, &snapshot, TOKEN_CARD_H));
+        total += TOKEN_CARD_H + BLOCK_GAP;
         blocks.push(cost_chart_card(width, &snapshot, CHART_CARD_H));
         total += CHART_CARD_H + BLOCK_GAP;
     }
@@ -215,13 +217,20 @@ fn chart_days(snapshot: &StatsSnapshot) -> &[DayStat] {
 fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
     let inner_w = width - CARD_PAD * 2.0;
     let days = chart_days(snapshot);
-    let chart_w = (inner_w - 56.0).max(120.0);
     let count = days.len().max(1);
     let gap = if count > 14 { 2.0 } else { 6.0 };
-    let bar_w = ((chart_w - gap * count.saturating_sub(1) as f32) / count as f32)
+    let bar_w = ((inner_w - 8.0 - gap * count.saturating_sub(1) as f32) / count as f32)
         .floor()
-        .max(3.0);
+        .clamp(6.0, 44.0);
     let max = snapshot.max_day_tokens().max(1) as f32;
+    let input_color = Color::rgb(0x3b, 0x82, 0xf6);
+    let output_color = Color::rgb(0x10, 0xb9, 0x81);
+    let cache_color = Color::rgb(0xd9, 0x77, 0x06);
+    let mut values = row()
+        .key("stats.chart.tokens.values")
+        .size(Size::Fixed(inner_w), Size::Fixed(18.0))
+        .align(Align::End)
+        .gap(gap);
     let mut chart = row()
         .key("stats.chart.tokens")
         .size(Size::Fixed(inner_w), Size::Fixed(CHART_H))
@@ -233,25 +242,63 @@ fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
         .align(Align::Center)
         .gap(gap);
     let label_every = count.div_ceil(6).max(1);
+    let scale = (CHART_H - 8.0) / max;
     for (index, day) in days.iter().enumerate() {
-        let frac = (day.total_tokens() as f32 / max).clamp(0.0, 1.0);
-        let h = (frac * (CHART_H - 8.0))
-            .round()
-            .max(if day.total_tokens() > 0 { 2.0 } else { 1.0 });
-        let color = if day.total_tokens() > 0 {
-            accent()
-        } else {
-            divider()
+        let total = day.total_tokens();
+        let seg_h = |value: u64| -> f32 {
+            if value == 0 {
+                0.0
+            } else {
+                (value as f32 * scale).round().max(2.0)
+            }
         };
-        chart = chart.child(
-            col()
-                .size(Size::Fixed(bar_w), Size::Fixed(CHART_H))
-                .justify(Justify::End)
-                .align(Align::Center)
-                .child(bar(bar_w.min(28.0), h, color)),
+        let mut stack = col()
+            .size(Size::Fixed(bar_w), Size::Fixed(CHART_H))
+            .justify(Justify::End)
+            .align(Align::Center)
+            .fill(t().card)
+            .radius(4.0)
+            .clip();
+        if total > 0 {
+            let cache_h = seg_h(day.cached);
+            let output_h = seg_h(day.output);
+            let input_h = seg_h(day.input);
+            if cache_h > 0.0 {
+                stack = stack.child(
+                    row()
+                        .size(Size::Fixed(bar_w), Size::Fixed(cache_h))
+                        .fill(cache_color),
+                );
+            }
+            if output_h > 0.0 {
+                stack = stack.child(
+                    row()
+                        .size(Size::Fixed(bar_w), Size::Fixed(output_h))
+                        .fill(output_color),
+                );
+            }
+            if input_h > 0.0 {
+                stack = stack.child(
+                    row()
+                        .size(Size::Fixed(bar_w), Size::Fixed(input_h))
+                        .fill(input_color),
+                );
+            }
+        }
+        chart = chart.child(stack);
+        let value_label = if total > 0 {
+            fit_text(&format_tokens(total), FS_TINY, bar_w.max(38.0), false)
+        } else {
+            String::new()
+        };
+        values = values.child(
+            row()
+                .size(Size::Fixed(bar_w), Size::Fixed(18.0))
+                .justify(Justify::Center)
+                .child(line(value_label, FS_TINY, muted(), 16.0)),
         );
         let label = if index % label_every == 0 || index + 1 == count {
-            fit_text(&day.label, FS_TINY, bar_w.max(34.0), false)
+            fit_text(&day.label, FS_TINY, bar_w.max(38.0), false)
         } else {
             String::new()
         };
@@ -260,6 +307,34 @@ fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                 .size(Size::Fixed(bar_w), Size::Fixed(CHART_LABEL_H))
                 .justify(Justify::Center)
                 .child(line(label, FS_TINY, dim(), 16.0)),
+        );
+    }
+    let mut legend = row()
+        .key("stats.chart.tokens.legend")
+        .size(Size::Fixed(inner_w), Size::Fixed(24.0))
+        .align(Align::Center)
+        .gap(6.0);
+    for (label, color) in [
+        (tr("stats.legend.input"), input_color),
+        (tr("stats.legend.output"), output_color),
+        (tr("stats.legend.cache_read"), cache_color),
+    ] {
+        let label_w = text_width_px(&label, FS_SMALL, false) + 1.0;
+        legend = legend.child(
+            row()
+                .size(Size::Fixed(label_w + 34.0), Size::Fixed(24.0))
+                .fill(t().accent)
+                .radius(8.0)
+                .padding(Edges::xy(8.0, 0.0))
+                .align(Align::Center)
+                .gap(6.0)
+                .child(
+                    row()
+                        .size(Size::Fixed(8.0), Size::Fixed(8.0))
+                        .fill(color)
+                        .radius(4.0),
+                )
+                .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 17.0)),
         );
     }
     let max_label = tr_args(
@@ -283,9 +358,10 @@ fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                 ))
                 .child(spacer())
                 .child(fixed_label(&max_label, FS_TINY, muted(), 16.0)),
+            values,
             chart,
             labels,
-            line(tr("stats.tokens_per_day_detail"), FS_TINY, dim(), 16.0),
+            legend,
         ],
     )
 }
