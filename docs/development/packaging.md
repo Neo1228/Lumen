@@ -24,6 +24,7 @@
 | `SKIP_CODESIGN=1` | Skip signing |
 | `SKIP_DMG=1` | Skip DMG creation |
 | `BUILD_NUMBER` | Explicit `CFBundleVersion` (dotted numbers) |
+| `UNIVERSAL=1` | Build `aarch64-apple-darwin` and `x86_64-apple-darwin` and merge them with `lipo` into `target/universal-apple-darwin/release/lumen` |
 | `BUNDLE_DIR` | Output directory override |
 
 - The signature is ad-hoc and not notarized. First launch needs right-click Open or Gatekeeper approval.
@@ -32,15 +33,17 @@
 
 ## Linux
 
-`scripts/package_linux.sh` builds the release binary and an AppDir skeleton, then creates an AppImage when the tool is available.
+`scripts/package_linux.sh` builds the release binary and an AppDir skeleton, creates a tar.gz archive and a standalone desktop entry, then creates an AppImage when the tool is available.
 
 | Step | Details |
 | --- | --- |
 | Build | `cargo build --release --locked -p lumen` |
 | AppDir path | `target/release/bundle/linux/Lumen.AppDir/` |
 | Layout | `AppRun`, `usr/bin/lumen`, `lumen.desktop` at the root and in `usr/share/applications/`, `lumen.png` at the root and in `usr/share/icons/hicolor/512x512/apps/`, `usr/share/lumen/version.txt` |
+| Archive | `Lumen-<arch>-<version>.tar.gz` containing `Lumen.AppDir/` |
+| Desktop file | `Lumen-<arch>-<version>.desktop` (same file as inside the AppDir) |
 | Icon source | `assets/lumen-app-icon-512.png` |
-| Desktop entry | `Exec=lumen %F`, `Icon=lumen`, `Categories=Development;IDE;TextEditor;`, `MimeType=inode/directory;text/plain;text/markdown;application/json;x-scheme-handler/lumen;`, `StartupWMClass=Lumen`, `X-AppVersion=<version>` |
+| Entry contents | `Exec=lumen %F`, `Icon=lumen`, `Categories=Development;IDE;TextEditor;`, `MimeType=inode/directory;text/plain;text/markdown;application/json;x-scheme-handler/lumen;`, `StartupWMClass=Lumen`, `X-AppVersion=<version>` |
 | AppRun | No shell interpolation: `exec "$HERE/usr/bin/lumen" "$@"` |
 | AppImage | `appimagetool --no-appstream` into `Lumen-<arch>-<version>.AppImage` |
 
@@ -50,11 +53,11 @@
 | `REPRODUCIBLE=0` | Disable reproducible-build flags |
 | `SKIP_BUILD=1`, `BINARY=path` | Use an existing binary |
 | `APPIMAGE_TOOL` | appimagetool path (default: search `PATH`) |
-| `SKIP_APPIMAGE=1` | Stop after the AppDir skeleton |
+| `SKIP_APPIMAGE=1` | Stop after the AppDir, tar.gz and desktop entry |
 | `ARCH` | Architecture in the AppImage name (default `uname -m`) |
 | `BUNDLE_DIR` | Output directory override |
 
-Without `appimagetool`, the script stops after the AppDir skeleton and prints guidance. The Linux package has not been verified on a desktop session.
+Without `appimagetool`, the script stops after the AppDir, tar.gz and desktop entry and prints guidance. The Linux package has not been verified on a desktop session.
 
 ## Opening paths and URLs
 
@@ -82,9 +85,11 @@ Without `appimagetool`, the script stops after the AppDir skeleton and prints gu
 - After installing the desktop file into a user or system applications directory, refresh the desktop database (for a user install: `update-desktop-database ~/.local/share/applications`) so file managers and `xdg-open` pick up the associations. `xdg-open path/to/file` or `xdg-open 'lumen://open?path=...'` starts Lumen with the target argument; a second start forwards through `cli-queue.json` when a window already runs.
 - `Exec` uses `%F`; URL scheme opens deliver the URL as a single argument, which the same parser accepts.
 
-### Windows notes
+### Windows
 
-No Windows packaging script exists. For manual installation or an installer wrapper:
+`scripts/package_windows.sh` (run from Git Bash on Windows) builds the release binary and stages `target/release/bundle/windows/Lumen/` with `lumen.exe`, `lumen.png` and `version.txt`. `OFFLINE=1` adds `--offline`; `SKIP_BUILD=1` with `BINARY=path` stages an existing executable; `BUNDLE_DIR` overrides the output directory. The release workflow packs the staged directory into `Lumen-<version>-windows-x86_64.zip`.
+
+For manual installation or an installer wrapper:
 
 - Register the executable on `PATH` or create a shortcut; `lumen.exe <path>` and `lumen.exe "lumen://open?path=...&line=N"` use the same argument parser and the same `desktop.lock` / `cli-queue.json` forwarding under `%APPDATA%\lumen\lumen`.
 - Optional file associations: under `HKCU\Software\Classes`, a ProgID such as `Lumen.Document` with `shell\open\command` default `"C:\Program Files\Lumen\lumen.exe" "%1"`, and `HKCU\Software\Classes\.rs` (or other extensions) with default `Lumen.Document`. Use the OpenWithProgids list to avoid replacing existing editors.
@@ -92,10 +97,22 @@ No Windows packaging script exists. For manual installation or an installer wrap
 
 ## Version stamping
 
-- Both scripts read `[workspace.package].version` from the root `Cargo.toml`.
+- All three scripts read `[workspace.package].version` from the root `Cargo.toml`.
 - Format: 2–4 dotted numeric parts with an optional `-` or `+` suffix.
 - Bump the workspace version before a release. The binary version comes from `CARGO_PKG_VERSION`.
-- The same version fills `CFBundleShortVersionString`, `CFBundleVersion`, `version.txt`, and desktop `X-AppVersion`.
+- The same version fills `CFBundleShortVersionString`, `CFBundleVersion`, `version.txt`, desktop `X-AppVersion`, the Linux archive and desktop file names, and the Windows zip name.
+
+## Release workflow
+
+`.github/workflows/release.yml` runs on `v*` tag pushes (and can be started manually without publishing a release):
+
+| Platform | Runner | Outputs |
+| --- | --- | --- |
+| macOS | `macos-latest` | `Lumen-<version>-macos-universal.app.zip` (zipped `Lumen.app` via `ditto`) and `Lumen-<version>-macos-universal.dmg` |
+| Linux | `ubuntu-latest` | `Lumen-<arch>-<version>.tar.gz` and `Lumen-<arch>-<version>.desktop` |
+| Windows | `windows-latest` | `Lumen-<version>-windows-x86_64.zip` |
+
+The `release` job merges every platform artifact, writes `SHA256SUMS`, attaches the artifacts and checksums to the GitHub release for a tag push, and uploads `lumen-release-artifacts` for manual runs.
 
 ## Reproducible builds
 
@@ -105,6 +122,6 @@ No Windows packaging script exists. For manual installation or an installer wrap
 
 ## Not implemented
 
-- No Windows packaging script or installer; associations and protocol registration are manual registry steps described above.
-- No macOS notarization, Developer ID signing, or separate release pipeline.
+- No Windows installer; associations and protocol registration are manual registry steps described above.
+- No macOS notarization or Developer ID signing; the release workflow signs ad-hoc.
 - No Linux desktop integration script (desktop-file install and database refresh are manual steps described above).
