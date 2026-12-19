@@ -215,10 +215,23 @@ impl State {
             self.push_system("Worktree name may only contain letters, digits, - _ and .");
             return;
         }
-        let branch = parts
-            .get(2)
-            .map(|b| (*b).to_owned())
-            .unwrap_or_else(|| format!("{}{name}", self.settings_ui().workflow().branch_prefix));
+        let branch = parts.get(2).map(|b| (*b).to_owned()).unwrap_or_else(|| {
+            let date = now_secs();
+            let user = self
+                .settings_ui()
+                .git()
+                .user()
+                .to_lowercase()
+                .replace(' ', "-");
+            self.pane_prefs()
+                .branch_from_template(name, &crate::pane_prefs::ymd(date), &user)
+                .unwrap_or_else(|| {
+                    format!(
+                        "{}{name}",
+                        self.settings_ui().workflow().branch_prefix_for(&user)
+                    )
+                })
+        });
         let location = self.worktree_location_dir();
         // The repository's own base (`.lumen/repo.json`) wins over the Git settings one.
         let repo_base = lumen_workspace::worktree_scan::main_checkout(&self.cwd)
