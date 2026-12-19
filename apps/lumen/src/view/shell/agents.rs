@@ -98,7 +98,7 @@ pub(in crate::view) fn agent_card(state: &State, width: f32) -> El {
                     fg_text(),
                     19.0,
                     FontWeight::SemiBold,
-                    false,
+                    true,
                 ))
                 .child(spacer())
                 .child(fixed_label_medium(
