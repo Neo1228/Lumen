@@ -19,7 +19,7 @@ enum AgentChoice {
     Off,
 }
 
-const SELECT_IDS: [&str; 10] = [
+const SELECT_IDS: [&str; 47] = [
     "agent_cli_0",
     "agent_cli_1",
     "agent_cli_2",
@@ -30,6 +30,53 @@ const SELECT_IDS: [&str; 10] = [
     "agent_cli_7",
     "agent_cli_8",
     "agent_cli_9",
+    "agent_cli_10",
+    "agent_cli_11",
+    "agent_cli_12",
+    "agent_cli_13",
+    "agent_cli_14",
+    "agent_cli_15",
+    "agent_cli_16",
+    "agent_cli_17",
+    "agent_cli_18",
+    "agent_cli_19",
+    "agent_cli_20",
+    "agent_cli_21",
+    "agent_cli_22",
+    "agent_cli_23",
+    "agent_cli_24",
+    "agent_cli_25",
+    "agent_cli_26",
+    "agent_cli_27",
+    "agent_cli_28",
+    "agent_cli_29",
+    "agent_cli_30",
+    "agent_cli_31",
+    "agent_cli_32",
+    "agent_cli_33",
+    "agent_cli_34",
+    "agent_cli_35",
+    "agent_cli_36",
+    "agent_cli_37",
+    "agent_cli_38",
+    "agent_cli_39",
+    "agent_cli_40",
+    "agent_cli_41",
+    "agent_cli_42",
+    "agent_cli_43",
+    "agent_cli_44",
+    "agent_cli_45",
+    "agent_cli_46",
+];
+
+/// Idle windows the "Hibernate after" select offers: label, catalog key, minutes.
+const HIBERNATE_STEPS: [(&str, &str, u32); 6] = [
+    ("5 minutes", "settings.agents.hibernate.5", 5),
+    ("15 minutes", "settings.agents.hibernate.15", 15),
+    ("30 minutes", "settings.agents.hibernate.30", 30),
+    ("1 hour", "settings.agents.hibernate.60", 60),
+    ("2 hours", "settings.agents.hibernate.120", 120),
+    ("4 hours", "settings.agents.hibernate.240", 240),
 ];
 
 const fn mode_label(mode: AgentPermission) -> &'static str {
@@ -116,6 +163,10 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
         })
         .collect();
 
+    let hibernate_options: Vec<(&str, &str, bool, u32)> = HIBERNATE_STEPS
+        .iter()
+        .map(|&(label, key, minutes)| (label, key, prefs.hibernate_idle_minutes == minutes, minutes))
+        .collect();
     let mut rows = vec![
         settings_group_marker_desc("New agents", "Defaults for new agents on this computer."),
         anchored(
@@ -160,10 +211,39 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
                 state,
                 cols,
                 "Trust folders automatically",
-                "Mark the folder as trusted for Claude and Codex before they start, so they skip the trust prompt.",
+                "Mark the folder as trusted before an agent with a trust prompt starts (Claude, Codex, Cursor, Copilot, Qoder, Qwen Code, Kimi, Antigravity), so it cannot swallow the prompt. Lumen edits that agent's config file and keeps a .lumen-backup copy of it.",
                 prefs.trust_folders,
                 &format!("{kp}settings.agents.trust"),
                 State::set_trust_folders,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "agents-hibernate",
+            settings_switch_row(
+                state,
+                cols,
+                "Hibernate idle agents",
+                "Stop a finished agent in a background terminal tab once it has been quiet, and resume the same conversation when you open the tab. Works for Claude and Codex; the tab you are looking at never sleeps.",
+                prefs.hibernate_agents,
+                &format!("{kp}settings.agents.hibernate"),
+                State::set_hibernate_agents,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "agents-hibernate-after",
+            settings_select_row(
+                state,
+                cols,
+                "Hibernate after",
+                "How long a finished agent has to be quiet before its tab sleeps.",
+                &hibernate_options,
+                "agent_hibernate_after",
+                kp,
+                State::set_hibernate_idle_minutes,
             ),
         ),
         settings_group_marker_desc(
