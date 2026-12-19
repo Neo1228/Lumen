@@ -16,6 +16,11 @@
 //! Findings are grouped by the owning key prefix and view file. `fit_allow.txt` holds the
 //! reviewed allow-list; the per-scene tests fail when a new unallowed identity appears.
 //! `fit_audit_report` (ignored; run with `--ignored --nocapture`) writes `/tmp/r26-fit-audit.md`.
+//!
+//! Debugging: `FIT_AUDIT_NO_ALLOW=1` ignores the allow-list so every chunk prints its full set;
+//! `FIT_AUDIT_VERBOSE=1` also prints every raw finding with its rectangle and matrix cell.
+//! Stacked drop-shadow layers (translucent black, rounded, borderless) sit outside their panel on
+//! fractional offsets by design, so the grid and card-bounds checks skip them.
 
 use super::*;
 use crate::state::{Density, Lang};
@@ -98,6 +103,18 @@ struct Aggregate {
 
 fn approx(a: f32, b: f32) -> bool {
     (a - b).abs() <= 0.75
+}
+
+/// A stacked drop-shadow layer: translucent black, rounded, borderless. Its spread layers sit
+/// outside the panel by design and on fractional offsets, so the grid and card-bounds checks skip them.
+fn is_drop_shadow(rect: &lumen_framework::RectPrimitive) -> bool {
+    rect.fill.r == 0
+        && rect.fill.g == 0
+        && rect.fill.b == 0
+        && rect.fill.a > 0
+        && rect.fill.a <= 140
+        && rect.border_width == 0.0
+        && rect.radius > 0.0
 }
 
 fn rect_approx(a: Rect, b: Rect) -> bool {
@@ -294,7 +311,7 @@ fn file_for(key: &str) -> &'static str {
         "titlebar" | "nav" => "view/shell/rail.rs",
         "appmenu" => "view/app_menu.rs",
         "ctrl" => "view/composer.rs",
-        "newws" | "cleanup" | "ports" | "board" => "view/shell/dialogs.rs",
+        "newws" | "cleanup" | "ports" | "board" | "addrepo" | "setup" => "view/shell/dialogs.rs",
         "table" => "view/inspector/viewer_table.rs",
         "viewline" => "view/inspector/viewer.rs",
         "worker" => "view/worker.rs",
@@ -625,7 +642,7 @@ fn audit_runtime(
         let has_icon = scene.icons.iter().any(|icon| {
             let ix = icon.rect.x + icon.rect.w * 0.5;
             let iy = icon.rect.y + icon.rect.h * 0.5;
-            contains_point(hit.rect, ix, iy) && icon.rect.w >= 6.0
+            icon.layer == hit.layer && contains_point(hit.rect, ix, iy) && icon.rect.w >= 6.0
         });
         let has_text = scene.texts.iter().any(|text| {
             !text.content.trim().is_empty()
@@ -652,6 +669,9 @@ fn audit_runtime(
 
     // (d1) Half-pixel grid for painted rects and borders.
     for rect in &scene.rects {
+        if is_drop_shadow(rect) {
+            continue;
+        }
         at.set(rect.rect);
         let key = owner_key_at(rect.rect, rect.layer, hits);
         let off_xy = !half_grid(rect.rect.x) || !half_grid(rect.rect.y);
@@ -676,7 +696,7 @@ fn audit_runtime(
 
     // (b2) Painted boxes, icons and images outside their owning card or the window.
     let mut primitives: Vec<(Rect, &'static str, u8, bool)> = Vec::new();
-    for rect in &scene.rects {
+    for rect in scene.rects.iter().filter(|rect| !is_drop_shadow(rect)) {
         primitives.push((rect.rect, "rect", rect.layer, rect.clip.is_some()));
     }
     for icon in &scene.icons {
@@ -947,6 +967,19 @@ impl MatrixAggregate {
 
     fn push(&mut self, finding: Finding, context: String) {
         self.total += 1;
+        if std::env::var_os("FIT_AUDIT_VERBOSE").is_some() {
+            eprintln!(
+                "VERBOSE {}|{:?} @ {:.2},{:.2} {:.2}x{:.2} {} [{}]",
+                finding.category,
+                finding.key,
+                finding.at.x,
+                finding.at.y,
+                finding.at.w,
+                finding.at.h,
+                finding.detail,
+                context
+            );
+        }
         let identity = finding.identity();
         let entry = self
             .findings
@@ -1070,13 +1103,66 @@ fit_audit_chunk!(fit_audit_scenes_147_150, 147, 150);
 fit_audit_chunk!(fit_audit_scenes_150_153, 150, 153);
 fit_audit_chunk!(fit_audit_scenes_153_156, 153, 156);
 fit_audit_chunk!(fit_audit_scenes_156_159, 156, 159);
+fit_audit_chunk!(fit_audit_scenes_159_162, 159, 162);
+fit_audit_chunk!(fit_audit_scenes_162_165, 162, 165);
+fit_audit_chunk!(fit_audit_scenes_165_168, 165, 168);
+fit_audit_chunk!(fit_audit_scenes_168_171, 168, 171);
+fit_audit_chunk!(fit_audit_scenes_171_174, 171, 174);
+fit_audit_chunk!(fit_audit_scenes_174_177, 174, 177);
+fit_audit_chunk!(fit_audit_scenes_177_180, 177, 180);
+fit_audit_chunk!(fit_audit_scenes_180_183, 180, 183);
+fit_audit_chunk!(fit_audit_scenes_183_186, 183, 186);
+fit_audit_chunk!(fit_audit_scenes_186_189, 186, 189);
+fit_audit_chunk!(fit_audit_scenes_189_192, 189, 192);
+fit_audit_chunk!(fit_audit_scenes_192_195, 192, 195);
+fit_audit_chunk!(fit_audit_scenes_195_198, 195, 198);
+fit_audit_chunk!(fit_audit_scenes_198_201, 198, 201);
+fit_audit_chunk!(fit_audit_scenes_201_204, 201, 204);
+fit_audit_chunk!(fit_audit_scenes_204_207, 204, 207);
+fit_audit_chunk!(fit_audit_scenes_207_210, 207, 210);
+fit_audit_chunk!(fit_audit_scenes_210_213, 210, 213);
+fit_audit_chunk!(fit_audit_scenes_213_216, 213, 216);
+fit_audit_chunk!(fit_audit_scenes_216_219, 216, 219);
+fit_audit_chunk!(fit_audit_scenes_219_222, 219, 222);
+fit_audit_chunk!(fit_audit_scenes_222_225, 222, 225);
+fit_audit_chunk!(fit_audit_scenes_225_228, 225, 228);
+fit_audit_chunk!(fit_audit_scenes_228_231, 228, 231);
+fit_audit_chunk!(fit_audit_scenes_231_234, 231, 234);
+fit_audit_chunk!(fit_audit_scenes_234_237, 234, 237);
+fit_audit_chunk!(fit_audit_scenes_237_240, 237, 240);
+fit_audit_chunk!(fit_audit_scenes_240_243, 240, 243);
+fit_audit_chunk!(fit_audit_scenes_243_246, 243, 246);
+fit_audit_chunk!(fit_audit_scenes_246_249, 246, 249);
+fit_audit_chunk!(fit_audit_scenes_249_252, 249, 252);
+fit_audit_chunk!(fit_audit_scenes_252_255, 252, 255);
+fit_audit_chunk!(fit_audit_scenes_255_258, 255, 258);
+
+/// Scenes past the fixed chunks above: every scene added after the last chunk is audited here, so
+/// the audit covers any `SCENES` length without a code change. When this tail grows past a few
+/// scenes, add `fit_audit_chunk!` entries and move `STATIC_CHUNK_END` up.
+const STATIC_CHUNK_END: usize = 258;
+
+#[test]
+fn fit_audit_scenes_tail() {
+    let names = scene_slice(STATIC_CHUNK_END, usize::MAX);
+    if names.is_empty() {
+        return;
+    }
+    chunk_test(&names);
+}
 
 #[test]
 fn fit_audit_chunks_cover_every_scene() {
-    assert!(
-        crate::state::SCENES.len() <= 159,
-        "add fit_audit_chunk! entries for scenes past 159"
-    );
+    let total = crate::state::SCENES.len();
+    // The fixed chunks audit scenes `0..STATIC_CHUNK_END` three at a time; the tail test audits
+    // the rest, so the two together always cover every scene.
+    let fixed = STATIC_CHUNK_END.min(total);
+    let in_chunks: usize = (0..fixed)
+        .step_by(3)
+        .map(|start| scene_slice(start, start + 3).len())
+        .sum();
+    let in_tail = scene_slice(STATIC_CHUNK_END, usize::MAX).len();
+    assert_eq!(in_chunks + in_tail, total);
 }
 
 /// Full sweep report writer: `cargo test --release -p lumen fit_audit_report -- --ignored --nocapture`
