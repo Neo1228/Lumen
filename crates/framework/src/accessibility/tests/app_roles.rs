@@ -218,8 +218,11 @@ fn text_value_selection_and_live_region_are_exposed() {
     assert_eq!(node.role(), Role::MultilineTextInput);
     assert_eq!(node.value(), Some("hello 안녕"));
     assert_eq!(node.description(), Some("Ask anything"));
+    // The app owns this text: values can be typed in, an exact selection cannot be placed.
     assert!(node.supports_action(accesskit::Action::SetValue));
-    assert!(node.supports_action(accesskit::Action::SetTextSelection));
+    assert!(node.supports_action(accesskit::Action::ReplaceSelectedText));
+    assert!(!node.supports_action(accesskit::Action::SetTextSelection));
+    assert!(node.supports_action(accesskit::Action::Focus));
     let run = node
         .children()
         .first()
