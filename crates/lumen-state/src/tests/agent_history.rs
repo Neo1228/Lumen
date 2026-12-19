@@ -102,7 +102,7 @@ fn rate_polling_defaults_off_and_chip_is_empty_without_readings() {
 
 #[test]
 fn cached_rate_limits_restore_and_feed_the_status_chip() {
-    let (mut state, dir) = fresh_state("agent-history-cache");
+    let (mut state, _dir) = fresh_state("agent-history-cache");
     let cache_dir = state.data_dir.join("usage-cache");
     fs::create_dir_all(&cache_dir).expect("cache dir");
     let body = r#"[{"provider":"claude","plan":"max","windows":[{"id":"five_hour","name":"5h","used_percent":82.0,"window_minutes":300,"resets_at":1797778800}],"updated_at":100,"status":"ok","error":null,"failure_kind":null,"retry_at":null,"source":"oauth","credits":null}]"#;
