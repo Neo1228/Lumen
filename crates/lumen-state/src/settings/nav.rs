@@ -46,6 +46,14 @@ pub enum SettingsPane {
     Privacy,
     Advanced,
     About,
+    Skills,
+    Artifacts,
+    QuickCommands,
+    Tasks,
+    Browser,
+    Voice,
+    Remote,
+    Experimental,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,16 +80,23 @@ impl SettingsGroup {
 
 impl SettingsPane {
     /// Every pane in sidebar order.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 25] = [
         Self::General,
         Self::Appearance,
         Self::Agent,
+        Self::Voice,
         Self::Mcp,
+        Self::Skills,
         Self::Plugins,
         Self::Automations,
+        Self::Artifacts,
         Self::Editor,
         Self::Terminal,
+        Self::QuickCommands,
         Self::Git,
+        Self::Tasks,
+        Self::Browser,
+        Self::Remote,
         Self::Projects,
         Self::Repository,
         Self::Notifications,
@@ -89,6 +104,7 @@ impl SettingsPane {
         Self::Mobile,
         Self::Privacy,
         Self::Advanced,
+        Self::Experimental,
         Self::About,
     ];
 
@@ -111,6 +127,14 @@ impl SettingsPane {
             Self::Privacy => "Privacy",
             Self::Advanced => "Advanced",
             Self::About => "About",
+            Self::Skills => "Skills",
+            Self::Artifacts => "Artifacts",
+            Self::QuickCommands => "Quick commands",
+            Self::Tasks => "Tasks",
+            Self::Browser => "Browser",
+            Self::Voice => "Voice",
+            Self::Remote => "Remote hosts",
+            Self::Experimental => "Experimental",
         }
     }
 
@@ -133,6 +157,14 @@ impl SettingsPane {
             Self::Privacy => "privacy",
             Self::Advanced => "advanced",
             Self::About => "about",
+            Self::Skills => "skills",
+            Self::Artifacts => "artifacts",
+            Self::QuickCommands => "quick-commands",
+            Self::Tasks => "tasks",
+            Self::Browser => "browser",
+            Self::Voice => "voice",
+            Self::Remote => "remote",
+            Self::Experimental => "experimental",
         }
     }
 
@@ -147,15 +179,28 @@ impl SettingsPane {
     pub const fn group(self) -> SettingsGroup {
         match self {
             Self::General | Self::Appearance => SettingsGroup::Top,
-            Self::Agent | Self::Mcp | Self::Plugins | Self::Automations => SettingsGroup::Agents,
-            Self::Editor | Self::Terminal | Self::Git | Self::Projects | Self::Repository => {
-                SettingsGroup::Workspace
-            }
+            Self::Agent
+            | Self::Mcp
+            | Self::Plugins
+            | Self::Automations
+            | Self::Skills
+            | Self::Voice
+            | Self::Artifacts => SettingsGroup::Agents,
+            Self::Editor
+            | Self::Terminal
+            | Self::Git
+            | Self::Projects
+            | Self::Repository
+            | Self::QuickCommands
+            | Self::Tasks
+            | Self::Remote
+            | Self::Browser => SettingsGroup::Workspace,
             Self::Notifications
             | Self::Shortcuts
             | Self::Mobile
             | Self::Privacy
             | Self::Advanced
+            | Self::Experimental
             | Self::About => SettingsGroup::App,
         }
     }
@@ -228,6 +273,12 @@ pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
     ),
     entry(
         P::Appearance,
+        "window-translucency",
+        "Window translucency",
+        "blur vibrancy transparent glass opacity background macos",
+    ),
+    entry(
+        P::Appearance,
         "ui-zoom",
         "UI zoom",
         "scale magnify size percentage",
@@ -269,6 +320,48 @@ pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "approval",
         "Approval policy",
         "tools ask auto deny permissions",
+    ),
+    entry(
+        P::Voice,
+        "dictation-status",
+        "Dictation",
+        "voice microphone speech record transcribe whisper",
+    ),
+    entry(
+        P::Voice,
+        "dictation-engine",
+        "Dictation engine",
+        "auto local whisper endpoint",
+    ),
+    entry(
+        P::Voice,
+        "dictation-language",
+        "Dictation language",
+        "spoken korean english japanese",
+    ),
+    entry(
+        P::Voice,
+        "dictation-endpoint",
+        "Transcription endpoint",
+        "openai audio transcriptions url server",
+    ),
+    entry(
+        P::Voice,
+        "dictation-model",
+        "Transcription model",
+        "whisper-1 gpt-transcribe audio",
+    ),
+    entry(
+        P::Voice,
+        "dictation-whisper-model",
+        "Whisper model",
+        "local ggml model path",
+    ),
+    entry(
+        P::Voice,
+        "dictation-privacy",
+        "Dictation privacy",
+        "audio upload local privacy microphone",
     ),
     entry(
         P::Mcp,
@@ -586,6 +679,162 @@ pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "git gh rust-analyzer lldb-dap shell ssh tools",
     ),
     entry(P::About, "version", "Version", "build release lumen"),
+    entry(
+        P::Git,
+        "git-fetch",
+        "Background fetch",
+        "auto fetch interval minutes remote refresh",
+    ),
+    entry(
+        P::Git,
+        "git-branch-prefix",
+        "Branch prefix",
+        "worktree new branch naming wt feature",
+    ),
+    entry(
+        P::Git,
+        "git-worktree-location",
+        "Worktree location",
+        "sibling folder data directory new worktree path",
+    ),
+    entry(
+        P::Git,
+        "git-commit-style",
+        "Conventional commits",
+        "commit message generator feat fix subject style",
+    ),
+    entry(
+        P::Git,
+        "git-commit-hint",
+        "Commit message instructions",
+        "commit message generator prompt extra rules",
+    ),
+    entry(
+        P::Git,
+        "git-default-base",
+        "Default base branch",
+        "worktree start point main master origin branch",
+    ),
+    entry(
+        P::Remote,
+        "remote-hosts",
+        "Saved hosts",
+        "ssh server lumen remote list connect",
+    ),
+    entry(
+        P::Remote,
+        "remote-add",
+        "Add host",
+        "ssh server address port label new",
+    ),
+    entry(
+        P::Experimental,
+        "flag-native-menu",
+        "Native menu bar",
+        "menu system macos file edit view experimental flag",
+    ),
+    entry(
+        P::Experimental,
+        "flag-translucency",
+        "Translucent window",
+        "blur vibrancy glass macos experimental flag",
+    ),
+    entry(
+        P::Experimental,
+        "flag-multi-window",
+        "Multiple windows",
+        "new window process experimental flag",
+    ),
+    entry(
+        P::Experimental,
+        "flag-tour",
+        "Product tour",
+        "onboarding guide walkthrough experimental flag",
+    ),
+    entry(
+        P::Tasks,
+        "tasks-source",
+        "Default task source",
+        "github gitlab linear jira issues provider",
+    ),
+    entry(
+        P::Tasks,
+        "tasks-kind",
+        "Default task type",
+        "issues pull requests prs filter",
+    ),
+    entry(
+        P::Tasks,
+        "tasks-state",
+        "Default task state",
+        "open closed all filter",
+    ),
+    entry(
+        P::Tasks,
+        "merge-method",
+        "Merge method",
+        "squash rebase merge commit pull request default",
+    ),
+    entry(
+        P::QuickCommands,
+        "quick-list",
+        "Saved commands",
+        "snippets terminal run shell paste enter",
+    ),
+    entry(
+        P::QuickCommands,
+        "quick-add",
+        "Add quick command",
+        "new snippet label save terminal",
+    ),
+    entry(
+        P::Browser,
+        "search-engine",
+        "Search engine",
+        "google duckduckgo bing brave address bar query",
+    ),
+    entry(
+        P::Browser,
+        "browser-home",
+        "Home page",
+        "start url launch first page",
+    ),
+    entry(
+        P::Browser,
+        "browser-clear",
+        "Clear browsing data",
+        "history cookies cache privacy",
+    ),
+    entry(
+        P::Artifacts,
+        "artifact-preview",
+        "Preview size",
+        "bytes kilobytes limit read file",
+    ),
+    entry(
+        P::Artifacts,
+        "artifact-limit",
+        "Artifacts listed",
+        "count limit most recent edited files",
+    ),
+    entry(
+        P::Artifacts,
+        "artifacts-open",
+        "Open artifacts",
+        "page list edited files preview",
+    ),
+    entry(
+        P::Skills,
+        "skills-list",
+        "Skills and commands",
+        "enable disable slash prompt custom",
+    ),
+    entry(
+        P::Skills,
+        "skills-open",
+        "Open skills",
+        "page catalogue new create refresh",
+    ),
 ];
 
 /// A matching catalogue entry with its rank.
@@ -664,6 +913,19 @@ pub enum SettingsField {
     RepoScript,
     RepoTimeout,
     RepoGlobs,
+    QuickLabel,
+    QuickCommand,
+    BrowserHome,
+    GitBranchPrefix,
+    GitCommitHint,
+    ShortcutSearch,
+    DictationEndpoint,
+    DictationModel,
+    DictationWhisperModel,
+    GitDefaultBase,
+    RemoteLabel,
+    RemoteHost,
+    RemotePort,
 }
 
 impl SettingsField {
@@ -686,10 +948,23 @@ impl SettingsField {
             Self::RepoScript => "repo-script",
             Self::RepoTimeout => "repo-timeout",
             Self::RepoGlobs => "repo-globs",
+            Self::QuickLabel => "quick-label",
+            Self::QuickCommand => "quick-command",
+            Self::BrowserHome => "browser-home",
+            Self::GitBranchPrefix => "git-branch-prefix",
+            Self::GitCommitHint => "git-commit-hint",
+            Self::ShortcutSearch => "shortcut-search",
+            Self::DictationEndpoint => "dictation-endpoint",
+            Self::DictationModel => "dictation-model",
+            Self::DictationWhisperModel => "dictation-whisper-model",
+            Self::GitDefaultBase => "git-default-base",
+            Self::RemoteLabel => "remote-label",
+            Self::RemoteHost => "remote-host",
+            Self::RemotePort => "remote-port",
         }
     }
 
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 29] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -706,6 +981,30 @@ impl SettingsField {
         Self::RepoScript,
         Self::RepoTimeout,
         Self::RepoGlobs,
+        Self::QuickLabel,
+        Self::QuickCommand,
+        Self::BrowserHome,
+        Self::GitBranchPrefix,
+        Self::GitCommitHint,
+        Self::ShortcutSearch,
+        Self::DictationEndpoint,
+        Self::DictationModel,
+        Self::DictationWhisperModel,
+        Self::GitDefaultBase,
+        Self::RemoteLabel,
+        Self::RemoteHost,
+        Self::RemotePort,
+    ];
+
+    pub(crate) const REMOTE_FORM: [Self; 3] =
+        [Self::RemoteLabel, Self::RemoteHost, Self::RemotePort];
+
+    pub(crate) const QUICK_FORM: [Self; 2] = [Self::QuickLabel, Self::QuickCommand];
+
+    pub(crate) const DICTATION_FORM: [Self; 3] = [
+        Self::DictationEndpoint,
+        Self::DictationModel,
+        Self::DictationWhisperModel,
     ];
 
     pub(crate) const REPO_FORM: [Self; 4] = [
@@ -745,6 +1044,7 @@ pub enum Confirm {
 #[derive(Debug)]
 pub struct SettingsUi {
     pub(crate) prefs: Prefs,
+    pub(crate) workflow: super::workflow::WorkflowPrefs,
     pane: SettingsPane,
     result_index: usize,
     nav_open: bool,
@@ -773,6 +1073,14 @@ pub struct SettingsUi {
     shortcuts_available: bool,
     /// Row dropdown currently expanded (`settings_select_row`).
     open_select: Option<&'static str>,
+    /// Highlighted choice of the open dropdown (`None`: the selected one).
+    pub(super) select_cursor: Option<usize>,
+    /// Choices the open dropdown drew last frame, in order (see `select.rs`).
+    pub(super) select_choices: std::cell::RefCell<Vec<super::select::Choice>>,
+    /// Filter chip of the Shortcuts pane (0 all, 1 modified, 2 unassigned, 3 conflicts).
+    pub(super) shortcut_filter: usize,
+    /// Chords of actions the user disabled this run, for one-press Enable.
+    pub(crate) shortcut_stash: HashMap<String, Vec<Chord>>,
 }
 
 impl SettingsUi {
@@ -781,21 +1089,24 @@ impl SettingsUi {
         let os_high_contrast = Arc::new(AtomicBool::new(false));
         crate::os::probe_os_reduce_motion(Arc::clone(&os_reduce_motion));
         crate::os::probe_os_high_contrast(Arc::clone(&os_high_contrast));
-        Self {
-            prefs: Prefs::load(data_dir),
+        let prefs = Prefs::load(data_dir);
+        let fields: HashMap<SettingsField, TextField> = SettingsField::ALL
+            .iter()
+            .map(|field| {
+                (
+                    *field,
+                    TextField::new(Lines::Single).with_limit(FIELD_MAX_CHARS),
+                )
+            })
+            .collect();
+        let mut ui = Self {
+            prefs,
+            workflow: Self::load_workflow(data_dir),
             pane: SettingsPane::General,
             result_index: 0,
             nav_open: false,
             focus: None,
-            fields: SettingsField::ALL
-                .iter()
-                .map(|field| {
-                    (
-                        *field,
-                        TextField::new(Lines::Single).with_limit(FIELD_MAX_CHARS),
-                    )
-                })
-                .collect(),
+            fields,
             pending_anchor: None,
             resolved_scroll: Cell::new(None),
             nav_scroll: 0.0,
@@ -812,6 +1123,30 @@ impl SettingsUi {
             os_high_contrast,
             shortcuts_available: true,
             open_select: None,
+            select_cursor: None,
+            select_choices: std::cell::RefCell::new(Vec::new()),
+            shortcut_filter: 0,
+            shortcut_stash: HashMap::new(),
+        };
+        ui.prefill_dictation_fields();
+        ui
+    }
+
+    fn prefill_dictation_fields(&mut self) {
+        let endpoint = self.prefs.dictation_endpoint.clone();
+        let model = self.prefs.dictation_model.clone();
+        let whisper = self.prefs.dictation_whisper_model.clone();
+        if let Some(field) = self.fields.get_mut(&SettingsField::DictationEndpoint) {
+            field.set_text(&endpoint);
+            field.move_doc_end(false);
+        }
+        if let Some(field) = self.fields.get_mut(&SettingsField::DictationModel) {
+            field.set_text(&model);
+            field.move_doc_end(false);
+        }
+        if let Some(field) = self.fields.get_mut(&SettingsField::DictationWhisperModel) {
+            field.set_text(&whisper);
+            field.move_doc_end(false);
         }
     }
 
@@ -829,6 +1164,7 @@ impl SettingsUi {
     }
 
     pub(crate) fn toggle_select(&mut self, id: &'static str) {
+        self.select_cursor = None;
         self.open_select = if self.open_select == Some(id) {
             None
         } else {
@@ -837,6 +1173,7 @@ impl SettingsUi {
     }
 
     pub(crate) fn close_select(&mut self) {
+        self.select_cursor = None;
         self.open_select = None;
     }
 
@@ -1120,7 +1457,7 @@ impl State {
     }
 
     /// Whether a Settings tab is showing (the centre or the active tab of a dock pane).
-    fn settings_visible(&self) -> bool {
+    pub(super) fn settings_visible(&self) -> bool {
         use lumen_core::tabs::TabKind;
         self.center_tab() == CenterTab::Settings
             || self.dock().leaf_groups().into_iter().any(|group| {
@@ -1191,6 +1528,12 @@ impl State {
                     SettingsField::ACCOUNT_FORM.as_slice()
                 } else if SettingsField::REPO_FORM.contains(&field) {
                     SettingsField::REPO_FORM.as_slice()
+                } else if SettingsField::QUICK_FORM.contains(&field) {
+                    SettingsField::QUICK_FORM.as_slice()
+                } else if SettingsField::REMOTE_FORM.contains(&field) {
+                    SettingsField::REMOTE_FORM.as_slice()
+                } else if SettingsField::DICTATION_FORM.contains(&field) {
+                    SettingsField::DICTATION_FORM.as_slice()
                 } else {
                     &[]
                 };
@@ -1244,6 +1587,42 @@ impl State {
             | SettingsField::RepoScript
             | SettingsField::RepoTimeout
             | SettingsField::RepoGlobs => self.settings_repo_save(),
+            SettingsField::QuickLabel | SettingsField::QuickCommand => self.settings_quick_add(),
+            SettingsField::BrowserHome => {
+                self.settings_save_browser_home();
+                self.settings_blur();
+            }
+            SettingsField::GitBranchPrefix => {
+                self.settings_save_branch_prefix();
+                self.settings_blur();
+            }
+            SettingsField::GitCommitHint => {
+                self.settings_save_commit_hint();
+                self.settings_blur();
+            }
+            SettingsField::GitDefaultBase => {
+                self.settings_save_default_base();
+                self.settings_blur();
+            }
+            SettingsField::RemoteLabel | SettingsField::RemoteHost | SettingsField::RemotePort => {
+                self.settings_remote_add()
+            }
+            SettingsField::ShortcutSearch => self.settings_blur(),
+            SettingsField::DictationEndpoint => {
+                let endpoint = self.settings_ui.text(field).to_owned();
+                self.set_dictation_endpoint(&endpoint);
+                self.settings_blur();
+            }
+            SettingsField::DictationModel => {
+                let model = self.settings_ui.text(field).to_owned();
+                self.set_dictation_model(&model);
+                self.settings_blur();
+            }
+            SettingsField::DictationWhisperModel => {
+                let path = self.settings_ui.text(field).to_owned();
+                self.set_dictation_whisper_model(&path);
+                self.settings_blur();
+            }
         }
     }
 
@@ -1256,7 +1635,11 @@ impl State {
                 }
                 self.settings_clear_query();
             }
-            SettingsField::TerminalShell | SettingsField::ColorSchemePath => self.settings_blur(),
+            SettingsField::TerminalShell
+            | SettingsField::ColorSchemePath
+            | SettingsField::DictationEndpoint
+            | SettingsField::DictationModel
+            | SettingsField::DictationWhisperModel => self.settings_blur(),
             SettingsField::AccountName
             | SettingsField::AccountBaseUrl
             | SettingsField::AccountKeys
@@ -1265,7 +1648,23 @@ impl State {
             SettingsField::RepoBase
             | SettingsField::RepoScript
             | SettingsField::RepoTimeout
-            | SettingsField::RepoGlobs => self.settings_blur(),
+            | SettingsField::RepoGlobs
+            | SettingsField::QuickLabel
+            | SettingsField::QuickCommand
+            | SettingsField::BrowserHome
+            | SettingsField::GitBranchPrefix
+            | SettingsField::GitCommitHint
+            | SettingsField::GitDefaultBase
+            | SettingsField::RemoteLabel
+            | SettingsField::RemoteHost
+            | SettingsField::RemotePort => self.settings_blur(),
+            SettingsField::ShortcutSearch => {
+                if self.settings_ui.text(field).is_empty() {
+                    self.settings_blur();
+                } else {
+                    self.settings_set_text(field, "");
+                }
+            }
             _ => self.mcp_form_close(),
         }
         true
@@ -1405,13 +1804,14 @@ impl State {
             changed = true;
         }
         changed |= self.poll_settings_mobile();
+        changed |= self.poll_auto_fetch();
         changed
     }
 
     fn enter_settings_pane(&mut self, pane: SettingsPane) {
         match pane {
             SettingsPane::Mcp => self.mcp_reload(),
-            SettingsPane::Git | SettingsPane::Repository => self.refresh_git_facts(),
+            SettingsPane::Repository => self.refresh_git_facts(),
             SettingsPane::Privacy => self.refresh_data_size(),
             SettingsPane::Mobile => self.mobile_refresh_devices(),
             SettingsPane::Terminal => {
@@ -1419,6 +1819,25 @@ impl State {
                 self.settings_set_text(SettingsField::TerminalShell, &shell);
             }
             SettingsPane::Agent => self.accounts_reload(),
+            SettingsPane::Voice => {
+                self.refresh_dictation_backends();
+                self.settings_ui.prefill_dictation_fields();
+            }
+            SettingsPane::Artifacts => self.artifacts_refresh(),
+            SettingsPane::Skills => self.refresh_skills(),
+            SettingsPane::Git => {
+                self.refresh_git_facts();
+                let prefix = self.settings_ui.workflow.branch_prefix.clone();
+                let hint = self.settings_ui.workflow.commit_hint.clone();
+                self.settings_set_text(SettingsField::GitBranchPrefix, &prefix);
+                self.settings_set_text(SettingsField::GitCommitHint, &hint);
+                let base = self.settings_ui.workflow.default_base.clone();
+                self.settings_set_text(SettingsField::GitDefaultBase, &base);
+            }
+            SettingsPane::Browser => {
+                let home = self.settings_ui.workflow.browser_home.clone();
+                self.settings_set_text(SettingsField::BrowserHome, &home);
+            }
             _ => {}
         }
     }
