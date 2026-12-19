@@ -4,6 +4,10 @@
 pub(super) fn ko(text: &str) -> Option<&'static str> {
     Some(match text {
         "Voice" => "음성",
+        "Connections" => "연결",
+        // General pane
+        "Most recent" => "최근 사용",
+        "Position" => "위치",
         "Remote hosts" => "원격 호스트",
         "Experimental" => "실험 기능",
         "Dictation" => "받아쓰기",
