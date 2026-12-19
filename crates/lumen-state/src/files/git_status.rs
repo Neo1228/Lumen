@@ -109,16 +109,36 @@ fn relative_prefix(cwd: &Path, top: &Path) -> Option<String> {
     (!text.is_empty()).then(|| format!("{text}/"))
 }
 
-fn git_text(cwd: &Path, command: &str, timeout: Duration) -> Result<String, String> {
-    let (code, stdout, stderr) = lumen_provider::run_user_shell_bounded(cwd, command, timeout)?;
+/// Why a git status read produced no decoration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum GitStatusError {
+    /// The shell command itself could not run.
+    Shell(String),
+    /// The command ran but reported a failure.
+    Status(String),
+}
+
+impl std::fmt::Display for GitStatusError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Shell(message) | Self::Status(message) => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for GitStatusError {}
+
+fn git_text(cwd: &Path, command: &str, timeout: Duration) -> Result<String, GitStatusError> {
+    let (code, stdout, stderr) = lumen_provider::run_user_shell_bounded(cwd, command, timeout)
+        .map_err(GitStatusError::Shell)?;
     if code == Some(0) {
         return Ok(stdout);
     }
-    Err(if stderr.trim().is_empty() {
+    Err(GitStatusError::Status(if stderr.trim().is_empty() {
         stdout
     } else {
         stderr
-    })
+    }))
 }
 
 /// Parse `git status --porcelain=v1 -z --ignored=matching` output. `prefix` is the workspace
