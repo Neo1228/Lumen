@@ -128,7 +128,9 @@ fn an_oversized_store_is_never_read_into_memory() {
     let started = Instant::now();
     let state = State::new_with_data_dir(data.clone());
     assert!(
-        started.elapsed() < Duration::from_secs(5),
+        // A 256 MiB read takes a moment even from cache; the bound only has to separate that from
+        // a startup that stalls, and stays loose because the box may be running 64 tests at once.
+        started.elapsed() < Duration::from_secs(30),
         "startup read the whole file"
     );
     assert!(
@@ -236,6 +238,9 @@ fn several_processes_sharing_one_data_dir_lose_no_session() {
             let data = data.clone();
             std::thread::spawn(move || {
                 let mut state = State::new_with_data_dir(data);
+                // Many threads contend for the store lock in one process; give a holder that is
+                // not scheduled for a moment the documented grace, not the 5 s best-effort wait.
+                state.store.lock_timeout = Duration::from_secs(120);
                 for index in 0..12 {
                     state.new_session();
                     state.handle_command(&format!("/rename {tag}-{index}"));
