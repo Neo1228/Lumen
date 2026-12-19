@@ -25,6 +25,7 @@ use crate::agents::AgentRun;
 use crate::approvals::ApprovalMode;
 use crate::drag::TabDrag;
 use crate::model::Session;
+use crate::palette_sources::JumpFilter;
 use crate::types::{
     CenterTab, ContextMenuState, DragKind, InboxEntry, JumpEntry, PickerKind, ViewerState,
 };
@@ -58,6 +59,7 @@ pub struct PickerView<'a> {
     pub query: &'a str,
     pub quick_results: &'a [String],
     pub jump_results: &'a [JumpEntry],
+    pub jump_filter: JumpFilter,
 }
 
 /// Settings the settings page and the composer show.
@@ -208,6 +210,7 @@ impl State {
             query: &self.picker_query,
             quick_results: &self.quick_results,
             jump_results: &self.jump_results,
+            jump_filter: self.jump_filter,
         }
     }
 
