@@ -3,21 +3,22 @@
 //! before the table scrolls sideways.
 
 use crate::markdown::inline_spans;
-use crate::theme_tokens::fg_u8;
 use crate::view::chat::blocks::MarkdownCtx;
 use crate::view::chat::code::stable_key_of;
 use crate::view::chat::code_block::SCROLLBAR_STRIP;
 use crate::view::chat::inline::{rich_line_weighted, wrap_inline_to_width};
 use crate::view::prelude::*;
 use crate::view::text::{distribute_table_widths, text_width};
-use crate::view::theme::{ALPHA_SOFT, ALPHA_SUBTLE, FS_SMALL, RADIUS_MD, fg_body, fg_text, over};
+use crate::view::theme::{FS_SMALL, RADIUS_MD, fg_body, fg_text, over};
 use crate::view::widgets::{blank, hairline};
 
 /// `px-2` on each side of a cell.
 pub(super) const CELL_PAD_X: f32 = 8.0;
 /// Slack added to the measured text (rounding of the shaped width).
 pub(super) const CELL_SLACK: f32 = 2.0;
-pub(super) const LINE_H: f32 = 19.0;
+pub(super) const LINE_H: f32 = 20.0;
+/// `min-width: calc(var(--spacing) * 18)` on every `th`/`td`.
+pub(super) const CELL_MIN_W: f32 = 72.0;
 pub(super) const CELL_PAD_Y: f32 = 6.0;
 
 /// Column widths and the width of the whole table.
@@ -51,7 +52,7 @@ pub(in crate::view) fn table_column_widths(
     lane: f32,
 ) -> TableWidths {
     let pad = 2.0 * CELL_PAD_X;
-    let mut natural = vec![text_width("M", FS_SMALL, false) * 4.0; cols];
+    let mut natural = vec![CELL_MIN_W; cols];
     let mut longest_word = vec![0.0_f32; cols];
     for row in std::iter::once(headers).chain(rows.iter().map(Vec::as_slice)) {
         for (idx, cell) in row.iter().take(cols).enumerate() {
@@ -102,6 +103,12 @@ pub(in crate::view) fn table_column_widths(
     TableWidths { columns, total }
 }
 
+/// `border-border/50` of a cell.
+fn cell_rule() -> Color {
+    let b = t().border;
+    Color::rgba(b.r, b.g, b.b, (f32::from(b.a) * 0.5) as u8)
+}
+
 /// One table row: a header row gets the `bg-muted/60` wash; every cell wraps to its column.
 fn table_row(cells: &[String], header: bool, widths: &TableWidths, row_w: f32) -> (f32, El) {
     let wrapped: Vec<Vec<String>> = widths
@@ -120,9 +127,22 @@ fn table_row(cells: &[String], header: bool, widths: &TableWidths, row_w: f32) -
         .size(Size::Fixed(row_w), Size::Fixed(row_h))
         .align(Align::Start);
     if header {
-        row_el = row_el.fill(fg_u8(ALPHA_SUBTLE));
+        // `[&_th]:bg-muted/60`.
+        let m = t().secondary;
+        row_el = row_el.fill(Color::rgba(m.r, m.g, m.b, 153));
     }
-    for (width, cell_lines) in widths.columns.iter().zip(wrapped) {
+    let mut edge = 0.0_f32;
+    for (idx, (width, cell_lines)) in widths.columns.iter().zip(wrapped).enumerate() {
+        if idx > 0 {
+            // Collapsed cell borders: a 1px rule on every column boundary.
+            row_el = row_el.child(
+                row()
+                    .size(Size::Fixed(1.0), Size::Fixed(row_h))
+                    .fill(cell_rule())
+                    .absolute(edge.round(), 0.0),
+            );
+        }
+        edge += *width;
         let text_w = (*width - 2.0 * CELL_PAD_X).max(24.0);
         let mut cell_col = col()
             .size(Size::Fixed(*width), Size::Fixed(row_h))
@@ -164,12 +184,20 @@ pub(super) fn table_items(
     let row_w = if overflows { widths.total } else { chat_w };
     let mut body = col().gap(0.0);
     let (header_h, header_el) = table_row(headers, true, &widths, row_w);
-    let mut table_h = header_h;
-    body = body.child(header_el);
+    // Collapsed borders: a 1px rule under every row, one more pixel above each body row, and one
+    // under the wrapper border (header 33, body rows 34, table 102 for two rows).
+    let mut table_h = 1.0 + header_h + 1.0;
+    body = body
+        .child(blank(1.0))
+        .child(header_el)
+        .child(hairline(cell_rule(), 1.0));
     for row in rows {
         let (row_h, row_el) = table_row(row, false, &widths, row_w);
-        table_h += row_h + 1.0;
-        body = body.child(hairline(fg_u8(ALPHA_SOFT), 1.0)).child(row_el);
+        table_h += row_h + 2.0;
+        body = body
+            .child(blank(1.0))
+            .child(row_el)
+            .child(hairline(cell_rule(), 1.0));
     }
     let table_h = table_h.max(32.0);
     body = body.size(Size::Fixed(row_w), Size::Fixed(table_h));
@@ -189,7 +217,7 @@ pub(super) fn table_items(
             .child(body);
         (scroller, table_h + strip + 2.0, 1.0)
     } else {
-        (body, table_h, 0.0)
+        (body, table_h + 2.0, 0.0)
     };
     // `border border-border/60`.
     let border = Color::rgba(
@@ -200,8 +228,7 @@ pub(super) fn table_items(
     );
     let table = col()
         .size(Size::Fixed(chat_w), Size::Fixed(outer_h))
-        .fill(t().chat_code_surface)
-        .border(over(border, t().chat_code_surface), 1.0)
+        .border(over(border, t().background), 1.0)
         .radius(RADIUS_MD)
         .clip()
         .padding(Edges::all(inset))
