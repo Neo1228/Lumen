@@ -69,7 +69,13 @@ impl State {
         for tab in tabs.iter().filter(|tab| *tab != keep) {
             self.close_tab_in(group, tab);
         }
-        self.status = StatusMessage::info(format!("Closed {} other tabs", tabs.len() - 1));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.closed_arg0_other_tabs",
+            &[(
+                "arg0",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(tabs.len() - 1))),
+            )],
+        ));
     }
 
     /// Close every tab of the strip. The primary strip never goes empty: an untouched session
@@ -79,7 +85,13 @@ impl State {
         for tab in &tabs {
             self.close_tab_in(group, tab);
         }
-        self.status = StatusMessage::info(format!("Closed {} tabs", tabs.len()));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.closed_arg0_tabs",
+            &[(
+                "arg0",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(tabs.len()))),
+            )],
+        ));
     }
 
     /// Move tab `kind` one place left (`-1`) or right (`1`) in its strip.
