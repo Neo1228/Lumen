@@ -16,6 +16,7 @@ pub mod consent;
 pub mod contrib;
 mod fields;
 pub mod host;
+pub mod install;
 mod hostfs;
 mod hostnet;
 mod hostproc;
@@ -43,3 +44,5 @@ mod fakeplugin;
 mod process_tests;
 #[cfg(test)]
 mod runtime_tests;
+#[cfg(test)]
+mod install_tests;
