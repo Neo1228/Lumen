@@ -8,8 +8,10 @@
 //! row is focusable, so the accessibility signature changes with the active row.
 
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
 use crate::state::{MenuCursor, MenuEntry};
 use crate::theme_tokens::{dense, fg_u8};
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::text_width;
 use crate::view::theme::{FS_BODY, MENU_SCRIM_ALPHA, RADIUS_MD};
@@ -43,19 +45,25 @@ pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
         .clamp(6.0, (height - panel_height(&rows) - 6.0).max(6.0));
     let mut wrapper = overlay_root(width, height).child(scrim(
         "context.scrim",
-        "Dismiss menu",
+        &tr("context_menu.dismiss"),
         width,
         height,
         MENU_SCRIM_ALPHA,
         |s: &mut State| s.close_context_menu(),
     ));
     // One panel per open level: the menu, then each submenu to the right of its trigger row.
-    let mut menu_label = String::from("Menu");
+    let mut menu_label = tr("context_menu.menu");
     let (mut level_rows, mut left, mut top) = (rows.as_slice(), x, y);
     let mut level = 0;
     loop {
         wrapper = wrapper.child(panel(level_rows, level, cursor, &menu_label).absolute(left, top));
-        menu_label = format!("{} submenu", parent_label(level_rows, cursor.active(level)));
+        menu_label = tr_args(
+            "context_menu.submenu",
+            &[(
+                "title",
+                Arg::Str(&parent_label(level_rows, cursor.active(level))),
+            )],
+        );
         let Some(active) = cursor.active(level) else {
             break;
         };
