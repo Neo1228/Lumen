@@ -430,10 +430,16 @@ fn git_files(root: &Path) -> Option<Vec<String>> {
 fn clean_relative_path(raw: &str) -> Option<String> {
     let path = raw.trim().replace('\\', "/");
     let path = path.trim_start_matches("./");
+    let bytes = path.as_bytes();
     if path.is_empty()
         || path.starts_with('/')
         || path.starts_with('"')
-        || path.split('/').any(|part| part == "..")
+        || path.contains(':')
+        || path.contains('\0')
+        || (bytes.len() >= 2 && bytes[1] == b':')
+        || path
+            .split('/')
+            .any(|part| part == ".." || part == "." || part.is_empty())
     {
         return None;
     }
@@ -546,3 +552,43 @@ fn collect_ignored_dir(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+
+    #[test]
+    fn relative_paths_normalise_windows_separators_and_reject_escapes() {
+        assert_eq!(
+            clean_relative_path("src\\main.rs"),
+            Some("src/main.rs".to_owned())
+        );
+        assert_eq!(
+            clean_relative_path("./crates/lib.rs\r"),
+            Some("crates/lib.rs".to_owned())
+        );
+        for bad in [
+            "C:\\repo\\src\\a.rs",
+            "C:/repo/src/a.rs",
+            "\\\\?\\C:\\repo\\a.rs",
+            "//server/share/a.rs",
+            "src\\..\\escape.rs",
+            "src//a.rs",
+            "src/./a.rs",
+            "file.txt:stream",
+            "\"quoted/path.rs\"",
+            "",
+        ] {
+            assert_eq!(clean_relative_path(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn fuzzy_matching_accepts_windows_separators_on_every_host() {
+        assert_eq!(
+            fuzzy_score("src\\provider\\main.rs", "provider/main"),
+            fuzzy_score("src/provider/main.rs", "provider/main")
+        );
+        assert!(fuzzy_score("src\\provider\\main.rs", "main").is_some());
+    }
+}
