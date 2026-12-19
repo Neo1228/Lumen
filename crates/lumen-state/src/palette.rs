@@ -294,6 +294,16 @@ pub(super) const PALETTE_COMMANDS: &[PaletteCommand] = &[
         shortcut: "",
     },
     PaletteCommand {
+        id: "automations",
+        label: "Open automations",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "dashboard",
+        label: "Open agent dashboard",
+        shortcut: "",
+    },
+    PaletteCommand {
         id: "account_profile",
         label: "Switch account profile",
         shortcut: "",
@@ -306,6 +316,66 @@ pub(super) const PALETTE_COMMANDS: &[PaletteCommand] = &[
     PaletteCommand {
         id: "check_updates",
         label: "Check for updates",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "shortcuts_sheet",
+        label: "Keyboard shortcuts",
+        shortcut: "⌘/",
+    },
+    PaletteCommand {
+        id: "whats_new",
+        label: "What's new in Lumen",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "update_details",
+        label: "Show update details",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "trust_workspace",
+        label: "Review workspace trust",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "export_session",
+        label: "Export session…",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "notification_setup",
+        label: "Notification setup",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "feature_wall",
+        label: "Explore Lumen features",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "discard_changes",
+        label: "Discard unsaved changes…",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "rename_session",
+        label: "Rename current session…",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "delete_session",
+        label: "Delete current session…",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "rename_workspace",
+        label: "Rename current workspace…",
+        shortcut: "",
+    },
+    PaletteCommand {
+        id: "remove_workspace",
+        label: "Remove current workspace…",
         shortcut: "",
     },
 ];
@@ -364,7 +434,7 @@ fn quick_scan(root: &Path, dir: &Path, query: &str, depth: usize, out: &mut Vec<
 }
 
 impl State {
-    fn start_quick_job(&mut self, root: &Path, refresh: bool) {
+    pub(crate) fn start_quick_job(&mut self, root: &Path, refresh: bool) {
         if self
             .quick_job
             .as_ref()
@@ -458,6 +528,7 @@ impl State {
         self.picker_query.clear();
         self.picker_index = 0;
         self.jump_filter = crate::palette_sources::JumpFilter::All;
+        self.jump_filter_open = false;
         self.searching = false;
         self.set_focus(FocusArea::Chat);
         self.set_focused_group(PRIMARY_GROUP);
@@ -524,6 +595,7 @@ impl State {
             self.remember_picker_invoker();
             self.picker = picker;
             self.picker_query.clear();
+            self.chat_extras.provider_filter = None;
             self.picker_index = self.current_value_index(picker);
             if picker != PickerKind::None {
                 // The worker sheet covers the chat column (and the picker with it): close it.
@@ -652,11 +724,37 @@ impl State {
             "history" => self.open_page(crate::PageKind::History),
             "artifacts" => self.open_page(crate::PageKind::Artifacts),
             "skills" => self.open_page(crate::PageKind::Skills),
+            "automations" => self.open_page(crate::PageKind::Automations),
+            "dashboard" => self.open_page(crate::PageKind::Dashboard),
             "account_profile" => self.accounts_cycle_profile(),
             "about" => self.open_about_dialog(),
             "check_updates" => {
                 self.show_settings_pane(crate::SettingsPane::About);
                 self.check_for_updates();
+            }
+            "shortcuts_sheet" => self.open_shortcuts_sheet(),
+            "whats_new" => self.open_whats_new(),
+            "update_details" => self.open_update_dialog(),
+            "trust_workspace" => self.open_trust_workspace_dialog(),
+            "export_session" => self.open_export_dialog(),
+            "notification_setup" => self.open_notification_setup(),
+            "feature_wall" => self.open_feature_wall(),
+            "discard_changes" => self.open_confirm_discard_changes(),
+            "rename_session" => {
+                let index = self.active_index();
+                self.open_confirm_rename_session(index);
+            }
+            "delete_session" => {
+                let index = self.active_index();
+                self.open_confirm_delete_session(index);
+            }
+            "rename_workspace" => {
+                let path = self.cwd.display().to_string();
+                self.open_confirm_rename_workspace(&path);
+            }
+            "remove_workspace" => {
+                let path = self.cwd.display().to_string();
+                self.open_confirm_delete_workspace(&path);
             }
             _ => {}
         }
