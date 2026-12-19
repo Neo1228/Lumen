@@ -114,6 +114,7 @@ mod tick;
 mod todos;
 mod turn_machine;
 mod types;
+mod platform;
 mod updates;
 mod util;
 pub mod window_registry;
@@ -288,7 +289,8 @@ pub use self::types::InboxEntry;
 pub use self::types::LayoutWidths;
 pub use self::types::WorkspaceMeta;
 pub use self::types::{JumpEntry, JumpKind, JumpMeta, JumpStatus, PickerKind};
-pub use self::updates::{NO_CHANNEL, UpdateStatus};
+pub use self::platform::{CrashDialog, TelemetryPane, UpdatePill, UpdateStage};
+pub use self::updates::{NO_CHANNEL, UpdateSettings, UpdateStatus};
 pub use self::usage_limit::{UsageLimitKind, UsageLimitPhase, UsageLimitView};
 pub use self::workspace_info::is_detached_head;
 pub use self::workspace_search::{
@@ -492,6 +494,8 @@ pub struct State {
     onboarding: OnboardingState,
     /// Update check state for the About pane.
     updates: updates::UpdatesState,
+    /// Platform services: updater flow, telemetry, crash dialog, local IPC.
+    platform: platform::PlatformState,
     /// Product dialogs: shortcut sheet, what's new, update, trust, confirm, export, notifications,
     /// large paste and the feature gallery.
     overlay_dialogs: OverlayDialogs,
@@ -623,7 +627,9 @@ impl State {
     /// The desktop app's state: [`State::new`] with saves coalesced and written from `tick`
     /// (and on drop) instead of synchronously at every request.
     pub fn desktop() -> Self {
-        Self::desktop_in(default_data_dir(), None, false)
+        let mut state = Self::desktop_in(default_data_dir(), None, false);
+        state.start_platform_services(true);
+        state
     }
 
     /// [`State::desktop`] over an explicit data directory and, when given, workspace, so a
@@ -801,6 +807,7 @@ impl State {
             notes: notes::NotesState::default(),
             onboarding: OnboardingState::load(&data_dir),
             updates: updates::UpdatesState::load(&data_dir),
+            platform: platform::PlatformState::new(&data_dir),
             overlay_dialogs: OverlayDialogs::load(&data_dir),
             crash_report: None,
             picker_query: String::new(),
