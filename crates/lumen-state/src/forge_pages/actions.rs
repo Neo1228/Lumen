@@ -76,6 +76,9 @@ impl State {
                     self.open_forge_pr(&task.id);
                 }
             }
+            TaskKind::Issue if matches!(task.source.as_str(), "github" | "gitlab") => {
+                self.open_forge_task(index);
+            }
             TaskKind::Issue => {
                 if task.url.is_empty() {
                     self.status = StatusMessage::info(crate::i18n::tr_args(
@@ -117,11 +120,60 @@ impl State {
     /// Test hook: populate the Tasks page GitHub slot without invoking a CLI.
     #[cfg(any(test, feature = "test-support"))]
     pub fn seed_forge_tasks(&mut self, items: Vec<ForgeTask>) {
+        self.apply_task_defaults();
         self.forge.tasks.github.items = items;
         self.forge.tasks.github.error = None;
+        self.forge.tasks.github.failed_repos.clear();
         self.forge.tasks.loaded_once = true;
         self.forge.tasks.loading = false;
         self.forge.tasks.pending = 0;
+        self.forge.tasks.repo_total = 1;
+    }
+
+    /// Test hook: populate per-repository failures on the GitHub source.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn seed_forge_task_failure(&mut self, label: &str, error: &str, total: usize) {
+        let tasks = &mut self.forge.tasks;
+        tasks.repo_total = total;
+        tasks.github.failed_repos = vec![(label.to_owned(), error.to_owned())];
+    }
+
+    /// Test hook: populate the Projects tab with a list, views and an optional loaded table.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn seed_forge_projects(
+        &mut self,
+        list: Vec<lumen_integrations::forge::ProjectSummary>,
+        views: Vec<lumen_integrations::forge::ProjectViewSummary>,
+        table: Option<lumen_integrations::forge::ProjectTable>,
+    ) {
+        self.forge.tasks.loaded_once = true;
+        self.forge.tasks.loading = false;
+        self.forge.tasks.projects_tab = true;
+        let projects = &mut self.forge.tasks.projects;
+        projects.loaded_once = true;
+        projects.loading_list = false;
+        projects.list_error = None;
+        projects.list = list;
+        projects.views = views;
+        projects.table_loading = false;
+        projects.table_error = None;
+        if let Some(table) = table {
+            let summary = lumen_integrations::forge::ProjectSummary {
+                id: table.project_id.clone(),
+                owner: table.owner.clone(),
+                owner_type: table.owner_type,
+                number: table.number,
+                title: table.title.clone(),
+                url: table.url.clone(),
+            };
+            projects.active_view = Some(table.view.id.clone());
+            projects.active = Some(summary);
+            projects.table = Some(table);
+        } else {
+            projects.active = None;
+            projects.active_view = None;
+            projects.table = None;
+        }
     }
 
     /// Test hook: populate the open pull/merge request page.
@@ -182,37 +234,38 @@ impl State {
         self.forge.tasks.loaded_once = true;
         self.forge.tasks.loading = true;
         self.forge.tasks.scroll = 0.0;
+        self.forge.tasks.page = 0;
         self.forge.tasks.pending = 4;
+        let repos = self.task_selected_repos();
+        self.forge.tasks.repo_total = repos.len();
         for source in ["github", "gitlab", "linear", "jira"] {
             let slot = self.forge.tasks.source_state_mut(source);
             slot.loading = true;
             slot.error = None;
+            slot.failed_repos.clear();
         }
-        let cwd = self.cwd.clone();
-        let state_filter = self.forge.tasks.state.api_state();
+        let state_filter = self.tasks_fetch_state();
         for source in ["github", "gitlab", "linear", "jira"] {
-            let cwd = cwd.clone();
+            let repos = repos.clone();
             self.spawn_task(
                 "forge tasks",
-                move || fetch_tasks(&cwd, source, state_filter),
+                move || fetch_tasks(&repos, source, state_filter),
                 {
                     let source = source.to_owned();
-                    move |s, result| {
+                    move |s, result: super::tasks::TaskFetch| {
                         if s.forge.tasks.generation != generation {
                             return;
                         }
+                        if let Some(login) = result.viewer_login.clone()
+                            && !login.is_empty()
+                        {
+                            s.forge.tasks.viewer_login = Some(login);
+                        }
                         let slot = s.forge.tasks.source_state_mut(&source);
                         slot.loading = false;
-                        match result {
-                            Ok(items) => {
-                                slot.items = items;
-                                slot.error = None;
-                            }
-                            Err(err) => {
-                                slot.items.clear();
-                                slot.error = Some(err);
-                            }
-                        }
+                        slot.items = result.items;
+                        slot.failed_repos = result.failed;
+                        slot.error = result.error;
                         s.forge.tasks.pending = s.forge.tasks.pending.saturating_sub(1);
                         if s.forge.tasks.pending == 0 {
                             s.forge.tasks.loading = false;
@@ -231,11 +284,30 @@ impl State {
                 StatusMessage::info(crate::i18n::tr("state.msg.usage_forge_pr_view_selector"));
             return;
         }
-        if self.forge.pr.selector != selector {
+        if self.forge.pr.selector != selector || self.forge.pr.kind != TaskKind::PullRequest {
             self.forge.pr = PrPage {
+                kind: TaskKind::PullRequest,
                 selector: selector.to_owned(),
                 generation: self.forge.pr.generation,
                 merge_method: self.default_merge_method(),
+                ..PrPage::default()
+            };
+        }
+        self.open_forge_page(TabKind::PullRequest);
+        self.reload_forge_pr();
+    }
+
+    /// Open the issue page (description and comments) and load it.
+    pub fn open_forge_issue(&mut self, selector: &str) {
+        let selector = selector.trim();
+        if selector.is_empty() {
+            return;
+        }
+        if self.forge.pr.selector != selector || self.forge.pr.kind != TaskKind::Issue {
+            self.forge.pr = PrPage {
+                kind: TaskKind::Issue,
+                selector: selector.to_owned(),
+                generation: self.forge.pr.generation,
                 ..PrPage::default()
             };
         }
@@ -255,11 +327,18 @@ impl State {
         self.forge.pr.error = None;
         self.forge.pr.checks_error = None;
         self.forge.pr.confirm_merge = false;
+        self.forge.pr.files.load = super::PrLoad::Idle;
+        self.forge.pr.draft = None;
         let cwd = self.cwd.clone();
+        let kind = self.forge.pr.kind;
         self.spawn_task(
             "forge pr",
             move || {
                 let forge = forge_for_cwd(&cwd)?;
+                if kind == TaskKind::Issue {
+                    let detail = forge.issue_detail(&cwd, &selector)?;
+                    return Ok((detail, Ok(Vec::new())));
+                }
                 let detail = forge.pr_detail(&cwd, &selector)?;
                 let checks = forge.checks(&cwd, &selector);
                 Ok((detail, checks))
@@ -281,6 +360,12 @@ impl State {
                             Err(err) => {
                                 s.forge.pr.checks.clear();
                                 s.forge.pr.checks_error = Some(err);
+                            }
+                        }
+                        if s.forge.pr.kind == TaskKind::PullRequest {
+                            s.load_pr_threads();
+                            if s.forge.pr.tab == super::PrTab::Files {
+                                s.load_pr_files();
                             }
                         }
                     }
@@ -356,6 +441,15 @@ impl State {
 
     pub fn cancel_forge_merge(&mut self) {
         self.forge.pr.confirm_merge = false;
+    }
+
+    /// Switch the PR/MR page tab; each tab scrolls from its own top.
+    pub fn set_forge_pr_tab(&mut self, tab: super::PrTab) {
+        if self.forge.pr.tab != tab {
+            self.forge.pr.tab = tab;
+            self.forge.pr.scroll = 0.0;
+            self.pr_tab_entered(tab);
+        }
     }
 
     pub fn cycle_forge_merge_method(&mut self) {
