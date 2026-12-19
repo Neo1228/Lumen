@@ -13,8 +13,9 @@ use crate::view::settings::fields::{action_button, named_button, text_field};
 use crate::view::settings::general::choice_options;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_info_row,
-    settings_picker_row, settings_select_row, settings_switch_row, settings_toggle_row,
+    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
+    settings_info_row, settings_picker_row, settings_select_row, settings_switch_row,
+    settings_toggle_row, taller,
 };
 use crate::view::theme::fg_text;
 use lumen_terminal::terminal::TerminalPalette;
@@ -33,7 +34,10 @@ pub(super) fn agent_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
         },
     );
     let rows = vec![
-        settings_group_marker("settings.defaults"),
+        settings_group_marker_desc(
+            "settings.defaults",
+            "settings.model_reasoning_effort_mode_and_approval_for_new_chats",
+        ),
         anchored(
             state,
             kp,
@@ -263,7 +267,10 @@ pub(super) fn dictation_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
         )
     };
     vec![
-        settings_group_marker("settings.voice_input"),
+        settings_group_marker_desc(
+            "settings.voice_input",
+            "settings.dictation_backend_language_and_model",
+        ),
         anchored(
             state,
             kp,
@@ -307,6 +314,20 @@ pub(super) fn dictation_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
                 &choice_options(prefs.dictation_language, &language_choices),
                 kp,
                 State::set_dictation_language,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "dictation-silence",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.dictation_silence_stop",
+                "settings.dictation_silence_stop_desc",
+                prefs.dictation_silence_stop,
+                &format!("{kp}settings.dictation.silence"),
+                State::set_dictation_silence_stop,
             ),
         ),
         anchored(
@@ -380,6 +401,20 @@ pub(super) fn dictation_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
         anchored(
             state,
             kp,
+            "dictation-fillers",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.remove_filler_words",
+                "settings.drop_um_uh_and_er_from_english_dictation_before_it",
+                state.pane_prefs().remove_fillers,
+                &format!("{kp}settings.dictation.fillers"),
+                State::set_remove_fillers,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
             "dictation-privacy",
             settings_info_row(
                 "settings.dictation_privacy_title",
@@ -395,11 +430,12 @@ pub(super) fn dictation_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
 
 pub(super) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let settings = state.settings();
+    let prefs = state.settings_ui().prefs();
     let small = SettingsCols {
         small: true,
         ..cols
     };
-    let font = state.settings_ui().prefs().editor_font_size();
+    let font = prefs.editor_font_size();
     let font_controls = font_stepper_controls(
         state,
         kp,
@@ -411,8 +447,241 @@ pub(super) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         |s| s.step_editor_font_size(-1.0),
         |s| s.step_editor_font_size(1.0),
     );
+    let weight = prefs.editor_font_weight();
+    let weight_controls = value_stepper_controls(
+        state,
+        kp,
+        "editor.weight",
+        weight.to_string(),
+        |s| s.step_editor_font_weight(-1),
+        |s| s.step_editor_font_weight(1),
+        "settings.decrease_font_weight",
+        "settings.increase_font_weight",
+    );
+    let line_value = prefs.editor_line_height;
+    let line_text = if line_value <= 0.0 {
+        tr("settings.auto").to_string()
+    } else if line_value >= 8.0 {
+        tr_args(
+            "settings.value_px",
+            &[("value", Arg::Str(&format_px(line_value)))],
+        )
+    } else {
+        tr_args(
+            "settings.value_multiplier",
+            &[("value", Arg::Str(&format!("{line_value:.1}")))],
+        )
+    };
+    let line_controls = value_stepper_controls(
+        state,
+        kp,
+        "editor.line-height",
+        line_text,
+        |s| s.step_editor_line_height(-1.0),
+        |s| s.step_editor_line_height(1.0),
+        "settings.decrease_line_height",
+        "settings.increase_line_height",
+    );
+    let ms = prefs.auto_save_delay_ms();
+    let delay_controls = value_stepper_controls(
+        state,
+        kp,
+        "editor.auto-save-delay",
+        tr_args("settings.value_ms", &[("value", Arg::Str(&ms.to_string()))]),
+        |s| {
+            s.step_auto_save_delay_ms(-(crate::state::AUTO_SAVE_DELAY_STEP as i32));
+        },
+        |s| {
+            s.step_auto_save_delay_ms(crate::state::AUTO_SAVE_DELAY_STEP as i32);
+        },
+        "settings.decrease_auto_save_delay",
+        "settings.increase_auto_save_delay",
+    );
+    let family_labels: Vec<String> = TerminalFontFamily::ALL
+        .iter()
+        .map(|family| {
+            if *family == TerminalFontFamily::Default {
+                tr("settings.same_as_terminal_font").to_string()
+            } else {
+                (*family).label().to_owned()
+            }
+        })
+        .collect();
+    let family_keys: Vec<String> = TerminalFontFamily::ALL
+        .iter()
+        .map(|family| format!("settings.editor-family.{}", family.id()))
+        .collect();
+    let family_options: Vec<(&str, &str, bool, TerminalFontFamily)> = TerminalFontFamily::ALL
+        .iter()
+        .enumerate()
+        .map(|(index, family)| {
+            (
+                family_labels[index].as_str(),
+                family_keys[index].as_str(),
+                prefs.editor_font_family == *family,
+                *family,
+            )
+        })
+        .collect();
+    let eol_choices = [
+        (
+            "settings.auto",
+            "settings.eol.auto",
+            crate::state::EditorEndOfLine::Auto,
+        ),
+        ("LF", "settings.eol.lf", crate::state::EditorEndOfLine::Lf),
+        (
+            "settings.crlf",
+            "settings.eol.crlf",
+            crate::state::EditorEndOfLine::Crlf,
+        ),
+    ];
+    let ligature_choices = [
+        (
+            "settings.off",
+            "settings.ligatures.off",
+            crate::state::EditorLigatures::Off,
+        ),
+        (
+            "settings.auto",
+            "settings.ligatures.auto",
+            crate::state::EditorLigatures::Auto,
+        ),
+        (
+            "settings.on",
+            "settings.ligatures.on",
+            crate::state::EditorLigatures::On,
+        ),
+    ];
+    let diff_choices = [
+        (
+            "chat.approval.inline",
+            "settings.diff-view.inline",
+            crate::state::DiffDefaultView::Inline,
+        ),
+        (
+            "settings.side_by_side",
+            "settings.diff-view.side-by-side",
+            crate::state::DiffDefaultView::SideBySide,
+        ),
+    ];
+    let markdown_choices = [
+        (
+            "inspector.viewer.source",
+            "settings.markdown-view.source",
+            crate::state::MarkdownDefaultView::Source,
+        ),
+        (
+            "inspector.viewer.preview",
+            "settings.markdown-view.preview",
+            crate::state::MarkdownDefaultView::Preview,
+        ),
+        (
+            "chat.approval.split",
+            "settings.markdown-view.split",
+            crate::state::MarkdownDefaultView::Split,
+        ),
+    ];
     vec![
-        settings_group_marker("settings.typography"),
+        settings_group_marker("settings.opening_files"),
+        anchored(
+            state,
+            kp,
+            "open-files-side-panel",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.open_files_in_side_panel",
+                "settings.open_files_in_side_panel_desc",
+                prefs.open_files_in_side_panel,
+                &format!("{kp}settings.open_files_side_panel"),
+                State::set_open_files_in_side_panel,
+            ),
+        ),
+        settings_group_marker("settings.saving"),
+        anchored(
+            state,
+            kp,
+            "format-on-save",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.format_on_save",
+                "settings.run_the_project_formatter_on_manual_and_automatic_saves_off_by_d",
+                settings.format_on_save,
+                &format!("{kp}settings.format"),
+                State::set_format_on_save,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "final-newline",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.insert_final_newline",
+                "settings.end_non_empty_files_with_a_line_break_when_you_save_off",
+                state.pane_prefs().final_newline,
+                &format!("{kp}settings.final_newline"),
+                State::set_final_newline,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "trim-trailing",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.trim_trailing_whitespace",
+                "settings.remove_spaces_and_tabs_at_the_end_of_each_line_when_you",
+                state.pane_prefs().trim_trailing_whitespace,
+                &format!("{kp}settings.trim_trailing"),
+                State::set_trim_trailing_whitespace,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "line-endings",
+            settings_toggle_row(
+                state,
+                small,
+                "settings.line_endings",
+                "settings.auto_keeps_existing_line_endings_lf_or_crlf_rewrites_them_on_save",
+                &choice_options(prefs.editor_end_of_line, &eol_choices),
+                kp,
+                State::set_editor_end_of_line,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "auto-save-delay",
+            settings_action_row(
+                cols,
+                "settings.auto_save_delay",
+                "settings.how_long_the_editor_waits_after_your_last_edit_before_saving_automatic",
+                delay_controls,
+            ),
+        ),
+        settings_group_marker("settings.editor"),
+        anchored(
+            state,
+            kp,
+            "editor-font-family",
+            settings_select_row(
+                state,
+                small,
+                "settings.editor_font_family",
+                "settings.applies_to_editors_and_diffs_empty_follows_the_terminal_font",
+                &family_options,
+                "editor_font_family",
+                kp,
+                State::set_editor_font_family,
+            ),
+        ),
         anchored(
             state,
             kp,
@@ -427,18 +696,39 @@ pub(super) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         anchored(
             state,
             kp,
-            "word-wrap",
-            settings_switch_row(
-                state,
+            "editor-font-weight",
+            settings_action_row(
                 cols,
-                "settings.word_wrap",
-                "settings.wrap_long_lines_off_scrolls_wide_lines_sideways",
-                state.settings_ui().prefs().word_wrap(),
-                &format!("{kp}settings.wordwrap"),
-                State::set_word_wrap,
+                "settings.editor_font_weight",
+                "settings.100_to_900_400_is_regular",
+                weight_controls,
             ),
         ),
-        settings_group_marker("settings.editing"),
+        anchored(
+            state,
+            kp,
+            "editor-line-height",
+            settings_action_row(
+                cols,
+                "settings.editor_line_height",
+                "settings.a_font_size_multiplier_pixels_from_8_up_or_auto",
+                line_controls,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "editor-ligatures",
+            settings_toggle_row(
+                state,
+                small,
+                "settings.editor_font_ligatures",
+                "settings.shape_ligatures_such_as_and_in_editors_and_diffs",
+                &choice_options(prefs.editor_ligatures, &ligature_choices),
+                kp,
+                State::set_editor_ligatures,
+            ),
+        ),
         anchored(
             state,
             kp,
@@ -462,15 +752,15 @@ pub(super) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         anchored(
             state,
             kp,
-            "format-on-save",
+            "word-wrap",
             settings_switch_row(
                 state,
                 cols,
-                "settings.format_on_save",
-                "settings.run_the_project_formatter_on_manual_and_automatic_saves_off_by_d",
-                settings.format_on_save,
-                &format!("{kp}settings.format"),
-                State::set_format_on_save,
+                "settings.wrap_lines_in_the_editor",
+                "settings.wrap_long_lines_in_file_editors_instead_of_requiring_horizontal_scroll",
+                prefs.word_wrap(),
+                &format!("{kp}settings.wordwrap"),
+                State::set_word_wrap,
             ),
         ),
         anchored(
@@ -483,7 +773,7 @@ pub(super) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 "settings.default_indentation",
                 "settings.width_for_files_that_show_none_files_keep_the_indentation_they_a",
                 &choice_options(
-                    state.settings_ui().prefs().indent_width,
+                    prefs.indent_width,
                     &[
                         ("settings.by_language", "settings.indent.auto", 0_u8),
                         ("2", "settings.indent.2", 2),
@@ -495,10 +785,601 @@ pub(super) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 State::set_indent_width,
             ),
         ),
+        settings_group_marker("settings.diffs"),
+        anchored(
+            state,
+            kp,
+            "diff-default-view",
+            settings_toggle_row(
+                state,
+                small,
+                "settings.default_diff_view",
+                "settings.layout_new_diffs_open_in_the_diff_header_toggle_still_switches_the_ope",
+                &choice_options(prefs.diff_default_view, &diff_choices),
+                kp,
+                State::set_diff_default_view,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "diff-wrap",
+            settings_toggle_row(
+                state,
+                small,
+                "settings.wrap_lines_in_diffs",
+                "settings.wrap_long_lines_in_new_diffs_instead_of_scrolling_sideways",
+                &choice_options(
+                    prefs.diff_wrap_lines,
+                    &[
+                        ("settings.off", "settings.diff-wrap.off", false),
+                        ("settings.on", "settings.diff-wrap.on", true),
+                    ],
+                ),
+                kp,
+                State::set_diff_wrap_lines,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "diff-collapse",
+            settings_toggle_row(
+                state,
+                small,
+                "settings.collapse_unchanged_lines",
+                "settings.show_the_whole_file_with_unchanged_regions_folded_in_new_diffs",
+                &choice_options(
+                    prefs.diff_collapse_unchanged,
+                    &[
+                        ("settings.off", "settings.diff-collapse.off", false),
+                        ("settings.on", "settings.diff-collapse.on", true),
+                    ],
+                ),
+                kp,
+                State::set_diff_collapse_unchanged,
+            ),
+        ),
+        settings_group_marker("settings.markdown"),
+        anchored(
+            state,
+            kp,
+            "markdown-default-view",
+            settings_toggle_row(
+                state,
+                small,
+                "settings.default_markdown_view",
+                "settings.how_markdown_files_open_in_the_viewer_the_header_toggle_still_switches",
+                &choice_options(prefs.markdown_default_view, &markdown_choices),
+                kp,
+                State::set_markdown_default_view,
+            ),
+        ),
     ]
 }
 
+fn speed_label(x100: u16) -> String {
+    if x100.is_multiple_of(100) {
+        format!("{}x", x100 / 100)
+    } else {
+        format!("{:.2}x", f32::from(x100) / 100.0)
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn scroll_mini_card(
+    state: &State,
+    kp: &str,
+    id: &str,
+    title: &str,
+    desc: &str,
+    value: u16,
+    which: u8,
+    width: f32,
+) -> El {
+    let down_key = format!("{kp}settings.terminal.speed.{id}.down");
+    let up_key = format!("{kp}settings.terminal.speed.{id}.up");
+    let lines = crate::view::text::wrap_to_width(&tr(desc), 12.5, (width - 26.0).max(40.0), false);
+    let desc_h = lines.len().max(1) as f32 * 17.0;
+    let height = 58.0 + desc_h + 28.0;
+    let mut text_col = col()
+        .size(Size::Grow(1.0), Size::Fixed((height - 20.0).max(40.0)))
+        .gap(2.0)
+        .child(
+            El::text(tr(title), 14.0, fg_text())
+                .medium()
+                .size(Size::Grow(1.0), Size::Fixed(20.0)),
+        );
+    for line in lines {
+        text_col = text_col.child(
+            El::text(line, 12.5, crate::view::theme::muted())
+                .size(Size::Grow(1.0), Size::Fixed(17.0)),
+        );
+    }
+    text_col = text_col.child(
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(28.0))
+            .align(Align::Center)
+            .gap(6.0)
+            .child(
+                crate::view::settings::fields::outline_button(state, "−", &down_key, 28.0)
+                    .on_press(move |s: &mut State| s.step_terminal_scroll_speed(which, false)),
+            )
+            .child(
+                El::text(speed_label(value), 13.0, fg_text())
+                    .size(Size::Grow(1.0), Size::Fixed(20.0)),
+            )
+            .child(
+                crate::view::settings::fields::outline_button(state, "+", &up_key, 28.0)
+                    .on_press(move |s: &mut State| s.step_terminal_scroll_speed(which, true)),
+            ),
+    );
+    row()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .padding(Edges::xy(12.0, 10.0))
+        .radius(8.0)
+        .fill(t().card)
+        .border(t().border, 1.0)
+        .child(text_col)
+}
+
+fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.pane_prefs();
+    let small = SettingsCols {
+        small: false,
+        ..cols
+    };
+    let shell_custom = prefs.terminal_shell_mode == "custom";
+    let shell_w = if cols.stacked {
+        (cols.content_w - 8.0).max(120.0)
+    } else {
+        232.0
+    };
+    let mut rows: Vec<El> = Vec::new();
+    rows.push(settings_group_marker_desc(
+        "settings.terminal_shell",
+        "settings.choose_what_lumen_opens_for_new_local_terminal_panes",
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "terminal-shell-mode",
+        settings_toggle_row(
+            state,
+            cols,
+            "settings.terminal_shell",
+            "settings.choose_what_lumen_opens_for_new_local_terminal_panes",
+            &[
+                (
+                    "settings.system_shell_bin_zsh",
+                    "settings.term.shell.system",
+                    !shell_custom,
+                    0_u8,
+                ),
+                (
+                    "settings.custom_shell",
+                    "settings.term.shell.custom",
+                    shell_custom,
+                    1_u8,
+                ),
+            ],
+            kp,
+            |s, index| s.set_terminal_shell_mode(index == 1),
+        ),
+    ));
+    if shell_custom {
+        rows.push(anchored(
+            state,
+            kp,
+            "shell",
+            settings_action_row(
+                cols,
+                "settings.custom_shell",
+                "settings.enter_a_name_on_path_or_an_executable_path_lumen",
+                vec![
+                    text_field(
+                        state,
+                        kp,
+                        SettingsField::TerminalShell,
+                        "settings.fish_nu_or_bin_zsh",
+                        shell_w,
+                    ),
+                    action_button(state, kp, "terminal.shell.apply", "git.stash.apply", |s| {
+                        let shell = s
+                            .settings_ui()
+                            .text(SettingsField::TerminalShell)
+                            .to_owned();
+                        s.set_terminal_shell(&shell);
+                    }),
+                ],
+            ),
+        ));
+    }
+    rows.push(settings_group_marker_desc(
+        "settings.rendering",
+        "settings.terminal_renderer_behavior_for_live_panes_and_new_panes",
+    ));
+    rows.push(settings_toggle_row(
+        state,
+        small,
+        "settings.gpu_acceleration",
+        "settings.auto_tries_webgl_with_dom_fallback_for_unsupported_or",
+        &[
+            (
+                "settings.auto",
+                "settings.term.gpu.auto",
+                prefs.terminal_gpu == 0,
+                0_u8,
+            ),
+            (
+                "settings.on",
+                "settings.term.gpu.on",
+                prefs.terminal_gpu == 1,
+                1_u8,
+            ),
+            (
+                "settings.off",
+                "settings.term.gpu.off",
+                prefs.terminal_gpu == 2,
+                2_u8,
+            ),
+        ],
+        kp,
+        State::set_terminal_gpu,
+    ));
+    rows.push(settings_toggle_row(
+        state,
+        small,
+        "settings.color_contrast",
+        "settings.balances_readability_with_your_terminal_theme",
+        &[
+            (
+                "settings.automatic",
+                "settings.term.contrast.auto",
+                prefs.terminal_contrast == 0,
+                0_u8,
+            ),
+            (
+                "settings.off",
+                "settings.term.contrast.off",
+                prefs.terminal_contrast == 1,
+                1_u8,
+            ),
+            (
+                "settings.custom",
+                "settings.term.contrast.custom",
+                prefs.terminal_contrast == 2,
+                2_u8,
+            ),
+        ],
+        kp,
+        State::set_terminal_contrast,
+    ));
+    rows.push(taller(
+        settings_switch_row(
+            state,
+            cols,
+            "settings.bold_text_in_bright_colors",
+            "settings.use_brighter_versions_of_the_eight_base_ansi_colors_for",
+            prefs.terminal_bold_bright,
+            &format!("{kp}settings.term.bold_bright"),
+            State::set_terminal_bold_bright,
+        ),
+        15.0,
+    ));
+    rows.push(taller(
+        settings_switch_row(
+            state,
+            cols,
+            "settings.inline_images",
+            "settings.display_sixel_iterm2_iip_and_kitty_graphics_in_terminals",
+            prefs.terminal_inline_images,
+            &format!("{kp}settings.term.inline_images"),
+            State::set_terminal_inline_images,
+        ),
+        15.0,
+    ));
+    rows.push(taller(
+        settings_switch_row(
+            state,
+            cols,
+            "settings.image_previews_in_pane_headers",
+            "settings.show_recent_local_images_you_paste_or_drop",
+            prefs.terminal_image_previews,
+            &format!("{kp}settings.term.image_previews"),
+            State::set_terminal_image_previews,
+        ),
+        15.0,
+    ));
+    rows.push(settings_group_marker_desc(
+        "settings.terminal_interaction",
+        "settings.scrolling_mouse_and_clipboard_behavior_for_terminal_panes",
+    ));
+    rows.push(settings_action_row(
+        cols,
+        "settings.scroll_speed",
+        "settings.set_wheel_speed_for_scrollback_and_interactive_apps",
+        vec![action_button(
+            state,
+            kp,
+            "terminal.speed.reset",
+            "history.reset",
+            |s| {
+                s.reset_terminal_scroll_speed();
+            },
+        )],
+    ));
+    let gap = 8.0;
+    let card_w = ((cols.content_w - 8.0 - 2.0 * gap) / 3.0)
+        .floor()
+        .max(120.0);
+    rows.push(
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(128.0))
+            .align(Align::Start)
+            .justify(Justify::Center)
+            .gap(gap)
+            .child(scroll_mini_card(
+                state,
+                kp,
+                "normal",
+                "settings.normal",
+                "settings.scrollback_wheel_multiplier",
+                prefs.terminal_scroll_normal_x100,
+                0,
+                card_w,
+            ))
+            .child(scroll_mini_card(
+                state,
+                kp,
+                "fast",
+                "settings.fast",
+                "settings.extra_multiplier_while_scrolling_with_a_modifier_key",
+                prefs.terminal_scroll_fast_x100,
+                1,
+                card_w,
+            ))
+            .child(scroll_mini_card(
+                state,
+                kp,
+                "tui",
+                "settings.tui",
+                "settings.discrete_wheel_reports_for_full_screen_terminal_apps",
+                prefs.terminal_scroll_tui_x100,
+                2,
+                card_w,
+            )),
+    );
+    rows.push(settings_switch_row(
+        state,
+        cols,
+        "settings.scroll_to_bottom_on_input",
+        "settings.jump_to_the_latest_output_when_you_type_in_a_scrolled",
+        prefs.terminal_scroll_on_input,
+        &format!("{kp}settings.term.scroll_input"),
+        State::set_terminal_scroll_on_input,
+    ));
+    rows.push(settings_switch_row(
+        state,
+        cols,
+        "settings.right_click_to_paste",
+        "settings.right_click_pastes_the_clipboard_off_opens_the_context",
+        prefs.terminal_right_click_paste,
+        &format!("{kp}settings.term.right_click_paste"),
+        State::set_terminal_right_click_paste,
+    ));
+    rows.push(settings_switch_row(
+        state,
+        cols,
+        "settings.focus_follows_mouse",
+        "settings.hovering_a_terminal_pane_activates_it_without_a_click",
+        prefs.terminal_focus_follows_mouse,
+        &format!("{kp}settings.term.focus_follows_mouse"),
+        State::set_terminal_focus_follows_mouse,
+    ));
+    rows.push(settings_toggle_row(
+        state,
+        small,
+        "settings.copy_on_select",
+        "settings.copy_selected_text_in_terminals_as_soon_as_you_release",
+        &[
+            (
+                "settings.off",
+                "settings.copyonselect.off",
+                !state.settings_ui().prefs().terminal_copy_on_select(),
+                false,
+            ),
+            (
+                "settings.on",
+                "settings.copyonselect.on",
+                state.settings_ui().prefs().terminal_copy_on_select(),
+                true,
+            ),
+        ],
+        kp,
+        State::set_terminal_copy_on_select,
+    ));
+    rows.push(settings_switch_row(
+        state,
+        cols,
+        "settings.trim_indentation_on_copy",
+        "settings.remove_only_the_shared_leading_spaces_when_copying",
+        prefs.terminal_trim_indent_copy,
+        &format!("{kp}settings.term.trim_indent"),
+        State::set_terminal_trim_indent_copy,
+    ));
+    rows.push(settings_switch_row(
+        state,
+        cols,
+        "settings.allow_clipboard_writes_osc_52",
+        "settings.let_terminal_apps_write_to_your_clipboard_like_tmux_and",
+        prefs.terminal_allow_osc52,
+        &format!("{kp}settings.term.osc52"),
+        State::set_terminal_allow_osc52,
+    ));
+    rows.push(settings_toggle_row(
+        state,
+        small,
+        "settings.predict_typing_in_remote_terminals",
+        "settings.disabled_every_keystroke_waits_for_the_remote_host_to",
+        &[
+            (
+                "settings.off",
+                "settings.term.predict.off",
+                prefs.terminal_predict_remote == 0,
+                0_u8,
+            ),
+            (
+                "settings.auto",
+                "settings.term.predict.auto",
+                prefs.terminal_predict_remote == 1,
+                1_u8,
+            ),
+            (
+                "settings.always",
+                "settings.term.predict.always",
+                prefs.terminal_predict_remote == 2,
+                2_u8,
+            ),
+        ],
+        kp,
+        State::set_terminal_predict_remote,
+    ));
+    rows.push(settings_toggle_row(
+        state,
+        small,
+        "settings.predicted_text_style",
+        "settings.style_typed_text_until_the_remote_host_confirms_it",
+        &[
+            (
+                "settings.underline",
+                "settings.term.predictstyle.underline",
+                prefs.terminal_predicted_style == 0,
+                0_u8,
+            ),
+            (
+                "settings.dim",
+                "settings.term.predictstyle.dim",
+                prefs.terminal_predicted_style == 1,
+                1_u8,
+            ),
+            (
+                "overlay.details.color_none",
+                "settings.term.predictstyle.none",
+                prefs.terminal_predicted_style == 2,
+                2_u8,
+            ),
+        ],
+        kp,
+        State::set_terminal_predicted_style,
+    ));
+    rows.push(settings_group_marker_desc(
+        "settings.manage_sessions",
+        "settings.restart_the_terminal_session_or_open_a_new_one_when_a_pane_stops_respo",
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "terminal",
+        settings_action_row(
+            cols,
+            "settings.terminal_session",
+            "settings.runs_an_interactive_shell_in_the_current_workspace",
+            vec![
+                action_button(state, kp, "terminal.open", "addrepo.open.button", |s| {
+                    s.open_terminal()
+                }),
+                action_button(state, kp, "terminal.restart", "settings.restart", |s| {
+                    s.terminal_restart()
+                }),
+            ],
+        ),
+    ));
+    rows.push(settings_info_row(
+        "overlays.sessions",
+        tr("settings.no_sessions_stop_sessions_or_restart_the_desktop_app_to"),
+    ));
+    rows.push(settings_group_marker_desc(
+        "settings.advanced",
+        "settings.running_terminal_limits_shell_history_and_keyboard_behavior",
+    ));
+    rows.push(settings_action_row(
+        cols,
+        "settings.maximum_running_terminals",
+        "settings.limits_your_running_terminals_while_keeping_the_most",
+        vec![
+            action_button(state, kp, "terminal.max.down", "−", |s| {
+                s.step_terminal_max_running(false)
+            }),
+            El::text(prefs.terminal_max_running.to_string(), 13.0, fg_text())
+                .size(Size::Fixed(36.0), Size::Fixed(20.0)),
+            action_button(state, kp, "terminal.max.up", "+", |s| {
+                s.step_terminal_max_running(true)
+            }),
+        ],
+    ));
+    rows.push(settings_switch_row(
+        state,
+        cols,
+        "settings.save_shell_history_by_workspace",
+        "settings.applies_to_new_bash_zsh_and_fish_sessions_in_this",
+        prefs.terminal_save_history,
+        &format!("{kp}settings.term.save_history"),
+        State::set_terminal_save_history,
+    ));
+    rows.push(settings_toggle_row(
+        state,
+        small,
+        "settings.option_as_alt",
+        "settings.auto_detects_the_macos_keyboard_layout_off_keeps_option",
+        &[
+            (
+                "settings.auto",
+                "settings.term.alt.auto",
+                prefs.terminal_option_as_alt == 0,
+                0_u8,
+            ),
+            (
+                "settings.left",
+                "settings.term.alt.left",
+                prefs.terminal_option_as_alt == 1,
+                1_u8,
+            ),
+            (
+                "settings.right",
+                "settings.term.alt.right",
+                prefs.terminal_option_as_alt == 2,
+                2_u8,
+            ),
+            (
+                "settings.off",
+                "settings.term.alt.off",
+                prefs.terminal_option_as_alt == 3,
+                3_u8,
+            ),
+        ],
+        kp,
+        State::set_terminal_option_as_alt,
+    ));
+    rows.push(settings_switch_row(
+        state,
+        cols,
+        "settings.jis_yen_to_backslash",
+        "settings.pressing_the_jis_yen_key_sends_a_backslash_instead",
+        prefs.terminal_jis_yen,
+        &format!("{kp}settings.term.jis_yen"),
+        State::set_terminal_jis_yen,
+    ));
+    rows
+}
+
 pub(super) fn terminal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let mut rows = terminal_reference_rows(state, cols, kp);
+    rows.extend(terminal_rows_existing(state, cols, kp));
+    rows
+}
+
+fn terminal_rows_existing(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let small = SettingsCols {
         small: true,
         ..cols
@@ -589,7 +1470,10 @@ pub(super) fn terminal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
         })
         .collect();
     vec![
-        settings_group_marker("settings.shell"),
+        settings_group_marker_desc(
+            "settings.terminal_appearance",
+            "settings.shell_program_used_for_new_terminal_panes",
+        ),
         anchored(
             state,
             kp,
@@ -616,23 +1500,9 @@ pub(super) fn terminal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
                 ],
             ),
         ),
-        anchored(
-            state,
-            kp,
-            "terminal",
-            settings_action_row(
-                cols,
-                "settings.terminal_session",
-                "settings.runs_an_interactive_shell_in_the_current_workspace",
-                vec![
-                    action_button(state, kp, "terminal.open", "settings.open", |s| {
-                        s.open_terminal()
-                    }),
-                    action_button(state, kp, "terminal.restart", "settings.restart", |s| {
-                        s.terminal_restart();
-                    }),
-                ],
-            ),
+        settings_group_marker_desc(
+            "settings.appearance",
+            "settings.font_line_height_palette_and_imported_colour_schemes",
         ),
         anchored(
             state,
@@ -674,20 +1544,6 @@ pub(super) fn terminal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
         anchored(
             state,
             kp,
-            "terminal-bell",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.terminal_bell_notifications",
-                "settings.notify_and_flash_the_pane_when_a_bell_rings_in_an_unfocused_term",
-                state.settings_ui().prefs().notify_terminal_bell,
-                &format!("{kp}settings.notify.bell"),
-                State::set_notify_terminal_bell,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
             "terminal-palette",
             settings_select_row(
                 state,
@@ -698,40 +1554,6 @@ pub(super) fn terminal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
                 "terminal_palette",
                 kp,
                 State::set_terminal_palette,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "scrollback",
-            settings_toggle_row(
-                state,
-                small,
-                "settings.scrollback",
-                "settings.rows_of_history_kept_for_each_terminal",
-                &scrollback_options,
-                kp,
-                State::set_terminal_scrollback,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "copy-on-select",
-            settings_toggle_row(
-                state,
-                small,
-                "settings.copy_on_select",
-                "settings.copy_selected_terminal_text_as_soon_as_the_mouse_is_released",
-                &choice_options(
-                    state.settings_ui().prefs().terminal_copy_on_select(),
-                    &[
-                        ("settings.off", "settings.copyonselect.off", false),
-                        ("settings.on", "settings.copyonselect.on", true),
-                    ],
-                ),
-                kp,
-                State::set_terminal_copy_on_select,
             ),
         ),
         anchored(
@@ -758,6 +1580,38 @@ pub(super) fn terminal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<
                         s.import_color_scheme(&path);
                     }),
                 ],
+            ),
+        ),
+        settings_group_marker_desc(
+            "settings.terminal.behaviour",
+            "settings.bell_notifications_and_scrollback_size",
+        ),
+        anchored(
+            state,
+            kp,
+            "terminal-bell",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.terminal_bell_notifications",
+                "settings.notify_and_flash_the_pane_when_a_bell_rings_in_an_unfocused_term",
+                state.settings_ui().prefs().notify_terminal_bell,
+                &format!("{kp}settings.notify.bell"),
+                State::set_notify_terminal_bell,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "scrollback",
+            settings_toggle_row(
+                state,
+                small,
+                "settings.scrollback",
+                "settings.rows_of_history_kept_for_each_terminal",
+                &scrollback_options,
+                kp,
+                State::set_terminal_scrollback,
             ),
         ),
     ]
@@ -819,7 +1673,7 @@ fn value_stepper_controls(
 ) -> Vec<El> {
     let tone = fg_text();
     vec![
-        named_button(state, kp, &format!("{id}.down"), "−", dec_label.into(), dec),
+        named_button(state, kp, &format!("{id}.down"), "−", tr(dec_label), dec),
         row()
             .size(Size::Fixed(56.0), Size::Fixed(24.0))
             .center()
@@ -828,7 +1682,7 @@ fn value_stepper_controls(
                     .medium()
                     .size(Size::Fixed(54.0), Size::Fixed(20.0)),
             ),
-        named_button(state, kp, &format!("{id}.up"), "+", inc_label.into(), inc),
+        named_button(state, kp, &format!("{id}.up"), "+", tr(inc_label), inc),
     ]
 }
 
