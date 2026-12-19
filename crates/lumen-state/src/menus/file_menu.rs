@@ -2,20 +2,20 @@
 //! toolbar menu (`files.toolbar`).
 
 use crate::State;
-use crate::files::OpenInApp;
 use crate::git::shell_quote;
 use crate::status::StatusMessage;
 
 use super::file_ops::reveal_label;
 use super::{MenuAction, MenuEntry, after_separator, disabled_unless, entry};
 
-fn open_in_submenu(path: &str) -> Vec<MenuEntry> {
-    OpenInApp::ALL
+fn open_in_submenu(state: &State, path: &str) -> Vec<MenuEntry> {
+    state
+        .open_in_apps()
         .into_iter()
         .map(|app| MenuEntry {
-            label: app.label().to_owned(),
+            label: app.label,
             action: MenuAction::OpenIn {
-                app,
+                app: app.id,
                 path: path.to_owned(),
             },
             separator_before: false,
@@ -75,7 +75,7 @@ pub(super) fn path_menu_entries(state: &State, path: &str, is_dir: bool) -> Vec<
         }
     }
     rows.push(MenuEntry {
-        submenu: open_in_submenu(&path),
+        submenu: open_in_submenu(state, &path),
         ..entry("Open in", MenuAction::OpenSubmenu)
     });
     rows.push(entry(
@@ -125,7 +125,7 @@ pub(super) fn toolbar_menu_entries(state: &State) -> Vec<MenuEntry> {
             state.can_redo_file_op(),
         ),
         after_separator(MenuEntry {
-            submenu: open_in_submenu(""),
+            submenu: open_in_submenu(state, ""),
             ..entry("Open in", MenuAction::OpenSubmenu)
         }),
     ];
@@ -195,7 +195,7 @@ pub(super) fn run_action(state: &mut State, action: MenuAction) -> Result<(), Me
             let targets = state.file_menu_targets(&path);
             state.delete_file_paths(&targets);
         }
-        MenuAction::OpenIn { app, path } => state.open_in_app(app, &path),
+        MenuAction::OpenIn { app, path } => state.open_in_registry_app(&app, &path),
         MenuAction::ToggleFileDotfiles => state.toggle_file_dotfiles(),
         MenuAction::ToggleFileIgnored => state.toggle_file_ignored(),
         MenuAction::UndoFileOp => state.undo_file_op(),
