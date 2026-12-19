@@ -1,4 +1,9 @@
-#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic, reason = "test module uses direct assertions")]
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test module uses direct assertions"
+)]
 
 use super::*;
 use std::fs;
@@ -98,7 +103,10 @@ fn mac_screenshot_uses_screencapture_and_retina_scale() {
     assert!(out.png.is_some());
     let invocations = log(&fx.dir);
     assert!(invocations.contains("screencapture -x "), "{invocations}");
-    assert!(invocations.contains("osascript -e tell application \"Finder\""), "{invocations}");
+    assert!(
+        invocations.contains("osascript -e tell application \"Finder\""),
+        "{invocations}"
+    );
     assert_eq!(out.used, vec!["screencapture", "osascript"]);
 }
 
@@ -114,10 +122,15 @@ fn mac_screenshot_region_passes_bounds_flag() {
         height: 200.0,
     };
     computer(TargetOs::MacOs, &fx.dir)
-        .execute(&ComputerAction::Screenshot { region: Some(region) })
+        .execute(&ComputerAction::Screenshot {
+            region: Some(region),
+        })
         .expect("region screenshot");
     let invocations = log(&fx.dir);
-    assert!(invocations.contains("screencapture -x -R 10,20,300,200 "), "{invocations}");
+    assert!(
+        invocations.contains("screencapture -x -R 10,20,300,200 "),
+        "{invocations}"
+    );
 }
 
 #[test]
@@ -125,7 +138,8 @@ fn mac_input_prefers_cliclick() {
     let fx = fixture("mac-cliclick");
     add_cliclick(&fx.dir);
     let pc = computer(TargetOs::MacOs, &fx.dir);
-    pc.execute(&ComputerAction::MouseMove { x: 10.4, y: 20.6 }).expect("move");
+    pc.execute(&ComputerAction::MouseMove { x: 10.4, y: 20.6 })
+        .expect("move");
     pc.execute(&ComputerAction::Click {
         x: 50.0,
         y: 60.0,
@@ -154,13 +168,25 @@ fn mac_input_prefers_cliclick() {
         modifiers: Modifiers::NONE,
     })
     .expect("drag");
-    pc.execute(&ComputerAction::Type { text: "hello world".to_owned() }).expect("type");
+    pc.execute(&ComputerAction::Type {
+        text: "hello world".to_owned(),
+    })
+    .expect("type");
     let invocations = log(&fx.dir);
     assert!(invocations.contains("cliclick m:10,21"), "{invocations}");
-    assert!(invocations.contains("cliclick kd:shift c:50,60 ku:shift"), "{invocations}");
+    assert!(
+        invocations.contains("cliclick kd:shift c:50,60 ku:shift"),
+        "{invocations}"
+    );
     assert!(invocations.contains("cliclick dc:70,80"), "{invocations}");
-    assert!(invocations.contains("cliclick dd:1,2 dm:30,40 du:30,40"), "{invocations}");
-    assert!(invocations.contains("cliclick t:hello world"), "{invocations}");
+    assert!(
+        invocations.contains("cliclick dd:1,2 dm:30,40 du:30,40"),
+        "{invocations}"
+    );
+    assert!(
+        invocations.contains("cliclick t:hello world"),
+        "{invocations}"
+    );
 }
 
 #[test]
@@ -177,26 +203,46 @@ fn mac_input_falls_back_to_osascript_and_refuses_unsupported() {
         modifiers: Modifiers::NONE,
     })
     .expect("click");
-    pc.execute(&ComputerAction::Type { text: "abc".to_owned() }).expect("type");
-    pc.execute(&ComputerAction::Key { chord: KeyChord::parse("return").unwrap() }).expect("key");
+    pc.execute(&ComputerAction::Type {
+        text: "abc".to_owned(),
+    })
+    .expect("type");
+    pc.execute(&ComputerAction::Key {
+        chord: KeyChord::parse("return").unwrap(),
+    })
+    .expect("key");
     let invocations = log(&fx.dir);
-    assert!(invocations.contains("osascript -e tell application \"System Events\" to click at {12, 34}"), "{invocations}");
-    assert!(invocations.contains("osascript -e on run argv"), "{invocations}");
+    assert!(
+        invocations
+            .contains("osascript -e tell application \"System Events\" to click at {12, 34}"),
+        "{invocations}"
+    );
+    assert!(
+        invocations.contains("osascript -e on run argv"),
+        "{invocations}"
+    );
     assert!(invocations.contains("key code 36"), "{invocations}");
     // Right click and pointer move need cliclick.
-    assert!(pc
-        .execute(&ComputerAction::Click {
+    assert!(
+        pc.execute(&ComputerAction::Click {
             x: 1.0,
             y: 1.0,
             button: Button::Right,
             count: 1,
             modifiers: Modifiers::NONE,
         })
-        .is_err());
-    assert!(pc.execute(&ComputerAction::MouseMove { x: 1.0, y: 1.0 }).is_err());
-    assert!(pc
-        .execute(&ComputerAction::Key { chord: KeyChord::parse("cmd+shift+q").unwrap() })
-        .is_err());
+        .is_err()
+    );
+    assert!(
+        pc.execute(&ComputerAction::MouseMove { x: 1.0, y: 1.0 })
+            .is_err()
+    );
+    assert!(
+        pc.execute(&ComputerAction::Key {
+            chord: KeyChord::parse("cmd+shift+q").unwrap()
+        })
+        .is_err()
+    );
 }
 
 #[test]
@@ -212,9 +258,7 @@ fn linux_x11_uses_import_and_xdotool() {
     script(
         &fx.dir,
         "xdotool",
-        &format!(
-            "{LOG_LINE}if [ \"$1\" = getdisplaygeometry ]; then printf '1440 900\\n'; fi\n"
-        ),
+        &format!("{LOG_LINE}if [ \"$1\" = getdisplaygeometry ]; then printf '1440 900\\n'; fi\n"),
     );
     let pc = computer(TargetOs::Linux, &fx.dir);
     let shot = pc
@@ -222,7 +266,8 @@ fn linux_x11_uses_import_and_xdotool() {
         .expect("screenshot");
     assert_eq!(shot.width, Some(2880));
     assert_eq!(shot.scale.scale_x, 2.0);
-    pc.execute(&ComputerAction::MouseMove { x: 5.0, y: 6.0 }).expect("move");
+    pc.execute(&ComputerAction::MouseMove { x: 5.0, y: 6.0 })
+        .expect("move");
     pc.execute(&ComputerAction::Click {
         x: 5.0,
         y: 6.0,
@@ -243,8 +288,14 @@ fn linux_x11_uses_import_and_xdotool() {
         modifiers: Modifiers::NONE,
     })
     .expect("drag");
-    pc.execute(&ComputerAction::Type { text: "ls -la".to_owned() }).expect("type");
-    pc.execute(&ComputerAction::Key { chord: KeyChord::parse("ctrl+shift+t").unwrap() }).expect("key");
+    pc.execute(&ComputerAction::Type {
+        text: "ls -la".to_owned(),
+    })
+    .expect("type");
+    pc.execute(&ComputerAction::Key {
+        chord: KeyChord::parse("ctrl+shift+t").unwrap(),
+    })
+    .expect("key");
     pc.execute(&ComputerAction::Scroll {
         x: 10.0,
         y: 20.0,
@@ -253,13 +304,36 @@ fn linux_x11_uses_import_and_xdotool() {
     })
     .expect("scroll");
     let invocations = log(&fx.dir);
-    assert!(invocations.contains("import -window root "), "{invocations}");
-    assert!(invocations.contains("xdotool mousemove --sync 5 6"), "{invocations}");
-    assert!(invocations.contains("xdotool keydown ctrl mousemove --sync 5 6 click --repeat 2 3 keyup ctrl"), "{invocations}");
-    assert!(invocations.contains("xdotool mousemove --sync 1 2 mousedown 1 mousemove --sync 3 4 mouseup 1"), "{invocations}");
-    assert!(invocations.contains("xdotool type --delay 1 -- ls -la"), "{invocations}");
-    assert!(invocations.contains("xdotool key --clearmodifiers ctrl+shift+t"), "{invocations}");
-    assert!(invocations.contains("xdotool mousemove --sync 10 20 click --repeat 3 5"), "{invocations}");
+    assert!(
+        invocations.contains("import -window root "),
+        "{invocations}"
+    );
+    assert!(
+        invocations.contains("xdotool mousemove --sync 5 6"),
+        "{invocations}"
+    );
+    assert!(
+        invocations
+            .contains("xdotool keydown ctrl mousemove --sync 5 6 click --repeat 2 3 keyup ctrl"),
+        "{invocations}"
+    );
+    assert!(
+        invocations
+            .contains("xdotool mousemove --sync 1 2 mousedown 1 mousemove --sync 3 4 mouseup 1"),
+        "{invocations}"
+    );
+    assert!(
+        invocations.contains("xdotool type --delay 1 -- ls -la"),
+        "{invocations}"
+    );
+    assert!(
+        invocations.contains("xdotool key --clearmodifiers ctrl+shift+t"),
+        "{invocations}"
+    );
+    assert!(
+        invocations.contains("xdotool mousemove --sync 10 20 click --repeat 3 5"),
+        "{invocations}"
+    );
 }
 
 #[test]
@@ -274,8 +348,10 @@ fn linux_wayland_uses_grim_and_ydotool() {
     );
     script(&fx.dir, "ydotool", LOG_LINE);
     let pc = computer(TargetOs::Linux, &fx.dir);
-    pc.execute(&ComputerAction::Screenshot { region: None }).expect("screenshot");
-    pc.execute(&ComputerAction::MouseMove { x: 8.0, y: 9.0 }).expect("move");
+    pc.execute(&ComputerAction::Screenshot { region: None })
+        .expect("screenshot");
+    pc.execute(&ComputerAction::MouseMove { x: 8.0, y: 9.0 })
+        .expect("move");
     pc.execute(&ComputerAction::Click {
         x: 8.0,
         y: 9.0,
@@ -284,13 +360,22 @@ fn linux_wayland_uses_grim_and_ydotool() {
         modifiers: Modifiers::NONE,
     })
     .expect("click");
-    pc.execute(&ComputerAction::Type { text: "hi".to_owned() }).expect("type");
-    assert!(pc
-        .execute(&ComputerAction::Key { chord: KeyChord::parse("ctrl+c").unwrap() })
-        .is_err());
+    pc.execute(&ComputerAction::Type {
+        text: "hi".to_owned(),
+    })
+    .expect("type");
+    assert!(
+        pc.execute(&ComputerAction::Key {
+            chord: KeyChord::parse("ctrl+c").unwrap()
+        })
+        .is_err()
+    );
     let invocations = log(&fx.dir);
     assert!(invocations.contains("grim "), "{invocations}");
-    assert!(invocations.contains("ydotool mousemove --absolute 8 9"), "{invocations}");
+    assert!(
+        invocations.contains("ydotool mousemove --absolute 8 9"),
+        "{invocations}"
+    );
     assert!(invocations.contains("ydotool click 0x40"), "{invocations}");
     assert!(invocations.contains("ydotool type hi"), "{invocations}");
 }
@@ -306,10 +391,18 @@ fn windows_uses_powershell_sendkeys_and_input() {
         ),
     );
     let pc = computer(TargetOs::Windows, &fx.dir);
-    let shot = pc.execute(&ComputerAction::Screenshot { region: None }).expect("screenshot");
+    let shot = pc
+        .execute(&ComputerAction::Screenshot { region: None })
+        .expect("screenshot");
     assert_eq!(shot.width, Some(2880));
-    pc.execute(&ComputerAction::Type { text: "secret".to_owned() }).expect("type");
-    pc.execute(&ComputerAction::Key { chord: KeyChord::parse("ctrl+shift+t").unwrap() }).expect("key");
+    pc.execute(&ComputerAction::Type {
+        text: "secret".to_owned(),
+    })
+    .expect("type");
+    pc.execute(&ComputerAction::Key {
+        chord: KeyChord::parse("ctrl+shift+t").unwrap(),
+    })
+    .expect("key");
     pc.execute(&ComputerAction::Click {
         x: 100.0,
         y: 200.0,
@@ -326,7 +419,10 @@ fn windows_uses_powershell_sendkeys_and_input() {
     })
     .expect("scroll");
     let invocations = log(&fx.dir);
-    assert!(invocations.contains("powershell -NoProfile -NonInteractive -Command"), "{invocations}");
+    assert!(
+        invocations.contains("powershell -NoProfile -NonInteractive -Command"),
+        "{invocations}"
+    );
     assert!(invocations.contains("env-text:secret"), "{invocations}");
     assert!(invocations.contains("env-text:^+t"), "{invocations}");
 }
@@ -359,11 +455,20 @@ fn permissions_report_and_deep_link() {
     assert_eq!(report.os, TargetOs::MacOs);
     assert_eq!(report.accessibility, Some(true));
     assert_eq!(
-        report.helpers.iter().map(|h| (h.name, h.found)).collect::<Vec<_>>(),
-        vec![("screencapture", false), ("osascript", true), ("cliclick", false)]
+        report
+            .helpers
+            .iter()
+            .map(|h| (h.name, h.found))
+            .collect::<Vec<_>>(),
+        vec![
+            ("screencapture", false),
+            ("osascript", true),
+            ("cliclick", false)
+        ]
     );
     assert_eq!(report.steps.len(), 2);
-    pc.open_permission_settings("accessibility").expect("open link");
+    pc.open_permission_settings("accessibility")
+        .expect("open link");
     let args = fs::read_to_string(fx.dir.join("open-args.log")).expect("open args");
     assert!(args.contains("Privacy_Accessibility"), "{args}");
     assert!(pc.open_permission_settings("unknown").is_err());
