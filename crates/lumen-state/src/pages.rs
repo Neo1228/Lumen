@@ -23,16 +23,18 @@ pub enum PageKind {
     Skills,
     Automations,
     Dashboard,
+    Orchestration,
 }
 
 impl PageKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::Stats,
         Self::History,
         Self::Artifacts,
         Self::Skills,
         Self::Automations,
         Self::Dashboard,
+        Self::Orchestration,
     ];
 
     pub const fn title(self) -> &'static str {
@@ -43,6 +45,7 @@ impl PageKind {
             Self::Skills => "Skills & commands",
             Self::Automations => "Automations",
             Self::Dashboard => "Dashboard",
+            Self::Orchestration => "Orchestration",
         }
     }
 
@@ -56,6 +59,7 @@ impl PageKind {
             Self::Skills => "Skills and commands from .claude, .agents and .lumen",
             Self::Automations => "Scheduled prompts, run history and fresh worktrees",
             Self::Dashboard => "Agents grouped by what they need from you",
+            Self::Orchestration => "Task graphs, agent dispatches, gates and messages",
         }
     }
 
@@ -67,6 +71,7 @@ impl PageKind {
             Self::Skills => "skills",
             Self::Automations => "automations",
             Self::Dashboard => "dashboard",
+            Self::Orchestration => "orchestration",
         }
     }
 
@@ -78,6 +83,7 @@ impl PageKind {
             Self::Skills => 3,
             Self::Automations => 4,
             Self::Dashboard => 5,
+            Self::Orchestration => 6,
         }
     }
 }
@@ -86,7 +92,7 @@ impl PageKind {
 #[derive(Debug, Default)]
 pub(crate) struct Pages {
     pub(crate) open: Option<PageKind>,
-    scroll: [f32; 6],
+    scroll: [f32; 7],
     /// Content and visible height last reported by the view for the open page.
     extent: Cell<(f32, f32)>,
     pub(crate) stats: StatsState,
@@ -168,6 +174,7 @@ impl State {
             PageKind::Skills => self.open_skills_page(),
             PageKind::Automations => self.open_automations_page(),
             PageKind::Dashboard => self.open_dashboard_page(),
+            PageKind::Orchestration => self.open_orchestration_page(),
         }
     }
 

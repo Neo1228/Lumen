@@ -19,6 +19,7 @@ lumen-core.workspace = true
 lumen-terminal.workspace = true
 lumen-editor.workspace = true
 lumen-workspace.workspace = true
+lumen-orchestration.workspace = true
 lumen-integrations.workspace = true
 lumen-companion.workspace = true
 lumen-input.workspace = true
