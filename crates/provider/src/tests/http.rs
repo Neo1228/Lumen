@@ -88,7 +88,7 @@ fn retry_after_seconds_are_parsed_and_clamped() {
 fn rate_limit_response_carries_status_message_and_retry_after() {
     let body = r#"{"error":{"message":"slow down"}}"#;
     let reply = format!(
-        "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 2\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 429 Too Many Requests\r\nRetry-After: 2\r\nX-RateLimit-Remaining: 0\r\nX-RateLimit-Limit: 60\r\nX-RateLimit-Reset: 3600s\r\nX-Request-Id: req-123\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     let base = serve_once(vec![reply.into_bytes()]);
@@ -99,9 +99,20 @@ fn rate_limit_response_carries_status_message_and_retry_after() {
             if message == "slow down" && *retry_after == Some(Duration::from_secs(2))),
         "{err:?}"
     );
+    assert_eq!(events.len(), 2, "{events:?}");
+    match &events[0] {
+        ChatEvent::ResponseHeaders(headers) => {
+            assert_eq!(headers.rate_limit_remaining, Some(0));
+            assert_eq!(headers.rate_limit_limit, Some(60));
+            assert!(headers.rate_limit_reset.is_some());
+            assert_eq!(headers.retry_after_secs, Some(2));
+            assert_eq!(headers.request_id.as_deref(), Some("req-123"));
+        }
+        other => panic!("expected response headers, got {other:?}"),
+    }
     assert_eq!(
-        events,
-        vec![ChatEvent::Error("API error: HTTP 429: slow down".into())]
+        events[1],
+        ChatEvent::Error("API error: HTTP 429: slow down".into())
     );
 }
 
