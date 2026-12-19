@@ -296,9 +296,9 @@ impl State {
     /// Show the Notes tab of the inspector (closing a clean viewer so the list is visible).
     pub fn show_notes(&mut self) {
         if self.editor.as_ref().is_some_and(|editor| editor.dirty) {
-            self.status = StatusMessage::info(
-                "Save or discard the editor buffer before leaving the file viewer",
-            );
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.save_or_discard_the_editor_buffer_before_leaving_the_file_viewer",
+            ));
             self.set_inspector_tab(InspectorTab::Notes);
             return;
         }
@@ -318,23 +318,29 @@ impl State {
     pub fn set_notes_split(&mut self, on: bool) {
         self.notes.split = on;
         self.status = StatusMessage::info(if on {
-            "Notes preview split on"
+            crate::i18n::tr("state.msg.notes_preview_split_on")
         } else {
-            "Notes preview split off"
+            crate::i18n::tr("state.msg.notes_preview_split_off")
         });
     }
 
     /// Create a new markdown note in `.lumen/notes` and open it in the editor.
     pub fn new_note(&mut self) -> Option<String> {
         if self.editor.as_ref().is_some_and(|editor| editor.dirty) {
-            self.status = StatusMessage::info(
-                "Save or discard the editor buffer before creating another note",
-            );
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.save_or_discard_the_editor_buffer_before_creating_another_note",
+            ));
             return None;
         }
         let dir = self.notes_dir();
         if let Err(err) = fs::create_dir_all(&dir) {
-            self.status = StatusMessage::error(format!("Could not create notes folder: {err}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.could_not_create_notes_folder_err",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                )],
+            ));
             return None;
         }
         let base = lumen_core::timeutil::now_secs();
@@ -346,7 +352,13 @@ impl State {
         }
         let path = dir.join(&name);
         if let Err(err) = lumen_core::fsutil::write_atomic(&path, NEW_NOTE_BODY) {
-            self.status = StatusMessage::error(format!("Could not create note: {err}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.could_not_create_note_err",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                )],
+            ));
             return None;
         }
         let rel = format!("{NOTES_DIR}/{name}");
@@ -358,11 +370,17 @@ impl State {
     /// Open an existing note from the notes folder by file name.
     pub fn open_note(&mut self, file: &str) -> bool {
         let Some(clean) = clean_note_file(file) else {
-            self.status = StatusMessage::error("Unknown note");
+            self.status = StatusMessage::error(crate::i18n::tr("state.msg.unknown_note"));
             return false;
         };
         if !fs::symlink_metadata(self.notes_dir().join(clean)).is_ok_and(|meta| meta.is_file()) {
-            self.status = StatusMessage::error(format!("Note not found: {clean}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.note_not_found_clean",
+                &[(
+                    "clean",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&clean)),
+                )],
+            ));
             return false;
         }
         let rel = format!("{NOTES_DIR}/{clean}");
@@ -377,9 +395,9 @@ impl State {
                 .as_ref()
                 .is_some_and(|viewer| viewer.path != rel)
         {
-            self.status = StatusMessage::info(
-                "Save or discard the editor buffer before opening another note",
-            );
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.save_or_discard_the_editor_buffer_before_opening_another_note",
+            ));
             return;
         }
         self.notes.pending_edit = Some(rel.to_owned());
