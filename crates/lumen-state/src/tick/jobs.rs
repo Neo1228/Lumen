@@ -98,7 +98,23 @@ pub(crate) const JOBS: &[JobSlot] = &[
     slot("keepawake", &[], &[], None, keepawake, false),
     slot("status_age", &[], &[], None, age_status, false),
     slot("toasts", &[], &["poll_toasts"], None, poll_toasts, false),
+    slot(
+        "clipboard_image",
+        &["ClipboardImage.rx"],
+        &["poll_clipboard_image"],
+        Some(clipboard_image_pending),
+        poll_clipboard_image,
+        true,
+    ),
     slot("tooltip", &[], &[], None, tooltip, false),
+    slot(
+        "slash_popup",
+        &[],
+        &["poll_slash_popup"],
+        None,
+        poll_slash_popup,
+        false,
+    ),
     slot(
         "external_queues",
         &["SessionSync.read", "ExternalRead.job"],
@@ -441,8 +457,20 @@ fn tooltip(state: &mut State) -> bool {
     state.tick_tooltip()
 }
 
+fn poll_slash_popup(state: &mut State) -> bool {
+    state.poll_slash_popup()
+}
+
 fn poll_toasts(state: &mut State) -> bool {
     state.tick_toasts()
+}
+
+fn poll_clipboard_image(state: &mut State) -> bool {
+    state.poll_clipboard_image()
+}
+
+fn clipboard_image_pending(state: &State) -> bool {
+    state.clipboard_image_pending()
 }
 
 fn autosave_draft(state: &mut State) -> bool {
