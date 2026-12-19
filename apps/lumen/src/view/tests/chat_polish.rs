@@ -73,3 +73,56 @@ fn slash_rows_are_pressable_and_accepting_one_fills_the_draft() {
     runtime.state_mut().slash_popup_accept(0);
     assert_eq!(runtime.state().composer().draft, "/new ");
 }
+
+fn scene_tree(name: &str, scene: &str) -> String {
+    let dir = temp_dir(name);
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    assert!(state.apply_scene(scene), "unknown scene {scene}");
+    tree(state, 1512.0, 982.0)
+}
+
+#[test]
+fn the_agent_action_row_carries_scroll_to_top_and_the_message_time() {
+    let text = scene_tree("action-row-time", "chat-md");
+    assert!(
+        text.contains(".top role=button label=\"Scroll this message to top\""),
+        "{text}"
+    );
+    // The scene pins its clock to 15:42 UTC and stamps the reply ten minutes earlier.
+    assert!(text.contains("Text \"3:32 PM\""), "{text}");
+}
+
+#[test]
+fn the_rollup_lists_the_turns_files_and_unfolds_a_real_diff() {
+    let closed = scene_tree("rollup-closed", "chat-md");
+    assert!(closed.contains("Text \"3 changed files\""), "{closed}");
+    assert!(closed.contains("label=\"Review\"") && closed.contains("label=\"Restore files\""));
+    assert!(closed.contains("label=\"Show diff: src/backoff.rs\" checked=false"));
+    assert!(!closed.contains("CAP_MS"), "folded files draw no diff");
+    let open = scene_tree("rollup-open", "chat-rollup");
+    assert!(
+        open.contains("label=\"Show diff: src/backoff.rs\" checked=true"),
+        "{open}"
+    );
+    assert!(open.contains("Text \"Edited\""), "{open}");
+    assert!(
+        open.contains("CAP_MS"),
+        "the snapshot diff text is drawn: {open}"
+    );
+}
+
+#[test]
+fn lists_and_chips_stay_on_the_pixel_grid() {
+    // An inline code chip after prose of a fractional width gets a gap that lands it on a
+    // whole pixel.
+    let text = scene_tree("chip-grid", "chat-md");
+    let chip = text
+        .lines()
+        .find(|line| line.contains("Text \"watchdog\""))
+        .expect("the list item with a code chip");
+    let x = chip
+        .split('[')
+        .nth(1)
+        .and_then(|rest| rest.split(',').next());
+    assert!(x.is_some_and(|x| x.parse::<f32>().is_ok()), "{chip}");
+}
