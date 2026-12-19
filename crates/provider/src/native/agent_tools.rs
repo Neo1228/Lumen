@@ -70,7 +70,12 @@ pub(super) fn needs_approval(name: &str) -> bool {
 
 /// True when Plan mode must refuse the tool (everything except read-only snapshots).
 pub(super) fn plan_denied_tool(name: &str) -> bool {
-    is_agent_tool(name) && name != "browser_snapshot" && name != "browser_tabs" && name != "browser_network" && name != "browser_screenshot" && name != "computer_screenshot"
+    is_agent_tool(name)
+        && name != "browser_snapshot"
+        && name != "browser_tabs"
+        && name != "browser_network"
+        && name != "browser_screenshot"
+        && name != "computer_screenshot"
 }
 
 /// Split a tool result into its text and optional base64 PNG payload.
@@ -337,8 +342,7 @@ pub(crate) fn execute_at(root: &Path, data_dir: &Path, name: &str, args: &Value)
     } else if name.starts_with("computer_") {
         if !settings.computer_use {
             return ToolOutcome::Denied(
-                "Computer use is off. Turn it on in Settings > Browser & computer use."
-                    .to_owned(),
+                "Computer use is off. Turn it on in Settings > Browser & computer use.".to_owned(),
             );
         }
         if kill_switch_engaged(data_dir) {
@@ -355,13 +359,17 @@ pub(crate) fn execute_at(root: &Path, data_dir: &Path, name: &str, args: &Value)
 
 fn open_browser(root: &Path, data_dir: &Path) -> Result<AgentBrowser, String> {
     let profile_dir = profile_dir_for(root, data_dir);
-    let port = discover_port(&profile_dir)
-        .map_err(|_| "no browser is open for this workspace; open the Browser panel first".to_owned())?;
+    let port = discover_port(&profile_dir).map_err(|err| {
+        format!("no browser is open for this workspace ({err}); open the Browser panel first")
+    })?;
     if !endpoint_alive(port) {
-        return Err("the workspace browser is not running; open the Browser panel first".to_owned());
+        return Err(
+            "the workspace browser is not running; open the Browser panel first".to_owned(),
+        );
     }
     let policy = BrowserPolicy::load(data_dir, root);
-    AgentBrowser::connect(port, None, policy).map_err(|err| format!("browser connection failed: {err}"))
+    AgentBrowser::connect(port, None, policy)
+        .map_err(|err| format!("browser connection failed: {err}"))
 }
 
 fn number(args: &Value, key: &str) -> Option<f64> {
@@ -389,7 +397,12 @@ fn modifiers_from(args: &Value) -> Result<Modifiers, String> {
 }
 
 fn button_from(args: &Value) -> Result<Button, String> {
-    match arg_str(args, "button").unwrap_or("left").trim().to_ascii_lowercase().as_str() {
+    match arg_str(args, "button")
+        .unwrap_or("left")
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
         "left" | "" => Ok(Button::Left),
         "right" => Ok(Button::Right),
         "middle" => Ok(Button::Middle),
@@ -454,7 +467,9 @@ fn browser_tool(root: &Path, data_dir: &Path, name: &str, args: &Value) -> ToolO
                 Some(button) => button.to_owned(),
                 None => "left".to_owned(),
             };
-            let count = integer(args, "count").and_then(|value| u8::try_from(value).ok()).unwrap_or(1);
+            let count = integer(args, "count")
+                .and_then(|value| u8::try_from(value).ok())
+                .unwrap_or(1);
             let modifiers = match modifiers_from(args) {
                 Ok(modifiers) => modifiers,
                 Err(err) => return ToolOutcome::Error(err),
@@ -473,7 +488,9 @@ fn browser_tool(root: &Path, data_dir: &Path, name: &str, args: &Value) -> ToolO
                 names.push("shift".to_owned());
             }
             if target.is_none() && selector.is_none() && (x.is_none() || y.is_none()) {
-                return ToolOutcome::Error("browser_click needs index, selector, or x and y".to_owned());
+                return ToolOutcome::Error(
+                    "browser_click needs index, selector, or x and y".to_owned(),
+                );
             }
             match browser.click(target, selector, x, y, &button, count, &names) {
                 Ok(text) => ToolOutcome::Done(text),
@@ -537,7 +554,9 @@ fn browser_tool(root: &Path, data_dir: &Path, name: &str, args: &Value) -> ToolO
             }
         }
         "browser_network" => {
-            let limit = integer(args, "limit").and_then(|value| usize::try_from(value).ok()).unwrap_or(50);
+            let limit = integer(args, "limit")
+                .and_then(|value| usize::try_from(value).ok())
+                .unwrap_or(50);
             ToolOutcome::Done(browser.network_log(limit))
         }
         other => ToolOutcome::Error(format!("unknown browser tool: {other}")),
@@ -555,10 +574,7 @@ fn computer_tool(data_dir: &Path, name: &str, args: &Value) -> ToolOutcome {
             if let Some(png) = output.png {
                 let encoded = lumen_integrations::browser::base64_png(&png);
                 let warning = lumen_computer::SCREENSHOT_SECRET_WARNING;
-                return image_result(
-                    format!("{} — {warning}", output.text),
-                    &encoded,
-                );
+                return image_result(format!("{} — {warning}", output.text), &encoded);
             }
             ToolOutcome::Done(output.text)
         }
@@ -587,7 +603,9 @@ fn computer_action(name: &str, args: &Value) -> Result<ComputerAction, String> {
             x: x()?,
             y: y()?,
             button: button_from(args)?,
-            count: integer(args, "count").and_then(|value| u8::try_from(value).ok()).unwrap_or(1),
+            count: integer(args, "count")
+                .and_then(|value| u8::try_from(value).ok())
+                .unwrap_or(1),
             modifiers: modifiers_from(args)?,
         }),
         "computer_drag" => Ok(ComputerAction::Drag {
@@ -600,13 +618,17 @@ fn computer_action(name: &str, args: &Value) -> Result<ComputerAction, String> {
         }),
         "computer_type" => {
             let text = arg_str(args, "text").ok_or("computer_type requires text")?;
-            Ok(ComputerAction::Type { text: text.to_owned() })
+            Ok(ComputerAction::Type {
+                text: text.to_owned(),
+            })
         }
         "computer_key" => {
             let chord = arg_str(args, "chord")
                 .or_else(|| arg_str(args, "key"))
                 .ok_or("computer_key requires chord")?;
-            Ok(ComputerAction::Key { chord: KeyChord::parse(chord)? })
+            Ok(ComputerAction::Key {
+                chord: KeyChord::parse(chord)?,
+            })
         }
         "computer_scroll" => {
             let delta_y = args.get("delta_y").and_then(Value::as_i64).unwrap_or(0);
@@ -624,7 +646,12 @@ fn computer_action(name: &str, args: &Value) -> Result<ComputerAction, String> {
 
 #[cfg(test)]
 mod tests {
-    #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic, reason = "tests assert directly")]
+    #![allow(
+        clippy::expect_used,
+        clippy::unwrap_used,
+        clippy::panic,
+        reason = "tests assert directly"
+    )]
 
     use super::*;
     use std::fs;
@@ -668,7 +695,10 @@ mod tests {
             "computer_key",
             "computer_scroll",
         ] {
-            assert!(names.iter().any(|name| name == required), "missing {required}");
+            assert!(
+                names.iter().any(|name| name == required),
+                "missing {required}"
+            );
             assert!(is_agent_tool(required), "{required} not in ALL_TOOLS");
         }
         assert!(needs_approval("browser_evaluate"));
@@ -701,14 +731,21 @@ mod tests {
         let data = dir.join("data");
         fs::create_dir_all(&data).unwrap();
         // Defaults: browser on (but no browser running), computer off.
-        let ToolOutcome::Error(browser_err) = execute_at(&root, &data, "browser_snapshot", &json!({})) else {
+        let ToolOutcome::Error(browser_err) =
+            execute_at(&root, &data, "browser_snapshot", &json!({}))
+        else {
             panic!("expected browser error");
         };
         assert!(browser_err.contains("no browser is open"), "{browser_err}");
-        let ToolOutcome::Denied(computer_denied) = execute_at(&root, &data, "computer_screenshot", &json!({})) else {
+        let ToolOutcome::Denied(computer_denied) =
+            execute_at(&root, &data, "computer_screenshot", &json!({}))
+        else {
             panic!("expected computer denial");
         };
-        assert!(computer_denied.contains("Computer use is off"), "{computer_denied}");
+        assert!(
+            computer_denied.contains("Computer use is off"),
+            "{computer_denied}"
+        );
         ToolSettings {
             browser_use: false,
             computer_use: true,
@@ -717,16 +754,29 @@ mod tests {
         }
         .save(&data)
         .unwrap();
-        let ToolOutcome::Denied(browser_off) = execute_at(&root, &data, "browser_snapshot", &json!({})) else {
+        let ToolOutcome::Denied(browser_off) =
+            execute_at(&root, &data, "browser_snapshot", &json!({}))
+        else {
             panic!("expected browser disabled");
         };
-        assert!(browser_off.contains("Agent browser use is off"), "{browser_off}");
-        let ToolOutcome::Error(kill) = execute_at(&root, &data, "computer_mouse_move", &json!({"x": 1, "y": 2})) else {
+        assert!(
+            browser_off.contains("Agent browser use is off"),
+            "{browser_off}"
+        );
+        let ToolOutcome::Error(kill) = execute_at(
+            &root,
+            &data,
+            "computer_mouse_move",
+            &json!({"x": 1, "y": 2}),
+        ) else {
             panic!("expected computer action error");
         };
         assert!(!kill.contains("off"), "{kill}");
         // Unknown tool error path.
-        assert!(matches!(execute_at(&root, &data, "other_tool", &json!({})), ToolOutcome::Error(_)));
+        assert!(matches!(
+            execute_at(&root, &data, "other_tool", &json!({})),
+            ToolOutcome::Error(_)
+        ));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -734,7 +784,13 @@ mod tests {
     fn computer_action_parses_arguments() {
         let action = computer_action("computer_click", &json!({"x": 10, "y": 20, "button": "right", "count": 2, "modifiers": ["shift", "ctrl"]})).unwrap();
         match action {
-            ComputerAction::Click { x, y, button, count, modifiers } => {
+            ComputerAction::Click {
+                x,
+                y,
+                button,
+                count,
+                modifiers,
+            } => {
                 assert_eq!((x, y), (10.0, 20.0));
                 assert_eq!(button, Button::Right);
                 assert_eq!(count, 2);
@@ -742,13 +798,19 @@ mod tests {
             }
             _ => panic!("expected click"),
         }
-        let drag = computer_action("computer_drag", &json!({"from_x": 1, "from_y": 2, "to_x": 3, "to_y": 4})).unwrap();
+        let drag = computer_action(
+            "computer_drag",
+            &json!({"from_x": 1, "from_y": 2, "to_x": 3, "to_y": 4}),
+        )
+        .unwrap();
         assert!(matches!(drag, ComputerAction::Drag { .. }));
         let key = computer_action("computer_key", &json!({"chord": "ctrl+c"})).unwrap();
         assert!(matches!(key, ComputerAction::Key { .. }));
         assert!(computer_action("computer_click", &json!({"x": 1})).is_err());
         assert!(computer_action("computer_key", &json!({"chord": "nope+nope"})).is_err());
-        assert!(computer_action("computer_click", &json!({"x": 1, "y": 2, "button": "side"})).is_err());
+        assert!(
+            computer_action("computer_click", &json!({"x": 1, "y": 2, "button": "side"})).is_err()
+        );
     }
 
     #[test]
@@ -758,15 +820,23 @@ mod tests {
         fs::create_dir_all(&root).unwrap();
         let data = dir.join("data");
         fs::create_dir_all(&data).unwrap();
-        let ToolOutcome::Done(text) = execute_at(&root, &data, "browser_allow_origin", &json!({"origin": "https://app.test"})) else {
+        let ToolOutcome::Done(text) = execute_at(
+            &root,
+            &data,
+            "browser_allow_origin",
+            &json!({"origin": "https://app.test"}),
+        ) else {
             panic!("expected done");
         };
         assert!(text.contains("https://app.test"), "{text}");
         let policy = BrowserPolicy::load(&data, &root);
         assert!(policy.origin_allowed("https://app.test/page"));
-        let ToolOutcome::Done(again) =
-            execute_at(&root, &data, "browser_allow_origin", &json!({"origin": "https://app.test/"}))
-        else {
+        let ToolOutcome::Done(again) = execute_at(
+            &root,
+            &data,
+            "browser_allow_origin",
+            &json!({"origin": "https://app.test/"}),
+        ) else {
             panic!("expected already allowed");
         };
         assert!(again.contains("already allowed"), "{again}");
