@@ -78,6 +78,7 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     crate::theme_tokens::set_density(state.settings_ui().prefs().is_compact());
     crate::theme_tokens::set_terminal_colors(state.terminal_colors());
     i18n::set_lang(state.lang());
+    lumen_framework::render::set_ui_locale(state.lang().code());
     glass::set_active(state.window_glass_active());
     let width = state.panels().viewport.0.max(1.0);
     let height = state.panels().viewport.1.max(1.0);
@@ -88,6 +89,7 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     // A terminal on screen reports its grid again below.
     state.report_terminal_grid(None);
     let menu_h = app_menu::menu_bar_height(state);
+    let rtl = i18n::is_rtl();
     let mut root = col()
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(glass::root(bg()));
@@ -119,38 +121,61 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
         // or tab strip.
         let content_h = (height - STATUS_H - menu_h).max(200.0);
         let mut top = row().size(Size::Fixed(width), Size::Fixed(content_h));
-        top = top.child(left_column(state, widths, content_h));
         let page = if state.page().is_none() {
             tasks_page(state, widths.main, content_h, "")
         } else {
             // The open page paints itself in `pages::page_overlay`.
             row().size(Size::Fixed(widths.main), Size::Fixed(content_h))
         };
-        top = top.child(
-            row()
-                .size(Size::Fixed(widths.main), Size::Fixed(content_h))
-                .fill(canvas())
-                .child(page),
-        );
-        if widths.inspector > 0.0 {
-            top = top.child(inspector(state, widths.inspector, content_h));
+        let centre = row()
+            .size(Size::Fixed(widths.main), Size::Fixed(content_h))
+            .fill(canvas())
+            .child(page);
+        if rtl {
+            if widths.inspector > 0.0 {
+                top = top.child(inspector(state, widths.inspector, content_h));
+            }
+            top = top
+                .child(centre)
+                .child(left_column(state, widths, content_h));
+        } else {
+            top = top.child(left_column(state, widths, content_h)).child(centre);
+            if widths.inspector > 0.0 {
+                top = top.child(inspector(state, widths.inspector, content_h));
+            }
         }
         root = root.child(top).child(status_row(state, width));
     } else {
         // Shell: rail/list and the pane card end above a full-width 24px status bar.
         let content_h = (height - STATUS_H - menu_h).max(200.0);
         let mut top = row().size(Size::Fixed(width), Size::Fixed(content_h));
-        top = top.child(left_column(state, widths, content_h));
-        let main_x = (widths.rail + widths.sidebar).max(widths.rail);
-        top = top.child(main_pane(
+        // Right-to-left languages mirror the shell: inspector on the left, sidebar on the right.
+        let main_x = if rtl {
+            widths.inspector
+        } else {
+            (widths.rail + widths.sidebar).max(widths.rail)
+        };
+        let main = main_pane(
             state,
             widths.main,
             content_h,
             widths.inspector > 0.0,
             main_x,
-        ));
-        if widths.inspector > 0.0 {
-            top = top.child(inspector(state, widths.inspector, content_h));
+        );
+        if rtl {
+            if widths.inspector > 0.0 {
+                top = top.child(inspector(state, widths.inspector, content_h));
+            }
+            top = top
+                .child(main)
+                .child(left_column(state, widths, content_h));
+        } else {
+            top = top
+                .child(left_column(state, widths, content_h))
+                .child(main);
+            if widths.inspector > 0.0 {
+                top = top.child(inspector(state, widths.inspector, content_h));
+            }
         }
         root = root.child(top).child(status_row(state, width));
     }
@@ -163,7 +188,12 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
 
     // Resize seams sit above the panes so the pointer can grab them.
     if widths.sidebar > 0.0 {
-        let seam_x = widths.rail + widths.sidebar - 3.0;
+        let left_width = (widths.rail + widths.sidebar).max(widths.rail);
+        let seam_x = if rtl {
+            width - left_width - 3.0
+        } else {
+            left_width - 3.0
+        };
         root = root.child(resize_seam(
             "resize.left",
             seam_x,
@@ -175,7 +205,11 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
         ));
     }
     if widths.inspector > 0.0 {
-        let seam_x = width - widths.inspector - 3.0;
+        let seam_x = if rtl {
+            widths.inspector - 3.0
+        } else {
+            width - widths.inspector - 3.0
+        };
         root = root.child(resize_seam(
             "resize.right",
             seam_x,
