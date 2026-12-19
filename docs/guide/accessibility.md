@@ -8,6 +8,7 @@ Lumen draws its own interface on the GPU, so the operating system cannot read it
 | --- | --- |
 | Window | One window node titled with the app name; focus follows the keyboard focus ring |
 | Buttons, toggles, tabs, links, menus | Role, name, checked or selected state, and the actions Click and Focus. Tabs sit in a tab list, menu items in a menu, options in a list box |
+| Dialogs and pickers | Role dialog with a name for the panel, the modal flag for dialogs that block the surface behind them, and a labelled list box or menu inside pickers and menus |
 | Rail and sidebar | Toggles with their state, section headings with a level, workspace and session lists |
 | Chat | The transcript is a list; every painted paragraph, list item, heading and code line is a text node under its message, in reading order. Streaming text and status changes are announced (below) |
 | Composer, search boxes, settings fields | Role text field, name, value, caret and selection, with multi-line values split into lines. Password fields expose one bullet per character, never the characters |
@@ -32,9 +33,13 @@ Text that a control already names (the "Send" painted on the Send button, a row'
 
 Vertical scroll requests from assistive technology are not carried out yet; move with the keyboard or the scroll wheel.
 
+## Dialogs and focus
+
+While an onboarding card, product dialog, picker or context menu covers the workspace, the overlay is the active layer: lower layers are hidden from the accessibility tree, and Tab / Shift+Tab cycle only the dialog's own focusable controls. Opening an overlay saves the focused control and closing it restores that focus to the window. Destructive confirmations start on **Cancel**; the shortcut sheet exposes its search box, category chips and close button to assistive technology, and the feature gallery exposes its rail as a tab list. The tooltip is a description, not a focusable target, so it never takes focus from the control it describes.
+
 ## Live announcements
 
-Status changes (a turn started, finished or failed), tool approvals that need an answer, and streamed assistant text (about every 200 characters) are announced through a polite or assertive live region. Reduce Motion is read from the system settings and stops caret blink and animation. The host High Contrast flag is read too (`State::system_high_contrast`), but nothing recolours the interface from it yet, and AccessKit has no high-contrast signal to send to a screen reader, so the tree carries no hint for it.
+Status changes (a turn started, finished or failed), tool approvals that need an answer, toast cards (approvals and errors assertively, the other kinds politely), and streamed assistant text (about every 200 characters) are announced through a polite or assertive live region. Reduce Motion is read from the system settings and stops caret blink and animation. The host High Contrast flag is read too (`State::system_high_contrast`) and switches the interface to a high-contrast palette: pure black or white surfaces, foreground-coloured borders, opaque window chrome even when translucency is on, and a bright focus ring, all at 7:1 or better. AccessKit has no high-contrast signal to send to a screen reader, so the tree carries no hint for it.
 
 ## Checking with a screen reader
 
@@ -62,3 +67,4 @@ Everywhere else, `lumen --scene <name> --a11y` prints the deterministic tree of 
 - Editor and terminal carets and selections are not reported; the terminal's text is exposed as visible lines only, and the editor body is unverified.
 - Text field line boxes are estimates (one band of the field per line), so braille cursor routing and magnification can be off by a line in long wrapped drafts.
 - A control that exists only as a mouse target (no name, no role, no focus) stays out of the tree.
+- The accessibility sweep test checks every scene for interactive nodes without a name, toggles without a state, list items outside a list role, dialogs without a name or modal flag where they block the app, status regions without a live politeness, and overlays that keyboard Tab or Escape cannot reach or close. It proves the tree, not how a screen reader speaks it.
