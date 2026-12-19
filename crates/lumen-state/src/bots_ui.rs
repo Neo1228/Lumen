@@ -47,6 +47,8 @@ pub struct TemplatesUi {
     pub open: bool,
     pub category: Option<Category>,
     pub selected: Option<&'static str>,
+    /// Scroll offset of the template list, in pixels.
+    pub scroll: f32,
 }
 
 /// One row of the sidebar Bots section.
@@ -463,6 +465,16 @@ impl State {
         });
     }
 
+    /// Slot 0 follows the app default; slot n picks choice n - 1 of [`State::bots_agent_choices`].
+    pub fn bots_pick_agent(&mut self, slot: usize) {
+        self.bots_set_agent(slot.checked_sub(1));
+    }
+
+    /// Which connector's setup form is open.
+    pub fn bots_connector_open(&self) -> Option<ConnectorKind> {
+        self.bots.connector_open
+    }
+
     pub fn bots_set_mode(&mut self, mode: BotMode) {
         self.bots_edit(|bot| bot.agent.mode = mode);
     }
@@ -696,6 +708,7 @@ impl State {
             open: true,
             category: None,
             selected: templates::TEMPLATES.first().map(|t| t.id),
+            scroll: 0.0,
         };
         self.settings_set_text(SettingsField::BotTemplateSearch, "");
         self.settings_focus_field(SettingsField::BotTemplateSearch);
@@ -708,6 +721,7 @@ impl State {
 
     pub fn bots_set_template_category(&mut self, category: Option<Category>) {
         self.bots.templates.category = category;
+        self.bots.templates.scroll = 0.0;
     }
 
     pub fn bots_select_template(&mut self, id: &'static str) {
@@ -719,6 +733,23 @@ impl State {
         if let Some(id) = self.bots.templates.selected {
             self.bots_create(id);
         }
+    }
+
+    /// "From a link": bot packages arrive as files, so point the user at the import path.
+    pub fn bots_link_hint(&mut self) {
+        self.workflow_note(
+            "Bot packages are shared as files. Copy the package folder into the bots folder and restart bots.",
+            "봇 패키지는 파일로 공유됩니다. 패키지 폴더를 봇 폴더에 복사한 뒤 봇을 다시 시작하세요.",
+        );
+    }
+
+    /// Wheel over the templates dialog: scroll its list and keep the event from the page behind.
+    pub(crate) fn bots_templates_wheel(&mut self, delta: f32) -> bool {
+        if !self.bots.templates.open {
+            return false;
+        }
+        self.bots.templates.scroll = (self.bots.templates.scroll - delta).clamp(0.0, 4_000.0);
+        true
     }
 
     /// Keys while the templates dialog is open: Escape closes it; the search field keeps the rest.

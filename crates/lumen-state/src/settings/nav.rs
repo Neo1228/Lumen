@@ -1905,7 +1905,7 @@ impl State {
 
     /// A settings text field owns the keyboard.
     pub(crate) fn settings_field_active(&self) -> bool {
-        self.settings_ui.focus.is_some() && self.settings_visible()
+        self.settings_ui.focus.is_some() && (self.settings_visible() || self.bots.templates.open)
     }
 
     fn edit_settings_field(&mut self, edit: impl FnOnce(&mut TextField)) -> bool {

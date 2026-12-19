@@ -152,7 +152,7 @@ pub mod bots {
     pub use lumen_bots::model::{
         Bot, BotMode, BotSchedule, BotScope, ConnectorKind, avatar_hue, avatar_letter,
     };
-    pub use lumen_bots::templates::{Category, Template};
+    pub use lumen_bots::templates::{Category, TEMPLATES, Template};
     pub use lumen_bots::{AccessRequest, BotEvent, EventKind};
 }
 pub use self::automations_ui::{

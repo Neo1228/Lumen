@@ -563,6 +563,9 @@ impl State {
             self.worker_sheet_scroll = (self.worker_sheet_scroll - delta).clamp(0.0, max);
             return;
         }
+        if self.bots_templates_wheel(delta) {
+            return;
+        }
         if self.agent_catalog_wheel(delta) {
             return;
         }
