@@ -6,7 +6,7 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, named_button, text_field};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_info_row,
+    SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
     settings_switch_row,
 };
 
@@ -17,7 +17,10 @@ pub(super) fn quick_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
         214.0 + 40.0
     };
     let commands = state.quick_commands();
-    let mut rows = vec![settings_group_marker("Saved commands")];
+    let mut rows = vec![settings_group_marker_desc(
+        "Saved commands",
+        "Terminal snippets you can type into a pane in one press.",
+    )];
     if commands.is_empty() {
         rows.push(anchored(
             state,
@@ -30,9 +33,35 @@ pub(super) fn quick_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
         ));
     }
     for (index, saved) in commands.iter().enumerate() {
+        let kind = if saved.is_agent_prompt() {
+            format!(
+                "{} · {}",
+                if saved.agent.is_empty() {
+                    "Agent"
+                } else {
+                    saved.agent.as_str()
+                },
+                if saved.new_tab {
+                    "New tab"
+                } else {
+                    "Current terminal"
+                }
+            )
+        } else {
+            format!(
+                "{} · {}",
+                saved.scope.label(),
+                if saved.new_tab {
+                    "New tab"
+                } else {
+                    "Current terminal"
+                }
+            )
+        };
         let detail = format!(
-            "{}{}",
+            "{} · {}{}",
             saved.command.lines().next().unwrap_or_default(),
+            kind,
             if saved.enter { "  ⏎" } else { "" }
         );
         let row = settings_action_row(
@@ -64,7 +93,10 @@ pub(super) fn quick_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             row
         });
     }
-    rows.push(settings_group_marker("Add quick command"));
+    rows.push(settings_group_marker_desc(
+        "Add quick command",
+        "Save a label, command and Enter behavior for a new snippet.",
+    ));
     rows.push(anchored(
         state,
         kp,
