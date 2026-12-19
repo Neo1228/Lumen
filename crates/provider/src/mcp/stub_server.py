@@ -20,6 +20,8 @@ if os.environ.get("STUB_DIE") == "1":
     sys.exit(2)
 
 tools = [{"name": "echo", "description": "Echo text", "inputSchema": {"type": "object", "properties": {"text": {"type": "string"}}}}]
+resources = [{"uri": "stub://readme", "name": "Readme", "description": "Stub readme", "mimeType": "text/markdown"}, {"uri": "stub://data", "name": "Data", "description": "Binary data", "mimeType": "application/octet-stream"}]
+prompts = [{"name": "review", "description": "Review a file", "arguments": [{"name": "path", "description": "File path", "required": True}]}]
 out = sys.stdout.buffer
 
 def send(message):
@@ -54,7 +56,7 @@ for raw in sys.stdin.buffer:
     if method == "initialize":
         pinned = os.path.join(os.path.dirname(os.path.abspath(__file__)), "version.txt")
         version = open(pinned).read().strip() if os.path.exists(pinned) else params.get("protocolVersion")
-        send({"jsonrpc": "2.0", "id": ident, "result": {"protocolVersion": version, "capabilities": {"tools": {"listChanged": True}, "resources": {}, "prompts": {}}, "serverInfo": {"name": "stub", "version": "1"}}})
+        send({"jsonrpc": "2.0", "id": ident, "result": {"protocolVersion": version, "capabilities": {"tools": {"listChanged": True}, "resources": {"listChanged": True}, "prompts": {"listChanged": True}}, "serverInfo": {"name": "stub", "version": "1"}}})
     elif method == "tools/list":
         send({"jsonrpc": "2.0", "id": ident, "result": {"tools": tools}})
     elif method == "tools/call":
@@ -71,6 +73,14 @@ for raw in sys.stdin.buffer:
             tools.append({"name": "second", "description": "Added later", "inputSchema": {"type": "object"}})
             send({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
             send({"jsonrpc": "2.0", "id": ident, "result": text("bumped")})
+        elif name == "bump_all":
+            tools.append({"name": "second", "description": "Added later", "inputSchema": {"type": "object"}})
+            resources.append({"uri": "stub://extra", "name": "Extra", "description": "Added later", "mimeType": "text/plain"})
+            prompts.append({"name": "second", "description": "Added later", "arguments": []})
+            send({"jsonrpc": "2.0", "method": "notifications/tools/list_changed"})
+            send({"jsonrpc": "2.0", "method": "notifications/resources/list_changed"})
+            send({"jsonrpc": "2.0", "method": "notifications/prompts/list_changed"})
+            send({"jsonrpc": "2.0", "id": ident, "result": text("bumped all")})
         elif name == "ping_first":
             send({"jsonrpc": "2.0", "id": "srv-1", "method": "ping"})
             reply = json.loads(sys.stdin.buffer.readline())
@@ -99,7 +109,7 @@ for raw in sys.stdin.buffer:
         else:
             send({"jsonrpc": "2.0", "id": ident, "error": {"code": -32602, "message": "unknown tool " + str(name)}})
     elif method == "resources/list":
-        send({"jsonrpc": "2.0", "id": ident, "result": {"resources": [{"uri": "stub://readme", "name": "Readme", "description": "Stub readme", "mimeType": "text/markdown"}, {"uri": "stub://data", "name": "Data", "description": "Binary data", "mimeType": "application/octet-stream"}]}})
+        send({"jsonrpc": "2.0", "id": ident, "result": {"resources": resources}})
     elif method == "resources/read":
         uri = params.get("uri")
         if uri == "stub://readme":
@@ -109,7 +119,7 @@ for raw in sys.stdin.buffer:
         else:
             send({"jsonrpc": "2.0", "id": ident, "error": {"code": -32602, "message": "unknown resource " + str(uri)}})
     elif method == "prompts/list":
-        send({"jsonrpc": "2.0", "id": ident, "result": {"prompts": [{"name": "review", "description": "Review a file", "arguments": [{"name": "path", "description": "File path", "required": True}]}]}})
+        send({"jsonrpc": "2.0", "id": ident, "result": {"prompts": prompts}})
     elif method == "prompts/get":
         name = params.get("name")
         arguments = params.get("arguments") or {}
