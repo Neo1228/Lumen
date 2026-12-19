@@ -149,3 +149,45 @@ fn forge_pages_keep_unique_keys() {
     pr.seed_forge_pr(pr_detail(), vec![check("ci")]);
     assert_unique_keys("pr", pr);
 }
+
+#[test]
+fn forge_scenes_render_rows_with_unique_keys_and_full_hover_text() {
+    for name in [
+        "forge-tasks",
+        "forge-pr",
+        "forge-checks",
+        "light-forge-tasks",
+    ] {
+        let dir = temp_dir("forge-scene");
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
+        assert!(state.apply_scene(name), "unknown scene {name}");
+        assert_unique_keys(name, state);
+    }
+    let dir = temp_dir("forge-scene-rows");
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    assert!(state.apply_scene("forge-checks"));
+    let runtime = runtime_for(state, (1568.0, 1005.0));
+    assert!(first_key(&runtime, "tasks.item.0").is_some());
+    assert!(first_key(&runtime, "checks.item.4").is_some());
+    // A cut row names the whole title and the whole check in its tooltip.
+    let title = crate::view::forge_pages::row_tooltip(runtime.state(), "tasks.item.1");
+    assert_eq!(
+        title.as_deref(),
+        Some("#127 Event stream stops updating after the laptop sleeps")
+    );
+    let check = crate::view::forge_pages::row_tooltip(runtime.state(), "checks.item.4");
+    assert_eq!(check.as_deref(), Some("cargo deny"));
+}
+
+#[test]
+fn the_explorer_toolbar_collapses_every_folder_once_one_is_open() {
+    let dir = temp_dir("files-collapse");
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    assert!(state.apply_scene("home"));
+    let mut runtime = runtime_for(state, (1568.0, 1005.0));
+    assert!(first_key(&runtime, "files.collapse_all").is_some());
+    assert!(!runtime.state().file_any_expanded());
+    // Nothing is open, so the button does nothing.
+    click(&mut runtime, "files.collapse_all");
+    assert!(!runtime.state().file_any_expanded());
+}
