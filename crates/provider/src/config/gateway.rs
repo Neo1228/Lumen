@@ -103,10 +103,10 @@ fn dotenv_key_sources() -> Vec<String> {
 /// Replace `secret:<account>` references in config keys by the stored values; references that do not
 /// resolve are dropped. The secret store is only opened when a reference is present.
 pub(crate) fn resolve_config_keys(keys: &[String]) -> Vec<String> {
-    if !keys
-        .iter()
-        .any(|key| key.trim().starts_with(lumen_common::secrets::REFERENCE_PREFIX))
-    {
+    if !keys.iter().any(|key| {
+        key.trim()
+            .starts_with(lumen_common::secrets::REFERENCE_PREFIX)
+    }) {
         return keys.to_vec();
     }
     let store = lumen_common::secrets::global(&super::paths::lumen_data_dir());

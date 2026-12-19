@@ -42,7 +42,7 @@ fn chip_color(chip: Chip) -> Color {
 fn chip(chip: Chip) -> El {
     let text = tr(chip.label());
     let color = chip_color(chip);
-    let w = crate::view::text::text_width_px(&text, 12.0, true) + 24.0;
+    let w = crate::view::text::text_width_px(&text, 12.0, true).ceil() + 30.0;
     row()
         .size(Size::Fixed(w), Size::Fixed(24.0))
         .radius(999.0)
