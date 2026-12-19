@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::State;
 use crate::status::StatusMessage;
+use lumen_terminal::terminal::TerminalPalette;
 
 /// Directory in the data dir holding custom theme files.
 pub(crate) const THEMES_DIR: &str = "themes";
@@ -308,7 +309,19 @@ impl State {
     #[must_use]
     pub fn theme_is_dark(&self) -> bool {
         self.active_theme()
-            .map_or(self.theme_dark, |theme| theme.dark)
+            .map_or_else(|| self.base_theme_dark(), |theme| theme.dark)
+    }
+
+    /// The built-in palette's darkness: the OS appearance in System mode, else the stored choice.
+    #[must_use]
+    pub fn base_theme_dark(&self) -> bool {
+        if self.settings_ui.prefs.follow_system_theme {
+            self.settings_ui
+                .os_dark
+                .load(std::sync::atomic::Ordering::Relaxed)
+        } else {
+            self.theme_dark
+        }
     }
 
     /// Display name of the active colour theme (the custom name or the built-in label).
@@ -316,7 +329,7 @@ impl State {
     pub fn active_theme_label(&self) -> String {
         self.active_theme().map_or_else(
             || {
-                if self.theme_dark {
+                if self.base_theme_dark() {
                     "Dark".to_owned()
                 } else {
                     "Light".to_owned()
@@ -328,7 +341,13 @@ impl State {
 
     /// Re-scan the themes directory; true when the loaded themes changed.
     pub(crate) fn poll_themes(&mut self) -> bool {
-        if self.settings_ui.themes.refresh(&self.data_dir) {
+        let os_dark = self
+            .settings_ui
+            .os_dark
+            .load(std::sync::atomic::Ordering::Relaxed);
+        let os_changed = self.settings_ui.prefs.follow_system_theme
+            && self.settings_ui.os_dark_seen.replace(os_dark) != os_dark;
+        if self.settings_ui.themes.refresh(&self.data_dir) || os_changed {
             self.mark_dirty();
             true
         } else {
@@ -427,7 +446,6 @@ impl State {
 
     /// Step through the built-in terminal palettes.
     pub fn cycle_terminal_palette(&mut self, delta: i32) {
-        use lumen_terminal::terminal::TerminalPalette;
         let current = self.settings_ui.prefs.terminal_palette();
         let all = TerminalPalette::ALL;
         let at = all.iter().position(|p| *p == current).unwrap_or(0) as i32;
@@ -439,6 +457,14 @@ impl State {
     /// section when it has one, else the chosen built-in palette.
     #[must_use]
     pub fn terminal_colors(&self) -> lumen_terminal::terminal::TerminalColors {
+        if self.settings_ui.prefs.terminal_follows_app_theme {
+            let palette = if self.theme_is_dark() {
+                TerminalPalette::Midnight
+            } else {
+                TerminalPalette::Paper
+            };
+            return palette.colors();
+        }
         if let Some(terminal) = self
             .active_theme()
             .and_then(|theme| theme.terminal.as_ref())
