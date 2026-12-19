@@ -13,7 +13,7 @@ use crate::types::{FocusArea, PickerKind};
 use lumen_core::tabs::TabKind;
 
 /// Longest custom title kept, in chars.
-const MAX_TITLE_CHARS: usize = 40;
+pub(super) const MAX_TITLE_CHARS: usize = 40;
 
 /// Rows of the terminal's context menu that the shared menu actions do not already cover.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,6 +34,18 @@ pub enum TerminalAction {
     History,
     /// Toggle whether this pane receives broadcast input from selected panes.
     ToggleBroadcast,
+    /// Reset every split ratio to an even half.
+    EqualizePanes,
+    /// Draw the focused split pane over the whole dock card, or restore the split.
+    ToggleExpandPane,
+    /// Split the active terminal pane to the right.
+    SplitRight,
+    /// Split the active terminal pane below.
+    SplitDown,
+    /// Open or minimize the floating terminal panel.
+    ToggleFloating,
+    /// Open the quick-commands menu.
+    QuickCommands,
 }
 
 fn row(label: &str, action: MenuAction, enabled: bool, separator_before: bool) -> MenuEntry {
@@ -50,6 +62,7 @@ fn row(label: &str, action: MenuAction, enabled: bool, separator_before: bool) -
 impl State {
     /// Rows of the menu opened on the terminal body (copy, select all, paste, clear screen,
     /// reset terminal) plus Lumen's own.
+    #[allow(clippy::too_many_lines, reason = "one data table of menu rows")]
     pub(crate) fn terminal_context_entries(&self) -> Vec<MenuEntry> {
         let session = self.term.session.as_ref();
         let live = session.is_some_and(|session| !session.exited);
@@ -122,6 +135,52 @@ impl State {
             false,
         ));
         rows.push(row(
+            "Split terminal right",
+            action(TerminalAction::SplitRight),
+            true,
+            true,
+        ));
+        rows.push(row(
+            "Split terminal down",
+            action(TerminalAction::SplitDown),
+            true,
+            false,
+        ));
+        rows.push(row(
+            if self.floating_terminal_open() {
+                "Minimize floating terminal"
+            } else {
+                "Open floating terminal"
+            },
+            action(TerminalAction::ToggleFloating),
+            true,
+            false,
+        ));
+        rows.push(row(
+            "Quick commands…",
+            action(TerminalAction::QuickCommands),
+            true,
+            false,
+        ));
+        if self.dock().is_split() {
+            rows.push(row(
+                "Equalize pane sizes",
+                action(TerminalAction::EqualizePanes),
+                true,
+                true,
+            ));
+            rows.push(row(
+                if self.expanded_group().is_some() {
+                    "Collapse pane"
+                } else {
+                    "Expand pane"
+                },
+                action(TerminalAction::ToggleExpandPane),
+                true,
+                false,
+            ));
+        }
+        rows.push(row(
             "Set title…",
             action(TerminalAction::SetTitle),
             true,
@@ -187,17 +246,53 @@ impl State {
             }
             TerminalAction::Clear => self.terminal_clear(),
             TerminalAction::Reset => self.terminal_reset_modes(),
-            TerminalAction::SetTitle => {
-                let current = self.term.title.clone().unwrap_or_default();
-                self.prefill_composer(&format!("/terminal rename {current}"));
-            }
+            TerminalAction::SetTitle => self.terminal_rename_open(),
+            TerminalAction::EqualizePanes => self.equalize_pane_sizes(),
+            TerminalAction::ToggleExpandPane => self.toggle_expand_pane(),
             TerminalAction::CopyLastOutput => self.terminal_copy_last_output(),
             TerminalAction::History => {
                 self.focus_terminal();
                 self.terminal_history_open();
             }
             TerminalAction::ToggleBroadcast => self.terminal_toggle_broadcast(),
+            TerminalAction::SplitRight => self.split_terminal_right(),
+            TerminalAction::SplitDown => self.split_terminal_down(),
+            TerminalAction::ToggleFloating => self.toggle_floating_terminal(),
+            TerminalAction::QuickCommands => self.open_quick_menu(),
         }
+    }
+
+    /// Open the terminal's more menu under the current pointer (toolbar overflow button).
+    pub fn open_terminal_more_menu(&mut self) {
+        let (x, y) = self.input().pointer;
+        self.handle_context(x, y, Some("terminal.more".to_owned()));
+    }
+
+    /// Split the active terminal pane to the right, starting or moving its shell there.
+    pub fn split_terminal_right(&mut self) {
+        self.split_active_terminal(
+            crate::terminal::FLOATING_GROUP,
+            lumen_core::dock::DockEdge::Right,
+        );
+    }
+
+    /// Split the active terminal pane downward.
+    pub fn split_terminal_down(&mut self) {
+        self.split_active_terminal(
+            crate::terminal::FLOATING_GROUP,
+            lumen_core::dock::DockEdge::Bottom,
+        );
+    }
+
+    fn split_active_terminal(&mut self, floating_group: u32, edge: lumen_core::dock::DockEdge) {
+        self.sync_terminal_pane();
+        let group = self.active_terminal_group();
+        if group == floating_group {
+            self.status =
+                StatusMessage::info(crate::i18n::tr("terminal.floating_split_unavailable"));
+            return;
+        }
+        self.open_tab_in_split_at(TabKind::Terminal, group, edge);
     }
 
     /// Whether more than one terminal pane can exchange broadcast input.
