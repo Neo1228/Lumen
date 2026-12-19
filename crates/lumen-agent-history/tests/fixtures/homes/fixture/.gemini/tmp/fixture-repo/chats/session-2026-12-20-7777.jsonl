@@ -1,0 +1,3 @@
+{"sessionId":"77777777-7777-7777-7777-777777777777","startTime":"2026-12-20T09:00:00.000Z"}
+{"id":"h1","type":"user","content":"Run the release checklist","timestamp":"2026-12-20T09:00:01.000Z"}
+{"$set":{"lastUpdated":"2026-12-20T09:05:00.000Z","messages":[{"id":"h1","type":"user","content":"Run the release checklist","timestamp":"2026-12-20T09:00:01.000Z"},{"id":"h2","type":"gemini","model":"gemini-2.5-flash","content":"Checklist complete.","timestamp":"2026-12-20T09:04:00.000Z","tokens":{"input":300,"output":100,"total":400}}]}}
