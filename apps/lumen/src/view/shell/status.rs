@@ -57,6 +57,14 @@ pub(in crate::view) fn usage_status_text(state: &State) -> Option<String> {
             &[("pct", Arg::Str(&pct.to_string()))],
         ));
     }
+    if let Some(chip) = state.agent_history_chip()
+        && let Some(used) = chip.used_percent
+    {
+        return Some(tr_args(
+            "shell.percent",
+            &[("pct", Arg::Str(&format!("{}", used.round() as i64)))],
+        ));
+    }
     if state.total_tokens() > 0 {
         return Some(format_tokens(state.total_tokens()));
     }
@@ -71,6 +79,19 @@ pub(in crate::view) fn usage_status_tooltip(state: &State) -> String {
     }
     if let Some(detail) = state.provider_headers_detail() {
         parts.push(detail);
+    }
+    if let Some(chip) = state.agent_history_chip()
+        && let Some(used) = chip.used_percent
+    {
+        let plan = chip.plan.as_deref().unwrap_or("plan");
+        parts.push(tr_args(
+            "shell.popovers.agent_rate",
+            &[
+                ("provider", Arg::Str(chip.provider.as_str())),
+                ("plan", Arg::Str(plan)),
+                ("percent", Arg::Str(&format!("{}", used.round() as i64))),
+            ],
+        ));
     }
     if state.total_tokens() > 0 {
         parts.push(tr_args(

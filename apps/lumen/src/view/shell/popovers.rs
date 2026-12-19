@@ -595,6 +595,51 @@ fn usage_panel(state: &State, width: f32, height: f32) -> El {
         ));
         lines.push(UsageLine::Bar(pct));
     }
+    let external_limits = state.agent_history_limits();
+    if !external_limits.is_empty() {
+        lines.push(UsageLine::Section(tr("shell.popovers.external_usage")));
+        let now = lumen_core::timeutil::now_secs();
+        for limits in external_limits {
+            let plan = limits.plan.as_deref().unwrap_or("plan");
+            if limits.status == "ok" {
+                for window in &limits.windows {
+                    lines.push(UsageLine::Row(
+                        tr("shell.popovers.provider"),
+                        tr_args(
+                            "shell.popovers.agent_rate",
+                            &[
+                                ("provider", Arg::Str(limits.provider.as_str())),
+                                ("plan", Arg::Str(plan)),
+                                (
+                                    "percent",
+                                    Arg::Str(&format!("{}", window.used_percent.round() as i64)),
+                                ),
+                            ],
+                        ),
+                        "usage.external.rate",
+                    ));
+                    let pct = window.used_percent.clamp(0.0, 100.0).round() as u8;
+                    lines.push(UsageLine::Bar(pct));
+                    if let Some(reset) = window.resets_at.filter(|reset| *reset > now) {
+                        lines.push(UsageLine::Row(
+                            tr("shell.status.usage_reset_label"),
+                            tr_args(
+                                "shell.popovers.agent_reset",
+                                &[("span", Arg::Str(&coarse_span(reset - now)))],
+                            ),
+                            "usage.external.reset",
+                        ));
+                    }
+                }
+            } else if let Some(error) = &limits.error {
+                lines.push(UsageLine::Row(
+                    limits.provider.clone(),
+                    error.clone(),
+                    "usage.external.error",
+                ));
+            }
+        }
+    }
     let panel_w = USAGE_W.min(width - 16.0);
     let inner = panel_w - 2.0 * (PAD + 1.0);
     let body_h: f32 = lines
