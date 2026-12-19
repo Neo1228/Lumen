@@ -81,6 +81,14 @@ pub struct HistoryPickerView {
     pub total: usize,
 }
 
+/// The inline title rename field as drawn in the toolbar.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RenameView {
+    pub text: String,
+    /// Caret position in chars.
+    pub caret: usize,
+}
+
 /// The multi-line paste confirmation as drawn over the terminal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PastePromptView {
@@ -111,6 +119,10 @@ pub struct TerminalView {
     pub bell_flash: bool,
     /// Command history picker overlay, when open.
     pub history: Option<HistoryPickerView>,
+    /// Inline title rename field, when open.
+    pub rename: Option<RenameView>,
+    /// The shell emitted OSC 133 prompt markers (prompt jumps and history are live).
+    pub shell_integration: bool,
     /// Multi-line paste confirmation, when a paste waits.
     pub paste: Option<PastePromptView>,
     /// This pane is selected for broadcast input.
@@ -175,6 +187,8 @@ impl State {
                     .map_or_else(|| "exited".into(), |info| info.describe())
             }),
             search: search.open.then(|| search.bar()),
+            rename: self.term.rename.view(),
+            shell_integration: !session.commands().is_empty() || !session.prompt_lines().is_empty(),
             snapshot,
             bell_flash: self.term.bell_flash.is_some(),
             history: self.terminal_history_view(),
