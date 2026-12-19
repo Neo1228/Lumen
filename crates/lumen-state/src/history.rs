@@ -712,6 +712,14 @@ impl State {
         if let Some(session) = self.sessions.first_mut() {
             session.title = "Stream reconnect fix".to_owned();
         }
+        // History rows print their age against the wall clock. The usage fixtures carry fixed
+        // stamps, which count up minute by minute once the clock passes them and so change the
+        // scene (and the regression-gate hash) with the time of day. Keep the rows ahead of the
+        // clock, in the fixture order, so each one reads "now" whenever the scene is drawn.
+        let ahead = now_secs() + 86_400;
+        for (index, session) in self.sessions.iter_mut().enumerate() {
+            session.updated = ahead - index as u64 * 60;
+        }
         self.open_history_page();
     }
 }
