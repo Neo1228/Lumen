@@ -93,6 +93,8 @@ pub(crate) struct SplitPane {
     pub(crate) viewer: ViewerState,
     pub(crate) scroll: f32,
     pub(crate) focused: bool,
+    /// Both panes scroll together while on.
+    pub(crate) scroll_sync: bool,
     /// Height the view last reported for the split body, for scroll limits.
     pub(crate) view_h: std::cell::Cell<f32>,
 }
@@ -426,7 +428,13 @@ impl State {
         self.set_focus(FocusArea::Viewer);
         self.set_focused_group(lumen_core::dock::PRIMARY_GROUP);
         if let Some(viewer) = self.viewer.as_ref() {
-            self.status = StatusMessage::info(format!("Viewing {}", viewer.path));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.viewing_arg0",
+                &[(
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(viewer.path))),
+                )],
+            ));
         }
     }
 
@@ -508,7 +516,7 @@ impl State {
         self.tools.tabs.slots.retain(|slot| slot.id != 0);
         if self.tools.tabs.slots.is_empty() {
             self.reset_editor_tabs();
-            self.status = StatusMessage::info("Closed buffer");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.closed_buffer"));
             self.save();
             return;
         }
@@ -518,7 +526,7 @@ impl State {
         if self.viewer.is_none() {
             self.reset_editor_tabs();
         }
-        self.status = StatusMessage::info("Closed buffer");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.closed_buffer"));
         self.save();
     }
 
@@ -576,7 +584,13 @@ impl State {
         self.restore_buffer_into_active(index);
         self.inspector_open = true;
         self.set_focus(FocusArea::Viewer);
-        self.status = StatusMessage::info(format!("Reopened {path}"));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.reopened_path",
+            &[(
+                "path",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+            )],
+        ));
         self.save();
         true
     }
@@ -706,6 +720,41 @@ impl State {
         self.tools.tabs.split.is_some()
     }
 
+    /// Whether the two panes scroll in lockstep.
+    pub fn split_scroll_sync(&self) -> bool {
+        self.tools
+            .tabs
+            .split
+            .as_ref()
+            .is_some_and(|split| split.scroll_sync)
+    }
+
+    /// Turn scroll sync on (aligning the split pane to the primary scroll) or off (leaving the
+    /// split pane at the shared offset).
+    pub fn toggle_split_scroll_sync(&mut self) {
+        let primary = self.viewer_scroll;
+        let max_split = self.max_split_scroll();
+        let Some(split) = self.tools.tabs.split.as_mut() else {
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.open_the_split_editor_to_sync_scrolling",
+            ));
+            return;
+        };
+        split.scroll_sync = !split.scroll_sync;
+        split.scroll = if split.scroll_sync {
+            primary
+        } else {
+            primary.clamp(0.0, max_split)
+        };
+        let on = split.scroll_sync;
+        self.status = StatusMessage::info(if on {
+            crate::i18n::tr("state.msg.split_scroll_sync_on")
+        } else {
+            crate::i18n::tr("state.msg.split_scroll_sync_off")
+        });
+        self.mark_dirty();
+    }
+
     /// Split view for the side pane; `lines` follows the live buffer when both panes show the
     /// same file.
     pub fn split_editor_view(&self) -> Option<SplitView<'_>> {
@@ -714,10 +763,15 @@ impl State {
             Some(viewer) if viewer.path == split.viewer.path => &viewer.lines,
             _ => &split.viewer.lines,
         };
+        let scroll = if split.scroll_sync {
+            self.viewer_scroll
+        } else {
+            split.scroll
+        };
         Some(SplitView {
             path: &split.viewer.path,
             lines,
-            scroll: split.scroll,
+            scroll,
             focused: split.focused,
         })
     }
@@ -726,12 +780,12 @@ impl State {
     pub fn toggle_split_editor(&mut self) {
         if self.tools.tabs.split.is_some() {
             self.tools.tabs.split = None;
-            self.status = StatusMessage::info("Split closed");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.split_closed"));
             self.mark_dirty();
             return;
         }
         let Some(viewer) = self.viewer.as_ref() else {
-            self.status = StatusMessage::info("No open file to split");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_open_file_to_split"));
             return;
         };
         let mut copy = viewer.clone();
@@ -744,9 +798,10 @@ impl State {
             viewer: copy,
             scroll: self.viewer_scroll,
             focused: false,
+            scroll_sync: false,
             view_h: std::cell::Cell::new(0.0),
         });
-        self.status = StatusMessage::info("Split editor: two panes");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.split_editor_two_panes"));
         self.mark_dirty();
     }
 
@@ -792,11 +847,12 @@ impl State {
                     viewer,
                     scroll: 0.0,
                     focused: true,
+                    scroll_sync: false,
                     view_h: std::cell::Cell::new(0.0),
                 });
             }
         }
-        self.status = StatusMessage::info("Split pane switched buffer");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.split_pane_switched_buffer"));
         self.mark_dirty();
         true
     }
@@ -917,8 +973,16 @@ impl State {
             KeyInput::End => max,
             _ => return false,
         };
+        let mut synced: Option<f32> = None;
         if let Some(split) = self.tools.tabs.split.as_mut() {
             split.scroll = next.clamp(0.0, max);
+            if split.scroll_sync {
+                synced = Some(split.scroll);
+            }
+        }
+        if let Some(value) = synced {
+            let primary_max = self.max_viewer_scroll();
+            self.viewer_scroll = value.clamp(0.0, primary_max);
         }
         self.mark_dirty();
         true
@@ -935,8 +999,21 @@ impl State {
             .is_some_and(|split| split.focused)
         {
             let max = self.max_split_scroll();
+            let mut synced: Option<f32> = None;
             if let Some(split) = self.tools.tabs.split.as_mut() {
-                split.scroll = (split.scroll - delta).clamp(0.0, max);
+                let base = if split.scroll_sync {
+                    self.viewer_scroll
+                } else {
+                    split.scroll
+                };
+                split.scroll = (base - delta).clamp(0.0, max);
+                if split.scroll_sync {
+                    synced = Some(split.scroll);
+                }
+            }
+            if let Some(value) = synced {
+                let primary_max = self.max_viewer_scroll();
+                self.viewer_scroll = value.clamp(0.0, primary_max);
             }
             self.mark_dirty();
             return;
