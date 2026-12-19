@@ -42,6 +42,44 @@ pub fn render_headless_shaped(
     height: u32,
     shape: Option<WindowShape>,
 ) -> Result<Snapshot> {
+    render_headless_with(scene, width, height, shape, false)
+}
+
+/// [`render_headless_shaped`] for a translucent window: the frame clears to transparent, so
+/// translucent fills keep their alpha, and the pixels come back as straight (not premultiplied)
+/// RGBA so the PNG composites correctly over any backdrop.
+pub fn render_headless_translucent(
+    scene: &Scene,
+    width: u32,
+    height: u32,
+    shape: Option<WindowShape>,
+) -> Result<Snapshot> {
+    let mut snapshot = render_headless_with(scene, width, height, shape, true)?;
+    unpremultiply(&mut snapshot.pixels);
+    Ok(snapshot)
+}
+
+/// Premultiplied RGBA8 to straight RGBA8, in place.
+fn unpremultiply(pixels: &mut [u8]) {
+    let (pixels, _) = pixels.as_chunks_mut::<{ BYTES_PER_PIXEL as usize }>();
+    for pixel in pixels {
+        let alpha = u32::from(pixel[3]);
+        if alpha == 0 || alpha == 255 {
+            continue;
+        }
+        for channel in &mut pixel[..3] {
+            *channel = ((u32::from(*channel) * 255 + alpha / 2) / alpha).min(255) as u8;
+        }
+    }
+}
+
+fn render_headless_with(
+    scene: &Scene,
+    width: u32,
+    height: u32,
+    shape: Option<WindowShape>,
+    translucent: bool,
+) -> Result<Snapshot> {
     if width == 0 || height == 0 {
         // Reject before touching the GPU; 8192 is wgpu's default per-side limit.
         return Err(RenderError::InvalidSize {
@@ -75,6 +113,7 @@ pub fn render_headless_shaped(
 
     let mut renderer = Renderer::new(&device, &queue, SNAPSHOT_FORMAT)?;
     renderer.set_window_shape(shape);
+    renderer.set_translucent(translucent);
     renderer.render_scene(&device, &queue, scene, &view, width, height)?;
 
     read_back(&device, &queue, &texture, width, height)
