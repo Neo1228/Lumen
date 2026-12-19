@@ -216,7 +216,12 @@ impl State {
         } else {
             0.0
         };
-        bar + problems + EDITOR_FOOTER_H
+        let picker = if self.tools.status_picker.is_some() {
+            30.0
+        } else {
+            0.0
+        };
+        bar + problems + picker + EDITOR_FOOTER_H
     }
 
     /// Line numbers in the gutter: (absolute numbers shown, relative to the caret line).
