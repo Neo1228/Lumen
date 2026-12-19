@@ -172,6 +172,8 @@ fn row_glyph(row: &NewTabRow) -> El {
         }
         (NewTabRowKind::Workspace, _) => El::icon(icons::svg(AppIcon::FolderGit), 14.0, color),
         (NewTabRowKind::Session, _) => El::icon(icons::svg(AppIcon::MessageSquare), 14.0, color),
+        (NewTabRowKind::File, _) => El::icon(icons::svg(AppIcon::File), 14.0, color),
+        (NewTabRowKind::Url, _) => El::icon(icons::svg(AppIcon::Globe), 14.0, color),
         (_, Some(NewTabAction::AgentSettings)) => {
             El::icon(icons::svg(AppIcon::Settings), 14.0, color)
         }

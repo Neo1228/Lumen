@@ -434,6 +434,16 @@ impl State {
     }
 
     fn apply_diff(&mut self, result: Result<ParsedDiff, GitError>) {
+        let image_path = self.scm.diff.as_ref().map(|diff| diff.path.clone());
+        let image_diff = image_path.as_deref().and_then(|path| {
+            let lower = path.to_ascii_lowercase();
+            let is_image = lower.ends_with(".png")
+                || lower.ends_with(".jpg")
+                || lower.ends_with(".jpeg")
+                || lower.ends_with(".gif")
+                || lower.ends_with(".webp");
+            is_image.then(|| self.load_image_diff(path))
+        });
         let Some(diff) = self.scm.diff.as_mut() else {
             return;
         };
@@ -446,6 +456,7 @@ impl State {
                 diff.lines = parsed.lines;
                 diff.hunks = parsed.hunks;
                 diff.truncated = parsed.truncated;
+                diff.image = if parsed.binary { image_diff } else { None };
                 diff.load = if parsed.binary {
                     DiffLoad::Binary
                 } else if diff.hunks.is_empty() {
@@ -461,6 +472,88 @@ impl State {
             }
         }
         self.diff_rebuild();
+    }
+
+    /// Load before (HEAD) and after (working tree) image pixels for a binary image diff.
+    fn load_image_diff(&self, path: &str) -> super::ImageDiff {
+        let root = self.cwd.clone();
+        let after_bytes = std::fs::read(root.join(path)).ok();
+        let before_bytes = lumen_workspace::worktree_scan::head_file_bytes(&root, path);
+        match lumen_editor::image_compare::decode_pair(before_bytes.as_deref(), after_bytes.as_deref()) {
+            Ok((before, after)) => super::ImageDiff {
+                mode: lumen_editor::image_compare::CompareMode::SideBySide,
+                before,
+                after,
+                error: None,
+            },
+            Err(err) => super::ImageDiff {
+                mode: lumen_editor::image_compare::CompareMode::SideBySide,
+                before: None,
+                after: None,
+                error: Some(err.to_string()),
+            },
+        }
+    }
+
+    /// Step the onion opacity by `delta` (clamped to 16..=240).
+    pub fn diff_image_step_onion(&mut self, delta: i32) {
+        if let Some(image) = self.scm.diff.as_mut().and_then(|diff| diff.image.as_mut()) {
+            let current = match image.mode {
+                lumen_editor::image_compare::CompareMode::Onion(alpha) => i32::from(alpha),
+                _ => 128,
+            };
+            let next = (current + delta).clamp(16, 240) as u8;
+            image.mode = lumen_editor::image_compare::CompareMode::Onion(next);
+            self.mark_dirty();
+        }
+    }
+
+    /// Step the swipe split by `delta` (clamped to 8..=247).
+    pub fn diff_image_step_swipe(&mut self, delta: i32) {
+        if let Some(image) = self.scm.diff.as_mut().and_then(|diff| diff.image.as_mut()) {
+            let current = match image.mode {
+                lumen_editor::image_compare::CompareMode::Swipe(position) => i32::from(position),
+                _ => 128,
+            };
+            let next = (current + delta).clamp(8, 247) as u8;
+            image.mode = lumen_editor::image_compare::CompareMode::Swipe(next);
+            self.mark_dirty();
+        }
+    }
+
+    /// Cycle the image diff mode: side-by-side, onion, swipe.
+    pub fn diff_image_cycle_mode(&mut self) {
+        if let Some(image) = self.scm.diff.as_mut().and_then(|diff| diff.image.as_mut()) {
+            image.mode = image.mode.next();
+            self.mark_dirty();
+        }
+    }
+
+    /// Set the onion skin opacity (0..=255) on an open image diff.
+    pub fn diff_image_set_onion(&mut self, alpha: u8) {
+        if let Some(image) = self.scm.diff.as_mut().and_then(|diff| diff.image.as_mut()) {
+            image.mode = lumen_editor::image_compare::CompareMode::Onion(alpha);
+            self.mark_dirty();
+        }
+    }
+
+    /// Set the swipe split position (0..=255) on an open image diff.
+    pub fn diff_image_set_swipe(&mut self, position: u8) {
+        if let Some(image) = self.scm.diff.as_mut().and_then(|diff| diff.image.as_mut()) {
+            image.mode = lumen_editor::image_compare::CompareMode::Swipe(position);
+            self.mark_dirty();
+        }
+    }
+
+    /// The composed image for the open image diff, if any.
+    #[must_use]
+    pub fn diff_image_composed(&self) -> Option<lumen_editor::image_decode::DecodedImage> {
+        let image = self.scm.diff.as_ref()?.image.as_ref()?;
+        lumen_editor::image_compare::compose(
+            image.before.as_ref(),
+            image.after.as_ref(),
+            image.mode,
+        )
     }
 
     pub fn close_diff(&mut self) {

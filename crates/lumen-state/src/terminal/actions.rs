@@ -354,7 +354,11 @@ impl State {
     /// multi-line paste asks for confirmation first.
     pub fn terminal_paste_clipboard(&mut self) {
         let Some(text) = self.clipboard.text().filter(|text| !text.is_empty()) else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.clipboard_is_empty"));
+            if self.terminal_input_active() && !self.terminal_exited() {
+                self.start_terminal_image_paste();
+            } else {
+                self.status = StatusMessage::info(crate::i18n::tr("state.msg.clipboard_is_empty"));
+            }
             return;
         };
         if self
@@ -368,6 +372,59 @@ impl State {
             return;
         }
         self.terminal_request_paste(&text);
+    }
+
+    /// Recent pasted image chips for the terminal header (newest first, up to 4).
+    #[must_use]
+    pub fn terminal_recent_images(&self) -> &[super::images::TerminalImageChip] {
+        &self.term.recent_images
+    }
+
+    /// Open a pasted image chip's file in the viewer.
+    pub fn terminal_open_recent_image(&mut self, index: usize) {
+        let Some(chip) = self.term.recent_images.get(index).cloned() else {
+            return;
+        };
+        let display = chip.path.display().to_string();
+        self.open_file(&display);
+    }
+
+    /// Save pasted image bytes to the temp folder, paste the quoted path and add a chip.
+    pub fn terminal_paste_image_bytes(&mut self, bytes: &[u8], label: &str) -> bool {
+        if !self.terminal_input_active() || self.terminal_exited() {
+            return false;
+        }
+        let data_dir = self.data_dir.clone();
+        match super::images::save_pasted_image(&data_dir, bytes) {
+            Ok(path) => {
+                self.term.recent_images.insert(
+                    0,
+                    super::images::TerminalImageChip {
+                        path: path.clone(),
+                        label: label.to_owned(),
+                    },
+                );
+                self.term
+                    .recent_images
+                    .truncate(super::images::MAX_RECENT_IMAGES);
+                let typed = format!("{} ", lumen_terminal::terminal::quote_path(&path.to_string_lossy()));
+                self.terminal_send(typed.as_bytes());
+                self.status = StatusMessage::success(crate::i18n::tr(
+                    "state.msg.pasted_image_path_typed_in_the_terminal",
+                ));
+                true
+            }
+            Err(err) => {
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.image_paste_failed_reason",
+                    &[(
+                        "reason",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ));
+                false
+            }
+        }
     }
 
     /// Erase the screen and the scrollback; a shell at its prompt redraws it.

@@ -103,6 +103,93 @@ fn toml_value(file: &Path, section: Option<&str>, key: &str) -> Option<String> {
     None
 }
 
+/// Split a configured formatter command line into program and arguments, honouring single
+/// and double quotes and backslash escapes. No shell is involved.
+pub fn split_command_line(command: &str) -> Result<Vec<String>, String> {
+    let mut tokens = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    let mut any = false;
+    for ch in command.chars() {
+        if escaped {
+            current.push(ch);
+            escaped = false;
+            any = true;
+            continue;
+        }
+        if ch == '\\' && quote != Some('\'') {
+            escaped = true;
+            continue;
+        }
+        if let Some(active) = quote {
+            if ch == active {
+                quote = None;
+            } else {
+                current.push(ch);
+            }
+            any = true;
+            continue;
+        }
+        match ch {
+            '\'' | '"' => {
+                quote = Some(ch);
+                any = true;
+            }
+            ch if ch.is_whitespace() => {
+                if any {
+                    tokens.push(std::mem::take(&mut current));
+                    any = false;
+                }
+            }
+            other => {
+                current.push(other);
+                any = true;
+            }
+        }
+    }
+    if quote.is_some() {
+        return Err("unterminated quote in formatter command".into());
+    }
+    if escaped {
+        current.push('\\');
+    }
+    if any {
+        tokens.push(current);
+    }
+    Ok(tokens)
+}
+
+/// Run a user-configured formatter command for `file` under `workspace`, feeding the buffer on
+/// stdin and reading the formatted text from stdout. `{file}` expands to the absolute path and
+/// `{relative}` to the workspace-relative path.
+pub fn format_with_command(
+    command_line: &str,
+    file: &Path,
+    workspace: &Path,
+    text: &str,
+    timeout: Duration,
+) -> Result<Option<String>, String> {
+    let tokens = split_command_line(command_line)?;
+    let Some((program, args)) = tokens.split_first() else {
+        return Ok(None);
+    };
+    let absolute = file.to_string_lossy().into_owned();
+    let relative = file
+        .strip_prefix(workspace)
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| absolute.clone());
+    let expanded: Vec<String> = args
+        .iter()
+        .map(|arg| {
+            arg.replace("{file}", &absolute)
+                .replace("{relative}", &relative)
+        })
+        .collect();
+    let cwd = workspace.is_dir().then_some(workspace);
+    run_formatter_command(program, &expanded, text, cwd, timeout).map(Some)
+}
+
 /// Format `text` using the configured formatter for `path`.
 ///
 /// Returns `Ok(None)` when no formatter is configured. The run is capped at

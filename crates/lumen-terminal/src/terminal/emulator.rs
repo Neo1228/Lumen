@@ -17,6 +17,7 @@ use alacritty_terminal::term::{Config, Osc52, Term, TermDamage, TermMode};
 use alacritty_terminal::vte::ansi::{CursorShape as VteCursorShape, Processor};
 
 use super::cells::{Highlight, TerminalCell, terminal_cell_from};
+use super::images::{ImageScanner, InlineImage};
 use super::input::InputModes;
 use super::marks::{MarkKind, Osc133Scanner, ShellCommand, ShellEvent};
 use super::palette::TerminalColors;
@@ -67,6 +68,8 @@ fn config_for(cols: u16, scrollback: Option<usize>) -> Config {
         scrolling_history: scrollback.unwrap_or_else(|| history_lines_for(cols)),
         // A program may put text on the clipboard (tmux, vim over ssh); it may never read it.
         osc52: Osc52::OnlyCopy,
+        // Advertise and honour the Kitty keyboard protocol (CSI > flags u push/pop).
+        kitty_keyboard: true,
         ..Config::default()
     }
 }
@@ -106,6 +109,16 @@ pub struct Snapshot {
     pub modes: InputModes,
     /// Exit status badges for finished commands visible on the viewed screen.
     pub exit_badges: Vec<ExitBadge>,
+    /// Inline images (iTerm2 OSC 1337 / Kitty graphics) visible on the viewed screen.
+    pub inline_images: Vec<PlacedImage>,
+}
+
+/// An inline image anchored at a grid cell (0-based viewed row and column).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlacedImage {
+    pub row: u16,
+    pub col: u16,
+    pub image: InlineImage,
 }
 
 /// A command's exit status pinned to a viewed row, drawn at the right edge.
@@ -178,6 +191,10 @@ pub(super) struct Emulator {
     commands: Vec<ShellCommand>,
     /// Command whose `C` arrived but not yet `D`.
     pending_command: Option<ShellCommand>,
+    /// Streaming inline-image protocol parser.
+    image_scanner: ImageScanner,
+    /// Images placed on the screen, anchored by grid line (shifted with history/scrolling).
+    inline_images: Vec<(i32, u16, InlineImage)>,
 }
 
 impl Emulator {
@@ -207,6 +224,8 @@ impl Emulator {
             prompt_marks: Vec::new(),
             commands: Vec::new(),
             pending_command: None,
+            image_scanner: ImageScanner::new(),
+            inline_images: Vec::new(),
         }
     }
 
@@ -254,6 +273,38 @@ impl Emulator {
         if bytes.is_empty() {
             return;
         }
+        let pending_before = self.image_scanner.pending_len();
+        let inline = self.image_scanner.feed(bytes);
+        if inline.is_empty() {
+            self.advance_segment(bytes);
+            return;
+        }
+        let mut done = 0usize;
+        for (end_pos, image) in inline {
+            let at = end_pos
+                .saturating_sub(pending_before)
+                .min(bytes.len())
+                .max(done);
+            if at > done {
+                self.advance_segment(&bytes[done..at]);
+                done = at;
+            }
+            let anchor_line = self.term.grid().cursor.point.line.0;
+            let anchor_col = self.term.grid().cursor.point.column.0.min(u16::MAX as usize) as u16;
+            if self.inline_images.len() >= 128 {
+                self.inline_images.remove(0);
+            }
+            self.inline_images.push((anchor_line, anchor_col, image));
+        }
+        if done < bytes.len() {
+            self.advance_segment(&bytes[done..]);
+        }
+    }
+
+    fn advance_segment(&mut self, bytes: &[u8]) {
+        if bytes.is_empty() {
+            return;
+        }
         let old_history = self.term.history_size();
         // alacritty_terminal 0.26 `clear_screen(All)` on an empty viewport with no history
         // scans to line 0 instead of finding nothing and pushes one blank line into the
@@ -268,11 +319,15 @@ impl Emulator {
         if new_history > old_history {
             let shift = i32::try_from(new_history - old_history).unwrap_or(i32::MAX);
             self.shift_marks(-shift);
+            for (line, _, _) in &mut self.inline_images {
+                *line = line.saturating_sub(shift);
+            }
         } else if new_history < old_history {
             // The history was erased (ED3): old coordinates no longer name its lines.
             self.prompt_marks.clear();
             self.commands.clear();
             self.pending_command = None;
+            self.inline_images.clear();
         }
         self.prune_marks();
     }
@@ -767,6 +822,21 @@ impl Emulator {
                 })
             })
             .collect();
+        let inline_images = self
+            .inline_images
+            .iter()
+            .filter_map(|(line, col, image)| {
+                let row = line.checked_add(i32::try_from(offset).unwrap_or(0))?;
+                if row < 0 || row >= i32::from(rows) {
+                    return None;
+                }
+                Some(PlacedImage {
+                    row: u16::try_from(row).ok()?,
+                    col: *col,
+                    image: image.clone(),
+                })
+            })
+            .collect();
         Snapshot {
             rows,
             cols,
@@ -776,6 +846,7 @@ impl Emulator {
             history,
             modes: self.modes(),
             exit_badges,
+            inline_images,
         }
     }
 

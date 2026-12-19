@@ -122,3 +122,18 @@ fn group_inheritance_and_viewbox_scaling() {
     // Find any pixel with partial alpha (group opacity 0.5).
     assert!(data.iter().skip(3).step_by(4).any(|a| *a > 100 && *a < 150));
 }
+
+#[test]
+fn colored_viewer_raster_keeps_fill_colours_and_reports_dimensions() {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="16" viewBox="0 0 16 8"><rect x="0" y="0" width="16" height="8" fill="#ff0000"/><rect x="8" y="0" width="8" height="8" fill="rgb(0,128,255)"/><rect x="0" y="0" width="4" height="8" fill="blue"/></svg>"##;
+    let data = rasterize_colored(svg, 32, 16, Color::rgb(0, 0, 0)).expect("raster");
+    let red = pixel(&data, 32, 16, 8);
+    assert_eq!(&red[..3], &[255, 0, 0]);
+    let blue = pixel(&data, 32, 2, 8);
+    assert_eq!(&blue[..3], &[0, 0, 255]);
+    let mixed = pixel(&data, 32, 28, 8);
+    assert_eq!(&mixed[..3], &[0, 128, 255]);
+    assert_eq!(document_dimensions(svg), Some((32, 16)));
+    let viewbox_only = r#"<svg viewBox="0 0 24 12"></svg>"#;
+    assert_eq!(document_dimensions(viewbox_only), Some((24, 12)));
+}
