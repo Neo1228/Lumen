@@ -605,17 +605,17 @@ fn scm_commit_menu_exposes_menu_items_and_disabled_state() {
 #[test]
 fn tab_walks_settings_and_activates_controls() {
     let runtime = scene("settings");
-    let (mut runtime, seen) = tab_walk(runtime, "settings.back", 40);
+    let (mut runtime, seen) = tab_walk(runtime, "settings.back", 80);
     for expected in [
         "settings.back",
         "settings.field.search",
         "settings.nav.general",
         "settings.nav.agent",
         "settings.nav.shortcuts",
-        "settings.nav.about",
+        // The sidebar scrolls: with 25 panes the last few sit below the scene's fold.
+        "settings.nav.mobile",
         "settings.close",
-        "settings.lang.en",
-        "settings.lang.ko",
+        "settings.select.language",
         "settings.awake.off",
     ] {
         assert!(
