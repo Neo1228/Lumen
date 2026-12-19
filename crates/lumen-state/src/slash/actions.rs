@@ -42,8 +42,9 @@ impl State {
                     self.rewind_turns(back);
                 }
                 _ => {
-                    self.status =
-                        StatusMessage::info("Usage: /rewind [n|restore|files [n]|confirm|cancel]")
+                    self.status = StatusMessage::info(crate::i18n::tr(
+                        "state.msg.usage_rewind_n_restore_files_n_confirm_cancel",
+                    ))
                 }
             },
         }
@@ -59,7 +60,7 @@ impl State {
     pub(super) fn slash_grep(&mut self, rest: &str) {
         let query = rest.trim();
         if query.is_empty() {
-            self.status = StatusMessage::info("Usage: /grep <query>");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.usage_grep_query"));
         } else {
             self.start_grep(query, 60);
         }
@@ -73,11 +74,12 @@ impl State {
 
     pub(super) fn slash_compact(&mut self, rest: &str) {
         if self.busy() {
-            self.status = StatusMessage::info("Busy — stop or wait first");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.busy_stop_or_wait_first"));
             return;
         }
         if self.context.compacting {
-            self.status = StatusMessage::info("Compaction already running…");
+            self.status =
+                StatusMessage::info(crate::i18n::tr("state.msg.compaction_already_running"));
             return;
         }
         let focus = rest.trim().to_owned();
@@ -134,7 +136,7 @@ impl State {
         let old_worker = old.clone();
         let focus_worker = focus.clone();
         self.context.compacting = true;
-        self.status = StatusMessage::working("Compacting context");
+        self.status = StatusMessage::working(&crate::i18n::tr("state.msg.compacting_context_2"));
         self.spawn_task(
             "Compacting context",
             move || {
@@ -164,9 +166,9 @@ impl State {
         } else if rest.trim().is_empty() {
             self.open_terminal();
         } else if !self.terminal_subcommand(rest.trim()) {
-            self.status = StatusMessage::info(
-                "Usage: /terminal [restart|close|clear|reset|rename <title>|cwd|new|next|prev|tab new|close]",
-            );
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.usage_terminal_restart_close_clear_reset_rename_title_cw_16e11d1",
+            ));
         }
     }
 
@@ -188,7 +190,13 @@ impl State {
                 Some(filter) => {
                     self.set_inbox_filter(filter);
                     self.open_inbox();
-                    self.status = StatusMessage::info(format!("Inbox filter: {}", filter.label()));
+                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                        "state.msg.inbox_filter_arg0",
+                        &[(
+                            "arg0",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(filter.label()))),
+                        )],
+                    ));
                 }
                 None => self
                     .push_system("Inbox filters: all, unread, turn, agent, approval, job, error"),
@@ -262,8 +270,13 @@ impl State {
         } else if let Some(session) = self.active_session_mut() {
             session.title = shorten(rest, 64);
             session.updated = now_secs();
-            self.status =
-                StatusMessage::success(format!("Renamed session to {}", shorten(rest, 64)));
+            self.status = StatusMessage::success(crate::i18n::tr_args(
+                "state.msg.renamed_session_to_arg0",
+                &[(
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(shorten(rest, 64)))),
+                )],
+            ));
             self.save();
         }
     }
@@ -279,7 +292,9 @@ fn apply_compaction_result(
 ) {
     state.context.compacting = false;
     let Some(index) = state.sessions.iter().position(|s| s.id == session_id) else {
-        state.status = StatusMessage::info("Compaction stopped: session no longer exists");
+        state.status = StatusMessage::info(crate::i18n::tr(
+            "state.msg.compaction_stopped_session_no_longer_exists",
+        ));
         return;
     };
     if !state.sessions[index]
@@ -287,7 +302,9 @@ fn apply_compaction_result(
         .first()
         .is_some_and(crate::chat_compact::is_pending_summary)
     {
-        state.status = StatusMessage::info("Session changed while compacting; compaction skipped");
+        state.status = StatusMessage::info(crate::i18n::tr(
+            "state.msg.session_changed_while_compacting_compaction_skipped",
+        ));
         return;
     }
     let (text, outcome, local) = match result {
@@ -327,9 +344,33 @@ fn apply_compaction_result(
     let after = session.messages.len();
     state.context.invalidate();
     state.status = StatusMessage::success(if local {
-        format!("Compacted session context locally: {before} → {after} messages")
+        crate::i18n::tr_args(
+            "state.msg.compacted_session_context_locally_before_after_messages",
+            &[
+                (
+                    "before",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&before)),
+                ),
+                (
+                    "after",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&after)),
+                ),
+            ],
+        )
     } else {
-        format!("Compacted session context: {before} → {after} messages")
+        crate::i18n::tr_args(
+            "state.msg.compacted_session_context_before_after_messages",
+            &[
+                (
+                    "before",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&before)),
+                ),
+                (
+                    "after",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&after)),
+                ),
+            ],
+        )
     });
     state.save();
 }
