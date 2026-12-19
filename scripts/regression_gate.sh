@@ -77,7 +77,8 @@ normalise_tree() {
     -e 's#/tmp/lumen-gate-[A-Za-z0-9]+#/tmp/lumen-gate-X#g' \
     -e 's/sh-[0-9.]+[$#%] *//g' \
     -e 's/· [0-9.]+ (B|KB|MB|GB)/· SIZE/g' \
-    -e 's/[0-9]+s · 640 tok/Ns · 640 tok/g' | awk '
+    -e 's/[0-9]+s · 640 tok/Ns · 640 tok/g' \
+    -e '/GATE_(HOME|WS)/ s/ \[[-0-9.]+,[-0-9.]+ [0-9.]+x[0-9.]+\]$//' | awk '
     function indent(line) { match(line, /^ */); return RLENGTH }
     {
       depth = indent($0)
@@ -109,14 +110,14 @@ if [ "${1:-}" = "__render" ]; then
   status=0
   hash=""
   if [ "${GATE_STRUCTURE:-0}" = 1 ] || is_tree_scene "$scene"; then
-    (cd "$WS" && timeout_run "$TIMEOUT" env LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
+    (cd "$WS" && timeout_run "$TIMEOUT" env HOME="$home" LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
       --scene "$scene" --tree "$tree" --size 1512x948 --scale 2 >/dev/null) || status=$?
     if [ -f "$tree" ]; then
       hash="$(normalise_tree "$tree" "$home" | shasum | cut -c1-40)"
       cp "$tree" "$OUT/$scene.tree" 2>/dev/null || true
     fi
   else
-    (cd "$WS" && timeout_run "$TIMEOUT" env LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
+    (cd "$WS" && timeout_run "$TIMEOUT" env HOME="$home" LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
       --scene "$scene" --snap "$png" --size 1512x948 --scale 2 >/dev/null) || status=$?
     if [ -f "$png" ]; then
       hash="$(shasum "$png" | cut -c1-40)"
@@ -232,6 +233,9 @@ cp "$ROOT/crates/lumen-editor/tests/fixtures/photo.jpg" \
   "$WS/crates/lumen-editor/tests/fixtures/photo.jpg"
 
 export GATE_BIN="$BIN" GATE_WS="$WS" GATE_TIMEOUT="$SCENE_TIMEOUT"
+# Bundled fonts only: text widths (and so every layout rect) must not depend on the fonts
+# installed on the machine, or the runner and a developer Mac hash differently.
+export LUMEN_FONTS=bundled
 export GATE_STRUCTURE="$STRUCTURE"
 export GATE_OUT="$TMP_OUT"
 # Portable parallel pool: each worker invocation renders one scene.
