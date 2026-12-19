@@ -499,15 +499,20 @@ fn send_native_depth(
                 emit(ChatEvent::Delta(shown));
             };
             let mut thoughts = Vec::new();
+            let mut headers = None;
             let result = stream::post_chat_stream(
                 agent,
                 base,
                 key,
                 &body,
                 &request.cancel,
+                &mut headers,
                 &mut on_text,
                 &mut |thought| thoughts.push(thought.to_string()),
             );
+            if let Some(headers) = headers {
+                emit(ChatEvent::ResponseHeaders(headers));
+            }
             for thought in thoughts {
                 emit(ChatEvent::Thought(thought));
             }
