@@ -1,0 +1,1633 @@
+//! Automations page: list of scheduled automations with enable/run/edit/delete actions, a Runs
+//! tab with run history and open-run actions, the editor dialog with schedule builder (preset,
+//! time, IANA time zone, catch-up policy, fresh worktree per run) and the delete confirmation.
+
+use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
+use crate::state::{AutomationField, AutomationPreset, AutomationTab, State};
+use crate::view::field::{FieldLook, single_line_body};
+use crate::view::i18n::{tr, tr_args};
+use crate::view::prelude::*;
+use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::{
+    FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, RADIUS_SM, dim, divider, edges,
+    fg_text, green, muted, red, yellow,
+};
+use crate::view::widgets::{
+    dialog_surface, drop_shadow, fixed_label, fixed_label_medium, fixed_label_semibold, hairline,
+    icon_button, is_hovered, modal_overlay, overlay_root, scrim, spacer,
+};
+
+const HEADER_H: f32 = 48.0;
+const ROW_H: f32 = 58.0;
+const GROUP_H: f32 = 32.0;
+const RUN_ROW_H: f32 = 54.0;
+const EMPTY_H: f32 = 176.0;
+const GAP: f32 = 12.0;
+
+fn tab_label(tab: AutomationTab) -> String {
+    match tab {
+        AutomationTab::Automations => tr("automations.tab.automations"),
+        AutomationTab::Runs => tr("automations.tab.runs"),
+    }
+}
+
+fn preset_label(preset: AutomationPreset) -> String {
+    match preset {
+        AutomationPreset::Hourly => tr("automations.preset.hourly"),
+        AutomationPreset::Daily => tr("automations.preset.daily"),
+        AutomationPreset::Weekdays => tr("automations.preset.weekdays"),
+        AutomationPreset::Weekly => tr("automations.preset.weekly"),
+        AutomationPreset::Custom => tr("automations.preset.custom"),
+    }
+}
+
+fn weekday_label(index: u8) -> String {
+    match index.min(6) {
+        0 => tr("automations.weekday.sunday"),
+        1 => tr("automations.weekday.monday"),
+        2 => tr("automations.weekday.tuesday"),
+        3 => tr("automations.weekday.wednesday"),
+        4 => tr("automations.weekday.thursday"),
+        5 => tr("automations.weekday.friday"),
+        _ => tr("automations.weekday.saturday"),
+    }
+}
+
+fn primary_button(state: &State, label: &str, key: &str, icon: Option<AppIcon>, width: f32) -> El {
+    let hovered = is_hovered(state, key);
+    let fill = if hovered {
+        crate::theme_tokens::mix(t().primary, t().background, 90.0)
+    } else {
+        t().primary
+    };
+    let mut el = row()
+        .button(key, label.to_owned())
+        .size(Size::Fixed(width), Size::Fixed(30.0))
+        .fill(fill)
+        .radius(RADIUS_MD)
+        .center()
+        .gap(5.0);
+    if let Some(icon) = icon {
+        el = el.child(El::icon(icons::svg(icon), 14.0, t().primary_foreground));
+    }
+    el.child(
+        El::text(
+            fit_text(
+                label,
+                FS_SMALL,
+                width - if icon.is_some() { 34.0 } else { 16.0 },
+                false,
+            ),
+            FS_SMALL,
+            t().primary_foreground,
+        )
+        .medium()
+        .fit_content()
+        .height(Size::Fixed(17.0)),
+    )
+}
+
+fn outline_button(state: &State, label: &str, key: &str, width: f32) -> El {
+    let hovered = is_hovered(state, key);
+    let label = fit_text(label, FS_SMALL, width - 16.0, false);
+    row()
+        .button(key, label.clone())
+        .size(Size::Fixed(width), Size::Fixed(28.0))
+        .fill(if hovered {
+            crate::theme_tokens::fg_u8(20)
+        } else {
+            Color::TRANSPARENT
+        })
+        .border(divider(), 1.0)
+        .radius(RADIUS_MD)
+        .center()
+        .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 17.0))
+}
+
+fn chip_button(state: &State, label: &str, key: &str, active: bool, width: f32) -> El {
+    let hovered = is_hovered(state, key);
+    let label = fit_text(label, FS_SMALL, width - 12.0, false);
+    row()
+        .button(key, label.clone())
+        .checked(active)
+        .size(Size::Fixed(width), Size::Fixed(26.0))
+        .fill(if active {
+            t().accent
+        } else if hovered {
+            crate::theme_tokens::fg_u8(16)
+        } else {
+            Color::TRANSPARENT
+        })
+        .border(
+            if active {
+                Color::TRANSPARENT
+            } else {
+                divider()
+            },
+            1.0,
+        )
+        .radius(RADIUS_SM)
+        .center()
+        .child(fixed_label_medium(
+            &label,
+            FS_SMALL,
+            if active { fg_text() } else { muted() },
+            17.0,
+        ))
+}
+
+pub(super) fn automations_body(state: &State, width: f32) -> (El, f32) {
+    let tab = state.automation_tab();
+    let mut blocks: Vec<El> = Vec::new();
+    let mut total = 0.0_f32;
+
+    // Tabs + refresh + New Automation on one band.
+    let tab_len =
+        100.0_f32.max(text_width_px(&tab_label(AutomationTab::Automations), FS_BODY, false) + 28.0);
+    let runs_len =
+        70.0_f32.max(text_width_px(&tab_label(AutomationTab::Runs), FS_BODY, false) + 28.0);
+    let new_w = 136.0_f32.max(text_width_px(&tr("automations.new"), FS_SMALL, false) + 44.0);
+    let mut tabs = row()
+        .key("automations.tabs")
+        .role("tablist")
+        .label(tr("automations.title"))
+        .size(Size::Grow(1.0), Size::Fixed(HEADER_H))
+        .align(Align::End)
+        .gap(4.0);
+    for (kind, len) in [
+        (AutomationTab::Automations, tab_len),
+        (AutomationTab::Runs, runs_len),
+    ] {
+        let active = tab == kind;
+        let key = format!("automations.tab.{}", kind.key());
+        let hovered = is_hovered(state, &key);
+        let mut b = col()
+            .button(key, tab_label(kind))
+            .role("tab")
+            .checked(active)
+            .size(Size::Fixed(len), Size::Fixed(HEADER_H))
+            .justify(Justify::End)
+            .align(Align::Center)
+            .gap(0.0)
+            .on_press(move |s: &mut State| s.set_automation_tab(kind))
+            .child({
+                let text = El::text(
+                    tab_label(kind),
+                    FS_BODY,
+                    if active || hovered {
+                        fg_text()
+                    } else {
+                        muted()
+                    },
+                );
+                let text = if active {
+                    text.semibold()
+                } else {
+                    text.medium()
+                };
+                text.fit_content().height(Size::Fixed(20.0))
+            })
+            .child(
+                row()
+                    .size(Size::Fixed(len), Size::Fixed(2.0))
+                    .fill(if active {
+                        fg_text()
+                    } else {
+                        Color::TRANSPARENT
+                    }),
+            );
+        let _ = &mut b;
+        tabs = tabs.child(b);
+    }
+    tabs = tabs
+        .child(spacer())
+        .child(
+            icon_button(
+                state,
+                AppIcon::Refresh,
+                "automations.refresh",
+                &tr("automations.refresh"),
+                15.0,
+                muted(),
+            )
+            .on_press(|s: &mut State| s.refresh_automations()),
+        )
+        .child(
+            primary_button(
+                state,
+                &tr("automations.new"),
+                "automations.new",
+                Some(AppIcon::Plus),
+                new_w,
+            )
+            .on_press(|s: &mut State| s.automation_editor_open_create()),
+        )
+        .padding(edges(0.0, 0.0, 0.0, 10.0));
+    blocks.push(tabs);
+    total += HEADER_H + 1.0;
+    blocks.push(hairline(divider(), 1.0));
+    total += 1.0 + GAP;
+
+    if tab == AutomationTab::Automations {
+        let rows = state.automation_rows();
+        let active_count = rows.iter().filter(|item| item.enabled).count();
+        let count_line = tr_args(
+            "automations.count_summary",
+            &[
+                ("total", Arg::Usize(rows.len())),
+                ("active", Arg::Usize(active_count)),
+            ],
+        );
+        blocks.push(
+            row()
+                .key("automations.summary")
+                .size(Size::Fixed(width), Size::Fixed(26.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .child(fixed_label(
+                    &fit_text(&count_line, FS_SMALL, width - 12.0, false),
+                    FS_SMALL,
+                    muted(),
+                    17.0,
+                )),
+        );
+        total += 26.0 + GAP;
+        if rows.is_empty() {
+            blocks.push(empty_automations(width));
+            total += EMPTY_H + GAP;
+        } else {
+            for (enabled, group_key, group_label) in [
+                (true, "active", tr("automations.group.active")),
+                (false, "paused", tr("automations.group.paused")),
+            ] {
+                let group_rows: Vec<_> = rows
+                    .iter()
+                    .filter(|item| item.enabled == enabled)
+                    .cloned()
+                    .collect();
+                if group_rows.is_empty() {
+                    continue;
+                }
+                let header = tr_args(
+                    "automations.group_count",
+                    &[
+                        ("label", Arg::Str(&group_label)),
+                        ("n", Arg::Usize(group_rows.len())),
+                    ],
+                );
+                blocks.push(
+                    row()
+                        .key(format!("automations.group.{group_key}"))
+                        .size(Size::Fixed(width), Size::Fixed(GROUP_H))
+                        .align(Align::Center)
+                        .child(fixed_label_semibold(&header, FS_SMALL, muted(), 17.0)),
+                );
+                total += GROUP_H;
+                for item in group_rows {
+                    blocks.push(automation_row(state, width, &item));
+                    total += ROW_H;
+                }
+                total += 4.0;
+            }
+        }
+    } else {
+        let runs = state.automation_runs();
+        if runs.is_empty() {
+            blocks.push(empty_runs(width));
+            total += EMPTY_H + GAP;
+        } else {
+            let header_line = tr_args("automations.runs.count", &[("n", Arg::Usize(runs.len()))]);
+            blocks.push(
+                row()
+                    .key("automations.runs.summary")
+                    .size(Size::Fixed(width), Size::Fixed(26.0))
+                    .align(Align::Center)
+                    .child(fixed_label(&header_line, FS_SMALL, muted(), 17.0)),
+            );
+            total += 26.0 + GAP;
+            for (index, row_data) in runs.iter().enumerate() {
+                blocks.push(run_row(state, width, index, row_data));
+                total += RUN_ROW_H;
+            }
+        }
+    }
+
+    total += 12.0;
+    let body = col()
+        .key("automations.body")
+        .size(Size::Fixed(width), Size::Fixed(total))
+        .gap(GAP)
+        .children(blocks);
+    (body, total)
+}
+
+fn empty_automations(width: f32) -> El {
+    col()
+        .key("automations.empty")
+        .size(Size::Fixed(width), Size::Fixed(EMPTY_H))
+        .center()
+        .gap(8.0)
+        .child(El::icon(icons::svg(AppIcon::CircleDot), 20.0, muted()))
+        .child(fixed_label_semibold(
+            &tr("automations.empty_title"),
+            FS_BODY,
+            fg_text(),
+            20.0,
+        ))
+        .child(fixed_label(
+            &tr("automations.empty_detail"),
+            FS_SMALL,
+            muted(),
+            18.0,
+        ))
+}
+
+fn empty_runs(width: f32) -> El {
+    col()
+        .key("automations.runs.empty")
+        .size(Size::Fixed(width), Size::Fixed(EMPTY_H))
+        .center()
+        .gap(8.0)
+        .child(El::icon(icons::svg(AppIcon::History), 20.0, muted()))
+        .child(fixed_label_semibold(
+            &tr("automations.runs.empty_title"),
+            FS_BODY,
+            fg_text(),
+            20.0,
+        ))
+        .child(fixed_label(
+            &tr("automations.runs.empty_detail"),
+            FS_SMALL,
+            muted(),
+            18.0,
+        ))
+}
+
+fn automation_row(state: &State, width: f32, item: &crate::state::Automation) -> El {
+    let id = item.id.clone();
+    let id_toggle = id.clone();
+    let id_run = id.clone();
+    let id_edit = id.clone();
+    let id_delete = id.clone();
+    let selected = state.automation_selected() == Some(item.id.as_str());
+    let row_key = format!("automation.row.{}", item.id);
+    let hovered = is_hovered(state, &row_key);
+    let wide = width >= 760.0;
+    let last_w = if width >= 700.0 { 92.0 } else { 0.0 };
+    let ws_w = if wide { 150.0 } else { 0.0 };
+    let actions_w = 176.0_f32;
+    let name_w = (width - 28.0 - 16.0 - actions_w - last_w - ws_w - 8.0 * 5.0).max(90.0);
+    let name = fit_text(&item.name, FS_BODY, name_w, true);
+    let schedule = fit_text(&schedule_summary(&item.schedule), FS_SMALL, name_w, false);
+    let workspace_short = item
+        .workspace
+        .trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(&item.workspace)
+        .to_owned();
+    let last_run = item.last_run_unix.map_or_else(
+        || tr("automations.never_run"),
+        |ts| {
+            let now = state.display_now_secs();
+            crate::view::text::short_time_ago(ts, now)
+        },
+    );
+    let enable_label = if item.enabled {
+        tr("automations.disable")
+    } else {
+        tr("automations.enable")
+    };
+    let enable_a11y = tr_args(
+        "automations.row.toggle_aria",
+        &[
+            ("action", Arg::Str(&enable_label)),
+            ("name", Arg::Str(&item.name)),
+        ],
+    );
+    row()
+        .key(format!("automation.card.{}", item.id))
+        .size(Size::Fixed(width), Size::Fixed(ROW_H))
+        .radius(RADIUS_MD)
+        .fill(if selected {
+            t().accent
+        } else if hovered {
+            crate::theme_tokens::fg_u8(14)
+        } else {
+            Color::TRANSPARENT
+        })
+        .padding(edges(8.0, 0.0, 6.0, 0.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .child(
+            row()
+                .size(Size::Fixed(28.0), Size::Fixed(28.0))
+                .fill(t().panel_surface)
+                .border(t().panel_border, 1.0)
+                .radius(RADIUS_MD)
+                .center()
+                .child(El::icon(
+                    icons::svg(AppIcon::CircleDot),
+                    14.0,
+                    if item.enabled { green() } else { muted() },
+                )),
+        )
+        .child(
+            row()
+                .button(row_key, format!("{} — {}", item.name, schedule))
+                .focusable(false)
+                .size(Size::Grow(1.0), Size::Fixed(46.0))
+                .gap(8.0)
+                .align(Align::Center)
+                .on_press(move |s: &mut State| s.automation_select(Some(id.clone())))
+                .child(
+                    col()
+                        .size(Size::Fixed(name_w), Size::Fixed(38.0))
+                        .justify(Justify::Center)
+                        .gap(1.0)
+                        .child(
+                            El::text(name, FS_BODY, fg_text())
+                                .semibold()
+                                .fit_content()
+                                .height(Size::Fixed(18.0)),
+                        )
+                        .child(
+                            El::text(schedule, FS_SMALL, muted())
+                                .fit_content()
+                                .height(Size::Fixed(17.0)),
+                        ),
+                )
+                .then_if(ws_w > 0.0, |el| {
+                    el.child(
+                        row()
+                            .size(Size::Fixed(ws_w), Size::Fixed(24.0))
+                            .align(Align::Center)
+                            .child(fixed_label(
+                                &fit_text(&workspace_short, FS_SMALL, ws_w - 8.0, false),
+                                FS_SMALL,
+                                muted(),
+                                17.0,
+                            )),
+                    )
+                })
+                .then_if(last_w > 0.0, |el| {
+                    el.child(
+                        row()
+                            .size(Size::Fixed(last_w), Size::Fixed(24.0))
+                            .align(Align::End)
+                            .child(fixed_label(
+                                &fit_text(&last_run, FS_SMALL, last_w, false),
+                                FS_SMALL,
+                                muted(),
+                                17.0,
+                            )),
+                    )
+                }),
+        )
+        .child(
+            row()
+                .size(Size::Fixed(actions_w), Size::Fixed(28.0))
+                .gap(4.0)
+                .align(Align::Center)
+                .justify(Justify::End)
+                .child(
+                    chip_button(
+                        state,
+                        &if item.enabled {
+                            tr("automations.state.on")
+                        } else {
+                            tr("automations.state.off")
+                        },
+                        &format!("automations.toggle.{}", item.id),
+                        item.enabled,
+                        42.0,
+                    )
+                    .label(enable_a11y)
+                    .on_press(move |s: &mut State| s.toggle_automation_enabled(&id_toggle)),
+                )
+                .child(
+                    chip_button(
+                        state,
+                        &tr("automations.run_now"),
+                        &format!("automations.run.{}", item.id),
+                        false,
+                        64.0,
+                    )
+                    .on_press(move |s: &mut State| s.run_automation_now(&id_run)),
+                )
+                .child(
+                    icon_button(
+                        state,
+                        AppIcon::Pencil,
+                        &format!("automations.edit.{}", item.id),
+                        &tr_args(
+                            "automations.row.edit_aria",
+                            &[("name", Arg::Str(&item.name))],
+                        ),
+                        13.0,
+                        muted(),
+                    )
+                    .on_press(move |s: &mut State| s.automation_editor_open_edit(&id_edit)),
+                )
+                .child(
+                    icon_button(
+                        state,
+                        AppIcon::Close,
+                        &format!("automations.delete.{}", item.id),
+                        &tr_args(
+                            "automations.row.delete_aria",
+                            &[("name", Arg::Str(&item.name))],
+                        ),
+                        13.0,
+                        muted(),
+                    )
+                    .on_press(move |s: &mut State| s.automation_request_delete(&id_delete)),
+                ),
+        )
+}
+
+const TZ_PREFIX: &str = "TZ="; // i18n-ignore
+const CATCHUP_PREFIX: &str = "CATCHUP="; // i18n-ignore
+const UTC_ZONE: &str = "UTC"; // i18n-ignore
+
+/// One-line human summary of a schedule (time zone and catch-up prefix included).
+fn schedule_summary(schedule: &str) -> String {
+    let mut zone = String::new();
+    let mut catchup = String::new();
+    let mut fields = Vec::new();
+    for word in schedule.split_whitespace() {
+        if let Some(value) = word.strip_prefix(TZ_PREFIX) {
+            // i18n-ignore
+            zone = value.to_owned();
+        } else if let Some(value) = word.strip_prefix(CATCHUP_PREFIX) {
+            // i18n-ignore
+            catchup = value.to_owned();
+        } else {
+            fields.push(word.to_owned());
+        }
+    }
+    let cron = fields.join(" ");
+    let base = match fields.as_slice() {
+        [minute, hour, dom, mon, dow] if *dom == "*" && *mon == "*" => {
+            if *hour == "*" && *dow == "*" {
+                tr_args(
+                    "automations.schedule.hourly",
+                    &[("minute", Arg::Str(minute))],
+                )
+            } else if *dow == "*" {
+                tr_args(
+                    "automations.schedule.daily",
+                    &[("time", Arg::Str(&format!("{hour}:{minute}")))],
+                )
+            } else if *dow == "1-5" {
+                tr_args(
+                    "automations.schedule.weekdays",
+                    &[("time", Arg::Str(&format!("{hour}:{minute}")))],
+                )
+            } else {
+                tr_args(
+                    "automations.schedule.weekly",
+                    &[
+                        ("dow", Arg::Str(dow)),
+                        ("time", Arg::Str(&format!("{hour}:{minute}"))),
+                    ],
+                )
+            }
+        }
+        _ => cron,
+    };
+    if zone.is_empty() || zone.eq_ignore_ascii_case(UTC_ZONE) {
+        // i18n-ignore
+        if catchup.is_empty() {
+            base
+        } else {
+            tr_args(
+                "automations.schedule.with_catchup",
+                &[
+                    ("schedule", Arg::Str(&base)),
+                    ("catchup", Arg::Str(&catchup)),
+                ],
+            )
+        }
+    } else if catchup.is_empty() {
+        tr_args(
+            "automations.schedule.with_zone",
+            &[("schedule", Arg::Str(&base)), ("zone", Arg::Str(&zone))],
+        )
+    } else {
+        tr_args(
+            "automations.schedule.with_zone_catchup",
+            &[
+                ("schedule", Arg::Str(&base)),
+                ("zone", Arg::Str(&zone)),
+                ("catchup", Arg::Str(&catchup)),
+            ],
+        )
+    }
+}
+
+fn run_row(
+    state: &State,
+    width: f32,
+    index: usize,
+    row_data: &crate::state::AutomationRunRow,
+) -> El {
+    let run = &row_data.run;
+    let color = match &run.status {
+        crate::state::RunStatus::Ready => green(),
+        crate::state::RunStatus::Failed => red(),
+        crate::state::RunStatus::SkippedPrecheck => yellow(),
+        _ => muted(),
+    };
+    let status_label = match &run.status {
+        crate::state::RunStatus::Ready => tr("automations.run.status.ready"),
+        crate::state::RunStatus::Failed => tr("automations.run.status.failed"),
+        crate::state::RunStatus::SkippedPrecheck => tr("automations.run.status.skipped_precheck"),
+        crate::state::RunStatus::SkippedSleeping => tr("automations.run.status.skipped_sleeping"),
+        crate::state::RunStatus::SkippedArchived => tr("automations.run.status.skipped_archived"),
+        crate::state::RunStatus::Other(_) => tr("automations.run.status.other"),
+    };
+    let now = state.display_now_secs();
+    let when = crate::view::text::short_time_ago(run.started_unix, now);
+    let open_w = 56.0;
+    let when_w = 72.0;
+    let name_w = (width - 28.0 - 16.0 - open_w - when_w - 8.0 * 5.0 - 96.0).max(80.0);
+    let name = fit_text(&row_data.name, FS_BODY, name_w, true);
+    let detail = fit_text(&run.detail, FS_SMALL, name_w, false);
+    row()
+        .key(format!("automation.run.row.{index}"))
+        .size(Size::Fixed(width), Size::Fixed(RUN_ROW_H))
+        .radius(RADIUS_MD)
+        .fill(t().panel_surface)
+        .border(t().panel_border, 1.0)
+        .padding(edges(10.0, 0.0, 6.0, 0.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .child(
+            row()
+                .size(Size::Fixed(8.0), Size::Fixed(8.0))
+                .fill(color)
+                .radius(4.0),
+        )
+        .child(
+            col()
+                .size(Size::Fixed(name_w), Size::Fixed(38.0))
+                .justify(Justify::Center)
+                .gap(1.0)
+                .child(
+                    El::text(name, FS_BODY, fg_text())
+                        .semibold()
+                        .fit_content()
+                        .height(Size::Fixed(18.0)),
+                )
+                .child(
+                    El::text(detail, FS_SMALL, muted())
+                        .fit_content()
+                        .height(Size::Fixed(17.0)),
+                ),
+        )
+        .child(
+            row()
+                .size(Size::Fixed(96.0), Size::Fixed(24.0))
+                .align(Align::Center)
+                .child(fixed_label(
+                    &fit_text(&status_label, FS_SMALL, 96.0, false),
+                    FS_SMALL,
+                    color,
+                    17.0,
+                )),
+        )
+        .child(
+            row()
+                .size(Size::Fixed(when_w), Size::Fixed(24.0))
+                .justify(Justify::End)
+                .align(Align::Center)
+                .child(fixed_label(&when, FS_SMALL, muted(), 17.0)),
+        )
+        .child(
+            row()
+                .size(Size::Fixed(open_w), Size::Fixed(28.0))
+                .center()
+                .child(
+                    chip_button(
+                        state,
+                        &tr("automations.run.open"),
+                        &format!("automations.run.open.{index}"),
+                        false,
+                        open_w,
+                    )
+                    .on_press(move |s: &mut State| {
+                        s.automation_run_open(index);
+                    }),
+                ),
+        )
+}
+
+/// Overlay layer for the editor dialog and the delete confirmation.
+pub(in crate::view) fn automations_overlay(state: &State, width: f32, height: f32) -> Option<El> {
+    if state.automation_delete_target().is_some() {
+        return Some(delete_dialog(state, width, height));
+    }
+    if state.automation_editor_open() {
+        return Some(editor_dialog(state, width, height));
+    }
+    None
+}
+
+fn editor_dialog(state: &State, width: f32, height: f32) -> El {
+    let Some(draft) = state.automation_editor() else {
+        return row().size(Size::Fixed(width), Size::Fixed(height));
+    };
+    let is_edit = draft.id.is_some();
+    let dialog_w = (1040.0_f32).min(width - 48.0).max(360.0);
+    let dialog_h = (760.0_f32).min(height - 40.0).max(320.0);
+    let left = ((width - dialog_w) / 2.0).round().max(0.0);
+    let top = ((height - dialog_h) / 2.0).round().max(0.0);
+    let pad = 20.0;
+    let header_h = 44.0;
+    let footer_h = 52.0;
+    let body_h = dialog_h - header_h - footer_h - 2.0;
+    let sidebar_w = if dialog_w >= 720.0 { 320.0 } else { 0.0 };
+    let main_w = dialog_w - sidebar_w - 2.0;
+
+    let title = if is_edit {
+        tr("automations.editor.title_edit")
+    } else {
+        tr("automations.editor.title_new")
+    };
+    let header = row()
+        .size(Size::Fixed(dialog_w), Size::Fixed(header_h))
+        .padding(edges(20.0, 0.0, 12.0, 0.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .child(fixed_label_semibold(&title, FS_BODY, fg_text(), 20.0))
+        .child(spacer())
+        .child(
+            icon_button(
+                state,
+                AppIcon::Close,
+                "automations.editor.close",
+                &tr("automations.editor.close"),
+                14.0,
+                muted(),
+            )
+            .on_press(|s: &mut State| s.automation_editor_close()),
+        );
+
+    let mut main_blocks: Vec<(El, f32)> = Vec::new();
+    let mut main_y = 0.0_f32;
+    let main_inner = main_w - pad * 2.0;
+
+    // Name
+    main_blocks.push((
+        field_block(
+            state,
+            "automations.editor.name",
+            "automation.field.name",
+            &tr("automations.editor.name"),
+            &tr("automations.editor.name_placeholder"),
+            main_inner,
+            &draft.name,
+            draft.field == AutomationField::Name,
+            false,
+            54.0,
+            34.0,
+        ),
+        62.0,
+    ));
+    main_y += 62.0;
+
+    // Prompt: taller editor area.
+    let prompt_field_h = 112.0;
+    let prompt_body = state
+        .automation_editor_field(AutomationField::Prompt)
+        .map_or_else(
+            || row().size(Size::Fixed(main_inner - 20.0), Size::Fixed(18.0)),
+            |field| {
+                single_line_body(
+                    state,
+                    "automation.field.prompt",
+                    field,
+                    draft.field == AutomationField::Prompt,
+                    &tr("automations.editor.prompt_placeholder"),
+                    main_inner - 20.0,
+                    FieldLook {
+                        font: FS_BODY,
+                        color: if field.is_empty() { dim() } else { fg_text() },
+                        placeholder_color: dim(),
+                        height: 18.0,
+                    },
+                    None,
+                )
+            },
+        );
+    let prompt_card = col()
+        .key("automations.editor.prompt_card")
+        .size(Size::Fixed(main_inner), Size::Fixed(prompt_field_h))
+        .fill(t().background)
+        .border(
+            if draft.field == AutomationField::Prompt {
+                t().ring
+            } else {
+                t().input
+            },
+            1.0,
+        )
+        .radius(RADIUS_MD)
+        .padding(edges(10.0, 10.0, 10.0, 10.0))
+        .gap(4.0)
+        .child(
+            row()
+                .button("automation.field.prompt", tr("automations.editor.prompt"))
+                .role("text")
+                .size(Size::Fixed(main_inner - 20.0), Size::Fixed(18.0))
+                .on_press(|_s: &mut State| {}),
+        )
+        .child(prompt_body);
+    let prompt_label = tr("automations.editor.prompt");
+    let prompt_block = col()
+        .size(Size::Fixed(main_inner), Size::Fixed(prompt_field_h + 22.0))
+        .gap(4.0)
+        .child(fixed_label_semibold(
+            &prompt_label,
+            FS_SMALL,
+            fg_text(),
+            17.0,
+        ))
+        .child(prompt_card);
+    main_blocks.push((prompt_block, prompt_field_h + 26.0));
+    main_y += prompt_field_h + 26.0;
+    let _ = main_y;
+
+    // Workspace
+    main_blocks.push((
+        field_block(
+            state,
+            "automations.editor.workspace",
+            "automation.field.workspace",
+            &tr("automations.editor.workspace"),
+            &tr("automations.editor.workspace_placeholder"),
+            main_inner,
+            &draft.workspace,
+            draft.field == AutomationField::Workspace,
+            false,
+            54.0,
+            34.0,
+        ),
+        62.0,
+    ));
+
+    // Precheck
+    main_blocks.push((
+        field_block(
+            state,
+            "automations.editor.precheck",
+            "automation.field.precheck",
+            &tr("automations.editor.precheck"),
+            &tr("automations.editor.precheck_placeholder"),
+            main_inner,
+            &draft.precheck,
+            draft.field == AutomationField::Precheck,
+            false,
+            54.0,
+            34.0,
+        ),
+        62.0,
+    ));
+    main_blocks.push((
+        fixed_label(
+            &fit_text(
+                &tr("automations.editor.precheck_hint"),
+                FS_SMALL,
+                main_inner,
+                false,
+            ),
+            FS_SMALL,
+            muted(),
+            17.0,
+        ),
+        17.0,
+    ));
+    if let Some(error) = draft.error.as_deref() {
+        main_blocks.push((
+            fixed_label(
+                &fit_text(error, FS_SMALL, main_inner, false),
+                FS_SMALL,
+                red(),
+                17.0,
+            ),
+            17.0,
+        ));
+    }
+    let main_col = col()
+        .key("automations.editor.main")
+        .size(Size::Fixed(main_w), Size::Fixed(body_h))
+        .padding(edges(20.0, 16.0, 20.0, 16.0))
+        .gap(10.0)
+        .children(main_blocks.into_iter().map(|(el, _)| el));
+
+    // Sidebar with schedule builder + workspace mode.
+    let sidebar = if sidebar_w > 0.0 {
+        editor_sidebar(state, sidebar_w, body_h)
+    } else {
+        row().size(Size::Fixed(0.0), Size::Fixed(body_h))
+    };
+
+    let body = row()
+        .key("automations.editor.body")
+        .size(Size::Fixed(dialog_w), Size::Fixed(body_h))
+        .align(Align::Start)
+        .child(main_col)
+        .child(
+            row()
+                .size(Size::Fixed(1.0), Size::Fixed(body_h))
+                .fill(divider()),
+        )
+        .child(sidebar);
+
+    let footer = row()
+        .size(Size::Fixed(dialog_w), Size::Fixed(footer_h))
+        .padding(edges(20.0, 0.0, 16.0, 0.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .child(fixed_label(
+            &fit_text(
+                &tr("automations.editor.footer_note"),
+                FS_SMALL,
+                dialog_w - 240.0,
+                false,
+            ),
+            FS_SMALL,
+            muted(),
+            17.0,
+        ))
+        .child(spacer())
+        .child(
+            outline_button(
+                state,
+                &tr("automations.editor.cancel"),
+                "automations.editor.cancel",
+                76.0,
+            )
+            .on_press(|s: &mut State| s.automation_editor_close()),
+        )
+        .child(
+            primary_button(
+                state,
+                &tr("automations.editor.save"),
+                "automations.editor.save",
+                None,
+                108.0,
+            )
+            .on_press(|s: &mut State| s.automation_editor_save()),
+        );
+
+    let panel = dialog_surface("automations.editor")
+        .role("dialog")
+        .label(title)
+        .size(Size::Fixed(dialog_w), Size::Fixed(dialog_h))
+        .absolute(left, top)
+        .child(header)
+        .child(hairline(divider(), 1.0))
+        .child(body)
+        .child(hairline(divider(), 1.0))
+        .child(footer);
+    report_editor_fields(state, left, top, header_h, pad, main_w);
+    let mut root = overlay_root(width, height);
+    for layer in drop_shadow(
+        left,
+        top,
+        dialog_w,
+        dialog_h,
+        RADIUS_LG,
+        12.0,
+        32.0,
+        (0.45, 0.22),
+    ) {
+        root = root.child(layer);
+    }
+    let scrim_el = scrim(
+        "automations.editor.scrim",
+        &tr("automations.editor.cancel"),
+        width,
+        height,
+        140,
+        |s: &mut State| s.automation_editor_close(),
+    );
+    let _ = scrim_el;
+    modal_overlay(
+        width,
+        height,
+        scrim(
+            "automations.editor.scrim",
+            &tr("automations.editor.cancel"),
+            width,
+            height,
+            120,
+            |s: &mut State| s.automation_editor_close(),
+        ),
+        panel,
+    )
+}
+
+#[allow(clippy::too_many_arguments, reason = "editor field geometry")]
+fn field_block(
+    state: &State,
+    key: &str,
+    field_key: &str,
+    label: &str,
+    placeholder: &str,
+    width: f32,
+    field: &lumen_core::textfield::TextField,
+    focused: bool,
+    _multiline: bool,
+    _block_h: f32,
+    field_h: f32,
+) -> El {
+    let Some(value) = state.field_by_key(field_key) else {
+        return row().size(Size::Fixed(width), Size::Fixed(54.0));
+    };
+    let _ = field;
+    let body = single_line_body(
+        state,
+        field_key,
+        value,
+        focused,
+        placeholder,
+        width - 20.0,
+        FieldLook {
+            font: FS_BODY,
+            color: if value.is_empty() { dim() } else { fg_text() },
+            placeholder_color: dim(),
+            height: 18.0,
+        },
+        None,
+    );
+    let _ = field_h;
+    col()
+        .key(key)
+        .size(Size::Fixed(width), Size::Fixed(54.0))
+        .gap(4.0)
+        .child(fixed_label_semibold(label, FS_SMALL, fg_text(), 17.0))
+        .child(
+            row()
+                .button(field_key, label.to_owned())
+                .role("text")
+                .size(Size::Fixed(width), Size::Fixed(34.0))
+                .fill(t().background)
+                .border(if focused { t().ring } else { t().input }, 1.0)
+                .radius(RADIUS_MD)
+                .padding(edges(10.0, 0.0, 10.0, 0.0))
+                .align(Align::Center)
+                .on_press(|_s: &mut State| {})
+                .child(body),
+        )
+}
+
+/// Report absolute text origins for the editor's main fields so pointer clicks place the caret.
+fn report_editor_fields(state: &State, left: f32, top: f32, header_h: f32, pad: f32, main_w: f32) {
+    let x = left + pad + 11.0;
+    let width = main_w - pad * 2.0 - 20.0;
+    let base = top + header_h + 1.0 + 16.0;
+    let boxed = |y: f32| crate::state::FieldBox {
+        x,
+        y,
+        w: width,
+        h: 18.0,
+        font: FS_BODY,
+    };
+    state.report_field_box("automation.field.name", boxed(base + 29.0));
+    let prompt_y = base + 54.0 + 10.0 + 17.0 + 4.0 + 10.0 + 18.0 + 4.0;
+    state.report_field_box("automation.field.prompt", boxed(prompt_y));
+    let workspace_y = base + 54.0 + 10.0 + 134.0 + 10.0 + 29.0;
+    state.report_field_box("automation.field.workspace", boxed(workspace_y));
+    let precheck_y = workspace_y + 54.0 + 10.0 + 21.0;
+    state.report_field_box("automation.field.precheck", boxed(precheck_y));
+}
+
+fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
+    let Some(draft) = state.automation_editor() else {
+        return row().size(Size::Fixed(width), Size::Fixed(height));
+    };
+    let inner = width - 36.0;
+    let mut rows: Vec<El> = Vec::new();
+    // Workspace mode (Existing workspace vs New run / fresh worktree per run).
+    let existing_w = (inner - 8.0) / 2.0;
+    rows.push(fixed_label_semibold(
+        &tr("automations.editor.workspace_mode"),
+        FS_SMALL,
+        fg_text(),
+        17.0,
+    ));
+    rows.push(
+        row()
+            .key("automations.editor.workspace_mode")
+            .role("group")
+            .label(tr("automations.editor.workspace_mode"))
+            .size(Size::Fixed(inner), Size::Fixed(32.0))
+            .gap(4.0)
+            .child(
+                chip_button(
+                    state,
+                    &tr("automations.editor.mode.existing"),
+                    "automations.editor.mode.existing",
+                    !draft.fresh_worktree,
+                    existing_w,
+                )
+                .role("radio")
+                .on_press(|s: &mut State| s.automation_editor_set_fresh_worktree(false)),
+            )
+            .child(
+                chip_button(
+                    state,
+                    &tr("automations.editor.mode.new_run"),
+                    "automations.editor.mode.new_run",
+                    draft.fresh_worktree,
+                    existing_w,
+                )
+                .role("radio")
+                .on_press(|s: &mut State| s.automation_editor_set_fresh_worktree(true)),
+            ),
+    );
+    rows.push(
+        row()
+            .key("automations.editor.fresh_worktree")
+            .button(
+                "automations.editor.fresh_worktree",
+                tr("automations.editor.fresh_worktree"),
+            )
+            .role("checkbox")
+            .checked(draft.fresh_worktree)
+            .size(Size::Fixed(inner), Size::Fixed(30.0))
+            .align(Align::Center)
+            .gap(8.0)
+            .on_press(|s: &mut State| s.automation_editor_toggle_fresh_worktree())
+            .child(
+                row()
+                    .size(Size::Fixed(16.0), Size::Fixed(16.0))
+                    .fill(if draft.fresh_worktree {
+                        t().primary
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .border(
+                        if draft.fresh_worktree {
+                            Color::TRANSPARENT
+                        } else {
+                            t().input
+                        },
+                        1.0,
+                    )
+                    .radius(4.0)
+                    .center()
+                    .then_if(draft.fresh_worktree, |el| {
+                        el.child(El::icon(
+                            icons::svg(AppIcon::Check),
+                            11.0,
+                            t().primary_foreground,
+                        ))
+                    }),
+            )
+            .child(fixed_label_medium(
+                &tr("automations.editor.fresh_worktree_option"),
+                FS_SMALL,
+                fg_text(),
+                17.0,
+            )),
+    );
+    rows.push(fixed_label(
+        &fit_text(
+            &tr("automations.editor.fresh_worktree_hint"),
+            FS_TINY,
+            inner,
+            false,
+        ),
+        FS_TINY,
+        muted(),
+        16.0,
+    ));
+    rows.push(hairline(divider(), 1.0));
+
+    // Schedule preset.
+    rows.push(fixed_label_semibold(
+        &tr("automations.editor.schedule"),
+        FS_SMALL,
+        fg_text(),
+        17.0,
+    ));
+    let pill_w = (inner - 8.0) / 3.0;
+    let mut preset_col = col().size(Size::Fixed(inner), Size::Fixed(60.0)).gap(4.0);
+    let preset_rows: [&[AutomationPreset]; 2] = [
+        &[
+            AutomationPreset::Hourly,
+            AutomationPreset::Daily,
+            AutomationPreset::Weekdays,
+        ],
+        &[AutomationPreset::Weekly, AutomationPreset::Custom],
+    ];
+    for line_presets in preset_rows {
+        let mut line_row = row().size(Size::Fixed(inner), Size::Fixed(28.0)).gap(4.0);
+        for preset in line_presets.iter().copied() {
+            let key = format!("automations.editor.preset.{}", preset.key());
+            let label = preset_label(preset);
+            line_row = line_row.child(
+                chip_button(state, &label, &key, draft.preset == preset, pill_w)
+                    .role("radio")
+                    .on_press(move |s: &mut State| s.automation_editor_set_preset(preset)),
+            );
+        }
+        preset_col = preset_col.child(line_row);
+    }
+    rows.push(preset_col);
+
+    // Time field with stepper.
+    if draft.preset == AutomationPreset::Custom {
+        rows.push(fixed_label_semibold(
+            &tr("automations.editor.cron"),
+            FS_SMALL,
+            fg_text(),
+            17.0,
+        ));
+        rows.push(field_row(
+            state,
+            "automation.field.custom",
+            &tr("automations.editor.cron_placeholder"),
+            &draft.custom,
+            draft.field == AutomationField::Custom,
+            inner,
+        ));
+    } else {
+        rows.push(fixed_label_semibold(
+            &tr(if draft.preset == AutomationPreset::Hourly {
+                "automations.editor.minute"
+            } else {
+                "automations.editor.time"
+            }),
+            FS_SMALL,
+            fg_text(),
+            17.0,
+        ));
+        let step = 24.0;
+        let field_w = (inner - step * 2.0 - 8.0).max(60.0);
+        rows.push(
+            row()
+                .key("automations.editor.time_row")
+                .size(Size::Fixed(inner), Size::Fixed(32.0))
+                .gap(4.0)
+                .align(Align::Center)
+                .child(
+                    icon_button(
+                        state,
+                        AppIcon::Minus,
+                        "automations.editor.time.minus",
+                        &tr("automations.editor.time.minus"),
+                        12.0,
+                        muted(),
+                    )
+                    .on_press(|s: &mut State| s.automation_editor_step_time(-60)),
+                )
+                .child(field_row(
+                    state,
+                    "automation.field.time",
+                    &tr("automations.editor.time_placeholder"),
+                    &draft.time,
+                    draft.field == AutomationField::Time,
+                    field_w,
+                ))
+                .child(
+                    icon_button(
+                        state,
+                        AppIcon::Plus,
+                        "automations.editor.time.plus",
+                        &tr("automations.editor.time.plus"),
+                        12.0,
+                        muted(),
+                    )
+                    .on_press(|s: &mut State| s.automation_editor_step_time(60)),
+                ),
+        );
+    }
+    if draft.preset == AutomationPreset::Weekly {
+        rows.push(fixed_label_semibold(
+            &tr("automations.editor.weekday"),
+            FS_SMALL,
+            fg_text(),
+            17.0,
+        ));
+        let label = weekday_label(draft.weekday);
+        rows.push(
+            row()
+                .key("automations.editor.weekday")
+                .size(Size::Fixed(inner), Size::Fixed(30.0))
+                .gap(4.0)
+                .align(Align::Center)
+                .child(
+                    icon_button(
+                        state,
+                        AppIcon::ChevronLeft,
+                        "automations.editor.weekday.prev",
+                        &tr("automations.editor.weekday.prev"),
+                        12.0,
+                        muted(),
+                    )
+                    .on_press(|s: &mut State| {
+                        let next = s
+                            .automation_editor()
+                            .map_or(1, |d| if d.weekday == 0 { 6 } else { d.weekday - 1 });
+                        s.automation_editor_set_weekday(next);
+                    }),
+                )
+                .child(
+                    row()
+                        .size(Size::Fixed(inner - 56.0), Size::Fixed(28.0))
+                        .fill(t().background)
+                        .border(t().input, 1.0)
+                        .radius(RADIUS_MD)
+                        .center()
+                        .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 17.0)),
+                )
+                .child(
+                    icon_button(
+                        state,
+                        AppIcon::ChevronRight,
+                        "automations.editor.weekday.next",
+                        &tr("automations.editor.weekday.next"),
+                        12.0,
+                        muted(),
+                    )
+                    .on_press(|s: &mut State| {
+                        let next = s
+                            .automation_editor()
+                            .map_or(1, |d| if d.weekday >= 6 { 0 } else { d.weekday + 1 });
+                        s.automation_editor_set_weekday(next);
+                    }),
+                ),
+        );
+    }
+
+    // Time zone (IANA).
+    rows.push(fixed_label_semibold(
+        &tr("automations.editor.timezone"),
+        FS_SMALL,
+        fg_text(),
+        17.0,
+    ));
+    let zone = draft.timezone.clone();
+    rows.push(
+        row()
+            .key("automations.editor.timezone")
+            .size(Size::Fixed(inner), Size::Fixed(30.0))
+            .gap(4.0)
+            .align(Align::Center)
+            .child(
+                icon_button(
+                    state,
+                    AppIcon::ChevronLeft,
+                    "automations.editor.timezone.prev",
+                    &tr("automations.editor.timezone.prev"),
+                    12.0,
+                    muted(),
+                )
+                .on_press(|s: &mut State| s.automation_editor_cycle_timezone(-1)),
+            )
+            .child(
+                row()
+                    .button(
+                        "automations.editor.timezone.value",
+                        tr_args(
+                            "automations.editor.timezone_aria",
+                            &[("zone", Arg::Str(&zone))],
+                        ),
+                    )
+                    .size(Size::Fixed(inner - 56.0), Size::Fixed(28.0))
+                    .fill(t().background)
+                    .border(t().input, 1.0)
+                    .radius(RADIUS_MD)
+                    .center()
+                    .on_press(|s: &mut State| s.automation_editor_cycle_timezone(1))
+                    .child(fixed_label(
+                        &fit_text(&zone, FS_SMALL, inner - 68.0, false),
+                        FS_SMALL,
+                        fg_text(),
+                        17.0,
+                    )),
+            )
+            .child(
+                icon_button(
+                    state,
+                    AppIcon::ChevronRight,
+                    "automations.editor.timezone.next",
+                    &tr("automations.editor.timezone.next"),
+                    12.0,
+                    muted(),
+                )
+                .on_press(|s: &mut State| s.automation_editor_cycle_timezone(1)),
+            ),
+    );
+    // Catch-up policy.
+    rows.push(fixed_label_semibold(
+        &tr("automations.editor.catchup"),
+        FS_SMALL,
+        fg_text(),
+        17.0,
+    ));
+    let policy_w = (inner - 8.0) / 3.0;
+    rows.push(
+        row()
+            .key("automations.editor.catchup")
+            .role("group")
+            .label(tr("automations.editor.catchup"))
+            .size(Size::Fixed(inner), Size::Fixed(30.0))
+            .gap(4.0)
+            .child(
+                chip_button(
+                    state,
+                    &tr("automations.editor.catchup.skip"),
+                    "automations.editor.catchup.skip",
+                    draft.catchup == crate::state::CatchUp::Skip,
+                    policy_w,
+                )
+                .role("radio")
+                .on_press(|s: &mut State| {
+                    s.automation_editor_set_catchup(crate::state::CatchUp::Skip)
+                }),
+            )
+            .child(
+                chip_button(
+                    state,
+                    &tr("automations.editor.catchup.once"),
+                    "automations.editor.catchup.once",
+                    draft.catchup == crate::state::CatchUp::Once,
+                    policy_w,
+                )
+                .role("radio")
+                .on_press(|s: &mut State| {
+                    s.automation_editor_set_catchup(crate::state::CatchUp::Once)
+                }),
+            )
+            .child(
+                chip_button(
+                    state,
+                    &tr("automations.editor.catchup.all"),
+                    "automations.editor.catchup.all",
+                    draft.catchup == crate::state::CatchUp::All,
+                    policy_w,
+                )
+                .role("radio")
+                .on_press(|s: &mut State| {
+                    s.automation_editor_set_catchup(crate::state::CatchUp::All)
+                }),
+            ),
+    );
+    let catchup_hint = match draft.catchup {
+        crate::state::CatchUp::Skip => tr("automations.editor.catchup.skip_hint"),
+        crate::state::CatchUp::Once => tr("automations.editor.catchup.once_hint"),
+        crate::state::CatchUp::All => tr("automations.editor.catchup.all_hint"),
+    };
+    rows.push(fixed_label(
+        &fit_text(&catchup_hint, FS_TINY, inner, false),
+        FS_TINY,
+        muted(),
+        16.0,
+    ));
+
+    // Live schedule preview.
+    let schedule_text = draft.schedule_text();
+    rows.push(hairline(divider(), 1.0));
+    rows.push(fixed_label(
+        &fit_text(&schedule_text, FS_TINY, inner, false),
+        FS_TINY,
+        dim(),
+        16.0,
+    ));
+
+    col()
+        .key("automations.editor.sidebar")
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .padding(edges(16.0, 16.0, 16.0, 16.0))
+        .gap(8.0)
+        .children(rows)
+}
+
+fn field_row(
+    state: &State,
+    field_key: &str,
+    placeholder: &str,
+    field: &lumen_core::textfield::TextField,
+    focused: bool,
+    width: f32,
+) -> El {
+    let Some(value) = state.field_by_key(field_key) else {
+        return row().size(Size::Fixed(width), Size::Fixed(30.0));
+    };
+    let body = single_line_body(
+        state,
+        field_key,
+        value,
+        focused,
+        placeholder,
+        width - 16.0,
+        FieldLook {
+            font: FS_SMALL,
+            color: if value.is_empty() { dim() } else { fg_text() },
+            placeholder_color: dim(),
+            height: 16.0,
+        },
+        None,
+    );
+    let _ = field;
+    row()
+        .button(field_key, placeholder.to_owned())
+        .role("text")
+        .size(Size::Fixed(width), Size::Fixed(30.0))
+        .fill(t().background)
+        .border(if focused { t().ring } else { t().input }, 1.0)
+        .radius(RADIUS_MD)
+        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .align(Align::Center)
+        .on_press(|_s: &mut State| {})
+        .child(body)
+}
+
+fn delete_dialog(state: &State, width: f32, height: f32) -> El {
+    let target = state.automation_delete_target().unwrap_or_default();
+    let name = state.automation_name(target);
+    let dialog_w = 420.0_f32.min(width - 48.0);
+    let dialog_h = 184.0;
+    let left = ((width - dialog_w) / 2.0).round().max(0.0);
+    let top = ((height - dialog_h) / 2.0).round().max(0.0);
+    let inner = dialog_w - 40.0;
+    let panel = dialog_surface("automation.delete.dialog")
+        .role("dialog")
+        .label(tr("automations.delete.title"))
+        .size(Size::Fixed(dialog_w), Size::Fixed(dialog_h))
+        .absolute(left, top)
+        .padding(edges(20.0, 18.0, 20.0, 16.0))
+        .gap(8.0)
+        .child(fixed_label_semibold(
+            &tr("automations.delete.title"),
+            FS_LABEL,
+            fg_text(),
+            18.0,
+        ))
+        .child(fixed_label(
+            &fit_text(
+                &tr_args("automations.delete.detail", &[("name", Arg::Str(&name))]),
+                FS_SMALL,
+                inner,
+                false,
+            ),
+            FS_SMALL,
+            muted(),
+            18.0,
+        ))
+        .child(spacer())
+        .child(
+            row()
+                .size(Size::Fixed(inner), Size::Fixed(32.0))
+                .gap(8.0)
+                .justify(Justify::End)
+                .align(Align::Center)
+                .child(
+                    outline_button(
+                        state,
+                        &tr("automations.delete.cancel"),
+                        "automation.delete.cancel",
+                        76.0,
+                    )
+                    .on_press(|s: &mut State| s.automation_cancel_delete()),
+                )
+                .child(
+                    row()
+                        .button(
+                            "automation.delete.confirm",
+                            tr("automations.delete.confirm"),
+                        )
+                        .size(Size::Fixed(84.0), Size::Fixed(30.0))
+                        .fill(t().destructive)
+                        .radius(RADIUS_MD)
+                        .center()
+                        .on_press(|s: &mut State| s.automation_confirm_delete())
+                        .child(fixed_label_medium(
+                            &tr("automations.delete.confirm"),
+                            FS_SMALL,
+                            t().destructive_foreground,
+                            17.0,
+                        )),
+                ),
+        );
+    modal_overlay(
+        width,
+        height,
+        scrim(
+            "automation.delete.scrim",
+            &tr("automations.delete.cancel"),
+            width,
+            height,
+            120,
+            |s: &mut State| s.automation_cancel_delete(),
+        ),
+        panel,
+    )
+}
