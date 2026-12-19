@@ -9,9 +9,55 @@ use crate::file_trash::{Trashed, move_to_trash, restore};
 
 use super::model::FileOp;
 
+/// Why a file-explorer operation did not run or did not finish.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum FileOpError {
+    /// Path outside the workspace or not a clean relative path.
+    Outside(String),
+    /// The workspace root could not be resolved.
+    Workspace(String),
+    /// A symlink on the path leaves the workspace.
+    LinkEscapes(String),
+    /// Target already exists.
+    Exists(String),
+    /// Source does not exist.
+    Missing(String),
+    /// Creating a file or folder failed.
+    Create(String, String),
+    /// Moving or renaming failed.
+    Move(String, String),
+    /// A folder that would be removed is not empty.
+    NotEmpty(String),
+    /// Undoing a create failed.
+    UndoCreate(String, String),
+    /// A raw OS error message that the caller already formatted.
+    Io(String),
+}
+
+impl std::fmt::Display for FileOpError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Outside(rel) => write!(f, "Path must be inside the workspace: {rel}"),
+            Self::Workspace(err) => write!(f, "Could not read the workspace: {err}"),
+            Self::LinkEscapes(rel) => {
+                write!(f, "Path leaves the workspace through a link: {rel}")
+            }
+            Self::Exists(rel) => write!(f, "{rel} already exists"),
+            Self::Missing(rel) => write!(f, "{rel} does not exist"),
+            Self::Create(rel, err) => write!(f, "Could not create {rel}: {err}"),
+            Self::Move(rel, err) => write!(f, "Could not move {rel}: {err}"),
+            Self::NotEmpty(rel) => write!(f, "{rel} is not empty"),
+            Self::UndoCreate(rel, err) => write!(f, "Could not undo create of {rel}: {err}"),
+            Self::Io(err) => f.write_str(err),
+        }
+    }
+}
+
+impl std::error::Error for FileOpError {}
+
 /// Resolve a workspace-relative path, refusing `..`, absolute paths and links that leave the
 /// workspace. Touches the disk: call from a worker.
-fn resolve_in(cwd: &Path, rel: &str) -> Result<PathBuf, String> {
+fn resolve_in(cwd: &Path, rel: &str) -> Result<PathBuf, FileOpError> {
     let rel = rel.trim().trim_end_matches('/');
     let path = Path::new(rel);
     let clean = !rel.is_empty()
@@ -19,11 +65,10 @@ fn resolve_in(cwd: &Path, rel: &str) -> Result<PathBuf, String> {
             .components()
             .all(|part| matches!(part, Component::Normal(_)));
     if !clean {
-        return Err(format!("Path must be inside the workspace: {rel}"));
+        return Err(FileOpError::Outside(rel.to_owned()));
     }
     let full = cwd.join(path);
-    let root =
-        fs::canonicalize(cwd).map_err(|err| format!("Could not read the workspace: {err}"))?;
+    let root = fs::canonicalize(cwd).map_err(|err| FileOpError::Workspace(err.to_string()))?;
     let landing = full
         .parent()
         .into_iter()
@@ -31,14 +76,14 @@ fn resolve_in(cwd: &Path, rel: &str) -> Result<PathBuf, String> {
         .find_map(|dir| fs::canonicalize(dir).ok());
     match landing {
         Some(dir) if dir.starts_with(&root) => Ok(full),
-        _ => Err(format!("Path leaves the workspace through a link: {rel}")),
+        _ => Err(FileOpError::LinkEscapes(rel.to_owned())),
     }
 }
 
-pub(super) fn work_create(cwd: &Path, rel: &str, dir: bool) -> Result<(), String> {
+pub(super) fn work_create(cwd: &Path, rel: &str, dir: bool) -> Result<(), FileOpError> {
     let path = resolve_in(cwd, rel)?;
     if fs::symlink_metadata(&path).is_ok() {
-        return Err(format!("{rel} already exists"));
+        return Err(FileOpError::Exists(rel.to_owned()));
     }
     let made = if dir {
         fs::create_dir_all(&path)
@@ -47,7 +92,7 @@ pub(super) fn work_create(cwd: &Path, rel: &str, dir: bool) -> Result<(), String
             .map_or(Ok(()), fs::create_dir_all)
             .and_then(|()| create_empty_file(&path))
     };
-    made.map_err(|err| format!("Could not create {rel}: {err}"))
+    made.map_err(|err| FileOpError::Create(rel.to_owned(), err.to_string()))
 }
 
 /// Create a new empty file without following a symlink that appeared after the existence check.
@@ -59,32 +104,32 @@ fn create_empty_file(path: &Path) -> std::io::Result<()> {
         .map(|_| ())
 }
 
-pub(super) fn work_move(cwd: &Path, from: &str, to: &str) -> Result<(), String> {
+pub(super) fn work_move(cwd: &Path, from: &str, to: &str) -> Result<(), FileOpError> {
     let src = resolve_in(cwd, from)?;
     let dst = resolve_in(cwd, to)?;
     if fs::symlink_metadata(&src).is_err() {
-        return Err(format!("{from} does not exist"));
+        return Err(FileOpError::Missing(from.to_owned()));
     }
     if fs::symlink_metadata(&dst).is_ok() {
-        return Err(format!("{to} already exists"));
+        return Err(FileOpError::Exists(to.to_owned()));
     }
     if let Some(parent) = dst.parent() {
-        fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+        fs::create_dir_all(parent).map_err(|err| FileOpError::Io(err.to_string()))?;
     }
-    fs::rename(&src, &dst).map_err(|err| format!("Could not move {from}: {err}"))
+    fs::rename(&src, &dst).map_err(|err| FileOpError::Move(from.to_owned(), err.to_string()))
 }
 
 /// Move several paths into `dest_dir`, validating every target first and rolling back on error.
-pub(super) fn work_move_batch(cwd: &Path, pairs: &[(String, String)]) -> Result<(), String> {
+pub(super) fn work_move_batch(cwd: &Path, pairs: &[(String, String)]) -> Result<(), FileOpError> {
     let mut resolved = Vec::new();
     for (from, to) in pairs {
         let src = resolve_in(cwd, from)?;
         let dst = resolve_in(cwd, to)?;
         if fs::symlink_metadata(&src).is_err() {
-            return Err(format!("{from} does not exist"));
+            return Err(FileOpError::Missing(from.to_owned()));
         }
         if fs::symlink_metadata(&dst).is_ok() {
-            return Err(format!("{to} already exists"));
+            return Err(FileOpError::Exists(to.to_owned()));
         }
         resolved.push((src, dst));
     }
@@ -94,11 +139,14 @@ pub(super) fn work_move_batch(cwd: &Path, pairs: &[(String, String)]) -> Result<
             && let Err(err) = fs::create_dir_all(parent)
         {
             rollback_moves(&completed);
-            return Err(err.to_string());
+            return Err(FileOpError::Io(err.to_string()));
         }
         if let Err(err) = fs::rename(&src, &dst) {
             rollback_moves(&completed);
-            return Err(format!("Could not move {}: {err}", src.display()));
+            return Err(FileOpError::Move(
+                src.display().to_string(),
+                err.to_string(),
+            ));
         }
         completed.push((src, dst));
     }
@@ -124,8 +172,8 @@ pub(super) fn work_delete(cwd: &Path, trash: &Path, paths: &[String]) -> DeleteO
     for rel in paths {
         let path = match resolve_in(cwd, rel) {
             Ok(path) => path,
-            Err(message) => {
-                outcome.failed.push(message);
+            Err(err) => {
+                outcome.failed.push(err.to_string());
                 continue;
             }
         };
@@ -146,7 +194,7 @@ pub(super) fn work_delete(cwd: &Path, trash: &Path, paths: &[String]) -> DeleteO
     outcome
 }
 
-pub(super) fn undo_in(cwd: &Path, op: &FileOp) -> Result<(), String> {
+pub(super) fn undo_in(cwd: &Path, op: &FileOp) -> Result<(), FileOpError> {
     match op {
         FileOp::Created { paths, is_dir } => {
             for rel in paths {
@@ -157,14 +205,14 @@ pub(super) fn undo_in(cwd: &Path, op: &FileOp) -> Result<(), String> {
                 };
                 let result = if *is_dir || meta.is_dir() {
                     if fs::read_dir(&path).is_ok_and(|mut read| read.next().is_some()) {
-                        Err(format!("{rel} is not empty"))
+                        Err(FileOpError::NotEmpty(rel.clone()))
                     } else {
-                        fs::remove_dir(&path).map_err(|err| err.to_string())
+                        fs::remove_dir(&path).map_err(|err| FileOpError::Io(err.to_string()))
                     }
                 } else {
-                    fs::remove_file(&path).map_err(|err| err.to_string())
+                    fs::remove_file(&path).map_err(|err| FileOpError::Io(err.to_string()))
                 };
-                result.map_err(|err| format!("Could not undo create of {rel}: {err}"))?;
+                result.map_err(|err| FileOpError::UndoCreate(rel.clone(), err.to_string()))?;
             }
             Ok(())
         }
@@ -176,14 +224,14 @@ pub(super) fn undo_in(cwd: &Path, op: &FileOp) -> Result<(), String> {
         }
         FileOp::Trashed { items } => {
             for item in items.iter().rev() {
-                restore(item)?;
+                restore(item).map_err(FileOpError::Io)?;
             }
             Ok(())
         }
     }
 }
 
-pub(super) fn redo_in(cwd: &Path, op: &FileOp) -> Result<(), String> {
+pub(super) fn redo_in(cwd: &Path, op: &FileOp) -> Result<(), FileOpError> {
     match op {
         FileOp::Created { paths, is_dir } => {
             for rel in paths {
@@ -200,10 +248,13 @@ pub(super) fn redo_in(cwd: &Path, op: &FileOp) -> Result<(), String> {
         FileOp::Trashed { items } => {
             for item in items {
                 if let Some(parent) = item.in_trash.parent() {
-                    fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+                    fs::create_dir_all(parent).map_err(|err| FileOpError::Io(err.to_string()))?;
                 }
                 fs::rename(&item.original, &item.in_trash).map_err(|err| {
-                    format!("Could not delete {}: {err}", item.original.display())
+                    FileOpError::Io(format!(
+                        "Could not delete {}: {err}",
+                        item.original.display()
+                    ))
                 })?;
             }
             Ok(())
