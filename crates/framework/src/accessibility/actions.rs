@@ -3,7 +3,9 @@
 use accesskit::{Action, ActionData, ActionRequest, TreeId};
 use lumen_ui::{Runtime, SCROLL_LINE_PX};
 
-use super::text::byte_offset;
+use super::nodes::is_text_input;
+use super::roles::map_role;
+use super::text::{run_offset, split_runs};
 use super::tree::AccessTree;
 
 /// Carry out one AccessKit action. `true` when something handled it (the host
@@ -46,13 +48,69 @@ pub(crate) fn apply_action<S: 'static>(
             let Some(text) = runtime.text_value(key).map(str::to_owned) else {
                 return false;
             };
-            let at = |index: usize| byte_offset(&text, index);
-            runtime.access_set_selection(
-                key,
-                at(selection.anchor.character_index),
-                at(selection.focus.character_index),
-            )
+            let runs = split_runs(&text);
+            let at = |position: &accesskit::TextPosition| {
+                // A position names a run; a position on the input itself counts as run 0.
+                let run = tree.run_of(position.node).map_or(0, |(_, run)| run);
+                run_offset(&text, &runs, run, position.character_index)
+            };
+            runtime.access_set_selection(key, at(&selection.anchor), at(&selection.focus))
         }
         _ => false,
     }
+}
+
+/// Edit a text field the app owns (the runtime has no state for it) the way a user would: focus
+/// it and return the keys to type. `SetValue` selects everything first, so the new value replaces
+/// the old one; `ReplaceSelectedText` types over the selection. `None` when the request is not
+/// such an edit.
+pub(crate) fn text_keys<S: 'static>(
+    runtime: &mut Runtime<S>,
+    tree: &AccessTree,
+    request: &ActionRequest,
+) -> Option<Vec<lumen_input::KeyInput>> {
+    use lumen_input::KeyInput;
+    let Some(ActionData::Value(value)) = &request.data else {
+        return None;
+    };
+    if request.target_tree != TreeId::ROOT
+        || !matches!(
+            request.action,
+            Action::SetValue | Action::ReplaceSelectedText
+        )
+    {
+        return None;
+    }
+    let key = tree.key_of(request.target_node)?.to_owned();
+    if runtime.text_value(&key).is_some() {
+        return None;
+    }
+    let editable = runtime
+        .scene()
+        .hits
+        .iter()
+        .rev()
+        .find(|hit| hit.key.as_deref() == Some(key.as_str()))
+        .is_some_and(|hit| {
+            hit.focusable
+                && is_text_input(map_role(hit.role.as_deref(), hit.press))
+                && hit
+                    .access
+                    .as_deref()
+                    .is_some_and(|access| access.value.is_some() && !access.read_only)
+        });
+    if !editable || !runtime.focus_key_by_key(&key) {
+        return None;
+    }
+    let mut keys = Vec::new();
+    if request.action == Action::SetValue {
+        keys.push(KeyInput::SelectAll);
+        if value.is_empty() {
+            keys.push(KeyInput::Backspace);
+        }
+    }
+    if !value.is_empty() {
+        keys.push(KeyInput::Text(value.to_string()));
+    }
+    Some(keys)
 }
