@@ -592,11 +592,11 @@ fn indentation_folds_collapse_and_reopen_the_viewer() {
     );
     state.open_file("main.rs");
     wait_for(&mut state, |s| s.viewer.is_some());
-    assert_eq!(state.editor_fold_ranges(), vec![(0, 2)]);
+    assert_eq!(state.editor_fold_ranges(), vec![(0, 3)]);
     assert_eq!(state.viewer_total_rows(1000, false), 4);
     state.toggle_fold(0);
-    assert_eq!(state.editor_folds(), vec![(0, 2)]);
-    assert_eq!(state.viewer_total_rows(1000, false), 2);
+    assert_eq!(state.editor_folds(), vec![(0, 3)]);
+    assert_eq!(state.viewer_total_rows(1000, false), 1);
     state.toggle_fold(0);
     assert!(state.editor_folds().is_empty());
     assert_eq!(state.viewer_total_rows(1000, false), 4);
