@@ -5,12 +5,15 @@ use crate::view::prelude::*;
 use crate::view::settings::fields::action_button;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_info_row,
+    SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
     settings_switch_row,
 };
 
 pub(super) fn experimental_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
-    let mut rows = vec![settings_group_marker("Feature flags")];
+    let mut rows = vec![settings_group_marker_desc(
+        "Feature flags",
+        "Opt-in features that are still taking shape.",
+    )];
     for flag in FeatureFlag::ALL {
         let anchor = format!("flag-{}", flag.id());
         if !flag.supported() {
@@ -44,7 +47,10 @@ pub(super) fn experimental_rows(state: &State, cols: SettingsCols, kp: &str) -> 
             ),
         ));
     }
-    rows.push(settings_group_marker("Reset"));
+    rows.push(settings_group_marker_desc(
+        "Reset",
+        "Restore all experimental flags to their defaults.",
+    ));
     rows.push(settings_action_row(
         cols,
         "Reset flags",
