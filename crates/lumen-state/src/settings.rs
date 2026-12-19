@@ -18,7 +18,8 @@ pub use nav::{
 pub use prefs::{
     Density, EDITOR_FONT_DEFAULT, EDITOR_FONT_MAX, EDITOR_FONT_MIN, Lang, NotifyEvent, NotifySound,
     Prefs, ReduceMotion, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MAX, TERMINAL_FONT_MIN,
-    TERMINAL_SCROLLBACK_CHOICES,
+    TERMINAL_LINE_HEIGHT_DEFAULT, TERMINAL_LINE_HEIGHT_MAX, TERMINAL_LINE_HEIGHT_MIN,
+    TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily,
 };
 pub use system::{DoctorState, GitFacts, PrivacyUi, ToolProbe};
 #[cfg(test)]
