@@ -152,18 +152,34 @@ fn start_repl(
     (input_tx, output_rx, dir)
 }
 
-/// Everything the REPL printed until it was quiet for `quiet`.
-fn collect(output: &mut tokio::sync::mpsc::Receiver<Vec<u8>>, quiet: Duration) -> String {
+/// Collect until the REPL has printed something matching `marker`, then keep collecting until it
+/// goes quiet. A loaded machine may take longer than the quiet window to schedule the task, so the
+/// wait for `marker` is bounded by a deadline, not by silence.
+fn collect_with(
+    output: &mut tokio::sync::mpsc::Receiver<Vec<u8>>,
+    marker: &str,
+    quiet: Duration,
+) -> String {
     let mut text = String::new();
     let mut last = std::time::Instant::now();
-    let deadline = last + Duration::from_secs(30);
-    while last.elapsed() < quiet && std::time::Instant::now() < deadline {
+    let deadline = last + Duration::from_secs(60);
+    while !text.contains(marker) && std::time::Instant::now() < deadline {
         match output.try_recv() {
             Ok(chunk) => {
                 text.push_str(&String::from_utf8_lossy(&chunk));
                 last = std::time::Instant::now();
             }
-            Err(_) => std::thread::sleep(Duration::from_millis(20)),
+            Err(_) => std::thread::sleep(Duration::from_millis(5)),
+        }
+    }
+    let quiet_deadline = std::time::Instant::now() + Duration::from_secs(30);
+    while last.elapsed() < quiet && std::time::Instant::now() < quiet_deadline {
+        match output.try_recv() {
+            Ok(chunk) => {
+                text.push_str(&String::from_utf8_lossy(&chunk));
+                last = std::time::Instant::now();
+            }
+            Err(_) => std::thread::sleep(Duration::from_millis(5)),
         }
     }
     text
@@ -172,23 +188,18 @@ fn collect(output: &mut tokio::sync::mpsc::Receiver<Vec<u8>>, quiet: Duration) -
 #[test]
 fn the_repl_shows_exactly_one_prompt_per_idle_moment() {
     let (input, mut output, _dir) = start_repl("prompt");
-    let greeting = collect(&mut output, Duration::from_millis(600));
+    let greeting = collect_with(&mut output, "lumen> ", Duration::from_millis(600));
     assert_eq!(greeting.matches("lumen> ").count(), 1, "{greeting:?}");
     // A command: its output, then one prompt.
     assert!(input.send(b"/help\r".to_vec()).is_ok());
-    let after_help = collect(&mut output, Duration::from_millis(600));
+    let after_help = collect_with(&mut output, "lumen> ", Duration::from_millis(600));
     assert!(after_help.contains("Remote commands"), "{after_help:?}");
     assert_eq!(after_help.matches("lumen> ").count(), 1, "{after_help:?}");
     // A prompt for the model (no provider is configured here, so the turn ends in an error at once):
     // the line is answered and the prompt comes back once, never twice.
     assert!(input.send(b"hello there\r".to_vec()).is_ok());
     // The turn may take a while to fail (provider lookup, retries): wait for the prompt, then for quiet.
-    let mut after_prompt = String::new();
-    let deadline = std::time::Instant::now() + Duration::from_secs(60);
-    while !after_prompt.contains("lumen> ") && std::time::Instant::now() < deadline {
-        after_prompt.push_str(&collect(&mut output, Duration::from_millis(500)));
-    }
-    after_prompt.push_str(&collect(&mut output, Duration::from_millis(800)));
+    let after_prompt = collect_with(&mut output, "lumen> ", Duration::from_millis(800));
     assert_eq!(
         after_prompt.matches("lumen> ").count(),
         1,
@@ -200,10 +211,10 @@ fn the_repl_shows_exactly_one_prompt_per_idle_moment() {
     );
     // An empty line and a refused one also get a single prompt.
     assert!(input.send(b"\r".to_vec()).is_ok());
-    let after_empty = collect(&mut output, Duration::from_millis(600));
+    let after_empty = collect_with(&mut output, "lumen> ", Duration::from_millis(600));
     assert_eq!(after_empty.matches("lumen> ").count(), 1, "{after_empty:?}");
     assert!(input.send(b"!rm -rf ~\r".to_vec()).is_ok());
-    let refused = collect(&mut output, Duration::from_millis(600));
+    let refused = collect_with(&mut output, "lumen> ", Duration::from_millis(600));
     assert!(refused.contains("Not available remotely"), "{refused:?}");
     assert_eq!(refused.matches("lumen> ").count(), 1, "{refused:?}");
     // Ctrl-D on an empty line ends the session.
@@ -240,4 +251,32 @@ fn input_decoder_reassembles_utf8_split_across_packets() {
 fn input_decoder_skips_invalid_bytes_and_keeps_going() {
     assert_eq!(decode(&[b"a\xffb"]), "ab");
     assert_eq!(decode(&[b"\xe2\x82", b"ok"]), "ok");
+}
+
+#[test]
+fn stdio_mode_is_a_transport_switch_with_its_own_flags() {
+    let dir = lumen_core::testutil::TestDir::with_prefix("lumen-cli-stdio", "args");
+    let workspace = dir.join("ws");
+    fs::create_dir_all(&workspace).expect("workspace");
+    let data = dir.join("data");
+    let parsed = parse_cli(&args(&[
+        "--stdio",
+        "--workspace",
+        workspace.to_str().unwrap_or(""),
+        "--data-dir",
+        data.to_str().unwrap_or(""),
+    ]))
+    .expect("parses");
+    assert_eq!(
+        parsed,
+        RemoteCommand::Stdio {
+            workspace: Some(workspace.clone()),
+            data_dir: Some(data),
+        }
+    );
+    assert!(parse_cli(&args(&["--stdio", "--bind", "0.0.0.0:2222"])).is_err());
+    assert!(parse_cli(&args(&["--stdio", "--show-password"])).is_err());
+    assert!(parse_cli(&args(&["--data-dir"])).is_err());
+    let help = parse_cli(&args(&["--help"])).expect("help");
+    assert_eq!(help, RemoteCommand::Help);
 }
