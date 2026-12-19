@@ -7,17 +7,21 @@ use crate::theme_tokens::fg_u8;
 use crate::view::approval::{approval_card_height, approval_row};
 use crate::view::chat::{transcript_column_for, transcript_row};
 use crate::view::composer::{composer_row, composer_row_height};
-use crate::view::forge_pages::{pr_page, tasks_page};
+use crate::view::forge_pages::pr_page;
 use crate::view::i18n::tr;
 use crate::view::inbox::inbox_page;
-use crate::view::pickers::{picker_is_dialog, picker_row, picker_total_height};
+use crate::view::mention_popup::mention_popup;
+use crate::view::pickers::{composer_popover, picker_is_dialog, picker_row, picker_total_height};
 use crate::view::prelude::*;
+use crate::view::queue_panel::{queue_panel, queue_panel_height};
 use crate::view::settings::settings_page;
 use crate::view::shell::chat_lane_width;
 use crate::view::shell::dock::{dock_drop_overlay, dock_seam, place_dock_pane};
+use crate::view::shell::editor_pane::{diff_pane, editor_pane};
 use crate::view::shell::header::app_header;
 use crate::view::shell::tabs::group_tab_strip;
 use crate::view::slash_popup::slash_popup;
+use crate::view::tasks_page::tasks_page;
 use crate::view::terminal::{terminal_body, terminal_body_with};
 use crate::view::theme::{
     ALPHA_ROW_HOVER, FS_BODY, FS_CAPTION, canvas, center_surface, chat_canvas, dim, divider,
@@ -32,6 +36,7 @@ pub(in crate::view) fn main_pane(
     main_w: f32,
     height: f32,
     inspector_open: bool,
+    origin_x: f32,
 ) -> El {
     let card_w = (main_w - if inspector_open { 0.0 } else { 6.0 }).max(320.0);
     let card_h = (height - crate::theme_tokens::APP_HEADER_H).max(220.0);
@@ -41,7 +46,7 @@ pub(in crate::view) fn main_pane(
     col()
         .size(Size::Fixed(main_w), Size::Fixed(height))
         .fill(crate::view::glass::chrome(t().shell_frame))
-        .child(app_header(state, main_w))
+        .child(app_header(state, main_w, origin_x))
         .child(hairline(
             over(t().sidebar_border, header_surface(state)),
             1.0,
@@ -179,9 +184,10 @@ pub(in crate::view) fn main_card(
                 .absolute(card_w - 1.0, 0.0),
         );
     }
-    if t().dark {
+    if t().dark && state.panels().center_tab != CenterTab::Terminal {
         // A 1px #0a0a0a (--background) line separates the tab-strip border (y=35)
-        // from the pane card, painted over the card's first row.
+        // from the pane card, painted over the card's first row. A terminal pane paints its
+        // own surface straight up to the strip border.
         card = card.child(
             row()
                 .size(Size::Fixed(card_w - 2.0), Size::Fixed(1.0))
@@ -255,6 +261,12 @@ pub(in crate::view) fn primary_pane_body(
         CenterTab::Inbox => inbox_page(state, pane_w, pane_h, ""),
         CenterTab::Tasks => tasks_page(state, pane_w, pane_h, ""),
         CenterTab::PullRequest => pr_page(state, pane_w, pane_h, ""),
+        CenterTab::Editor => editor_pane(state, pane_w, pane_h),
+        CenterTab::Diff => diff_pane(state, pane_w, pane_h),
+        // The browser panel is an overlay over this pane.
+        CenterTab::Browser => col()
+            .size(Size::Fixed(pane_w), Size::Fixed(pane_h))
+            .fill(canvas()),
     }
 }
 
@@ -270,7 +282,13 @@ pub(in crate::view) fn group_pane(
     let active_surface = match &active {
         TabKind::Session(_) => chat_canvas(),
         TabKind::Terminal => crate::theme_tokens::terminal_bg(),
-        TabKind::Settings | TabKind::Inbox | TabKind::Tasks | TabKind::PullRequest => canvas(),
+        TabKind::Settings
+        | TabKind::Inbox
+        | TabKind::Tasks
+        | TabKind::PullRequest
+        | TabKind::Editor(_)
+        | TabKind::Diff
+        | TabKind::Browser => canvas(),
     };
     // Strip uses the tab-group canvas; only the terminal body paints terminal_background.
     let strip_base = match &active {
@@ -343,6 +361,10 @@ pub(in crate::view) fn group_pane(
             TabKind::Inbox => inbox_page(state, pane_w, body_h, &pane_prefix),
             TabKind::Tasks => tasks_page(state, pane_w, body_h, &pane_prefix),
             TabKind::PullRequest => pr_page(state, pane_w, body_h, &pane_prefix),
+            // Centre-only tabs never reach a split pane; an empty body keeps the match total.
+            TabKind::Editor(_) | TabKind::Diff | TabKind::Browser => col()
+                .size(Size::Fixed(pane_w), Size::Fixed(body_h))
+                .fill(canvas()),
             TabKind::Session(id) => group_session_body(state, group_id, &id, pane_w, body_h),
         }
     };
@@ -424,7 +446,8 @@ pub(in crate::view) fn chat_flow(
     pane_pos: (f32, f32),
 ) -> El {
     let composer_h = composer_row_height(state, chat_w, body_h);
-    let todo_h = todo_panel_height(state);
+    let queue_h = queue_panel_height(state);
+    let todo_h = todo_panel_height(state) + queue_h;
     let transcript_h = (body_h - approval_h - composer_h - todo_h).max(120.0);
     let mut flow = col()
         .key("chat.flow")
@@ -443,16 +466,33 @@ pub(in crate::view) fn chat_flow(
     if approval_h > 0.0 {
         flow = flow.child(approval_row(state, chat_w, approval_h));
     }
-    if todo_h > 0.0 {
+    if todo_h > queue_h {
         flow = flow.child(todo_panel(state, chat_w));
     }
+    if queue_h > 0.0 {
+        flow = flow.child(queue_panel(state, chat_w));
+    }
     flow = flow.child(composer_row(state, chat_w, body_h));
+    if let Some(menu) =
+        crate::view::composer_chrome::usage_menu_popup(state, chat_w, pane_w, body_h, composer_h)
+    {
+        flow = flow.child(menu);
+    }
     if state.picker().kind == PickerKind::None
         && let Some(popup) = slash_popup(
             state, chat_w, pane_w, body_h, composer_h, todo_h, approval_h,
         )
     {
         flow = flow.child(popup);
+    } else if state.picker().kind == PickerKind::None
+        && let Some(popup) = mention_popup(
+            state, chat_w, pane_w, body_h, composer_h, todo_h, approval_h,
+        )
+    {
+        flow = flow.child(popup);
+    }
+    if let Some(popover) = composer_popover(state, chat_w, pane_w, body_h, composer_h) {
+        flow = flow.child(popover);
     }
     if state.picker().kind != PickerKind::None && picker_h > 0.0 {
         let picker_y = (body_h - composer_h - approval_h - todo_h - picker_h).max(0.0);
