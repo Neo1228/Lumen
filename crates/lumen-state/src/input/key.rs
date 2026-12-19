@@ -114,7 +114,9 @@ impl State {
             return false;
         }
         self.preedit.clear();
-        self.status = StatusMessage::info("Split session is read-only · open in primary to reply");
+        self.status = StatusMessage::info(crate::i18n::tr(
+            "state.msg.split_session_is_read_only_open_in_primary_to_reply",
+        ));
         true
     }
 
