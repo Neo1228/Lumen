@@ -5,43 +5,58 @@
 //! runs on workers and lands in [`State::poll_nav`], called from `tick`. Nothing scans until the
 //! desktop app turns it on ([`State::desktop`]), so headless runs and tests stay quiet.
 
+mod add_repo;
 mod blame;
 mod board;
-mod cleanup;
+pub(crate) mod cleanup;
 mod create;
-mod dialog;
+pub(crate) mod dialog;
 mod link;
 mod list;
 mod menu;
+mod new_tab;
 mod ports;
 mod pr;
 mod prefs;
 mod quick;
 mod scene;
+mod setup_guide;
 mod tab_ops;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_marks;
 
 use std::path::Path;
 
 use lumen_input::KeyInput;
 
+pub use self::add_repo::{
+    ADD_REPO_ACTIONS, AddRepoField, AddRepoStep, AddRepoView, looks_like_git_url,
+    parse_clone_progress, repo_name_from_url,
+};
 pub use self::board::{BOARD_VISIBLE_ROWS, BoardRowView, BoardView};
 pub use self::cleanup::{
-    CLEANUP_ROWS, CleanupPhase, CleanupRowView, CleanupView, EvidenceTag, EvidenceTone,
+    CLEANUP_IDLE_DAYS, CLEANUP_ROWS, CleanupFilter, CleanupPhase, CleanupRowView, CleanupView,
+    EvidenceTag, EvidenceTone,
 };
 pub use self::create::{CreateField, FieldView, NewWorkspaceView};
 pub use self::dialog::NavOverlay;
 pub use self::link::{LinkKind, LinkedItem};
 pub use self::list::{
-    GroupBy, SortBy, ViewFilter, WORKSPACE_GROUP_H, WORKSPACE_HEADER_H, WORKSPACE_NOTE_H,
-    WORKSPACE_ROW_H, WorkspaceGroupView, WorkspaceLine, WorkspaceListView, WorkspaceRowView,
-    WorkspaceSection,
+    AgentMark, AgentMarkState, GroupBy, SortBy, ViewFilter, WORKSPACE_CARD_AGENT_H,
+    WORKSPACE_CARD_GAP, WORKSPACE_CARD_REVIEW_H, WORKSPACE_CARD_SINGLE_H, WORKSPACE_GROUP_H,
+    WORKSPACE_HEADER_H, WORKSPACE_NOTE_H, WORKSPACE_ROW_H, WorkspaceGroupView, WorkspaceLine,
+    WorkspaceListView, WorkspaceRowView, WorkspaceSection, card_height, row_height, row_two_line,
 };
+pub use self::new_tab::{NewTabAction, NewTabRow, NewTabRowKind, NewTabSubRow};
 pub use self::ports::PortView;
 pub use self::pr::WorkspacePr;
-pub use self::prefs::{HiddenKind, hidden_kind_for, set_hidden_kind};
-pub use self::quick::{MAX_QUICK_COMMANDS, QuickCommand, QuickField, QuickManageView};
+pub use self::prefs::{HiddenKind, SidebarSection, hidden_kind_for, set_hidden_kind};
+pub use self::quick::{
+    MAX_QUICK_COMMANDS, QuickAction, QuickCommand, QuickField, QuickManageView, QuickScope,
+};
+pub use self::setup_guide::{SetupAction, SetupGuideView, SetupMilestone, SetupStepView};
 pub use self::tab_ops::TabAction;
 
 /// Look up one issue or pull request from the forge of `root` for the workspace dialogs and CLI.
@@ -65,6 +80,8 @@ pub(crate) struct NavState {
     pr: pr::PrCache,
     pub(crate) create: create::CreateState,
     cleanup: cleanup::CleanupState,
+    pub(crate) add_repo: add_repo::AddRepoState,
+    pub(crate) setup: setup_guide::SetupState,
     ports: ports::PortsState,
     pub(crate) quick: quick::QuickState,
     blame: blame::BlameState,
@@ -74,6 +91,10 @@ pub(crate) struct NavState {
     pub(crate) prompt_queue_last: Option<String>,
     /// The workspace board's prompt field, cursor, focus and error.
     pub(crate) board: board::BoardState,
+    /// The new-tab popover's field, cursor, submenu and anchor.
+    pub(crate) new_tab: new_tab::NewTabState,
+    /// The last sampled resource snapshot of the status bar's resource popover.
+    pub(crate) resources: crate::status_bar::ResourceSnapshot,
 }
 
 impl NavState {
@@ -87,12 +108,16 @@ impl NavState {
             pr: pr::PrCache::default(),
             create: create::CreateState::default(),
             cleanup: cleanup::CleanupState::default(),
+            add_repo: add_repo::AddRepoState::default(),
+            setup: setup_guide::SetupState::default(),
             ports: ports::PortsState::default(),
             quick: quick::QuickState::load(data_dir),
             blame: blame::BlameState::default(),
             prompt_queue: std::collections::VecDeque::new(),
             prompt_queue_last: None,
             board: board::BoardState::default(),
+            new_tab: new_tab::NewTabState::default(),
+            resources: crate::status_bar::ResourceSnapshot::default(),
         }
     }
 }
@@ -121,8 +146,25 @@ impl State {
             NavOverlay::None => return false,
             NavOverlay::NewWorkspace => self.new_workspace_key(key),
             NavOverlay::Cleanup => self.cleanup_key(key),
+            NavOverlay::AddRepo => self.add_repo_key(key),
+            NavOverlay::SetupGuide => self.setup_guide_key(key),
             NavOverlay::QuickMenu | NavOverlay::QuickManage => self.quick_key(key),
             NavOverlay::Ports => self.ports_key(key),
+            NavOverlay::Usage => {
+                if matches!(key, KeyInput::Escape) {
+                    self.close_nav_overlay();
+                }
+            }
+            NavOverlay::NewTab => self.new_tab_key(key),
+            NavOverlay::Caffeinate
+            | NavOverlay::Accounts
+            | NavOverlay::Attention
+            | NavOverlay::Resources
+            | NavOverlay::Ssh => {
+                if matches!(key, KeyInput::Escape) {
+                    self.close_nav_overlay();
+                }
+            }
             NavOverlay::Board => self.board_key(key),
         }
         true
@@ -162,6 +204,22 @@ impl State {
             NavOverlay::Board => {
                 self.nav.board.rows_focus = !key.ends_with("board.prompt");
             }
+            NavOverlay::AddRepo => {
+                let field = if key.ends_with("addrepo.path") {
+                    Some(AddRepoField::Path)
+                } else if key.ends_with("addrepo.url") {
+                    Some(AddRepoField::Url)
+                } else if key.ends_with("addrepo.parent") {
+                    Some(AddRepoField::Parent)
+                } else if key.ends_with("addrepo.name") {
+                    Some(AddRepoField::Name)
+                } else {
+                    None
+                };
+                if let Some(field) = field {
+                    self.add_repo_focus(field);
+                }
+            }
             NavOverlay::QuickManage => {
                 self.nav.quick.focus = if key.ends_with("quick.label") {
                     QuickField::Label
@@ -182,6 +240,8 @@ impl State {
         let mut changed = self.poll_create();
         changed |= self.poll_prompt_queue();
         changed |= self.poll_cleanup();
+        changed |= self.poll_add_repo();
+        changed |= self.poll_setup_guide();
         changed |= self.poll_workspace_list();
         changed |= self.poll_ports();
         changed |= self.poll_blame();
@@ -194,9 +254,19 @@ impl State {
         self.workspace_list_pending()
             || self.create_pending()
             || self.cleanup_pending()
+            || self.add_repo_pending()
             || self.ports_pending()
             || self.blame_pending()
             || self.prs_pending()
+    }
+
+    /// Open or close the status bar's usage popover.
+    pub fn toggle_usage_panel(&mut self) {
+        if self.nav.overlay == NavOverlay::Usage {
+            self.close_nav_overlay();
+        } else {
+            self.nav.overlay = NavOverlay::Usage;
+        }
     }
 
     /// Tokens and spend of this app so far for the status-bar usage chip; `None` before any use.
