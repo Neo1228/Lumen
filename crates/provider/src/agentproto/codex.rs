@@ -779,6 +779,23 @@ impl Turn<'_> {
     }
 
     fn on_request(&mut self, id: &Value, method: &str, params: &Value) -> Result<(), ProviderError> {
+        if self.cancel_at.is_some() {
+            let reply = match method {
+                "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
+                    json!({"decision": "cancel"})
+                }
+                "item/tool/requestUserInput" => json!({"answers": {}}),
+                "item/permissions/requestApproval" => json!({"permissions": {}, "scope": "turn"}),
+                "mcpServer/elicitation/request" => json!({"action": "cancel"}),
+                other => {
+                    let message = self
+                        .builder
+                        .error(id, METHOD_NOT_FOUND, &format!("method not supported: {other}"));
+                    return self.send(&message);
+                }
+            };
+            return self.reply(id, reply);
+        }
         let auto = self.request.approval.clone();
         match method {
             "item/commandExecution/requestApproval" => {
