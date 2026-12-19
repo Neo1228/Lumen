@@ -111,18 +111,18 @@ fn defaults_are_loopback_with_approvals_asked() -> Result<(), String> {
 }
 
 #[test]
-fn network_addresses_need_the_insecure_flag_and_bad_input_is_a_usage_error() {
+fn network_addresses_use_tls_by_default_and_plain_http_is_explicit() -> Result<(), String> {
     let usage = |list: &[&str]| parse(&args(list)).map(|_| ()).unwrap_err();
-    for list in [
-        &["--bind", "0.0.0.0:7341"][..],
-        &["--bind", "192.168.1.5:7341"][..],
-    ] {
-        let err = usage(list);
-        assert!(
-            err.starts_with("error: invalid_argument: refusing to serve plain HTTP"),
-            "{err}"
-        );
+    for bind in ["0.0.0.0:7341", "192.168.1.5:7341"] {
+        let options = parse(&args(&["--bind", bind]))?;
+        assert!(!options.insecure_http && !options.tls_proxy, "{bind}");
     }
+    // --tls-proxy means plain HTTP on this listener, so a network bind still needs the opt-in.
+    let err = usage(&["--bind", "0.0.0.0:7341", "--tls-proxy"]);
+    assert!(
+        err.starts_with("error: invalid_argument: refusing to serve plain HTTP"),
+        "{err}"
+    );
     assert!(
         parse(&args(&[
             "--bind",
@@ -137,6 +137,7 @@ fn network_addresses_need_the_insecure_flag_and_bad_input_is_a_usage_error() {
     assert!(usage(&["extra"]).contains("takes no arguments"));
     assert!(usage(&["--bogus"]).starts_with("error: invalid_argument:"));
     assert!(usage(&["--workspace", "/definitely/not/here"]).contains("not a directory"));
+    Ok(())
 }
 
 #[test]
