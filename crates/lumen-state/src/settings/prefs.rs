@@ -8,6 +8,7 @@ use std::sync::atomic::Ordering;
 use lumen_terminal::terminal::{TerminalConfig, TerminalPalette, TerminalSession};
 use serde::{Deserialize, Serialize};
 
+use super::window_chrome::MenuBarMode;
 use crate::State;
 use crate::i18n::Arg;
 use crate::status::StatusMessage;
@@ -370,8 +371,23 @@ pub struct Prefs {
     pub reduce_motion: ReduceMotion,
     /// Active custom theme file id; empty uses the built-in dark/light theme.
     pub theme_id: String,
-    /// Draw the in-window File, Edit, View, Go, Window and Help menu bar.
-    pub menu_bar: bool,
+    /// Where the File, Edit, View, Go, Window and Help menus live (system bar, window or none).
+    /// Files written before this setting stored `menu_bar: false` to hide the bar.
+    pub menu_bar_mode: MenuBarMode,
+    /// Blur the desktop behind the window chrome (macOS); chat, editor and terminal stay opaque.
+    pub window_translucency: bool,
+    /// Dictation transcription engine: automatic, local whisper-cli or an endpoint.
+    pub dictation_engine: crate::dictation::DictationEngine,
+    /// Spoken language sent to the transcriber.
+    pub dictation_language: crate::dictation::DictationLanguage,
+    /// OpenAI-compatible transcription endpoint; empty derives it from the active provider.
+    pub dictation_endpoint: String,
+    /// Transcription model name for the endpoint (`whisper-1` when empty).
+    pub dictation_model: String,
+    /// Path to a whisper.cpp ggml model file for local transcription.
+    pub dictation_whisper_model: String,
+    /// Whether the product tour has been completed or skipped.
+    pub tour_seen: bool,
 }
 
 impl Default for Prefs {
@@ -404,7 +420,14 @@ impl Default for Prefs {
             sound_agent: NotifySound::Hero,
             reduce_motion: ReduceMotion::System,
             theme_id: String::new(),
-            menu_bar: true,
+            menu_bar_mode: MenuBarMode::default(),
+            window_translucency: false,
+            dictation_engine: crate::dictation::DictationEngine::Auto,
+            dictation_language: crate::dictation::DictationLanguage::Auto,
+            dictation_endpoint: String::new(),
+            dictation_model: String::new(),
+            dictation_whisper_model: String::new(),
+            tour_seen: false,
         }
     }
 }
@@ -415,10 +438,16 @@ impl Prefs {
     pub(super) fn load(dir: &Path) -> Self {
         let path = dir.join(FILE);
         match crate::persist::read_capped_at(&path, MAX_BYTES) {
-            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|_| {
-                lumen_core::fsutil::preserve_corrupt(&path);
-                Self::default()
-            }),
+            Ok(text) => match serde_json::from_str::<Self>(&text) {
+                Ok(mut prefs) => {
+                    super::window_chrome::apply_legacy_menu_bar(&text, &mut prefs);
+                    prefs
+                }
+                Err(_) => {
+                    lumen_core::fsutil::preserve_corrupt(&path);
+                    Self::default()
+                }
+            },
             Err(_) => Self::default(),
         }
     }
@@ -531,7 +560,7 @@ impl Prefs {
 }
 
 impl State {
-    fn save_prefs(&mut self) {
+    pub(crate) fn save_prefs(&mut self) {
         if let Err(err) = self.settings_ui.prefs.save(&self.data_dir) {
             self.status = StatusMessage::error(crate::i18n::text_args(
                 self.lang(),
@@ -780,23 +809,6 @@ impl State {
         self.settings_ui.prefs.lang = lang;
         crate::i18n::set_current(lang.resolve());
         self.save_prefs();
-    }
-
-    /// Show or hide the in-window menu bar; persisted in `preferences.json`.
-    pub fn set_menu_bar(&mut self, on: bool) {
-        if self.settings_ui.prefs.menu_bar == on {
-            return;
-        }
-        self.settings_ui.prefs.menu_bar = on;
-        if !on {
-            self.close_app_menu();
-        }
-        self.save_prefs();
-        self.status = StatusMessage::info(if on {
-            crate::i18n::tr("state.msg.menu_bar_shown")
-        } else {
-            crate::i18n::tr("state.msg.menu_bar_hidden_command_palette_cmd_ctrl_k_still_available")
-        });
     }
 
     pub fn set_notify_event(&mut self, event: NotifyEvent, on: bool) {
