@@ -2558,6 +2558,7 @@ dependencies = [
  "lumen-editor",
  "lumen-input",
  "lumen-integrations",
+ "lumen-platform",
  "lumen-provider",
  "lumen-terminal",
  "lumen-workspace",
