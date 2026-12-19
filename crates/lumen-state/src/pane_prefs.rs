@@ -151,6 +151,10 @@ pub struct PanePrefs {
     pub mobile_copy_android: bool,
     pub share_allow_publish: bool,
     pub share_show_skills_button: bool,
+    /// Sharing pane: destination index into `DestinationKind::ALL`.
+    pub share_destination: u8,
+    pub share_artifact_links: bool,
+    pub share_show_artifacts_button: bool,
     pub plugin_filter: String,
     pub plugin_sort: String,
     pub task_show_github: bool,
@@ -222,6 +226,9 @@ impl Default for PanePrefs {
             mobile_copy_android: true,
             share_allow_publish: false,
             share_show_skills_button: false,
+            share_destination: 0,
+            share_artifact_links: true,
+            share_show_artifacts_button: false,
             plugin_filter: "all".to_owned(),
             plugin_sort: "popular".to_owned(),
             task_show_github: true,
@@ -761,6 +768,15 @@ impl State {
     }
     pub fn set_share_show_skills_button(&mut self, on: bool) {
         self.set_pref(|p| p.share_show_skills_button = on);
+    }
+    pub fn set_share_destination(&mut self, index: u8) {
+        self.set_pref(|p| p.share_destination = index.min(3));
+    }
+    pub fn set_share_artifact_links(&mut self, on: bool) {
+        self.set_pref(|p| p.share_artifact_links = on);
+    }
+    pub fn set_share_show_artifacts_button(&mut self, on: bool) {
+        self.set_pref(|p| p.share_show_artifacts_button = on);
     }
     pub fn reload_plugins(&mut self) {
         self.refresh_runtime_extensions_async();

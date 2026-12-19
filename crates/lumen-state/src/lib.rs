@@ -96,6 +96,7 @@ mod selection;
 mod session;
 mod session_nav;
 mod settings;
+mod sharing;
 mod sidebar_plan;
 mod skills;
 mod slash;
@@ -271,6 +272,9 @@ pub use self::settings::{
     AUTO_SAVE_PAUSE, HiddenWorktree, MenuBarMode, SettingsSub, TabOrder, TabSwitcherItem,
     TabSwitcherView,
 };
+pub use self::sharing::{SHARE_DESTINATION_LABELS, SHARE_LINKS_LISTED};
+pub use lumen_share::ImportPreview as SkillImportPreview;
+pub use lumen_share::{DestinationKind, SharedLink, destination_label};
 pub use self::sidebar_plan::SidebarPlan;
 pub use self::skills::{
     InstalledSkill, SkillEntry, SkillFilter, SkillFreshness, SkillKind, SkillScope,

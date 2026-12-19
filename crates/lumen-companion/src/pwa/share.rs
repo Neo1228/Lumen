@@ -5,7 +5,6 @@
 //! capability. Lookup compares the token in constant time, refuses revoked and expired links, and
 //! throttles repeated misses per link id.
 
-use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use lumen_share::ShareStore;

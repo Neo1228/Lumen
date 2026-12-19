@@ -11,6 +11,9 @@ Lumen keeps application state under the data directory and project-local configu
 | `sessions.lock` | Lock file | Cross-process store lock |
 | `draft.json` | JSON | Unsent composer draft sidecar |
 | `preferences.json` | JSON | Preferences without a slot in the session store |
+| `sharing.json` | JSON | Share destination settings and user-supplied credentials (gist token, S3 endpoint/bucket/region/keys), mode 0600; see [Sharing bundles](#sharing-bundles) |
+| `shares/index.json` | JSON | Published link records (`id`, `kind`, `name`, `destination`, `url`, `expires_at`, `revoked`, `token`, digest) and `<data dir>/shares/<id>/bundle.lumenshare` copies served by `/s/<id>/<token>` |
+| `skills-provenance.json` | JSON | Installed skill provenance (`name`, `install_path`, `source_kind`, `source_url`, `digest`, `installed_at`, `etag`, `last_modified`, `commit`, `trusted`) |
 | `workflow.json` | JSON | Tasks defaults, browser search engine and home page, artifact limits (keys in [Settings](settings.md#workflowjson-keys)) |
 | `themes/<id>.json` | JSON | Custom colour themes (UI tokens and terminal colours) |
 | `keybindings.json` | JSON | Key binding overrides |
@@ -453,3 +456,25 @@ Per-repository settings read by the new-workspace dialog, the Repository setting
 - [Settings keys and panes](settings.md)
 - [Extensions: plugins, hooks, and MCP](../guide/extensions.md)
 - [Automations](../guide/automations.md)
+
+
+## Sharing bundles
+
+A `.lumenshare` file is a gzip-deflated tar archive containing `manifest.json` and regular files only. The manifest is:
+
+```json
+{
+  "schema_version": 1,
+  "kind": "session | artifact | skills | workspace",
+  "name": "Alpha Tools",
+  "description": "…",
+  "created_at": 1700000000,
+  "creator": "lumen",
+  "entries": [{"path": "skills/alpha/SKILL.md", "size": 7, "sha256": "…", "executable": false}],
+  "signature": "sha256 over schema, kind, name, description, created_at, creator and sorted entries"
+}
+```
+
+Rules: paths are relative `/`-separated, no `..`, `.`, empty segments, backslashes, drive letters, control characters or duplicate/case-colliding paths; `manifest.json` is reserved; only regular files (no symlinks or directories); at most 512 entries, 10 MiB per file, 32 MiB content and 40 MiB archive; unpack re-hashes every file and verifies the signature. Export applies a redaction pass (provider/forge/cloud/chat tokens, private-key blocks, Authorization headers, secret assignments, URL credentials/query tokens, and home paths → `~`).
+
+Destinations: file export (`<data dir>/exports/shares/*.lumenshare`, 0600), companion unlisted link (`/s/<id>/<token>` with 128-bit hex token, expiry, revocation; `/bundle.lumenshare` and `/manifest.json`), GitHub secret gist (`POST /gists` with token, or `gh gist create`), and S3-compatible path-style PUT signed with SigV4 (returns a presigned GET or configured public base). Skill import accepts a bundle file, URL, git repository or folder, shows a preview (files, scripts, executables, secret warnings, freshness), requires an explicit Trust and install decision, stages extraction in a private directory and records provenance.

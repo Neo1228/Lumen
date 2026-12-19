@@ -168,6 +168,9 @@ pub(crate) struct SkillsState {
     pub(crate) install_open: bool,
     install_source: lumen_core::textfield::TextField,
     pub(crate) share_path: Option<String>,
+    /// Import preview awaiting the trust decision, with its verified archive.
+    pub(crate) import_preview: Option<lumen_share::ImportPreview>,
+    pub(crate) import_error: Option<String>,
 }
 
 impl Default for SkillsState {
@@ -186,6 +189,8 @@ impl Default for SkillsState {
             install_open: false,
             install_source: crate::workspaces::dialog::field(""),
             share_path: None,
+            import_preview: None,
+            import_error: None,
         }
     }
 }
@@ -800,6 +805,8 @@ impl State {
         self.pages.skills.install_open = true;
         self.pages.skills.install_source.set_text("");
         self.pages.skills.share_path = None;
+        self.pages.skills.import_preview = None;
+        self.pages.skills.import_error = None;
     }
 
     pub fn skills_install_is_open(&self) -> bool {
@@ -808,6 +815,8 @@ impl State {
 
     pub fn skills_install_close(&mut self) {
         self.pages.skills.install_open = false;
+        self.pages.skills.import_preview = None;
+        self.pages.skills.import_error = None;
     }
 
     pub fn skills_install_field(&self) -> &lumen_core::textfield::TextField {
@@ -1142,6 +1151,9 @@ impl State {
         let skill = Path::new(path);
         if !skill.is_file() {
             return None;
+        }
+        if let Some(shown) = self.publish_skill_path(path) {
+            return Some(shown);
         }
         let text = fs::read_to_string(skill).ok()?;
         let name = skill

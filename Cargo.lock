@@ -2426,6 +2426,7 @@ name = "lumen-companion"
 version = "0.1.0"
 dependencies = [
  "lumen-core",
+ "lumen-share",
  "rcgen",
  "rustls",
  "serde",
@@ -2557,6 +2558,7 @@ dependencies = [
  "lumen-input",
  "lumen-integrations",
  "lumen-provider",
+ "lumen-share",
  "lumen-terminal",
  "lumen-workspace",
  "serde",

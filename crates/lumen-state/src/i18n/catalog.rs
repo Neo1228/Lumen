@@ -712,6 +712,11 @@ pub static CATALOG: &[Message] = &[
         ko: "세션",
     },
     Message {
+        id: "artifacts.share",
+        source: "Share",
+        ko: "공유",
+    },
+    Message {
         id: "artifacts.title",
         source: "Artifacts",
         ko: "아티팩트",
@@ -7360,6 +7365,11 @@ pub static CATALOG: &[Message] = &[
         id: "overlay.export.note",
         source: "Writes a Markdown transcript under Lumen’s exports folder. Your workspace stays untouched.",
         ko: "Lumen 내보내기 폴더에 마크다운 대화록을 작성합니다. 워크스페이스는 변경되지 않습니다.",
+    },
+    Message {
+        id: "overlay.export.share",
+        source: "Share",
+        ko: "공유",
     },
     Message {
         id: "overlay.export.title",
@@ -14532,6 +14542,71 @@ pub static CATALOG: &[Message] = &[
         ko: "업데이트 가능",
     },
     Message {
+        id: "skills.import_executables",
+        source: "Executables",
+        ko: "실행 파일",
+    },
+    Message {
+        id: "skills.import_flag_executable",
+        source: " · executable",
+        ko: " · 실행 파일",
+    },
+    Message {
+        id: "skills.import_flag_script",
+        source: " · script",
+        ko: " · 스크립트",
+    },
+    Message {
+        id: "skills.import_freshness",
+        source: "Freshness",
+        ko: "최신성",
+    },
+    Message {
+        id: "skills.import_more",
+        source: "+{n} more",
+        ko: "+{n}개 더",
+    },
+    Message {
+        id: "skills.import_no_scripts",
+        source: "No scripts or executables",
+        ko: "스크립트나 실행 파일 없음",
+    },
+    Message {
+        id: "skills.import_preview_title",
+        source: "Skill import preview",
+        ko: "스킬 가져오기 미리보기",
+    },
+    Message {
+        id: "skills.import_review",
+        source: "Review every file before trusting this source.",
+        ko: "이 출처를 신뢰하기 전에 모든 파일을 검토하세요.",
+    },
+    Message {
+        id: "skills.import_scripts",
+        source: "Scripts",
+        ko: "스크립트",
+    },
+    Message {
+        id: "skills.import_secrets",
+        source: "Secrets detected",
+        ko: "비밀 감지됨",
+    },
+    Message {
+        id: "skills.import_source_summary",
+        source: "{kind} · {url} · {files} files · {bytes} bytes",
+        ko: "{kind} · {url} · 파일 {files}개 · {bytes}바이트",
+    },
+    Message {
+        id: "skills.import_trust",
+        source: "Trust and install",
+        ko: "신뢰하고 설치",
+    },
+    Message {
+        id: "skills.import_warning",
+        source: "This source includes scripts or executables. Install it only if you trust where it came from.",
+        ko: "이 출처에는 스크립트나 실행 파일이 있습니다. 신뢰하는 곳에서 온 경우에만 설치하세요.",
+    },
+    Message {
         id: "skills.install",
         source: "Install",
         ko: "설치",
@@ -18397,6 +18472,26 @@ pub static CATALOG: &[Message] = &[
         ko: "설정 제한 시간은 정수 초여야 합니다",
     },
     Message {
+        id: "state.msg.share_failed_err",
+        source: "Share failed: {err}",
+        ko: "공유 실패: {err}",
+    },
+    Message {
+        id: "state.msg.share_link_copied",
+        source: "Share link copied",
+        ko: "공유 링크를 복사했습니다",
+    },
+    Message {
+        id: "state.msg.share_link_revoked",
+        source: "Share link revoked",
+        ko: "공유 링크를 폐기했습니다",
+    },
+    Message {
+        id: "state.msg.share_ready_shown",
+        source: "Share ready: {shown}",
+        ko: "공유 준비됨: {shown}",
+    },
+    Message {
         id: "state.msg.shortcut_saved",
         source: "Shortcut saved",
         ko: "단축키 저장됨",
@@ -18445,6 +18540,21 @@ pub static CATALOG: &[Message] = &[
         id: "state.msg.skill_file_is_missing",
         source: "Skill file is missing",
         ko: "스킬 파일이 없습니다",
+    },
+    Message {
+        id: "state.msg.skill_import_cancelled",
+        source: "Skill import cancelled",
+        ko: "스킬 가져오기를 취소했습니다",
+    },
+    Message {
+        id: "state.msg.skill_import_review",
+        source: "Review the skill files before installing",
+        ko: "설치하기 전에 스킬 파일을 검토하세요",
+    },
+    Message {
+        id: "state.msg.skill_imported_names",
+        source: "Installed skills: {names}",
+        ko: "스킬 설치됨: {names}",
     },
     Message {
         id: "state.msg.skill_install_failed_err",
