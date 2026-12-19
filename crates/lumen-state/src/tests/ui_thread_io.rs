@@ -81,6 +81,7 @@ fn plugin_declaring(event: &str, command: &str) -> lumen_workspace::plugins::Plu
         source: String::new(),
         manifest_hash: String::new(),
         changed: false,
+        v2: None,
     }
 }
 

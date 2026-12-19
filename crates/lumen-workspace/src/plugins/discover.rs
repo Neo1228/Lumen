@@ -1,8 +1,9 @@
 //! Plugin discovery from `<repo>/.lumen/plugins` and `<data>/plugins`.
 
 use super::Plugin;
-use super::manifest::load_manifest;
+use super::manifest::{parse_manifest, read_manifest_file};
 use super::trust::load_state;
+use super::v2;
 use crate::error::WorkspaceError;
 use std::collections::BTreeMap;
 use std::fs;
@@ -14,6 +15,8 @@ const MAX_PLUGINS: usize = 64;
 const PLUGINS_DIR: &str = "plugins";
 /// Manifest file name inside each plugin directory.
 const MANIFEST_FILE: &str = "lumen-plugin.json";
+/// TOML form of a format-2 manifest.
+const MANIFEST_TOML_FILE: &str = "lumen-plugin.toml";
 
 /// Discover plugins from repo `.lumen/plugins/<id>/lumen-plugin.json` and
 /// `$data_dir/plugins/<id>/lumen-plugin.json`.
@@ -37,6 +40,8 @@ pub fn problems(cwd: &Path, data_dir: &Path) -> Vec<(String, String)> {
 
 fn scan(cwd: &Path, data_dir: &Path) -> (Vec<Plugin>, Vec<(String, String)>) {
     let state = load_state(data_dir);
+    let consents = v2::consent::load(data_dir);
+    let locks = v2::lock::load(data_dir);
     let mut found: BTreeMap<String, Plugin> = BTreeMap::new();
     let mut skipped: Vec<(String, String)> = Vec::new();
     let scope = fs::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
@@ -76,39 +81,106 @@ fn scan(cwd: &Path, data_dir: &Path) -> (Vec<Plugin>, Vec<(String, String)>) {
                 ));
                 continue;
             }
-            let manifest_path = dir.join(MANIFEST_FILE);
-            if !manifest_path.exists() {
-                continue;
-            }
-            let loaded = load_manifest(&manifest_path).and_then(|(manifest, hash)| {
-                Ok((manifest, bind_hash(&dir, &hash, source, &scope)?))
-            });
-            let (manifest, manifest_hash) = match loaded {
-                Ok(loaded) => loaded,
+            let json_path = dir.join(MANIFEST_FILE);
+            let toml_path = dir.join(MANIFEST_TOML_FILE);
+            let manifest_path = match (json_path.exists(), toml_path.exists()) {
+                (true, true) => {
+                    skipped.push((
+                        id.to_string(),
+                        format!("both {MANIFEST_FILE} and {MANIFEST_TOML_FILE} exist; keep one"),
+                    ));
+                    continue;
+                }
+                (true, false) => json_path,
+                (false, true) => toml_path,
+                (false, false) => continue,
+            };
+            let plugin_state = state.get(id).cloned().unwrap_or_default();
+            let ctx = LoadCtx {
+                dir: &dir,
+                id,
+                source,
+                scope: &scope,
+                consents: &consents,
+                locks: &locks,
+            };
+            let plugin = match load_plugin(&ctx, &manifest_path, &plugin_state) {
+                Ok(plugin) => plugin,
                 Err(reason) => {
                     skipped.push((id.to_string(), reason));
                     continue;
                 }
             };
-            let plugin_state = state.get(id).cloned().unwrap_or_default();
-            let hash_matches =
-                plugin_state.manifest_hash.as_deref() == Some(manifest_hash.as_str());
-            found.insert(
-                id.to_string(),
-                Plugin {
-                    id: id.to_string(),
-                    manifest,
-                    dir,
-                    trusted: plugin_state.trusted && hash_matches,
-                    changed: plugin_state.trusted && !hash_matches,
-                    manifest_hash,
-                    enabled: plugin_state.enabled,
-                    source: source.to_string(),
-                },
-            );
+            found.insert(id.to_string(), plugin);
         }
     }
     (found.into_values().collect(), skipped)
+}
+
+
+/// What loading one plugin folder needs besides the folder itself.
+struct LoadCtx<'a> {
+    dir: &'a Path,
+    id: &'a str,
+    source: &'a str,
+    scope: &'a Path,
+    consents: &'a BTreeMap<String, v2::consent::Record>,
+    locks: &'a BTreeMap<String, v2::lock::Provenance>,
+}
+
+/// Load one plugin folder, format 1 or 2, into a [`Plugin`].
+fn load_plugin(
+    ctx: &LoadCtx<'_>,
+    manifest_path: &Path,
+    plugin_state: &super::trust::PluginState,
+) -> Result<Plugin, String> {
+    let is_toml = manifest_path.extension().is_some_and(|ext| ext == "toml");
+    let (raw, hash) = read_manifest_file(manifest_path, v2::manifest::MAX_MANIFEST_BYTES)?;
+    let declares_v2 = is_toml
+        || serde_json::from_str::<serde_json::Value>(&raw)
+            .is_ok_and(|value| v2::manifest::is_v2(&value));
+    let manifest_hash = bind_hash(ctx.dir, &hash, ctx.source, ctx.scope).map_err(String::from)?;
+    if declares_v2 {
+        let format = if is_toml { v2::manifest::Format::Toml } else { v2::manifest::Format::Json };
+        let manifest = v2::manifest::parse_text(&raw, format)?;
+        if manifest.id != ctx.id {
+            return Err(format!(
+                "the manifest id \"{}\" must match the folder name \"{}\"",
+                manifest.id, ctx.id
+            ));
+        }
+        let lumen = v2::semver::Version::parse(env!("CARGO_PKG_VERSION"))
+            .unwrap_or_else(|| v2::semver::Version::new(0, 0, 0));
+        manifest.check_host(&lumen)?;
+        let consent = v2::consent::evaluate(&manifest, &manifest_hash, ctx.consents.get(ctx.id));
+        let v2_plugin = v2::registry::PluginV2 {
+            manifest: std::sync::Arc::new(manifest),
+            dir: ctx.dir.to_path_buf(),
+            format,
+            consent,
+            provenance: ctx.locks.get(ctx.id).cloned(),
+        };
+        return Ok(v2::registry::into_plugin(v2_plugin, ctx.id, ctx.source, manifest_hash, plugin_state.enabled));
+    }
+    if raw.len() as u64 > super::manifest::MAX_V1_MANIFEST_BYTES {
+        return Err(format!(
+            "manifest is larger than {} KiB",
+            super::manifest::MAX_V1_MANIFEST_BYTES / 1024
+        ));
+    }
+    let manifest = parse_manifest(&raw)?;
+    let hash_matches = plugin_state.manifest_hash.as_deref() == Some(manifest_hash.as_str());
+    Ok(Plugin {
+        id: ctx.id.to_string(),
+        manifest,
+        dir: ctx.dir.to_path_buf(),
+        trusted: plugin_state.trusted && hash_matches,
+        changed: plugin_state.trusted && !hash_matches,
+        manifest_hash,
+        enabled: plugin_state.enabled,
+        source: ctx.source.to_string(),
+        v2: None,
+    })
 }
 
 const MAX_DIGEST_FILES: usize = 256;

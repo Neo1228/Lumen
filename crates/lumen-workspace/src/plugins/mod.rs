@@ -50,7 +50,7 @@ pub struct PluginManifest {
     pub permissions: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Plugin {
     pub id: String,
     pub manifest: PluginManifest,
@@ -63,6 +63,8 @@ pub struct Plugin {
     pub manifest_hash: String,
     /// Trusted once, but the manifest differs (or predates hash tracking): untrusted until re-trusted.
     pub changed: bool,
+    /// Format-2 detail (profile, capabilities, contributions, consent); `None` for a format-1 plugin.
+    pub v2: Option<std::sync::Arc<v2::registry::PluginV2>>,
 }
 
 /// Status shown when a previously trusted plugin no longer matches its trusted manifest.

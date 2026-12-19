@@ -9,6 +9,8 @@ use std::io::Read as _;
 use std::path::Path;
 
 const MAX_MANIFEST_BYTES: u64 = 128 * 1024;
+/// The size cap of a format-1 manifest.
+pub(super) const MAX_V1_MANIFEST_BYTES: u64 = MAX_MANIFEST_BYTES;
 const MAX_NAME_CHARS: usize = 128;
 const MAX_VERSION_CHARS: usize = 64;
 const MAX_DESCRIPTION_CHARS: usize = 1024;
@@ -33,10 +35,16 @@ const ALLOWED_PERMISSIONS: [&str; 4] = ["commands", "hooks", "mcp", "theme"];
 
 type Res<T> = Result<T, String>;
 
-/// Read and validate `lumen-plugin.json`. The error names the offending field (`commands[2].alias: ...`)
-/// so a plugin author can fix it. The returned hash covers the manifest bytes; [`super::discover()`] mixes in
-/// the rest of the plugin directory and its scope.
-pub(super) fn load_manifest(path: &Path) -> Res<(PluginManifest, String)> {
+/// Parse and validate manifest text (format 1).
+pub(super) fn parse_manifest(raw: &str) -> Res<PluginManifest> {
+    let value = serde_json::from_str::<Value>(raw).map_err(|err| format!("manifest is not valid JSON: {err}"))?;
+    validate_manifest(&value)
+}
+
+/// Read a manifest file: a regular file (never a link), at most `max` bytes, UTF-8. Returns the text
+/// and the SHA-256 of its bytes.
+pub(super) fn read_manifest_file(path: &Path, max: u64) -> Res<(String, String)> {
+    let too_big = || format!("manifest is larger than {} KiB", max / 1024);
     let link_meta =
         fs::symlink_metadata(path).map_err(|err| format!("cannot read manifest: {err}"))?;
     if link_meta.file_type().is_symlink() {
@@ -48,29 +56,21 @@ pub(super) fn load_manifest(path: &Path) -> Res<(PluginManifest, String)> {
     if !metadata.is_file() {
         return Err("manifest is not a file".into());
     }
-    if metadata.len() > MAX_MANIFEST_BYTES {
-        return Err(format!(
-            "manifest is larger than {} KiB",
-            MAX_MANIFEST_BYTES / 1024
-        ));
+    if metadata.len() > max {
+        return Err(too_big());
     }
     let file = fs::File::open(path).map_err(|err| format!("cannot read manifest: {err}"))?;
     let mut bytes = Vec::new();
-    file.take(MAX_MANIFEST_BYTES + 1)
+    file.take(max + 1)
         .read_to_end(&mut bytes)
         .map_err(|err| format!("cannot read manifest: {err}"))?;
-    if bytes.len() as u64 > MAX_MANIFEST_BYTES {
-        return Err(format!(
-            "manifest is larger than {} KiB",
-            MAX_MANIFEST_BYTES / 1024
-        ));
+    if bytes.len() as u64 > max {
+        return Err(too_big());
     }
     let hash = manifest_hash(&bytes);
     let raw =
         String::from_utf8(bytes).map_err(|_invalid| "manifest is not valid UTF-8".to_string())?;
-    let value = serde_json::from_str::<Value>(&raw)
-        .map_err(|err| format!("manifest is not valid JSON: {err}"))?;
-    validate_manifest(&value).map(|manifest| (manifest, hash))
+    Ok((raw, hash))
 }
 
 fn manifest_hash(bytes: &[u8]) -> String {
