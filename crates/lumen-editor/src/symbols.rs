@@ -506,6 +506,40 @@ pub fn breadcrumbs(symbols: &[OutlineSymbol], line: usize) -> Vec<String> {
     trail
 }
 
+/// The innermost symbol that encloses `line` (its header moved above the viewport): the symbol
+/// must start before `line` and the line must stay inside its block, judged by the next symbol
+/// at the same container level (or the next heading of the same or a shallower level).
+pub fn enclosing_symbol(symbols: &[OutlineSymbol], line: usize) -> Option<&OutlineSymbol> {
+    let mut best: Option<&OutlineSymbol> = None;
+    for (index, symbol) in symbols.iter().enumerate() {
+        if symbol.line >= line {
+            break;
+        }
+        if symbol.kind == SymbolKind::Key {
+            continue;
+        }
+        let end = if symbol.kind == SymbolKind::Heading {
+            let level = symbol.level.max(1);
+            symbols[index + 1..]
+                .iter()
+                .find(|other| other.kind == SymbolKind::Heading && other.level.max(1) <= level)
+                .map_or(usize::MAX, |other| other.line)
+        } else {
+            symbols[index + 1..]
+                .iter()
+                .find(|other| {
+                    other.kind != SymbolKind::Heading
+                        && (other.container == symbol.container || other.container.is_empty())
+                })
+                .map_or(usize::MAX, |other| other.line)
+        };
+        if line < end {
+            best = Some(symbol);
+        }
+    }
+    best
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -608,5 +642,38 @@ mod tests {
         let found = scan_symbols("xyz", &lines("outer_name() {\n  inner() {\n  }\n}\n"));
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].name, "outer_name");
+    }
+
+    #[test]
+    fn enclosing_symbol_tracks_the_block_around_a_line() {
+        let src = lines(
+            "fn first() {\n    let a = 1;\n}\nimpl Engine {\n    fn start(&self) {\n        work();\n    }\n    fn stop(&self) {\n        done();\n    }\n}\n",
+        );
+        let found = scan_symbols("rs", &src);
+        assert_eq!(
+            enclosing_symbol(&found, 1).map(|s| s.name.as_str()),
+            Some("first")
+        );
+        assert_eq!(
+            enclosing_symbol(&found, 0),
+            None,
+            "header line is not sticky"
+        );
+        assert_eq!(
+            enclosing_symbol(&found, 5).map(|s| s.name.as_str()),
+            Some("start"),
+            "method body"
+        );
+        assert_eq!(
+            enclosing_symbol(&found, 8).map(|s| s.name.as_str()),
+            Some("stop"),
+            "next method ends the previous one"
+        );
+        assert_eq!(enclosing_symbol(&found, 3), None, "impl header line");
+        assert_eq!(
+            enclosing_symbol(&found, 4).map(|s| s.name.as_str()),
+            Some("Engine"),
+            "inside the impl header's block"
+        );
     }
 }
