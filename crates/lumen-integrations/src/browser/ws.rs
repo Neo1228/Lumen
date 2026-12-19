@@ -17,7 +17,7 @@ const FRAME_READ_TIMEOUT: Duration = Duration::from_secs(30);
 const OP_CONT: u8 = 0x0;
 pub(super) const OP_TEXT: u8 = 0x1;
 const OP_BINARY: u8 = 0x2;
-const OP_CLOSE: u8 = 0x8;
+pub(super) const OP_CLOSE: u8 = 0x8;
 const OP_PING: u8 = 0x9;
 const OP_PONG: u8 = 0xA;
 const GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -90,7 +90,7 @@ fn build_client_frame(opcode: u8, payload: &[u8]) -> Vec<u8> {
     out
 }
 
-fn write_frame<W: Write>(
+pub(super) fn write_frame<W: Write>(
     writer: &mut W,
     opcode: u8,
     payload: &[u8],
@@ -182,7 +182,13 @@ fn read_message_failure<S: Read + Write>(stream: &mut S) -> Result<Vec<u8>, WsFa
             }
             OP_PONG => continue,
             OP_CLOSE => {
-                return Err(WsFailure::plain("websocket closed by remote".to_owned()));
+                return Err(WsFailure::plain(match frame.payload.get(..2) {
+                    Some(code) => format!(
+                        "websocket closed by remote (code {})",
+                        u16::from_be_bytes([code[0], code[1]])
+                    ),
+                    None => "websocket closed by remote".to_owned(),
+                }));
             }
             other => {
                 return Err(WsFailure::plain(format!(
