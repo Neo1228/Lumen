@@ -1,0 +1,546 @@
+//! The changed-files rollup card under a settled agent turn (`NativeChatTurnDiffRollup.tsx`):
+//! a bordered card with the turn's file list and `+/-` stats, a chevron per file that unfolds the
+//! file's real line diff (read from the turn's checkpoint snapshots), and the turn actions
+//! Review and Restore files.
+
+use crate::icons::{self, AppIcon};
+use crate::state::ScmKind;
+use crate::state::i18n::Arg;
+use crate::state::{FileAction, State};
+use crate::view::i18n::{tr, tr_args};
+use crate::view::inspector::diff_preview;
+use crate::view::inspector::source_control::git_color;
+use crate::view::prelude::*;
+use crate::view::text::{file_lang, fit_mono_head, mono_width, text_width_px};
+use crate::view::theme::{
+    FS_BODY, FS_MICRO, FS_SMALL, code_bg, code_border, dim, edges, fg_body, muted,
+};
+use crate::view::widgets::{blank, is_hovered};
+
+/// Files listed before "Show N more" (`NATIVE_CHAT_TURN_DIFF_FILE_LIMIT`).
+const FILE_LIMIT: usize = 20;
+/// Card `rounded-lg border p-2`.
+const CARD_RADIUS: f32 = 10.0;
+const CARD_PAD: f32 = 8.0;
+const BORDER: f32 = 1.0;
+/// Header `px-1 pb-1` around one 16px text line.
+const HEADER_H: f32 = 20.0;
+const HEADER_PAD_X: f32 = 4.0;
+/// File row `h-6`, `space-y-0.5`; the chevron button beside it is 24px.
+const ROW_H: f32 = 24.0;
+const ROW_GAP: f32 = 2.0;
+const CHEVRON_W: f32 = 24.0;
+/// Type badge `size-5 rounded` inside `pl-1.5 pr-2 gap-2`.
+const BADGE: f32 = 20.0;
+const ROW_PAD_L: f32 = 6.0;
+const ROW_PAD_R: f32 = 8.0;
+const ROW_INNER_GAP: f32 = 8.0;
+/// Unfolded file: `pl-2`, the card header (`min-h-6.5`) with `my-1`, the diff box `ml-6 mt-1`.
+const FOLD_INDENT: f32 = 8.0;
+const FOLD_MARGIN: f32 = 4.0;
+const FOLD_HEADER_H: f32 = 26.0;
+const BODY_INDENT: f32 = 24.0;
+const BODY_PAD_Y: f32 = 5.0;
+const HUNK_GAP: f32 = 8.0;
+const MORE_ROW_H: f32 = 20.0;
+const MAX_BODY_LINES: usize = 60;
+const SHOW_MORE_H: f32 = 24.0;
+const CONFIRM_H: f32 = 28.0;
+
+/// What the layout cache must see change: the turn, its file count, the restore prompt and every
+/// unfolded file.
+pub(in crate::view) fn signature(state: &State, session_id: &str, index: usize) -> u64 {
+    let Some(turn) = state.turn_checkpoint(session_id, index) else {
+        return 0;
+    };
+    let mut hash = turn.id.wrapping_mul(0x9e37_79b9) ^ ((turn.files.len() as u64) << 17);
+    if state
+        .pending_file_rewind()
+        .is_some_and(|pending| pending.target_turn == Some(turn.id))
+    {
+        hash ^= 1;
+    }
+    for n in 0..turn.files.len() {
+        if state.is_detail_expanded(&file_key(session_id, index, n)) {
+            hash ^= 0x51ed_270b_u64.wrapping_mul(n as u64 + 2);
+        }
+    }
+    if state.is_detail_expanded(&all_key(session_id, index)) {
+        hash ^= 2;
+    }
+    hash
+}
+
+fn file_key(session_id: &str, index: usize, n: usize) -> String {
+    format!("{session_id}:{index}:roll.{n}")
+}
+
+fn all_key(session_id: &str, index: usize) -> String {
+    format!("{session_id}:{index}:roll.all")
+}
+
+fn split_path(path: &str) -> (&str, &str) {
+    match path.rfind('/') {
+        Some(at) => (&path[at + 1..], &path[..=at]),
+        None => (path, ""),
+    }
+}
+
+/// The uppercased extension (`MD`, `TS`), or `FILE` without one (`nativeChatFileType`).
+fn file_type(path: &str) -> String {
+    let name = split_path(path).0;
+    match name.rfind('.') {
+        Some(dot) if dot > 0 && dot + 1 < name.len() => name[dot + 1..].to_uppercase(),
+        _ => "FILE".to_owned(),
+    }
+}
+
+/// `+a −r` in the diff colours at `size`; returns the element and its width.
+fn counts(added: u32, removed: u32, size: f32, line_h: f32, top: f32) -> (El, f32) {
+    let plus = format!("+{added}");
+    let minus = format!("\u{2212}{removed}");
+    let gap = text_width_px(" ", size, false).ceil();
+    let (pw, mw) = (
+        text_width_px(&plus, size, false).ceil() + 1.0,
+        text_width_px(&minus, size, false).ceil() + 1.0,
+    );
+    let el = row()
+        .size(Size::Fixed(pw + gap + mw), Size::Fixed(line_h))
+        .gap(gap)
+        .align(Align::Center)
+        .child(
+            El::text(plus, size, git_color(ScmKind::Added))
+                .size(Size::Fixed(pw), Size::Fixed(line_h))
+                .padding(edges(0.0, top, 0.0, 0.0)),
+        )
+        .child(
+            El::text(minus, size, git_color(ScmKind::Deleted))
+                .size(Size::Fixed(mw), Size::Fixed(line_h))
+                .padding(edges(0.0, top, 0.0, 0.0)),
+        );
+    (el, pw + gap + mw)
+}
+
+fn row_button_fill(hovered: bool) -> Color {
+    if hovered {
+        t().accent
+    } else {
+        Color::TRANSPARENT
+    }
+}
+
+/// The unfolded diff of one file: the card header and the bordered line box (or a note when the
+/// snapshots hold no text). Returns the element and its height.
+fn fold_content(
+    state: &State,
+    turn_id: u64,
+    file: &crate::state::TurnChange,
+    width: f32,
+) -> (f32, El) {
+    let verb = match file.action {
+        FileAction::Added => tr("chat.turn_diff.created"),
+        FileAction::Deleted => tr("chat.turn_diff.deleted_verb"),
+        FileAction::Modified => tr("chat.turn_diff.edited"),
+    };
+    let (name, _) = split_path(&file.path);
+    let (counts_el, counts_w) = counts(file.added, file.removed, FS_SMALL, 16.0, 0.0);
+    let verb_w = text_width_px(&verb, FS_BODY, false).ceil() + 1.0;
+    let name_w = text_width_px(name, FS_BODY, false).ceil() + 1.0;
+    let header = row()
+        .size(Size::Fixed(width), Size::Fixed(FOLD_HEADER_H))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(
+            row()
+                .size(Size::Fixed(16.0), Size::Fixed(16.0))
+                .center()
+                .child(El::icon(icons::svg(AppIcon::Pencil), 14.0, dim())),
+        )
+        .child(El::text(verb, FS_BODY, dim()).size(Size::Fixed(verb_w), Size::Fixed(20.0)))
+        .child(El::text(name, FS_BODY, fg_body()).size(Size::Fixed(name_w), Size::Fixed(20.0)))
+        .child(counts_el);
+    let _ = counts_w;
+    let mut col_el = col().size(Size::Fixed(width), Size::Fixed(0.0)).gap(0.0);
+    let mut height = FOLD_HEADER_H;
+    col_el = col_el.child(header);
+    let preview = state.turn_file_diff(turn_id, &file.path);
+    let body_w = (width - BODY_INDENT).max(80.0);
+    match preview {
+        Some(preview) if preview.hunks.iter().any(|hunk| !hunk.lines.is_empty()) => {
+            let lang = file_lang(&file.path);
+            let inner_w = body_w - 2.0 * BORDER;
+            let mut body = col()
+                .size(Size::Fixed(body_w), Size::Fixed(0.0))
+                .fill(code_bg())
+                .border(code_border(), BORDER)
+                .radius(CARD_RADIUS)
+                .clip()
+                .gap(0.0)
+                .padding(edges(BORDER, BODY_PAD_Y, BORDER, BODY_PAD_Y));
+            let mut body_h = 2.0 * BODY_PAD_Y;
+            let mut shown = 0usize;
+            let total: usize = preview.hunks.iter().map(|hunk| hunk.lines.len()).sum();
+            for (hunk_n, hunk) in preview.hunks.iter().enumerate() {
+                if shown >= MAX_BODY_LINES {
+                    break;
+                }
+                if hunk_n > 0 {
+                    body = body.child(
+                        row()
+                            .size(Size::Fixed(inner_w), Size::Fixed(HUNK_GAP))
+                            .align(Align::Center)
+                            .child(
+                                row()
+                                    .size(Size::Fixed(inner_w), Size::Fixed(1.0))
+                                    .fill(code_border()),
+                            ),
+                    );
+                    body_h += HUNK_GAP;
+                }
+                let digits = diff_preview::hunk_digits(hunk);
+                for line in hunk.lines.iter().take(MAX_BODY_LINES - shown) {
+                    body = body.child(diff_preview::inline_row(state, line, inner_w, lang, digits));
+                    body_h += diff_preview::PREVIEW_LINE_H;
+                    shown += 1;
+                }
+            }
+            if total > shown {
+                let rest = tr_args(
+                    "chat.turn_diff.more_lines",
+                    &[("n", Arg::Usize(total - shown))],
+                );
+                body = body.child(
+                    El::text(rest, FS_SMALL, dim())
+                        .size(Size::Fixed(inner_w), Size::Fixed(MORE_ROW_H))
+                        .padding(edges(8.0, 2.0, 0.0, 0.0)),
+                );
+                body_h += MORE_ROW_H;
+            }
+            body = body.size(Size::Fixed(body_w), Size::Fixed(body_h));
+            col_el = col_el.child(
+                row()
+                    .size(Size::Fixed(width), Size::Fixed(body_h + 4.0))
+                    .padding(edges(BODY_INDENT, 4.0, 0.0, 0.0))
+                    .child(body),
+            );
+            height += 4.0 + body_h;
+        }
+        _ => {
+            col_el = col_el.child(
+                El::text(tr("chat.turn_diff.unavailable"), FS_SMALL, dim())
+                    .size(Size::Fixed(width), Size::Fixed(20.0))
+                    .padding(edges(BODY_INDENT, 2.0, 0.0, 0.0)),
+            );
+            height += 20.0;
+        }
+    }
+    let total = FOLD_MARGIN + height + FOLD_MARGIN;
+    let wrapped = row()
+        .size(Size::Fixed(width + FOLD_INDENT), Size::Fixed(total))
+        .padding(edges(FOLD_INDENT, FOLD_MARGIN, 0.0, FOLD_MARGIN))
+        .child(col_el.size(Size::Fixed(width), Size::Fixed(height)));
+    (total, wrapped)
+}
+
+/// One file row and its chevron.
+fn file_row(
+    state: &State,
+    turn_id: u64,
+    n: usize,
+    file: &crate::state::TurnChange,
+    width: f32,
+    open: bool,
+    toggle_key: String,
+) -> El {
+    let (name, dir) = split_path(&file.path);
+    let row_w = width - CHEVRON_W - ROW_GAP;
+    let open_key = format!("msg.roll.{turn_id}.file.{n}");
+    let hovered = is_hovered(state, &open_key);
+    let (counts_el, counts_w) = counts(file.added, file.removed, FS_MICRO, 16.0, 2.0);
+    let tag = if file.action == FileAction::Deleted {
+        tr("chat.turn_diff.deleted")
+    } else {
+        file_type(&file.path)
+    };
+    let tag = format!("\u{b7} {tag}");
+    let tag_w = text_width_px(&tag, FS_SMALL, false).ceil() + 1.0;
+    let meta_w = counts_w + 4.0 + tag_w;
+    let fixed = ROW_PAD_L + BADGE + ROW_INNER_GAP + ROW_INNER_GAP + meta_w + ROW_PAD_R;
+    let name_budget = (row_w - fixed).max(40.0);
+    let name_shown = fit_mono_head(name, FS_SMALL, name_budget);
+    let name_w = mono_width(&name_shown, FS_SMALL).ceil() + 1.0;
+    let dir_budget = (row_w - fixed - name_w - ROW_INNER_GAP).floor();
+    let mut line = row()
+        .button(
+            open_key,
+            format!("{}: {}", tr("chat.turn_diff.open"), file.path),
+        )
+        .size(Size::Fixed(row_w), Size::Fixed(ROW_H))
+        .fill(row_button_fill(hovered))
+        .fade_fill()
+        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+        .padding(edges(ROW_PAD_L, 0.0, ROW_PAD_R, 0.0))
+        .gap(ROW_INNER_GAP)
+        .align(Align::Center)
+        .child(
+            row()
+                .size(Size::Fixed(BADGE), Size::Fixed(BADGE))
+                .fill(code_bg())
+                .radius(4.0)
+                .center()
+                .child(El::icon(icons::svg(AppIcon::FileCode), 14.0, dim())),
+        )
+        .child(
+            El::mono(name_shown, FS_SMALL, fg_body()).size(Size::Fixed(name_w), Size::Fixed(16.0)),
+        );
+    let dir_el = if dir_budget >= 24.0 && !dir.is_empty() {
+        let shown = fit_mono_head(dir, FS_SMALL, dir_budget);
+        let w = mono_width(&shown, FS_SMALL).ceil() + 1.0;
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(16.0))
+            .justify(Justify::End)
+            .child(El::mono(shown, FS_SMALL, dim()).size(Size::Fixed(w), Size::Fixed(16.0)))
+    } else {
+        row().size(Size::Grow(1.0), Size::Fixed(16.0))
+    };
+    line = line.child(dir_el).child(
+        row()
+            .size(Size::Fixed(meta_w), Size::Fixed(16.0))
+            .gap(4.0)
+            .align(Align::Center)
+            .child(counts_el)
+            .child(El::text(tag, FS_SMALL, dim()).size(Size::Fixed(tag_w), Size::Fixed(16.0))),
+    );
+    let path = file.path.clone();
+    let line = if file.action == FileAction::Deleted {
+        // Nothing left to open.
+        row()
+            .size(Size::Fixed(row_w), Size::Fixed(ROW_H))
+            .child(line)
+    } else {
+        line.on_press(move |s: &mut State| s.open_file(&path))
+    };
+    let chevron_key = format!("msg.roll.{turn_id}.tog.{n}");
+    let chevron_hover = is_hovered(state, &chevron_key);
+    let chevron = row()
+        .button(
+            chevron_key,
+            tr_args(
+                "chat.turn_diff.show_diff",
+                &[("path", Arg::Str(&file.path))],
+            ),
+        )
+        .size(Size::Fixed(CHEVRON_W), Size::Fixed(ROW_H))
+        .fill(row_button_fill(chevron_hover))
+        .fade_fill()
+        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+        .center()
+        .checked(open)
+        .on_press(move |s: &mut State| s.toggle_details(toggle_key.clone()))
+        .child(El::icon(
+            icons::svg(if open {
+                AppIcon::ChevronDown
+            } else {
+                AppIcon::ChevronRight
+            }),
+            14.0,
+            if chevron_hover {
+                t().accent_foreground
+            } else {
+                dim()
+            },
+        ));
+    row()
+        .size(Size::Fixed(width), Size::Fixed(ROW_H))
+        .gap(ROW_GAP)
+        .align(Align::Center)
+        .child(line)
+        .child(chevron)
+}
+
+/// The rollup card, or `None` when the turn changed no files.
+pub(in crate::view) fn rollup_item(
+    state: &State,
+    session_id: &str,
+    index: usize,
+    chat_w: f32,
+) -> Option<(f32, El)> {
+    let turn = state.turn_checkpoint(session_id, index)?;
+    if turn.files.is_empty() {
+        return None;
+    }
+    let turn = turn.clone();
+    let inner_w = chat_w - 2.0 * (BORDER + CARD_PAD);
+    let show_all = state.is_detail_expanded(&all_key(session_id, index));
+    let shown = if show_all {
+        turn.files.len()
+    } else {
+        turn.files.len().min(FILE_LIMIT)
+    };
+    let remaining = turn.files.len() - shown;
+    let pending = state
+        .pending_file_rewind()
+        .is_some_and(|pending| pending.target_turn == Some(turn.id));
+
+    // Header: title, totals, then the turn actions at the right edge.
+    let title = tr_args(
+        "chat.turn_diff.changed_files",
+        &[("files", Arg::Usize(turn.files.len()))],
+    );
+    let title_w = text_width_px(&title, FS_SMALL, false).ceil() + 1.0;
+    let (totals, totals_w) = counts(
+        turn.added_total(),
+        turn.removed_total(),
+        FS_MICRO,
+        16.0,
+        2.0,
+    );
+    let review_key = format!("msg.roll.{}.review", turn.id);
+    let restore_key = format!("msg.changes.{}.restore", turn.id);
+    let review_label = tr("chat.turn_diff.review");
+    let restore_label = tr("chat.restore_files");
+    let turn_id = turn.id;
+    let review = diff_preview::mini_button(
+        review_key.clone(),
+        &review_label,
+        false,
+        false,
+        0.0,
+        is_hovered(state, &review_key),
+    )
+    .on_press(move |s: &mut State| {
+        s.review_turn_changes(turn_id);
+    });
+    let restore = diff_preview::mini_button(
+        restore_key.clone(),
+        &restore_label,
+        false,
+        false,
+        0.0,
+        is_hovered(state, &restore_key),
+    )
+    .on_press(move |s: &mut State| {
+        s.request_restore_turn_files(turn_id);
+    });
+    let header = row()
+        .size(Size::Fixed(inner_w), Size::Fixed(HEADER_H))
+        .padding(edges(HEADER_PAD_X, 0.0, 0.0, 4.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .child(El::text(title, FS_SMALL, dim()).size(Size::Fixed(title_w), Size::Fixed(16.0)))
+        .child(totals.size(Size::Fixed(totals_w), Size::Fixed(16.0)))
+        .child(row().size(Size::Grow(1.0), Size::Fixed(16.0)))
+        .child(review)
+        .child(restore);
+
+    let mut body = col().size(Size::Fixed(inner_w), Size::Fixed(0.0)).gap(0.0);
+    let mut total = HEADER_H;
+    body = body.child(header);
+    for (n, file) in turn.files.iter().take(shown).enumerate() {
+        let key = file_key(session_id, index, n);
+        let open = state.is_detail_expanded(&key);
+        let row_el = file_row(state, turn.id, n, file, inner_w, open, key);
+        if n > 0 {
+            total += ROW_GAP;
+            body = body.child(blank(ROW_GAP));
+        }
+        body = body.child(row_el);
+        total += ROW_H;
+        if open {
+            let (h, el) = fold_content(state, turn.id, file, inner_w - FOLD_INDENT);
+            body = body.child(el);
+            total += h;
+        }
+    }
+    if remaining > 0 {
+        let label = tr_args("chat.turn_diff.show_more", &[("n", Arg::Usize(remaining))]);
+        let key = format!("msg.roll.{}.more", turn.id);
+        let toggle = all_key(session_id, index);
+        let hovered = is_hovered(state, &key);
+        let w = text_width_px(&label, FS_SMALL, true).ceil() + 17.0;
+        total += ROW_GAP + SHOW_MORE_H;
+        body = body.child(blank(ROW_GAP)).child(
+            row()
+                .button(key, label.clone())
+                .size(Size::Fixed(w), Size::Fixed(SHOW_MORE_H))
+                .fill(row_button_fill(hovered))
+                .fade_fill()
+                .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+                .center()
+                .on_press(move |s: &mut State| s.toggle_details(toggle.clone()))
+                .child(
+                    El::text(
+                        label,
+                        FS_SMALL,
+                        if hovered {
+                            t().accent_foreground
+                        } else {
+                            muted()
+                        },
+                    )
+                    .medium()
+                    .size(Size::Fixed(w - 16.0), Size::Fixed(16.0)),
+                ),
+        );
+    }
+    if pending {
+        let confirm_key = format!("msg.changes.{}.confirm", turn.id);
+        let cancel_key = format!("msg.changes.{}.cancel", turn.id);
+        let confirm_label = tr("chat.confirm_restore");
+        let confirm = diff_preview::mini_button(
+            confirm_key.clone(),
+            &confirm_label,
+            true,
+            false,
+            0.0,
+            is_hovered(state, &confirm_key),
+        )
+        .on_press(|s: &mut State| {
+            s.confirm_file_rewind();
+        });
+        let cancel_label = tr("chat.cancel_restore");
+        let cancel = diff_preview::mini_button(
+            cancel_key.clone(),
+            &cancel_label,
+            false,
+            false,
+            0.0,
+            is_hovered(state, &cancel_key),
+        )
+        .on_press(|s: &mut State| {
+            s.cancel_file_rewind();
+        });
+        total += CONFIRM_H;
+        body = body.child(
+            row()
+                .size(Size::Fixed(inner_w), Size::Fixed(CONFIRM_H))
+                .gap(6.0)
+                .align(Align::Center)
+                .padding(edges(HEADER_PAD_X, 0.0, 0.0, 0.0))
+                .child(
+                    El::text(tr("chat.restore_confirm"), FS_SMALL, fg_body())
+                        .size(Size::Grow(1.0), Size::Fixed(18.0)),
+                )
+                .child(confirm)
+                .child(cancel),
+        );
+    }
+    let height = total + 2.0 * (BORDER + CARD_PAD);
+    let card = col()
+        .key(format!("msg.roll.{}", turn.id))
+        .size(Size::Fixed(chat_w), Size::Fixed(height))
+        .border(code_border(), BORDER)
+        .radius(CARD_RADIUS)
+        .padding(Edges::all(BORDER + CARD_PAD))
+        .child(body.size(Size::Fixed(inner_w), Size::Fixed(total)));
+    // `flex flex-col gap-4` below the action row: 16px of air above the card.
+    const GAP_ABOVE: f32 = 16.0;
+    Some((
+        height + GAP_ABOVE,
+        col()
+            .size(Size::Fixed(chat_w), Size::Fixed(height + GAP_ABOVE))
+            .gap(0.0)
+            .child(blank(GAP_ABOVE))
+            .child(card),
+    ))
+}
