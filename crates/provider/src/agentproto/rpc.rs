@@ -102,7 +102,6 @@ impl Builder {
 
 pub(crate) const METHOD_NOT_FOUND: i64 = -32601;
 pub(crate) const INVALID_PARAMS: i64 = -32602;
-pub(crate) const INTERNAL_ERROR: i64 = -32603;
 /// ACP: the agent needs authentication before it can create a session.
 pub(crate) const AUTH_REQUIRED: i64 = -32000;
 
@@ -127,8 +126,9 @@ mod tests {
                 result: Ok(json!({"x": 2}))
             })
         );
-        let Some(Rpc::Response { result: Err(err), .. }) =
-            parse(r#"{"id":"a","error":{"code":-32000,"message":"auth"}}"#)
+        let Some(Rpc::Response {
+            result: Err(err), ..
+        }) = parse(r#"{"id":"a","error":{"code":-32000,"message":"auth"}}"#)
         else {
             panic!("error response expected");
         };

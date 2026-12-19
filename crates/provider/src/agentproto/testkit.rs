@@ -1,14 +1,13 @@
 //! In-process fake agents for hermetic protocol tests.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 
-use crate::agentproto::Wire;
+use crate::agentproto::wire::Wire;
 use crate::types::{
     ApprovalDecision, ApprovalHook, ApprovalRequest, ChatEvent, ChatMessage, ChatRequest, Effort,
     HarnessMode, Role,
@@ -20,7 +19,7 @@ impl Write for PipeWriter {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         self.0
             .send(buf.to_vec())
-            .map_err(|_| std::io::Error::from(std::io::ErrorKind::BrokenPipe))?;
+            .map_err(|_closed| std::io::Error::from(std::io::ErrorKind::BrokenPipe))?;
         Ok(buf.len())
     }
 
@@ -141,7 +140,7 @@ pub(crate) fn request(mode: HarnessMode, approval: Option<ApprovalHook>) -> Chat
         model: "default".to_string(),
         effort: Effort::Medium,
         mode,
-        cwd: PathBuf::from(std::env::temp_dir()),
+        cwd: std::env::temp_dir(),
         system: String::new(),
         messages: vec![ChatMessage {
             role: Role::User,

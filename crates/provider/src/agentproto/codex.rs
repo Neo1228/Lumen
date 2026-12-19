@@ -77,10 +77,19 @@ struct ItemNote {
 }
 
 enum PendingAsk {
-    Command { rpc_id: Value },
-    FileChange { rpc_id: Value },
-    Questions { rpc_id: Value },
-    Permissions { rpc_id: Value, requested: Value },
+    Command {
+        rpc_id: Value,
+    },
+    FileChange {
+        rpc_id: Value,
+    },
+    Questions {
+        rpc_id: Value,
+    },
+    Permissions {
+        rpc_id: Value,
+        requested: Value,
+    },
     Elicitation {
         rpc_id: Value,
         schema: Value,
@@ -247,7 +256,11 @@ impl Turn<'_> {
     }
 
     fn pump(&mut self) -> Result<Option<Rpc>, ProviderError> {
-        if self.request.cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        if self
+            .request
+            .cancel
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
             self.begin_cancel()?;
         }
         if let Some(at) = self.cancel_at {
@@ -306,9 +319,11 @@ impl Turn<'_> {
         };
         self.interrupt_sent = true;
         let id = self.id();
-        let message = self
-            .builder
-            .request(id, "turn/interrupt", json!({"threadId": thread, "turnId": turn}));
+        let message = self.builder.request(
+            id,
+            "turn/interrupt",
+            json!({"threadId": thread, "turnId": turn}),
+        );
         self.send(&message)
     }
 
@@ -329,7 +344,11 @@ impl Turn<'_> {
     }
 
     fn open_thread(&mut self) -> Result<(String, bool), ProviderError> {
-        let stored = self.request.agent_session.as_ref().and_then(|slot| slot.id());
+        let stored = self
+            .request
+            .agent_session
+            .as_ref()
+            .and_then(|slot| slot.id());
         if let Some(id) = stored {
             let mut params = self.thread_params();
             if let Some(object) = params.as_object_mut() {
@@ -410,7 +429,9 @@ impl Turn<'_> {
                 Ok(())
             }
             Some(Err(err)) => Err(err),
-            None => Err(ProviderError::Other("Codex turn ended without a status".to_string())),
+            None => Err(ProviderError::Other(
+                "Codex turn ended without a status".to_string(),
+            )),
         }
     }
 
@@ -512,7 +533,10 @@ impl Turn<'_> {
                 self.saw_usage = true;
             }
             "error" => {
-                let will_retry = params.get("willRetry").and_then(Value::as_bool).unwrap_or(false);
+                let will_retry = params
+                    .get("willRetry")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 let message = params
                     .pointer("/error/message")
                     .and_then(Value::as_str)
@@ -532,7 +556,10 @@ impl Turn<'_> {
     }
 
     fn turn_completed(&mut self, params: &Value) {
-        let status = params.pointer("/turn/status").and_then(Value::as_str).unwrap_or("completed");
+        let status = params
+            .pointer("/turn/status")
+            .and_then(Value::as_str)
+            .unwrap_or("completed");
         self.finished = Some(match status {
             "completed" => Ok(()),
             "interrupted" => Err(ProviderError::Cancelled),
@@ -617,22 +644,38 @@ impl Turn<'_> {
             }
             "fileChange" => {
                 note.name = "edit".to_string();
-                let changes = item.get("changes").and_then(Value::as_array).cloned().unwrap_or_default();
-                let paths: Vec<String> = changes.iter().map(|c| item_str(c, "path").to_string()).collect();
-                note.before = paths.iter().map(|p| (p.clone(), self.snapshot(p))).collect();
+                let changes = item
+                    .get("changes")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                let paths: Vec<String> = changes
+                    .iter()
+                    .map(|c| item_str(c, "path").to_string())
+                    .collect();
+                note.before = paths
+                    .iter()
+                    .map(|p| (p.clone(), self.snapshot(p)))
+                    .collect();
                 note.detail = truncate_chars(&paths.join(", "), DETAIL_TEXT_CHARS);
             }
             "mcpToolCall" => {
                 note.name = format!("{}:{}", item_str(item, "server"), item_str(item, "tool"));
                 note.detail = truncate_chars(
-                    &item.get("arguments").map(Value::to_string).unwrap_or_default(),
+                    &item
+                        .get("arguments")
+                        .map(Value::to_string)
+                        .unwrap_or_default(),
                     DETAIL_TEXT_CHARS,
                 );
             }
             "dynamicToolCall" => {
                 note.name = item_str(item, "tool").to_string();
                 note.detail = truncate_chars(
-                    &item.get("arguments").map(Value::to_string).unwrap_or_default(),
+                    &item
+                        .get("arguments")
+                        .map(Value::to_string)
+                        .unwrap_or_default(),
                     DETAIL_TEXT_CHARS,
                 );
             }
@@ -698,7 +741,11 @@ impl Turn<'_> {
                 }
             }
             "fileChange" => {
-                let changes = item.get("changes").and_then(Value::as_array).cloned().unwrap_or_default();
+                let changes = item
+                    .get("changes")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
                 for change in &changes {
                     result.push_str(item_str(change, "path"));
                     result.push('\n');
@@ -778,7 +825,12 @@ impl Turn<'_> {
         self.next_token
     }
 
-    fn on_request(&mut self, id: &Value, method: &str, params: &Value) -> Result<(), ProviderError> {
+    fn on_request(
+        &mut self,
+        id: &Value,
+        method: &str,
+        params: &Value,
+    ) -> Result<(), ProviderError> {
         if self.cancel_at.is_some() {
             let reply = match method {
                 "item/commandExecution/requestApproval" | "item/fileChange/requestApproval" => {
@@ -788,9 +840,11 @@ impl Turn<'_> {
                 "item/permissions/requestApproval" => json!({"permissions": {}, "scope": "turn"}),
                 "mcpServer/elicitation/request" => json!({"action": "cancel"}),
                 other => {
-                    let message = self
-                        .builder
-                        .error(id, METHOD_NOT_FOUND, &format!("method not supported: {other}"));
+                    let message = self.builder.error(
+                        id,
+                        METHOD_NOT_FOUND,
+                        &format!("method not supported: {other}"),
+                    );
                     return self.send(&message);
                 }
             };
@@ -807,11 +861,16 @@ impl Turn<'_> {
                     .filter(|v| !v.is_null())
                     .map(|_| "Always allow similar commands this session".to_string());
                 let Some(hook) = auto else {
-                    let decision = if self.request.mode == HarnessMode::Plan { "decline" } else { "accept" };
+                    let decision = if self.request.mode == HarnessMode::Plan {
+                        "decline"
+                    } else {
+                        "accept"
+                    };
                     return self.reply(id, json!({"decision": decision}));
                 };
                 let token = self.token();
-                self.asks.insert(token, PendingAsk::Command { rpc_id: id.clone() });
+                self.asks
+                    .insert(token, PendingAsk::Command { rpc_id: id.clone() });
                 self.wire.ask(
                     token,
                     &hook,
@@ -834,11 +893,16 @@ impl Turn<'_> {
                     .filter(|d| !d.is_empty())
                     .unwrap_or_else(|| item_str(params, "reason").to_string());
                 let Some(hook) = auto else {
-                    let decision = if self.request.mode == HarnessMode::Plan { "decline" } else { "accept" };
+                    let decision = if self.request.mode == HarnessMode::Plan {
+                        "decline"
+                    } else {
+                        "accept"
+                    };
                     return self.reply(id, json!({"decision": decision}));
                 };
                 let token = self.token();
-                self.asks.insert(token, PendingAsk::FileChange { rpc_id: id.clone() });
+                self.asks
+                    .insert(token, PendingAsk::FileChange { rpc_id: id.clone() });
                 self.wire.ask(
                     token,
                     &hook,
@@ -858,7 +922,8 @@ impl Turn<'_> {
                     return self.reply(id, json!({"answers": {}}));
                 };
                 let token = self.token();
-                self.asks.insert(token, PendingAsk::Questions { rpc_id: id.clone() });
+                self.asks
+                    .insert(token, PendingAsk::Questions { rpc_id: id.clone() });
                 self.wire.ask(
                     token,
                     &hook,
@@ -876,9 +941,16 @@ impl Turn<'_> {
                 Ok(())
             }
             "item/permissions/requestApproval" => {
-                let requested = params.get("permissions").cloned().unwrap_or_else(|| json!({}));
+                let requested = params
+                    .get("permissions")
+                    .cloned()
+                    .unwrap_or_else(|| json!({}));
                 let Some(hook) = auto else {
-                    let granted = if self.request.mode == HarnessMode::Plan { json!({}) } else { requested };
+                    let granted = if self.request.mode == HarnessMode::Plan {
+                        json!({})
+                    } else {
+                        requested
+                    };
                     return self.reply(id, json!({"permissions": granted, "scope": "turn"}));
                 };
                 let token = self.token();
@@ -907,9 +979,15 @@ impl Turn<'_> {
             }
             "mcpServer/elicitation/request" => {
                 let message = item_str(params, "message");
-                let schema = params.get("requestedSchema").cloned().unwrap_or(Value::Null);
+                let schema = params
+                    .get("requestedSchema")
+                    .cloned()
+                    .unwrap_or(Value::Null);
                 let questions = ask::questions_from_elicitation(message, &schema);
-                let form = params.get("mode").and_then(Value::as_str).is_none_or(|m| m == "form");
+                let form = params
+                    .get("mode")
+                    .and_then(Value::as_str)
+                    .is_none_or(|m| m == "form");
                 let Some(hook) = auto else {
                     return self.reply(id, json!({"action": "cancel"}));
                 };
@@ -939,9 +1017,11 @@ impl Turn<'_> {
                 Ok(())
             }
             other => {
-                let message = self
-                    .builder
-                    .error(id, METHOD_NOT_FOUND, &format!("method not supported: {other}"));
+                let message = self.builder.error(
+                    id,
+                    METHOD_NOT_FOUND,
+                    &format!("method not supported: {other}"),
+                );
                 self.send(&message)
             }
         }
@@ -990,7 +1070,9 @@ impl Turn<'_> {
                         "action": "accept",
                         "content": ask::elicitation_content(&schema, &questions, answers),
                     }),
-                    ApprovalDecision::Deny | ApprovalDecision::DenyWith(_) => json!({"action": "decline"}),
+                    ApprovalDecision::Deny | ApprovalDecision::DenyWith(_) => {
+                        json!({"action": "decline"})
+                    }
                     _ => json!({"action": "cancel"}),
                 };
                 self.reply(&rpc_id, result)

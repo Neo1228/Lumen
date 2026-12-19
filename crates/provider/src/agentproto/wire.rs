@@ -112,7 +112,11 @@ fn read_capped_line(reader: &mut impl BufRead) -> Option<String> {
     if overflow {
         return Some(String::new());
     }
-    Some(String::from_utf8_lossy(&buf).trim_end_matches(['\r', '\n']).to_string())
+    Some(
+        String::from_utf8_lossy(&buf)
+            .trim_end_matches(['\r', '\n'])
+            .to_string(),
+    )
 }
 
 fn spawn_reader(reader: impl Read + Send + 'static, tx: Sender<Inbox>) {
@@ -161,7 +165,8 @@ impl Wire {
             context: "failed to spawn agent process",
             source,
         })?;
-        let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
+        let (stdin, stdout, stderr) =
+            (child.stdin.take(), child.stdout.take(), child.stderr.take());
         let (Some(stdin), Some(stdout), Some(stderr)) = (stdin, stdout, stderr) else {
             crate::process::kill_child_tree(&mut child);
             let _ = child.wait();

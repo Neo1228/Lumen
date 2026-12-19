@@ -10,7 +10,10 @@ const MAX_QUESTIONS: usize = 12;
 const MAX_OPTIONS: usize = 24;
 
 fn text(value: Option<&Value>) -> String {
-    value.and_then(Value::as_str).unwrap_or_default().to_string()
+    value
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
 }
 
 /// Claude `AskUserQuestion` tool input: `{questions:[{question, header, options:[{label,
@@ -110,9 +113,15 @@ pub(crate) fn questions_from_codex(params: &Value) -> Vec<AgentQuestion> {
                 })
                 .unwrap_or_default(),
             multi_select: false,
-            allow_other: item.get("isOther").and_then(Value::as_bool).unwrap_or(false)
+            allow_other: item
+                .get("isOther")
+                .and_then(Value::as_bool)
+                .unwrap_or(false)
                 || item.get("options").is_none_or(Value::is_null),
-            secret: item.get("isSecret").and_then(Value::as_bool).unwrap_or(false),
+            secret: item
+                .get("isSecret")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
         })
         .collect()
 }
@@ -249,9 +258,18 @@ fn typed_value(prop: &Value, question: &AgentQuestion, answer: &str) -> Value {
         })
         .unwrap_or_else(|| answer.to_string());
     match prop.get("type").and_then(Value::as_str) {
-        Some("boolean") => json!(matches!(raw.to_ascii_lowercase().as_str(), "true" | "yes" | "y")),
-        Some("integer") => raw.trim().parse::<i64>().map_or_else(|_| json!(raw), |n| json!(n)),
-        Some("number") => raw.trim().parse::<f64>().map_or_else(|_| json!(raw), |n| json!(n)),
+        Some("boolean") => json!(matches!(
+            raw.to_ascii_lowercase().as_str(),
+            "true" | "yes" | "y"
+        )),
+        Some("integer") => raw
+            .trim()
+            .parse::<i64>()
+            .map_or_else(|_| json!(raw), |n| json!(n)),
+        Some("number") => raw
+            .trim()
+            .parse::<f64>()
+            .map_or_else(|_| json!(raw), |n| json!(n)),
         _ => json!(raw),
     }
 }
@@ -331,7 +349,10 @@ mod tests {
                 },
             ],
         );
-        assert_eq!(updated["answers"]["How should I format the output?"], "Summary");
+        assert_eq!(
+            updated["answers"]["How should I format the output?"],
+            "Summary"
+        );
         assert_eq!(
             updated["answers"]["Which sections should I include?"],
             "Introduction, Conclusion"
@@ -356,7 +377,10 @@ mod tests {
             question: "Which database?".into(),
             answers: vec!["Postgres".into()],
         }]);
-        assert_eq!(response, json!({"answers": {"db": {"answers": ["Postgres"]}}}));
+        assert_eq!(
+            response,
+            json!({"answers": {"db": {"answers": ["Postgres"]}}})
+        );
     }
 
     #[test]
@@ -376,10 +400,26 @@ mod tests {
         assert!(by_id("count").allow_other);
         assert!(by_id("tags").multi_select);
         let answers = vec![
-            QuestionAnswer { id: "color".into(), question: String::new(), answers: vec!["Green".into()] },
-            QuestionAnswer { id: "agree".into(), question: String::new(), answers: vec!["Yes".into()] },
-            QuestionAnswer { id: "count".into(), question: String::new(), answers: vec!["7".into()] },
-            QuestionAnswer { id: "tags".into(), question: String::new(), answers: vec!["a".into(), "b".into()] },
+            QuestionAnswer {
+                id: "color".into(),
+                question: String::new(),
+                answers: vec!["Green".into()],
+            },
+            QuestionAnswer {
+                id: "agree".into(),
+                question: String::new(),
+                answers: vec!["Yes".into()],
+            },
+            QuestionAnswer {
+                id: "count".into(),
+                question: String::new(),
+                answers: vec!["7".into()],
+            },
+            QuestionAnswer {
+                id: "tags".into(),
+                question: String::new(),
+                answers: vec!["a".into(), "b".into()],
+            },
         ];
         let content = elicitation_content(&schema, &questions, &answers);
         assert_eq!(content["color"], "g");

@@ -76,13 +76,15 @@ pub(crate) fn is_protected_write(root: &Path, full: &Path) -> bool {
         .ok()
         .and_then(|root| full.strip_prefix(root).ok().map(Path::to_path_buf))
         .unwrap_or_else(|| full.to_path_buf());
-    relative
-        .components()
-        .any(|part| part.as_os_str() == ".git")
+    relative.components().any(|part| part.as_os_str() == ".git")
 }
 
 /// Read `path` as text with optional 1-based `line` and `limit` (lines).
-pub(crate) fn read_text(full: &Path, line: Option<u64>, limit: Option<u64>) -> Result<String, String> {
+pub(crate) fn read_text(
+    full: &Path,
+    line: Option<u64>,
+    limit: Option<u64>,
+) -> Result<String, String> {
     let meta = std::fs::metadata(full).map_err(|err| format!("cannot read file: {err}"))?;
     if !meta.is_file() {
         return Err("not a regular file".to_string());
@@ -191,11 +193,7 @@ impl std::fmt::Debug for Terminals {
 
 impl Terminals {
     /// Start a command; returns its terminal id.
-    pub(crate) fn create(
-        &mut self,
-        root: &Path,
-        params: &Value,
-    ) -> Result<String, String> {
+    pub(crate) fn create(&mut self, root: &Path, params: &Value) -> Result<String, String> {
         if self.open.len() >= MAX_TERMINALS {
             return Err("too many open terminals".to_string());
         }
@@ -237,7 +235,9 @@ impl Terminals {
             .get("outputByteLimit")
             .and_then(Value::as_u64)
             .map_or(DEFAULT_OUTPUT_LIMIT, |n| {
-                usize::try_from(n).unwrap_or(DEFAULT_OUTPUT_LIMIT).clamp(1, 16 * DEFAULT_OUTPUT_LIMIT)
+                usize::try_from(n)
+                    .unwrap_or(DEFAULT_OUTPUT_LIMIT)
+                    .clamp(1, 16 * DEFAULT_OUTPUT_LIMIT)
             });
         let mut child = cmd
             .spawn()
@@ -269,7 +269,9 @@ impl Terminals {
         let term = self.open.get_mut(id).ok_or("unknown terminal")?;
         let exit = term.poll();
         let bytes = term.buf.lock().map(|b| b.clone()).unwrap_or_default();
-        let text = String::from_utf8_lossy(&bytes).trim_start_matches('\u{FFFD}').to_string();
+        let text = String::from_utf8_lossy(&bytes)
+            .trim_start_matches('\u{FFFD}')
+            .to_string();
         let mut out = json!({
             "output": text,
             "truncated": term.truncated.load(Ordering::Relaxed),
@@ -334,7 +336,8 @@ mod tests {
     use super::*;
 
     fn temp_root(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("lumen-acp-host-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("lumen-acp-host-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -370,8 +373,14 @@ mod tests {
         let file = root.join("a.txt");
         write_text(&file, "one\ntwo\nthree\nfour\n").unwrap();
         assert_eq!(read_text(&file, Some(2), Some(2)).unwrap(), "two\nthree\n");
-        assert_eq!(read_text(&file, None, None).unwrap(), "one\ntwo\nthree\nfour\n");
-        assert!(is_protected_write(&root, &root.join(".git/hooks/pre-commit")));
+        assert_eq!(
+            read_text(&file, None, None).unwrap(),
+            "one\ntwo\nthree\nfour\n"
+        );
+        assert!(is_protected_write(
+            &root,
+            &root.join(".git/hooks/pre-commit")
+        ));
         assert!(!is_protected_write(&root, &file));
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -382,7 +391,10 @@ mod tests {
         let root = temp_root("term");
         let mut terminals = Terminals::default();
         let id = terminals
-            .create(&root, &json!({"command": "echo", "args": ["hello; rm -rf /"]}))
+            .create(
+                &root,
+                &json!({"command": "echo", "args": ["hello; rm -rf /"]}),
+            )
             .unwrap();
         for _ in 0..100 {
             if terminals.exit_of(&id).unwrap().is_some() {

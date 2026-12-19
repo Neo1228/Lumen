@@ -278,7 +278,10 @@ impl Turn<'_> {
         ) {
             Ok(response) => response,
             Err(CallErr::Rpc(err)) => {
-                return Err(ProviderError::Api(truncate_chars(&err.message, ERROR_TEXT_CHARS)));
+                return Err(ProviderError::Api(truncate_chars(
+                    &err.message,
+                    ERROR_TEXT_CHARS,
+                )));
             }
             Err(CallErr::Fatal(err)) => return Err(err),
         };
@@ -356,7 +359,11 @@ impl Turn<'_> {
 
     /// Wait one tick for traffic. Handles cancellation, terminal waiters and user answers.
     fn pump(&mut self) -> Result<Option<Rpc>, ProviderError> {
-        if self.request.cancel.load(std::sync::atomic::Ordering::Relaxed) {
+        if self
+            .request
+            .cancel
+            .load(std::sync::atomic::Ordering::Relaxed)
+        {
             self.begin_cancel()?;
         }
         if let Some(at) = self.cancel_at
@@ -403,10 +410,11 @@ impl Turn<'_> {
                     PendingAsk::Elicitation { rpc_id, .. } => {
                         Some((rpc_id.clone(), json!({"action": "cancel"})))
                     }
-                    PendingAsk::HostWrite { rpc_id, .. } | PendingAsk::HostTerminal { rpc_id, .. } => {
-                        let message = self
-                            .builder
-                            .error(rpc_id, INVALID_PARAMS, "cancelled by user");
+                    PendingAsk::HostWrite { rpc_id, .. }
+                    | PendingAsk::HostTerminal { rpc_id, .. } => {
+                        let message =
+                            self.builder
+                                .error(rpc_id, INVALID_PARAMS, "cancelled by user");
                         let _ = self.wire.send(&message);
                         None
                     }
@@ -423,7 +431,11 @@ impl Turn<'_> {
     fn open_session(&mut self, caps: &AgentCaps) -> Result<(String, bool), ProviderError> {
         let cwd = self.request.cwd.to_string_lossy().into_owned();
         let servers = mcp_servers(self.request);
-        let stored = self.request.agent_session.as_ref().and_then(|slot| slot.id());
+        let stored = self
+            .request
+            .agent_session
+            .as_ref()
+            .and_then(|slot| slot.id());
         if let Some(id) = stored
             && (caps.resume || caps.load_session)
         {
@@ -478,9 +490,7 @@ impl Turn<'_> {
             .get("sessionId")
             .and_then(Value::as_str)
             .filter(|id| !id.is_empty())
-            .ok_or_else(|| {
-                ProviderError::Other(format!("{} returned no sessionId", self.label))
-            })?
+            .ok_or_else(|| ProviderError::Other(format!("{} returned no sessionId", self.label)))?
             .to_string();
         self.session_info = result;
         Ok((id, false))
@@ -671,7 +681,11 @@ impl Turn<'_> {
         Ok(())
     }
 
-    fn reply(&mut self, id: &Value, result: Result<Value, (i64, String)>) -> Result<(), ProviderError> {
+    fn reply(
+        &mut self,
+        id: &Value,
+        result: Result<Value, (i64, String)>,
+    ) -> Result<(), ProviderError> {
         let message = match result {
             Ok(value) => self.builder.result(id, value),
             Err((code, text)) => self.builder.error(id, code, &text),
@@ -698,9 +712,15 @@ impl Turn<'_> {
 
 fn content_text(content: &Value) -> Option<String> {
     match content.get("type").and_then(Value::as_str) {
-        Some("text") => content.get("text").and_then(Value::as_str).map(str::to_string),
+        Some("text") => content
+            .get("text")
+            .and_then(Value::as_str)
+            .map(str::to_string),
         Some("resource_link") => {
-            let uri = content.get("uri").and_then(Value::as_str).unwrap_or_default();
+            let uri = content
+                .get("uri")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             let name = content.get("name").and_then(Value::as_str).unwrap_or(uri);
             Some(format!("[{name}]({uri})"))
         }
@@ -786,8 +806,14 @@ impl Turn<'_> {
         let mut lines = Vec::new();
         let mut done = 0usize;
         for entry in entries {
-            let content = entry.get("content").and_then(Value::as_str).unwrap_or_default();
-            let status = entry.get("status").and_then(Value::as_str).unwrap_or("pending");
+            let content = entry
+                .get("content")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let status = entry
+                .get("status")
+                .and_then(Value::as_str)
+                .unwrap_or("pending");
             let mark = match status {
                 "completed" => {
                     done += 1;
@@ -811,7 +837,11 @@ impl Turn<'_> {
     }
 
     fn rel_path(&self, path: &std::path::Path) -> String {
-        let root = self.request.cwd.canonicalize().unwrap_or_else(|_| self.request.cwd.clone());
+        let root = self
+            .request
+            .cwd
+            .canonicalize()
+            .unwrap_or_else(|_| self.request.cwd.clone());
         path.strip_prefix(&root)
             .or_else(|_| path.strip_prefix(&self.request.cwd))
             .unwrap_or(path)
@@ -824,7 +854,10 @@ impl Turn<'_> {
             return;
         };
         let kind_field = update.get("kind").and_then(Value::as_str);
-        let title = update.get("title").and_then(Value::as_str).unwrap_or_default();
+        let title = update
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         if !self.tools.contains_key(id) {
             if self.tools.len() >= MAX_TRACKED_TOOLS {
                 return;
@@ -896,7 +929,10 @@ impl Turn<'_> {
                 Some("diff") => {
                     let path = item.get("path").and_then(Value::as_str).unwrap_or_default();
                     let old = item.get("oldText").and_then(Value::as_str);
-                    let new = item.get("newText").and_then(Value::as_str).unwrap_or_default();
+                    let new = item
+                        .get("newText")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
                     let preview = crate::native::text_diff_preview(path, old, Some(new));
                     let (added, removed) = preview
                         .files
@@ -973,7 +1009,12 @@ fn outcome(option: Option<String>) -> Value {
 }
 
 impl Turn<'_> {
-    fn on_request(&mut self, id: &Value, method: &str, params: &Value) -> Result<(), ProviderError> {
+    fn on_request(
+        &mut self,
+        id: &Value,
+        method: &str,
+        params: &Value,
+    ) -> Result<(), ProviderError> {
         if self.cancel_at.is_some() {
             match method {
                 "session/request_permission" => {
@@ -1011,7 +1052,10 @@ impl Turn<'_> {
 
     fn permission(&mut self, id: &Value, params: &Value) -> Result<(), ProviderError> {
         let call = params.get("toolCall").cloned().unwrap_or(Value::Null);
-        let call_id = call.get("toolCallId").and_then(Value::as_str).unwrap_or_default();
+        let call_id = call
+            .get("toolCallId")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         let note = self.tools.get(call_id).cloned();
         let kind = call
             .get("kind")
@@ -1076,7 +1120,10 @@ impl Turn<'_> {
             .and_then(|items| self.diff_preview(items));
         let detail = if title.is_empty() {
             truncate_chars(
-                &call.get("rawInput").map(Value::to_string).unwrap_or_default(),
+                &call
+                    .get("rawInput")
+                    .map(Value::to_string)
+                    .unwrap_or_default(),
                 DETAIL_TEXT_CHARS,
             )
         } else {
@@ -1185,7 +1232,10 @@ impl Turn<'_> {
                     self.allowed_kinds.insert("edit".to_string());
                     self.do_write(&rpc_id, &path, before, &content)
                 } else {
-                    self.reply(&rpc_id, Err((INVALID_PARAMS, "write denied by the user".to_string())))
+                    self.reply(
+                        &rpc_id,
+                        Err((INVALID_PARAMS, "write denied by the user".to_string())),
+                    )
                 }
             }
             PendingAsk::HostTerminal { rpc_id, params } => {
@@ -1203,10 +1253,19 @@ impl Turn<'_> {
     }
 
     fn elicitation(&mut self, id: &Value, params: &Value) -> Result<(), ProviderError> {
-        let message = params.get("message").and_then(Value::as_str).unwrap_or_default();
-        let schema = params.get("requestedSchema").cloned().unwrap_or(Value::Null);
+        let message = params
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let schema = params
+            .get("requestedSchema")
+            .cloned()
+            .unwrap_or(Value::Null);
         let questions = ask::questions_from_elicitation(message, &schema);
-        let mode_ok = params.get("mode").and_then(Value::as_str).is_none_or(|m| m == "form");
+        let mode_ok = params
+            .get("mode")
+            .and_then(Value::as_str)
+            .is_none_or(|m| m == "form");
         let Some(hook) = self.request.approval.clone() else {
             return self.reply(id, Ok(json!({"action": "cancel"})));
         };
@@ -1343,11 +1402,15 @@ impl Turn<'_> {
         if self.request.mode == HarnessMode::Plan {
             return self.host_error(id, "commands are disabled in Plan mode");
         }
-        let needs_prompt = self.request.approval.is_some() && !self.allowed_kinds.contains("execute");
+        let needs_prompt =
+            self.request.approval.is_some() && !self.allowed_kinds.contains("execute");
         let Some(hook) = self.request.approval.clone().filter(|_| needs_prompt) else {
             return self.do_terminal(id, params);
         };
-        let command = params.get("command").and_then(Value::as_str).unwrap_or_default();
+        let command = params
+            .get("command")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         let args: Vec<&str> = params
             .get("args")
             .and_then(Value::as_array)
@@ -1383,7 +1446,12 @@ impl Turn<'_> {
         }
     }
 
-    fn terminal_op(&mut self, id: &Value, method: &str, params: &Value) -> Result<(), ProviderError> {
+    fn terminal_op(
+        &mut self,
+        id: &Value,
+        method: &str,
+        params: &Value,
+    ) -> Result<(), ProviderError> {
         let Some(terminal) = params.get("terminalId").and_then(Value::as_str) else {
             return self.host_error(id, "missing terminalId");
         };
