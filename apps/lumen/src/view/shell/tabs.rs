@@ -8,8 +8,8 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{distribute_tab_widths, fit_text_exact, tab_desired_width, text_width};
 use crate::view::theme::{
-    ALPHA_HOVER_STRONG, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, dim, edges, fg_text, muted,
-    tab_active_for,
+    ALPHA_HOVER_STRONG, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, RADIUS_XS, dim, edges, fg_text,
+    muted, tab_active_for,
 };
 use crate::view::widgets::{fixed_label, is_hovered, spacer};
 
@@ -42,6 +42,8 @@ pub(in crate::view) fn group_tab_meta(
                     AppIcon::MessageSquare,
                 )
             }),
+        // Centre-only tabs never sit in a split pane.
+        TabKind::Editor(_) | TabKind::Diff | TabKind::Browser => None,
     }
 }
 
@@ -94,7 +96,14 @@ pub(in crate::view) fn group_tab_strip(
     let available = (width - 12.0 - 48.0 - overflow_w - gaps).max(0.0);
     let desired: Vec<f32> = metas
         .iter()
-        .map(|(kind, title, _, _)| tab_desired_width(title, &model.active == kind))
+        .map(|(kind, title, _, _)| {
+            let want = tab_desired_width(title, &model.active == kind);
+            if model.is_pinned(kind) {
+                want.min(96.0)
+            } else {
+                want
+            }
+        })
         .collect();
     let widths: Vec<f32> = distribute_tab_widths(&desired, available)
         .into_iter()
@@ -109,7 +118,7 @@ pub(in crate::view) fn group_tab_strip(
             Size::Fixed(crate::theme_tokens::TAB_STRIP_H - 1.0),
         )
         .fill(base)
-        .padding(edges(6.0, 4.0, 6.0, 5.0))
+        .padding(edges(6.0, 5.0, 6.0, 4.0))
         .gap(6.0)
         .align(Align::Center)
         .clip();
@@ -219,6 +228,41 @@ pub(super) fn tab_drop_bar(bar_x: f32) -> El {
 
 /// Icon and title of a tab pill.
 pub(super) fn tab_label_row(leading: AppIcon, title: &str, active: bool) -> El {
+    tab_label_row_styled(leading, title, active, false)
+}
+
+/// The unsaved-changes dot of a pill, in the slot the close button takes on hover.
+pub(super) fn tab_dirty_dot() -> El {
+    row()
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .center()
+        .child(
+            row()
+                .size(Size::Fixed(6.0), Size::Fixed(6.0))
+                .radius(3.0)
+                .fill(fg_u8(153)),
+        )
+}
+
+/// The pin shown in a pinned pill's close slot until the pill is hovered.
+pub(super) fn tab_pin_glyph(active: bool) -> El {
+    row()
+        .size(Size::Fixed(24.0), Size::Fixed(24.0))
+        .center()
+        .child(El::icon(
+            icons::svg(AppIcon::Pin),
+            12.0,
+            if active { muted() } else { dim() },
+        ))
+}
+
+/// Like [`tab_label_row`] with an italic title for a preview tab.
+pub(super) fn tab_label_row_styled(
+    leading: AppIcon,
+    title: &str,
+    active: bool,
+    italic: bool,
+) -> El {
     let foreground = if active {
         t().tab_active_foreground
     } else {
@@ -233,6 +277,7 @@ pub(super) fn tab_label_row(leading: AppIcon, title: &str, active: bool) -> El {
         .child(
             El::text(title.to_owned(), FS_SMALL, foreground)
                 .then_if(active, El::medium)
+                .then_if(italic, El::italic)
                 .size(
                     Size::Fixed(text_width(title, FS_SMALL, active) + 1.0),
                     Size::Fixed(16.0),
@@ -359,4 +404,104 @@ fn group_strip_controls(state: &State, group_id: u32, model: &crate::tabs::TabMo
             if close_hovered { fg_text() } else { muted() },
         ));
     (axis, close)
+}
+
+/// The Ctrl+Tab switcher overlay: open tabs in cycling order, the highlighted row the tab a
+/// release would land on.
+pub(in crate::view) fn tab_switcher_overlay(state: &State, width: f32, height: f32) -> Option<El> {
+    let view = state.tab_switcher()?;
+    if view.items.is_empty() {
+        return None;
+    }
+    let panel_w = (width - 48.0).clamp(240.0, 360.0);
+    let row_h = 24.0;
+    let max_rows = 9usize;
+    let visible = view.items.len().min(max_rows);
+    let start = if view.selected >= visible {
+        view.selected + 1 - visible
+    } else {
+        0
+    };
+    let panel_h = 28.0 + visible as f32 * row_h + 8.0;
+    let inner_w = panel_w - 8.0;
+    let mut panel = col()
+        .key("tab.switcher")
+        .role("listbox")
+        .label(tr("overlays.switch_tabs"))
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
+        .absolute(((width - panel_w) / 2.0).max(4.0), (height * 0.12).max(8.0))
+        .layer(3)
+        .fill(t().popover)
+        .border(fg_u8(86), 1.0)
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(4.0, 4.0))
+        .gap(0.0)
+        .clip();
+    panel = panel.child(
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(22.0))
+            .padding(Edges::xy(6.0, 0.0))
+            .align(Align::Center)
+            .child(
+                El::text(tr("overlays.switch_tab"), FS_TINY, muted())
+                    .semibold()
+                    .size(Size::Grow(1.0), Size::Fixed(15.0)),
+            ),
+    );
+    for (offset, item) in view.items.iter().skip(start).take(visible).enumerate() {
+        let index = start + offset;
+        let selected = index == view.selected;
+        let mut tab_row = row()
+            .key(format!("tab.switcher.row.{index}"))
+            .role("option")
+            .label(item.label.clone())
+            .checked(selected)
+            .size(Size::Fixed(inner_w), Size::Fixed(row_h))
+            .padding(Edges::xy(6.0, 0.0))
+            .gap(6.0)
+            .radius(RADIUS_XS)
+            .align(Align::Center);
+        if selected {
+            tab_row = tab_row.fill(fg_u8(44)).border(fg_u8(90), 1.0);
+        }
+        let label_w = (inner_w - 24.0).max(40.0);
+        let mut label_el = if selected {
+            El::text(
+                fit_text_exact(&item.label, FS_SMALL, label_w, true),
+                FS_SMALL,
+                fg_text(),
+            )
+            .medium()
+        } else {
+            El::text(
+                fit_text_exact(&item.label, FS_SMALL, label_w, false),
+                FS_SMALL,
+                muted(),
+            )
+        };
+        if item.preview {
+            label_el = label_el.italic();
+        }
+        tab_row = tab_row.child(label_el.size(Size::Grow(1.0), Size::Fixed(16.0)));
+        if !item.detail.is_empty() {
+            tab_row = tab_row.child(
+                El::text(
+                    fit_text_exact(&item.detail, FS_TINY, (inner_w * 0.32).max(30.0), false),
+                    FS_TINY,
+                    dim(),
+                )
+                .size(Size::Fixed((inner_w * 0.32).max(30.0)), Size::Fixed(15.0)),
+            );
+        }
+        if item.dirty {
+            tab_row = tab_row.child(
+                row()
+                    .size(Size::Fixed(6.0), Size::Fixed(6.0))
+                    .radius(3.0)
+                    .fill(t().primary),
+            );
+        }
+        panel = panel.child(tab_row);
+    }
+    Some(panel)
 }
