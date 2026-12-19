@@ -647,6 +647,12 @@ impl TerminalSession {
     }
 
     /// How the shell ended, once it has.
+    /// How long the program has been quiet: time since [`Self::poll`] last saw new output.
+    #[must_use]
+    pub fn quiet_for(&self) -> Duration {
+        self.last_output.elapsed()
+    }
+
     pub fn exit_info(&self) -> Option<&ExitInfo> {
         self.exit.as_ref()
     }
