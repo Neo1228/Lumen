@@ -12,6 +12,7 @@ use super::{
     NoticeKind, ScmArea, ScmBusy, ScmConfirm, ScmEntry, ScmNotice, ScmState, remote_timeout,
 };
 use crate::State;
+use crate::git::GitError;
 use crate::status::StatusMessage;
 
 /// Paths a step passes on the command line before it switches to a pathspec file.
@@ -185,21 +186,25 @@ fn scratch_path(ext: &str) -> PathBuf {
 }
 
 /// Run `steps` in `root`; the output of the last one, or the first failure.
-pub(crate) fn run_steps(root: &Path, steps: &[Step], timeout: Duration) -> Result<String, String> {
+pub(crate) fn run_steps(
+    root: &Path,
+    steps: &[Step],
+    timeout: Duration,
+) -> Result<String, GitError> {
     let mut last = String::new();
     for step in steps {
-        last = run_step(root, step, timeout).map_err(|said| {
+        last = run_step(root, step, timeout).map_err(|err| {
             if steps.len() > 1 {
-                format!("{} failed: {said}", step.label)
+                GitError::Step(step.label, Box::new(err))
             } else {
-                said
+                err
             }
         })?;
     }
     Ok(last)
 }
 
-fn run_step(root: &Path, step: &Step, timeout: Duration) -> Result<String, String> {
+fn run_step(root: &Path, step: &Step, timeout: Duration) -> Result<String, GitError> {
     match &step.kind {
         StepKind::Git(args) | StepKind::Read(args) => {
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -208,7 +213,8 @@ fn run_step(root: &Path, step: &Step, timeout: Duration) -> Result<String, Strin
         StepKind::Paths { args, paths } => run_with_paths(root, args, paths, timeout),
         StepKind::Apply { args, patch } => {
             let file = scratch_path("patch");
-            std::fs::write(&file, patch).map_err(|e| format!("cannot write the patch: {e}"))?;
+            std::fs::write(&file, patch)
+                .map_err(|e| GitError::Local(format!("cannot write the patch: {e}")))?;
             let file_arg = file.to_string_lossy().into_owned();
             let mut full = vec!["apply".to_owned()];
             full.extend(args.iter().cloned());
@@ -226,7 +232,7 @@ fn run_with_paths(
     args: &[String],
     paths: &[String],
     timeout: Duration,
-) -> Result<String, String> {
+) -> Result<String, GitError> {
     let mut full: Vec<String> = args.to_vec();
     let mut file = None;
     if paths.len() <= INLINE_PATHS {
@@ -239,7 +245,8 @@ fn run_with_paths(
             bytes.extend_from_slice(path.as_bytes());
             bytes.push(0);
         }
-        std::fs::write(&list, bytes).map_err(|e| format!("cannot write the path list: {e}"))?;
+        std::fs::write(&list, bytes)
+            .map_err(|e| GitError::Local(format!("cannot write the path list: {e}")))?;
         full.push(format!("--pathspec-from-file={}", list.display()));
         full.push("--pathspec-file-nul".to_owned());
         file = Some(list);
@@ -317,7 +324,7 @@ impl State {
         busy: ScmBusy,
         effect: Effect,
         done: &str,
-        result: Result<String, String>,
+        result: Result<String, GitError>,
     ) {
         self.scm.ops.running = false;
         self.scm.busy = None;
@@ -338,18 +345,32 @@ impl State {
                     self.status = StatusMessage::success(shown);
                 }
             }
-            Err(said) => {
+            Err(err) => {
                 if current {
+                    let said = err.to_string();
                     let what = match busy {
-                        ScmBusy::Commit => "Commit",
-                        ScmBusy::Push => "Push",
-                        ScmBusy::Pull => "Pull",
-                        ScmBusy::Sync => "Sync",
-                        ScmBusy::Fetch => "Fetch",
-                        ScmBusy::Stage => "Git",
+                        ScmBusy::Commit => crate::i18n::tr("state.msg.commit"),
+                        ScmBusy::Push => crate::i18n::tr("state.msg.push"),
+                        ScmBusy::Pull => crate::i18n::tr("state.msg.pull"),
+                        ScmBusy::Sync => crate::i18n::tr("inspector.tabs.sync"),
+                        ScmBusy::Fetch => crate::i18n::tr("newws.fetch"),
+                        ScmBusy::Stage => crate::i18n::tr("settings.git"),
                     };
-                    self.status =
-                        StatusMessage::error(format!("{what} failed · {}", headline(&said)));
+                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                        "state.msg.what_failed_arg0",
+                        &[
+                            (
+                                "what",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&what)),
+                            ),
+                            (
+                                "arg0",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                    &(headline(&said)),
+                                )),
+                            ),
+                        ],
+                    ));
                     self.scm.notice = Some(ScmNotice {
                         kind: NoticeKind::Error,
                         text: said,
@@ -524,12 +545,18 @@ impl State {
                 let (steps, done) = if area == ScmArea::Untracked {
                     (
                         vec![paths_step("Delete", &["clean", "-f", "-q"], paths.clone())],
-                        format!("Deleted {}", count_label(paths.len())),
+                        crate::i18n::tr_args(
+                            "state.msg.deleted_files",
+                            &[("files", crate::i18n::Arg::Str(&count_label(paths.len())))],
+                        ),
                     )
                 } else {
                     (
                         vec![paths_step("Discard", &["restore"], paths.clone())],
-                        format!("Discarded changes in {}", count_label(paths.len())),
+                        crate::i18n::tr_args(
+                            "state.msg.discarded_changes_in_files",
+                            &[("files", crate::i18n::Arg::Str(&count_label(paths.len())))],
+                        ),
                     )
                 };
                 let op = self.scm_op(
@@ -572,7 +599,7 @@ impl State {
 
     fn scm_commit_then(&mut self, then: &[Step]) {
         if let Some(reason) = self.scm_commit_blocker() {
-            self.status = StatusMessage::info(reason);
+            self.status = StatusMessage::info(crate::i18n::tr_source(reason));
             return;
         }
         let message = self.scm.message_text();
@@ -591,17 +618,17 @@ impl State {
             "git commit"
         };
         let done = match (amend, then.is_empty()) {
-            (true, true) => "Amended the last commit",
-            (true, false) => "Amended and pushed",
-            (false, true) => "Committed",
-            (false, false) => "Committed and pushed",
+            (true, true) => crate::i18n::tr("state.msg.amended_the_last_commit"),
+            (true, false) => crate::i18n::tr("state.msg.amended_and_pushed"),
+            (false, true) => crate::i18n::tr("state.msg.committed"),
+            (false, false) => crate::i18n::tr("state.msg.committed_and_pushed"),
         };
         let busy = if then.is_empty() {
             ScmBusy::Commit
         } else {
             ScmBusy::Push
         };
-        let op = self.scm_op(busy, label, steps, done, Effect::Committed);
+        let op = self.scm_op(busy, label, steps, &done, Effect::Committed);
         self.scm_queue(op);
     }
 
@@ -615,7 +642,8 @@ impl State {
             return;
         }
         if !self.scm.snapshot.as_ref().is_some_and(|s| s.has_commits) {
-            self.status = StatusMessage::info("There is no commit to amend yet");
+            self.status =
+                StatusMessage::info(crate::i18n::tr("state.msg.there_is_no_commit_to_amend_yet"));
             return;
         }
         let steps = vec![Step {
@@ -673,13 +701,13 @@ impl State {
                     .as_ref()
                     .is_some_and(|s| s.upstream.is_none() && !force);
                 let done = if force {
-                    "Force-pushed with lease"
+                    crate::i18n::tr("state.msg.force_pushed_with_lease")
                 } else if published {
-                    "Published the branch"
+                    crate::i18n::tr("state.msg.published_the_branch")
                 } else {
-                    "Pushed"
+                    crate::i18n::tr("state.msg.pushed")
                 };
-                let op = self.scm_op(ScmBusy::Push, "git push", steps, done, Effect::None);
+                let op = self.scm_op(ScmBusy::Push, "git push", steps, &done, Effect::None);
                 self.scm_queue(op);
             }
             Err(reason) => self.scm_refuse(reason),
@@ -689,14 +717,26 @@ impl State {
     pub fn scm_pull(&mut self) {
         self.scm.menu = None;
         let steps = vec![git_step("Pull", &["pull", "--no-edit", "--no-rebase"])];
-        let op = self.scm_op(ScmBusy::Pull, "git pull", steps, "Pulled", Effect::None);
+        let op = self.scm_op(
+            ScmBusy::Pull,
+            "git pull",
+            steps,
+            &crate::i18n::tr("state.msg.pulled"),
+            Effect::None,
+        );
         self.scm_queue(op);
     }
 
     pub fn scm_fetch(&mut self) {
         self.scm.menu = None;
         let steps = vec![git_step("Fetch", &["fetch", "--all", "--prune"])];
-        let op = self.scm_op(ScmBusy::Fetch, "git fetch", steps, "Fetched", Effect::None);
+        let op = self.scm_op(
+            ScmBusy::Fetch,
+            "git fetch",
+            steps,
+            &crate::i18n::tr("chat.tools.verb.fetch.completed"),
+            Effect::None,
+        );
         self.scm_queue(op);
     }
 
@@ -714,17 +754,18 @@ impl State {
             ScmBusy::Sync,
             "git pull && git push",
             steps,
-            "Synced",
+            &crate::i18n::tr("state.msg.synced"),
             Effect::None,
         );
         self.scm_queue(op);
     }
 
     fn scm_refuse(&mut self, reason: &str) {
-        self.status = StatusMessage::error(reason.to_owned());
+        let text = crate::i18n::tr_source(reason);
+        self.status = StatusMessage::error(text.clone());
         self.scm.notice = Some(ScmNotice {
             kind: NoticeKind::Error,
-            text: reason.to_owned(),
+            text,
         });
     }
 
@@ -809,7 +850,7 @@ impl State {
     pub fn scm_primary_press(&mut self) {
         let primary = self.scm_primary();
         if primary.disabled {
-            self.status = StatusMessage::info(primary.title);
+            self.status = StatusMessage::info(crate::i18n::tr_source(&primary.title));
             return;
         }
         match primary.kind {
@@ -956,8 +997,14 @@ impl State {
 
 fn count_label(n: usize) -> String {
     if n == 1 {
-        "1 file".to_owned()
+        crate::i18n::tr_args(
+            "state.msg.n_file",
+            &[("n", crate::i18n::Arg::Str(&crate::i18n::display_arg(&n)))],
+        )
     } else {
-        format!("{n} files")
+        crate::i18n::tr_args(
+            "state.msg.n_files",
+            &[("n", crate::i18n::Arg::Str(&crate::i18n::display_arg(&n)))],
+        )
     }
 }
