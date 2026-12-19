@@ -694,8 +694,10 @@ fn companion_starts_shows_a_code_lists_and_revokes_devices() {
             .settings_ui()
             .mobile()
             .pair_url()
-            .is_some_and(|u| u.ends_with("/pair"))
+            .is_some_and(|u| u.starts_with("http://") && u.ends_with("/pair"))
     );
+    assert_eq!(state.settings_ui().mobile().tls_mode(), Some(TlsMode::Http));
+    assert!(state.settings_ui().mobile().tls_fingerprint().is_none());
     assert_eq!(state.settings_ui().mobile().devices().len(), 1);
     let now = state.store.clock.now();
     assert_eq!(state.settings_ui().mobile().minutes_left(now), Some(10));
@@ -731,4 +733,36 @@ fn companion_start_failure_is_reported_not_swallowed() {
         "{}",
         other.status()
     );
+}
+
+#[test]
+fn companion_network_mode_uses_https_with_fingerprint_and_ca() {
+    let (mut state, _dir) = fresh_state("settings-mobile-tls");
+    state.settings_ui.mobile.port = 0;
+    state.mobile_start(true);
+    let mobile = state.settings_ui().mobile();
+    assert!(mobile.running(), "{:?}", mobile.error());
+    assert_eq!(mobile.tls_mode(), Some(TlsMode::Https));
+    let fingerprint = mobile.tls_fingerprint().unwrap_or_default().to_owned();
+    assert_eq!(fingerprint.len(), 64);
+    assert!(fingerprint.chars().all(|ch| ch.is_ascii_hexdigit()));
+    assert!(
+        mobile
+            .pair_url()
+            .is_some_and(|url| url.starts_with("https://") && url.ends_with("/pair"))
+    );
+    let qr = mobile.qr_url().unwrap_or_default();
+    assert!(qr.contains("?fp="), "{qr}");
+    assert!(qr.ends_with(&fingerprint), "{qr}");
+    assert!(
+        mobile
+            .ca_url()
+            .is_some_and(|url| url.starts_with("https://") && url.ends_with("/tls/ca.pem"))
+    );
+    // Certificate files live owner-only under the data dir.
+    let tls_dir = state.data_dir().join("companion-tls");
+    for name in ["ca.pem", "ca-key.pem", "cert.pem", "key.pem", "meta.json"] {
+        assert!(tls_dir.join(name).exists(), "{name}");
+    }
+    state.mobile_stop();
 }
