@@ -111,6 +111,60 @@ pub fn format_time(unix_secs: i64) -> String {
     format!("{hour:02}:{minute:02}")
 }
 
+fn clock_12h(language: Language, hour: u32, minute: u32) -> String {
+    let hour12 = match hour % 12 {
+        0 => 12,
+        other => other,
+    };
+    match language {
+        Language::En => format!(
+            "{hour12}:{minute:02} {}",
+            if hour < 12 { "AM" } else { "PM" }
+        ),
+        Language::Ko => format!(
+            "{} {hour12}:{minute:02}",
+            if hour < 12 { "오전" } else { "오후" }
+        ),
+    }
+}
+
+/// The time under a chat message: today's clock time, `Yesterday <time>` for the day before,
+/// else the short date with the time (the year too when it is not the current one). `then_local`
+/// and `now_local` are Unix seconds already shifted into the viewer's time zone.
+pub fn message_time(language: Language, then_local: i64, now_local: i64) -> String {
+    let (year, month, day, hour, minute) = split_unix(then_local);
+    let clock = clock_12h(language, hour, minute);
+    let today = now_local.div_euclid(86_400);
+    let then_day = then_local.div_euclid(86_400);
+    if then_day == today {
+        return clock;
+    }
+    if then_day == today - 1 {
+        return super::text_args(language, "time.yesterday_at", &[("time", Arg::Str(&clock))]);
+    }
+    let (now_year, ..) = split_unix(now_local);
+    match language {
+        Language::En => {
+            let name = EN_MONTHS
+                .get(usize::try_from(month.saturating_sub(1)).unwrap_or(0))
+                .copied()
+                .unwrap_or("");
+            if year == now_year {
+                format!("{name} {day}, {clock}")
+            } else {
+                format!("{name} {day}, {year}, {clock}")
+            }
+        }
+        Language::Ko => {
+            if year == now_year {
+                format!("{month}월 {day}일 {clock}")
+            } else {
+                format!("{year}년 {month}월 {day}일 {clock}")
+            }
+        }
+    }
+}
+
 /// A relative time between `then_secs` and `now_secs` in the largest fitting unit.
 pub fn relative_time(language: Language, then_secs: i64, now_secs: i64) -> String {
     let delta = now_secs.saturating_sub(then_secs);
