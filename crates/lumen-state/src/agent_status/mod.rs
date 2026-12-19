@@ -175,6 +175,63 @@ impl State {
         self.agent_status.install_statuses = status_all(&home, &self.data_dir);
     }
 
+    /// True while the explicit consent dialog waits for the user.
+    pub fn agent_status_consent_pending(&self) -> bool {
+        self.agent_status.consent_pending
+    }
+
+    /// Close the consent dialog without writing any third-party config.
+    pub fn agent_status_cancel_consent(&mut self) {
+        self.agent_status.consent_pending = false;
+    }
+
+    /// Confirm the consent dialog: install hooks, enable the pref, start the server.
+    pub fn agent_status_confirm_hooks(&mut self) {
+        self.agent_status.consent_pending = false;
+        match self.agent_status_enable_hooks(None) {
+            Ok(_) => {
+                self.status = crate::StatusMessage::info(crate::i18n::tr(
+                    "state.msg.agent_status_hooks_enabled",
+                ));
+            }
+            Err(err) => {
+                self.status = crate::StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.agent_status_hooks_failed",
+                    &[("err", crate::i18n::Arg::Str(&err))],
+                ));
+            }
+        }
+    }
+
+    /// Settings switch: on asks for consent first (or installs when already consented); off
+    /// removes the managed entries.
+    pub fn agent_status_toggle_hooks(&mut self, on: bool) {
+        if on {
+            if self.agent_status_hooks_consented() {
+                match self.agent_status_enable_hooks(None) {
+                    Ok(_) => {
+                        self.status = crate::StatusMessage::info(crate::i18n::tr(
+                            "state.msg.agent_status_hooks_enabled",
+                        ));
+                    }
+                    Err(err) => {
+                        self.status = crate::StatusMessage::error(crate::i18n::tr_args(
+                            "state.msg.agent_status_hooks_failed",
+                            &[("err", crate::i18n::Arg::Str(&err))],
+                        ));
+                    }
+                }
+            } else {
+                self.agent_status.consent_pending = true;
+            }
+        } else {
+            self.agent_status_disable_hooks(None);
+            self.status = crate::StatusMessage::info(crate::i18n::tr(
+                "state.msg.agent_status_hooks_disabled",
+            ));
+        }
+    }
+
     /// Open the consent prompt before any third-party config file is written.
     pub fn agent_status_request_hooks(&mut self) {
         if self.agent_status_hooks_consented() {

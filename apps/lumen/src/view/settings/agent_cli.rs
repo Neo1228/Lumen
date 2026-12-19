@@ -231,6 +231,24 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
         )],
     ));
     rows.push(settings_group_marker_desc(
+        "Status",
+        "Live agent state from hooks, OSC 7501 and window titles.",
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "agents-status-hooks",
+        settings_switch_row(
+            state,
+            cols,
+            "Agent status hooks",
+            "Install Lumen's hook in each agent CLI config after one consent dialog. Feeds sidebar dots, notifications and the attention pill.",
+            state.agent_status_hooks_enabled(),
+            &format!("{kp}settings.agents.status_hooks"),
+            State::agent_status_toggle_hooks,
+        ),
+    ));
+    rows.push(settings_group_marker_desc(
         "Chats",
         "How running chats resume after a restart or usage limit.",
     ));
