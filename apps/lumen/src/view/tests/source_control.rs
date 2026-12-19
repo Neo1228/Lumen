@@ -261,3 +261,29 @@ fn ai_commit_button_is_in_the_commit_block() {
     assert!(first_key(&runtime, "scm.ai-commit").is_some());
     assert!(is_pressable(&runtime, "scm.ai-commit"));
 }
+
+#[test]
+fn the_scope_menu_lists_scopes_and_commits_and_narrows_the_list() {
+    let (_dir, mut runtime) = scene("scm-scope-menu", "scm-scope-menu");
+    assert_eq!(runtime.state().scm().menu(), Some(ScmMenu::Scope));
+    for key in [
+        "scm.scope",
+        "scm.scope.all",
+        "scm.scope.uncommitted",
+        "scm.scope.last",
+        "scm.scope.older",
+    ] {
+        assert!(first_key(&runtime, key).is_some(), "{key} missing");
+    }
+    click(&mut runtime, "scm.scope.uncommitted");
+    assert!(runtime.state().scm().menu().is_none());
+    assert_eq!(
+        runtime.state().scm_scope(),
+        &crate::state::ChangeScope::Uncommitted
+    );
+    // The clear button brings every change back.
+    assert!(first_key(&runtime, "scm.scope.clear").is_some());
+    click(&mut runtime, "scm.scope.clear");
+    assert_eq!(runtime.state().scm_scope(), &crate::state::ChangeScope::All);
+    assert!(first_key(&runtime, "scm.scope.clear").is_none());
+}
