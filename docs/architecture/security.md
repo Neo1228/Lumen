@@ -116,6 +116,13 @@ Shared HTTP surface of `lumen companion` and `lumen serve`.
 - TLS is built in for network binds (local CA + leaf, fingerprint verification on the pair page); a reverse proxy or `tailscale serve` still works with `--tls-proxy`. See [companion-tls.md](companion-tls.md).
 - `lumen serve` holds `serve.lock` (one per data directory) and defaults approval to `ask`. Run it instead of the desktop app on the same data directory.
 
+## Remote SSH clients and discovery
+
+- Remote workspaces spawn the system `ssh` with the user's configuration; Lumen passes `ControlMaster=auto`, `ControlPath=<data dir>/ssh/cm-%C.sock` and `ControlPersist=600` and never sets `StrictHostKeyChecking=no` or replaces `UserKnownHostsFile`. Host key failures and changed keys stop the connection with an actionable message.
+- `lumen remote --stdio` paths are canonicalized and must stay inside the active workspace (`..` and escaping symlinks refused); file reads are capped at 256 KiB; prompts reuse the REPL command allow-list and run with approvals denied.
+- mDNS advertisement is a child process (`dns-sd` or `avahi-publish-service`) ended with the companion; TXT records carry only `path`, `proto` and an optional hex leaf fingerprint.
+- A `tailscale cert` pair lives under `<data dir>/companion-tailscale/` in a `0700` directory and is only served on a non-loopback bind without `--insecure-http`/`--tls-proxy`.
+
 ## Remote SSH server
 
 `lumen remote` (`lumen-remote`).
