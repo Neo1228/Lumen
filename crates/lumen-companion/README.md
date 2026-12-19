@@ -6,6 +6,8 @@ Local-first PWA companion server and file-backed CLI queue for remote access fro
 
 - `companion`: server configuration and lifecycle
 - `pwa`: HTTP server, asset serving, API, event stream, pairing and token auth
+- `tailscale`: `tailscale` CLI detection (`status --json`) and the `serve` / `cert` command builders and certificate files
+- `mdns`: `_lumen._tcp` advertisement through `dns-sd` (macOS) or `avahi-publish-service` (Linux)
 - `cli_queue`: file-backed queue bridging companion requests and CLI actions
 
 ## Dependencies
