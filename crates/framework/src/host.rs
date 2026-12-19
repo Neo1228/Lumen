@@ -25,6 +25,10 @@ impl TextMeasure for RendererMeasure {
     fn width(&self, text: &str, size: f32, mono: bool, bold: bool) -> f32 {
         lumen_render::measure_text(text, size, mono, bold)
     }
+
+    fn width_family(&self, text: &str, size: f32, mono: bool, weight: u16, family: &str) -> f32 {
+        lumen_render::measure_text_in_family(text, size, mono, weight >= 600, family)
+    }
 }
 
 /// Install the OS clipboard and the renderer's text measure as the `lumen-input` services.
