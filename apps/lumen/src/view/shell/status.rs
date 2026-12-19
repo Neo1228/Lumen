@@ -1,50 +1,197 @@
-//! Status bar under the main card: chips on the left, status text on the right.
+//! Status bar under the main card: icon-first segments with tooltips and popovers, following the
+//! reference `StatusBarSurface` (folder/cwd, usage, keep-awake, blame, pet, resources, ports, SSH,
+//! accounts and the attention pill).
 
 use crate::icons::{self, AppIcon};
+use crate::state::NavOverlay;
 use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::shell::metrics::{
-    STATUS_BLAME_MAX_W_PX, STATUS_COMPACT_BELOW_PX, STATUS_LEFT_BUDGET_RATIO, STATUS_SIDE_MIN_W_PX,
-    STATUS_TEXT_MIN_W_PX,
-};
-use crate::view::text::{fit_text, text_width_px};
+use crate::view::shell::nav_icons;
+use crate::view::text::{fit_text, format_tokens, text_width_px};
 use crate::view::theme::{
-    ALPHA_HOVER, FS_TINY, LINE_H_SMALL, RADIUS_XS, STATUS_H, cyan, dim, edges, fg_text, muted,
+    ALPHA_HOVER, FS_3XS, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, RADIUS_SM, STATUS_H, dim, edges,
+    fg_text, muted,
 };
-use crate::view::widgets::{fixed_label, is_hovered, spacer};
+use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
 
-/// Status bar: `h-6 px-3.5 gap-4`; each segment is an `inline-flex rounded
-/// px-1 py-0.5` chip with 11px text (`StatusBarUsageArea.tsx:106,129`).
+/// `px-3.5` of the reference status bar.
 const BAR_PAD: f32 = 14.0;
-const CHIP_PAD: f32 = 4.0;
+/// Gap inside the right strip (`gap-3` minus the buttons' own horizontal padding).
+const SEG_GAP: f32 = 4.0;
+/// Icon-only segment button: 24x24 pointer target centered in the 24px bar.
+const ICON_BTN: f32 = 24.0;
+const SEG_ICON: f32 = 12.0;
 const CHIP_H: f32 = 20.0;
-const CHIP_GAP: f32 = 8.0;
-const AREA_GAP: f32 = 16.0;
-const ICON_W: f32 = 12.0;
+const CHIP_PAD: f32 = 4.0;
+const CHIP_GAP: f32 = 4.0;
 
-/// Integer chip width: leading icon gap, padded 11px text.
-fn chip_width(text: &str, icon: bool) -> f32 {
-    let icon_w = if icon { ICON_W + CHIP_GAP } else { 0.0 };
-    (2.0 * CHIP_PAD + icon_w + text_width_px(text, FS_TINY, false)).ceil()
+/// Compact usage reading for the status-bar segment: a percentage from the latest provider
+/// rate-limit headers (or a limit notice), else the app's token total.
+pub(in crate::view) fn usage_status_text(state: &State) -> Option<String> {
+    if let Some(headers) = state.provider_headers() {
+        if let (Some(remaining), Some(limit)) =
+            (headers.rate_limit_remaining, headers.rate_limit_limit)
+            && limit > 0
+        {
+            let used = limit.saturating_sub(remaining.min(limit));
+            let pct = (used * 100 + limit / 2) / limit;
+            return Some(tr_args(
+                "shell.percent",
+                &[("pct", Arg::Str(&pct.to_string()))],
+            ));
+        }
+        if let Some(remaining) = headers.rate_limit_remaining {
+            return Some(tr_args(
+                "shell.status.remaining_left",
+                &[("remaining", Arg::Str(&remaining.to_string()))],
+            ));
+        }
+    }
+    if let Some(limit) = state.usage_limit()
+        && let Some(pct) = limit.used_percent
+    {
+        return Some(tr_args(
+            "shell.percent",
+            &[("pct", Arg::Str(&pct.to_string()))],
+        ));
+    }
+    if state.total_tokens() > 0 {
+        return Some(format_tokens(state.total_tokens()));
+    }
+    None
 }
 
-/// A status chip: optional leading icon, then 11px text, inside `CHIP_PAD` on both sides.
-fn chip(text: &str, color: Color, icon: Option<(AppIcon, Color)>) -> El {
-    let mut chip = row()
-        .size(
-            Size::Fixed(chip_width(text, icon.is_some())),
-            Size::Fixed(CHIP_H),
-        )
-        .padding(edges(CHIP_PAD, 0.0, CHIP_PAD, 0.0))
-        .radius(RADIUS_XS)
-        .gap(CHIP_GAP)
-        .align(Align::Center);
-    if let Some((icon, tint)) = icon {
-        chip = chip.child(El::icon(icons::svg(icon), ICON_W, tint));
+/// Tooltip line for the usage segment (provider, headers and totals).
+pub(in crate::view) fn usage_status_tooltip(state: &State) -> String {
+    let mut parts = vec![tr("shell.popovers.usage")];
+    if let Some(text) = usage_status_text(state) {
+        parts.push(text);
     }
-    chip.child(fixed_label(text, FS_TINY, color, LINE_H_SMALL))
+    if let Some(detail) = state.provider_headers_detail() {
+        parts.push(detail);
+    }
+    if state.total_tokens() > 0 {
+        parts.push(tr_args(
+            "shell.status.tokens_total",
+            &[(
+                "value",
+                Arg::Str(&format!(
+                    "{} · ${:.2}",
+                    format_tokens(state.total_tokens()),
+                    state.total_cost()
+                )),
+            )],
+        ));
+    }
+    parts.join(" · ")
+}
+
+fn chip_w(text: &str, icon: bool, gap: f32) -> f32 {
+    let icon_w = if icon { SEG_ICON + gap } else { 0.0 };
+    (2.0 * CHIP_PAD + icon_w + text_width_px(text, FS_TINY, false) + 1.0).ceil()
+}
+
+/// Icon-only segment button: 24x24 pointer target around the reference's small hover chip.
+fn icon_button(
+    state: &State,
+    key: &str,
+    svg: &'static str,
+    label: String,
+    active: bool,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    let hovered = is_hovered(state, key);
+    let lit = hovered || active;
+    row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .size(Size::Fixed(ICON_BTN), Size::Fixed(ICON_BTN))
+        .center()
+        .on_press(press)
+        .child(
+            row()
+                .size(Size::Fixed(20.0), Size::Fixed(16.0))
+                .radius(RADIUS_SM)
+                .fill(if hovered {
+                    fg_u8(ALPHA_HOVER)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .center()
+                .child(El::icon(
+                    svg,
+                    SEG_ICON,
+                    if lit { fg_text() } else { muted() },
+                )),
+        )
+}
+
+/// Icon + text segment: 20px high chip with 12px leading glyph and 11px text.
+#[allow(clippy::too_many_arguments)]
+fn chip_button(
+    state: &State,
+    key: &str,
+    svg: Option<&'static str>,
+    text: &str,
+    label: String,
+    active: bool,
+    medium: bool,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    let hovered = is_hovered(state, key);
+    let lit = hovered || active;
+    let gap = if medium { 6.0 } else { CHIP_GAP };
+    let w = chip_w(text, svg.is_some(), gap).max(if svg.is_some() && text.is_empty() {
+        ICON_BTN
+    } else {
+        0.0
+    });
+    let mut el = row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(true)
+        .size(Size::Fixed(w), Size::Fixed(CHIP_H))
+        .radius(RADIUS_SM)
+        .padding(edges(CHIP_PAD, 0.0, CHIP_PAD, 0.0))
+        .gap(gap)
+        .align(Align::Center)
+        .fill(if lit {
+            fg_u8(ALPHA_HOVER)
+        } else {
+            Color::TRANSPARENT
+        })
+        .on_press(press);
+    if let Some(svg) = svg {
+        el = el.child(El::icon(
+            svg,
+            SEG_ICON,
+            if lit { fg_text() } else { muted() },
+        ));
+    }
+    if !text.is_empty() {
+        let label_el = if medium {
+            fixed_label_medium(
+                text,
+                FS_TINY,
+                if lit { fg_text() } else { muted() },
+                LINE_H_SMALL,
+            )
+        } else {
+            fixed_label(
+                text,
+                FS_TINY,
+                if lit { fg_text() } else { muted() },
+                LINE_H_SMALL,
+            )
+        };
+        el = el.child(label_el);
+    }
+    el
 }
 
 /// The right-hand text: agent count while busy, otherwise provider and status.
@@ -62,182 +209,282 @@ fn right_text(state: &State, width: f32) -> String {
         } else {
             state.status().to_owned()
         }
-    } else if width < STATUS_COMPACT_BELOW_PX {
+    } else if width < crate::view::shell::metrics::STATUS_COMPACT_BELOW_PX {
         state.status().to_owned()
     } else {
         format!("{} · {}", state.provider_label(), state.status())
     }
 }
 
-/// A pressable status segment: the chip with the folder-style hover wash.
-fn segment_button(state: &State, key: &str, label: &str, chip_el: El, on: bool) -> El {
+fn attention_pill(state: &State) -> Option<El> {
+    let count = state.attention_count();
+    if count == 0 {
+        return None;
+    }
+    let key = "status.attention";
     let hovered = is_hovered(state, key);
-    chip_el
-        .button(key, label.to_owned())
-        .fill(if hovered || on {
-            fg_u8(ALPHA_HOVER)
-        } else {
-            Color::TRANSPARENT
-        })
-}
-
-/// Width one extra segment takes: its chip plus the gap that separates it.
-fn segment_width(text: &str, icon: bool) -> f32 {
-    chip_width(text, icon) + AREA_GAP
+    let label = if count == 1 {
+        tr_args("shell.status.attention", &[("n", Arg::Usize(1))])
+    } else {
+        tr_args("shell.status.attention", &[("n", Arg::Usize(count))])
+    };
+    let count_text = count.to_string();
+    let count_w = text_width_px(&count_text, FS_3XS, false) + 1.0;
+    let dot = row()
+        .key("status.attention.icon")
+        .size(Size::Fixed(12.0), Size::Fixed(12.0))
+        .child(El::icon(icons::svg(AppIcon::CircleAlert), 12.0, muted()))
+        .child(
+            row()
+                .size(Size::Fixed(6.0), Size::Fixed(6.0))
+                .radius(3.0)
+                .fill(t().warning_text)
+                .border(t().worktree_sidebar, 1.0)
+                .absolute(6.0, 0.0),
+        );
+    Some(
+        row()
+            .key(key)
+            .role("button")
+            .label(label)
+            .focusable(true)
+            .size(
+                Size::Fixed(2.0 * 6.0 + 12.0 + 4.0 + count_w),
+                Size::Fixed(18.0),
+            )
+            .radius(9.0)
+            .padding(Edges::xy(6.0, 0.0))
+            .gap(4.0)
+            .align(Align::Center)
+            .fill(if hovered { fg_u8(26) } else { fg_u8(15) })
+            .on_press(|s: &mut State| s.toggle_attention_panel())
+            .child(dot)
+            .child(
+                El::text(count_text, FS_3XS, fg_text())
+                    .size(Size::Fixed(count_w), Size::Fixed(LINE_H_MICRO)),
+            ),
+    )
 }
 
 pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
-    let show_agents = state.is_active() && state.active_agents() > 0;
-    let right_raw = right_text(state, width);
-    let agent_extra = if show_agents { ICON_W + CHIP_GAP } else { 0.0 };
-    // Status bar: blame on the left of the spacer; ports and usage before the text.
-    let ports_text = match state.port_count() {
-        0 => None,
-        n => Some(tr_args("shell.status.ports", &[("n", Arg::Usize(n))])),
-    };
-    let usage_text = state.usage_label();
-    let pet_text = state.pet_segment_label();
-    let mut extra_w = 0.0;
-    if let Some(text) = &ports_text {
-        extra_w += segment_width(text, true);
-    }
-    if let Some(text) = &usage_text {
-        extra_w += segment_width(text, false);
-    }
-    if let Some(text) = &pet_text {
-        extra_w += segment_width(text, true);
-    }
-    let blame_raw = state.blame_chip();
-    // Bar padding, both chips' padding, the folder icon and its gap, the area gap.
-    let fixed_w =
-        2.0 * BAR_PAD + 4.0 * CHIP_PAD + ICON_W + CHIP_GAP + AREA_GAP + agent_extra + extra_w;
-    let text_budget = (width - fixed_w).max(STATUS_TEXT_MIN_W_PX);
-    let left_budget = (text_budget * STATUS_LEFT_BUDGET_RATIO).max(STATUS_SIDE_MIN_W_PX);
+    let hovered_files = is_hovered(state, "status.files");
     let cwd = state.cwd_display();
-    let left = fit_text(&cwd, FS_TINY, left_budget, false);
-    let left_w = text_width_px(&left, FS_TINY, false) + 1.0;
-    // `max-w-64` (256px), and never more than the room the folder and status text leave.
-    let blame = blame_raw.as_deref().map(|text| {
-        let room = (text_budget
-            - left_w
-            - STATUS_TEXT_MIN_W_PX
-            - AREA_GAP
-            - 2.0 * CHIP_PAD
-            - ICON_W
-            - CHIP_GAP)
-            .clamp(0.0, STATUS_BLAME_MAX_W_PX);
-        fit_text(text, FS_TINY, room, false)
-    });
-    let blame_w = blame.as_deref().map_or(0.0, |text| {
-        if text.is_empty() {
-            0.0
-        } else {
-            segment_width(text, true) - 0.0
-        }
-    });
-    let right = fit_text(
-        &right_raw,
-        FS_TINY,
-        (text_budget - left_w - blame_w).max(STATUS_SIDE_MIN_W_PX),
-        false,
-    );
-    let hovered = is_hovered(state, "status.files");
-    let folder = chip(&left, fg_text(), Some((AppIcon::FolderOpen, muted())));
+    let cwd_label = tr_args("shell.status.cwd", &[("cwd", Arg::Str(cwd.as_str()))]);
     let mut bar = row()
         .size(Size::Fixed(width), Size::Fixed(STATUS_H))
         .fill(t().worktree_sidebar)
         .padding(edges(BAR_PAD, 0.0, BAR_PAD, 0.0))
-        .gap(AREA_GAP)
-        .align(Align::Center)
-        .child(
-            folder
-                .button(
-                    "status.files",
-                    tr_args(
-                        "shell.status.show_files",
-                        &[("cwd", Arg::Str(cwd.as_str()))],
+        .gap(SEG_GAP)
+        .align(Align::Center);
+    // Left: cwd folder button, then the usage segment (reference `StatusBarUsageArea`).
+    bar = bar.child(
+        row()
+            .key("status.files")
+            .role("button")
+            .label(cwd_label)
+            .focusable(true)
+            .size(Size::Fixed(ICON_BTN), Size::Fixed(ICON_BTN))
+            .center()
+            .on_press(|s: &mut State| s.show_files())
+            .child(
+                row()
+                    .size(Size::Fixed(20.0), Size::Fixed(16.0))
+                    .radius(RADIUS_SM)
+                    .fill(if hovered_files {
+                        fg_u8(ALPHA_HOVER)
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .center()
+                    .child(El::icon(
+                        icons::svg(AppIcon::FolderOpen),
+                        SEG_ICON,
+                        if hovered_files { fg_text() } else { muted() },
+                    )),
+            ),
+    );
+    if let Some(text) = usage_status_text(state) {
+        let on = state.nav_overlay() == NavOverlay::Usage;
+        let label = tr_args("shell.status.usage", &[("text", Arg::Str(&text))]);
+        bar = bar.child(chip_button(
+            state,
+            "status.usage",
+            Some(nav_icons::GAUGE),
+            &text,
+            label,
+            on,
+            false,
+            |s: &mut State| s.toggle_usage_panel(),
+        ));
+    }
+    bar = bar.child(spacer());
+    // Right strip: caffeinate, blame, pet, resources, ports, SSH, accounts, attention.
+    let awake_mode = state.status_keepawake_mode();
+    let awake = state.status_keepawake_active();
+    let mode_label = match awake_mode {
+        crate::keepawake::KeepAwakeMode::Always => tr("shell.status.keepawake_always"),
+        crate::keepawake::KeepAwakeMode::Busy => tr("shell.status.keepawake_busy"),
+        crate::keepawake::KeepAwakeMode::Off => tr("shell.status.keepawake_off"),
+    };
+    bar = bar.child(icon_button(
+        state,
+        "status.caffeinate",
+        nav_icons::COFFEE,
+        tr_args(
+            "shell.status.caffeinate",
+            &[("mode", Arg::Str(&mode_label))],
+        ),
+        awake,
+        |s: &mut State| s.toggle_caffeinate_panel(),
+    ));
+    let blame_raw = state.blame_chip();
+    if let Some(full) = blame_raw.as_deref() {
+        let room = 256.0_f32;
+        let shown = fit_text(full, FS_TINY, room, false);
+        let hovered = is_hovered(state, "status.blame");
+        bar = bar.child(
+            row()
+                .key("status.blame")
+                .role("button")
+                .label(tr_args(
+                    "shell.status.open_commit",
+                    &[("commit", Arg::Str(full))],
+                ))
+                .focusable(true)
+                .size(
+                    Size::Fixed(
+                        (2.0 * CHIP_PAD
+                            + SEG_ICON
+                            + CHIP_GAP
+                            + text_width_px(&shown, FS_TINY, false)
+                            + 1.0)
+                            .ceil(),
                     ),
+                    Size::Fixed(CHIP_H),
                 )
+                .radius(RADIUS_SM)
+                .padding(edges(CHIP_PAD, 0.0, CHIP_PAD, 0.0))
+                .gap(CHIP_GAP)
+                .align(Align::Center)
                 .fill(if hovered {
                     fg_u8(ALPHA_HOVER)
                 } else {
                     Color::TRANSPARENT
                 })
-                .on_press(|s: &mut State| s.show_files()),
-        );
-    if let Some(text) = blame.filter(|text| !text.is_empty()) {
-        bar = bar.child(
-            chip(&text, muted(), Some((AppIcon::GitCommit, muted())))
-                .button(
-                    "status.blame",
-                    tr_args(
-                        "shell.status.open_commit",
-                        &[("commit", Arg::Str(blame_raw.as_deref().unwrap_or("")))],
-                    ),
-                )
-                .on_press(|s: &mut State| s.open_blame_commit()),
-        );
-    }
-    bar = bar.child(spacer());
-    if let Some(text) = &ports_text {
-        let on = state.nav_overlay() == crate::state::NavOverlay::Ports;
-        bar = bar.child(segment_button(
-            state,
-            "status.ports",
-            &tr_args("shell.status.listening_ports", &[("text", Arg::Str(text))]),
-            chip(
-                text,
-                if on { fg_text() } else { muted() },
-                Some((AppIcon::Server, muted())),
-            ),
-            on,
-        ));
-    }
-    if let Some(text) = &usage_text {
-        bar = bar.child(
-            chip(text, muted(), None)
-                .key("status.usage")
-                .role("status")
-                .label(tr_args("shell.status.usage", &[("text", Arg::Str(text))])),
+                .on_press(|s: &mut State| s.open_blame_commit())
+                .child(El::icon(
+                    icons::svg(AppIcon::GitCommit),
+                    SEG_ICON,
+                    if hovered { fg_text() } else { muted() },
+                ))
+                .child(fixed_label_medium(
+                    &shown,
+                    FS_TINY,
+                    if hovered { fg_text() } else { muted() },
+                    LINE_H_SMALL,
+                )),
         );
     }
+    let pet_text = state.pet_segment_label();
     if let Some(text) = &pet_text {
         let visible = state.pet_visible();
+        let label = if visible {
+            tr("shell.status.hide_pet")
+        } else {
+            tr("shell.status.show_pet")
+        };
+        // Icon only: the state and count live in the accessible label and tooltip.
+        let hovered = is_hovered(state, "status.pet");
         bar = bar.child(
-            segment_button(
-                state,
-                "status.pet",
-                &if visible {
-                    tr("shell.status.hide_pet")
-                } else {
-                    tr("shell.status.show_pet")
-                },
-                chip(
-                    text,
-                    if visible { muted() } else { dim() },
-                    Some((AppIcon::Bot, muted())),
+            row()
+                .key("status.pet")
+                .role("button")
+                .label(tr_args(
+                    "shell.status.pet_label",
+                    &[("label", Arg::Str(&label)), ("text", Arg::Str(text))],
+                ))
+                .focusable(true)
+                .size(Size::Fixed(ICON_BTN), Size::Fixed(ICON_BTN))
+                .center()
+                .on_press(|s: &mut State| s.toggle_pet_visible())
+                .child(
+                    row()
+                        .size(Size::Fixed(20.0), Size::Fixed(16.0))
+                        .radius(RADIUS_SM)
+                        .fill(if hovered {
+                            fg_u8(ALPHA_HOVER)
+                        } else {
+                            Color::TRANSPARENT
+                        })
+                        .center()
+                        .child(El::icon(
+                            icons::svg(AppIcon::Bot),
+                            SEG_ICON,
+                            if visible || hovered { fg_text() } else { dim() },
+                        )),
                 ),
-                false,
-            )
-            .on_press(|s: &mut State| s.toggle_pet_visible()),
         );
     }
-    // No status-bar rule: the line above it is the shell card's own bottom border.
+    bar = bar.child(icon_button(
+        state,
+        "status.resources",
+        nav_icons::CPU,
+        tr("shell.status.resources_title"),
+        state.nav_overlay() == NavOverlay::Resources,
+        |s: &mut State| s.toggle_resources_panel(),
+    ));
+    let port_count = state.port_count();
+    let port_text = port_count.to_string();
+    let ports_on = state.nav_overlay() == NavOverlay::Ports;
+    bar = bar.child(chip_button(
+        state,
+        "status.ports",
+        Some(icons::svg(AppIcon::Plug)),
+        &port_text,
+        tr_args("shell.status.ports", &[("n", Arg::Usize(port_count))]),
+        ports_on,
+        true,
+        |s: &mut State| s.toggle_ports_panel(),
+    ));
+    let ssh_hosts = state.remote_hosts().len();
+    if ssh_hosts > 0 {
+        bar = bar.child(chip_button(
+            state,
+            "status.ssh",
+            Some(icons::svg(AppIcon::Server)),
+            &ssh_hosts.to_string(),
+            tr("shell.status.ssh_title"),
+            state.nav_overlay() == NavOverlay::Ssh,
+            true,
+            |s: &mut State| s.toggle_ssh_panel(),
+        ));
+    }
+    let account_name = state.account_active_name();
+    bar = bar.child(icon_button(
+        state,
+        "status.accounts",
+        nav_icons::USER_ROUND,
+        tr_args(
+            "shell.status.accounts",
+            &[("name", Arg::Str(&account_name))],
+        ),
+        state.nav_overlay() == NavOverlay::Accounts,
+        |s: &mut State| s.toggle_accounts_panel(),
+    ));
+    if let Some(pill) = attention_pill(state) {
+        bar = bar.child(pill);
+    }
+    // The status text is a polite live region announced when it changes; the bar itself follows
+    // the reference's icon-first strip, so the region is a 1px announced node.
+    let right = right_text(state, width);
+    let live = row()
+        .key("status.text")
+        .role("status")
+        .label(right)
+        .size(Size::Fixed(1.0), Size::Fixed(1.0));
     col()
         .size(Size::Fixed(width), Size::Fixed(STATUS_H))
         .fill(t().worktree_sidebar)
-        .child(
-            bar.child(
-                // The status text is a polite live region: "Thinking", "Waiting for approval",
-                // errors and saves are announced when they change.
-                if show_agents {
-                    chip(&right, muted(), Some((AppIcon::CircleDot, cyan())))
-                } else {
-                    chip(&right, muted(), None)
-                }
-                .key("status.text")
-                .role("status")
-                .label(right_raw),
-            ),
-        )
+        .gap(0.0)
+        .child(bar.child(live))
 }
