@@ -4,7 +4,7 @@ Thanks for helping improve Lumen. This guide covers setup, the local loop, quali
 
 ## Prerequisites
 
-- Rust 1.100 (edition 2024). The repository pins the toolchain under `.local/toolchain` in sandboxed checkouts.
+- Rust 1.100.1 (edition 2024), pinned in `rust-toolchain.toml` and `.local/toolchain` in sandboxed checkouts.
 - `cargo-nextest` 0.9.131+ for the test suite.
 - Optional: `cargo-machete`, `cargo-deny`, `rustfmt`, `clippy`, and `rustdoc`.
 - macOS is the verified platform. Linux and Windows are type-checked only; see [Platform support](docs/development/platforms.md).
@@ -74,6 +74,8 @@ Opt-in real-tool tests (rust-analyzer, lldb-dap, debugpy, Chrome, vim/less/top):
 scripts/real-tools.sh
 ```
 
+CI runs four required checks on every pull request: `fmt`, `clippy` (also rustdoc with warnings denied and `scripts/check_docs.sh`), `deps` (`cargo machete` and `cargo deny`), and `nextest` on Linux. Documentation-only changes skip the Rust jobs. macOS tests, Windows/macOS smoke builds, the nightly flaky hunt and the opt-in real-tool suite run in `.github/workflows/extended.yml`; the pixel gate (`scripts/regression_gate.sh`) and runtime end-to-end checks (`scripts/e2e/`) are local.
+
 See [Testing](docs/development/testing.md) for the test strategy and [Quality gates](docs/development/quality-gates.md) for CI details.
 
 ## Change rules
@@ -82,7 +84,7 @@ See [Testing](docs/development/testing.md) for the test strategy and [Quality ga
 - **No new dependencies.** Shrinking features of an existing dependency is fine after measurement.
 - **No warnings.** `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`, `cargo machete`, and `cargo deny` must pass.
 - **Behavior changes need tests.** Prefer a failing test before a bug fix.
-- **Pixel changes are intentional.** Confirm the diff, then re-record with `scripts/regression_gate.sh record tests/pixel-gate-baseline.txt`.
+- **Pixel changes are intentional.** Confirm the diff, then re-record with `scripts/regression_gate.sh record tests/pixel-gate-baseline.txt`. The pixel gate is local; CI does not run it.
 - **Jobs register in one place.** Add a `JobSlot` in `crates/lumen-state/src/tick/jobs.rs`; the registration test will tell you if a worker field or poller is missing.
 - **Keep the state boundary.** The view reads through borrowed views, getters, and intent methods; it never mutates fields.
 - **Keep files focused.** Prefer under 550 lines; split large concerns into directory modules with a `mod.rs` facade.
@@ -93,7 +95,7 @@ Work happens on short-lived branches named `type/short-topic` (`feat/search-pane
 
 1. Keep each PR scoped to one change. Separate refactors from behavior changes where possible.
 2. Describe what changed and why. Link the issue when there is one.
-3. Run `scripts/check.sh` (and `--gate` for view changes) before requesting review.
+3. Run `scripts/check.sh` (and `--gate` for view changes) before requesting review. PR CI requires `fmt`, `clippy`, `deps`, and `nextest`.
 4. Add or update docs under `docs/` when behavior, configuration, formats, or architecture changes.
 5. Do not mention other products as a model or imply derivation. Describe Lumen on its own terms.
 

@@ -22,25 +22,54 @@ Environment variables:
 
 Offline, `cargo deny` checks licenses, bans, and sources only (advisories need the network). Without nextest, the script falls back to `cargo test` and says so.
 
-## CI (`.github/workflows/ci.yml`)
+## CI
 
-| Job | Runner | Contents |
-| --- | --- | --- |
-| `fmt` | Ubuntu | `cargo fmt --all --check` |
-| `clippy` | Ubuntu | Install Linux system packages, then `cargo clippy --locked --workspace --all-targets -- -D warnings` |
-| `nextest` | macOS + Ubuntu matrix | `cargo nextest run --locked --workspace --profile ci --no-fail-fast`, `cargo test --doc`, upload JUnit artifact |
-| `smoke` | macOS, Ubuntu, Windows matrix | Build `lumen`, run `--version` and `--help`; Linux also captures one headless scene (`--scene home --snap ...`) under `xvfb-run` when available (Mesa Vulkan drivers provide the software adapter) |
-| `doc` | Ubuntu | `RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps` |
-| `machete` | Ubuntu | `cargo machete` |
-| `deny` | Ubuntu | `EmbarkStudios/cargo-deny-action` |
-| `flaky-hunt` | Ubuntu, nightly schedule and manual | `LOCKED=1 OFFLINE=0 scripts/check.sh --flaky 15` |
-| `pixel-gate` | macOS, every push and pull request | `scripts/regression_gate.sh check-structure tests/pixel-gate-structure-baseline.txt`; uploads `target/pixel-gate/` (rendered tree outputs and `mismatches.txt`) on failure. Not a required check yet |
-| `real-tools` | macOS, manual opt-in | `scripts/real-tools.sh` |
+Three workflows. Pull request CI is Linux-only and targets under 12 minutes wall time.
 
-- Global env: `CARGO_INCREMENTAL=0`, `RUSTFLAGS=-D warnings`.
-- Linux system packages: `libssl-dev`, `pkg-config`, `libx11-dev`, `libxkbcommon-dev`, `libwayland-dev`, `libxcb1-dev`, `libasound2-dev`; the `smoke` job also installs `xvfb`, `mesa-vulkan-drivers` and `libvulkan1` so the headless renderer finds a software Vulkan adapter. CI does not verify the interactive Linux host.
-- The pixel gate renders every scene in `crates/lumen-state/src/scenes.rs` in parallel (`GATE_JOBS`, default 4) with a per-scene timeout (`GATE_SCENE_TIMEOUT`, default 60 s) and compares hashes against the committed baseline. Each scene runs with `LUMEN_FONTS=bundled` and a temporary `HOME`, so the hashes do not depend on the machine's fonts or home folder. CI runs `check-structure` against `tests/pixel-gate-structure-baseline.txt`; pixel hashes in `tests/pixel-gate-baseline.txt` are verified locally on Apple silicon because PNG output varies by a few ±1 channel pixels across GPUs. It needs a GPU adapter, so it runs only on the macOS job; it is not a required branch-protection check until the baseline survives a full round of pull requests.
-- The release workflow (`.github/workflows/release.yml`) runs on `v*` tag pushes: macOS universal app zip and DMG, Linux tar.gz and desktop entry, Windows zip, `SHA256SUMS`, and release attachment. Manual dispatches upload the same artifacts without publishing a release.
+### Pull request gate (`.github/workflows/ci.yml`)
+
+Triggers: `pull_request`, `merge_group`, `workflow_dispatch`. Concurrency cancels superseded runs on the same pull request.
+
+| Job | Runner | Timeout | Contents |
+| --- | --- | --- | --- |
+| `changes` | Ubuntu | 3 min | `scripts/ci/changed-paths.sh` classifies the diff as code or documentation-only |
+| `fmt` | Ubuntu | 5 min | `cargo fmt --all --check` |
+| `clippy` | Ubuntu | 25 min | `scripts/check_docs.sh`; Linux system packages; `cargo clippy --locked --workspace --all-targets -- -D warnings`; `RUSTDOCFLAGS="-D warnings" cargo doc --locked --workspace --no-deps`. One job so the build cache is shared |
+| `deps` | Ubuntu | 10 min | `cargo machete` and `cargo deny check` installed with `taiki-e/install-action`. No compilation |
+| `nextest` | Ubuntu | 30 min | Linux system packages; `cargo nextest run --locked --workspace --profile ci --no-fail-fast`; `cargo test --locked --workspace --doc`; JUnit artifact on failure (7-day retention) |
+
+- **Required checks** for the `main` ruleset: `fmt`, `clippy`, `deps`, `nextest`. These four names are the job ids; keep them stable. The old checks `doc`, `docs-links`, `machete`, `deny`, `nextest (macos-latest)` and `nextest (ubuntu-latest)` are replaced.
+- **Path filter:** documentation-only changes (files under `docs/`, `*.md`, `LICENSE*`, `.github/ISSUE_TEMPLATE/*`) run only `fmt` and the link-check step of `clippy`; the Rust compile steps, `deps` and `nextest` are skipped. Job-level conditions are used instead of workflow-level `paths` filters so required checks still report on documentation-only PRs.
+- **Toolchain:** pinned to Rust 1.100.1 in `rust-toolchain.toml`; workflows use `dtolnay/rust-toolchain@1.100.1`.
+- **Cache:** `Swatinem/rust-cache@v2` with `shared-key: linux` on both `clippy` and `nextest`; the cache key includes the rustc version and `Cargo.lock`. Every Cargo command uses `--locked`.
+- **Global env:** `CARGO_INCREMENTAL=0`, `RUSTFLAGS=-D warnings`.
+- **Linux system packages:** `libssl-dev`, `pkg-config`, `libx11-dev`, `libxkbcommon-dev`, `libwayland-dev`, `libxcb1-dev`, `libasound2-dev`.
+- sccache and alternate linkers (mold/lld) are not used: on `ubuntu-latest` the shared Cargo cache and ~1-minute check build make them unnecessary complexity.
+
+### Extended checks (`.github/workflows/extended.yml`)
+
+| Trigger | Jobs |
+| --- | --- |
+| Push to `main`, manual dispatch | `nextest-macos` (macOS nextest + doctests); `smoke (macos-latest)` and `smoke (windows-latest)` (build `lumen`, run `--version` and `--help`) |
+| Nightly schedule (`23 3 * * *`) | `flaky-hunt`: `LOCKED=1 OFFLINE=0 scripts/check.sh --flaky 15` |
+| Manual dispatch with `flaky_hunt=true` | `flaky-hunt` |
+| Manual dispatch with `real_tools=true` | `real-tools` on macOS: `scripts/real-tools.sh` with rust-analyzer and LLVM tools |
+
+### Release (`.github/workflows/release.yml`)
+
+Runs only on `v*` tag pushes and manual dispatch; it never runs on pull requests. Manual dispatch defaults to `dry_run=true` and uploads artifacts and `SHA256SUMS` without publishing a release. A tag push builds macOS universal zip/DMG, Linux tar.gz/deb/AppImage and Windows zip, checksums them, and creates or updates the GitHub release. Build jobs have read-only permissions; the release job has `contents: write`. Artifact retention is 7 days.
+
+### Removed CI jobs
+
+| Removed | Reason |
+| --- | --- |
+| Separate `doc`, `docs-links`, `machete`, `deny` jobs | Folded into `clippy` and `deps` to share the build and reduce runner startups |
+| `nextest (macos-latest)`, `smoke (macos-latest)`, `smoke (windows-latest)` in PR CI | Platform coverage moved to `extended.yml`; macOS nextest took 7-9 minutes and failed on hosted-runner timing flakes |
+| `smoke (ubuntu-latest)` | Redundant with `nextest` on Ubuntu, which builds and runs the workspace |
+| `pixel-gate` (macOS structure gate) | Hosted macOS renders were not deterministic (`settings-git`, `settings-repository` matched only on retry); baselines are recorded locally on Apple silicon. `scripts/regression_gate.sh` remains the pixel check |
+| `linux scenes (xvfb + lavapipe)` | Needed a manually re-recorded Linux baseline for documentation scenes and duplicated `pixel-gate`; removed in favour of local `scripts/regression_gate.sh` |
+| `e2e` matrix (Linux/macOS/Windows) | Flaky on hosted runners (window/accessibility/TCC failures), 10+ minutes per host, never required. `scripts/e2e/` remains for local runs |
+| `flaky-hunt`, `real-tools` in the PR workflow | Moved to nightly/manual in `extended.yml` |
 
 ## Workspace lints
 
