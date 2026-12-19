@@ -290,6 +290,10 @@ fn long_run_soak_keeps_threads_fds_children_and_memory_bounded() {
     settle(&mut state);
     let (end_threads, end_fds, end_children) =
         wait_resources_settle(&mut state, base_threads, base_fds);
+    // A tick during the resource wait may have started a debounced save; let it finish before
+    // checking for temporary files.
+    state.flush_saves();
+    settle(&mut state);
     let end_rss = process_probe::rss_kib();
     let end_stale = no_stale_temp_files(&dir.join("data"));
     if std::env::var_os("LUMEN_SOAK_REPORT").is_some() {
