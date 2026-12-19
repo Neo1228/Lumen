@@ -12,6 +12,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+mod azure_devops;
 mod bitbucket;
 mod format;
 mod gitea;
@@ -30,9 +31,10 @@ mod review_gitlab;
 
 use serde::{Deserialize, Serialize};
 
+pub use azure_devops::AzureDevOpsClient;
 pub use bitbucket::BitbucketClient;
 pub use format::{format_issue_list, format_pr_list};
-pub use gitea::GiteaClient;
+pub use gitea::{GiteaClient, normalize_base as gitea_api_base};
 pub use hosted::{AuthStatus, BranchReview, ChecksSummary, HostedReview, NewReview};
 
 /// Upper bound for forge CLI (`gh`, `glab`) subprocess execution.
@@ -470,16 +472,31 @@ pub trait Forge: Send + Sync {
     ) -> Result<CreatedItem, String>;
 }
 
-/// Forge implementation for a parsed remote. Bitbucket, Gitea and Azure DevOps are detected
-/// (so `/forge status` can report the remote) but have no backend yet.
+/// Forge implementation for a parsed remote. GitHub and GitLab drive their CLIs; Bitbucket, Gitea
+/// (including self-hosted hosts configured under Settings > Integrations) and Azure DevOps use their
+/// REST APIs with the stored credentials.
 pub fn forge_for_remote(remote: &ForgeRemote) -> Result<Box<dyn Forge>, String> {
+    let hosted = |client: Box<dyn HostedReview>| -> Result<Box<dyn Forge>, String> {
+        Ok(Box::new(hosted::HostedForge { client }))
+    };
     match remote.kind {
         ForgeKind::GitHub => Ok(Box::new(GitHubForge)),
         ForgeKind::GitLab => Ok(Box::new(GitLabForge)),
-        other => Err(format!(
-            "{} remotes are detected but not supported yet; /forge works with GitHub (gh) and GitLab (glab) repositories",
-            other.label()
-        )),
+        ForgeKind::Bitbucket => hosted(Box::new(BitbucketClient::for_remote(
+            &remote.owner,
+            &remote.repo,
+            &remote.host,
+        ))),
+        ForgeKind::AzureDevOps => hosted(Box::new(AzureDevOpsClient::for_remote(remote))),
+        ForgeKind::Gitea | ForgeKind::Unknown => {
+            match GiteaClient::for_remote(&remote.owner, &remote.repo, &remote.host) {
+                Some(client) => hosted(Box::new(client)),
+                None => Err(format!(
+                    "{} is not a connected code host; add it under Settings > Integrations (Gitea/Forgejo base URL and token), or use GitHub (gh) / GitLab (glab)",
+                    remote.host
+                )),
+            }
+        }
     }
 }
 
