@@ -59,6 +59,18 @@ fn a_message_container_exposes_its_text_as_labels_in_reading_order() {
         labels(&update),
         ["First paragraph of the answer.", "Second paragraph."]
     );
+    // AT-SPI and UI Automation take a Label's name from the value, so static text carries it
+    // in both places.
+    let values: Vec<_> = update
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.role() == Role::Label)
+        .filter_map(|(_, node)| node.value().map(str::to_owned))
+        .collect();
+    assert_eq!(
+        values,
+        ["First paragraph of the answer.", "Second paragraph."]
+    );
     let msg = by_key(&update, "msg");
     let kids: Vec<_> = msg.children().iter().map(|id| node(&update, *id)).collect();
     assert_eq!(kids.len(), 2);
