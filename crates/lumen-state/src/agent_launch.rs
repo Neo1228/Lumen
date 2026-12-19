@@ -88,6 +88,11 @@ impl AgentCli {
         }
     }
 
+    /// Installed version text (`"2.1.0"`) when detection reported one; empty otherwise.
+    pub fn version_detail(&self) -> String {
+        self.status.version().unwrap_or_default().to_owned()
+    }
+
     /// Suggested model values with a `Default` entry first, for the catalog chips.
     pub fn model_options(&self) -> Vec<(&str, &str)> {
         let mut out = vec![("Default", "")];
@@ -188,7 +193,8 @@ struct LaunchTrack {
 
 /// Catalog, detection, session scan, editing and failure state.
 pub(crate) struct AgentLaunchState {
-    data_dir: PathBuf,
+    pub(crate) data_dir: PathBuf,
+    pub(crate) prefs: crate::pane_prefs::PanePrefs,
     clis: Vec<AgentCli>,
     catalog_open: bool,
     detect_job: Option<Job<Vec<AgentCliStatus>>>,
@@ -206,6 +212,8 @@ pub(crate) struct AgentLaunchState {
     track: Option<LaunchTrack>,
     last_request: Option<LaunchRequest>,
     failure: Option<AgentFailure>,
+    /// Catalog id of the agent CLI running in the terminal pane, for the workspace card glyph.
+    running: Option<&'static str>,
 }
 
 impl std::fmt::Debug for AgentLaunchState {
@@ -229,6 +237,7 @@ impl AgentLaunchState {
             .collect();
         Self {
             data_dir: data_dir.to_path_buf(),
+            prefs: crate::pane_prefs::PanePrefs::load(data_dir),
             clis,
             catalog_open: false,
             detect_job: None,
@@ -245,7 +254,13 @@ impl AgentLaunchState {
             track: None,
             last_request: None,
             failure: None,
+            running: None,
         }
+    }
+
+    /// Catalog id of the agent CLI most recently started in the terminal pane.
+    pub(crate) fn running_cli(&self) -> Option<&'static str> {
+        self.running
     }
 }
 
@@ -812,7 +827,14 @@ impl State {
             ));
             return false;
         };
-        let env = match parse_env(&row.env) {
+        if !self.agent_launch.prefs.agent_enabled(row.id) {
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.agent_is_turned_off_in_settings",
+                &[("name", crate::i18n::Arg::Str(row.name))],
+            ));
+            return false;
+        }
+        let mut env = match parse_env(&row.env) {
             Ok(env) => env,
             Err(err) => {
                 self.status = StatusMessage::error(err);
@@ -820,6 +842,14 @@ impl State {
             }
         };
         let mut args = split_tokens(&row.args);
+        let (permission_args, permission_env) = self.permission_launch(row.id, &args);
+        args.extend(permission_args);
+        for (key, value) in permission_env {
+            if !env.iter().any(|(k, _)| *k == key) {
+                env.push((key, value));
+            }
+        }
+        self.pre_trust_for_launch(row.id);
         let model = model_override
             .map(str::trim)
             .filter(|model| !model.is_empty())
@@ -920,6 +950,8 @@ impl State {
             }
             return false;
         }
+        self.agent_launch.running =
+            crate::agent_launch_detect::agent_spec(row.id).map(|spec| spec.id);
         if track_failure {
             self.agent_launch.track = Some(LaunchTrack {
                 agent_id: row.id.to_owned(),
@@ -1168,6 +1200,16 @@ impl State {
             }
         }
         true
+    }
+
+    /// Seed an installed agent for deterministic scenes (no CLI probe).
+    pub(crate) fn seed_agent_cli(&mut self, id: &str, version: &str) {
+        if let Some(row) = self.agent_launch.clis.iter_mut().find(|row| row.id == id) {
+            row.status = AgentCliStatus::Installed {
+                path: format!("/usr/local/bin/{id}"),
+                version: Some(version.to_owned()),
+            };
+        }
     }
 
     #[cfg(any(test, feature = "test-support"))]
