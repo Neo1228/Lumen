@@ -20,7 +20,7 @@ How changes move from a branch to `main`.
 ## Pull requests
 
 1. Open the PR from a topic branch with the pull request template filled in.
-2. CI runs `fmt`, `clippy`, `nextest`, `doc`, `docs-links`, `deny`, and `machete`. All must pass. `pixel-gate` renders every scene on macOS and uploads mismatch images when it fails; it is not a required check yet.
+2. CI runs `fmt`, `clippy`, `nextest`, `doc`, `docs-links`, `deny`, and `machete`. All must pass. `pixel-gate` compares normalised tree hashes for every scene on macOS and uploads mismatch trees when it fails; it is not a required check yet.
 3. Resolve review threads before merging.
 4. Merge with **Rebase and merge** (linear history, small commits preserved) or **Create a merge commit** for multi-author branches. Squash only for throwaway branches.
 5. GitHub refuses **Rebase and merge** for pull requests with more than about 100 commits. Use **Create a merge commit** for those branches; do not squash a long multi-commit branch just to fit the rebase limit.
