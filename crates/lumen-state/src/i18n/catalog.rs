@@ -7162,6 +7162,156 @@ pub static CATALOG: &[Message] = &[
         ko: "Lumen에 오신 것을 환영합니다",
     },
     Message {
+        id: "orchestration.attempts",
+        source: "Attempts: {n}",
+        ko: "시도 {n}회",
+    },
+    Message {
+        id: "orchestration.configured_agent",
+        source: "configured agent",
+        ko: "설정된 에이전트",
+    },
+    Message {
+        id: "orchestration.depends_on",
+        source: "Depends on: {deps}",
+        ko: "선행 작업: {deps}",
+    },
+    Message {
+        id: "orchestration.empty_hint",
+        source: "Run `lumen orchestrate start --goal \"...\"` in a repository to decompose a goal and dispatch agents.",
+        ko: "저장소에서 `lumen orchestrate start --goal \"...\"`을 실행해 목표를 분해하고 에이전트를 배정하세요.",
+    },
+    Message {
+        id: "orchestration.empty_title",
+        source: "No orchestration runs yet",
+        ko: "아직 오케스트레이션 실행이 없습니다",
+    },
+    Message {
+        id: "orchestration.gate.review",
+        source: "review",
+        ko: "리뷰",
+    },
+    Message {
+        id: "orchestration.gate.tests",
+        source: "tests",
+        ko: "테스트",
+    },
+    Message {
+        id: "orchestration.gate_review_line",
+        source: "{task} is waiting on a review gate (lumen orchestrate gate --task {task} --approve)",
+        ko: "{task} 작업이 리뷰 게이트를 기다리는 중입니다 (lumen orchestrate gate --task {task} --approve)",
+    },
+    Message {
+        id: "orchestration.gate_tests_line",
+        source: "{task} is running its tests gate",
+        ko: "{task} 작업이 테스트 게이트를 실행 중입니다",
+    },
+    Message {
+        id: "orchestration.gates_waiting",
+        source: "Waiting on gates",
+        ko: "게이트 대기",
+    },
+    Message {
+        id: "orchestration.messages",
+        source: "Messages",
+        ko: "메시지",
+    },
+    Message {
+        id: "orchestration.no_dependencies",
+        source: "No dependencies",
+        ko: "선행 작업 없음",
+    },
+    Message {
+        id: "orchestration.no_tasks",
+        source: "No tasks in this run",
+        ko: "이 실행에 작업이 없습니다",
+    },
+    Message {
+        id: "orchestration.recovered",
+        source: "Recovered after restart: {tasks}",
+        ko: "재시작 후 복구됨: {tasks}",
+    },
+    Message {
+        id: "orchestration.run.cancelled",
+        source: "cancelled",
+        ko: "취소됨",
+    },
+    Message {
+        id: "orchestration.run.completed",
+        source: "completed",
+        ko: "완료됨",
+    },
+    Message {
+        id: "orchestration.run.failed",
+        source: "failed",
+        ko: "실패",
+    },
+    Message {
+        id: "orchestration.run.running",
+        source: "running",
+        ko: "실행 중",
+    },
+    Message {
+        id: "orchestration.state.cancelled",
+        source: "Cancelled",
+        ko: "취소됨",
+    },
+    Message {
+        id: "orchestration.state.failed",
+        source: "Failed",
+        ko: "실패",
+    },
+    Message {
+        id: "orchestration.state.passed",
+        source: "Passed",
+        ko: "통과",
+    },
+    Message {
+        id: "orchestration.state.pending",
+        source: "Pending",
+        ko: "대기",
+    },
+    Message {
+        id: "orchestration.state.ready",
+        source: "Ready",
+        ko: "준비됨",
+    },
+    Message {
+        id: "orchestration.state.review",
+        source: "Review",
+        ko: "리뷰",
+    },
+    Message {
+        id: "orchestration.state.running",
+        source: "Running",
+        ko: "실행 중",
+    },
+    Message {
+        id: "orchestration.state.verifying",
+        source: "Verifying",
+        ko: "검증 중",
+    },
+    Message {
+        id: "orchestration.summary",
+        source: "{run} · {state} · {passed}/{total} passed · {active} active · {failed} failed",
+        ko: "{run} · {state} · 통과 {passed}/{total} · 진행 중 {active} · 실패 {failed}",
+    },
+    Message {
+        id: "orchestration.task_graph",
+        source: "Task graph",
+        ko: "작업 그래프",
+    },
+    Message {
+        id: "orchestration.title",
+        source: "Orchestration",
+        ko: "오케스트레이션",
+    },
+    Message {
+        id: "orchestration.unread",
+        source: "unread",
+        ko: "읽지 않음",
+    },
+    Message {
         id: "overlay.action.cancel",
         source: "Cancel",
         ko: "취소",
@@ -11380,6 +11530,241 @@ pub static CATALOG: &[Message] = &[
         id: "settings.optional_id_name_entries_comma_or_newline_separated",
         source: "Optional `id=Name` entries, comma or newline separated.",
         ko: "선택 사항: `id=Name` 항목 (쉼표 또는 줄바꿈으로 구분)",
+    },
+    Message {
+        id: "settings.orchestration_agent_current",
+        source: "Current:",
+        ko: "현재:",
+    },
+    Message {
+        id: "settings.orchestration_agent_unset",
+        source: "not configured",
+        ko: "설정 안 됨",
+    },
+    Message {
+        id: "settings.orchestration_agents",
+        source: "Default agents",
+        ko: "기본 에이전트",
+    },
+    Message {
+        id: "settings.orchestration_agents_desc",
+        source: "CLI program used for each role. Use `lumen orchestrate config` for custom programs and arguments.",
+        ko: "역할별 CLI 프로그램입니다. 사용자 지정 프로그램과 인수는 `lumen orchestrate config`로 설정합니다.",
+    },
+    Message {
+        id: "settings.orchestration_auto_release",
+        source: "Release worktrees when tasks pass",
+        ko: "작업 통과 시 워크트리 해제",
+    },
+    Message {
+        id: "settings.orchestration_auto_release_desc",
+        source: "Tries to remove the task worktree after its gates pass. Dirty worktrees are kept.",
+        ko: "게이트 통과 후 작업 워크트리를 제거하려고 시도합니다. 변경 사항이 있는 워크트리는 유지합니다.",
+    },
+    Message {
+        id: "settings.orchestration_change_agent",
+        source: "Change agent",
+        ko: "에이전트 변경",
+    },
+    Message {
+        id: "settings.orchestration_cli",
+        source: "Agent commands",
+        ko: "에이전트 명령",
+    },
+    Message {
+        id: "settings.orchestration_cli_agents",
+        source: "Messages, status and results",
+        ko: "메시지, 상태, 결과",
+    },
+    Message {
+        id: "settings.orchestration_cli_desc",
+        source: "The same operations through `lumen orchestrate` and the MCP server (`lumen orchestrate mcp`).",
+        ko: "`lumen orchestrate`와 MCP 서버(`lumen orchestrate mcp`)에서 같은 작업을 사용할 수 있습니다.",
+    },
+    Message {
+        id: "settings.orchestration_cli_service",
+        source: "Loopback API and MCP",
+        ko: "루프백 API 및 MCP",
+    },
+    Message {
+        id: "settings.orchestration_concurrency",
+        source: "Parallel tasks",
+        ko: "병렬 작업",
+    },
+    Message {
+        id: "settings.orchestration_concurrency_desc",
+        source: "Tasks allowed to run at once. Current:",
+        ko: "동시에 실행할 수 있는 작업 수입니다. 현재:",
+    },
+    Message {
+        id: "settings.orchestration_dashboard",
+        source: "Task graph",
+        ko: "작업 그래프",
+    },
+    Message {
+        id: "settings.orchestration_dashboard_desc",
+        source: "Inspect the task graph with states, gates and messages.",
+        ko: "상태, 게이트, 메시지가 포함된 작업 그래프를 확인합니다.",
+    },
+    Message {
+        id: "settings.orchestration_depth",
+        source: "Worker nesting limit",
+        ko: "작업자 중첩 제한",
+    },
+    Message {
+        id: "settings.orchestration_depth_desc",
+        source: "At 1 only the coordinator can start workers. Current:",
+        ko: "1이면 코디네이터만 작업자를 시작할 수 있습니다. 현재:",
+    },
+    Message {
+        id: "settings.orchestration_gates",
+        source: "Gates",
+        ko: "게이트",
+    },
+    Message {
+        id: "settings.orchestration_gates_desc",
+        source: "Preconditions a task must pass after its worker reports success.",
+        ko: "작업자가 성공을 보고한 뒤 작업이 통과해야 하는 사전 조건입니다.",
+    },
+    Message {
+        id: "settings.orchestration_minus",
+        source: "−",
+        ko: "−",
+    },
+    Message {
+        id: "settings.orchestration_open",
+        source: "Open dashboard",
+        ko: "대시보드 열기",
+    },
+    Message {
+        id: "settings.orchestration_open_graph",
+        source: "Open task graph",
+        ko: "작업 그래프 열기",
+    },
+    Message {
+        id: "settings.orchestration_plus",
+        source: "+",
+        ko: "+",
+    },
+    Message {
+        id: "settings.orchestration_prompt",
+        source: "Coordinator prompt",
+        ko: "코디네이터 프롬프트",
+    },
+    Message {
+        id: "settings.orchestration_prompt_current",
+        source: "Current prompt",
+        ko: "현재 프롬프트",
+    },
+    Message {
+        id: "settings.orchestration_prompt_desc",
+        source: "Instructions given to the coordinator for decomposing goals and to workers as context.",
+        ko: "목표 분해를 위해 코디네이터에게, 그리고 작업자에게 맥락으로 전달되는 지침입니다.",
+    },
+    Message {
+        id: "settings.orchestration_prompt_placeholder",
+        source: "Coordinator instructions",
+        ko: "코디네이터 지침",
+    },
+    Message {
+        id: "settings.orchestration_prompt_row",
+        source: "Prompt",
+        ko: "프롬프트",
+    },
+    Message {
+        id: "settings.orchestration_prompt_row_desc",
+        source: "Press Enter or Save to store the prompt.",
+        ko: "Enter 또는 저장을 눌러 프롬프트를 저장합니다.",
+    },
+    Message {
+        id: "settings.orchestration_recover",
+        source: "Restart recovery",
+        ko: "재시작 복구",
+    },
+    Message {
+        id: "settings.orchestration_recover_button",
+        source: "Recover",
+        ko: "복구",
+    },
+    Message {
+        id: "settings.orchestration_recover_desc",
+        source: "Requeue tasks that were interrupted by a restart.",
+        ko: "재시작으로 중단된 작업을 다시 대기열에 넣습니다.",
+    },
+    Message {
+        id: "settings.orchestration_retries",
+        source: "Retries per task",
+        ko: "작업당 재시도",
+    },
+    Message {
+        id: "settings.orchestration_retries_desc",
+        source: "Extra attempts after a failed worker or gate. Current:",
+        ko: "작업자 또는 게이트 실패 후 추가로 시도할 횟수입니다. 현재:",
+    },
+    Message {
+        id: "settings.orchestration_review_gate",
+        source: "Review step",
+        ko: "리뷰 단계",
+    },
+    Message {
+        id: "settings.orchestration_review_gate_desc",
+        source: "A reviewer agent must approve before a task passes.",
+        ko: "작업이 통과하기 전에 리뷰어 에이전트의 승인이 필요합니다.",
+    },
+    Message {
+        id: "settings.orchestration_role_coordinator",
+        source: "Coordinator agent",
+        ko: "코디네이터 에이전트",
+    },
+    Message {
+        id: "settings.orchestration_role_reviewer",
+        source: "Reviewer agent",
+        ko: "리뷰어 에이전트",
+    },
+    Message {
+        id: "settings.orchestration_role_worker",
+        source: "Worker agent",
+        ko: "작업자 에이전트",
+    },
+    Message {
+        id: "settings.orchestration_runs_desc",
+        source: "Stored runs:",
+        ko: "저장된 실행:",
+    },
+    Message {
+        id: "settings.orchestration_runtime",
+        source: "Runtime limits",
+        ko: "실행 제한",
+    },
+    Message {
+        id: "settings.orchestration_runtime_desc",
+        source: "How the orchestrator schedules worker agents.",
+        ko: "오케스트레이터가 작업자 에이전트를 어떻게 예약할지 정합니다.",
+    },
+    Message {
+        id: "settings.orchestration_save",
+        source: "Save prompt",
+        ko: "프롬프트 저장",
+    },
+    Message {
+        id: "settings.orchestration_tests_gate",
+        source: "Tests must pass",
+        ko: "테스트 통과 필수",
+    },
+    Message {
+        id: "settings.orchestration_tests_gate_desc",
+        source: "Run a command in the task worktree after the worker finishes. Command:",
+        ko: "작업자가 끝나면 작업 워크트리에서 명령을 실행합니다. 명령:",
+    },
+    Message {
+        id: "settings.orchestration_timeout",
+        source: "Task timeout",
+        ko: "작업 제한 시간",
+    },
+    Message {
+        id: "settings.orchestration_timeout_desc",
+        source: "Worker timeout in seconds. Current:",
+        ko: "작업자 제한 시간(초)입니다. 현재:",
     },
     Message {
         id: "settings.orchid",
