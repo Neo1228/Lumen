@@ -46,8 +46,13 @@ impl State {
             self.tree.loading_dirs.remove(&result.dir);
             if let Some(error) = result.error {
                 if result.dir.is_empty() {
-                    self.status =
-                        StatusMessage::error(format!("Could not list workspace: {error}"));
+                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                        "state.msg.could_not_list_workspace_error",
+                        &[(
+                            "error",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&error)),
+                        )],
+                    ));
                 }
             } else {
                 self.tree.dir_children.insert(result.dir, result.entries);
@@ -92,7 +97,13 @@ impl State {
     /// Put a freshly read file into the viewer and focus it.
     fn show_opened_file(&mut self, result: crate::files::OpenResult) {
         self.begin_opened_tab();
-        self.status = StatusMessage::info(format!("Viewing {}", result.path));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.viewing_arg0",
+            &[(
+                "arg0",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(result.path))),
+            )],
+        ));
         self.remember_file(&result.path);
         let selected_line = self.tree.pending_open_line.take().map(|line| line - 1);
         let lower = result.path.to_lowercase();
@@ -144,9 +155,15 @@ impl State {
                 let summary = diagnostics_summary(&diagnostics);
                 self.diagnostics = diagnostics;
                 self.status = StatusMessage::from(if count == 0 {
-                    "No diagnostics".to_owned()
+                    crate::i18n::tr("state.msg.no_diagnostics")
                 } else {
-                    format!("{count} diagnostics")
+                    crate::i18n::tr_args(
+                        "state.msg.count_diagnostics",
+                        &[(
+                            "count",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                        )],
+                    )
                 });
                 if print {
                     self.push_system(if count == 0 {
@@ -164,8 +181,9 @@ impl State {
             }
             Err(TryRecvError::Disconnected) => {
                 self.diag.running = false;
-                self.status =
-                    StatusMessage::error("Diagnostics failed: worker stopped without results");
+                self.status = StatusMessage::error(crate::i18n::tr(
+                    "state.msg.diagnostics_failed_worker_stopped_without_results",
+                ));
                 true
             }
         }
