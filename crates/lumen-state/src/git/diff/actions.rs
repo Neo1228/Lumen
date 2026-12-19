@@ -28,11 +28,32 @@ fn diff_args(
         .iter()
         .map(|a| (*a).to_owned())
         .collect();
+    if let DiffSource::Commit(id) = source {
+        args = [
+            "diff-tree",
+            "-p",
+            "--no-commit-id",
+            "--root",
+            "-M",
+            "-m",
+            "--first-parent",
+            "--no-color",
+            "--no-ext-diff",
+            context,
+        ]
+        .iter()
+        .map(|a| (*a).to_owned())
+        .collect();
+        args.push(id.clone());
+    }
     match source {
         DiffSource::Unstaged => {}
         DiffSource::Staged => args.extend(["--cached".to_owned(), "-M".to_owned()]),
         DiffSource::Branch(base) => args.extend(["-M".to_owned(), format!("{base}...HEAD")]),
-        DiffSource::Untracked => {}
+        DiffSource::Range { from, to } => {
+            args.extend(["-M".to_owned(), from.clone(), to.clone()]);
+        }
+        DiffSource::Untracked | DiffSource::Commit(_) => {}
     }
     args.push("--".to_owned());
     args.extend(old_path.map(str::to_owned));
@@ -96,7 +117,11 @@ impl State {
         self.scm.confirm = None;
         self.scm.diff = None;
         self.scm.conflict = Some(ConflictView::new(path));
-        self.inspector_open = true;
+        if self.editor_in_centre() {
+            self.show_diff_centre();
+        } else {
+            self.inspector_open = true;
+        }
         self.set_focus(FocusArea::Viewer);
         self.reload_conflict();
     }
@@ -218,13 +243,15 @@ impl State {
         let source = match entry.area {
             ScmArea::Staged => DiffSource::Staged,
             ScmArea::Untracked => DiffSource::Untracked,
-            ScmArea::Branch => DiffSource::Branch(
-                self.scm
-                    .compare
-                    .as_ref()
-                    .map(|c| c.base.clone())
-                    .unwrap_or_default(),
-            ),
+            ScmArea::Branch => self.scm_scope_diff_source().unwrap_or_else(|| {
+                DiffSource::Branch(
+                    self.scm
+                        .compare
+                        .as_ref()
+                        .map(|c| c.base.clone())
+                        .unwrap_or_default(),
+                )
+            }),
             _ => DiffSource::Unstaged,
         };
         self.open_diff_for(&entry.path, entry.old_path.as_deref(), source, None);
@@ -246,10 +273,16 @@ impl State {
             .as_ref()
             .map_or_else(|| self.default_diff_layout(), |d| d.layout);
         let mut view = DiffView::new(path, old_path, source, layout);
+        view.wrap = self.settings_ui.prefs.diff_wrap_lines;
+        view.full_file = self.settings_ui.prefs.diff_collapse_unchanged;
         view.reveal_note = reveal;
         self.scm.conflict = None;
         self.scm.diff = Some(view);
-        self.inspector_open = true;
+        if self.editor_in_centre() {
+            self.show_diff_centre();
+        } else {
+            self.inspector_open = true;
+        }
         self.set_focus(FocusArea::Viewer);
         self.reload_diff();
     }
@@ -621,7 +654,7 @@ impl State {
         match source {
             DiffSource::Staged => self.scm_unstage(&path, old.as_deref()),
             DiffSource::Unstaged | DiffSource::Untracked => self.scm_stage(&path),
-            DiffSource::Branch(_) => {}
+            DiffSource::Branch(_) | DiffSource::Commit(_) | DiffSource::Range { .. } => {}
         }
         self.scm_after_file_op();
     }
@@ -638,11 +671,7 @@ impl State {
     /// Scroll and close keys while the diff or conflict view has focus and no text field does.
     /// `true` consumed.
     pub(crate) fn diff_key(&mut self, key: &KeyInput) -> bool {
-        if !self.panel_has_inspector_focus()
-            || self.viewer.is_some()
-            || self.scm_input_active()
-            || self.focus() != FocusArea::Viewer
-        {
+        if !self.diff_has_focus() || self.scm_input_active() || self.focus() != FocusArea::Viewer {
             return false;
         }
         if self.scm.conflict.is_some() {
@@ -690,7 +719,7 @@ impl State {
     /// Chords of the Source Control tab that work with no text field focused
     /// (F7 next change, Shift+F7 previous change, Cmd+Shift+A add review note). `true` consumed.
     pub(crate) fn scm_global_chord(&mut self, chord: Chord) -> bool {
-        if !self.panel_has_inspector_focus() || self.viewer.is_some() || self.scm.diff.is_none() {
+        if !self.diff_has_focus() || self.scm.diff.is_none() {
             return false;
         }
         let mods = chord.mods;
