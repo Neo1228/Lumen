@@ -35,6 +35,8 @@ flowchart BT
   COMP["lumen-companion"] --> CORE
   PROV["lumen-provider"] --> COMMON
 
+  AGENTS["lumen-agents"] --> CORE
+  STATE["lumen-state"] --> AGENTS
   STATE["lumen-state"] --> COMMON
   STATE --> COMP
   STATE --> CORE
@@ -88,6 +90,7 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 | `lumen-companion` | `crates/lumen-companion` | Companion PWA server (HTTP/HTTPS with local CA), pairing and device tokens, CLI queue files, desktop snapshot | `pwa`, `cli_queue`, `companion` |
 | `lumen-provider` | `crates/lumen-provider` | Multi-provider adapters (OpenGateway, Lumen Native harness, Codex CLI, Claude CLI, Ollama), model catalog, token counting and tokenizer vocabularies, SSE/JSONL parsing, MCP client, built-in tools | `registry`, `openai`, `native`, `claude`, `codex`, `ollama`, `mcp`, `config`, `tokens` |
 | `lumen-state` | `crates/lumen-state` | `State` hub: chat turns, sessions/tabs/dock, slash commands, keymap, editor/terminal/files/LSP/DAP/git/agents, approvals, inbox, persistence, job slots | `lib`, `tick`, `persist`, `slash`, `keymap`, `input`, `files`, `git`, `editor`, `terminal`, `agents`, `approvals`, `settings` |
+| `lumen-agents` | `crates/lumen-agents` | Agent CLI catalog (47 launch modes as const data), PATH detection, launch planning, composer readiness, folder-trust writers, failure classification, hibernation planner | `catalog`, `detect`, `launch`, `ready`, `trust`, `failure`, `sleep` |
 | `lumen-cli` | `crates/lumen-cli` | Headless subcommands (`status`, `sessions`, `ask`, `session send`, `file open`, `worktree`, `remote`, `companion`, `serve`, `completions`) and SSH REPL | `cli`, `remote` |
 | `lumen-remote` | `crates/remote` | russh SSH server: host key, password, `authorized_keys`, channel output queue | `server`, `auth`, `files` |
 | `lumen-agent-console` | `apps/agent-console` | Agent platform console app: policy, approvals, cost, run observation | `src` |
