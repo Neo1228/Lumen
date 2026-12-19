@@ -84,6 +84,7 @@ impl State {
         if queues_due {
             self.external.last_queue_poll = Some(self.store.clock.now());
             changed |= self.poll_cli_queue();
+            changed |= self.windows_tick();
         }
         if !self.busy()
             && !self.context.compacting
