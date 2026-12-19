@@ -51,6 +51,9 @@ impl State {
             if self.try_mcp_slash(command, rest) {
                 return;
             }
+            if self.try_skill_slash(command, rest) {
+                return;
+            }
             if let Some(expanded) =
                 crate::chat_context::expand_custom_command(&self.cwd, command, rest)
             {
