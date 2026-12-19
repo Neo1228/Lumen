@@ -2,20 +2,25 @@
 
 mod overlay;
 mod segmented;
+mod states;
 
 use crate::icons::{self, AppIcon};
 use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, slug, text_width_px};
+use crate::view::text::{fit_text, slug, text_width_px, text_width_px_weight};
 use crate::view::theme::{
-    ALPHA_HOVER, ALPHA_NEUTRAL, FS_3XS, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, ICON_MD, ICON_SM,
-    PICKER_ROW_H, RADIUS_MD, RADIUS_SM, dim, edges, fg_text, muted, sidebar_surface,
+    ALPHA_HOVER, FS_3XS, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, ICON_MD, ICON_SM, PICKER_ROW_H,
+    RADIUS_MD, RADIUS_SM, dim, edges, fg_text, muted, sidebar_surface,
 };
 
-pub(super) use overlay::{dialog_surface, modal_overlay, overlay_root, popover_surface, scrim};
+pub(super) use overlay::{
+    dialog_surface, drop_shadow, modal_overlay, overlay_root, popover_surface, scrim,
+};
 pub(super) use segmented::{
     segment_group, segment_group_height, segment_group_natural_width, switch_control,
+    switch_control_with,
 };
+pub(super) use states::{empty_state, loading_pane, loading_row};
 
 pub(super) fn is_hovered(state: &State, key: &str) -> bool {
     state.input().hovered == Some(key)
@@ -106,6 +111,7 @@ pub(super) fn small_button(state: &State, label: &str, key: &str, width: f32) ->
         } else {
             Color::TRANSPARENT
         })
+        .fade_fill()
         .radius(RADIUS_SM)
         .center()
         .child(
@@ -132,6 +138,7 @@ pub(super) fn icon_button(
         } else {
             Color::TRANSPARENT
         })
+        .fade_fill()
         // `ui/button.tsx:182`: `icon-xs` is `size-6 rounded-md` (radius-md = 8px).
         .radius(RADIUS_MD)
         .center()
@@ -177,6 +184,7 @@ pub(super) fn ghost_svg_button(
         } else {
             Color::TRANSPARENT
         })
+        .fade_fill()
         .center()
         .on_press(press)
         .child(El::icon(
@@ -201,7 +209,10 @@ pub(super) fn keycap(key: &str) -> El {
             t().muted_foreground.b,
             24,
         ))
-        .border(crate::view::theme::over(t().border, t().panel_surface), 1.0)
+        .border(
+            crate::view::theme::over(t().border, t().dialog_surface),
+            1.0,
+        )
         .radius(9.0)
         .center()
         .child(
@@ -236,6 +247,7 @@ pub(super) fn small_button_with_icon(
         } else {
             Color::TRANSPARENT
         })
+        .fade_fill()
         .radius(RADIUS_SM)
         .gap(4.0)
         .center()
@@ -258,6 +270,20 @@ pub(super) fn msg_action_button(
     shown: bool,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
+    msg_action_button_toned(state, key, label, icon, shown, dim(), press)
+}
+
+/// [`msg_action_button`] with the glyph colour it shows at rest (the agent row's actions sit a
+/// step paler than faint text, `text-chat-hint`).
+pub(super) fn msg_action_button_toned(
+    state: &State,
+    key: String,
+    label: &str,
+    icon: AppIcon,
+    shown: bool,
+    idle: Color,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
     let hovered = is_hovered(state, &key);
     if !(shown || hovered) {
         // Hidden actions keep their slot but carry no key, focus or press target.
@@ -271,16 +297,13 @@ pub(super) fn msg_action_button(
         } else {
             Color::TRANSPARENT
         })
+        .fade_fill()
         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
         .center()
         .child(El::icon(
             icons::svg(icon),
             ICON_MD,
-            if hovered {
-                t().accent_foreground
-            } else {
-                dim()
-            },
+            if hovered { t().accent_foreground } else { idle },
         ))
         .on_press(press)
 }
@@ -362,7 +385,7 @@ pub(super) fn choice_row<F: Fn(&mut State) + 'static>(
     let label_budget = (row_w - 64.0 - note_w).max(32.0);
     let label = fit_text(label, FS_BODY, label_budget, false);
     let label_w = text_width_px(&label, FS_BODY, false) + 1.0;
-    let mut item = row()
+    let item = row()
         .key(key)
         .role("option")
         .label(label.clone())
@@ -394,39 +417,15 @@ pub(super) fn choice_row<F: Fn(&mut State) + 'static>(
             .size(Size::Fixed(note_w.max(1.0)), Size::Fixed(17.0)),
         )
         .on_press(action);
-    if selected {
-        item = item.fill(t().accent);
+    // Menu row focus fill: black/8 in light mode, white/14 in dark mode.
+    item.fill(if selected {
+        t().accent
     } else if hovered {
-        // Menu row focus fill: black/8 in light mode, white/14 in dark mode.
-        item = item.fill(fg_u8(if t().dark { 36 } else { 20 }));
-    }
-    item
-}
-
-pub(super) fn selector(state: &State, label: &str, key: &str, width: f32) -> El {
-    let hovered = is_hovered(state, key);
-    let label_w = text_width_px(label, FS_SMALL, false) + 1.0;
-    row()
-        .button(key, label)
-        .size(Size::Fixed(width), Size::Fixed(24.0))
-        .fill(if hovered {
-            fg_u8(ALPHA_NEUTRAL)
-        } else {
-            Color::TRANSPARENT
-        })
-        .radius(RADIUS_SM)
-        .gap(4.0)
-        .center()
-        .child(
-            El::text(label, FS_SMALL, if hovered { fg_text() } else { muted() })
-                .medium()
-                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
-        )
-        .child(El::icon(
-            icons::svg(AppIcon::ChevronDown),
-            ICON_SM,
-            if hovered { muted() } else { dim() },
-        ))
+        fg_u8(if t().dark { 36 } else { 20 })
+    } else {
+        Color::TRANSPARENT
+    })
+    .fade_fill()
 }
 
 pub(super) fn hairline(color: Color, height: f32) -> El {
@@ -467,27 +466,26 @@ pub(super) fn fixed_label(text: &str, size: f32, color: Color, h: f32) -> El {
     )
 }
 
-/// Medium-weight label measured at regular width (matches the painted run).
+/// Medium-weight label measured at its medium width (matches the painted run).
 pub(super) fn fixed_label_medium(text: &str, size: f32, color: Color, h: f32) -> El {
     El::text(text, size, color).medium().size(
-        Size::Fixed(text_width_px(text, size, false) + 1.0),
+        Size::Fixed(text_width_px_weight(text, size, lumen_framework::FontWeight::Medium) + 1.0),
         Size::Fixed(h),
     )
 }
 
-/// Label whose painted weight and measured weight are chosen independently. Some medium and
-/// semibold runs measure at the regular advance (`fixed_label_medium`), others at the
-/// semibold one (`fixed_label_semibold`); this is the general form for the odd pairings.
+/// Label sized from the face it is painted with. `measure_bold` is kept for call-site
+/// compatibility; the width always follows `weight`.
 pub(super) fn sized_label(
     text: impl Into<String>,
     size: f32,
     color: Color,
     h: f32,
     weight: lumen_framework::FontWeight,
-    measure_bold: bool,
+    _measure_bold: bool,
 ) -> El {
     let text = text.into();
-    let width = text_width_px(&text, size, measure_bold) + 1.0;
+    let width = text_width_px_weight(&text, size, weight) + 1.0;
     El::text(text, size, color)
         .weight(weight)
         .size(Size::Fixed(width), Size::Fixed(h))
