@@ -16,9 +16,10 @@ mod status_lint;
 mod tests;
 
 pub use catalog::{CATALOG, Message, lookup};
-pub use format::{Arg, FormatError, argument_names, render};
+pub use format::{Arg, FormatError, argument_names, attach_particle, render};
 pub use numbers::{
-    format_date, format_datetime, format_float, format_number, format_time, relative_time,
+    format_date, format_datetime, format_float, format_number, format_time, message_time,
+    relative_time,
 };
 
 use std::cell::Cell;
