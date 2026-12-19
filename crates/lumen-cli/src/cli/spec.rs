@@ -295,6 +295,13 @@ pub(super) const COMMANDS: &[Command] = &[
         summary: "Print a shell completion script",
     },
     Command {
+        path: &["version"],
+        aliases: &["--version", "-V"],
+        positional: "",
+        flags: &[],
+        summary: "Show the version",
+    },
+    Command {
         path: &["help"],
         aliases: &["--help", "-h"],
         positional: "",
@@ -455,7 +462,7 @@ pub(super) fn help_text() -> String {
             out.push_str(&format!("    {left:<26}  {}\n", flag.help));
         }
     }
-    out.push_str("\nAliases: ls = sessions; run, send = ask\n");
+    out.push_str("\nAliases: ls = sessions; run, send = ask; --version, -V = version\n");
     out.push_str("Exit codes: 0 success, 1 the command ran and failed (or the answer was an error), 2 usage error\n");
     out.push_str("With --json, success and errors are one JSON document on stdout; errors look like {\"error\":{\"code\":...,\"message\":...}}\n");
     out.push_str("Without a command, Lumen opens the desktop app\n");
