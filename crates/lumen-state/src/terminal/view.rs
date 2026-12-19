@@ -61,8 +61,35 @@ pub struct SearchBarView {
     pub case_sensitive: bool,
     /// The `.*` toggle is on: the query is a regular expression.
     pub regex: bool,
+    /// The **All tabs** toggle is on: hits span every terminal tab in the pane.
+    pub all_tabs: bool,
     /// `3 of 12`, `No matches`, `1000+ matches`, or empty while the query is empty.
     pub summary: String,
+}
+
+/// The command history picker as drawn over the terminal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HistoryPickerView {
+    pub query: String,
+    /// Caret position in chars.
+    pub caret: usize,
+    /// Selected row in `rows`.
+    pub selected: usize,
+    /// Visible rows, newest first, filtered by `query`.
+    pub rows: Vec<String>,
+    /// Total number of commands matching the query.
+    pub total: usize,
+}
+
+/// The multi-line paste confirmation as drawn over the terminal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PastePromptView {
+    /// Number of lines in the pending paste.
+    pub lines: usize,
+    /// Start of the pasted text for the preview.
+    pub preview: String,
+    /// The preview was cut short.
+    pub truncated: bool,
 }
 
 /// One frame of a live terminal.
@@ -80,6 +107,14 @@ pub struct TerminalView {
     pub preedit: String,
     /// Scrollbar thumb as fractions of the track: `(top, height)`; `None` without history.
     pub thumb: Option<(f32, f32)>,
+    /// The terminal bell rang moments ago (visual flash).
+    pub bell_flash: bool,
+    /// Command history picker overlay, when open.
+    pub history: Option<HistoryPickerView>,
+    /// Multi-line paste confirmation, when a paste waits.
+    pub paste: Option<PastePromptView>,
+    /// This pane is selected for broadcast input.
+    pub broadcast: bool,
 }
 
 impl TerminalView {
@@ -141,6 +176,10 @@ impl State {
             }),
             search: search.open.then(|| search.bar()),
             snapshot,
+            bell_flash: self.term.bell_flash.is_some(),
+            history: self.terminal_history_view(),
+            paste: self.terminal_paste_view(),
+            broadcast: self.term.broadcast,
         })
     }
 }
