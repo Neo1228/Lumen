@@ -1,13 +1,13 @@
 # Install and build
 
-Build Lumen from source and run the desktop app, headless renderer, or CLI from the same binary.
+Install a prebuilt release archive or build Lumen from source, then run the desktop app, headless renderer, or CLI from the same binary.
 
 ## Requirements
 
 | Item | Requirement |
 | --- | --- |
-| Rust | `1.100` or newer, edition 2024 |
-| Platform | macOS or Linux (interactive verification target: macOS) |
+| Rust | `1.100` or newer, edition 2024 (source builds only) |
+| Platform | macOS, Linux, or Windows (interactive verification target: macOS) |
 | Graphics | A wgpu-capable GPU. Headless snapshots also use offscreen wgpu |
 | Optional tools | `git`, `gh` or `glab`, language servers, debug adapters, Chrome or Chromium |
 
@@ -18,6 +18,112 @@ sudo apt-get update
 sudo apt-get install -y libssl-dev pkg-config libx11-dev libxkbcommon-dev \
   libwayland-dev libxcb1-dev libasound2-dev
 ```
+
+## Install a prebuilt release
+
+Each `v*` tag publishes signed checksums and one archive per platform to the GitHub release page. Manual workflow runs upload the same artifacts without creating a release.
+
+| Platform | Archive | Contents |
+| --- | --- | --- |
+| macOS (Apple silicon and Intel) | `Lumen-<version>-macos-universal.app.zip` | `Lumen.app` (universal binary) |
+| macOS disk image | `Lumen-<version>-macos-universal.dmg` | `Lumen.app` |
+| Linux (x86_64) | `Lumen-<arch>-<version>.tar.gz` | `Lumen.AppDir/` with `AppRun`, `usr/bin/lumen`, desktop entry, and icon |
+| Linux Debian package | `Lumen-<arch>-<version>.deb` | `/usr/bin/lumen`, desktop entry, and icon |
+| Linux AppImage | `Lumen-<arch>-<version>.AppImage` | Single-file executable |
+| Windows (x86_64) | `Lumen-<version>-windows-x86_64.zip` | `lumen.exe`, `lumen.png`, and `version.txt` |
+| Checksums | `SHA256SUMS` | SHA-256 digest of every artifact |
+
+Set the version and base URL, then download the archive for the platform.
+
+```sh
+VERSION=0.1.0
+BASE="https://github.com/Neo1228/Lumen/releases/download/v${VERSION}"
+curl -fLO "${BASE}/SHA256SUMS"
+```
+
+### Verify checksums
+
+Run the check from the directory that contains the downloaded files.
+
+```sh
+# Linux
+sha256sum -c --ignore-missing SHA256SUMS
+
+# macOS
+shasum -a 256 -c --ignore-missing SHA256SUMS
+```
+
+On Windows, compare `Get-FileHash .\<archive> -Algorithm SHA256` with the matching line in `SHA256SUMS`.
+
+### macOS
+
+```sh
+curl -fLO "${BASE}/Lumen-${VERSION}-macos-universal.app.zip"
+shasum -a 256 -c --ignore-missing SHA256SUMS
+unzip -q "Lumen-${VERSION}-macos-universal.app.zip"
+mkdir -p ~/Applications
+rm -rf ~/Applications/Lumen.app
+mv Lumen.app ~/Applications/
+~/Applications/Lumen.app/Contents/MacOS/lumen --version
+```
+
+Open `~/Applications/Lumen.app` or drag it to `/Applications`. Release builds are signed with the Developer ID when repository secrets are configured, notarized, and stapled; otherwise they are ad-hoc signed and the first launch uses right-click **Open** or **System Settings → Privacy & Security → Open Anyway**.
+
+The disk image is mounted with `open "Lumen-${VERSION}-macos-universal.dmg"` and installed by dragging `Lumen.app` to Applications.
+
+### Linux
+
+Archive install without root:
+
+```sh
+ARCH="$(uname -m)"
+curl -fLO "${BASE}/Lumen-${ARCH}-${VERSION}.tar.gz"
+curl -fLO "${BASE}/Lumen-${ARCH}-${VERSION}.desktop"
+curl -fLO "${BASE}/SHA256SUMS"
+sha256sum -c --ignore-missing SHA256SUMS
+mkdir -p ~/.local/opt ~/.local/bin ~/.local/share/applications \
+  ~/.local/share/icons/hicolor/512x512/apps
+tar -xzf "Lumen-${ARCH}-${VERSION}.tar.gz" -C ~/.local/opt
+ln -sf ~/.local/opt/Lumen.AppDir/usr/bin/lumen ~/.local/bin/lumen
+cp ~/.local/opt/Lumen.AppDir/usr/share/applications/lumen.desktop ~/.local/share/applications/
+cp ~/.local/opt/Lumen.AppDir/usr/share/icons/hicolor/512x512/apps/lumen.png \
+  ~/.local/share/icons/hicolor/512x512/apps/lumen.png
+update-desktop-database ~/.local/share/applications
+~/.local/bin/lumen --version
+```
+
+Install the Debian package with dependencies resolved by `apt`:
+
+```sh
+curl -fLO "${BASE}/Lumen-${ARCH}-${VERSION}.deb"
+sha256sum -c --ignore-missing SHA256SUMS
+sudo apt install "./Lumen-${ARCH}-${VERSION}.deb"
+lumen --version
+```
+
+Run the AppImage directly after marking it executable:
+
+```sh
+curl -fLO "${BASE}/Lumen-${ARCH}-${VERSION}.AppImage"
+sha256sum -c --ignore-missing SHA256SUMS
+chmod +x "Lumen-${ARCH}-${VERSION}.AppImage"
+./Lumen-${ARCH}-${VERSION}.AppImage --version
+```
+
+### Windows
+
+```powershell
+$Version = "0.1.0"
+$Base = "https://github.com/Neo1228/Lumen/releases/download/v$Version"
+$Zip = "Lumen-$Version-windows-x86_64.zip"
+Invoke-WebRequest "$Base/$Zip" -OutFile $Zip
+Invoke-WebRequest "$Base/SHA256SUMS" -OutFile SHA256SUMS
+(Get-FileHash $Zip -Algorithm SHA256).Hash
+Expand-Archive $Zip -DestinationPath "$env:LOCALAPPDATA\Programs\Lumen" -Force
+& "$env:LOCALAPPDATA\Programs\Lumen\lumen.exe" --version
+```
+
+Add `%LOCALAPPDATA%\Programs\Lumen` to `PATH` to run `lumen` from a terminal. File associations, the `lumen://` URL protocol, and installer notes for MSI and `winget` are described in [Packaging](../development/packaging.md#windows).
 
 ## Build from source
 
@@ -65,11 +171,13 @@ Release bundles are built by repository scripts.
 
 ```sh
 scripts/package_macos.sh   # Lumen.app, Lumen-<version>.dmg (UNIVERSAL=1 merges arm64 + x86_64)
-scripts/package_linux.sh   # Lumen.AppDir, Lumen-<arch>-<version>.tar.gz, .desktop, AppImage when available
+scripts/package_linux.sh   # Lumen.AppDir, Lumen-<arch>-<version>.tar.gz, .desktop, .deb, AppImage when available
 scripts/package_windows.sh # target/release/bundle/windows/Lumen/ (run in Git Bash; the release workflow zips it)
 ```
 
-The scripts accept `OFFLINE=1` and `SKIP_BUILD=1`; the macOS and Linux scripts also accept `REPRODUCIBLE=0`. macOS signing uses `CODESIGN_IDENTITY`; skip it with `SKIP_CODESIGN=1` or `SKIP_DMG=1`. Tag pushes (`v*`) run `.github/workflows/release.yml`, which builds the macOS universal app zip and DMG, Linux tar.gz and desktop entry, Windows zip, and `SHA256SUMS` and attaches them to the GitHub release.
+The scripts accept `OFFLINE=1` and `SKIP_BUILD=1`; the macOS and Linux scripts also accept `REPRODUCIBLE=0`. macOS signing uses `CODESIGN_IDENTITY` (a Developer ID identity enables hardened runtime and a secure timestamp); skip signing with `SKIP_CODESIGN=1` or DMG creation with `SKIP_DMG=1`. Linux packaging skips `.deb` with `SKIP_DEB=1` and stops before AppImage creation with `SKIP_APPIMAGE=1`.
+
+Tag pushes (`v*`) run `.github/workflows/release.yml`, which builds the macOS universal app zip and DMG, Linux tar.gz, desktop entry, `.deb`, and AppImage, Windows zip, and `SHA256SUMS`. Manual dispatches run the same builds as a dry run by default (`dry_run=true`) and upload artifacts without creating a release. See [Packaging](../development/packaging.md) for signing secrets and artifact verification.
 
 ## Verify the build
 
@@ -84,4 +192,5 @@ scripts/check.sh --quick
 - [First run and onboarding](first-run.md)
 - [Configuration and data directories](configuration.md)
 - [CLI reference](../reference/cli.md)
+- [Packaging](../development/packaging.md)
 - [Documentation index](../README.md)
