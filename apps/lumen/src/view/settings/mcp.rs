@@ -12,7 +12,7 @@ use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{
     SettingsCols, anchored, list_entry_row, settings_action_row, settings_group_marker,
-    settings_info_row,
+    settings_group_marker_desc, settings_info_row,
 };
 use crate::view::text::fit_text;
 use crate::view::theme::{FS_LABEL, dim, fg_body, green, yellow};
@@ -220,12 +220,22 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         ],
     );
     let mut rows = vec![
-        settings_group_marker("settings.servers"),
+        settings_group_marker_desc(
+            "settings.yours",
+            "settings.mcp_servers_configured_on_this_computer",
+        ),
         anchored(
             state,
             kp,
             "mcp-servers",
-            settings_info_row("settings.mcp_servers", summary),
+            settings_info_row(
+                "overlay.trust.mcp",
+                if ui.entries().is_empty() {
+                    tr("settings.no_mcp_servers_configured").to_string()
+                } else {
+                    summary
+                },
+            ),
         ),
     ];
     if let Some(error) = ui.file_error() {
@@ -236,8 +246,8 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     }
     if ui.entries().is_empty() && ui.file_error().is_none() {
         rows.push(settings_info_row(
-            "settings.no_mcp_servers_configured",
-            String::new(),
+            "settings.no_mcp_servers_on_this_computer",
+            tr("settings.add_a_local_command_or_a_url_to_give_agents_extra_tools"),
         ));
     }
     rows.push(anchored(
@@ -254,7 +264,10 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         ),
     ));
     rows.extend(form_rows(state, kp, cols));
-    rows.push(settings_group_marker("settings.workspace_mcp_servers"));
+    rows.push(settings_group_marker_desc(
+        "settings.workspace_servers",
+        "settings.mcp_servers_defined_in_this_workspace_s_mcp_json",
+    ));
     let names = ui.workspace_servers();
     let (status, buttons) = match ui.trust() {
         WorkspaceMcpTrust::NoFile => (
