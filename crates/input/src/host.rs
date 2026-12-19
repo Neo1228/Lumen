@@ -33,6 +33,13 @@ pub trait TextMeasure: Send + Sync {
     fn width_weight(&self, text: &str, size: f32, mono: bool, weight: u16) -> f32 {
         self.width(text, size, mono, weight >= 600)
     }
+
+    /// Width in a named font family at an exact weight. Hosts that cannot
+    /// resolve the family fall back to the default ``mono`` / proportional face.
+    fn width_family(&self, text: &str, size: f32, mono: bool, weight: u16, family: &str) -> f32 {
+        let _ = family;
+        self.width_weight(text, size, mono, weight)
+    }
 }
 
 static CLIPBOARD: RwLock<Option<Arc<dyn Clipboard>>> = RwLock::new(None);
@@ -60,6 +67,8 @@ struct MeasureKey {
     size: u32,
     mono: bool,
     weight: u16,
+    /// FNV-1a of the family name, `0` for the default face.
+    family: u64,
     scale: u32,
     theme: u64,
 }
@@ -301,6 +310,19 @@ pub fn measure_text_cached_with(
     weight: u16,
     shape: impl FnOnce() -> f32,
 ) -> f32 {
+    measure_text_cached_with_family(text, size, mono, weight, None, shape)
+}
+
+/// Like [`measure_text_cached_with`] in a named font family. `None` or an empty
+/// name uses the default face and hashes to the same key as the family-less call.
+pub fn measure_text_cached_with_family(
+    text: &str,
+    size: f32,
+    mono: bool,
+    weight: u16,
+    family: Option<&str>,
+    shape: impl FnOnce() -> f32,
+) -> f32 {
     if MEASURING.with(Cell::get) {
         return shape();
     }
@@ -310,12 +332,14 @@ pub fn measure_text_cached_with(
         1.0
     };
     let (scale, theme) = MEASURE_CONTEXT.with(Cell::get);
+    let family = family.filter(|name| !name.is_empty()).map_or(0, fnv);
     let key = MeasureKey {
         text: fnv(text),
         len: text.len(),
         size: size.to_bits(),
         mono,
         weight,
+        family,
         scale,
         theme,
     };
@@ -379,6 +403,29 @@ fn measure_direct(text: &str, size: f32, mono: bool, weight: u16) -> f32 {
     }
 }
 
+fn measure_direct_family(
+    text: &str,
+    size: f32,
+    mono: bool,
+    weight: u16,
+    family: Option<&str>,
+) -> f32 {
+    match family.filter(|name| !name.is_empty()) {
+        Some(name) => {
+            let installed = MEASURE
+                .read()
+                .unwrap_or_else(PoisonError::into_inner)
+                .as_ref()
+                .map(Arc::clone);
+            match installed {
+                Some(measure) => measure.width_family(text, size, mono, weight, name),
+                None => measure_direct(text, size, mono, weight),
+            }
+        }
+        None => measure_direct(text, size, mono, weight),
+    }
+}
+
 /// Width of `text` through the shared cache and the installed measure; without
 /// a host, the deterministic estimate.
 #[must_use]
@@ -397,6 +444,15 @@ pub fn measure_text_weight(text: &str, size: f32, mono: bool, weight: u16) -> f3
     })
 }
 
+/// Width at an exact font weight in a named family (or the default face when empty).
+#[must_use]
+pub fn measure_text_family(text: &str, size: f32, mono: bool, weight: u16, family: &str) -> f32 {
+    let family = (!family.is_empty()).then_some(family);
+    measure_text_cached_with_family(text, size, mono, weight, family, || {
+        measure_direct_family(text, size, mono, weight, family)
+    })
+}
+
 #[cfg(test)]
 static TEST_SERVICE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -410,6 +466,14 @@ mod tests {
     impl TextMeasure for Fixed {
         fn width(&self, _: &str, _: f32, _: bool, _: bool) -> f32 {
             self.0
+        }
+
+        fn width_family(&self, _: &str, _: f32, _: bool, _: u16, family: &str) -> f32 {
+            match family {
+                "Mono A" => 20.0,
+                "Mono B" => 30.0,
+                _ => self.0,
+            }
         }
     }
 
@@ -461,6 +525,28 @@ mod tests {
 
         install_text_measure(Arc::new(Fixed(42.0)));
         assert!((measure_text("anything", 12.0, false, false) - 42.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn family_measurement_has_its_own_cache_key_and_empty_falls_back() {
+        let _guard = TEST_SERVICE_LOCK
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        TextMeasureCache::clear();
+        TextMeasureCache::reset_stats();
+        install_text_measure(Arc::new(Fixed(40.0)));
+        assert_eq!(measure_text_family("wide", 13.0, true, 400, "Mono A"), 20.0);
+        assert_eq!(measure_text_family("wide", 13.0, true, 400, "Mono B"), 30.0);
+        assert_eq!(measure_text_family("wide", 13.0, true, 400, "Mono A"), 20.0);
+        // An empty family name uses the default face and its key.
+        let default = measure_text_weight("wide", 13.0, true, 400);
+        assert_eq!(measure_text_family("wide", 13.0, true, 400, ""), default);
+        let (hits, misses, _) = TextMeasureCache::stats();
+        assert_eq!(misses, 3, "one shape per family plus the default face");
+        assert_eq!(
+            hits, 2,
+            "repeated family and empty-family calls hit the cache"
+        );
     }
 
     #[test]
