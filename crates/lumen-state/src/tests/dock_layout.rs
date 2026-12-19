@@ -21,6 +21,7 @@ fn file_viewer_sidebar_and_sandbox_work() {
     let _ = fs::write(dir.join("blob.bin"), [0u8, 1, 2, 255, 65]);
     let mut state = State::new_with_data_dir(dir.join("data"));
     state.cwd = dir.to_path_buf();
+    state.set_open_files_in_side_panel(true);
     state.show_files();
     assert!(state.inspector_open);
     assert!(state.viewer.is_none());
@@ -496,6 +497,7 @@ fn primary_tab_strip_drag_and_jitter_never_split() {
 #[test]
 fn wide_inspector_fills_the_window_minus_a_320px_chat_column() {
     let (mut state, _dir) = fresh_state("inspector-wide");
+    state.set_open_files_in_side_panel(true);
     state.viewport = (1568.0, 1005.0);
     state.sidebar_open = true;
     state.inspector_open = true;
