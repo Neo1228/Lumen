@@ -7,7 +7,7 @@ use lumen_render::Renderer;
 use lumen_ui::{Env, MAX_UI_ZOOM, MIN_UI_ZOOM, Runtime};
 use std::sync::Arc;
 use std::time::Instant;
-use wgpu::{Instance, InstanceDescriptor, TextureViewDescriptor};
+use wgpu::TextureViewDescriptor;
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::ModifiersState;
 use winit::window::Window;
@@ -19,28 +19,33 @@ impl<S: 'static> WindowState<S> {
         event_loop: &ActiveEventLoop,
         spec: AppSpec<S>,
         scene: Option<&str>,
+        mut vibrancy: super::vibrancy::Vibrancy,
     ) -> Result<Self, RunError> {
         let size = window.inner_size();
         let width = size.width.max(1);
         let height = size.height.max(1);
         let scale = normalize_scale(window.scale_factor() as f32);
 
-        let instance = Instance::new(InstanceDescriptor::new_with_display_handle(Box::new(
+        let super::vibrancy_gpu::Opened {
+            instance,
+            surface,
+            gpu:
+                gpu::Gpu {
+                    device,
+                    queue,
+                    config,
+                    shaped,
+                    alpha,
+                    lost: device_lost,
+                },
+        } = super::vibrancy_gpu::open(
             event_loop.owned_display_handle(),
-        )));
-        let surface = instance.create_surface(Arc::clone(&window))?;
-        let gpu::Gpu {
-            device,
-            queue,
-            config,
-            shaped,
-            lost: device_lost,
-        } = gpu::init(
-            &instance,
-            &surface,
+            &window,
             (width, height),
             crate::window::shape_wanted(&spec),
+            vibrancy.transparent_requested(),
         )?;
+        vibrancy.set_alpha_surface(alpha);
         let renderer = Renderer::new(&device, &queue, config.format)?;
 
         let runtime = initial_runtime(&spec, scene, (width, height), scale)?;
@@ -59,6 +64,7 @@ impl<S: 'static> WindowState<S> {
             cursor: (0.0, 0.0),
             last_frame: Instant::now(),
             modifiers: ModifiersState::default(),
+            hold_key_down: false,
             on_key: spec.on_key,
             on_scroll: spec.on_scroll,
             on_scroll_at: spec.on_scroll_at,
@@ -94,6 +100,7 @@ impl<S: 'static> WindowState<S> {
             on_pointer_middle: spec.on_pointer_middle,
             press_clicks: Default::default(),
             on_pointer_up: spec.on_pointer_up,
+            on_pinch: spec.on_pinch,
             on_context: spec.on_context,
             on_file_drop: spec.on_file_drop,
             on_focus_change: spec.on_focus_change,
@@ -105,6 +112,7 @@ impl<S: 'static> WindowState<S> {
             zero_sized: false,
             pending_resize: Default::default(),
             shaped,
+            vibrancy,
             device_lost,
             lost_in_a_row: 0,
             window_radius: spec.window_radius,
@@ -238,6 +246,9 @@ impl<S: 'static> WindowState<S> {
     }
 
     fn sync_theme(&mut self) {
+        // Overlay scrollbars fade out when idle on macOS; elsewhere thumbs stay visible.
+        self.runtime
+            .set_scrollbar_autohide(cfg!(target_os = "macos"));
         if let Some(theme_dark) = self.theme_dark {
             let dark = theme_dark(self.runtime.state());
             if self.runtime.theme().dark != dark {
