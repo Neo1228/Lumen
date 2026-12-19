@@ -9,29 +9,30 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{MenuCursor, MenuEntry};
+use crate::state::{MenuAction, MenuCursor, MenuEntry, TabAction, TerminalAction};
 use crate::theme_tokens::{dense, fg_u8};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::text_width;
-use crate::view::theme::{FS_BODY, MENU_SCRIM_ALPHA, RADIUS_MD};
+use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::{FS_BODY, FS_CAPTION, MENU_SCRIM_ALPHA, RADIUS_MD, dim};
 use crate::view::widgets::{overlay_root, popover_surface, scrim};
 use lumen_framework::AccessInfo;
 
 /// `menuSeparatorVariants` default density: `h-px` with `my-[6px]`.
 fn separator_h() -> f32 {
-    dense(13.0, 9.0)
+    dense(16.0, 8.0)
 }
 /// `menu-surface.ts` `p-[6px]` plus the 1px border folded into the padding.
 fn panel_pad() -> f32 {
-    dense(7.0, 5.0)
+    dense(8.0, 4.0)
 }
 fn row_h() -> f32 {
-    dense(26.0, 22.0)
+    dense(28.0, 24.0)
 }
-const MENU_W: f32 = 208.0;
+const MENU_MIN_W: f32 = 176.0;
+const MENU_MAX_W: f32 = 360.0;
 /// Radix `alignOffset = -5` levels the first submenu row with its trigger.
-const SUB_ALIGN: f32 = -5.0;
+const SUB_ALIGN: f32 = -4.0;
 
 pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
     let menu = state.input().context_menu?;
@@ -39,7 +40,8 @@ pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
     let height = state.panels().viewport.1.max(1.0);
     let rows = state.context_menu_entries(menu.key.as_deref().unwrap_or(""));
     let cursor = state.input().context_menu_cursor;
-    let x = menu.x.clamp(6.0, (width - MENU_W - 6.0).max(6.0));
+    let root_w = menu_width(state, &rows);
+    let x = menu.x.clamp(6.0, (width - root_w - 6.0).max(6.0));
     let y = menu
         .y
         .clamp(6.0, (height - panel_height(&rows) - 6.0).max(6.0));
@@ -53,10 +55,12 @@ pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
     ));
     // One panel per open level: the menu, then each submenu to the right of its trigger row.
     let mut menu_label = tr("context_menu.menu");
-    let (mut level_rows, mut left, mut top) = (rows.as_slice(), x, y);
+    let (mut level_rows, mut level_w, mut left, mut top) = (rows.as_slice(), root_w, x, y);
     let mut level = 0;
     loop {
-        wrapper = wrapper.child(panel(level_rows, level, cursor, &menu_label).absolute(left, top));
+        wrapper = wrapper.child(
+            panel(state, level_rows, level, cursor, &menu_label, level_w).absolute(left, top),
+        );
         menu_label = tr_args(
             "context_menu.submenu",
             &[(
@@ -74,7 +78,9 @@ pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
             break;
         }
         top += row_top(level_rows, active) + SUB_ALIGN;
-        left = (left + MENU_W - 2.0).min((width - MENU_W - 6.0).max(6.0));
+        let next_w = menu_width(state, &parent.submenu);
+        left = (left + level_w - 2.0).min((width - next_w - 6.0).max(6.0));
+        level_w = next_w;
         level_rows = &parent.submenu;
         level += 1;
     }
@@ -105,20 +111,49 @@ fn row_top(rows: &[MenuEntry], index: usize) -> f32 {
     }) + index as f32 * row_h()
 }
 
-fn panel(rows: &[MenuEntry], level: usize, cursor: MenuCursor<'_>, label: &str) -> El {
+/// Content-sized menu width: widest row (label + shortcut + chevron) plus paddings, clamped.
+fn menu_width(state: &State, rows: &[MenuEntry]) -> f32 {
+    let mut widest = 0.0_f32;
+    for row in rows {
+        let label_w = text_width_px(&row.label, FS_BODY, false);
+        let shortcut_w = {
+            let shortcut = shortcut_hint(state, &row.action);
+            if shortcut.is_empty() {
+                0.0
+            } else {
+                text_width_px(&shortcut, FS_CAPTION, false) + 8.0
+            }
+        };
+        let chevron_w = if row.submenu.is_empty() { 0.0 } else { 22.0 };
+        widest = widest.max(label_w + shortcut_w + chevron_w + 48.0);
+    }
+    ((widest / 8.0).ceil() * 8.0).clamp(MENU_MIN_W, MENU_MAX_W)
+}
+
+fn panel(
+    state: &State,
+    rows: &[MenuEntry],
+    level: usize,
+    cursor: MenuCursor<'_>,
+    label: &str,
+    panel_w: f32,
+) -> El {
     let has_next = level + 1 < cursor.depth();
     // menu-surface.ts `rounded-[12px] border p-[6px]` around 26px rows (menu-item.ts:21): the
     // 1px border adds 2px; Lumen borders paint only, so it is folded into the padding.
     let mut list = popover_surface(format!("context.menu.{level}"))
         .role("menu")
         .label(label.to_owned())
-        .size(Size::Fixed(MENU_W), Size::Fixed(panel_height(rows)));
+        .padding(Edges::all(panel_pad()))
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_height(rows)));
     let active = cursor.active(level);
     for (index, entry) in rows.iter().enumerate() {
         if entry.separator_before {
             list = list.child(menu_separator());
         }
-        list = list.child(menu_row(entry, level, index, active, has_next));
+        list = list.child(menu_row(
+            state, entry, level, index, active, has_next, panel_w,
+        ));
     }
     list
 }
@@ -132,17 +167,52 @@ fn menu_separator() -> El {
     };
     col()
         .size(Size::Grow(1.0), Size::Fixed(separator_h()))
-        .padding(Edges::xy(0.0, 6.0))
+        .justify(Justify::Center)
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)).fill(line))
 }
 
+/// Shortcut label for a menu action that has a keymap chord. Empty when the action has none.
+fn shortcut_hint(state: &State, action: &MenuAction) -> String {
+    let id = match action {
+        MenuAction::CloseTab(_) => "tab.close",
+        MenuAction::SplitTab { axis, .. } => match axis {
+            lumen_core::dock::SplitAxis::Horizontal => "terminal.splitRight", // i18n-ignore
+            lumen_core::dock::SplitAxis::Vertical => "terminal.splitDown",    // i18n-ignore
+        },
+        MenuAction::Tab(TabAction::Rename { .. }) => "tab.rename",
+        MenuAction::Tab(TabAction::Move { delta, .. }) => {
+            if *delta < 0 {
+                "tab.moveLeft" // i18n-ignore
+            } else {
+                "tab.moveRight" // i18n-ignore
+            }
+        }
+        MenuAction::Tab(TabAction::Reopen) => "tab.reopenClosed", // i18n-ignore
+        MenuAction::ToggleSidebar => "sidebar.toggle",
+        MenuAction::ToggleInspector => "inspector.toggle",
+        MenuAction::NewSession => "session.new",
+        MenuAction::OpenSettings => "app.settings",
+        MenuAction::Terminal(TerminalAction::Copy) => "edit.copy",
+        MenuAction::Terminal(TerminalAction::Paste) => "edit.paste",
+        MenuAction::Terminal(TerminalAction::SelectAll) => "edit.selectAll", // i18n-ignore
+        _ => return String::new(),
+    };
+    state.shortcut_label(id)
+}
+
 /// One 26px menu row. Pressing an enabled row runs its action (which closes the menu).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "menu row carries its level, index and state"
+)]
 fn menu_row(
+    state: &State,
     entry: &MenuEntry,
     level: usize,
     index: usize,
     active: Option<usize>,
     has_next: bool,
+    panel_w: f32,
 ) -> El {
     let item_key = if level == 0 {
         format!("context.item.{index}")
@@ -168,7 +238,17 @@ fn menu_row(
             (f32::from(base.a) * 0.4).round() as u8,
         )
     };
-    let label_w = text_width(&entry.label, FS_BODY, false) + 1.0;
+    let shortcut = shortcut_hint(state, &entry.action);
+    let shortcut_w = if shortcut.is_empty() {
+        0.0
+    } else {
+        text_width_px(&shortcut, FS_CAPTION, false) + 1.0
+    };
+    let chevron_w = if entry.submenu.is_empty() { 0.0 } else { 22.0 };
+    let label_budget =
+        (panel_w - 2.0 * panel_pad() - 20.0 - shortcut_w - chevron_w - 8.0).max(40.0);
+    let shown_label = fit_text(&entry.label, FS_BODY, label_budget, false);
+    let label_w = text_width_px(&shown_label, FS_BODY, false) + 1.0;
     let mut item = row()
         .key(item_key)
         .role("menuitem")
@@ -190,21 +270,42 @@ fn menu_row(
         .padding(Edges::xy(10.0, 0.0))
         .align(Align::Center)
         .child(
-            El::text(entry.label.clone(), FS_BODY, text_color)
-                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+            El::text(shown_label, FS_BODY, text_color)
+                .size(Size::Fixed(label_w), Size::Fixed(18.0)),
         );
     if entry.enabled {
         let action = entry.action.clone();
         item = item.on_press(move |s: &mut State| s.run_menu_action(action.clone()));
     }
+    if !shortcut.is_empty() || !entry.submenu.is_empty() {
+        item = item.child(row().size(Size::Grow(1.0), Size::Fixed(1.0)));
+    }
+    if !shortcut.is_empty() {
+        let shortcut_base = dim();
+        let shortcut_color = if entry.enabled {
+            shortcut_base
+        } else {
+            Color::rgba(
+                shortcut_base.r,
+                shortcut_base.g,
+                shortcut_base.b,
+                (f32::from(shortcut_base.a) * 0.4).round() as u8,
+            )
+        };
+        item = item.child(
+            El::text(shortcut, FS_CAPTION, shortcut_color)
+                .fit_content()
+                .height(Size::Fixed(18.0)),
+        );
+    }
     if !entry.submenu.is_empty() {
-        item = item
-            .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
-            .child(El::icon(
-                icons::svg(AppIcon::ChevronRight),
-                14.0,
-                text_color,
-            ));
+        let chevron = Color::rgba(
+            text_color.r,
+            text_color.g,
+            text_color.b,
+            (f32::from(text_color.a) * 0.7).round() as u8,
+        );
+        item = item.child(El::icon(icons::svg(AppIcon::ChevronRight), 14.0, chevron));
     }
     if highlighted {
         item = item.fill(if entry.destructive {
