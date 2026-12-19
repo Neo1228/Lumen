@@ -2404,6 +2404,7 @@ version = "0.1.0"
 dependencies = [
  "lumen-companion",
  "lumen-core",
+ "lumen-platform",
  "lumen-provider",
  "lumen-remote",
  "lumen-state",
