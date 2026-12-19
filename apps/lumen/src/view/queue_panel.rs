@@ -1,0 +1,337 @@
+//! Queued-prompt cards above the chat composer: every prompt waiting behind the running turn
+//! gets a row with send-now, edit, move and remove actions.
+
+use crate::icons::{self, AppIcon};
+use crate::state::State;
+use crate::state::i18n::Arg;
+use crate::view::i18n::{tr, tr_args};
+use crate::view::prelude::*;
+use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::{FS_BODY, FS_SMALL, dim, edges, fg_text, muted};
+use crate::view::widgets::{ghost_hover_fill, icon_button, is_hovered, spacer};
+
+/// Height of one queue row (`py-1` around a 13px line at 20px leading, plus the 8px row padding).
+const ROW_H: f32 = 36.0;
+/// Header line height (`h-8`).
+const HEADER_H: f32 = 32.0;
+/// Rows listed before the "+N more" button takes over.
+const MAX_ROWS: usize = 3;
+/// Height of the "+N more" button row.
+const MORE_H: f32 = 28.0;
+/// Width of one 12px icon button (`icon_button` adds 12px).
+const BTN_W: f32 = 24.0;
+/// Gap under the tray.
+const GAP_BELOW: f32 = 4.0;
+/// Detail key that folds the list (the header chevron).
+const FOLD_KEY: &str = "chat.queue.folded";
+/// Detail key that lists every row instead of the first few.
+const ALL_KEY: &str = "chat.queue.all";
+
+fn visible_rows(state: &State, count: usize) -> usize {
+    if state.is_detail_expanded(FOLD_KEY) {
+        0
+    } else if state.is_detail_expanded(ALL_KEY) {
+        count
+    } else {
+        count.min(MAX_ROWS)
+    }
+}
+
+/// Height the queue tray occupies in the chat flow (0 when nothing is queued).
+pub(in crate::view) fn queue_panel_height(state: &State) -> f32 {
+    let count = state.chat_queued_count();
+    if count == 0 {
+        return 0.0;
+    }
+    let rows = visible_rows(state, count);
+    let more = if rows > 0 && count > rows {
+        MORE_H
+    } else {
+        0.0
+    };
+    HEADER_H + rows as f32 * ROW_H + more + GAP_BELOW
+}
+
+/// Whether the pointer is over row `index` or one of its tool buttons.
+fn row_hovered(state: &State, index: usize) -> bool {
+    let Some(key) = state.input().hovered else {
+        return false;
+    };
+    let Some(rest) = key.strip_prefix("queue.") else {
+        return false;
+    };
+    rest.rsplit_once('.')
+        .is_some_and(|(_, tail)| tail.parse::<usize>() == Ok(index))
+}
+
+/// The queue tray, or a zero-height spacer when nothing is queued. It sits on the canvas with no
+/// card: a fold header, one row per prompt with a Steer button (send now), tools on hover.
+pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
+    let cards = state.chat_queue_cards();
+    if cards.is_empty() {
+        return row().size(Size::Grow(1.0), Size::Fixed(0.0));
+    }
+    let height = queue_panel_height(state);
+    let tray_w = chat_w.max(160.0);
+    let total = cards.len();
+    let folded = state.is_detail_expanded(FOLD_KEY);
+    let shown_rows = visible_rows(state, total);
+    let header_label = if folded {
+        tr_args("chat.queue.count", &[("n", Arg::Usize(total))])
+    } else {
+        tr("chat.queue.title")
+    };
+    let hovered_header = is_hovered(state, "queue.fold");
+    let header = row()
+        .size(Size::Fixed(tray_w), Size::Fixed(HEADER_H))
+        .padding(edges(6.0, 0.0, 6.0, 0.0))
+        .align(Align::Center)
+        .child(
+            row()
+                .button("queue.fold", tr("chat.queue.fold"))
+                .checked(!folded)
+                .size(
+                    Size::Fixed(
+                        (text_width_px(&header_label, FS_SMALL, true) + 8.0 + 12.0 + 12.0).ceil(),
+                    ),
+                    Size::Fixed(24.0),
+                )
+                .radius(6.0)
+                .padding(edges(6.0, 0.0, 6.0, 0.0))
+                .gap(8.0)
+                .align(Align::Center)
+                .fill(if hovered_header {
+                    ghost_hover_fill()
+                } else {
+                    Color::TRANSPARENT
+                })
+                .on_press(|s: &mut State| s.toggle_details(FOLD_KEY.to_owned()))
+                .child(
+                    El::text(
+                        header_label.clone(),
+                        FS_SMALL,
+                        if hovered_header {
+                            t().accent_foreground
+                        } else {
+                            fg_text()
+                        },
+                    )
+                    .medium()
+                    .size(
+                        Size::Fixed(text_width_px(&header_label, FS_SMALL, true).ceil() + 1.0),
+                        Size::Fixed(16.0),
+                    ),
+                )
+                .child(El::icon(
+                    icons::svg(if folded {
+                        AppIcon::ChevronDown
+                    } else {
+                        AppIcon::ChevronUp
+                    }),
+                    12.0,
+                    muted(),
+                )),
+        );
+    let mut tray = col()
+        .key("chat.queue")
+        .role("list")
+        .label(tr("chat.queue.list"))
+        .size(Size::Fixed(tray_w), Size::Fixed(height - GAP_BELOW))
+        .gap(0.0)
+        .child(header);
+    let steer_label = tr("chat.queue.steer");
+    let steer_w = (text_width_px(&steer_label, FS_SMALL, true) + 12.0 + 4.0 + 12.0 + 4.0).ceil();
+    for (index, item) in cards.iter().enumerate().take(shown_rows) {
+        let hovered = row_hovered(state, index);
+        let tools = if hovered {
+            if total > 1 { 4.0 } else { 2.0 }
+        } else {
+            0.0
+        };
+        let tools_w = tools * BTN_W;
+        let text_w = (tray_w - 12.0 - 16.0 - 8.0 - steer_w - 8.0 - tools_w - 12.0).max(40.0);
+        let mut label = item.preview.clone();
+        if item.extra_lines > 0 {
+            label.push_str("  ");
+            label.push_str(&tr_args(
+                "chat.queue.more_lines",
+                &[("n", Arg::Usize(item.extra_lines))],
+            ));
+        }
+        let shown = fit_text(&label, FS_BODY, text_w, false);
+        let mut line = row()
+            .key(format!("queue.row.{index}"))
+            .size(Size::Fixed(tray_w), Size::Fixed(ROW_H))
+            .padding(edges(12.0, 0.0, 6.0, 0.0))
+            .gap(8.0)
+            .align(Align::Center)
+            .role("listitem")
+            .label(tr_args(
+                "chat.queue.row_aria",
+                &[
+                    ("n", Arg::Usize(index + 1)),
+                    ("total", Arg::Usize(total)),
+                    ("text", Arg::Str(&item.preview)),
+                ],
+            ))
+            .child(El::icon(icons::svg(AppIcon::ListEnd), 16.0, muted()))
+            .child(
+                El::text(shown, FS_BODY, t().chat_foreground_strong)
+                    .size(Size::Fixed(text_w), Size::Fixed(20.0)),
+            )
+            .child(spacer());
+        if hovered {
+            let mut actions = row()
+                .size(Size::Fixed(tools_w), Size::Fixed(24.0))
+                .gap(0.0)
+                .align(Align::Center)
+                .child(
+                    icon_button(
+                        state,
+                        AppIcon::Pencil,
+                        &format!("queue.edit.{index}"),
+                        &tr("chat.queue.edit"),
+                        12.0,
+                        muted(),
+                    )
+                    .on_press(move |s: &mut State| {
+                        if s.edit_queued(index) {
+                            s.focus_composer();
+                        }
+                    }),
+                );
+            if total > 1 {
+                actions = actions
+                    .child(
+                        icon_button(
+                            state,
+                            AppIcon::ArrowUp,
+                            &format!("queue.up.{index}"),
+                            &tr("chat.queue.up"),
+                            12.0,
+                            if index == 0 { dim() } else { muted() },
+                        )
+                        .on_press(move |s: &mut State| {
+                            s.move_queued(index, true);
+                        }),
+                    )
+                    .child(
+                        icon_button(
+                            state,
+                            AppIcon::ArrowDown,
+                            &format!("queue.down.{index}"),
+                            &tr("chat.queue.down"),
+                            12.0,
+                            if index + 1 == total { dim() } else { muted() },
+                        )
+                        .on_press(move |s: &mut State| {
+                            s.move_queued(index, false);
+                        }),
+                    );
+            }
+            actions = actions.child(
+                icon_button(
+                    state,
+                    AppIcon::Close,
+                    &format!("queue.remove.{index}"),
+                    &tr("chat.queue.remove"),
+                    12.0,
+                    muted(),
+                )
+                .on_press(move |s: &mut State| {
+                    s.remove_queued(index);
+                }),
+            );
+            line = line.child(actions);
+        }
+        let steer_key = format!("queue.send.{index}");
+        let steer_hover = is_hovered(state, &steer_key);
+        line = line.child(
+            row()
+                .button(steer_key, tr("chat.queue.send_now"))
+                .size(Size::Fixed(steer_w), Size::Fixed(24.0))
+                .radius(6.0)
+                .padding(edges(4.0, 0.0, 4.0, 0.0))
+                .gap(4.0)
+                .align(Align::Center)
+                .fill(if steer_hover {
+                    ghost_hover_fill()
+                } else {
+                    Color::TRANSPARENT
+                })
+                .on_press(move |s: &mut State| {
+                    s.send_queued_now(index);
+                })
+                .child(El::icon(
+                    icons::svg(AppIcon::CornerDownRight),
+                    12.0,
+                    if steer_hover {
+                        t().accent_foreground
+                    } else {
+                        muted()
+                    },
+                ))
+                .child(
+                    El::text(
+                        steer_label.clone(),
+                        FS_SMALL,
+                        if steer_hover {
+                            t().accent_foreground
+                        } else {
+                            muted()
+                        },
+                    )
+                    .medium()
+                    .size(
+                        Size::Fixed(text_width_px(&steer_label, FS_SMALL, true).ceil() + 1.0),
+                        Size::Fixed(16.0),
+                    ),
+                ),
+        );
+        tray = tray.child(line);
+    }
+    if shown_rows > 0 && total > shown_rows {
+        let more = tr_args("chat.queue.more", &[("n", Arg::Usize(total - shown_rows))]);
+        let hover = is_hovered(state, "queue.more");
+        let more_w = (text_width_px(&more, FS_SMALL, true) + 12.0).ceil();
+        tray = tray.child(
+            row()
+                .size(Size::Fixed(tray_w), Size::Fixed(MORE_H))
+                .padding(edges(8.0, 0.0, 0.0, 0.0))
+                .align(Align::Center)
+                .child(
+                    row()
+                        .button("queue.more", more.clone())
+                        .size(Size::Fixed(more_w), Size::Fixed(24.0))
+                        .radius(6.0)
+                        .padding(edges(6.0, 0.0, 6.0, 0.0))
+                        .align(Align::Center)
+                        .fill(if hover {
+                            ghost_hover_fill()
+                        } else {
+                            Color::TRANSPARENT
+                        })
+                        .on_press(|s: &mut State| s.toggle_details(ALL_KEY.to_owned()))
+                        .child(
+                            El::text(
+                                more.clone(),
+                                FS_SMALL,
+                                if hover { fg_text() } else { muted() },
+                            )
+                            .medium()
+                            .size(
+                                Size::Fixed(text_width_px(&more, FS_SMALL, true).ceil() + 1.0),
+                                Size::Fixed(16.0),
+                            ),
+                        ),
+                ),
+        );
+    }
+    row()
+        .key("chat.queue_slot")
+        .size(Size::Grow(1.0), Size::Fixed(height))
+        .padding(edges(0.0, 0.0, 0.0, GAP_BELOW))
+        .align(Align::Start)
+        .justify(Justify::Center)
+        .child(tray)
+}
