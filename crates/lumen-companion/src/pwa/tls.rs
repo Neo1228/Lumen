@@ -16,7 +16,9 @@ use rcgen::{
     Issuer, KeyPair, KeyUsagePurpose, PKCS_ECDSA_P256_SHA256,
 };
 use rustls::ServerConfig;
-use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
+use rustls::pki_types::{
+    CertificateDer, PrivateKeyDer, PrivatePkcs1KeyDer, PrivatePkcs8KeyDer, PrivateSec1KeyDer,
+};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -90,11 +92,49 @@ impl TlsContext {
     /// Resolve the mode from the bind and flags, then load or create the local certificates.
     pub(crate) fn resolve(config: &CompanionConfig) -> Result<Self, String> {
         let mode = mode_for(config);
+        // A certificate fetched with `tailscale cert` is publicly trusted: serve it directly
+        // instead of the local CA, so phones need no profile install.
+        if !config.insecure_http
+            && !config.tls_proxy
+            && !crate::companion::is_loopback(&config.bind)
+            && let Some(context) = Self::tailscale_cert(&config.data_dir)?
+        {
+            return Ok(context);
+        }
         if mode != TlsMode::Https {
             return Ok(Self::plain(mode));
         }
         let hosts = certificate_hosts(&config.bind);
         Self::local(&config.data_dir, &hosts, now_unix())
+    }
+
+    /// Built-in HTTPS from the `tailscale cert` files under the data dir, when both exist.
+    fn tailscale_cert(data_dir: &Path) -> Result<Option<Self>, String> {
+        if !crate::tailscale::has_cert(data_dir) {
+            return Ok(None);
+        }
+        let (cert_path, key_path) = crate::tailscale::cert_files(data_dir);
+        let cert_pem = read_text(&cert_path)
+            .ok_or_else(|| format!("could not read {}", cert_path.display()))?;
+        let key_pem =
+            read_text(&key_path).ok_or_else(|| format!("could not read {}", key_path.display()))?;
+        let cert_der = pem_to_der(&cert_pem, "CERTIFICATE")?;
+        let key = private_key_der(&key_pem)?;
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let server_config = ServerConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .map_err(|err| format!("tls protocol versions: {err}"))?
+            .with_no_client_auth()
+            .with_single_cert(vec![CertificateDer::from(cert_der.clone())], key)
+            .map_err(|err| format!("tls certificate: {err}"))?;
+        Ok(Some(Self {
+            mode: TlsMode::Https,
+            acceptor: Some(Arc::new(server_config)),
+            fingerprint: Some(sha256_hex(&cert_der)),
+            ca_fingerprint: None,
+            ca_pem: None,
+            not_after_unix: None,
+        }))
     }
 
     /// Load or create the CA and leaf under `data_dir`, using `now_unix` for validity checks.
@@ -526,6 +566,20 @@ fn base64_decode(input: &str) -> Option<Vec<u8>> {
         }
     }
     Some(out)
+}
+
+/// A PEM private key in PKCS #8, SEC1 (`EC PRIVATE KEY`) or PKCS #1 (`RSA PRIVATE KEY`) form.
+fn private_key_der(pem: &str) -> Result<PrivateKeyDer<'static>, String> {
+    if let Ok(der) = pem_to_der(pem, "PRIVATE KEY") {
+        return Ok(PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(der)));
+    }
+    if let Ok(der) = pem_to_der(pem, "EC PRIVATE KEY") {
+        return Ok(PrivateKeyDer::Sec1(PrivateSec1KeyDer::from(der)));
+    }
+    if let Ok(der) = pem_to_der(pem, "RSA PRIVATE KEY") {
+        return Ok(PrivateKeyDer::Pkcs1(PrivatePkcs1KeyDer::from(der)));
+    }
+    Err("unreadable private key PEM".to_owned())
 }
 
 pub(crate) fn pem_to_der(pem: &str, label: &str) -> Result<Vec<u8>, String> {
