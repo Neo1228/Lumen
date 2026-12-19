@@ -517,6 +517,7 @@ impl State {
             cancel: Arc::clone(&cancel),
             approval,
             mcp_servers: plugin_mcp_servers(&self.plugins),
+            agent_session: None,
         };
         let prep = TurnPrep {
             base_system,

@@ -102,6 +102,7 @@ fn request_with_cwd(cwd: &std::path::Path) -> ChatRequest {
         cancel: Arc::new(AtomicBool::new(false)),
         approval: None,
         mcp_servers: Vec::new(),
+        agent_session: None,
     }
 }
 

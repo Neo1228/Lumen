@@ -26,6 +26,7 @@ fn test_request(provider: &str, model: &str) -> ChatRequest {
         cancel: Arc::new(AtomicBool::new(false)),
         approval: None,
         mcp_servers: Vec::new(),
+        agent_session: None,
     }
 }
 
@@ -160,6 +161,7 @@ fn live_lumen_native_tool_loop() {
         cancel: Arc::new(AtomicBool::new(false)),
         approval: None,
         mcp_servers: Vec::new(),
+        agent_session: None,
     };
     let mut events = Vec::new();
     let result = registry.send(&request, &mut |event| events.push(event));
