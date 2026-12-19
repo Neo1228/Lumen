@@ -207,7 +207,19 @@ impl State {
             return false;
         };
         let recipe = resume_recipe(&meta);
-        match self.open_terminal_program(&recipe.program, &recipe.args, &recipe.env, &meta.title) {
+        let cwd = recipe
+            .cwd
+            .as_ref()
+            .map(PathBuf::from)
+            .filter(|path| path.is_dir())
+            .unwrap_or_else(|| self.cwd.clone());
+        match self.open_terminal_program_in(
+            &cwd,
+            &recipe.program,
+            &recipe.args,
+            &recipe.env,
+            &meta.title,
+        ) {
             Ok(()) => true,
             Err(_) => {
                 self.agent_history.notice = format!("Could not start {}", recipe.program);
