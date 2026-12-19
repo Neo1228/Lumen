@@ -104,9 +104,9 @@ impl BotsUi {
         let hub = Arc::new(Hub::default());
         let deps = HostDeps {
             store: store.clone(),
-            secrets: secrets.clone(),
+            secrets: Arc::<FileSecretStore>::clone(&secrets),
             runner: Arc::new(ProviderRunner::new(providers, None)),
-            hub: hub.clone(),
+            hub: Arc::clone(&hub),
             state_dir: Some(root.join("state")),
             poll_secs: 25,
         };
