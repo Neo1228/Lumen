@@ -1,6 +1,9 @@
-//! First-frame GIF decoding: logical screen, global or local colour table, transparency from the
-//! graphic control extension, interlace reordering and LZW decompression into RGBA8.
+//! GIF87a / GIF89a decoding: logical screen, global and local colour tables, transparency and
+//! disposal from the graphic control extension, the NETSCAPE/ANIMEXTS loop count, interlace
+//! reordering and LZW decompression. Every frame is composited onto the logical screen and
+//! returned as RGBA8 with its delay.
 
+use super::anim::{AnimFrame, Animation, LoopCount, MAX_ANIM_BYTES, MAX_ANIM_FRAMES};
 use super::{DecodeError, DecodedImage, checked_dimensions};
 
 fn le16(bytes: &[u8], at: usize) -> Option<usize> {
@@ -174,7 +177,56 @@ fn skip_sub_blocks(bytes: &[u8], at: &mut usize) -> Result<(), DecodeError> {
     }
 }
 
-pub(super) fn decode(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
+/// Read the NETSCAPE2.0 / ANIMEXTS1.0 application extension starting at the first sub-block.
+fn parse_loop_extension(bytes: &[u8], at: &mut usize) -> Result<Option<u32>, DecodeError> {
+    let size = usize::from(*bytes.get(*at).ok_or(DecodeError::Truncated)?);
+    if size != 11 {
+        skip_sub_blocks(bytes, at)?;
+        return Ok(None);
+    }
+    let identifier = bytes.get(*at + 1..*at + 12).ok_or(DecodeError::Truncated)?;
+    *at += 12;
+    let is_loop_id = identifier == b"NETSCAPE2.0" || identifier == b"ANIMEXTS1.0";
+    let mut loop_count = None;
+    loop {
+        let block = usize::from(*bytes.get(*at).ok_or(DecodeError::Truncated)?);
+        *at += 1;
+        if block == 0 {
+            break;
+        }
+        let data = bytes.get(*at..*at + block).ok_or(DecodeError::Truncated)?;
+        if is_loop_id && block >= 3 && data[0] == 1 {
+            loop_count = Some(u32::from(u16::from_le_bytes([data[1], data[2]])));
+        }
+        *at += block;
+    }
+    Ok(loop_count)
+}
+
+fn rows_for(height: usize, interlaced: bool) -> Vec<usize> {
+    if !interlaced {
+        return (0..height).collect();
+    }
+    let mut rows = Vec::with_capacity(height);
+    for (start, step) in [(0usize, 8usize), (4, 8), (2, 4), (1, 2)] {
+        rows.extend((start..height).step_by(step));
+    }
+    rows
+}
+
+struct GifFrame {
+    left: usize,
+    top: usize,
+    width: usize,
+    height: usize,
+    palette: Vec<[u8; 3]>,
+    indices: Vec<u8>,
+    interlaced: bool,
+}
+
+/// Decode every frame of a GIF, compositing disposal methods 0/1 (leave), 2 (restore background,
+/// transparent black) and 3 (restore previous) onto the logical screen.
+pub(super) fn decode_animation(bytes: &[u8]) -> Result<Animation, DecodeError> {
     if bytes.len() < 13 || !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
         return Err(DecodeError::Malformed("GIF header"));
     }
@@ -182,40 +234,49 @@ pub(super) fn decode(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
     let screen_h = le16(bytes, 8).ok_or(DecodeError::Truncated)? as u32;
     let (width, height) = checked_dimensions(screen_w, screen_h)?;
     let packed = bytes[10];
-    let background = bytes[11];
     let mut pos = 13usize;
     let global = if packed & 0x80 != 0 {
         Some(read_color_table(bytes, &mut pos, packed)?)
     } else {
         None
     };
-    let mut transparent: Option<u8> = None;
     let mut canvas = vec![0u8; width * height * 4];
-    if let Some(table) = &global
-        && let Some(entry) = table.get(usize::from(background))
-    {
-        for pixel in canvas.as_chunks_mut::<4>().0 {
-            pixel[..3].copy_from_slice(entry);
-            pixel[3] = 255;
-        }
-    }
-    loop {
-        let introducer = *bytes.get(pos).ok_or(DecodeError::Truncated)?;
+    let mut transparent: Option<u8> = None;
+    let mut disposal = 0u8;
+    let mut delay_cs = 0u16;
+    let mut loop_count: Option<u32> = None;
+    let mut frames: Vec<AnimFrame> = Vec::new();
+    let mut budget = 0usize;
+    let mut truncated = false;
+    // Previous frame rectangle and its disposal state, plus the snapshot kept for disposal 3.
+    let mut previous_rect: Option<(usize, usize, usize, usize)> = None;
+    let mut previous_disposal = 0u8;
+    let mut previous_snapshot: Option<Vec<u8>> = None;
+    while let Some(&introducer) = bytes.get(pos) {
         pos += 1;
         match introducer {
             0x21 => {
                 let label = *bytes.get(pos).ok_or(DecodeError::Truncated)?;
                 pos += 1;
-                if label == 0xF9 {
-                    let size = usize::from(*bytes.get(pos).ok_or(DecodeError::Truncated)?);
-                    if size < 4 || pos + 1 + size > bytes.len() {
-                        return Err(DecodeError::Truncated);
+                match label {
+                    0xF9 => {
+                        let size = usize::from(*bytes.get(pos).ok_or(DecodeError::Truncated)?);
+                        if size < 4 || pos + 1 + size > bytes.len() {
+                            return Err(DecodeError::Truncated);
+                        }
+                        let flags = bytes[pos + 1];
+                        delay_cs = u16::from_le_bytes([bytes[pos + 2], bytes[pos + 3]]);
+                        disposal = (flags >> 2) & 0x07;
+                        transparent = (flags & 0x01 != 0).then_some(bytes[pos + 4]);
+                        skip_sub_blocks(bytes, &mut pos)?;
                     }
-                    let flags = bytes[pos + 1];
-                    let index = bytes[pos + 4];
-                    transparent = (flags & 0x01 != 0).then_some(index);
+                    0xFF => {
+                        if let Some(count) = parse_loop_extension(bytes, &mut pos)? {
+                            loop_count = Some(count);
+                        }
+                    }
+                    _ => skip_sub_blocks(bytes, &mut pos)?,
                 }
-                skip_sub_blocks(bytes, &mut pos)?;
             }
             0x2C => {
                 if pos + 9 > bytes.len() {
@@ -252,48 +313,170 @@ pub(super) fn decode(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
                 }
                 let (frame_w_usize, frame_h_usize) = checked_dimensions(frame_w, frame_h)?;
                 let indices = lzw_decode(min, &data, frame_w_usize * frame_h_usize)?;
-                let mut rows: Vec<usize> = Vec::with_capacity(frame_h_usize);
-                if interlaced {
-                    for (start, step) in [(0usize, 8usize), (4, 8), (2, 4), (1, 2)] {
-                        rows.extend((start..frame_h_usize).step_by(step));
+                let frame = GifFrame {
+                    left,
+                    top,
+                    width: frame_w_usize,
+                    height: frame_h_usize,
+                    palette: palette.clone(),
+                    indices,
+                    interlaced,
+                };
+                let rect = (
+                    frame.left.min(width),
+                    frame.top.min(height),
+                    frame.width.min(width.saturating_sub(frame.left)),
+                    frame.height.min(height.saturating_sub(frame.top)),
+                );
+                // Dispose the previous frame before drawing this one.
+                if let Some((rx, ry, rw, rh)) = previous_rect {
+                    match previous_disposal {
+                        2 => clear_rect(&mut canvas, width, (rx, ry, rw, rh)),
+                        3 => {
+                            if let Some(snapshot) = previous_snapshot.take() {
+                                restore_rect(&mut canvas, width, snapshot, (rx, ry, rw, rh));
+                            }
+                        }
+                        _ => {}
                     }
+                }
+                previous_snapshot = if disposal == 3 {
+                    Some(snapshot_rect(&canvas, width, rect))
                 } else {
-                    rows.extend(0..frame_h_usize);
+                    None
+                };
+                draw_frame(&mut canvas, width, height, &frame, transparent);
+                let delay_ms = u32::from(delay_cs) * 10;
+                if !truncated
+                    && frames.len() < MAX_ANIM_FRAMES
+                    && budget + canvas.len() <= MAX_ANIM_BYTES
+                {
+                    budget += canvas.len();
+                    frames.push(AnimFrame {
+                        rgba: canvas.clone(),
+                        delay_ms,
+                    });
+                } else {
+                    truncated = true;
                 }
-                for (source_row, &target_row) in rows.iter().enumerate() {
-                    let y = top + target_row;
-                    if y >= height {
-                        continue;
-                    }
-                    for source_x in 0..frame_w_usize {
-                        let x = left + source_x;
-                        if x >= width {
-                            continue;
-                        }
-                        let index = indices[source_row * frame_w_usize + source_x];
-                        let out = (y * width + x) * 4;
-                        if transparent == Some(index) {
-                            canvas[out..out + 4].fill(0);
-                            continue;
-                        }
-                        let entry = palette
-                            .get(usize::from(index))
-                            .copied()
-                            .unwrap_or([0, 0, 0]);
-                        canvas[out] = entry[0];
-                        canvas[out + 1] = entry[1];
-                        canvas[out + 2] = entry[2];
-                        canvas[out + 3] = 255;
-                    }
-                }
-                return Ok(DecodedImage {
-                    width: screen_w,
-                    height: screen_h,
-                    rgba: canvas,
-                });
+                previous_rect = Some(rect);
+                previous_disposal = disposal;
+                transparent = None;
+                disposal = 0;
+                delay_cs = 0;
             }
-            0x3B => return Err(DecodeError::Malformed("GIF without an image")),
+            0x3B => break,
             _ => return Err(DecodeError::Malformed("GIF block")),
         }
     }
+    if frames.is_empty() {
+        return Err(DecodeError::Malformed("GIF without an image"));
+    }
+    super::anim::finish(
+        bytes,
+        screen_w,
+        screen_h,
+        frames,
+        match loop_count {
+            Some(0) => LoopCount::Infinite,
+            Some(count) => LoopCount::Times(count),
+            None => LoopCount::Times(1),
+        },
+        truncated,
+    )
+}
+
+fn clear_rect(canvas: &mut [u8], canvas_w: usize, (x, y, w, h): (usize, usize, usize, usize)) {
+    for row in 0..h {
+        let start = ((y + row) * canvas_w + x) * 4;
+        if let Some(slice) = canvas.get_mut(start..start + w * 4) {
+            slice.fill(0);
+        }
+    }
+}
+
+fn snapshot_rect(
+    canvas: &[u8],
+    canvas_w: usize,
+    (x, y, w, h): (usize, usize, usize, usize),
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(w * h * 4);
+    for row in 0..h {
+        let start = ((y + row) * canvas_w + x) * 4;
+        if let Some(slice) = canvas.get(start..start + w * 4) {
+            out.extend_from_slice(slice);
+        }
+    }
+    out
+}
+
+fn restore_rect(
+    canvas: &mut [u8],
+    canvas_w: usize,
+    snapshot: Vec<u8>,
+    (x, y, w, h): (usize, usize, usize, usize),
+) {
+    for row in 0..h {
+        let from = row * w * 4;
+        let to = ((y + row) * canvas_w + x) * 4;
+        if let (Some(src), Some(dst)) = (
+            snapshot.get(from..from + w * 4),
+            canvas.get_mut(to..to + w * 4),
+        ) {
+            dst.copy_from_slice(src);
+        }
+    }
+}
+
+fn draw_frame(
+    canvas: &mut [u8],
+    canvas_w: usize,
+    canvas_h: usize,
+    frame: &GifFrame,
+    transparent: Option<u8>,
+) {
+    for (source_row, &target_row) in rows_for(frame.height, frame.interlaced).iter().enumerate() {
+        let y = frame.top + target_row;
+        if y >= canvas_h {
+            continue;
+        }
+        for source_x in 0..frame.width {
+            let x = frame.left + source_x;
+            if x >= canvas_w {
+                continue;
+            }
+            let Some(&index) = frame.indices.get(source_row * frame.width + source_x) else {
+                continue;
+            };
+            if transparent == Some(index) {
+                continue;
+            }
+            let entry = frame
+                .palette
+                .get(usize::from(index))
+                .copied()
+                .unwrap_or([0, 0, 0]);
+            let out = (y * canvas_w + x) * 4;
+            if let Some(pixel) = canvas.get_mut(out..out + 4) {
+                pixel[0] = entry[0];
+                pixel[1] = entry[1];
+                pixel[2] = entry[2];
+                pixel[3] = 255;
+            }
+        }
+    }
+}
+
+pub(super) fn decode(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
+    let animation = decode_animation(bytes)?;
+    let first = animation
+        .frames
+        .into_iter()
+        .next()
+        .ok_or(DecodeError::Malformed("GIF without an image"))?;
+    Ok(DecodedImage {
+        width: animation.width,
+        height: animation.height,
+        rgba: first.rgba,
+    })
 }
