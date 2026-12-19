@@ -115,8 +115,9 @@ impl State {
             match timeout_raw.parse::<u32>() {
                 Ok(value) => value,
                 Err(_) => {
-                    self.status =
-                        StatusMessage::error("Setup timeout must be a whole number of seconds");
+                    self.status = StatusMessage::error(crate::i18n::tr(
+                        "state.msg.setup_timeout_must_be_a_whole_number_of_seconds",
+                    ));
                     return;
                 }
             }
@@ -134,11 +135,18 @@ impl State {
             Ok(()) => {
                 self.settings_blur();
                 self.refresh_git_facts();
-                self.settings_note("Repository settings saved to .lumen/repo.json");
+                self.settings_note(crate::i18n::tr(
+                    "state.msg.repository_settings_saved_to_lumen_repo_json",
+                ));
             }
             Err(err) => {
-                self.status =
-                    StatusMessage::error(format!("Could not save repository settings: {err}"));
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.could_not_save_repository_settings_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ));
             }
         }
     }
@@ -149,22 +157,31 @@ impl State {
         let Some(pending) = repo_config::pending_trust(&self.data_dir, &root) else {
             match repo_config::trust_state(&self.data_dir, &root) {
                 Ok(TrustState::Trusted) => {
-                    self.settings_note("Repository settings are already trusted");
+                    self.settings_note(crate::i18n::tr(
+                        "state.msg.repository_settings_are_already_trusted",
+                    ));
                 }
-                _ => self.settings_note("There is no .lumen/repo.json to trust"),
+                _ => self.settings_note(crate::i18n::tr(
+                    "state.msg.there_is_no_lumen_repo_json_to_trust",
+                )),
             }
             return;
         };
         match repo_config::trust(&self.data_dir, &pending) {
             Ok(()) => {
                 self.refresh_git_facts();
-                self.settings_note(
-                    "Repository settings trusted · the setup script runs in new worktrees",
-                );
+                self.settings_note(crate::i18n::tr(
+                    "state.msg.repository_settings_trusted_the_setup_script_runs_in_new_d8a37fc",
+                ));
             }
             Err(err) => {
-                self.status =
-                    StatusMessage::error(format!("Could not trust repository settings: {err}"));
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.could_not_trust_repository_settings_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ));
             }
         }
     }
@@ -175,11 +192,17 @@ impl State {
         match repo_config::untrust(&self.data_dir, &root) {
             Ok(()) => {
                 self.refresh_git_facts();
-                self.settings_note("Repository settings are no longer trusted");
+                self.settings_note(crate::i18n::tr(
+                    "state.msg.repository_settings_are_no_longer_trusted",
+                ));
             }
             Err(err) => {
-                self.status = StatusMessage::error(format!(
-                    "Could not withdraw repository settings trust: {err}"
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.could_not_withdraw_repository_settings_trust_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
                 ));
             }
         }
