@@ -148,6 +148,19 @@ fn animation_shows_its_first_frame_on_a_transparent_canvas() {
             "frame pixel ({x}, {y}) sits at the frame offset"
         );
     }
+    // Compositing onto the transparent canvas keeps every visible pixel and clears the colour
+    // under fully transparent ones.
+    for y in 0..11 {
+        for x in 0..17 {
+            let from = &still.rgba[still_at(x, y)..still_at(x, y) + 4];
+            let to = &image.rgba[at(2 + x, 4 + y)..at(2 + x, 4 + y) + 4];
+            if from[3] == 0 {
+                assert_eq!(to, [0, 0, 0, 0], "transparent pixel ({x}, {y})");
+            } else {
+                assert_eq!(to, from, "pixel ({x}, {y})");
+            }
+        }
+    }
 }
 
 #[test]
@@ -384,4 +397,43 @@ fn matches_reference_decoder_on_a_directory() {
         }
     }
     assert!(mismatches.is_empty(), "{mismatches:?}");
+}
+
+#[test]
+fn animation_decodes_composited_frames_delays_and_loop_count() {
+    use crate::image_decode::{LoopCount, decode_animation};
+    let animation = decode_animation(&fixture("animation_first_frame"))
+        .expect("animation decodes")
+        .expect("animated webp");
+    assert_eq!((animation.width, animation.height), (29, 21));
+    assert_eq!(animation.frame_count(), 2);
+    assert_eq!(animation.loop_count, LoopCount::Infinite);
+    assert_eq!(animation.delay_ms(0), 120);
+    assert_eq!(animation.delay_ms(1), 80);
+    let first = &animation.frames[0];
+    let second = &animation.frames[1];
+    // Frame 0 sits at (2,4) on a transparent canvas; the first decode path agrees.
+    assert_eq!(&first.rgba[..4], &[0, 0, 0, 0]);
+    let still = decode(&fixture("animation_first_frame")).expect("first frame");
+    assert_eq!(still.rgba, first.rgba);
+    // Frame 1 overwrites its rectangle (blend bit 1) at (4,6), so the two canvases differ.
+    assert_ne!(first.rgba, second.rgba);
+    let at = |x: usize, y: usize| (y * 29 + x) * 4;
+    assert_eq!(
+        second.rgba[at(4, 6) + 3],
+        first.rgba[at(4, 6) + 3],
+        "overlap alpha agrees where frame 1 overwrites transparently"
+    );
+    // An animation without ANIM still decodes with infinite loop and zero delay.
+    let mut no_anim: Vec<u8> = fixture("animation_first_frame");
+    let at_anim = no_anim
+        .windows(4)
+        .position(|w| w == b"ANIM")
+        .expect("ANIM chunk");
+    no_anim[at_anim..at_anim + 4].copy_from_slice(b"JUNK");
+    let animation = decode_animation(&no_anim)
+        .expect("decodes")
+        .expect("animated");
+    assert_eq!(animation.frame_count(), 2);
+    assert_eq!(animation.loop_count, LoopCount::Infinite);
 }
