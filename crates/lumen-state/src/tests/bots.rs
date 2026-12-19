@@ -144,22 +144,16 @@ fn a_telegram_connector_connects_reports_access_requests_and_allows_the_asker() 
     let (mut state, dir) = fresh_state("bots-telegram");
     state.bots_create("").expect("bot");
     let id = state.bots_selected().expect("bot").id.clone();
+    assert!(
+        !state.bots_set_connector_endpoint(ConnectorKind::Telegram, "http://example.org"),
+        "remote http is refused"
+    );
+    assert!(state.bots_set_connector_endpoint(ConnectorKind::Telegram, &fake.url()));
     state.bots_toggle_connector_form(ConnectorKind::Telegram);
     state.settings_set_text(SettingsField::BotTokenA, "77:SECRET");
     state.settings_set_text(SettingsField::BotUsers, "42");
     state.bots_save_connector(ConnectorKind::Telegram);
-    // Point the connector at the fake server (the endpoint is a config field, not a form field).
-    let mut bots = state.bots_list().to_vec();
-    bots[0]
-        .connector_mut(ConnectorKind::Telegram)
-        .expect("config")
-        .endpoint = fake.url();
     drop(state);
-    std::fs::write(
-        dir.join("data/bots/bots.json"),
-        serde_json::to_string(&bots).expect("json"),
-    )
-    .expect("write");
     let mut state = reload(&dir);
     assert!(state.bots_has_secret(&id, ConnectorKind::Telegram, "bot_token"));
     assert!(pump(&mut state, |s| s

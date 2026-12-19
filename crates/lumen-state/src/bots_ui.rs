@@ -614,6 +614,21 @@ impl State {
         self.bots.sync();
     }
 
+    /// Point a connector at another API base (a self-hosted gateway). Only `https`, or `http` on
+    /// this computer, is accepted. An empty text restores the real service.
+    pub fn bots_set_connector_endpoint(&mut self, kind: ConnectorKind, url: &str) -> bool {
+        let url = url.trim().trim_end_matches('/').to_owned();
+        if !url.is_empty() && lumen_bots::connector::validate_endpoint(&url).is_err() {
+            self.workflow_note(
+                "An endpoint must be https, or http on this computer",
+                "엔드포인트는 https이거나 이 컴퓨터의 http여야 합니다",
+            );
+            return false;
+        }
+        self.bots_edit(|bot| bot.ensure_connector(kind).endpoint = url);
+        true
+    }
+
     /// Remove a connector and its saved tokens.
     pub fn bots_remove_connector(&mut self, kind: ConnectorKind) {
         let Some(bot_id) = self.bots.selected.clone() else {
