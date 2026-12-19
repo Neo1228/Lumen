@@ -97,7 +97,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Linux system packages
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev xvfb
+        run: sudo apt-get update && sudo apt-get install -y libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev xvfb mesa-vulkan-drivers libvulkan1
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --locked -p lumen
@@ -158,10 +158,11 @@ jobs:
         with:
           command: check
 
-  # Renders every scene in crates/lumen-state/src/scenes.rs and compares the hashes with the
-  # committed baseline in tests/pixel-gate-baseline.txt. macOS runner: needs a GPU adapter.
-  # Non-required check until the baseline survives a full round of PRs; a mismatch fails the
-  # job and uploads the rendered PNG/tree outputs and mismatches.txt as an artifact.
+  # Renders every scene in crates/lumen-state/src/scenes.rs as a normalised element tree and
+  # compares the hashes with tests/pixel-gate-structure-baseline.txt. PNG hashes differ by a
+  # few +-1 channel pixels across GPUs, so pixel hashes (tests/pixel-gate-baseline.txt) are
+  # verified locally and CI uses the structure gate. A mismatch fails the job and uploads
+  # the rendered tree outputs and mismatches.txt as an artifact.
   pixel-gate:
     runs-on: macos-latest
     timeout-minutes: 40
@@ -169,9 +170,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Pixel regression gate (all scenes)
-        run: scripts/regression_gate.sh check tests/pixel-gate-baseline.txt
-      - name: Upload mismatch images
+      - name: Structure regression gate (all scenes)
+        run: scripts/regression_gate.sh check-structure tests/pixel-gate-structure-baseline.txt
+      - name: Upload mismatch outputs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
