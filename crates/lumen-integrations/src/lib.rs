@@ -9,6 +9,7 @@
 pub mod accounts;
 pub mod browser;
 mod codec;
+pub mod connect;
 mod error;
 pub use error::IntegrationsError;
 pub mod forge;
