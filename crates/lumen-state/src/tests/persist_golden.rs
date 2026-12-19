@@ -188,3 +188,55 @@ fn legacy_messages_without_cached_tokens_load_as_zero() {
     assert_eq!(msg.tokens, 12);
     assert_eq!(msg.cached_tokens, 0);
 }
+
+const GOLDEN_TIMESTAMP: &str = include_str!("golden/store_v4_timestamp.json");
+
+/// The `populated` store with the first reply stamped.
+fn populated_with_timestamp() -> (State, TestDir) {
+    let (mut state, dir) = populated();
+    state.sessions[0].messages[1].timestamp = 1_797_781_320;
+    (state, dir)
+}
+
+#[test]
+fn stamped_message_matches_the_timestamp_golden_byte_for_byte() {
+    let (mut state, dir) = populated_with_timestamp();
+    state.save();
+    let written = fs::read_to_string(dir.join("data").join("sessions.json")).unwrap_or_default();
+    let written = normalised(&written, &dir);
+    if std::env::var_os("LUMEN_RECORD_GOLDEN").is_some() {
+        let target = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/src/tests/golden/store_v4_timestamp.json"
+        );
+        let _ = fs::write(target, &written);
+    }
+    assert_eq!(written, GOLDEN_TIMESTAMP);
+    // The only difference to the unstamped golden is the one added field.
+    assert_eq!(
+        GOLDEN_TIMESTAMP.replace(r#","timestamp":1797781320"#, ""),
+        GOLDEN,
+        "an unstamped message keeps its exact bytes"
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn message_timestamp_survives_reload_and_old_files_load_without_one() {
+    let (mut state, dir) = populated_with_timestamp();
+    state.save();
+    let reloaded = reload(&dir);
+    assert_eq!(reloaded.sessions[0].messages[1].timestamp, 1_797_781_320);
+    assert_eq!(reloaded.sessions[0].messages[0].timestamp, 0);
+    let _ = fs::remove_dir_all(&dir);
+
+    let old: Msg = serde_json::from_str(r#"{"role":"User","text":"hi"}"#).expect("old message");
+    assert_eq!(old.timestamp, 0);
+    let json = serde_json::to_string(&old).expect("serializes");
+    assert!(
+        !json.contains("timestamp"),
+        "unknown time is not written: {json}"
+    );
+    let stamped = serde_json::to_string(&old.at(42)).expect("serializes");
+    assert!(stamped.ends_with(r#""timestamp":42}"#), "{stamped}");
+}
