@@ -1,12 +1,18 @@
 //! Window chrome: rail, sidebar, header, tab strips, dock panes, status bar.
 
+pub(super) mod agent_glyphs;
 pub(super) mod agents;
 pub(super) mod board;
 pub(super) mod dialogs;
+pub(super) mod dialogs_add;
+pub(super) mod dialogs_new;
+pub(super) mod dialogs_setup;
 pub(super) mod dock;
+pub(super) mod editor_pane;
 pub(super) mod header;
 pub(super) mod metrics;
 pub(super) mod nav_icons;
+mod new_tab;
 pub(super) mod panes;
 pub(in crate::view) mod pet;
 pub(super) mod popovers;
@@ -25,8 +31,13 @@ use crate::view::shell::sidebar::sidebar;
 use crate::view::theme::sidebar_surface;
 
 pub(super) fn left_column(state: &State, widths: crate::state::LayoutWidths, height: f32) -> El {
-    // The same height the state clamps the session list against (`State::sidebar_height`).
-    let body_h = state.sidebar_height();
+    // The same height the state clamps the session list against (`State::sidebar_height`);
+    // rail pages fill the window without a status bar.
+    let body_h = if state.page_fullscreen() {
+        (height - crate::theme_tokens::APP_HEADER_H).max(0.0)
+    } else {
+        state.sidebar_height()
+    };
     let left_w = (widths.rail + widths.sidebar).max(widths.rail);
     let header_w = if widths.sidebar > 0.0 {
         left_w
