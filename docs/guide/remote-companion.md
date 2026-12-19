@@ -1,6 +1,6 @@
 # Remote, serve, and companion
 
-Lumen can run outside the desktop window through three headless modes. All bind to loopback by default and refuse plain HTTP on non-loopback addresses unless explicitly allowed.
+Lumen can run outside the desktop window through three headless modes. All bind to loopback by default; a network bind uses HTTPS with a local certificate authority unless plain HTTP is explicitly opted into.
 
 | Mode | Command | Purpose |
 | --- | --- | --- |
@@ -39,6 +39,8 @@ lumen companion --bind 127.0.0.1:7341 --workspace /path/to/repo
 - Paired devices receive tokens; revoke them from Settings or the device list. A paired device may unpair itself only.
 - Persists device records in `companion.json` and actions in `companion-actions.jsonl`. Approval queue files coordinate with a running desktop or daemon.
 - `lumen companion` serves the UI and queue files; run `lumen serve` or the desktop app for agent execution.
+- **Settings → Mobile** starts the same server; choosing **Local network** switches the listener to HTTPS with the local CA. The pane shows the connection security mode, the leaf certificate fingerprint, the CA address and a QR code carrying the pinned fingerprint.
+- On a network bind the server owns a local CA and leaf under `<data dir>/companion-tls/` (files `0600`): the CA is valid 10 years and stays stable, the leaf is valid 397 days and reissued before expiry or when the host set changes. `GET /api/tls` reports the fingerprints; `GET /tls/ca.pem` serves the CA profile for the phone.
 
 ## Headless daemon: `lumen serve`
 
@@ -55,10 +57,10 @@ lumen serve --bind 127.0.0.1:7341 --workspace /path/to/repo --approvals ask
 
 ## Security and HTTPS
 
-- A non-loopback bind requires `--insecure-http`; otherwise startup fails with a refusal message.
-- For remote access prefer loopback plus an SSH tunnel, a VPN, or a TLS reverse proxy.
-- `--tls-proxy` marks that an HTTPS reverse proxy terminates TLS, so device cookies are marked `Secure`.
-- See the companion TLS architecture notes for reverse-proxy placement.
+- A non-loopback bind serves HTTPS with a local CA by default (PWA install and service workers need a secure context). Loopback stays plain HTTP.
+- `--insecure-http` forces plain HTTP on a network address, prints a warning and leaves cookies without `Secure`; use it only on a network you trust.
+- `--tls-proxy` marks that an HTTPS reverse proxy (Caddy, nginx, `tailscale serve`) on loopback terminates TLS, so device cookies are marked `Secure`. A network bind with `--tls-proxy` without `--insecure-http` is refused.
+- Install the local CA profile on the phone once (`/tls/ca.pem`, or the CA address shown in Settings → Mobile), then scan the pairing QR code. The page verifies the QR fingerprint against `/api/tls` and blocks pairing on a mismatch. See [companion TLS](../architecture/companion-tls.md) for phone install steps and proxy configuration.
 - Device tokens, pairing codes, and approval payloads are never sent over plain HTTP on a network address without explicit opt-in.
 
 ## CLI queue
@@ -77,4 +79,5 @@ lumen file open --workspace /path/to/repo src/main.rs
 - [CLI reference](../reference/cli.md)
 - [Security model](../architecture/security.md)
 - [File formats and data layout](../reference/file-formats.md)
+- [Companion web app over TLS](../architecture/companion-tls.md)
 - [Documentation index](../README.md)
