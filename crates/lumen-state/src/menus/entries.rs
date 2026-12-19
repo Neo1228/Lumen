@@ -31,6 +31,9 @@ impl State {
         {
             return self.session_menu_entries(index);
         }
+        if let Some(rows) = self.scm_menu_entries(key) {
+            return Some(rows);
+        }
         if let Some(path) = key.strip_prefix("file.") {
             return Some(super::file_menu::path_menu_entries(self, path, false));
         }
