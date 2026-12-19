@@ -14,6 +14,7 @@
 )]
 
 mod accounts;
+mod agent_history;
 mod agent_launch;
 mod agent_launch_detect;
 mod agent_launch_sessions;
@@ -438,6 +439,8 @@ pub struct State {
     agent_workspaces: HashMap<u32, PathBuf>,
     /// External CLI agent catalog: detection, launch settings, sessions and failures.
     agent_launch: agent_launch::AgentLaunchState,
+    /// External session history, usage rollups and rate-limit readings.
+    agent_history: agent_history::AgentHistoryState,
     /// Composer voice dictation: backends, recording/transcription pipeline and input level.
     dictation: dictation::DictationState,
     pub(crate) approval_mode: ApprovalMode,
@@ -761,6 +764,7 @@ impl State {
             agent_sessions: HashMap::new(),
             agent_workspaces: HashMap::new(),
             agent_launch: agent_launch::AgentLaunchState::new(&data_dir),
+            agent_history: agent_history::AgentHistoryState::default(),
             dictation: dictation::DictationState::default(),
             approval_mode: ApprovalMode::Ask,
             keepawake_mode: KeepAwakeMode::Busy,
