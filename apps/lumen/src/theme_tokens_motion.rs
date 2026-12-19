@@ -1,0 +1,53 @@
+//! Motion tokens: the four durations in milliseconds and seconds, tied to the UI crate's motion
+//! spec so a view never hard-codes a duration.
+//!
+//! The runtime applies the timed effects itself (hover, press, focus ring, scrollbars, fill
+//! fades, loading pulses). These tokens are for view code that sizes a delay or labels a
+//! duration, and for the design-token documentation.
+
+#![allow(
+    dead_code,
+    reason = "design tokens for view code and docs; tied to the motion spec by the tests below"
+)]
+
+/// 100 ms: press feedback, hover fade-in.
+pub(crate) const FAST_MS: u32 = 100;
+/// 150 ms: hover fade-out, focus ring, scrollbar, popover enter.
+pub(crate) const BASE_MS: u32 = 150;
+/// 200 ms: dialog enter, accordion, sidebar collapse, tab switch, toast enter.
+pub(crate) const MEDIUM_MS: u32 = 200;
+/// 300 ms: sheet open, progress value change.
+pub(crate) const SLOW_MS: u32 = 300;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumen_framework::{DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW};
+
+    #[test]
+    fn millisecond_tokens_match_the_ui_motion_spec() {
+        for (ms, secs) in [
+            (FAST_MS, DURATION_FAST),
+            (BASE_MS, DURATION_BASE),
+            (MEDIUM_MS, DURATION_MEDIUM),
+            (SLOW_MS, DURATION_SLOW),
+        ] {
+            assert!(
+                (ms as f32 / 1000.0 - secs).abs() < 1e-6,
+                "{ms} ms vs {secs} s"
+            );
+        }
+    }
+
+    #[test]
+    fn high_contrast_flag_switches_the_active_tokens_per_thread() {
+        let normal = crate::theme_tokens::tokens().border;
+        crate::theme_tokens::set_high_contrast(true);
+        crate::theme_tokens::set_dark(true);
+        let hc = crate::theme_tokens::tokens();
+        assert_eq!(hc.background, lumen_framework::Color::rgb(0, 0, 0));
+        assert_eq!(hc.border, lumen_framework::Color::rgb(255, 255, 255));
+        crate::theme_tokens::set_high_contrast(false);
+        assert_eq!(crate::theme_tokens::tokens().border, normal);
+    }
+}
