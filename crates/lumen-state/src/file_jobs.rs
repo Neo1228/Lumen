@@ -105,7 +105,13 @@ impl State {
         let done = Arc::new(AtomicU64::new(0));
         let (job_cancel, job_done) = (Arc::clone(&cancel), Arc::clone(&done));
         let job = Job::spawn(move || work(&job_cancel, &job_done));
-        self.status = StatusMessage::info(format!("{}…", describe(&kind)));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.arg0",
+            &[(
+                "arg0",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(describe(&kind)))),
+            )],
+        ));
         self.file_jobs.push(FileJob {
             kind,
             job,
@@ -133,8 +139,21 @@ impl State {
                     let count = job.done.load(Ordering::Relaxed);
                     if count != job.shown_count {
                         job.shown_count = count;
-                        self.status =
-                            StatusMessage::info(format!("{} · {count} items", describe(&job.kind)));
+                        self.status = StatusMessage::info(crate::i18n::tr_args(
+                            "state.msg.arg0_count_items",
+                            &[
+                                (
+                                    "arg0",
+                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                        &(describe(&job.kind)),
+                                    )),
+                                ),
+                                (
+                                    "count",
+                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                                ),
+                            ],
+                        ));
                         changed = true;
                     }
                 }
@@ -151,45 +170,144 @@ impl State {
         changed
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one match over job kinds and outcomes sharing toast reporting"
+    )]
     fn land_file_job(&mut self, kind: &FileJobKind, count: u64, result: Option<io::Result<()>>) {
         let cancelled = |err: &io::Error| err.kind() == io::ErrorKind::Interrupted;
         match (kind, result) {
             (FileJobKind::Delete { shown }, Some(Ok(()))) => {
-                self.status = StatusMessage::success(format!("Deleted {shown}"));
+                self.status = StatusMessage::success(crate::i18n::tr_args(
+                    "state.msg.deleted_shown",
+                    &[(
+                        "shown",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                    )],
+                ));
                 self.record_job_done(
-                    &format!("Deleted {shown}"),
-                    &format!("{count} items removed."),
+                    &crate::i18n::tr_args(
+                        "state.msg.deleted_shown",
+                        &[(
+                            "shown",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                        )],
+                    ),
+                    &crate::i18n::tr_args(
+                        "state.msg.count_items_removed",
+                        &[(
+                            "count",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                        )],
+                    ),
                 );
             }
             (FileJobKind::Delete { shown }, Some(Err(err))) if cancelled(&err) => {
-                self.status = StatusMessage::info(format!(
-                    "Cancelled · {count} items of {shown} were already deleted"
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.cancelled_count_items_of_shown_were_already_deleted",
+                    &[
+                        (
+                            "count",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                        ),
+                        (
+                            "shown",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                        ),
+                    ],
                 ));
             }
             (FileJobKind::Delete { shown }, Some(Err(err))) => {
-                self.status = StatusMessage::error(format!("Could not delete {shown}: {err}"));
-                self.record_error(&format!("Could not delete {shown}"), &err.to_string());
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.could_not_delete_shown_err",
+                    &[
+                        (
+                            "shown",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                        ),
+                        (
+                            "err",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                        ),
+                    ],
+                ));
+                self.record_error(
+                    &crate::i18n::tr_args(
+                        "state.msg.could_not_delete_shown",
+                        &[(
+                            "shown",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                        )],
+                    ),
+                    &err.to_string(),
+                );
             }
             (FileJobKind::Copy { shown, .. }, Some(Ok(()))) => {
-                self.status = StatusMessage::info(format!("Duplicated to {shown}"));
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.duplicated_to_shown",
+                    &[(
+                        "shown",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                    )],
+                ));
                 self.record_job_done(
-                    &format!("Duplicated to {shown}"),
-                    &format!("{count} items copied."),
+                    &crate::i18n::tr_args(
+                        "state.msg.duplicated_to_shown",
+                        &[(
+                            "shown",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                        )],
+                    ),
+                    &crate::i18n::tr_args(
+                        "state.msg.count_items_copied",
+                        &[(
+                            "count",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                        )],
+                    ),
                 );
             }
             (FileJobKind::Copy { shown, .. }, Some(Err(err))) if cancelled(&err) => {
-                self.status = StatusMessage::info(format!("Cancelled · {shown} was not created"));
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.cancelled_shown_was_not_created",
+                    &[(
+                        "shown",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                    )],
+                ));
             }
             (FileJobKind::Copy { shown, .. }, Some(Err(err))) => {
-                self.status =
-                    StatusMessage::error(format!("Could not duplicate to {shown}: {err}"));
-                self.record_error(&format!("Could not duplicate to {shown}"), &err.to_string());
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.could_not_duplicate_to_shown_err",
+                    &[
+                        (
+                            "shown",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                        ),
+                        (
+                            "err",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                        ),
+                    ],
+                ));
+                self.record_error(
+                    &crate::i18n::tr_args(
+                        "state.msg.could_not_duplicate_to_shown",
+                        &[(
+                            "shown",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                        )],
+                    ),
+                    &err.to_string(),
+                );
             }
             (_, None) => {
-                self.status = StatusMessage::info("A file operation stopped unexpectedly");
+                self.status = StatusMessage::info(crate::i18n::tr(
+                    "state.msg.a_file_operation_stopped_unexpectedly",
+                ));
                 self.record_error(
-                    "File operation failed",
-                    "A file operation stopped unexpectedly.",
+                    &crate::i18n::tr("state.msg.file_operation_failed"),
+                    &crate::i18n::tr("state.msg.a_file_operation_stopped_unexpectedly_2"),
                 );
             }
         }
@@ -199,8 +317,20 @@ impl State {
 
 fn describe(kind: &FileJobKind) -> String {
     match kind {
-        FileJobKind::Delete { shown } => format!("Deleting {shown}"),
-        FileJobKind::Copy { shown, .. } => format!("Copying to {shown}"),
+        FileJobKind::Delete { shown } => crate::i18n::tr_args(
+            "state.msg.deleting_shown",
+            &[(
+                "shown",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+            )],
+        ),
+        FileJobKind::Copy { shown, .. } => crate::i18n::tr_args(
+            "state.msg.copying_to_shown",
+            &[(
+                "shown",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+            )],
+        ),
     }
 }
 
