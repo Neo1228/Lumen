@@ -82,7 +82,7 @@ impl State {
     }
 
     pub fn dock_geometry_local(&self, card_w: f32, body_h: f32) -> DockGeometry {
-        self.dock().group_rects(
+        let mut geometry = self.dock().group_rects(
             DockRect {
                 x: 0.0,
                 y: 0.0,
@@ -90,7 +90,18 @@ impl State {
                 h: body_h,
             },
             lumen_core::layout::PANE_CARD_GAP,
-        )
+        );
+        if let Some(group) = self.expanded_group() {
+            geometry.groups.retain(|(candidate, _)| *candidate == group);
+            if let Some((_, rect)) = geometry.groups.first_mut() {
+                rect.x = 0.0;
+                rect.y = 0.0;
+                rect.w = card_w;
+                rect.h = body_h;
+            }
+            geometry.seams.clear();
+        }
+        geometry
     }
 
     pub(super) fn dock_geometry_abs(&self) -> DockGeometry {
@@ -119,7 +130,70 @@ impl State {
             seam.node_rect.x += card_x;
             seam.node_rect.y += card_y;
         }
+        if let Some(group) = self.expanded_group() {
+            geometry.groups.retain(|(candidate, _)| *candidate == group);
+            if let Some((_, rect)) = geometry.groups.first_mut() {
+                rect.x = card_x;
+                rect.y = card_y;
+                rect.w = card_w;
+                rect.h = body_h;
+            }
+            geometry.seams.clear();
+        }
         geometry
+    }
+
+    /// The split pane drawn expanded over the whole dock card, when it still exists.
+    pub fn expanded_group(&self) -> Option<u32> {
+        let group = self.expanded_group?;
+        (self.dock().is_split() && self.dock().group(group).is_some()).then_some(group)
+    }
+
+    /// Expand the focused split pane over the card, or collapse it back.
+    pub fn toggle_expand_pane(&mut self) {
+        let group = self.focused_dock_group();
+        if self.expanded_group.is_some() {
+            self.expanded_group = None;
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.pane_sizes_restored"));
+        } else if self.dock().is_split() && self.dock().group(group).is_some() {
+            self.expanded_group = Some(group);
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.pane_expanded"));
+        } else {
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.pane_nothing_to_expand"));
+            return;
+        }
+        self.save();
+    }
+
+    /// Reset every split ratio to an even 50/50 split.
+    pub fn equalize_pane_sizes(&mut self) {
+        fn splits(layout: &lumen_core::dock::DockLayout, out: &mut Vec<u32>) {
+            if let lumen_core::dock::DockLayout::Split {
+                id, first, second, ..
+            } = layout
+            {
+                out.push(*id);
+                splits(first, out);
+                splits(second, out);
+            }
+        }
+        let mut ids = Vec::new();
+        splits(self.dock().layout(), &mut ids);
+        if ids.is_empty() {
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.pane_no_splits"));
+            return;
+        }
+        let mut changed = false;
+        for id in ids {
+            changed |= self.bench.set_split_ratio(id, 0.5);
+        }
+        self.expanded_group = None;
+        self.status = StatusMessage::info(if changed {
+            crate::i18n::tr("state.msg.pane_equalized")
+        } else {
+            crate::i18n::tr("state.msg.pane_already_even")
+        });
+        self.save();
     }
 
     pub(super) fn split_source_blocked(&self, tab: &TabKind, target_group: u32) -> bool {
@@ -263,6 +337,7 @@ impl State {
             return;
         }
         self.bench.merge_all();
+        self.expanded_group = None;
         self.apply_active_tab();
         self.release_terminal_if_closed();
         self.normalize_terminal_focus();
@@ -281,6 +356,9 @@ impl State {
             return;
         }
         if self.bench.close_group(group) {
+            if self.expanded_group == Some(group) {
+                self.expanded_group = None;
+            }
             self.apply_active_tab();
             self.release_terminal_if_closed();
             self.normalize_terminal_focus();
@@ -327,6 +405,19 @@ impl State {
             // Same path as Cmd+W so the last-tab rule is identical everywhere.
             if self.tabs().tabs.contains(kind) {
                 self.close_tab(&tab_id_from_kind(kind));
+            }
+            return;
+        }
+        if self.guard_pinned_tab_close(group, kind) {
+            return;
+        }
+        self.close_group_tab_confirmed(group, kind);
+    }
+
+    pub(crate) fn close_group_tab_confirmed(&mut self, group: u32, kind: &TabKind) {
+        if group == PRIMARY_GROUP {
+            if self.tabs().tabs.contains(kind) {
+                self.close_tab_confirmed(&tab_id_from_kind(kind));
             }
             return;
         }
