@@ -110,9 +110,14 @@ pub(super) fn push_input(
         focused,
         drop,
     } = View::of(render.as_ref(), spec);
-    let total = measure(&shown);
+    let shown_w = measure(&shown);
+    let total = if shown.is_empty() {
+        measure(&spec.placeholder)
+    } else {
+        shown_w
+    };
     let caret_x = measure(&shown[..caret_at.min(shown.len())]);
-    let scroll = scroll_for(requested, focused, (total, caret_x), inner.w);
+    let scroll = scroll_for(requested, focused, (shown_w, caret_x), inner.w);
 
     let top = inner.y + ((inner.h - line) * 0.5).max(0.0);
     let origin = inner.x - scroll;
@@ -160,6 +165,7 @@ pub(super) fn push_input(
             spec.color
         },
         mono: spec.mono,
+        no_ligatures: spec.mono,
         family: None,
         weight: spec.weight,
         italic: false,
