@@ -12,7 +12,9 @@ use std::time::{Duration, SystemTime};
 
 use lumen_core::fsutil::{FileLock, write_private};
 
-use super::stream::MainPayload;
+use super::StoreStamp;
+use super::journal::{self, DeltaPayload};
+use super::stream::{MainPayload, RecordPayload};
 
 /// What the UI shows about persistence.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,17 +29,40 @@ pub enum SaveStatus {
     Failed(String),
 }
 
-/// The stamp of the store file other processes change: (modified, length).
-pub(super) type Stamp = Option<(SystemTime, u64)>;
+/// A checkpoint replacing the journal on compaction.
+pub(super) struct CompactJournal {
+    pub(super) checkpoint: RecordPayload,
+    /// Include the save's delta after the checkpoint when it is small (keeps recovery logs useful
+    /// and replay idempotent); large deltas are already in the checkpoint.
+    pub(super) keep_delta: bool,
+}
+
+/// Stats of one journal write.
+#[derive(Debug, Default)]
+pub(super) struct JournalDone {
+    /// Delta line appended before the snapshot/journal when it had to be durable first.
+    pub(super) appended: Option<u64>,
+    /// Bytes of a replaced journal (header, checkpoint and optional delta).
+    pub(super) compacted: Option<u64>,
+    /// Bytes of the delta carried inside the compacted journal.
+    pub(super) carried: u64,
+}
 
 /// One write handed to the worker.
 pub(super) struct WriteJob {
     pub(super) store: PathBuf,
+    pub(super) log: PathBuf,
     /// What to write as `sessions.json` and the digest to record once written.
     pub(super) main: Option<(MainPayload, u64)>,
     pub(super) companion: Option<(PathBuf, String, u64)>,
-    /// The store stamp this process last merged; the write is refused when the file moved on.
-    pub(super) expect: Stamp,
+    /// Journal delta for this save. With a compaction it is appended to the old journal first,
+    /// so a crash between snapshot and journal replacement still recovers the new state.
+    pub(super) delta: Option<DeltaPayload>,
+    pub(super) compact: Option<CompactJournal>,
+    /// The snapshot digest the journal header should name when no main payload is written.
+    pub(super) base_digest: u64,
+    /// The store stamps this process last merged; the write is refused when either moved on.
+    pub(super) expect: StoreStamp,
     /// Held until the write is done (never read: dropping it releases the lock).
     #[allow(
         dead_code,
@@ -52,6 +77,7 @@ pub(super) enum WriteDone {
     Written {
         main: Option<(u64, u64)>,
         companion: Option<u64>,
+        journal: JournalDone,
     },
     /// Another process wrote the store after our last merge: merge first, then save again.
     Stale,
@@ -64,20 +90,73 @@ pub(super) struct SaveWorker {
     pub(super) in_flight: bool,
 }
 
-pub(super) fn stamp_of(path: &std::path::Path) -> Stamp {
+pub(super) fn stamp_of(path: &std::path::Path) -> Option<(SystemTime, u64)> {
     let meta = std::fs::metadata(path).ok()?;
     Some((meta.modified().ok()?, meta.len()))
 }
 
-fn run(job: WriteJob) -> WriteDone {
-    if stamp_of(&job.store) != job.expect {
+fn store_stamp(store: &std::path::Path, log: &std::path::Path) -> StoreStamp {
+    StoreStamp {
+        store: stamp_of(store),
+        log: stamp_of(log),
+    }
+}
+
+/// Run one job on the calling thread (synchronous saves and the worker thread).
+pub(super) fn run(job: WriteJob) -> WriteDone {
+    if store_stamp(&job.store, &job.log) != job.expect {
         return WriteDone::Stale;
     }
+    let mut journal_done = JournalDone::default();
+    let append_before = job.compact.is_some() && job.log.exists();
+    let log_len_before = if append_before {
+        std::fs::metadata(&job.log).ok().map(|meta| meta.len())
+    } else {
+        None
+    };
+    if let Some(delta) = &job.delta
+        && (job.compact.is_none() || append_before)
+    {
+        if job.compact.is_none() && !job.log.exists() {
+            return WriteDone::Failed(format!("{}: journal missing", job.log.display()));
+        }
+        match journal::append_delta(&job.log, delta) {
+            Ok(bytes) => journal_done.appended = Some(bytes),
+            Err(err) => {
+                return WriteDone::Failed(format!("{}: {err}", job.log.display()));
+            }
+        }
+    }
     let mut main = None;
+    let mut main_digest = job.base_digest;
     if let Some((payload, digest)) = &job.main {
         match payload.write_private(&job.store) {
-            Ok(bytes) => main = Some((*digest, bytes)),
-            Err(err) => return WriteDone::Failed(format!("{}: {err}", job.store.display())),
+            Ok((bytes, _file_digest)) => {
+                main = Some((*digest, bytes));
+                main_digest = *digest;
+            }
+            Err(err) => {
+                if let Some(len) = log_len_before
+                    && let Ok(file) = std::fs::OpenOptions::new().write(true).open(&job.log)
+                {
+                    let _ = file.set_len(len);
+                }
+                return WriteDone::Failed(format!("{}: {err}", job.store.display()));
+            }
+        }
+    }
+    if let Some(compact) = &job.compact {
+        let carried = job
+            .delta
+            .as_ref()
+            .filter(|_delta| compact.keep_delta)
+            .filter(|delta| delta.bytes() <= 64 * 1024);
+        match journal::write_compacted(&job.log, main_digest, &compact.checkpoint, carried) {
+            Ok(bytes) => {
+                journal_done.compacted = Some(bytes);
+                journal_done.carried = carried.map_or(0, DeltaPayload::bytes);
+            }
+            Err(err) => return WriteDone::Failed(format!("{}: {err}", job.log.display())),
         }
     }
     let mut companion = None;
@@ -86,7 +165,11 @@ fn run(job: WriteJob) -> WriteDone {
     {
         companion = Some(*digest);
     }
-    WriteDone::Written { main, companion }
+    WriteDone::Written {
+        main,
+        companion,
+        journal: journal_done,
+    }
 }
 
 impl SaveWorker {
