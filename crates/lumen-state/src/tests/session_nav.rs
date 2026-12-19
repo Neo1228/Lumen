@@ -52,6 +52,8 @@ fn a_new_selection_clears_forward_and_replay_is_not_recorded() {
 #[test]
 fn history_is_bounded_and_skips_deleted_sessions() {
     let (mut state, _dir) = state_with_sessions("session-nav-bound", 2);
+    // This test is about the history list, not disk writes: keep 400 selections off the fsync path.
+    state.store.save_debounce = Duration::from_secs(60);
     for _ in 0..200 {
         state.select_session(0);
         state.select_session(1);
