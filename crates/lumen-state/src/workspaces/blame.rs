@@ -239,10 +239,7 @@ impl State {
         let when = if blame.time == 0 {
             String::new()
         } else {
-            format!(
-                ", {}",
-                age_label(lumen_core::timeutil::now_secs(), blame.time)
-            )
+            format!(", {}", age_label(self.display_now_secs(), blame.time))
         };
         Some(format!("{}{when} · {}", blame.author, blame.summary))
     }
