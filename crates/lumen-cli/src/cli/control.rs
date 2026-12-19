@@ -1,0 +1,403 @@
+//! Commands that talk to the running app over its local control endpoint (`ipc`, `workspaces`,
+//! `approvals`, `open`), the MCP server (`mcp serve`), the release tooling (`update`) and the
+//! local telemetry viewer (`telemetry`). The older queue-file commands (`session send`,
+//! `file open`) try the endpoint first through [`try_live`] and fall back to the queue.
+
+use std::io::{BufReader, Write};
+use std::path::{Path, PathBuf};
+
+use serde_json::{Value, json};
+
+use lumen_platform::ipc::{Cap, Client};
+
+use super::{invalid_argument, spec};
+use crate::error::CliError;
+
+fn data_dir(data_dir: Option<&Path>) -> PathBuf {
+    data_dir.map_or_else(lumen_state::default_data_dir, Path::to_path_buf)
+}
+
+fn find(path: &[&str]) -> Result<&'static spec::Command, CliError> {
+    let owned: Vec<String> = path.iter().map(|word| (*word).to_owned()).collect();
+    spec::find(&owned)
+        .map(|(command, _)| command)
+        .ok_or_else(|| CliError::from(format!("internal: `{}` is missing from the command table", path.join(" "))))
+}
+
+fn print_json(value: &Value) -> Result<(), CliError> {
+    println!("{}", serde_json::to_string_pretty(value).map_err(|err| err.to_string())?);
+    Ok(())
+}
+
+fn runtime_error(err: impl std::fmt::Display) -> CliError {
+    CliError::coded("unavailable", err)
+}
+
+/// Call a method on the running app; `None` when no app answers (the caller falls back).
+pub(super) fn try_live(data_dir: &Path, method: &str, params: Value) -> Option<Result<Value, CliError>> {
+    let mut client = Client::connect(data_dir).ok()?;
+    Some(client.call(method, params).map_err(runtime_error))
+}
+
+fn live(data_dir: &Path, method: &str, params: Value) -> Result<Value, CliError> {
+    let mut client = Client::connect(data_dir).map_err(runtime_error)?;
+    client.call(method, params).map_err(runtime_error)
+}
+
+/// `lumen ipc status|issue|tokens|revoke|rotate`
+pub(super) fn run_ipc(args: &[String], dir: Option<&Path>) -> Result<i32, CliError> {
+    let sub = args.first().map(String::as_str).unwrap_or("");
+    let dir = data_dir(dir);
+    match sub {
+        "status" => {
+            let parsed = spec::parse(find(&["ipc", "status"])?, &args[1..])?;
+            let endpoint = lumen_platform::ipc::Endpoint::read(&dir);
+            let running = Client::is_running(&dir);
+            let doc = json!({
+                "running": running,
+                "pid": endpoint.as_ref().map(|e| e.pid),
+                "version": endpoint.as_ref().map(|e| e.version.clone()),
+                "token_file": lumen_platform::ipc::endpoint::runtime_dir(&dir).join("token").display().to_string(),
+            });
+            if parsed.has("--json") {
+                print_json(&doc)?;
+            } else if running {
+                println!("Lumen is running (pid {}); master token: {}", doc["pid"], doc["token_file"].as_str().unwrap_or(""));
+            } else {
+                println!("Lumen is not running for this data directory");
+            }
+            Ok(i32::from(!running))
+        }
+        "issue" => {
+            let parsed = spec::parse(find(&["ipc", "issue"])?, &args[1..])?;
+            let caps = parsed.value("--caps").unwrap_or("read");
+            let caps = Cap::parse_list(caps).ok_or_else(|| invalid_argument(format!("unknown capability in --caps {caps}; valid: read, open, prompt, approve, workspaces, notes, browser, admin")))?;
+            let mut params = json!({ "label": parsed.value("--label").unwrap_or("cli"), "caps": caps });
+            if let Some(ttl) = parsed.value("--ttl") {
+                params["ttl_secs"] = json!(ttl.parse::<u64>().map_err(|_| invalid_argument("--ttl expects seconds"))?);
+            }
+            let issued = live(&dir, "tokens.issue", params)?;
+            if parsed.has("--json") {
+                print_json(&issued)?;
+            } else {
+                println!("token id: {}\ntoken:    {}\n(shown once; export it as LUMEN_IPC_TOKEN)", issued["id"].as_str().unwrap_or(""), issued["token"].as_str().unwrap_or(""));
+            }
+            Ok(0)
+        }
+        "tokens" => {
+            let parsed = spec::parse(find(&["ipc", "tokens"])?, &args[1..])?;
+            let listed = live(&dir, "tokens.list", json!({}))?;
+            if parsed.has("--json") {
+                print_json(&listed)?;
+            } else {
+                for token in listed["tokens"].as_array().into_iter().flatten() {
+                    println!("{}  {}  caps={}  expires={}", token["id"].as_str().unwrap_or(""), token["label"].as_str().unwrap_or(""), token["caps"], token["expires"]);
+                }
+            }
+            Ok(0)
+        }
+        "revoke" => {
+            let parsed = spec::parse(find(&["ipc", "revoke"])?, &args[1..])?;
+            let [id] = parsed.positionals.as_slice() else {
+                return Err(invalid_argument("usage: lumen ipc revoke <token-id>"));
+            };
+            let result = live(&dir, "tokens.revoke", json!({ "id": id }))?;
+            if parsed.has("--json") {
+                print_json(&result)?;
+            } else {
+                println!("{}", if result["revoked"] == json!(true) { "revoked" } else { "no such token" });
+            }
+            Ok(i32::from(result["revoked"] != json!(true)))
+        }
+        "rotate" => {
+            let _ = spec::parse(find(&["ipc", "rotate"])?, &args[1..])?;
+            lumen_platform::ipc::client::master_token(&dir).and_then(|_| lumen_platform::ipc::TokenStore::new(&lumen_platform::ipc::endpoint::runtime_dir(&dir)).rotate_master()).map_err(runtime_error)?;
+            println!("master token replaced; clients holding the old one are locked out");
+            Ok(0)
+        }
+        other => Err(invalid_argument(format!("unknown ipc subcommand '{other}'. Try: lumen help"))),
+    }
+}
+
+/// `lumen workspaces`
+pub(super) fn run_workspaces(args: &[String], dir: Option<&Path>) -> Result<i32, CliError> {
+    let parsed = spec::parse(find(&["workspaces"])?, args)?;
+    let dir = data_dir(dir);
+    let listed = live(&dir, "workspaces.list", json!({}))?;
+    if parsed.has("--json") {
+        print_json(&listed)?;
+    } else {
+        println!("current: {}", listed["current"].as_str().unwrap_or(""));
+        for window in listed["windows"].as_array().into_iter().flatten() {
+            println!("window:  {}", window["path"].as_str().unwrap_or(""));
+        }
+        for project in listed["projects"].as_array().into_iter().flatten() {
+            println!("project: {} ({} repos)", project["name"].as_str().unwrap_or(""), project["members"].as_array().map_or(0, Vec::len));
+        }
+    }
+    Ok(0)
+}
+
+/// `lumen approvals [approve|deny <id>]`
+pub(super) fn run_approvals(args: &[String], dir: Option<&Path>) -> Result<i32, CliError> {
+    let dir = data_dir(dir);
+    let decision = args.first().map(String::as_str).filter(|word| matches!(*word, "approve" | "deny"));
+    if let Some(decision) = decision {
+        let parsed = spec::parse(find(&["approvals", decision])?, &args[1..])?;
+        let [id] = parsed.positionals.as_slice() else {
+            return Err(invalid_argument(format!("usage: lumen approvals {decision} <id>")));
+        };
+        let id: u64 = id.parse().map_err(|_| invalid_argument("approval ids are numbers"))?;
+        let result = live(&dir, "approvals.resolve", json!({ "id": id, "decision": decision }))?;
+        if parsed.has("--json") {
+            print_json(&result)?;
+        } else {
+            println!("{decision}d request {id}");
+        }
+        return Ok(0);
+    }
+    let parsed = spec::parse(find(&["approvals"])?, args)?;
+    let listed = live(&dir, "approvals.list", json!({}))?;
+    if parsed.has("--json") {
+        print_json(&listed)?;
+    } else {
+        let rows = listed["approvals"].as_array().cloned().unwrap_or_default();
+        if rows.is_empty() {
+            println!("no approvals pending");
+        }
+        for row in rows {
+            println!("{}  {}  {}", row["id"], row["tool"].as_str().unwrap_or(""), row["detail"].as_str().unwrap_or("").lines().next().unwrap_or(""));
+        }
+    }
+    Ok(0)
+}
+
+/// `lumen open <path>...`: through the endpoint, else the queue file.
+pub(super) fn run_open(args: &[String], dir: Option<&Path>) -> Result<i32, CliError> {
+    let parsed = spec::parse(find(&["open"])?, args)?;
+    if parsed.positionals.is_empty() {
+        return Err(invalid_argument("usage: lumen open <path>..."));
+    }
+    let dir = data_dir(dir);
+    let targets = crate::open::parse_open_targets(&parsed.positionals).map_err(|err| CliError::from(err.to_string()))?;
+    let mut via = "queue";
+    if Client::is_running(&dir) {
+        for request in crate::open::open_target_requests(&targets) {
+            let (method, params) = match request {
+                lumen_companion::cli_queue::CliRequest::OpenFile { path } => ("open.file", json!({ "path": path })),
+                lumen_companion::cli_queue::CliRequest::OpenWorkspace { path } => ("open.workspace", json!({ "path": path })),
+                _ => continue,
+            };
+            live(&dir, method, params)?;
+        }
+        via = "ipc";
+    } else {
+        crate::open::queue_open_targets(&dir, &targets).map_err(CliError::from)?;
+    }
+    if parsed.has("--json") {
+        print_json(&json!({ "opened": parsed.positionals.len(), "via": via }))?;
+    } else {
+        println!("Asked Lumen to open {} target(s) via {via}", parsed.positionals.len());
+    }
+    Ok(0)
+}
+
+/// `lumen mcp serve`: MCP over stdio. Live app first; read-only and notes tools fall back to a
+/// headless state when the app is not running.
+pub(super) fn run_mcp(args: &[String], dir: Option<&Path>) -> Result<i32, CliError> {
+    if args.first().map(String::as_str) != Some("serve") {
+        return Err(invalid_argument("usage: lumen mcp serve [--caps read,prompt,...]"));
+    }
+    let parsed = spec::parse(find(&["mcp", "serve"])?, &args[1..])?;
+    let caps = parsed.value("--caps").unwrap_or("read");
+    let allowed = Cap::parse_list(caps).ok_or_else(|| invalid_argument(format!("unknown capability in --caps {caps}")))?;
+    let backend = mcp_backend::Backend::new(data_dir(dir));
+    let mut server = lumen_platform::mcp::Server::new(backend, allowed, env!("CARGO_PKG_VERSION"));
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    server.serve(BufReader::new(stdin.lock()), stdout.lock()).map_err(runtime_error)?;
+    Ok(0)
+}
+
+mod mcp_backend {
+    //! The MCP backend of the CLI: the live endpoint, with a headless fallback.
+
+    use std::path::PathBuf;
+
+    use serde_json::Value;
+
+    use lumen_platform::PlatformError;
+    use lumen_platform::ipc::{Cap, Client};
+    use lumen_platform::mcp::Backend as McpBackend;
+
+    /// Methods a headless state can answer without the desktop app.
+    const HEADLESS: [&str; 5] = ["status", "sessions.list", "sessions.read", "notes.list", "notes.add"];
+
+    pub(super) struct Backend {
+        data_dir: PathBuf,
+        client: Option<Client>,
+    }
+
+    impl Backend {
+        pub(super) fn new(data_dir: PathBuf) -> Self {
+            Self { data_dir, client: None }
+        }
+
+        fn client(&mut self) -> Option<&mut Client> {
+            if self.client.is_none() {
+                self.client = Client::connect(&self.data_dir).ok();
+            }
+            self.client.as_mut()
+        }
+    }
+
+    impl McpBackend for Backend {
+        fn caps(&mut self) -> Vec<Cap> {
+            match self.client() {
+                Some(client) => McpBackend::caps(client),
+                None => vec![Cap::Read, Cap::Notes],
+            }
+        }
+
+        fn call(&mut self, method: &str, params: Value) -> Result<Value, PlatformError> {
+            if let Some(client) = self.client() {
+                match client.call(method, params.clone()) {
+                    Err(PlatformError::Io(_)) => self.client = None,
+                    other => return other,
+                }
+            }
+            if !HEADLESS.contains(&method) {
+                return Err(PlatformError::Io(format!("{method} needs the Lumen desktop app to be running")));
+            }
+            let mut state = lumen_state::State::headless_with_data_dir(self.data_dir.clone());
+            state.set_external_polling(false);
+            state.ipc_dispatch(method, &params).map_err(|err| PlatformError::Protocol(format!("{}: {}", err.code, err.message)))
+        }
+    }
+}
+
+/// `lumen update check|keygen|sign|verify`
+pub(super) fn run_update(args: &[String], dir: Option<&Path>) -> Result<i32, CliError> {
+    use lumen_platform::updater::{self, verify};
+    let sub = args.first().map(String::as_str).unwrap_or("");
+    match sub {
+        "check" => {
+            let parsed = spec::parse(find(&["update", "check"])?, &args[1..])?;
+            let dir = data_dir(dir);
+            let state = lumen_state::State::headless_with_data_dir(dir);
+            let channel = match parsed.value("--channel") {
+                Some(name) => updater::Channel::parse(name).ok_or_else(|| invalid_argument("--channel expects stable or beta"))?,
+                None => state.update_settings().channel,
+            };
+            let url = parsed.value("--url").map_or_else(|| state.feed_url(), str::to_owned);
+            let key = updater::trust_key(&state.update_settings().public_key).map_err(runtime_error)?;
+            let current = lumen_platform::version::Version::parse(env!("CARGO_PKG_VERSION")).map_err(runtime_error)?;
+            let outcome = updater::check(&url, channel, &current, key.as_ref()).map_err(runtime_error)?;
+            let doc = match &outcome {
+                updater::CheckOutcome::UpToDate { latest } => json!({ "update": false, "latest": latest.to_string() }),
+                updater::CheckOutcome::Available(release) => json!({
+                    "update": true, "latest": release.version.to_string(), "assurance": format!("{:?}", release.assurance),
+                    "notes_url": release.page_url, "notes": release.notes,
+                }),
+            };
+            if parsed.has("--json") {
+                print_json(&doc)?;
+            } else if doc["update"] == json!(true) {
+                println!("Lumen {} is available ({}). Install it from the app: the update pill appears in the sidebar.", doc["latest"].as_str().unwrap_or(""), doc["assurance"].as_str().unwrap_or(""));
+            } else {
+                println!("Lumen {} is up to date", env!("CARGO_PKG_VERSION"));
+            }
+            Ok(0)
+        }
+        "keygen" => {
+            let parsed = spec::parse(find(&["update", "keygen"])?, &args[1..])?;
+            let out = PathBuf::from(parsed.value("--out").ok_or_else(|| invalid_argument("--out DIR is required"))?);
+            lumen_core::fsutil::ensure_private_dir(&out).map_err(runtime_error)?;
+            let secret_path = out.join("lumen-update.key");
+            if secret_path.exists() {
+                return Err(CliError::coded("already_exists", format!("{} exists; refusing to overwrite a signing key", secret_path.display())));
+            }
+            let (secret, seed) = verify::SecretKey::generate();
+            lumen_core::fsutil::write_private(&secret_path, lumen_core::hash::hex_encode(&seed)).map_err(runtime_error)?;
+            let public = secret.public().to_minisign();
+            std::fs::write(out.join("lumen-update.pub"), &public).map_err(runtime_error)?;
+            println!("wrote {} (keep private) and {}\npublic key:\n{public}", secret_path.display(), out.join("lumen-update.pub").display());
+            Ok(0)
+        }
+        "sign" => {
+            let parsed = spec::parse(find(&["update", "sign"])?, &args[1..])?;
+            let [file] = parsed.positionals.as_slice() else {
+                return Err(invalid_argument("usage: lumen update sign --key FILE <file>"));
+            };
+            let key_path = parsed.value("--key").ok_or_else(|| invalid_argument("--key FILE is required"))?;
+            let seed_hex = std::fs::read_to_string(key_path).map_err(runtime_error)?;
+            let seed = (0..64)
+                .step_by(2)
+                .map(|at| u8::from_str_radix(seed_hex.trim().get(at..at + 2).unwrap_or("zz"), 16))
+                .collect::<Result<Vec<u8>, _>>()
+                .ok()
+                .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
+                .ok_or_else(|| invalid_argument("the key file is not a Lumen update key"))?;
+            let data = std::fs::read(file).map_err(runtime_error)?;
+            let comment = parsed.value("--comment").map_or_else(|| format!("file:{}", Path::new(file).file_name().map_or("", |n| n.to_str().unwrap_or(""))), str::to_owned);
+            let signature = verify::SecretKey::from_seed(seed).sign(&data, &comment);
+            let out = format!("{file}.minisig");
+            std::fs::write(&out, signature).map_err(runtime_error)?;
+            println!("wrote {out}");
+            Ok(0)
+        }
+        "verify" => {
+            let parsed = spec::parse(find(&["update", "verify"])?, &args[1..])?;
+            let [file] = parsed.positionals.as_slice() else {
+                return Err(invalid_argument("usage: lumen update verify --pub FILE --sig FILE <file>"));
+            };
+            let key = verify::PublicKey::parse(&std::fs::read_to_string(parsed.value("--pub").ok_or_else(|| invalid_argument("--pub FILE is required"))?).map_err(runtime_error)?).map_err(runtime_error)?;
+            let sig_path = parsed.value("--sig").map_or_else(|| format!("{file}.minisig"), str::to_owned);
+            let signature = std::fs::read_to_string(sig_path).map_err(runtime_error)?;
+            verify::verify_detached(&key, &std::fs::read(file).map_err(runtime_error)?, &signature).map_err(runtime_error)?;
+            println!("signature is valid");
+            Ok(0)
+        }
+        other => Err(invalid_argument(format!("unknown update subcommand '{other}'. Try: lumen help"))),
+    }
+}
+
+/// `lumen telemetry status|log|preview|delete`: the local view of what telemetry holds.
+pub(super) fn run_telemetry(args: &[String], dir: Option<&Path>) -> Result<i32, CliError> {
+    let sub = args.first().map(String::as_str).unwrap_or("status");
+    let dir = data_dir(dir);
+    let mut telemetry = lumen_platform::telemetry::Telemetry::open(&dir);
+    let parsed = spec::parse(find(&["telemetry"])?, args.get(1..).unwrap_or(&[]))?;
+    match sub {
+        "status" => {
+            let view = telemetry.view();
+            let doc = json!({ "enabled": view.effective.enabled(), "endpoint": view.endpoint, "logged": view.logged, "queued": view.queued });
+            if parsed.has("--json") {
+                print_json(&doc)?;
+            } else {
+                println!("telemetry: {}; {} event(s) logged locally, {} queued for the endpoint ({})", if view.effective.enabled() { "on" } else { "off" }, view.logged, view.queued, if view.endpoint.is_empty() { "no endpoint configured: nothing is ever sent" } else { &view.endpoint });
+            }
+        }
+        "log" => {
+            let events = telemetry.log();
+            if parsed.has("--json") {
+                print_json(&json!({ "events": events }))?;
+            } else {
+                for event in events {
+                    println!("{}  {}  {}", event.ts, event.event, Value::Object(event.props));
+                }
+            }
+        }
+        "preview" => match telemetry.preview() {
+            Some(text) => println!("{text}"),
+            None => println!("nothing queued"),
+        },
+        "delete" => {
+            telemetry.delete_all();
+            std::io::stdout().flush().map_err(runtime_error)?;
+            println!("local telemetry log and outbox deleted");
+        }
+        other => return Err(invalid_argument(format!("unknown telemetry subcommand '{other}'. Try: lumen help"))),
+    }
+    Ok(0)
+}
