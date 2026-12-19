@@ -85,6 +85,12 @@ impl State {
     /// `true` when the terminal consumed `key`; `false` lets an app shortcut continue.
     pub(super) fn terminal_key(&mut self, key: &KeyInput) -> bool {
         self.sync_terminal_pane();
+        if self.terminal_paste_key(key) {
+            return true;
+        }
+        if self.terminal_history_key(key) {
+            return true;
+        }
         if self.terminal_search_key(key) {
             return true;
         }
@@ -117,7 +123,9 @@ impl State {
             if matches!(key, KeyInput::Enter) {
                 self.terminal_restart();
             } else {
-                self.status = StatusMessage::info("Terminal exited · press Enter to restart");
+                self.status = StatusMessage::info(crate::i18n::tr(
+                    "state.msg.terminal_exited_press_enter_to_restart",
+                ));
             }
             return true;
         }
@@ -141,7 +149,8 @@ impl State {
             KeyInput::Preedit(text) => self.term.preedit.clone_from(text),
             KeyInput::Stop => self.terminal_send(b"\x03"),
             KeyInput::Cut | KeyInput::Undo | KeyInput::Redo => {
-                self.status = StatusMessage::error("Not available in terminal");
+                self.status =
+                    StatusMessage::error(crate::i18n::tr("state.msg.not_available_in_terminal"));
             }
             KeyInput::Copy => self.terminal_copy_or_interrupt(),
             // Paste arrives as `Text`; the chord itself does nothing.
@@ -281,6 +290,10 @@ impl State {
                         self.terminal_select_all();
                         true
                     }
+                    'r' => {
+                        self.terminal_history_open();
+                        true
+                    }
                     // Keymap chords with Ctrl+Shift (new tab, reopen, split) reach the app here.
                     _ => self.keymap_terminal_chord(ch),
                 };
@@ -346,6 +359,10 @@ impl State {
                     } else {
                         self.terminal_search_open();
                     }
+                    true
+                }
+                'r' if !mods.shift => {
+                    self.terminal_history_open();
                     true
                 }
                 _ => false,
