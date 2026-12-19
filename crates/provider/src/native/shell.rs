@@ -13,6 +13,9 @@ use std::time::{Duration, Instant};
 
 /// Most combined stdout/stderr characters shown for one run_command call.
 const COMMAND_OUTPUT_LIMIT: usize = 8192;
+/// Most bytes read per stream from a command the user's own tools run (git reads for the
+/// panels); long histories and diffs must not be cut at the model-facing limit.
+const USER_OUTPUT_LIMIT: usize = 16 * 1024 * 1024;
 /// Wall-clock limit for one run_command call.
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(20);
 /// Extra bytes read beyond [`COMMAND_OUTPUT_LIMIT`] so truncation can be detected.
@@ -150,7 +153,7 @@ pub fn run_user_shell_bounded(
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
-    spawn_and_wait_command(&mut cmd, timeout)
+    spawn_and_wait_command(&mut cmd, timeout, USER_OUTPUT_LIMIT)
 }
 
 /// An empty per-process directory (mode 0700) that stands in for `$HOME` of model-run commands.
@@ -195,12 +198,13 @@ fn run_command_bounded(
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
-    spawn_and_wait_command(cmd, timeout)
+    spawn_and_wait_command(cmd, timeout, COMMAND_OUTPUT_LIMIT + READ_LIMIT_SLACK)
 }
 
 fn spawn_and_wait_command(
     cmd: &mut Command,
     timeout: Duration,
+    read_limit: usize,
 ) -> Result<(Option<i32>, String, String), String> {
     let mut child = cmd
         .spawn()
@@ -219,16 +223,10 @@ fn spawn_and_wait_command(
     let (out_tx, out_rx) = mpsc::channel();
     let (err_tx, err_rx) = mpsc::channel();
     let out_handle = spawn_reader(move || {
-        let _ = out_tx.send(crate::process::read_capped(
-            stdout,
-            COMMAND_OUTPUT_LIMIT + READ_LIMIT_SLACK,
-        ));
+        let _ = out_tx.send(crate::process::read_capped(stdout, read_limit));
     });
     let err_handle = spawn_reader(move || {
-        let _ = err_tx.send(crate::process::read_capped(
-            stderr,
-            COMMAND_OUTPUT_LIMIT + READ_LIMIT_SLACK,
-        ));
+        let _ = err_tx.send(crate::process::read_capped(stderr, read_limit));
     });
     let deadline = Instant::now() + timeout;
     let mut status = None;
