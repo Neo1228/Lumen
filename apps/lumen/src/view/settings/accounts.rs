@@ -1,9 +1,12 @@
 //! Accounts section of the Chat & agent pane: provider profiles (API key sets, base URLs,
 //! default models) with a switcher, inline editing and the last rate-limit/quota note.
 
+use crate::state::i18n::Arg;
 use crate::state::{AccountRow, PickerKind, SettingsField};
+use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, status_word, text_field};
+use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_info_row,
 };
@@ -23,13 +26,14 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
     let id_use = profile.id.clone();
     let id_edit = profile.id.clone();
     let id_remove = profile.id.clone();
-    let detail = format!(
-        "{} · {} · {} key{} · {}",
-        profile.provider,
-        profile.base_host,
-        profile.keys,
-        if profile.keys == 1 { "" } else { "s" },
-        profile.default_model
+    let detail = tr_args(
+        "settings.provider_host_keys_plural_one_key_other_keys_model",
+        &[
+            ("provider", Arg::Str(&profile.provider)),
+            ("host", Arg::Str(&profile.base_host)),
+            ("keys", Arg::Usize(profile.keys)),
+            ("model", Arg::Str(&profile.default_model)),
+        ],
     );
     let name_budget = (cols.content_w - 236.0).max(80.0);
     let mut el = row_el()
@@ -56,7 +60,7 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
                 ),
         )
         .child(if profile.active {
-            status_word("active", green(), 48.0)
+            status_word("settings.active", green(), 48.0)
         } else {
             status_word("", dim(), 48.0)
         });
@@ -64,11 +68,14 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
         el = el.child(
             small_button(
                 state,
-                "Use",
+                &tr("settings.use"),
                 &format!("{kp}settings.account.use.{}", profile.id),
                 44.0,
             )
-            .label(format!("Use account profile {}", profile.name))
+            .label(tr_args(
+                "settings.use_account_profile_name",
+                &[("name", Arg::Str(&profile.name))],
+            ))
             .on_press(move |s: &mut State| s.accounts_select(&id_use)),
         );
     } else {
@@ -77,21 +84,27 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
     el.child(
         small_button(
             state,
-            "Edit",
+            &tr("settings.edit"),
             &format!("{kp}settings.account.edit.{}", profile.id),
             44.0,
         )
-        .label(format!("Edit account profile {}", profile.name))
+        .label(tr_args(
+            "settings.edit_account_profile_name",
+            &[("name", Arg::Str(&profile.name))],
+        ))
         .on_press(move |s: &mut State| s.accounts_edit_profile(&id_edit)),
     )
     .child(
         small_button(
             state,
-            "Remove",
+            &tr("settings.remove"),
             &format!("{kp}settings.account.remove.{}", profile.id),
             58.0,
         )
-        .label(format!("Remove account profile {}", profile.name))
+        .label(tr_args(
+            "settings.remove_account_profile_name",
+            &[("name", Arg::Str(&profile.name))],
+        ))
         .on_press(move |s: &mut State| s.accounts_remove(&id_remove)),
     )
 }
@@ -107,12 +120,12 @@ fn row_el() -> El {
 pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let rows = state.accounts_view();
     let active = state.account_active_name();
-    let mut out = vec![settings_group_marker("Accounts")];
+    let mut out = vec![settings_group_marker("settings.accounts")];
     let switch_controls = vec![
-        action_button(state, kp, "account.next", "Next profile", |s| {
+        action_button(state, kp, "account.next", "settings.next_profile", |s| {
             s.accounts_cycle_profile();
         }),
-        action_button(state, kp, "account.models", "Model picker", |s| {
+        action_button(state, kp, "account.models", "settings.model_picker", |s| {
             s.set_picker(PickerKind::Models);
         }),
     ];
@@ -122,9 +135,10 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
         "accounts",
         settings_action_row(
             cols,
-            "Provider accounts",
-            &format!(
-                "Active profile: {active}. Switching applies its keys, base URL and default model through the provider config.",
+            "settings.provider_accounts",
+            &tr_args(
+                "settings.active_profile_active_switching_applies_its_keys_base_url_and_de",
+                &[("active", Arg::Str(&active))],
             ),
             switch_controls,
         ),
@@ -134,117 +148,133 @@ pub(in crate::view) fn accounts_rows(state: &State, cols: SettingsCols, kp: &str
     }
     if rows.is_empty() {
         out.push(settings_info_row(
-            "No profiles yet",
-            "Use the form below to save an API key set, base URL and default model.".to_owned(),
+            "settings.no_profiles_yet",
+            tr("settings.use_the_form_below_to_save_an_api_key_set_base_url_and_default_m"),
         ));
     }
     let field_w = 214.0_f32.min((cols.content_w - 24.0).max(120.0));
     let editing = state
         .accounts_editing()
-        .map(|id| format!("Editing {id}"))
-        .unwrap_or_else(|| "New profile".to_owned());
+        .map(|id| tr_args("settings.editing_id", &[("id", Arg::Str(id))]))
+        .unwrap_or_else(|| tr("settings.new_profile"));
     let note = state.accounts_note().to_owned();
-    out.push(settings_group_marker("Account profile form"));
+    out.push(settings_group_marker("settings.account_profile_form"));
     out.push(anchored(
         state,
         kp,
         "accounts-form",
         settings_action_row(
             cols,
-            "Profile name",
-            &format!("{editing}. Keys are stored only in the private provider config file."),
+            "settings.profile_name",
+            &tr_args(
+                "settings.editing_keys_are_stored_only_in_the_private_provider_config_file",
+                &[("editing", Arg::Str(&editing))],
+            ),
             vec![text_field(
                 state,
                 kp,
                 SettingsField::AccountName,
-                "Work",
+                "settings.work",
                 field_w,
             )],
         ),
     ));
     out.push(settings_action_row(
         cols,
-        "Base URL",
-        "OpenGateway endpoint for this profile; empty uses the default.",
+        "settings.base_url",
+        "settings.opengateway_endpoint_for_this_profile_empty_uses_the_default",
         vec![text_field(
             state,
             kp,
             SettingsField::AccountBaseUrl,
-            "https://…/v1",
+            "settings.https_v1",
             field_w,
         )],
     ));
     out.push(settings_action_row(
         cols,
-        "API keys",
-        "Comma or newline separated keys. Only the count is shown after saving.",
+        "settings.api_keys",
+        "settings.comma_or_newline_separated_keys_only_the_count_is_shown_after_sa",
         vec![text_field(
             state,
             kp,
             SettingsField::AccountKeys,
-            "key-one, key-two",
+            "settings.key_one_key_two",
             field_w,
         )],
     ));
     out.push(settings_action_row(
         cols,
-        "Default model",
-        "Model id selected when this profile is chosen.",
+        "settings.default_model",
+        "settings.model_id_selected_when_this_profile_is_chosen",
         vec![text_field(
             state,
             kp,
             SettingsField::AccountModel,
-            "vendor/model",
+            "settings.vendor_model",
             field_w,
         )],
     ));
     out.push(settings_action_row(
         cols,
-        "Models",
-        "Optional `id=Name` entries, comma or newline separated.",
+        "settings.models",
+        "settings.optional_id_name_entries_comma_or_newline_separated",
         vec![text_field(
             state,
             kp,
             SettingsField::AccountModels,
-            "vendor/model=Label",
+            "settings.vendor_model_label",
             field_w,
         )],
     ));
     out.push(settings_action_row(
         cols,
-        "Save profile",
+        "settings.save_profile",
         &if note.is_empty() {
-            "Press Enter in a field or use Save.".to_owned()
+            tr("settings.press_enter_in_a_field_or_use_save")
         } else {
             note
         },
         vec![
-            action_button(state, kp, "account.save", "Save profile", |s| {
+            action_button(state, kp, "account.save", "settings.save_profile", |s| {
                 s.accounts_save_form();
             }),
-            action_button(state, kp, "account.clear", "New blank", |s| {
+            action_button(state, kp, "account.clear", "settings.new_blank", |s| {
                 s.accounts_form_clear();
             }),
         ],
     ));
     let path = state.accounts_path_note();
     out.push(settings_info_row(
-        "Profile file",
-        format!("{path} (owner-only permissions; never inside sessions.json)"),
+        "settings.profile_file",
+        tr_args(
+            "settings.path_owner_only_permissions_never_inside_sessions_json",
+            &[("path", Arg::Str(&path))],
+        ),
     ));
+    if let Some(header_text) = state.provider_headers_detail() {
+        out.push(settings_info_row(
+            "settings.provider_response_headers",
+            header_text,
+        ));
+    }
     let limit_text = match state.accounts_limit_note() {
         Some(note) => {
             let age = short_time_ago(note.since, now_secs());
-            format!(
-                "{} · session \"{}\" · {age}. Gateway adapters do not expose response headers, so the figure comes from the provider's failure text.",
-                note.text,
-                fit_text(&note.session, FS_LABEL, 160.0, false)
+            tr_args(
+                "settings.text_session_session_age_the_figure_comes_from_the_provider_s_fa",
+                &[
+                    ("text", Arg::Str(&note.text)),
+                    (
+                        "session",
+                        Arg::Str(&fit_text(&note.session, FS_LABEL, 160.0, false)),
+                    ),
+                    ("age", Arg::Str(&age)),
+                ],
             )
         }
-        None => {
-            "No rate-limit or quota event in the sessions. The gateway adapters do not expose response headers, so header figures appear only when a provider reports them.".to_owned()
-        }
+        None => tr("settings.no_rate_limit_or_quota_event_in_the_sessions_header_figures_from"),
     };
-    out.push(settings_info_row("Rate limit & quota", limit_text));
+    out.push(settings_info_row("settings.rate_limit_quota", limit_text));
     out
 }
