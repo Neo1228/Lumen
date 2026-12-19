@@ -2,19 +2,17 @@
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
-use std::fs::File;
-use std::io::Read;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use lumen_core::dock::SplitDock;
-use lumen_core::session::{Session, combine_fingerprints, session_fingerprint};
+use lumen_core::session::{
+    Session, combine_fingerprints, session_fingerprint, session_fingerprint_with_messages,
+};
 use lumen_core::tabs::TabModel;
 use serde::{Deserialize, Serialize};
 
-use super::MAX_STORE_BYTES;
-use super::read::split_store;
-use super::stream::{Blob, Splice};
+use super::stream::Blob;
 use crate::types::{InboxEntry, WorkspaceMeta};
 
 /// Schema version written to `sessions.json` and the append-only log.
@@ -182,46 +180,6 @@ pub(crate) struct Store<'a, S> {
 /// A store as read from disk or the log.
 pub(crate) type Persisted = Store<'static, Vec<Session>>;
 
-/// Replace only `sessions` (and raise `counter`) in the store on disk with those of `ours`,
-/// so a headless writer never rewrites desktop settings, tabs or layout.
-///
-/// The store on disk is read through [`split_store`]: its sessions are skipped, never held, so
-/// only its settings (a few KiB) are in memory, and the result is a [`Splice`] the caller streams
-/// with its own session blobs, like any other save. `None` when there is no readable store to
-/// overlay (the caller then writes its own document).
-pub(super) fn overlay_sessions_on_store(store: &Path, ours: &Splice) -> Option<Splice> {
-    let file = File::open(store).ok()?;
-    if file.metadata().ok()?.len() > MAX_STORE_BYTES {
-        return None;
-    }
-    let rest = split_store(file.take(MAX_STORE_BYTES + 1), 256 * 1024, 0, |_skipped| {
-        true
-    })
-    .ok()?;
-    let mut disk: serde_json::Value = serde_json::from_slice(&rest).ok()?;
-    let ours: serde_json::Value = serde_json::from_str(&ours.render(&[]).ok()?).ok()?;
-    let disk_map = disk.as_object_mut()?;
-    ours.get("sessions")?;
-    disk_map.insert("sessions".into(), serde_json::Value::Array(Vec::new()));
-    let counter = ours
-        .get("counter")
-        .and_then(serde_json::Value::as_u64)
-        .unwrap_or(0)
-        .max(
-            disk_map
-                .get("counter")
-                .and_then(serde_json::Value::as_u64)
-                .unwrap_or(0),
-        );
-    disk_map.insert("counter".into(), counter.into());
-    let text = serde_json::to_string_pretty(&disk).ok()?;
-    // The root-level key (indent 2) is the only one at that indent, and a string cannot hold a
-    // raw newline, so this is the sessions array and nothing inside a value.
-    const KEY: &str = "\n  \"sessions\": ";
-    let at = text.find(KEY)? + KEY.len();
-    Splice::cut(&text, text.get(..at)?)
-}
-
 /// A transcript moved out of memory: the file holding its JSON, and what the UI still shows of it.
 #[derive(Clone, Debug)]
 pub(crate) struct Spill {
@@ -256,15 +214,30 @@ impl JsonText {
     }
 }
 
+/// One save's change list: the list fingerprint and the sessions that changed.
+pub(super) struct Refresh {
+    pub(super) list_fingerprint: u64,
+    pub(super) encoded: u64,
+    /// `(session id, new fingerprint)` for every session whose content changed.
+    pub(super) changed: Vec<(String, u64)>,
+}
+
 enum Body {
     /// Shared with the writer thread and the log: handing a save over clones the pointer.
     Resident(Arc<JsonText>),
     Spilled(Spill),
+    /// The session text is newer than the last snapshot; the journal carries a patch or a
+    /// full blob for it, and a compaction encodes it again.
+    Dirty,
 }
 
 struct CachedSession {
     fingerprint: u64,
     body: Body,
+    /// Per-message fingerprints of the resident copy, used to find the unchanged prefix.
+    message_hashes: Option<Vec<u64>>,
+    /// Journal patch for the latest change of this session, when it had a base copy.
+    patch: Option<JsonText>,
 }
 
 /// Serialized transcripts, one JSON blob per session, reused while its fingerprint holds.
@@ -303,65 +276,186 @@ fn spill_is_whole(spill: &Spill) -> bool {
         .is_some_and(|meta| usize::try_from(meta.len()).ok() == Some(spill.len))
 }
 
-impl SessionsCache {
-    /// The fingerprint of `session` as a save sees it: the one recorded at eviction for an
-    /// untouched spilled transcript, otherwise a fresh pass over its text. `None` for a spilled
-    /// transcript that was touched (it has to be loaded back first).
-    fn fingerprint_of(&self, session: &Session) -> Option<u64> {
-        match self.entries.get(&session.id) {
-            Some(CachedSession {
-                fingerprint,
-                body: Body::Spilled(spill),
-            }) => (session_fingerprint(session) == spill.stub).then_some(*fingerprint),
-            _ => Some(session_fingerprint(session)),
-        }
-    }
+#[derive(Serialize)]
+struct PatchRef<'a> {
+    id: &'a str,
+    prefix: usize,
+    meta: &'a Session,
+    tail: &'a [lumen_core::session::Msg],
+}
 
-    /// Bring the cache up to date with `sessions`.
+/// Encode a patch: metadata plus the messages after the unchanged prefix.
+fn encode_patch(session: &Session, prefix: usize) -> Option<JsonText> {
+    let meta = Session {
+        id: session.id.clone(),
+        parent_id: session.parent_id.clone(),
+        title: session.title.clone(),
+        badge: session.badge.clone(),
+        badge_color: session.badge_color,
+        messages: Vec::new(),
+        updated: session.updated,
+        unread: session.unread,
+    };
+    let patch = PatchRef {
+        id: &session.id,
+        prefix,
+        meta: &meta,
+        tail: &session.messages[prefix..],
+    };
+    let text = serde_json::to_string(&patch).ok()?;
+    Some(JsonText::new(text))
+}
+
+impl SessionsCache {
+    /// Bring the cache up to date with `sessions` and report what changed.
     ///
-    /// Returns the list fingerprint and how many sessions had to be re-encoded, or `None`
-    /// when a session could not be encoded or a spilled one could not be read back.
-    pub(super) fn refresh(&mut self, sessions: &[Session]) -> Option<(u64, u64)> {
-        let fingerprints: Vec<u64> = sessions
-            .iter()
-            .map(|session| self.fingerprint_of(session))
-            .collect::<Option<_>>()?;
-        let list = combine_fingerprints(&fingerprints);
-        if self.list_fingerprint == Some(list) {
-            return Some((list, 0));
+    /// A changed resident session with a previous copy gets a journal patch (metadata plus
+    /// messages after the unchanged prefix) when it shares any prefix; a new or rewritten
+    /// session is encoded whole. Returns `None` when a session could not be encoded or a
+    /// spilled one could not be read back.
+    pub(super) fn refresh(&mut self, sessions: &[Session]) -> Option<Refresh> {
+        let mut fingerprints = Vec::with_capacity(sessions.len());
+        let mut message_hashes: Vec<Option<Vec<u64>>> = Vec::with_capacity(sessions.len());
+        for session in sessions {
+            let spilled = match self.entries.get(&session.id) {
+                Some(CachedSession {
+                    fingerprint,
+                    body: Body::Spilled(spill),
+                    ..
+                }) => {
+                    if session_fingerprint(session) == spill.stub {
+                        Some(*fingerprint)
+                    } else {
+                        return None;
+                    }
+                }
+                _ => None,
+            };
+            if let Some(fingerprint) = spilled {
+                fingerprints.push(fingerprint);
+                message_hashes.push(None);
+            } else {
+                let (fingerprint, hashes) = session_fingerprint_with_messages(session);
+                fingerprints.push(fingerprint);
+                message_hashes.push(Some(hashes));
+            }
         }
+        let list = combine_fingerprints(&fingerprints);
+        let mut changed = Vec::new();
         let mut encoded = 0;
-        for (session, fingerprint) in sessions.iter().zip(&fingerprints) {
+        if self.list_fingerprint == Some(list)
+            && sessions
+                .iter()
+                .zip(&fingerprints)
+                .all(|(session, fingerprint)| {
+                    self.entries
+                        .get(&session.id)
+                        .is_some_and(|cached| cached.fingerprint == *fingerprint)
+                })
+        {
+            return Some(Refresh {
+                list_fingerprint: list,
+                encoded: 0,
+                changed,
+            });
+        }
+        for ((session, fingerprint), hashes) in
+            sessions.iter().zip(&fingerprints).zip(message_hashes)
+        {
             let fresh = self
                 .entries
                 .get(&session.id)
                 .is_none_or(|cached| cached.fingerprint != *fingerprint);
-            if fresh {
-                let raw = encode_session(session)?;
-                encoded += 1;
-                self.entries.insert(
-                    session.id.clone(),
-                    CachedSession {
-                        fingerprint: *fingerprint,
-                        body: Body::Resident(Arc::new(raw)),
-                    },
-                );
+            if !fresh {
+                continue;
             }
+            let message_hashes = hashes?;
+            let previous = self.entries.get(&session.id);
+            let prefix = previous
+                .and_then(|cached| cached.message_hashes.as_deref())
+                .map_or(0, |old| {
+                    old.iter()
+                        .zip(&message_hashes)
+                        .take_while(|(a, b)| a == b)
+                        .count()
+                });
+            let patch = (prefix > 0)
+                .then(|| encode_patch(session, prefix))
+                .flatten();
+            let (body, patch) = match patch {
+                Some(patch) => (Body::Dirty, Some(patch)),
+                None => (Body::Resident(Arc::new(encode_session(session)?)), None),
+            };
+            encoded += 1;
+            changed.push((session.id.clone(), *fingerprint));
+            self.entries.insert(
+                session.id.clone(),
+                CachedSession {
+                    fingerprint: *fingerprint,
+                    body,
+                    message_hashes: Some(message_hashes),
+                    patch,
+                },
+            );
         }
         let ids: HashSet<&str> = sessions.iter().map(|session| session.id.as_str()).collect();
         self.entries.retain(|id, _| ids.contains(id.as_str()));
         self.list_fingerprint = Some(list);
-        Some((list, encoded))
+        Some(Refresh {
+            list_fingerprint: list,
+            encoded,
+            changed,
+        })
+    }
+
+    /// Seed the cache from a loaded store: fingerprints and message hashes for every session,
+    /// no serialized transcript held until a write needs one.
+    pub(super) fn seed(&mut self, sessions: &[Session]) {
+        self.entries.clear();
+        let mut fingerprints = Vec::with_capacity(sessions.len());
+        for session in sessions {
+            let (fingerprint, message_hashes) = session_fingerprint_with_messages(session);
+            fingerprints.push(fingerprint);
+            self.entries.insert(
+                session.id.clone(),
+                CachedSession {
+                    fingerprint,
+                    body: Body::Dirty,
+                    message_hashes: Some(message_hashes),
+                    patch: None,
+                },
+            );
+        }
+        self.list_fingerprint = Some(combine_fingerprints(&fingerprints));
+    }
+
+    /// The journal patch of a changed session, when it has one.
+    pub(super) fn patch(&self, id: &str) -> Option<&JsonText> {
+        self.entries.get(id)?.patch.as_ref()
     }
 
     /// The JSON of every session in order, ready to stream: resident blobs are shared, spilled
-    /// ones are named by their file. `None` when a session has no blob (call
-    /// [`refresh`](Self::refresh) first) or a spill file is gone or has the wrong length.
-    pub(super) fn blobs(&self, sessions: &[Session]) -> Option<Vec<Blob>> {
-        sessions
+    /// ones are named by their file, and dirty sessions are encoded now. `None` when a session
+    /// cannot be encoded or a spill file is gone or has the wrong length. Returns how many
+    /// sessions were encoded for this call.
+    pub(super) fn blobs(&mut self, sessions: &[Session]) -> Option<(Vec<Blob>, u64)> {
+        let mut encoded = 0;
+        for session in sessions {
+            let cached = self.entries.get(&session.id)?;
+            if matches!(cached.body, Body::Dirty) {
+                let raw = encode_session(session)?;
+                encoded += 1;
+                if let Some(cached) = self.entries.get_mut(&session.id) {
+                    cached.body = Body::Resident(Arc::new(raw));
+                    cached.patch = None;
+                }
+            }
+        }
+        let blobs = sessions
             .iter()
             .map(|session| self.blob(&session.id).map(|(_, blob)| blob))
-            .collect()
+            .collect::<Option<Vec<_>>>()?;
+        Some((blobs, encoded))
     }
 
     /// One session's blob and the fingerprint it was encoded at (see [`blobs`](Self::blobs)).
@@ -373,7 +467,7 @@ impl SessionsCache {
                 path: spill.path.clone(),
                 len: spill.len,
             },
-            Body::Spilled(_) => return None,
+            Body::Spilled(_) | Body::Dirty => return None,
         };
         Some((cached.fingerprint, blob))
     }
@@ -384,6 +478,7 @@ impl SessionsCache {
             Some(CachedSession {
                 fingerprint,
                 body: Body::Resident(raw),
+                ..
             }) => Some((*fingerprint, raw)),
             _ => None,
         }
@@ -394,12 +489,18 @@ impl SessionsCache {
         self.entries.get(id).map(|cached| cached.fingerprint)
     }
 
+    /// Fingerprint of the ordered session list as of the last refresh or seed.
+    pub(super) fn list_fingerprint(&self) -> Option<u64> {
+        self.list_fingerprint
+    }
+
     /// The fingerprint a spilled `session` had when it was evicted, while it is still untouched.
     pub(super) fn untouched_spilled_fingerprint(&self, session: &Session) -> Option<u64> {
         match self.entries.get(&session.id)? {
             CachedSession {
                 fingerprint,
                 body: Body::Spilled(spill),
+                ..
             } if session_fingerprint(session) == spill.stub => Some(*fingerprint),
             _ => None,
         }
@@ -408,7 +509,7 @@ impl SessionsCache {
     pub(crate) fn spill_of(&self, id: &str) -> Option<&Spill> {
         match &self.entries.get(id)?.body {
             Body::Spilled(spill) => Some(spill),
-            Body::Resident(_) => None,
+            Body::Resident(_) | Body::Dirty => None,
         }
     }
 
@@ -424,6 +525,7 @@ impl SessionsCache {
     pub(super) fn mark_spilled(&mut self, id: &str, spill: Spill) {
         if let Some(cached) = self.entries.get_mut(id) {
             cached.body = Body::Spilled(spill);
+            cached.patch = None;
         }
     }
 
@@ -431,6 +533,7 @@ impl SessionsCache {
     pub(super) fn restore_resident(&mut self, id: &str, raw: JsonText) {
         if let Some(cached) = self.entries.get_mut(id) {
             cached.body = Body::Resident(Arc::new(raw));
+            cached.patch = None;
         }
     }
 
@@ -440,13 +543,19 @@ impl SessionsCache {
         self.list_fingerprint = None;
     }
 
+    /// Drop every entry after a failed write so the next save starts from the store on disk.
+    pub(super) fn clear(&mut self) {
+        self.entries.clear();
+        self.list_fingerprint = None;
+    }
+
     /// Bytes of transcript JSON held in memory by the cache.
     pub(crate) fn resident_bytes(&self) -> usize {
         self.entries
             .values()
             .map(|cached| match &cached.body {
                 Body::Resident(raw) => raw.byte_len(),
-                Body::Spilled(_) => 0,
+                Body::Spilled(_) | Body::Dirty => 0,
             })
             .sum()
     }
