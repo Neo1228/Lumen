@@ -4,7 +4,7 @@
 use std::time::Instant;
 
 use lumen_companion::pwa::{
-    CompanionConfig, CompanionServer, DEFAULT_PORT, PAIRING_TTL_MINUTES, PairedDevice,
+    CompanionConfig, CompanionServer, DEFAULT_PORT, PAIRING_TTL_MINUTES, PairedDevice, TlsMode,
     list_paired_devices, revoke_paired_device, start,
 };
 
@@ -15,7 +15,7 @@ use crate::status::StatusMessage;
 pub struct MobileUi {
     server: Option<CompanionServer>,
     started: Option<Instant>,
-    /// Listening on the network (plain HTTP, accepted by the user) instead of this machine only.
+    /// Listening on the local network over HTTPS (local CA) instead of this machine only.
     network: bool,
     devices: Vec<PairedDevice>,
     error: Option<String>,
@@ -59,6 +59,28 @@ impl MobileUi {
         self.server.as_ref().map(CompanionServer::pair_url)
     }
 
+    /// Pairing URL for the QR code: carries the pinned leaf fingerprint over HTTPS.
+    pub fn qr_url(&self) -> Option<String> {
+        self.server.as_ref().map(CompanionServer::pair_qr_url)
+    }
+
+    /// How the running server is reached; `None` while stopped.
+    pub fn tls_mode(&self) -> Option<TlsMode> {
+        self.server.as_ref().map(CompanionServer::tls_mode)
+    }
+
+    /// Lowercase SHA-256 hex of the leaf certificate in built-in HTTPS mode.
+    pub fn tls_fingerprint(&self) -> Option<&str> {
+        self.server
+            .as_ref()
+            .and_then(CompanionServer::tls_fingerprint)
+    }
+
+    /// Download address of the local CA certificate while HTTPS runs.
+    pub fn ca_url(&self) -> Option<String> {
+        self.server.as_ref().and_then(CompanionServer::ca_url)
+    }
+
     /// The pairing code while it can still be used.
     pub fn code(&self) -> Option<&str> {
         self.server
@@ -94,7 +116,7 @@ impl State {
             bind: format!("{host}:{}", self.settings_ui.mobile.port),
             data_dir: self.data_dir.clone(),
             workspace: self.cwd.clone(),
-            insecure_http: network,
+            insecure_http: false,
             tls_proxy: false,
         };
         match start(config) {
