@@ -46,6 +46,7 @@ lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
 | `companion [flags]` | — | Serve the companion web app over HTTP |
 | `serve [flags]` | — | Run the headless daemon with agent runs, queues, and the companion server |
 | `completions <bash\|zsh\|fish>` | — | Print a shell completion script |
+| `version` | `--version`, `-V` | Print `lumen <version>` |
 | `help` | `--help`, `-h` | Show help |
 
 ## Flags by command
@@ -168,10 +169,11 @@ When no subcommand is present, the application host adds its own flags.
 | `--scale N` | number | Snapshot scale (default 1) |
 | `--at SECONDS` | number | Advance animation clock before snapshot (maximum 86,400) |
 | `--window` | — | Open a native window (default) |
+| `-V`, `--version` | — | Print `lumen <version>` and exit 0 |
 | `-h`, `--help` | — | Print subcommands, then framework flags |
 | `<path>` / `lumen://open?...` | positional | Launch target opened by the running or new desktop window; see [Opening paths and URLs](#opening-paths-and-urls) |
 
-Headless mode (`--snap`, `--tree`, `--script`, `--a11y`, `--help`) needs no display server.
+Headless mode (`--snap`, `--tree`, `--script`, `--a11y`, `--version`, `--help`) needs no display server.
 
 ## Related pages
 
