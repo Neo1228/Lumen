@@ -247,6 +247,11 @@ pub fn normalize_origin(raw: &str) -> Option<String> {
     })
 }
 
+/// Base64-encode PNG bytes for image tool results.
+pub fn base64_png(bytes: &[u8]) -> String {
+    base64_encode(bytes)
+}
+
 /// Origin of `url` without a path, query or fragment.
 pub fn origin_of(url: &str) -> Option<String> {
     let (scheme, host, port) = parse_page_url(url).ok()?;
