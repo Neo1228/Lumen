@@ -6,6 +6,7 @@
 #![warn(unused_qualifications, rust_2018_idioms)]
 #![warn(clippy::print_stdout)]
 
+pub mod accounts;
 pub mod browser;
 mod codec;
 mod error;
