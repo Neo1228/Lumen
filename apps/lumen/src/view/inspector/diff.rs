@@ -15,12 +15,14 @@ use super::source_control_field::scm_text_field;
 use super::source_control_icons as glyphs;
 use super::source_control_list::row_hovered;
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
 use crate::state::{
     DRAFT_H, DiffLayout, DiffLoad, DiffRow, DiffSource, DiffView, FOLD_H, HUNK_H, LINE_H, LineKind,
     NOTE_H, NoteSide, ScmField, ScmKind,
 };
 use crate::theme_tokens::{fg_u8, mix_alpha};
 use crate::view::chat::code::code_line_el_sized;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::metrics::{
     CHIP_H_PX, CHIP_PAD_X_PX, COUNTER_PAD_X_PX, HEADER_GAP_PX, HEADER_ICON_PX, HEADER_PAD_LEFT_PX,
     HEADER_PAD_RIGHT_PX, HEADER_ROW1_H_PX, HEADER_ROW2_GAP_PX, HEADER_ROW2_H_PX, NOTE_PAD_X_PX,
@@ -61,7 +63,7 @@ pub(super) fn inspector_diff(state: &State, width: f32, height: f32) -> El {
             if !text.is_empty() {
                 text.push_str(" · ");
             }
-            text.push_str("Diff cut at 8 MB · hunk actions are off");
+            text.push_str(&tr("inspector.diff.truncated"));
         }
         panel = panel.child(
             El::text(
@@ -114,7 +116,7 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
                 state,
                 AppIcon::ChevronLeft,
                 "scm.diff.back",
-                "Back to Source Control",
+                &tr("inspector.diff.back"),
                 HEADER_ICON_PX,
                 muted(),
             )
@@ -135,14 +137,16 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
     let split = diff.layout == DiffLayout::Split;
     let changes = diff.change_count();
     let counter = match (diff.change_position(), changes) {
-        (_, 0) => "No changes".to_owned(),
+        (_, 0) => tr("inspector.diff.no_changes"),
         (Some(at), n) => format!("{at} / {n}"),
-        (None, n) => format!("{n} change{}", if n == 1 { "" } else { "s" }),
+        (None, n) => tr_args("inspector.diff.change_count", &[("n", Arg::Usize(n))]),
     };
     let notes = state.scm().notes().count_for(&diff.path);
     let file_action = match diff.source {
-        DiffSource::Staged => Some(("Unstage", "scm.diff.stage-file")),
-        DiffSource::Unstaged | DiffSource::Untracked => Some(("Stage", "scm.diff.stage-file")),
+        DiffSource::Staged => Some((tr("inspector.diff.unstage"), "scm.diff.stage-file")),
+        DiffSource::Unstaged | DiffSource::Untracked => {
+            Some((tr("inspector.diff.stage"), "scm.diff.stage-file"))
+        }
         DiffSource::Branch(_) => None,
     };
     let mut row2 = row()
@@ -150,27 +154,28 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
         .padding(edges(HEADER_PAD_LEFT_PX, 0.0, HEADER_PAD_RIGHT_PX, 0.0))
         .gap(HEADER_ROW2_GAP_PX)
         .align(Align::Center)
-        .child(
+        .child({
+            let layout_label = if split {
+                tr("inspector.diff.switch_inline")
+            } else {
+                tr("inspector.diff.switch_split")
+            };
             glyph_button(
                 state,
                 "scm.diff.layout",
                 if split { glyphs::ROWS } else { glyphs::COLUMNS },
-                if split {
-                    "Switch to inline diff"
-                } else {
-                    "Switch to side-by-side diff"
-                },
+                &layout_label,
                 HEADER_ICON_PX,
                 muted(),
             )
-            .on_press(|s: &mut State| s.diff_toggle_layout()),
-        )
+            .on_press(|s: &mut State| s.diff_toggle_layout())
+        })
         .child(
             icon_button(
                 state,
                 AppIcon::ArrowUp,
                 "scm.diff.prev",
-                "Previous change (Shift+F7)",
+                &tr("inspector.diff.prev_change"),
                 HEADER_ICON_PX,
                 if changes == 0 { dim() } else { muted() },
             )
@@ -181,7 +186,7 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
                 state,
                 AppIcon::ArrowDown,
                 "scm.diff.next",
-                "Next change (F7)",
+                &tr("inspector.diff.next_change"),
                 HEADER_ICON_PX,
                 if changes == 0 { dim() } else { muted() },
             )
@@ -193,36 +198,38 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
                 .size(Size::Fixed(counter_w), Size::Fixed(LINE_H_SMALL))
                 .padding(edges(NOTE_PAD_X_PX, 0.0, 0.0, 0.0))
         })
-        .child(
+        .child({
+            let wrap_label = if diff.wrap {
+                tr("inspector.diff.wrap_stop")
+            } else {
+                tr("inspector.diff.wrap_long")
+            };
             glyph_button(
                 state,
                 "scm.diff.wrap",
                 icons::svg(AppIcon::WrapText),
-                if diff.wrap {
-                    "Stop wrapping long lines"
-                } else {
-                    "Wrap long lines"
-                },
+                &wrap_label,
                 HEADER_ICON_PX,
                 if diff.wrap { fg_text() } else { muted() },
             )
-            .on_press(|s: &mut State| s.diff_toggle_wrap()),
-        )
-        .child(
+            .on_press(|s: &mut State| s.diff_toggle_wrap())
+        })
+        .child({
+            let full_label = if diff.full_file {
+                tr("inspector.diff.full_file_on")
+            } else {
+                tr("inspector.diff.full_file_off")
+            };
             glyph_button(
                 state,
                 "scm.diff.full-file",
                 icons::svg(AppIcon::FileText),
-                if diff.full_file {
-                    "Show only changed hunks"
-                } else {
-                    "Show the whole file with unchanged lines folded"
-                },
+                &full_label,
                 HEADER_ICON_PX,
                 if diff.full_file { fg_text() } else { muted() },
             )
-            .on_press(|s: &mut State| s.diff_toggle_full_file()),
-        )
+            .on_press(|s: &mut State| s.diff_toggle_full_file())
+        })
         .child(spacer());
     if notes > 0 {
         let text = notes.to_string();
@@ -236,10 +243,16 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
     }
     if let Some((label, key)) = file_action {
         let hovered = is_hovered(state, key);
-        let w = text_width(label, FS_TINY, true) + 20.0;
+        let w = text_width(&label, FS_TINY, true) + 20.0;
         row2 = row2.child(
             row()
-                .button(key, format!("{label} file"))
+                .button(
+                    key,
+                    tr_args(
+                        "inspector.diff.file_action",
+                        &[("action", Arg::Str(&label))],
+                    ),
+                )
                 .size(Size::Fixed(w), Size::Fixed(22.0))
                 .border(over(t().input, inspector_surface()), 1.0)
                 .fill(if hovered {
@@ -250,8 +263,8 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
                 .radius(RADIUS_MD)
                 .center()
                 .on_press(|s: &mut State| s.diff_toggle_stage_file())
-                .child(El::text(label, FS_TINY, fg_text()).medium().size(
-                    Size::Fixed(text_width(label, FS_TINY, false) + 1.0),
+                .child(El::text(label.clone(), FS_TINY, fg_text()).medium().size(
+                    Size::Fixed(text_width(&label, FS_TINY, false) + 1.0),
                     Size::Fixed(16.0),
                 )),
         );
@@ -285,24 +298,26 @@ fn message(width: f32, height: f32, text: &str, detail: &str) -> El {
 fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
     diff.report_view_h(height);
     match &diff.load {
-        DiffLoad::Loading => return message(width, height, "Loading diff…", ""),
+        DiffLoad::Loading => return message(width, height, &tr("inspector.diff.loading"), ""),
         DiffLoad::Empty => {
             return message(
                 width,
                 height,
-                "No changes to show",
-                "This file has no differences in this view.",
+                &tr("inspector.diff.no_changes_to_show"),
+                &tr("inspector.diff.no_differences"),
             );
         }
         DiffLoad::Binary => {
             return message(
                 width,
                 height,
-                "Binary file",
-                "git reports the file as binary: there are no lines to show.",
+                &tr("inspector.diff.binary"),
+                &tr("inspector.diff.binary_detail"),
             );
         }
-        DiffLoad::Failed(said) => return message(width, height, "Could not read the diff", said),
+        DiffLoad::Failed(said) => {
+            return message(width, height, &tr("inspector.diff.could_not_read"), said);
+        }
         DiffLoad::Ready => {}
     }
     let mut canvas = col().size(Size::Fixed(width), Size::Fixed(height)).clip();
@@ -511,7 +526,7 @@ impl Ctx<'_> {
         let hovered = is_hovered(self.state, &add_key);
         Some(
             row()
-                .button(add_key, "Add review note")
+                .button(add_key, tr("inspector.diff.add_review_note"))
                 .size(Size::Fixed(14.0), Size::Fixed(14.0))
                 .fill(if hovered {
                     t().primary
@@ -672,10 +687,7 @@ impl Ctx<'_> {
 
     fn fold_row(&self, start: usize, end: usize) -> El {
         let count = end.saturating_sub(start);
-        let label = format!(
-            "⋯ {count} unchanged line{}",
-            if count == 1 { "" } else { "s" }
-        );
+        let label = tr_args("inspector.diff.fold", &[("n", Arg::Usize(count))]);
         let key = format!("scm.diff.fold.{start}");
         let hovered = is_hovered(self.state, &key);
         let label_w = text_width(&label, FS_TINY, false) + 2.0;
@@ -703,7 +715,7 @@ impl Ctx<'_> {
         let mut actions = row().gap(4.0).align(Align::Center);
         let mut actions_w = 0.0_f32;
         if self.diff.hunk_actions_allowed() {
-            let small = |label: &'static str, suffix: &str, destructive: bool| {
+            let small = |label: &str, suffix: &str, destructive: bool| {
                 let k = format!("{key}|{suffix}");
                 let hovered = is_hovered(self.state, &k);
                 let w = text_width(label, FS_MICRO, true) + 14.0;
@@ -738,8 +750,8 @@ impl Ctx<'_> {
             };
             match self.diff.source {
                 DiffSource::Unstaged => {
-                    let (discard, w1) = small("Discard", "discard-hunk", true);
-                    let (stage, w2) = small("Stage", "stage-hunk", false);
+                    let (discard, w1) = small(&tr("inspector.diff.discard"), "discard-hunk", true);
+                    let (stage, w2) = small(&tr("inspector.diff.stage"), "stage-hunk", false);
                     actions = actions
                         .child(
                             discard
@@ -749,7 +761,7 @@ impl Ctx<'_> {
                     actions_w = w1 + w2 + 4.0;
                 }
                 DiffSource::Staged => {
-                    let (unstage, w) = small("Unstage", "unstage-hunk", false);
+                    let (unstage, w) = small(&tr("inspector.diff.unstage"), "unstage-hunk", false);
                     actions = actions
                         .child(unstage.on_press(move |s: &mut State| s.diff_unstage_hunk(hunk)));
                     actions_w = w;
@@ -797,11 +809,17 @@ impl Ctx<'_> {
         };
         let id = note.id;
         let mut place = match note.side {
-            NoteSide::Old => format!("Note · removed line {}", note.line),
-            NoteSide::New => format!("Note · line {}", note.line),
+            NoteSide::Old => tr_args(
+                "inspector.diff.note_old",
+                &[("n", Arg::Usize(note.line as usize))],
+            ),
+            NoteSide::New => tr_args(
+                "inspector.diff.note_new",
+                &[("n", Arg::Usize(note.line as usize))],
+            ),
         };
         if note.sent {
-            place.push_str(" · Sent");
+            place.push_str(&tr("inspector.diff.note_sent"));
         }
         let first = note.body.lines().next().unwrap_or("");
         let body = fit_text(first, FS_TINY + 0.5, self.width - 16.0 - 16.0 - 8.0, false);
@@ -822,7 +840,7 @@ impl Ctx<'_> {
                             self.state,
                             &del_key,
                             glyphs::TRASH,
-                            "Delete note",
+                            &tr("inspector.diff.delete_note"),
                             11.0,
                             muted(),
                         )
@@ -844,8 +862,14 @@ impl Ctx<'_> {
             return row().size(Size::Fixed(self.width), Size::Fixed(DRAFT_H));
         };
         let place = match draft.side {
-            NoteSide::Old => format!("Add note for the AI · removed line {}", draft.number),
-            NoteSide::New => format!("Add note for the AI · line {}", draft.number),
+            NoteSide::Old => tr_args(
+                "inspector.diff.draft_old",
+                &[("n", Arg::Usize(draft.number as usize))],
+            ),
+            NoteSide::New => tr_args(
+                "inspector.diff.draft_new",
+                &[("n", Arg::Usize(draft.number as usize))],
+            ),
         };
         let inner = self.width - 16.0 - 16.0;
         let empty = self
@@ -868,8 +892,8 @@ impl Ctx<'_> {
                 inner,
                 46.0,
                 2,
-                "Write a note",
-                "Review note",
+                &tr("inspector.diff.note_placeholder"),
+                &tr("inspector.diff.note_review"),
             ))
             .child(
                 row()
@@ -879,7 +903,7 @@ impl Ctx<'_> {
                     .align(Align::Center)
                     .child(
                         row()
-                            .button("scm.note.cancel", "Cancel")
+                            .button("scm.note.cancel", tr("inspector.diff.cancel"))
                             .size(Size::Fixed(56.0), Size::Fixed(24.0))
                             .fill(if cancel_hover {
                                 t().accent
@@ -889,11 +913,15 @@ impl Ctx<'_> {
                             .radius(RADIUS_MD)
                             .center()
                             .on_press(|s: &mut State| s.note_cancel())
-                            .child(El::text("Cancel", FS_TINY, muted()).medium().fit_content()),
+                            .child(
+                                El::text(tr("inspector.diff.cancel"), FS_TINY, muted())
+                                    .medium()
+                                    .fit_content(),
+                            ),
                     )
                     .child(
                         row()
-                            .button("scm.note.add", "Add note")
+                            .button("scm.note.add", tr("inspector.diff.add_note"))
                             .size(Size::Fixed(68.0), Size::Fixed(24.0))
                             .fill(if empty {
                                 mix_alpha(t().primary, 40.0, 255)
@@ -906,9 +934,13 @@ impl Ctx<'_> {
                             .center()
                             .on_press(|s: &mut State| s.note_submit())
                             .child(
-                                El::text("Add note", FS_TINY, t().primary_foreground)
-                                    .medium()
-                                    .fit_content(),
+                                El::text(
+                                    tr("inspector.diff.add_note"),
+                                    FS_TINY,
+                                    t().primary_foreground,
+                                )
+                                .medium()
+                                .fit_content(),
                             ),
                     ),
             );
