@@ -2,7 +2,7 @@
 //! touch any state; the endpoint already authenticated the caller and checked its capability.
 
 use lumen_companion::cli_queue::CliRequest;
-use lumen_platform::ipc::{Call, RpcError};
+use lumen_platform::ipc::RpcError;
 use serde_json::{Value, json};
 
 use crate::State;
@@ -26,16 +26,17 @@ impl State {
         let calls = server.poll(8);
         let changed = !calls.is_empty();
         for call in calls {
-            let reply = self.handle_ipc(&call);
+            let reply = self.ipc_dispatch(&call.method.clone(), &call.params.clone());
             lumen_platform::crash::crumb("ipc", &format!("{} by {}", call.method, call.principal.label));
             call.reply(reply);
         }
         changed
     }
 
-    fn handle_ipc(&mut self, call: &Call) -> Reply {
-        let params = &call.params;
-        match call.method.as_str() {
+    /// Run one control method against this state. The endpoint has already authenticated the
+    /// caller; the headless MCP fallback calls this directly for its read-only subset.
+    pub fn ipc_dispatch(&mut self, method: &str, params: &Value) -> Result<Value, RpcError> {
+        match method {
             "status" => {
                 let mut status = self.status_json();
                 status["version"] = json!(env!("CARGO_PKG_VERSION"));
