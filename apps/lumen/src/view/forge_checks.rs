@@ -1,6 +1,8 @@
 //! Right-sidebar Checks panel: CI checks for a pull/merge request selector.
 
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::theme::{
@@ -33,7 +35,10 @@ pub(in crate::view) fn inspector_checks_header(state: &State, width: f32) -> El 
                 .child(
                     El::text(
                         fit_text(
-                            &format!("Checks · {}", checks.selector),
+                            &tr_args(
+                                "forge.checks.title",
+                                &[("selector", Arg::Str(&checks.selector))],
+                            ),
                             FS_SMALL,
                             title_w - 24.0,
                             true,
@@ -52,7 +57,7 @@ pub(in crate::view) fn inspector_checks_header(state: &State, width: f32) -> El 
                 state,
                 AppIcon::Refresh,
                 "checks.refresh",
-                "Refresh checks",
+                &tr("forge.checks.refresh"),
                 12.0,
                 muted(),
             )
@@ -63,7 +68,7 @@ pub(in crate::view) fn inspector_checks_header(state: &State, width: f32) -> El 
                 state,
                 AppIcon::Close,
                 "checks.close",
-                "Close checks",
+                &tr("forge.checks.close"),
                 12.0,
                 muted(),
             )
@@ -87,7 +92,7 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
     let mut body = col()
         .key("checks.body")
         .role("list")
-        .label("Checks")
+        .label(tr("forge.checks.checks"))
         .size(Size::Fixed(width), Size::Fixed(height))
         .padding(Edges::xy(10.0, 8.0))
         .gap(0.0)
@@ -98,7 +103,7 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
                 .size(Size::Fixed(inner_w), Size::Fixed(32.0))
                 .align(Align::Center)
                 .child(
-                    El::text("Loading checks…", FS_SMALL, muted())
+                    El::text(tr("forge.checks.loading"), FS_SMALL, muted())
                         .fit_content()
                         .height(Size::Fixed(16.0)),
                 ),
@@ -112,7 +117,7 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
             .gap(4.0);
         err_col = err_col
             .child(
-                El::text("Checks unavailable", FS_SMALL, red())
+                El::text(tr("forge.checks.unavailable"), FS_SMALL, red())
                     .medium()
                     .fit_content()
                     .height(Size::Fixed(16.0)),
@@ -130,7 +135,7 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
                 .size(Size::Fixed(inner_w), Size::Fixed(40.0))
                 .align(Align::Center)
                 .child(
-                    El::text("No checks reported.", FS_SMALL, muted())
+                    El::text(tr("forge.checks.none"), FS_SMALL, muted())
                         .fit_content()
                         .height(Size::Fixed(16.0)),
                 ),
@@ -153,9 +158,13 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
         let row_el = row()
             .key(format!("checks.item.{index}"))
             .role("listitem")
-            .label(format!(
-                "{}: {} {}",
-                check.name, check.status, check.conclusion
+            .label(tr_args(
+                "forge.checks.item_aria",
+                &[
+                    ("name", Arg::Str(&check.name)),
+                    ("status", Arg::Str(&check.status)),
+                    ("conclusion", Arg::Str(&check.conclusion)),
+                ],
             ))
             .size(Size::Fixed(inner_w), Size::Fixed(row_h))
             .gap(6.0)
