@@ -316,7 +316,7 @@ impl State {
 
     pub(super) fn push_system(&mut self, text: impl Into<String>) {
         if let Some(session) = self.active_session_mut() {
-            session.messages.push(Msg::system(text));
+            session.messages.push(Msg::system(text).at(now_secs()));
             session.updated = now_secs();
         }
         self.save();
@@ -324,7 +324,7 @@ impl State {
 
     fn push_assistant_error(&mut self, text: impl Into<String>) {
         if let Some(session) = self.active_session_mut() {
-            let mut msg = Msg::assistant(text);
+            let mut msg = Msg::assistant(text).at(now_secs());
             msg.error = true;
             session.messages.push(msg);
             session.updated = now_secs();
@@ -471,7 +471,7 @@ impl State {
         let effort = self.effort;
         let mode = self.mode;
         let cwd = self.cwd.clone();
-        let base_system = base_system_prompt(&cwd, mode);
+        let base_system = base_system_prompt(&cwd, mode, self.goal());
         let model_budget = lumen_provider::input_budget(spec.context_window());
         let memory_files = self.memory_files();
         let estimate = |text: &str| estimate_tokens_for_model(&provider, &model, text);
@@ -607,10 +607,10 @@ impl State {
                     .insert(at, Msg::system(marker_text(context.omitted)));
             }
             let placeholder_index = session.messages.len() + 1;
-            let mut user_msg = Msg::user(raw.to_owned());
+            let mut user_msg = Msg::user(raw.to_owned()).at(now_secs());
             user_msg.images = image_refs.to_vec();
             session.messages.push(user_msg);
-            session.messages.push(Msg::assistant(""));
+            session.messages.push(Msg::assistant("").at(now_secs()));
             session.updated = now_secs();
             (
                 context.history,
@@ -631,7 +631,7 @@ impl State {
         self.turn.acknowledge();
         self.approval.gate.deny_all();
         self.approval.last_pending = 0;
-        if let Some(stopped) = self.turn.request_stop(Instant::now()) {
+        if let Some(stopped) = self.turn.request_stop(self.store.clock.now()) {
             if let Some((session_index, msg_index)) = stopped.slot
                 && let Some(msg) = self
                     .sessions
@@ -645,7 +645,7 @@ impl State {
                 }
             }
             // A provider that already ended settles at once; a slow one is waited for in `tick`.
-            self.turn.poll_stopping(Instant::now());
+            self.turn.poll_stopping(self.store.clock.now());
         }
         self.cancel_all_agents();
         self.checkpoint_commit_turn();
