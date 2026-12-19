@@ -182,7 +182,10 @@ impl State {
             now,
         )?;
         if run.status == RunStatus::Ready {
-            let workspace = PathBuf::from(&automation.workspace);
+            let workspace = PathBuf::from(lumen_workspace::automations::workspace_for_run(
+                automation,
+                &run.detail,
+            ));
             if !workspace.is_dir() {
                 return Err(crate::i18n::tr_args(
                     "state.msg.automation_workspace_is_not_a_directory_path",
@@ -356,6 +359,7 @@ impl State {
         let mut workspace = self.cwd.to_string_lossy().into_owned();
         let mut prompt = String::new();
         let mut precheck = String::new();
+        let mut fresh_worktree = false;
         let tokens = split_tokens(args);
         let mut tokens = tokens.iter();
         while let Some(token) = tokens.next() {
@@ -372,17 +376,21 @@ impl State {
                 "--precheck" => {
                     precheck = tokens.next().cloned().unwrap_or_default();
                 }
+                "--fresh-worktree" | "--new-worktree" => {
+                    fresh_worktree = true;
+                }
                 other if name.is_empty() => name = other.to_owned(),
                 other => prompt = format!("{prompt} {other}").trim().to_owned(),
             }
         }
-        let result = lumen_workspace::automations::add(
+        let result = lumen_workspace::automations::add_with_options(
             &mut self.automations,
             &name,
             &schedule,
             &workspace,
             &prompt,
             &precheck,
+            fresh_worktree,
         );
         match result
             .and_then(|item| lumen_workspace::automations::save(&self.automations).map(|()| item))
