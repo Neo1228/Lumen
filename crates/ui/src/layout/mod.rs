@@ -216,6 +216,7 @@ fn push_text(el: &El, spec: &TextSpec, frame: Frame, cx: &LayoutCx<'_>, scene: &
         size: spec.size,
         color: spec.color,
         mono: spec.mono,
+        family: spec.family.clone(),
         weight: spec.weight,
         italic: spec.italic,
         wrap: spec.wrap,
