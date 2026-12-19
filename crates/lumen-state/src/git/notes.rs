@@ -58,12 +58,35 @@ impl ReviewNote {
     }
 }
 
+/// Why review notes could not be saved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum NotesSaveError {
+    /// Serializing the notes failed.
+    Encode(String),
+    /// Creating the notes folder failed.
+    Directory(String),
+    /// Writing the notes file failed.
+    Write(String),
+}
+
+impl std::fmt::Display for NotesSaveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Encode(message) | Self::Directory(message) | Self::Write(message) => {
+                f.write_str(message)
+            }
+        }
+    }
+}
+
+impl std::error::Error for NotesSaveError {}
+
 /// The notes of the open repository.
 #[derive(Debug, Default)]
 pub struct ReviewNotes {
     root: Option<PathBuf>,
     items: Vec<ReviewNote>,
-    save: Option<Job<Result<(), String>>>,
+    save: Option<Job<Result<(), NotesSaveError>>>,
     save_again: bool,
 }
 
@@ -157,11 +180,14 @@ impl State {
         let path = notes_path(&self.data_dir, &root);
         let items = self.scm.notes.items.clone();
         self.scm.notes.save = Some(Job::spawn(move || {
-            let text = serde_json::to_string_pretty(&items).map_err(|e| e.to_string())?;
+            let text = serde_json::to_string_pretty(&items)
+                .map_err(|e| NotesSaveError::Encode(e.to_string()))?;
             if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                std::fs::create_dir_all(dir)
+                    .map_err(|e| NotesSaveError::Directory(e.to_string()))?;
             }
-            lumen_core::fsutil::write_atomic(&path, text).map_err(|e| e.to_string())
+            lumen_core::fsutil::write_atomic(&path, text)
+                .map_err(|e| NotesSaveError::Write(e.to_string()))
         }));
     }
 
@@ -178,8 +204,13 @@ impl State {
             JobPoll::Lost => true,
             JobPoll::Done(result) => {
                 if let Err(said) = result {
-                    self.status =
-                        StatusMessage::error(format!("Could not save review notes: {said}"));
+                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                        "state.msg.could_not_save_review_notes_said",
+                        &[(
+                            "said",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&said)),
+                        )],
+                    ));
                 }
                 if std::mem::take(&mut self.scm.notes.save_again) {
                     self.notes_save();
@@ -229,7 +260,9 @@ impl State {
                 true
             }
             None => {
-                self.status = StatusMessage::info("Click a line of the diff first");
+                self.status = StatusMessage::info(crate::i18n::tr(
+                    "state.msg.click_a_line_of_the_diff_first",
+                ));
                 false
             }
         }
@@ -261,7 +294,7 @@ impl State {
             return;
         };
         if body.is_empty() {
-            self.status = StatusMessage::info("Write the note first");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.write_the_note_first"));
             return;
         }
         let path = diff.path.clone();
@@ -280,7 +313,7 @@ impl State {
         self.fields.kb_focus = None;
         self.diff_rebuild();
         self.notes_save();
-        self.status = StatusMessage::success("Added a review note");
+        self.status = StatusMessage::success(crate::i18n::tr("state.msg.added_a_review_note"));
     }
 
     pub fn note_delete(&mut self, id: u64) {
@@ -324,11 +357,13 @@ impl State {
     /// Send the unsent notes to the agent as a prompt.
     pub fn notes_send(&mut self) {
         let Some(prompt) = self.notes_prompt() else {
-            self.status = StatusMessage::info("No unsent review notes");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_unsent_review_notes"));
             return;
         };
         if self.busy() {
-            self.status = StatusMessage::error("Stop the active turn before sending review notes");
+            self.status = StatusMessage::error(crate::i18n::tr(
+                "state.msg.stop_the_active_turn_before_sending_review_notes",
+            ));
             return;
         }
         if self.sessions.is_empty() {
@@ -342,17 +377,19 @@ impl State {
             note.sent = true;
         }
         self.notes_save();
-        self.status = StatusMessage::success("Sent the review notes to the agent");
+        self.status = StatusMessage::success(crate::i18n::tr(
+            "state.msg.sent_the_review_notes_to_the_agent",
+        ));
     }
 
     /// Copy the unsent notes to the clipboard.
     pub fn notes_copy(&mut self) {
         let Some(prompt) = self.notes_prompt() else {
-            self.status = StatusMessage::info("No unsent review notes");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_unsent_review_notes"));
             return;
         };
         self.status = StatusMessage::from(if self.clipboard_set(&prompt) {
-            "Copied the review notes".to_owned()
+            crate::i18n::tr("state.msg.copied_the_review_notes")
         } else {
             crate::status::copy_failed().to_owned()
         });
