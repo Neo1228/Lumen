@@ -54,7 +54,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
     slash(&["/undelete"], "/undelete", |s, _| s.undelete_last()),
     slash(&["/cancel"], "/cancel", |s, _| {
         if !s.cancel_file_jobs() {
-            s.status = StatusMessage::info("Nothing to cancel");
+            s.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_cancel"));
         }
     }),
     slash(&["/rm"], "/rm [-r] <path>", State::slash_rm),
