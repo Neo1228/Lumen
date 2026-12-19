@@ -4,7 +4,7 @@
 
 use std::cell::Cell;
 use std::ops::Range;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use lumen_core::jobs::Job;
 
@@ -193,8 +193,31 @@ pub enum ConflictLoad {
     Failed(String),
 }
 
+/// Why a conflict file could not be read or resolved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ConflictError {
+    /// Reading the working-tree file failed.
+    Read(PathBuf, String),
+    /// The chosen block no longer exists.
+    Gone,
+    /// Writing the resolved file failed.
+    Write(PathBuf, String),
+}
+
+impl std::fmt::Display for ConflictError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Read(path, err) => write!(f, "cannot read {}: {err}", path.display()),
+            Self::Gone => f.write_str("That conflict block is no longer in the file"),
+            Self::Write(path, err) => write!(f, "cannot write {}: {err}", path.display()),
+        }
+    }
+}
+
+impl std::error::Error for ConflictError {}
+
 pub(crate) struct ConflictJob {
-    pub(crate) job: Job<Result<ParsedConflict, String>>,
+    pub(crate) job: Job<Result<ParsedConflict, ConflictError>>,
 }
 
 /// The conflict view open in the Source Control tab.
@@ -326,19 +349,19 @@ impl ConflictView {
         path: &Path,
         block: usize,
         choice: ConflictChoice,
-    ) -> Result<ParsedConflict, String> {
+    ) -> Result<ParsedConflict, ConflictError> {
         let content = std::fs::read_to_string(path)
-            .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+            .map_err(|e| ConflictError::Read(path.to_path_buf(), e.to_string()))?;
         let mut parsed = parse_conflict_markers(&content);
         let Some(target) = parsed.blocks.get(block).cloned() else {
-            return Err("That conflict block is no longer in the file".to_owned());
+            return Err(ConflictError::Gone);
         };
         parsed
             .lines
             .splice(target.start..target.end, target.replacement(choice));
         let text = parsed.content();
         lumen_core::fsutil::write_atomic(path, text)
-            .map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+            .map_err(|e| ConflictError::Write(path.to_path_buf(), e.to_string()))?;
         Ok(parse_conflict_markers(&parsed.content()))
     }
 }
