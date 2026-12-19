@@ -17,8 +17,9 @@ Precedence: `LUMEN_HOME`, `$XDG_DATA_HOME/lumen/lumen`, macOS `~/.lumen`, Window
 
 | File | Location | Contents and format |
 | --- | --- | --- |
-| `sessions.json` | Data directory | Sessions, active index, provider/model/effort/mode, tabs and dock layout, scroll and sidebar widths, approval policy, inbox and checkpoints. Schema version 4 |
-| `sessions.log.jsonl` | Data directory | Append-only recovery log: checkpoint and delta lines. Rotates past 4 MiB |
+| `sessions.json` | Data directory | Full snapshot: sessions, active index, provider/model/effort/mode, tabs and dock layout, scroll and sidebar widths, approval policy, inbox and checkpoints. Schema version 4 |
+| `sessions.log.jsonl` | Data directory | Incremental journal: header naming the snapshot digest, one recovery checkpoint, then per-save delta lines |
+| `sessions.log.jsonl.1` | Data directory | Previous journal kept during compaction for recovery |
 | `sessions.lock` | Data directory | Cooperative advisory lock for the session store |
 | `draft.json` | Data directory | Unsent composer draft and cursor: `{"draft":"…","cursor":N}`, max 1 MiB |
 | `preferences.json` | Data directory | Language (en/ko), turn and agent notifications, sound, indent width, terminal shell, scrollback, copy-on-select, density, editor and terminal font sizes, word wrap |
@@ -61,21 +62,44 @@ Older versions are upgraded by `migrate`. Stores written by a newer build are le
 ### Write path
 
 1. `save()` records a request time. Desktop debounces for 400 ms; headless and tests write immediately.
-2. The `save_worker` slot acquires `sessions.lock` and hands the write to the writer thread. Lock retry lasts up to 5 s.
-3. A save checks each session's `session_fingerprint` (full-content hash), re-encodes only changed sessions, and splices cached JSON blobs for unchanged sessions.
-4. Writes go to a unique sibling temp file, `sync_all`, rename over the target, then directory fsync. Permission bits of the replaced file are kept.
-5. A checkpoint or delta line (changed sessions plus order and settings) is appended to the recovery log. Large snapshots (1 MiB or more) are throttled to one record every 10 s.
+2. The `save_worker` slot acquires `sessions.lock` and hands the write to the writer thread. Lock retry lasts up to 5 s. One write is in flight at a time; requests arriving meanwhile coalesce into the next write.
+3. A save fingerprints each session in one pass, re-encodes only changed sessions, and builds a delta line: changed sessions whose unchanged message prefix matches are encoded as patches (`id`, unchanged `prefix` length, metadata, appended messages); new or fully rewritten sessions are encoded whole. The delta also carries session order and settings.
+4. Journal appends open `sessions.log.jsonl`, write the line, flush and `sync_data`. The line is a single JSON record; a torn tail is skipped on recovery.
+5. Stores at or below 512 KiB (`SMALL_COMPACT_BYTES`) compact on every save: the snapshot is rewritten atomically and the journal is replaced with a header, a checkpoint and the save's small delta. Larger stores append to the journal until delta bytes reach 4 MiB (`COMPACT_DELTA_BYTES`), a single delta reaches 1 MiB (`LOG_THROTTLE_BYTES`), or a forced checkpoint, then compact.
+6. A journal header stores the snapshot digest (`snapshot_digest`: settings digest plus session-list fingerprint). Compaction appends the save's delta to the old journal first, writes the new `sessions.json` and new journal atomically, and keeps the old journal as `.1`. A crash between steps recovers the latest complete state from whichever file is newer.
+7. Snapshot and journal writes go to a unique sibling temp file, `sync_all`, rename over the target, then directory fsync. Permission bits of the replaced file are kept.
 
 ### Read path
 
 - Files up to 8 MiB are parsed in memory. Larger files stream-parse the top-level `sessions` array in chunks and run batched `from_slice` on up to 8 threads.
+- When a journal header names the loaded snapshot's digest, the parser skips the recovery checkpoint without holding it and replays only the delta lines (patches and whole sessions) into the snapshot.
+- When the header names another snapshot (a crash between snapshot and journal replacement) or the snapshot is damaged, the journal's own checkpoint and deltas recover the state. `sessions.json` is quarantined as `.corrupt-<timestamp>` when unreadable.
+- A legacy `sessions.json` without a journal loads unchanged; the first save writes the snapshot and journal (schema migration from v3/v4 happens on load).
 - Store size cap: `MAX_STORE_BYTES` = 256 MiB.
-- A corrupt store leaves a `.corrupt` copy and recovers from the last valid log record.
-- Log fallback does not read the whole store text into memory.
+- Log fallback reads lines backwards and does not read the whole store text into memory; a journal line over the cap is skipped like a torn one.
+
+### Benchmark
+
+`cargo test --release -p lumen-state --lib persist_journal::bench_incremental_save_at_50k_messages -- --ignored --nocapture`
+
+| Measure (50,000 × 400 B session, 27.7 MB snapshot) | Before | After |
+| --- | --- | --- |
+| One-message save, synchronous median | 107.9 ms (full `sessions.json` rewrite) | 15.1 ms median, 23.0 ms max over 8 saves |
+| Snapshot bytes written per one-message save | 27.7 MB | 0 B |
+| Journal delta bytes per one-message save | — | about 1.7 KB |
+| Full compaction (snapshot plus journal checkpoint) | — | 107.8 ms |
+| First save (snapshot plus journal checkpoint) | about 108 ms | 153.9 ms |
+
+The before figure is the previous full-rewrite measurement recorded in [performance.md](performance.md); the after figures are from the ignored benchmark above on the reference machine. Incremental saves still fingerprint the changed session and sync the journal; the compaction path keeps the same atomic rewrite cost as the old snapshot write.
+
+### Typed errors
+
+Persistence helpers, file-explorer operations and git commands return small hand-written error enums (`ReadFailure`, `LoadFailure`, `SplitFailure`, `FileOpError`, `GitStatusError`, `GitError`, `WorktreeError`, `ConflictError`, `NotesSaveError`) with `Display` and `std::error::Error`. Their `Display` text is the same user-visible message the previous `String` errors carried.
 
 ### Multi-process merge
 
 - `SessionSync` keeps a fingerprint snapshot of each session at the last load, ingest, or write.
+- The store stamp covers both `sessions.json` and `sessions.log.jsonl`; either changing triggers a read.
 - When another process changes the on-disk store and a local session's fingerprint still matches its snapshot, the disk copy is an external edit and is merged. Sessions deleted locally stay deleted.
 - External store reads run on a worker and land on `tick`.
 - An external merge keeps cold sessions' spill files instead of re-hydrating them.
@@ -100,9 +124,9 @@ Long sessions leave memory when nobody is looking at them. `sessions.json` forma
 
 ## Event log and recovery
 
-- `sessions.log.jsonl` mixes full snapshots (checkpoints) with delta lines containing only changed sessions, order, and settings.
-- The log rotates when it grows 4 MiB past the last checkpoint.
-- Delta log, per-session cache, and 400 ms debounce cut save log bytes per 20 turns from 108 MB to 5.6 MB on a 5.4 MB store.
+- `sessions.log.jsonl` is the incremental journal: a header, a full recovery checkpoint, and delta lines carrying session patches, whole changed sessions, order, and settings.
+- Compaction replaces the journal with a fresh header and checkpoint; the previous journal stays as `.1`.
+- The journal, per-session cache, patches and 400 ms debounce write about 1.7 KB per one-message save on a 27.7 MB store; the old full rewrite wrote the whole store each time.
 - A crash leaves `crash.json` in the data directory. No remote telemetry exists.
 - Desktop `Drop` flushes pending saves. Signal termination can lose the last 400 ms of the debounce window.
 
