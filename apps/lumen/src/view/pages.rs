@@ -110,11 +110,11 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
         .key(format!("page.header.{}", kind.key()))
         .size(Size::Fixed(page_w), Size::Fixed(PAGE_HEADER_H))
         .fill(sidebar_surface())
-        .padding(edges(18.0, 0.0, 18.0, 0.0))
-        .gap(10.0)
+        .padding(edges(16.0, 0.0, 16.0, 0.0))
+        .gap(8.0)
         .align(Align::Center)
         .child(close)
-        .child(fixed_label_semibold(kind.title(), 17.0, fg_text(), 24.0));
+        .child(fixed_label_semibold(kind.title(), 18.0, fg_text(), 24.0));
     if !subtitle.is_empty() {
         header = header.child(fixed_label(&subtitle, FS_SMALL, muted(), 18.0));
     }
@@ -124,8 +124,27 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
 }
 
 /// Small pill button used by the page toolbars.
+/// Width a pill needs for `label`: never narrower than `min`, so a longer translation grows the pill.
+pub(super) fn pill_width(label: &str, min: f32) -> f32 {
+    let text = crate::view::text::text_width_px(label, FS_SMALL, true).ceil();
+    min.max(text + 24.0)
+}
+
 pub(super) fn pill_button(state: &State, label: &str, key: &str, width: f32, active: bool) -> El {
+    pill_button_capped(state, label, key, width, f32::INFINITY, active)
+}
+
+/// `pill_button` that never grows past `cap`: a longer label ends in an ellipsis instead.
+pub(super) fn pill_button_capped(
+    state: &State,
+    label: &str,
+    key: &str,
+    width: f32,
+    cap: f32,
+    active: bool,
+) -> El {
     let hovered = is_hovered(state, key);
+    let width = pill_width(label, width).min(cap.max(32.0)).floor();
     let shown = crate::view::text::fit_text(label, FS_SMALL, (width - 16.0).max(24.0), false);
     let color = if active || hovered {
         fg_text()
@@ -163,4 +182,125 @@ pub(super) fn bar(fill_w: f32, height: f32, color: Color) -> El {
         .size(Size::Fixed(fill_w.max(0.0)), Size::Fixed(height))
         .fill(color)
         .radius(2.0)
+}
+
+/// One pill of a page toolbar.
+pub(super) struct ToolPill {
+    pub label: String,
+    pub key: String,
+    /// Least width; a longer label grows the pill until the toolbar runs out of room.
+    pub min: f32,
+    pub active: bool,
+    pub press: std::rc::Rc<dyn Fn(&mut State)>,
+    /// Sits after the note, at the right edge.
+    pub trailing: bool,
+}
+
+impl ToolPill {
+    pub(super) fn new(
+        label: impl Into<String>,
+        key: impl Into<String>,
+        min: f32,
+        active: bool,
+        press: impl Fn(&mut State) + 'static,
+    ) -> Self {
+        Self {
+            label: label.into(),
+            key: key.into(),
+            min,
+            active,
+            press: std::rc::Rc::new(press),
+            trailing: false,
+        }
+    }
+
+    pub(super) fn trailing(mut self) -> Self {
+        self.trailing = true;
+        self
+    }
+}
+
+/// Narrowest a toolbar pill shrinks to (its label then ends in an ellipsis).
+const TOOL_PILL_FLOOR: f32 = 40.0;
+const TOOLBAR_GAP: f32 = 8.0;
+/// Least width worth giving the trailing note.
+const TOOLBAR_NOTE_MIN: f32 = 48.0;
+
+/// A page toolbar: pills left to right, then a flexible trailing `note`. When the width runs
+/// short the note ellipsises (or drops) first, then the widest pills shrink.
+pub(super) fn pill_toolbar(
+    state: &State,
+    key: &str,
+    width: f32,
+    height: f32,
+    pills: Vec<ToolPill>,
+    note: Option<(String, f32, Color, f32)>,
+) -> El {
+    let mut widths: Vec<f32> = pills
+        .iter()
+        .map(|pill| pill_width(&pill.label, pill.min))
+        .collect();
+    // Pills plus the spacer between the leading and trailing groups, one gap apart.
+    let gaps = TOOLBAR_GAP * pills.len() as f32;
+    let used = widths.iter().sum::<f32>() + gaps;
+    // The note takes one more child (and gap).
+    let note_room = width - used - TOOLBAR_GAP;
+    let note_el = note.and_then(|(text, size, color, h)| {
+        if note_room < TOOLBAR_NOTE_MIN {
+            return None;
+        }
+        let shown = crate::view::text::fit_text(&text, size, note_room, false);
+        Some(fixed_label(&shown, size, color, h))
+    });
+    let mut excess = used - width;
+    while excess > 0.0 {
+        let widest = widths
+            .iter()
+            .enumerate()
+            .filter(|(_, w)| **w > TOOL_PILL_FLOOR)
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .map(|(index, _)| index);
+        let Some(index) = widest else {
+            break;
+        };
+        let cut = excess.min(widths[index] - TOOL_PILL_FLOOR).ceil();
+        widths[index] -= cut;
+        excess -= cut;
+    }
+    let mut bar = row()
+        .key(key.to_owned())
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .align(Align::Center)
+        .gap(TOOLBAR_GAP);
+    let mut leading = Vec::new();
+    let mut trailing = Vec::new();
+    for (pill, pill_w) in pills.into_iter().zip(widths) {
+        let press = pill.press;
+        let el = pill_button_capped(state, &pill.label, &pill.key, pill.min, pill_w, pill.active)
+            .on_press(move |s: &mut State| press(s));
+        if pill.trailing {
+            trailing.push(el);
+        } else {
+            leading.push(el);
+        }
+    }
+    bar = bar.children(leading).child(spacer());
+    if let Some(note) = note_el {
+        bar = bar.child(note);
+    }
+    bar.children(trailing)
+}
+
+#[cfg(test)]
+mod pill_tests {
+    use super::pill_width;
+
+    #[test]
+    fn pill_never_shrinks_below_its_minimum_and_grows_with_the_label() {
+        assert!(pill_width("Go", 52.0) >= 52.0);
+        let short = pill_width("Delete", 0.0);
+        let long = pill_width("Delete every selected session", 0.0);
+        assert!(long > short);
+        assert!(pill_width("Delete every selected session", 20.0) >= long);
+    }
 }
