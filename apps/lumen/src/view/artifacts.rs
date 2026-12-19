@@ -4,11 +4,12 @@
 use crate::state::i18n::Arg;
 use crate::state::{Artifact, ArtifactPreview, State};
 use crate::view::i18n::{tr, tr_args, tr_count};
-use crate::view::pages::pill_button;
+use crate::view::pages::{ToolPill, pill_button, pill_toolbar};
 use crate::view::prelude::*;
-use crate::view::text::{fit_mono_left, fit_text, format_bytes};
+use crate::view::text::{fit_mono_left, fit_text, format_bytes, mono_width};
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, accent, cyan, dim, fg_text, green, muted, red,
+    FS_BODY, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_MD, accent, cyan, dim, fg_text, green, muted,
+    red,
 };
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, spacer};
 
@@ -17,6 +18,8 @@ const ITEM_H: f32 = 54.0;
 const GAP: f32 = 8.0;
 const PREVIEW_LINE_H: f32 = 17.0;
 const PREVIEW_LINES: usize = 60;
+/// Page width under which the preview stacks below the list.
+const STACK_BELOW_W: f32 = 560.0;
 
 fn line(text: impl Into<String>, size: f32, color: Color, h: f32) -> El {
     El::text(text, size, color)
@@ -45,17 +48,32 @@ pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
         blocks.push(empty_state(width, h));
         total += h + GAP;
     } else {
-        let list_w = (width * 0.38).clamp(220.0, 380.0);
-        let preview_w = (width - list_w - 12.0).max(180.0);
+        // Narrow pages stack the preview under the list so its three actions keep their labels.
+        let stacked = width < STACK_BELOW_W;
+        let list_w = if stacked {
+            width
+        } else {
+            (width * 0.38).clamp(220.0, 380.0).floor()
+        };
+        let preview_w = if stacked {
+            width
+        } else {
+            (width - list_w - 12.0).max(180.0).floor()
+        };
         let shown = entries.len().min(60);
         let list_h = shown as f32 * (ITEM_H + 4.0);
         let (preview, preview_h) = preview_panel(state, preview_w);
-        let column_h = list_h.max(preview_h).max(120.0);
+        let column_h = if stacked {
+            list_h + 12.0 + preview_h
+        } else {
+            list_h.max(preview_h).max(120.0)
+        };
+        let list_h_box = if stacked { list_h } else { column_h };
         let mut list = col()
             .key("artifacts.list")
             .role("list")
             .label(tr("artifacts.title"))
-            .size(Size::Fixed(list_w), Size::Fixed(column_h))
+            .size(Size::Fixed(list_w), Size::Fixed(list_h_box))
             .gap(4.0);
         for (index, artifact) in entries.iter().take(shown).enumerate() {
             list = list.child(artifact_item(state, list_w, index, artifact));
@@ -71,13 +89,22 @@ pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
                 16.0,
             ));
         }
-        let split = row()
-            .key("artifacts.split")
-            .size(Size::Fixed(width), Size::Fixed(column_h))
-            .align(Align::Start)
-            .gap(12.0)
-            .child(list)
-            .child(preview);
+        let split = if stacked {
+            col()
+                .key("artifacts.split")
+                .size(Size::Fixed(width), Size::Fixed(column_h))
+                .gap(12.0)
+                .child(list)
+                .child(preview)
+        } else {
+            row()
+                .key("artifacts.split")
+                .size(Size::Fixed(width), Size::Fixed(column_h))
+                .align(Align::Start)
+                .gap(12.0)
+                .child(list)
+                .child(preview)
+        };
         blocks.push(split);
         total += column_h + GAP;
     }
@@ -101,43 +128,40 @@ fn toolbar(state: &State, width: f32, count: usize) -> El {
                 |(_, title)| short_workspace(&title),
             ),
     };
-    row()
-        .key("artifacts.toolbar")
-        .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
-        .align(Align::Center)
-        .gap(8.0)
-        .child(
-            pill_button(
-                state,
-                &tr_args(
-                    "artifacts.filter_session",
-                    &[("name", Arg::Str(&filter_label))],
-                ),
-                "artifacts.filter",
-                200.0,
-                state.artifacts_filter_session().is_some(),
-            )
-            .on_press(|s: &mut State| s.artifacts_cycle_session()),
-        )
-        .child(
-            pill_button(
-                state,
-                &tr("artifacts.refresh"),
-                "artifacts.refresh",
-                72.0,
-                false,
-            )
-            .on_press(|s: &mut State| {
+    let pills = vec![
+        ToolPill::new(
+            tr_args(
+                "artifacts.filter_session",
+                &[("name", Arg::Str(&filter_label))],
+            ),
+            "artifacts.filter",
+            200.0,
+            state.artifacts_filter_session().is_some(),
+            |s: &mut State| s.artifacts_cycle_session(),
+        ),
+        ToolPill::new(
+            tr("artifacts.refresh"),
+            "artifacts.refresh",
+            72.0,
+            false,
+            |s: &mut State| {
                 s.artifacts_refresh();
-            }),
-        )
-        .child(spacer())
-        .child(fixed_label(
-            &tr_count("artifacts.file_count", count),
+            },
+        ),
+    ];
+    pill_toolbar(
+        state,
+        "artifacts.toolbar",
+        width,
+        TOOLBAR_H,
+        pills,
+        Some((
+            tr_count("artifacts.file_count", count),
             FS_SMALL,
             muted(),
             17.0,
-        ))
+        )),
+    )
 }
 
 fn empty_state(width: f32, height: f32) -> El {
@@ -162,13 +186,21 @@ fn empty_state(width: f32, height: f32) -> El {
 
 fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -> El {
     let selected = index == state.artifacts_selected();
-    let path = fit_text(&artifact.path, FS_BODY, width - 24.0, false);
+    // Row chrome: 1px border, 10px padding, the 8px dot and its 8px gap on each side of the text.
+    let text_budget = (width - 2.0 - 20.0 - 8.0 - 8.0).max(40.0);
+    let path =
+        crate::view::inspector::fit_path::fit_middle(&artifact.path, FS_BODY, text_budget, false);
     let session = short_workspace(&artifact.session_title);
-    let meta = format!(
-        "{} · {} · {}",
-        artifact.action,
-        fit_text(&session, FS_TINY, width * 0.4, false),
-        artifact.tool
+    let meta = fit_text(
+        &format!(
+            "{} · {} · {}",
+            artifact.action,
+            fit_text(&session, FS_TINY, width * 0.4, false),
+            artifact.tool
+        ),
+        FS_TINY,
+        text_budget,
+        false,
     );
     row()
         .key(format!("artifacts.item.{index}"))
@@ -204,14 +236,14 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
                 .justify(Justify::Center)
                 .gap(2.0)
                 .child(fixed_label_medium(&path, FS_BODY, fg_text(), 18.0))
-                .child(fixed_label(&meta, FS_TINY, muted(), 15.0)),
+                .child(fixed_label(&meta, FS_TINY, muted(), LINE_H_SMALL)),
         )
 }
 
 fn preview_panel(state: &State, width: f32) -> (El, f32) {
     let selected = state.artifacts().get(state.artifacts_selected()).cloned();
     let preview = state.artifacts_preview().cloned();
-    let header_h = 34.0;
+    let header_h = 38.0;
     let action_h = 34.0;
     let mut rows: Vec<El> = Vec::new();
     let mut total = 20.0_f32;
@@ -233,7 +265,7 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
             .gap(8.0)
             .child(
                 col()
-                    .size(Size::Grow(1.0), Size::Fixed(30.0))
+                    .size(Size::Grow(1.0), Size::Fixed(36.0))
                     .justify(Justify::Center)
                     .gap(1.0)
                     .child(fixed_label_medium(
@@ -246,7 +278,7 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
                         &fit_text(&subtitle, FS_TINY, width - 20.0, false),
                         FS_TINY,
                         muted(),
-                        14.0,
+                        LINE_H_SMALL,
                     )),
             ),
     );
@@ -383,10 +415,11 @@ fn preview_body(preview: Option<&ArtifactPreview>, width: f32) -> (El, f32) {
         .padding(Edges::xy(4.0, 4.0));
     for source in &lines {
         let text = fit_mono_left(source.trim_end_matches('\r'), FS_SMALL, width - 12.0);
+        // `fit_content` estimates a mono cell at 0.58 em; measure the run instead.
+        let text_w = (mono_width(&text, FS_SMALL).ceil() + 1.0).min(width - 8.0);
         body = body.child(
             El::mono(text, FS_SMALL, fg_text())
-                .fit_content()
-                .height(Size::Fixed(PREVIEW_LINE_H)),
+                .size(Size::Fixed(text_w), Size::Fixed(PREVIEW_LINE_H)),
         );
     }
     let truncated_note = if preview.truncated || preview.lines > PREVIEW_LINES {
