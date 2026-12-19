@@ -556,7 +556,7 @@ impl State {
         let window_tokens = info.context_window;
         let reserve = output_reserve(window_tokens);
         let budget = input_budget(window_tokens);
-        let base = base_system_prompt(&self.cwd, self.mode);
+        let base = base_system_prompt(&self.cwd, self.mode, self.goal());
         let memory = self.memory_files();
         let breakdown = self.token_breakdown(session, &base, &memory);
         let system_tokens = breakdown.system;
