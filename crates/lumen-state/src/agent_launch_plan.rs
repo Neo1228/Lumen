@@ -39,6 +39,8 @@ const TRUST_ENV: [&str; 8] = [
 pub(crate) struct LaunchChoices<'a> {
     /// The resolved executable.
     pub(crate) program: &'a str,
+    /// Arguments that follow an overridden program (`npx @openai/codex`).
+    pub(crate) prefix_args: &'a [String],
     pub(crate) user_args: &'a [String],
     pub(crate) env: &'a [(String, String)],
     pub(crate) model: Option<&'a str>,
@@ -95,6 +97,7 @@ impl State {
     ) -> LaunchPlan {
         let LaunchChoices {
             program,
+            prefix_args,
             user_args,
             env,
             model,
@@ -104,6 +107,7 @@ impl State {
         let permission = permission_of(self.agent_launch.prefs.permission_for(row.id));
         let mut req = LaunchRequest::new(row.spec, Platform::current());
         req.program = Some(program);
+        req.prefix_args = prefix_args;
         req.user_args = user_args;
         req.user_env = env;
         req.model = model;

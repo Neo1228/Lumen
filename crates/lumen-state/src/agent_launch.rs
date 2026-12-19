@@ -56,6 +56,8 @@ pub struct AgentCli {
     /// The catalog entry: launch mode, permission presets, icon, resume and update data.
     pub spec: &'static AgentCliSpec,
     pub status: AgentCliStatus,
+    /// Program to run instead of the detected one, with leading arguments (`npx @openai/codex`).
+    pub command: String,
     /// Extra arguments, parsed shell-like (`--verbose --mode plan`).
     pub args: String,
     /// Extra environment variables, one `KEY=VALUE` per line.
@@ -81,6 +83,7 @@ impl AgentCli {
             model_flag: spec.model_flag,
             spec,
             status: AgentCliStatus::Checking,
+            command: prefs.command,
             args: prefs.args,
             env: prefs.env,
             prompt: prefs.prompt,
@@ -90,6 +93,7 @@ impl AgentCli {
 
     fn prefs(&self) -> AgentPrefs {
         AgentPrefs {
+            command: self.command.clone(),
             args: self.args.clone(),
             env: self.env.clone(),
             prompt: self.prompt.clone(),
@@ -115,16 +119,18 @@ impl AgentCli {
 /// Settings edited in the catalog for one field of an agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AgentField {
+    Command,
     Args,
     Env,
     Prompt,
 }
 
 impl AgentField {
-    pub const ALL: [Self; 3] = [Self::Args, Self::Env, Self::Prompt];
+    pub const ALL: [Self; 4] = [Self::Command, Self::Args, Self::Env, Self::Prompt];
 
     pub const fn label(self) -> &'static str {
         match self {
+            Self::Command => "Command",
             Self::Args => "Arguments",
             Self::Env => "Environment",
             Self::Prompt => "Default prompt",
@@ -133,6 +139,7 @@ impl AgentField {
 
     pub const fn slug(self) -> &'static str {
         match self {
+            Self::Command => "command",
             Self::Args => "args",
             Self::Env => "env",
             Self::Prompt => "prompt",
@@ -141,6 +148,7 @@ impl AgentField {
 
     pub const fn placeholder(self) -> &'static str {
         match self {
+            Self::Command => "/opt/bin/claude",
             Self::Args => "--verbose --mode plan",
             Self::Env => "ANTHROPIC_API_KEY=…",
             Self::Prompt => "",
@@ -149,6 +157,7 @@ impl AgentField {
 
     pub const fn hint(self) -> &'static str {
         match self {
+            Self::Command => "Run this instead of the detected program.",
             Self::Args => "Extra arguments passed before the model and prompt.",
             Self::Env => "One KEY=VALUE per line.",
             Self::Prompt => "Sent to the CLI on launch. Leave empty to start at its own prompt.",
@@ -178,6 +187,8 @@ pub struct AgentFailure {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 struct AgentPrefs {
+    /// Program (and leading arguments) to run instead of the detected one.
+    command: String,
     args: String,
     env: String,
     prompt: String,
@@ -571,6 +582,7 @@ impl State {
             return;
         }
         let value = match field {
+            AgentField::Command => row.command.clone(),
             AgentField::Args => row.args.clone(),
             AgentField::Env => row.env.clone(),
             AgentField::Prompt => row.prompt.clone(),
@@ -594,6 +606,7 @@ impl State {
         };
         let text = self.agent_launch.edit_field.text().to_owned();
         let ok = match field {
+            AgentField::Command => self.set_agent_command(&id, &text),
             AgentField::Args => self.set_agent_args(&id, &text),
             AgentField::Env => self.set_agent_env(&id, &text),
             AgentField::Prompt => self.set_agent_prompt(&id, &text),
@@ -643,6 +656,38 @@ impl State {
             ));
             return false;
         }
+        true
+    }
+
+    /// Save the program to run instead of the detected one (empty goes back to detection). The
+    /// first word is the program; the rest are arguments that come before everything else.
+    pub fn set_agent_command(&mut self, id: &str, command: &str) -> bool {
+        let trimmed = command
+            .trim()
+            .chars()
+            .take(MAX_FIELD_CHARS)
+            .collect::<String>();
+        if trimmed.contains('\0') || trimmed.contains('\n') {
+            self.status = StatusMessage::error(crate::i18n::tr(
+                "state.msg.the_command_must_be_one_line_of_text",
+            ));
+            return false;
+        }
+        let Some(row) = self.agent_launch.clis.iter_mut().find(|row| row.id == id) else {
+            return false;
+        };
+        row.command = trimmed;
+        let name = row.name;
+        if !self.save_agent_catalog() {
+            return false;
+        }
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.name_command_saved",
+            &[(
+                "name",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+            )],
+        ));
         true
     }
 
@@ -857,10 +902,12 @@ impl State {
             .map(str::to_owned)
             .or_else(|| (!row.prompt.trim().is_empty()).then(|| row.prompt.trim().to_owned()));
         let args = split_tokens(&row.args);
+        let prefix: Vec<String> = split_tokens(&row.command).into_iter().skip(1).collect();
         let planned = self.plan_agent_launch(
             &row,
             &LaunchChoices {
                 program: &program,
+                prefix_args: &prefix,
                 user_args: &args,
                 env: &env,
                 model: model.as_deref(),
@@ -895,6 +942,7 @@ impl State {
             return false;
         };
         let args = split_tokens(&row.args);
+        let prefix: Vec<String> = split_tokens(&row.command).into_iter().skip(1).collect();
         let model = (!row.model.trim().is_empty()).then(|| row.model.trim().to_owned());
         let resume = lumen_agents::launch::ResumeTarget {
             id: session_id,
@@ -904,6 +952,7 @@ impl State {
             &row,
             &LaunchChoices {
                 program: &program,
+                prefix_args: &prefix,
                 user_args: &args,
                 env: &env,
                 model: model.as_deref(),
@@ -942,7 +991,12 @@ impl State {
             ));
             return None;
         };
-        let Some(program) = row.status.path().map(str::to_owned) else {
+        let overridden = split_tokens(&row.command);
+        let program = match overridden.split_first() {
+            Some((first, _)) => Some(first.clone()),
+            None => row.status.path().map(str::to_owned),
+        };
+        let Some(program) = program else {
             self.status = StatusMessage::error(crate::i18n::tr_args(
                 "state.msg.arg0_isn_t_installed_arg1",
                 &[
@@ -1367,6 +1421,6 @@ mod tests {
     #[test]
     fn agent_fields_have_distinct_slugs() {
         let slugs: Vec<&str> = AgentField::ALL.iter().map(|field| field.slug()).collect();
-        assert_eq!(slugs, ["args", "env", "prompt"]);
+        assert_eq!(slugs, ["command", "args", "env", "prompt"]);
     }
 }

@@ -17157,6 +17157,11 @@ pub static CATALOG: &[Message] = &[
         ko: "{name} (절전)",
     },
     Message {
+        id: "state.msg.name_command_saved",
+        source: "{name} command saved",
+        ko: "{name} 명령을 저장했습니다",
+    },
+    Message {
         id: "state.msg.name_default_prompt_arg0",
         source: "{name} default prompt: {arg0}",
         ko: "{name} 기본 프롬프트: {arg0}",
@@ -18955,6 +18960,11 @@ pub static CATALOG: &[Message] = &[
         id: "state.msg.the_command_failed_err",
         source: "The command failed: {err}",
         ko: "명령 실패: {err}",
+    },
+    Message {
+        id: "state.msg.the_command_must_be_one_line_of_text",
+        source: "The command must be one line of text",
+        ko: "명령은 한 줄의 텍스트여야 합니다",
     },
     Message {
         id: "state.msg.the_edit_worker_stopped_unexpectedly",

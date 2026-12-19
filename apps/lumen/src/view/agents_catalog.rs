@@ -31,7 +31,7 @@ const BODY_PAD_Y: f32 = 10.0;
 const BLOCK_GAP: f32 = 8.0;
 const SECTION_H: f32 = 28.0;
 const AGENT_ROW_H: f32 = 54.0;
-const SETTINGS_H: f32 = 248.0;
+const SETTINGS_H: f32 = 312.0;
 const FIELD_H: f32 = 56.0;
 const INSTALL_H: f32 = 74.0;
 const SESSION_ROW_H: f32 = 52.0;
@@ -560,6 +560,7 @@ fn field_row(state: &State, cli: &AgentCli, field: AgentField, width: f32) -> El
     let focused = editing.is_some_and(|(id, active, _)| id == cli.id && active == field);
 
     let committed = match field {
+        AgentField::Command => cli.command.as_str(),
         AgentField::Args => cli.args.as_str(),
         AgentField::Env => cli.env.as_str(),
         AgentField::Prompt => cli.prompt.as_str(),

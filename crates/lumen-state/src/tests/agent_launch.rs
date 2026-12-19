@@ -623,3 +623,32 @@ fn ids_saved_by_an_earlier_version_migrate() {
         AgentPermission::Full
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn a_command_override_replaces_the_detected_program_and_keeps_its_arguments_first() {
+    let (mut state, dir) = fresh_state("agent-command");
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).expect("bin");
+    let script = fake_cli(&bin, "wrapped-codex", LOG_ARGS);
+    let out = dir.join("command.log");
+    // Not detected at all: the override alone makes it launchable.
+    state.set_agent_cli_status_for_test("codex", AgentCliStatus::Missing);
+    assert!(state.set_agent_env("codex", &format!("OUT_FILE={}", out.display())));
+    assert!(state.set_agent_args("codex", "--verbose"));
+    assert!(!state.set_agent_command("codex", "a\nb"));
+    assert!(state.set_agent_command("codex", &format!("{} wrapper-flag", script.display())));
+    assert!(state.launch_agent_cli_with("codex", None, Some("hi")));
+    wait_for(&mut state, |_| {
+        fs::read_to_string(&out).is_ok_and(|text| text.contains("ENV:"))
+    });
+    let log = fs::read_to_string(&out).expect("launch log");
+    assert_eq!(
+        log.lines().collect::<Vec<_>>(),
+        ["wrapper-flag", "--verbose", "--", "hi", "ENV:"]
+    );
+    // Clearing it goes back to detection.
+    assert!(state.set_agent_command("codex", ""));
+    assert!(!state.launch_agent_cli("codex"));
+    assert!(state.status.contains("isn't installed"));
+}
