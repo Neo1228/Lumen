@@ -1088,7 +1088,9 @@ mod tests {
             let want = ASCII_13[usize::from(code - 0x20)];
             assert!((want - advance(ch, false)).abs() < 0.06, "{ch:?}: {want}");
         }
-        assert!((advance('0', true) - MONO_12).abs() < 0.02);
+        // Tests measure with the bundled fonts only, whose monospace face is JetBrains Mono
+        // (7.2 px at 12 px); the macOS constant above is Menlo's.
+        assert!((advance('0', true) - 7.2).abs() < 0.02);
         // Wide, Hangul and accented glyphs may come from the embedded Pretendard or from a
         // system fallback (a host without a CJK face renders a different advance). The model
         // measures them from the running font system, so check it agrees with the renderer and
