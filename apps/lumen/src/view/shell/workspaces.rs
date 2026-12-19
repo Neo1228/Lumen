@@ -12,13 +12,15 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
-use crate::view::text::{fit_text, fit_text_owned, text_width};
+use crate::view::shell::rail::clear_search_button;
+use crate::view::text::{fit_text, fit_text_owned, text_width_px};
 use crate::view::theme::{
     ALPHA_HOVER, FS_CAPTION, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_SM, cyan, dim, edges, fg_body,
     fg_text, green, muted, red, sidebar_surface, yellow,
 };
 use crate::view::widgets::{
-    fixed_label, fixed_label_semibold, ghost_svg_button, is_hovered, sized_label, spacer,
+    fixed_label, fixed_label_medium, fixed_label_semibold, ghost_svg_button, is_hovered,
+    sized_label, spacer,
 };
 use lumen_framework::FontWeight;
 
@@ -33,7 +35,12 @@ pub(in crate::view) fn workspaces_section(
 ) -> Vec<El> {
     let inner = width - 16.0;
     let mut out = Vec::with_capacity(3);
-    out.push(section_header(state, section));
+    out.push(section_header(
+        state,
+        section.view.group_by == GroupBy::Repo,
+        section.view.sort.label(),
+        inner,
+    ));
     if section.filter_row {
         out.push(filter_row(state, section));
     }
@@ -69,7 +76,7 @@ pub(in crate::view) fn workspaces_section(
     }
     out.push(list.size(Size::Grow(1.0), Size::Fixed(list_h)));
     if section.view.total == 0 {
-        out.push(note_row(&empty_text(section), "workspaces.empty", None));
+        out.push(empty_row(state, section, inner));
     } else if section.hidden > 0 {
         out.push(note_row(
             &tr_args(
@@ -84,11 +91,103 @@ pub(in crate::view) fn workspaces_section(
 }
 
 fn empty_text(section: &WorkspaceSection) -> String {
+    if section.view.scanning {
+        return tr("board.scanning");
+    }
     match section.view.view {
         ViewFilter::Active => tr("shell.workspaces.empty_active"),
         ViewFilter::Sleeping => tr("shell.workspaces.empty_sleeping"),
         ViewFilter::Archived => tr("shell.workspaces.empty_archived"),
     }
+}
+
+/// An empty-state row: the reason on the left and the action that resolves it on the right.
+fn empty_row(state: &State, section: &WorkspaceSection, inner: f32) -> El {
+    let searching = !state.input().search.trim().is_empty();
+    let action_label = if searching {
+        tr("shell.rail.clear_search")
+    } else {
+        tr("shell.workspaces.new")
+    };
+    let action_w = text_width_px(&action_label, FS_TINY, false) + 14.0;
+    let text = fit_text(
+        &empty_text(section),
+        FS_CAPTION,
+        (inner - 16.0 - action_w - 8.0).max(40.0),
+        false,
+    );
+    let action = if searching {
+        clear_search_button(state, "workspaces.clear_search")
+    } else {
+        sidebar_text_button(state, "workspaces.empty.new", &action_label, |s| {
+            s.open_new_workspace();
+        })
+    };
+    row()
+        .key("workspaces.empty")
+        .size(Size::Grow(1.0), Size::Fixed(WORKSPACE_NOTE_H))
+        .padding(Edges::xy(8.0, 0.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(fixed_label(&text, FS_CAPTION, muted(), 16.0))
+        .child(spacer())
+        .child(action)
+}
+
+/// A compact text action at the trailing edge of an empty-state row.
+fn sidebar_text_button(state: &State, key: &str, label: &str, action: fn(&mut State)) -> El {
+    let hovered = is_hovered(state, key);
+    let label_w = (text_width_px(label, FS_TINY, false) + 1.0).ceil();
+    row()
+        .button(key, label.to_owned())
+        .size(Size::Fixed(label_w + 12.0), Size::Fixed(24.0))
+        .radius(RADIUS_SM)
+        .fill(if hovered {
+            fg_u8(ALPHA_HOVER)
+        } else {
+            Color::TRANSPARENT
+        })
+        .center()
+        .on_press(move |s: &mut State| action(s))
+        .child(fixed_label_medium(
+            label,
+            FS_TINY,
+            if hovered { fg_text() } else { muted() },
+            15.0,
+        ))
+}
+
+/// Header and loading row while the first workspace scan runs; the list itself is still empty.
+pub(in crate::view) fn workspaces_scanning(state: &State, width: f32) -> Vec<El> {
+    let view = state.workspace_list_view();
+    vec![
+        section_header(
+            state,
+            view.group_by == GroupBy::Repo,
+            view.sort.label(),
+            width - 16.0,
+        ),
+        row()
+            .key("workspaces.scanning")
+            .role("status")
+            .label(tr("board.scanning"))
+            .size(Size::Grow(1.0), Size::Fixed(WORKSPACE_NOTE_H))
+            .padding(Edges::xy(8.0, 0.0))
+            .gap(6.0)
+            .align(Align::Center)
+            .child(El::icon(icons::svg(AppIcon::Refresh), 12.0, muted()))
+            .child(fixed_label(
+                &fit_text(
+                    &tr("board.scanning"),
+                    FS_CAPTION,
+                    (width - 44.0).max(40.0),
+                    false,
+                ),
+                FS_CAPTION,
+                muted(),
+                16.0,
+            )),
+    ]
 }
 
 fn note_row(text: &str, key: &str, action: Option<fn(&mut State)>) -> El {
@@ -110,30 +209,31 @@ fn note_row(text: &str, key: &str, action: Option<fn(&mut State)>) -> El {
 }
 
 /// `SidebarSectionHeader`: the same 36px band as the other sections (title, then controls).
-fn section_header(state: &State, section: &WorkspaceSection) -> El {
+/// Controls drop from the lowest priority up so the title and New workspace always fit.
+fn section_header(state: &State, grouped: bool, sort_label: &str, width: f32) -> El {
     let title_color = crate::theme_tokens::mix(muted(), sidebar_surface(), 80.0);
-    let grouped = section.view.group_by == GroupBy::Repo;
+    let title = tr("shell.workspaces.title");
+    let title_w = text_width_px(&title, FS_SMALL, true) + 1.0;
+    // Padding 8+4, then one 4px gap per boundary, 24px per control.
+    let action_budget = (width - 12.0 - title_w - 4.0).max(0.0);
+    let max_actions = ((action_budget / 28.0).floor() as usize).clamp(1, 5);
     let group_label = if grouped {
         tr("shell.workspaces.show_flat")
     } else {
         tr("shell.workspaces.group_repo")
     };
-    row()
+    let mut header = row()
         .key("section.workspaces")
         .heading(2)
-        .label(tr("shell.workspaces.title"))
+        .label(title.clone())
         .size(Size::Grow(1.0), Size::Fixed(WORKSPACE_HEADER_H))
         .padding(edges(8.0, 4.0, 4.0, 0.0))
         .align(Align::Center)
-        .gap(2.0)
-        .child(fixed_label_semibold(
-            &tr("shell.workspaces.title"),
-            FS_SMALL,
-            title_color,
-            16.0,
-        ))
-        .child(spacer())
-        .child(ghost_svg_button(
+        .gap(4.0)
+        .child(fixed_label_semibold(&title, FS_SMALL, title_color, 16.0))
+        .child(spacer());
+    if max_actions >= 3 {
+        header = header.child(ghost_svg_button(
             state,
             if grouped {
                 nav_icons::FOLDER_TREE
@@ -145,17 +245,21 @@ fn section_header(state: &State, section: &WorkspaceSection) -> El {
             14.0,
             grouped,
             |s| s.toggle_workspace_group_by(),
-        ))
-        .child(ghost_svg_button(
+        ));
+    }
+    if max_actions >= 2 {
+        header = header.child(ghost_svg_button(
             state,
             nav_icons::ARROW_UP_DOWN,
             "workspaces.sort",
-            section.view.sort.label(),
+            sort_label,
             14.0,
             false,
             |s| s.cycle_workspace_sort(),
-        ))
-        .child(ghost_svg_button(
+        ));
+    }
+    if max_actions >= 4 {
+        header = header.child(ghost_svg_button(
             state,
             nav_icons::BOARD,
             "workspaces.board",
@@ -163,8 +267,10 @@ fn section_header(state: &State, section: &WorkspaceSection) -> El {
             14.0,
             false,
             |s| s.open_board(),
-        ))
-        .child(ghost_svg_button(
+        ));
+    }
+    if max_actions >= 5 {
+        header = header.child(ghost_svg_button(
             state,
             nav_icons::BRUSH_CLEANING,
             "workspaces.cleanup",
@@ -172,16 +278,17 @@ fn section_header(state: &State, section: &WorkspaceSection) -> El {
             14.0,
             false,
             |s| s.open_cleanup(),
-        ))
-        .child(ghost_svg_button(
-            state,
-            icons::svg(AppIcon::Plus),
-            "workspaces.new",
-            tr("shell.workspaces.new"),
-            14.0,
-            false,
-            |s| s.open_new_workspace(),
-        ))
+        ));
+    }
+    header.child(ghost_svg_button(
+        state,
+        icons::svg(AppIcon::Plus),
+        "workspaces.new",
+        tr("shell.workspaces.new"),
+        14.0,
+        false,
+        |s| s.open_new_workspace(),
+    ))
 }
 
 /// Active / Sleeping / Archived chips with the counts the other views hold.
@@ -224,7 +331,7 @@ fn filter_row(state: &State, section: &WorkspaceSection) -> El {
         };
         let selected = view.view == filter;
         let hovered = is_hovered(state, key);
-        let text_w = text_width(&text, FS_TINY, false);
+        let text_w = text_width_px(&text, FS_TINY, false).ceil();
         line = line.child(
             row()
                 .button(key, &aria)
@@ -242,7 +349,7 @@ fn filter_row(state: &State, section: &WorkspaceSection) -> El {
                 .on_press(move |s: &mut State| s.set_workspace_view(filter))
                 .child(
                     El::text(text, FS_TINY, if selected { fg_text() } else { muted() })
-                        .size(Size::Fixed(text_w + 1.0), Size::Fixed(14.0)),
+                        .size(Size::Fixed(text_w + 1.0), Size::Fixed(15.0)),
                 ),
         );
     }
@@ -262,7 +369,7 @@ fn group_header(
     let name = fit_text(
         &group.name,
         FS_SMALL,
-        inner - 16.0 - 12.0 - 6.0 - text_width(&count, FS_TINY, false) - 6.0,
+        inner - 16.0 - 12.0 - 8.0 - text_width_px(&count, FS_TINY, false) - 8.0,
         true,
     );
     let root = group.root.clone();
@@ -286,7 +393,7 @@ fn group_header(
         .size(Size::Grow(1.0), Size::Fixed(WORKSPACE_GROUP_H))
         .radius(RADIUS_SM)
         .padding(Edges::xy(8.0, 0.0))
-        .gap(6.0)
+        .gap(8.0)
         .align(Align::Center)
         .fill(if hovered {
             fg_u8(ALPHA_HOVER)
@@ -305,7 +412,7 @@ fn group_header(
         ))
         .child(fixed_label_semibold(&name, FS_SMALL, fg_text(), 16.0))
         .child(spacer())
-        .child(fixed_label(&count, FS_TINY, dim(), 14.0))
+        .child(fixed_label(&count, FS_TINY, dim(), 15.0))
 }
 
 /// Dot colour of a card: agent work first, then the checkpoint status, then git state.
@@ -365,10 +472,10 @@ fn card_fill(active: bool, hovered: bool) -> Color {
     }
 }
 
-/// Width of the pull-request badge on a card: icon, gap, label and trailing gap.
+/// Width of the pull-request badge on a card: icon, gap and label.
 fn pr_badge_width(label: Option<&str>) -> f32 {
     label.map_or(0.0, |label| {
-        11.0 + 3.0 + text_width(label, FS_TINY, false) + 6.0
+        12.0 + 4.0 + text_width_px(label, FS_TINY, false) + 1.0
     })
 }
 
@@ -382,13 +489,13 @@ fn pr_badge(pr: &crate::state::WorkspacePr, label: &str) -> El {
     };
     row()
         .size(
-            Size::Fixed(11.0 + 3.0 + text_width(label, FS_TINY, false)),
+            Size::Fixed(12.0 + 4.0 + text_width_px(label, FS_TINY, false) + 1.0),
             Size::Fixed(16.0),
         )
-        .gap(3.0)
+        .gap(4.0)
         .align(Align::Center)
-        .child(El::icon(icons::svg(AppIcon::GitBranch), 11.0, color))
-        .child(fixed_label(label, FS_TINY, color, 14.0))
+        .child(El::icon(icons::svg(AppIcon::GitBranch), 12.0, color))
+        .child(fixed_label(label, FS_TINY, color, 15.0))
 }
 
 /// One worktree card (46px): status dot, name over branch, PR badge, git facts. Actions live on
@@ -396,19 +503,39 @@ fn pr_badge(pr: &crate::state::WorkspacePr, label: &str) -> El {
 fn workspace_card(state: &State, index: usize, row_view: &WorkspaceRowView, inner: f32) -> El {
     let open_key = format!("ws.open.{index}");
     let hovered = is_hovered(state, &open_key);
-    let facts = trailing_facts(row_view);
+    let mut facts = trailing_facts(row_view);
     let pr_label = row_view.pr.as_ref().map(crate::state::WorkspacePr::label);
-    let pr_w = pr_badge_width(pr_label.as_deref());
-    let trailing_w = facts
-        .iter()
-        .flatten()
-        .map(|(text, _)| text_width(text, FS_TINY, false) + 6.0)
-        .sum::<f32>()
-        + pr_w;
-    // Padding 8+8, lane + gap, the trailing block and its gap.
-    let text_budget =
-        (inner - 16.0 - LANE_W - 8.0 - trailing_w - if trailing_w > 0.0 { 8.0 } else { 0.0 })
-            .max(40.0);
+    // Keep the workspace name readable at the narrowest sidebar before showing secondary badges.
+    // Padding 8+8, lane and gap; the remaining space is split between text and trailing badges.
+    let content = inner - 16.0 - LANE_W - 8.0;
+    let min_text = 112.0_f32.min((content - 8.0).max(60.0));
+    let mut trailing_budget = (content - min_text).max(0.0);
+    let mut trailing_w = 0.0_f32;
+    let mut trailing_count = 0.0_f32;
+    let mut show_pr = false;
+    if let Some(label) = pr_label.as_deref() {
+        let width = pr_badge_width(Some(label));
+        if width + 8.0 <= trailing_budget {
+            show_pr = true;
+            trailing_w += width;
+            trailing_count += 1.0;
+            trailing_budget -= width + 8.0;
+        }
+    }
+    let mut keep_facts = true;
+    for fact in &mut facts {
+        let Some((text, _)) = fact else { continue };
+        let width = text_width_px(text, FS_TINY, false) + 1.0;
+        if keep_facts && width + 8.0 <= trailing_budget {
+            trailing_w += width;
+            trailing_count += 1.0;
+            trailing_budget -= width + 8.0;
+        } else {
+            keep_facts = false;
+            *fact = None;
+        }
+    }
+    let text_budget = (content - trailing_w - trailing_count * 8.0).max(40.0);
     let title = fit_text(&row_view.name, 13.0, text_budget, row_view.active);
     let mut subtitle = if row_view.branch.is_empty() {
         tr("shell.workspaces.detached")
@@ -500,8 +627,8 @@ fn workspace_card(state: &State, index: usize, row_view: &WorkspaceRowView, inne
         .child(lane)
         .child(
             col()
-                .size(Size::Grow(1.0), Size::Fixed(34.0))
-                .gap(1.0)
+                .size(Size::Grow(1.0), Size::Fixed(36.0))
+                .gap(2.0)
                 .child(sized_label(
                     title,
                     13.0,
@@ -516,11 +643,11 @@ fn workspace_card(state: &State, index: usize, row_view: &WorkspaceRowView, inne
                 ))
                 .child(fixed_label(&subtitle, FS_CAPTION, sub_color, 15.0)),
         );
-    if let Some(pr) = &row_view.pr {
+    if show_pr && let Some(pr) = &row_view.pr {
         main = main.child(pr_badge(pr, pr_label.as_deref().unwrap_or_default()));
     }
     for (text, color) in facts.iter().flatten() {
-        main = main.child(fixed_label(text, FS_TINY, *color, 14.0));
+        main = main.child(fixed_label(text, FS_TINY, *color, 15.0));
     }
     row()
         .key(format!("ws.card.{index}"))
