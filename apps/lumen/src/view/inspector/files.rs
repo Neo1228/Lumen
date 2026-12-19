@@ -2,6 +2,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{FileInlineView, FileTreeEntry, GitMark, InlineMode};
+use crate::view::i18n::tr;
 use crate::view::inspector::viewer_header::inspector_wide_button;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
@@ -39,7 +40,7 @@ pub(in crate::view) fn inspector_files_header(state: &State, width: f32) -> El {
                 state,
                 AppIcon::PanelRight,
                 "inspector.close",
-                "Close inspector",
+                &tr("inspector.files.close_inspector"),
                 16.0,
                 muted(),
             )
@@ -76,7 +77,7 @@ pub(in crate::view) fn inspector_path_row(state: &State, width: f32) -> El {
                 state,
                 AppIcon::Search,
                 "files.filter",
-                "Filter files",
+                &tr("inspector.files.filter"),
                 12.0,
                 if state.file_filter_open() {
                     fg_text()
@@ -88,7 +89,7 @@ pub(in crate::view) fn inspector_path_row(state: &State, width: f32) -> El {
         )
         .child(
             row()
-                .button("files.more", "More Explorer Actions")
+                .button("files.more", tr("inspector.files.more_actions"))
                 .size(Size::Fixed(24.0), Size::Fixed(24.0))
                 .radius(RADIUS_MD)
                 .center()
@@ -104,7 +105,7 @@ pub(in crate::view) fn inspector_path_row(state: &State, width: f32) -> El {
                 state,
                 AppIcon::Refresh,
                 "files.refresh",
-                "Refresh Explorer",
+                &tr("inspector.files.refresh"),
                 12.0,
                 muted(),
             )
@@ -138,13 +139,13 @@ fn filter_box(state: &State, width: f32) -> El {
     let budget = (width - 16.0 - 24.0).max(40.0);
     let shown = fit_text(&text, FS_SMALL, budget, true);
     let shown = if shown.is_empty() {
-        "Filter files".to_owned()
+        tr("inspector.files.filter")
     } else {
         shown
     };
     let color = if text.is_empty() { muted() } else { fg_text() };
     let mut el = row()
-        .button("files.filter.box", "Filter files")
+        .button("files.filter.box", tr("inspector.files.filter"))
         .size(Size::Grow(1.0), Size::Fixed(26.0))
         .radius(RADIUS_SM)
         .padding(edges(6.0, 2.0, 6.0, 2.0))
@@ -162,7 +163,11 @@ fn filter_box(state: &State, width: f32) -> El {
 
 fn inline_row(view: &FileInlineView, width: f32, indent: f32) -> El {
     let is_dir = view.mode == InlineMode::NewFolder;
-    let placeholder = if is_dir { "New folder" } else { "New file" };
+    let placeholder = if is_dir {
+        tr("inspector.files.new_folder")
+    } else {
+        tr("inspector.files.new_file")
+    };
     let budget = (width - indent - 46.0).max(40.0);
     let shown = if view.text.is_empty() {
         placeholder.to_owned()
@@ -177,7 +182,7 @@ fn inline_row(view: &FileInlineView, width: f32, indent: f32) -> El {
     row()
         .key("files.inline")
         .role("text")
-        .label("New file name")
+        .label(tr("inspector.files.new_file_name"))
         .focusable(true)
         .size(Size::Grow(1.0), Size::Fixed(26.0))
         .radius(RADIUS_SM)
@@ -232,11 +237,11 @@ pub(in crate::view) fn inspector_files_body(state: &State, width: f32, height: f
     }
     if rows.is_empty() {
         let message = if state.files_loading() {
-            "Loading workspace…"
+            tr("inspector.files.loading")
         } else if filter_open {
-            "No matching files"
+            tr("inspector.files.no_matching")
         } else {
-            "No files in this workspace"
+            tr("inspector.files.no_files")
         };
         body = body.child(
             row()
