@@ -106,3 +106,34 @@ lumen ask --workspace /path/to/repo --new --json "request"
 - [Configuration and data directories](../getting-started/configuration.md)
 - [File formats and data layout](../reference/file-formats.md)
 - [CLI reference](../reference/cli.md)
+
+## External agent sessions and usage
+
+Settings → **Usage & sessions** reads local session stores from Claude Code, Codex, OpenCode, Gemini CLI, GitHub Copilot CLI and Cursor Agent. Every source is opt-in (off by default); the readers are read-only and nothing leaves the computer.
+
+| Task | Method |
+| --- | --- |
+| Enable a source | Settings → Usage & sessions → **Agent session sources**, switch a source on. Lumen scans its store and refreshes the search index and usage rollups |
+| List sessions | Each row shows title, agent, model, tokens, message count and working directory |
+| Resume | **Resume** opens a terminal tab with the CLI's own resume arguments (`claude --resume <id>`, `codex resume <id>`, `opencode --session <id>`, `gemini --resume <id>`, `copilot --resume=<id>`, `cursor-agent --resume <id>`) |
+| Import into a chat | **Import** copies the transcript into a new Lumen chat tab as messages, with tool calls shown as tool rows |
+| Copy resume command | **Copy** puts the shell-quoted command on the clipboard |
+| Full-text search | Session titles and message text are indexed into `<data dir>/agent-index/index.json` (bounded postings map, mode 0600); `State::set_agent_history_query` refreshes ranked hits |
+| Token usage and cost | Enabled sources roll up tokens (input, output, cache read, cache write), active days, cache share and estimated cost per model from the built-in Claude and Codex price tables; models without a price are listed as unpriced |
+
+Usage preferences live in `<data dir>/agent-history.json` (mode 0600). Token scan checkpoints are cached in `<data dir>/usage-cache/usage.json`; rate-limit readings are cached in `<data dir>/usage-cache/rate-limits.json` (mode 0600). Both settings and caches can be deleted at any time; the next scan rebuilds them.
+
+### Provider rate limits
+
+The **Poll provider rate limits** switch (off by default) reads the CLI's existing sign-in files read-only: `~/.claude/.credentials.json` for Claude and `~/.codex/auth.json` for Codex. Claude calls `GET https://api.anthropic.com/api/oauth/usage` and Codex calls `GET https://chatgpt.com/backend-api/wham/usage` (falling back to `x-codex-*` response headers). Tokens never appear in logs, errors or cached files. Readings appear in the status bar usage popover and as a percentage chip in the status bar, with a warning at 80% used. Requests are bounded (10 s timeout, 512 KiB response cap), validated by the outbound URL policy, and honor `Retry-After`.
+
+### Supported stores
+
+| Agent | Store |
+| --- | --- |
+| Claude Code | `~/.claude/projects/<slug>/*.jsonl` |
+| Codex | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`, `archived_sessions/`, `session_index.jsonl`, `state_*.sqlite` `threads` |
+| OpenCode | `~/.local/share/opencode/opencode*.db` (SQLite, read-only; v1 `session`/`message`/`part`, v2 `session_v2`/`session_message`) |
+| Gemini CLI | `~/.gemini/tmp/<project>/chats/session-*.json` and `.jsonl` |
+| GitHub Copilot CLI | `~/.copilot/session-state/<id>/events.jsonl` (+ `workspace.yaml`) |
+| Cursor Agent | `~/.cursor/projects/<slug>/agent-transcripts/<id>/` |
