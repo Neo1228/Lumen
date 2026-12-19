@@ -243,6 +243,7 @@ impl State {
             line,
             side: anchor.0,
             number: anchor.1,
+            edit: None,
         });
         self.scm.note.set_text("");
         self.scm.note.clear_history();
@@ -266,6 +267,35 @@ impl State {
                 false
             }
         }
+    }
+
+    /// Edit a note in place: its card becomes the draft card with the text filled in.
+    pub fn note_edit(&mut self, id: u64) {
+        let Some(note) = self.scm.notes.items.iter().find(|n| n.id == id).cloned() else {
+            return;
+        };
+        let Some(diff) = self.scm.diff.as_mut() else {
+            return;
+        };
+        let at = diff.lines.iter().position(|l| match note.side {
+            NoteSide::Old => l.kind == LineKind::Removed && l.old == Some(note.line),
+            NoteSide::New => l.kind != LineKind::Removed && l.new == Some(note.line),
+        });
+        let Some(line) = at else {
+            return;
+        };
+        diff.selected = Some(line);
+        diff.draft = Some(super::diff::DraftAnchor {
+            line,
+            side: note.side,
+            number: note.line,
+            edit: Some(id),
+        });
+        self.scm.note.set_text(&note.body);
+        self.scm.note.clear_history();
+        self.diff_rebuild();
+        self.diff_reveal_draft();
+        self.scm_focus_field(super::scm::ScmField::Note);
     }
 
     pub fn note_cancel(&mut self) {
@@ -299,6 +329,19 @@ impl State {
         }
         let path = diff.path.clone();
         diff.draft = None;
+        if let Some(edit) = draft.edit {
+            if let Some(note) = self.scm.notes.items.iter_mut().find(|n| n.id == edit) {
+                note.body = body;
+                note.sent = false;
+            }
+            self.scm.note.set_text("");
+            self.fields.kb_focus = None;
+            self.diff_rebuild();
+            self.notes_save();
+            self.status =
+                StatusMessage::success(crate::i18n::tr("state.msg.saved_the_review_note"));
+            return;
+        }
         let id = self.scm.notes.next_id();
         self.scm.notes.items.push(ReviewNote {
             id,
