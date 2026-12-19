@@ -40,6 +40,11 @@ pub struct Style {
     /// it on the caret clock by patching the retained scene, without running
     /// the view or the layout again ([`crate::El::blink`]).
     pub blink: bool,
+    /// Loading pulse: the fill's opacity breathes on [`crate::SHIMMER_PERIOD`]; 0 is off, else
+    /// the phase offset in 1/255 of a period ([`crate::El::pulse`]).
+    pub pulse: u8,
+    /// The fill eases to a new colour when the view changes it ([`crate::El::fade_fill`]).
+    pub fade_fill: bool,
     pub clip_children: bool,
     /// With `clip_children`: clip along this element's own (per-corner)
     /// radii instead of its plain rect. Off keeps the rect-only clip.
@@ -121,6 +126,10 @@ style_setters! {
     glass: bool => with_glass,
     /// Blinking caret fill.
     blink: bool => with_blink,
+    /// Loading pulse phase.
+    pulse: u8 => with_pulse,
+    /// Ease fill changes.
+    fade_fill: bool => with_fade_fill,
     /// Clip the children to this element.
     clip_children: bool => with_clip_children,
     /// Clip along the element's own radii.
@@ -164,6 +173,8 @@ impl Default for Style {
             radii: None,
             glass: false,
             blink: false,
+            pulse: 0,
+            fade_fill: false,
             clip_children: false,
             clip_round: false,
             overflow_x: Overflow::Visible,
@@ -182,22 +193,48 @@ impl Default for Style {
 /// Font weight steps the renderer maps to CSS-style numeric weights.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FontWeight {
+    Thin,
+    ExtraLight,
+    Light,
     #[default]
     Regular,
     Medium,
     SemiBold,
     Bold,
+    ExtraBold,
+    Black,
 }
 
 impl FontWeight {
-    /// The numeric weight (`400` regular ... `700` bold).
+    /// The numeric weight (`100` thin ... `900` black).
     #[must_use]
     pub const fn value(self) -> u16 {
         match self {
+            Self::Thin => 100,
+            Self::ExtraLight => 200,
+            Self::Light => 300,
             Self::Regular => 400,
             Self::Medium => 500,
             Self::SemiBold => 600,
             Self::Bold => 700,
+            Self::ExtraBold => 800,
+            Self::Black => 900,
+        }
+    }
+
+    /// The weight step nearest to `value`, clamped to 100..=900.
+    #[must_use]
+    pub const fn from_value(value: u16) -> Self {
+        match value {
+            0..=149 => Self::Thin,
+            150..=249 => Self::ExtraLight,
+            250..=349 => Self::Light,
+            350..=449 => Self::Regular,
+            450..=549 => Self::Medium,
+            550..=649 => Self::SemiBold,
+            650..=749 => Self::Bold,
+            750..=849 => Self::ExtraBold,
+            _ => Self::Black,
         }
     }
 }
@@ -210,6 +247,10 @@ pub struct TextSpec {
     pub size: f32,
     pub color: Color,
     pub mono: bool,
+    /// Shape without ligatures and contextual alternates (`liga`, `clig`, `calt`,
+    /// `dlig` off), so code keeps `=>` and `->` as plain glyph pairs. Set by
+    /// [`TextSpec::with_mono`] and [`crate::El::mono`].
+    pub no_ligatures: bool,
     /// Named font family; `None` uses the default mono or proportional face.
     pub family: Option<Arc<str>>,
     pub weight: FontWeight,
@@ -236,6 +277,7 @@ impl TextSpec {
             size,
             color,
             mono: false,
+            no_ligatures: false,
             family: None,
             weight: FontWeight::Regular,
             italic: false,
@@ -264,6 +306,14 @@ impl TextSpec {
     #[must_use]
     pub const fn with_mono(mut self, mono: bool) -> Self {
         self.mono = mono;
+        self.no_ligatures = mono;
+        self
+    }
+
+    /// Turn ligatures and contextual alternates off (or back on).
+    #[must_use]
+    pub const fn with_no_ligatures(mut self, off: bool) -> Self {
+        self.no_ligatures = off;
         self
     }
 
