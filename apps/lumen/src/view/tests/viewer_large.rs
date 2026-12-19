@@ -183,12 +183,15 @@ fn the_caret_at_line_fifteen_thousand_is_laid_out_and_on_screen() {
     assert!(caret.is_some(), "the caret is drawn");
 
     // Typing keeps the window and stays fast: no rescan of 20k lines per key.
-    let started = Instant::now();
+    // The fastest frame: a rescan of 20k lines per key costs far more than the bound on every
+    // frame, while a preempted frame on a loaded machine costs more on only some of them.
+    let mut each = Duration::MAX;
     for _ in 0..10 {
+        let started = Instant::now();
         runtime.state_mut().handle_key(KeyInput::Text("z".into()));
         runtime.frame(0.0);
+        each = each.min(started.elapsed());
     }
-    let each = started.elapsed() / 10;
     let body = inspector_viewer_body(runtime.state(), 420.0, 1200.0);
     let mut texts = Vec::new();
     texts_of(&body, &mut texts);
@@ -302,8 +305,9 @@ fn the_viewer_large_scene_shows_line_fifteen_thousand_with_the_thumb_three_quart
     let dir = temp_dir("viewer-large-scene");
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     state.apply_scene("viewer-large");
-    // The width the scene wrapped at: the inspector's, which the app lays the body out with.
-    let width = state.layout_widths().inspector;
+    // The width the scene wrapped at: the pane the viewer lives in, which the app lays the body
+    // out with.
+    let width = state.viewer_pane_width();
     let body = inspector_viewer_body(&state, width, 760.0);
     let mut texts = Vec::new();
     texts_of(&body, &mut texts);
