@@ -199,6 +199,8 @@ pub struct TextPrimitive {
     pub size: f32,
     pub color: Color,
     pub mono: bool,
+    /// Shape with `liga`/`clig`/`calt`/`dlig` off (see [`crate::TextSpec::no_ligatures`]).
+    pub no_ligatures: bool,
     /// Named font family; `None` uses the default mono or proportional face.
     pub family: Option<Arc<str>>,
     pub weight: FontWeight,
@@ -231,6 +233,14 @@ impl TextPrimitive {
     #[must_use]
     pub const fn with_mono(mut self, mono: bool) -> Self {
         self.mono = mono;
+        self.no_ligatures = mono;
+        self
+    }
+
+    /// Turn ligatures and contextual alternates off (or back on).
+    #[must_use]
+    pub const fn with_no_ligatures(mut self, off: bool) -> Self {
+        self.no_ligatures = off;
         self
     }
 
@@ -490,6 +500,10 @@ pub struct Scene {
     pub inputs: Vec<InputRegion>,
     /// Indices into `rects` of the blinking carets ([`crate::El::blink`]).
     pub blinkers: Vec<u32>,
+    /// Indices into `rects` of pulsing loading fills with their phase ([`crate::El::pulse`]).
+    pub pulsers: Vec<(u32, u8)>,
+    /// Indices into `rects` of fills that ease between view states, with their element key.
+    pub fadables: Vec<(u32, Arc<str>)>,
     pub tree: String,
     /// True when the frame contains an [`crate::El::accessible_tree`] wrapper. Accessibility
     /// uses this O(1) hint to skip the ordinary flat path only when grouping is present.
@@ -723,6 +737,7 @@ impl Scene {
                 target.size = size;
                 target.color = item.color;
                 target.mono = item.mono;
+                target.no_ligatures = item.no_ligatures;
                 target.family = item.family.clone();
                 target.weight = item.weight;
                 target.italic = item.italic;
@@ -739,6 +754,7 @@ impl Scene {
                     size,
                     color: item.color,
                     mono: item.mono,
+                    no_ligatures: item.no_ligatures,
                     family: item.family.clone(),
                     weight: item.weight,
                     italic: item.italic,
@@ -920,6 +936,8 @@ pub(crate) fn build_scene_into(
     scene.scrolls.clear();
     scene.inputs.clear();
     scene.blinkers.clear();
+    scene.pulsers.clear();
+    scene.fadables.clear();
     scene.tree.clear();
     scene.has_access_tree = false;
     // The previous build's text buffers are refilled instead of reallocated.
