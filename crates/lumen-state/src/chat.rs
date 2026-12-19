@@ -338,6 +338,9 @@ impl State {
         if raw.is_empty() && !has_images {
             return;
         }
+        if !raw.starts_with('!') && !is_slash_command(&raw) && self.answer_pending_with_draft(&raw) {
+            return;
+        }
         if let Some(command) = raw.strip_prefix('!') {
             if self.turn.admits().is_err() {
                 self.status =
@@ -505,7 +508,14 @@ impl State {
 
         let cancel = Arc::new(AtomicBool::new(false));
         let providers = Arc::clone(&self.providers);
-        let approval = self.approval_hook(MAIN_TURN_OWNER);
+        let approval = self.approval_hook_for(MAIN_TURN_OWNER, &provider);
+        // Resume the external agent's own session when the transcript still matches it.
+        let agent_session = self.agent_slot(
+            &session_id,
+            &provider,
+            placeholder_index.saturating_sub(1),
+            placeholder_index + 1,
+        );
         let request = ChatRequest {
             provider,
             model,
@@ -517,7 +527,7 @@ impl State {
             cancel: Arc::clone(&cancel),
             approval,
             mcp_servers: plugin_mcp_servers(&self.plugins),
-            agent_session: None,
+            agent_session,
         };
         let prep = TurnPrep {
             base_system,
@@ -650,6 +660,7 @@ impl State {
         }
         self.cancel_all_agents();
         self.checkpoint_commit_turn();
+        self.flush_agent_sessions();
         self.status = StatusMessage::success(crate::i18n::tr("chat.worker.state.stopped"));
         self.save();
     }

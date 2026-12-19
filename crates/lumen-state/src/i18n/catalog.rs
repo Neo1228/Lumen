@@ -14952,6 +14952,16 @@ pub static CATALOG: &[Message] = &[
         ko: "다른 git 명령이 실행 중입니다",
     },
     Message {
+        id: "state.msg.answer_every_question",
+        source: "Answer every question first",
+        ko: "모든 질문에 먼저 답하세요",
+    },
+    Message {
+        id: "state.msg.answered_request_id",
+        source: "Answered agent request #{id}",
+        ko: "에이전트 요청 #{id}에 답했습니다",
+    },
+    Message {
         id: "state.msg.appended",
         source: "appended",
         ko: "추가됨",
