@@ -1,0 +1,304 @@
+//! Supervision of running `command` plugins. [`PluginRuntime::sync`] reconciles the processes with
+//! the plugins that are enabled and consented; a plugin starts on first use (a command, an event, a
+//! hook) or at once when it keeps live UI; a crash restarts it at most three times a minute.
+
+use super::bridge::SharedBridge;
+use super::caps::{Capability, fingerprint};
+use super::host::{AppBridge, HostContext, HostParts, NetClient, NoNet};
+use super::live::LiveUi;
+use super::process::{PluginProcess, REQUEST_TIMEOUT, SpawnSpec};
+
+use super::profile::Profile;
+use super::registry::{PluginV2, active};
+use crate::plugins::Plugin;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+#[cfg(test)]
+type SpecHook = Box<dyn Fn(SpawnSpec) -> SpawnSpec>;
+
+#[cfg(test)]
+thread_local! {
+    /// Lets a test replace the program a plugin starts (the test binary acting as a fake plugin).
+    pub(super) static TEST_SPEC: std::cell::RefCell<Option<SpecHook>> = std::cell::RefCell::new(None);
+}
+
+const MAX_RESTARTS: usize = 3;
+const RESTART_WINDOW: Duration = Duration::from_secs(60);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunState {
+    /// Registered, not started yet.
+    Idle,
+    Running,
+    /// Crashed too often or failed to start; stays down until the plugin is reloaded.
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RuntimeStatus {
+    pub id: String,
+    pub state: RunState,
+    pub restarts: usize,
+    pub last_error: Option<String>,
+}
+
+struct Slot {
+    key: String,
+    data_dir: PathBuf,
+    plugin: PluginV2,
+    ctx: Arc<HostContext>,
+    process: Option<PluginProcess>,
+    starts: VecDeque<Instant>,
+    state: RunState,
+    last_error: Option<String>,
+    total_restarts: usize,
+}
+
+pub struct PluginRuntime {
+    data_dir: PathBuf,
+    bridge: Arc<dyn AppBridge>,
+    net: Arc<dyn NetClient>,
+    slots: Mutex<BTreeMap<String, Slot>>,
+    lives: Mutex<BTreeMap<String, Arc<LiveUi>>>,
+}
+
+impl std::fmt::Debug for PluginRuntime {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PluginRuntime").field("data_dir", &self.data_dir).finish_non_exhaustive()
+    }
+}
+
+fn sync_key(content_hash: &str, granted: &[Capability], workspace: Option<&Path>) -> String {
+    format!("{content_hash}|{}|{}", fingerprint(granted), workspace.map(|path| path.display().to_string()).unwrap_or_default())
+}
+
+impl PluginRuntime {
+    pub fn new(data_dir: &Path, bridge: Arc<dyn AppBridge>, net: Arc<dyn NetClient>) -> Self {
+        Self { data_dir: data_dir.to_path_buf(), bridge, net, slots: Mutex::default(), lives: Mutex::default() }
+    }
+
+    /// A runtime with a private bridge and no network (tests, headless).
+    pub fn detached(data_dir: &Path) -> Self {
+        Self::new(data_dir, Arc::new(SharedBridge::new()), Arc::new(NoNet))
+    }
+
+    fn slots(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Slot>> {
+        self.slots.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// The live UI of one plugin (status overrides, rendered trees), created on demand.
+    pub fn live(&self, id: &str) -> Arc<LiveUi> {
+        Arc::clone(self.lives.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(id.to_owned()).or_default())
+    }
+
+    /// Reconcile with the current plugin list. Stops plugins that were removed, disabled, lost
+    /// consent or changed; registers new ones; starts those that keep live UI.
+    pub fn sync(&self, plugins: &[Plugin], workspace: Option<&Path>) {
+        let wanted: BTreeMap<String, (&Plugin, &PluginV2)> = plugins
+            .iter()
+            .filter(|plugin| plugin.enabled)
+            .filter_map(|plugin| plugin.v2.as_deref().map(|v2| (plugin, v2)))
+            .filter(|(_, v2)| v2.manifest.profile == Profile::Command && v2.consent.is_active())
+            .map(|(plugin, v2)| (v2.id().to_owned(), (plugin, v2)))
+            .collect();
+        debug_assert!(active(plugins).len() >= wanted.len());
+        let mut slots = self.slots();
+        let stale: Vec<String> = slots
+            .iter()
+            .filter(|(id, slot)| wanted.get(*id).is_none_or(|(plugin, v2)| slot.key != sync_key(&plugin.manifest_hash, &v2.granted(), workspace)))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in stale {
+            if let Some(slot) = slots.remove(&id)
+                && let Some(process) = &slot.process
+            {
+                process.stop();
+            }
+            self.live(&id).clear();
+        }
+        let mut eager = Vec::new();
+        for (id, (plugin, v2)) in wanted {
+            if slots.contains_key(&id) {
+                continue;
+            }
+            let granted = v2.granted();
+            let ctx = Arc::new(HostContext::new(HostParts {
+                manifest: Arc::clone(&v2.manifest),
+                plugin_dir: v2.dir.clone(),
+                data_dir: self.data_dir.clone(),
+                workspace: workspace.map(Path::to_path_buf),
+                granted: granted.clone(),
+                bridge: Arc::clone(&self.bridge),
+                net: Arc::clone(&self.net),
+                live: self.live(&id),
+            }));
+            let c = &v2.manifest.contributes;
+            if !c.status_bar_items.is_empty() || !c.events.is_empty() || c.panels.iter().chain(&c.pages).any(|p| p.tree.is_none()) {
+                eager.push(id.clone());
+            }
+            slots.insert(
+                id,
+                Slot {
+                    key: sync_key(&plugin.manifest_hash, &granted, workspace),
+                    data_dir: self.data_dir.clone(),
+                    plugin: v2.clone(),
+                    ctx,
+                    process: None,
+                    starts: VecDeque::new(),
+                    state: RunState::Idle,
+                    last_error: None,
+                    total_restarts: 0,
+                },
+            );
+        }
+        for id in eager {
+            if let Some(slot) = slots.get_mut(&id) {
+                Self::ensure_running(slot);
+            }
+        }
+    }
+
+    fn spawn_spec(plugin: &PluginV2, data_dir: &Path) -> Result<SpawnSpec, String> {
+        let main = plugin.manifest.main.as_ref().ok_or("the plugin has no main")?;
+        let dir = std::fs::canonicalize(&plugin.dir).map_err(|err| format!("plugin folder: {err}"))?;
+        let program = if main.program.starts_with("./") {
+            let path = std::fs::canonicalize(dir.join(&main.program)).map_err(|err| format!("{}: {err}", main.program))?;
+            if !path.starts_with(&dir) {
+                return Err("main.program points outside the plugin folder".into());
+            }
+            path
+        } else {
+            PathBuf::from(&main.program)
+        };
+        Ok(SpawnSpec { program, args: main.args.clone(), env: main.env.clone(), cwd: dir, data_dir: data_dir.to_path_buf(), init_timeout: super::process::INIT_TIMEOUT })
+    }
+
+    fn ensure_running(slot: &mut Slot) -> bool {
+        if slot.process.as_ref().is_some_and(PluginProcess::is_alive) {
+            return true;
+        }
+        if slot.state == RunState::Failed {
+            return false;
+        }
+        let now = Instant::now();
+        while slot.starts.front().is_some_and(|at| now.duration_since(*at) > RESTART_WINDOW) {
+            slot.starts.pop_front();
+        }
+        if slot.starts.len() >= MAX_RESTARTS {
+            slot.state = RunState::Failed;
+            slot.last_error = Some(format!("stopped after {MAX_RESTARTS} starts in a minute; reload the plugin to try again"));
+            return false;
+        }
+        if slot.process.take().is_some() {
+            slot.total_restarts += 1;
+        }
+        slot.starts.push_back(now);
+        let started = Self::spawn_spec(&slot.plugin, &slot.data_dir).and_then(|spec| {
+            #[cfg(test)]
+            let spec = match TEST_SPEC.with(|hook| hook.borrow().as_ref().map(|apply| apply(spec.clone()))) {
+                Some(changed) => changed,
+                None => spec,
+            };
+            PluginProcess::start(&spec, Arc::clone(&slot.ctx))
+        });
+        match started {
+            Ok(process) => {
+                slot.process = Some(process);
+                slot.state = RunState::Running;
+                slot.last_error = None;
+                true
+            }
+            Err(err) => {
+                if slot.starts.len() >= MAX_RESTARTS {
+                    slot.state = RunState::Failed;
+                    slot.last_error = Some(format!("{err}; stopped after {MAX_RESTARTS} starts in a minute, reload the plugin to try again"));
+                } else {
+                    slot.last_error = Some(err);
+                }
+                false
+            }
+        }
+    }
+
+    /// Run a contributed command that has no declarative action.
+    pub fn run_command(&self, id: &str, command: &str, args: &Value) -> Result<Value, String> {
+        let mut slots = self.slots();
+        let slot = slots.get_mut(id).ok_or_else(|| format!("plugin \"{id}\" is not running or not enabled"))?;
+        if !slot.plugin.manifest.contributes.commands.iter().any(|known| known.id == command) {
+            return Err(format!("\"{command}\" is not a command of plugin \"{id}\""));
+        }
+        if !Self::ensure_running(slot) {
+            return Err(slot.last_error.clone().unwrap_or_else(|| "the plugin could not be started".into()));
+        }
+        let process = slot.process.as_ref().ok_or("the plugin is not running")?;
+        process.request("commands/run", &json!({"command": command, "args": args}), REQUEST_TIMEOUT).map_err(|err| err.message)
+    }
+
+    /// Deliver a push event to plugins that subscribed to it.
+    pub fn notify_event(&self, event: &str, payload: &Value) {
+        for slot in self.slots().values() {
+            if let Some(process) = &slot.process
+                && slot.ctx.wants_event(event)
+            {
+                process.notify("event", &json!({"event": event, "payload": payload}));
+            }
+        }
+    }
+
+    /// Deliver a Lumen lifecycle hook (`on_turn_complete`, ...) to plugins that declare it.
+    pub fn fire_hook(&self, event: &str, payload: &Value) {
+        for slot in self.slots().values_mut() {
+            if slot.plugin.manifest.contributes.hooks.iter().any(|hook| hook.event == event) && Self::ensure_running(slot)
+                && let Some(process) = &slot.process
+            {
+                process.notify("hook", &json!({"event": event, "payload": payload}));
+            }
+        }
+    }
+
+    /// Bring a failed plugin back (the "reload" action).
+    pub fn reset(&self, id: &str) {
+        if let Some(slot) = self.slots().get_mut(id) {
+            slot.state = RunState::Idle;
+            slot.starts.clear();
+            slot.last_error = None;
+        }
+    }
+
+    pub fn status(&self) -> Vec<RuntimeStatus> {
+        self.slots()
+            .iter()
+            .map(|(id, slot)| RuntimeStatus {
+                id: id.clone(),
+                state: if slot.process.as_ref().is_some_and(PluginProcess::is_alive) { RunState::Running } else if slot.state == RunState::Failed { RunState::Failed } else { RunState::Idle },
+                restarts: slot.total_restarts,
+                last_error: slot.last_error.clone(),
+            })
+            .collect()
+    }
+
+    /// The newest log lines of a plugin (stderr and `log` notifications).
+    pub fn logs(&self, id: &str) -> Vec<String> {
+        self.slots().get(id).and_then(|slot| slot.process.as_ref().map(PluginProcess::logs)).unwrap_or_default()
+    }
+
+    pub fn stop_all(&self) {
+        let mut slots = self.slots();
+        for slot in slots.values() {
+            if let Some(process) = &slot.process {
+                process.stop();
+            }
+        }
+        slots.clear();
+    }
+}
+
+impl Drop for PluginRuntime {
+    fn drop(&mut self) {
+        self.stop_all();
+    }
+}

@@ -26,6 +26,7 @@ pub mod process;
 pub mod profile;
 pub mod registry;
 pub mod rpc;
+pub mod runtime;
 pub mod semver;
 pub mod store;
 mod toml_json;
@@ -35,3 +36,9 @@ pub mod ui_tree;
 mod host_tests;
 #[cfg(test)]
 mod testkit;
+#[cfg(test)]
+mod fakeplugin;
+#[cfg(test)]
+mod process_tests;
+#[cfg(test)]
+mod runtime_tests;
