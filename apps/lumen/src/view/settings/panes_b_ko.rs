@@ -20,9 +20,23 @@ pub(super) fn ko(text: &str) -> Option<&'static str> {
         "Approve edits" => "수정 자동 승인",
         "Full access" => "전체 권한",
         "Trust folders automatically" => "폴더 자동 신뢰",
-        "Mark the folder as trusted for Claude and Codex before they start, so they skip the trust prompt." => {
-            "Claude와 Codex를 시작하기 전에 폴더를 신뢰 폴더로 표시해 신뢰 확인을 건너뜁니다."
+        "Mark the folder as trusted before an agent with a trust prompt starts (Claude, Codex, Cursor, Copilot, Qoder, Qwen Code, Kimi, Antigravity), so it cannot swallow the prompt. Lumen edits that agent's config file and keeps a .lumen-backup copy of it." => {
+            "신뢰 확인이 있는 에이전트(Claude, Codex, Cursor, Copilot, Qoder, Qwen Code, Kimi, Antigravity)를 시작하기 전에 폴더를 신뢰 폴더로 표시해 프롬프트가 묻히지 않게 합니다. Lumen이 해당 에이전트의 설정 파일을 수정하며 .lumen-backup 사본을 남깁니다."
         }
+        "Hibernate idle agents" => "유휴 에이전트 절전",
+        "Stop a finished agent in a background terminal tab once it has been quiet, and resume the same conversation when you open the tab. Works for Claude and Codex; the tab you are looking at never sleeps." => {
+            "백그라운드 터미널 탭에서 작업을 마친 에이전트가 한동안 조용하면 멈추고, 탭을 열면 같은 대화를 이어갑니다. Claude와 Codex에서 동작하며 보고 있는 탭은 절전하지 않습니다."
+        }
+        "Hibernate after" => "절전까지 대기 시간",
+        "How long a finished agent has to be quiet before its tab sleeps." => {
+            "작업을 마친 에이전트가 얼마나 조용하면 탭을 절전할지 정합니다."
+        }
+        "5 minutes" => "5분",
+        "15 minutes" => "15분",
+        "30 minutes" => "30분",
+        "1 hour" => "1시간",
+        "2 hours" => "2시간",
+        "4 hours" => "4시간",
         "Agent CLIs" => "에이전트 CLI",
         "No agents detected" => "감지된 에이전트 없음",
         "If one is installed, the probe may have timed out." => {
