@@ -42,12 +42,44 @@ impl VimHost for Host<'_> {
     }
 
     fn read_file(&mut self, path: &str) -> Result<String, String> {
-        let target = confine(self.cwd, path)
-            .map_err(|why| format!("E484: Can't open file {path} ({why})"))?;
-        let bytes = std::fs::read(&target)
-            .map_err(|error| format!("E484: Can't open file {path}: {error}"))?;
+        let target = confine(self.cwd, path).map_err(|why| {
+            crate::i18n::tr_args(
+                "state.msg.e484_can_t_open_file_path_why",
+                &[
+                    (
+                        "path",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    ),
+                    (
+                        "why",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(crate::i18n::tr(why)))),
+                    ),
+                ],
+            )
+        })?;
+        let bytes = std::fs::read(&target).map_err(|error| {
+            crate::i18n::tr_args(
+                "state.msg.e484_can_t_open_file_path_error",
+                &[
+                    (
+                        "path",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    ),
+                    (
+                        "error",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&error)),
+                    ),
+                ],
+            )
+        })?;
         if bytes.len() > MAX_READ_BYTES {
-            return Err(format!("E484: Can't open file {path} (over 8 MiB)"));
+            return Err(crate::i18n::tr_args(
+                "state.msg.e484_can_t_open_file_path_over_8_mib",
+                &[(
+                    "path",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                )],
+            ));
         }
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
@@ -61,17 +93,37 @@ impl VimHost for Host<'_> {
     ) -> Result<String, String> {
         use std::io::Write as _;
         let target = confine(self.cwd, path).map_err(|why| {
-            format!("E212: Can't write \"{path}\": `:w` only writes inside the workspace ({why})")
+            crate::i18n::tr_args(
+                "state.msg.e212_can_t_write_path_w_only_writes_inside_the_workspace_why",
+                &[
+                    (
+                        "path",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    ),
+                    (
+                        "why",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(crate::i18n::tr(why)))),
+                    ),
+                ],
+            )
         })?;
         if target.is_dir() {
-            return Err(format!("E502: \"{path}\" is a directory"));
+            return Err(crate::i18n::tr_args(
+                "state.msg.e502_path_is_a_directory",
+                &[(
+                    "path",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                )],
+            ));
         }
         let exists = target.exists();
         if exists && !append && !force {
-            return Err("E13: File exists (add ! to override)".into());
+            return Err(crate::i18n::tr("state.msg.e13_file_exists_add_to_override"));
         }
         if append && !exists && !force {
-            return Err("E212: Can't open file for writing".into());
+            return Err(crate::i18n::tr(
+                "state.msg.e212_can_t_open_file_for_writing",
+            ));
         }
         let mut options = std::fs::OpenOptions::new();
         options.create(true).write(true);
@@ -83,12 +135,42 @@ impl VimHost for Host<'_> {
         options
             .open(&target)
             .and_then(|mut file| file.write_all(text.as_bytes()))
-            .map_err(|err| format!("E212: Can't open file for writing: {err}"))?;
+            .map_err(|err| {
+                crate::i18n::tr_args(
+                    "state.msg.e212_can_t_open_file_for_writing_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                )
+            })?;
         let lines = text.lines().count();
-        Ok(format!(
-            "\"{path}\" {lines}L, {}B {}",
-            text.len(),
-            if append { "appended" } else { "written" }
+        Ok(crate::i18n::tr_args(
+            "state.msg.path_lines_l_bytes_b_action",
+            &[
+                (
+                    "path",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                ),
+                (
+                    "lines",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&lines)),
+                ),
+                (
+                    "bytes",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(text.len()))),
+                ),
+                (
+                    "action",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                        &(if append {
+                            crate::i18n::tr("state.msg.appended")
+                        } else {
+                            crate::i18n::tr("state.msg.written")
+                        }),
+                    )),
+                ),
+            ],
         ))
     }
 
@@ -108,28 +190,28 @@ fn confine(cwd: &Path, path: &str) -> Result<PathBuf, &'static str> {
     use std::path::Component;
     let path = path.trim().trim_matches(['"', '\'']);
     if path.is_empty() {
-        return Err("no file name");
+        return Err("state.msg.no_file_name");
     }
     let given = Path::new(path);
     if given
         .components()
         .any(|part| matches!(part, Component::ParentDir))
     {
-        return Err("`..` leaves the workspace");
+        return Err("state.msg.leaves_the_workspace");
     }
     let target = if given.is_absolute() {
         given.to_path_buf()
     } else {
         cwd.join(given)
     };
-    let root = cwd.canonicalize().or(Err("no workspace"))?;
+    let root = cwd.canonicalize().or(Err("state.msg.no_workspace"))?;
     // The folder must exist and sit inside the workspace; the file itself may be new.
     let folder = target.parent().unwrap_or(cwd);
-    let folder = folder.canonicalize().or(Err("no such folder"))?;
+    let folder = folder.canonicalize().or(Err("state.msg.no_such_folder"))?;
     if folder.starts_with(&root) {
         Ok(target)
     } else {
-        Err("outside the workspace")
+        Err("state.msg.outside_the_workspace")
     }
 }
 
@@ -206,8 +288,9 @@ impl State {
             return Vec::new();
         }
         let tab_width = self.tools.indent.width(4).max(1);
+        let language = language_id_for_path(Path::new(&viewer.path));
         let mut closed: Vec<(usize, usize)> =
-            lumen_editor::indent::indent_folds(&viewer.lines, tab_width)
+            lumen_editor::fold::fold_ranges(language, &viewer.lines, tab_width)
                 .into_iter()
                 .filter(|(first, _)| self.tools.folded_lines.contains(first))
                 .collect();
@@ -313,9 +396,21 @@ impl State {
         };
         let file = path_label(&editor.path);
         let mut line = if editor.dirty {
-            format!("Editing {file} · unsaved")
+            crate::i18n::tr_args(
+                "state.msg.editing_path_unsaved",
+                &[(
+                    "path",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&file)),
+                )],
+            )
         } else {
-            format!("Editing {file}")
+            crate::i18n::tr_args(
+                "state.msg.editing_path",
+                &[(
+                    "path",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&file)),
+                )],
+            )
         };
         line.push_str(&format!(" · {}", self.tools.vim.mode_label()));
         if let Some(message) = &self.tools.vim_message {
@@ -432,19 +527,51 @@ impl State {
         let message = match editor.write_copy(&self.cwd, path, force) {
             Ok((written, bytes)) => {
                 let lines = editor.text.lines().count().max(1);
-                let message = format!("\"{written}\" {lines}L, {bytes}B written");
+                let message = crate::i18n::tr_args(
+                    "state.msg.path_lines_l_bytes_b_written",
+                    &[
+                        (
+                            "path",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&written)),
+                        ),
+                        (
+                            "lines",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&lines)),
+                        ),
+                        (
+                            "bytes",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&bytes)),
+                        ),
+                    ],
+                );
                 // The file list does not know about a new file until its folder is rescanned.
                 self.refresh_dir_of(&written);
                 message
             }
             Err(err) => match err.as_str() {
                 "same" => return self.save_editor(force),
-                "outside" => format!(
-                    "E212: Can't write \"{path}\": `:w <file>` only writes inside the workspace"
+                "outside" => crate::i18n::tr_args(
+                    "state.msg.e212_can_t_write_path_w_file_only_writes_inside_the_workspace",
+                    &[(
+                        "path",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    )],
                 ),
-                "directory" => format!("E502: \"{path}\" is a directory"),
-                "exists" => "E13: File exists (add ! to override)".into(),
-                other => format!("E212: Can't open file for writing: {other}"),
+                "directory" => crate::i18n::tr_args(
+                    "state.msg.e502_path_is_a_directory",
+                    &[(
+                        "path",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    )],
+                ),
+                "exists" => crate::i18n::tr("state.msg.e13_file_exists_add_to_override"),
+                other => crate::i18n::tr_args(
+                    "state.msg.e212_can_t_open_file_for_writing_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&other)),
+                    )],
+                ),
             },
         };
         self.tools.vim_message = Some(message);
@@ -494,7 +621,8 @@ impl State {
             }
             KeyInput::Tab => VimKey::Tab,
             KeyInput::BackTab => {
-                self.tools.vim_message = Some("Outdent with `<<` in Normal mode".into());
+                self.tools.vim_message =
+                    Some(crate::i18n::tr("state.msg.outdent_with_in_normal_mode"));
                 self.vim_status();
                 return true;
             }
