@@ -219,6 +219,7 @@ impl State {
             msg.cost_usd += priced;
         });
         self.record_usage_event(input_tokens, output_tokens, cached_input_tokens, priced);
+        self.record_token_calibration(input_tokens);
     }
 
     fn apply_turn_text(&mut self, drain: &TurnDrain, elapsed: u32) {
