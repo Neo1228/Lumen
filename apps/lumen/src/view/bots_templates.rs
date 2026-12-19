@@ -193,6 +193,11 @@ fn header(state: &State, panel_w: f32) -> El {
         .child(close)
 }
 
+/// Width of a category chip with `label`.
+fn chip_width(label: &str) -> f32 {
+    text_width_px(label, FS_SMALL, false) + 1.0 + 24.0
+}
+
 fn chip(
     state: &State,
     key: String,
@@ -228,28 +233,44 @@ fn chip(
 
 fn list_pane(state: &State, ui: &TemplatesUi, matches: &[&'static Template], w: f32, h: f32) -> El {
     let inner_w = w - 2.0 * PAD;
+    let mut chip_list: Vec<(f32, El)> = Vec::new();
+    let all_label = tr("All");
+    chip_list.push((
+        chip_width(&all_label),
+        chip(
+            state,
+            "bots.templates.cat.all".to_owned(),
+            &all_label,
+            ui.category.is_none(),
+            |s| s.bots_set_template_category(None),
+        ),
+    ));
+    for category in Category::ALL {
+        let slug = category.slug();
+        let label = category_label(category);
+        chip_list.push((
+            chip_width(label),
+            chip(
+                state,
+                format!("bots.templates.cat.{slug}"),
+                label,
+                ui.category == Some(category),
+                move |s| s.bots_set_template_category(Some(category)),
+            ),
+        ));
+    }
+    // Chips that do not fit whole are left out instead of being cut off.
     let mut chips = row()
         .size(Size::Fixed(inner_w), Size::Fixed(CHIP_H))
         .gap(8.0)
         .clip();
-    chips = chips.child(chip(
-        state,
-        "bots.templates.cat.all".to_owned(),
-        &tr("All"),
-        ui.category.is_none(),
-        |s| {
-            s.bots_set_template_category(None);
-        },
-    ));
-    for category in Category::ALL {
-        let slug = category.slug();
-        chips = chips.child(chip(
-            state,
-            format!("bots.templates.cat.{slug}"),
-            category_label(category),
-            ui.category == Some(category),
-            move |s| s.bots_set_template_category(Some(category)),
-        ));
+    let mut used = 0.0;
+    for (width, el) in chip_list {
+        if used + width > inner_w {
+            break;
+        }
+        used += width + 8.0;
+        chips = chips.child(el);
     }
     // Rows grouped under category headings, in catalog order.
     let mut rows: Vec<El> = Vec::new();
@@ -347,8 +368,8 @@ fn template_row(state: &State, template: &'static Template, selected: bool, w: f
         .align(Align::Center)
         .gap(8.0);
     title_row = title_row.child(fixed_label_medium(
-        &fit_text(title, 14.5, text_w - 90.0, true),
-        14.5,
+        &fit_text(title, 14.0, text_w - 90.0, true),
+        14.0,
         fg_text(),
         20.0,
     ));
@@ -362,7 +383,7 @@ fn template_row(state: &State, template: &'static Template, selected: bool, w: f
                 .radius(4.0)
                 .center()
                 .child(
-                    El::text(label, 11.0, muted()).size(Size::Fixed(label_w), Size::Fixed(14.0)),
+                    El::text(label, 11.0, muted()).size(Size::Fixed(label_w), Size::Fixed(16.0)),
                 ),
         );
     }
@@ -584,10 +605,7 @@ fn comes_with(icon: AppIcon, title: &str, detail: &str, tag: &str, w: f32, mono:
         .gap(2.0);
     let shown = fit_text(title, FS_BODY, text_w, false);
     text = text.child(if mono {
-        El::mono(shown.clone(), FS_BODY, fg_text()).size(
-            Size::Fixed(text_width_px(&shown, FS_BODY, false) + 1.0),
-            Size::Fixed(20.0),
-        )
+        El::mono(shown.clone(), FS_BODY, fg_text()).size(Size::Fixed(text_w), Size::Fixed(20.0))
     } else {
         fixed_label(&shown, FS_BODY, fg_text(), 20.0)
     });

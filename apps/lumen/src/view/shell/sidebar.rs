@@ -336,7 +336,7 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
                     ),
                     FS_LABEL,
                     if bot.paused { muted() } else { fg_text() },
-                    16.0,
+                    18.0,
                 ))
                 .child(
                     row()
@@ -364,7 +364,7 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
                 &tr("shell.sidebar.new_bot"),
                 FS_LABEL,
                 muted(),
-                16.0,
+                18.0,
             )),
     );
     let mut out = vec![inset(section_header(&title, ""))];
