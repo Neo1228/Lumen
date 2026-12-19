@@ -20,7 +20,7 @@ pub const REMOTE_USER: &str = "lumen";
 pub enum FeatureFlag {
     /// The system menu bar (macOS); off draws the menus inside the window.
     NativeMenu,
-    /// Blur the desktop behind the window chrome (macOS).
+    /// Blur the desktop behind the window chrome (macOS, Windows 11, KDE Wayland, KWin on X11).
     Translucency,
     /// More than one window process on this data folder.
     MultiWindow,
@@ -76,7 +76,13 @@ impl FeatureFlag {
     #[must_use]
     pub const fn supported(self) -> bool {
         match self {
-            Self::NativeMenu | Self::Translucency => cfg!(target_os = "macos"),
+            Self::NativeMenu => cfg!(target_os = "macos"),
+            // Windows 11, KDE Wayland and KWin X11 blur too; Appearance shows the exact status.
+            Self::Translucency => cfg!(any(
+                target_os = "macos",
+                target_os = "windows",
+                all(unix, not(target_os = "macos"))
+            )),
             Self::MultiWindow | Self::Tour => true,
         }
     }
@@ -261,32 +267,5 @@ impl State {
         let command = host.ssh_command();
         self.clipboard_set(&command);
         self.workflow_note("ssh command copied", "ssh 명령을 복사했습니다");
-    }
-
-    /// Type the ssh command for host `index` into the terminal and press Enter.
-    pub fn settings_remote_connect(&mut self, index: usize) {
-        let Some(host) = self.settings_ui.workflow.remote_hosts.get(index) else {
-            return;
-        };
-        let command = host.ssh_command();
-        self.close_nav_overlay();
-        if !self.terminal_visible_live() {
-            self.open_terminal();
-        }
-        if self
-            .term
-            .session
-            .as_ref()
-            .is_some_and(|session| session.exited)
-        {
-            self.terminal_restart();
-        }
-        if self.term.session.is_none() {
-            self.status =
-                StatusMessage::error(crate::i18n::tr("state.msg.no_terminal_to_type_into"));
-            return;
-        }
-        self.terminal_text(&command);
-        self.terminal_send(b"\r");
     }
 }
