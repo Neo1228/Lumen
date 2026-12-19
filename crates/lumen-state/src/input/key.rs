@@ -18,6 +18,15 @@ use crate::types::PickerKind;
 
 impl State {
     pub fn handle_key(&mut self, key: KeyInput) {
+        if !matches!(
+            key,
+            KeyInput::NextTab | KeyInput::PreviousTab | KeyInput::BackTab
+        ) {
+            self.dismiss_tab_switcher();
+        }
+        if self.dictation_hold_key(&key) {
+            return;
+        }
         if self.recording_key(&key) {
             return;
         }
@@ -40,6 +49,9 @@ impl State {
             return;
         }
         if self.page_key(&key) {
+            return;
+        }
+        if self.tasks_key(&key) || self.pr_key(&key) {
             return;
         }
         if self.seam_key(&key) {
@@ -71,6 +83,9 @@ impl State {
             return;
         }
         if self.settings_field_key(&key) {
+            return;
+        }
+        if self.settings_nav_key(&key) {
             return;
         }
         if self.readonly_split_refuses(&key) {
@@ -126,10 +141,14 @@ impl State {
     /// `AppSpec::on_chord`: keys with Shift/Alt/Cmd held. `true` consumes the key; `false` lets
     /// it take the plain `KeyInput` path.
     pub fn handle_chord(&mut self, chord: Chord) -> bool {
+        self.dismiss_tab_switcher();
         if self.keys_recording() {
             return self.record_chord(chord);
         }
         self.app_menu_chord();
+        if self.overlay_chord(chord) {
+            return true;
+        }
         if self.modal_open() {
             return false;
         }
@@ -137,6 +156,9 @@ impl State {
             return true;
         }
         if self.agent_catalog_chord(chord) {
+            return true;
+        }
+        if self.steer_chord(chord) {
             return true;
         }
         if self.context_menu.is_some() || self.focused_seam.is_some() || self.nav_overlay_open() {
