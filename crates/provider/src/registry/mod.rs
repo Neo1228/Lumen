@@ -233,6 +233,23 @@ impl ProviderRegistry {
         self.models.iter().find(|spec| spec.available)
     }
 
+    /// Endpoint and keys for dictation transcription through the active provider's
+    /// configuration. An explicit endpoint overrides the provider default.
+    pub fn transcription_target(
+        &self,
+        provider: &str,
+        endpoint_override: &str,
+    ) -> Result<crate::TranscriptionTarget, String> {
+        crate::audio::resolve_target(
+            provider,
+            endpoint_override,
+            &self.opengateway_bases,
+            &self.opengateway_keys,
+            &self.anthropic_keys,
+            &self.gemini_keys,
+        )
+    }
+
     pub fn send(
         &self,
         request: &ChatRequest,
