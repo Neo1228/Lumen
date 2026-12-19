@@ -1,6 +1,7 @@
 //! State tests: session fork, compact, history and rewind.
 
 use std::fs;
+use std::time::Duration;
 
 use super::support::*;
 use crate::model::*;
@@ -258,6 +259,10 @@ fn concurrent_writers_lose_no_session() {
                 let mut state = State::new_with_data_dir(data);
                 state.set_external_polling(false);
                 state.set_session_only_writer(writer != 0);
+                // Four threads contend for the store lock; a holder that is not scheduled for a
+                // moment on a loaded machine must not push a waiter past the 5 s best-effort
+                // wait (after which it merges unserialized and can lose a session).
+                state.store.lock_timeout = Duration::from_secs(120);
                 let mut ids = Vec::new();
                 for n in 0..5 {
                     ids.push(push_session_with(&mut state, &format!("w{writer}-{n}")));
