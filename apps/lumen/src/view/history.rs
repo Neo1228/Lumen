@@ -123,6 +123,8 @@ pub(super) fn history_body(state: &State, width: f32) -> (El, f32) {
     total += 8.0;
     let body = col()
         .key("history.body")
+        .role("list")
+        .label(tr("history.list_label"))
         .size(Size::Fixed(width), Size::Fixed(total))
         .gap(GAP)
         .children(blocks);
