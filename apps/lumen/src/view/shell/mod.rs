@@ -15,6 +15,7 @@ pub(super) mod session_tabs;
 pub(super) mod sidebar;
 pub(super) mod status;
 pub(super) mod tabs;
+pub(super) mod tooltip;
 pub(super) mod window_controls;
 pub(super) mod workspaces;
 
@@ -34,11 +35,11 @@ pub(super) fn left_column(state: &State, widths: crate::state::LayoutWidths, hei
     };
     let mut column = col()
         .size(Size::Fixed(left_w), Size::Fixed(height))
-        .fill(sidebar_surface())
+        .fill(crate::view::glass::chrome(sidebar_surface()))
         .child(left_header(state, header_w));
     let mut body = row()
         .size(Size::Fixed(left_w), Size::Fixed(body_h))
-        .fill(sidebar_surface());
+        .fill(crate::view::glass::chrome(sidebar_surface()));
     body = body.child(rail(state, body_h));
     if widths.sidebar > 0.0 {
         body = body.child(sidebar(state, widths.sidebar, body_h));
