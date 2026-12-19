@@ -16,6 +16,7 @@ Every direct third-party dependency of the workspace crates (`[workspace.depende
 | `portable-pty`, `alacritty_terminal` | MIT / Apache-2.0 | PTY spawning and the terminal emulation core. |
 | `ureq` (native-tls), `russh`, `tokio` | MIT OR Apache-2.0 | HTTP for providers and forges, the SSH server, async runtime for the remote and companion services. |
 | `serde`, `serde_json`, `thiserror`, `sha2`, `rand` | MIT OR Apache-2.0 | Serialisation, typed errors, content hashes, randomness. |
+| **`toml_edit`** | MIT OR Apache-2.0 | Format-preserving TOML edits for the Codex `notify` entry and Kimi `[[hooks]]` tables in the managed agent status hook installers; already in `Cargo.lock` (0.25.22). |
 | `unicode-width`, `unicode-segmentation` | MIT OR Apache-2.0 | Cell widths and grapheme clusters. |
 | `keepawake` | MIT | Keep-awake assertions. |
 | **`rustls`** (=0.23.46, `default-features = false`, features `std`, `ring`, `tls12`, `logging`; direct in `lumen-companion`) | Apache-2.0 OR ISC OR MIT | Built-in local HTTPS for `lumen-companion` network binds; picks the `ring` provider so no aws-lc-sys/cmake build is needed. |
