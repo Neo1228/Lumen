@@ -45,12 +45,10 @@ fn history_buttons_are_inert_with_a_single_session() {
 fn rail_buttons_switch_the_center_pane() {
     let (_dir, state) = fresh("rail");
     let mut runtime = runtime_for(state, (1512.0, 948.0));
-    click(&mut runtime, "rail.settings");
-    assert_eq!(runtime.state().panels().center_tab, CenterTab::Settings);
     click(&mut runtime, "rail.inbox");
     assert_eq!(runtime.state().panels().center_tab, CenterTab::Inbox);
-    click(&mut runtime, "rail.terminal");
-    assert_eq!(runtime.state().panels().center_tab, CenterTab::Terminal);
+    click(&mut runtime, "rail.tasks");
+    assert_eq!(runtime.state().panels().center_tab, CenterTab::Tasks);
     click(&mut runtime, "rail.workspaces");
     assert!(
         !runtime.state().panels().sidebar_open,
@@ -58,6 +56,10 @@ fn rail_buttons_switch_the_center_pane() {
     );
     click(&mut runtime, "rail.workspaces");
     assert!(runtime.state().panels().sidebar_open);
+    // Settings fills the window, so it is opened last from the overflow menu.
+    click(&mut runtime, "rail.more");
+    click(&mut runtime, "context.item.3");
+    assert_eq!(runtime.state().panels().center_tab, CenterTab::Settings);
 }
 
 #[test]
@@ -71,6 +73,14 @@ fn sidebar_toggle_and_new_session_buttons_route() {
     assert!(runtime.state().panels().sidebar_open);
     let count = runtime.state().sessions().len();
     click(&mut runtime, "tab.new");
+    let text = runtime.tree_text().to_owned();
+    assert!(
+        text.contains("key=newtab.menu"),
+        "new-tab popover opens: {text}"
+    );
+    assert!(text.contains("key=newtab.create.chat"), "{text}");
+    assert_eq!(runtime.state().sessions().len(), count, "no session yet");
+    click(&mut runtime, "newtab.create.chat");
     assert_eq!(runtime.state().sessions().len(), count + 1);
 }
 
@@ -90,7 +100,8 @@ fn sidebar_search_field_takes_focus() {
 fn settings_controls_write_their_setting() {
     let (_dir, mut state) = fresh("settings-ctl");
     state.apply_scene("settings");
-    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    state.handle_resize(1512.0, 2600.0);
+    let mut runtime = runtime_for(state, (1512.0, 2600.0));
     click(&mut runtime, "settings.nav.appearance");
     click(&mut runtime, "settings.theme.light");
     assert!(!runtime.state().settings().theme_dark);
@@ -138,6 +149,7 @@ fn inbox_header_buttons_mark_read_and_clear() {
 #[test]
 fn widen_button_toggles_the_inspector_width() {
     let (dir, mut state) = fresh("widen");
+    state.set_open_files_in_side_panel(true);
     let _ = std::fs::write(dir.join("note.rs"), "fn widen() {}\n");
     *state.raw().cwd = dir.to_path_buf();
     state.open_file("note.rs");
@@ -198,7 +210,7 @@ fn picker_rows_choose_mode_effort_and_model() {
     let mut runtime = runtime_for(state, (1512.0, 948.0));
     for (opener, prefix, kind) in [
         ("ctrl.mode", "mode.", PickerKind::Modes),
-        ("ctrl.effort", "effort.", PickerKind::Efforts),
+        ("ctrl.effort", "effort.", PickerKind::Models),
         ("ctrl.model", "pick.", PickerKind::Models),
     ] {
         click(&mut runtime, opener);
@@ -209,6 +221,15 @@ fn picker_rows_choose_mode_effort_and_model() {
         );
         let row = first_key(&runtime, prefix).unwrap_or_else(|| panic!("no {prefix} row"));
         click(&mut runtime, &row);
+        if prefix == "effort." {
+            // The slider lives in the model popover: moving it keeps the popover open.
+            assert_eq!(
+                runtime.state().picker().kind,
+                PickerKind::Models,
+                "choosing {row} keeps the popover open"
+            );
+            click(&mut runtime, "picker.scrim");
+        }
         assert_eq!(
             runtime.state().picker().kind,
             PickerKind::None,
@@ -282,11 +303,73 @@ fn file_tree_and_viewer_buttons_route() {
 fn terminal_pane_controls_are_present_and_pressable() {
     let (_dir, state) = fresh("terminal-ctl");
     let mut runtime = runtime_for(state, (1512.0, 948.0));
-    click(&mut runtime, "rail.terminal");
+    click(&mut runtime, "rail.more");
+    click(&mut runtime, "context.item.0");
     for key in ["terminal.copy", "terminal.restart", "terminal.chat"] {
         assert!(is_pressable(&runtime, key), "{key}");
     }
     // `terminal.chat` leads back to the conversation.
     click(&mut runtime, "terminal.chat");
     assert_eq!(runtime.state().panels().center_tab, CenterTab::Chat);
+}
+
+#[test]
+fn terminal_toolbar_exposes_split_floating_find_and_more() {
+    let (_dir, mut state) = fresh("terminal-toolbar");
+    state.apply_scene("terminal-empty");
+    let runtime = runtime_for(state, (1512.0, 948.0));
+    for key in [
+        "terminal.title",
+        "terminal.split_right",
+        "terminal.split_down",
+        "terminal.floating",
+        "terminal.find",
+        "terminal.more",
+        "terminal.quick",
+        "terminal.quick_run",
+        "terminal.copy",
+        "terminal.restart",
+        "terminal.chat",
+    ] {
+        assert!(
+            is_pressable(&runtime, key),
+            "missing terminal toolbar {key}"
+        );
+    }
+    assert!(
+        runtime.tree_text().contains("Rename terminal"),
+        "the title opens inline rename: {}",
+        runtime.tree_text()
+    );
+}
+
+#[test]
+fn floating_terminal_scene_renders_panel_header_and_resize_edges() {
+    let (_dir, mut state) = fresh("floating-panel");
+    state.apply_scene("terminal-floating");
+    let runtime = runtime_for(state, (1512.0, 948.0));
+    for key in [
+        "floating.panel",
+        "floating.drag",
+        "floating.maximize",
+        "floating.minimize",
+        "floating.close",
+        "floating.resize.n",
+        "floating.resize.s",
+        "floating.resize.e",
+        "floating.resize.w",
+        "floating.resize.nw",
+        "floating.resize.ne",
+        "floating.resize.sw",
+        "floating.resize.se",
+        "floating.terminal.body",
+    ] {
+        assert!(
+            runtime.presented(key).is_some(),
+            "floating panel lacks {key}"
+        );
+    }
+    let panel = runtime.presented("floating.panel").expect("panel");
+    assert!(panel.w >= 420.0 && panel.h >= 280.0, "{panel:?}");
+    assert!(panel.x >= 0.0 && panel.y >= 36.0, "{panel:?}");
 }
