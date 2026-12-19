@@ -2,11 +2,11 @@
 //! `rounded-md border border-input`, `dark:bg-input/30`): wrapped lines, selection, IME preedit and
 //! a blinking caret. Keys come from `State::scm_key`; a press focuses the field.
 
+use super::fit_path::text_width;
 use crate::state::ScmField;
 use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::text::text_width;
 use crate::view::theme::{
     FS_SMALL, RADIUS_MD, dim, edges, fg_text, inspector_surface, muted, over,
 };
@@ -235,7 +235,7 @@ pub(super) fn scm_filter_field(state: &State, width: f32, placeholder: &str) -> 
             1.0,
         )
         .radius(RADIUS_MD)
-        .padding(edges(8.0, 5.0, 8.0, 5.0))
+        .padding(edges(8.0, 4.0, 8.0, 4.0))
         .on_press(|s: &mut State| s.scm_focus_field(ScmField::Filter))
         .child(body)
 }
