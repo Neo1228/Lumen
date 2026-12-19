@@ -84,14 +84,21 @@ impl State {
             self.hovered = None;
             self.hover_since = None;
             self.tooltip_shown = false;
+            self.tooltip_pinned = false;
             self.set_focused_group(PRIMARY_GROUP);
             self.focused_seam = None;
-            self.terminal_drop_stashed_tabs();
-            if self.term.session.is_some() {
-                self.terminal_restart();
+            if self.floating.open {
+                // Keep the floating shell for the previous workspace and restore this one.
+                let old_key = self.floating.active_key.clone();
+                self.floating_switch_workspace(&old_key);
             } else {
-                self.term.grid = (0, 0);
-                self.term.dirty = false;
+                self.terminal_drop_stashed_tabs();
+                if self.term.session.is_some() {
+                    self.terminal_restart();
+                } else {
+                    self.term.grid = (0, 0);
+                    self.term.dirty = false;
+                }
             }
             if matches!(self.picker, PickerKind::Quick | PickerKind::Jump) {
                 self.picker = PickerKind::None;
