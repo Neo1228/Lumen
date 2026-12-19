@@ -90,10 +90,15 @@ pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         ),
     ];
     if entries.is_empty() {
-        rows.push(settings_info_row(
-            "No skills found",
-            "Nothing in .claude, .agents or .lumen for this workspace or your home folder."
-                .to_owned(),
+        rows.push(anchored(
+            state,
+            kp,
+            "skills-list",
+            settings_info_row(
+                "No skills found",
+                "Nothing in .claude, .agents or .lumen for this workspace or your home folder."
+                    .to_owned(),
+            ),
         ));
         return rows;
     }
