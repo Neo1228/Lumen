@@ -23,6 +23,8 @@ use self::widgets::is_hovered;
 pub(crate) mod about_dialog;
 pub(crate) mod access;
 mod agents_catalog;
+mod bot_avatar;
+mod bots_templates;
 mod app_glyphs;
 mod app_menu;
 mod approval;
@@ -213,6 +215,9 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     if let Some(overlay) = shell::dialogs::nav_dialog_overlay(state, width, height)
         .or_else(|| shell::popovers::nav_popover_overlay(state, width, height))
     {
+        root = root.child(overlay);
+    }
+    if let Some(overlay) = bots_templates::bots_templates_overlay(state, width, height) {
         root = root.child(overlay);
     }
     if let Some(overlay) = agents_catalog::agents_catalog_overlay(state, width, height) {
