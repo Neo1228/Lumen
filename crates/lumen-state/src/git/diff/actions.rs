@@ -9,7 +9,8 @@ use lumen_input::{Chord, ChordKey, KeyInput};
 
 use super::{DiffJob, DiffLayout, DiffLoad, DiffSource, DiffView, LINE_H, ParsedDiff, parse_diff};
 use crate::State;
-use crate::git::conflict::{ConflictChoice, ConflictLoad, ConflictView};
+use crate::git::GitError;
+use crate::git::conflict::{ConflictChoice, ConflictError, ConflictLoad, ConflictView};
 use crate::git::scm::ops::{Effect, ScmOp, Step, StepKind};
 use crate::git::scm::read::git_line;
 use crate::git::scm::{ScmArea, ScmBusy, ScmConfirm, ScmEntry};
@@ -48,7 +49,7 @@ fn read_diff(
     old_path: Option<&str>,
     full_file: bool,
     timeout: Duration,
-) -> Result<String, String> {
+) -> Result<String, GitError> {
     if *source != DiffSource::Untracked {
         let args = diff_args(source, path, old_path, full_file);
         let refs: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -66,14 +67,15 @@ fn read_diff(
         null,
         path,
     ]);
-    let (code, stdout, stderr) = lumen_provider::run_user_shell_bounded(root, &line, timeout)?;
+    let (code, stdout, stderr) =
+        lumen_provider::run_user_shell_bounded(root, &line, timeout).map_err(GitError::Shell)?;
     match code {
         Some(0 | 1) => Ok(stdout),
-        _ => Err(if stderr.trim().is_empty() {
+        _ => Err(GitError::Command(if stderr.trim().is_empty() {
             "git diff failed".to_owned()
         } else {
             stderr.trim().to_owned()
-        }),
+        })),
     }
 }
 
@@ -113,7 +115,7 @@ impl State {
         view.job = Some(crate::git::conflict::ConflictJob {
             job: Job::spawn(move || {
                 std::fs::read_to_string(&path)
-                    .map_err(|e| format!("cannot read {}: {e}", path.display()))
+                    .map_err(|e| ConflictError::Read(path.clone(), e.to_string()))
                     .map(|content| super::super::conflict::parse_conflict_markers(&content))
             }),
         });
@@ -145,13 +147,14 @@ impl State {
                 }
                 match result {
                     Err(err) => {
+                        let message = err.to_string();
                         if let Some(view) = s.scm.conflict.as_mut() {
-                            view.load = ConflictLoad::Failed(err.clone());
+                            view.load = ConflictLoad::Failed(message.clone());
                         }
-                        s.status = StatusMessage::error(err.clone());
+                        s.status = StatusMessage::error(message.clone());
                         s.scm.notice = Some(crate::git::scm::ScmNotice {
                             kind: crate::git::scm::NoticeKind::Error,
-                            text: err,
+                            text: message,
                         });
                     }
                     Ok(parsed) => {
@@ -166,11 +169,21 @@ impl State {
                         }
                         if resolved {
                             s.scm_stage(&rel);
-                            s.status =
-                                StatusMessage::success(format!("Resolved {rel} and staged it"));
+                            s.status = StatusMessage::success(crate::i18n::tr_args(
+                                "state.msg.resolved_rel_and_staged_it",
+                                &[(
+                                    "rel",
+                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&rel)),
+                                )],
+                            ));
                         } else {
-                            s.status =
-                                StatusMessage::info(format!("Resolved one conflict in {rel}"));
+                            s.status = StatusMessage::info(crate::i18n::tr_args(
+                                "state.msg.resolved_one_conflict_in_rel",
+                                &[(
+                                    "rel",
+                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&rel)),
+                                )],
+                            ));
                         }
                     }
                 }
@@ -187,7 +200,13 @@ impl State {
         if let Some(view) = self.scm.conflict.as_mut() {
             view.load = ConflictLoad::Resolved;
         }
-        self.status = StatusMessage::success(format!("Staged {path}"));
+        self.status = StatusMessage::success(crate::i18n::tr_args(
+            "state.msg.staged_path",
+            &[(
+                "path",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+            )],
+        ));
     }
 
     /// Open the diff of a panel row. Conflicts open the markers-aware conflict view.
@@ -353,19 +372,19 @@ impl State {
                         view.install(parsed);
                         view.load = ConflictLoad::Ready;
                     }
-                    Err(err) => view.load = ConflictLoad::Failed(err),
+                    Err(err) => view.load = ConflictLoad::Failed(err.to_string()),
                 }
                 true
             }
         }
     }
 
-    fn apply_diff(&mut self, result: Result<ParsedDiff, String>) {
+    fn apply_diff(&mut self, result: Result<ParsedDiff, GitError>) {
         let Some(diff) = self.scm.diff.as_mut() else {
             return;
         };
         match result {
-            Err(said) => diff.load = DiffLoad::Failed(said),
+            Err(err) => diff.load = DiffLoad::Failed(err.to_string()),
             Ok(parsed) => {
                 diff.summary = parsed.summary;
                 diff.header = parsed.header;
@@ -502,7 +521,9 @@ impl State {
 
     fn apply_hunk(&mut self, hunk: usize, args: &[&str], busy_label: &str, done: &str) {
         let Some(patch) = self.hunk_patch(hunk) else {
-            self.status = StatusMessage::error("This diff cannot be applied hunk by hunk");
+            self.status = StatusMessage::error(crate::i18n::tr(
+                "state.msg.this_diff_cannot_be_applied_hunk_by_hunk",
+            ));
             return;
         };
         let step = Step {
