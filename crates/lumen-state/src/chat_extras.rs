@@ -240,7 +240,7 @@ impl State {
         find.current = None;
         *self.chat_extras.reveal.borrow_mut() = None;
         if was_open {
-            self.status = StatusMessage::info("Chat");
+            self.status = StatusMessage::info(crate::i18n::tr("shell.panes.chat"));
         }
     }
 
@@ -568,8 +568,19 @@ impl State {
         if self.center_tab() == CenterTab::Chat {
             self.set_focus(FocusArea::Chat);
         }
-        self.status =
-            StatusMessage::info(format!("Message {} of {}", next_pos + 1, eligible.len()));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.message_arg0_of_arg1",
+            &[
+                (
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(next_pos + 1))),
+                ),
+                (
+                    "arg1",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(eligible.len()))),
+                ),
+            ],
+        ));
     }
 
     // ---- copy feedback ----------------------------------------------------------------
@@ -620,7 +631,7 @@ impl State {
 
     fn retry_from_user_prompt(&mut self, prompt_at: usize) -> bool {
         if self.busy() {
-            self.status = StatusMessage::info("Busy — stop or wait first");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.busy_stop_or_wait_first"));
             return false;
         }
         let index = self.active_index();
@@ -637,7 +648,8 @@ impl State {
                 session.messages.truncate(prompt_at);
                 session.messages.extend(removed);
             }
-            self.status = StatusMessage::error("Retry could not start a turn");
+            self.status =
+                StatusMessage::error(crate::i18n::tr("state.msg.retry_could_not_start_a_turn"));
             return false;
         }
         true
@@ -654,7 +666,9 @@ impl State {
             return false;
         }
         self.focus_composer();
-        self.status = StatusMessage::info("Edit the message and press Enter to resend");
+        self.status = StatusMessage::info(crate::i18n::tr(
+            "state.msg.edit_the_message_and_press_enter_to_resend",
+        ));
         true
     }
 
@@ -688,9 +702,21 @@ impl State {
         if lower.starts_with("http://") || lower.starts_with("https://") {
             let opened = (self.chat_extras.link_opener)(target);
             self.status = StatusMessage::from(if opened {
-                format!("Opened {target}")
+                crate::i18n::tr_args(
+                    "state.msg.opened_target",
+                    &[(
+                        "target",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&target)),
+                    )],
+                )
             } else {
-                format!("Could not open {target}")
+                crate::i18n::tr_args(
+                    "state.msg.could_not_open_target",
+                    &[(
+                        "target",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&target)),
+                    )],
+                )
             });
             return;
         }
@@ -699,7 +725,9 @@ impl State {
             if path.starts_with('/') {
                 self.open_file(&percent_decode(path));
             } else {
-                self.status = StatusMessage::error("Not opening a file link to another host");
+                self.status = StatusMessage::error(crate::i18n::tr(
+                    "state.msg.not_opening_a_file_link_to_another_host",
+                ));
             }
             return;
         }
@@ -708,8 +736,12 @@ impl State {
             return;
         }
         let scheme = target.split(':').next().unwrap_or("");
-        self.status = StatusMessage::error(format!(
-            "Not opening {scheme}: links from chat open web pages and workspace files"
+        self.status = StatusMessage::error(crate::i18n::tr_args(
+            "state.msg.not_opening_scheme_links_from_chat_open_web_pages_and_wo_94a38b0",
+            &[(
+                "scheme",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&scheme)),
+            )],
         ));
     }
 
@@ -790,9 +822,15 @@ impl State {
         }
         let count = self.turn.queue.len();
         self.status = StatusMessage::info(if count == 1 {
-            "Message queued · sends when this turn ends".to_owned()
+            crate::i18n::tr("state.msg.message_queued_sends_when_this_turn_ends")
         } else {
-            format!("{count} messages queued")
+            crate::i18n::tr_args(
+                "state.msg.count_messages_queued",
+                &[(
+                    "count",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                )],
+            )
         });
         true
     }
