@@ -104,12 +104,44 @@ server {
 
 ### Tailscale
 
+Two flows give the companion a publicly trusted certificate on the MagicDNS name, so a phone needs
+no local CA profile. Lumen detects the `tailscale` CLI and reads `tailscale status --json`
+(`BackendState`, `Self.DNSName`, `CertDomains`, `CurrentTailnet.MagicDNSSuffix`). Nothing is
+bundled: without the CLI the local CA path above is unchanged.
+
+**`tailscale serve` (recommended, certificates renewed by tailscaled).** tailscaled terminates HTTPS
+on 443 and proxies to the loopback companion, which keeps `--tls-proxy` cookies:
+
 ```sh
-tailscale serve --bg 7341
+lumen companion --tailscale            # runs tailscale serve --bg 7341, then serves on 127.0.0.1
+tailscale serve --bg 7341              # manual equivalent
 lumen companion --tls-proxy
 ```
 
-Only devices in the tailnet can reach it, with a certificate for `<machine>.<tailnet>.ts.net`. Open `https://<machine>.<tailnet>.ts.net/pair` on the phone with the pairing code printed by the command. `tailscale serve` renews its certificate; `tailscale cert` files are not renewed automatically.
+**`tailscale cert` (direct TLS, no proxy; certificates are not renewed automatically).**
+`tailscale cert --cert-file ... --key-file ... <name>` writes a certificate into
+`<data dir>/companion-tailscale/cert.pem` and `key.pem` (`0600`, `0700` directory). While both
+files exist and the listener is non-loopback without `--tls-proxy`/`--insecure-http`, the companion
+serves that certificate directly instead of the local CA:
+
+```sh
+lumen companion --tailscale-cert       # fetches the certificate, binds 0.0.0.0:7341, serves HTTPS
+```
+
+The Settings → Mobile pane offers the same flows: **Tailscale** shows the detected name, **Serve on
+tailnet** / **Stop serving**, **Get certificate** / **Remove certificate**, and while either flow
+runs it shows the copyable `https://<magicdns>/pair` (or `https://<magicdns>:7341/pair`) address and
+its QR code. Only devices in the tailnet can reach it. `lumen companion --tailscale-cert` fails on
+a loopback bind and conflicts with `--insecure-http` and `--tls-proxy`.
+
+### Local discovery
+
+While the companion serves, Lumen advertises `_lumen._tcp` on the `local` domain through the
+platform mDNS tool: `dns-sd -R Lumen _lumen._tcp local <port> path=/pair proto=<https|http> [fp=<leaf-sha256>]`
+on macOS, and `avahi-publish-service Lumen _lumen._tcp <port> path=/pair proto=... [fp=...]` on
+Linux. The publisher is a child process ended with the companion; `lumen companion --no-mdns`
+turns it off. No mDNS crate is linked. The phone app and CLI can browse `_lumen._tcp` to find the
+pairing port and, over built-in HTTPS, the pinned leaf fingerprint.
 
 ## PWA assets
 
