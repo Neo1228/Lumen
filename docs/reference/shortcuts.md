@@ -1,6 +1,6 @@
 # Shortcut reference
 
-Every default action in `crates/lumen-state/src/keymap/table.rs`. `Mod` is Command on macOS and Control elsewhere. **Bindable** actions can be changed in **Settings → Shortcuts** or `keybindings.json`; **fixed** actions belong to a text field, editor, or host and are listed for reference only.
+Every default action in `crates/lumen-state/src/keymap/table.rs`. `Mod` is Command on macOS and Control elsewhere. **Bindable** actions can be changed in **Settings → Keyboard shortcuts** or `keybindings.json`; **fixed** actions belong to a text field, editor, or host and are listed for reference only.
 
 | Action ID | Title | Category | macOS | Other platforms | Kind |
 | --- | --- | --- | --- | --- | --- |
@@ -33,6 +33,8 @@ Every default action in `crates/lumen-state/src/keymap/table.rs`. `Mod` is Comma
 | `history.forward` | Session history forward | Navigation | `Mod+Alt+Right` | `Alt+Right` | bindable |
 | `chat.previousMessage` | Previous chat message | Navigation | `Mod+Alt+Up` | `Mod+Shift+Up` | bindable |
 | `chat.nextMessage` | Next chat message | Navigation | `Mod+Alt+Down` | `Mod+Shift+Down` | bindable |
+| `chat.dictation` | Dictate in composer | Text | `Mod+Shift+M` | `Mod+Shift+M` | bindable |
+| `chat.dictationHold` | Hold to dictate | Text | `Ctrl+Space` | `Ctrl+Space` | bindable (hold combination) |
 | `sidebar.search.toggle` | Search workspace | Find | `Mod+Shift+F` | `Mod+Shift+F` | bindable |
 | `sidebar.sourceControl.toggle` | Show Source Control | Find | `Mod+Shift+G` | `Mod+Shift+G` | bindable |
 | `find` | Find in chat, editor or terminal | Find | `Mod+F` | `Mod+F` | bindable |
@@ -69,6 +71,8 @@ Every default action in `crates/lumen-state/src/keymap/table.rs`. `Mod` is Comma
 - In the terminal, `Cmd+Up` and `Cmd+Down` jump to the previous and next OSC 133 prompt mark, `Cmd+Shift+K` clears the screen, and `Cmd+R` (macOS) or `Ctrl+Shift+R` (other) opens the command history picker from OSC 133 marks. `Cmd/Ctrl+click` opens URLs, OSC 8 links and `path:line` references. Multi-line pastes wait for an Enter/Esc confirmation card.
 - `app.quit` and all Editor and Text actions are fixed. Text chords work in the composer, viewer, editor, terminal, and fields.
 - `Mod+Q` quits on every platform; on macOS the host also handles window close.
+- `Mod+/` toggles the keyboard shortcut sheet from anywhere outside a text editor; the editor keeps it for Toggle line comment while editing. The sheet shows the effective chords, filters by category or text, and closes with `Esc`.
 - Conflicts are computed with scope overlap: a Global action conflicts with any action on the same chord.
 - Chord text normalization folds shifted symbols (`Mod+{` becomes `Mod+Shift+[`) and lowercases letters.
+- `chat.dictationHold` is a press-and-release combination stored like a chord (`Ctrl+Space` default): the press starts dictation, the release ends it after a 60 ms grace, and presses shorter than 300 ms are rejected. It is recorded in **Settings → Keyboard shortcuts** with the same row controls as other actions.
 - See [Shortcuts and keymap](../guide/shortcuts.md) for customization and [keybindings.json](file-formats.md#keybindingsjson) for the file shape.
