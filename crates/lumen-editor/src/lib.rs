@@ -21,6 +21,8 @@ pub mod debug;
 pub mod diagnostics;
 pub mod editor;
 pub mod editor_tools;
+pub mod fold;
+pub mod image_decode;
 pub mod image_info;
 pub mod indent;
 pub mod lsp;
