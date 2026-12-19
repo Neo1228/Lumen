@@ -1,7 +1,7 @@
 //! Shared overlay chrome: the full-window root, the dim scrim and the dialog/popover surfaces.
 
 use crate::view::prelude::*;
-use crate::view::theme::over;
+use crate::view::theme::{RADIUS_LG, floating_border, over};
 
 /// Full-window overlay root painted above the app (absolute at the origin, layer 1).
 pub(in crate::view) fn overlay_root(width: f32, height: f32) -> El {
@@ -35,13 +35,14 @@ pub(in crate::view) fn modal_overlay(width: f32, height: f32, scrim: El, panel: 
     overlay_root(width, height).child(scrim).child(panel)
 }
 
-/// Centred dialog panel surface: `rounded-lg border border-floating-border` on the panel surface.
+/// Centred dialog panel surface: `rounded-lg border border-floating-border` on the
+/// dialog surface (96% background).
 pub(in crate::view) fn dialog_surface(key: impl Into<String>) -> El {
     col()
         .key(key)
-        .fill(t().panel_surface)
-        .border(over(t().panel_border, t().panel_surface), 1.0)
-        .radius(12.0)
+        .fill(t().dialog_surface)
+        .border(over(floating_border(), t().dialog_surface), 1.0)
+        .radius(RADIUS_LG)
         .clip()
 }
 
@@ -52,7 +53,7 @@ pub(in crate::view) fn popover_surface(key: impl Into<String>) -> El {
         .fill(t().popover)
         .border(over(t().menu_border, t().popover), 1.0)
         .radius(12.0)
-        .padding(Edges::all(7.0))
+        .padding(Edges::all(8.0))
         .gap(0.0)
 }
 
@@ -97,14 +98,18 @@ mod tests {
     fn dialog_and_popover_surfaces_use_their_tokens() {
         crate::theme_tokens::set_dark(true);
         let dialog = dialog_surface("d");
-        assert_eq!(dialog.style.fill, Some(t().panel_surface));
-        assert_eq!(dialog.style.radius, 12.0);
+        assert_eq!(dialog.style.fill, Some(t().dialog_surface));
+        assert_eq!(dialog.style.radius, RADIUS_LG);
+        assert_eq!(
+            dialog.style.border,
+            Some(over(floating_border(), t().dialog_surface))
+        );
         assert!(dialog.style.clip_children);
 
         let pop = popover_surface("p");
         assert_eq!(pop.style.fill, Some(t().popover));
         assert_eq!(pop.style.radius, 12.0);
-        assert_eq!(pop.style.padding, Edges::all(7.0));
+        assert_eq!(pop.style.padding, Edges::all(8.0));
         assert!(!pop.style.clip_children);
     }
 }
