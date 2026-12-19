@@ -27,20 +27,49 @@ pub(super) fn center_surface(state: &State) -> Color {
     match state.panels().center_tab {
         CenterTab::Chat => chat_canvas(),
         CenterTab::Terminal => crate::theme_tokens::terminal_bg(),
-        CenterTab::Settings | CenterTab::Inbox | CenterTab::Tasks | CenterTab::PullRequest => {
-            canvas()
-        }
+        CenterTab::Settings
+        | CenterTab::Inbox
+        | CenterTab::Tasks
+        | CenterTab::PullRequest
+        | CenterTab::Editor
+        | CenterTab::Diff
+        | CenterTab::Browser => canvas(),
+    }
+}
+
+/// The terminal pane surface the tab strip paints while a terminal tab is active: the scheme's
+/// background when it agrees with the app mode (`data-terminal-pane-scheme`), else the canvas.
+fn terminal_strip_surface() -> Color {
+    let bg = crate::theme_tokens::terminal_bg();
+    let luma = 0.299 * f32::from(bg.r) + 0.587 * f32::from(bg.g) + 0.114 * f32::from(bg.b);
+    if crate::theme_tokens::is_dark() == (luma < 128.0) {
+        bg
+    } else {
+        canvas()
     }
 }
 
 pub(super) fn header_surface(state: &State) -> Color {
     match state.panels().center_tab {
         CenterTab::Chat => chat_canvas(),
-        CenterTab::Terminal
-        | CenterTab::Settings
+        CenterTab::Terminal => terminal_strip_surface(),
+        CenterTab::Settings
         | CenterTab::Inbox
         | CenterTab::Tasks
-        | CenterTab::PullRequest => canvas(),
+        | CenterTab::PullRequest
+        | CenterTab::Editor
+        | CenterTab::Diff
+        | CenterTab::Browser => canvas(),
+    }
+}
+
+/// Fill of the pane that hosts the file viewer and the diff: the canvas in the centre, the
+/// inspector surface while they live in the side panel.
+pub(super) fn viewer_host_surface(state: &State) -> Color {
+    if state.editor_in_centre() {
+        canvas()
+    } else {
+        inspector_surface()
     }
 }
 
@@ -52,8 +81,32 @@ pub(super) fn inspector_surface() -> Color {
     t().sidebar
 }
 
+/// Border of a form control. The web paints `dark:bg-input/30` under the border box, so the rim
+/// is the input wash over that fill over the card: composite it here, because the renderer's
+/// border replaces the fill instead of lying over it.
 pub(super) fn control_border() -> Color {
-    t().input
+    let input = t().input;
+    if !t().dark {
+        return input;
+    }
+    let card = t().card;
+    let over = |top: [f32; 3], alpha: f32, below: [f32; 3]| {
+        [
+            top[0] * alpha + below[0] * (1.0 - alpha),
+            top[1] * alpha + below[1] * (1.0 - alpha),
+            top[2] * alpha + below[2] * (1.0 - alpha),
+        ]
+    };
+    let wash = [f32::from(input.r), f32::from(input.g), f32::from(input.b)];
+    let base = [f32::from(card.r), f32::from(card.g), f32::from(card.b)];
+    let alpha = f32::from(input.a) / 255.0;
+    let fill = over(wash, alpha * 0.3, base);
+    let rim = over(wash, alpha, fill);
+    Color::rgb(
+        rim[0].round() as u8,
+        rim[1].round() as u8,
+        rim[2].round() as u8,
+    )
 }
 
 pub(super) fn select_fill() -> Color {
@@ -179,6 +232,42 @@ pub(super) fn code_cmt() -> Color {
 
 pub(super) fn code_fn() -> Color {
     t().code_function
+}
+
+/// Dark+/Light+ `keyword.control` (return, if, import ...).
+pub(super) fn code_control() -> Color {
+    if t().dark {
+        Color::rgb(0xc5, 0x86, 0xc0)
+    } else {
+        Color::rgb(0xaf, 0x00, 0xdb)
+    }
+}
+
+/// Dark+/Light+ `variable` and property names.
+pub(super) fn code_variable() -> Color {
+    if t().dark {
+        Color::rgb(0x9c, 0xdc, 0xfe)
+    } else {
+        Color::rgb(0x00, 0x10, 0x80)
+    }
+}
+
+/// Dark+/Light+ `variable.other.constant` (UPPER_CASE names).
+pub(super) fn code_constant() -> Color {
+    if t().dark {
+        Color::rgb(0x4f, 0xc1, 0xff)
+    } else {
+        Color::rgb(0x00, 0x70, 0xc1)
+    }
+}
+
+/// Dark+/Light+ `entity.name.type` (PascalCase names).
+pub(super) fn code_type() -> Color {
+    if t().dark {
+        Color::rgb(0x4e, 0xc9, 0xb0)
+    } else {
+        Color::rgb(0x26, 0x7f, 0x99)
+    }
 }
 
 pub(super) const TOPBAR_H: f32 = crate::theme_tokens::APP_HEADER_H;
