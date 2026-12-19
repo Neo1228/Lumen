@@ -12,7 +12,7 @@ use crate::State;
 impl State {
     /// True while a repository read or refs read the panel started is still running.
     pub(crate) fn scm_pending(&self) -> bool {
-        self.scm.refresh.is_some() || self.scm.refs_job.is_some()
+        self.scm.refresh.is_some() || self.scm.refs_job.is_some() || !self.scm.depth.jobs.is_empty()
     }
 
     fn scm_visible(&self) -> bool {
@@ -75,6 +75,10 @@ impl State {
             // both collapses unrelated paths in the new tree and grows without bound.
             collapsed_dirs: std::collections::HashSet::new(),
             cwd: self.cwd.clone(),
+            depth: super::ScmDepth {
+                view: self.scm.depth.view,
+                ..super::ScmDepth::default()
+            },
             ..ScmState::default()
         };
     }
@@ -82,6 +86,7 @@ impl State {
     /// Poll the panel's reads from `tick`. `true` when something on screen changed.
     pub(crate) fn poll_scm(&mut self) -> bool {
         let mut changed = self.scm_poll_ai_commit();
+        changed |= self.poll_depth();
         if self.scm.pinned {
             return changed;
         }
@@ -158,10 +163,19 @@ impl State {
                 let status_changed = self.scm.snapshot.as_ref() != Some(&read.snapshot);
                 changed |= status_changed || self.scm.compare != read.compare;
                 changed |= self.scm.base_default != read.base;
+                let head_moved = self
+                    .scm
+                    .snapshot
+                    .as_ref()
+                    .is_some_and(|old| old.head != read.snapshot.head);
                 self.scm.snapshot = Some(read.snapshot);
+                if head_moved && self.scm.scope == super::ChangeScope::LastCommit {
+                    self.scm_reread_scope();
+                }
                 self.scm.compare = read.compare;
                 self.scm.base_default = read.base;
                 if status_changed {
+                    self.scm_select_prune();
                     self.scm_clamp_scroll();
                     if self.scm.diff.is_some() {
                         self.reload_diff();
