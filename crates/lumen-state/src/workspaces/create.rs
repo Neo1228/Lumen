@@ -317,8 +317,9 @@ impl State {
             match worktree_scan::main_checkout(&self.cwd) {
                 Ok(root) => repos.push(root),
                 Err(_) => {
-                    self.status =
-                        StatusMessage::error("Open a git repository to create a workspace");
+                    self.status = StatusMessage::error(crate::i18n::tr(
+                        "state.msg.open_a_git_repository_to_create_a_workspace",
+                    ));
                     return;
                 }
             }
@@ -833,7 +834,19 @@ impl State {
             session.title = format!("Worktree {name}");
             session.updated = lumen_core::timeutil::now_secs();
         }
-        self.status = StatusMessage::info(format!("Worktree {name} · {branch}"));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.worktree_name_branch",
+            &[
+                (
+                    "name",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                ),
+                (
+                    "branch",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&branch)),
+                ),
+            ],
+        ));
         let mut note = format!("Created worktree {} on branch {branch}", self.cwd.display());
         for warning in &created.warnings {
             note.push_str("\nSetup: ");
