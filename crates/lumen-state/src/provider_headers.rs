@@ -1,0 +1,201 @@
+//! Last provider HTTP response headers (rate limit, reset, retry-after, request id) captured from
+//! the adapters and shown in the Accounts pane and the composer footer tooltip.
+
+use lumen_core::timeutil::now_secs;
+use lumen_provider::ResponseHeaders;
+
+use crate::State;
+
+/// Last captured response headers and when they arrived.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ProviderHeadersState {
+    headers: Option<ResponseHeaders>,
+    received_at: u64,
+}
+
+/// Short relative duration for reset windows and ages.
+#[must_use]
+pub(crate) fn format_span(seconds: u64) -> String {
+    if seconds < 60 {
+        format!("{seconds}s")
+    } else if seconds < 3600 {
+        let minutes = seconds / 60;
+        let rest = seconds % 60;
+        if rest == 0 {
+            format!("{minutes}m")
+        } else {
+            format!("{minutes}m {rest}s")
+        }
+    } else if seconds < 86_400 {
+        let hours = seconds / 3600;
+        let rest = (seconds % 3600) / 60;
+        if rest == 0 {
+            format!("{hours}h")
+        } else {
+            format!("{hours}h {rest}m")
+        }
+    } else {
+        let days = seconds / 86_400;
+        let rest = (seconds % 86_400) / 3600;
+        if rest == 0 {
+            format!("{days}d")
+        } else {
+            format!("{days}d {rest}h")
+        }
+    }
+}
+
+/// One-line compact summary for the composer footer chip and tooltip.
+#[must_use]
+pub(crate) fn headers_summary(headers: &ResponseHeaders, now: u64) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    match (headers.rate_limit_remaining, headers.rate_limit_limit) {
+        (Some(remaining), Some(limit)) => parts.push(format!("{remaining}/{limit} left")),
+        (Some(remaining), None) => parts.push(format!("{remaining} left")),
+        (None, Some(limit)) => parts.push(format!("limit {limit}")),
+        (None, None) => {}
+    }
+    if let Some(reset) = headers.rate_limit_reset {
+        if reset > now {
+            parts.push(format!("resets in {}", format_span(reset - now)));
+        } else {
+            parts.push("window reset".to_owned());
+        }
+    }
+    if let Some(retry) = headers.retry_after_secs {
+        parts.push(format!("retry in {}s", retry.min(86_400)));
+    }
+    if let Some(id) = headers.request_id.as_deref() {
+        parts.push(format!("request {id}"));
+    }
+    parts.join(" · ")
+}
+
+/// Multi-part detail for the Accounts pane row.
+#[must_use]
+pub(crate) fn headers_detail(headers: &ResponseHeaders, now: u64) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(remaining) = headers.rate_limit_remaining {
+        match headers.rate_limit_limit {
+            Some(limit) => parts.push(format!("Rate limit: {remaining} remaining of {limit}")),
+            None => parts.push(format!("Rate limit: {remaining} remaining")),
+        }
+    } else if let Some(limit) = headers.rate_limit_limit {
+        parts.push(format!("Rate limit: limit {limit}"));
+    }
+    if let Some(reset) = headers.rate_limit_reset {
+        if reset > now {
+            parts.push(format!("Resets in {}", format_span(reset - now)));
+        } else {
+            parts.push(format!("Reset {} ago", format_span(now - reset)));
+        }
+    }
+    if let Some(retry) = headers.retry_after_secs {
+        parts.push(format!("Retry-After: {}s", retry.min(86_400)));
+    }
+    if let Some(id) = headers.request_id.as_deref() {
+        parts.push(format!("Request id: {id}"));
+    }
+    parts.join(" · ")
+}
+
+impl State {
+    /// Store the newest response headers from a provider turn.
+    pub(crate) fn record_provider_headers(&mut self, headers: ResponseHeaders) {
+        self.provider_headers.headers = Some(headers);
+        self.provider_headers.received_at = now_secs();
+    }
+
+    /// Last captured response headers, if any.
+    pub fn provider_headers(&self) -> Option<&ResponseHeaders> {
+        self.provider_headers.headers.as_ref()
+    }
+
+    /// When the last headers arrived (unix seconds).
+    pub fn provider_headers_at(&self) -> Option<u64> {
+        self.provider_headers
+            .headers
+            .as_ref()
+            .map(|_| self.provider_headers.received_at)
+    }
+
+    /// Compact footer tooltip text for the last provider response headers.
+    pub fn provider_headers_tooltip(&self) -> Option<String> {
+        let headers = self.provider_headers.headers.as_ref()?;
+        let now = now_secs();
+        let summary = headers_summary(headers, now);
+        if summary.is_empty() {
+            return None;
+        }
+        let age = now.saturating_sub(self.provider_headers.received_at);
+        Some(format!("{summary} · received {} ago", format_span(age)))
+    }
+
+    /// Compact chip label for the footer: remaining count when sent, else `429` retry hint,
+    /// else the request id tail.
+    pub fn provider_headers_chip(&self) -> Option<String> {
+        let headers = self.provider_headers.headers.as_ref()?;
+        if let Some(remaining) = headers.rate_limit_remaining {
+            return Some(match headers.rate_limit_limit {
+                Some(limit) => format!("{remaining}/{limit}"),
+                None => format!("{remaining} left"),
+            });
+        }
+        if let Some(retry) = headers.retry_after_secs {
+            return Some(format!("retry {retry}s"));
+        }
+        headers.request_id.as_ref().map(|_| "request id".to_owned())
+    }
+
+    /// Accounts pane detail row for the last provider response headers.
+    pub fn provider_headers_detail(&self) -> Option<String> {
+        let headers = self.provider_headers.headers.as_ref()?;
+        let now = now_secs();
+        let detail = headers_detail(headers, now);
+        if detail.is_empty() {
+            return None;
+        }
+        let age = now.saturating_sub(self.provider_headers.received_at);
+        Some(format!("{detail} · received {} ago", format_span(age)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn headers() -> ResponseHeaders {
+        ResponseHeaders {
+            rate_limit_remaining: Some(42),
+            rate_limit_limit: Some(60),
+            rate_limit_reset: Some(1_000),
+            retry_after_secs: None,
+            request_id: Some("req-1".to_owned()),
+        }
+    }
+
+    #[test]
+    fn summaries_cover_rate_limit_reset_retry_and_request_id() {
+        assert_eq!(
+            headers_summary(&headers(), 940),
+            "42/60 left · resets in 1m · request req-1"
+        );
+        let retry = ResponseHeaders {
+            rate_limit_remaining: Some(0),
+            rate_limit_limit: None,
+            rate_limit_reset: Some(900),
+            retry_after_secs: Some(5),
+            request_id: None,
+        };
+        assert_eq!(
+            headers_summary(&retry, 940),
+            "0 left · window reset · retry in 5s"
+        );
+        assert_eq!(
+            headers_detail(&headers(), 940),
+            "Rate limit: 42 remaining of 60 · Resets in 1m · Request id: req-1"
+        );
+        assert_eq!(format_span(3_725), "1h 2m");
+        assert_eq!(format_span(90), "1m 30s");
+    }
+}
