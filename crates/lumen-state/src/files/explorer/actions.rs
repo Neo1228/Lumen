@@ -292,6 +292,25 @@ impl State {
             });
     }
 
+    /// Open the workspace-relative `path` (the workspace itself when empty) in the Open in app `id`.
+    pub fn open_in_registry_app(&mut self, id: &str, path: &str) {
+        let target = if path.trim().is_empty() {
+            self.cwd.clone()
+        } else if let Some(abs) = workspace_path(&self.cwd, path) {
+            abs
+        } else {
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.path_must_be_inside_the_workspace_path",
+                &[(
+                    "path",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                )],
+            ));
+            return;
+        };
+        self.open_workspace_in(&target.to_string_lossy(), id);
+    }
+
     pub fn open_in_app(&mut self, app: OpenInApp, path: &str) {
         let Some(abs) = workspace_path(&self.cwd, path) else {
             self.status = StatusMessage::error(crate::i18n::tr_args(
