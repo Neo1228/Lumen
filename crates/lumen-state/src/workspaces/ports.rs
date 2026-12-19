@@ -139,6 +139,45 @@ impl State {
         self.nav.ports.refresh = true;
     }
 
+    /// Terminate the process listening on `port` (its workspace scan row) and rescan.
+    pub fn kill_port(&mut self, port: u16) {
+        // Scenes and hermetic tests hold synthetic pids: never signal the live host from them.
+        if !self.nav.live {
+            return;
+        }
+        let Some(pid) = self
+            .nav
+            .ports
+            .found
+            .iter()
+            .find(|entry| entry.listener.port == port)
+            .map(|entry| entry.listener.pid)
+        else {
+            return;
+        };
+        if pid == 0 || pid == std::process::id() {
+            return;
+        }
+        let status = std::process::Command::new("kill")
+            .args(["-TERM", &pid.to_string()])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        self.nav.ports.refresh = true;
+        self.status = if status.is_ok_and(|out| out.success()) {
+            crate::status::StatusMessage::info(crate::i18n::tr_args(
+                "shell.popovers.port_killed",
+                &[("port", crate::i18n::Arg::Str(&port.to_string()))],
+            ))
+        } else {
+            crate::status::StatusMessage::error(crate::i18n::tr_args(
+                "shell.popovers.port_kill_failed",
+                &[("port", crate::i18n::Arg::Str(&port.to_string()))],
+            ))
+        };
+    }
+
     /// Open `http://localhost:<port>` in the browser.
     pub fn open_port(&mut self, port: u16) {
         self.terminal_open_link(&format!("http://localhost:{port}"));
@@ -159,6 +198,11 @@ impl State {
                 }
             }
             KeyInput::Text(text) if text == "r" => self.refresh_ports(),
+            KeyInput::Text(text) if text == "k" => {
+                if let Some(row) = rows.get(self.nav.ports.cursor) {
+                    self.kill_port(row.port);
+                }
+            }
             _ => {}
         }
     }
