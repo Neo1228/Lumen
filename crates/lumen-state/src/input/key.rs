@@ -91,6 +91,9 @@ impl State {
         if self.readonly_split_refuses(&key) {
             return;
         }
+        if self.agent_card_key(&key) {
+            return;
+        }
         self.workspace_key(key);
     }
 

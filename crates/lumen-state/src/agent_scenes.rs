@@ -1,0 +1,105 @@
+//! Scenes for the cards external agents raise: question, plan review, approval with an
+//! "always allow" choice.
+
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use lumen_provider::{AgentQuestion, ApprovalKind, QuestionOption};
+
+use crate::State;
+use crate::approvals::{ApprovalExtra, MAIN_TURN_OWNER, PendingApproval};
+use crate::status::StatusMessage;
+
+fn option(label: &str, description: &str) -> QuestionOption {
+    QuestionOption {
+        label: label.to_string(),
+        description: description.to_string(),
+        preview: None,
+    }
+}
+
+impl State {
+    fn scene_agent_request(&mut self, tool: &str, detail: &str, extra: ApprovalExtra) {
+        self.scene_multi_agent();
+        let gate = Arc::clone(&self.approval.gate);
+        if let Ok(mut inner) = gate.inner.lock() {
+            let id = gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+            inner.extras.insert(id, extra);
+            inner.pending.push(PendingApproval {
+                id,
+                tool: tool.into(),
+                preview: None,
+                detail: detail.into(),
+                owner: MAIN_TURN_OWNER,
+            });
+        }
+        self.simulate_turn(None);
+        self.status = StatusMessage::info("Waiting for an answer");
+    }
+
+    pub(crate) fn scene_agent_question(&mut self) {
+        let questions = vec![
+            AgentQuestion {
+                id: "q0".into(),
+                header: "Surface".into(),
+                question: "Which surface should carry the review queue?".into(),
+                options: vec![
+                    option("Sidebar", "Always visible, narrow"),
+                    option("Inspector", "Beside the diff, wider"),
+                    option("Dialog", "Modal, interrupts work"),
+                ],
+                multi_select: false,
+                allow_other: true,
+                secret: false,
+            },
+            AgentQuestion {
+                id: "q1".into(),
+                header: "Checks".into(),
+                question: "Which checks should run before it opens?".into(),
+                options: vec![
+                    option("Lint", "clippy and rustfmt"),
+                    option("Tests", "unit and integration"),
+                ],
+                multi_select: true,
+                allow_other: true,
+                secret: false,
+            },
+        ];
+        self.scene_agent_request(
+            "ask_user",
+            "Which surface should carry the review queue?",
+            ApprovalExtra {
+                kind: ApprovalKind::Questions(questions),
+                always_label: None,
+            },
+        );
+        let id = self.approval.gate.pending().first().map_or(0, |item| item.id);
+        self.question_pick(id, 0, 1);
+        self.question_go(id, 1);
+    }
+
+    pub(crate) fn scene_agent_plan(&mut self) {
+        let markdown = "# Plan\n1. Add a `greeting.txt` with \"hello\".\n2. Print it with `cat`.\n3. Run the formatter and the unit tests, then summarise what changed.";
+        self.scene_agent_request(
+            "plan",
+            "Plan",
+            ApprovalExtra {
+                kind: ApprovalKind::PlanReview {
+                    markdown: markdown.into(),
+                },
+                always_label: None,
+            },
+        );
+    }
+
+    pub(crate) fn scene_agent_always(&mut self) {
+        self.scene_agent_request(
+            "Bash",
+            "cargo test --offline --workspace",
+            ApprovalExtra {
+                kind: ApprovalKind::Tool,
+                always_label: Some("Always allow cargo commands".into()),
+            },
+        );
+    }
+}

@@ -99,10 +99,12 @@ pub(super) fn toast_overlay(state: &State, width: f32, height: f32) -> Option<El
     }
     let w = TOAST_W.min((width - 2.0 * TOAST_RIGHT).max(240.0));
     let inner_w = (w - PAD_LEFT - PAD_RIGHT).max(80.0);
+    // A question needs an answer, not an "Approve": its toast only offers Open.
     let pending: Vec<u64> = state
         .pending_approvals()
         .into_iter()
         .map(|item| item.id)
+        .filter(|id| state.approval_questions(*id).is_empty())
         .collect();
     let front = &toasts[0];
     let front_h = toast_card_height(front, inner_w);
