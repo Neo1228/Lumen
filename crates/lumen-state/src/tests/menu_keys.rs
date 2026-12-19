@@ -272,6 +272,7 @@ fn hovering_a_row_makes_it_active_and_disabled_rows_are_ignored() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines, reason = "one data table, one case per menu kind")]
 fn every_menu_kind_lists_its_rows_and_runs_from_the_keyboard() {
     let (mut state, _dir, id) = state_with_chat("menu-kinds");
     state.push_inbox("Done", "finished", "complete", &id);
@@ -280,15 +281,19 @@ fn every_menu_kind_lists_its_rows_and_runs_from_the_keyboard() {
         (
             tab_key.clone(),
             vec![
+                "Pin Tab",
                 "Rename",
                 "Close tab",
                 "Close other tabs",
+                "Close tabs to the left",
+                "Close tabs to the right",
                 "Close all tabs",
                 "Move left",
                 "Move right",
                 "Reopen closed tab",
                 "Open in split horizontally",
                 "Open in split vertically",
+                "Move to new window",
                 "Split with terminal",
                 "New session",
             ],
@@ -296,8 +301,11 @@ fn every_menu_kind_lists_its_rows_and_runs_from_the_keyboard() {
         (
             format!("dock.2.tab.session.{id}"),
             vec![
+                "Pin Tab",
                 "Close tab",
                 "Close other tabs",
+                "Close tabs to the left",
+                "Close tabs to the right",
                 "Close all tabs",
                 "Move left",
                 "Move right",
@@ -337,6 +345,10 @@ fn every_menu_kind_lists_its_rows_and_runs_from_the_keyboard() {
                 "Command history…",
                 "Clear screen",
                 "Reset terminal",
+                "Split terminal right",
+                "Split terminal down",
+                "Open floating terminal",
+                "Quick commands…",
                 "Set title…",
                 "Copy terminal output",
                 "Copy last command output",
@@ -353,6 +365,10 @@ fn every_menu_kind_lists_its_rows_and_runs_from_the_keyboard() {
                 "Command history…",
                 "Clear screen",
                 "Reset terminal",
+                "Split terminal right",
+                "Split terminal down",
+                "Open floating terminal",
+                "Quick commands…",
                 "Set title…",
                 "Copy terminal output",
                 "Copy last command output",
