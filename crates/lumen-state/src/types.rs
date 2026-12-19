@@ -28,6 +28,19 @@ pub enum CenterTab {
 pub(crate) enum JumpTarget {
     Session(String),
     Workspace(String),
+    PullRequest(String),
+    Issue(String),
+    Tab(lumen_core::tabs::TabKind),
+}
+
+/// The kind of a Jump palette row, used for filter chips, section headings and icons.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JumpKind {
+    Workspace,
+    Session,
+    PullRequest,
+    Issue,
+    Tab,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,6 +53,16 @@ pub struct JumpEntry {
 impl JumpEntry {
     pub fn target_is_session(&self) -> bool {
         matches!(self.target, JumpTarget::Session(_))
+    }
+
+    pub fn kind(&self) -> JumpKind {
+        match self.target {
+            JumpTarget::Session(_) => JumpKind::Session,
+            JumpTarget::Workspace(_) => JumpKind::Workspace,
+            JumpTarget::PullRequest(_) => JumpKind::PullRequest,
+            JumpTarget::Issue(_) => JumpKind::Issue,
+            JumpTarget::Tab(_) => JumpKind::Tab,
+        }
     }
 }
 
