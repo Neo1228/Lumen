@@ -4,6 +4,7 @@ pub(super) mod debug;
 pub(super) mod diff;
 pub(super) mod diff_preview;
 pub(super) mod files;
+pub(super) mod fit_path;
 pub(super) mod metrics;
 pub(super) mod notes;
 pub(super) mod search;
