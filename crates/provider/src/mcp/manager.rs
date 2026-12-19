@@ -94,6 +94,20 @@ impl Transport {
         }
     }
 
+    fn take_resources_dirty(&mut self) -> bool {
+        match self {
+            Self::Stdio(client) => client.take_resources_dirty(),
+            Self::Http(client) => client.take_resources_dirty(),
+        }
+    }
+
+    fn take_prompts_dirty(&mut self) -> bool {
+        match self {
+            Self::Stdio(client) => client.take_prompts_dirty(),
+            Self::Http(client) => client.take_prompts_dirty(),
+        }
+    }
+
     fn list_tools(&mut self) -> Result<Vec<McpTool>, McpError> {
         match self {
             Self::Stdio(client) => Ok(client.list_tools()?),
@@ -161,6 +175,11 @@ struct Server {
     cwd: PathBuf,
     client: Option<Transport>,
     tools: Vec<McpTool>,
+    /// Last listed resources/prompts; refetched when the server sends `list_changed`.
+    resources: Vec<McpResource>,
+    prompts: Vec<McpPrompt>,
+    resources_loaded: bool,
+    prompts_loaded: bool,
     /// Server advertised `resources` / `prompts` capabilities at initialize.
     offers_resources: bool,
     offers_prompts: bool,
@@ -176,6 +195,10 @@ impl Server {
             cwd: cwd.to_path_buf(),
             client: None,
             tools: Vec::new(),
+            resources: Vec::new(),
+            prompts: Vec::new(),
+            resources_loaded: false,
+            prompts_loaded: false,
             offers_resources: false,
             offers_prompts: false,
             failures: 0,
@@ -232,6 +255,10 @@ impl Server {
             };
             self.offers_resources = client.offers_resources;
             self.offers_prompts = client.offers_prompts;
+            self.resources.clear();
+            self.prompts.clear();
+            self.resources_loaded = false;
+            self.prompts_loaded = false;
             self.client = Some(Transport::Http(client));
             return Ok(());
         }
@@ -245,6 +272,10 @@ impl Server {
         self.tools = tools;
         self.offers_resources = client.offers_resources;
         self.offers_prompts = client.offers_prompts;
+        self.resources.clear();
+        self.prompts.clear();
+        self.resources_loaded = false;
+        self.prompts_loaded = false;
         self.client = Some(Transport::Stdio(client));
         Ok(())
     }
@@ -271,6 +302,40 @@ impl Server {
             }
             Err(_) => false,
         }
+    }
+
+    /// Cached resources, refetched when the server announced `resources/list_changed` or when the
+    /// first listing failed.
+    fn fresh_resources(&mut self) -> &[McpResource] {
+        let Some(client) = self.client.as_mut() else {
+            return &self.resources;
+        };
+        let dirty = client.take_resources_dirty();
+        if (dirty || !self.resources_loaded)
+            && self.offers_resources
+            && let Ok(resources) = client.list_resources()
+        {
+            self.resources = resources;
+            self.resources_loaded = true;
+        }
+        &self.resources
+    }
+
+    /// Cached prompts, refetched when the server announced `prompts/list_changed` or when the
+    /// first listing failed.
+    fn fresh_prompts(&mut self) -> &[McpPrompt] {
+        let Some(client) = self.client.as_mut() else {
+            return &self.prompts;
+        };
+        let dirty = client.take_prompts_dirty();
+        if (dirty || !self.prompts_loaded)
+            && self.offers_prompts
+            && let Ok(prompts) = client.list_prompts()
+        {
+            self.prompts = prompts;
+            self.prompts_loaded = true;
+        }
+        &self.prompts
     }
 }
 
@@ -502,7 +567,8 @@ impl McpManager {
         result
     }
 
-    /// Every resource from every running server that advertised resources.
+    /// Every resource from every running server that advertised resources. Servers that sent
+    /// `resources/list_changed` are re-listed first.
     pub(crate) fn list_all_resources(&mut self) -> Vec<(String, McpResource)> {
         let mut out = Vec::new();
         for server in &mut self.servers {
@@ -512,16 +578,12 @@ impl McpManager {
             if server.ensure_running().is_err() {
                 continue;
             }
-            let Some(client) = server.client.as_mut() else {
-                continue;
-            };
-            if let Ok(resources) = client.list_resources() {
-                for resource in resources {
-                    if out.len() >= 512 {
-                        return out;
-                    }
-                    out.push((server.config.name.clone(), resource));
+            let name = server.config.name.clone();
+            for resource in server.fresh_resources() {
+                if out.len() >= 512 {
+                    return out;
                 }
+                out.push((name.clone(), resource.clone()));
             }
         }
         out
@@ -559,11 +621,10 @@ impl McpManager {
                 if server.ensure_running().is_err() {
                     continue;
                 }
-                let Some(client) = server.client.as_mut() else {
-                    continue;
-                };
-                if let Ok(resources) = client.list_resources()
-                    && resources.iter().any(|resource| resource.uri == uri)
+                if server
+                    .fresh_resources()
+                    .iter()
+                    .any(|resource| resource.uri == uri)
                 {
                     matched = Some(index);
                     break;
@@ -590,7 +651,8 @@ impl McpManager {
         Err(last_error.unwrap_or_else(|| "MCP resource could not be read".into()))
     }
 
-    /// Every prompt from every running server that advertised prompts.
+    /// Every prompt from every running server that advertised prompts. Servers that sent
+    /// `prompts/list_changed` are re-listed first.
     pub(crate) fn list_all_prompts(&mut self) -> Vec<(String, McpPrompt)> {
         let mut out = Vec::new();
         for server in &mut self.servers {
@@ -600,16 +662,12 @@ impl McpManager {
             if server.ensure_running().is_err() {
                 continue;
             }
-            let Some(client) = server.client.as_mut() else {
-                continue;
-            };
-            if let Ok(prompts) = client.list_prompts() {
-                for prompt in prompts {
-                    if out.len() >= 512 {
-                        return out;
-                    }
-                    out.push((server.config.name.clone(), prompt));
+            let name = server.config.name.clone();
+            for prompt in server.fresh_prompts() {
+                if out.len() >= 512 {
+                    return out;
                 }
+                out.push((name.clone(), prompt.clone()));
             }
         }
         out
