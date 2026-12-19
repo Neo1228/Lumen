@@ -233,6 +233,31 @@ impl ProviderRegistry {
         self.models.iter().find(|spec| spec.available)
     }
 
+    /// Every network endpoint Lumen can contact with the current configuration, with whether
+    /// credentials for it are configured. SetPanesC43: shown in Settings > Privacy.
+    #[must_use]
+    pub fn network_endpoints(&self) -> Vec<(&'static str, String, bool)> {
+        let mut out: Vec<(&'static str, String, bool)> = Vec::new();
+        let gateway_active = !self.opengateway_keys.is_empty();
+        for base in &self.opengateway_bases {
+            out.push(("OpenGateway", base.clone(), gateway_active));
+        }
+        if !self.anthropic_keys.is_empty() {
+            out.push(("Anthropic API", self.anthropic_base.clone(), true));
+        }
+        if !self.gemini_keys.is_empty() {
+            out.push(("Gemini API", self.gemini_base.clone(), true));
+        }
+        out.push(("Ollama (local)", "http://127.0.0.1:11434".to_owned(), true));
+        if self.codex_path.is_some() {
+            out.push(("Codex CLI", "local process (own account)".to_owned(), true));
+        }
+        if self.claude_path.is_some() {
+            out.push(("Claude CLI", "local process (own account)".to_owned(), true));
+        }
+        out
+    }
+
     /// Endpoint and keys for dictation transcription through the active provider's
     /// configuration. An explicit endpoint overrides the provider default.
     pub fn transcription_target(
