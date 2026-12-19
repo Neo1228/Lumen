@@ -5,7 +5,7 @@ use std::io::BufReader;
 use serde_json::json;
 
 use crate::emit::{cancelled, check_cancel, fail, is_cancelled};
-use crate::http::{is_success, send_json, status_error};
+use crate::http::{emit_response_headers, is_success, send_json, status_error};
 use crate::sse::{SseReader, parse_sse_payload};
 use crate::types::{ChatEvent, ChatRequest, ProviderError};
 use crate::wire::messages_json;
@@ -97,6 +97,7 @@ fn stream_completion(
         .header("Content-Type", "application/json")
         .header("Accept", "text/event-stream");
     let mut resp = send_json(builder, &body)?;
+    emit_response_headers(resp.headers(), emit);
     let status = resp.status().as_u16();
     if !is_success(status) {
         return Err(status_error(&mut resp, status));

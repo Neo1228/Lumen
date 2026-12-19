@@ -32,9 +32,15 @@ impl State {
         }
         self.save_nav_prefs();
         self.status = StatusMessage::info(if title.is_empty() {
-            "Workspace name reset".to_owned()
+            crate::i18n::tr("state.msg.workspace_name_reset")
         } else {
-            format!("Workspace renamed to {title}")
+            crate::i18n::tr_args(
+                "state.msg.workspace_renamed_to_title",
+                &[(
+                    "title",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&title)),
+                )],
+            )
         });
     }
 
@@ -69,7 +75,13 @@ impl State {
     pub(crate) fn open_workspace_terminal(&mut self, path: &str) {
         let target = PathBuf::from(path);
         if !target.is_dir() {
-            self.status = StatusMessage::error(format!("Folder missing: {path}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.folder_missing_path",
+                &[(
+                    "path",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                )],
+            ));
             return;
         }
         self.nav.list.prefs.sleeping.remove(path);
@@ -88,7 +100,9 @@ impl State {
         let target = PathBuf::from(path);
         let canonical = fs::canonicalize(&target).unwrap_or_else(|_| target.clone());
         if self.cwd.starts_with(&canonical) {
-            self.status = StatusMessage::info("Switch to another workspace first");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.switch_to_another_workspace_first",
+            ));
             return;
         }
         let found = self.nav.list.repos.iter().find_map(|repo| {
@@ -109,7 +123,9 @@ impl State {
             })
         });
         let Some((root, branch, name)) = found else {
-            self.status = StatusMessage::info("The main checkout stays in the list");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.the_main_checkout_stays_in_the_list",
+            ));
             return;
         };
         let removed_path = path.to_owned();
@@ -125,10 +141,28 @@ impl State {
                     prefs.titles.remove(&removed_path);
                     s.save_nav_prefs();
                     s.request_workspace_scan();
-                    s.status = StatusMessage::success(format!("Removed workspace {name}"));
+                    s.status = StatusMessage::success(crate::i18n::tr_args(
+                        "state.msg.removed_workspace_name",
+                        &[(
+                            "name",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                        )],
+                    ));
                 }
                 Err(err) => {
-                    s.status = StatusMessage::error(format!("Could not remove {name}: {err}"));
+                    s.status = StatusMessage::error(crate::i18n::tr_args(
+                        "state.msg.could_not_remove_name_err",
+                        &[
+                            (
+                                "name",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                            ),
+                            (
+                                "err",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                            ),
+                        ],
+                    ));
                 }
             },
         );

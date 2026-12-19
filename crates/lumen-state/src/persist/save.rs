@@ -1,14 +1,11 @@
 //! The save pipeline: debounce, store write under the lock, companion mirror, delta log.
 
 use std::borrow::Cow;
-use std::fs;
-use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use lumen_core::fsutil::{ensure_private_dir, write_private};
+use lumen_core::fsutil::ensure_private_dir;
 use lumen_core::tabs::TabKind;
-use lumen_core::timeutil::now_secs;
 
 use crate::INBOX_TAB;
 use crate::SETTINGS_TAB;
@@ -16,12 +13,17 @@ use crate::State;
 use crate::model::Session;
 use crate::types::FocusArea;
 
-use self::log::{CheckpointView, DeltaLineView, DeltaView};
-use self::store::{PERSIST_VERSION, Store, overlay_sessions_on_store};
+use self::store::{PERSIST_VERSION, Store};
 use self::stream::{Blob, MainPayload, Splice};
 use super::writer::{self, SaveStatus};
 use super::*;
 use crate::status::{StatusKind, StatusMessage};
+
+/// Snapshot sizes at or below this keep rewriting `sessions.json` on every save (small and cheap).
+const SMALL_COMPACT_BYTES: u64 = 512 * 1024;
+
+/// Delta bytes since the last snapshot before a large store compacts its journal.
+const COMPACT_DELTA_BYTES: u64 = LOG_ROTATE_BYTES;
 
 /// Longest the exit path waits for a write already in flight.
 const EXIT_WAIT: Duration = Duration::from_secs(5);
@@ -163,17 +165,51 @@ impl State {
     fn finish_write(&mut self, done: writer::WriteDone) {
         use writer::WriteDone::{Failed, Stale, Written};
         match done {
-            Written { main, companion } => {
+            Written {
+                main,
+                companion,
+                journal,
+            } => {
+                let mut wrote = false;
                 if let Some((digest, bytes)) = main {
                     self.store.saved_digest.set(digest);
+                    self.store.snapshot_bytes.set(bytes);
                     let stats = &self.store.save_stats;
                     stats.main_writes.set(stats.main_writes.get() + 1);
                     stats.main_bytes.set(stats.main_bytes.get() + bytes);
-                    let stamp = self.store_stamp();
-                    self.mark_sessions_synced(stamp);
+                    wrote = true;
+                }
+                if let Some(bytes) = journal.compacted {
+                    self.store.journal_delta_bytes.set(journal.carried);
+                    self.store.journal_ready.set(true);
+                    self.store.log_checkpoint_due.set(false);
+                    let stats = &self.store.save_stats;
+                    stats.log_bytes.set(stats.log_bytes.get() + bytes);
+                    stats.log_appends.set(stats.log_appends.get() + 1);
+                    self.store.last_log_append.set(Some(Instant::now()));
+                    wrote = true;
+                } else if let Some(bytes) = journal.appended {
+                    let total = self.store.journal_delta_bytes.get() + bytes;
+                    self.store.journal_delta_bytes.set(total);
+                    self.store.journal_ready.set(true);
+                    let stats = &self.store.save_stats;
+                    stats.log_bytes.set(stats.log_bytes.get() + bytes);
+                    stats.log_appends.set(stats.log_appends.get() + 1);
+                    self.store.last_log_append.set(Some(Instant::now()));
+                    wrote = true;
+                }
+                if let Some(bytes) = journal.appended
+                    && journal.compacted.is_some()
+                {
+                    let stats = &self.store.save_stats;
+                    stats.log_bytes.set(stats.log_bytes.get() + bytes);
                 }
                 if let Some(digest) = companion {
                     self.store.saved_companion_digest.set(digest);
+                }
+                if wrote {
+                    let stamp = self.store_stamp();
+                    self.mark_sessions_synced(stamp);
                 }
                 self.store.save_backoff = Duration::ZERO;
                 if self.status.kind() == StatusKind::SaveFailed {
@@ -183,12 +219,19 @@ impl State {
             }
             Stale => {
                 // Another process wrote the store since our last merge: read it (off thread),
-                // merge, and save again afterwards.
+                // merge, and save again afterwards. Our cached changes are relative to the old
+                // snapshot, so drop them and rebuild from the merged state.
+                self.store.sessions_cache.borrow_mut().clear();
                 self.store.save_status = SaveStatus::Saving;
                 self.store.save_requested = Some(self.store.clock.now());
                 self.start_external_read();
             }
             Failed(reason) => {
+                // The disk copy is still the older snapshot: forget cached changes so the retry
+                // encodes the whole difference against it.
+                self.store.sessions_cache.borrow_mut().clear();
+                self.store.journal_ready.set(false);
+                self.store.log_checkpoint_due.set(true);
                 self.store.save_backoff =
                     (self.store.save_backoff * 2).clamp(SAVE_BACKOFF_MIN, SAVE_BACKOFF_MAX);
                 self.store.save_requested = Some(self.store.clock.now());
@@ -296,6 +339,10 @@ impl State {
         }
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one save pipeline: change detection, delta build, compaction decision and handoff"
+    )]
     pub(super) fn save_locked(
         &mut self,
         parent: &Path,
@@ -304,8 +351,12 @@ impl State {
     ) {
         let mut job = writer::WriteJob {
             store: self.store.path.clone(),
+            log: self.store.log_path.clone(),
             main: None,
             companion: None,
+            delta: None,
+            compact: None,
+            base_digest: self.store.saved_digest.get(),
             expect: self.store.session_sync.stamp,
             lock,
         };
@@ -322,7 +373,7 @@ impl State {
             .sessions_cache
             .borrow_mut()
             .refresh(&self.sessions);
-        let Some((fingerprint, encoded)) = refreshed else {
+        let Some(refresh) = refreshed else {
             self.store.save_status = SaveStatus::Failed(
                 "a transcript could not be encoded or read back; the store was not changed".into(),
             );
@@ -331,50 +382,91 @@ impl State {
         self.store
             .save_stats
             .session_serializations
-            .set(self.store.save_stats.session_serializations.get() + encoded);
-        let blobs = self.store.sessions_cache.borrow().blobs(&self.sessions);
-        let Some(blobs) = blobs else {
+            .set(self.store.save_stats.session_serializations.get() + refresh.encoded);
+        let rest_store = self.store_view::<&[Session]>(&[]);
+        let rest_json = if self.store.session_only_writer {
+            journal::disk_rest_json(&self.store.path, self.counter)
+        } else {
+            None
+        }
+        .or_else(|| serde_json::to_string(&rest_store).ok());
+        let Some(rest_json) = rest_json else {
             self.store.save_status = SaveStatus::Failed(
                 "a transcript could not be encoded or read back; the store was not changed".into(),
             );
             return;
         };
-        let wrote_main = {
-            let cache = self.store.sessions_cache.borrow();
-            // Everything but the transcript, plus the transcript fingerprint, decides
-            // whether the store changed.
-            let rest = serde_json::to_string(&self.store_view::<&[Session]>(&[])).ok();
-            let digest = rest.as_ref().map(|text| {
-                lumen_core::textutil::fnv1a64(text.as_bytes())
-                    ^ fingerprint.wrapping_mul(0x9e37_79b9_7f4a_7c15)
-            });
-            let snapshot_changed =
-                digest.is_some_and(|digest| digest != self.store.saved_digest.get());
-            let wrote_main = match digest {
-                Some(digest) if snapshot_changed && asynchronous => {
-                    job.main = self.encode_main(blobs.clone()).map(|text| (text, digest));
-                    false
-                }
-                Some(digest) if snapshot_changed => self.write_main(&blobs, digest),
-                _ => false,
-            };
-            if !self.store.session_only_writer {
-                if asynchronous {
-                    job.companion = self.encode_companion(parent);
-                } else {
-                    self.write_companion(parent);
-                }
-            }
-            if snapshot_changed && fingerprint != self.store.last_log_fingerprint.get() {
-                self.append_log(&cache, &blobs, fingerprint);
-            }
-            wrote_main
-        };
-        if wrote_main {
-            let stamp = self.store_stamp();
-            self.mark_sessions_synced(stamp);
+        let digest = journal::snapshot_digest(&rest_json, refresh.list_fingerprint);
+        let needs_journal = !self.store.journal_ready.get() || !self.store.log_path.exists();
+        if digest == self.store.saved_digest.get() && !needs_journal {
+            return;
         }
-        if asynchronous && (job.main.is_some() || job.companion.is_some()) {
+        let order: Vec<&str> = self.sessions.iter().map(|s| s.id.as_str()).collect();
+        let delta = {
+            let cache = self.store.sessions_cache.borrow();
+            journal::delta_payload(
+                &refresh.changed,
+                |id| cache.patch(id).map(|patch| patch.as_str().to_owned()),
+                |id| cache.blob(id).map(|(_, blob)| blob),
+                &order,
+                &rest_json,
+            )
+        };
+        let Some(delta) = delta else {
+            self.store.save_status = SaveStatus::Failed(
+                "a transcript could not be encoded or read back; the store was not changed".into(),
+            );
+            return;
+        };
+        let delta_bytes = delta.bytes();
+        let small = self.store.snapshot_bytes.get() <= SMALL_COMPACT_BYTES;
+        let not_ready = !self.store.journal_ready.get() || !self.store.log_path.exists();
+        let delta_trigger = self
+            .store
+            .journal_delta_bytes
+            .get()
+            .saturating_add(delta_bytes)
+            >= COMPACT_DELTA_BYTES;
+        let oversized = delta_bytes >= LOG_THROTTLE_BYTES as u64;
+        let compact =
+            self.store.log_checkpoint_due.get() || small || not_ready || delta_trigger || oversized;
+        if compact {
+            let (blobs, _encoded) =
+                match self.store.sessions_cache.borrow_mut().blobs(&self.sessions) {
+                    Some(blobs) => blobs,
+                    None => {
+                        self.store.save_status = SaveStatus::Failed(
+                        "a transcript could not be encoded or read back; the store was not changed"
+                            .into(),
+                    );
+                        return;
+                    }
+                };
+            let Some(payload) = self.encode_main(blobs.clone(), &rest_json) else {
+                self.store.save_status = SaveStatus::Failed(
+                    "a transcript could not be encoded or read back; the store was not changed"
+                        .into(),
+                );
+                return;
+            };
+            let Some(checkpoint) = journal::checkpoint_payload(&rest_json, blobs) else {
+                self.store.save_status = SaveStatus::Failed(
+                    "a transcript could not be encoded or read back; the store was not changed"
+                        .into(),
+                );
+                return;
+            };
+            job.main = Some((payload, digest));
+            job.compact = Some(writer::CompactJournal {
+                checkpoint,
+                keep_delta: true,
+            });
+        }
+        job.delta = Some(delta);
+        if !self.store.session_only_writer {
+            job.companion = self.encode_companion(parent);
+        }
+        if asynchronous {
             let writer = self
                 .store
                 .writer
@@ -385,6 +477,9 @@ impl State {
                 self.store.writer = None;
                 self.store.save_status = SaveStatus::Failed("the save worker stopped".into());
             }
+        } else {
+            let done = writer::run(job);
+            self.finish_write(done);
         }
     }
 
@@ -399,13 +494,13 @@ impl State {
     /// What `sessions.json` becomes. A normal save streams the transcripts from `blobs`; the
     /// headless writer overlays its sessions on the settings of the store on disk (read without
     /// its sessions) and streams the same way.
-    fn encode_main(&self, blobs: Vec<Blob>) -> Option<MainPayload> {
-        let mut splice = self.main_splice()?;
-        if self.store.session_only_writer
-            && let Some(overlaid) = overlay_sessions_on_store(&self.store.path, &splice)
-        {
-            splice = overlaid;
-        }
+    fn encode_main(&self, blobs: Vec<Blob>, rest_json: &str) -> Option<MainPayload> {
+        let splice = if self.store.session_only_writer {
+            let (head, tail) = journal::pretty_rest_splice(rest_json)?;
+            Splice::from_parts(head, tail)
+        } else {
+            self.main_splice()?
+        };
         Some(MainPayload::Stream { splice, blobs })
     }
 
@@ -420,21 +515,6 @@ impl State {
                 digest,
             )
         })
-    }
-
-    /// Rewrite `sessions.json`; true when it was written.
-    pub(super) fn write_main(&self, blobs: &[Blob], digest: u64) -> bool {
-        let Some(payload) = self.encode_main(blobs.to_vec()) else {
-            return false;
-        };
-        let Ok(bytes) = payload.write_private(&self.store.path) else {
-            return false;
-        };
-        self.store.saved_digest.set(digest);
-        let stats = &self.store.save_stats;
-        stats.main_writes.set(stats.main_writes.get() + 1);
-        stats.main_bytes.set(stats.main_bytes.get() + bytes);
-        true
     }
 
     /// `companion-state.json`: what the PWA and remote clients poll.
@@ -465,129 +545,5 @@ impl State {
             "approvals": approvals,
         });
         serde_json::to_string_pretty(&companion).ok()
-    }
-
-    pub(super) fn write_companion(&self, parent: &Path) {
-        if let Some((target, json, digest)) = self.encode_companion(parent)
-            && write_private(&target, &json).is_ok()
-        {
-            self.store.saved_companion_digest.set(digest);
-        }
-    }
-
-    /// Append a recovery record: a full checkpoint when the log is new, rotated or unseen by
-    /// this process, otherwise only the sessions that changed since the previous record.
-    /// Large records are rate limited; a skipped record's changes ride in the next one.
-    /// The record is streamed into the file (see `stream.rs`), never built as one string.
-    pub(super) fn append_log(&self, cache: &SessionsCache, blobs: &[Blob], fingerprint: u64) {
-        let size_before = fs::metadata(&self.store.log_path)
-            .ok()
-            .map(|meta| meta.len());
-        let checkpoint = self.store.log_checkpoint_due.get() || size_before.is_none();
-        let mut synced = self.store.log_synced.borrow_mut();
-        // A cold session is copied from its spill file, which only happens when the log has not
-        // seen its current text (normally never: it is evicted only after a record).
-        let upsert: Vec<Blob> = if checkpoint {
-            Vec::new()
-        } else {
-            self.sessions
-                .iter()
-                .filter_map(|session| {
-                    let (fp, blob) = cache.blob(&session.id)?;
-                    (synced.get(&session.id) != Some(&fp)).then_some(blob)
-                })
-                .collect()
-        };
-        let carried: &[Blob] = if checkpoint { blobs } else { &upsert };
-        let estimate: usize = carried.iter().map(Blob::len).sum();
-        let due = estimate < LOG_THROTTLE_BYTES
-            || self
-                .store
-                .last_log_append
-                .get()
-                .is_none_or(|at| at.elapsed() >= LOG_MIN_INTERVAL);
-        if !due {
-            return;
-        }
-        let ts = now_secs();
-        let record = if checkpoint {
-            let snapshot = self.store_view::<&[Session]>(&[]);
-            serde_json::to_string(&CheckpointView {
-                version: PERSIST_VERSION,
-                ts,
-                snapshot: &snapshot,
-            })
-            .map(|text| {
-                let prefix = format!(
-                    "{{\"version\":{PERSIST_VERSION},\"ts\":{ts},\"snapshot\":{{\"version\":{PERSIST_VERSION},\"sessions\":"
-                );
-                (text, prefix)
-            })
-        } else {
-            let rest = self.store_view::<&[Session]>(&[]);
-            serde_json::to_string(&DeltaLineView {
-                version: PERSIST_VERSION,
-                ts,
-                delta: DeltaView {
-                    upsert: Vec::new(),
-                    order: self.sessions.iter().map(|s| s.id.as_str()).collect(),
-                    rest: &rest,
-                },
-            })
-            .map(|text| {
-                let prefix =
-                    format!("{{\"version\":{PERSIST_VERSION},\"ts\":{ts},\"delta\":{{\"upsert\":");
-                (text, prefix)
-            })
-        };
-        let Ok((text, prefix)) = record else {
-            return;
-        };
-        let Some(splice) = Splice::cut(&text, &prefix) else {
-            return;
-        };
-        drop(text);
-        let mut options = fs::OpenOptions::new();
-        options.create(true).append(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let Ok(file) = options.open(&self.store.log_path) else {
-            return;
-        };
-        let mut out = BufWriter::with_capacity(256 * 1024, file);
-        let written = splice
-            .write_to(&mut out, carried)
-            .and_then(|bytes| out.write_all(b"\n").map(|()| bytes + 1))
-            .and_then(|bytes| out.flush().map(|()| bytes));
-        let Ok(line_len) = written else {
-            // A torn record is skipped on recovery; end its line so the next one stays whole.
-            let _ = out.get_mut().write_all(b"\n");
-            return;
-        };
-        let stats = &self.store.save_stats;
-        stats.log_appends.set(stats.log_appends.get() + 1);
-        stats.log_bytes.set(stats.log_bytes.get() + line_len);
-        self.store.last_log_append.set(Some(Instant::now()));
-        self.store.last_log_fingerprint.set(fingerprint);
-        synced.clear();
-        synced.extend(self.sessions.iter().filter_map(|session| {
-            cache
-                .fingerprint(&session.id)
-                .map(|fp| (session.id.clone(), fp))
-        }));
-        if checkpoint {
-            self.store.log_checkpoint_due.set(false);
-            self.store.log_checkpoint_bytes.set(line_len);
-        }
-        let size = size_before.unwrap_or(0) + line_len;
-        // Rotating re-checkpoints the whole store, so let the deltas grow by at least one
-        // store's worth first: checkpoints then cost at most as much as the deltas they trim.
-        let checkpoint_bytes = self.store.log_checkpoint_bytes.get();
-        if size > checkpoint_bytes + checkpoint_bytes.max(LOG_ROTATE_BYTES) {
-            let rotated = self.store.log_path.with_extension("log.jsonl.1");
-            if fs::rename(&self.store.log_path, rotated).is_ok() {
-                self.store.log_checkpoint_due.set(true);
-            }
-        }
     }
 }

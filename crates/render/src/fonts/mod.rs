@@ -41,6 +41,22 @@ pub(crate) fn family(mono: bool) -> Family<'static> {
     Family::Name(if mono { MONO_FAMILY } else { SANS_FAMILY })
 }
 
+/// A named family when the font system knows it, else the default mono/proportional face.
+pub(crate) fn family_for<'a>(fonts: &FontSystem, mono: bool, name: Option<&'a str>) -> Family<'a> {
+    let Some(name) = name.map(str::trim).filter(|name| !name.is_empty()) else {
+        return family(mono);
+    };
+    if fonts
+        .db()
+        .faces()
+        .any(|face| face.families.iter().any(|(known, _)| known == name))
+    {
+        Family::Name(name)
+    } else {
+        Family::Name(if mono { MONO_FAMILY } else { SANS_FAMILY })
+    }
+}
+
 /// A `FontSystem` with the system fonts only: reloaded from the scan cache when it
 /// is current, else scanned (and cached for the next start).
 fn system_fonts() -> FontSystem {

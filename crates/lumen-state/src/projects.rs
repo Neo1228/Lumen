@@ -16,12 +16,23 @@ impl State {
         {
             Ok(()) => {
                 self.status = StatusMessage::from(if self.projects.active.as_deref() == Some(id) {
-                    format!("Active project: {id}")
+                    crate::i18n::tr_args(
+                        "state.msg.active_project_id",
+                        &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                    )
                 } else {
-                    "Project cleared".to_owned()
+                    crate::i18n::tr("state.msg.project_cleared")
                 });
             }
-            Err(err) => self.status = StatusMessage::error(format!("Project error: {err}")),
+            Err(err) => {
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.project_error_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ))
+            }
         }
     }
 
@@ -68,7 +79,9 @@ impl State {
             "status" => {
                 let project = lumen_workspace::projects::resolve(&self.projects, args).cloned();
                 if project.is_none() && args.is_empty() {
-                    self.status = StatusMessage::error("No active project · /projects open <name>");
+                    self.status = StatusMessage::error(crate::i18n::tr(
+                        "state.msg.no_active_project_projects_open_name",
+                    ));
                     return;
                 }
                 match project {
@@ -101,8 +114,24 @@ impl State {
             )),
         };
         match result {
-            Ok(()) => self.status = StatusMessage::info(format!("Project command: {sub}")),
-            Err(err) => self.status = StatusMessage::error(format!("Project error: {err}")),
+            Ok(()) => {
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.project_command_sub",
+                    &[(
+                        "sub",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&sub)),
+                    )],
+                ))
+            }
+            Err(err) => {
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.project_error_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ))
+            }
         }
     }
 }

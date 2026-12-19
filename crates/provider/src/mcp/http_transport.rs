@@ -51,6 +51,8 @@ pub(super) struct McpHttpClient {
     pub(super) offers_resources: bool,
     pub(super) offers_prompts: bool,
     tools_dirty: bool,
+    resources_dirty: bool,
+    prompts_dirty: bool,
 }
 
 impl std::fmt::Debug for McpHttpClient {
@@ -73,6 +75,8 @@ impl std::fmt::Debug for McpHttpClient {
             .field("offers_resources", &self.offers_resources)
             .field("offers_prompts", &self.offers_prompts)
             .field("tools_dirty", &self.tools_dirty)
+            .field("resources_dirty", &self.resources_dirty)
+            .field("prompts_dirty", &self.prompts_dirty)
             .finish_non_exhaustive()
     }
 }
@@ -111,6 +115,8 @@ impl McpHttpClient {
             offers_resources: false,
             offers_prompts: false,
             tools_dirty: false,
+            resources_dirty: false,
+            prompts_dirty: false,
         })
     }
 
@@ -120,6 +126,14 @@ impl McpHttpClient {
 
     pub(super) fn take_tools_dirty(&mut self) -> bool {
         std::mem::take(&mut self.tools_dirty)
+    }
+
+    pub(super) fn take_resources_dirty(&mut self) -> bool {
+        std::mem::take(&mut self.resources_dirty)
+    }
+
+    pub(super) fn take_prompts_dirty(&mut self) -> bool {
+        std::mem::take(&mut self.prompts_dirty)
     }
 
     pub(super) fn redacted(&self, text: &str) -> String {
@@ -289,9 +303,11 @@ impl McpHttpClient {
             let _ = self.send_value(&reply, "response")?;
             return Ok(());
         }
-        if message.get("method").and_then(Value::as_str) == Some("notifications/tools/list_changed")
-        {
-            self.tools_dirty = true;
+        match message.get("method").and_then(Value::as_str) {
+            Some("notifications/tools/list_changed") => self.tools_dirty = true,
+            Some("notifications/resources/list_changed") => self.resources_dirty = true,
+            Some("notifications/prompts/list_changed") => self.prompts_dirty = true,
+            _ => {}
         }
         Ok(())
     }

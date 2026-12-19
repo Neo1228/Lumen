@@ -174,9 +174,15 @@ pub(super) fn run_action(state: &mut State, action: MenuAction) -> Result<(), Me
         MenuAction::RevealInFileManager(rel) => {
             let abs = state.cwd.join(&rel);
             state.status = StatusMessage::from(if super::file_ops::reveal_in_file_manager(&abs) {
-                format!("Revealed {rel}")
+                crate::i18n::tr_args(
+                    "state.msg.revealed_rel",
+                    &[(
+                        "rel",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&rel)),
+                    )],
+                )
             } else {
-                "Could not open the file manager".to_owned()
+                crate::i18n::tr("state.msg.could_not_open_the_file_manager")
             });
         }
         MenuAction::RenamePath(rel) => state.start_inline_rename(&rel),

@@ -4,7 +4,20 @@
     reason = "tests assert by unwrapping"
 )]
 
-use crate::options::{TreeTarget, help_text, parse_args_from};
+use crate::options::{TreeTarget, help_text, parse_args_from, version_text};
+
+#[test]
+fn version_flag_prints_crate_version() {
+    for flag in ["--version", "-V"] {
+        let o = parse_args_from((320.0, 200.0), &argv(&[flag])).unwrap();
+        assert!(o.version, "{flag}");
+        assert!(o.headless(), "{flag}");
+    }
+    let line = version_text();
+    assert!(line.starts_with("lumen "), "{line}");
+    assert!(line.contains(env!("CARGO_PKG_VERSION")), "{line}");
+    assert!(help_text("Lumen", "").contains("--version"));
+}
 
 #[test]
 fn parse_args_accepts_a11y_flag() {

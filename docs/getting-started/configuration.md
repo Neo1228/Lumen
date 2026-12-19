@@ -19,7 +19,7 @@ For isolated runs, set `LUMEN_HOME` to a temporary directory. Add `LUMEN_SEED_DA
 | File or directory | Purpose |
 | --- | --- |
 | `sessions.json` | Sessions, tabs, layout, and settings snapshot (schema v4) |
-| `sessions.log.jsonl` | Append-only snapshot and delta recovery log |
+| `sessions.log.jsonl` | Incremental session journal: header, recovery checkpoint and deltas |
 | `sessions.lock` | Session store lock |
 | `transcripts/` | Cold transcript storage |
 | `draft.json` | Unsent composer draft |
@@ -91,7 +91,7 @@ Keys merge in the order environment, provider config section, then `~/.omp/agent
 ## Where settings persist
 
 - Change UI settings in the **Settings** tab (17 panes). Changes save immediately.
-- Session state, layout, approval policy, Vim mode, and format-on-save live in `sessions.json`.
+- Session state, layout, approval policy, Vim mode, and format-on-save live in `sessions.json` and its `sessions.log.jsonl` journal.
 - Language, notification detail, font sizes, terminal shell, scrollback, and wrapping live in `preferences.json`.
 - Key overrides live in `keybindings.json` or are recorded from the Shortcuts pane.
 

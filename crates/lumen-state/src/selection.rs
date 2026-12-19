@@ -307,7 +307,13 @@ impl State {
         };
         let chars = text.chars().count();
         self.status = StatusMessage::from(if self.clipboard_set(&text) {
-            format!("Copied {chars} characters")
+            crate::i18n::tr_args(
+                "state.msg.copied_chars_characters",
+                &[(
+                    "chars",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&chars)),
+                )],
+            )
         } else {
             crate::status::copy_failed().to_owned()
         });

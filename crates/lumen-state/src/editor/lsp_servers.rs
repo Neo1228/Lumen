@@ -156,7 +156,13 @@ impl State {
             }
         }
         if let Some(name) = restarted_name {
-            self.status = StatusMessage::info(format!("Language server restarted: {name}"));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.language_server_restarted_name",
+                &[(
+                    "name",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                )],
+            ));
         }
         for (index, reason) in lost.into_iter().rev() {
             let mut parked = self.tools.lsp_x.parked.remove(index);
@@ -176,14 +182,39 @@ impl State {
                     parked.due = Some(due);
                     parked.restarting = true;
                     self.tools.lsp_x.parked.insert(index, parked);
-                    self.status = StatusMessage::from(format!(
-                        "Language server {name} stopped ({reason}) · restarting in {}s",
-                        due.saturating_duration_since(now).as_secs().max(1)
+                    self.status = StatusMessage::from(crate::i18n::tr_args(
+                        "state.msg.language_server_name_stopped_reason_restarting_in_arg0_s",
+                        &[
+                            (
+                                "name",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                            ),
+                            (
+                                "reason",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&reason)),
+                            ),
+                            (
+                                "arg0",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                    &(due.saturating_duration_since(now).as_secs().max(1)),
+                                )),
+                            ),
+                        ],
                     ));
                 }
                 None => {
-                    self.status = StatusMessage::from(format!(
-                        "Language server {name} stopped ({reason}) · gave up after repeated crashes"
+                    self.status = StatusMessage::from(crate::i18n::tr_args(
+                        "state.msg.language_server_name_stopped_reason_gave_up_after_repeat_c7775cb",
+                        &[
+                            (
+                                "name",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                            ),
+                            (
+                                "reason",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&reason)),
+                            ),
+                        ],
                     ));
                 }
             }
@@ -230,13 +261,38 @@ impl State {
                         parked.due = Some(due);
                         parked.restarting = true;
                         self.tools.lsp_x.parked.insert(index, parked);
-                        self.status = StatusMessage::from(format!(
-                            "Language server {name} failed to restart ({message}) · retrying in {}s",
-                            due.saturating_duration_since(now).as_secs().max(1)
+                        self.status = StatusMessage::from(crate::i18n::tr_args(
+                            "state.msg.language_server_name_failed_to_restart_message_retrying_cb8011b",
+                            &[
+                                (
+                                    "name",
+                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                                ),
+                                (
+                                    "message",
+                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&message)),
+                                ),
+                                (
+                                    "arg0",
+                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                        &(due.saturating_duration_since(now).as_secs().max(1)),
+                                    )),
+                                ),
+                            ],
                         ));
                     } else {
-                        self.status = StatusMessage::from(format!(
-                            "Language server {name} failed to restart: {message}"
+                        self.status = StatusMessage::from(crate::i18n::tr_args(
+                            "state.msg.language_server_name_failed_to_restart_message",
+                            &[
+                                (
+                                    "name",
+                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                                ),
+                                (
+                                    "message",
+                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&message)),
+                                ),
+                            ],
                         ));
                     }
                     changed = true;

@@ -32,25 +32,61 @@ impl FileOp {
     pub(super) fn describe(&self) -> String {
         match self {
             Self::Created { paths, is_dir } => {
-                let what = if *is_dir { "folder" } else { "file" };
+                let what = if *is_dir {
+                    crate::i18n::tr("state.msg.folder")
+                } else {
+                    crate::i18n::tr("state.msg.file")
+                };
                 match paths.first() {
-                    Some(path) => format!("creating {path}"),
-                    None => format!("creating {what}"),
+                    Some(path) => crate::i18n::tr_args(
+                        "state.msg.creating_path",
+                        &[(
+                            "path",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                        )],
+                    ),
+                    None => crate::i18n::tr_args(
+                        "state.msg.creating_what",
+                        &[(
+                            "what",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&what)),
+                        )],
+                    ),
                 }
             }
             Self::Renamed { pairs } => match pairs.first() {
-                Some((from, to)) => format!("moving {from} to {to}"),
-                None => "moving files".to_owned(),
+                Some((from, to)) => crate::i18n::tr_args(
+                    "state.msg.moving_from_to_to",
+                    &[
+                        (
+                            "from",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&from)),
+                        ),
+                        ("to", crate::i18n::Arg::Str(&crate::i18n::display_arg(&to))),
+                    ],
+                ),
+                None => crate::i18n::tr("state.msg.moving_files"),
             },
             Self::Trashed { items } => match items.len() {
-                1 => format!(
-                    "deleting {}",
-                    items
-                        .first()
-                        .map(|item| item.original.display().to_string())
-                        .unwrap_or_default()
+                1 => crate::i18n::tr_args(
+                    "state.msg.deleting_path",
+                    &[(
+                        "path",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                            &(items
+                                .first()
+                                .map(|item| item.original.display().to_string())
+                                .unwrap_or_default()),
+                        )),
+                    )],
                 ),
-                n => format!("deleting {n} items"),
+                n => crate::i18n::tr_args(
+                    "state.msg.deleting_count_items",
+                    &[(
+                        "count",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&n)),
+                    )],
+                ),
             },
         }
     }

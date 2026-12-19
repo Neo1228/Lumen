@@ -15,6 +15,7 @@ use crate::view::chat::metrics::{
     CODE_ROW_H_PX,
 };
 use crate::view::chat::select::{self, Aligner};
+use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{mono_width, wrap_code_line};
 use crate::view::theme::{
@@ -240,7 +241,7 @@ fn code_block_actions(
     let feedback_key = copy_key.clone();
     let copy_button = action_button(
         copy_key,
-        "Copy code",
+        &tr("chat.code.copy"),
         if copy_copied {
             AppIcon::Check
         } else {
@@ -253,13 +254,14 @@ fn code_block_actions(
         s.copy_with_feedback(&copy_source, "code", &feedback_key);
     });
     let toggle_key = wrap_key.clone();
+    let wrap_label = if wrapped {
+        tr("chat.code.disable_wrap")
+    } else {
+        tr("chat.code.wrap")
+    };
     let wrap_button = action_button(
         wrap_key,
-        if wrapped {
-            "Disable line wrap"
-        } else {
-            "Wrap lines"
-        },
+        &wrap_label,
         AppIcon::WrapText,
         wrap_hovered,
         wrapped,

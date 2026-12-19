@@ -1,8 +1,10 @@
 //! Forge pages: the Tasks list (GitHub/GitLab/Linear/Jira issues and pull requests) and the
 //! pull/merge request page (description, comments, checks, merge with confirmation).
 
+use crate::state::i18n::Arg;
 use crate::state::{ForgeTask, TaskKind};
 use crate::theme_tokens::fg_u8;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::page::{page_column, scrollable_page};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, fit_text_owned, wrap_to_width};
@@ -38,7 +40,7 @@ fn heading_row(key: &str, title: &str, width: f32) -> El {
 fn paragraph(text: &str, width: f32, color: Color) -> (El, f32) {
     let body = text.trim();
     let lines = if body.is_empty() {
-        vec!["(no description)".to_owned()]
+        vec![tr("forge.tasks.no_description")]
     } else {
         wrap_to_width(body, FS_BODY, width.max(80.0), false)
     };
@@ -79,20 +81,25 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
     let mut header = row()
         .key(format!("{key_prefix}tasks.title"))
         .heading(1)
-        .label("Tasks")
+        .label(tr("forge.tasks.title"))
         .size(Size::Fixed(content_w), Size::Fixed(44.0))
         .align(Align::Center)
         .gap(8.0)
         .padding(Edges::xy(4.0, 0.0))
-        .child(fixed_label_semibold("Tasks", 24.0, fg_text(), 30.0))
+        .child(fixed_label_semibold(
+            &tr("forge.tasks.title"),
+            24.0,
+            fg_text(),
+            30.0,
+        ))
         .child(spacer());
     if loading {
-        header = header.child(line("Loading…", FS_SMALL, muted(), 17.0));
+        header = header.child(line(tr("forge.loading"), FS_SMALL, muted(), 17.0));
     }
     header = header.child(
         small_button(
             state,
-            "Refresh",
+            &tr("forge.tasks.refresh"),
             &format!("{key_prefix}tasks.refresh"),
             68.0,
         )
@@ -109,7 +116,10 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         .child(
             small_button(
                 state,
-                &format!("Source: {}", tasks.source.label()),
+                &tr_args(
+                    "forge.tasks.filter_source",
+                    &[("value", Arg::Str(tasks.source.label()))],
+                ),
                 &format!("{key_prefix}tasks.source"),
                 108.0,
             )
@@ -118,7 +128,10 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         .child(
             small_button(
                 state,
-                &format!("Type: {}", tasks.kind.label()),
+                &tr_args(
+                    "forge.tasks.filter_type",
+                    &[("value", Arg::Str(tasks.kind.label()))],
+                ),
                 &format!("{key_prefix}tasks.kind"),
                 96.0,
             )
@@ -127,7 +140,10 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         .child(
             small_button(
                 state,
-                &format!("State: {}", tasks.state.label()),
+                &tr_args(
+                    "forge.tasks.filter_state",
+                    &[("value", Arg::Str(tasks.state.label()))],
+                ),
                 &format!("{key_prefix}tasks.state"),
                 104.0,
             )
@@ -150,26 +166,21 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                 .gap(6.0)
                 .child(line(
                     if loading {
-                        "Loading tasks…"
+                        tr("forge.tasks.loading")
                     } else {
-                        "No tasks match these filters"
+                        tr("forge.tasks.none")
                     },
                     FS_BODY,
                     muted(),
                     20.0,
                 ))
-                .child(line(
-                    "Use /forge or /linear /jira, then Refresh to reload.",
-                    FS_SMALL,
-                    dim(),
-                    18.0,
-                )),
+                .child(line(tr("forge.tasks.use_hint"), FS_SMALL, dim(), 18.0)),
         );
     } else {
         let mut list = col()
             .key(format!("{key_prefix}tasks.list"))
             .role("list")
-            .label("Tasks")
+            .label(tr("forge.tasks.title"))
             .gap(0.0);
         let mut list_h = 0.0_f32;
         for (index, task) in visible.iter().enumerate() {
@@ -201,8 +212,8 @@ fn task_row(state: &State, index: usize, task: &ForgeTask, width: f32, key_prefi
     let key = format!("{key_prefix}tasks.item.{index}");
     let hovered = is_hovered(state, &key);
     let kind = match task.kind {
-        TaskKind::PullRequest => "PR",
-        TaskKind::Issue => "Issue",
+        TaskKind::PullRequest => tr("forge.tasks.kind.pr"),
+        TaskKind::Issue => tr("forge.tasks.kind.issue"),
     };
     let title = fit_text(&task.title, FS_BODY, (width - 96.0).max(60.0), true);
     let mut meta_raw = task.source.clone();
@@ -229,7 +240,13 @@ fn task_row(state: &State, index: usize, task: &ForgeTask, width: f32, key_prefi
     }
     let meta = fit_text_owned(meta_raw, FS_TINY, (width - 96.0).max(60.0), false);
     row()
-        .button(key, format!("{kind}: {title}"))
+        .button(
+            key,
+            tr_args(
+                "forge.tasks.row_aria",
+                &[("kind", Arg::Str(&kind)), ("title", Arg::Str(&title))],
+            ),
+        )
         .role("listitem")
         .size(Size::Fixed(width), Size::Fixed(TASK_ROW_H))
         .padding(Edges::xy(8.0, 6.0))
@@ -275,16 +292,21 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
         .child(fixed_label_semibold(&title, 22.0, fg_text(), 28.0))
         .child(spacer());
     if pr.is_busy() {
-        header = header.child(line("Working…", FS_SMALL, muted(), 17.0));
+        header = header.child(line(tr("forge.pr.working"), FS_SMALL, muted(), 17.0));
     }
     header = header.child(
-        small_button(state, "Refresh", &format!("{key_prefix}pr.refresh"), 68.0)
-            .on_press(|s: &mut State| s.reload_forge_pr()),
+        small_button(
+            state,
+            &tr("forge.tasks.refresh"),
+            &format!("{key_prefix}pr.refresh"),
+            68.0,
+        )
+        .on_press(|s: &mut State| s.reload_forge_pr()),
     );
     page = page.child(header).child(hairline(divider(), 1.0));
 
     if pr.loading {
-        page = page.child(line("Loading pull request…", FS_BODY, muted(), 28.0));
+        page = page.child(line(tr("forge.pr.loading"), FS_BODY, muted(), 28.0));
     }
     if let Some(error) = &pr.error {
         let (box_el, _) = error_box(std::slice::from_ref(error), content_w);
@@ -293,12 +315,7 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
     if let Some(detail) = &pr.detail {
         page = pr_detail_sections(state, page, detail, content_w, key_prefix);
     } else if pr.error.is_none() && !pr.loading && pr.selector.is_empty() {
-        page = page.child(line(
-            "Open a pull request with /forge pr-view <number>",
-            FS_BODY,
-            muted(),
-            28.0,
-        ));
+        page = page.child(line(tr("forge.pr.open_hint"), FS_BODY, muted(), 28.0));
     }
 
     let viewport = scrollable_page(
@@ -326,18 +343,22 @@ fn pr_detail_sections(
 ) -> El {
     let pr = state.forge_pr();
     let status = &detail.pr;
-    let meta = format!(
-        "{} → {} · {} · {} · mergeable:{} · checks:{}",
-        status.head_ref,
-        status.base_ref,
-        status.state,
-        if detail.author.is_empty() {
-            "unknown author"
-        } else {
-            &detail.author
-        },
-        status.mergeable,
-        status.checks
+    let unknown_author = tr("forge.pr.unknown_author");
+    let author = if detail.author.is_empty() {
+        unknown_author.as_str()
+    } else {
+        &detail.author
+    };
+    let meta = tr_args(
+        "forge.pr.meta",
+        &[
+            ("head", Arg::Str(&status.head_ref)),
+            ("base", Arg::Str(&status.base_ref)),
+            ("state", Arg::Str(&status.state)),
+            ("author", Arg::Str(author)),
+            ("mergeable", Arg::Str(&status.mergeable.to_string())),
+            ("checks", Arg::Str(&status.checks.to_string())),
+        ],
     );
     page = page.child(line(
         fit_text(&meta, FS_SMALL, width, false),
@@ -362,9 +383,12 @@ fn pr_detail_sections(
         .align(Align::Center)
         .gap(6.0);
     let merge_label = if confirm {
-        format!("Confirm merge #{}", status.number)
+        tr_args(
+            "forge.pr.confirm_merge",
+            &[("n", Arg::Usize(status.number as usize))],
+        )
     } else {
-        "Merge".to_owned()
+        tr("forge.pr.merge")
     };
     actions = actions
         .child(
@@ -379,7 +403,10 @@ fn pr_detail_sections(
         .child(
             small_button(
                 state,
-                &format!("Method: {}", pr.merge_method.flag()),
+                &tr_args(
+                    "forge.pr.method",
+                    &[("flag", Arg::Str(pr.merge_method.flag()))],
+                ),
                 &format!("{key_prefix}pr.method"),
                 112.0,
             )
@@ -388,7 +415,7 @@ fn pr_detail_sections(
         .child(
             small_button(
                 state,
-                "Checks panel",
+                &tr("forge.pr.checks_panel"),
                 &format!("{key_prefix}pr.checks_panel"),
                 104.0,
             )
@@ -399,8 +426,13 @@ fn pr_detail_sections(
         );
     if confirm {
         actions = actions.child(
-            small_button(state, "Cancel", &format!("{key_prefix}pr.cancel"), 64.0)
-                .on_press(|s: &mut State| s.cancel_forge_merge()),
+            small_button(
+                state,
+                &tr("common.cancel"),
+                &format!("{key_prefix}pr.cancel"),
+                64.0,
+            )
+            .on_press(|s: &mut State| s.cancel_forge_merge()),
         );
     }
     page = page.child(actions);
@@ -415,7 +447,7 @@ fn pr_detail_sections(
     page = page.child(blank(8.0));
     page = page.child(heading_row(
         &format!("{key_prefix}pr.desc_heading"),
-        "Description",
+        &tr("forge.pr.description"),
         width,
     ));
     let (body_el, _) = paragraph(&detail.body, width, fg_text());
@@ -424,20 +456,23 @@ fn pr_detail_sections(
 
     page = page.child(heading_row(
         &format!("{key_prefix}pr.checks_heading"),
-        &format!("Checks ({})", pr.checks.len()),
+        &tr_args(
+            "forge.pr.checks_heading",
+            &[("n", Arg::Usize(pr.checks.len()))],
+        ),
         width,
     ));
     if let Some(error) = &pr.checks_error {
         let (box_el, _) = error_box(std::slice::from_ref(error), width);
         page = page.child(box_el);
     } else if pr.checks.is_empty() {
-        page = page.child(line("No checks reported.", FS_SMALL, muted(), 22.0));
+        page = page.child(line(tr("forge.checks.none"), FS_SMALL, muted(), 22.0));
     } else {
         let rows = pr.checks.len() as f32 * 36.0;
         let mut list = col()
             .key(format!("{key_prefix}pr.checks"))
             .role("list")
-            .label("Checks")
+            .label(tr("forge.checks.checks"))
             .size(Size::Fixed(width), Size::Fixed(rows))
             .gap(0.0);
         for (index, check) in pr.checks.iter().enumerate() {
@@ -449,16 +484,14 @@ fn pr_detail_sections(
 
     page = page.child(heading_row(
         &format!("{key_prefix}pr.comments_heading"),
-        &format!("Comments ({})", detail.comments.len()),
+        &tr_args(
+            "forge.pr.comments_heading",
+            &[("n", Arg::Usize(detail.comments.len()))],
+        ),
         width,
     ));
     if detail.comments.is_empty() {
-        page = page.child(line(
-            "No comments yet. Use /forge comment <text> to post one.",
-            FS_SMALL,
-            muted(),
-            22.0,
-        ));
+        page = page.child(line(tr("forge.pr.no_comments"), FS_SMALL, muted(), 22.0));
     } else {
         for (index, comment) in detail.comments.iter().enumerate() {
             page = page.child(comment_block(comment, index, width, key_prefix));
@@ -508,14 +541,20 @@ fn comment_block(
     key_prefix: &str,
 ) -> El {
     let author = if comment.author.is_empty() {
-        "unknown".to_owned()
+        tr("forge.comment_unknown")
     } else {
         comment.author.clone()
     };
     let meta = if comment.created_at.is_empty() {
         author
     } else {
-        format!("{author} · {}", comment.created_at)
+        tr_args(
+            "forge.comment_meta",
+            &[
+                ("author", Arg::Str(&author)),
+                ("created_at", Arg::Str(&comment.created_at)),
+            ],
+        )
     };
     let lines = wrap_to_width(&comment.body, FS_BODY, width.max(80.0), false);
     let body_h = lines.len().max(1) as f32 * LINE_H;

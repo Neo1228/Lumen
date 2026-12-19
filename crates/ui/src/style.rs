@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use crate::geometry::{Align, Color, Direction, Edges, Justify, Motion, Position, Size};
 use crate::scroll::{Overflow, ScrollbarStyle};
 
@@ -208,6 +210,8 @@ pub struct TextSpec {
     pub size: f32,
     pub color: Color,
     pub mono: bool,
+    /// Named font family; `None` uses the default mono or proportional face.
+    pub family: Option<Arc<str>>,
     pub weight: FontWeight,
     /// Italic style. Geist has no italic face, so the renderer slants the
     /// upright glyphs by 14 degrees like Chromium's synthetic oblique; advance
@@ -232,6 +236,7 @@ impl TextSpec {
             size,
             color,
             mono: false,
+            family: None,
             weight: FontWeight::Regular,
             italic: false,
             wrap: false,
@@ -259,6 +264,13 @@ impl TextSpec {
     #[must_use]
     pub const fn with_mono(mut self, mono: bool) -> Self {
         self.mono = mono;
+        self
+    }
+
+    /// Named font family for this text run.
+    #[must_use]
+    pub fn with_family(mut self, family: impl Into<Arc<str>>) -> Self {
+        self.family = Some(family.into());
         self
     }
 

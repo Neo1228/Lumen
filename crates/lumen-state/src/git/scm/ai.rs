@@ -63,7 +63,9 @@ impl State {
             notice(
                 self,
                 NoticeKind::Error,
-                "Stop the active turn before generating a commit message",
+                crate::i18n::tr(
+                    "state.msg.stop_the_active_turn_before_generating_a_commit_message",
+                ),
             );
             return;
         }
@@ -71,7 +73,7 @@ impl State {
             notice(
                 self,
                 NoticeKind::Error,
-                "A commit message is already being drafted",
+                crate::i18n::tr("state.msg.a_commit_message_is_already_being_drafted"),
             );
             return;
         }
@@ -84,13 +86,13 @@ impl State {
             notice(
                 self,
                 NoticeKind::Error,
-                "Stage changes before asking for a commit message",
+                crate::i18n::tr("state.msg.stage_changes_before_asking_for_a_commit_message"),
             );
             return;
         }
         self.scm.notice = Some(ScmNotice {
             kind: NoticeKind::Info,
-            text: "Reading staged changes…".to_owned(),
+            text: crate::i18n::tr("state.msg.reading_staged_changes"),
         });
         self.git_task(
             &["diff", "--cached", "--no-color", "--no-ext-diff", "-U3"],
@@ -98,7 +100,17 @@ impl State {
                 let diff = match result {
                     Ok(diff) => diff,
                     Err(err) => {
-                        notice(s, NoticeKind::Error, format!("Git diff failed: {err}"));
+                        notice(
+                            s,
+                            NoticeKind::Error,
+                            crate::i18n::tr_args(
+                                "state.msg.git_diff_failed_err",
+                                &[(
+                                    "err",
+                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                                )],
+                            ),
+                        );
                         return;
                     }
                 };
@@ -106,7 +118,9 @@ impl State {
                     notice(
                         s,
                         NoticeKind::Error,
-                        "Stage changes before asking for a commit message",
+                        crate::i18n::tr(
+                            "state.msg.stage_changes_before_asking_for_a_commit_message",
+                        ),
                     );
                     return;
                 }
@@ -114,7 +128,9 @@ impl State {
                     notice(
                         s,
                         NoticeKind::Error,
-                        "Staged changes finished after the workspace changed",
+                        crate::i18n::tr(
+                            "state.msg.staged_changes_finished_after_the_workspace_changed",
+                        ),
                     );
                     return;
                 }
@@ -122,7 +138,9 @@ impl State {
                     notice(
                         s,
                         NoticeKind::Error,
-                        "Stop the active turn before generating a commit message",
+                        crate::i18n::tr(
+                            "state.msg.stop_the_active_turn_before_generating_a_commit_message",
+                        ),
                     );
                     return;
                 }
@@ -135,7 +153,9 @@ impl State {
                     notice(
                         s,
                         NoticeKind::Error,
-                        "Could not start the agent for the commit message",
+                        crate::i18n::tr(
+                            "state.msg.could_not_start_the_agent_for_the_commit_message",
+                        ),
                     );
                     return;
                 }
@@ -147,7 +167,7 @@ impl State {
                     session: index,
                     message,
                 });
-                notice(s, NoticeKind::Info, "Drafting a commit message…");
+                notice(s, NoticeKind::Info, crate::i18n::tr("scm.drafting"));
             },
         );
     }
@@ -169,23 +189,29 @@ impl State {
             notice(
                 self,
                 NoticeKind::Error,
-                "The agent reply is no longer available",
+                crate::i18n::tr("state.msg.the_agent_reply_is_no_longer_available"),
             );
             return true;
         };
         if msg.error || msg.text.trim().is_empty() {
+            let fallback = crate::i18n::tr("state.msg.no_reply");
             let detail = msg
                 .text
                 .lines()
                 .find(|line| !line.trim().is_empty())
-                .unwrap_or("no reply")
+                .unwrap_or(&fallback)
                 .trim();
             notice(
                 self,
                 NoticeKind::Error,
-                format!(
-                    "Commit message request failed: {}",
-                    lumen_core::textutil::head(detail, 120)
+                crate::i18n::tr_args(
+                    "state.msg.commit_message_request_failed_detail",
+                    &[(
+                        "detail",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                            &(lumen_core::textutil::head(detail, 120)),
+                        )),
+                    )],
                 ),
             );
             return true;
@@ -195,12 +221,16 @@ impl State {
             notice(
                 self,
                 NoticeKind::Error,
-                "The agent returned no commit message",
+                crate::i18n::tr("state.msg.the_agent_returned_no_commit_message"),
             );
             return true;
         }
         self.scm.message.set_text(&clean);
-        notice(self, NoticeKind::Info, "Drafted a commit message");
+        notice(
+            self,
+            NoticeKind::Info,
+            crate::i18n::tr("state.msg.drafted_a_commit_message"),
+        );
         self.save();
         true
     }

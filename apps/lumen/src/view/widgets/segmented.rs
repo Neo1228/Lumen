@@ -8,6 +8,44 @@ use crate::view::widgets::is_hovered;
 /// `rounded-md border border-border bg-background/50 p-0.5` group of `px-3 py-1 text-sm`
 /// `rounded-sm` options; active = `bg-accent text-accent-foreground font-medium`, idle =
 /// `text-muted-foreground hover:text-foreground`.
+fn segment_rows<T: Copy>(
+    options: &[(&str, &str, bool, T)],
+    width: f32,
+    small: bool,
+) -> Vec<Vec<usize>> {
+    let inner = (width - 6.0).max(1.0);
+    let mut rows: Vec<Vec<usize>> = vec![Vec::new()];
+    let mut used = 0.0f32;
+    for (index, &(label, _, selected, _)) in options.iter().enumerate() {
+        let w = segment_width(label, selected, small);
+        if !rows[rows.len() - 1].is_empty() && used + w > inner {
+            rows.push(Vec::new());
+            used = 0.0;
+        }
+        used += w;
+        if let Some(row) = rows.last_mut() {
+            row.push(index);
+        }
+    }
+    rows
+}
+
+fn segment_row_height(small: bool) -> f32 {
+    let (_, _, height) = segment_metrics(small);
+    height
+}
+
+/// Height a `segment_group` of `options` needs at `width`, wrapping onto extra lines when the
+/// labels do not fit on one line.
+pub(in crate::view) fn segment_group_height<T: Copy>(
+    options: &[(&str, &str, bool, T)],
+    width: f32,
+    small: bool,
+) -> f32 {
+    let count = segment_rows(options, width, small).len() as f32;
+    6.0 + count * segment_row_height(small) + (count - 1.0).max(0.0) * 2.0
+}
+
 pub(in crate::view) fn segment_group<T: Copy + 'static>(
     state: &State,
     title: &str,
@@ -28,24 +66,13 @@ pub(in crate::view) fn segment_group<T: Copy + 'static>(
         .first()
         .map(|&(_, key, _, _)| format!("{key_prefix}{key}.group"))
         .unwrap_or_else(|| format!("{key_prefix}group"));
-    let mut group = row()
-        .key(group_key)
-        .role("group")
-        .label(title.to_owned())
-        .size(
-            Size::Fixed(group_w),
-            Size::Fixed(if small { 26.0 } else { 34.0 }),
-        )
-        .fill(t().background)
-        .border(t().border, 1.0)
-        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .padding(Edges::all(3.0))
-        .gap(0.0)
-        .align(Align::Center);
-    for &(label, key, selected, value) in options {
+    let lines = segment_rows(options, group_w, small);
+    let height = segment_group_height(options, group_w, small);
+    let make_button = |state: &State, index: usize| -> El {
+        let &(label, key, selected, value) = &options[index];
         let key = format!("{key_prefix}{key}");
         let hovered = is_hovered(state, &key);
-        group = group.child(segment_button(
+        segment_button(
             hovered,
             label,
             &key,
@@ -54,7 +81,45 @@ pub(in crate::view) fn segment_group<T: Copy + 'static>(
             move |s: &mut State| {
                 action(s, value);
             },
-        ));
+        )
+    };
+    if lines.len() == 1 {
+        let mut group = row()
+            .key(group_key)
+            .role("group")
+            .label(title.to_owned())
+            .size(Size::Fixed(group_w), Size::Fixed(height))
+            .fill(t().background)
+            .border(t().border, 1.0)
+            .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+            .padding(Edges::all(3.0))
+            .gap(0.0)
+            .align(Align::Center);
+        for &index in &lines[0] {
+            group = group.child(make_button(state, index));
+        }
+        return group;
+    }
+    let mut group = col()
+        .key(group_key)
+        .role("group")
+        .label(title.to_owned())
+        .size(Size::Fixed(group_w), Size::Fixed(height))
+        .fill(t().background)
+        .border(t().border, 1.0)
+        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+        .padding(Edges::all(3.0))
+        .gap(2.0)
+        .align(Align::Start);
+    for line in lines {
+        let mut line_row = row()
+            .size(Size::Grow(1.0), Size::Fixed(segment_row_height(small)))
+            .gap(0.0)
+            .align(Align::Center);
+        for index in line {
+            line_row = line_row.child(make_button(state, index));
+        }
+        group = group.child(line_row);
     }
     group
 }

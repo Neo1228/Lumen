@@ -1,6 +1,8 @@
 //! Tool-call rows of the transcript: phase, verb and target of a tool run and the one-line summary of a run.
 
 use crate::icons;
+use crate::state::i18n::Arg;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, humanize_tool, text_width};
 use crate::view::theme::{FS_BODY, dim, fg_body, red};
@@ -69,87 +71,52 @@ pub(in crate::view) fn tool_run_sentence(tools: &[crate::state::ToolNote], live:
     match words.as_slice() {
         [] => String::new(),
         [only] => only.clone(),
-        [first, second] => format!("{first} and {second}"),
-        [leading @ .., last] => format!("{}, and {last}", leading.join(", ")),
+        [first, second] => tr_args(
+            "chat.tools.connector.and",
+            &[("first", Arg::Str(first)), ("second", Arg::Str(second))],
+        ),
+        [leading @ .., last] => tr_args(
+            "chat.tools.connector.and_list",
+            &[
+                ("leading", Arg::Str(&leading.join(", "))),
+                ("last", Arg::Str(last)),
+            ],
+        ),
     }
 }
 
 fn tool_run_clause(category: icons::ToolCategory, count: usize, live: bool) -> String {
     use icons::ToolCategory as C;
-    let one = count == 1;
-    let (past, present): (String, String) = match category {
-        C::Read => (
-            format!("Read {count} {}", if one { "file" } else { "files" }),
-            format!("Reading {count} {}", if one { "file" } else { "files" }),
-        ),
-        C::Search => (
-            format!("Searched {count} {}", if one { "time" } else { "times" }),
-            format!("Searching {count} {}", if one { "time" } else { "times" }),
-        ),
-        C::ListFiles => (
-            format!(
-                "Listed {count} {}",
-                if one { "directory" } else { "directories" }
-            ),
-            format!(
-                "Listing {count} {}",
-                if one { "directory" } else { "directories" }
-            ),
-        ),
-        C::Command => (
-            format!("Ran {count} {}", if one { "command" } else { "commands" }),
-            format!(
-                "Running {count} {}",
-                if one { "command" } else { "commands" }
-            ),
-        ),
-        C::FileChange => (
-            format!("Edited {count} {}", if one { "file" } else { "files" }),
-            format!("Editing {count} {}", if one { "file" } else { "files" }),
-        ),
-        C::WebSearch | C::WebFetch => (
-            format!(
-                "Searched the web {count} {}",
-                if one { "time" } else { "times" }
-            ),
-            format!(
-                "Searching the web {count} {}",
-                if one { "time" } else { "times" }
-            ),
-        ),
-        C::Mcp => (
-            format!(
-                "Used {count} {}",
-                if one { "integration" } else { "integrations" }
-            ),
-            format!(
-                "Using {count} {}",
-                if one { "integration" } else { "integrations" }
-            ),
-        ),
-        C::SubAgent => (
-            format!("Ran {count} {}", if one { "agent" } else { "agents" }),
-            format!("Running {count} {}", if one { "agent" } else { "agents" }),
-        ),
-        C::TodoList => {
-            if one {
-                (
-                    "Updated the plan".to_owned(),
-                    "Updating the plan".to_owned(),
-                )
-            } else {
-                (
-                    format!("Updated the plan {count} times"),
-                    format!("Updating the plan {count} times"),
-                )
-            }
+
+    let id = match (category, live) {
+        (C::Read, false) => "chat.tools.read.past",
+        (C::Read, true) => "chat.tools.read.present",
+        (C::Search, false) => "chat.tools.search.past",
+        (C::Search, true) => "chat.tools.search.present",
+        (C::ListFiles, false) => "chat.tools.list.past",
+        (C::ListFiles, true) => "chat.tools.list.present",
+        (C::Command, false) => "chat.tools.command.past",
+        (C::Command, true) => "chat.tools.command.present",
+        (C::FileChange, false) => "chat.tools.edit.past",
+        (C::FileChange, true) => "chat.tools.edit.present",
+        (C::WebSearch | C::WebFetch, false) => "chat.tools.web.past",
+        (C::WebSearch | C::WebFetch, true) => "chat.tools.web.present",
+        (C::Mcp, false) => "chat.tools.mcp.past",
+        (C::Mcp, true) => "chat.tools.mcp.present",
+        (C::SubAgent, false) => "chat.tools.agent.past",
+        (C::SubAgent, true) => "chat.tools.agent.present",
+        (C::TodoList, false) if count == 1 => return tr("chat.tools.todo.one.past"),
+        (C::TodoList, true) if count == 1 => return tr("chat.tools.todo.one.present"),
+        (C::TodoList, false) => {
+            return tr_args("chat.tools.todo.many.past", &[("n", Arg::Usize(count))]);
         }
-        C::Other => (
-            format!("Used {count} {}", if one { "tool" } else { "tools" }),
-            format!("Using {count} {}", if one { "tool" } else { "tools" }),
-        ),
+        (C::TodoList, true) => {
+            return tr_args("chat.tools.todo.many.present", &[("n", Arg::Usize(count))]);
+        }
+        (C::Other, false) => "chat.tools.other.past",
+        (C::Other, true) => "chat.tools.other.present",
     };
-    if live { present } else { past }
+    tr_args(id, &[("n", Arg::Usize(count))])
 }
 
 /// `nativeChatToolLineLabel` verb table (`native-chat-tool-line-label.ts:262-297`): the verb for a
@@ -157,28 +124,25 @@ fn tool_run_clause(category: icons::ToolCategory, count: usize, live: bool) -> S
 pub(in crate::view) fn tool_row_verb(
     category: icons::ToolCategory,
     phase: ToolPhase,
-) -> Option<&'static str> {
+) -> Option<String> {
     use icons::ToolCategory as C;
-    let (running, completed, failed) = match category {
-        C::Command => ("Running", "Ran", "Ran"),
-        C::Read => ("Reading", "Read", "Tried to read"),
-        C::FileChange => ("Editing", "Edited", "Tried to edit"),
-        C::Search => ("Searching", "Searched", "Tried to search"),
-        C::ListFiles => ("Listing", "Listed", "Tried to list"),
-        C::WebFetch => ("Fetching", "Fetched", "Tried to fetch"),
-        C::WebSearch => (
-            "Searching the web",
-            "Searched the web",
-            "Tried to search the web",
-        ),
-        C::SubAgent => ("Subagent", "Subagent", "Subagent"),
+    let prefix = match category {
+        C::Command => "command",
+        C::Read => "read",
+        C::FileChange => "edit",
+        C::Search => "search",
+        C::ListFiles => "list",
+        C::WebFetch => "fetch",
+        C::WebSearch => "web",
+        C::SubAgent => "subagent",
         C::Mcp | C::TodoList | C::Other => return None,
     };
-    Some(match phase {
-        ToolPhase::Running => running,
-        ToolPhase::Completed => completed,
-        ToolPhase::Failed => failed,
-    })
+    let suffix = match phase {
+        ToolPhase::Running => "running",
+        ToolPhase::Completed => "completed",
+        ToolPhase::Failed => "failed",
+    };
+    Some(tr(&format!("chat.tools.verb.{prefix}.{suffix}")))
 }
 
 /// The row target: reads and edits name the file's basename (`NativeChatToolFileTarget`).
@@ -211,7 +175,7 @@ pub(in crate::view) fn activity_row_from_note(tool: &crate::state::ToolNote, cha
     let label_text = if command_alone {
         None
     } else {
-        Some(verb_text.map(str::to_owned).unwrap_or_else(|| {
+        Some(verb_text.unwrap_or_else(|| {
             // `mcp__<server>__<tool>`: the row is named after the tool alone.
             let name = if category == icons::ToolCategory::Mcp {
                 tool.name.rsplit("__").next().unwrap_or(&tool.name)

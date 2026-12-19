@@ -13,7 +13,7 @@ Lumen exposes settings through the **Settings** tab (17 panes with search) and s
 | Plugins | Plugins list with trust and enable controls |
 | Automations | Automations list with enable, run, remove, history |
 | Editor | Editor keybindings (Vim), Editor font size, Word wrap, Format on save, Default indentation |
-| Terminal | Shell, Terminal font size, Terminal session actions, Terminal palette, Import colour scheme, Scrollback, Copy on select |
+| Terminal | Shell, Terminal font size, Terminal line height, Terminal font family, Terminal bell notifications, Terminal session actions, Terminal palette, Import colour scheme, Scrollback, Copy on select |
 | Git | Repository facts, Git identity, Worktrees |
 | Projects | Projects list and active project |
 | Repository | Default base branch, Setup script, Setup timeout, Include globs (saved to `.lumen/repo.json`), Repository settings trust, Workspace hooks trust, Workspace MCP trust, Mute this workspace, Worktree include file, Checkpoint |
@@ -48,7 +48,7 @@ Settings search matches titles and keywords across all panes and shows up to 12 
 | `vim_mode` | bool | false | Editor → Editor keybindings; `/vim` |
 | `format_on_save` | bool | false | Editor → Format on save; `/format-on-save` |
 | `split_terminal` | bool | false | Terminal split; `/split` |
-| `split_ratio` | number | 0.5 | Split terminal drag ratio |
+| `split_ratio` | number | 0.5 | Legacy root split ratio; the dock tree in `dock` stores each split seam's ratio independently |
 | `tabs`, `open_tabs`, `dock` | object, array, object | runtime layout | Tab and dock restoration |
 | `cwd` | string | process directory | General → Working directory; `/workspace`, `/cwd` |
 | `draft`, `cursor` | string, number | empty, 0 | Composer draft sidecar and caret |
@@ -76,17 +76,19 @@ These preferences have no slot in the session store and live in `preferences.jso
 | `indent_width` | 0, 2, 4, 8 | 0 | Editor → Default indentation. 0 keeps language default |
 | `terminal_shell` | string | empty | Terminal → Shell. Empty uses account shell |
 | `terminal_font_size` | number 9–24 px | 12.5 | Terminal → Terminal font size |
+| `terminal_font_family` | string | `default` | Terminal → Terminal font family: `default`, `menlo`, `sf-mono`, `monaco`, `jetbrains-mono`, `fira-code`, `cascadia-mono`, `consolas`, `dejavu-sans-mono`, `liberation-mono`, `noto-sans-mono`. Unknown names read as `default` |
+| `terminal_line_height` | number 1.0–2.4 | 1.52 | Terminal → Terminal line height as a multiple of the font size (12.5 × 1.52 = 19 px row height) |
 | `terminal_scrollback` | number 100–200000 | 10000 | Terminal → Scrollback. Settings offers 2000, 10000, 50000 |
 | `terminal_copy_on_select` | bool | false | Terminal selection behavior |
 | `terminal_palette` | string | `midnight` | Terminal → Color scheme: `midnight`, `paper`, `tundra`, `ember`, `slate` or `orchid` |
-| `notify_turn`, `notify_agent`, `notify_approval`, `notify_error`, `notify_job` | bool | true | Notifications → per-event desktop banner toggles (turn, agent, approval, error, background job) |
+| `notify_turn`, `notify_agent`, `notify_approval`, `notify_error`, `notify_job`, `notify_terminal_bell` | bool | true | Per-event notification toggles (turn, agent, approval, error, background job, terminal bell). Terminal bell lives under Terminal → Terminal bell notifications |
 | `dnd` | bool | false | Notifications → Do not disturb; `/notify dnd [on\|off]` |
 | `quiet_hours` | bool | false | Notifications → Quiet hours; `/notify quiet [on\|off]` |
 | `quiet_start`, `quiet_end` | minutes since midnight 0–1439 | 1320, 420 | Quiet hours window (22:00 to 07:00); wrapping across midnight is supported |
 | `notify_sound` | bool | true | Notifications → Notification sounds (macOS) |
 | `sound_turn` | sound name | `glass` | Notifications → Turn complete sound; `none` or a macOS system sound: `glass`, `ping`, `pop`, `submarine`, `tink`, `basso`, `blow`, `bottle`, `frog`, `funk`, `hero`, `morse`, `purr`, `sosumi` |
 | `sound_agent` | sound name | `hero` | Notifications → Agent complete sound; same values as `sound_turn` |
-| `reduce_motion` | `system`, `reduced` or `full` | `system` | Appearance → Reduce motion. `system` follows macOS Reduce Motion (`defaults read com.apple.universalaccess reduceMotion`); reduced stops caret blink, pet animation and spring transitions |
+| `reduce_motion` | `system`, `reduced` or `full` | `system` | Appearance → Reduce motion. `system` follows the host setting off the UI thread: macOS (`defaults read com.apple.universalaccess reduceMotion`), Linux (`gsettings get org.gnome.desktop.interface enable-animations`, off = reduced) or Windows (`reg.exe query HKCU\Control Panel\Desktop\WindowMetrics /v MinAnimate`, `0` = reduced); reduced stops caret blink, pet animation and spring transitions |
 | `theme_id` | string | empty | Appearance → Colour theme. File stem of the active theme under `<data dir>/themes/`; empty uses the built-in Dark or Light theme |
 | `menu_bar` | bool | true | General → Menu bar. Draws the in-window File, Edit, View, Go, Window and Help menus |
 

@@ -329,9 +329,15 @@ impl State {
                 doctor.ran = true;
                 let missing = doctor.results.iter().filter(|probe| !probe.found()).count();
                 state.status = StatusMessage::info(if missing == 0 {
-                    "Environment doctor: every tool found".to_owned()
+                    crate::i18n::tr("state.msg.environment_doctor_every_tool_found")
                 } else {
-                    format!("Environment doctor: {missing} not found")
+                    crate::i18n::tr_args(
+                        "state.msg.environment_doctor_n_not_found",
+                        &[(
+                            "n",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&missing)),
+                        )],
+                    )
                 });
             },
         );
@@ -389,17 +395,25 @@ impl State {
     /// Hooks trust for the Repository pane.
     pub fn hooks_trust_workspace(&mut self) {
         match lumen_workspace::hooks::pending_trust(&self.data_dir, &self.cwd) {
-            None => self.settings_note("There are no workspace hooks to trust"),
+            None => self.settings_note(crate::i18n::tr(
+                "state.msg.there_are_no_workspace_hooks_to_trust",
+            )),
             Some(pending) => match lumen_workspace::hooks::trust(&self.data_dir, &pending) {
                 Ok(()) => {
                     self.hooks_announced = None;
                     self.refresh_git_facts();
-                    self.settings_note(
-                        "Workspace hooks trusted · they run on the events they name",
-                    );
+                    self.settings_note(crate::i18n::tr(
+                        "state.msg.workspace_hooks_trusted_they_run_on_the_events_they_name",
+                    ));
                 }
                 Err(err) => {
-                    self.status = StatusMessage::error(format!("Could not trust the hooks: {err}"));
+                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                        "state.msg.could_not_trust_the_hooks_err",
+                        &[(
+                            "err",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                        )],
+                    ));
                 }
             },
         }
@@ -410,10 +424,18 @@ impl State {
             Ok(()) => {
                 self.hooks_announced = None;
                 self.refresh_git_facts();
-                self.settings_note("Workspace hooks are no longer trusted");
+                self.settings_note(crate::i18n::tr(
+                    "state.msg.workspace_hooks_are_no_longer_trusted",
+                ));
             }
             Err(err) => {
-                self.status = StatusMessage::error(format!("Could not withdraw trust: {err}"));
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.could_not_withdraw_trust_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ));
             }
         }
     }
@@ -430,9 +452,9 @@ impl State {
             self.muted_workspaces.push(key);
         }
         self.settings_note(if muted {
-            "Workspace muted"
+            crate::i18n::tr("state.settings.workspace_muted")
         } else {
-            "Workspace unmuted"
+            crate::i18n::tr("state.settings.workspace_unmuted")
         });
         self.save();
     }
@@ -456,28 +478,35 @@ impl State {
             .active_session()
             .map(|session| session.id.clone())
             .unwrap_or_default();
-        let title = "Test notification";
-        let body = "Notifications from Lumen look like this.";
-        self.push_inbox(title, body, "test", &session_id);
+        let title = crate::i18n::tr("state.msg.test_notification");
+        let body = crate::i18n::tr("state.msg.notifications_from_lumen_look_like_this");
+        self.push_inbox(&title, &body, "test", &session_id);
         self.push_toast(
             crate::notify::ToastKind::Test,
-            title,
-            body,
+            &title,
+            &body,
             &session_id,
             None,
         );
         let cwd = self.cwd.clone();
-        let decision = self.dispatch_desktop("test", &cwd, title, body, true);
+        let decision = self.dispatch_desktop("test", &cwd, &title, &body, true);
         self.settings_note(if decision.desktop {
-            "Test notification sent".to_owned()
+            crate::i18n::tr("state.msg.test_notification_sent")
         } else if decision.blocked == Some(crate::DeliveryBlock::GlobalOff) {
-            "Test notification added to the inbox · desktop notifications are off".to_owned()
+            crate::i18n::tr(
+                "state.msg.test_notification_added_to_the_inbox_desktop_notificatio_b6b49c3",
+            )
         } else {
-            format!(
-                "Test notification added to the inbox · {}",
-                decision
-                    .blocked
-                    .map_or("desktop notifications are off", crate::DeliveryBlock::label)
+            let reason = decision.blocked.map_or_else(
+                || crate::i18n::tr("state.msg.desktop_notifications_are_off"),
+                |block| block.label().to_owned(),
+            );
+            crate::i18n::tr_args(
+                "state.msg.test_notification_added_to_the_inbox_reason",
+                &[(
+                    "reason",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&reason)),
+                )],
             )
         });
         self.save();
@@ -494,9 +523,21 @@ impl State {
             self.muted_workspaces.push(path.to_owned());
         }
         self.settings_note(if muted {
-            format!("Workspace muted · {path}")
+            crate::i18n::tr_args(
+                "state.msg.workspace_muted_path",
+                &[(
+                    "path",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                )],
+            )
         } else {
-            format!("Workspace unmuted · {path}")
+            crate::i18n::tr_args(
+                "state.msg.workspace_unmuted_path",
+                &[(
+                    "path",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                )],
+            )
         });
         self.save();
     }
@@ -534,7 +575,7 @@ impl State {
             self.delete_session_at(last);
         }
         self.delete_current();
-        self.settings_note("Session history cleared");
+        self.settings_note(crate::i18n::tr("state.msg.session_history_cleared"));
     }
 
     pub fn clear_notification_inbox(&mut self) {
@@ -542,7 +583,7 @@ impl State {
             return;
         }
         self.inbox.clear();
-        self.settings_note("Notifications cleared");
+        self.settings_note(crate::i18n::tr("state.msg.notifications_cleared"));
         self.save();
     }
 
@@ -552,7 +593,9 @@ impl State {
         }
         self.recent_files.clear();
         self.recent_workspaces.clear();
-        self.settings_note("Recent files and workspaces cleared");
+        self.settings_note(crate::i18n::tr(
+            "state.msg.recent_files_and_workspaces_cleared",
+        ));
         self.save();
     }
 
@@ -563,12 +606,18 @@ impl State {
         }
         let path = self.data_dir.join(lumen_core::paths::WORKSPACE_TRUST_FILE);
         match std::fs::remove_file(&path) {
-            Ok(()) => self.settings_note("Workspace trust forgotten"),
+            Ok(()) => self.settings_note(crate::i18n::tr("state.msg.workspace_trust_forgotten")),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                self.settings_note("No workspace was trusted");
+                self.settings_note(crate::i18n::tr("state.msg.no_workspace_was_trusted"));
             }
             Err(err) => {
-                self.status = StatusMessage::error(format!("Could not forget trust: {err}"));
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.could_not_forget_trust_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ));
                 return;
             }
         }

@@ -28,7 +28,7 @@ impl State {
     /// Show the browser panel without launching anything.
     pub fn browser_show_panel(&mut self) {
         self.browser_ui.open = true;
-        self.status = StatusMessage::info("Browser");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.browser"));
     }
 
     /// Hide the browser panel and stop the live stream; the external browser
@@ -217,7 +217,13 @@ impl State {
             }
             Err(err) => {
                 self.browser_ui.notice = Some(err.clone());
-                self.status = StatusMessage::info(format!("Browser: {err}"));
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.browser_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ));
             }
         }
     }
@@ -249,7 +255,7 @@ impl State {
         if self.browser_ui.live.is_some() {
             let sent = self.browser_send(LiveCommand::RefreshTabs);
             if sent {
-                self.browser_ui.notice = Some("Refreshing live page".to_owned());
+                self.browser_ui.notice = Some(crate::i18n::tr("state.msg.refreshing_live_page"));
             }
             return;
         }
@@ -298,7 +304,13 @@ impl State {
             Ok(url) => {
                 self.browser_ui.address = url.clone();
                 self.browser_ui.open = true;
-                self.browser_ui.notice = Some(format!("Loading {url}"));
+                self.browser_ui.notice = Some(crate::i18n::tr_args(
+                    "state.msg.loading_url",
+                    &[(
+                        "url",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&url)),
+                    )],
+                ));
                 self.browser_ui.page.loading = true;
                 self.browser_ui.load_progress = 0.05;
                 self.browser_ensure_live();
@@ -309,8 +321,13 @@ impl State {
             }
             Err(err) => {
                 self.browser_ui.notice = Some(err.clone());
-                self.status =
-                    StatusMessage::info(format!("Usage: /browser open <http(s)://url> · {err}"));
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.usage_browser_open_http_s_url_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ));
             }
         }
     }
@@ -341,7 +358,7 @@ impl State {
         self.browser_ui.page.loading = true;
         self.browser_ui.load_progress = 0.05;
         if self.browser_send(LiveCommand::Reload { ignore_cache: true }) {
-            self.browser_ui.notice = Some("Reloading".to_owned());
+            self.browser_ui.notice = Some(crate::i18n::tr("state.msg.reloading"));
             return;
         }
         self.browser_run(BrowserOp::Reload(true), false, None);
@@ -350,7 +367,7 @@ impl State {
     pub fn browser_stop(&mut self) {
         if self.browser_send(LiveCommand::Stop) {
             self.browser_ui.page.loading = false;
-            self.browser_ui.notice = Some("Stopped loading".to_owned());
+            self.browser_ui.notice = Some(crate::i18n::tr("state.msg.stopped_loading"));
             return;
         }
         self.browser_run(BrowserOp::Stop, false, None);
@@ -375,7 +392,7 @@ impl State {
 
     pub fn browser_select_tab(&mut self, id: &str) {
         if !self.browser_ui.tabs.iter().any(|target| target.id == id) {
-            self.browser_ui.notice = Some("Page is no longer open".to_owned());
+            self.browser_ui.notice = Some(crate::i18n::tr("state.msg.page_is_no_longer_open"));
             return;
         }
         self.browser_ui.active_tab = Some(id.to_owned());
@@ -412,7 +429,7 @@ impl State {
     pub(super) fn browser_find_search(&mut self, direction: FindDirection) {
         let query = self.browser_ui.find_query.clone();
         if query.is_empty() {
-            self.browser_ui.notice = Some("Type something to find".to_owned());
+            self.browser_ui.notice = Some(crate::i18n::tr("state.msg.type_something_to_find"));
             return;
         }
         let case_sensitive = self.browser_ui.find_case_sensitive;
@@ -421,7 +438,13 @@ impl State {
             direction,
             case_sensitive,
         }) {
-            self.browser_ui.notice = Some(format!("Find: {query}"));
+            self.browser_ui.notice = Some(crate::i18n::tr_args(
+                "state.msg.find_query",
+                &[(
+                    "query",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&query)),
+                )],
+            ));
             return;
         }
         self.browser_run(
@@ -475,18 +498,29 @@ impl State {
         self.browser_ui.console.clear();
         self.browser_ui.network.clear();
         self.browser_send(LiveCommand::ClearLogs);
-        self.browser_ui.notice = Some("Cleared console and network logs".to_owned());
+        self.browser_ui.notice = Some(crate::i18n::tr(
+            "state.msg.cleared_console_and_network_logs",
+        ));
     }
 
     pub fn browser_emulate(&mut self, preset: Option<&str>) {
         if self.browser_send(LiveCommand::Emulate(preset.map(str::to_owned))) {
             self.browser_ui.notice = Some(match preset {
                 None | Some("") | Some("off") | Some("none") => {
-                    "Device emulation cleared".to_owned()
+                    crate::i18n::tr("state.msg.device_emulation_cleared")
                 }
                 Some(id) => match lumen_integrations::browser::find_device_preset(id) {
-                    Some(found) => format!("Emulating {}", found.name),
-                    None => format!("Unknown device preset: {id}"),
+                    Some(found) => crate::i18n::tr_args(
+                        "state.msg.emulating_name",
+                        &[(
+                            "name",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(found.name))),
+                        )],
+                    ),
+                    None => crate::i18n::tr_args(
+                        "state.msg.unknown_device_preset_id_2",
+                        &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                    ),
                 },
             });
             return;
@@ -496,9 +530,14 @@ impl State {
 
     pub fn browser_clear_data(&mut self, kind: BrowserClearKind) {
         if self.browser_send(LiveCommand::ClearData(kind.into())) {
-            self.browser_ui.notice = Some(format!(
-                "Cleared {}",
-                lumen_integrations::browser::clear_data_summary(kind.into())
+            self.browser_ui.notice = Some(crate::i18n::tr_args(
+                "state.msg.cleared_what",
+                &[(
+                    "what",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                        &(lumen_integrations::browser::clear_data_summary(kind.into())),
+                    )),
+                )],
             ));
             return;
         }
@@ -762,6 +801,6 @@ impl State {
         apply_live_snapshot(self, snapshot);
         self.browser_ui.address = "https://docs.lumen.test/guide/browser".into();
         self.browser_ui.notice = Some("Loading https://docs.lumen.test/guide/browser".into());
-        self.status = StatusMessage::info("Browser");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.browser"));
     }
 }

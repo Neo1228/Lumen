@@ -1,59 +1,83 @@
 #!/usr/bin/env bash
 # Behaviour-neutral refactor gate: renders every Lumen scene headlessly at 2x and
 # compares sha1 hashes (PNG for static scenes, normalised --tree dump for scenes that
-# show live PTY text) against a recorded baseline.
+# show live PTY text, caret blink, elapsed time or the data directory size) against a
+# recorded baseline.
 #
-# Usage: scripts/regression_gate.sh record|check [BASELINE_FILE]
+# Scenes are read from `crates/lumen-state/src/scenes.rs`, so a new scene is covered
+# without editing this script. Rendering runs in a parallel pool (GATE_JOBS workers,
+# default 4) and every render is bounded by GATE_SCENE_TIMEOUT seconds (default 60).
+# Mismatching scenes are re-rendered up to GATE_ATTEMPTS times in total; when they
+# still differ the rendered PNG/tree and `mismatches.txt` are written to
+# GATE_ARTIFACTS (default `target/pixel-gate`) for CI upload.
+#
+# Structure mode compares normalised --tree hashes for every scene instead of PNGs.
+# PNG hashes differ by a few +-1 channel pixels between GPU drivers/machines, so the CI
+# job uses structure mode and pixel hashes are verified locally.
+#
+# Usage: scripts/regression_gate.sh record|check|record-structure|check-structure [BASELINE_FILE]
+# Default baseline: tests/pixel-gate-baseline.txt (pixels) or
+# tests/pixel-gate-structure-baseline.txt (structure)
 set -euo pipefail
 
-MODE="${1:-check}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-BASELINE="${2:-${TMPDIR:-/tmp}/lumen-gate-baseline.txt}"
-cd "$ROOT"
+SELF="$ROOT/scripts/regression_gate.sh"
 
-CARGO="${CARGO:-$ROOT/.local/toolchain/bin/cargo}"
-[ -x "$CARGO" ] || CARGO="$(command -v cargo)"
-export CARGO_HOME="${CARGO_HOME:-$ROOT/.local/cargo}"
-# LUMEN_BIN: use a prebuilt binary (e.g. from a pristine checkout) instead of building.
-if [ -n "${LUMEN_BIN:-}" ]; then
-  BIN="$LUMEN_BIN"
-else
-  "$CARGO" build --offline -q -p lumen
-  BIN="$ROOT/target/debug/lumen"
-fi
+# Scenes whose pixels depend on scheduling or live data: compare a normalised tree dump.
+TREE_SCENES=(split nested nested-light settings-privacy light-settings-privacy
+  worker light-worker shortcuts shortcuts-recording light-shortcuts)
 
-# Fixed working directory: the inspector file tree shows the cwd listing. Concurrent gate
-# runs would delete each other's workspace, so serialise them with a mkdir lock.
-LOCK="/tmp/lumen-gate.lock"
-until mkdir "$LOCK" 2>/dev/null; do
-  # Reclaim a lock older than 15 minutes (crashed run).
-  if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +15 2>/dev/null)" ]; then rmdir "$LOCK" 2>/dev/null || true; fi
-  sleep 2
-done
-trap 'rmdir "$LOCK" 2>/dev/null || true' EXIT
-WS="/tmp/lumen-gate-ws"
-rm -rf "$WS" && mkdir -p "$WS/src" "$WS/docs"
-printf '# gate\n' >"$WS/README.md"
-printf 'fn main() {}\n' >"$WS/src/main.rs"
-printf '[package]\nname = "gate"\n' >"$WS/Cargo.toml"
-printf 'notes\n' >"$WS/docs/notes.md"
+is_tree_scene() {
+  local s
+  for s in "${TREE_SCENES[@]}"; do
+    [ "$s" = "$1" ] && return 0
+  done
+  return 1
+}
 
-SCENES=(home viewer agents quick jump settings inbox inbox-populated light light-settings
-  split nested nested-light approval approval-full worker context
-  editor-tabs editor-split editor-symbols editor-table stats history artifacts skills
-  settings-accounts toasts approval-diff context-panel workspace-board light-toasts
-  light-workspace-board app-menu app-menu-recent about-dialog browser-live)
-LIVE=(split nested nested-light) # contain a live PTY: compare the normalised tree instead
+# Run a command with a wall-clock bound. macOS has no `timeout` in the base system,
+# so fall back to perl's alarm (present on macOS and Linux CI images).
+timeout_run() {
+  local secs="$1"
+  shift
+  if command -v timeout >/dev/null 2>&1; then
+    timeout "$secs" "$@"
+  elif command -v gtimeout >/dev/null 2>&1; then
+    gtimeout "$secs" "$@"
+  elif command -v perl >/dev/null 2>&1; then
+    perl -e 'alarm shift; exec @ARGV' "$secs" "$@"
+  else
+    "$@"
+  fi
+}
 
-is_live() { local s; for s in "${LIVE[@]}"; do [ "$s" = "$1" ] && return 0; done; return 1; }
-
-# Live scenes: the terminal pane shows whatever the shell printed before the snapshot
-# (prompt, cursor column), which depends on scheduling. Drop the terminal rows (every
-# line below the 1px divider under the pane header, inside `*.terminal.body`) and keep
-# everything else: tabs, header buttons, rail, status bar and all other panes still
-# count. Session ids embed wall-clock seconds, so those are normalised too.
+# Live or time-driven scenes: the terminal pane shows whatever the shell printed before
+# the snapshot (prompt, cursor column), existing session ids embed wall-clock seconds,
+# new-session keys carry a random hex suffix, approval card keys carry a numeric id, the
+# Privacy pane shows the data directory size, and worker sheets show elapsed seconds.
+# Normalise all of those and keep every other key, label and layout rect.
 normalise_tree() {
-  sed -E 's/(s[0-9]+)-[0-9]{9,}/\1-T/g; s/lumen-gate-[A-Za-z0-9]+/lumen-gate-X/g; s/sh-[0-9.]+[$#%] *//g' "$1" | awk '
+  local file="$1" home="${2:-}"
+  {
+    if [ -n "$home" ]; then
+      sed -e "s#/private$home#GATE_HOME#g" -e "s#$home#GATE_HOME#g" "$file"
+    else
+      cat "$file"
+    fi
+  } | sed -E \
+    -e 's#GATE_HOME[^ "]*#GATE_HOME#g' \
+    -e 's#/private/tmp/lumen-gate-ws#GATE_WS#g' \
+    -e 's#/tmp/lumen-gate-ws#GATE_WS#g' \
+    -e 's#/private/tmp/lg-[^ "]*#GATE_HOME#g' \
+    -e 's#/tmp/lg-[^ "]*#GATE_HOME#g' \
+    -e 's/(s[0-9]+)-[0-9]{9,}/\1-T/g' \
+    -e 's/(s[0-9]+-T)-[0-9a-f]{4,}/\1-X/g' \
+    -e 's/(approval\.[a-z]+\.)[0-9]{5,}/\1N/g' \
+    -e 's/lumen-gate-[A-Za-z0-9]+/lumen-gate-X/g' \
+    -e 's#/tmp/lumen-gate-[A-Za-z0-9]+#/tmp/lumen-gate-X#g' \
+    -e 's/sh-[0-9.]+[$#%] *//g' \
+    -e 's/· [0-9.]+ (B|KB|MB|GB)/· SIZE/g' \
+    -e 's/[0-9]+s · 640 tok/Ns · 640 tok/g' | awk '
     function indent(line) { match(line, /^ */); return RLENGTH }
     {
       depth = indent($0)
@@ -69,52 +93,206 @@ normalise_tree() {
     BEGIN { body = -1; rows = 0 }'
 }
 
-# Render one scene and print its hash. PNG hash for static scenes, normalised tree hash
-# for live ones.
-render_scene() {
-  local scene="$1" home png hash
-  home="$(mktemp -d "${TMPDIR:-/tmp}/lumen-gate-XXXXXX")"
+# Worker mode: render one scene and write its hash line (plus the raw PNG/tree for
+# mismatch artifacts) into GATE_OUT.
+if [ "${1:-}" = "__render" ]; then
+  scene="$2"
+  BIN="${GATE_BIN:?}"
+  WS="${GATE_WS:?}"
+  OUT="${GATE_OUT:?}"
+  TIMEOUT="${GATE_TIMEOUT:-60}"
+  home_base=/tmp
+  { [ -d "$home_base" ] && [ -w "$home_base" ]; } || home_base="${TMPDIR:-/tmp}"
+  home="$(mktemp -d "$home_base/lg-XXXXXX")"
   png="$home/out.png"
-  if is_live "$scene"; then
-    (cd "$WS" && LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" --scene "$scene" \
-      --tree "$home/tree.txt" --size 1512x948 --scale 2 >/dev/null)
-    hash="$(normalise_tree "$home/tree.txt" | shasum | cut -c1-40)"
+  tree="$home/tree.txt"
+  status=0
+  hash=""
+  if [ "${GATE_STRUCTURE:-0}" = 1 ] || is_tree_scene "$scene"; then
+    (cd "$WS" && timeout_run "$TIMEOUT" env LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
+      --scene "$scene" --tree "$tree" --size 1512x948 --scale 2 >/dev/null) || status=$?
+    if [ -f "$tree" ]; then
+      hash="$(normalise_tree "$tree" "$home" | shasum | cut -c1-40)"
+      cp "$tree" "$OUT/$scene.tree" 2>/dev/null || true
+    fi
   else
-    (cd "$WS" && LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" --scene "$scene" \
-      --snap "$png" --size 1512x948 --scale 2 >/dev/null)
-    hash="$(shasum "$png" | cut -c1-40)"
+    (cd "$WS" && timeout_run "$TIMEOUT" env LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
+      --scene "$scene" --snap "$png" --size 1512x948 --scale 2 >/dev/null) || status=$?
+    if [ -f "$png" ]; then
+      hash="$(shasum "$png" | cut -c1-40)"
+      cp "$png" "$OUT/$scene.png" 2>/dev/null || true
+    fi
   fi
+  [ -n "$hash" ] || hash="render-failed-$status"
+  printf '%s %s\n' "$scene" "$hash" >"$OUT/$scene.hash"
   rm -rf "$home"
-  printf '%s\n' "$hash"
+  exit 0
+fi
+
+MODE="${1:-check}"
+STRUCTURE=0
+case "$MODE" in
+  record-structure) MODE=record; STRUCTURE=1 ;;
+  check-structure) MODE=check; STRUCTURE=1 ;;
+esac
+if [ -z "${2:-}" ]; then
+  if [ "$STRUCTURE" = 1 ]; then
+    BASELINE="$ROOT/tests/pixel-gate-structure-baseline.txt"
+  else
+    BASELINE="$ROOT/tests/pixel-gate-baseline.txt"
+  fi
+else
+  BASELINE="$2"
+fi
+JOBS="${GATE_JOBS:-4}"
+SCENE_TIMEOUT="${GATE_SCENE_TIMEOUT:-60}"
+ATTEMPTS="${GATE_ATTEMPTS:-3}"
+ARTIFACTS="${GATE_ARTIFACTS:-$ROOT/target/pixel-gate}"
+cd "$ROOT"
+
+CARGO="${CARGO:-$ROOT/.local/toolchain/bin/cargo}"
+[ -x "$CARGO" ] || CARGO="$(command -v cargo)"
+export CARGO_HOME="${CARGO_HOME:-$ROOT/.local/cargo}"
+# LUMEN_BIN: use a prebuilt binary (e.g. from a pristine checkout) instead of building.
+if [ -n "${LUMEN_BIN:-}" ]; then
+  BIN="$LUMEN_BIN"
+else
+  BUILD_FLAGS=""
+  [ "${LOCKED:-0}" = 1 ] && BUILD_FLAGS="$BUILD_FLAGS --locked"
+  # Default to --offline when the project-local toolchain (sandbox) is present.
+  if [ -x "$ROOT/.local/toolchain/bin/cargo" ]; then OFFLINE="${OFFLINE:-1}"; fi
+  [ "${OFFLINE:-0}" = 1 ] && BUILD_FLAGS="$BUILD_FLAGS --offline"
+  # shellcheck disable=SC2086
+  "$CARGO" build $BUILD_FLAGS -q -p lumen
+  BIN="$ROOT/target/debug/lumen"
+fi
+
+# Every scene from the state builder table, in declaration order.
+SCENES=()
+while IFS= read -r scene; do
+  [ -n "$scene" ] && SCENES+=("$scene")
+done < <(sed -n '/^pub const SCENES:/,/^\];/p' "$ROOT/crates/lumen-state/src/scenes.rs" \
+  | sed -nE 's/^    \("([^"]+)".*/\1/p')
+if [ "${#SCENES[@]}" -eq 0 ]; then
+  echo "gate: no scenes found in crates/lumen-state/src/scenes.rs" >&2
+  exit 2
+fi
+
+# Fixed working directory: the inspector file tree and status bar show the workspace
+# name. Concurrent gate runs would delete each other's workspace, so serialise them
+# with a mkdir lock.
+LOCK="/tmp/lumen-gate.lock"
+until mkdir "$LOCK" 2>/dev/null; do
+  # Reclaim a lock older than 15 minutes (crashed run).
+  if [ -n "$(find "$LOCK" -maxdepth 0 -mmin +15 2>/dev/null)" ]; then rmdir "$LOCK" 2>/dev/null || true; fi
+  sleep 2
+done
+WS="/tmp/lumen-gate-ws"
+TMP_OUT="$(mktemp -d "${TMPDIR:-/tmp}/lumen-gate-out-XXXXXX")"
+RETRY_OUT="$(mktemp -d "${TMPDIR:-/tmp}/lumen-gate-retry-XXXXXX")"
+cleanup() {
+  rm -rf "$WS" "$TMP_OUT" "$RETRY_OUT"
+  rmdir "$LOCK" 2>/dev/null || true
+}
+trap cleanup EXIT
+
+rm -rf "$WS" && mkdir -p "$WS/src" "$WS/docs" "$WS/crates/framework/src" "$WS/docs/guide" "$WS/scene-workspace" "$WS/crates/lumen-editor/src" "$WS/crates/lumen-editor/tests/fixtures"
+printf '# gate\n' >"$WS/README.md"
+printf 'fn main() {}\n' >"$WS/src/main.rs"
+printf '[package]\nname = "gate"\n' >"$WS/Cargo.toml"
+printf 'notes\n' >"$WS/docs/notes.md"
+# Files the viewer and editor scenes open: small and deterministic so file jobs never
+# race the snapshot and the rendered buffer content is covered by the hash.
+printf 'pub fn gate() -> u32 {\n    let a = 1;\n    let b = 2;\n    a + b\n}\n' \
+  >"$WS/crates/framework/src/lib.rs"
+printf '# Files\n\nThe gate workspace is fixed.\n' >"$WS/docs/guide/files.md"
+cat >"$WS/crates/lumen-editor/src/fold.rs" <<'RS'
+pub fn fold_ranges(lines: &[String]) -> Vec<(usize, usize)> {
+    let mut stack = Vec::new();
+    let mut ranges = Vec::new();
+    for (index, line) in lines.iter().enumerate() {
+        for ch in line.chars() {
+            if ch == '{' {
+                stack.push(index);
+            } else if ch == '}'
+                && let Some(open) = stack.pop()
+            {
+                ranges.push((open, index));
+            }
+        }
+    }
+    ranges
 }
 
-# A mismatch is re-rendered up to ATTEMPTS times in total: a real difference repeats on
-# every attempt, scheduling noise (a caret blink or a late PTY write on a loaded machine)
-# does not. A scene that only matches on a retry is listed as unstable.
-ATTEMPTS="${GATE_ATTEMPTS:-3}"
-base_hash() { awk -v scene="$1" '$1 == scene { print $2 }' "$BASELINE"; }
+pub fn line_count(text: &str) -> usize {
+    text.lines().count()
+}
+RS
+cp "$ROOT/crates/lumen-editor/tests/fixtures/photo.jpg" \
+  "$WS/crates/lumen-editor/tests/fixtures/photo.jpg"
 
-out="$(mktemp)"
+export GATE_BIN="$BIN" GATE_WS="$WS" GATE_TIMEOUT="$SCENE_TIMEOUT"
+export GATE_STRUCTURE="$STRUCTURE"
+export GATE_OUT="$TMP_OUT"
+# Portable parallel pool: each worker invocation renders one scene.
+printf '%s\n' "${SCENES[@]}" | xargs -P "$JOBS" -n 1 "$SELF" __render
+
+base_hash() { awk -v scene="$1" '$1 == scene { print $2 }' "$BASELINE" 2>/dev/null; }
+
+if [ "$MODE" = check ]; then rm -rf "$ARTIFACTS"; fi
+
+out="$(mktemp "${TMPDIR:-/tmp}/lumen-gate-result-XXXXXX")"
 unstable=()
+mismatches=()
 for scene in "${SCENES[@]}"; do
-  hash="$(render_scene "$scene")"
+  hash="$(awk '{print $2}' "$TMP_OUT/$scene.hash" 2>/dev/null || true)"
   if [ "$MODE" = check ] && [ "$hash" != "$(base_hash "$scene")" ]; then
-    for attempt in $(seq 2 "$ATTEMPTS"); do
-      retry="$(render_scene "$scene")"
-      if [ "$retry" = "$(base_hash "$scene")" ]; then
-        hash="$retry"; unstable+=("$scene (matched on attempt $attempt)"); break
-      fi
-      hash="$retry"
-    done
+    expected="$(base_hash "$scene")"
+    if [ -n "$expected" ]; then
+      for attempt in $(seq 2 "$ATTEMPTS"); do
+        rm -f "$RETRY_OUT/$scene.hash" "$RETRY_OUT/$scene.png" "$RETRY_OUT/$scene.tree"
+        GATE_OUT="$RETRY_OUT" "$SELF" __render "$scene"
+        retry="$(awk '{print $2}' "$RETRY_OUT/$scene.hash" 2>/dev/null || true)"
+        hash="$retry"
+        if [ "$retry" = "$expected" ]; then
+          unstable+=("$scene (matched on attempt $attempt)")
+          break
+        fi
+      done
+    fi
+    if [ "$hash" != "$expected" ]; then
+      mismatches+=("$scene")
+      mkdir -p "$ARTIFACTS"
+      for ext in png tree; do
+        if [ -f "$RETRY_OUT/$scene.$ext" ]; then
+          cp "$RETRY_OUT/$scene.$ext" "$ARTIFACTS/$scene.$ext"
+        elif [ -f "$TMP_OUT/$scene.$ext" ]; then
+          cp "$TMP_OUT/$scene.$ext" "$ARTIFACTS/$scene.$ext"
+        fi
+      done
+      printf '%s expected=%s actual=%s\n' "$scene" "${expected:-missing}" "$hash" \
+        >>"$ARTIFACTS/mismatches.txt"
+    fi
   fi
   printf '%s %s\n' "$scene" "$hash" >>"$out"
 done
-rm -rf "$WS"
 
 case "$MODE" in
-  record) cp "$out" "$BASELINE"; echo "recorded $(wc -l <"$BASELINE") scenes -> $BASELINE" ;;
+  record)
+    mkdir -p "$(dirname "$BASELINE")"
+    cp "$out" "$BASELINE"
+    echo "recorded $(wc -l <"$BASELINE" | tr -d ' ') scenes -> $BASELINE"
+    ;;
   check)
     for item in ${unstable[@]+"${unstable[@]}"}; do echo "gate: unstable scene $item" >&2; done
-    if diff -u "$BASELINE" "$out"; then echo "gate: all $(wc -l <"$out") scenes identical"; else echo "gate: MISMATCH"; exit 1; fi ;;
-  *) echo "usage: $0 record|check [BASELINE]" >&2; exit 2 ;;
+    if diff -u "$BASELINE" "$out"; then
+      echo "gate: all $(wc -l <"$out" | tr -d ' ') scenes identical"
+    else
+      echo "gate: MISMATCH in ${#mismatches[@]} scene(s): ${mismatches[*]}" >&2
+      [ -f "$ARTIFACTS/mismatches.txt" ] && echo "gate: rendered outputs -> $ARTIFACTS" >&2
+      exit 1
+    fi
+    ;;
+  *) echo "usage: $0 record|check|record-structure|check-structure [BASELINE]" >&2; exit 2 ;;
 esac
+rm -f "$out"

@@ -1,7 +1,9 @@
 //! Extensions section of the Settings page: plugin, automation and project rows.
 
+use crate::state::i18n::Arg;
+use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
-use crate::view::settings::i18n::{count, tr};
+use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{anchor_first_row, settings_group_marker, settings_info_row};
 use crate::view::text::fit_text;
@@ -10,21 +12,21 @@ use crate::view::widgets::small_button;
 
 /// Plugin rows.
 pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> Vec<El> {
-    let mut rows = vec![settings_group_marker("Plugins")];
+    let mut rows = vec![settings_group_marker("settings.plugins")];
     rows.extend(plugin_list_rows(state, content_w, kp));
     anchor_first_row(state, kp, "plugins", rows)
 }
 
 /// Automation rows.
 pub(in crate::view) fn automations_rows(state: &State, content_w: f32, kp: &str) -> Vec<El> {
-    let mut rows = vec![settings_group_marker("Automations")];
+    let mut rows = vec![settings_group_marker("settings.automations")];
     rows.extend(automation_list_rows(state, content_w, kp));
     anchor_first_row(state, kp, "automations", rows)
 }
 
 /// Project rows.
 pub(in crate::view) fn projects_rows(state: &State, content_w: f32, kp: &str) -> Vec<El> {
-    let mut rows = vec![settings_group_marker("Projects")];
+    let mut rows = vec![settings_group_marker("settings.projects")];
     rows.extend(project_list_rows(state, content_w, kp));
     anchor_first_row(state, kp, "projects", rows)
 }
@@ -68,33 +70,48 @@ fn plugin_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El> 
         .filter(|p| p.enabled && p.trusted)
         .count();
     out.push(settings_info_row(
-        "Plugins",
-        match crate::view::settings::i18n::lang() {
-            crate::state::Language::En => format!(
-                "{} discovered · {} active",
-                state.extensions().plugins.len(),
-                enabled_plugins
-            ),
-            crate::state::Language::Ko => format!(
-                "{}개 발견 · {}개 사용 중",
-                state.extensions().plugins.len(),
-                enabled_plugins
-            ),
-        },
+        "settings.plugins",
+        tr_args(
+            "settings.discovered_discovered_active_active",
+            &[
+                ("discovered", Arg::Usize(state.extensions().plugins.len())),
+                ("settings.active_2", Arg::Usize(enabled_plugins)),
+            ],
+        ),
     ));
     for plugin in state.extensions().plugins {
         let id = plugin.id.clone();
         let id_trust = plugin.id.clone();
-        let trust_label = if plugin.trusted { "Untrust" } else { "Trust" };
-        let enable_label = if plugin.enabled { "Disable" } else { "Enable" };
-        let trust_a11y = format!("{trust_label} plugin {}", plugin.id);
-        let enable_a11y = format!("{enable_label} plugin {}", plugin.id);
-        let status = if !plugin.trusted {
-            "untrusted"
-        } else if plugin.enabled {
-            "active"
+        let trust_label = if plugin.trusted {
+            "settings.untrust"
         } else {
-            "disabled"
+            "settings.trust"
+        };
+        let enable_label = if plugin.enabled {
+            "settings.disable"
+        } else {
+            "settings.enable"
+        };
+        let trust_a11y = tr_args(
+            "settings.action_plugin_id",
+            &[
+                ("action", Arg::Str(&tr(trust_label))),
+                ("id", Arg::Str(&plugin.id)),
+            ],
+        );
+        let enable_a11y = tr_args(
+            "settings.action_plugin_id",
+            &[
+                ("action", Arg::Str(&tr(enable_label))),
+                ("id", Arg::Str(&plugin.id)),
+            ],
+        );
+        let status = if !plugin.trusted {
+            "settings.untrusted"
+        } else if plugin.enabled {
+            "settings.active"
+        } else {
+            "settings.disabled"
         };
         out.push(
             extension_row()
@@ -104,9 +121,13 @@ fn plugin_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El> 
                 ))
                 .child(
                     El::text(
-                        tr(status).into_owned(),
+                        tr(status).to_string(),
                         FS_LABEL,
-                        if status == "active" { green() } else { dim() },
+                        if status == "settings.active" {
+                            green()
+                        } else {
+                            dim()
+                        },
                     )
                     .size(Size::Fixed(64.0), Size::Fixed(DESC_LINE_H_PX)),
                 )
@@ -133,14 +154,17 @@ fn plugin_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El> 
         );
     }
     if state.extensions().plugins.is_empty() {
-        out.push(extension_empty("No plugins installed yet", content_w));
+        out.push(extension_empty(
+            "settings.no_plugins_installed_yet",
+            content_w,
+        ));
     }
     out
 }
 
 fn automation_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El> {
     let mut out = Vec::new();
-    out.push(settings_info_row("Automations", {
+    out.push(settings_info_row("settings.automations", {
         let saved = state.extensions().automations.items.len();
         let on = state
             .extensions()
@@ -149,19 +173,35 @@ fn automation_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<
             .iter()
             .filter(|item| item.enabled)
             .count();
-        match crate::view::settings::i18n::lang() {
-            crate::state::Language::En => format!("{saved} saved · {on} enabled"),
-            crate::state::Language::Ko => format!("{saved}개 저장됨 · {on}개 사용 중"),
-        }
+        tr_args(
+            "settings.saved_saved_on_enabled",
+            &[("saved", Arg::Usize(saved)), ("on", Arg::Usize(on))],
+        )
     }));
     for item in state.extensions().automations.items.iter() {
         let id_toggle = item.id.clone();
         let id_run = item.id.clone();
         let id_remove = item.id.clone();
-        let toggle_label = if item.enabled { "Disable" } else { "Enable" };
-        let toggle_a11y = format!("{toggle_label} automation {}", item.name);
-        let run_a11y = format!("Run automation {}", item.name);
-        let remove_a11y = format!("Remove automation {}", item.name);
+        let toggle_label = if item.enabled {
+            "settings.disable"
+        } else {
+            "settings.enable"
+        };
+        let toggle_a11y = tr_args(
+            "settings.action_automation_name",
+            &[
+                ("action", Arg::Str(&tr(toggle_label))),
+                ("name", Arg::Str(&item.name)),
+            ],
+        );
+        let run_a11y = tr_args(
+            "settings.run_automation_name",
+            &[("name", Arg::Str(&item.name))],
+        );
+        let remove_a11y = tr_args(
+            "settings.remove_automation_name",
+            &[("name", Arg::Str(&item.name))],
+        );
         out.push(
             extension_row()
                 .child(extension_title(
@@ -181,7 +221,7 @@ fn automation_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<
                 .child(
                     small_button(
                         state,
-                        &tr("Run"),
+                        &tr("settings.run"),
                         &format!("{key_prefix}settings.auto.run.{id_run}"),
                         42.0,
                     )
@@ -191,7 +231,7 @@ fn automation_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<
                 .child(
                     small_button(
                         state,
-                        &tr("Remove"),
+                        &tr("settings.remove"),
                         &format!("{key_prefix}settings.auto.remove.{id_remove}"),
                         58.0,
                     )
@@ -201,7 +241,7 @@ fn automation_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<
         );
     }
     if state.extensions().automations.items.is_empty() {
-        out.push(extension_empty("No automations yet", content_w));
+        out.push(extension_empty("settings.no_automations_yet", content_w));
     }
     out
 }
@@ -209,12 +249,10 @@ fn automation_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<
 fn project_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El> {
     let mut out = Vec::new();
     out.push(settings_info_row(
-        "Projects",
-        count(
-            state.extensions().projects.projects.len(),
-            "registered",
-            "registered",
-            "개 등록됨",
+        "settings.projects",
+        tr_args(
+            "settings.n_registered",
+            &[("n", Arg::Usize(state.extensions().projects.projects.len()))],
         ),
     ));
     for project in state.extensions().projects.projects.iter() {
@@ -223,32 +261,46 @@ fn project_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El>
         out.push(
             extension_row()
                 .child(extension_title(
-                    &format!(
-                        "{} · {} repo{}",
-                        project.name,
-                        project.members.len(),
-                        if project.members.len() == 1 { "" } else { "s" }
+                    &tr_args(
+                        "settings.name_members_plural_one_repo_other_repos",
+                        &[
+                            ("name", Arg::Str(&project.name)),
+                            ("members", Arg::Usize(project.members.len())),
+                        ],
                     ),
                     (content_w - 88.0).max(24.0),
                 ))
                 .child(
                     small_button(
                         state,
-                        &tr(if active { "Active" } else { "Use" }),
+                        &tr(if active {
+                            "settings.active"
+                        } else {
+                            "settings.use"
+                        }),
                         &format!("{key_prefix}settings.project.use.{id}"),
                         58.0,
                     )
                     .label(if active {
-                        format!("Active project: {}", project.name)
+                        tr_args(
+                            "settings.active_project_name",
+                            &[("name", Arg::Str(&project.name))],
+                        )
                     } else {
-                        format!("Use project: {}", project.name)
+                        tr_args(
+                            "settings.use_project_name",
+                            &[("name", Arg::Str(&project.name))],
+                        )
                     })
                     .on_press(move |s: &mut State| s.activate_project(&id)),
                 ),
         );
     }
     if state.extensions().projects.projects.is_empty() {
-        out.push(extension_empty("No multi-repo projects yet", content_w));
+        out.push(extension_empty(
+            "settings.no_multi_repo_projects_yet",
+            content_w,
+        ));
     }
     out
 }

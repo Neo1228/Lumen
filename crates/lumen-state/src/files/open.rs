@@ -20,6 +20,10 @@ pub(crate) const MAX_VIEW_BYTES: u64 = 8 * 1024 * 1024;
 /// Bytes of a binary file the hex preview shows.
 const HEX_PREVIEW_BYTES: usize = 512;
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one file-open worker flow: read, classify and prepare the viewer result"
+)]
 pub(crate) fn read_file_job(
     root: PathBuf,
     requested: PathBuf,
@@ -39,33 +43,83 @@ pub(crate) fn read_file_job(
         error: Some(error),
     };
     let Ok(path) = fs::canonicalize(&requested) else {
-        return fail(format!("File not found: {cleaned}"));
+        return fail(crate::i18n::tr_args(
+            "state.msg.file_not_found_path",
+            &[(
+                "path",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&cleaned)),
+            )],
+        ));
     };
     if !path.starts_with(&root) {
-        return fail(format!("Blocked (outside workspace): {cleaned}"));
+        return fail(crate::i18n::tr_args(
+            "state.msg.blocked_outside_workspace_path",
+            &[(
+                "path",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&cleaned)),
+            )],
+        ));
     }
     let relative_path = path.strip_prefix(&root).unwrap_or(&path);
     if path
         .file_name()
         .is_some_and(|name| is_secret_component(&name.to_string_lossy()))
     {
-        return fail(format!("Blocked (secret file): {cleaned}"));
+        return fail(crate::i18n::tr_args(
+            "state.msg.blocked_secret_file_path",
+            &[(
+                "path",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&cleaned)),
+            )],
+        ));
     }
     if is_secret_path(relative_path) {
-        return fail(format!("Blocked (secret path): {cleaned}"));
+        return fail(crate::i18n::tr_args(
+            "state.msg.blocked_secret_path_path",
+            &[(
+                "path",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&cleaned)),
+            )],
+        ));
     }
     let Ok(meta) = fs::metadata(&path) else {
-        return fail(format!("Cannot inspect: {cleaned}"));
+        return fail(crate::i18n::tr_args(
+            "state.msg.cannot_inspect_path",
+            &[(
+                "path",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&cleaned)),
+            )],
+        ));
     };
     if !meta.is_file() {
-        return fail(format!("Not a file: {cleaned}"));
+        return fail(crate::i18n::tr_args(
+            "state.msg.not_a_file_path",
+            &[(
+                "path",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&cleaned)),
+            )],
+        ));
     }
     let mut bytes = Vec::new();
     match fs::File::open(&path)
         .and_then(|file| file.take(MAX_VIEW_BYTES + 1).read_to_end(&mut bytes))
     {
         Ok(_) => {}
-        Err(err) => return fail(format!("Cannot read {cleaned}: {err}")),
+        Err(err) => {
+            return fail(crate::i18n::tr_args(
+                "state.msg.cannot_read_path_err",
+                &[
+                    (
+                        "path",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&cleaned)),
+                    ),
+                    (
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    ),
+                ],
+            ));
+        }
     }
     let truncated = bytes.len() as u64 > MAX_VIEW_BYTES;
     if truncated {
@@ -199,6 +253,10 @@ impl State {
         }
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one file-open entry point: resolve path, classify and route to a tab"
+    )]
     pub fn open_file(&mut self, raw_path: &str) {
         let mut base = raw_path
             .trim()
@@ -206,7 +264,7 @@ impl State {
             .trim_start_matches("./")
             .to_owned();
         if base.is_empty() {
-            self.status = StatusMessage::info("Empty file path");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.empty_file_path"));
             return;
         }
         let mut hash_line_hint = None;
@@ -254,7 +312,7 @@ impl State {
         });
         let cleaned = base.as_str();
         if cleaned.is_empty() {
-            self.status = StatusMessage::info("Empty file path");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.empty_file_path"));
             return;
         }
         if let Some(index) = self.editor_tab_for_request(cleaned) {
@@ -285,9 +343,12 @@ impl State {
                 self.guard_unsaved(crate::editor::PendingAction::Open(raw));
                 return;
             }
-            self.status = StatusMessage::info(format!(
-                "Editing {} · unsaved · /save or /reload to refresh",
-                editor.path
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.editing_arg0_unsaved_save_or_reload_to_refresh",
+                &[(
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(editor.path))),
+                )],
             ));
             return;
         }
@@ -296,7 +357,7 @@ impl State {
         // above it wrap, which the open result's text tells (`show_opened_file`).
         self.restore_scroll = None;
         let Ok(root) = fs::canonicalize(&self.cwd) else {
-            self.status = StatusMessage::info("Workspace unavailable");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.workspace_unavailable"));
             return;
         };
         let requested = if Path::new(cleaned).is_absolute() {
@@ -310,15 +371,23 @@ impl State {
             self.tree.open_rx = Some(rx);
         }
         let Some(tx) = self.tree.open_tx.clone() else {
-            self.status = StatusMessage::info("File reader unavailable");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.file_reader_unavailable"));
             return;
         };
         self.tree.open_seq = self.tree.open_seq.saturating_add(1);
         let seq = self.tree.open_seq;
         self.tree.pending_open += 1;
-        self.status = StatusMessage::info(format!("Opening {}…", path_label(cleaned)));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.opening_arg0",
+            &[(
+                "arg0",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(path_label(cleaned)))),
+            )],
+        ));
         let cleaned_owned = cleaned.to_owned();
+        let language = crate::i18n::current();
         std::thread::spawn(move || {
+            crate::i18n::set_current(language);
             let _ = tx.send(read_file_job(root, requested, cleaned_owned, seq));
         });
     }
@@ -327,21 +396,23 @@ impl State {
 impl State {
     pub fn toggle_viewer_preview(&mut self) {
         let Some(viewer) = self.viewer.as_ref() else {
-            self.status = StatusMessage::error("No open file");
+            self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_open_file"));
             return;
         };
         let markdown = viewer.path.to_lowercase().ends_with(".md")
             || viewer.path.to_lowercase().ends_with(".markdown");
         if !markdown || viewer.is_binary {
-            self.status = StatusMessage::info("Preview is available for Markdown files");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.preview_is_available_for_markdown_files",
+            ));
             return;
         }
         self.viewer_preview = !self.viewer_preview;
         self.viewer_scroll = 0.0;
         self.status = StatusMessage::from(if self.viewer_preview {
-            "Markdown preview".to_owned()
+            crate::i18n::tr("state.msg.markdown_preview")
         } else {
-            "Source view".to_owned()
+            crate::i18n::tr("state.msg.source_view")
         });
     }
 }
@@ -413,17 +484,31 @@ impl State {
         self.draft.push(' ');
         self.cursor = self.draft.len();
         self.set_focus(FocusArea::Chat);
-        self.status = StatusMessage::success(format!("Attached {}", path_label(&display)));
+        self.status = StatusMessage::success(crate::i18n::tr_args(
+            "state.msg.attached_arg0",
+            &[(
+                "arg0",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(path_label(&display)))),
+            )],
+        ));
         self.mark_dirty();
     }
 
     pub fn select_viewer_line(&mut self, line: usize) {
         if let Some(viewer) = self.viewer.as_mut() {
             viewer.selected_line = Some(line);
-            self.status = StatusMessage::info(format!(
-                "{}:{} selected · /note <text> to send feedback",
-                viewer.path,
-                line + 1
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.arg0_arg1_selected_note_text_to_send_feedback",
+                &[
+                    (
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(viewer.path))),
+                    ),
+                    (
+                        "arg1",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(line + 1))),
+                    ),
+                ],
             ));
         }
     }

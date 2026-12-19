@@ -347,7 +347,10 @@ impl State {
                 .iter()
                 .any(|loaded| loaded.id == id)
         {
-            self.status = StatusMessage::error(format!("Theme not found: {id}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.theme_not_found_id",
+                &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+            ));
             return;
         }
         self.settings_ui.prefs.theme_id = id.to_owned();
@@ -355,9 +358,21 @@ impl State {
             self.theme_dark = theme.dark;
             self.save();
         }
-        let message = format!("Theme: {}", self.active_theme_label());
+        let message = crate::i18n::tr_args(
+            "state.msg.theme_name",
+            &[(
+                "name",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.active_theme_label()))),
+            )],
+        );
         if let Err(err) = self.settings_ui.prefs.save(&self.data_dir) {
-            self.status = StatusMessage::error(format!("Could not save preferences: {err}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.prefs.save_failed",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                )],
+            ));
             return;
         }
         self.status = StatusMessage::info(message);
@@ -420,15 +435,21 @@ impl State {
     pub fn import_color_scheme(&mut self, path: &str) -> bool {
         let trimmed = path.trim();
         if trimmed.is_empty() {
-            self.status = StatusMessage::error("Enter a colour-scheme file path");
+            self.status =
+                StatusMessage::error(crate::i18n::tr("state.msg.enter_a_colour_scheme_file_path"));
             return false;
         }
         let path = Path::new(trimmed);
         let text = match crate::persist::read_capped_at(path, MAX_IMPORT_BYTES) {
             Ok(text) => text,
             Err(_) => {
-                self.status =
-                    StatusMessage::error(format!("Could not read {trimmed} as a text file"));
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.could_not_read_trimmed_as_a_text_file",
+                    &[(
+                        "trimmed",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&trimmed)),
+                    )],
+                ));
                 return false;
             }
         };
@@ -446,7 +467,19 @@ impl State {
             match ThemeFile::parse(&text) {
                 Ok(theme) => theme,
                 Err(err) => {
-                    self.status = StatusMessage::error(format!("Invalid theme file {stem}: {err}"));
+                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                        "state.msg.invalid_theme_file_stem_err",
+                        &[
+                            (
+                                "stem",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&stem)),
+                            ),
+                            (
+                                "err",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                            ),
+                        ],
+                    ));
                     return false;
                 }
             }
@@ -454,32 +487,68 @@ impl State {
             match parse_terminal_scheme(&text, Some(stem)) {
                 Ok(scheme) => theme_from_terminal_scheme(stem, &scheme),
                 Err(err) => {
-                    self.status = StatusMessage::error(format!("Could not import {stem}: {err}"));
+                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                        "state.msg.could_not_import_stem_err",
+                        &[
+                            (
+                                "stem",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&stem)),
+                            ),
+                            (
+                                "err",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                            ),
+                        ],
+                    ));
                     return false;
                 }
             }
         };
         let dir = themes_dir(&self.data_dir);
         if let Err(err) = std::fs::create_dir_all(&dir) {
-            self.status = StatusMessage::error(format!("Could not create themes folder: {err}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.could_not_create_themes_folder_err",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                )],
+            ));
             return false;
         }
         let id = theme.id_hint();
         let pretty = match serde_json::to_string_pretty(&theme) {
             Ok(text) => text,
             Err(err) => {
-                self.status = StatusMessage::error(format!("Could not write theme: {err}"));
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.could_not_write_theme_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ));
                 return false;
             }
         };
         if let Err(err) = lumen_core::fsutil::write_atomic(&dir.join(format!("{id}.json")), pretty)
         {
-            self.status = StatusMessage::error(format!("Could not write theme: {err}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.could_not_write_theme_err",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                )],
+            ));
             return false;
         }
         self.settings_ui.themes = ThemesUi::load(&self.data_dir);
         self.set_theme_id(&id);
-        self.status = StatusMessage::success(format!("Imported theme: {}", theme.name));
+        self.status = StatusMessage::success(crate::i18n::tr_args(
+            "state.msg.imported_theme_arg0",
+            &[(
+                "arg0",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(theme.name))),
+            )],
+        ));
         true
     }
 }

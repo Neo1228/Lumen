@@ -4,6 +4,8 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::PetMood;
+use crate::state::i18n::Arg;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::theme::{STATUS_H, cyan, dim, green, muted, yellow};
 use crate::view::widgets::is_hovered;
@@ -74,9 +76,9 @@ pub(in crate::view) fn pet_overlay(state: &State, width: f32, height: f32) -> Op
         4.0
     };
     let eye_w = if mood == PetMood::Waiting { 3.0 } else { 4.0 };
-    let mut label = format!("Pet, {}", mood.label());
+    let mut label = tr_args("shell.pet.aria", &[("mood", Arg::Str(mood.label()))]);
     if state.pet_visible() {
-        label.push_str(" — hide");
+        label.push_str(&tr("shell.pet.hide_suffix"));
     }
     let mut pet = row()
         .key("pet.overlay")

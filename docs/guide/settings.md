@@ -45,11 +45,11 @@ The Settings search filters the catalogue of every setting row across panes, up 
 
 ## Appearance, motion and sounds
 
-**Colour theme** in Appearance selects the built-in palette or a custom JSON theme from `<data dir>/themes/`. The theme folder reloads live: edit, add or remove a file and the picker updates on the next poll. The file format and colour keys are documented in the [settings reference](../reference/settings.md#custom-colour-themes). Terminal colour schemes in iTerm2, Alacritty, Ghostty and Kitty formats import from **Terminal → Import colour scheme** into the same theme format.
+**Colour theme** in Appearance selects the built-in palette or a custom JSON theme from `<data dir>/themes/`. The theme folder reloads live: edit, add or remove a file and the picker updates on the next poll. The file format and colour keys are documented in the [themes guide](themes.md) and the [settings reference](../reference/settings.md#custom-colour-themes). Terminal colour schemes in iTerm2, Alacritty, Ghostty and Kitty formats import from **Terminal → Import colour scheme** into the same theme format.
 
-**Density** (`Comfortable` or `Compact`) changes spacing in Settings and across the app: sidebar session, agent and activity rows, file-tree rows, context-menu rows and Settings rows. **Reduce motion** has `System`, `Reduced` and `Full`: `System` reads macOS Reduce Motion off the UI thread. When motion is reduced, carets stop blinking, pet animation holds still, and spring transitions snap to their targets.
+**Density** (`Comfortable` or `Compact`) changes spacing in Settings and across the app: sidebar session, agent and activity rows, file-tree rows, context-menu rows and Settings rows. **Reduce motion** has `System`, `Reduced` and `Full`: `System` reads the host setting off the UI thread — macOS Reduce Motion, Linux GNOME `enable-animations` (off means reduced), or Windows `MinAnimate` (`0` means reduced). When motion is reduced, carets stop blinking, pet animation holds still, and spring transitions snap to their targets.
 
-**Notification sounds** play when a turn or agent finishes, through the same worker path that raises the desktop banner. Each event has its own sound choice (Glass, Ping, Pop, Submarine, Tink, Basso, Blow, Bottle, Frog, Funk, Hero, Morse, Purr, Sosumi or None); `Notification sounds` is the master switch, and muted workspaces stay silent.
+**Notification sounds** play when a turn or agent finishes, through the same worker path that raises the desktop banner. Each event has its own sound choice (Glass, Ping, Pop, Submarine, Tink, Basso, Blow, Bottle, Frog, Funk, Hero, Morse, Purr, Sosumi or None); `Notification sounds` is the master switch, and muted workspaces stay silent. See [Notifications and inbox](notifications.md) for delivery rules, quiet hours and the inbox.
 
 ## Persistence split
 
@@ -68,6 +68,8 @@ The Settings search filters the catalogue of every setting row across panes, up 
 ## Related pages
 
 - [Settings key reference](../reference/settings.md)
+- [Themes and colour schemes](themes.md)
+- [Notifications and inbox](notifications.md)
 - [Shortcuts and keymap](shortcuts.md)
 - [Extensions: plugins, hooks, and MCP](extensions.md)
 - [Configuration and data directories](../getting-started/configuration.md)

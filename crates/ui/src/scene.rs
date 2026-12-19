@@ -199,6 +199,8 @@ pub struct TextPrimitive {
     pub size: f32,
     pub color: Color,
     pub mono: bool,
+    /// Named font family; `None` uses the default mono or proportional face.
+    pub family: Option<Arc<str>>,
     pub weight: FontWeight,
     pub italic: bool,
     /// Wrap inside `rect.w` (see [`crate::TextSpec::wrap`]).
@@ -721,6 +723,7 @@ impl Scene {
                 target.size = size;
                 target.color = item.color;
                 target.mono = item.mono;
+                target.family = item.family.clone();
                 target.weight = item.weight;
                 target.italic = item.italic;
                 target.wrap = item.wrap;
@@ -736,6 +739,7 @@ impl Scene {
                     size,
                     color: item.color,
                     mono: item.mono,
+                    family: item.family.clone(),
                     weight: item.weight,
                     italic: item.italic,
                     wrap: item.wrap,

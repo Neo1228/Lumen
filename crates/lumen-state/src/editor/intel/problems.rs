@@ -95,11 +95,22 @@ impl State {
         }
         let at = boundary::at_column(&editor.text, start, row.column);
         self.set_caret(at);
-        self.status = StatusMessage::info(format!(
-            "{}:{} {}",
-            row.line + 1,
-            row.column + 1,
-            row.message
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.arg0_arg1_arg2_2",
+            &[
+                (
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.line + 1))),
+                ),
+                (
+                    "arg1",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.column + 1))),
+                ),
+                (
+                    "arg2",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.message))),
+                ),
+            ],
         ));
     }
 }

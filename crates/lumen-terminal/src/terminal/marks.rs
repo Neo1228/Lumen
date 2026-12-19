@@ -36,8 +36,12 @@ pub struct ShellCommand {
     pub prompt_line: i32,
     /// Grid line where the command's input began (`B`).
     pub input_line: i32,
+    /// Column where the command's input began (`B`).
+    pub input_col: u16,
     /// Grid line where output began (`C`).
     pub output_line: i32,
+    /// Column where output began (`C`).
+    pub output_col: u16,
     /// Grid line where the command finished (`D`), when it did.
     pub end_line: Option<i32>,
     /// Exit status (`0` success, non-zero failure, `None` until `D` arrives).

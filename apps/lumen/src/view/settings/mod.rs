@@ -191,7 +191,7 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
         content_w,
         label_w,
     };
-    let title = i18n::tr(pane.title()).into_owned();
+    let title = i18n::tr(pane.title()).to_string();
     page = page
         .child(
             // `text-2xl font-semibold leading-tight` (SettingsSection.tsx:83): 24px on a 30px

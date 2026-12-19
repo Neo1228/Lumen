@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use super::{BranchCompare, LIST_CAP, ScmArea, ScmEntry, ScmKind, ScmSnapshot};
+use crate::git::GitError;
 use crate::git::notes::ReviewNote;
 use crate::git::shell_quote;
 
@@ -60,9 +61,10 @@ pub(crate) fn git_line(args: &[&str]) -> String {
 }
 
 /// Run `git <args>` in `cwd` and return its standard output; a failure is what git said.
-pub(crate) fn git_text(cwd: &Path, args: &[&str], timeout: Duration) -> Result<String, String> {
+pub(crate) fn git_text(cwd: &Path, args: &[&str], timeout: Duration) -> Result<String, GitError> {
     let (code, stdout, stderr) =
-        lumen_provider::run_user_shell_bounded(cwd, &git_line(args), timeout)?;
+        lumen_provider::run_user_shell_bounded(cwd, &git_line(args), timeout)
+            .map_err(GitError::Shell)?;
     if code == Some(0) {
         return Ok(stdout);
     }
@@ -71,7 +73,7 @@ pub(crate) fn git_text(cwd: &Path, args: &[&str], timeout: Duration) -> Result<S
     } else {
         stderr.trim()
     };
-    Err(if said.is_empty() {
+    Err(GitError::Command(if said.is_empty() {
         format!(
             "git {} exited with {}",
             args.first().copied().unwrap_or(""),
@@ -79,7 +81,7 @@ pub(crate) fn git_text(cwd: &Path, args: &[&str], timeout: Duration) -> Result<S
         )
     } else {
         said.to_owned()
-    })
+    }))
 }
 
 /// Read the repository containing `request.cwd`.
@@ -87,15 +89,15 @@ pub(crate) fn read_repository(request: &ScmReadRequest) -> Result<ScmRead, ScmRe
     let timeout = request.timeout;
     let top = match git_text(&request.cwd, lumen_core::git::REV_PARSE_TOPLEVEL, timeout) {
         Ok(text) => text.trim().to_owned(),
-        Err(said) if is_not_repository(&said) => return Err(ScmReadError::NotRepo),
-        Err(said) => return Err(ScmReadError::Failed(said)),
+        Err(err) if is_not_repository(&err.to_string()) => return Err(ScmReadError::NotRepo),
+        Err(err) => return Err(ScmReadError::Failed(err.to_string())),
     };
     if top.is_empty() {
         return Err(ScmReadError::NotRepo);
     }
     let root = PathBuf::from(top);
-    let sections =
-        run_batch(&root, request.base_pick.as_deref(), timeout).map_err(ScmReadError::Failed)?;
+    let sections = run_batch(&root, request.base_pick.as_deref(), timeout)
+        .map_err(|err| ScmReadError::Failed(err.to_string()))?;
     let part = |index: usize| {
         sections
             .get(index)
@@ -118,8 +120,8 @@ pub(crate) fn read_repository(request: &ScmReadRequest) -> Result<ScmRead, ScmRe
             timeout,
         ) {
             Ok(status) => Cow::Owned(status),
-            Err(said) if is_not_repository(&said) => return Err(ScmReadError::NotRepo),
-            Err(said) => return Err(ScmReadError::Failed(said)),
+            Err(err) if is_not_repository(&err.to_string()) => return Err(ScmReadError::NotRepo),
+            Err(err) => return Err(ScmReadError::Failed(err.to_string())),
         },
     };
     let mut snapshot = parse_status(&status);
@@ -402,7 +404,7 @@ fn run_batch(
     root: &Path,
     base_pick: Option<&str>,
     timeout: Duration,
-) -> Result<Vec<(i32, String)>, String> {
+) -> Result<Vec<(i32, String)>, GitError> {
     let mark = format!("printf '\\n%s %s\\n' '{SPLIT}' \"$?\"");
     let pick = shell_quote(base_pick.unwrap_or(""));
     let unset = lumen_core::git::location_env_unset();
@@ -433,13 +435,14 @@ if [ -n "$base" ]; then
 fi
 "#
     );
-    let (code, stdout, stderr) = lumen_provider::run_user_shell_bounded(root, &script, timeout)?;
+    let (code, stdout, stderr) =
+        lumen_provider::run_user_shell_bounded(root, &script, timeout).map_err(GitError::Shell)?;
     if code != Some(0) && stdout.is_empty() {
-        return Err(if stderr.trim().is_empty() {
+        return Err(GitError::Command(if stderr.trim().is_empty() {
             "git could not be run".to_owned()
         } else {
             stderr.trim().to_owned()
-        });
+        }));
     }
     Ok(split_sections(&stdout))
 }

@@ -21,9 +21,9 @@ Open files with `/open <path>`, Quick Open (`Cmd/Ctrl+P`), the tree, a file-like
 | --- | --- |
 | Text | Line numbers, syntax highlighting, wrapping, virtualized rows, scroll |
 | Binary | Hex preview of the first 512 bytes |
-| Images | PNG preview; JPEG, GIF and WebP show format, dimensions, detail and size read from the file header (no in-tree pixel decoder) |
+| Images | PNG, JPEG (baseline and progressive) and GIF (first frame) previews decoded in-tree; WebP shows format, dimensions, detail and size from the file header |
 | Tabs | Every opened file gets a tab in the strip above the viewer |
-| Split | Two side-by-side panes with independent scroll, same or different buffers |
+| Split | Two side-by-side panes with independent scroll and a **Sync** toggle for lockstep scrolling, same or different buffers |
 | Breadcrumbs | Path segments followed by the enclosing symbol trail at the caret or viewed line |
 | Symbols | `Cmd/Ctrl+Shift+O` lists in-file symbols and jumps on Enter |
 | Table view | JSON, CSV and TSV files toggle between raw text and a column grid |
@@ -46,6 +46,7 @@ Open files with `/open <path>`, Quick Open (`Cmd/Ctrl+P`), the tree, a file-like
 
 - `Cmd/Ctrl+\` splits the viewer into two panes side by side showing the same buffer, and toggles the split closed again.
 - Each pane has a title row with a focus dot. Click a title row to give that pane keyboard and mouse-wheel scrolling. The two panes keep separate scroll offsets.
+- The split title row has a **Sync** button that toggles scroll sync: while on, wheel and keyboard scrolling in either pane moves both panes together; turning it off leaves them at the shared offset and lets them diverge again.
 - The split pane's title row cycles its buffer to the next open tab through the pane controls, so the two panes can show different files; the primary pane keeps editing and saving the active buffer.
 - On narrow inspectors the split falls back to the single pane so the text stays readable.
 
@@ -59,8 +60,9 @@ Open files with `/open <path>`, Quick Open (`Cmd/Ctrl+P`), the tree, a file-like
 
 ## Images
 
-- PNG files are decoded and painted scaled to fit the pane.
-- JPEG, GIF and WebP files are not decoded: the inspector shows a metadata card with the format, pixel dimensions, encoding detail (baseline/progressive JPEG, animated or single-frame GIF, lossy/lossless/extended WebP) and file size, read from the file header. This is deliberate: the build bundles no decoder for these formats.
+- PNG, JPEG and GIF files are decoded in-tree and painted scaled to fit the pane. The JPEG decoder handles baseline, extended sequential and progressive scans (spectral selection and successive approximation, 8-bit precision, grayscale and three-component YCbCr); the GIF decoder reads the first frame with LZW, global or local colour tables, transparency, and interlaced row order. Dimensions above 8192 px on a side or 16 megapixels are rejected from the header before any pixels are allocated.
+- WebP files are not decoded: the inspector shows a metadata card with the format, pixel dimensions, variant (lossy, lossless or extended) and file size, read from the file header. Any image whose pixels fail to decode falls back to the same card.
+- JPEG and GIF previews are cached per buffer content, so repaints do not decode again.
 
 `/open <path>` resolves relative to the workspace and blocks paths outside the workspace. Secret path components (`.env`, `.git`, `.ssh`, `.aws`, `.gnupg`, `.kube`, `.azure`, credential files, key extensions) are blocked at open time.
 

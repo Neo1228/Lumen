@@ -7,7 +7,7 @@ Lumen keeps application state under the data directory and project-local configu
 | Path | Format | Role |
 | --- | --- | --- |
 | `sessions.json` | JSON | Session store, schema v4 |
-| `sessions.log.jsonl` | JSON Lines | Append-only checkpoints and session deltas for crash recovery |
+| `sessions.log.jsonl` | JSON Lines | Incremental journal: header naming the snapshot digest, recovery checkpoint and session deltas |
 | `sessions.lock` | Lock file | Cross-process store lock |
 | `draft.json` | JSON | Unsent composer draft sidecar |
 | `preferences.json` | JSON | Preferences without a slot in the session store |
@@ -92,7 +92,9 @@ The store is declared once in `crates/lumen-state/src/persist/store.rs` with `PE
 
 Migration from versions below 4 changes a stored `approval: "auto"` default to `ask` and shows a notice. Newer stores are kept and backed up before overwrite.
 
-The store also includes an internal starter-data seed marker. Recovery files may appear beside the store: `sessions.json.corrupt.<timestamp>` for damaged input, and `sessions.log.jsonl` rotated at 4 MiB.
+Sessions are written incrementally once the snapshot exceeds 512 KiB. Each delta line has `version`, `ts`, and `delta` with `upsert` (whole sessions), `patches` (`id`, unchanged message `prefix`, `meta`, `tail` messages), `order` and `rest` (the settings part of the store). The journal starts with `{"journal":1,"base":<snapshot digest>}` followed by a full checkpoint line; large stores compact after 4 MiB of deltas and keep the previous journal as `sessions.log.jsonl.1`. Small stores compact per save. A legacy store with only `sessions.json` reads unchanged.
+
+The store also includes an internal starter-data seed marker. Recovery files may appear beside the store: `sessions.json.corrupt.<timestamp>` for damaged input, `sessions.log.jsonl.1` for the previous journal, and a torn last journal line is ignored while earlier records remain usable.
 
 ## preferences.json
 
@@ -113,6 +115,8 @@ The store also includes an internal starter-data seed marker. Recovery files may
   "density": "comfortable",
   "editor_font_size": 13.0,
   "terminal_font_size": 12.5,
+  "terminal_font_family": "default",
+  "terminal_line_height": 1.52,
   "word_wrap": true,
   "terminal_scrollback": 10000,
   "terminal_copy_on_select": false,
@@ -128,7 +132,7 @@ The store also includes an internal starter-data seed marker. Recovery files may
 | Key | Values | Default |
 | --- | --- | --- |
 | `lang` | `en`, `ko` | `en` |
-| `notify_turn`, `notify_agent`, `notify_approval`, `notify_error`, `notify_job` | bool | true |
+| `notify_turn`, `notify_agent`, `notify_approval`, `notify_error`, `notify_job`, `notify_terminal_bell` | bool | true |
 | `dnd` | bool | false |
 | `quiet_hours` | bool | false |
 | `quiet_start`, `quiet_end` | minutes since midnight (0–1439) | 1320, 420 |
@@ -137,6 +141,8 @@ The store also includes an internal starter-data seed marker. Recovery files may
 | `density` | `comfortable`, `compact` | `comfortable` |
 | `editor_font_size` | number 9–24 | 13.0 |
 | `terminal_font_size` | number 9–24 | 12.5 |
+| `terminal_font_family` | string | `default` |
+| `terminal_line_height` | number 1.0–2.4 | 1.52 |
 | `word_wrap` | bool | true |
 | `terminal_scrollback` | number 100–200000 | 10000 |
 | `terminal_copy_on_select` | bool | false |

@@ -1,10 +1,12 @@
 //! Git and Repository panes: what git says about the workspace, and the per-workspace trust,
 //! mute and checkpoint settings.
 
+use crate::state::i18n::Arg;
 use crate::state::{SettingsField, WorkspaceMcpTrust};
+use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, text_field};
-use crate::view::settings::i18n::{count, lang, tr};
+use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_info_row,
     settings_switch_row,
@@ -23,69 +25,79 @@ pub(super) fn git_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let root = if loading {
         "…".to_owned()
     } else if git.root().is_empty() {
-        tr("Not inside a git repository").into_owned()
+        tr("settings.not_inside_a_git_repository").to_string()
     } else {
         git.root().to_owned()
     };
     let remote = if loading {
         "…".to_owned()
     } else if git.remote().is_empty() {
-        tr("No origin remote").into_owned()
+        tr("settings.no_origin_remote").to_string()
     } else {
         git.remote().to_owned()
     };
     let identity = if git.user().is_empty() && git.email().is_empty() {
-        tr("Not set").into_owned()
+        tr("settings.not_set").to_string()
     } else {
         format!("{} <{}>", git.user(), git.email())
     };
     let branch = state
         .workspace_branch()
-        .unwrap_or_else(|| tr("Not inside a git repository").into_owned());
-    let (worktrees, changed) = match lang() {
-        crate::state::Language::En => (
-            count(git.worktrees(), "worktree", "worktrees", "개"),
-            count(git.changed(), "changed file", "changed files", "개"),
-        ),
-        crate::state::Language::Ko => (
-            format!("워크트리 {}개", git.worktrees()),
-            format!("변경된 파일 {}개", git.changed()),
-        ),
-    };
+        .unwrap_or_else(|| tr("settings.not_inside_a_git_repository").to_string());
+    let worktrees = tr_args(
+        "settings.n_plural_one_worktree_other_worktrees",
+        &[("n", Arg::Usize(git.worktrees()))],
+    );
+    let changed = tr_args(
+        "settings.n_plural_one_changed_file_other_changed_files",
+        &[("n", Arg::Usize(git.changed()))],
+    );
     vec![
-        settings_group_marker("Repository"),
+        settings_group_marker("settings.repository"),
         anchored(
             state,
             kp,
             "git-repository",
             settings_action_row(
                 cols,
-                "Repository root",
+                "settings.repository_root",
                 &fit(&root),
-                vec![action_button(state, kp, "git.refresh", "Refresh", |s| {
-                    s.settings_select_pane(crate::state::SettingsPane::Git);
-                })],
+                vec![action_button(
+                    state,
+                    kp,
+                    "git.refresh",
+                    "settings.refresh",
+                    |s| {
+                        s.settings_select_pane(crate::state::SettingsPane::Git);
+                    },
+                )],
             ),
         ),
-        settings_info_row("Branch", fit(&branch)),
-        settings_info_row("Remote", fit(&remote)),
-        settings_group_marker("Identity"),
+        settings_info_row("settings.branch", fit(&branch)),
+        settings_info_row("settings.remote", fit(&remote)),
+        settings_group_marker("settings.identity"),
         anchored(
             state,
             kp,
             "git-identity",
-            settings_info_row("Git identity", fit(&identity)),
+            settings_info_row("settings.git_identity", fit(&identity)),
         ),
         anchored(
             state,
             kp,
             "git-worktrees",
             settings_info_row(
-                "Worktrees",
+                "settings.worktrees",
                 if loading {
                     "…".to_owned()
                 } else {
-                    format!("{worktrees} · {changed}")
+                    tr_args(
+                        "settings.worktrees_changed",
+                        &[
+                            ("worktrees", Arg::Str(&worktrees)),
+                            ("changed", Arg::Str(&changed)),
+                        ],
+                    )
                 },
             ),
         ),
@@ -108,31 +120,43 @@ fn trust_row(state: &State, kp: &str, cols: SettingsCols, spec: &TrustSpec) -> E
     let id = spec.id;
     let detail = tr(spec.detail);
     let (text, buttons) = match spec.status {
-        WorkspaceMcpTrust::NoFile => (tr(spec.absent).into_owned(), Vec::new()),
+        WorkspaceMcpTrust::NoFile => (tr(spec.absent).to_string(), Vec::new()),
         WorkspaceMcpTrust::Trusted => (
-            format!("{} · {detail}", tr("Trusted")),
+            tr_args(
+                "settings.trusted_detail",
+                &[
+                    ("trusted", Arg::Str(&tr("settings.trusted"))),
+                    ("detail", Arg::Str(&detail)),
+                ],
+            ),
             vec![action_button(
                 state,
                 kp,
                 &format!("{id}.untrust"),
-                "Untrust",
+                "settings.untrust",
                 spec.untrust,
             )],
         ),
         WorkspaceMcpTrust::Pending { changed } => (
-            format!(
-                "{} · {detail}",
-                tr(if changed {
-                    "Changed since trusted"
-                } else {
-                    "Pending approval"
-                })
+            tr_args(
+                "settings.trusted_detail",
+                &[
+                    (
+                        "trusted",
+                        Arg::Str(&tr(if changed {
+                            "settings.changed_since_trusted"
+                        } else {
+                            "settings.pending_approval"
+                        })),
+                    ),
+                    ("detail", Arg::Str(&detail)),
+                ],
             ),
             vec![action_button(
                 state,
                 kp,
                 &format!("{id}.trust"),
-                "Trust",
+                "settings.trust",
                 spec.trust,
             )],
         ),
@@ -170,19 +194,11 @@ fn repo_field_row(
 pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let git = state.settings_ui().git();
     let include = match git.include_entries() {
-        Some(n) => match lang() {
-            crate::state::Language::En => format!(
-                ".worktreeinclude lists {n} {} copied into new worktrees",
-                if n == 1 { "path" } else { "paths" }
-            ),
-            crate::state::Language::Ko => {
-                format!(".worktreeinclude: 새 워크트리에 복사할 경로 {n}개")
-            }
-        },
-        None => match lang() {
-            crate::state::Language::En => "No .worktreeinclude file".to_owned(),
-            crate::state::Language::Ko => ".worktreeinclude 파일 없음".to_owned(),
-        },
+        Some(n) => tr_args(
+            "settings.n_plural_one_worktreeinclude_lists_path_copied_into_new_worktree",
+            &[("n", Arg::Usize(n))],
+        ),
+        None => tr("settings.no_worktreeinclude_file"),
     };
     let checkpoint = match state
         .active_workspace_meta()
@@ -197,15 +213,16 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             if meta.comment.is_empty() {
                 status.to_owned()
             } else {
-                format!("{status} · {}", meta.comment)
+                tr_args(
+                    "settings.status_comment",
+                    &[
+                        ("status", Arg::Str(status)),
+                        ("comment", Arg::Str(&meta.comment)),
+                    ],
+                )
             }
         }
-        None => match lang() {
-            crate::state::Language::En => {
-                "None yet · set one with /worktree set --comment".to_owned()
-            }
-            crate::state::Language::Ko => "아직 없음 · /worktree set --comment 로 설정".to_owned(),
-        },
+        None => tr("settings.none_yet_set_one_with_worktree_set_comment"),
     };
     let repo_root = git.repo_root().to_owned();
     let repo_file = if repo_root.is_empty() {
@@ -214,7 +231,7 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
         format!("{repo_root}/.lumen/repo.json")
     };
     vec![
-        settings_group_marker("Repository settings"),
+        settings_group_marker("settings.repository_settings"),
         anchored(
             state,
             kp,
@@ -223,8 +240,8 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 state,
                 cols,
                 kp,
-                "Default base branch",
-                "Branch or ref new worktrees start from; empty asks Git.",
+                "settings.default_base_branch",
+                "settings.branch_or_ref_new_worktrees_start_from_empty_asks_git",
                 SettingsField::RepoBase,
                 "main",
             ),
@@ -237,10 +254,10 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 state,
                 cols,
                 kp,
-                "Setup script",
-                "Shell command run inside each new worktree once this file is trusted.",
+                "settings.setup_script",
+                "settings.shell_command_run_inside_each_new_worktree_once_this_file_is_tru",
                 SettingsField::RepoScript,
-                "npm ci",
+                "settings.npm_ci",
             ),
         ),
         anchored(
@@ -251,8 +268,8 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 state,
                 cols,
                 kp,
-                "Setup timeout",
-                "Seconds the setup script may run before it is stopped.",
+                "settings.setup_timeout",
+                "settings.seconds_the_setup_script_may_run_before_it_is_stopped",
                 SettingsField::RepoTimeout,
                 "300",
             ),
@@ -265,10 +282,10 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 state,
                 cols,
                 kp,
-                "Include globs",
-                "Comma-separated globs of extra files copied into new worktrees.",
+                "settings.include_globs",
+                "settings.comma_separated_globs_of_extra_files_copied_into_new_worktrees",
                 SettingsField::RepoGlobs,
-                ".env*, config/*.toml",
+                "settings.env_config_toml",
             ),
         ),
         anchored(
@@ -277,18 +294,18 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             "repo-settings-save",
             settings_action_row(
                 cols,
-                "Repository settings file",
+                "settings.repository_settings_file",
                 &fit_text(&repo_file, FS_LABEL, budget(cols), false),
                 vec![action_button(
                     state,
                     kp,
                     "repo.settings.save",
-                    "Save settings",
+                    "settings.save_settings",
                     |s| s.settings_repo_save(),
                 )],
             ),
         ),
-        settings_group_marker("Trust"),
+        settings_group_marker("settings.trust"),
         anchored(
             state,
             kp,
@@ -298,11 +315,11 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 kp,
                 cols,
                 &TrustSpec {
-                    title: "Repository settings",
+                    title: "settings.repository_settings",
                     id: "repo.file",
                     status: git.repo_trust(),
-                    absent: "No .lumen/repo.json in this repository",
-                    detail: "its setup script runs in new worktrees",
+                    absent: "settings.no_lumen_repo_json_in_this_repository",
+                    detail: "settings.its_setup_script_runs_in_new_worktrees",
                     trust: State::repo_settings_trust_workspace,
                     untrust: State::repo_settings_untrust_workspace,
                 },
@@ -317,11 +334,11 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 kp,
                 cols,
                 &TrustSpec {
-                    title: "Workspace hooks",
+                    title: "settings.workspace_hooks",
                     id: "repo.hooks",
                     status: git.hooks(),
-                    absent: "No .lumen/hooks.json in this workspace",
-                    detail: "runs on the events it names",
+                    absent: "settings.no_lumen_hooks_json_in_this_workspace",
+                    detail: "settings.runs_on_the_events_it_names",
                     trust: State::hooks_trust_workspace,
                     untrust: State::hooks_untrust_workspace,
                 },
@@ -336,17 +353,17 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
                 kp,
                 cols,
                 &TrustSpec {
-                    title: "Workspace MCP trust",
+                    title: "settings.workspace_mcp_trust",
                     id: "repo.mcp",
                     status: state.settings_ui().mcp().trust(),
-                    absent: "No mcp.json in this workspace",
-                    detail: "servers start when a tool needs them",
+                    absent: "settings.no_mcp_json_in_this_workspace",
+                    detail: "settings.servers_start_when_a_tool_needs_them",
                     trust: State::mcp_trust_workspace,
                     untrust: State::mcp_untrust_workspace,
                 },
             ),
         ),
-        settings_group_marker("This workspace"),
+        settings_group_marker("settings.this_workspace"),
         anchored(
             state,
             kp,
@@ -354,8 +371,8 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             settings_switch_row(
                 state,
                 cols,
-                "Mute this workspace",
-                "No desktop notifications from this workspace.",
+                "settings.mute_this_workspace",
+                "settings.no_desktop_notifications_from_this_workspace",
                 state.workspace_muted(),
                 &format!("{kp}settings.repo.mute"),
                 State::set_workspace_muted,
@@ -366,7 +383,7 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             kp,
             "worktreeinclude",
             settings_info_row(
-                "Worktree include file",
+                "settings.worktree_include_file",
                 fit_text(&include, FS_LABEL, budget(cols), false),
             ),
         ),
@@ -375,7 +392,7 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             kp,
             "checkpoint",
             settings_info_row(
-                "Checkpoint",
+                "settings.checkpoint",
                 fit_text(&checkpoint, FS_LABEL, budget(cols), false),
             ),
         ),

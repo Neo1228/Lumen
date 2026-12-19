@@ -39,6 +39,10 @@ impl State {
         if self.viewer_key_scroll(&key) {
             return;
         }
+        // The slash suggestion popover takes navigation and accept keys before the composer.
+        if !self.searching && self.slash_popup_key(&key) {
+            return;
+        }
         match key {
             KeyInput::Text(text) => self.text_key(&text),
             KeyInput::Preedit(text) => self.preedit = text,
@@ -82,7 +86,8 @@ impl State {
                 if self.composer_has_arrows() {
                     self.composer_key(&key);
                 } else {
-                    self.status = StatusMessage::info("Select text to cut");
+                    self.status =
+                        StatusMessage::info(crate::i18n::tr("state.msg.select_text_to_cut"));
                 }
             }
             KeyInput::Undo => self.undo_key(),
@@ -91,13 +96,13 @@ impl State {
                 if self.composer_has_arrows() {
                     self.composer_key(&key);
                 } else {
-                    self.status = StatusMessage::info(
-                        "Select all is available in the composer and the file editor",
-                    );
+                    self.status = StatusMessage::info(crate::i18n::tr(
+                        "state.msg.select_all_is_available_in_the_composer_and_the_file_editor",
+                    ));
                 }
             }
             KeyInput::Tab => self.cycle_mode(),
-            KeyInput::Paste => {}
+            KeyInput::Paste => self.paste_clipboard_image(),
         }
     }
 
@@ -210,7 +215,13 @@ impl State {
         match self.escape_target() {
             EscapeTarget::WorkerSheet => self.close_worker_sheet(),
             EscapeTarget::ChatSelection => self.clear_chat_selection(),
-            EscapeTarget::Settings => self.close_settings(),
+            EscapeTarget::Settings => {
+                if self.settings_ui().open_select().is_some() {
+                    self.settings_close_select();
+                } else {
+                    self.close_settings();
+                }
+            }
             EscapeTarget::Inbox => {
                 self.close_special_tab(TabKind::Inbox);
                 self.save();
@@ -238,7 +249,7 @@ impl State {
         if self.focus() == FocusArea::Viewer && self.viewer.is_some() {
             let content = self.viewer_content();
             self.status = StatusMessage::from(if self.clipboard_set(&content) {
-                "Copied file".to_owned()
+                crate::i18n::tr("state.msg.copied_file")
             } else {
                 crate::status::copy_failed().to_owned()
             });
@@ -254,7 +265,9 @@ impl State {
         {
             self.draft_undo_action();
         } else if self.focus() == FocusArea::Viewer {
-            self.status = StatusMessage::info("Enter edit mode to undo file edits");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.enter_edit_mode_to_undo_file_edits",
+            ));
         } else {
             self.status = StatusMessage::info(crate::status::nothing_to_undo());
         }

@@ -118,7 +118,9 @@ impl State {
         match polled {
             JobPoll::Pending => false,
             JobPoll::Lost => {
-                self.status = StatusMessage::error("Could not read the workspace plugins");
+                self.status = StatusMessage::error(crate::i18n::tr(
+                    "state.msg.could_not_read_the_workspace_plugins",
+                ));
                 true
             }
             JobPoll::Done(loaded) => {
@@ -203,9 +205,18 @@ impl State {
                     // workspace switch already started the read for the new one.
                     Ok((seq, _)) => {
                         s.external.plugin_snapshot_seq = seq;
-                        s.status = StatusMessage::info("Plugin state updated");
+                        s.status =
+                            StatusMessage::info(crate::i18n::tr("state.msg.plugin_state_updated"));
                     }
-                    Err(err) => s.status = StatusMessage::error(format!("Plugin error: {err}")),
+                    Err(err) => {
+                        s.status = StatusMessage::error(crate::i18n::tr_args(
+                            "state.msg.plugin_error_err",
+                            &[(
+                                "err",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                            )],
+                        ))
+                    }
                 }
             },
         );
@@ -260,8 +271,10 @@ impl State {
         let (sub, id) = (sub.to_owned(), id.to_owned());
         let known = self.plugins.iter().any(|plugin| plugin.id == id);
         if matches!(sub.as_str(), "trust" | "enable" | "on") && !known {
-            self.status =
-                StatusMessage::error(format!("Plugin error: no plugin '{id}'; run /plugins list"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.plugin_error_no_plugin_id_run_plugins_list",
+                &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+            ));
             return;
         }
         let hash = self.plugin_manifest_hash(&id);
@@ -282,8 +295,12 @@ impl State {
             }
             "reload" => Box::new(|_| Ok(())),
             other => {
-                self.status = StatusMessage::error(format!(
-                    "Plugin error: Unknown /plugin subcommand '{other}'. Use list|trust <id>|untrust <id>|enable <id>|disable <id>|reload"
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.plugin_error_unknown_plugin_subcommand_other_use_list_tr_914dd1d",
+                    &[(
+                        "other",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&other)),
+                    )],
                 ));
                 return;
             }

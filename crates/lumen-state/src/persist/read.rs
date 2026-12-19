@@ -100,7 +100,45 @@ pub(crate) fn parse_persisted(path: &Path) -> Result<Persisted, LoadFailure> {
     if !sessions.is_empty() {
         persisted.sessions = sessions;
     }
+    apply_journal(path, &mut persisted);
     Ok(persisted)
+}
+
+/// The sibling journal path for a store path (`sessions.json` -> `sessions.log.jsonl`).
+fn journal_path(store: &Path) -> std::path::PathBuf {
+    store.with_file_name(lumen_core::paths::SESSIONS_LOG_FILE)
+}
+
+/// Apply incremental journal deltas to a parsed snapshot. When the journal header names a
+/// different snapshot (a crash between snapshot and journal replacement), the journal's own
+/// checkpoint recovers the newer state.
+fn apply_journal(store: &Path, persisted: &mut Persisted) {
+    let journal = journal_path(store);
+    let Some(header) = super::journal::read_header(&journal) else {
+        return;
+    };
+    let Some(digest) = super::journal::persisted_digest(persisted) else {
+        return;
+    };
+    if header.base == digest {
+        let _ = super::journal::apply_to_snapshot(&journal, digest, persisted);
+        return;
+    }
+    let Ok(file) = File::open(&journal) else {
+        return;
+    };
+    let max_line = usize::try_from(MAX_STORE_BYTES).unwrap_or(usize::MAX);
+    let Ok(lines) = super::log::ReverseLines::new(file, max_line) else {
+        return;
+    };
+    let mut recovered = None;
+    let _ = super::log::recover_lines(lines, |store| {
+        recovered = Some(store);
+        true
+    });
+    if let Some(store) = recovered {
+        *persisted = store;
+    }
 }
 
 /// Split the store read from `reader` and parse its sessions: the document without them, and the

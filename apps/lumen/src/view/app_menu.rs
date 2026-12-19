@@ -5,8 +5,10 @@
 //! table and every row runs the same state action as its chord or palette row.
 
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
 use crate::state::{AppMenuId, AppMenuItem};
 use crate::theme_tokens::fg_u8;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width};
 use crate::view::theme::{
@@ -69,7 +71,7 @@ pub(in crate::view) fn menu_bar(state: &State, width: f32) -> El {
     let mut bar = row()
         .key("appmenu.bar")
         .role("menubar")
-        .label("Application menu")
+        .label(tr("appmenu.application"))
         .size(Size::Fixed(width), Size::Fixed(BAR_H))
         .fill(sidebar_surface())
         .padding(edges(left, 0.0, right, 0.0))
@@ -82,7 +84,7 @@ pub(in crate::view) fn menu_bar(state: &State, width: f32) -> El {
         let mut item = row()
             .key(key)
             .role("menuitem")
-            .label(format!("{} menu", id.title()))
+            .label(tr_args("appmenu.menu", &[("title", Arg::Str(id.title()))]))
             .access(AccessInfo::default().with_expanded(active))
             .focusable(true)
             .size(Size::Fixed(w), Size::Fixed(TITLE_H))
@@ -147,7 +149,7 @@ pub(in crate::view) fn app_menu_overlay(state: &State, width: f32, height: f32) 
         row()
             .key("appmenu.scrim")
             .role("button")
-            .label("Close menu")
+            .label(tr("appmenu.close"))
             .size(Size::Fixed(width), Size::Fixed(scrim_h))
             .absolute(0.0, MENU_BAR_H)
             .fill(Color::rgba(0, 0, 0, MENU_SCRIM_ALPHA))
@@ -159,7 +161,7 @@ pub(in crate::view) fn app_menu_overlay(state: &State, width: f32, height: f32) 
         state,
         &items,
         &format!("appmenu.panel.{}", open.slug()),
-        &format!("{} menu", open.title()),
+        &tr_args("appmenu.menu", &[("title", Arg::Str(open.title()))]),
         panel_w,
         None,
         active_root,
@@ -185,7 +187,7 @@ pub(in crate::view) fn app_menu_overlay(state: &State, width: f32, height: f32) 
             state,
             &parent.children,
             "appmenu.subpanel",
-            &format!("{} submenu", parent.label),
+            &tr_args("appmenu.submenu", &[("title", Arg::Str(&parent.label))]),
             sub_w,
             Some(root_index),
             sub_active,

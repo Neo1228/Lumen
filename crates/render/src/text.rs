@@ -2,7 +2,7 @@ use glyphon::{Attrs, Buffer, Metrics, Shaping, TextBounds, Weight};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use crate::fonts::{family, font_system};
+use crate::fonts::{family_for, font_system};
 use crate::hash::fnv_bytes;
 use lumen_ui::{FontWeight, RoundedClip, Scene, TextPrimitive};
 
@@ -29,7 +29,14 @@ impl MeasureState {
         Self { scratch: None }
     }
 
-    fn width(&mut self, text: &str, size: f32, mono: bool, weight: u16) -> f32 {
+    fn width(
+        &mut self,
+        text: &str,
+        size: f32,
+        mono: bool,
+        weight: u16,
+        family: Option<&str>,
+    ) -> f32 {
         let size = safe_font_size(size);
         let line_height = (size * 1.35).ceil().max(size);
         let mut fonts = font_system();
@@ -42,7 +49,9 @@ impl MeasureState {
         buffer.set_metrics(metrics);
         let lines = text.split('\n').count().max(1) as f32;
         buffer.set_size(None, Some(line_height * lines + 1.0));
-        let attrs = Attrs::new().family(family(mono)).weight(Weight(weight));
+        let attrs = Attrs::new()
+            .family(family_for(&fonts, mono, family))
+            .weight(Weight(weight));
         buffer.set_text(text, &attrs, Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut fonts, false);
         buffer
@@ -56,8 +65,8 @@ thread_local! {
     static MEASURE: RefCell<MeasureState> = RefCell::new(MeasureState::new());
 }
 
-fn shape_width(text: &str, size: f32, mono: bool, weight: u16) -> f32 {
-    MEASURE.with(|state| state.borrow_mut().width(text, size, mono, weight))
+fn shape_width(text: &str, size: f32, mono: bool, weight: u16, family: Option<&str>) -> f32 {
+    MEASURE.with(|state| state.borrow_mut().width(text, size, mono, weight, family))
 }
 
 /// Measure rendered text width using the same fonts and shaping as the renderer.
@@ -74,12 +83,32 @@ pub fn measure_text_weight(text: &str, size: f32, mono: bool, weight: FontWeight
 }
 
 fn measure_text_weight_value(text: &str, size: f32, mono: bool, weight: u16) -> f32 {
+    measure_text_weight_family(text, size, mono, weight, None)
+}
+
+/// Width at an exact weight in a named font family. Unknown or empty names shape
+/// with the default mono or proportional face.
+fn measure_text_weight_family(
+    text: &str,
+    size: f32,
+    mono: bool,
+    weight: u16,
+    family: Option<&str>,
+) -> f32 {
     if text.is_empty() {
         return 0.0;
     }
-    lumen_input::measure_text_cached_with(text, size, mono, weight, || {
-        shape_width(text, size, mono, weight)
+    lumen_input::measure_text_cached_with_family(text, size, mono, weight, family, || {
+        shape_width(text, size, mono, weight, family)
     })
+}
+
+/// Width of `text` in a named font family, regular or bold.
+#[must_use]
+pub fn measure_text_in_family(text: &str, size: f32, mono: bool, bold: bool, family: &str) -> f32 {
+    let weight = if bold { 700 } else { 400 };
+    let family = (!family.is_empty()).then_some(family);
+    measure_text_weight_family(text, size, mono, weight, family)
 }
 
 /// Snapshot of this thread's measure-cache counters. The shared cache's
@@ -198,6 +227,8 @@ pub(crate) struct TextKey {
     pub(crate) size: u32,
     pub(crate) height: u32,
     pub(crate) mono: bool,
+    /// FNV hash of the named family, `0` for the default face.
+    pub(crate) family: u64,
     pub(crate) weight: u16,
     pub(crate) italic: bool,
     /// Wrapping/ellipsis shape the buffer to the box width, so the width is part
@@ -337,6 +368,10 @@ pub(crate) fn text_key(text: &TextPrimitive) -> TextKey {
         size: text.size.to_bits(),
         height: text.rect.h.to_bits(),
         mono: text.mono,
+        family: text
+            .family
+            .as_deref()
+            .map_or(0, |name| fnv_bytes(name.as_bytes())),
         weight: text.weight.value(),
         italic: text.italic,
         wrap_width: if text.wrap || text.ellipsis {

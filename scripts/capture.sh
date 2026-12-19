@@ -58,6 +58,10 @@ capture editor-tabs-dark         editor-tabs 1568x1005
 capture editor-split-dark        editor-split 1568x1005
 capture editor-symbols-dark      editor-symbols 1568x1005
 capture editor-table-dark        editor-table 1568x1005
+capture editor-jpeg-dark         editor-jpeg 1568x1005
+capture editor-sticky-dark       editor-sticky 1568x1005
+capture editor-find-cursors-dark editor-find-cursors 1568x1005
+capture editor-box-dark          editor-box 1568x1005
 capture context-menu-dark        context 1568x1005
 capture worker-sheet-dark        worker 1568x1005
 # Source Control tab and diff viewer (deterministic data, no repository read).
@@ -159,3 +163,4 @@ capture history-dark             history 1568x1005
 capture artifacts-dark           artifacts 1568x1005
 capture skills-dark              skills 1568x1005
 capture settings-accounts-dark   settings-accounts 1568x1005
+capture slash-popup-dark         slash-popup 1568x1005

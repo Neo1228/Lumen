@@ -49,7 +49,7 @@ scripts/check.sh --quick
 # Full gate: format, clippy, nextest, doctests, machete, deny
 scripts/check.sh
 
-# Include the 17-scene pixel gate (needs a recorded baseline)
+# Include the full pixel gate (renders every scene against tests/pixel-gate-baseline.txt)
 scripts/check.sh --gate
 
 # Deny rustdoc warnings
@@ -82,7 +82,7 @@ See [Testing](docs/development/testing.md) for the test strategy and [Quality ga
 - **No new dependencies.** Shrinking features of an existing dependency is fine after measurement.
 - **No warnings.** `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`, `cargo machete`, and `cargo deny` must pass.
 - **Behavior changes need tests.** Prefer a failing test before a bug fix.
-- **Pixel changes are intentional.** Confirm the diff, then re-record with `scripts/regression_gate.sh record <baseline>`.
+- **Pixel changes are intentional.** Confirm the diff, then re-record with `scripts/regression_gate.sh record tests/pixel-gate-baseline.txt`.
 - **Jobs register in one place.** Add a `JobSlot` in `crates/lumen-state/src/tick/jobs.rs`; the registration test will tell you if a worker field or poller is missing.
 - **Keep the state boundary.** The view reads through borrowed views, getters, and intent methods; it never mutates fields.
 - **Keep files focused.** Prefer under 550 lines; split large concerns into directory modules with a `mod.rs` facade.
@@ -99,7 +99,7 @@ Work happens on short-lived branches named `type/short-topic` (`feat/search-pane
 
 Commit subjects follow the conventional form `type(scope): summary` (imperative, under 72 characters).
 
-Keep commits small: one logical step per commit (one module, one test file, one doc page). A pull request of 20 small commits reads better than one of 3 large ones. PRs are merged with a merge commit or a rebase so the individual commits stay in `main`.
+Keep commits small: one logical step per commit (one module, one test file, one doc page). A pull request of 20 small commits reads better than one of 3 large ones. PRs are merged with a merge commit or a rebase so the individual commits stay in `main`; GitHub cannot rebase-merge a pull request with more than about 100 commits, so large pull requests use a merge commit.
 
 ## Code and documentation style
 

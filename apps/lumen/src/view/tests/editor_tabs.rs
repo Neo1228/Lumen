@@ -183,3 +183,90 @@ fn jpeg_viewer_shows_metadata_card_and_header_note() {
         "header note: {texts:?}"
     );
 }
+
+#[test]
+fn progressive_jpeg_preview_renders_as_an_image() {
+    let (_dir, mut state) = viewer_state("editor-jpeg-view", "photo.jpg", vec![], true);
+    let jpeg = include_bytes!("../../../../../crates/lumen-editor/tests/fixtures/photo.jpg");
+    {
+        let viewer = state.raw().viewer.as_mut().expect("viewer");
+        viewer.is_binary = true;
+        viewer.size = jpeg.len() as u64;
+        viewer.image_png = Some(jpeg.to_vec());
+        viewer.lines = vec!["ff d8".into()];
+    }
+    let body = inspector_viewer_body(&state, 420.0, 720.0);
+    assert!(has_key(&body, "viewer.image"), "decoded preview is painted");
+    assert!(
+        !has_key(&body, "viewer.image.meta"),
+        "metadata card is the fallback only"
+    );
+    let header = inspector_viewer_header(&state, 420.0);
+    let mut texts = Vec::new();
+    texts_of(&header, &mut texts);
+    assert!(
+        texts.iter().any(|text| text.contains("JPEG image")),
+        "header note: {texts:?}"
+    );
+}
+
+#[test]
+fn sticky_symbol_row_shows_when_scrolled_inside_a_function() {
+    let mut lines = vec!["pub fn render_frame() {".to_owned()];
+    lines.extend((0..40).map(|i| format!("    let row_{i} = {i};")));
+    lines.push("}".to_owned());
+    let (_dir, mut state) = viewer_state("editor-sticky-view", "frame.rs", lines, false);
+    let body = inspector_viewer_body(&state, 420.0, 720.0);
+    assert!(!has_key(&body, "viewer.sticky"), "no sticky row at the top");
+    *state.raw().viewer_scroll = 20.0 * 20.0;
+    let body = inspector_viewer_body(&state, 420.0, 720.0);
+    assert!(has_key(&body, "viewer.sticky"), "sticky row over body");
+    let mut texts = Vec::new();
+    texts_of(&body, &mut texts);
+    assert!(
+        texts.iter().any(|text| text.contains("render_frame")),
+        "enclosing symbol name: {texts:?}"
+    );
+}
+
+#[test]
+fn split_header_sync_button_toggles_scroll_sync() {
+    let (_dir, mut state) = viewer_state(
+        "editor-split-sync-view",
+        "long.rs",
+        (0..80).map(|i| format!("line {i}")).collect(),
+        false,
+    );
+    state.toggle_split_editor();
+    let body = inspector_viewer_body(&state, 760.0, 720.0);
+    assert!(
+        has_key(&body, "split.sync"),
+        "sync toggle in the split header"
+    );
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    click(&mut runtime, "split.sync");
+    assert!(runtime.state().split_scroll_sync());
+    click(&mut runtime, "split.sync");
+    assert!(!runtime.state().split_scroll_sync());
+}
+
+#[test]
+fn find_bar_select_all_button_makes_a_cursor_per_match() {
+    let (dir, mut state) = viewer_state("editor-find-cursors-view", "note.rs", vec![], false);
+    std::fs::write(dir.join("note.rs"), "seed seed\n").expect("write note");
+    state.enter_edit_mode();
+    assert!(state.inspector().edit_mode, "{}", state.status());
+    state.open_editor_bar(crate::state::BarKind::Find);
+    for ch in "seed".chars() {
+        state.handle_key(lumen_framework::KeyInput::Text(ch.to_string()));
+    }
+    let body = inspector_viewer_body(&state, 420.0, 720.0);
+    assert!(has_key(&body, "bar.select_all"), "select-all button in bar");
+    let mut runtime = runtime_for(state, (1568.0, 1005.0));
+    click(&mut runtime, "bar.select_all");
+    assert_eq!(
+        runtime.state().editor_cursor_count(),
+        2,
+        "one selection cursor per match"
+    );
+}

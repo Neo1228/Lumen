@@ -1,0 +1,414 @@
+//! Composer slash suggestion popover: rows from the built-in slash table, workspace custom
+//! commands, enabled skills and MCP prompts, filtered by the `/` prefix in the draft. Navigation
+//! keys accept or dismiss rows; the view renders them above the composer while the draft starts
+//! with `/`.
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use lumen_input::KeyInput;
+use lumen_provider::list_mcp_prompts;
+
+use crate::State;
+use crate::chat_context::load_custom_commands;
+use crate::plugins::plugin_mcp_servers;
+use crate::slash::SLASH_COMMANDS;
+
+/// Dynamic suggestion caches refresh at most this often while the popup is open.
+const DYNAMIC_TTL: Duration = Duration::from_secs(2);
+/// Most suggestions kept after filtering.
+const MAX_SUGGESTIONS: usize = 64;
+
+/// Where a suggestion row comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SlashSuggestionKind {
+    Builtin,
+    McpPrompt,
+    CustomCommand,
+    Skill,
+}
+
+/// One row of the slash suggestion popover.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SlashSuggestion {
+    /// Text inserted when the row is accepted (without the trailing space).
+    pub command: String,
+    /// Right-hand hint: usage, arguments or description.
+    pub detail: String,
+    pub kind: SlashSuggestionKind,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct SlashPopupState {
+    selected: usize,
+    /// Draft text for which Escape dismissed the popup.
+    dismissed_for: Option<String>,
+    last_token: Option<String>,
+    dynamic: Vec<SlashSuggestion>,
+    dynamic_cwd: Option<PathBuf>,
+    dynamic_at: Option<Instant>,
+}
+
+/// The active slash token when the draft starts with `/` and has no whitespace yet.
+fn draft_token(draft: &str) -> Option<&str> {
+    if !draft.starts_with('/') || draft.chars().any(char::is_whitespace) {
+        return None;
+    }
+    Some(draft)
+}
+
+impl State {
+    /// Build the unfiltered built-in rows once per call.
+    fn builtin_suggestions() -> Vec<SlashSuggestion> {
+        SLASH_COMMANDS
+            .iter()
+            .map(|entry| SlashSuggestion {
+                command: entry.names[0].to_string(),
+                detail: entry
+                    .usage
+                    .trim_start_matches(entry.names[0])
+                    .trim()
+                    .to_string(),
+                kind: SlashSuggestionKind::Builtin,
+            })
+            .collect()
+    }
+
+    fn rebuild_slash_dynamic(&mut self) {
+        let cwd = self.cwd.clone();
+        let mut dynamic: Vec<SlashSuggestion> = Vec::new();
+        for command in load_custom_commands(&cwd) {
+            let detail = if command.description.trim().is_empty() {
+                command.argument_hint.trim().to_string()
+            } else {
+                command.description.trim().to_string()
+            };
+            dynamic.push(SlashSuggestion {
+                command: format!("/{}", command.name),
+                detail,
+                kind: SlashSuggestionKind::CustomCommand,
+            });
+        }
+        self.skills_refresh();
+        for skill in self.skills_enabled_skills() {
+            dynamic.push(SlashSuggestion {
+                command: format!("/skill:{}", skill.name),
+                detail: skill.description.trim().to_string(),
+                kind: SlashSuggestionKind::Skill,
+            });
+        }
+        let extra = plugin_mcp_servers(&self.plugins);
+        for prompt in list_mcp_prompts(&cwd, &extra) {
+            let args: Vec<String> = prompt
+                .arguments
+                .iter()
+                .map(|argument| {
+                    if argument.required {
+                        format!("<{}>", argument.name)
+                    } else {
+                        format!("[{}]", argument.name)
+                    }
+                })
+                .collect();
+            let detail = if prompt.description.trim().is_empty() {
+                args.join(" ")
+            } else if args.is_empty() {
+                prompt.description.trim().to_string()
+            } else {
+                format!("{} · {}", prompt.description.trim(), args.join(" "))
+            };
+            dynamic.push(SlashSuggestion {
+                command: format!("/mcp:{}:{}", prompt.server, prompt.name),
+                detail,
+                kind: SlashSuggestionKind::McpPrompt,
+            });
+        }
+        self.slash_popup.dynamic = dynamic;
+        self.slash_popup.dynamic_cwd = Some(cwd);
+        self.slash_popup.dynamic_at = Some(Instant::now());
+    }
+
+    /// Force a dynamic suggestion refresh now (scenes, opening the popup, tests).
+    pub fn refresh_slash_popup(&mut self) {
+        if draft_token(&self.draft).is_some() {
+            self.rebuild_slash_dynamic();
+        }
+    }
+
+    /// Tick step: refresh dynamic suggestions when the popup is active and its cache is stale,
+    /// and keep the selection index valid after the draft changes.
+    pub(crate) fn poll_slash_popup(&mut self) -> bool {
+        let Some(token) = draft_token(&self.draft).map(str::to_owned) else {
+            if self.slash_popup.last_token.take().is_some() {
+                self.slash_popup.selected = 0;
+                return true;
+            }
+            return false;
+        };
+        let mut changed = false;
+        if self.slash_popup.last_token.as_deref() != Some(token.as_str()) {
+            self.slash_popup.last_token = Some(token);
+            self.slash_popup.selected = 0;
+            changed = true;
+        }
+        let stale = self.slash_popup.dynamic_cwd.as_deref() != Some(self.cwd.as_path())
+            || self
+                .slash_popup
+                .dynamic_at
+                .is_none_or(|at| at.elapsed() >= DYNAMIC_TTL);
+        if stale {
+            self.rebuild_slash_dynamic();
+            changed = true;
+        }
+        changed
+    }
+
+    /// Suggestions matching the current `/` token (empty when the draft is not a slash token or
+    /// the popup was dismissed with Escape for this draft).
+    pub fn slash_popup_rows(&self) -> Vec<SlashSuggestion> {
+        let Some(token) = draft_token(&self.draft) else {
+            return Vec::new();
+        };
+        if self.slash_popup.dismissed_for.as_deref() == Some(self.draft.as_str()) {
+            return Vec::new();
+        }
+        let prefix = token.to_ascii_lowercase();
+        let mut rows: Vec<SlashSuggestion> = Vec::new();
+        for row in Self::builtin_suggestions()
+            .into_iter()
+            .chain(self.slash_popup.dynamic.iter().cloned())
+        {
+            if !row.command.to_ascii_lowercase().starts_with(&prefix) {
+                continue;
+            }
+            if rows.iter().any(|existing| existing.command == row.command) {
+                continue;
+            }
+            rows.push(row);
+            if rows.len() >= MAX_SUGGESTIONS {
+                break;
+            }
+        }
+        rows
+    }
+
+    /// Selected row index (clamped to the current rows).
+    pub fn slash_popup_selected(&self) -> usize {
+        let len = self.slash_popup_rows().len();
+        if len == 0 {
+            0
+        } else {
+            self.slash_popup.selected.min(len - 1)
+        }
+    }
+
+    fn accept_slash_suggestion(&mut self, row: &SlashSuggestion) {
+        let insert = format!("{} ", row.command);
+        self.edit_draft(|field| {
+            field.set_text(&insert);
+            field.move_doc_end(false);
+            field.clear_history();
+        });
+        self.slash_popup.selected = 0;
+        self.slash_popup.dismissed_for = None;
+        self.slash_popup.last_token = None;
+    }
+
+    /// Keys while the popover is visible: Up/Down select, Tab/Enter accept, Escape dismiss.
+    pub(crate) fn slash_popup_key(&mut self, key: &KeyInput) -> bool {
+        let rows = self.slash_popup_rows();
+        if rows.is_empty() {
+            return false;
+        }
+        let len = rows.len();
+        match key {
+            KeyInput::Up => {
+                let current = self.slash_popup.selected.min(len - 1);
+                self.slash_popup.selected = if current == 0 { len - 1 } else { current - 1 };
+                true
+            }
+            KeyInput::Down => {
+                let current = self.slash_popup.selected.min(len - 1);
+                self.slash_popup.selected = (current + 1) % len;
+                true
+            }
+            KeyInput::Tab | KeyInput::Enter => {
+                let index = self.slash_popup.selected.min(len - 1);
+                if let Some(row) = rows.get(index).cloned() {
+                    self.accept_slash_suggestion(&row);
+                }
+                true
+            }
+            KeyInput::Escape => {
+                self.slash_popup.dismissed_for = Some(self.draft.clone());
+                self.slash_popup.selected = 0;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// `/skill:<name> [request]`: expand an enabled skill into a prompt for the model.
+    pub(crate) fn try_skill_slash(&mut self, command: &str, rest: &str) -> bool {
+        let Some(name) = command.strip_prefix("/skill:") else {
+            return false;
+        };
+        let Some(skill) = self.find_enabled_skill(name) else {
+            self.push_system(format!(
+                "Unknown skill {name}. Run /skills to list enabled skills."
+            ));
+            return true;
+        };
+        let detail = if skill.description.trim().is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", skill.description.trim())
+        };
+        let prompt = if rest.trim().is_empty() {
+            format!("Use the {} skill{detail}.", skill.name)
+        } else {
+            format!(
+                "Use the {} skill{detail} for this request: {}",
+                skill.name,
+                rest.trim()
+            )
+        };
+        self.send_prompt_text(&prompt);
+        true
+    }
+}
+
+impl State {
+    /// Scene: composer draft `/m` with built-in, MCP prompt, custom command and skill rows.
+    pub(crate) fn scene_slash_popup(&mut self) {
+        self.slash_popup.dynamic = vec![
+            SlashSuggestion {
+                command: "/mcp:docs:review".to_string(),
+                detail: "Review a file · <path>".to_string(),
+                kind: SlashSuggestionKind::McpPrompt,
+            },
+            SlashSuggestion {
+                command: "/mcp:docs:summarize".to_string(),
+                detail: "Summarize a topic [focus]".to_string(),
+                kind: SlashSuggestionKind::McpPrompt,
+            },
+            SlashSuggestion {
+                command: "/migrate".to_string(),
+                detail: "Run the workspace migration checklist".to_string(),
+                kind: SlashSuggestionKind::CustomCommand,
+            },
+            SlashSuggestion {
+                command: "/skill:reviewer".to_string(),
+                detail: "Review code changes carefully".to_string(),
+                kind: SlashSuggestionKind::Skill,
+            },
+        ];
+        self.slash_popup.dynamic_cwd = Some(self.cwd.clone());
+        self.slash_popup.dynamic_at = Some(Instant::now() + Duration::from_secs(3600));
+        self.draft = "/m".into();
+        self.cursor = self.draft.len();
+        self.slash_popup.last_token = Some("/m".to_string());
+        self.slash_popup.selected = 0;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumen_core::testutil::TestDir;
+
+    fn state(tag: &str) -> (State, TestDir) {
+        let dir = TestDir::with_prefix("lumen-slash", tag).canonical();
+        let workspace = dir.join("workspace");
+        let _ = std::fs::create_dir_all(&workspace);
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        state.set_workspace(&workspace);
+        (state, dir)
+    }
+
+    fn wait_until(state: &mut State, mut done: impl FnMut(&State) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            state.tick();
+            if done(state) {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for suggestions"
+            );
+            std::thread::sleep(Duration::from_millis(4));
+        }
+    }
+
+    #[test]
+    fn builtin_rows_filter_by_slash_prefix_and_accept_with_tab() {
+        let (mut state, _dir) = state("builtin");
+        state.draft = "/di".into();
+        state.cursor = state.draft.len();
+        let rows = state.slash_popup_rows();
+        assert!(rows.iter().any(|row| row.command == "/diff"), "{rows:?}");
+        assert!(rows.iter().any(|row| row.command == "/diagnostics"));
+        assert!(rows.iter().all(|row| row.command.starts_with("/di")));
+        assert!(state.slash_popup_key(&KeyInput::Down));
+        assert!(state.slash_popup_key(&KeyInput::Tab));
+        assert!(state.draft.starts_with("/di") && state.draft.ends_with(' '));
+        assert!(
+            state.slash_popup_rows().is_empty(),
+            "space ends command token"
+        );
+    }
+
+    #[test]
+    fn escape_dismisses_until_the_draft_changes() {
+        let (mut state, _dir) = state("esc");
+        state.draft = "/st".into();
+        state.cursor = state.draft.len();
+        assert!(!state.slash_popup_rows().is_empty());
+        assert!(state.slash_popup_key(&KeyInput::Escape));
+        assert!(state.slash_popup_rows().is_empty());
+        state.draft = "/sta".into();
+        state.cursor = state.draft.len();
+        assert!(!state.slash_popup_rows().is_empty());
+        state.draft = "hello".into();
+        assert!(state.slash_popup_rows().is_empty());
+    }
+
+    #[test]
+    fn custom_commands_and_skills_appear_and_unknown_skill_is_reported() {
+        let (mut state, dir) = state("custom");
+        let commands = dir.join("workspace/.claude/commands");
+        let skill = dir.join("workspace/.agents/skills/reviewer");
+        std::fs::create_dir_all(&commands).unwrap();
+        std::fs::create_dir_all(&skill).unwrap();
+        std::fs::write(
+            commands.join("ship.md"),
+            "---\ndescription: Ship release\n---\nDo the release\n",
+        )
+        .unwrap();
+        std::fs::write(
+            skill.join("SKILL.md"),
+            "---\nname: reviewer\ndescription: Review changes\n---\nReview body\n",
+        )
+        .unwrap();
+        state.draft = "/sh".into();
+        state.cursor = state.draft.len();
+        state.refresh_slash_popup();
+        let rows = state.slash_popup_rows();
+        assert!(
+            rows.iter().any(|row| row.command == "/ship"
+                && row.kind == SlashSuggestionKind::CustomCommand
+                && row.detail == "Ship release"),
+            "{rows:?}"
+        );
+        state.draft = "/skill:rev".into();
+        state.cursor = state.draft.len();
+        wait_until(&mut state, |state| {
+            state.slash_popup_rows().iter().any(|row| {
+                row.command == "/skill:reviewer" && row.kind == SlashSuggestionKind::Skill
+            })
+        });
+        assert!(state.slash_popup_key(&KeyInput::Enter));
+        assert_eq!(state.draft, "/skill:reviewer ");
+    }
+}

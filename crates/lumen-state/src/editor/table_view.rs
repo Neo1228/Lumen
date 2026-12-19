@@ -63,24 +63,26 @@ impl State {
     /// Toggle raw / table view for the open JSON, CSV or TSV file.
     pub fn toggle_table_view(&mut self) {
         let Some(viewer) = self.viewer.as_ref() else {
-            self.status = StatusMessage::info("No open file");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_open_file"));
             return;
         };
         let Some(format) = format_for_path(&viewer.path) else {
-            self.status =
-                StatusMessage::info("Table view is available for JSON, CSV and TSV files");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.table_view_is_available_for_json_csv_and_tsv_files",
+            ));
             return;
         };
         if viewer.is_binary {
-            self.status =
-                StatusMessage::info("Table view is available for JSON, CSV and TSV files");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.table_view_is_available_for_json_csv_and_tsv_files",
+            ));
             return;
         }
         let path = viewer.path.clone();
         if self.tools.table.path == path {
             self.tools.table.path.clear();
             self.viewer_scroll = 0.0;
-            self.status = StatusMessage::info("Raw view");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.raw_view"));
         } else {
             // Parse up front so a malformed file keeps the raw view and says why.
             let text = viewer_text(self);
@@ -89,14 +91,32 @@ impl State {
                     self.tools.table.path = path;
                     self.viewer_scroll = 0.0;
                     self.viewer_preview = false;
-                    self.status = StatusMessage::info(format!(
-                        "Table view · {} columns · {} rows",
-                        table.columns.len(),
-                        table.rows.len()
+                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                        "state.msg.table_view_arg0_columns_arg1_rows",
+                        &[
+                            (
+                                "arg0",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                    &(table.columns.len()),
+                                )),
+                            ),
+                            (
+                                "arg1",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                    &(table.rows.len()),
+                                )),
+                            ),
+                        ],
                     ));
                 }
                 Err(err) => {
-                    self.status = StatusMessage::error(format!("Table view unavailable: {err}"));
+                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                        "state.msg.table_view_unavailable_err",
+                        &[(
+                            "err",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                        )],
+                    ));
                 }
             }
         }

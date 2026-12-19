@@ -443,7 +443,13 @@ impl State {
             return;
         };
         if let Err(err) = lumen_core::fsutil::write_private(&self.skills_state_path(), text) {
-            self.status = StatusMessage::error(format!("Could not save skill state: {err}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.could_not_save_skill_state_err",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                )],
+            ));
         }
     }
 
@@ -521,6 +527,32 @@ impl State {
             .collect()
     }
 
+    /// Enabled skill entries (not custom commands) for slash suggestions.
+    pub(crate) fn skills_enabled_skills(&self) -> Vec<SkillEntry> {
+        self.pages
+            .skills
+            .entries
+            .iter()
+            .filter(|entry| entry.kind == SkillKind::Skill && entry.enabled)
+            .cloned()
+            .collect()
+    }
+
+    /// Find an enabled skill by name after refreshing when the workspace changed.
+    pub(crate) fn find_enabled_skill(&mut self, name: &str) -> Option<SkillEntry> {
+        self.skills_ensure_loaded();
+        self.pages
+            .skills
+            .entries
+            .iter()
+            .find(|entry| {
+                entry.kind == SkillKind::Skill
+                    && entry.enabled
+                    && entry.name.eq_ignore_ascii_case(name)
+            })
+            .cloned()
+    }
+
     pub fn skills_count_enabled(&self) -> (usize, usize) {
         let total = self.pages.skills.entries.len();
         let enabled = self
@@ -575,9 +607,9 @@ impl State {
         }
         self.skills_save_disabled();
         self.status = StatusMessage::info(if enabled {
-            "Skill enabled"
+            crate::i18n::tr("state.msg.skill_enabled")
         } else {
-            "Skill disabled"
+            crate::i18n::tr("state.msg.skill_disabled")
         });
     }
 
@@ -585,7 +617,7 @@ impl State {
     pub fn skills_open_path(&mut self, path: &str) -> bool {
         let path = Path::new(path).to_path_buf();
         if !path.is_file() {
-            self.status = StatusMessage::error("Skill file is missing");
+            self.status = StatusMessage::error(crate::i18n::tr("state.msg.skill_file_is_missing"));
             return false;
         }
         let as_text = path.display().to_string();
@@ -613,15 +645,29 @@ impl State {
         if let Some(parent) = target.parent()
             && let Err(err) = fs::create_dir_all(parent)
         {
-            self.status = StatusMessage::error(format!("Could not create folder: {err}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.could_not_create_folder_err",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                )],
+            ));
             return None;
         }
         if target.exists() {
-            self.status = StatusMessage::info("A skill with that name already exists");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.a_skill_with_that_name_already_exists",
+            ));
             return None;
         }
         if let Err(err) = lumen_core::fsutil::write_atomic(&target, text) {
-            self.status = StatusMessage::error(format!("Could not create file: {err}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.could_not_create_file_err",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                )],
+            ));
             return None;
         }
         self.skills_refresh();
@@ -633,10 +679,22 @@ impl State {
         {
             self.pages.skills.selected = index;
         }
-        self.status = StatusMessage::success(format!(
-            "Created {}: {}",
-            kind.label().to_lowercase(),
-            target.strip_prefix(&self.cwd).unwrap_or(&target).display()
+        self.status = StatusMessage::success(crate::i18n::tr_args(
+            "state.msg.created_arg0_arg1",
+            &[
+                (
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                        &(kind.label().to_lowercase()),
+                    )),
+                ),
+                (
+                    "arg1",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                        &(target.strip_prefix(&self.cwd).unwrap_or(&target).display()),
+                    )),
+                ),
+            ],
         ));
         self.save();
         Some(target)

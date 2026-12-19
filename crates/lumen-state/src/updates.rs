@@ -122,9 +122,15 @@ impl State {
             let _ = lumen_core::fsutil::write_atomic(&self.data_dir.join(CONFIG_FILE), text);
         }
         self.status = StatusMessage::info(if trimmed.is_empty() {
-            "Update channel cleared".to_owned()
+            crate::i18n::tr("state.msg.update_channel_cleared")
         } else {
-            format!("Releases URL: {trimmed}")
+            crate::i18n::tr_args(
+                "state.msg.releases_url_url",
+                &[(
+                    "url",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&trimmed)),
+                )],
+            )
         });
     }
 
@@ -143,11 +149,11 @@ impl State {
         let url = self.releases_url();
         if url.is_empty() {
             self.updates.status = UpdateStatus::NoChannel;
-            self.status = StatusMessage::info(NO_CHANNEL);
+            self.status = StatusMessage::info(crate::i18n::tr("about.no_channel"));
             return;
         }
         if !lumen_integrations::update::valid_release_url(&url) {
-            let message = "Releases URL must start with http:// or https://".to_owned();
+            let message = crate::i18n::tr("state.msg.releases_url_must_start_with_http_or_https");
             self.updates.status = UpdateStatus::Failed(message.clone());
             self.status = StatusMessage::error(message);
             return;
@@ -168,15 +174,26 @@ impl State {
         match result {
             Ok(feed) => {
                 if version_newer(&feed.version, &current) {
-                    self.status =
-                        StatusMessage::info(format!("Update available: Lumen {}", feed.version));
+                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                        "state.msg.update_available_lumen_arg0",
+                        &[(
+                            "arg0",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(feed.version))),
+                        )],
+                    ));
                     self.updates.status = UpdateStatus::Available {
                         current,
                         latest: feed.version,
                         url: feed.url,
                     };
                 } else {
-                    self.status = StatusMessage::info(format!("Lumen {current} is up to date"));
+                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                        "state.msg.lumen_current_is_up_to_date",
+                        &[(
+                            "current",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&current)),
+                        )],
+                    ));
                     self.updates.status = UpdateStatus::UpToDate {
                         current,
                         latest: feed.version,

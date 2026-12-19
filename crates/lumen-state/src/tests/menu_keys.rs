@@ -334,6 +334,7 @@ fn every_menu_kind_lists_its_rows_and_runs_from_the_keyboard() {
                 "Paste",
                 "Select All",
                 "Find…",
+                "Command history…",
                 "Clear screen",
                 "Reset terminal",
                 "Set title…",
@@ -349,6 +350,7 @@ fn every_menu_kind_lists_its_rows_and_runs_from_the_keyboard() {
                 "Paste",
                 "Select All",
                 "Find…",
+                "Command history…",
                 "Clear screen",
                 "Reset terminal",
                 "Set title…",
@@ -392,7 +394,7 @@ fn terminal_and_inbox_menus_disable_rows_that_cannot_run() {
     // first row that can run, "Set title…".
     open(&mut state, "terminal.body");
     state.handle_key(KeyInput::Down);
-    assert_eq!(active(&state), Some(6));
+    assert_eq!(active(&state), Some(7));
     state.close_context_menu();
     // Inbox: "Mark all read" needs an unread entry.
     state.push_inbox("Done", "finished", "complete", &id);

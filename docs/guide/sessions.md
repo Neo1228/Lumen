@@ -60,25 +60,21 @@ The **Artifacts** page (`/artifacts` or palette `Open artifacts`) collects files
 | File | Role |
 | --- | --- |
 | `sessions.json` | Sessions, tabs, layout, and settings snapshot |
-| `sessions.log.jsonl` | Snapshot and delta recovery log; rotates at 4 MiB |
+| `sessions.log.jsonl` | Incremental journal with header, recovery checkpoint and per-save deltas; compacts after 4 MiB of deltas |
 | `sessions.lock` | Cross-process write lock |
 | `draft.json` | Unsent draft; saved after a 650 ms debounce |
 | `transcripts/` | Cold transcript storage |
 | `checkpoints/` | Per-turn content-addressed file snapshots and changed-file index |
 
-- Desktop saves debounce bursts for 400 ms and flush on `Drop`. Only changed sessions are re-encoded; changed sessions, order, and settings deltas are appended to the recovery log.
-- If `sessions.json` is missing or corrupt, Lumen recovers from the last valid log record and keeps the damaged file as `sessions.json.corrupt.<timestamp>`.
+- Desktop saves debounce bursts for 400 ms and flush on `Drop`. Large stores append only changed sessions (message-prefix patches when possible), order and settings to `sessions.log.jsonl`; `sessions.json` is compacted periodically. Small stores compact per save. Writes run on a background worker and coalesce.
+- Legacy `sessions.json` files without a journal load unchanged and migrate on the first save. A journal header names the snapshot digest it extends, so a crash between snapshot and journal writes recovers the newer state from the journal checkpoint.
+- If `sessions.json` is missing or corrupt, Lumen recovers from the last valid journal record and keeps the damaged file as `sessions.json.corrupt.<timestamp>`. A torn last journal line is skipped, keeping the last complete state.
 - The store schema is v4. An older build's stored `approval: "auto"` default resets to `ask` with a notice.
 - When another Lumen process changes the store, fingerprint comparison merges the external sessions.
 
 ## Inbox and notifications
 
-- Finished turns and agents add inbox entries and mark inactive sessions unread. The inbox keeps up to 50 entries and supports read/unread, **Clear read**, clear all, filters (All, Unread, Turns, Agents, Approvals, Jobs, Errors) and opening the source session from any row's hover action or click.
-- Manage it with `/inbox`, `/inbox read`, `/inbox unread <n>`, `/inbox clear`, `/inbox clear read`, and `/inbox filter <all|unread|turn|agent|approval|error|job>`.
-- Applies to toasts and inbox: agent finished, turn complete, approval needed, error and background job done. Toasts group repeated completions from the same workspace with a count; turn, agent and job cards fade after 8 seconds, while approval and error cards stay until dismissed. Each card offers **Open** (jump to the source session), **Approve** on pending tool calls, and dismiss.
-- Native desktop banners are delivered off the UI thread only while the Lumen window is unfocused: `osascript` on macOS, `notify-send` on Linux, and a PowerShell toast on Windows. Per-event switches, sounds, manual do-not-disturb and scheduled quiet hours (default 22:00–07:00 local time) control banners and sound; the inbox and toasts still record every event.
-- `/notify on|off` toggles desktop notifications. `/notify dnd [on|off]`, `/notify quiet [on|off|HH:MM-HH:MM]`, and `/notify mute|unmute [path]` control delivery and per-workspace mute.
-- **Settings → Notifications** has the delivery switches, per-event toggles and sounds, quiet hours, mute list, delivery test button, and a status card describing the backend, permission notes and what works on this OS. Dock/taskbar badges are not available on any packaged backend (AppKit `dockTile` and shell overlay APIs are unavailable without a native binding); the unread count stays on the Inbox button.
+Finished turns and agents add inbox entries and mark inactive sessions unread. The inbox keeps up to 50 entries with filters, read state, and source-session actions; toasts, native desktop banners, quiet hours, do-not-disturb and workspace mute are covered in [Notifications and inbox](notifications.md). Manage the inbox with `/inbox`, `/inbox read`, `/inbox unread <n>`, `/inbox clear`, `/inbox clear read`, and `/inbox filter <all|unread|turn|agent|approval|error|job>`.
 
 ## CLI access
 
@@ -92,6 +88,8 @@ lumen ask --workspace /path/to/repo --new --json "request"
 ## Related pages
 
 - [Agent chat](agent-chat.md)
+- [Composer and command history](command-history.md)
+- [Notifications and inbox](notifications.md)
 - [Configuration and data directories](../getting-started/configuration.md)
 - [File formats and data layout](../reference/file-formats.md)
 - [CLI reference](../reference/cli.md)

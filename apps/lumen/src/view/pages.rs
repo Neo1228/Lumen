@@ -2,8 +2,10 @@
 //! Skills): header with close button, clipped scroll body and scrollbar thumb.
 
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
 use crate::state::{PageKind, State};
 use crate::theme_tokens::{APP_HEADER_H, STATUS_H};
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::theme::{
     FS_SMALL, RADIUS_MD, canvas, dim, divider, edges, fg_text, frame_divider, muted,
@@ -86,7 +88,10 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
         String::new()
     };
     let close = row()
-        .button(close_key.clone(), format!("Close {}", kind.title()))
+        .button(
+            close_key.clone(),
+            tr_args("pages.close", &[("page", Arg::Str(kind.title()))]),
+        )
         .size(Size::Fixed(28.0), Size::Fixed(28.0))
         .radius(RADIUS_MD)
         .fill(if hovered {
@@ -115,7 +120,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
     }
     header
         .child(spacer())
-        .child(fixed_label("Esc closes", 11.0, dim(), 16.0))
+        .child(fixed_label(&tr("pages.esc_closes"), 11.0, dim(), 16.0))
 }
 
 /// Small pill button used by the page toolbars.

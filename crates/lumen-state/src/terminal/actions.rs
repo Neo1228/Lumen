@@ -30,6 +30,10 @@ pub enum TerminalAction {
     SetTitle,
     /// Copy the newest finished command's output (OSC 133 `C`..`D`).
     CopyLastOutput,
+    /// Open the command history picker (finished commands from OSC 133 marks).
+    History,
+    /// Toggle whether this pane receives broadcast input from selected panes.
+    ToggleBroadcast,
 }
 
 fn row(label: &str, action: MenuAction, enabled: bool, separator_before: bool) -> MenuEntry {
@@ -87,6 +91,24 @@ impl State {
             session.is_some(),
             true,
         ));
+        rows.push(row(
+            "Command history…",
+            action(TerminalAction::History),
+            session.is_some(),
+            false,
+        ));
+        if self.terminal_broadcast_available() {
+            rows.push(row(
+                if self.term.broadcast {
+                    "Stop broadcast input"
+                } else {
+                    "Broadcast input to selected panes"
+                },
+                action(TerminalAction::ToggleBroadcast),
+                live,
+                false,
+            ));
+        }
         rows.push(row(
             "Clear screen",
             action(TerminalAction::Clear),
@@ -154,7 +176,7 @@ impl State {
             TerminalAction::OpenLink(target) => self.terminal_open_link(&target),
             TerminalAction::CopyLink(target) => {
                 self.status = StatusMessage::from(if self.clipboard_set(&target) {
-                    "Copied link".to_owned()
+                    crate::i18n::tr("state.msg.copied_link")
                 } else {
                     crate::status::copy_failed().to_owned()
                 });
@@ -170,7 +192,41 @@ impl State {
                 self.prefill_composer(&format!("/terminal rename {current}"));
             }
             TerminalAction::CopyLastOutput => self.terminal_copy_last_output(),
+            TerminalAction::History => {
+                self.focus_terminal();
+                self.terminal_history_open();
+            }
+            TerminalAction::ToggleBroadcast => self.terminal_toggle_broadcast(),
         }
+    }
+
+    /// Whether more than one terminal pane can exchange broadcast input.
+    pub fn terminal_broadcast_available(&self) -> bool {
+        let active = usize::from(self.term.session.is_some() || !self.term.tabs.is_empty());
+        let others = self
+            .term_panes
+            .values()
+            .filter(|pane| pane.session.is_some() || !pane.tabs.is_empty())
+            .count();
+        active + others > 1
+    }
+
+    /// Whether this pane is selected for broadcast input.
+    pub fn terminal_broadcast(&self) -> bool {
+        self.term.broadcast
+    }
+
+    /// Select or unselect this pane for broadcast input. When selected, input typed in a
+    /// selected pane is also written to every other selected terminal pane.
+    pub fn terminal_toggle_broadcast(&mut self) {
+        self.sync_terminal_pane();
+        self.term.broadcast = !self.term.broadcast;
+        self.term.dirty = true;
+        self.status = StatusMessage::info(if self.term.broadcast {
+            crate::i18n::tr("state.msg.broadcast_input_on_for_this_terminal_pane")
+        } else {
+            crate::i18n::tr("state.msg.broadcast_input_off_for_this_terminal_pane")
+        });
     }
 
     /// Copy the selection (the menu's Copy row; Cmd+C also interrupts, see
@@ -182,53 +238,69 @@ impl State {
             .as_ref()
             .and_then(TerminalSession::selected_text)
         else {
-            self.status = StatusMessage::info("Nothing selected");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_selected"));
             return;
         };
         let count = text.chars().count();
         self.status = StatusMessage::from(if self.clipboard_set(&text) {
-            format!("Copied {count} characters")
+            crate::i18n::tr_args(
+                "state.msg.copied_count_characters",
+                &[(
+                    "count",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                )],
+            )
         } else {
             crate::status::copy_failed().to_owned()
         });
     }
 
-    /// Paste the clipboard into the shell (bracketed when the program asked for it).
+    /// Paste the clipboard into the shell (bracketed when the program asked for it). A
+    /// multi-line paste asks for confirmation first.
     pub fn terminal_paste_clipboard(&mut self) {
         let Some(text) = self.clipboard.text().filter(|text| !text.is_empty()) else {
-            self.status = StatusMessage::info("Clipboard is empty");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.clipboard_is_empty"));
             return;
         };
-        match self.term.session.as_mut().filter(|session| !session.exited) {
-            Some(session) => session.paste(&text),
-            None => self.status = StatusMessage::error("Terminal is not running"),
+        if self
+            .term
+            .session
+            .as_ref()
+            .is_none_or(|session| session.exited)
+        {
+            self.status =
+                StatusMessage::error(crate::i18n::tr("state.msg.terminal_is_not_running"));
+            return;
         }
+        self.terminal_request_paste(&text);
     }
 
     /// Erase the screen and the scrollback; a shell at its prompt redraws it.
     pub fn terminal_clear(&mut self) {
         self.sync_terminal_pane();
         let Some(session) = self.term.session.as_mut().filter(|session| !session.exited) else {
-            self.status = StatusMessage::error("Terminal is not running");
+            self.status =
+                StatusMessage::error(crate::i18n::tr("state.msg.terminal_is_not_running"));
             return;
         };
         session.clear();
         self.term.hover = None;
         self.term.dirty = true;
-        self.status = StatusMessage::info("Terminal cleared");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_cleared"));
         self.refresh_terminal_search(true);
     }
 
     /// Switch off the input modes a crashed program left on, keeping the shell and its text.
     pub fn terminal_reset_modes(&mut self) {
         let Some(session) = self.term.session.as_mut().filter(|session| !session.exited) else {
-            self.status = StatusMessage::error("Terminal is not running");
+            self.status =
+                StatusMessage::error(crate::i18n::tr("state.msg.terminal_is_not_running"));
             return;
         };
         session.reset_input_modes();
         self.term.pointer.drag = None;
         self.term.hover = None;
-        self.status = StatusMessage::info("Terminal input modes reset");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_input_modes_reset"));
     }
 
     /// `/terminal rename <title>`: name the terminal tab. An empty title restores "Terminal".
@@ -243,9 +315,15 @@ impl State {
             .collect();
         if title.is_empty() {
             self.term.title = None;
-            self.status = StatusMessage::info("Terminal title cleared");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_title_cleared"));
         } else {
-            self.status = StatusMessage::info(format!("Terminal renamed to {title}"));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.terminal_renamed_to_title",
+                &[(
+                    "title",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&title)),
+                )],
+            ));
             self.term.title = Some(title);
         }
         self.mark_dirty();
@@ -267,7 +345,9 @@ impl State {
         }
         let typed = format!("{} ", quote_path(&path.to_string_lossy()));
         self.terminal_send(typed.as_bytes());
-        self.status = StatusMessage::info("Dropped path typed in the terminal");
+        self.status = StatusMessage::info(crate::i18n::tr(
+            "state.msg.dropped_path_typed_in_the_terminal",
+        ));
         true
     }
 
@@ -283,6 +363,21 @@ impl State {
             }
             "next" if argument.is_empty() => self.terminal_cycle_tab(1),
             "prev" | "previous" if argument.is_empty() => self.terminal_cycle_tab(-1),
+            "history" if argument.is_empty() => self.terminal_history_open(),
+            "broadcast" => match argument.trim() {
+                "" | "toggle" => self.terminal_toggle_broadcast(),
+                "on" => {
+                    if !self.term.broadcast {
+                        self.terminal_toggle_broadcast();
+                    }
+                }
+                "off" => {
+                    if self.term.broadcast {
+                        self.terminal_toggle_broadcast();
+                    }
+                }
+                _ => return false,
+            },
             "tab" => match argument.trim() {
                 "new" => {
                     self.terminal_new_tab();
@@ -294,8 +389,16 @@ impl State {
             },
             "cwd" if argument.is_empty() => {
                 self.status = match self.terminal_cwd_label() {
-                    Some(cwd) => StatusMessage::info(format!("Terminal directory: {cwd}")),
-                    None => StatusMessage::info("Terminal directory not known yet"),
+                    Some(cwd) => StatusMessage::info(crate::i18n::tr_args(
+                        "state.msg.terminal_directory_cwd",
+                        &[(
+                            "cwd",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&cwd)),
+                        )],
+                    )),
+                    None => StatusMessage::info(crate::i18n::tr(
+                        "state.msg.terminal_directory_not_known_yet",
+                    )),
                 };
             }
             _ => return false,
@@ -327,7 +430,13 @@ impl State {
             Ok(session) => session,
             Err(err) => {
                 self.terminal_error = Some(err.clone());
-                self.status = StatusMessage::error(format!("Terminal failed: {err}"));
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.terminal_failed_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ));
                 return Err(err);
             }
         };
@@ -346,7 +455,13 @@ impl State {
         self.term.pointer = Default::default();
         self.term.title = (!title.trim().is_empty()).then(|| title.trim().to_owned());
         self.set_focus(FocusArea::Terminal);
-        self.status = StatusMessage::info(format!("Terminal: {program}"));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.terminal_program",
+            &[(
+                "program",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&program)),
+            )],
+        ));
         self.mark_dirty();
         Ok(())
     }

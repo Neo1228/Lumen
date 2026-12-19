@@ -3,6 +3,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::NoteEntry;
 use crate::theme_tokens::fg_u8;
+use crate::view::i18n::tr;
 use crate::view::inspector::viewer::viewer_code_body;
 use crate::view::inspector::viewer_markdown::viewer_markdown_preview;
 use crate::view::prelude::*;
@@ -25,9 +26,9 @@ pub(in crate::view) fn inspector_notes_body(state: &State, width: f32, height: f
         .size(Size::Grow(1.0), Size::Fixed(height))
         .padding(edges(8.0, 0.0, 8.0, 8.0));
     let split_label = if state.notes_split() {
-        "Split on"
+        tr("inspector.notes.split_on")
     } else {
-        "Split off"
+        tr("inspector.notes.split_off")
     };
     let toolbar_w = (width - 16.0).max(120.0);
     body = body.child(
@@ -36,18 +37,24 @@ pub(in crate::view) fn inspector_notes_body(state: &State, width: f32, height: f
             .padding(edges(0.0, 2.0, 0.0, 2.0))
             .align(Align::Center)
             .child(
-                small_button_with_icon(state, "New note", AppIcon::Plus, "notes.new", 92.0)
-                    .on_press(|s: &mut State| {
-                        s.new_note();
-                    }),
+                small_button_with_icon(
+                    state,
+                    &tr("inspector.notes.new"),
+                    AppIcon::Plus,
+                    "notes.new",
+                    92.0,
+                )
+                .on_press(|s: &mut State| {
+                    s.new_note();
+                }),
             )
             .child(spacer())
             .child(
-                small_button(state, split_label, "notes.split", 66.0)
+                small_button(state, &split_label, "notes.split", 66.0)
                     .label(if state.notes_split() {
-                        "Turn off live preview split"
+                        tr("inspector.notes.split_off_aria")
                     } else {
-                        "Turn on live preview split"
+                        tr("inspector.notes.split_on_aria")
                     })
                     .on_press(|s: &mut State| s.toggle_notes_split()),
             ),
@@ -62,14 +69,14 @@ pub(in crate::view) fn inspector_notes_body(state: &State, width: f32, height: f
                 .gap(4.0)
                 .align(Align::Center)
                 .child(
-                    El::text("No notes yet", FS_LABEL, muted())
+                    El::text(tr("inspector.notes.empty"), FS_LABEL, muted())
                         .fit_content()
                         .height(Size::Fixed(18.0)),
                 )
                 .child(
                     El::text(
                         fit_text(
-                            "New notes are saved in .lumen/notes",
+                            &tr("inspector.notes.hint"),
                             FS_SMALL,
                             toolbar_w - 16.0,
                             false,

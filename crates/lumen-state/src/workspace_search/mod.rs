@@ -356,7 +356,7 @@ impl State {
         self.set_inspector_tab(InspectorTab::Search);
         let query = query.trim();
         if query.is_empty() {
-            self.status = StatusMessage::info("Usage: search <query>");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.usage_search_query"));
             return false;
         }
         self.search_panel.query.set_text(query);
@@ -484,9 +484,18 @@ impl State {
         if was_running {
             self.search_panel.phase = SearchPhase::Cancelled;
             let matches = self.search_panel.match_count();
-            self.status = StatusMessage::info(format!(
-                "Search cancelled · {matches} {}",
-                match_word(matches)
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.search_cancelled_matches_arg0",
+                &[
+                    (
+                        "matches",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&matches)),
+                    ),
+                    (
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(match_word(matches)))),
+                    ),
+                ],
             ));
         }
     }
@@ -592,13 +601,21 @@ impl State {
             self.search_panel.summary = None;
             self.search_panel.phase = SearchPhase::Idle;
             self.search_panel.active = None;
-            self.status = StatusMessage::info("Search discarded · workspace changed");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.search_discarded_workspace_changed",
+            ));
             return true;
         }
         if let Some(error) = done.error.clone() {
             self.search_panel.phase = SearchPhase::Error(error.clone());
             self.search_panel.summary = Some(done);
-            self.status = StatusMessage::error(format!("Search failed: {error}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.search_failed_error",
+                &[(
+                    "error",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&error)),
+                )],
+            ));
         } else {
             // The panel's summary line reports counts; the status line is left to replace/undo
             // results and explicit commands so a finished refresh does not overwrite them.

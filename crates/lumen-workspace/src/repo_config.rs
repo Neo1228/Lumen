@@ -212,7 +212,11 @@ pub fn validates_sparse_path(path: &str) -> Result<(), &'static str> {
     if path.trim().is_empty() || path.chars().count() > 200 {
         return Err("sparse path is empty or too long");
     }
-    if path.starts_with('/') || path.starts_with('-') || path.starts_with('\\') {
+    if path.starts_with('/')
+        || path.starts_with('-')
+        || path.starts_with('\\')
+        || path.contains(':')
+    {
         return Err("sparse path must be relative and must not start with '-'");
     }
     if path.chars().any(|ch| ch.is_control() || ch.is_whitespace()) {
@@ -619,6 +623,43 @@ mod tests {
         assert_eq!(
             trust_state(&data, &root),
             Ok(TrustState::Pending { changed: false })
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sparse_paths_reject_windows_drive_and_stream_forms() {
+        for bad in [
+            "C:/repo/src",
+            "C:\\repo\\src",
+            "\\\\?\\C:\\repo\\src",
+            "//server/share",
+            "src/stream:name",
+            "../outside",
+            "src/../outside",
+            "src/.git",
+            " leading",
+        ] {
+            assert!(validates_sparse_path(bad).is_err(), "{bad:?}");
+        }
+        for good in ["docs", "src/lib.rs", "crates\\provider\\src"] {
+            assert_eq!(validates_sparse_path(good), Ok(()), "{good:?}");
+        }
+    }
+
+    #[test]
+    fn main_root_reads_a_crlf_gitdir_pointer() {
+        let dir = TestDir::new("repo-main-root");
+        let main = dir.join("main");
+        let linked = dir.join("linked");
+        let gitdir = main.join(".git/worktrees/linked");
+        assert!(fs::create_dir_all(&gitdir).is_ok());
+        assert!(fs::create_dir_all(&linked).is_ok());
+        let relative = "../main/.git/worktrees/linked";
+        assert!(fs::write(linked.join(".git"), format!("gitdir: {relative}\r\n")).is_ok());
+        assert_eq!(
+            main_root(&linked),
+            fs::canonicalize(&main).unwrap_or(main.clone())
         );
         let _ = fs::remove_dir_all(&dir);
     }

@@ -23,6 +23,7 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.open_chat_find();
         state.handle_key(lumen_input::KeyInput::Text("stream".into()));
     }),
+    ("slash-popup", |state| state.scene_slash_popup()),
     ("viewer", |state| {
         state.open_file("crates/framework/src/lib.rs");
         for _ in 0..200 {
@@ -65,6 +66,12 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     ("editor-split", |state| state.scene_editor_split()),
     ("editor-symbols", |state| state.scene_editor_symbols()),
     ("editor-table", |state| state.scene_editor_table()),
+    ("editor-jpeg", |state| state.scene_editor_jpeg()),
+    ("editor-sticky", |state| state.scene_editor_sticky()),
+    ("editor-find-cursors", |state| {
+        state.scene_editor_find_cursors()
+    }),
+    ("editor-box", |state| state.scene_editor_box()),
     ("agents", |state| state.scene_multi_agent()),
     ("browser-live", |state| state.scene_browser_live()),
     ("quick", |state| {
@@ -211,13 +218,14 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("notes", |state| state.show_notes()),
     ("notes-split", |state| {
-        state.open_note("plan.md");
-        for _ in 0..200 {
-            state.tick();
-            if state.edit_mode {
-                break;
+        if state.open_note("plan.md") {
+            for _ in 0..200 {
+                state.tick();
+                if state.edit_mode {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
             }
-            std::thread::sleep(Duration::from_millis(10));
         }
     }),
     ("about", |state| {
@@ -461,6 +469,72 @@ impl State {
         if !self.viewer_table_active() {
             self.toggle_table_view();
         }
+    }
+
+    /// A progressive JPEG opened from the repository renders as a decoded image preview.
+    fn scene_editor_jpeg(&mut self) {
+        self.scene_open_file("crates/lumen-editor/tests/fixtures/photo.jpg");
+    }
+
+    /// A Rust function scrolled past its header: the enclosing symbol stays pinned at the top.
+    fn scene_editor_sticky(&mut self) {
+        use crate::types::{FocusArea, ViewerState};
+        let mut lines = vec!["pub fn render_frame() {".to_owned()];
+        lines.extend((0..60).map(|i| format!("    let row_{i} = compute_row({i});")));
+        lines.push("}".to_owned());
+        self.viewer = Some(ViewerState {
+            rev: 1,
+            path: "frame.rs".into(),
+            is_binary: false,
+            size: lines.iter().map(String::len).sum::<usize>() as u64,
+            lines,
+            image_png: None,
+            encoding: None,
+            eol: None,
+            truncated: false,
+            search: String::new(),
+            search_matches: Vec::new(),
+            search_index: 0,
+            selected_line: None,
+        });
+        self.inspector_open = true;
+        self.viewer_preview = false;
+        self.set_focus(FocusArea::Viewer);
+        self.viewer_scroll = self.viewer_scroll_for_line(30);
+    }
+
+    /// Find in the editor with every match selected as a multi-cursor selection.
+    fn scene_editor_find_cursors(&mut self) {
+        self.scene_open_file("crates/framework/src/lib.rs");
+        self.enter_edit_mode();
+        self.open_editor_bar(crate::editor::BarKind::Find);
+        for ch in "let ".chars() {
+            self.handle_key(lumen_input::KeyInput::Text(ch.to_string()));
+        }
+        self.select_all_matches();
+    }
+
+    /// A column (box) selection over a block of lines in edit mode.
+    fn scene_editor_box(&mut self) {
+        use lumen_core::textfield::boundary;
+        self.scene_open_file("crates/lumen-editor/src/fold.rs");
+        self.enter_edit_mode();
+        let text = self
+            .editor
+            .as_ref()
+            .map(|editor| editor.text.clone())
+            .unwrap_or_default();
+        let offset = |line: usize, column: usize| -> usize {
+            let mut at = 0usize;
+            for _ in 0..line {
+                at = text[at..].find('\n').map_or(text.len(), |i| at + i + 1);
+            }
+            let end = text[at..].find('\n').map_or(text.len(), |i| at + i);
+            boundary::at_column(&text, at, column.min(text[at..end].chars().count()))
+        };
+        let (first, last) = ((4usize, 4usize), (16usize, 26usize));
+        self.multi_start_box_selection(offset(first.0, first.1));
+        self.multi_extend_box_selection(offset(last.0, last.1));
     }
 
     fn scene_viewer_large(&mut self) {

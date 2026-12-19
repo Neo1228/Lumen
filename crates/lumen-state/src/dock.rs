@@ -62,7 +62,7 @@ impl State {
             self.normalize_terminal_focus();
         } else {
             if let Err(reason) = self.split_target_fits(PRIMARY_GROUP, SplitAxis::Horizontal) {
-                self.status = StatusMessage::from(reason);
+                self.status = StatusMessage::from(crate::i18n::tr(reason));
                 return;
             }
             if !self.ensure_terminal_session() {
@@ -74,9 +74,9 @@ impl State {
             self.adopt_split_terminal_pane();
         }
         self.status = StatusMessage::from(if self.dock().is_split() {
-            "Split terminal open".to_owned()
+            crate::i18n::tr("state.msg.split_terminal_open")
         } else {
-            "Split terminal closed".to_owned()
+            crate::i18n::tr("state.msg.split_terminal_closed")
         });
         self.save();
     }
@@ -138,14 +138,14 @@ impl State {
     ) -> Result<(), &'static str> {
         let gap = lumen_core::layout::PANE_CARD_GAP;
         let Some(rect) = self.dock_geometry_abs().group(target_group) else {
-            return Err("Target pane not found");
+            return Err("state.msg.target_pane_not_found");
         };
         match axis {
             SplitAxis::Horizontal if rect.w < MIN_SPLIT_PANE_W * 2.0 + gap => {
-                Err("Pane too narrow to split horizontally")
+                Err("state.msg.pane_too_narrow_to_split_horizontally")
             }
             SplitAxis::Vertical if rect.h < MIN_SPLIT_PANE_H * 2.0 + gap => {
-                Err("Pane too short to split vertically")
+                Err("state.msg.pane_too_short_to_split_vertically")
             }
             _ => Ok(()),
         }
@@ -161,25 +161,31 @@ impl State {
 
     pub(crate) fn open_tab_in_split_at(&mut self, tab: TabKind, target_group: u32, edge: DockEdge) {
         if self.split_source_blocked(&tab, target_group) {
-            self.status = StatusMessage::error("Cannot split a single-tab pane by itself");
+            self.status = StatusMessage::error(crate::i18n::tr(
+                "state.msg.cannot_split_a_single_tab_pane_by_itself",
+            ));
             return;
         }
         if let Err(reason) = self.split_target_fits(target_group, edge.axis()) {
-            self.status = StatusMessage::from(reason);
+            self.status = StatusMessage::from(crate::i18n::tr(reason));
             return;
         }
         if tab == TabKind::Terminal && !self.ensure_terminal_session() {
             return;
         }
         if self.bench.split(tab, target_group, edge).is_none() {
-            self.status = StatusMessage::error("Could not split pane");
+            self.status = StatusMessage::error(crate::i18n::tr("state.msg.could_not_split_pane"));
             return;
         }
         self.drag = Drag::None;
         self.apply_active_tab();
         self.status = StatusMessage::from(match edge {
-            DockEdge::Left | DockEdge::Right => "Opened split pane horizontally".to_owned(),
-            DockEdge::Top | DockEdge::Bottom => "Opened split pane vertically".to_owned(),
+            DockEdge::Left | DockEdge::Right => {
+                crate::i18n::tr("state.msg.opened_split_pane_horizontally")
+            }
+            DockEdge::Top | DockEdge::Bottom => {
+                crate::i18n::tr("state.msg.opened_split_pane_vertically")
+            }
         });
         self.save();
     }
@@ -212,14 +218,19 @@ impl State {
             };
             if !fits {
                 self.status = StatusMessage::from(match next_axis {
-                    SplitAxis::Horizontal => "Node too narrow to split horizontally".to_owned(),
-                    SplitAxis::Vertical => "Node too short to split vertically".to_owned(),
+                    SplitAxis::Horizontal => {
+                        crate::i18n::tr("state.msg.node_too_narrow_to_split_horizontally")
+                    }
+                    SplitAxis::Vertical => {
+                        crate::i18n::tr("state.msg.node_too_short_to_split_vertically")
+                    }
                 });
                 return;
             }
         }
         if self.bench.toggle_axis(group).is_some() {
-            self.status = StatusMessage::info("Split orientation toggled");
+            self.status =
+                StatusMessage::info(crate::i18n::tr("state.msg.split_orientation_toggled"));
             self.save();
         }
     }
@@ -255,7 +266,7 @@ impl State {
         self.apply_active_tab();
         self.release_terminal_if_closed();
         self.normalize_terminal_focus();
-        self.status = StatusMessage::info("Split terminal closed");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.split_terminal_closed"));
         self.save();
     }
 
@@ -336,8 +347,9 @@ impl State {
             && target_group != PRIMARY_GROUP
             && self.tabs().tabs.len() <= 1
         {
-            self.status =
-                StatusMessage::error("Cannot move the only primary tab into a split pane");
+            self.status = StatusMessage::error(crate::i18n::tr(
+                "state.msg.cannot_move_the_only_primary_tab_into_a_split_pane",
+            ));
             return;
         }
         if self.bench.move_to(kind, target_group) {

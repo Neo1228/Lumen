@@ -20,7 +20,7 @@ use crate::chat_compact::{
     CompactionPlan, SummaryOutcome, local_summary, pinned_summary, summarize, summary_request,
 };
 use crate::chat_context::{
-    base_system_prompt, build_context_for_model, compose_system_prompt,
+    base_system_prompt, build_context_for_model_with_images, compose_system_prompt,
     estimate_messages_for_model, estimate_tokens_for_model, expand_mentions, is_context_marker,
     marker_text,
 };
@@ -98,7 +98,9 @@ pub(super) fn spawn_provider_turn(
     providers: Arc<ProviderRegistry>,
     request: ChatRequest,
 ) -> mpsc::Receiver<ChatEvent> {
+    let language = crate::i18n::current();
     stream_events(move |emit| {
+        crate::i18n::set_current(language);
         let _ = providers.send(&request, emit);
     })
 }
@@ -123,7 +125,9 @@ fn compact_before_turn(
     plan: &CompactionPlan,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> bool {
-    emit(ChatEvent::Status("Compacting context…".to_string()));
+    emit(ChatEvent::Status(crate::i18n::tr(
+        "state.msg.compacting_context",
+    )));
     let summary_request = summary_request(
         &request.provider,
         &request.model,
@@ -140,8 +144,12 @@ fn compact_before_turn(
             return false;
         }
         Err(error) => {
-            emit(ChatEvent::Status(format!(
-                "Compaction model failed ({error}); using a local summary"
+            emit(ChatEvent::Status(crate::i18n::tr_args(
+                "state.msg.compaction_model_failed_error_using_a_local_summary",
+                &[(
+                    "error",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&error)),
+                )],
             )));
             SummaryOutcome {
                 text: local_summary(&plan.old, ""),
@@ -171,7 +179,9 @@ pub(super) fn spawn_chat_turn(
     mut request: ChatRequest,
     prep: TurnPrep,
 ) -> mpsc::Receiver<ChatEvent> {
+    let language = crate::i18n::current();
     stream_events(move |emit| {
+        crate::i18n::set_current(language);
         request.system = crate::skills::filter_disabled_skills(
             compose_system_prompt(&prep.base_system, &prep.cwd),
             &prep.cwd,
@@ -274,7 +284,7 @@ impl State {
     /// Resend the user prompt of the failed turn: drops the failed answer, keeps the prompt.
     pub fn retry_last_turn(&mut self) -> bool {
         if !self.can_retry_last_turn() {
-            self.status = StatusMessage::info("Nothing to retry");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_retry"));
             return false;
         }
         let index = self.active_index();
@@ -330,7 +340,8 @@ impl State {
         }
         if let Some(command) = raw.strip_prefix('!') {
             if self.turn.admits().is_err() {
-                self.status = StatusMessage::info("Busy — stop or wait first");
+                self.status =
+                    StatusMessage::info(crate::i18n::tr("state.msg.busy_stop_or_wait_first"));
                 return;
             }
             self.draft.clear();
@@ -407,17 +418,19 @@ impl State {
     /// Show why a new turn cannot start now; true when it cannot.
     pub(super) fn refuse_new_turn(&mut self) -> bool {
         if self.context.compacting {
-            self.status = StatusMessage::info("Compacting context…");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.compacting_context"));
             return true;
         }
         match self.turn.admits() {
             Ok(()) => false,
             Err(Refusal::Busy) => {
-                self.status = StatusMessage::info("Busy — press Esc or /stop first");
+                self.status =
+                    StatusMessage::info(crate::i18n::tr("state.msg.busy_press_esc_or_stop_first"));
                 true
             }
             Err(Refusal::Stopping) => {
-                self.status = StatusMessage::info("Stopping the previous turn…");
+                self.status =
+                    StatusMessage::info(crate::i18n::tr("state.msg.stopping_the_previous_turn"));
                 true
             }
         }
@@ -475,9 +488,15 @@ impl State {
             .saturating_add(image_tokens)
             .saturating_add(128);
         let history_budget = model_budget.saturating_sub(fixed_tokens).max(256);
-        let Some((history, placeholder_index, session_id, compaction)) =
-            self.prepare_chat_turn(session_index, &raw, history_budget, &provider, &model)
-        else {
+        let image_refs = self.persist_turn_images(&images);
+        let Some((history, placeholder_index, session_id, compaction)) = self.prepare_chat_turn(
+            session_index,
+            &raw,
+            &image_refs,
+            history_budget,
+            &provider,
+            &model,
+        ) else {
             self.push_assistant_error("Session no longer exists.");
             return false;
         };
@@ -515,7 +534,7 @@ impl State {
             cwd,
             (session_index, placeholder_index),
         ));
-        self.status = StatusMessage::info("Thinking…");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.thinking"));
         self.scroll_up = 0.0;
         self.chat_scroll_extra.set(0.0);
         self.save();
@@ -526,10 +545,13 @@ impl State {
         &mut self,
         session_index: usize,
         raw: &str,
+        image_refs: &[crate::model::MsgImage],
         history_budget: usize,
         provider: &str,
         model: &str,
     ) -> Option<(Vec<ChatMessage>, usize, String, Option<CompactionPlan>)> {
+        let data_dir = self.data_dir.clone();
+        let images_of = |msg: &Msg| crate::attachments::load_message_images(&data_dir, msg);
         self.sessions.get_mut(session_index).map(|session| {
             if session.title == NEW_SESSION_TITLE {
                 session.title = title_from_prompt(raw);
@@ -557,17 +579,24 @@ impl State {
             }
             let (context, offset) = if compaction.is_some() {
                 (
-                    build_context_for_model(
+                    build_context_for_model_with_images(
                         &session.messages[1..],
                         history_budget,
                         provider,
                         model,
+                        &images_of,
                     ),
                     1,
                 )
             } else {
                 (
-                    build_context_for_model(&session.messages, history_budget, provider, model),
+                    build_context_for_model_with_images(
+                        &session.messages,
+                        history_budget,
+                        provider,
+                        model,
+                        &images_of,
+                    ),
                     0,
                 )
             };
@@ -578,7 +607,9 @@ impl State {
                     .insert(at, Msg::system(marker_text(context.omitted)));
             }
             let placeholder_index = session.messages.len() + 1;
-            session.messages.push(Msg::user(raw.to_owned()));
+            let mut user_msg = Msg::user(raw.to_owned());
+            user_msg.images = image_refs.to_vec();
+            session.messages.push(user_msg);
             session.messages.push(Msg::assistant(""));
             session.updated = now_secs();
             (
@@ -618,7 +649,7 @@ impl State {
         }
         self.cancel_all_agents();
         self.checkpoint_commit_turn();
-        self.status = StatusMessage::success("Stopped");
+        self.status = StatusMessage::success(crate::i18n::tr("chat.worker.state.stopped"));
         self.save();
     }
 
@@ -676,7 +707,13 @@ impl State {
         if let Some(workspace) = &pending.workspace {
             let path = PathBuf::from(workspace);
             if !path.is_dir() {
-                let notice = format!("Queued prompt not sent: workspace not found: {workspace}");
+                let notice = crate::i18n::tr_args(
+                    "state.msg.queued_prompt_not_sent_workspace_not_found_workspace",
+                    &[(
+                        "workspace",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&workspace)),
+                    )],
+                );
                 self.status = StatusMessage::from(notice.clone());
                 self.push_system(notice);
                 return true;
@@ -684,8 +721,9 @@ impl State {
             if self.editor.as_ref().is_some_and(|editor| editor.dirty)
                 && fs::canonicalize(&path).ok() != fs::canonicalize(&self.cwd).ok()
             {
-                let notice =
-                    "Queued prompt not sent: save or discard the editor buffer first".to_owned();
+                let notice = crate::i18n::tr(
+                    "state.msg.queued_prompt_not_sent_save_or_discard_the_editor_buffer_first",
+                );
                 self.status = StatusMessage::from(notice.clone());
                 self.push_system(notice);
                 return true;
@@ -700,8 +738,13 @@ impl State {
             {
                 self.select_session(index);
             } else {
-                let notice =
-                    format!("Queued session not found: {session_id} · routed to active session");
+                let notice = crate::i18n::tr_args(
+                    "state.msg.queued_session_not_found_session_routed_to_active_session",
+                    &[(
+                        "session",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&session_id)),
+                    )],
+                );
                 self.status = StatusMessage::from(notice.clone());
                 self.push_system(notice);
             }

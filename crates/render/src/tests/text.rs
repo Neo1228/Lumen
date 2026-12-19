@@ -5,7 +5,8 @@
 )]
 
 use crate::text::{
-    ellipsize_to_width, measure_text, measure_text_weight, safe_font_size, text_key,
+    ellipsize_to_width, measure_text, measure_text_in_family, measure_text_weight, safe_font_size,
+    text_key,
 };
 use lumen_ui::Rect;
 use lumen_ui::{Color, FontWeight, TextPrimitive};
@@ -277,4 +278,30 @@ fn ellipsize_with_a_reused_buffer_equals_the_reference_search() {
             }
         }
     }
+}
+
+#[test]
+fn named_families_measure_distinctly_and_unknown_names_fall_back_to_mono() {
+    let default = measure_text("wide test text", 14.0, true, false);
+    let fallback =
+        measure_text_in_family("wide test text", 14.0, true, false, "No Such Lumen Face");
+    assert_eq!(
+        fallback, default,
+        "unknown families use the built-in mono face"
+    );
+    let empty = measure_text_in_family("wide test text", 14.0, true, false, "");
+    assert_eq!(empty, default);
+    // Two bundled families exist on every platform and have different advances.
+    let geist = measure_text_in_family("wide test text", 14.0, true, false, "Geist");
+    let jetbrains = measure_text_in_family("wide test text", 14.0, true, false, "JetBrains Mono");
+    assert!(geist.is_finite() && jetbrains.is_finite());
+    assert_ne!(
+        geist, jetbrains,
+        "the family is part of the measurement cache key"
+    );
+    // Repeating a family reuses its cached entry.
+    assert_eq!(
+        measure_text_in_family("wide test text", 14.0, true, false, "Geist"),
+        geist
+    );
 }

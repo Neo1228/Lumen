@@ -173,6 +173,7 @@ impl El {
                 size,
                 color,
                 mono: false,
+                family: None,
                 weight: FontWeight::Regular,
                 italic: false,
                 wrap: false,
@@ -293,6 +294,15 @@ impl El {
             spec.mono = true;
         }
         el
+    }
+
+    /// Name the font family of a text element. Unknown names fall back to the
+    /// default mono or proportional face in the renderer.
+    pub fn font_family(mut self, family: impl Into<Arc<str>>) -> Self {
+        if let NodeKind::Text(spec) = &mut self.kind {
+            spec.family = Some(family.into());
+        }
+        self
     }
 
     /// Native SVG icon painted through the renderer's icon pipeline.

@@ -74,14 +74,35 @@ impl State {
             if let (Some(id), Some(session)) = (reply.as_ref(), state.tools.lsp.as_mut()) {
                 session.reply_apply_edit(id, false, Some(&why));
             }
-            state.status = StatusMessage::error(format!("{label} failed: {why}"));
+            state.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.label_failed_why",
+                &[
+                    (
+                        "label",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&label)),
+                    ),
+                    (
+                        "why",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&why)),
+                    ),
+                ],
+            ));
         };
         if self.tools.lsp_x.apply.is_some() {
-            return refuse(self, "another edit is still being applied".into());
+            return refuse(
+                self,
+                crate::i18n::tr("state.msg.another_edit_is_still_being_applied"),
+            );
         }
         let ops = match parse_workspace_edit(edit) {
             Ok(ops) if ops.is_empty() => {
-                self.status = StatusMessage::info(format!("{label}: nothing to change"));
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.label_nothing_to_change",
+                    &[(
+                        "label",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&label)),
+                    )],
+                ));
                 if let (Some(id), Some(session)) = (reply.as_ref(), self.tools.lsp.as_mut()) {
                     session.reply_apply_edit(id, true, None);
                 }
@@ -117,7 +138,13 @@ impl State {
             then,
         });
         self.tools.lsp_job = Some(crate::lsp::LspJob);
-        self.status = StatusMessage::info(format!("{label}…"));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.label",
+            &[(
+                "label",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&label)),
+            )],
+        ));
     }
 
     /// Finish the edit when its worker is done. Returns whether something visible changed.
@@ -128,7 +155,9 @@ impl State {
         let outcome = match pending.job.poll() {
             JobPoll::Pending => return false,
             JobPoll::Done(outcome) => outcome,
-            JobPoll::Lost => Err("the edit worker stopped unexpectedly".into()),
+            JobPoll::Lost => Err(crate::i18n::tr(
+                "state.msg.the_edit_worker_stopped_unexpectedly",
+            )),
         };
         let Some(job) = self.tools.lsp_x.apply.take() else {
             return false;
@@ -142,7 +171,21 @@ impl State {
             session.reply_apply_edit(id, reply_ok, failure.as_deref());
         }
         match outcome {
-            Err(why) => self.status = StatusMessage::error(format!("{label} failed: {why}")),
+            Err(why) => {
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.label_failed_why",
+                    &[
+                        (
+                            "label",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&label)),
+                        ),
+                        (
+                            "why",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&why)),
+                        ),
+                    ],
+                ))
+            }
             Ok((planned, changes)) => self.finish_applied(&job, &planned, &changes),
         }
         if reply_ok && let Some(command) = job.then {
@@ -162,7 +205,9 @@ impl State {
             if job.open == open_now && job.rev == self.rev_token() {
                 self.apply_buffer_text(new_text);
             } else {
-                notes.push("the open file changed meanwhile, so its edits were not applied".into());
+                notes.push(crate::i18n::tr(
+                    "state.msg.the_open_file_changed_meanwhile_so_its_edits_were_not_applied",
+                ));
             }
         }
         if let Some(path) = job.open.as_deref() {
@@ -199,7 +244,13 @@ impl State {
             );
         }
         if parts.is_empty() {
-            text = format!("{}: nothing changed", job.label);
+            text = crate::i18n::tr_args(
+                "state.msg.label_nothing_changed",
+                &[(
+                    "label",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(job.label))),
+                )],
+            );
         }
         for note in notes {
             text.push_str(" · ");
@@ -246,10 +297,12 @@ impl State {
                 self.tools.reenter_edit = self.edit_mode;
                 self.tools.goto_after_open = Some((line, character));
                 self.open_file(&relative);
-                notes.push("the open file moved with it".into());
+                notes.push(crate::i18n::tr("state.msg.the_open_file_moved_with_it"));
             }
         } else if planned.deletes(path) {
-            notes.push("the open file was deleted (the buffer is still open)".into());
+            notes.push(crate::i18n::tr(
+                "state.msg.the_open_file_was_deleted_the_buffer_is_still_open",
+            ));
         }
     }
 
@@ -272,9 +325,12 @@ impl State {
             caps.commands.is_empty() || caps.commands.contains(&command.command)
         });
         if !allowed {
-            self.status = StatusMessage::info(format!(
-                "The language server does not offer the command {}",
-                command.command
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.the_language_server_does_not_offer_the_command_arg0",
+                &[(
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(command.command))),
+                )],
             ));
             return;
         }

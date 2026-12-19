@@ -15,7 +15,6 @@ pub const COMPLETION_ROWS: usize = 8;
 /// answers only decide whether the server is ready (never a popup or a status line).
 pub(super) const PROBE_TOKEN: u64 = u64::MAX;
 /// What the status line says while the server is loading.
-pub(super) const INDEXING_STATUS: &str = "Language server: indexing…";
 /// How often an indexing server is asked again.
 pub(super) const PROBE_EVERY: Duration = Duration::from_secs(2);
 /// After this long without an answer the editor stops claiming the server is indexing.

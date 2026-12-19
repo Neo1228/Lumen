@@ -119,6 +119,8 @@ pub(super) struct McpClient {
     pub(super) offers_resources: bool,
     pub(super) offers_prompts: bool,
     tools_dirty: bool,
+    resources_dirty: bool,
+    prompts_dirty: bool,
 }
 
 /// The environment of a server: the allow-list from Lumen's environment, then the configured `env`.
@@ -207,6 +209,8 @@ impl McpClient {
             offers_resources: false,
             offers_prompts: false,
             tools_dirty: false,
+            resources_dirty: false,
+            prompts_dirty: false,
         })
     }
 
@@ -268,6 +272,16 @@ impl McpClient {
     /// `tools/list_changed` arrived since the last call; clears the flag.
     pub(super) fn take_tools_dirty(&mut self) -> bool {
         std::mem::take(&mut self.tools_dirty)
+    }
+
+    /// `resources/list_changed` arrived since the last call; clears the flag.
+    pub(super) fn take_resources_dirty(&mut self) -> bool {
+        std::mem::take(&mut self.resources_dirty)
+    }
+
+    /// `prompts/list_changed` arrived since the last call; clears the flag.
+    pub(super) fn take_prompts_dirty(&mut self) -> bool {
+        std::mem::take(&mut self.prompts_dirty)
     }
 
     /// Why a server went away, with the redacted tail of what it said on stderr.
@@ -354,9 +368,11 @@ impl McpClient {
         if let Some(reply) = reply_to_server_request(message) {
             return self.send(&reply);
         }
-        if message.get("method").and_then(Value::as_str) == Some("notifications/tools/list_changed")
-        {
-            self.tools_dirty = true;
+        match message.get("method").and_then(Value::as_str) {
+            Some("notifications/tools/list_changed") => self.tools_dirty = true,
+            Some("notifications/resources/list_changed") => self.resources_dirty = true,
+            Some("notifications/prompts/list_changed") => self.prompts_dirty = true,
+            _ => {}
         }
         Ok(())
     }

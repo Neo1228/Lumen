@@ -29,7 +29,7 @@ pub(in crate::view) fn text_field(
 ) -> El {
     let focused = state.settings_ui().focus() == Some(field);
     let key = field_key(key_prefix, field);
-    let placeholder = tr(placeholder).into_owned();
+    let placeholder = tr(placeholder).to_string();
     let Some(inner) = state.settings_ui().field(field) else {
         return row().size(Size::Fixed(width), Size::Fixed(FIELD_H));
     };
@@ -74,7 +74,7 @@ pub(in crate::view) fn text_field(
 
 /// A short status word in a list row (`active`, `untrusted`), `width` px wide.
 pub(in crate::view) fn status_word(text: &str, color: Color, width: f32) -> El {
-    El::text(tr(text).into_owned(), FS_LABEL, color)
+    El::text(tr(text).to_string(), FS_LABEL, color)
         .size(Size::Fixed(width), Size::Fixed(DESC_LINE_H_PX))
 }
 
@@ -123,7 +123,7 @@ pub(in crate::view) fn danger_button(
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
     let shown = tr(if armed {
-        "Press again to confirm"
+        "settings.press_again_to_confirm"
     } else {
         label
     });
@@ -137,7 +137,7 @@ pub(in crate::view) fn danger_button(
     };
     let tint = t().destructive;
     row()
-        .button(key, shown.clone().into_owned())
+        .button(key, shown.clone().to_string())
         .size(Size::Fixed(width), Size::Fixed(24.0))
         .fill(if armed {
             Color::rgba(tint.r, tint.g, tint.b, 40)
@@ -150,7 +150,7 @@ pub(in crate::view) fn danger_button(
         .center()
         .on_press(on_press)
         .child(
-            El::text(shown.clone().into_owned(), FS_SMALL, color)
+            El::text(shown.clone().to_string(), FS_SMALL, color)
                 .medium()
                 .size(
                     Size::Fixed(text_width(&shown, FS_SMALL, false) + 1.0),

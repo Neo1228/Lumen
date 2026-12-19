@@ -1,7 +1,9 @@
-//! JSON / CSV / TSV table view and the metadata card shown for image formats without an
-//! in-tree decoder (JPEG, GIF, WebP).
+//! JSON / CSV / TSV table view and the metadata card shown when image pixels are not decoded
+//! (WebP, or a JPEG/GIF whose scan failed).
 
+use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{format_bytes, shorten};
 use crate::view::theme::{
@@ -22,7 +24,10 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
                 .size(Size::Grow(1.0), Size::Fixed(body_h))
                 .padding(Edges::xy(14.0, 10.0))
                 .child(El::text(
-                    format!("Table view failed: {err}"),
+                    tr_args(
+                        "inspector.table.failed",
+                        &[("error", Arg::Str(err.as_str()))],
+                    ),
                     FS_SMALL,
                     muted(),
                 ));
@@ -86,16 +91,16 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
     let mut grid = col()
         .key("table.body")
         .role("table")
-        .label("Table view")
+        .label(tr("inspector.table.title"))
         .size(Size::Fixed(inner_w), Size::Fixed(view_h))
         .clip()
         .children(rows);
     if data.truncated {
         grid = grid.child(
             El::text(
-                format!(
-                    "Showing the first {} rows · toggle Raw for the whole file",
-                    data.rows.len()
+                tr_args(
+                    "inspector.table.truncated_hint",
+                    &[("n", Arg::Usize(data.rows.len()))],
                 ),
                 FS_CAPTION,
                 muted(),
@@ -105,7 +110,13 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
         );
     }
     let extra_note = if col_count > visible_cols {
-        format!(" · {} of {col_count} columns", visible_cols)
+        tr_args(
+            "inspector.table.extra_cols",
+            &[
+                ("visible", Arg::Usize(visible_cols)),
+                ("total", Arg::Usize(col_count)),
+            ],
+        )
     } else {
         String::new()
     };
@@ -121,12 +132,21 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
                 .align(Align::Center)
                 .child(
                     El::text(
-                        format!(
-                            "{} columns · {} rows{}{}",
-                            col_count,
-                            data.rows.len(),
-                            extra_note,
-                            if data.truncated { " · truncated" } else { "" }
+                        tr_args(
+                            "inspector.table.summary",
+                            &[
+                                ("cols", Arg::Usize(col_count)),
+                                ("rows", Arg::Usize(data.rows.len())),
+                                ("extra", Arg::Str(&extra_note)),
+                                (
+                                    "truncated",
+                                    Arg::Str(&if data.truncated {
+                                        tr("inspector.table.truncated")
+                                    } else {
+                                        String::new()
+                                    }),
+                                ),
+                            ],
                         ),
                         FS_CAPTION,
                         muted(),
@@ -137,8 +157,7 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
         .child(grid)
 }
 
-/// Metadata card for JPEG / GIF / WebP files: format, dimensions, detail and size, with an
-/// explanation that no image decoder is bundled for these formats.
+/// Metadata card for images whose pixels were not decoded: format, dimensions, detail and size.
 pub(in crate::view) fn viewer_image_metadata(
     format: &str,
     dimensions: Option<&str>,
@@ -150,7 +169,10 @@ pub(in crate::view) fn viewer_image_metadata(
     let mut card = col()
         .key("viewer.image.meta")
         .role("img")
-        .label(format!("{format} image metadata"))
+        .label(tr_args(
+            "inspector.table.image_meta",
+            &[("format", Arg::Str(format))],
+        ))
         .size(
             Size::Fixed((width - 32.0).clamp(120.0, 360.0)),
             Size::Fixed(168.0),
@@ -162,15 +184,23 @@ pub(in crate::view) fn viewer_image_metadata(
         .gap(6.0);
     card = card
         .child(
-            El::text(format!("{format} image"), FS_LABEL, fg_text())
-                .medium()
-                .size(Size::Grow(1.0), Size::Fixed(22.0)),
+            El::text(
+                tr_args(
+                    "inspector.table.image_title",
+                    &[("format", Arg::Str(format))],
+                ),
+                FS_LABEL,
+                fg_text(),
+            )
+            .medium()
+            .size(Size::Grow(1.0), Size::Fixed(22.0)),
         )
         .child(
             El::text(
                 format!(
                     "{} · {}{}",
-                    dimensions.map_or_else(|| "dimensions unknown".to_owned(), str::to_owned),
+                    dimensions
+                        .map_or_else(|| tr("inspector.table.dimensions_unknown"), str::to_owned),
                     format_bytes(size),
                     detail.map_or_else(String::new, |d| format!(" · {d}"))
                 ),
@@ -181,12 +211,8 @@ pub(in crate::view) fn viewer_image_metadata(
             .size(Size::Grow(1.0), Size::Fixed(18.0)),
         )
         .child(
-            El::text(
-                "Pixels are not decoded in this build (no image decoder is bundled for this format). Metadata is read from the file header.",
-                FS_CAPTION,
-                muted(),
-            )
-            .size(Size::Grow(1.0), Size::Fixed(56.0)),
+            El::text(tr("inspector.table.no_decoder"), FS_CAPTION, muted())
+                .size(Size::Grow(1.0), Size::Fixed(56.0)),
         );
     let card_w = (width - 32.0).clamp(120.0, 360.0);
     let card_h = 168.0_f32.min((body_h - 16.0).max(60.0));

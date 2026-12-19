@@ -22,6 +22,7 @@ pub(crate) struct Options {
     pub(crate) scale: f32,
     pub(crate) a11y: bool,
     pub(crate) help: bool,
+    pub(crate) version: bool,
 }
 
 impl Options {
@@ -31,7 +32,13 @@ impl Options {
             || self.script.is_some()
             || self.a11y
             || self.help
+            || self.version
     }
+}
+
+/// Version line printed by `--version`/`-V`: `lumen <version>`.
+pub(crate) fn version_text() -> String {
+    format!("lumen {}", env!("CARGO_PKG_VERSION"))
 }
 
 /// Largest accepted snapshot side in device pixels (typical GPU texture limit).
@@ -145,6 +152,10 @@ fn apply_flag(options: &mut Options, arg: &str, next: Option<&str>) -> Result<us
             options.help = true;
             return Ok(0);
         }
+        "--version" | "-V" => {
+            options.version = true;
+            return Ok(0);
+        }
         "--window" => return Ok(0),
         // Positional arguments (paths and lumen:// URLs) belong to the desktop app.
         other if !other.starts_with('-') => return Ok(0),
@@ -214,7 +225,8 @@ Options:\n\
 \u{20}\u{20}--tree [PATH]   print or write element tree\n\
 \u{20}\u{20}--a11y          print accessibility tree\n\
 \u{20}\u{20}--window        open native window (default)\n\
-\u{20}\u{20}-h, --help      show this help\n\n\
+\u{20}\u{20}-h, --help      show this help\n\
+\u{20}\u{20}-V, --version   show the version\n\n\
 Headless mode (--snap/--tree/--script) needs no display server."
     )
 }

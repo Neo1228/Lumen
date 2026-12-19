@@ -31,9 +31,13 @@ Open a file in the viewer, then enter in-place editing with **Edit** or `/edit`.
   - `Cmd/Ctrl+D` selects the word at the caret; pressing it again adds the next occurrence of the selection as another cursor selection. A final press with no more matches says so in the status line.
   - `Cmd/Ctrl+Alt+Up` and `Cmd/Ctrl+Alt+Down` add a caret on the line above or below the outermost caret, at the same character column.
   - `Alt+click` adds a caret at the clicked position.
-  - Typing, Enter, Tab, Backspace, Delete and the arrow/Home/End/Page keys apply to every caret; overlapping edits are resolved once. A multi-cursor edit is one undo step (`Cmd/Ctrl+Z`) and redo restores it.
+  - `Alt+Shift` drag selects a rectangle across lines (column selection). Typing, Tab or Enter replaces the rectangle on every covered line; Backspace or Delete clears it; `Esc` dismisses it. Shorter lines clamp to their end. A column edit is one undo step.
+  - In the find and replace bar, `Alt+Enter` (or the bar's `≡` button) selects every match as a cursor selection (capped at 200). Close the bar with `Esc` and type to edit every match at once; in the replace bar, pressing Enter with the replacement focused replaces every selected match in one undo step.
+  - Typing, Enter, Tab, Backspace, Delete and the arrow/Home/End/Page keys apply to every caret; overlapping edits are resolved once. Typed brackets and quotes auto-close at every caret, wrap each selection, and step over a shared closer; Backspace between an empty pair removes both characters. A multi-cursor edit is one undo step (`Cmd/Ctrl+Z`) and redo restores it.
   - `Esc` drops the extra carets first; a second `Esc` collapses the selection or leaves edit mode.
   - Vim mode keeps its own `Cmd/Ctrl+D` scrolling; multi-cursor chords are for the plain editor.
+- **Folding**: the gutter chevron folds an indentation block or a brace block (`{` ... `}` on spanning lines, ignoring braces inside strings and comments). Click the chevron to fold, click the `+-- N lines` row to unfold. Fold state is per buffer and one undoable edit replaces it.
+- **Sticky scroll**: when a symbol header scrolls above the viewport, a pinned row at the top shows its kind glyph, name and line; it updates as the top visible line enters or leaves a symbol and disappears at the top of the file.
 - **Breadcrumbs**: a row under the tab strip shows the file path segments followed by the enclosing symbol trail for the caret line (or the selected/viewed line in the viewer), built from the in-file outline.
 - **Go to symbol in file** (`Cmd/Ctrl+Shift+O`): while editing with a language server that lists document symbols, the server outline opens; otherwise, and in the read-only viewer, a language-aware scan of the buffer opens a type-to-filter picker (same language names as the highlighter, covering Rust, Python, JavaScript/TypeScript, Go, Java-family, C-family, Markdown headings, JSON keys and TOML/YAML/INI sections, with brace-block fallback). Up/Down select, Enter jumps the caret or the viewer selection, `Esc` closes.
 
@@ -70,6 +74,8 @@ These editor-scoped actions are fixed and cannot be rebound in `keybindings.json
 | Toggle breakpoint | `Mod+Alt+B` | `Control+Alt+B` |
 | Go to symbol in file | `Mod+Shift+O` | `Control+Shift+O` |
 | Split editor | `Mod+\` | `Control+\` |
+| Select all find matches as cursors | `Alt+Enter` in find/replace bar | `Alt+Enter` in find/replace bar |
+| Column selection | `Alt+Shift` drag | `Alt+Shift` drag |
 | Select next occurrence / add caret | `Mod+D`, `Mod+Alt+Up`, `Mod+Alt+Down`, `Alt+click` | `Ctrl+D`, `Ctrl+Alt+Up`, `Ctrl+Alt+Down`, `Alt+click` |
 
 `Mod` is Command on macOS and Control elsewhere. See the [shortcuts reference](../reference/shortcuts.md) for every default.

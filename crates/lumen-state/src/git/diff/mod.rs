@@ -133,7 +133,7 @@ pub struct DraftAnchor {
 }
 
 pub(crate) struct DiffJob {
-    pub(crate) job: Job<Result<ParsedDiff, String>>,
+    pub(crate) job: Job<Result<ParsedDiff, crate::git::GitError>>,
 }
 
 /// The diff open in the Source Control tab.

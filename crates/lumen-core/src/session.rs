@@ -35,11 +35,28 @@ impl ToolNote {
     }
 }
 
+/// A content-addressed image attached to a message: the bytes live in `<data dir>/attachments/`
+/// under `sha256`, and this record lets the session replay them on later turns.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MsgImage {
+    #[serde(default)]
+    pub name: String,
+    pub media_type: String,
+    /// SHA-256 hex of the image bytes (also the file name in the attachment store).
+    pub sha256: String,
+    /// Byte length of the stored image.
+    #[serde(default)]
+    pub bytes: u64,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Msg {
     pub role: RoleKind,
     #[serde(default)]
     pub text: String,
+    /// Images sent with this message, as references into the attachment store.
+    #[serde(default)]
+    pub images: Vec<MsgImage>,
     #[serde(default)]
     pub thought: String,
     #[serde(default)]
@@ -62,6 +79,7 @@ impl Msg {
         Self {
             role,
             text: text.into(),
+            images: Vec::new(),
             thought: String::new(),
             thought_secs: None,
             tools: Vec::new(),
@@ -171,35 +189,68 @@ fn fp_mix_text(hash: &mut u64, text: &str) {
     }
 }
 
+/// Fingerprint of one message, independent of its position in a session.
+pub fn message_fingerprint(msg: &Msg) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    fp_mix(&mut hash, msg.role as u64);
+    fp_mix_text(&mut hash, &msg.text);
+    fp_mix_text(&mut hash, &msg.thought);
+    fp_mix(&mut hash, u64::from(msg.thought_secs.unwrap_or(u32::MAX)));
+    fp_mix(&mut hash, u64::from(msg.error));
+    fp_mix(&mut hash, msg.tokens);
+    fp_mix(&mut hash, msg.cached_tokens);
+    fp_mix(&mut hash, msg.cost_usd.to_bits());
+    fp_mix(&mut hash, msg.tools.len() as u64);
+    for tool in &msg.tools {
+        fp_mix_text(&mut hash, &tool.name);
+        fp_mix_text(&mut hash, &tool.detail);
+        fp_mix_text(&mut hash, &tool.status);
+        fp_mix_text(&mut hash, &tool.result);
+    }
+    fp_mix(&mut hash, msg.images.len() as u64);
+    for image in &msg.images {
+        fp_mix_text(&mut hash, &image.name);
+        fp_mix_text(&mut hash, &image.media_type);
+        fp_mix_text(&mut hash, &image.sha256);
+        fp_mix(&mut hash, image.bytes);
+    }
+    hash
+}
+
+fn fingerprint_meta(hash: &mut u64, session: &Session) {
+    fp_mix_text(hash, &session.id);
+    fp_mix_text(hash, &session.title);
+    fp_mix_text(hash, &session.badge);
+    fp_mix_text(hash, session.parent_id.as_deref().unwrap_or(""));
+    fp_mix(hash, u64::from(session.badge_color));
+    fp_mix(hash, session.updated);
+    fp_mix(hash, u64::from(session.unread));
+    fp_mix(hash, session.messages.len() as u64);
+}
+
 /// Change detector for one session: one pass over its text at memory speed (~GB/s).
 pub fn session_fingerprint(session: &Session) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    fp_mix_text(&mut hash, &session.id);
-    fp_mix_text(&mut hash, &session.title);
-    fp_mix_text(&mut hash, &session.badge);
-    fp_mix_text(&mut hash, session.parent_id.as_deref().unwrap_or(""));
-    fp_mix(&mut hash, u64::from(session.badge_color));
-    fp_mix(&mut hash, session.updated);
-    fp_mix(&mut hash, u64::from(session.unread));
-    fp_mix(&mut hash, session.messages.len() as u64);
+    fingerprint_meta(&mut hash, session);
     for msg in &session.messages {
-        fp_mix(&mut hash, msg.role as u64);
-        fp_mix_text(&mut hash, &msg.text);
-        fp_mix_text(&mut hash, &msg.thought);
-        fp_mix(&mut hash, u64::from(msg.thought_secs.unwrap_or(u32::MAX)));
-        fp_mix(&mut hash, u64::from(msg.error));
-        fp_mix(&mut hash, msg.tokens);
-        fp_mix(&mut hash, msg.cached_tokens);
-        fp_mix(&mut hash, msg.cost_usd.to_bits());
-        fp_mix(&mut hash, msg.tools.len() as u64);
-        for tool in &msg.tools {
-            fp_mix_text(&mut hash, &tool.name);
-            fp_mix_text(&mut hash, &tool.detail);
-            fp_mix_text(&mut hash, &tool.status);
-            fp_mix_text(&mut hash, &tool.result);
-        }
+        fp_mix(&mut hash, message_fingerprint(msg));
     }
     hash
+}
+
+/// Session fingerprint and the fingerprint of every message, in file order, from one pass
+/// over the transcript. The journal uses the per-message fingerprints to find the unchanged
+/// prefix of a session and append only what changed.
+pub fn session_fingerprint_with_messages(session: &Session) -> (u64, Vec<u64>) {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    fingerprint_meta(&mut hash, session);
+    let mut messages = Vec::with_capacity(session.messages.len());
+    for msg in &session.messages {
+        let message = message_fingerprint(msg);
+        fp_mix(&mut hash, message);
+        messages.push(message);
+    }
+    (hash, messages)
 }
 
 /// Fingerprint of an ordered list from its sessions' own fingerprints.

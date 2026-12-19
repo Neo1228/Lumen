@@ -40,7 +40,7 @@ impl State {
         }
         if let Ok(mut writer) = stdin.lock() {
             if writer.write_all(&bytes).is_err() {
-                self.status = StatusMessage::info("DAP write failed");
+                self.status = StatusMessage::info(crate::i18n::tr("state.msg.dap_write_failed"));
             } else {
                 let _ = writer.flush();
             }
@@ -122,11 +122,15 @@ impl State {
         }
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one flat slash-command dispatch table for debug adapters"
+    )]
     pub(super) fn handle_dap_command(&mut self, rest: &str) {
         let rest = rest.trim();
         if rest == "stop" {
             self.stop_dap();
-            self.status = StatusMessage::info("DAP stopped");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.dap_stopped"));
             return;
         }
         let parts: Vec<&str> = rest.split_whitespace().collect();
@@ -178,19 +182,25 @@ impl State {
         let mut child = match command.spawn() {
             Ok(child) => child,
             Err(err) => {
-                self.status = StatusMessage::info(format!("DAP spawn failed: {err}"));
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.dap_spawn_failed_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ));
                 self.push_system(format!("DAP adapter '{adapter}' failed to start: {err}"));
                 return;
             }
         };
         let Some(stdin) = child.stdin.take() else {
             let _ = child.kill();
-            self.status = StatusMessage::info("DAP stdin unavailable");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.dap_stdin_unavailable"));
             return;
         };
         let Some(stdout) = child.stdout.take() else {
             let _ = child.kill();
-            self.status = StatusMessage::info("DAP stdout unavailable");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.dap_stdout_unavailable"));
             return;
         };
         let (tx, rx) = mpsc::sync_channel::<serde_json::Value>(DAP_QUEUE_CAP);
@@ -228,7 +238,19 @@ impl State {
             self.dap.log.push("→ initialize".into());
             self.write_dap_request(&init);
         }
-        self.status = StatusMessage::info(format!("DAP starting {program} via {adapter}"));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.dap_starting_program_via_adapter",
+            &[
+                (
+                    "program",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&program)),
+                ),
+                (
+                    "adapter",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&adapter)),
+                ),
+            ],
+        ));
     }
 
     pub(super) fn poll_dap(&mut self) -> bool {
@@ -285,11 +307,19 @@ impl State {
                             }
                             Some(DapEvent::Stopped { reason }) => {
                                 self.dap.log.push(format!("← stopped: {reason}"));
-                                self.status = StatusMessage::info(format!("DAP stopped: {reason}"));
+                                self.status = StatusMessage::info(crate::i18n::tr_args(
+                                    "state.msg.dap_stopped_reason",
+                                    &[(
+                                        "reason",
+                                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&reason)),
+                                    )],
+                                ));
                             }
                             Some(DapEvent::Terminated) => {
                                 self.dap.log.push("← terminated".into());
-                                self.status = StatusMessage::info("DAP terminated");
+                                self.status = StatusMessage::info(crate::i18n::tr(
+                                    "state.msg.dap_terminated",
+                                ));
                                 // The debuggee ended: release the adapter the way DAP asks.
                                 if let Some(session) = self.dap.session.as_mut() {
                                     outgoing.push(session.disconnect_request());

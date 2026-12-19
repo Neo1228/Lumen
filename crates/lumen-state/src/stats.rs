@@ -562,12 +562,24 @@ impl State {
         if let Err(err) = fs::create_dir_all(&dir)
             .and_then(|()| lumen_core::fsutil::write_atomic(&path, out.as_bytes()))
         {
-            self.status = StatusMessage::error(format!("Could not export usage: {err}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.could_not_export_usage_err",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                )],
+            ));
             return None;
         }
         let shown = path.display().to_string();
         self.pages.stats.last_export = Some(shown.clone());
-        self.status = StatusMessage::success(format!("Exported usage to {shown}"));
+        self.status = StatusMessage::success(crate::i18n::tr_args(
+            "state.msg.exported_usage_to_shown",
+            &[(
+                "shown",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+            )],
+        ));
         Some(shown)
     }
 }
