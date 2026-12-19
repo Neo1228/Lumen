@@ -97,6 +97,18 @@ impl FakeAgent {
         let _ = self.writer.write_all(text.as_bytes());
     }
 
+    /// Read until a message whose `type` is `kind` arrives (Claude stream-json framing).
+    pub(crate) fn expect_method_type(&mut self, kind: &str) -> Value {
+        loop {
+            let Some(message) = self.read() else {
+                panic!("client hung up while waiting for a {kind} message");
+            };
+            if message.get("type").and_then(Value::as_str) == Some(kind) {
+                return message;
+            }
+        }
+    }
+
     /// Read until a message with `method` arrives, returning it (other traffic is dropped).
     pub(crate) fn expect_method(&mut self, method: &str) -> Value {
         loop {
