@@ -1,17 +1,21 @@
 //! Artifacts page: files the agent created or changed, grouped by session, with a bounded text
 //! preview, copy path/content and open-in-inspector actions.
 
+use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
-use crate::state::{Artifact, ArtifactPreview, State};
+use crate::state::{Artifact, ArtifactActionFilter, ArtifactPreview, State};
+use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args, tr_count};
-use crate::view::pages::{ToolPill, pill_button, pill_toolbar};
+use crate::view::pages::pill_button;
 use crate::view::prelude::*;
-use crate::view::text::{fit_mono_left, fit_text, format_bytes, mono_width};
+use crate::view::text::{fit_mono_left, fit_text, format_bytes, mono_width, text_width_px};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_MD, accent, cyan, dim, fg_text, green, muted,
     red,
 };
-use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, spacer};
+use crate::view::widgets::{
+    self, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, spacer,
+};
 
 const TOOLBAR_H: f32 = 34.0;
 const ITEM_H: f32 = 54.0;
@@ -41,8 +45,15 @@ pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
     let entries = state.artifacts();
     let mut blocks: Vec<El> = Vec::new();
     let mut total = 0.0_f32;
+    blocks.push(search_row(state, width));
+    total += TOOLBAR_H + GAP;
     blocks.push(toolbar(state, width, entries.len()));
     total += TOOLBAR_H + GAP;
+    let checked = state.artifacts_checked_count();
+    if checked > 0 {
+        blocks.push(selection_bar(state, width, checked));
+        total += 32.0 + GAP;
+    }
     if entries.is_empty() {
         let h = 120.0;
         blocks.push(empty_state(width, h));
@@ -61,7 +72,8 @@ pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
             (width - list_w - 12.0).max(180.0).floor()
         };
         let shown = entries.len().min(60);
-        let list_h = shown as f32 * (ITEM_H + 4.0);
+        let header_h = 26.0;
+        let list_h = header_h + shown as f32 * (ITEM_H + 4.0);
         let (preview, preview_h) = preview_panel(state, preview_w);
         let column_h = if stacked {
             list_h + 12.0 + preview_h
@@ -75,6 +87,7 @@ pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
             .label(tr("artifacts.title"))
             .size(Size::Fixed(list_w), Size::Fixed(list_h_box))
             .gap(4.0);
+        list = list.child(table_header(list_w));
         for (index, artifact) in entries.iter().take(shown).enumerate() {
             list = list.child(artifact_item(state, list_w, index, artifact));
         }
@@ -116,6 +129,95 @@ pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
     (body, total)
 }
 
+fn search_row(state: &State, width: f32) -> El {
+    let placeholder = tr("artifacts.search_placeholder");
+    let field = state.artifacts_query_field().clone();
+    let body = single_line_body(
+        state,
+        "artifacts.field.search",
+        &field,
+        true,
+        &placeholder,
+        (width - 110.0).max(60.0),
+        FieldLook {
+            font: FS_BODY,
+            color: if field.is_empty() { dim() } else { fg_text() },
+            placeholder_color: dim(),
+            height: 18.0,
+        },
+        None,
+    );
+    let mut row_el = row()
+        .key("artifacts.search")
+        .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
+        .fill(t().input)
+        .border(t().ring, 1.0)
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(10.0, 0.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .child(
+            row()
+                .button("artifacts.field.search", placeholder.clone())
+                .role("text")
+                .size(Size::Grow(1.0), Size::Fixed(18.0))
+                .on_press(|_s: &mut State| {})
+                .child(body),
+        );
+    if !field.is_empty() {
+        row_el = row_el.child(
+            pill_button(
+                state,
+                &tr("artifacts.search_clear"),
+                "artifacts.search.clear",
+                52.0,
+                false,
+            )
+            .on_press(|s: &mut State| s.artifacts_clear_query()),
+        );
+    }
+    row_el
+}
+
+fn action_chip(state: &State, label: &str, key: &str, active: bool, width: f32) -> El {
+    let hovered = is_hovered(state, key);
+    row()
+        .button(key, label.to_owned())
+        .size(Size::Fixed(width), Size::Fixed(26.0))
+        .fill(if active {
+            t().accent
+        } else if hovered {
+            crate::theme_tokens::fg_u8(16)
+        } else {
+            Color::TRANSPARENT
+        })
+        .border(
+            if active {
+                Color::TRANSPARENT
+            } else {
+                t().panel_border
+            },
+            1.0,
+        )
+        .radius(RADIUS_MD)
+        .center()
+        .child(fixed_label_medium(
+            &fit_text(label, FS_SMALL, width - 12.0, false),
+            FS_SMALL,
+            if active { fg_text() } else { muted() },
+            17.0,
+        ))
+}
+
+fn action_label(filter: ArtifactActionFilter) -> String {
+    match filter {
+        ArtifactActionFilter::All => tr("artifacts.action.all"),
+        ArtifactActionFilter::Created => tr("artifacts.action.created"),
+        ArtifactActionFilter::Edited => tr("artifacts.action.edited"),
+        ArtifactActionFilter::Written => tr("artifacts.action.written"),
+    }
+}
+
 fn toolbar(state: &State, width: f32, count: usize) -> El {
     let filter_label = match state.artifacts_filter_session() {
         None => tr("artifacts.all_sessions"),
@@ -128,80 +230,156 @@ fn toolbar(state: &State, width: f32, count: usize) -> El {
                 |(_, title)| short_workspace(&title),
             ),
     };
-    let pills = vec![
-        ToolPill::new(
-            tr_args(
-                "artifacts.filter_session",
-                &[("name", Arg::Str(&filter_label))],
-            ),
+    let active_action = state.artifacts_action_filter();
+    let mut row_el = row()
+        .key("artifacts.toolbar")
+        .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
+        .align(Align::Center)
+        .gap(6.0);
+    for filter in ArtifactActionFilter::ALL {
+        let label = action_label(filter);
+        let chip_w = (text_width_px(&label, FS_SMALL, false) + 24.0).max(46.0);
+        row_el = row_el.child(
+            action_chip(
+                state,
+                &label,
+                &format!("artifacts.action.{}", filter.key()),
+                filter == active_action,
+                chip_w,
+            )
+            .on_press(move |s: &mut State| s.artifacts_set_action_filter(filter)),
+        );
+    }
+    row_el = row_el.child(spacer());
+    let count_label = tr_count("artifacts.file_count", count);
+    row_el = row_el.child(fixed_label(
+        &fit_text(&count_label, FS_SMALL, 90.0, false),
+        FS_SMALL,
+        muted(),
+        17.0,
+    ));
+    let session_label = tr_args(
+        "artifacts.filter_session",
+        &[("name", Arg::Str(&filter_label))],
+    );
+    let session_w = 150.0_f32;
+    row_el = row_el.child(
+        pill_button(
+            state,
+            &session_label,
             "artifacts.filter",
-            200.0,
+            session_w,
             state.artifacts_filter_session().is_some(),
-            |s: &mut State| s.artifacts_cycle_session(),
-        ),
-        ToolPill::new(
-            tr("artifacts.refresh"),
+        )
+        .on_press(|s: &mut State| s.artifacts_cycle_session()),
+    );
+    row_el = row_el.child(
+        pill_button(
+            state,
+            &tr("artifacts.refresh"),
             "artifacts.refresh",
-            72.0,
+            68.0,
             false,
-            |s: &mut State| {
-                s.artifacts_refresh();
-            },
-        ),
-    ];
-    pill_toolbar(
-        state,
-        "artifacts.toolbar",
-        width,
-        TOOLBAR_H,
-        pills,
-        Some((
-            tr_count("artifacts.file_count", count),
-            FS_SMALL,
+        )
+        .on_press(|s: &mut State| {
+            s.artifacts_refresh();
+        }),
+    );
+    row_el
+}
+
+fn selection_bar(state: &State, width: f32, count: usize) -> El {
+    let label = tr_args("artifacts.selection_count", &[("n", Arg::Usize(count))]);
+    row()
+        .key("artifacts.selection")
+        .size(Size::Fixed(width), Size::Fixed(32.0))
+        .fill(t().panel_surface)
+        .border(t().panel_border, 1.0)
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(10.0, 0.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 17.0))
+        .child(spacer())
+        .child(
+            pill_button(
+                state,
+                &tr("artifacts.selection_all"),
+                "artifacts.selection.all",
+                62.0,
+                false,
+            )
+            .on_press(|s: &mut State| s.artifacts_select_all_checked()),
+        )
+        .child(
+            pill_button(
+                state,
+                &tr("artifacts.selection_clear"),
+                "artifacts.selection.clear",
+                54.0,
+                false,
+            )
+            .on_press(|s: &mut State| s.artifacts_clear_checked()),
+        )
+}
+
+fn table_header(width: f32) -> El {
+    let action_w = 72.0;
+    let session_w = ((width - 16.0 - action_w) * 0.42).floor().max(60.0);
+    let name_w = (width - action_w - session_w - 16.0).max(60.0);
+    row()
+        .key("artifacts.table.header")
+        .size(Size::Fixed(width), Size::Fixed(24.0))
+        .padding(Edges::xy(10.0, 0.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .child(fixed_label(
+            &fit_text(&tr("artifacts.column.name"), FS_TINY, name_w, false),
+            FS_TINY,
             muted(),
-            17.0,
-        )),
-    )
+            16.0,
+        ))
+        .child(fixed_label(
+            &fit_text(&tr("artifacts.column.session"), FS_TINY, session_w, false),
+            FS_TINY,
+            muted(),
+            16.0,
+        ))
+        .child(fixed_label(
+            &tr("artifacts.column.action"),
+            FS_TINY,
+            muted(),
+            16.0,
+        ))
 }
 
 fn empty_state(width: f32, height: f32) -> El {
-    col()
-        .key("artifacts.empty")
-        .size(Size::Fixed(width), Size::Fixed(height))
-        .center()
-        .gap(6.0)
-        .child(fixed_label_semibold(
-            &tr("artifacts.empty_title"),
-            FS_BODY,
-            fg_text(),
-            20.0,
-        ))
-        .child(fixed_label(
-            &tr("artifacts.empty_hint"),
-            FS_SMALL,
-            muted(),
-            18.0,
-        ))
+    widgets::empty_state(
+        &tr("artifacts.empty_title"),
+        &tr("artifacts.empty_hint"),
+        None,
+        width,
+        height,
+    )
+    .key("artifacts.empty")
 }
 
 fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -> El {
     let selected = index == state.artifacts_selected();
-    // Row chrome: 1px border, 10px padding, the 8px dot and its 8px gap on each side of the text.
-    let text_budget = (width - 2.0 - 20.0 - 8.0 - 8.0).max(40.0);
-    let path =
-        crate::view::inspector::fit_path::fit_middle(&artifact.path, FS_BODY, text_budget, false);
+    // Row chrome: border, checkbox, dot, text columns.
+    let action_w = 72.0;
+    let session_w = ((width - 16.0 - action_w) * 0.42).floor().max(60.0);
+    let name_w = (width - action_w - session_w - 16.0 - 28.0 - 16.0).max(40.0);
+    let path = crate::view::inspector::fit_path::fit_middle(&artifact.path, FS_BODY, name_w, false);
     let session = short_workspace(&artifact.session_title);
-    let meta = fit_text(
-        &format!(
-            "{} · {} · {}",
-            artifact.action,
-            fit_text(&session, FS_TINY, width * 0.4, false),
-            artifact.tool
-        ),
-        FS_TINY,
-        text_budget,
-        false,
-    );
+    let action = match artifact.action {
+        "Created" => tr("artifacts.action.created"), // i18n-ignore
+        "Edited" => tr("artifacts.action.edited"),   // i18n-ignore
+        "Written" => tr("artifacts.action.written"), // i18n-ignore
+        other => other.to_owned(),
+    };
+    let checked = state.artifacts_is_checked(&artifact.path);
+    let check_path = artifact.path.clone();
     row()
         .key(format!("artifacts.item.{index}"))
         .button(
@@ -216,10 +394,44 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
         })
         .border(t().panel_border, 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(10.0, 0.0))
+        .padding(Edges::xy(8.0, 0.0))
         .align(Align::Center)
         .gap(8.0)
         .on_press(move |s: &mut State| s.artifacts_select(index))
+        .child(
+            row()
+                .button(
+                    format!("artifacts.check.{index}"),
+                    tr_args(
+                        "artifacts.check_aria",
+                        &[("path", Arg::Str(&artifact.path))],
+                    ),
+                )
+                .size(Size::Fixed(18.0), Size::Fixed(18.0))
+                .fill(if checked {
+                    t().primary
+                } else {
+                    Color::TRANSPARENT
+                })
+                .border(
+                    if checked {
+                        Color::TRANSPARENT
+                    } else {
+                        t().input
+                    },
+                    1.0,
+                )
+                .radius(4.0)
+                .center()
+                .on_press(move |s: &mut State| s.artifacts_toggle_checked(&check_path))
+                .then_if(checked, |el| {
+                    el.child(El::icon(
+                        icons::svg(AppIcon::Check),
+                        11.0,
+                        t().primary_foreground,
+                    ))
+                }),
+        )
         .child(
             row()
                 .size(Size::Fixed(8.0), Size::Fixed(8.0))
@@ -232,11 +444,42 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
         )
         .child(
             col()
-                .size(Size::Grow(1.0), Size::Fixed(38.0))
+                .size(Size::Fixed(name_w), Size::Fixed(38.0))
                 .justify(Justify::Center)
                 .gap(2.0)
                 .child(fixed_label_medium(&path, FS_BODY, fg_text(), 18.0))
-                .child(fixed_label(&meta, FS_TINY, muted(), LINE_H_SMALL)),
+                .child(fixed_label(
+                    &fit_text(&artifact.tool, FS_TINY, name_w, false),
+                    FS_TINY,
+                    muted(),
+                    LINE_H_SMALL,
+                )),
+        )
+        .child(
+            row()
+                .size(Size::Fixed(session_w), Size::Fixed(24.0))
+                .align(Align::Center)
+                .child(fixed_label(
+                    &fit_text(&session, FS_SMALL, session_w - 8.0, false),
+                    FS_SMALL,
+                    muted(),
+                    17.0,
+                )),
+        )
+        .child(
+            row()
+                .size(Size::Fixed(action_w), Size::Fixed(24.0))
+                .align(Align::Center)
+                .child(fixed_label(
+                    &fit_text(&action, FS_SMALL, action_w, false),
+                    FS_SMALL,
+                    if artifact.action == "Created" {
+                        green()
+                    } else {
+                        accent()
+                    },
+                    17.0,
+                )),
         )
 }
 
