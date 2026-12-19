@@ -1,0 +1,393 @@
+//! State side of the structured agent backends: resumable agent sessions, the question card
+//! (agent asks the user, with options and free text) and the plan-review card.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use lumen_provider::{
+    AgentQuestion, AgentSession, ApprovalDecision, ApprovalKind, QuestionAnswer,
+};
+use serde::{Deserialize, Serialize};
+
+use crate::State;
+use crate::approvals::ApprovalExtra;
+use crate::status::StatusMessage;
+
+/// Providers that run an external agent CLI behind a structured protocol.
+#[must_use]
+pub(crate) fn is_external_agent(provider: &str) -> bool {
+    provider == "claude-cli" || provider == "codex-cli" || provider.starts_with("acp-")
+}
+
+const STORE_FILE: &str = "agent_sessions.json";
+/// Stored agent sessions kept (oldest dropped first).
+const MAX_ENTRIES: usize = 512;
+
+/// What is remembered about one chat session's external agent session.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Stored {
+    /// The agent's own session or thread id.
+    id: String,
+    /// Length of the Lumen chat history right after the turn that produced `id`. A different
+    /// length at the next turn (rewind, retry, compaction, edit) means the agent's memory no
+    /// longer matches the transcript, so the next turn starts a fresh agent session.
+    history_len: usize,
+    #[serde(default)]
+    updated: u64,
+}
+
+#[derive(Default)]
+pub(crate) struct AgentSessions {
+    loaded: bool,
+    dir: Option<PathBuf>,
+    entries: BTreeMap<String, Stored>,
+    /// Slots handed to turns that have not been flushed yet: key, slot, history length after.
+    live: HashMap<String, (Arc<AgentSession>, usize)>,
+}
+
+fn key(session_id: &str, provider: &str) -> String {
+    format!("{session_id}|{provider}")
+}
+
+impl AgentSessions {
+    fn ensure_loaded(&mut self, dir: &Path) {
+        if self.loaded {
+            return;
+        }
+        self.loaded = true;
+        self.dir = Some(dir.to_path_buf());
+        if let Ok(text) = std::fs::read_to_string(dir.join(STORE_FILE))
+            && let Ok(entries) = serde_json::from_str::<BTreeMap<String, Stored>>(&text)
+        {
+            self.entries = entries;
+        }
+    }
+
+    /// The slot for the next turn of `session_id` on `provider`. `history_before` is the chat
+    /// history length before the new prompt, `history_after` the length once the turn is done.
+    pub(crate) fn slot(
+        &mut self,
+        dir: &Path,
+        session_id: &str,
+        provider: &str,
+        history_before: usize,
+        history_after: usize,
+    ) -> Arc<AgentSession> {
+        self.ensure_loaded(dir);
+        let k = key(session_id, provider);
+        let resume = self
+            .entries
+            .get(&k)
+            .filter(|stored| stored.history_len == history_before)
+            .map(|stored| stored.id.clone());
+        if resume.is_none() {
+            self.entries.remove(&k);
+        }
+        let slot = Arc::new(AgentSession::new(resume));
+        self.live.insert(k, (Arc::clone(&slot), history_after));
+        slot
+    }
+
+    /// Persist the ids the finished turns reported. Returns true when the file changed.
+    pub(crate) fn flush(&mut self, now: u64) -> bool {
+        let live = std::mem::take(&mut self.live);
+        let mut changed = false;
+        for (k, (slot, history_len)) in live {
+            match slot.id() {
+                Some(id) => {
+                    let stored = Stored {
+                        id,
+                        history_len,
+                        updated: now,
+                    };
+                    if self.entries.get(&k).map(|s| (&s.id, s.history_len))
+                        != Some((&stored.id, stored.history_len))
+                    {
+                        changed = true;
+                    }
+                    self.entries.insert(k, stored);
+                }
+                None => changed |= self.entries.remove(&k).is_some(),
+            }
+        }
+        if self.entries.len() > MAX_ENTRIES {
+            let mut by_age: Vec<(u64, String)> = self
+                .entries
+                .iter()
+                .map(|(k, v)| (v.updated, k.clone()))
+                .collect();
+            by_age.sort();
+            for (_, k) in by_age.into_iter().take(self.entries.len() - MAX_ENTRIES) {
+                self.entries.remove(&k);
+            }
+            changed = true;
+        }
+        if changed
+            && let Some(dir) = &self.dir
+            && let Ok(text) = serde_json::to_string(&self.entries)
+        {
+            let _ = lumen_core::fsutil::write_private(&dir.join(STORE_FILE), text);
+        }
+        changed
+    }
+
+    #[cfg(test)]
+    pub(crate) fn stored_id(&self, session_id: &str, provider: &str) -> Option<String> {
+        self.entries.get(&key(session_id, provider)).map(|s| s.id.clone())
+    }
+}
+
+/// Progress of one question card.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct QuestionUi {
+    /// Question being shown.
+    pub current: usize,
+    /// Chosen option indices per question.
+    pub picks: Vec<BTreeSet<usize>>,
+    /// Free-text answer per question (empty when none).
+    pub other: Vec<String>,
+}
+
+impl QuestionUi {
+    fn sized(count: usize) -> Self {
+        Self {
+            current: 0,
+            picks: vec![BTreeSet::new(); count],
+            other: vec![String::new(); count],
+        }
+    }
+
+    fn answered(&self, index: usize) -> bool {
+        self.picks.get(index).is_some_and(|p| !p.is_empty())
+            || self.other.get(index).is_some_and(|t| !t.trim().is_empty())
+    }
+}
+
+/// The answers a finished card would send.
+fn answers_of(questions: &[AgentQuestion], ui: &QuestionUi) -> Vec<QuestionAnswer> {
+    questions
+        .iter()
+        .enumerate()
+        .map(|(index, question)| {
+            let mut answers: Vec<String> = ui
+                .picks
+                .get(index)
+                .map(|picks| {
+                    picks
+                        .iter()
+                        .filter_map(|pick| question.options.get(*pick))
+                        .map(|option| option.label.clone())
+                        .collect()
+                })
+                .unwrap_or_default();
+            if let Some(text) = ui.other.get(index).map(|t| t.trim()).filter(|t| !t.is_empty()) {
+                answers.push(text.to_string());
+            }
+            QuestionAnswer {
+                id: question.id.clone(),
+                question: question.question.clone(),
+                answers,
+            }
+        })
+        .collect()
+}
+
+impl State {
+    /// Kind and remember-choice label of pending request `id`.
+    #[must_use]
+    pub fn approval_extra(&self, id: u64) -> ApprovalExtra {
+        self.approval.gate.extra(id)
+    }
+
+    /// Questions of pending request `id` (empty unless it is a question card).
+    #[must_use]
+    pub fn approval_questions(&self, id: u64) -> Vec<AgentQuestion> {
+        match self.approval.gate.extra(id).kind {
+            ApprovalKind::Questions(questions) => questions,
+            _ => Vec::new(),
+        }
+    }
+
+    /// Progress of question card `id`.
+    #[must_use]
+    pub fn question_ui(&self, id: u64) -> QuestionUi {
+        let count = self.approval_questions(id).len();
+        let mut ui = self.approval.ui.questions.get(&id).cloned().unwrap_or_default();
+        if ui.picks.len() != count {
+            ui = QuestionUi::sized(count);
+        }
+        ui
+    }
+
+    fn question_ui_mut(&mut self, id: u64) -> Option<&mut QuestionUi> {
+        let count = self.approval_questions(id).len();
+        if count == 0 {
+            return None;
+        }
+        let ui = self.approval.ui.questions.entry(id).or_default();
+        if ui.picks.len() != count {
+            *ui = QuestionUi::sized(count);
+        }
+        Some(ui)
+    }
+
+    /// Choose (or, for multi-select, toggle) option `option` of question `index`. A single-choice
+    /// answer moves to the next unanswered question, or submits when it was the last one.
+    pub fn question_pick(&mut self, id: u64, index: usize, option: usize) {
+        let questions = self.approval_questions(id);
+        let Some(question) = questions.get(index) else {
+            return;
+        };
+        if option >= question.options.len() {
+            return;
+        }
+        let multi = question.multi_select;
+        let Some(ui) = self.question_ui_mut(id) else {
+            return;
+        };
+        if multi {
+            if !ui.picks[index].remove(&option) {
+                ui.picks[index].insert(option);
+            }
+            return;
+        }
+        ui.picks[index].clear();
+        ui.picks[index].insert(option);
+        ui.other[index].clear();
+        self.question_advance(id);
+    }
+
+    /// Show question `index`.
+    pub fn question_go(&mut self, id: u64, index: usize) {
+        let count = self.approval_questions(id).len();
+        if let Some(ui) = self.question_ui_mut(id) {
+            ui.current = index.min(count.saturating_sub(1));
+        }
+    }
+
+    /// Next unanswered question after the current one; submits when every question is answered.
+    pub fn question_advance(&mut self, id: u64) {
+        let questions = self.approval_questions(id);
+        let Some(ui) = self.question_ui_mut(id) else {
+            return;
+        };
+        let next = (0..questions.len())
+            .map(|step| (ui.current + 1 + step) % questions.len())
+            .find(|candidate| !ui.answered(*candidate));
+        match next {
+            Some(next) => ui.current = next,
+            None => self.question_submit(id),
+        }
+    }
+
+    /// Whether every question has an answer.
+    #[must_use]
+    pub fn question_complete(&self, id: u64) -> bool {
+        let ui = self.question_ui(id);
+        let count = self.approval_questions(id).len();
+        count > 0 && (0..count).all(|index| ui.answered(index))
+    }
+
+    /// Send the answers (only when every question has one).
+    pub fn question_submit(&mut self, id: u64) {
+        if !self.question_complete(id) {
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.answer_every_question"));
+            return;
+        }
+        let questions = self.approval_questions(id);
+        let ui = self.question_ui(id);
+        let answers = answers_of(&questions, &ui);
+        self.approval.ui.questions.remove(&id);
+        self.decide_approval(id, ApprovalDecision::Answers(answers));
+    }
+
+    /// Dismiss the card without answering.
+    pub fn question_dismiss(&mut self, id: u64) {
+        self.approval.ui.questions.remove(&id);
+        self.decide_approval(id, ApprovalDecision::Deny);
+    }
+
+    /// Route composer text into the pending request: the typed answer of a question card, or the
+    /// feedback of a plan review ("keep planning"). True when the text was consumed.
+    pub(crate) fn answer_pending_with_draft(&mut self, text: &str) -> bool {
+        let Some(item) = self.approval.gate.pending().into_iter().next() else {
+            return false;
+        };
+        let text = text.trim();
+        if text.is_empty() {
+            return false;
+        }
+        let consumed = match self.approval.gate.extra(item.id).kind {
+            ApprovalKind::Questions(questions) => {
+                let current = self.question_ui(item.id).current;
+                let multi = questions.get(current).is_some_and(|q| q.multi_select);
+                let Some(ui) = self.question_ui_mut(item.id) else {
+                    return false;
+                };
+                ui.other[current] = text.to_string();
+                if !multi {
+                    ui.picks[current].clear();
+                }
+                self.question_advance(item.id);
+                true
+            }
+            ApprovalKind::PlanReview { .. } => {
+                self.decide_approval(item.id, ApprovalDecision::DenyWith(text.to_string()));
+                true
+            }
+            ApprovalKind::Tool => false,
+        };
+        if consumed {
+            self.draft.clear();
+            self.cursor = 0;
+            self.preedit.clear();
+            self.clear_draft_history();
+        }
+        consumed
+    }
+
+    /// Deny the pending tool call and tell the agent why, with the composer text as the reason.
+    pub fn deny_with_draft(&mut self, id: u64) {
+        let reply = self.draft.trim().to_string();
+        if !reply.is_empty() {
+            self.draft.clear();
+            self.cursor = 0;
+            self.preedit.clear();
+            self.clear_draft_history();
+        }
+        let decision = if reply.is_empty() {
+            ApprovalDecision::Deny
+        } else {
+            ApprovalDecision::DenyWith(reply)
+        };
+        self.decide_approval(id, decision);
+    }
+
+    /// Persist external agent sessions after a turn.
+    pub(crate) fn flush_agent_sessions(&mut self) {
+        let now = lumen_core::timeutil::now_secs();
+        self.approval.agent_sessions.flush(now);
+    }
+
+    /// The resumable agent slot for a turn, when `provider` is an external agent.
+    pub(crate) fn agent_slot(
+        &mut self,
+        session_id: &str,
+        provider: &str,
+        history_before: usize,
+        history_after: usize,
+    ) -> Option<Arc<AgentSession>> {
+        if !is_external_agent(provider) {
+            return None;
+        }
+        let dir = self.data_dir.clone();
+        Some(self.approval.agent_sessions.slot(
+            &dir,
+            session_id,
+            provider,
+            history_before,
+            history_after,
+        ))
+    }
+}

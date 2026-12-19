@@ -143,6 +143,8 @@ fn approval_gate_blocks_until_decision() {
                 tool: "run_command".into(),
                 detail: "cargo test".into(),
                 preview: None,
+                kind: Default::default(),
+                always_label: None,
             },
         )
     });
@@ -262,6 +264,8 @@ fn cancelling_agent_denies_only_its_pending_approvals() {
                 tool: "run_command".into(),
                 detail: "cargo test".into(),
                 preview: None,
+                kind: Default::default(),
+                always_label: None,
             },
         )
     });
@@ -273,6 +277,8 @@ fn cancelling_agent_denies_only_its_pending_approvals() {
                 tool: "write_file".into(),
                 detail: "a.txt".into(),
                 preview: None,
+                kind: Default::default(),
+                always_label: None,
             },
         )
     });

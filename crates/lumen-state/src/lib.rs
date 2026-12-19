@@ -14,6 +14,7 @@
 )]
 
 mod accounts;
+mod agent_backend;
 mod agent_launch;
 mod agent_launch_detect;
 mod agent_launch_sessions;
