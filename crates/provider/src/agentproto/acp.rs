@@ -1202,7 +1202,12 @@ impl Turn<'_> {
                 if decision.is_approved() && choice.is_some() {
                     self.allowed_kinds.insert(kind);
                 }
-                let _ = plan;
+                if plan {
+                    self.emit(ChatEvent::Tool(ask::plan_receipt(
+                        decision.is_approved(),
+                        decision.feedback(),
+                    )));
+                }
                 self.reply(&rpc_id, Ok(outcome(choice)))
             }
             PendingAsk::Elicitation {
@@ -1210,6 +1215,9 @@ impl Turn<'_> {
                 schema,
                 questions,
             } => {
+                if let ApprovalDecision::Answers(answers) = &decision {
+                    self.emit(ChatEvent::Tool(ask::receipt(&questions, answers)));
+                }
                 let result = match &decision {
                     ApprovalDecision::Answers(answers) => json!({
                         "action": "accept",

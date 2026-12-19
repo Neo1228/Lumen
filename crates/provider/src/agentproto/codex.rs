@@ -85,6 +85,7 @@ enum PendingAsk {
     },
     Questions {
         rpc_id: Value,
+        questions: Vec<AgentQuestion>,
     },
     Permissions {
         rpc_id: Value,
@@ -300,7 +301,7 @@ impl Turn<'_> {
                 PendingAsk::Command { rpc_id } | PendingAsk::FileChange { rpc_id } => {
                     (rpc_id, json!({"decision": "cancel"}))
                 }
-                PendingAsk::Questions { rpc_id } => (rpc_id, json!({"answers": {}})),
+                PendingAsk::Questions { rpc_id, .. } => (rpc_id, json!({"answers": {}})),
                 PendingAsk::Permissions { rpc_id, .. } => (rpc_id, json!({"permissions": {}})),
                 PendingAsk::Elicitation { rpc_id, .. } => (rpc_id, json!({"action": "cancel"})),
             };
@@ -922,8 +923,13 @@ impl Turn<'_> {
                     return self.reply(id, json!({"answers": {}}));
                 };
                 let token = self.token();
-                self.asks
-                    .insert(token, PendingAsk::Questions { rpc_id: id.clone() });
+                self.asks.insert(
+                    token,
+                    PendingAsk::Questions {
+                        rpc_id: id.clone(),
+                        questions: questions.clone(),
+                    },
+                );
                 self.wire.ask(
                     token,
                     &hook,
@@ -1040,7 +1046,10 @@ impl Turn<'_> {
                 };
                 self.reply(&rpc_id, json!({"decision": word}))
             }
-            PendingAsk::Questions { rpc_id } => {
+            PendingAsk::Questions { rpc_id, questions } => {
+                if let ApprovalDecision::Answers(answers) = decision {
+                    self.emit(ChatEvent::Tool(ask::receipt(&questions, answers)));
+                }
                 let result = match decision {
                     ApprovalDecision::Answers(answers) => ask::codex_response(answers),
                     _ => json!({"answers": {}}),
@@ -1065,6 +1074,9 @@ impl Turn<'_> {
                 schema,
                 questions,
             } => {
+                if let ApprovalDecision::Answers(answers) = decision {
+                    self.emit(ChatEvent::Tool(ask::receipt(&questions, answers)));
+                }
                 let result = match decision {
                     ApprovalDecision::Answers(answers) => json!({
                         "action": "accept",

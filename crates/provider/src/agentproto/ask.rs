@@ -16,6 +16,51 @@ fn text(value: Option<&Value>) -> String {
         .to_string()
 }
 
+/// The transcript row left behind once questions were answered ("Asked: 2 questions").
+pub(crate) fn receipt(
+    questions: &[AgentQuestion],
+    answers: &[QuestionAnswer],
+) -> crate::types::ToolActivity {
+    let mut lines = Vec::new();
+    for (index, question) in questions.iter().enumerate() {
+        let given = answers
+            .iter()
+            .find(|a| a.id == question.id)
+            .map(|a| a.answers.join(", "))
+            .unwrap_or_default();
+        let shown = if question.secret && !given.is_empty() {
+            "••••".to_string()
+        } else if given.is_empty() {
+            "(no answer)".to_string()
+        } else {
+            given
+        };
+        lines.push(format!("{}. {} → {}", index + 1, question.question, shown));
+    }
+    let count = questions.len();
+    crate::types::ToolActivity {
+        name: "ask_user".to_string(),
+        detail: format!("{count} question{}", if count == 1 { "" } else { "s" }),
+        status: lumen_common::ToolStatus::Done,
+        result: lines.join("\n"),
+    }
+}
+
+/// Receipt of a plan review: approved, or sent back with the user's feedback.
+pub(crate) fn plan_receipt(approved: bool, feedback: Option<&str>) -> crate::types::ToolActivity {
+    crate::types::ToolActivity {
+        name: "plan".to_string(),
+        detail: if approved {
+            "Plan approved"
+        } else {
+            "Plan sent back"
+        }
+        .to_string(),
+        status: lumen_common::ToolStatus::Done,
+        result: feedback.unwrap_or_default().to_string(),
+    }
+}
+
 /// Claude `AskUserQuestion` tool input: `{questions:[{question, header, options:[{label,
 /// description, preview?}], multiSelect}]}`. Claude always offers an "Other" free-text answer.
 pub(crate) fn questions_from_claude(input: &Value) -> Vec<AgentQuestion> {

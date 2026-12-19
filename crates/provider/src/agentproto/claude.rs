@@ -252,6 +252,10 @@ fn user_message(request: &ChatRequest, resumed: bool) -> Value {
 }
 
 impl Turn<'_> {
+    fn emit(&mut self, event: ChatEvent) {
+        (self.emit)(event);
+    }
+
     fn req_id(&mut self) -> String {
         self.next_req += 1;
         format!("req_{}_lumen", self.next_req)
@@ -538,6 +542,9 @@ impl Turn<'_> {
                 input,
                 questions,
             } => {
+                if let ApprovalDecision::Answers(answers) = &decision {
+                    self.emit(ChatEvent::Tool(ask::receipt(&questions, answers)));
+                }
                 let payload = match &decision {
                     ApprovalDecision::Answers(answers) => json!({
                         "behavior": "allow",
@@ -555,6 +562,10 @@ impl Turn<'_> {
                 self.respond(&request_id, Ok(payload))
             }
             PendingAsk::Plan { request_id, input } => {
+                self.emit(ChatEvent::Tool(ask::plan_receipt(
+                    decision.is_approved(),
+                    decision.feedback(),
+                )));
                 let payload = if decision.is_approved() {
                     json!({"behavior": "allow", "updatedInput": input})
                 } else {
