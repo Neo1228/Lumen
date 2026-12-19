@@ -20,6 +20,7 @@ pub(in crate::view) fn label(state: &State, key: &str) -> Option<String> {
     if let Some(index) = key
         .strip_prefix("ws.open.")
         .or_else(|| key.strip_prefix("ws.card."))
+        .or_else(|| key.strip_prefix("ws.pr."))
         .and_then(|text| text.parse::<usize>().ok())
     {
         return workspace_tooltip(state, index);
@@ -80,12 +81,22 @@ fn workspace_tooltip(state: &State, index: usize) -> Option<String> {
     };
     let mut text = format!("{} · {branch}", row.name);
     if let Some(pr) = &row.pr {
+        let checks = pr.ci_label();
+        let checks = if checks.is_empty() {
+            String::new()
+        } else {
+            tr_args(
+                "shell.workspaces.pr_checks",
+                &[("checks", Arg::Str(&checks))],
+            )
+        };
         text.push_str(" · ");
         text.push_str(&tr_args(
             "shell.workspaces.pr_aria",
             &[
                 ("label", Arg::Str(&pr.label())),
-                ("state", Arg::Str(&pr.state)),
+                ("state", Arg::Str(pr.state_label())),
+                ("checks", Arg::Str(&checks)),
             ],
         ));
     }
