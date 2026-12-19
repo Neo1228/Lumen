@@ -272,7 +272,10 @@ fn hovering_a_row_makes_it_active_and_disabled_rows_are_ignored() {
 }
 
 #[test]
-#[allow(clippy::too_many_lines, reason = "one data table, one case per menu kind")]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one data table, one case per menu kind"
+)]
 fn every_menu_kind_lists_its_rows_and_runs_from_the_keyboard() {
     let (mut state, _dir, id) = state_with_chat("menu-kinds");
     state.push_inbox("Done", "finished", "complete", &id);

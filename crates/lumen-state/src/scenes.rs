@@ -801,6 +801,20 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         );
     }),
     ("viewer-side-panel", |state| state.scene_viewer_side_panel()),
+    ("settings-computer-use", |state| {
+        state.show_settings_pane(crate::SettingsPane::Browser);
+        state.set_computer_use(true);
+    }),
+    ("light-settings-computer-use", |state| {
+        state.set_theme(false);
+        state.show_settings_pane(crate::SettingsPane::Browser);
+        state.set_computer_use(true);
+    }),
+    ("ko-settings-computer-use", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::Browser);
+        state.set_computer_use(true);
+    }),
 ];
 
 impl State {
