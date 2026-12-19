@@ -1,7 +1,9 @@
 //! Editor tab strip, breadcrumb trail, split pane shell and Go to Symbol overlay.
 
+use crate::state::i18n::Arg;
 use crate::state::{SplitView, SymbolRow};
 use crate::theme_tokens::fg_u8;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, shorten, text_width};
 use crate::view::theme::{
@@ -30,7 +32,7 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
     let mut strip = row()
         .key("editor.tabs")
         .role("tablist")
-        .label("Open buffers")
+        .label(tr("inspector.tabs.open_buffers"))
         .size(Size::Grow(1.0), Size::Fixed(TAB_STRIP_H))
         .fill(sidebar_surface())
         .padding(Edges::xy(6.0, 2.0))
@@ -53,14 +55,24 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
             .label(format!(
                 "{}{}",
                 tab.title,
-                if tab.dirty { " (unsaved)" } else { "" }
+                if tab.dirty {
+                    tr("inspector.tabs.unsaved")
+                } else {
+                    String::new()
+                }
             ))
             .size(Size::Fixed(want), Size::Fixed(TAB_STRIP_H - 4.0))
             .padding(Edges::xy(8.0, 0.0))
             .gap(5.0)
             .radius(RADIUS_XS)
             .align(Align::Center)
-            .button(format!("editor.tab.{index}"), format!("Show {}", tab.title))
+            .button(
+                format!("editor.tab.{index}"),
+                tr_args(
+                    "inspector.tabs.show_tab",
+                    &[("title", Arg::Str(&tab.title))],
+                ),
+            )
             .on_press(move |s: &mut State| s.switch_editor_tab(index));
         if is_active {
             cell = cell.fill(fg_u8(34)).border(fg_u8(80), 1.0);
@@ -83,10 +95,16 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
             row()
                 .key(format!("editor.tab.{index}.close"))
                 .role("button")
-                .label(format!("Close {}", tab.title))
+                .label(tr_args(
+                    "inspector.tabs.close_tab",
+                    &[("title", Arg::Str(&tab.title))],
+                ))
                 .button(
                     format!("editor.tab.{index}.close"),
-                    format!("Close {}", tab.title),
+                    tr_args(
+                        "inspector.tabs.close_tab",
+                        &[("title", Arg::Str(&tab.title))],
+                    ),
                 )
                 .size(Size::Fixed(16.0), Size::Fixed(16.0))
                 .center()
@@ -109,7 +127,7 @@ pub(in crate::view) fn viewer_breadcrumb_row(state: &State, width: f32) -> Optio
     let mut bar = row()
         .key("viewer.breadcrumbs")
         .role("navigation")
-        .label("Breadcrumbs")
+        .label(tr("inspector.tabs.breadcrumbs"))
         .size(Size::Grow(1.0), Size::Fixed(BREADCRUMB_H))
         .padding(Edges::xy(10.0, 0.0))
         .gap(5.0)
@@ -152,9 +170,13 @@ pub(in crate::view) fn viewer_split_body(state: &State, width: f32, body_h: f32)
         .map(|viewer| viewer.path.clone())
         .unwrap_or_default();
     let split_focused = state.split_editor_view().is_some_and(|split| split.focused);
-    let primary_head = pane_head(&primary_path, !split_focused, "split.head.primary", |s| {
-        s.focus_primary_pane()
-    });
+    let primary_head = pane_head(
+        &primary_path,
+        !split_focused,
+        "split.head.primary",
+        |s| s.focus_primary_pane(),
+        None,
+    );
     let split_head = pane_head(
         state
             .split_editor_view()
@@ -163,6 +185,7 @@ pub(in crate::view) fn viewer_split_body(state: &State, width: f32, body_h: f32)
         split_focused,
         "split.head.split",
         |s| s.focus_split_pane(),
+        Some(state.split_scroll_sync()),
     );
     let primary = col()
         .key("split.pane.primary")
@@ -195,13 +218,25 @@ pub(in crate::view) fn viewer_split_body(state: &State, width: f32, body_h: f32)
         .child(split)
 }
 
-fn pane_head(path: &str, focused: bool, key: &str, focus: fn(&mut State)) -> El {
+fn pane_head(
+    path: &str,
+    focused: bool,
+    key: &str,
+    focus: fn(&mut State),
+    sync: Option<bool>,
+) -> El {
     let title = path.rsplit('/').next().unwrap_or(path);
-    row()
+    let mut head = row()
         .key(key.to_owned())
         .role("button")
-        .label(format!("Focus {title} pane"))
-        .button(key.to_owned(), format!("Focus {title} pane"))
+        .label(tr_args(
+            "inspector.tabs.focus_pane",
+            &[("title", Arg::Str(title))],
+        ))
+        .button(
+            key.to_owned(),
+            tr_args("inspector.tabs.focus_pane", &[("title", Arg::Str(title))]),
+        )
         .size(Size::Grow(1.0), Size::Fixed(PANE_HEAD_H))
         .padding(Edges::xy(8.0, 0.0))
         .gap(5.0)
@@ -224,8 +259,39 @@ fn pane_head(path: &str, focused: bool, key: &str, focus: fn(&mut State)) -> El 
                 if focused { fg_text() } else { muted() },
             )
             .size(Size::Grow(1.0), Size::Fixed(14.0)),
-        )
-        .on_press(move |s: &mut State| focus(s))
+        );
+    if let Some(sync_on) = sync {
+        head = head.child(
+            row()
+                .key("split.sync")
+                .role("button")
+                .label(if sync_on {
+                    tr("inspector.tabs.scroll_sync_on")
+                } else {
+                    tr("inspector.tabs.scroll_sync_off")
+                })
+                .button(
+                    "split.sync",
+                    if sync_on {
+                        tr("inspector.tabs.turn_scroll_sync_off")
+                    } else {
+                        tr("inspector.tabs.turn_scroll_sync_on")
+                    },
+                )
+                .size(Size::Fixed(34.0), Size::Fixed(16.0))
+                .center()
+                .radius(RADIUS_XS)
+                .fill(if sync_on { fg_u8(40) } else { fg_u8(0) })
+                .border(if sync_on { fg_u8(90) } else { fg_u8(40) }, 1.0)
+                .child(El::text(
+                    tr("inspector.tabs.sync"),
+                    FS_TINY,
+                    if sync_on { accent() } else { muted() },
+                ))
+                .on_press(|s: &mut State| s.toggle_split_scroll_sync()),
+        );
+    }
+    head.on_press(move |s: &mut State| focus(s))
 }
 
 /// Plain (unwrapped) code rows of the split pane, scrolled by the split pane's own offset.
@@ -260,8 +326,10 @@ fn split_code_body(state: &State, view: &SplitView<'_>, width: f32, body_h: f32)
             .gap(0.0)
             .align(Align::Start);
         if view.scroll > 0.0 || state.split_editor_view().is_some() {
-            text_row =
-                text_row.button(format!("split.line.{index}"), format!("Line {}", index + 1));
+            text_row = text_row.button(
+                format!("split.line.{index}"),
+                tr_args("inspector.tabs.line", &[("n", Arg::Usize(index + 1))]),
+            );
         }
         text_row = text_row.child(
             El::mono(number, FS_CAPTION, muted()).size(Size::Fixed(36.0), Size::Fixed(row_h)),
@@ -279,7 +347,7 @@ fn split_code_body(state: &State, view: &SplitView<'_>, width: f32, body_h: f32)
     }
     if !any && total == 0 {
         lines = lines.child(
-            El::text("Empty file", FS_LABEL, muted())
+            El::text(tr("inspector.tabs.empty_file"), FS_LABEL, muted())
                 .size(Size::Grow(1.0), Size::Fixed(24.0))
                 .padding(Edges::xy(10.0, 0.0)),
         );
@@ -296,23 +364,24 @@ pub(in crate::view) fn viewer_symbol_picker(state: &State, width: f32, body_h: f
     let panel_w = (width - 24.0).clamp(140.0, 400.0);
     let visible = picker.rows.len().clamp(1, PICKER_ROWS);
     let panel_h = 28.0 + visible as f32 * PICKER_ROW_H + 8.0;
-    let header = format!(
-        "Go to symbol · {}{}",
-        if picker.query.is_empty() {
-            "type to filter".to_owned()
-        } else {
-            picker.query.clone()
-        },
-        if picker.rows.len() != picker.all.len() {
-            format!(" · {}", picker.rows.len())
-        } else {
-            String::new()
-        }
+    let query = if picker.query.is_empty() {
+        tr("inspector.tabs.type_to_filter")
+    } else {
+        picker.query.clone()
+    };
+    let count = if picker.rows.len() != picker.all.len() {
+        format!(" · {}", picker.rows.len())
+    } else {
+        String::new()
+    };
+    let header = tr_args(
+        "inspector.tabs.go_to_symbol_header",
+        &[("query", Arg::Str(&query)), ("count", Arg::Str(&count))],
     );
     let mut panel = col()
         .key("symbol.picker")
         .role("dialog")
-        .label("Go to symbol")
+        .label(tr("inspector.tabs.go_to_symbol"))
         .size(
             Size::Fixed(panel_w),
             Size::Fixed(panel_h.min(body_h.max(40.0))),
@@ -342,10 +411,19 @@ pub(in crate::view) fn viewer_symbol_picker(state: &State, width: f32, body_h: f
         let mut item = row()
             .key(format!("symbol.row.{index}"))
             .role("option")
-            .label(format!("{} · {}", entry.label, entry.detail))
+            .label(tr_args(
+                "inspector.tabs.symbol_row_aria",
+                &[
+                    ("label", Arg::Str(&entry.label)),
+                    ("detail", Arg::Str(&entry.detail)),
+                ],
+            ))
             .button(
                 format!("symbol.row.{index}"),
-                format!("Go to {}", entry.label),
+                tr_args(
+                    "inspector.tabs.to_symbol",
+                    &[("label", Arg::Str(&entry.label))],
+                ),
             )
             .size(Size::Fixed(panel_w - 12.0), Size::Fixed(PICKER_ROW_H))
             .padding(Edges::xy(6.0, 0.0))
