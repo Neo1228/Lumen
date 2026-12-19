@@ -1,7 +1,9 @@
 //! About dialog opened from Help > About Lumen and the palette command.
 
-use crate::state::{Language, NO_CHANNEL, SettingsPane, UpdateStatus};
+use crate::state::i18n::Arg;
+use crate::state::{SettingsPane, UpdateStatus};
 use crate::theme_tokens::fg_u8;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width};
 use crate::view::theme::{
@@ -15,42 +17,22 @@ const PANEL_PAD: f32 = 24.0;
 const PANEL_W: f32 = 440.0;
 const PANEL_H: f32 = 278.0;
 
-fn pick(lang: Language, en: &'static str, ko: &'static str) -> &'static str {
-    match lang {
-        Language::En => en,
-        Language::Ko => ko,
-    }
-}
-
-fn update_status(state: &State, lang: Language) -> String {
+fn update_status(state: &State) -> String {
     match state.update_status() {
-        UpdateStatus::Idle => pick(
-            lang,
-            "Check the configured release feed for a newer version.",
-            "설정된 릴리스 피드에서 새 버전을 확인합니다.",
-        )
-        .to_owned(),
-        UpdateStatus::NoChannel => {
-            pick(lang, NO_CHANNEL, "업데이트 채널이 설정되지 않았습니다").to_owned()
+        UpdateStatus::Idle => tr("about.idle_hint"),
+        UpdateStatus::NoChannel => tr("about.no_channel"),
+        UpdateStatus::Checking => tr("about.checking"),
+        UpdateStatus::UpToDate { latest, .. } => {
+            tr_args("about.up_to_date", &[("latest", Arg::Str(latest))])
         }
-        UpdateStatus::Checking => {
-            pick(lang, "Checking for updates…", "업데이트 확인 중…").to_owned()
-        }
-        UpdateStatus::UpToDate { latest, .. } => match lang {
-            Language::En => format!("Up to date · newest release {latest}"),
-            Language::Ko => format!("최신 버전입니다 · 최신 릴리스 {latest}"),
-        },
         UpdateStatus::Available { latest, url, .. } => {
             if url.is_empty() {
-                match lang {
-                    Language::En => format!("Update available: {latest}"),
-                    Language::Ko => format!("업데이트 있음: {latest}"),
-                }
+                tr_args("about.update_available", &[("latest", Arg::Str(latest))])
             } else {
-                match lang {
-                    Language::En => format!("Update available: {latest} · {url}"),
-                    Language::Ko => format!("업데이트 있음: {latest} · {url}"),
-                }
+                tr_args(
+                    "about.update_available_url",
+                    &[("latest", Arg::Str(latest)), ("url", Arg::Str(url))],
+                )
             }
         }
         UpdateStatus::Failed(message) => message.clone(),
@@ -123,7 +105,6 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
     if !state.about_dialog_open() {
         return None;
     }
-    let lang = state.settings_ui().prefs().lang.resolve();
     let panel_w = PANEL_W.min((width - 32.0).max(300.0));
     let panel_h = PANEL_H.min((height - 48.0).max(240.0));
     let left = ((width - panel_w) / 2.0).round().max(8.0);
@@ -136,15 +117,15 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
     };
     let url = state.releases_url();
     let channel = if url.is_empty() {
-        pick(lang, NO_CHANNEL, "업데이트 채널이 설정되지 않았습니다").to_owned()
+        tr("about.no_channel")
     } else {
         url
     };
-    let status = update_status(state, lang);
-    let title = pick(lang, "About Lumen", "Lumen 정보");
+    let status = update_status(state);
+    let title = tr("about.title");
     let panel = dialog_surface("about.dialog")
         .role("dialog")
-        .label(title.to_owned())
+        .label(title.clone())
         .padding(Edges::all(PANEL_PAD))
         .gap(6.0)
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
@@ -152,18 +133,20 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
             row()
                 .size(Size::Grow(1.0), Size::Fixed(26.0))
                 .align(Align::Center)
-                .child(fixed_label_semibold(title, 18.0, fg_text(), 26.0)),
+                .child(fixed_label_semibold(&title, 18.0, fg_text(), 26.0)),
         )
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(18.0))
                 .align(Align::Center)
                 .child(fixed_label(
-                    &format!(
-                        "{} {} · {}",
-                        pick(lang, "Version", "버전"),
-                        env!("CARGO_PKG_VERSION"),
-                        build
+                    &tr_args(
+                        "about.version_line",
+                        &[
+                            ("version", Arg::Str(&tr("about.version"))),
+                            ("app_version", Arg::Str(env!("CARGO_PKG_VERSION"))),
+                            ("build", Arg::Str(build)),
+                        ],
                     ),
                     FS_CAPTION,
                     muted(),
@@ -172,20 +155,12 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
         )
         .child(spacer())
         .child(info_row(
-            pick(lang, "Platform", "플랫폼"),
+            &tr("about.platform"),
             &format!("{} · {}", std::env::consts::OS, std::env::consts::ARCH),
             inner_w,
         ))
-        .child(info_row(
-            pick(lang, "Update channel", "업데이트 채널"),
-            &channel,
-            inner_w,
-        ))
-        .child(info_row(
-            pick(lang, "Release feed", "릴리스 피드"),
-            &status,
-            inner_w,
-        ))
+        .child(info_row(&tr("about.update_channel"), &channel, inner_w))
+        .child(info_row(&tr("about.release_feed"), &status, inner_w))
         .child(spacer())
         .child(
             row()
@@ -195,14 +170,14 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
                 .child(dialog_button(
                     state,
                     "about.check",
-                    pick(lang, "Check for updates", "업데이트 확인"),
+                    &tr("about.check_updates"),
                     false,
                     |s| s.check_for_updates(),
                 ))
                 .child(dialog_button(
                     state,
                     "about.settings",
-                    pick(lang, "About settings", "정보 설정"),
+                    &tr("about.about_settings"),
                     false,
                     |s| {
                         s.close_about_dialog();
@@ -213,14 +188,14 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
                 .child(dialog_button(
                     state,
                     "about.close",
-                    pick(lang, "Close", "닫기"),
+                    &tr("about.close"),
                     true,
                     |s| s.close_about_dialog(),
                 )),
         );
     let scrim_el = scrim(
         "about.scrim",
-        pick(lang, "Close dialog", "대화상자 닫기"),
+        &tr("about.close_dialog"),
         width,
         height,
         SCRIM_ALPHA,
