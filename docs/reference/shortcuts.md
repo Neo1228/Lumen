@@ -65,7 +65,7 @@ Every default action in `crates/lumen-state/src/keymap/table.rs`. `Mod` is Comma
 
 - Digit-range bindings (`tab.selectByIndex`, `workspace.selectByIndex`) bind one chord that covers digits 1 through 9.
 - `tab.rename` and `terminal.splitRight` use `after_target`: the text target (Vim Normal mode, for instance) receives the chord before the action.
-- In the terminal, `Cmd+Up` and `Cmd+Down` jump to the previous and next OSC 133 prompt mark, and `Cmd+Shift+K` clears the screen. `Cmd/Ctrl+click` opens URLs, OSC 8 links and `path:line` references.
+- In the terminal, `Cmd+Up` and `Cmd+Down` jump to the previous and next OSC 133 prompt mark, `Cmd+Shift+K` clears the screen, and `Cmd+R` (macOS) or `Ctrl+Shift+R` (other) opens the command history picker from OSC 133 marks. `Cmd/Ctrl+click` opens URLs, OSC 8 links and `path:line` references. Multi-line pastes wait for an Enter/Esc confirmation card.
 - `app.quit` and all Editor and Text actions are fixed. Text chords work in the composer, viewer, editor, terminal, and fields.
 - `Mod+Q` quits on every platform; on macOS the host also handles window close.
 - Conflicts are computed with scope overlap: a Global action conflicts with any action on the same chord.

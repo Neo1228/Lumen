@@ -102,3 +102,5 @@ Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary n
 - Plugin aliases resolve before the built-in table for active trusted plugins.
 - The `lumen remote` REPL routes `/new`, `/sessions`, `/open`, `/diff`, `/git`, `/spawn`, `/agents`, `/approvals`, and `/keepawake`, and handles `/help`, `/approve`, `/deny`, `/stop`, and `/quit` directly. It refuses `/approvals auto`, any other slash command, and any `!cmd`.
 - Subcommand argument details live in the guide pages linked from the [documentation index](../README.md).
+
+`/skill:<name> [request]` expands an enabled skill from the Skills page into a prompt; `/skill:` appears in the slash suggestion popover with the skill description. The popover also lists workspace custom commands, MCP prompts (`/mcp:<server>:<name>`) and all built-in commands filtered by the typed `/` prefix.

@@ -218,18 +218,56 @@ impl CheckpointState {
 
     fn read_blob(&self, hash: &str) -> Result<Vec<u8>, String> {
         if hash.len() != 64 || !hash.chars().all(|ch| ch.is_ascii_hexdigit()) {
-            return Err("invalid snapshot hash".to_string());
+            return Err(crate::i18n::tr("state.msg.invalid_snapshot_hash").to_string());
         }
         let path = self.objects_dir().join(hash);
-        let meta = fs::metadata(&path)
-            .map_err(|err| format!("snapshot object {hash} is missing: {err}"))?;
+        let meta = fs::metadata(&path).map_err(|err| {
+            crate::i18n::tr_args(
+                "state.msg.snapshot_object_hash_is_missing_err",
+                &[
+                    (
+                        "hash",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&hash)),
+                    ),
+                    (
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    ),
+                ],
+            )
+        })?;
         if meta.len() > MAX_OBJECT_BYTES as u64 {
-            return Err(format!("snapshot object {hash} is too large"));
+            return Err(crate::i18n::tr_args(
+                "state.msg.snapshot_object_hash_is_too_large",
+                &[(
+                    "hash",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&hash)),
+                )],
+            ));
         }
-        let bytes = fs::read(&path)
-            .map_err(|err| format!("could not read snapshot object {hash}: {err}"))?;
+        let bytes = fs::read(&path).map_err(|err| {
+            crate::i18n::tr_args(
+                "state.msg.could_not_read_snapshot_object_hash_err",
+                &[
+                    (
+                        "hash",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&hash)),
+                    ),
+                    (
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    ),
+                ],
+            )
+        })?;
         if lumen_common::hash::sha256_hex(&bytes) != hash {
-            return Err(format!("snapshot object {hash} is corrupt"));
+            return Err(crate::i18n::tr_args(
+                "state.msg.snapshot_object_hash_is_corrupt",
+                &[(
+                    "hash",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&hash)),
+                )],
+            ));
         }
         Ok(bytes)
     }
@@ -418,8 +456,12 @@ impl CheckpointState {
         let mut paths = Vec::new();
         for (path, (hash, stored, _)) in desired {
             if hash.is_some() && !stored {
-                return Err(format!(
-                    "snapshot for {path} was too large to keep; cannot restore it"
+                return Err(crate::i18n::tr_args(
+                    "state.msg.snapshot_for_path_was_too_large_to_keep_cannot_restore_it",
+                    &[(
+                        "path",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    )],
                 ));
             }
             let action = match &hash {
@@ -446,10 +488,12 @@ impl CheckpointState {
             .find(|turn| turn.id == target_turn)
             .cloned()
         else {
-            return Err("No checkpoint for that turn".to_string());
+            return Err(crate::i18n::tr("state.msg.no_checkpoint_for_that_turn").to_string());
         };
         if turn.session_id != session_id {
-            return Err("That checkpoint belongs to another session".to_string());
+            return Err(
+                crate::i18n::tr("state.msg.that_checkpoint_belongs_to_another_session").to_string(),
+            );
         }
         let turns = self.session_turns(session_id, &turn.workspace);
         let position = turns
@@ -459,7 +503,7 @@ impl CheckpointState {
             .unwrap_or(turns.len());
         let paths = self.plan_restore(session_id, &turn.workspace, position)?;
         if paths.is_empty() {
-            return Err("No file changes before that turn".to_string());
+            return Err(crate::i18n::tr("state.msg.no_file_changes_before_that_turn").to_string());
         }
         let count = paths.len();
         let workspace = PathBuf::from(&turn.workspace);
@@ -485,7 +529,7 @@ impl CheckpointState {
             .find(|turn| turn.session_id == session_id)
             .map(|turn| turn.workspace.clone())
         else {
-            return Err("No checkpoints for this session".to_string());
+            return Err(crate::i18n::tr("state.msg.no_checkpoints_for_this_session").to_string());
         };
         let turns = self.session_turns(session_id, &workspace);
         let include = turns
@@ -493,11 +537,15 @@ impl CheckpointState {
             .take_while(|turn| turn.message_index < message_index)
             .count();
         if include == turns.len() {
-            return Err("No file changes in the rewound turns".to_string());
+            return Err(
+                crate::i18n::tr("state.msg.no_file_changes_in_the_rewound_turns").to_string(),
+            );
         }
         let paths = self.plan_restore(session_id, &workspace, include)?;
         if paths.is_empty() {
-            return Err("No file changes in the rewound turns".to_string());
+            return Err(
+                crate::i18n::tr("state.msg.no_file_changes_in_the_rewound_turns").to_string(),
+            );
         }
         let count = paths.len();
         let target_turn = turns.get(include).map(|turn| turn.id);
@@ -520,7 +568,7 @@ impl CheckpointState {
             .filter(|turn| turn.session_id == session_id)
             .nth(back.saturating_sub(1))
             .map(|turn| turn.id)
-            .ok_or_else(|| "No checkpoint for that turn".to_string())?;
+            .ok_or_else(|| crate::i18n::tr("state.msg.no_checkpoint_for_that_turn").to_string())?;
         self.request_turn_rewind(session_id, turn_id)
     }
 
@@ -534,12 +582,25 @@ impl CheckpointState {
 
     pub(crate) fn confirm_rewind(&mut self) -> Result<usize, String> {
         let Some(rewind) = self.rewind.take() else {
-            return Err("No file restore is waiting for confirmation".to_string());
+            return Err(
+                crate::i18n::tr("state.msg.no_file_restore_is_waiting_for_confirmation")
+                    .to_string(),
+            );
         };
-        let canonical = fs::canonicalize(&rewind.workspace)
-            .map_err(|err| format!("workspace is unavailable: {err}"))?;
+        let canonical = fs::canonicalize(&rewind.workspace).map_err(|err| {
+            crate::i18n::tr_args(
+                "state.msg.workspace_is_unavailable_err",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                )],
+            )
+        })?;
         if canonical.to_string_lossy() != rewind.workspace.to_string_lossy() {
-            return Err("workspace moved since the checkpoint; refusing to restore".to_string());
+            return Err(crate::i18n::tr(
+                "state.msg.workspace_moved_since_the_checkpoint_refusing_to_restore",
+            )
+            .to_string());
         }
         let mut targets: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::with_capacity(rewind.paths.len());
         for path in &rewind.paths {
@@ -554,15 +615,21 @@ impl CheckpointState {
         for (target, bytes) in &targets {
             let previous = match fs::symlink_metadata(target) {
                 Ok(meta) if meta.file_type().is_symlink() => {
-                    return Err(format!(
-                        "refusing to restore through symlink: {}",
-                        target.display()
+                    return Err(crate::i18n::tr_args(
+                        "state.msg.refusing_to_restore_through_symlink_path",
+                        &[(
+                            "path",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(target.display()))),
+                        )],
                     ));
                 }
                 Ok(meta) if meta.is_dir() => {
-                    return Err(format!(
-                        "cannot restore a file over directory: {}",
-                        target.display()
+                    return Err(crate::i18n::tr_args(
+                        "state.msg.cannot_restore_a_file_over_directory_path",
+                        &[(
+                            "path",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(target.display()))),
+                        )],
                     ));
                 }
                 Ok(meta) if meta.len() <= MAX_OBJECT_BYTES as u64 => fs::read(target).ok(),
@@ -599,13 +666,32 @@ impl CheckpointState {
                     }
                 }
                 let suffix = if rollback_failed == 0 {
-                    "earlier files were rolled back".to_owned()
+                    crate::i18n::tr("state.msg.earlier_files_were_rolled_back")
                 } else {
-                    format!("rollback could not restore {rollback_failed} file(s)")
+                    crate::i18n::tr_args(
+                        "state.msg.rollback_could_not_restore_n_file_s",
+                        &[(
+                            "n",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&rollback_failed)),
+                        )],
+                    )
                 };
-                return Err(format!(
-                    "restore failed for {}: {err}; {suffix}",
-                    target.display()
+                return Err(crate::i18n::tr_args(
+                    "state.msg.restore_failed_for_path_err_suffix",
+                    &[
+                        (
+                            "path",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(target.display()))),
+                        ),
+                        (
+                            "err",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                        ),
+                        (
+                            "suffix",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&suffix)),
+                        ),
+                    ],
                 ));
             }
             applied.push((target.clone(), previous));
@@ -680,23 +766,45 @@ fn safe_relative(path: &str) -> bool {
 
 fn workspace_file(root: &Path, relative: &str) -> Result<PathBuf, String> {
     if !safe_relative(relative) {
-        return Err(format!("unsafe checkpoint path: {relative}"));
+        return Err(crate::i18n::tr_args(
+            "state.msg.unsafe_checkpoint_path_relative",
+            &[(
+                "relative",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&relative)),
+            )],
+        ));
     }
     let mut current = root.to_path_buf();
     let components: Vec<_> = Path::new(relative).components().collect();
     for (index, component) in components.iter().enumerate() {
         let Component::Normal(name) = component else {
-            return Err(format!("unsafe checkpoint path: {relative}"));
+            return Err(crate::i18n::tr_args(
+                "state.msg.unsafe_checkpoint_path_relative",
+                &[(
+                    "relative",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&relative)),
+                )],
+            ));
         };
         current.push(name);
         let last = index + 1 == components.len();
         match fs::symlink_metadata(&current) {
             Ok(meta) if meta.file_type().is_symlink() => {
-                return Err(format!("refusing to restore through symlink: {relative}"));
+                return Err(crate::i18n::tr_args(
+                    "state.msg.refusing_to_restore_through_symlink_relative",
+                    &[(
+                        "relative",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&relative)),
+                    )],
+                ));
             }
             Ok(meta) if !last && !meta.is_dir() => {
-                return Err(format!(
-                    "checkpoint path has a file as a parent: {relative}"
+                return Err(crate::i18n::tr_args(
+                    "state.msg.checkpoint_path_has_a_file_as_a_parent_relative",
+                    &[(
+                        "relative",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&relative)),
+                    )],
                 ));
             }
             _ => {}
@@ -771,8 +879,18 @@ impl State {
         let session_id = session.id.clone();
         match self.checkpoints.request_turn_rewind(&session_id, turn_id) {
             Ok(count) => {
-                self.status = StatusMessage::info(format!(
-                    "Restore {count} file(s) to turn #{turn_id}? Run /rewind confirm or press Restore"
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.restore_count_file_s_to_turn_turn_id_run_rewind_confirm_7ddd03c",
+                    &[
+                        (
+                            "count",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                        ),
+                        (
+                            "turn_id",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&turn_id)),
+                        ),
+                    ],
                 ));
                 self.save();
                 true
@@ -792,8 +910,13 @@ impl State {
     pub fn confirm_file_rewind(&mut self) -> bool {
         match self.checkpoints.confirm_rewind() {
             Ok(count) => {
-                self.status =
-                    StatusMessage::success(format!("Restored {count} file(s) to the checkpoint"));
+                self.status = StatusMessage::success(crate::i18n::tr_args(
+                    "state.msg.restored_count_file_s_to_the_checkpoint",
+                    &[(
+                        "count",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                    )],
+                ));
                 self.save();
                 true
             }
@@ -807,7 +930,7 @@ impl State {
     pub fn cancel_file_rewind(&mut self) -> bool {
         let cancelled = self.checkpoints.cancel_rewind();
         if cancelled {
-            self.status = StatusMessage::info("File restore cancelled");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.file_restore_cancelled"));
         }
         cancelled
     }
@@ -819,7 +942,8 @@ impl State {
             other => match other.parse::<usize>() {
                 Ok(n) if n > 0 => n,
                 _ => {
-                    self.status = StatusMessage::info("Usage: /rewind files [n]");
+                    self.status =
+                        StatusMessage::info(crate::i18n::tr("state.msg.usage_rewind_files_n"));
                     return;
                 }
             },
@@ -830,8 +954,18 @@ impl State {
         let session_id = session.id.clone();
         match self.checkpoints.request_back(&session_id, back) {
             Ok(count) => {
-                self.status = StatusMessage::info(format!(
-                    "Restore {count} file(s) to {back} turn(s) back? Run /rewind confirm to apply"
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.restore_count_file_s_to_back_turn_s_back_run_rewind_conf_a4b2cb9",
+                    &[
+                        (
+                            "count",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                        ),
+                        (
+                            "back",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&back)),
+                        ),
+                    ],
                 ));
                 self.save();
             }
@@ -841,7 +975,9 @@ impl State {
 
     pub(super) fn slash_rewind_confirm(&mut self) {
         if self.pending_file_rewind().is_none() {
-            self.status = StatusMessage::info("No file restore is waiting for confirmation");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.no_file_restore_is_waiting_for_confirmation",
+            ));
             return;
         }
         self.confirm_file_rewind();
@@ -849,7 +985,9 @@ impl State {
 
     pub(super) fn slash_rewind_cancel(&mut self) {
         if !self.cancel_file_rewind() {
-            self.status = StatusMessage::info("No file restore is waiting for confirmation");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.no_file_restore_is_waiting_for_confirmation",
+            ));
         }
     }
 }

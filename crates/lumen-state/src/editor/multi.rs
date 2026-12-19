@@ -20,7 +20,7 @@ pub(crate) struct CursorSpan {
 }
 
 impl CursorSpan {
-    fn range(&self) -> Option<(usize, usize)> {
+    pub(super) fn range(&self) -> Option<(usize, usize)> {
         let anchor = self.anchor.filter(|anchor| *anchor != self.caret)?;
         Some((anchor.min(self.caret), anchor.max(self.caret)))
     }
@@ -40,10 +40,28 @@ struct MultiUndo {
     new_extras: Vec<CursorSpan>,
 }
 
+/// A rectangular (column) selection: anchor and head as (line, character column).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct BlockSelection {
+    pub anchor: (usize, usize),
+    pub head: (usize, usize),
+}
+
+impl BlockSelection {
+    /// `((top_line, left_col), (bottom_line, right_col))`.
+    pub(crate) fn normalized(self) -> ((usize, usize), (usize, usize)) {
+        let (l1, c1) = self.anchor;
+        let (l2, c2) = self.head;
+        ((l1.min(l2), c1.min(c2)), (l1.max(l2), c1.max(c2)))
+    }
+}
+
 /// Extra cursors of the open buffer and the snapshot undo stack of multi-cursor edits.
 #[derive(Default)]
 pub(crate) struct MultiState {
     pub(crate) cursors: Vec<CursorSpan>,
+    /// Active column selection started with Alt+Shift drag.
+    pub(crate) block: Option<BlockSelection>,
     undo: Vec<MultiUndo>,
     redo: Vec<MultiUndo>,
 }
@@ -51,6 +69,7 @@ pub(crate) struct MultiState {
 impl MultiState {
     pub(crate) fn clear(&mut self) {
         self.cursors.clear();
+        self.block = None;
     }
 
     pub(crate) fn has_cursors(&self) -> bool {
@@ -217,7 +236,13 @@ impl State {
             anchor: None,
         });
         self.tools.multi.cursors = sorted_unique(std::mem::take(&mut self.tools.multi.cursors));
-        self.status = StatusMessage::info(format!("{} cursors", self.editor_cursor_count()));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.arg0_cursors",
+            &[(
+                "arg0",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.editor_cursor_count()))),
+            )],
+        ));
         self.mark_dirty();
     }
 
@@ -240,7 +265,13 @@ impl State {
                 anchor: None,
             });
             self.tools.multi.cursors = sorted_unique(std::mem::take(&mut self.tools.multi.cursors));
-            self.status = StatusMessage::info(format!("{} cursors", self.editor_cursor_count()));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.arg0_cursors",
+                &[(
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.editor_cursor_count()))),
+                )],
+            ));
         }
         self.mark_dirty();
     }
@@ -251,9 +282,157 @@ impl State {
             return false;
         }
         self.tools.multi.cursors.clear();
-        self.status = StatusMessage::info("Single cursor");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.single_cursor"));
         self.mark_dirty();
         true
+    }
+
+    /// Normalized column selection `((top_line, left_col), (bottom_line, right_col))`.
+    pub fn editor_block_selection(&self) -> Option<((usize, usize), (usize, usize))> {
+        self.editor.as_ref()?;
+        self.tools.multi.block.map(BlockSelection::normalized)
+    }
+
+    /// Start a column selection at the byte `offset` (Alt+Shift press): one corner is fixed and
+    /// the head follows the pointer until release.
+    pub fn multi_start_box_selection(&mut self, offset: usize) {
+        let Some(editor) = self.editor.as_ref() else {
+            return;
+        };
+        let position = line_column(&editor.text, offset);
+        self.tools.multi.cursors.clear();
+        self.tools.multi.block = Some(BlockSelection {
+            anchor: position,
+            head: position,
+        });
+        self.edit_buffer(|field| field.move_to(offset, false));
+        self.mark_dirty();
+    }
+
+    /// Extend the column selection to the byte `offset`. True when the head moved.
+    pub fn multi_extend_box_selection(&mut self, offset: usize) -> bool {
+        let Some(editor) = self.editor.as_ref() else {
+            return false;
+        };
+        let Some(block) = self.tools.multi.block else {
+            return false;
+        };
+        let head = line_column(&editor.text, offset);
+        if block.head == head {
+            return false;
+        }
+        if let Some(block) = self.tools.multi.block.as_mut() {
+            block.head = head;
+        }
+        self.mark_dirty();
+        true
+    }
+
+    /// Drop the column selection without editing. True when one was active.
+    pub fn clear_box_selection(&mut self) -> bool {
+        if self.tools.multi.block.take().is_some() {
+            self.mark_dirty();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Replace the rectangular selection on every covered line with `insert` as one undo step.
+    fn block_replace(&mut self, insert: &str) {
+        let Some(((first_line, left), (last_line, right))) = self.editor_block_selection() else {
+            return;
+        };
+        let Some(editor) = self.editor.as_ref() else {
+            return;
+        };
+        let text = editor.text.clone();
+        let mut line_start = 0usize;
+        for _ in 0..first_line {
+            line_start = match text[line_start..].find('\n') {
+                Some(at) => line_start + at + 1,
+                None => text.len(),
+            };
+        }
+        let mut edits: Vec<(usize, usize, String)> = Vec::new();
+        let mut cursor = line_start;
+        for line in first_line..=last_line {
+            let line_end = boundary::line_end(&text, cursor);
+            let line_len = text[cursor..line_end].chars().count();
+            let from_col = left.min(line_len);
+            let to_col = right.min(line_len).max(from_col);
+            let start = boundary::at_column(&text, cursor, from_col).min(line_end);
+            let end = boundary::at_column(&text, cursor, to_col).min(line_end);
+            edits.push((start, end, insert.to_owned()));
+            if line < last_line {
+                cursor = match text[line_end..].find('\n') {
+                    Some(at) => line_end + at + 1,
+                    None => text.len(),
+                };
+            }
+        }
+        if edits.is_empty() {
+            self.tools.multi.block = None;
+            return;
+        }
+        let first_caret = edits[0].0 + insert.len();
+        let mut new_text = text.clone();
+        for (start, end, replacement) in edits.iter().rev() {
+            new_text.replace_range(*start..*end, replacement);
+        }
+        self.tools.multi.block = None;
+        let primary = CursorSpan {
+            caret: first_caret.min(new_text.len()),
+            anchor: None,
+        };
+        self.multi_commit(new_text, primary, Vec::new());
+    }
+
+    /// Keys while a column selection is active: typing replaces the rectangle, Backspace and
+    /// Delete clear it, Escape drops it, and other keys dismiss it and continue normally.
+    pub(super) fn block_editor_key(&mut self, key: &KeyInput) -> bool {
+        if self.tools.multi.block.is_none() {
+            return false;
+        }
+        match key {
+            KeyInput::Escape => {
+                self.clear_box_selection();
+                self.status =
+                    StatusMessage::info(crate::i18n::tr("state.msg.column_selection_cleared"));
+                true
+            }
+            KeyInput::Text(text) => {
+                let clean: String = text.chars().filter(|c| !c.is_control()).collect();
+                if clean.is_empty() {
+                    return true;
+                }
+                self.note_edit_time();
+                self.block_replace(&clean);
+                self.lsp_after_typing(clean.chars().next_back());
+                true
+            }
+            KeyInput::Enter | KeyInput::Newline => {
+                self.note_edit_time();
+                self.block_replace("\n");
+                true
+            }
+            KeyInput::Tab => {
+                let unit = self.tools.indent.unit();
+                self.note_edit_time();
+                self.block_replace(&unit);
+                true
+            }
+            KeyInput::Backspace | KeyInput::Delete => {
+                self.note_edit_time();
+                self.block_replace("");
+                true
+            }
+            KeyInput::Preedit(_) => true,
+            _ => {
+                self.clear_box_selection();
+                false
+            }
+        }
     }
 
     /// Cmd+D: select the word under the caret, then add the next occurrence as an extra cursor
@@ -276,7 +455,9 @@ impl State {
             _ => match word_at(&text, primary.caret) {
                 Some((start, end)) => (text[start..end].to_owned(), start, end),
                 None => {
-                    self.status = StatusMessage::info("Nothing to select at the caret");
+                    self.status = StatusMessage::info(crate::i18n::tr(
+                        "state.msg.nothing_to_select_at_the_caret",
+                    ));
                     return;
                 }
             },
@@ -284,7 +465,13 @@ impl State {
         // First press with no selection and no extra cursors: just select the word.
         if primary.range().is_none() && self.tools.multi.cursors.is_empty() {
             self.edit_buffer(|field| field.select(first_start..first_end));
-            self.status = StatusMessage::info(format!("Selected {needle} · press again for next"));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.selected_needle_press_again_for_next",
+                &[(
+                    "needle",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&needle)),
+                )],
+            ));
             return;
         }
         // Already-selected ranges (primary plus extras) decide what counts as the next match.
@@ -329,7 +516,13 @@ impl State {
             }
         }
         let Some((start, end)) = found else {
-            self.status = StatusMessage::info(format!("No more matches for {needle}"));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.no_more_matches_for_needle",
+                &[(
+                    "needle",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&needle)),
+                )],
+            ));
             return;
         };
         // Make sure the primary holds the first selection so the primary range covers a match.
@@ -345,10 +538,18 @@ impl State {
             anchor: Some(start),
         });
         self.tools.multi.cursors = sorted_unique(std::mem::take(&mut self.tools.multi.cursors));
-        self.status = StatusMessage::info(format!(
-            "{} cursors · {} selected",
-            self.editor_cursor_count(),
-            needle
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.arg0_cursors_arg1_selected",
+            &[
+                (
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.editor_cursor_count()))),
+                ),
+                (
+                    "arg1",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&needle)),
+                ),
+            ],
         ));
         self.mark_dirty();
     }
@@ -388,7 +589,7 @@ impl State {
         self.ensure_editor_caret_visible();
     }
 
-    fn multi_commit(
+    pub(super) fn multi_commit(
         &mut self,
         new_text: String,
         new_primary: CursorSpan,
@@ -449,7 +650,11 @@ impl State {
             self.tools.multi.redo.push(entry);
         }
         self.multi_write(text, primary, extras);
-        self.status = StatusMessage::info(if redo { "Redo" } else { "Undo" });
+        self.status = StatusMessage::info(if redo {
+            crate::i18n::tr("state.msg.redo")
+        } else {
+            crate::i18n::tr("inspector.search.undo")
+        });
         true
     }
 
@@ -461,7 +666,8 @@ impl State {
         Some((self.tools.multi.cursors.clone(), primary))
     }
 
-    /// Insert `insert` at every cursor, replacing each selection.
+    /// Insert `insert` at every cursor, replacing each selection. A single typed character
+    /// auto-closes pairs, wraps selections and steps over closers like the single-caret editor.
     pub(super) fn multi_insert_text(&mut self, insert: &str) {
         let Some((extras, primary)) = self.all_spans() else {
             return;
@@ -470,9 +676,38 @@ impl State {
             return;
         };
         let text = editor.text.clone();
-        self.apply_replacements(&text, &extras, primary, |span, _text| {
+        let mut chars = insert.chars();
+        let single = match (chars.next(), chars.next()) {
+            (Some(ch), None) => Some(ch),
+            _ => None,
+        };
+        let language = self.editor_language();
+        self.apply_replacements(&text, &extras, primary, |span, text| {
             let (start, end) = span.range().unwrap_or((span.caret, span.caret));
-            Some((start, end, insert.to_owned()))
+            let Some(ch) = single else {
+                return Some((start, end, insert.to_owned(), insert.len()));
+            };
+            if span.range().is_some() {
+                if let Some(closer) = lumen_editor::indent::pair_for(ch) {
+                    let selected = &text[start..end];
+                    let wrapped = format!("{ch}{selected}{closer}");
+                    let inner_end = ch.len_utf8() + selected.len();
+                    return Some((start, end, wrapped, inner_end));
+                }
+                return Some((start, end, insert.to_owned(), insert.len()));
+            }
+            let caret = span.caret.min(text.len());
+            let prev = text[..caret].chars().next_back();
+            let next = text[caret..].chars().next();
+            if lumen_editor::indent::skips_over(ch, next) {
+                return Some((caret, caret, String::new(), ch.len_utf8()));
+            }
+            if let Some(closer) = lumen_editor::indent::pair_for(ch)
+                && lumen_editor::indent::should_auto_close(ch, prev, next, language)
+            {
+                return Some((caret, caret, format!("{ch}{closer}"), ch.len_utf8()));
+            }
+            Some((start, end, insert.to_owned(), insert.len()))
         });
     }
 
@@ -497,11 +732,14 @@ impl State {
             } else {
                 String::new()
             };
-            Some((start, end, format!("\n{indent}")))
+            let insert = format!("\n{indent}");
+            let len = insert.len();
+            Some((start, end, insert, len))
         });
     }
 
-    /// Backspace at every cursor: delete the selection, or the character before each caret.
+    /// Backspace at every cursor: delete the selection, an empty pair around the caret, or the
+    /// character before each caret.
     pub(super) fn multi_backspace(&mut self) {
         let Some((extras, primary)) = self.all_spans() else {
             return;
@@ -515,10 +753,17 @@ impl State {
                 Some(range) => range,
                 None => {
                     let prev = boundary::prev(text, span.caret);
-                    (prev, span.caret)
+                    let prev_ch = text[..span.caret].chars().next_back();
+                    let next_ch = text[span.caret..].chars().next();
+                    if lumen_editor::indent::deletes_pair_backspace(prev_ch, next_ch) {
+                        let end = boundary::next(text, span.caret);
+                        (prev, end)
+                    } else {
+                        (prev, span.caret)
+                    }
                 }
             };
-            (start < end || span.range().is_some()).then_some((start, end, String::new()))
+            (start < end || span.range().is_some()).then_some((start, end, String::new(), 0))
         });
     }
 
@@ -539,33 +784,34 @@ impl State {
                     (span.caret, next)
                 }
             };
-            (start < end || span.range().is_some()).then_some((start, end, String::new()))
+            (start < end || span.range().is_some()).then_some((start, end, String::new(), 0))
         });
     }
 
-    /// Apply a replacement per cursor and commit the result as one undo step.
+    /// Apply a replacement per cursor and commit the result as one undo step. The closure returns
+    /// `(start, end, insert, caret offset inside insert)`.
     fn apply_replacements(
         &mut self,
         text: &str,
         extras: &[CursorSpan],
         primary: CursorSpan,
-        build: impl Fn(CursorSpan, &str) -> Option<(usize, usize, String)>,
+        build: impl Fn(CursorSpan, &str) -> Option<(usize, usize, String, usize)>,
     ) {
         // Cursor 0 is the primary, 1.. are the extras.
         let mut spans: Vec<CursorSpan> = Vec::with_capacity(extras.len() + 1);
         spans.push(primary);
         spans.extend_from_slice(extras);
-        let mut edits: Vec<(usize, usize, String, usize)> = Vec::new();
+        let mut edits: Vec<(usize, usize, String, usize, usize)> = Vec::new();
         for (index, span) in spans.iter().enumerate() {
-            if let Some((start, end, insert)) = build(*span, text) {
+            if let Some((start, end, insert, caret)) = build(*span, text) {
                 let start = boundary::floor(text, start).min(text.len());
                 let end = boundary::floor(text, end).min(text.len()).max(start);
-                edits.push((start, end, insert, index));
+                edits.push((start, end, insert, caret, index));
             }
         }
         // Drop overlapping edits (they share a character); the primary wins over an extra.
-        edits.sort_by_key(|(start, end, _, index)| (*start, *end, *index));
-        let mut kept: Vec<(usize, usize, String, usize)> = Vec::new();
+        edits.sort_by_key(|(start, end, _, _, index)| (*start, *end, *index));
+        let mut kept: Vec<(usize, usize, String, usize, usize)> = Vec::new();
         let mut last_end = 0usize;
         for edit in edits {
             if edit.0 < last_end && edit.1 > edit.0 {
@@ -583,20 +829,20 @@ impl State {
         // New offsets: walk edits in ascending order accumulating the byte delta.
         let mut delta: isize = 0;
         let mut new_positions: Vec<(usize, usize)> = vec![(primary.caret, 0); spans.len()];
-        for (start, end, insert, index) in &kept {
+        for (start, end, insert, caret, index) in &kept {
             let new_start = (*start as isize + delta) as usize;
-            let new_caret = new_start + insert.len();
+            let new_caret = new_start + *caret;
             new_positions[*index] = (new_caret, new_start);
             delta += insert.len() as isize - (*end - *start) as isize;
         }
         let mut new_text = text.to_owned();
-        for (start, end, insert, _) in kept.iter().rev() {
+        for (start, end, insert, _, _) in kept.iter().rev() {
             new_text.replace_range(*start..*end, insert);
         }
         // Cursors whose span had no edit move by the delta of edits before them.
         let mut movement: Vec<(usize, isize)> = kept
             .iter()
-            .map(|(start, end, insert, _)| {
+            .map(|(start, end, insert, _, _)| {
                 (*start, insert.len() as isize - (*end - *start) as isize)
             })
             .collect();
@@ -611,7 +857,7 @@ impl State {
             }
             (offset as isize + delta).max(0) as usize
         };
-        let edited: Vec<usize> = kept.iter().map(|(_, _, _, index)| *index).collect();
+        let edited: Vec<usize> = kept.iter().map(|(_, _, _, _, index)| *index).collect();
         let position = |index: usize, span: &CursorSpan| -> usize {
             if edited.contains(&index) {
                 new_positions[index].0

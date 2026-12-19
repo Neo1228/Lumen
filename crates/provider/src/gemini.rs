@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::config::{self, truncate_chars};
 use crate::direct::{ToolRuntime, function_object};
 use crate::emit::{cancelled, check_cancel, fail, is_cancelled};
-use crate::http::{is_success, read_body_text, send_json, status_error};
+use crate::http::{emit_response_headers, is_success, read_body_text, send_json, status_error};
 use crate::sse::SseReader;
 use crate::types::{
     ChatEvent, ChatMessage, ChatRequest, Effort, ImageAttachment, ModelSpec, ProviderError, Role,
@@ -274,6 +274,7 @@ fn stream_turn(
         .header("Content-Type", "application/json")
         .header("Accept", "text/event-stream");
     let mut resp = send_json(builder, body)?;
+    emit_response_headers(resp.headers(), emit);
     let status = resp.status().as_u16();
     if !is_success(status) {
         return Err(status_error(&mut resp, status));

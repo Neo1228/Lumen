@@ -1,8 +1,10 @@
 //! The Debug panel of the editor: session controls, the stopped stack, scopes and variables, and
 //! the evaluate console.
 
+use crate::state::i18n::Arg;
 use crate::state::{BpMark, Category, DebugView, Section};
 use crate::theme_tokens::fg_u8;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::metrics::COMPACT_BUTTON_PAD_X_PX;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width};
@@ -59,7 +61,10 @@ fn tab_button(state: &State, section: Section, active: bool) -> El {
     let width = text_width(label, FS_SMALL, true) + COMPACT_BUTTON_PAD_X_PX;
     let key = format!("debug.section.{}", section_id(section));
     let mut button = small_button(state, label, &key, width)
-        .label(format!("Show {label}"))
+        .label(tr_args(
+            "inspector.debug.show_section",
+            &[("label", Arg::Str(label))],
+        ))
         .on_press(move |s: &mut State| {
             s.debug_press(&format!("debug.section.{}", section_id(section)));
         });
@@ -98,13 +103,13 @@ fn section_rows(state: &State, view: &DebugView, width: f32) -> Vec<El> {
         Section::Variables => {
             if view.vars.is_empty() {
                 let text = if view.phase == Some(crate::state::Phase::Stopped) {
-                    "Loading variables"
+                    tr("inspector.debug.loading_variables")
                 } else if view.live {
-                    "Variables show while the program is paused"
+                    tr("inspector.debug.vars_paused")
                 } else {
-                    "No session"
+                    tr("inspector.debug.no_session")
                 };
-                rows.push(empty_row(text, width));
+                rows.push(empty_row(&text, width));
                 if !view.live {
                     rows.push(row_text(debug_hint(), muted(), inner).padding(Edges::xy(18.0, 1.0)));
                 }
@@ -116,7 +121,10 @@ fn section_rows(state: &State, view: &DebugView, width: f32) -> Vec<El> {
                     line = line
                         .button(
                             format!("debug.var.{}", var.id),
-                            format!("Expand {}", var.name),
+                            tr_args(
+                                "inspector.debug.expand_var",
+                                &[("name", Arg::Str(&var.name))],
+                            ),
                         )
                         .on_press(move |s: &mut State| {
                             s.debug_toggle_variable(var_id);
@@ -133,7 +141,14 @@ fn section_rows(state: &State, view: &DebugView, width: f32) -> Vec<El> {
                     &var.value
                 };
                 rows.push(line.child(row_text(
-                    format!("{disclosure} {} = {value}", var.name),
+                    tr_args(
+                        "inspector.debug.var_line",
+                        &[
+                            ("disclosure", Arg::Str(disclosure)),
+                            ("name", Arg::Str(&var.name)),
+                            ("value", Arg::Str(value)),
+                        ],
+                    ),
                     fg_text(),
                     inner - var.depth as f32 * 12.0,
                 )));
@@ -141,7 +156,7 @@ fn section_rows(state: &State, view: &DebugView, width: f32) -> Vec<El> {
         }
         Section::Watch => {
             if view.watches.is_empty() {
-                rows.push(empty_row("No watch expressions: + adds one", width));
+                rows.push(empty_row(&tr("inspector.debug.watches_empty"), width));
             }
             for watch in &view.watches {
                 let id = watch.id;
@@ -149,7 +164,7 @@ fn section_rows(state: &State, view: &DebugView, width: f32) -> Vec<El> {
                     if view.phase == Some(crate::state::Phase::Stopped) {
                         "\u{2026}"
                     } else {
-                        "not available"
+                        &tr("inspector.debug.not_available")
                     }
                 } else {
                     watch.value.as_str()
@@ -162,13 +177,19 @@ fn section_rows(state: &State, view: &DebugView, width: f32) -> Vec<El> {
                 rows.push(
                     item(18.0)
                         .child(row_text(
-                            format!("{} = {value}", watch.expr),
+                            tr_args(
+                                "inspector.debug.watch_line",
+                                &[("expr", Arg::Str(&watch.expr)), ("value", Arg::Str(value))],
+                            ),
                             color,
                             inner - 30.0,
                         ))
                         .child(
                             small_button(state, "\u{00d7}", &format!("debug.watch.rm.{id}"), 22.0)
-                                .label(format!("Stop watching {}", watch.expr))
+                                .label(tr_args(
+                                    "inspector.debug.stop_watching",
+                                    &[("expr", Arg::Str(&watch.expr))],
+                                ))
                                 .on_press(move |s: &mut State| {
                                     s.debug_press(&format!("debug.watch.rm.{id}"));
                                 }),
@@ -178,27 +199,33 @@ fn section_rows(state: &State, view: &DebugView, width: f32) -> Vec<El> {
         }
         Section::Stack => {
             if view.frames.is_empty() {
-                rows.push(empty_row(
-                    if view.live {
-                        "The stack shows while the program is paused"
-                    } else {
-                        "No session"
-                    },
-                    width,
-                ));
+                let text = if view.live {
+                    tr("inspector.debug.stack_paused")
+                } else {
+                    tr("inspector.debug.no_session")
+                };
+                rows.push(empty_row(&text, width));
             }
             for (index, frame) in view.frames.iter().enumerate() {
-                let label = format!(
-                    "{} at {}:{}",
-                    frame.name,
-                    frame.path.rsplit('/').next().unwrap_or(&frame.path),
-                    frame.line
+                let label = tr_args(
+                    "inspector.debug.frame",
+                    &[
+                        ("name", Arg::Str(&frame.name)),
+                        (
+                            "path",
+                            Arg::Str(frame.path.rsplit('/').next().unwrap_or(&frame.path)),
+                        ),
+                        ("line", Arg::Usize(frame.line)),
+                    ],
                 );
                 let current = index == view.frame;
                 let mut line = item(18.0)
                     .button(
                         format!("debug.frame.{index}"),
-                        format!("Select frame {label}"),
+                        tr_args(
+                            "inspector.debug.select_frame",
+                            &[("label", Arg::Str(&label))],
+                        ),
                     )
                     .on_press(move |s: &mut State| {
                         s.debug_select_frame(index);
@@ -216,23 +243,22 @@ fn section_rows(state: &State, view: &DebugView, width: f32) -> Vec<El> {
         }
         Section::Threads => {
             if view.threads.is_empty() {
-                rows.push(empty_row(
-                    if view.live {
-                        "Threads show while the program is paused"
-                    } else {
-                        "No session"
-                    },
-                    width,
-                ));
+                let text = if view.live {
+                    tr("inspector.debug.threads_paused")
+                } else {
+                    tr("inspector.debug.no_session")
+                };
+                rows.push(empty_row(&text, width));
             }
             for thread in &view.threads {
                 let id = thread.id;
                 let current = id == view.thread;
+                let thread_name = tr("inspector.debug.thread_name");
                 let label = format!(
                     "{} {} (#{id})",
                     if current { "\u{25b6}" } else { " " },
                     if thread.name.is_empty() {
-                        "thread"
+                        thread_name.as_str()
                     } else {
                         &thread.name
                     }
@@ -240,7 +266,10 @@ fn section_rows(state: &State, view: &DebugView, width: f32) -> Vec<El> {
                 let mut line = item(18.0)
                     .button(
                         format!("debug.thread.{id}"),
-                        format!("Select thread {}", thread.name),
+                        tr_args(
+                            "inspector.debug.select_thread",
+                            &[("name", Arg::Str(&thread.name))],
+                        ),
                     )
                     .on_press(move |s: &mut State| s.debug_select_thread(id))
                     .child(row_text(
@@ -256,10 +285,7 @@ fn section_rows(state: &State, view: &DebugView, width: f32) -> Vec<El> {
         }
         Section::Breakpoints => {
             if view.breakpoint_rows.is_empty() {
-                rows.push(empty_row(
-                    "No breakpoints: F9 on a line, or /debug break <line> if <expr>",
-                    width,
-                ));
+                rows.push(empty_row(&tr("inspector.debug.breakpoints_empty"), width));
             }
             for (index, bp) in view.breakpoint_rows.iter().enumerate() {
                 let glyph = match bp.exception {
@@ -275,7 +301,10 @@ fn section_rows(state: &State, view: &DebugView, width: f32) -> Vec<El> {
                 let mut line = item(18.0)
                     .button(
                         format!("debug.bp.go.{index}"),
-                        format!("Open breakpoint {}", bp.label),
+                        tr_args(
+                            "inspector.debug.open_breakpoint",
+                            &[("label", Arg::Str(&bp.label))],
+                        ),
                     )
                     .on_press(move |s: &mut State| {
                         s.debug_press(&format!("debug.bp.go.{index}"));
@@ -292,7 +321,10 @@ fn section_rows(state: &State, view: &DebugView, width: f32) -> Vec<El> {
                 if bp.exception.is_none() {
                     line = line.child(
                         small_button(state, "\u{00d7}", &format!("debug.bp.rm.{index}"), 22.0)
-                            .label(format!("Remove breakpoint {}", bp.label))
+                            .label(tr_args(
+                                "inspector.debug.remove_breakpoint",
+                                &[("label", Arg::Str(&bp.label))],
+                            ))
                             .on_press(move |s: &mut State| {
                                 s.debug_press(&format!("debug.bp.rm.{index}"));
                             }),
@@ -340,7 +372,7 @@ fn console_pane(state: &State, view: &DebugView, width: f32, lines: usize) -> El
             text.push('\u{2502}');
         }
         if text.is_empty() {
-            "Evaluate, or /watch /break /run".to_owned()
+            tr("inspector.debug.console_placeholder")
         } else {
             text
         }
@@ -348,7 +380,7 @@ fn console_pane(state: &State, view: &DebugView, width: f32, lines: usize) -> El
     let placeholder = view.console_input.is_empty() && !view.console_focus;
     let input = row()
         .key("debug.console")
-        .button("debug.console.focus", "Debug console input")
+        .button("debug.console.focus", tr("inspector.debug.console_input"))
         .on_press(|s: &mut State| {
             s.debug_press("debug.console.focus");
         })
@@ -382,14 +414,18 @@ pub(super) fn debug_panel(state: &State, width: f32) -> El {
         return col().size(Size::Grow(1.0), Size::Fixed(0.0));
     };
     let phase = match view.phase {
-        Some(crate::state::Phase::Starting) => "starting",
-        Some(crate::state::Phase::Running) => "running",
-        Some(crate::state::Phase::Stopped) => "paused",
-        Some(crate::state::Phase::Ended) | None => "stopped",
+        Some(crate::state::Phase::Starting) => tr("inspector.debug.phase.starting"),
+        Some(crate::state::Phase::Running) => tr("inspector.debug.phase.running"),
+        Some(crate::state::Phase::Stopped) => tr("inspector.debug.phase.paused"),
+        Some(crate::state::Phase::Ended) | None => tr("inspector.debug.phase.stopped"),
     };
-    let caption = format!(
-        "Breakpoints: {} \u{00b7} {} \u{00b7} {phase}",
-        view.breakpoints, view.adapter
+    let caption = tr_args(
+        "inspector.debug.caption",
+        &[
+            ("count", Arg::Usize(view.breakpoints)),
+            ("adapter", Arg::Str(&view.adapter)),
+            ("phase", Arg::Str(&phase)),
+        ],
     );
     let mut controls = row()
         .key("debug.controls")
@@ -406,15 +442,15 @@ pub(super) fn debug_panel(state: &State, width: f32) -> El {
             .size(Size::Grow(1.0), Size::Fixed(LINE_H)),
         );
     for (label, key, help) in [
-        ("\u{25b6}", "debug.continue", "Continue"),
-        ("\u{21b7}", "debug.next", "Step over"),
-        ("\u{2193}", "debug.in", "Step into"),
-        ("\u{2191}", "debug.out", "Step out"),
-        ("\u{2161}", "debug.pause", "Pause"),
-        ("\u{21bb}", "debug.restart", "Restart the session"),
-        ("\u{25a0}", "debug.stop", "Stop debugging"),
+        ("\u{25b6}", "debug.continue", tr("inspector.debug.continue")),
+        ("\u{21b7}", "debug.next", tr("inspector.debug.step_over")),
+        ("\u{2193}", "debug.in", tr("inspector.debug.step_in")),
+        ("\u{2191}", "debug.out", tr("inspector.debug.step_out")),
+        ("\u{2161}", "debug.pause", tr("inspector.debug.pause")),
+        ("\u{21bb}", "debug.restart", tr("inspector.debug.restart")),
+        ("\u{25a0}", "debug.stop", tr("inspector.debug.stop")),
     ] {
-        controls = controls.child(small_button(state, label, key, 26.0).label(help).on_press(
+        controls = controls.child(small_button(state, label, key, 26.0).label(&help).on_press(
             move |s: &mut State| {
                 s.debug_press(key);
             },
@@ -422,7 +458,7 @@ pub(super) fn debug_panel(state: &State, width: f32) -> El {
     }
     controls = controls.child(
         small_button(state, "\u{00d7}", "debug.close", 26.0)
-            .label("Hide the Debug panel")
+            .label(tr("inspector.debug.hide_panel"))
             .on_press(|s: &mut State| {
                 s.debug_press("debug.close");
             }),
@@ -440,17 +476,25 @@ pub(super) fn debug_panel(state: &State, width: f32) -> El {
     if view.section == Section::Watch {
         tabs = tabs.child(
             small_button(state, "+", "debug.watch.add", 26.0)
-                .label("Add a watch expression")
+                .label(tr("inspector.debug.add_watch"))
                 .on_press(|s: &mut State| {
                     s.debug_press("debug.watch.add");
                 }),
         );
     }
     for (label, key, help) in [
-        ("\u{2191}", "debug.scroll.up", "Scroll the list up"),
-        ("\u{2193}", "debug.scroll.down", "Scroll the list down"),
+        (
+            "\u{2191}",
+            "debug.scroll.up",
+            tr("inspector.debug.scroll_up"),
+        ),
+        (
+            "\u{2193}",
+            "debug.scroll.down",
+            tr("inspector.debug.scroll_down"),
+        ),
     ] {
-        tabs = tabs.child(small_button(state, label, key, 22.0).label(help).on_press(
+        tabs = tabs.child(small_button(state, label, key, 22.0).label(&help).on_press(
             move |s: &mut State| {
                 s.debug_press(key);
             },
@@ -467,11 +511,11 @@ pub(super) fn debug_panel(state: &State, width: f32) -> El {
         for (index, (label, phase, live)) in view.sessions.iter().enumerate() {
             let shown = fit_text(label, FS_SMALL, 140.0, false);
             let state_mark = if !live || *phase == Some(crate::state::Phase::Ended) {
-                " (ended)"
+                tr("inspector.debug.ended")
             } else if *phase == Some(crate::state::Phase::Stopped) {
-                " (paused)"
+                tr("inspector.debug.paused")
             } else {
-                ""
+                String::new()
             };
             let text = format!("{shown}{state_mark}");
             let button_width = text_width(&text, FS_SMALL, false) + COMPACT_BUTTON_PAD_X_PX;
@@ -481,7 +525,10 @@ pub(super) fn debug_panel(state: &State, width: f32) -> El {
                 &format!("debug.session.{index}"),
                 button_width,
             )
-            .label(format!("Switch to debug session {label}"))
+            .label(tr_args(
+                "inspector.debug.switch_session",
+                &[("label", Arg::Str(label))],
+            ))
             .on_press(move |s: &mut State| {
                 s.debug_press(&format!("debug.session.{index}"));
             });
@@ -530,7 +577,7 @@ pub(super) fn debug_panel(state: &State, width: f32) -> El {
     let mut panel = col()
         .key("editor.debug")
         .role("group")
-        .label("Debug")
+        .label(tr("inspector.debug.panel"))
         .size(Size::Grow(1.0), Size::Fixed(DEBUG_PANEL_H))
         .fill(fg_u8(ALPHA_SOFT))
         .clip()
@@ -550,9 +597,7 @@ fn rule_v() -> El {
 
 fn debug_hint() -> String {
     let shift = lumen_state::shift_prefix();
-    format!(
-        "F5 continue · F10 over · F11 in · {shift}F11 out · {shift}F5 stop · /debug eval <expr>"
-    )
+    tr_args("inspector.debug.hint", &[("shift", Arg::Str(shift))])
 }
 
 #[cfg(test)]

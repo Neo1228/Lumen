@@ -6,9 +6,11 @@ use std::sync::Arc;
 use lumen_framework::Image;
 
 use super::debug::{DEBUG_PANEL_H, debug_panel};
+use crate::state::i18n::Arg;
 use crate::state::{EditPrompt, PromptChoice};
 use crate::theme_tokens::fg_u8;
 use crate::view::composer::selection_fill;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::viewer_editor::{
     completion_popup, editor_bar, editor_footer, editor_line_code, fold_placeholder, hover_popup,
     problems_panel, rule, severity_color, squiggle,
@@ -24,7 +26,7 @@ use crate::view::prelude::*;
 use crate::view::text::{file_lang, fit_text, format_bytes, mono_width, shorten, text_width};
 use crate::view::theme::{
     ALPHA_SOFT, FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_XS, accent, dim, divider, edges,
-    fg_text, muted, red, yellow,
+    fg_text, muted, red, sidebar_surface, yellow,
 };
 use crate::view::widgets::{ScrollThumb, scroll_thumb, small_button, thumb_len};
 use lumen_core::textfield::code::{max_chars_for, wrap_code_line, wrap_code_line_count_with};
@@ -33,16 +35,16 @@ const PROMPT_H: f32 = 68.0;
 /// Most scrollbar markers drawn for one file (search hits and diagnostics).
 const MAX_SCROLL_MARKS: usize = 200;
 
-/// Buffer address, length, content sample and the decoded image.
+/// Buffer address, length, content fingerprint and the decoded image.
 type ImageCacheEntry = (usize, usize, u64, Arc<Image>);
 
 thread_local! {
-    /// The last decoded viewer image, keyed by buffer address/length and a content sample so a
+    /// The last decoded viewer image, keyed by buffer address/length and a content fingerprint so a
     /// repaint does not decode the same PNG again and a reused allocation is not mistaken.
     static VIEWER_IMAGE: RefCell<Option<ImageCacheEntry>> = const { RefCell::new(None) };
 }
 
-fn image_sample(png: &[u8]) -> u64 {
+fn image_fingerprint(png: &[u8]) -> u64 {
     let mut hash: u64 = 1469598103934665603;
     let mut push = |byte: u8| {
         hash ^= u64::from(byte);
@@ -59,14 +61,23 @@ fn image_sample(png: &[u8]) -> u64 {
     hash ^ (png.len() as u64)
 }
 
-fn decoded_viewer_image(png: &[u8]) -> Option<Arc<Image>> {
-    let key = (png.as_ptr() as usize, png.len(), image_sample(png));
-    if let Some((ptr, len, sample, image)) = VIEWER_IMAGE.with(|cache| cache.borrow().clone())
-        && (ptr, len, sample) == key
+/// Decode PNG, JPEG or GIF bytes into a GPU-ready image; `None` for other formats or bad data.
+fn decode_image_bytes(state: &State, bytes: &[u8]) -> Option<Arc<Image>> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return lumen_framework::render::decode_png(bytes).ok();
+    }
+    let (width, height, rgba) = state.decode_viewer_image(bytes)?;
+    Image::new(width, height, rgba)
+}
+
+fn decoded_viewer_image(state: &State, png: &[u8]) -> Option<Arc<Image>> {
+    let key = (png.as_ptr() as usize, png.len(), image_fingerprint(png));
+    if let Some((ptr, len, fingerprint, image)) = VIEWER_IMAGE.with(|cache| cache.borrow().clone())
+        && (ptr, len, fingerprint) == key
     {
         return Some(image);
     }
-    let image = lumen_framework::render::decode_png(png).ok()?;
+    let image = decode_image_bytes(state, png)?;
     VIEWER_IMAGE.with(|cache| {
         *cache.borrow_mut() = Some((key.0, key.1, key.2, Arc::clone(&image)));
     });
@@ -74,8 +85,8 @@ fn decoded_viewer_image(png: &[u8]) -> Option<Arc<Image>> {
 }
 
 /// A PNG opened in the viewer: the picture scaled down to fit the pane, centred.
-fn viewer_image_body(png: &[u8], width: f32, body_h: f32) -> Option<El> {
-    let image = decoded_viewer_image(png)?;
+fn viewer_image_body(state: &State, png: &[u8], width: f32, body_h: f32) -> Option<El> {
+    let image = decoded_viewer_image(state, png)?;
     let avail_w = (width - 32.0).max(40.0);
     let avail_h = (body_h - 32.0).max(40.0);
     let (iw, ih) = (image.width() as f32, image.height() as f32);
@@ -87,7 +98,7 @@ fn viewer_image_body(png: &[u8], width: f32, body_h: f32) -> Option<El> {
         col()
             .key("viewer.image")
             .role("image")
-            .label("Image preview")
+            .label(tr("inspector.viewer.image_preview"))
             .size(Size::Grow(1.0), Size::Fixed(body_h))
             .center()
             .child(
@@ -157,24 +168,54 @@ fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32) -> El {
             shorten(name, 28)
         })
         .unwrap_or_default();
-    let (message, buttons): (String, Vec<(&str, &str, PromptChoice)>) = match prompt {
+    let (message, buttons): (String, Vec<(String, &str, PromptChoice)>) = match prompt {
         EditPrompt::Unsaved(action) => (
-            format!(
-                "Unsaved changes in {file}. Save before you {}?",
-                action.label()
+            tr_args(
+                "inspector.viewer.unsaved_changes_in",
+                &[
+                    ("file", Arg::Str(&file)),
+                    ("action", Arg::Str(&action.label())),
+                ],
             ),
             vec![
-                ("Save", "prompt.save", PromptChoice::Save),
-                ("Discard", "prompt.discard", PromptChoice::Discard),
-                ("Cancel", "prompt.cancel", PromptChoice::Cancel),
+                (
+                    tr("inspector.viewer.save"),
+                    "prompt.save",
+                    PromptChoice::Save,
+                ),
+                (
+                    tr("inspector.viewer.discard"),
+                    "prompt.discard",
+                    PromptChoice::Discard,
+                ),
+                (
+                    tr("inspector.viewer.cancel"),
+                    "prompt.cancel",
+                    PromptChoice::Cancel,
+                ),
             ],
         ),
         EditPrompt::Conflict => (
-            format!("{file} changed on disk since you opened it."),
+            tr_args(
+                "inspector.viewer.changed_on_disk",
+                &[("file", Arg::Str(&file))],
+            ),
             vec![
-                ("Overwrite", "prompt.overwrite", PromptChoice::Overwrite),
-                ("Reload", "prompt.reload", PromptChoice::Reload),
-                ("Keep editing", "prompt.cancel", PromptChoice::Cancel),
+                (
+                    tr("inspector.viewer.overwrite"),
+                    "prompt.overwrite",
+                    PromptChoice::Overwrite,
+                ),
+                (
+                    tr("inspector.viewer.reload"),
+                    "prompt.reload",
+                    PromptChoice::Reload,
+                ),
+                (
+                    tr("inspector.viewer.keep_editing"),
+                    "prompt.cancel",
+                    PromptChoice::Cancel,
+                ),
             ],
         ),
     };
@@ -183,9 +224,9 @@ fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32) -> El {
         .gap(6.0)
         .align(Align::Center);
     for (label, key, choice) in buttons {
-        let w = (text_width(label, FS_SMALL, false) + 24.0).max(54.0);
+        let w = (text_width(&label, FS_SMALL, false) + 24.0).max(54.0);
         buttons_row = buttons_row.child(
-            small_button(state, label, key, w)
+            small_button(state, &label, key, w)
                 .border(fg_u8(60), 1.0)
                 .on_press(move |s: &mut State| s.resolve_edit_prompt(choice)),
         );
@@ -193,7 +234,7 @@ fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32) -> El {
     col()
         .key("editor.prompt")
         .role("group")
-        .label("Unsaved changes")
+        .label(tr("inspector.viewer.unsaved_changes"))
         .size(Size::Grow(1.0), Size::Fixed(PROMPT_H))
         .fill(crate::theme_tokens::mix_alpha(t().callout_note, 12.0, 255))
         .padding(Edges::xy(10.0, 8.0))
@@ -217,7 +258,7 @@ fn viewer_body_inner(state: &State, width: f32, body_h: f32) -> El {
         return super::notes::notes_split_body(state, width, body_h);
     }
     if let Some(png) = viewer.image_png.as_deref() {
-        if let Some(image) = viewer_image_body(png, width, body_h) {
+        if let Some(image) = viewer_image_body(state, png, width, body_h) {
             return image;
         }
         if let Some(info) = state.viewer_image_info() {
@@ -391,6 +432,8 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
     state.report_viewer_extent(&viewer.path, total_h, view_h);
     let max_scroll = (total_h - view_h).max(0.0);
     let scroll_top = state.scroll().viewer_scroll.clamp(0.0, max_scroll);
+    let sticky_symbol = state.viewer_sticky_symbol();
+    let window_h = (view_h - if sticky_symbol.is_some() { row_h } else { 0.0 }).max(row_h);
     let mut children: Vec<El> = Vec::new();
     let breakpoint_marks: Vec<(usize, crate::state::BpMark)> = if editing {
         state.editor_breakpoint_marks()
@@ -405,14 +448,54 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
     let mut caret_anchor: Option<(f32, f32)> = None;
     if viewer.lines.is_empty() && !extra_row {
         children.push(
-            El::text("Empty file", FS_LABEL, muted())
+            El::text(tr("inspector.viewer.empty_file"), FS_LABEL, muted())
                 .size(Size::Grow(1.0), Size::Fixed(26.0))
                 .padding(Edges::xy(14.0, 0.0)),
         );
     } else {
         let first_visible = (scroll_top / row_h).ceil().max(0.0) as usize;
-        let last_visible = (((scroll_top + view_h) / row_h).floor().max(0.0) as usize)
+        let last_visible = (((scroll_top + window_h) / row_h).floor().max(0.0) as usize)
             .min(total_rows.saturating_sub(1));
+        if let Some(sticky) = sticky_symbol.as_ref() {
+            children.push(
+                row()
+                    .key("viewer.sticky")
+                    .role("status")
+                    .label(tr_args(
+                        "inspector.viewer.enclosing",
+                        &[
+                            ("kind", Arg::Str(sticky.kind.label())),
+                            ("name", Arg::Str(&sticky.name)),
+                        ],
+                    ))
+                    .size(Size::Grow(1.0), Size::Fixed(row_h))
+                    .fill(sidebar_surface())
+                    .border(divider(), 1.0)
+                    .radius(RADIUS_XS)
+                    .padding(Edges::xy(10.0, 0.0))
+                    .gap(6.0)
+                    .align(Align::Center)
+                    .child(
+                        El::mono(sticky.kind.glyph(), FS_CAPTION, accent())
+                            .size(Size::Fixed(16.0), Size::Fixed(row_h)),
+                    )
+                    .child(
+                        El::mono(shorten(&sticky.name, 36), FS_SMALL, fg_text())
+                            .size(Size::Grow(1.0), Size::Fixed(row_h)),
+                    )
+                    .child(
+                        El::mono(
+                            tr_args(
+                                "inspector.viewer.line_n",
+                                &[("n", Arg::Usize(sticky.line + 1))],
+                            ),
+                            FS_TINY,
+                            muted(),
+                        )
+                        .size(Size::Fixed(52.0), Size::Fixed(row_h)),
+                    ),
+            );
+        }
         let line_at = |index: usize| viewer.lines.get(index).map_or("", String::as_str);
         let line_total = viewer.lines.len() + usize::from(extra_row);
         // The lines on screen as (line, wrapped rows, first row), found from the row index.
@@ -462,7 +545,10 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                 };
                 let mut line_row = viewer_line_row(flags, &placeholder, row_h).button(
                     format!("fold.{line_index}"),
-                    format!("Unfold {} lines", last - line_index + 1),
+                    tr_args(
+                        "inspector.viewer.unfold_lines",
+                        &[("n", Arg::Usize(last - line_index + 1))],
+                    ),
                 );
                 if editing {
                     line_row = line_row.key(format!("edit.{line_index}.0.0"));
@@ -536,7 +622,10 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                         row()
                             .button(
                                 format!("fold.{line_index}"),
-                                format!("Fold line {}", line_index + 1),
+                                tr_args(
+                                    "inspector.viewer.fold_line",
+                                    &[("n", Arg::Usize(line_index + 1))],
+                                ),
                             )
                             .size(Size::Fixed(12.0), Size::Fixed(14.0))
                             .absolute(0.0, 2.0)
@@ -555,7 +644,10 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                     line_row = line_row
                         .button(
                             format!("viewline.{line_index}"),
-                            format!("Select line {}", line_index + 1),
+                            tr_args(
+                                "inspector.viewer.select_line",
+                                &[("n", Arg::Usize(line_index + 1))],
+                            ),
                         )
                         .on_press(move |s: &mut State| s.select_viewer_line(line_index));
                 }
@@ -606,7 +698,10 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
                         .key(format!("edit.gutter.{line_index}"))
                         .button(
                             format!("edit.gutter.{line_index}"),
-                            format!("Toggle breakpoint on line {}", line_index + 1),
+                            tr_args(
+                                "inspector.viewer.toggle_breakpoint",
+                                &[("n", Arg::Usize(line_index + 1))],
+                            ),
                         )
                         .on_press(move |s: &mut State| s.toggle_breakpoint(line_index))
                         .size(Size::Fixed(40.0), Size::Fixed(row_h))
@@ -628,15 +723,17 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
     }
     if show_footer && scroll_top + view_h >= total_rows as f32 * row_h - 0.5 {
         let message = if viewer.is_binary {
-            format!(
-                "Preview truncated: hex of the first bytes of {}.",
-                format_bytes(viewer.size)
+            tr_args(
+                "inspector.viewer.preview_truncated_hex",
+                &[("size", Arg::Str(&format_bytes(viewer.size)))],
             )
         } else {
-            format!(
-                "Preview truncated: first {} lines of {}.",
-                viewer.lines.len(),
-                format_bytes(viewer.size)
+            tr_args(
+                "inspector.viewer.preview_truncated_lines",
+                &[
+                    ("lines", Arg::Str(&viewer.lines.len().to_string())),
+                    ("size", Arg::Str(&format_bytes(viewer.size))),
+                ],
             )
         };
         children.push(

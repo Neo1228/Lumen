@@ -124,13 +124,13 @@ impl State {
         for session in &mut self.sessions {
             session.unread = false;
         }
-        self.status = StatusMessage::info("Inbox marked read");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.inbox_marked_read"));
         self.save();
     }
 
     pub fn clear_inbox(&mut self) {
         self.inbox.clear();
-        self.status = StatusMessage::info("Inbox cleared");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.inbox_cleared"));
         self.save();
     }
 
@@ -140,7 +140,7 @@ impl State {
             return false;
         }
         self.inbox.remove(index);
-        self.status = StatusMessage::info("Inbox entry cleared");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.inbox_entry_cleared"));
         self.save();
         true
     }
@@ -159,7 +159,8 @@ impl State {
             self.select_session(session_index);
         } else {
             // The session is gone: stay on the Inbox so the active tab and the pane agree.
-            self.status = StatusMessage::info("That session no longer exists");
+            self.status =
+                StatusMessage::info(crate::i18n::tr("state.msg.that_session_no_longer_exists"));
             self.save();
         }
     }

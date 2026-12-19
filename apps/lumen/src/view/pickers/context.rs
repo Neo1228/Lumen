@@ -1,6 +1,8 @@
 //! Rows of the Context panel: tokens used against the model window, the input budget and output
 //! reserve, transcript tool calls, session usage and the bounded project memory files.
 
+use crate::state::i18n::Arg;
+use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::theme::{FS_BODY, FS_TINY, PICKER_ROW_H, fg_text, muted, yellow};
@@ -26,7 +28,13 @@ pub(super) fn context_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec
             row()
                 .key(item.key.clone())
                 .role("listitem")
-                .label(format!("{}: {}", item.label, item.value))
+                .label(tr_args(
+                    "picker.context.row_aria",
+                    &[
+                        ("label", Arg::Str(&item.label)),
+                        ("value", Arg::Str(&item.value)),
+                    ],
+                ))
                 .size(Size::Grow(1.0), Size::Fixed(PICKER_ROW_H))
                 .padding(Edges::xy(10.0, 4.0))
                 .gap(8.0)
@@ -42,7 +50,10 @@ pub(super) fn context_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec
         })
         .collect();
     if count > max_rows && !rows.is_empty() {
-        let more = format!("… {} more rows", count.saturating_sub(show));
+        let more = tr_args(
+            "picker.context.more",
+            &[("n", Arg::Usize(count.saturating_sub(show)))],
+        );
         let shown = fit_text(&more, FS_TINY, inner_w - 20.0, false);
         items.push(
             row()

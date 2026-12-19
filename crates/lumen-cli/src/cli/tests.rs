@@ -48,6 +48,7 @@ fn help_lists_every_command_without_trailing_periods() {
         "worktree create",
         "remote",
         "companion",
+        "version",
         "help",
     ] {
         assert!(help.contains(command), "help is missing `{command}`");
@@ -58,6 +59,9 @@ fn help_lists_every_command_without_trailing_periods() {
     assert!(help.starts_with("Usage: lumen"));
     assert_eq!(run_with_data_dir(&strings(&["help"]), None), Ok(0));
     assert_eq!(run_with_data_dir(&strings(&["--help"]), None), Ok(0));
+    for flag in ["version", "--version", "-V"] {
+        assert_eq!(run_with_data_dir(&strings(&[flag]), None), Ok(0), "{flag}");
+    }
 }
 
 #[test]

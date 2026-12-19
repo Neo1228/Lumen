@@ -37,7 +37,7 @@ See [data-flow.md](data-flow.md) for the step-by-step flow.
 | Status bar | 23px. Model, mode, approval policy, usage, branch, host |
 | Overlays | Command palette, Quick Open, Jump, context menus, approval cards, worker sheet, pet |
 
-Geometry constants are shared between `crates/lumen-core/src/layout.rs` and the view's `metrics.rs` modules. `scripts/regression_gate.sh` compares 36 scenes at 2x as PNG hashes.
+Geometry constants are shared between `crates/lumen-core/src/layout.rs` and the view's `metrics.rs` modules. `scripts/regression_gate.sh` compares every scene (112) at 2x as PNG or normalized tree hashes.
 
 ## State model
 
@@ -55,8 +55,8 @@ The UI thread polls registered job slots in order from `State::tick`. File scans
 
 | Item | Location and format |
 | --- | --- |
-| Session store | `<data dir>/sessions.json` (schema version 4), atomic replace |
-| Recovery log | `<data dir>/sessions.log.jsonl` (checkpoint plus delta lines, rotates at 4 MiB) |
+| Session store | `<data dir>/sessions.json` (schema version 4), atomic replace on compaction |
+| Session journal | `<data dir>/sessions.log.jsonl` (header, recovery checkpoint and incremental delta lines; compacts after 4 MiB) |
 | Store lock | `<data dir>/sessions.lock` (cooperative advisory lock) |
 | Composer draft | `<data dir>/draft.json` (650ms idle autosave, 1 MiB cap) |
 | Preferences | `<data dir>/preferences.json` (language, notifications, font sizes, wrap, scrollback) |
@@ -87,7 +87,7 @@ See [accessibility-ime.md](accessibility-ime.md) for details.
 
 ## Platforms and quality
 
-macOS is the verified shipping target. Windows and Linux are type-checked only; the interactive window, input, and GPU paths are not verified there. Tests comprise 2,892 `cargo-nextest` items, a 36-scene pixel gate, a 5,533-case Vim corpus, soak and leak tests, and an opt-in real-tool suite.
+macOS is the verified shipping target. Windows and Linux are type-checked only; the interactive window, input, and GPU paths are not verified there. Tests comprise 2,892 `cargo-nextest` items, a 112-scene pixel gate, a 5,533-case Vim corpus, soak and leak tests, and an opt-in real-tool suite.
 
 - [../development/testing.md](../development/testing.md)
 - [../development/quality-gates.md](../development/quality-gates.md)

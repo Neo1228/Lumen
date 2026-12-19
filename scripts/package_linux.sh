@@ -10,7 +10,8 @@
 #   APPIMAGE_TOOL      path to appimagetool (default: `appimagetool` on PATH, if any)
 #   SKIP_APPIMAGE=1    stop after the AppDir skeleton
 #
-# Output: target/release/bundle/linux/Lumen.AppDir/ and Lumen-<arch>-<version>.AppImage
+# Output: target/release/bundle/linux/Lumen.AppDir/, Lumen-<arch>-<version>.tar.gz,
+#         Lumen-<arch>-<version>.desktop and (with appimagetool) Lumen-<arch>-<version>.AppImage
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -104,8 +105,14 @@ exec "$HERE/usr/bin/lumen" "$@"
 APPRUN
 chmod 755 "$APPDIR/AppRun"
 
+TARBALL="$BUNDLE_DIR/Lumen-$ARCH-$VERSION.tar.gz"
+DESKTOP_OUT="$BUNDLE_DIR/Lumen-$ARCH-$VERSION.desktop"
+rm -f "$TARBALL" "$DESKTOP_OUT"
+COPYFILE_DISABLE=1 tar -czf "$TARBALL" -C "$BUNDLE_DIR" Lumen.AppDir
+cp "$APPDIR/lumen.desktop" "$DESKTOP_OUT"
+
 if [ "${SKIP_APPIMAGE:-0}" = 1 ]; then
-  echo "built $APPDIR"
+  echo "built $APPDIR, $TARBALL and $DESKTOP_OUT"
   exit 0
 fi
 
@@ -114,7 +121,7 @@ if [ -z "$TOOL" ] && command -v appimagetool >/dev/null 2>&1; then
   TOOL="$(command -v appimagetool)"
 fi
 if [ -z "$TOOL" ]; then
-  echo "built $APPDIR (appimagetool not found; install it and rerun, or set APPIMAGE_TOOL)"
+  echo "built $APPDIR, $TARBALL and $DESKTOP_OUT (appimagetool not found; install it and rerun, or set APPIMAGE_TOOL)"
   exit 0
 fi
 if [ ! -x "$TOOL" ]; then
@@ -124,4 +131,4 @@ fi
 OUT="$BUNDLE_DIR/Lumen-$ARCH-$VERSION.AppImage"
 rm -f "$OUT"
 ARCH="$ARCH" "$TOOL" --no-appstream "$APPDIR" "$OUT"
-echo "built $APPDIR and $OUT"
+echo "built $APPDIR, $TARBALL, $DESKTOP_OUT and $OUT"

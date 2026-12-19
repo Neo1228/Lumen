@@ -38,9 +38,15 @@ impl State {
             CliRequest::OpenSession { id } => {
                 if let Some(index) = self.sessions.iter().position(|session| session.id == id) {
                     self.select_session(index);
-                    self.status = StatusMessage::success(format!("Opened session {id}"));
+                    self.status = StatusMessage::success(crate::i18n::tr_args(
+                        "state.msg.opened_session_id",
+                        &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                    ));
                 } else {
-                    self.status = StatusMessage::info(format!("Session not found: {id}"));
+                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                        "state.msg.session_not_found_id",
+                        &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                    ));
                 }
             }
             CliRequest::OpenWorkspace { path } => {
@@ -48,8 +54,13 @@ impl State {
                 if path.is_dir() {
                     self.set_workspace(&path);
                 } else {
-                    self.status =
-                        StatusMessage::info(format!("Workspace not found: {}", path.display()));
+                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                        "state.msg.workspace_not_found_arg0",
+                        &[(
+                            "arg0",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(path.display()))),
+                        )],
+                    ));
                 }
             }
         }
@@ -65,8 +76,11 @@ impl State {
             return;
         }
         let label = match &session {
-            Some(id) => format!("Queued prompt for session {id}"),
-            None => "Queued prompt".to_owned(),
+            Some(id) => crate::i18n::tr_args(
+                "state.msg.queued_prompt_for_session_id",
+                &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+            ),
+            None => crate::i18n::tr("state.msg.queued_prompt"),
         };
         self.turn.queue.push_back(PendingPrompt {
             text,
@@ -76,8 +90,12 @@ impl State {
         self.status = StatusMessage::from(label);
         if self.turn.queue.len() > MAX_PENDING_PROMPTS {
             self.turn.queue.pop_front();
-            self.status = StatusMessage::info(format!(
-                "Queued prompt limit reached ({MAX_PENDING_PROMPTS}) · dropped the oldest"
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.queued_prompt_limit_reached_max_pending_prompts_dropped_e70cdc2",
+                &[(
+                    "MAX_PENDING_PROMPTS",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&MAX_PENDING_PROMPTS)),
+                )],
             ));
         }
     }

@@ -11,6 +11,7 @@
 #   SKIP_CODESIGN=1    do not sign
 #   SKIP_DMG=1         leave the .app without a DMG
 #   BUILD_NUMBER       CFBundleVersion (default: the dotted numeric release version)
+#   UNIVERSAL=1        build and merge arm64 + x86_64 into a universal binary with lipo
 #
 # Output: target/release/bundle/osx/Lumen.app and Lumen-<version>.dmg
 set -euo pipefail
@@ -62,8 +63,26 @@ else
   fi
   BUILD_FLAGS=(--release --locked -p lumen)
   [ "${OFFLINE:-0}" = 1 ] && BUILD_FLAGS+=(--offline)
-  cargo build "${BUILD_FLAGS[@]}"
-  BINARY="$ROOT/target/release/lumen"
+  if [ "${UNIVERSAL:-0}" = 1 ]; then
+    if ! command -v lipo >/dev/null 2>&1; then
+      echo "package_macos: lipo (macOS) is required for UNIVERSAL=1" >&2
+      exit 1
+    fi
+    for target in aarch64-apple-darwin x86_64-apple-darwin; do
+      cargo build "${BUILD_FLAGS[@]}" --target "$target"
+    done
+    UNIVERSAL_DIR="$ROOT/target/universal-apple-darwin/release"
+    mkdir -p "$UNIVERSAL_DIR"
+    BINARY="$UNIVERSAL_DIR/lumen"
+    lipo -create \
+      "$ROOT/target/aarch64-apple-darwin/release/lumen" \
+      "$ROOT/target/x86_64-apple-darwin/release/lumen" \
+      -output "$BINARY"
+    chmod 755 "$BINARY"
+  else
+    cargo build "${BUILD_FLAGS[@]}"
+    BINARY="$ROOT/target/release/lumen"
+  fi
 fi
 if [ ! -x "$BINARY" ]; then
   echo "package_macos: binary not found or not executable: $BINARY" >&2

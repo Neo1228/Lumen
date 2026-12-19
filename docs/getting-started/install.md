@@ -64,11 +64,12 @@ Check discovery results in **Settings → Advanced → Environment doctor**, or 
 Release bundles are built by repository scripts.
 
 ```sh
-scripts/package_macos.sh   # target/release/bundle/osx/Lumen.app, Lumen-<version>.dmg
-scripts/package_linux.sh   # target/release/bundle/linux/Lumen.AppDir, AppImage when available
+scripts/package_macos.sh   # Lumen.app, Lumen-<version>.dmg (UNIVERSAL=1 merges arm64 + x86_64)
+scripts/package_linux.sh   # Lumen.AppDir, Lumen-<arch>-<version>.tar.gz, .desktop, AppImage when available
+scripts/package_windows.sh # target/release/bundle/windows/Lumen/ (run in Git Bash; the release workflow zips it)
 ```
 
-Both scripts accept `OFFLINE=1`, `SKIP_BUILD=1`, and `REPRODUCIBLE=0`. macOS signing uses `CODESIGN_IDENTITY`; skip it with `SKIP_CODESIGN=1` or `SKIP_DMG=1`.
+The scripts accept `OFFLINE=1` and `SKIP_BUILD=1`; the macOS and Linux scripts also accept `REPRODUCIBLE=0`. macOS signing uses `CODESIGN_IDENTITY`; skip it with `SKIP_CODESIGN=1` or `SKIP_DMG=1`. Tag pushes (`v*`) run `.github/workflows/release.yml`, which builds the macOS universal app zip and DMG, Linux tar.gz and desktop entry, Windows zip, and `SHA256SUMS` and attaches them to the GitHub release.
 
 ## Verify the build
 

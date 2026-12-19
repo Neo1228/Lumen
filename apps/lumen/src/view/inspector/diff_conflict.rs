@@ -2,12 +2,14 @@
 //! shows its ours, optional base and theirs sides, with actions that accept either side or both.
 
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
 use crate::state::{
     CONFLICT_HEAD_H, CONFLICT_LINE_H, ConflictChoice, ConflictLoad, ConflictRow, ConflictView,
     ScmKind,
 };
 use crate::theme_tokens::mix_alpha;
 use crate::view::chat::code::code_line_el_sized;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::metrics::{
     CHIP_H_PX, CHIP_PAD_X_PX, COUNTER_PAD_X_PX, HEADER_GAP_PX, HEADER_ICON_PX, HEADER_PAD_LEFT_PX,
     HEADER_PAD_RIGHT_PX, HEADER_ROW1_H_PX, HEADER_ROW2_GAP_PX, HEADER_ROW2_H_PX,
@@ -45,8 +47,8 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
         .path
         .rsplit_once('/')
         .map_or(("", view.path.as_str()), |(d, n)| (d, n));
-    let chip = "Conflict";
-    let chip_w = text_width(chip, FS_MICRO, false) + CHIP_PAD_X_PX;
+    let chip = tr("inspector.conflict.chip");
+    let chip_w = text_width(&chip, FS_MICRO, false) + CHIP_PAD_X_PX;
     let name_budget = (width - 8.0 - 24.0 - 6.0 - chip_w - 12.0 - 8.0).max(40.0);
     let shown = fit_text(name, TITLE_FS_PX, name_budget, true);
     let name_w = text_width(&shown, TITLE_FS_PX, true) + 1.0;
@@ -78,7 +80,7 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
                 state,
                 AppIcon::ChevronLeft,
                 "scm.conflict.back",
-                "Back to Source Control",
+                &tr("inspector.conflict.back"),
                 HEADER_ICON_PX,
                 muted(),
             )
@@ -91,16 +93,16 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
                 .border(t().destructive, 1.0)
                 .radius(RADIUS_SM)
                 .center()
-                .child(El::text(chip, FS_MICRO, t().destructive).size(
-                    Size::Fixed(text_width(chip, FS_MICRO, false) + 1.0),
+                .child(El::text(chip.clone(), FS_MICRO, t().destructive).size(
+                    Size::Fixed(text_width(&chip, FS_MICRO, false) + 1.0),
                     Size::Fixed(LINE_H_MICRO),
                 )),
         );
     let count = view.blocks.len();
     let counter = match (view.load.clone(), count) {
-        (ConflictLoad::Resolved, _) => "Resolved".to_owned(),
-        (_, 0) => "No conflict markers".to_owned(),
-        (_, n) => format!("{n} conflict{}", if n == 1 { "" } else { "s" }),
+        (ConflictLoad::Resolved, _) => tr("inspector.conflict.resolved"),
+        (_, 0) => tr("inspector.conflict.no_markers"),
+        (_, n) => tr_args("inspector.conflict.count", &[("n", Arg::Usize(n))]),
     };
     let can_stage = view.blocks.is_empty() && view.load == ConflictLoad::Ready;
     let mut row2 = row()
@@ -118,13 +120,13 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
         )
         .child(spacer());
     if can_stage {
-        let label = "Stage file";
+        let label = tr("inspector.conflict.stage_file");
         let key = "scm.conflict.stage";
         let hovered = is_hovered(state, key);
-        let w = text_width(label, FS_TINY, true) + 20.0;
+        let w = text_width(&label, FS_TINY, true) + 20.0;
         row2 = row2.child(
             row()
-                .button(key, "Stage file")
+                .button(key, &label)
                 .size(Size::Fixed(w), Size::Fixed(22.0))
                 .border(over(t().input, inspector_surface()), 1.0)
                 .fill(if hovered {
@@ -135,8 +137,8 @@ fn header(state: &State, view: &ConflictView, width: f32) -> El {
                 .radius(RADIUS_MD)
                 .center()
                 .on_press(|s: &mut State| s.conflict_stage_file())
-                .child(El::text(label, FS_TINY, fg_text()).medium().size(
-                    Size::Fixed(text_width(label, FS_TINY, false) + 1.0),
+                .child(El::text(label.clone(), FS_TINY, fg_text()).medium().size(
+                    Size::Fixed(text_width(&label, FS_TINY, false) + 1.0),
                     Size::Fixed(16.0),
                 )),
         );
@@ -170,24 +172,31 @@ fn message(width: f32, height: f32, text: &str, detail: &str) -> El {
 fn body(state: &State, view: &ConflictView, width: f32, height: f32) -> El {
     view.report_view_h(height);
     match &view.load {
-        ConflictLoad::Loading => return message(width, height, "Reading conflicts…", ""),
+        ConflictLoad::Loading => {
+            return message(width, height, &tr("inspector.conflict.loading"), "");
+        }
         ConflictLoad::Failed(said) => {
-            return message(width, height, "Could not read the conflict", said);
+            return message(
+                width,
+                height,
+                &tr("inspector.conflict.could_not_read"),
+                said,
+            );
         }
         ConflictLoad::Resolved => {
             return message(
                 width,
                 height,
-                "All conflicts resolved",
-                "The resolved file was staged. Go back to Source Control.",
+                &tr("inspector.conflict.resolved_title"),
+                &tr("inspector.conflict.resolved_detail"),
             );
         }
         ConflictLoad::Ready if view.blocks.is_empty() => {
             return message(
                 width,
                 height,
-                "No conflict markers",
-                "The file has no conflict markers left. Press Stage file above to mark it resolved.",
+                &tr("inspector.conflict.no_markers"),
+                &tr("inspector.conflict.no_markers_detail"),
             );
         }
         ConflictLoad::Ready => {}
@@ -309,7 +318,13 @@ impl Ctx<'_> {
             .padding(edges(8.0, 8.0, 8.0, 8.0))
             .gap(0.0)
             .clip();
-        let title = format!("Conflict · {} ↔ {}", block.ours_label, block.theirs_label);
+        let title = tr_args(
+            "inspector.conflict.title",
+            &[
+                ("ours", Arg::Str(&block.ours_label)),
+                ("theirs", Arg::Str(&block.theirs_label)),
+            ],
+        );
         card = card.child(
             row()
                 .size(Size::Fixed(content_w), Size::Fixed(18.0))
@@ -332,7 +347,10 @@ impl Ctx<'_> {
         );
         card = card.child(row().size(Size::Fixed(content_w), Size::Fixed(4.0)));
         for el in self.side(
-            &format!("Ours · {}", block.ours_label),
+            &tr_args(
+                "inspector.conflict.ours",
+                &[("label", Arg::Str(&block.ours_label))],
+            ),
             &block.ours,
             git_color(ScmKind::Added),
             content_w,
@@ -340,12 +358,20 @@ impl Ctx<'_> {
             card = card.child(el);
         }
         if let (Some(label), Some(base)) = (block.base_label.as_deref(), block.base.as_ref()) {
-            for el in self.side(&format!("Base · {label}"), base, muted(), content_w) {
+            for el in self.side(
+                &tr_args("inspector.conflict.base", &[("label", Arg::Str(label))]),
+                base,
+                muted(),
+                content_w,
+            ) {
                 card = card.child(el);
             }
         }
         for el in self.side(
-            &format!("Theirs · {}", block.theirs_label),
+            &tr_args(
+                "inspector.conflict.theirs",
+                &[("label", Arg::Str(&block.theirs_label))],
+            ),
             &block.theirs,
             git_color(ScmKind::Renamed),
             content_w,

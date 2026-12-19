@@ -74,6 +74,7 @@ pub(crate) type SharedMatches = RefCell<MatchCache>;
 pub enum BarAction {
     Next,
     Previous,
+    SelectAllMatches,
     Replace,
     ReplaceAll,
     ToggleCase,
@@ -98,6 +99,7 @@ impl State {
         match action {
             BarAction::Next => self.find_step(true),
             BarAction::Previous => self.find_step(false),
+            BarAction::SelectAllMatches => self.select_all_matches(),
             BarAction::Replace => self.replace_current(),
             BarAction::ReplaceAll => self.replace_all_matches(),
             BarAction::ToggleCase | BarAction::ToggleWord | BarAction::ToggleRegex => {
@@ -124,7 +126,7 @@ impl State {
             }
             BarAction::Close => {
                 self.close_bar();
-                self.status = StatusMessage::info("Editing");
+                self.status = StatusMessage::info(crate::i18n::tr("settings.editing"));
             }
         }
     }
@@ -170,13 +172,20 @@ impl State {
         self.tools.bar = Some(bar);
         self.refresh_bar_matches();
         self.status = StatusMessage::from(match kind {
-            BarKind::Find => "Find · Enter next · Shift+Enter previous · Esc closes".to_owned(),
-            BarKind::Replace => format!(
-                "Replace · Enter replaces · {}+Enter replaces all",
-                crate::os::mod_name()
+            BarKind::Find => {
+                crate::i18n::tr("state.msg.find_enter_next_shift_enter_previous_esc_closes")
+            }
+            BarKind::Replace => crate::i18n::tr_args(
+                "state.msg.replace_enter_replaces_modifier_enter_replaces_all",
+                &[(
+                    "modifier",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(crate::os::mod_name()))),
+                )],
             ),
-            BarKind::GotoLine => "Go to line · type a number, Enter jumps".to_owned(),
-            BarKind::Rename => "Rename symbol · type the new name, Enter applies".to_owned(),
+            BarKind::GotoLine => crate::i18n::tr("state.msg.go_to_line_type_a_number_enter_jumps"),
+            BarKind::Rename => {
+                crate::i18n::tr("state.msg.rename_symbol_type_the_new_name_enter_applies")
+            }
         });
     }
 
@@ -356,12 +365,36 @@ impl State {
             Some((found, wrapped)) => {
                 self.select_match(found.range());
                 self.status = StatusMessage::from(if wrapped {
-                    format!("Find · wrapped around · {}", self.match_position_text())
+                    crate::i18n::tr_args(
+                        "state.msg.find_wrapped_around_position",
+                        &[(
+                            "position",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                &(self.match_position_text()),
+                            )),
+                        )],
+                    )
                 } else {
-                    format!("Find · {}", self.match_position_text())
+                    crate::i18n::tr_args(
+                        "state.msg.find_position",
+                        &[(
+                            "position",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                &(self.match_position_text()),
+                            )),
+                        )],
+                    )
                 });
             }
-            None => self.status = StatusMessage::info(format!("Find · no match for {query}")),
+            None => {
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.find_no_match_for_query",
+                    &[(
+                        "query",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&query)),
+                    )],
+                ))
+            }
         }
     }
 
@@ -379,6 +412,75 @@ impl State {
         }
     }
 
+    /// Select every match of the active query as a cursor (primary plus extra selections) so
+    /// typing or replacing edits all of them in one step. Capped for responsiveness.
+    pub(crate) fn select_all_matches(&mut self) {
+        let Some(bar) = self.tools.bar.as_ref() else {
+            return;
+        };
+        if !bar.kind.searches() || bar.query.is_empty() {
+            return;
+        }
+        let query = bar.query.clone();
+        let (ranges, error): (Vec<Range<usize>>, Option<String>) = {
+            let cache = self.matches();
+            (cache.ranges.clone(), cache.error.clone())
+        };
+        if let Some(error) = error {
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.find_error",
+                &[(
+                    "error",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&error)),
+                )],
+            ));
+            return;
+        }
+        if ranges.is_empty() {
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.find_no_match_for_query",
+                &[(
+                    "query",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&query)),
+                )],
+            ));
+            return;
+        }
+        const MAX_CURSORS: usize = 200;
+        let total = ranges.len();
+        let picked: Vec<Range<usize>> = ranges.into_iter().take(MAX_CURSORS).collect();
+        let first = picked[0].clone();
+        self.tools.multi.cursors.clear();
+        self.edit_buffer(|field| field.select(first));
+        self.tools.multi.cursors = picked[1..]
+            .iter()
+            .map(|range| multi::CursorSpan {
+                caret: range.end,
+                anchor: Some(range.start),
+            })
+            .collect();
+        self.mark_dirty();
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.total_matches_selected_as_cursors_arg0",
+            &[
+                (
+                    "total",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&total)),
+                ),
+                (
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                        &(if total > MAX_CURSORS {
+                            format!(" (first {MAX_CURSORS})")
+                        } else {
+                            String::new()
+                        }),
+                    )),
+                ),
+            ],
+        ));
+    }
+
     /// Replace the selected match (or move to the next one when nothing is selected).
     pub(crate) fn replace_current(&mut self) {
         let Some(bar) = self.tools.bar.clone() else {
@@ -390,6 +492,10 @@ impl State {
         let Ok(finder) = Finder::new(&bar.query, bar.options) else {
             return;
         };
+        if !self.tools.multi.cursors.is_empty() {
+            self.replace_selected_cursors(&bar.replacement, &finder);
+            return;
+        }
         let Some(anchor) = editor.anchor else {
             self.find_step(true);
             return;
@@ -408,7 +514,100 @@ impl State {
         };
         self.replace_range(start..end, &replacement);
         self.find_step(true);
-        self.status = StatusMessage::success("Replaced · ".to_owned() + &self.status);
+        self.status = StatusMessage::success(crate::i18n::tr_args(
+            "state.msg.replaced_status",
+            &[(
+                "status",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.status))),
+            )],
+        ));
+    }
+
+    /// Replace the text selected by every cursor when it matches the find query, as one undo
+    /// step. Falls back to stepping to the next match when no cursor holds a full match.
+    fn replace_selected_cursors(&mut self, replacement: &str, finder: &Finder) {
+        let Some(editor) = self.editor.as_ref() else {
+            return;
+        };
+        let text = editor.text.clone();
+        let mut spans: Vec<multi::CursorSpan> = Vec::new();
+        spans.push(multi::CursorSpan {
+            caret: editor.cursor,
+            anchor: editor.anchor,
+        });
+        spans.extend(self.tools.multi.cursors.iter().copied());
+        let mut edits: Vec<(usize, usize, String, usize)> = Vec::new();
+        for (index, span) in spans.iter().enumerate() {
+            let Some((start, end)) = span.range() else {
+                continue;
+            };
+            let matched = match finder.regex().find_at(&text, start) {
+                Ok(Some(found)) if found.start == start && found.end == end => {
+                    finder.regex().expand(&text, &found, replacement)
+                }
+                _ => continue,
+            };
+            edits.push((start, end, matched, index));
+        }
+        if edits.is_empty() {
+            self.find_step(true);
+            return;
+        }
+        edits.sort_by_key(|(start, _, _, _)| *start);
+        let count = edits.len();
+        let mut new_text = text.clone();
+        for (start, end, insert, _) in edits.iter().rev() {
+            new_text.replace_range(*start..*end, insert);
+        }
+        // New caret for each edited span, walking edits in source order; spans without an
+        // edit shift by the edits before them.
+        let mut delta: isize = 0;
+        let mut new_carets: Vec<(usize, usize)> = vec![(spans[0].caret, 0); spans.len()];
+        let mut movement: Vec<(usize, isize)> = Vec::new();
+        for (start, end, insert, index) in &edits {
+            let new_start = (*start as isize + delta).max(0) as usize;
+            new_carets[*index] = (new_start + insert.len(), new_start);
+            let change = insert.len() as isize - (*end - *start) as isize;
+            delta += change;
+            movement.push((*start, change));
+        }
+        movement.sort_by_key(|(start, _)| *start);
+        let edited: Vec<usize> = edits.iter().map(|(_, _, _, index)| *index).collect();
+        for (index, span) in spans.iter().enumerate() {
+            if edited.contains(&index) {
+                continue;
+            }
+            let mut shift = 0isize;
+            for (start, change) in &movement {
+                if *start > span.caret {
+                    break;
+                }
+                shift += change;
+            }
+            let caret = (span.caret as isize + shift).max(0) as usize;
+            new_carets[index] = (caret, caret);
+        }
+        let primary_caret = new_carets[0].0.min(new_text.len());
+        let new_primary = multi::CursorSpan {
+            caret: primary_caret,
+            anchor: None,
+        };
+        self.multi_commit(new_text, new_primary, Vec::new());
+        self.status = StatusMessage::success(crate::i18n::tr_args(
+            "state.msg.replaced_count_selection_arg0",
+            &[
+                (
+                    "count",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                ),
+                (
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                        &(if count == 1 { "" } else { "s" }),
+                    )),
+                ),
+            ],
+        ));
     }
 
     /// Replace every match; one undo step.
@@ -425,14 +624,31 @@ impl State {
         let (new_text, count) =
             finder.replace_within(&editor.text, 0..editor.text.len(), &bar.replacement);
         if count == 0 {
-            self.status = StatusMessage::info(format!("Replace · no match for {}", bar.query));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.replace_no_match_for_arg0",
+                &[(
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(bar.query))),
+                )],
+            ));
             return;
         }
         let len = editor.text.len();
         self.replace_range(0..len, &new_text);
-        self.status = StatusMessage::success(format!(
-            "Replaced {count} match{}",
-            if count == 1 { "" } else { "es" }
+        self.status = StatusMessage::success(crate::i18n::tr_args(
+            "state.msg.replaced_count_match_arg0",
+            &[
+                (
+                    "count",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                ),
+                (
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                        &(if count == 1 { "" } else { "es" }),
+                    )),
+                ),
+            ],
         ));
     }
 
@@ -455,7 +671,13 @@ impl State {
     pub(super) fn goto_line(&mut self, text: &str) {
         let (line_part, col_part) = text.split_once(':').unwrap_or((text, ""));
         let Ok(line) = line_part.trim().parse::<usize>() else {
-            self.status = StatusMessage::info(format!("Go to line: `{text}` is not a line number"));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.go_to_line_text_is_not_a_line_number",
+                &[(
+                    "text",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&text)),
+                )],
+            ));
             return;
         };
         let col = col_part.trim().parse::<usize>().unwrap_or(1).max(1);
@@ -480,7 +702,19 @@ impl State {
         } else {
             self.edit_buffer(|field| field.move_to(at, false));
         }
-        self.status = StatusMessage::info(format!("Line {line} of {total}"));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.line_line_of_total",
+            &[
+                (
+                    "line",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&line)),
+                ),
+                (
+                    "total",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&total)),
+                ),
+            ],
+        ));
     }
 
     /// Keys while the bar is open. Returns whether the key was consumed.
@@ -492,7 +726,7 @@ impl State {
         match key {
             KeyInput::Escape => {
                 self.close_bar();
-                self.status = StatusMessage::info("Editing");
+                self.status = StatusMessage::info(crate::i18n::tr("settings.editing"));
             }
             KeyInput::Text(text) => {
                 let clean: String = text.chars().filter(|c| !c.is_control()).collect();
@@ -573,16 +807,28 @@ impl State {
         if let Some((found, _)) = finder.next(&editor.text, start) {
             self.select_match(found.range());
         }
-        self.status = StatusMessage::info(format!("Find · {}", self.match_position_text()));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.find_arg0",
+            &[(
+                "arg0",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.match_position_text()))),
+            )],
+        ));
     }
 
     /// Chords for find, replace and go-to-line. Returns whether the chord was consumed.
     pub(super) fn find_chord(&mut self, chord: Chord) -> bool {
         let mods = chord.mods;
         let ChordKey::Char(ch) = chord.key else {
-            if chord.key == ChordKey::Enter && mods.cmd && self.tools.bar.is_some() {
-                self.replace_all_matches();
-                return true;
+            if chord.key == ChordKey::Enter && self.tools.bar.is_some() {
+                if mods.alt {
+                    self.select_all_matches();
+                    return true;
+                }
+                if mods.cmd {
+                    self.replace_all_matches();
+                    return true;
+                }
             }
             return false;
         };

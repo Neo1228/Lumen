@@ -119,7 +119,11 @@ fn wait_resources_settle(
         let threads = process_probe::thread_count();
         let fds = process_probe::fd_count();
         let children = process_probe::child_stats();
-        if threads <= base_threads + 4 && fds <= base_fds + 12 && children == (0, 0) {
+        if threads <= base_threads + 4
+            && fds <= base_fds + 12
+            && children == (0, 0)
+            && !state.has_pending_io()
+        {
             return (threads, fds, children);
         }
         assert!(
@@ -204,9 +208,9 @@ fn long_run_soak_keeps_threads_fds_children_and_memory_bounded() {
     assert!(
         wait_until(|| {
             state.tick();
-            process_probe::child_stats() == (0, 0)
+            !state.has_pending_io() && process_probe::child_stats() == (0, 0)
         }),
-        "a child process was still running before the soak baseline: {:?}",
+        "a child process or background job was still running before the soak baseline: {:?}",
         process_probe::child_stats()
     );
 
@@ -290,6 +294,10 @@ fn long_run_soak_keeps_threads_fds_children_and_memory_bounded() {
     settle(&mut state);
     let (end_threads, end_fds, end_children) =
         wait_resources_settle(&mut state, base_threads, base_fds);
+    // A tick during the resource wait may have started a debounced save; let it finish before
+    // checking for temporary files.
+    state.flush_saves();
+    settle(&mut state);
     let end_rss = process_probe::rss_kib();
     let end_stale = no_stale_temp_files(&dir.join("data"));
     if std::env::var_os("LUMEN_SOAK_REPORT").is_some() {

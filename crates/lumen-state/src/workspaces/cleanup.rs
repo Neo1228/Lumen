@@ -355,7 +355,9 @@ impl State {
         {
             cleanup.phase = CleanupPhase::Confirm;
         } else {
-            self.status = StatusMessage::info("Select a workspace to remove first");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.select_a_workspace_to_remove_first",
+            ));
         }
     }
 
@@ -401,9 +403,21 @@ impl State {
                     .filter(|line| line.starts_with("Failed"))
                     .count();
                 self.status = if failed == 0 {
-                    StatusMessage::success(format!("Removed {} workspaces", results.len()))
+                    StatusMessage::success(crate::i18n::tr_args(
+                        "state.msg.removed_arg0_workspaces",
+                        &[(
+                            "arg0",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(results.len()))),
+                        )],
+                    ))
                 } else {
-                    StatusMessage::error(format!("{failed} workspaces could not be removed"))
+                    StatusMessage::error(crate::i18n::tr_args(
+                        "state.msg.failed_workspaces_could_not_be_removed",
+                        &[(
+                            "failed",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&failed)),
+                        )],
+                    ))
                 };
                 self.nav.cleanup.results = results;
                 self.nav.cleanup.phase = CleanupPhase::Done;

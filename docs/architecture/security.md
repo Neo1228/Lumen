@@ -141,3 +141,8 @@ Shared HTTP surface of `lumen companion` and `lumen serve`.
 - Policy path checks are lexical and do not resolve symlinks.
 - Real TLS proxy and real-device PWA end-to-end tests are missing; `Secure` cookie flags were checked with curl.
 - Windows and Linux permission and sandbox paths are not verified at runtime.
+
+### Outbound fetch DNS pinning
+
+`web_fetch` and the integrations readable-fetch helper validate a URL by resolving its host once, checking every resolved address against the blocked ranges in `lumen_common::web_policy`, and then connecting only to those validated socket addresses through a pinned ureq resolver. The original host name is still sent as `Host` and used for TLS SNI, so a DNS answer that changes between validation and connect cannot reach another address. Redirects repeat the resolve-validate-pin step per hop. `run_command` snapshots workspace file hashes and bounded contents before and after the command for checkpoints; `.git`, `.lumen`, dependency and build folders are excluded.
+

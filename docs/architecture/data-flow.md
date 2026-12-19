@@ -147,6 +147,6 @@ A task remembers the session and workspace that issued it. Its continuation runs
 - `--tree PATH`: print or write the element tree, layout rects, keys, roles, labels, and handlers.
 - `--script FILE.json`: replay `click`, `wait`, `frames`, and `snap` on a virtual clock.
 - `--a11y`: print the deterministic accessibility tree.
-- `--scene`: apply a named state builder from `lumen-state/src/scenes.rs`. `scripts/regression_gate.sh` uses 17 of them.
+- `--scene`: apply a named state builder from `lumen-state/src/scenes.rs`. `scripts/regression_gate.sh` renders every scene in that table.
 
 The same `Runtime` drives the window and headless runs, so tests exercise real layout, hit testing, handlers, and springs.

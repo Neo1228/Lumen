@@ -3,7 +3,7 @@ use glyphon::{
 };
 
 use crate::error::{RenderError, Result};
-use crate::fonts::{family, font_system};
+use crate::fonts::font_system;
 use crate::instances::{
     INSTANCE_FLOATS, backdrop_hash, push_instance, push_rect, upload_instances,
 };
@@ -220,16 +220,20 @@ impl Renderer {
             let line_height = (font_size * lumen_ui::TEXT_LINE_HEIGHT_RATIO)
                 .ceil()
                 .max(font_size);
-            let attrs = Attrs::new()
-                .family(family(text.mono))
-                .weight(Weight(text.weight.value()))
-                .style(if text.italic {
-                    Style::Italic
-                } else {
-                    Style::Normal
-                });
             let buffer = {
                 let mut fonts = font_system();
+                let attrs = Attrs::new()
+                    .family(crate::fonts::family_for(
+                        &fonts,
+                        text.mono,
+                        text.family.as_deref(),
+                    ))
+                    .weight(Weight(text.weight.value()))
+                    .style(if text.italic {
+                        Style::Italic
+                    } else {
+                        Style::Normal
+                    });
                 let mut buffer = Buffer::new(&mut fonts, Metrics::new(font_size, line_height));
                 shape_box(&mut buffer, text);
                 buffer.set_text(&text.content, &attrs, Shaping::Advanced, None);

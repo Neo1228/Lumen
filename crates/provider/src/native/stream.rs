@@ -12,9 +12,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
 
-use crate::http::{is_success, send_json, status_error};
+use crate::http::{is_success, response_headers, send_json, status_error};
 use crate::sse::SseReader;
-use crate::types::ProviderError;
+use crate::types::{ProviderError, ResponseHeaders};
 use crate::wire::{content_text, error_text_from_value};
 
 pub(super) const MAX_CALLS: usize = 64;
@@ -147,12 +147,17 @@ impl Assembler {
 /// POST `body` with `stream: true` and assemble the answer. Returns the response (non-streamed shape) and
 /// whether text/thoughts were already delivered through the callbacks (a gateway that ignores `stream`
 /// answers with plain JSON: then nothing was delivered and the caller emits the text itself).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "transport, request, stream callbacks and event sink are all explicit"
+)]
 pub(super) fn post_chat_stream(
     agent: &ureq::Agent,
     base: &str,
     key: &str,
     body: &Value,
     cancel: &AtomicBool,
+    headers_out: &mut Option<ResponseHeaders>,
     on_text: &mut dyn FnMut(&str),
     on_thought: &mut dyn FnMut(&str),
 ) -> Result<(Value, bool), ProviderError> {
@@ -163,6 +168,7 @@ pub(super) fn post_chat_stream(
         .header("Content-Type", "application/json")
         .header("Accept", "text/event-stream");
     let mut resp = send_json(builder, body)?;
+    *headers_out = response_headers(resp.headers());
     let status = resp.status().as_u16();
     if !is_success(status) {
         return Err(status_error(&mut resp, status));
@@ -398,6 +404,7 @@ mod tests {
             "k",
             &json!({"stream": true}),
             &cancel,
+            &mut None,
             &mut |t| texts.push(t.to_string()),
             &mut |t| thoughts.push(t.to_string()),
         );
@@ -433,6 +440,7 @@ mod tests {
             "k",
             &json!({"stream": true}),
             &cancel,
+            &mut None,
             &mut |_| flag.store(true, Ordering::Relaxed),
             &mut |_| {},
         );

@@ -2,9 +2,12 @@
 //! a chord to record a new one, reset, add and remove. Layout: title left, chord recorder right,
 //! hint line under the title while recording.
 
+use crate::state::i18n::Arg;
 use crate::state::{ShortcutGroup, ShortcutRow};
 use crate::theme_tokens::mix;
+use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
+use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{
     LABEL_H_COMFORTABLE_PX, ROW_H_COMFORTABLE_PX, TITLE_FS_PX, TITLE_LINE_H_PX,
 };
@@ -22,7 +25,7 @@ const CAP_H: f32 = 20.0;
 const RECORDER_H: f32 = 26.0;
 
 pub(in crate::view) fn shortcuts_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El> {
-    let mut out = vec![settings_group_marker("Keyboard shortcuts")];
+    let mut out = vec![settings_group_marker("settings.keyboard_shortcuts")];
     out.push(file_row(state, content_w, key_prefix));
     for problem in state.shortcut_diagnostics() {
         out.push(problem_row(problem, content_w));
@@ -41,16 +44,16 @@ fn file_row(state: &State, content_w: f32, key_prefix: &str) -> El {
     let reset_w = 68.0;
     let reload_w = 56.0;
     let desc_w = (content_w - reset_w - reload_w - 16.0 - 16.0).max(120.0);
-    let description = format!(
-        "Click a shortcut to rebind it, or edit {} directly.",
-        state.shortcuts_file()
+    let description = tr_args(
+        "settings.click_a_shortcut_to_rebind_it_or_edit_file_directly",
+        &[("file", Arg::Str(&state.shortcuts_file()))],
     );
     row()
         .size(Size::Grow(1.0), Size::Fixed(ROW_H_COMFORTABLE_PX))
         .align(Align::Center)
         .gap(8.0)
         .child(settings_label_col(
-            "Customize shortcuts",
+            "settings.customize_shortcuts",
             fit_text(&description, FS_LABEL, desc_w, false),
             LABEL_H_COMFORTABLE_PX,
             4.0,
@@ -58,21 +61,21 @@ fn file_row(state: &State, content_w: f32, key_prefix: &str) -> El {
         .child(
             small_button(
                 state,
-                "Reload",
+                &tr("settings.reload"),
                 &format!("{key_prefix}settings.shortcuts.reload"),
                 reload_w,
             )
-            .label("Reload shortcuts from file")
+            .label(tr("settings.reload_shortcuts_from_file"))
             .on_press(|s: &mut State| s.reload_shortcuts()),
         )
         .child(
             small_button(
                 state,
-                "Reset all",
+                &tr("settings.reset_all"),
                 &format!("{key_prefix}settings.shortcuts.reset_all"),
                 reset_w,
             )
-            .label("Reset all shortcuts to defaults")
+            .label(tr("settings.reset_all_shortcuts_to_defaults"))
             .on_press(|s: &mut State| s.reset_all_shortcuts()),
         )
 }
@@ -128,20 +131,23 @@ fn recorder(
     let id = shortcut.id;
     let name = shortcut.title;
     if recording {
-        let label = "Press keys\u{2026}";
-        let width = text_width(label, FS_SMALL, false) + 24.0;
+        let label = tr("settings.press_keys");
+        let width = text_width(&label, FS_SMALL, false) + 24.0;
         let el = row()
             .button(
                 key,
-                format!("Press shortcut keys for {name}. Escape cancels."),
+                tr_args(
+                    "settings.press_shortcut_keys_for_name_escape_cancels",
+                    &[("name", Arg::Str(name))],
+                ),
             )
             .size(Size::Fixed(width), Size::Fixed(RECORDER_H))
             .center()
             .fill(t().accent)
             .border(t().ring, 1.0)
             .radius(RADIUS_MD)
-            .child(El::text(label, FS_SMALL, muted()).size(
-                Size::Fixed(text_width(label, FS_SMALL, false) + 1.0),
+            .child(El::text(label.clone(), FS_SMALL, muted()).size(
+                Size::Fixed(text_width(&label, FS_SMALL, false) + 1.0),
                 Size::Fixed(16.0),
             ));
         return (el, width);
@@ -152,7 +158,13 @@ fn recorder(
     let el = row()
         .button(
             key,
-            format!("Change shortcut for {name}: {}", shortcut.chords[slot]),
+            tr_args(
+                "settings.change_shortcut_for_name_shortcut",
+                &[
+                    ("name", Arg::Str(name)),
+                    ("shortcut", Arg::Str(&shortcut.chords[slot])),
+                ],
+            ),
         )
         .size(Size::Fixed(width), Size::Fixed(RECORDER_H))
         .align(Align::Center)
@@ -203,9 +215,9 @@ fn shortcut_row(state: &State, shortcut: &ShortcutRow, content_w: f32, key_prefi
             }
             None if count == 0 => {
                 let label = if shortcut.modified {
-                    "Disabled"
+                    "settings.disabled_2"
                 } else {
-                    "Unassigned"
+                    "settings.unassigned"
                 };
                 let width = text_width(label, FS_SMALL, false) + 1.0;
                 push(
@@ -218,16 +230,22 @@ fn shortcut_row(state: &State, shortcut: &ShortcutRow, content_w: f32, key_prefi
         }
         if editing.is_some() {
             push(
-                small_button(state, "Cancel", &slug("cancel"), 52.0)
-                    .label(format!("Cancel recording for {}", shortcut.title))
+                small_button(state, &tr("settings.cancel"), &slug("cancel"), 52.0)
+                    .label(tr_args(
+                        "settings.cancel_recording_for_name",
+                        &[("name", Arg::Str(shortcut.title))],
+                    ))
                     .on_press(|s: &mut State| s.cancel_shortcut_recording()),
                 52.0,
                 &mut controls,
             );
             if let Some(slot) = editing.filter(|slot| *slot < count) {
                 push(
-                    small_button(state, "Remove", &slug("remove"), 58.0)
-                        .label(format!("Remove this shortcut of {}", shortcut.title))
+                    small_button(state, &tr("settings.remove"), &slug("remove"), 58.0)
+                        .label(tr_args(
+                            "settings.remove_this_shortcut_of_name",
+                            &[("name", Arg::Str(shortcut.title))],
+                        ))
                         .on_press(move |s: &mut State| s.remove_shortcut(id, slot)),
                     58.0,
                     &mut controls,
@@ -236,7 +254,10 @@ fn shortcut_row(state: &State, shortcut: &ShortcutRow, content_w: f32, key_prefi
         } else {
             push(
                 small_button(state, "+", &slug("add"), 24.0)
-                    .label(format!("Add shortcut for {}", shortcut.title))
+                    .label(tr_args(
+                        "settings.add_shortcut_for_name",
+                        &[("name", Arg::Str(shortcut.title))],
+                    ))
                     .on_press(move |s: &mut State| s.start_shortcut_recording(id, count)),
                 24.0,
                 &mut controls,
@@ -244,8 +265,11 @@ fn shortcut_row(state: &State, shortcut: &ShortcutRow, content_w: f32, key_prefi
         }
         if shortcut.modified {
             push(
-                small_button(state, "Reset", &slug("reset"), 46.0)
-                    .label(format!("Reset shortcut for {}", shortcut.title))
+                small_button(state, &tr("settings.reset"), &slug("reset"), 46.0)
+                    .label(tr_args(
+                        "settings.reset_shortcut_for_name",
+                        &[("name", Arg::Str(shortcut.title))],
+                    ))
                     .on_press(move |s: &mut State| s.reset_shortcut(id)),
                 46.0,
                 &mut controls,
@@ -266,8 +290,8 @@ fn shortcut_row(state: &State, shortcut: &ShortcutRow, content_w: f32, key_prefi
         .child(title)
         .children(controls);
     let hint = match (&shortcut.error, editing) {
-        (Some(error), _) => Some((error.as_str(), red())),
-        (None, Some(_)) => Some(("Press the new shortcut. Esc cancels.", muted())),
+        (Some(error), _) => Some((error.clone(), red())),
+        (None, Some(_)) => Some((tr("settings.press_the_new_shortcut_esc_cancels"), muted())),
         _ => None,
     };
     let Some((text, color)) = hint else {
@@ -279,7 +303,7 @@ fn shortcut_row(state: &State, shortcut: &ShortcutRow, content_w: f32, key_prefi
         .child(line)
         .child(
             El::text(
-                fit_text(text, FS_CAPTION, (content_w - 8.0).max(80.0), false),
+                fit_text(&text, FS_CAPTION, (content_w - 8.0).max(80.0), false),
                 FS_CAPTION,
                 color,
             )

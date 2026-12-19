@@ -17,6 +17,10 @@ use crate::common;
 use crate::status::StatusMessage;
 
 impl State {
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one flat slash-command dispatch table; each arm is a few lines"
+    )]
     pub(crate) fn handle_browser_command(&mut self, rest: &str) {
         let trimmed = rest.trim();
         if trimmed.is_empty() {
@@ -38,7 +42,8 @@ impl State {
             }
             "open" => {
                 if args.is_empty() {
-                    self.status = StatusMessage::info("Usage: /browser open <url>");
+                    self.status =
+                        StatusMessage::info(crate::i18n::tr("state.msg.usage_browser_open_url"));
                 } else {
                     self.browser_navigate_to(args);
                 }
@@ -87,7 +92,9 @@ impl State {
             "find" => {
                 if args.is_empty() {
                     self.browser_find_open();
-                    self.status = StatusMessage::info("Find in page: type a query and press Enter");
+                    self.status = StatusMessage::info(crate::i18n::tr(
+                        "state.msg.find_in_page_type_a_query_and_press_enter",
+                    ));
                 } else {
                     self.browser_find_submit(args);
                 }
@@ -99,7 +106,9 @@ impl State {
             "network" => self.browser_show_logs(BrowserLogTab::Network),
             "logs" if args == "clear" => {
                 self.browser_clear_logs();
-                self.status = StatusMessage::info("Console and network logs cleared");
+                self.status = StatusMessage::info(crate::i18n::tr(
+                    "state.msg.console_and_network_logs_cleared",
+                ));
             }
             "logs" => self.browser_show_logs(BrowserLogTab::Console),
             "emulate" => self.browser_emulate_command(args),
@@ -120,14 +129,19 @@ impl State {
                     port: None,
                     reason: "detached by user".to_owned(),
                 };
-                self.status = StatusMessage::info("Browser bridge detached");
+                self.status =
+                    StatusMessage::info(crate::i18n::tr("state.msg.browser_bridge_detached"));
             }
             other => {
                 if other.starts_with("http://") || other.starts_with("https://") {
                     self.browser_navigate_to(other);
                 } else {
-                    self.status = StatusMessage::info(format!(
-                        "Unknown /browser subcommand '{other}'. Use panel|open|state|tabs|back|forward|reload|stop|find|console|network|emulate|clear|shot|history|design|annotations|close"
+                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                        "state.msg.unknown_browser_subcommand_other_use_panel_open_state_ta_5478800",
+                        &[(
+                            "other",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&other)),
+                        )],
                     ));
                 }
             }
@@ -148,9 +162,18 @@ impl State {
             Some(preset) => self.browser_emulate(Some(preset.id)),
             None => {
                 let names: Vec<&str> = DEVICE_PRESETS.iter().map(|preset| preset.id).collect();
-                self.status = StatusMessage::info(format!(
-                    "Unknown device preset '{args}'. Use {} or off",
-                    names.join(", ")
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.unknown_device_preset_args_use_arg0_or_off",
+                    &[
+                        (
+                            "args",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&args)),
+                        ),
+                        (
+                            "arg0",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(names.join(", ")))),
+                        ),
+                    ],
                 ));
             }
         }
@@ -163,8 +186,12 @@ impl State {
             "storage" => BrowserClearKind::Storage,
             "cache" => BrowserClearKind::Cache,
             other => {
-                self.status = StatusMessage::info(format!(
-                    "Usage: /browser clear [all|cookies|storage|cache] (got '{other}')"
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.usage_browser_clear_all_cookies_storage_cache_got_other",
+                    &[(
+                        "other",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&other)),
+                    )],
                 ));
                 return;
             }
@@ -182,7 +209,13 @@ impl State {
                     path = Some(common::absolute_in(&self.cwd, token));
                 }
                 other => {
-                    self.status = StatusMessage::info(format!("Unknown shot option: {other}"));
+                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                        "state.msg.unknown_shot_option_other",
+                        &[(
+                            "other",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&other)),
+                        )],
+                    ));
                     return;
                 }
             }
@@ -205,7 +238,15 @@ impl State {
                     .collect();
                 self.push_system(lines.join("\n"));
             }
-            Err(err) => self.status = StatusMessage::info(format!("Browser history error: {err}")),
+            Err(err) => {
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.browser_history_error_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ))
+            }
         }
     }
 
@@ -213,7 +254,9 @@ impl State {
     fn browser_design(&mut self, args: &str) {
         let (selector, note) = parse_design_args(args);
         if selector.is_empty() {
-            self.status = StatusMessage::info(BROWSER_USAGE);
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.usage_browser_panel_open_url_state_tabs_back_forward_rel_f61095d",
+            ));
             return;
         }
         let (cwd, data_dir) = (self.cwd.clone(), self.data_dir.clone());
@@ -226,8 +269,14 @@ impl State {
                 Ok((profile, text, id)) => {
                     let attached = s.attach_browser_profile(profile);
                     s.push_system(&text);
-                    s.status = StatusMessage::info(format!("Captured design annotation {id}"));
-                    s.browser_ui.notice = Some(format!("Captured annotation {id}"));
+                    s.status = StatusMessage::info(crate::i18n::tr_args(
+                        "state.msg.captured_design_annotation_id",
+                        &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                    ));
+                    s.browser_ui.notice = Some(crate::i18n::tr_args(
+                        "state.msg.captured_annotation_id",
+                        &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                    ));
                     s.note_detached(attached);
                 }
                 Err(status) => s.status = StatusMessage::info(status),
@@ -238,15 +287,33 @@ impl State {
     fn browser_remove_annotation(&mut self, args: &str) {
         let id = args.split_whitespace().nth(1).unwrap_or("");
         if id.is_empty() {
-            self.status = StatusMessage::info("Usage: /browser annotations remove <id>");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.usage_browser_annotations_remove_id",
+            ));
             return;
         }
         match remove_annotation(&self.cwd, &self.data_dir, id) {
-            Ok(true) => self.status = StatusMessage::info(format!("Removed annotation {id}")),
-            Ok(false) => {
-                self.status = StatusMessage::info(format!("No annotation {id} in this workspace"))
+            Ok(true) => {
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.removed_annotation_id",
+                    &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                ))
             }
-            Err(err) => self.status = StatusMessage::info(format!("Annotation error: {err}")),
+            Ok(false) => {
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.no_annotation_id_in_this_workspace",
+                    &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                ))
+            }
+            Err(err) => {
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.annotation_error_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ))
+            }
         }
     }
 
@@ -263,7 +330,15 @@ impl State {
                 }
                 self.push_system(&text);
             }
-            Err(err) => self.status = StatusMessage::info(format!("Annotation error: {err}")),
+            Err(err) => {
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.annotation_error_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ))
+            }
         }
     }
 
@@ -280,9 +355,12 @@ impl State {
 
     fn note_detached(&mut self, attached: bool) {
         if !attached {
-            self.status = StatusMessage::info(format!(
-                "{} · workspace changed, bridge not attached",
-                self.status
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.arg0_workspace_changed_bridge_not_attached",
+                &[(
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.status))),
+                )],
             ));
         }
     }

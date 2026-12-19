@@ -1,8 +1,10 @@
 //! In-app toast card stack: completion, approval, error and background-job cards with actions.
 
 use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
 use crate::state::{State, Toast, ToastKind};
 use crate::theme_tokens::fg_u8;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width, wrap_to_width};
 use crate::view::theme::{
@@ -61,7 +63,7 @@ pub(super) fn toast_overlay(state: &State, width: f32, height: f32) -> Option<El
     let mut stack = col()
         .key("toast.stack")
         .role("list")
-        .label("Notifications")
+        .label(tr("toast.notifications"))
         .size(Size::Fixed(w), Size::Auto)
         .absolute(x, y)
         .layer(1)
@@ -81,11 +83,7 @@ pub(super) fn toast_overlay(state: &State, width: f32, height: f32) -> Option<El
 fn overflow_row(state: &State, w: f32, overflow: usize) -> El {
     let key = "toast.more";
     let hovered = is_hovered(state, key);
-    let label = if overflow == 1 {
-        "1 more in Inbox".to_owned()
-    } else {
-        format!("{overflow} more in Inbox")
-    };
+    let label = tr_args("toast.more", &[("n", Arg::Usize(overflow))]);
     row()
         .button(key, label.clone())
         .size(Size::Fixed(w), Size::Fixed(28.0))
@@ -176,7 +174,7 @@ fn toast_card(state: &State, toast: &Toast, inner_w: f32, approve_pending: bool)
     header = header.child(icon_action(
         state,
         &dismiss_key,
-        "Dismiss",
+        &tr("toast.dismiss"),
         AppIcon::Close,
         close_w,
         move |s: &mut State| {
@@ -189,12 +187,12 @@ fn toast_card(state: &State, toast: &Toast, inner_w: f32, approve_pending: bool)
         .align(Align::Center)
         .gap(6.0)
         .padding(edges(icon_w + 6.0, 6.0, 0.0, 0.0));
-    let open_label = "Open";
-    let open_w = (text_width(open_label, FS_SMALL, true) + 20.0).max(48.0);
+    let open_label = tr("toast.open");
+    let open_w = (text_width(&open_label, FS_SMALL, true) + 20.0).max(48.0);
     actions = actions.child(text_action(
         state,
         &open_key,
-        open_label,
+        &open_label,
         open_w,
         false,
         move |s: &mut State| {
@@ -202,12 +200,12 @@ fn toast_card(state: &State, toast: &Toast, inner_w: f32, approve_pending: bool)
         },
     ));
     if toast.kind == ToastKind::Approval && toast.approval_id.is_some() && approve_pending {
-        let approve_label = "Approve";
-        let approve_w = (text_width(approve_label, FS_SMALL, true) + 20.0).max(64.0);
+        let approve_label = tr("toast.approve");
+        let approve_w = (text_width(&approve_label, FS_SMALL, true) + 20.0).max(64.0);
         actions = actions.child(text_action(
             state,
             &approve_key,
-            approve_label,
+            &approve_label,
             approve_w,
             true,
             move |s: &mut State| {
@@ -225,7 +223,13 @@ fn toast_card(state: &State, toast: &Toast, inner_w: f32, approve_pending: bool)
     col()
         .key(format!("toast.card.{toast_id}"))
         .role("listitem")
-        .label(format!("{}: {}", toast.kind.label(), toast.title))
+        .label(tr_args(
+            "toast.card_aria",
+            &[
+                ("kind", Arg::Str(toast.kind.label())),
+                ("title", Arg::Str(&toast.title)),
+            ],
+        ))
         .size(Size::Fixed(inner_w + TOAST_PAD * 2.0), Size::Fixed(card_h))
         .fill(t().popover)
         .border(over(t().border, t().popover), 1.0)

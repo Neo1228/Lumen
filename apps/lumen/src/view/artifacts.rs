@@ -1,7 +1,9 @@
 //! Artifacts page: files the agent created or changed, grouped by session, with a bounded text
 //! preview, copy path/content and open-in-inspector actions.
 
+use crate::state::i18n::Arg;
 use crate::state::{Artifact, ArtifactPreview, State};
+use crate::view::i18n::{tr, tr_args, tr_count};
 use crate::view::pages::pill_button;
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_left, fit_text, format_bytes};
@@ -52,7 +54,7 @@ pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
         let mut list = col()
             .key("artifacts.list")
             .role("list")
-            .label("Artifacts")
+            .label(tr("artifacts.title"))
             .size(Size::Fixed(list_w), Size::Fixed(column_h))
             .gap(4.0);
         for (index, artifact) in entries.iter().take(shown).enumerate() {
@@ -60,7 +62,10 @@ pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
         }
         if entries.len() > shown {
             list = list.child(fixed_label(
-                &format!("{} more artifacts not shown", entries.len() - shown),
+                &tr_args(
+                    "artifacts.more_not_shown",
+                    &[("n", Arg::Usize(entries.len() - shown))],
+                ),
                 FS_TINY,
                 dim(),
                 16.0,
@@ -86,13 +91,13 @@ pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
 
 fn toolbar(state: &State, width: f32, count: usize) -> El {
     let filter_label = match state.artifacts_filter_session() {
-        None => "All sessions".to_owned(),
+        None => tr("artifacts.all_sessions"),
         Some(id) => state
             .artifact_sessions()
             .into_iter()
             .find(|(sid, _)| sid == id)
             .map_or_else(
-                || "Session".to_owned(),
+                || tr("artifacts.session"),
                 |(_, title)| short_workspace(&title),
             ),
     };
@@ -104,7 +109,10 @@ fn toolbar(state: &State, width: f32, count: usize) -> El {
         .child(
             pill_button(
                 state,
-                &format!("Session: {filter_label}"),
+                &tr_args(
+                    "artifacts.filter_session",
+                    &[("name", Arg::Str(&filter_label))],
+                ),
                 "artifacts.filter",
                 200.0,
                 state.artifacts_filter_session().is_some(),
@@ -112,15 +120,20 @@ fn toolbar(state: &State, width: f32, count: usize) -> El {
             .on_press(|s: &mut State| s.artifacts_cycle_session()),
         )
         .child(
-            pill_button(state, "Refresh", "artifacts.refresh", 72.0, false).on_press(
-                |s: &mut State| {
-                    s.artifacts_refresh();
-                },
-            ),
+            pill_button(
+                state,
+                &tr("artifacts.refresh"),
+                "artifacts.refresh",
+                72.0,
+                false,
+            )
+            .on_press(|s: &mut State| {
+                s.artifacts_refresh();
+            }),
         )
         .child(spacer())
         .child(fixed_label(
-            &format!("{count} file{}", if count == 1 { "" } else { "s" }),
+            &tr_count("artifacts.file_count", count),
             FS_SMALL,
             muted(),
             17.0,
@@ -134,13 +147,13 @@ fn empty_state(width: f32, height: f32) -> El {
         .center()
         .gap(6.0)
         .child(fixed_label_semibold(
-            "No artifacts yet",
+            &tr("artifacts.empty_title"),
             FS_BODY,
             fg_text(),
             20.0,
         ))
         .child(fixed_label(
-            "Files the agent writes or edits with its edit tools appear here per session.",
+            &tr("artifacts.empty_hint"),
             FS_SMALL,
             muted(),
             18.0,
@@ -210,7 +223,7 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
                 artifact.action, artifact.session_title, artifact.tool
             ),
         ),
-        None => ("No artifact selected".to_owned(), String::new()),
+        None => (tr("artifacts.no_selected"), String::new()),
     };
     rows.push(
         row()
@@ -246,16 +259,21 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
             .align(Align::Center)
             .gap(6.0)
             .child(
-                pill_button(state, "Copy path", "artifacts.copy.path", 84.0, false).on_press(
-                    |s: &mut State| {
-                        s.artifacts_copy_path();
-                    },
-                ),
+                pill_button(
+                    state,
+                    &tr("artifacts.copy_path"),
+                    "artifacts.copy.path",
+                    84.0,
+                    false,
+                )
+                .on_press(|s: &mut State| {
+                    s.artifacts_copy_path();
+                }),
             )
             .child(
                 pill_button(
                     state,
-                    "Copy content",
+                    &tr("artifacts.copy_content"),
                     "artifacts.copy.content",
                     104.0,
                     false,
@@ -266,11 +284,16 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
             )
             .child(spacer())
             .child(
-                pill_button(state, "Reveal", "artifacts.reveal", 68.0, false).on_press(
-                    |s: &mut State| {
-                        s.artifacts_reveal();
-                    },
-                ),
+                pill_button(
+                    state,
+                    &tr("artifacts.reveal"),
+                    "artifacts.reveal",
+                    68.0,
+                    false,
+                )
+                .on_press(|s: &mut State| {
+                    s.artifacts_reveal();
+                }),
             ),
     );
     total += action_h + 6.0;
@@ -296,7 +319,7 @@ fn preview_body(preview: Option<&ArtifactPreview>, width: f32) -> (El, f32) {
                 .size(Size::Fixed(width), Size::Fixed(60.0))
                 .center()
                 .child(fixed_label(
-                    "Select a file to preview it.",
+                    &tr("artifacts.select_hint"),
                     FS_SMALL,
                     muted(),
                     18.0,
@@ -322,12 +345,7 @@ fn preview_body(preview: Option<&ArtifactPreview>, width: f32) -> (El, f32) {
                 dim(),
                 16.0,
             ));
-        body = body.child(line(
-            "Reveal opens the file in the inspector when it exists.",
-            FS_TINY,
-            dim(),
-            16.0,
-        ));
+        body = body.child(line(tr("artifacts.reveal_hint"), FS_TINY, dim(), 16.0));
         return (body, 68.0);
     }
     if preview.binary {
@@ -338,15 +356,15 @@ fn preview_body(preview: Option<&ArtifactPreview>, width: f32) -> (El, f32) {
                 .center()
                 .gap(4.0)
                 .child(fixed_label_semibold(
-                    "Binary file",
+                    &tr("artifacts.binary"),
                     FS_BODY,
                     fg_text(),
                     20.0,
                 ))
                 .child(fixed_label(
-                    &format!(
-                        "{} — text preview is unavailable",
-                        format_bytes(preview.bytes)
+                    &tr_args(
+                        "artifacts.binary_unavailable",
+                        &[("size", Arg::Str(&format_bytes(preview.bytes)))],
                     ),
                     FS_SMALL,
                     muted(),
@@ -372,13 +390,21 @@ fn preview_body(preview: Option<&ArtifactPreview>, width: f32) -> (El, f32) {
         );
     }
     let truncated_note = if preview.truncated || preview.lines > PREVIEW_LINES {
-        format!(
-            "Showing part of {} ({} lines). Copy content copies the loaded preview.",
-            format_bytes(preview.bytes),
-            preview.lines
+        tr_args(
+            "artifacts.preview_partial",
+            &[
+                ("size", Arg::Str(&format_bytes(preview.bytes))),
+                ("lines", Arg::Usize(preview.lines)),
+            ],
         )
     } else {
-        format!("{} · {} lines", format_bytes(preview.bytes), preview.lines)
+        tr_args(
+            "artifacts.preview_meta",
+            &[
+                ("size", Arg::Str(&format_bytes(preview.bytes))),
+                ("lines", Arg::Usize(preview.lines)),
+            ],
+        )
     };
     let mut col_out = col()
         .key("artifacts.preview.wrap")
@@ -393,7 +419,7 @@ fn preview_body(preview: Option<&ArtifactPreview>, width: f32) -> (El, f32) {
         ));
     if preview.truncated {
         col_out = col_out.child(fixed_label(
-            "The preview is bounded; open the file for the rest.",
+            &tr("artifacts.preview_bounded"),
             FS_TINY,
             dim(),
             16.0,

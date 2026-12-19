@@ -185,6 +185,38 @@ pub struct ToolActivity {
     pub result: String,
 }
 
+/// Rate-limit, retry and request-id headers captured from the provider's HTTP response.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ResponseHeaders {
+    /// Remaining requests/tokens in the current window, when the provider sent it.
+    #[serde(default)]
+    pub rate_limit_remaining: Option<u64>,
+    /// Window limit paired with `rate_limit_remaining`, when sent.
+    #[serde(default)]
+    pub rate_limit_limit: Option<u64>,
+    /// Unix time (seconds) when the current window resets, when derivable.
+    #[serde(default)]
+    pub rate_limit_reset: Option<u64>,
+    /// `Retry-After` in seconds, when sent.
+    #[serde(default)]
+    pub retry_after_secs: Option<u64>,
+    /// Provider request id for support tickets, when sent.
+    #[serde(default)]
+    pub request_id: Option<String>,
+}
+
+impl ResponseHeaders {
+    /// True when the response carried none of the tracked headers.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.rate_limit_remaining.is_none()
+            && self.rate_limit_limit.is_none()
+            && self.rate_limit_reset.is_none()
+            && self.retry_after_secs.is_none()
+            && self.request_id.is_none()
+    }
+}
+
 /// One workspace file changed by an agent tool: bytes before and after (`None` means absent).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FileChange {
@@ -204,6 +236,8 @@ pub enum ChatEvent {
     Tool(ToolActivity),
     /// A file tool call completed and changed a workspace file.
     FileChange(FileChange),
+    /// Rate-limit/retry/request-id headers from a provider HTTP response.
+    ResponseHeaders(ResponseHeaders),
     /// A context compaction finished with `summary`; hosts that showed a pinned placeholder
     /// replace it with the summary. Providers do not emit this event.
     Compacted {

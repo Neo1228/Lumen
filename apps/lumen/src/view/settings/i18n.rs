@@ -5,8 +5,6 @@
 //! Korean entry stays English (what the user typed, paths, counts and tool output are never
 //! translated); the table below covers every fixed label and description on the page.
 
-use std::borrow::Cow;
-
 use crate::state::Language;
 
 /// Set the language the following [`tr`] calls translate to.
@@ -18,24 +16,28 @@ pub(in crate::view) fn lang() -> Language {
     crate::view::i18n::lang()
 }
 
-/// `text` in the page language.
-pub(in crate::view) fn tr(text: &str) -> Cow<'_, str> {
-    match lang() {
-        Language::En => Cow::Borrowed(text),
-        Language::Ko => Cow::Borrowed(ko(text).unwrap_or(text)),
+/// `text` (a catalog id or an English source from state metadata) in the page language.
+pub(in crate::view) fn tr(text: &str) -> String {
+    if lumen_state::i18n::lookup(text).is_some() {
+        return crate::view::i18n::tr(text);
     }
-}
-
-/// `"{n} <noun>"` with the English plural rule, or the Korean counter.
-pub(in crate::view) fn count(n: usize, one: &str, many: &str, ko_noun: &str) -> String {
+    if let Some(id) = lumen_state::i18n::id_for_source(text) {
+        return crate::view::i18n::tr(id);
+    }
     match lang() {
-        Language::En => format!("{n} {}", if n == 1 { one } else { many }),
-        Language::Ko => format!("{n}{ko_noun}"),
+        Language::En => text.to_owned(),
+        Language::Ko => ko(text).unwrap_or(text).to_owned(),
     }
 }
 
 /// The Korean text for a source string, if the table has one.
 pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
+    if let Some(message) = lumen_state::i18n::CATALOG
+        .iter()
+        .find(|message| message.source == text)
+    {
+        return Some(message.ko);
+    }
     Some(match text {
         // Navigation and groups
         "Back to app" => "앱으로 돌아가기",

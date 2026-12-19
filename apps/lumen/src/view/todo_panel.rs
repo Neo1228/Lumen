@@ -3,6 +3,8 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::State;
+use crate::state::i18n::Arg;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::theme::{FS_CAPTION, FS_SMALL, accent, dim, edges, muted};
@@ -45,14 +47,20 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
     let mut card = col()
         .key("chat.todos")
         .role("group")
-        .label("Todo list")
+        .label(tr("todo.list"))
         .size(Size::Fixed(card_w), Size::Fixed(height - 8.0))
         .fill(t().chat_composer_surface)
         .border(t().chat_composer_border, 1.0)
         .radius(12.0)
         .padding(edges(12.0, PAD_Y, 12.0, PAD_Y))
         .gap(0.0);
-    let header = format!("Plan · {done}/{} done", todos.len());
+    let header = tr_args(
+        "todo.header",
+        &[
+            ("done", Arg::Usize(done)),
+            ("total", Arg::Usize(todos.len())),
+        ],
+    );
     card = card.child(
         row()
             .size(Size::Grow(1.0), Size::Fixed(HEADER_H))
@@ -83,7 +91,13 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
                 .gap(6.0)
                 .align(Align::Center)
                 .role("listitem")
-                .label(format!("{}: {}", status_word(item.status), item.content))
+                .label(tr_args(
+                    "todo.row_aria",
+                    &[
+                        ("status", Arg::Str(&status_word(item.status))),
+                        ("text", Arg::Str(&item.content)),
+                    ],
+                ))
                 .child(El::icon(icons::svg(glyph), 12.0, color))
                 .child(
                     El::text(fitted, FS_SMALL, text_color)
@@ -92,7 +106,7 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
         );
     }
     if todos.len() > MAX_ROWS {
-        let more = format!("+{} more", todos.len() - MAX_ROWS);
+        let more = tr_args("todo.more", &[("n", Arg::Usize(todos.len() - MAX_ROWS))]);
         card = card.child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(18.0))
@@ -108,10 +122,10 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
         .child(card)
 }
 
-fn status_word(status: TodoStatus) -> &'static str {
+fn status_word(status: TodoStatus) -> String {
     match status {
-        TodoStatus::Pending => "pending",
-        TodoStatus::InProgress => "in progress",
-        TodoStatus::Completed => "completed",
+        TodoStatus::Pending => tr("todo.pending"),
+        TodoStatus::InProgress => tr("todo.in_progress"),
+        TodoStatus::Completed => tr("todo.completed"),
     }
 }

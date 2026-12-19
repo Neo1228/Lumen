@@ -10,11 +10,11 @@ The chat tab combines provider requests, tool timelines, approvals, and subagent
 4. Stop the main turn and active subagents with `Esc`, `/stop`, or `Cmd/Ctrl+.`.
 5. Scroll more than 48 px above the bottom to reveal the **jump to latest** button.
 
-`Shift+Enter` inserts a newline. `↑` in an empty draft recalls the last sent prompt. Selection, clipboard, undo, and IME composition work in the composer.
+`Shift+Enter` inserts a newline. `↑` in an empty draft walks back through sent prompts and `↓` walks forward; see [Composer and command history](command-history.md). Selection, clipboard, undo, and IME composition work in the composer.
 
 ## Images
 
-Drop an image file (PNG, JPEG, GIF or WebP) on the chat, or paste its path into the composer, to stage it as a vision attachment. Staged images appear as chips above the text field with a remove button; each image is limited to 4 MiB and 4 images per message. The next user turn sends them as base64 vision content blocks to direct Anthropic, Gemini and OpenAI-compatible providers. An image-only turn can be sent without text.
+Drop an image file (PNG, JPEG, GIF or WebP) on the chat, paste its path into the composer, or press Cmd/Ctrl+V with an image on the system clipboard to stage it as a vision attachment. Clipboard image paste runs an optional platform exporter on a worker thread (macOS `osascript`, Linux `wl-paste` or `xclip`, Windows PowerShell) and reports when no tool is installed. Staged images appear as chips above the text field with a remove button; each image is limited to 4 MiB and 4 images per message. The next user turn sends them as base64 vision content blocks to direct Anthropic, Gemini and OpenAI-compatible providers, and the image bytes are stored content-addressed under `<data dir>/attachments/` with references in `sessions.json` so later turns replay them (the store is bounded to 64 MiB / 512 files; missing or corrupt files are skipped). An image-only turn can be sent without text.
 
 ## Modes and approvals
 
@@ -64,14 +64,18 @@ File-editing calls open an approval card with the real diff before anything is w
 After a turn that edited files, the assistant message shows the changed-files list with per-file actions and line totals.
 
 - **Restore files** asks for confirmation on that turn's card; **Confirm restore** / **Cancel** complete or drop the rollback.
-- Checkpoints snapshot every file an editing tool changed (created, modified or deleted) as content-addressed objects under `<data dir>/checkpoints/`, bounded to 200 turns, 200 files per turn, 2 MiB per object and 64 MiB of objects. Larger files are still listed but cannot be rolled back.
+- Checkpoints snapshot every file an editing tool changed (created, modified or deleted) as content-addressed objects under `<data dir>/checkpoints/`, bounded to 200 turns, 200 files per turn, 2 MiB per object and 64 MiB of objects. Larger files are still listed but cannot be rolled back. `run_command` also snapshots workspace files before and after the command with a bounded walk (skipping `.git`, `.lumen`, dependency and build folders), so files a shell command creates, edits or deletes are rolled back with the turn.
 - Restoring validates every relative path and refuses symlinks, `..`, absolute paths, and protected `.git` / `.lumen` targets. Files created after the chosen turn are removed and files deleted before it are restored.
 
 ## Web fetch and todo tools
 
-`web_fetch` retrieves public `http://` and `https://` URLs and returns readable text. The policy is strict: only those two schemes, no credentials in the URL, no loopback, private, link-local, carrier-grade NAT, multicast or broadcast addresses after DNS resolution (including numeric host aliases such as decimal or hexadecimal IPv4), at most 5 redirects with every hop re-validated, a 15-second budget, a 2 MiB body cap, a 40,000-character text cap, and readable content types only. HTML scripts, styles, comments and tags are stripped and entities decoded.
+`web_fetch` retrieves public `http://` and `https://` URLs and returns readable text. The policy is strict: only those two schemes, no credentials in the URL, no loopback, private, link-local, carrier-grade NAT, multicast or broadcast addresses after DNS resolution (including numeric host aliases such as decimal or hexadecimal IPv4), at most 5 redirects with every hop re-validated, a 15-second budget, a 2 MiB body cap, a 40,000-character text cap, and readable content types only. Each hop resolves the host once, validates every resolved address, and connects only to those validated addresses with the original `Host` header and TLS name, so a DNS server that answers differently on a second lookup cannot redirect the request. HTML scripts, styles, comments and tags are stripped and entities decoded.
 
 `todo` replaces the workspace task list stored in `.lumen/todos.json` (up to 50 items). The chat shows the list in a panel above the composer with completed, in-progress and pending states. Both tools are allowed in Plan mode and need no approval.
+
+## Slash suggestions
+
+While the draft starts with `/` and has no whitespace yet, a suggestion popover above the composer lists built-in commands, enabled skills, workspace custom commands and MCP prompts dynamically (refreshed while open, including after `list_changed`). Up/Down select, Tab or Enter accepts the row, Escape dismisses it for that draft; typing a non-slash draft hides the popover with no layout change.
 
 ## MCP resources and prompts
 
@@ -106,7 +110,7 @@ Profiles keep named API key sets, base URLs, default models and optional `models
 - The model picker header shows an **Account: <name>** chip that cycles to the next profile.
 - `/account` lists profiles and opens the Settings section; `/account <name>` switches to that profile.
 - Switching mirrors the profile into the `opengateway` block of the provider config file and rediscovers the providers; the profile's default model is selected when the registry exposes it. Because discovery reads `LUMEN_PROVIDER_CONFIG` at startup and on switch, set that variable to the same path for profile keys and base URLs to apply. Environment variables keep their documented precedence.
-- The Accounts section shows the newest rate-limit or quota event found in the transcripts (such as a 429 or usage-limit failure). Gateway adapters do not expose response headers to the app, so header figures are not invented; the line says so when no event exists.
+- The Accounts section shows the provider response headers captured from the last HTTP turn — rate-limit remaining/limit, reset window, `Retry-After` and request id — alongside the newest rate-limit or quota event found in the transcripts (such as a 429 or usage-limit failure). The composition footer adds a compact provider chip whose tooltip repeats the header figures; when no headers are present the row and chip stay hidden.
 
 ## Skills and commands
 
@@ -168,6 +172,9 @@ Each request is built from the active model's context window in the in-tree mode
 ## Related pages
 
 - [Sessions and history](sessions.md)
+- [Composer and command history](command-history.md)
+- [Notifications and inbox](notifications.md)
+- [Themes and colour schemes](themes.md)
 - [Configuration and data directories](../getting-started/configuration.md)
 - [Slash commands reference](../reference/slash-commands.md)
 - [Security model](../architecture/security.md)

@@ -200,3 +200,116 @@ fn locale_tags_and_preferences_resolve() {
     assert_eq!(tr("time.just_now"), "just now");
     assert_eq!(tr("time.unknown_key"), "time.unknown_key");
 }
+
+#[test]
+fn plural_messages_well_formed_and_render_both_forms() {
+    for message in CATALOG {
+        if !message.source.contains("plural") {
+            continue;
+        }
+        assert!(
+            message.source.contains("one {") && message.source.contains("other {"),
+            "{} English plural needs one and other selectors",
+            message.id
+        );
+        let all = argument_names(message.source).expect("names");
+        let make_args = |count: usize| -> Vec<(&str, Arg<'static>)> {
+            all.iter()
+                .map(|name| (name.as_str(), Arg::Usize(count)))
+                .collect()
+        };
+        let args_one = make_args(1);
+        let args_many = make_args(2);
+        let one = render(Language::En, message.source, &args_one).expect("renders one");
+        let many = render(Language::En, message.source, &args_many).expect("renders many");
+        assert!(
+            !one.contains('{') && !one.contains('}'),
+            "{} one: {one}",
+            message.id
+        );
+        assert!(
+            !many.contains('{') && !many.contains('}'),
+            "{} many: {many}",
+            message.id
+        );
+        let ko_names = argument_names(message.ko).expect("ko names");
+        let ko_args: Vec<(&str, Arg<'static>)> = ko_names
+            .iter()
+            .map(|name| (name.as_str(), Arg::Usize(2)))
+            .collect();
+        let ko = render(Language::Ko, message.ko, &ko_args).expect("renders Korean");
+        assert!(
+            !ko.contains('{') && !ko.contains('}'),
+            "{} ko: {ko}",
+            message.id
+        );
+    }
+}
+
+/// Scaffold for a third language: adding one is three edits — add the variant to [`Language`]
+/// and to [`Language::ALL`], add its column to [`Message`] and [`Message::template`], and fill
+/// the column for every entry. This test runs that same completeness/argument check on a local
+/// table with a hypothetical third column, so the steps stay proven without shipping a language.
+#[test]
+fn third_language_scaffold_shows_how_a_language_is_added() {
+    #[derive(Clone, Copy)]
+    enum ScaffoldLanguage {
+        Source,
+        Korean,
+        Third,
+    }
+    struct ScaffoldMessage {
+        id: &'static str,
+        source: &'static str,
+        ko: &'static str,
+        third: &'static str,
+    }
+    impl ScaffoldMessage {
+        fn template(&self, language: ScaffoldLanguage) -> &'static str {
+            match language {
+                ScaffoldLanguage::Source => self.source,
+                ScaffoldLanguage::Korean => self.ko,
+                ScaffoldLanguage::Third => self.third,
+            }
+        }
+    }
+    let entries = [
+        ScaffoldMessage {
+            id: "scaffold.greeting",
+            source: "Hello {name}",
+            ko: "안녕하세요 {name}",
+            third: "Bonjour {name}",
+        },
+        ScaffoldMessage {
+            id: "scaffold.files",
+            source: "{n, plural, one {# file} other {# files}}",
+            ko: "{n}개 파일",
+            third: "{n, plural, one {# fichier} other {# fichiers}}",
+        },
+    ];
+    for message in entries {
+        assert!(!message.id.is_empty());
+        let source_args = argument_names(message.source).expect("source parses");
+        for language in [
+            ScaffoldLanguage::Source,
+            ScaffoldLanguage::Korean,
+            ScaffoldLanguage::Third,
+        ] {
+            let template = message.template(language);
+            assert!(
+                !template.trim().is_empty(),
+                "{} column is empty",
+                message.id
+            );
+            let names = argument_names(template).expect("column parses");
+            let mut a = source_args.clone();
+            let mut b = names;
+            a.sort();
+            b.sort();
+            assert_eq!(a, b, "{} argument mismatch", message.id);
+            let values: Vec<Arg<'_>> = a.iter().map(|_| Arg::Usize(2)).collect();
+            let args: Vec<(&str, Arg<'_>)> = a.iter().map(String::as_str).zip(values).collect();
+            assert!(render(Language::En, template, &args).is_ok());
+        }
+    }
+}

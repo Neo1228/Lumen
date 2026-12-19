@@ -266,9 +266,21 @@ impl State {
     pub fn open_crash_folder(&mut self) {
         let dir = self.data_dir.clone();
         if open_folder(&dir) {
-            self.status = StatusMessage::info(format!("Opened {}", dir.display()));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.opened_arg0",
+                &[(
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(dir.display()))),
+                )],
+            ));
         } else {
-            self.status = StatusMessage::error(format!("Could not open {}", dir.display()));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.could_not_open_arg0",
+                &[(
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(dir.display()))),
+                )],
+            ));
         }
     }
 

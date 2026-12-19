@@ -107,6 +107,10 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
             print!("{}", help_text());
             Ok(0)
         }
+        "version" | "--version" | "-V" => {
+            println!("lumen {}", env!("CARGO_PKG_VERSION"));
+            Ok(0)
+        }
         other => Err(format!("unknown command '{other}'. Try: lumen help").into()),
     }
 }

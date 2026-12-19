@@ -378,6 +378,7 @@ fn terminal_rows_bench() {
                 19.0,
                 140,
                 Color::rgb(200, 200, 200),
+                None,
             );
             std::hint::black_box(&el);
             built += 1;

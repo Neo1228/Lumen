@@ -57,8 +57,8 @@ pub mod render {
     pub use lumen_render::{
         MeasureStats, RenderError, Renderer, Result, Snapshot, TextMeasureCache, TextureStats,
         WindowShape, decode_png, ellipsize_to_width, measure_stats, measure_text,
-        measure_text_weight, render_headless, render_headless_shaped, reset_measure_stats,
-        write_png,
+        measure_text_in_family, measure_text_weight, render_headless, render_headless_shaped,
+        reset_measure_stats, write_png,
     };
 }
 

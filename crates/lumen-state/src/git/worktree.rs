@@ -10,41 +10,70 @@ use crate::status::StatusMessage;
 use crate::util::{expand_tilde, shorten, split_tokens};
 use lumen_core::timeutil::now_secs;
 
+/// Why a worktree could not be created.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum WorktreeError {
+    /// The workspace is not inside a git repository.
+    NotRepo,
+    /// The repository root has no usable folder name.
+    NoRepoName,
+    /// The destination path already exists.
+    Exists(String),
+    /// The branch name is not valid.
+    Branch,
+    /// `git worktree add` failed.
+    Add(GitError),
+}
+
+impl std::fmt::Display for WorktreeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotRepo => f.write_str("Not inside a git repository"),
+            Self::NoRepoName => f.write_str("Cannot determine repository name"),
+            Self::Exists(path) => write!(f, "Worktree path already exists: {path}"),
+            Self::Branch => f.write_str("Invalid worktree branch name"),
+            Self::Add(err) => write!(f, "Git worktree add failed: {err}"),
+        }
+    }
+}
+
+impl std::error::Error for WorktreeError {}
+
 /// Worker half of `/worktree new`: returns the new worktree path, or the message to show.
 pub(super) fn create_worktree(
     cwd: &Path,
     name: &str,
     branch: &str,
     timeout: Duration,
-) -> Result<String, String> {
+) -> Result<String, WorktreeError> {
     let root_text = run_shell_in(
         cwd,
         &git_command(lumen_core::git::REV_PARSE_TOPLEVEL),
         timeout,
     )
     // The message is the contract; git's own stderr adds nothing the user can act on here.
-    .map_err(|_not_a_repo| "Not inside a git repository".to_owned())?;
+    .map_err(|_not_a_repo| WorktreeError::NotRepo)?;
     let root = PathBuf::from(root_text.trim());
     let repo_name = root
         .file_name()
         .and_then(|name| name.to_str())
-        .ok_or_else(|| "Cannot determine repository name".to_owned())?;
+        .ok_or(WorktreeError::NoRepoName)?;
     let dest = root
         .parent()
         .unwrap_or_else(|| Path::new("."))
         .join(format!("{repo_name}-{name}"));
     if dest.exists() {
-        return Err(format!("Worktree path already exists: {}", dest.display()));
+        return Err(WorktreeError::Exists(dest.display().to_string()));
     }
-    let branch = lumen_core::branch::BranchName::parse(branch)
-        .map_err(|_invalid| "Invalid worktree branch name".to_owned())?;
+    let branch =
+        lumen_core::branch::BranchName::parse(branch).map_err(|_invalid| WorktreeError::Branch)?;
     let dest_text = dest.to_string_lossy().into_owned();
     run_shell_in(
         cwd,
         &git_command(&["worktree", "add", "-b", branch.as_str(), &dest_text]),
         timeout,
     )
-    .map_err(|err| format!("Git worktree add failed: {err}"))?;
+    .map_err(WorktreeError::Add)?;
     lumen_workspace::worktree::copy_includes(&root, &dest);
     Ok(dest_text)
 }
@@ -208,14 +237,26 @@ impl State {
                         session.title = format!("Worktree {name}");
                         session.updated = now_secs();
                     }
-                    s.status = StatusMessage::info(format!("Worktree {name} · {branch}"));
+                    s.status = StatusMessage::info(crate::i18n::tr_args(
+                        "state.msg.worktree_name_branch",
+                        &[
+                            (
+                                "name",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                            ),
+                            (
+                                "branch",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&branch)),
+                            ),
+                        ],
+                    ));
                     s.push_system(format!(
                         "Created worktree {} on branch {branch}",
                         s.cwd.display()
                     ));
                     s.save();
                 }
-                Err(message) => s.push_system(message),
+                Err(err) => s.push_system(err.to_string()),
             },
         );
     }
@@ -281,14 +322,24 @@ impl State {
             meta.status = value;
         }
         let meta = meta.clone();
-        self.status = StatusMessage::success(format!(
-            "Checkpoint {} · {}",
-            if meta.status.is_empty() {
-                "todo"
-            } else {
-                meta.status.as_str()
-            },
-            shorten(&meta.comment, 48)
+        self.status = StatusMessage::success(crate::i18n::tr_args(
+            "state.msg.checkpoint_arg0_arg1",
+            &[
+                (
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                        &(if meta.status.is_empty() {
+                            "todo"
+                        } else {
+                            meta.status.as_str()
+                        }),
+                    )),
+                ),
+                (
+                    "arg1",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(shorten(&meta.comment, 48)))),
+                ),
+            ],
         ));
         let current = self.cwd.clone();
         let payload = serde_json::json!({

@@ -195,7 +195,8 @@ impl State {
             }
             KeyInput::SelectAll => {
                 self.edit_buffer(TextField::select_all);
-                self.status = StatusMessage::info("Selected all editor text");
+                self.status =
+                    StatusMessage::info(crate::i18n::tr("state.msg.selected_all_editor_text"));
                 return true;
             }
             KeyInput::Cut => {
@@ -205,12 +206,18 @@ impl State {
                 match selected {
                     Some(text) if self.clipboard_set(&text) => {
                         self.edit_buffer(|field| field.cut());
-                        self.status = StatusMessage::success("Cut editor selection");
+                        self.status = StatusMessage::success(crate::i18n::tr(
+                            "state.msg.cut_editor_selection",
+                        ));
                     }
                     Some(_) => {
                         self.status = StatusMessage::info(crate::status::clipboard_selection_kept())
                     }
-                    None => self.status = StatusMessage::error("Nothing selected to cut"),
+                    None => {
+                        self.status = StatusMessage::error(crate::i18n::tr(
+                            "state.msg.nothing_selected_to_cut",
+                        ))
+                    }
                 }
                 return true;
             }
@@ -229,7 +236,13 @@ impl State {
                     ),
                 };
                 self.status = StatusMessage::from(if self.clipboard_set(&text) {
-                    format!("Copied {what}")
+                    crate::i18n::tr_args(
+                        "state.msg.copied_what",
+                        &[(
+                            "what",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&what)),
+                        )],
+                    )
                 } else {
                     crate::status::copy_failed().to_owned()
                 });
@@ -244,7 +257,7 @@ impl State {
     }
 
     pub(super) fn handle_plain_editor_key(&mut self, key: &KeyInput) -> bool {
-        if self.multi_editor_key(key) {
+        if self.multi_editor_key(key) || self.block_editor_key(key) {
             return true;
         }
         match key {

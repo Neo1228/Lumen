@@ -3,7 +3,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::emit::{cancelled, check_cancel, fail, is_cancelled};
-use crate::http::{is_success, new_agent, read_body_text, send_json, status_error};
+use crate::http::{
+    emit_response_headers, is_success, new_agent, read_body_text, send_json, status_error,
+};
 use crate::types::{ChatEvent, ChatRequest, Effort, ModelSpec, ProviderError};
 use crate::wire::{extract_api_error, messages_json};
 
@@ -131,6 +133,7 @@ pub(crate) fn send_ollama(
         Ok(resp) => resp,
         Err(err) => return fail(emit, err),
     };
+    emit_response_headers(resp.headers(), emit);
     let status = resp.status().as_u16();
     if !is_success(status) {
         return fail(emit, status_error(&mut resp, status));

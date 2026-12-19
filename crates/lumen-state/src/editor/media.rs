@@ -1,5 +1,5 @@
-//! Image header metadata for JPEG, GIF and WebP files opened in the viewer. These formats have
-//! no in-tree pixel decoder; the viewer shows their header facts instead of a hex dump.
+//! Image previews for JPEG and GIF (decoded in-tree) and header metadata for WebP and any image
+//! whose pixels cannot be decoded.
 
 use lumen_editor::image_info::{ImageInfo, format_for_path, image_metadata};
 
@@ -8,7 +8,7 @@ use crate::State;
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 impl State {
-    /// True when the open file's image bytes are a PNG (the one decoded image format).
+    /// True when the open file's image bytes are a PNG (decoded by the render crate).
     pub fn viewer_image_is_png(&self) -> bool {
         self.viewer
             .as_ref()
@@ -41,5 +41,15 @@ impl State {
             note.push_str(&format!(" · {detail}"));
         }
         Some(note)
+    }
+}
+
+impl State {
+    /// Decode JPEG or GIF bytes for the viewer preview: `(width, height, straight RGBA8)`.
+    /// PNG is decoded by the render crate; other formats return `None`.
+    #[must_use]
+    pub fn decode_viewer_image(&self, bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
+        let decoded = lumen_editor::image_decode::decode_image(bytes).ok()??;
+        Some((decoded.width, decoded.height, decoded.rgba))
     }
 }

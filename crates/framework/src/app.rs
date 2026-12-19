@@ -22,7 +22,7 @@ impl Announce {
 }
 use crate::headless::run_headless;
 use crate::input::{Chord, FocusRequest, KeyInput, PointerDown, RawChord, WindowCommand};
-use crate::options::{help_text, parse_args};
+use crate::options::{help_text, parse_args, version_text};
 
 /// A named scene: its `--scene` name and the function that sets up the state for it.
 pub type SceneEntry<S> = (&'static str, fn(&mut S));
@@ -460,6 +460,13 @@ pub fn run<S: 'static>(spec: AppSpec<S>) {
 
 fn run_inner<S: 'static>(spec: AppSpec<S>) -> Result<(), RunError> {
     let options = parse_args(spec.size)?;
+    if options.version {
+        #[allow(clippy::print_stdout, reason = "`--version` prints the version line")]
+        {
+            println!("{}", version_text());
+        }
+        return Ok(());
+    }
     if options.help {
         #[allow(clippy::print_stdout, reason = "`--help` prints the usage text")]
         {

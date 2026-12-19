@@ -2,8 +2,8 @@
 //! module re-exports them and keeps the state-private rewind bookkeeping.
 
 pub use lumen_core::session::{
-    COMPACT_MARKER, Msg, NEW_SESSION_TITLE, RoleKind, Session, ToolNote, is_compact_summary,
-    reply_excerpt,
+    COMPACT_MARKER, Msg, MsgImage, NEW_SESSION_TITLE, RoleKind, Session, ToolNote,
+    is_compact_summary, reply_excerpt,
 };
 
 /// Messages cut off by a rewind, kept so the rewind can be undone.

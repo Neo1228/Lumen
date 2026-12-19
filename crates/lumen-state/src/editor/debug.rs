@@ -784,7 +784,13 @@ impl State {
     fn save_debug_state(&mut self) {
         let saved = self.tools.debug.saved();
         if let Err(err) = store::save(&self.data_dir, &self.cwd, &saved) {
-            self.status = StatusMessage::error(format!("Breakpoints were not saved: {err}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.breakpoints_were_not_saved_err",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                )],
+            ));
         }
     }
 
@@ -973,9 +979,21 @@ impl State {
             self.tools.debug.breakpoints.remove(&path);
         }
         self.status = if added {
-            StatusMessage::success(format!("Breakpoint set on line {}", line + 1))
+            StatusMessage::success(crate::i18n::tr_args(
+                "state.msg.breakpoint_set_on_line_arg0",
+                &[(
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(line + 1))),
+                )],
+            ))
         } else {
-            StatusMessage::info(format!("Breakpoint removed from line {}", line + 1))
+            StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.breakpoint_removed_from_line_arg0",
+                &[(
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(line + 1))),
+                )],
+            ))
         };
         self.breakpoints_changed(&path);
     }
@@ -984,7 +1002,9 @@ impl State {
     fn set_breakpoint_with(&mut self, line: usize, spec: BpSpec) {
         self.ensure_debug_loaded();
         let Some(editor) = self.editor.as_ref() else {
-            self.status = StatusMessage::info("Open a file in the editor to set a breakpoint");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.open_a_file_in_the_editor_to_set_a_breakpoint",
+            ));
             return;
         };
         let path = self.absolute_of(&editor.path);
@@ -999,7 +1019,19 @@ impl State {
             .entry(path.clone())
             .or_default()
             .insert(line, spec);
-        self.status = StatusMessage::success(format!("{kind} set on line {}", line + 1));
+        self.status = StatusMessage::success(crate::i18n::tr_args(
+            "state.msg.kind_set_on_line_arg0",
+            &[
+                (
+                    "kind",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&kind)),
+                ),
+                (
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(line + 1))),
+                ),
+            ],
+        ));
         self.breakpoints_changed(&path);
     }
 
@@ -1078,7 +1110,9 @@ impl State {
     fn debug_break_command(&mut self, tail: &str) {
         let (line, spec) = parse_bp_tail(tail);
         let Some(line) = line.or_else(|| self.caret_line()) else {
-            self.status = StatusMessage::info("Open a file in the editor to set a breakpoint");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.open_a_file_in_the_editor_to_set_a_breakpoint",
+            ));
             return;
         };
         if spec == BpSpec::default() {
@@ -1096,19 +1130,33 @@ impl State {
             None => (tail.trim(), None),
         };
         if name.is_empty() {
-            self.status = StatusMessage::info("/debug fbreak <function> [if <expression>]");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.debug_fbreak_function_if_expression",
+            ));
             return;
         }
         let dbg = &mut self.tools.debug;
         if let Some(at) = dbg.function_bps.iter().position(|f| f.name == name) {
             dbg.function_bps.remove(at);
-            self.status = StatusMessage::info(format!("Function breakpoint {name} removed"));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.function_breakpoint_name_removed",
+                &[(
+                    "name",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                )],
+            ));
         } else {
             dbg.function_bps.push(FunctionBp {
                 name: name.to_owned(),
                 condition,
             });
-            self.status = StatusMessage::success(format!("Function breakpoint on {name}"));
+            self.status = StatusMessage::success(crate::i18n::tr_args(
+                "state.msg.function_breakpoint_on_name",
+                &[(
+                    "name",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                )],
+            ));
         }
         self.save_debug_state();
         if self.tools.debug.live() {
@@ -1139,12 +1187,16 @@ impl State {
                     .collect()
             };
             self.status = StatusMessage::info(if listed.is_empty() {
-                "No exception filters yet: start a session, then /debug exception <filter>"
-                    .to_owned()
+                crate::i18n::tr(
+                    "state.msg.no_exception_filters_yet_start_a_session_then_debug_exce_b6c0b29",
+                )
             } else {
-                format!(
-                    "Exception filters: {} · /debug exception <filter>|off",
-                    listed.join(", ")
+                crate::i18n::tr_args(
+                    "state.msg.exception_filters_filters_debug_exception_filter_off",
+                    &[(
+                        "filters",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(listed.join(", ")))),
+                    )],
                 )
             });
             return;
@@ -1158,19 +1210,24 @@ impl State {
                 }
             }
         }
-        self.status = StatusMessage::info(format!(
-            "Stopping on exceptions: {}",
-            if self.tools.debug.exception_filters.is_empty() {
-                "none".to_owned()
-            } else {
-                self.tools
-                    .debug
-                    .exception_filters
-                    .iter()
-                    .cloned()
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            }
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.stopping_on_exceptions_arg0",
+            &[(
+                "arg0",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                    &(if self.tools.debug.exception_filters.is_empty() {
+                        "none".to_owned()
+                    } else {
+                        self.tools
+                            .debug
+                            .exception_filters
+                            .iter()
+                            .cloned()
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    }),
+                )),
+            )],
         ));
         self.save_debug_state();
         if self.tools.debug.live() {
@@ -1184,9 +1241,9 @@ impl State {
         let dbg = &mut self.tools.debug;
         if tail.is_empty() {
             self.status = StatusMessage::info(if remove {
-                "/debug unwatch <number or expression>"
+                crate::i18n::tr("state.msg.debug_unwatch_number_or_expression")
             } else {
-                "/debug watch <expression>"
+                crate::i18n::tr("state.msg.debug_watch_expression")
             });
             return;
         }
@@ -1200,10 +1257,22 @@ impl State {
             match at {
                 Some(at) => {
                     let gone = dbg.watches.remove(at);
-                    self.status = StatusMessage::info(format!("Stopped watching {}", gone.expr));
+                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                        "state.msg.stopped_watching_arg0",
+                        &[(
+                            "arg0",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(gone.expr))),
+                        )],
+                    ));
                 }
                 None => {
-                    self.status = StatusMessage::info(format!("Nothing is watched as `{tail}`"));
+                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                        "state.msg.nothing_is_watched_as_tail",
+                        &[(
+                            "tail",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&tail)),
+                        )],
+                    ));
                     return;
                 }
             }
@@ -1211,7 +1280,13 @@ impl State {
             dbg.add_watch(tail);
             dbg.section = Section::Watch;
             dbg.open = true;
-            self.status = StatusMessage::success(format!("Watching {tail}"));
+            self.status = StatusMessage::success(crate::i18n::tr_args(
+                "state.msg.watching_tail",
+                &[(
+                    "tail",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&tail)),
+                )],
+            ));
         }
         self.save_debug_state();
         if self.tools.debug.phase() == Some(Phase::Stopped) {
@@ -1257,24 +1332,32 @@ impl State {
                     }
                     self.send_function_breakpoints();
                 }
-                self.status = StatusMessage::info("All breakpoints removed");
+                self.status =
+                    StatusMessage::info(crate::i18n::tr("state.msg.all_breakpoints_removed"));
             }
             "continue" | "c" => self.debug_control("continue"),
             "next" | "over" | "n" => self.debug_control("next"),
             "in" | "stepin" | "step" => self.debug_control("stepIn"),
             "out" | "stepout" => self.debug_control("stepOut"),
             "pause" => self.debug_control("pause"),
-            "stop" | "quit" => self.debug_stop("Debug session stopped"),
-            "disconnect" | "detach" => self.debug_end_active("Debugger disconnected", false),
+            "stop" | "quit" => self.debug_stop(&crate::i18n::tr("state.msg.debug_session_stopped")),
+            "disconnect" | "detach" => {
+                self.debug_end_active(&crate::i18n::tr("state.msg.debugger_disconnected"), false)
+            }
             "restart" => self.debug_restart(),
             "eval" => self.debug_evaluate(tail),
             "thread" => match tail.parse::<i64>() {
                 Ok(id) => self.debug_select_thread(id),
-                Err(_) => self.status = StatusMessage::info("/debug thread <id>"),
+                Err(_) => {
+                    self.status = StatusMessage::info(crate::i18n::tr("state.msg.debug_thread_id"))
+                }
             },
             "frame" => match tail.parse::<usize>() {
                 Ok(n) => self.debug_select_frame(n.saturating_sub(1)),
-                Err(_) => self.status = StatusMessage::info("/debug frame <number>"),
+                Err(_) => {
+                    self.status =
+                        StatusMessage::info(crate::i18n::tr("state.msg.debug_frame_number"))
+                }
             },
             "configs" | "configurations" => self.debug_list_configs(),
             "run" | "launch" => self.debug_run(tail),
@@ -1332,12 +1415,16 @@ impl State {
             .map(|a| a.name)
             .collect();
         let installed = if found.is_empty() {
-            "none found on PATH".to_owned()
+            crate::i18n::tr("state.msg.none_found_on_path")
         } else {
             found.join(", ")
         };
-        format!(
-            "Debug adapters: {installed} · /debug run [configuration] · /debug <adapter> <program> [args] · /debug attach <adapter> <pid|host:port> · /debug continue|next|in|out|pause|stop|restart|eval <expr>"
+        crate::i18n::tr_args(
+            "state.msg.debug_adapters_adapters_debug_run_configuration_debug_ad_0f4b683",
+            &[(
+                "adapters",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&installed)),
+            )],
         )
     }
 
@@ -1352,9 +1439,9 @@ impl State {
         self.tools.debug.open = true;
         match config::load_launch(&self.launch_variables()) {
             Ok(launch) if launch.configs.is_empty() && launch.compounds.is_empty() => {
-                self.status = StatusMessage::info(
-                    "No launch configurations: add .lumen/launch.json (or .vscode/launch.json)",
-                );
+                self.status = StatusMessage::info(crate::i18n::tr(
+                    "state.msg.no_launch_configurations_add_lumen_launch_json_or_vscode_2e26b08",
+                ));
             }
             Ok(launch) => {
                 let mut names: Vec<String> = launch
@@ -1369,8 +1456,13 @@ impl State {
                         compound.configurations.join(" + ")
                     ));
                 }
-                self.status =
-                    StatusMessage::info(format!("Launch configurations: {}", names.join(" · ")));
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.launch_configurations_arg0",
+                    &[(
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(names.join(" · ")))),
+                    )],
+                ));
             }
             Err(err) => self.status = StatusMessage::error(err),
         }
@@ -1393,9 +1485,18 @@ impl State {
             let mut sessions = Vec::new();
             for member in &compound.configurations {
                 let Some(cfg) = launch.configs.iter().find(|c| &c.name == member) else {
-                    self.status = StatusMessage::error(format!(
-                        "Compound `{}`: no launch configuration named `{member}`",
-                        compound.name
+                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                        "state.msg.compound_arg0_no_launch_configuration_named_member",
+                        &[
+                            (
+                                "arg0",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(compound.name))),
+                            ),
+                            (
+                                "member",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&member)),
+                            ),
+                        ],
                     ));
                     return;
                 };
@@ -1405,9 +1506,12 @@ impl State {
                 sessions.push(session);
             }
             if sessions.is_empty() {
-                self.status = StatusMessage::error(format!(
-                    "Compound `{}` lists no configurations",
-                    compound.name
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.compound_arg0_lists_no_configurations",
+                    &[(
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(compound.name))),
+                    )],
                 ));
                 return;
             }
@@ -1425,13 +1529,24 @@ impl State {
         } else if !name.is_empty() {
             let mut known: Vec<&str> = launch.configs.iter().map(|c| c.name.as_str()).collect();
             known.extend(launch.compounds.iter().map(|c| c.name.as_str()));
-            self.status = StatusMessage::error(format!(
-                "No launch configuration named `{name}` ({})",
-                if known.is_empty() {
-                    "none defined".to_owned()
-                } else {
-                    known.join(", ")
-                }
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.no_launch_configuration_named_name_arg0",
+                &[
+                    (
+                        "name",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                    ),
+                    (
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                            &(if known.is_empty() {
+                                "none defined".to_owned()
+                            } else {
+                                known.join(", ")
+                            }),
+                        )),
+                    ),
+                ],
             ));
         } else {
             self.debug_run_open_file();
@@ -1441,22 +1556,25 @@ impl State {
     /// Run the open file where its language's adapter can start the source itself.
     fn debug_run_open_file(&mut self) {
         let Some(path) = self.editor.as_ref().map(|e| self.absolute_of(&e.path)) else {
-            self.status = StatusMessage::info(
-                "Nothing to run: add .lumen/launch.json or open a file, or /debug <adapter> <program>",
-            );
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.nothing_to_run_add_lumen_launch_json_or_open_a_file_or_d_915ff98",
+            ));
             return;
         };
         let Some(spec) = adapter_for_extension(&path) else {
-            self.status = StatusMessage::info(format!(
-                "No debug adapter knows `{}`: /debug <adapter> <program> or a launch.json",
-                path.display()
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.no_debug_adapter_knows_arg0_debug_adapter_program_or_a_l_5f15bfc",
+                &[(
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(path.display()))),
+                )],
             ));
             return;
         };
         if matches!(spec.name, "lldb-dap" | "codelldb") {
-            self.status = StatusMessage::info(
-                "A native program must be built first: /debug lldb-dap <program>, or a launch.json",
-            );
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.a_native_program_must_be_built_first_debug_lldb_dap_prog_5bbcd20",
+            ));
             return;
         }
         self.debug_start(spec.name, &path.to_string_lossy(), &[]);
@@ -1465,15 +1583,28 @@ impl State {
     /// The session a launch configuration describes (with `cwd` and any `preLaunchTask` noted).
     fn session_from_config(&mut self, cfg: &config::Config) -> Option<Session> {
         let Some(spec) = adapter_for_type(&cfg.kind) else {
-            self.status = StatusMessage::error(format!(
-                "Configuration `{}`: no debug adapter for type `{}` ({})",
-                cfg.name,
-                cfg.kind,
-                ADAPTERS
-                    .iter()
-                    .map(|a| a.name)
-                    .collect::<Vec<_>>()
-                    .join(", ")
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.configuration_arg0_no_debug_adapter_for_type_arg1_arg2",
+                &[
+                    (
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(cfg.name))),
+                    ),
+                    (
+                        "arg1",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(cfg.kind))),
+                    ),
+                    (
+                        "arg2",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                            &(ADAPTERS
+                                .iter()
+                                .map(|a| a.name)
+                                .collect::<Vec<_>>()
+                                .join(", ")),
+                        )),
+                    ),
+                ],
             ));
             return None;
         };
@@ -1544,8 +1675,12 @@ impl State {
     /// marker before starting the queued sessions.
     fn start_prelaunch(&mut self, name: &str, task: &config::Task, sessions: Vec<Session>) {
         if !self.ensure_terminal_session() {
-            self.status = StatusMessage::error(format!(
-                "Pre-launch task `{name}` could not start: the integrated terminal failed"
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.pre_launch_task_name_could_not_start_the_integrated_term_33e0325",
+                &[(
+                    "name",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                )],
             ));
             return;
         }
@@ -1565,7 +1700,13 @@ impl State {
             sessions,
         });
         self.terminal_send(format!("{line}\r").as_bytes());
-        self.status = StatusMessage::working(&format!("Running pre-launch task {name}"));
+        self.status = StatusMessage::working(&crate::i18n::tr_args(
+            "state.msg.running_pre_launch_task_name",
+            &[(
+                "name",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+            )],
+        ));
     }
 
     /// Check the terminal for the pre-launch task's exit marker; start its sessions on success.
@@ -1597,7 +1738,19 @@ impl State {
                 .log(format!("pre-launch task {} finished", prelaunch.name));
             self.debug_start_sessions(prelaunch.sessions);
         } else {
-            let text = format!("Pre-launch task `{}` failed (exit {code})", prelaunch.name);
+            let text = crate::i18n::tr_args(
+                "state.msg.pre_launch_task_name_failed_exit_code",
+                &[
+                    (
+                        "name",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(prelaunch.name))),
+                    ),
+                    (
+                        "code",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&code)),
+                    ),
+                ],
+            );
             self.status = StatusMessage::error(text.clone());
             self.tools.debug.log_as(Category::Error, text);
         }
@@ -1609,8 +1762,9 @@ impl State {
     pub(crate) fn debug_attach(&mut self, adapter: &str, target: &str) {
         self.tools.debug.open = true;
         if adapter.is_empty() || target.is_empty() {
-            self.status =
-                StatusMessage::info("/debug attach <adapter> <pid | host:port | program>");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.debug_attach_adapter_pid_host_port_program",
+            ));
             return;
         }
         let remote = target.rsplit_once(':').and_then(|(host, port)| {
@@ -1655,7 +1809,8 @@ impl State {
     /// `preLaunchTask` again when it has one).
     fn debug_restart(&mut self) {
         let Some(session) = self.tools.debug.session.clone() else {
-            self.status = StatusMessage::info("No debug session to restart");
+            self.status =
+                StatusMessage::info(crate::i18n::tr("state.msg.no_debug_session_to_restart"));
             return;
         };
         self.debug_replay(session);
@@ -1684,35 +1839,67 @@ impl State {
         } else {
             // The test hook speaks TCP only when its arguments carry a port placeholder; a
             // real adapter is TCP when its spec says so.
-            let (command, cmd_args, spec_tcp) =
-                if let Some(over) = self.tools.debug.adapter_override.clone() {
-                    // The test hook names its adapter; a real adapter must be known.
-                    if spec.is_none() && !(cfg!(test) && adapter == "stub") {
-                        return Err(StartError::UnknownAdapter(format!(
-                            "Unknown debug adapter `{adapter}`. {}",
-                            self.debug_usage()
-                        )));
-                    }
-                    (over.0, over.1, false)
-                } else {
-                    let Some(spec) = spec else {
-                        return Err(StartError::UnknownAdapter(format!(
-                            "Unknown debug adapter `{adapter}`. {}",
-                            self.debug_usage()
-                        )));
-                    };
-                    let Some(path) = find_program(spec.command) else {
-                        return Err(StartError::Failed(format!(
-                            "`{}` is not on PATH: {}",
-                            spec.command, spec.install
-                        )));
-                    };
-                    (
-                        path,
-                        spec.args.iter().map(|a| (*a).to_owned()).collect(),
-                        spec.is_tcp(),
-                    )
+            let (command, cmd_args, spec_tcp) = if let Some(over) =
+                self.tools.debug.adapter_override.clone()
+            {
+                // The test hook names its adapter; a real adapter must be known.
+                if spec.is_none() && !(cfg!(test) && adapter == "stub") {
+                    return Err(StartError::UnknownAdapter(crate::i18n::tr_args(
+                        "state.msg.unknown_debug_adapter_adapter_usage",
+                        &[
+                            (
+                                "adapter",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&adapter)),
+                            ),
+                            (
+                                "usage",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                    &(self.debug_usage()),
+                                )),
+                            ),
+                        ],
+                    )));
+                }
+                (over.0, over.1, false)
+            } else {
+                let Some(spec) = spec else {
+                    return Err(StartError::UnknownAdapter(crate::i18n::tr_args(
+                        "state.msg.unknown_debug_adapter_adapter_usage",
+                        &[
+                            (
+                                "adapter",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&adapter)),
+                            ),
+                            (
+                                "usage",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                    &(self.debug_usage()),
+                                )),
+                            ),
+                        ],
+                    )));
                 };
+                let Some(path) = find_program(spec.command) else {
+                    return Err(StartError::Failed(crate::i18n::tr_args(
+                        "state.msg.command_is_not_on_path_install",
+                        &[
+                            (
+                                "command",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(spec.command))),
+                            ),
+                            (
+                                "install",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(spec.install))),
+                            ),
+                        ],
+                    )));
+                };
+                (
+                    path,
+                    spec.args.iter().map(|a| (*a).to_owned()).collect(),
+                    spec.is_tcp(),
+                )
+            };
             let tcp = spec_tcp
                 || cmd_args
                     .iter()
@@ -1761,8 +1948,15 @@ impl State {
                 dbg.restore_active(parked);
                 dbg.scroll = 0;
                 dbg.inline_values.clear();
-                self.status =
-                    StatusMessage::working(&format!("debugging {}", self.tools.debug.program));
+                self.status = StatusMessage::working(&crate::i18n::tr_args(
+                    "state.msg.debugging_name",
+                    &[(
+                        "name",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                            &(self.tools.debug.program),
+                        )),
+                    )],
+                ));
             }
             Err(StartError::UnknownAdapter(text)) => {
                 self.status = StatusMessage::info(text);
@@ -1794,7 +1988,13 @@ impl State {
                 } else {
                     dbg.parked.push(Some(parked));
                 }
-                self.status = StatusMessage::working(&format!("debugging {label}"));
+                self.status = StatusMessage::working(&crate::i18n::tr_args(
+                    "state.msg.debugging_name",
+                    &[(
+                        "name",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&label)),
+                    )],
+                ));
             }
             Err(StartError::UnknownAdapter(text)) => {
                 self.tools.debug.log_as(Category::Error, text.clone());
@@ -1866,14 +2066,16 @@ impl State {
             } else if command == "continue" && self.edit_mode {
                 self.debug_run("");
             } else {
-                self.status = StatusMessage::info(
-                    "No debug session. Start one with /debug run or /debug <adapter> <program>",
-                );
+                self.status = StatusMessage::info(crate::i18n::tr(
+                    "state.msg.no_debug_session_start_one_with_debug_run_or_debug_adapt_9cad5e9",
+                ));
             }
             return;
         }
         if command != "pause" && dbg.phase != Some(Phase::Stopped) {
-            self.status = StatusMessage::info("The program is running: pause it first");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.the_program_is_running_pause_it_first",
+            ));
             return;
         }
         let thread = dbg.thread;
@@ -1888,8 +2090,9 @@ impl State {
     fn debug_evaluate(&mut self, expression: &str) {
         let dbg = &mut self.tools.debug;
         if expression.is_empty() || !dbg.live() || dbg.phase != Some(Phase::Stopped) {
-            self.status =
-                StatusMessage::info("Evaluate needs a stopped program: /debug eval <expression>");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.evaluate_needs_a_stopped_program_debug_eval_expression",
+            ));
             return;
         }
         let frame = dbg.frames.get(dbg.frame).map(|f| f.id);
@@ -1924,9 +2127,21 @@ impl State {
         let label = self.tools.debug.program.clone();
         let live = self.tools.debug.live();
         self.status = StatusMessage::info(if live {
-            format!("Debug session: {label}")
+            crate::i18n::tr_args(
+                "state.msg.debug_session_label",
+                &[(
+                    "label",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&label)),
+                )],
+            )
         } else {
-            format!("Debug session: {label} (ended)")
+            crate::i18n::tr_args(
+                "state.msg.debug_session_label_ended",
+                &[(
+                    "label",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&label)),
+                )],
+            )
         });
         self.refresh_inline_values();
     }
@@ -2042,8 +2257,9 @@ impl State {
     pub fn debug_select_thread(&mut self, id: i64) {
         let dbg = &mut self.tools.debug;
         if dbg.phase != Some(Phase::Stopped) || !dbg.threads.iter().any(|t| t.id == id) {
-            self.status =
-                StatusMessage::info("Threads can be selected while the program is paused");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.threads_can_be_selected_while_the_program_is_paused",
+            ));
             return;
         }
         dbg.thread = id;
@@ -2092,7 +2308,7 @@ impl State {
             "debug.in" => self.debug_control("stepIn"),
             "debug.out" => self.debug_control("stepOut"),
             "debug.pause" => self.debug_control("pause"),
-            "debug.stop" => self.debug_stop("Debug session stopped"),
+            "debug.stop" => self.debug_stop(&crate::i18n::tr("state.msg.debug_session_stopped")),
             "debug.restart" => self.debug_restart(),
             "debug.close" => {
                 self.tools.debug.open = false;
@@ -2367,7 +2583,13 @@ impl State {
                 } => self.debug_reverse_request(seq, &command, &arguments),
                 Message::Exited(reason) => {
                     self.tools.debug.log(reason.clone());
-                    self.status = StatusMessage::info(format!("Debugging ended: {reason}"));
+                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                        "state.msg.debugging_ended_reason",
+                        &[(
+                            "reason",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&reason)),
+                        )],
+                    ));
                     let terminate = !self
                         .tools
                         .debug
@@ -2396,7 +2618,13 @@ impl State {
                 }
             }
             Purpose::Initialize | Purpose::Launch => {
-                self.status = StatusMessage::info(format!("Debugging could not start: {text}"));
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.debugging_could_not_start_text",
+                    &[(
+                        "text",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&text)),
+                    )],
+                ));
                 self.tools.debug.log_as(Category::Error, text);
                 self.debug_stop("");
             }
@@ -2404,7 +2632,13 @@ impl State {
                 self.tools
                     .debug
                     .log_as(Category::Error, format!("{command}: {text}"));
-                self.status = StatusMessage::info(format!("Debugger: {text}"));
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.debugger_text",
+                    &[(
+                        "text",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&text)),
+                    )],
+                ));
             }
         }
     }
@@ -2513,6 +2747,10 @@ impl State {
         }
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one match over DAP event names sharing state updates"
+    )]
     fn debug_event(&mut self, name: &str, body: &Value) {
         let mut inline = false;
         let mut save = false;
@@ -2541,8 +2779,15 @@ impl State {
                         Purpose::ConfigurationDone,
                     );
                     self.tools.debug.phase = Some(Phase::Running);
-                    self.status =
-                        StatusMessage::info(format!("Debugging {}", self.tools.debug.program));
+                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                        "state.msg.debugging_arg0",
+                        &[(
+                            "arg0",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                &(self.tools.debug.program),
+                            )),
+                        )],
+                    ));
                 }
                 "stopped" => {
                     dbg.phase = Some(Phase::Stopped);
@@ -2559,7 +2804,13 @@ impl State {
                         None => dbg.log(format!("stopped: {reason}")),
                     }
                     dbg.send("threads", json!({}), Purpose::Threads);
-                    self.status = StatusMessage::info(format!("Paused ({reason})"));
+                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                        "state.msg.paused_reason",
+                        &[(
+                            "reason",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&reason)),
+                        )],
+                    ));
                 }
                 "continued" => {
                     dbg.phase = Some(Phase::Running);
@@ -2647,7 +2898,13 @@ impl State {
         if !self.tools.debug.polling {
             self.select_live_if_ended();
         }
-        self.status = StatusMessage::info(format!("Debug session finished{code}"));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.debug_session_finished_code",
+            &[(
+                "code",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&code)),
+            )],
+        ));
     }
 
     /// Typed text for the console input of the Debug panel, while it has the focus.
@@ -2700,9 +2957,9 @@ impl State {
                 if let Some(command) = line.strip_prefix('/') {
                     self.handle_debug_command(command);
                 } else if !self.tools.debug.live() {
-                    self.status = StatusMessage::info(
-                        "No debug session: /run starts one, /watch <expr> adds a watch",
-                    );
+                    self.status = StatusMessage::info(crate::i18n::tr(
+                        "state.msg.no_debug_session_run_starts_one_watch_expr_adds_a_watch",
+                    ));
                 } else {
                     self.debug_evaluate(&line);
                 }

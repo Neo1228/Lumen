@@ -24,6 +24,99 @@ pub const TERMINAL_FONT_DEFAULT: f32 = 12.5;
 pub const TERMINAL_FONT_MIN: f32 = 9.0;
 pub const TERMINAL_FONT_MAX: f32 = 24.0;
 const TERMINAL_FONT_STEP: f32 = 0.5;
+/// Terminal line height as a multiple of the font size, and its bounds/step.
+pub const TERMINAL_LINE_HEIGHT_DEFAULT: f32 = 1.52;
+pub const TERMINAL_LINE_HEIGHT_MIN: f32 = 1.0;
+pub const TERMINAL_LINE_HEIGHT_MAX: f32 = 2.4;
+const TERMINAL_LINE_HEIGHT_STEP: f32 = 0.05;
+/// Named terminal font families. Unknown or missing system fonts fall back to the bundled
+/// monospace face at render time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TerminalFontFamily {
+    #[default]
+    Default,
+    Menlo,
+    SfMono,
+    Monaco,
+    JetBrainsMono,
+    FiraCode,
+    CascadiaMono,
+    Consolas,
+    DejaVuSansMono,
+    LiberationMono,
+    NotoSansMono,
+}
+
+impl<'de> Deserialize<'de> for TerminalFontFamily {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let id = String::deserialize(deserializer)?;
+        Ok(Self::from_id(&id).unwrap_or_default())
+    }
+}
+
+impl TerminalFontFamily {
+    pub const ALL: [Self; 11] = [
+        Self::Default,
+        Self::Menlo,
+        Self::SfMono,
+        Self::Monaco,
+        Self::JetBrainsMono,
+        Self::FiraCode,
+        Self::CascadiaMono,
+        Self::Consolas,
+        Self::DejaVuSansMono,
+        Self::LiberationMono,
+        Self::NotoSansMono,
+    ];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::Menlo => "menlo",
+            Self::SfMono => "sf-mono",
+            Self::Monaco => "monaco",
+            Self::JetBrainsMono => "jetbrains-mono",
+            Self::FiraCode => "fira-code",
+            Self::CascadiaMono => "cascadia-mono",
+            Self::Consolas => "consolas",
+            Self::DejaVuSansMono => "dejavu-sans-mono",
+            Self::LiberationMono => "liberation-mono",
+            Self::NotoSansMono => "noto-sans-mono",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Default => "Built-in",
+            Self::Menlo => "Menlo",
+            Self::SfMono => "SF Mono",
+            Self::Monaco => "Monaco",
+            Self::JetBrainsMono => "JetBrains Mono",
+            Self::FiraCode => "Fira Code",
+            Self::CascadiaMono => "Cascadia Mono",
+            Self::Consolas => "Consolas",
+            Self::DejaVuSansMono => "DejaVu Sans Mono",
+            Self::LiberationMono => "Liberation Mono",
+            Self::NotoSansMono => "Noto Sans Mono",
+        }
+    }
+
+    /// System/bundled family name sent to the renderer (`None` keeps the built-in mono face).
+    pub const fn family_name(self) -> Option<&'static str> {
+        match self {
+            Self::Default => None,
+            other => Some(other.label()),
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|family| family.id().eq_ignore_ascii_case(id.trim()))
+    }
+}
 /// Scrollback choices offered in Settings, and the hard clamp for a stored value.
 pub const TERMINAL_SCROLLBACK_CHOICES: [u32; 3] = [2_000, 10_000, 50_000];
 const TERMINAL_SCROLLBACK_MIN: u32 = 100;
@@ -187,15 +280,17 @@ pub enum NotifyEvent {
     ApprovalNeeded,
     Error,
     BackgroundJob,
+    TerminalBell,
 }
 
 impl NotifyEvent {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::TurnComplete,
         Self::AgentComplete,
         Self::ApprovalNeeded,
         Self::Error,
         Self::BackgroundJob,
+        Self::TerminalBell,
     ];
 
     /// The `kind` string the inbox stores for the event.
@@ -206,6 +301,7 @@ impl NotifyEvent {
             Self::ApprovalNeeded => "approval",
             Self::Error => "error",
             Self::BackgroundJob => "job",
+            Self::TerminalBell => "bell",
         }
     }
 
@@ -217,6 +313,7 @@ impl NotifyEvent {
             Self::ApprovalNeeded => "Approval needed",
             Self::Error => "Error",
             Self::BackgroundJob => "Background job done",
+            Self::TerminalBell => "Terminal bell",
         }
     }
 }
@@ -233,6 +330,8 @@ pub struct Prefs {
     pub notify_error: bool,
     /// Long file operations finishing off the UI thread.
     pub notify_job: bool,
+    /// A terminal bell in an unfocused pane.
+    pub notify_terminal_bell: bool,
     /// Manual do-not-disturb switch.
     pub dnd: bool,
     /// Scheduled quiet hours in local time (silences banners and sound, not the inbox).
@@ -249,6 +348,10 @@ pub struct Prefs {
     pub editor_font_size: f32,
     /// Terminal grid text size in pixels.
     pub terminal_font_size: f32,
+    /// Named monospace family for the terminal grid.
+    pub terminal_font_family: TerminalFontFamily,
+    /// Terminal row height as a multiple of the font size.
+    pub terminal_line_height: f32,
     /// Wrap long lines in the file viewer and editor; off scrolls sideways instead.
     pub word_wrap: bool,
     /// History rows the terminal keeps (at the session's width).
@@ -280,6 +383,7 @@ impl Default for Prefs {
             notify_approval: true,
             notify_error: true,
             notify_job: true,
+            notify_terminal_bell: true,
             dnd: false,
             quiet_hours: false,
             quiet_start: crate::notify::QUIET_HOURS_DEFAULT_START,
@@ -289,6 +393,8 @@ impl Default for Prefs {
             density: Density::Comfortable,
             editor_font_size: EDITOR_FONT_DEFAULT,
             terminal_font_size: TERMINAL_FONT_DEFAULT,
+            terminal_font_family: TerminalFontFamily::Default,
+            terminal_line_height: TERMINAL_LINE_HEIGHT_DEFAULT,
             word_wrap: true,
             terminal_scrollback: 10_000,
             terminal_copy_on_select: false,
@@ -331,6 +437,7 @@ impl Prefs {
             NotifyEvent::ApprovalNeeded => self.notify_approval,
             NotifyEvent::Error => self.notify_error,
             NotifyEvent::BackgroundJob => self.notify_job,
+            NotifyEvent::TerminalBell => self.notify_terminal_bell,
         }
     }
 
@@ -344,6 +451,30 @@ impl Prefs {
     pub fn terminal_font_size(&self) -> f32 {
         self.terminal_font_size
             .clamp(TERMINAL_FONT_MIN, TERMINAL_FONT_MAX)
+    }
+
+    /// Named family chosen for the terminal grid; `None` keeps the built-in mono face.
+    #[must_use]
+    pub fn terminal_font_family(&self) -> Option<&'static str> {
+        self.terminal_font_family.family_name()
+    }
+
+    #[must_use]
+    pub fn terminal_line_height(&self) -> f32 {
+        if self.terminal_line_height.is_finite() {
+            self.terminal_line_height
+                .clamp(TERMINAL_LINE_HEIGHT_MIN, TERMINAL_LINE_HEIGHT_MAX)
+        } else {
+            TERMINAL_LINE_HEIGHT_DEFAULT
+        }
+    }
+
+    /// Row height in pixels: font size times line height, rounded to 0.01 px so the
+    /// default 12.5 px × 1.52 resolves to exactly 19 px and stays stable across steps.
+    #[must_use]
+    pub fn terminal_row_height(&self) -> f32 {
+        let row = self.terminal_font_size() * self.terminal_line_height();
+        (row * 100.0).round() / 100.0
     }
 
     /// Compact density applies to lists and chrome across the app.
@@ -464,6 +595,37 @@ impl State {
         );
     }
 
+    pub fn set_terminal_font_family(&mut self, family: TerminalFontFamily) {
+        self.settings_ui.prefs.terminal_font_family = family;
+        self.save_prefs();
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.terminal_font_arg0",
+            &[("arg0", Arg::Str(&crate::i18n::display_arg(&family.label())))],
+        ));
+    }
+
+    pub fn set_terminal_line_height(&mut self, height: f32) {
+        let height = if height.is_finite() {
+            height.clamp(TERMINAL_LINE_HEIGHT_MIN, TERMINAL_LINE_HEIGHT_MAX)
+        } else {
+            TERMINAL_LINE_HEIGHT_DEFAULT
+        };
+        let height = (height * 100.0).round() / 100.0;
+        self.settings_ui.prefs.terminal_line_height = height;
+        self.save_prefs();
+        let px = self.settings_ui.prefs().terminal_row_height();
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.terminal_line_height_px_px",
+            &[("px", Arg::Str(&format!("{px:.0}")))],
+        ));
+    }
+
+    pub fn step_terminal_line_height(&mut self, delta: f32) {
+        self.set_terminal_line_height(
+            self.settings_ui.prefs.terminal_line_height() + delta * TERMINAL_LINE_HEIGHT_STEP,
+        );
+    }
+
     pub fn set_word_wrap(&mut self, on: bool) {
         self.settings_ui.prefs.word_wrap = on;
         self.tools.metrics = std::cell::RefCell::new(crate::editor::EditorMetrics::default());
@@ -492,7 +654,13 @@ impl State {
         self.settings_ui.prefs.terminal_palette = palette;
         self.apply_terminal_preferences();
         self.save_prefs();
-        self.status = StatusMessage::info(format!("Terminal palette: {}", palette.label()));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.terminal_palette_arg0",
+            &[(
+                "arg0",
+                Arg::Str(&crate::i18n::display_arg(&palette.label())),
+            )],
+        ));
     }
 
     pub fn set_terminal_copy_on_select(&mut self, on: bool) {
@@ -541,7 +709,13 @@ impl State {
             _ => return,
         }
         self.save_prefs();
-        self.status = StatusMessage::info(format!("{} sound: {}", event.label(), sound.label()));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.arg0_sound_arg1",
+            &[
+                ("arg0", Arg::Str(&crate::i18n::display_arg(&event.label()))),
+                ("arg1", Arg::Str(&crate::i18n::display_arg(&sound.label()))),
+            ],
+        ));
     }
 
     /// Cycle the sound used for `event`.
@@ -554,7 +728,10 @@ impl State {
     pub fn set_reduce_motion(&mut self, mode: ReduceMotion) {
         self.settings_ui.prefs.reduce_motion = mode;
         self.save_prefs();
-        self.status = StatusMessage::info(format!("Motion: {}", mode.label()));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.motion_arg0",
+            &[("arg0", Arg::Str(&crate::i18n::display_arg(&mode.label())))],
+        ));
     }
 
     /// Whether motion should be reduced right now: the in-app setting, or the OS setting.
@@ -573,6 +750,20 @@ impl State {
         self.settings_ui
             .os_reduce_motion
             .store(reduced, Ordering::Relaxed);
+    }
+
+    /// Whether the host reports its High Contrast accessibility setting.
+    #[must_use]
+    pub fn system_high_contrast(&self) -> bool {
+        self.settings_ui.os_high_contrast.load(Ordering::Relaxed)
+    }
+
+    /// Test hook: set the cached OS High Contrast flag.
+    #[cfg(test)]
+    pub(crate) fn set_os_high_contrast(&mut self, enabled: bool) {
+        self.settings_ui
+            .os_high_contrast
+            .store(enabled, Ordering::Relaxed);
     }
 
     /// The interface language preference as chosen in Settings.
@@ -602,9 +793,9 @@ impl State {
         }
         self.save_prefs();
         self.status = StatusMessage::info(if on {
-            "Menu bar shown"
+            crate::i18n::tr("state.msg.menu_bar_shown")
         } else {
-            "Menu bar hidden · command palette Cmd/Ctrl+K still available"
+            crate::i18n::tr("state.msg.menu_bar_hidden_command_palette_cmd_ctrl_k_still_available")
         });
     }
 
@@ -615,11 +806,21 @@ impl State {
             NotifyEvent::ApprovalNeeded => self.settings_ui.prefs.notify_approval = on,
             NotifyEvent::Error => self.settings_ui.prefs.notify_error = on,
             NotifyEvent::BackgroundJob => self.settings_ui.prefs.notify_job = on,
+            NotifyEvent::TerminalBell => self.settings_ui.prefs.notify_terminal_bell = on,
         }
-        self.status = StatusMessage::info(format!(
-            "{} notifications {}",
-            event.label(),
-            if on { "on" } else { "off" }
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.arg0_notifications_arg1",
+            &[
+                ("arg0", Arg::Str(&crate::i18n::display_arg(&event.label()))),
+                (
+                    "arg1",
+                    Arg::Str(&crate::i18n::display_arg(&if on {
+                        crate::i18n::tr("state.msg.on")
+                    } else {
+                        crate::i18n::tr("state.msg.off")
+                    })),
+                ),
+            ],
         ));
         self.save_prefs();
     }
@@ -636,13 +837,17 @@ impl State {
         self.set_notify_event(NotifyEvent::BackgroundJob, on);
     }
 
+    pub fn set_notify_terminal_bell(&mut self, on: bool) {
+        self.set_notify_event(NotifyEvent::TerminalBell, on);
+    }
+
     /// Manual do-not-disturb: silences desktop banners and sound, keeps the inbox.
     pub fn set_dnd(&mut self, on: bool) {
         self.settings_ui.prefs.dnd = on;
         self.status = StatusMessage::info(if on {
-            "Do not disturb on"
+            crate::i18n::tr("state.msg.do_not_disturb_on")
         } else {
-            "Do not disturb off"
+            crate::i18n::tr("state.msg.do_not_disturb_off")
         });
         self.save_prefs();
     }
@@ -650,9 +855,9 @@ impl State {
     pub fn set_quiet_hours(&mut self, on: bool) {
         self.settings_ui.prefs.quiet_hours = on;
         self.status = StatusMessage::info(if on {
-            "Quiet hours on"
+            crate::i18n::tr("state.msg.quiet_hours_on")
         } else {
-            "Quiet hours off"
+            crate::i18n::tr("state.msg.quiet_hours_off")
         });
         self.save_prefs();
     }
@@ -661,10 +866,22 @@ impl State {
     pub fn set_quiet_hours_range(&mut self, start: u16, end: u16) {
         self.settings_ui.prefs.quiet_start = start % 1440;
         self.settings_ui.prefs.quiet_end = end % 1440;
-        self.status = StatusMessage::info(format!(
-            "Quiet hours {} to {}",
-            crate::notify::format_minutes_of_day(self.settings_ui.prefs.quiet_start),
-            crate::notify::format_minutes_of_day(self.settings_ui.prefs.quiet_end)
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.quiet_hours_arg0_to_arg1",
+            &[
+                (
+                    "arg0",
+                    Arg::Str(&crate::i18n::display_arg(
+                        &crate::notify::format_minutes_of_day(self.settings_ui.prefs.quiet_start),
+                    )),
+                ),
+                (
+                    "arg1",
+                    Arg::Str(&crate::i18n::display_arg(
+                        &crate::notify::format_minutes_of_day(self.settings_ui.prefs.quiet_end),
+                    )),
+                ),
+            ],
         ));
         self.save_prefs();
     }
@@ -905,6 +1122,10 @@ mod tests {
         assert!(state.reduce_motion_effective());
         state.set_reduce_motion(ReduceMotion::Full);
         assert!(!state.reduce_motion_effective());
+        assert!(!state.system_high_contrast());
+        state.set_os_high_contrast(true);
+        assert!(state.system_high_contrast());
+        state.set_os_high_contrast(false);
         state.set_reduce_motion(ReduceMotion::Reduced);
         assert!(state.reduce_motion_effective());
         state.set_reduce_motion(ReduceMotion::System);

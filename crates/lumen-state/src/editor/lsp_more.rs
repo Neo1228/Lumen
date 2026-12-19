@@ -112,7 +112,13 @@ impl State {
         if let Some(session) = self.tools.lsp.as_mut() {
             session.request(kind, &path, offset, Value::Null, token);
         }
-        self.status = StatusMessage::info(format!("Looking up {what}…"));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.looking_up_what",
+            &[(
+                "what",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&what)),
+            )],
+        ));
     }
 
     pub(crate) fn lsp_references(&mut self) {
@@ -139,7 +145,7 @@ impl State {
         if let Some(session) = self.tools.lsp.as_mut() {
             session.request(Kind::DocumentSymbol, &path, 0, Value::Null, token);
         }
-        self.status = StatusMessage::info("Reading the outline…");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.reading_the_outline"));
     }
 
     /// Open the workspace symbol search (with `query` typed already).
@@ -212,7 +218,7 @@ impl State {
                 token,
             );
         }
-        self.status = StatusMessage::info("Looking for code actions…");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.looking_for_code_actions"));
     }
 
     /// The open file's diagnostics that touch `start..end`, in the wire form a server expects.
@@ -250,7 +256,7 @@ impl State {
 
     fn show_code_actions(&mut self, actions: Vec<CodeAction>) {
         if actions.is_empty() {
-            self.status = StatusMessage::info("No code actions here");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_code_actions_here"));
             return;
         }
         let items = actions
@@ -268,7 +274,9 @@ impl State {
         let mut menu = LspMenu::new(MenuKind::Actions, "Code actions".into(), items, caret);
         menu.actions = actions;
         self.lsp_open_menu(menu);
-        self.status = StatusMessage::info("Code actions · Enter runs · Esc closes");
+        self.status = StatusMessage::info(crate::i18n::tr(
+            "state.msg.code_actions_enter_runs_esc_closes",
+        ));
     }
 
     /// Run the code action behind row `index` of the open menu.
@@ -284,8 +292,19 @@ impl State {
             return;
         };
         if let Some(reason) = &action.disabled {
-            self.status =
-                StatusMessage::info(format!("{} is not available: {reason}", action.title));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.arg0_is_not_available_reason",
+                &[
+                    (
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(action.title))),
+                    ),
+                    (
+                        "reason",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&reason)),
+                    ),
+                ],
+            ));
             return;
         }
         if action.needs_resolve()
@@ -300,7 +319,13 @@ impl State {
                 session.request(Kind::CodeActionResolve, &path, 0, action.raw.clone(), token);
             }
             self.tools.lsp_x.resolving = Some(index);
-            self.status = StatusMessage::info(format!("{}…", action.title));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.arg0",
+                &[(
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(action.title))),
+                )],
+            ));
             return;
         }
         self.close_lsp_menu();
@@ -314,10 +339,22 @@ impl State {
             }
             (None, Some(command)) => {
                 self.lsp_execute_command(command);
-                self.status = StatusMessage::info(format!("{}…", action.title));
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.arg0",
+                    &[(
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(action.title))),
+                    )],
+                ));
             }
             (None, None) => {
-                self.status = StatusMessage::info(format!("{} has nothing to run", action.title));
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.arg0_has_nothing_to_run",
+                    &[(
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(action.title))),
+                    )],
+                ));
             }
         }
     }
@@ -409,8 +446,9 @@ impl State {
                 );
             }
             (Kind::References | Kind::Implementation | Kind::TypeDefinition, Ok(_)) => {
-                self.status =
-                    StatusMessage::info("Lookup discarded · the buffer changed meanwhile");
+                self.status = StatusMessage::info(crate::i18n::tr(
+                    "state.msg.lookup_discarded_the_buffer_changed_meanwhile",
+                ));
             }
             (Kind::DocumentSymbol, Ok(value)) if current => {
                 self.show_outline(&parse_document_symbols(&value));
@@ -427,16 +465,18 @@ impl State {
                 }
                 let resolved = parse_code_actions(&json!([value]));
                 let Some(action) = resolved.into_iter().next() else {
-                    self.status =
-                        StatusMessage::error("The server could not resolve the code action");
+                    self.status = StatusMessage::error(crate::i18n::tr(
+                        "state.msg.the_server_could_not_resolve_the_code_action",
+                    ));
                     return;
                 };
                 if self.tools.lsp_x.menu.is_some() && current {
                     self.close_lsp_menu();
                     self.run_resolved_action(&action);
                 } else {
-                    self.status =
-                        StatusMessage::info("Code action discarded · the buffer changed meanwhile");
+                    self.status = StatusMessage::info(crate::i18n::tr(
+                        "state.msg.code_action_discarded_the_buffer_changed_meanwhile",
+                    ));
                 }
             }
             (Kind::SignatureHelp, Ok(value)) if current => {
@@ -447,10 +487,16 @@ impl State {
                 }
             }
             (Kind::ExecuteCommand, Ok(_)) => {
-                self.status = StatusMessage::info("Command done");
+                self.status = StatusMessage::info(crate::i18n::tr("state.msg.command_done"));
             }
             (Kind::ExecuteCommand, Err(err)) if !lumen_editor::lsp::is_transient_error(&err) => {
-                self.status = StatusMessage::error(format!("The command failed: {err}"));
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.the_command_failed_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                ));
             }
             // Dropped by the server (document moved on): a later keystroke asks again.
             (Kind::SignatureHelp | Kind::WorkspaceSymbol, Err(err))
@@ -468,9 +514,17 @@ impl State {
                 Err(err),
             ) => {
                 self.status = if lumen_editor::lsp::is_transient_error(&err) {
-                    StatusMessage::info("Language server is busy · try again")
+                    StatusMessage::info(crate::i18n::tr(
+                        "state.msg.language_server_is_busy_try_again",
+                    ))
                 } else {
-                    StatusMessage::error(format!("Language server error: {err}"))
+                    StatusMessage::error(crate::i18n::tr_args(
+                        "state.msg.language_server_error_err",
+                        &[(
+                            "err",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                        )],
+                    ))
                 };
             }
             (Kind::DocumentSymbol | Kind::CodeAction | Kind::SignatureHelp, Ok(_)) => {}
@@ -480,7 +534,7 @@ impl State {
 
     fn show_outline(&mut self, symbols: &[Symbol]) {
         if symbols.is_empty() {
-            self.status = StatusMessage::info("No symbols in this file");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_symbols_in_this_file"));
             return;
         }
         let Some(path) = self.editor_abs_path() else {
@@ -512,7 +566,9 @@ impl State {
             caret,
         );
         self.lsp_open_menu(menu);
-        self.status = StatusMessage::info("Outline · type to filter · Enter jumps");
+        self.status = StatusMessage::info(crate::i18n::tr(
+            "state.msg.outline_type_to_filter_enter_jumps",
+        ));
     }
 
     fn show_symbol_matches(&mut self, symbols: &[Symbol]) {
@@ -562,7 +618,15 @@ impl State {
         what: &str,
     ) {
         match targets {
-            [] => self.status = StatusMessage::info(format!("No {what} found")),
+            [] => {
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.no_what_found",
+                    &[(
+                        "what",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&what)),
+                    )],
+                ))
+            }
             [only] => self.open_location(&only.path, only.line, only.character, Some(what)),
             _ => self.show_locations(kind, title, targets),
         }
@@ -571,7 +635,13 @@ impl State {
     /// Open the list of `targets`, each row with the text of its line.
     pub(crate) fn show_locations(&mut self, kind: MenuKind, title: &str, targets: &[Target]) {
         if targets.is_empty() {
-            self.status = StatusMessage::info(format!("No {} found", title.to_lowercase()));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.no_arg0_found",
+                &[(
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(title.to_lowercase()))),
+                )],
+            ));
             return;
         }
         let here = self.editor_abs_path();
@@ -634,7 +704,13 @@ impl State {
             format!("{title} · {total}")
         };
         self.lsp_open_menu(LspMenu::new(kind, heading, items, caret));
-        self.status = StatusMessage::info(format!("{title} · Enter opens · Esc closes"));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.title_enter_opens_esc_closes",
+            &[(
+                "title",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&title)),
+            )],
+        ));
     }
 }
 

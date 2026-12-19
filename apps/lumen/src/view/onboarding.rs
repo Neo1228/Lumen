@@ -235,7 +235,13 @@ fn step_body(state: &State, step: OnboardingStep, width: f32) -> El {
             let provider_label = tr("onboarding.provider.label");
             let model_label = tr("onboarding.provider.model");
             let hint = match check.env_key {
-                Some(name) => format!("{}: {name}", tr("onboarding.provider.environment")),
+                Some(name) => tr_args(
+                    "onboarding.env_name",
+                    &[
+                        ("label", Arg::Str(&tr("onboarding.provider.environment"))),
+                        ("name", Arg::Str(name)),
+                    ],
+                ),
                 None => tr("onboarding.provider.env_hint"),
             };
             body = body

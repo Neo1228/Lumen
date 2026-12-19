@@ -171,7 +171,7 @@ impl State {
                 let payload = serde_json::json!({
                     "event": "on_git_output",
                     "operation": if force { "force-push" } else { "push" },
-                    "error": err,
+                    "error": err.to_string(),
                 })
                 .to_string();
                 s.run_event_hooks(&current, "on_git_output", payload);

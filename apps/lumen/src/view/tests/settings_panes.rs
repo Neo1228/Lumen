@@ -362,6 +362,46 @@ fn editor_terminal_fonts_word_wrap_scrollback_and_sound_work() {
         runtime.state().settings_ui().prefs().terminal_scrollback(),
         50_000
     );
+    // Font family and palette hide their choices behind a compact select until opened.
+    assert!(!has_key(
+        &runtime,
+        "settings.select.terminal_font_family.group"
+    ));
+    click(&mut runtime, "settings.select.terminal_font_family");
+    assert!(has_key(
+        &runtime,
+        "settings.select.terminal_font_family.group"
+    ));
+    assert!(has_key(&runtime, "settings.fontfamily.menlo"));
+    click(&mut runtime, "settings.fontfamily.menlo");
+    assert_eq!(
+        runtime.state().settings_ui().prefs().terminal_font_family(),
+        Some("Menlo")
+    );
+    assert!(!has_key(
+        &runtime,
+        "settings.select.terminal_font_family.group"
+    ));
+    click(&mut runtime, "settings.select.terminal_palette");
+    assert!(has_key(&runtime, "settings.select.terminal_palette.group"));
+    click(&mut runtime, "settings.palette.ember");
+    assert_eq!(
+        runtime
+            .state()
+            .settings_ui()
+            .prefs()
+            .terminal_palette()
+            .id(),
+        "ember"
+    );
+    assert!(!has_key(&runtime, "settings.select.terminal_palette.group"));
+    click(&mut runtime, "settings.select.terminal_palette");
+    runtime
+        .state_mut()
+        .handle_key(lumen_framework::KeyInput::Escape);
+    runtime.frame(0.0);
+    assert!(runtime.state().settings_ui().open_select().is_none());
+    assert_eq!(runtime.state().settings_ui().pane(), SettingsPane::Terminal);
 
     let (_dir, mut state) = fresh("notification-sound");
     state.show_settings_pane(SettingsPane::Notifications);

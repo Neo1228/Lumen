@@ -273,6 +273,7 @@ fn message_navigation_highlights_and_scrolls_to_the_focused_message() {
                     "navigable message {index} with enough words to wrap a line in the lane"
                 ),
                 thought: String::new(),
+                images: Vec::new(),
                 thought_secs: None,
                 tools: Vec::new(),
                 error: false,

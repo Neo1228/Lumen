@@ -20,7 +20,7 @@ Lumen is a native, GPU-rendered coding-agent workspace written in Rust. It runs 
 | [companion-tls.md](companion-tls.md) | Running the companion web app behind a TLS proxy |
 | [../development/testing.md](../development/testing.md) | Test strategy and commands |
 | [../development/quality-gates.md](../development/quality-gates.md) | Quality gates and CI |
-| [../development/packaging.md](../development/packaging.md) | macOS and Linux packaging |
+| [../development/packaging.md](../development/packaging.md) | macOS, Linux and Windows packaging and release workflow |
 | [../development/platforms.md](../development/platforms.md) | Platform support matrix |
 | [../development/roadmap.md](../development/roadmap.md) | Open and unverified items |
 | [../diagrams/README.md](../diagrams/README.md) | Mermaid diagram collection |

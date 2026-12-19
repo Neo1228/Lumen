@@ -84,7 +84,7 @@ impl State {
     pub(super) fn composer_cut(&mut self) {
         let selected = self.edit_draft(|field| field.copy().map(str::to_owned));
         let Some(selected) = selected else {
-            self.status = StatusMessage::info("Select text to cut");
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.select_text_to_cut"));
             return;
         };
         if !self.clipboard_set(&selected) {
@@ -92,7 +92,7 @@ impl State {
             return;
         }
         self.edit_draft(|field| field.cut());
-        self.status = StatusMessage::success("Cut selection");
+        self.status = StatusMessage::success(crate::i18n::tr("state.msg.cut_selection"));
     }
 
     /// Home/End at the visual line edge.

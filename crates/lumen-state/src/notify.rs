@@ -626,7 +626,8 @@ impl State {
             self.select_session(session_index);
         } else {
             self.open_inbox();
-            self.status = StatusMessage::info("That session no longer exists");
+            self.status =
+                StatusMessage::info(crate::i18n::tr("state.msg.that_session_no_longer_exists"));
         }
         true
     }
@@ -705,7 +706,13 @@ impl State {
             .get(&pending.owner)
             .cloned()
             .unwrap_or_else(|| self.cwd.clone());
-        let title = format!("Approval needed · {}", pending.tool);
+        let title = crate::i18n::tr_args(
+            "state.msg.approval_needed_tool",
+            &[(
+                "tool",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(pending.tool))),
+            )],
+        );
         let body = shorten(&pending.detail, 120);
         self.push_inbox(&title, &body, "approval", &session_id);
         self.push_toast(
@@ -776,7 +783,8 @@ impl State {
         self.inbox.retain(|entry| !entry.read);
         let removed = before - self.inbox.len();
         if removed > 0 {
-            self.status = StatusMessage::info("Read notifications cleared");
+            self.status =
+                StatusMessage::info(crate::i18n::tr("state.msg.read_notifications_cleared"));
             self.save();
         }
         removed

@@ -189,7 +189,8 @@ impl State {
             return Vec::new();
         };
         let tab_width = self.tools.indent.width(4).max(1);
-        lumen_editor::indent::indent_folds(&viewer.lines, tab_width)
+        let language = language_id_for_path(Path::new(&viewer.path));
+        lumen_editor::fold::fold_ranges(language, &viewer.lines, tab_width)
     }
 
     /// Fold or unfold the indentation block starting on `line` (0-based).
@@ -199,7 +200,8 @@ impl State {
         };
         let path = viewer.path.clone();
         let tab_width = self.tools.indent.width(4).max(1);
-        let ranges = lumen_editor::indent::indent_folds(&viewer.lines, tab_width);
+        let language = language_id_for_path(Path::new(&viewer.path));
+        let ranges = lumen_editor::fold::fold_ranges(language, &viewer.lines, tab_width);
         if ranges.iter().all(|(first, _)| *first != line) {
             return;
         }
@@ -264,9 +266,21 @@ impl State {
             self.notify_lsp_editor(&path);
         }
         self.status = StatusMessage::from(if dirty {
-            format!("Editing {path} · unsaved")
+            crate::i18n::tr_args(
+                "state.msg.editing_path_unsaved",
+                &[(
+                    "path",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                )],
+            )
         } else {
-            format!("Editing {path}")
+            crate::i18n::tr_args(
+                "state.msg.editing_path",
+                &[(
+                    "path",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                )],
+            )
         });
     }
 

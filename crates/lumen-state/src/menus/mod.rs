@@ -248,7 +248,9 @@ impl State {
         self.cursor = self.draft.len();
         self.focus_composer();
         self.set_focus(FocusArea::Chat);
-        self.status = StatusMessage::info("Edit the command, then press Enter");
+        self.status = StatusMessage::info(crate::i18n::tr(
+            "state.msg.edit_the_command_then_press_enter",
+        ));
     }
 
     fn toggle_session_read(&mut self, index: usize) {
@@ -285,7 +287,7 @@ impl State {
             slot.0 -= 1;
         }
         self.sync_open_tabs();
-        self.status = StatusMessage::info("Session deleted");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.session_deleted"));
         self.save();
     }
 }

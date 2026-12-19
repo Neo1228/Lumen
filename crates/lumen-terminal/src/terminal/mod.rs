@@ -48,6 +48,9 @@ mod tests_corpus;
 mod tests_programs;
 #[cfg(unix)]
 #[cfg(test)]
+mod tests_round25;
+#[cfg(unix)]
+#[cfg(test)]
 mod tests_shell_integration;
 #[cfg(unix)]
 #[cfg(test)]
@@ -795,6 +798,11 @@ impl TerminalSession {
     /// Commands tracked by OSC 133 marks, oldest first.
     pub fn commands(&self) -> Vec<ShellCommand> {
         self.emu().commands().to_vec()
+    }
+
+    /// Command lines finished in this session (OSC 133 `B`..`C` text), oldest first.
+    pub fn command_history(&self) -> Vec<String> {
+        self.emu().command_history()
     }
 
     /// Scroll to the previous (`older`) or next prompt mark. True when the view moved.

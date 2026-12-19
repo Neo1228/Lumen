@@ -266,7 +266,13 @@ impl State {
         let wanted = fs::canonicalize(&target).unwrap_or(target);
         let current = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
         if current != wanted {
-            self.status = StatusMessage::error(format!("Could not switch to {path}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.could_not_switch_to_path",
+                &[(
+                    "path",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                )],
+            ));
             return;
         }
         self.new_session();
@@ -274,7 +280,9 @@ impl State {
         if sent {
             self.nav.board.prompt.set_text("");
             self.nav.board.prompt.move_doc_end(false);
-            self.status = StatusMessage::info("Prompt sent from the workspace board");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.prompt_sent_from_the_workspace_board",
+            ));
         }
     }
 

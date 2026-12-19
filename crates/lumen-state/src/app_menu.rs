@@ -454,6 +454,8 @@ impl State {
             AppMenuAction::Key(KeyInput::Paste) => {
                 if let Some(text) = self.clipboard.text() {
                     self.handle_key(KeyInput::Text(text));
+                } else {
+                    self.paste_clipboard_image();
                 }
             }
             AppMenuAction::Key(key) => self.handle_key(key),
@@ -482,7 +484,13 @@ impl State {
         if target.is_dir() {
             self.set_workspace(&target);
         } else {
-            self.status = StatusMessage::error(format!("Workspace not found: {path}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.workspace_not_found_path",
+                &[(
+                    "path",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                )],
+            ));
             self.recent_workspaces.retain(|entry| entry != path);
             self.save();
         }
@@ -500,7 +508,13 @@ impl State {
                 self.inspector_open = true;
             }
         } else {
-            self.status = StatusMessage::error(format!("File not found: {path}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.file_not_found_path",
+                &[(
+                    "path",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                )],
+            ));
             self.recent_files.retain(|entry| entry != path);
             self.save();
         }

@@ -204,6 +204,16 @@ pub(super) fn mono_width(text: &str, size: f32) -> f32 {
     lumen_framework::render::measure_text(text, size, true, false)
 }
 
+/// Monospace advance in a named terminal family (`None` keeps the built-in mono face).
+pub(super) fn mono_width_family(text: &str, size: f32, family: Option<&str>) -> f32 {
+    match family {
+        Some(family) => {
+            lumen_framework::render::measure_text_in_family(text, size, true, false, family)
+        }
+        None => mono_width(text, size),
+    }
+}
+
 pub(super) fn wrap_to_width(text: &str, size: f32, width: f32, bold: bool) -> Vec<String> {
     let limit = width.max(size * 2.0);
     let mut lines = Vec::new();

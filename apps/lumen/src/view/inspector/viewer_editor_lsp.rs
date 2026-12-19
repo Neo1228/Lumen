@@ -5,6 +5,7 @@ use crate::state::{
     LspMenuView, MdLine, MdLineKind, MdSpan, MdStyle, SignaturePopup, layout_markdown,
 };
 use crate::theme_tokens::fg_u8;
+use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width};
 use crate::view::theme::{FS_CAPTION, FS_SMALL, RADIUS_XS, divider, fg_text, muted};
@@ -185,7 +186,7 @@ pub(super) fn signature_popup(sig: &SignaturePopup, width: f32, x: f32, y: f32) 
     let mut shell = popup_shell(w, h)
         .key("editor.signature")
         .role("tooltip")
-        .label("Signature help")
+        .label(tr("inspector.lsp.signature_help"))
         .absolute(x.min((width - w - 8.0).max(0.0)), above)
         .child(label);
     if !docs.is_empty() {
@@ -216,7 +217,7 @@ pub(super) fn lsp_menu_popup(view: &LspMenuView, width: f32, x: f32, y: f32) -> 
     );
     if let Some(query) = &view.query {
         let shown = if query.is_empty() {
-            "Type to filter".to_owned()
+            tr("inspector.lsp.type_to_filter")
         } else {
             query.clone()
         };
@@ -241,7 +242,7 @@ pub(super) fn lsp_menu_popup(view: &LspMenuView, width: f32, x: f32, y: f32) -> 
         let note = view
             .note
             .clone()
-            .unwrap_or_else(|| "Nothing to show".to_owned());
+            .unwrap_or_else(|| tr("inspector.lsp.nothing"));
         return shell.child(
             El::text(note, FS_CAPTION, muted())
                 .size(Size::Grow(1.0), Size::Fixed(MENU_ROW_H))

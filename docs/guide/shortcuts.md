@@ -25,6 +25,7 @@ The menu bar is shown by default and can be hidden in **Settings → General →
 | Stop generation | `Mod+.` |
 | Zoom in, out, reset | `Mod+=`, `Mod+-`, `Mod+0` |
 | New line in composer | `Shift+Enter` |
+| Recall sent prompt in empty composer | `↑` / `↓` (see [command history](command-history.md)) |
 | Close picker/viewer or stop | `Esc` |
 
 Platform-specific defaults from the table:
@@ -43,7 +44,7 @@ Platform-specific defaults from the table:
 - `Mod` means Command on macOS and Control elsewhere.
 - A chord needs at least one modifier; plain keys are text input.
 - Single binding with a digit range (`Mod+1`) covers digits 1 to 9.
-- Some actions are **fixed**: owned by a text field, editor, or host and not rebindable. Examples include save, find next, replace, go to line, comment toggle, editor LSP actions, and text editing chords.
+- Some actions are **fixed**: owned by a text field, editor, or host and not rebindable. Fixed actions include save, find next, replace, go to line, comment toggle, editor LSP actions, and text editing chords.
 - The keymap detects overlapping scopes: a global chord conflicts with any other binding.
 - Vim Normal mode consumes `Mod+R` and `Mod+D` before some tab and terminal actions (`after_target` actions).
 - The platform defaults avoid keys that are text input on that platform (such as Option+digit on macOS or Ctrl+Alt on Windows/Linux).

@@ -4,6 +4,31 @@ use crate::window::pointer::ime_area_for_focus;
 use winit::dpi::LogicalSize;
 use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
+/// A clipboard paste on its own: text goes in directly, an image-only clipboard reaches the app
+/// as `Paste` so it can read an image without changing the text path.
+fn paste_input(text: Option<String>) -> Option<KeyInput> {
+    match text {
+        Some(text) if !text.is_empty() => Some(KeyInput::Text(text)),
+        Some(_) => None,
+        None => Some(KeyInput::Paste),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clipboard_text_becomes_text_and_an_empty_text_clipboard_stays_paste() {
+        assert_eq!(
+            paste_input(Some("hello".to_string())),
+            Some(KeyInput::Text("hello".to_string()))
+        );
+        assert_eq!(paste_input(None), Some(KeyInput::Paste));
+        assert_eq!(paste_input(Some(String::new())), None);
+    }
+}
+
 impl<S: 'static> WindowState<S> {
     pub(super) fn deliver_key(&mut self, key: KeyInput) {
         // A focused text input (`El::text_input`) takes editing keys first.
@@ -24,11 +49,8 @@ impl<S: 'static> WindowState<S> {
         if self.on_key.is_none() && self.runtime.focused_input().is_none() {
             return;
         }
-        let Some(text) = lumen_input::clipboard_text() else {
-            return;
-        };
-        if !text.is_empty() {
-            self.deliver_key(KeyInput::Text(text));
+        if let Some(key) = paste_input(lumen_input::clipboard_text()) {
+            self.deliver_key(key);
         }
     }
 

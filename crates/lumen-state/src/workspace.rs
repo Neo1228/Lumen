@@ -36,12 +36,19 @@ impl State {
     /// case this would have to become a two-step switch.
     pub fn set_workspace(&mut self, path: &Path) {
         if !path.is_dir() {
-            self.status = StatusMessage::error(format!("Not a directory: {}", path.display()));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.not_a_directory_arg0",
+                &[(
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(path.display()))),
+                )],
+            ));
             return;
         }
         if self.editor.as_ref().is_some_and(|editor| editor.dirty) {
-            self.status =
-                StatusMessage::info("Save or discard the editor buffer before switching workspace");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.save_or_discard_the_editor_buffer_before_switching_workspace",
+            ));
             return;
         }
         let previous = self.cwd.clone();
@@ -92,7 +99,13 @@ impl State {
         self.remember_workspace(&workspace);
         self.quick_root = None;
         self.quick_refresh_attempted = false;
-        self.status = StatusMessage::info(format!("Workspace: {}", self.cwd_display()));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.workspace_arg0",
+            &[(
+                "arg0",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.cwd_display()))),
+            )],
+        ));
         self.announce_pending_hooks();
         self.announce_pending_mcp();
         self.save();

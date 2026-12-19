@@ -204,14 +204,30 @@ impl State {
         self.remove_approval_toasts(id);
         self.status = StatusMessage::from(if applied {
             match decision {
-                ApprovalDecision::Approve => format!("Approved tool call #{id}"),
-                ApprovalDecision::Deny => format!("Denied tool call #{id}"),
-                ApprovalDecision::ApproveHunks(ids) => {
-                    format!("Approved {} hunk(s) of tool call #{id}", ids.len())
-                }
+                ApprovalDecision::Approve => crate::i18n::tr_args(
+                    "state.msg.approved_tool_call_id",
+                    &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                ),
+                ApprovalDecision::Deny => crate::i18n::tr_args(
+                    "state.msg.denied_tool_call_id",
+                    &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                ),
+                ApprovalDecision::ApproveHunks(ids) => crate::i18n::tr_args(
+                    "state.msg.approved_n_hunk_s_of_tool_call_id",
+                    &[
+                        (
+                            "n",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(ids.len()))),
+                        ),
+                        ("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id))),
+                    ],
+                ),
             }
         } else {
-            format!("Approval #{id} is no longer pending")
+            crate::i18n::tr_args(
+                "state.msg.approval_id_is_no_longer_pending",
+                &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+            )
         });
         self.save();
     }
@@ -329,7 +345,10 @@ impl State {
                 .iter()
                 .any(|approval| approval.id == id);
             if !pending {
-                self.status = StatusMessage::info(format!("Ignored stale approval #{id}"));
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.ignored_stale_approval_id",
+                    &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                ));
                 changed = true;
                 continue;
             }

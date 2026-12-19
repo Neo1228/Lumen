@@ -7,7 +7,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use lumen_provider::{ChatMessage, HarnessMode, Role};
+use lumen_provider::{ChatMessage, HarnessMode, ImageAttachment, Role};
 #[cfg(test)]
 use lumen_provider::{ModelFamily, estimate_for_family};
 
@@ -127,19 +127,34 @@ pub(crate) fn is_context_marker(msg: &Msg) -> bool {
 /// fit `budget_tokens`. The newest message is always kept, however long.
 #[cfg(test)]
 pub(crate) fn build_context(messages: &[Msg], budget_tokens: usize) -> Context {
-    build_context_with(messages, budget_tokens, &estimate_tokens)
+    build_context_with(messages, budget_tokens, &estimate_tokens, &|_| Vec::new())
 }
 
 /// [`build_context`] using the selected model family's token estimator.
+#[cfg(test)]
 pub(crate) fn build_context_for_model(
     messages: &[Msg],
     budget_tokens: usize,
     provider: &str,
     model: &str,
 ) -> Context {
-    build_context_with(messages, budget_tokens, &|text| {
-        estimate_tokens_for_model(provider, model, text)
-    })
+    build_context_for_model_with_images(messages, budget_tokens, provider, model, &|_| Vec::new())
+}
+
+/// [`build_context_for_model`] that also replays each message's stored images through `images_of`.
+pub(crate) fn build_context_for_model_with_images(
+    messages: &[Msg],
+    budget_tokens: usize,
+    provider: &str,
+    model: &str,
+    images_of: &dyn Fn(&Msg) -> Vec<ImageAttachment>,
+) -> Context {
+    build_context_with(
+        messages,
+        budget_tokens,
+        &|text| estimate_tokens_for_model(provider, model, text),
+        images_of,
+    )
 }
 
 /// The text a non-error transcript message contributes when replayed to the model (tool activity
@@ -162,7 +177,10 @@ pub(crate) fn estimate_messages_for_model(messages: &[Msg], provider: &str, mode
             RoleKind::Assistant => !msg.text.trim().is_empty() || !msg.tools.is_empty(),
             RoleKind::System => !msg.text.trim().is_empty() && is_compact_summary(&msg.text),
         })
-        .map(|msg| estimate_tokens_for_model(provider, model, &replay_content(msg)))
+        .map(|msg| {
+            estimate_tokens_for_model(provider, model, &replay_content(msg))
+                .saturating_add(msg.images.len().saturating_mul(1_024))
+        })
         .sum()
 }
 
@@ -170,6 +188,7 @@ fn build_context_with(
     messages: &[Msg],
     budget_tokens: usize,
     estimate: &dyn Fn(&str) -> usize,
+    images_of: &dyn Fn(&Msg) -> Vec<ImageAttachment>,
 ) -> Context {
     let mut eligible: Vec<(usize, &Msg, Role)> = Vec::new();
     for (index, msg) in messages.iter().enumerate() {
@@ -207,7 +226,8 @@ fn build_context_with(
         if *role == Role::System {
             continue;
         }
-        let cost = estimate(&content_of(msg));
+        let cost =
+            estimate(&content_of(msg)).saturating_add(msg.images.len().saturating_mul(1_024));
         // The newest message always goes, however long; older ones only while they fit.
         if cost > remaining && kept_any {
             // The window is contiguous: nothing older leapfrogs a dropped message.
@@ -230,11 +250,17 @@ fn build_context_with(
             context.first_kept = context.first_kept.min(*index);
         }
         let content = content_of(msg);
-        context.used_tokens = context.used_tokens.saturating_add(estimate(&content));
+        context.used_tokens = context.used_tokens.saturating_add(
+            estimate(&content).saturating_add(msg.images.len().saturating_mul(1_024)),
+        );
         context.history.push(ChatMessage {
             role: *role,
             content,
-            images: Vec::new(),
+            images: if *role == Role::User {
+                images_of(msg)
+            } else {
+                Vec::new()
+            },
         });
     }
     context

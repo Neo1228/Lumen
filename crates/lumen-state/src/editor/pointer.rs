@@ -67,10 +67,17 @@ impl State {
         };
         let clicks = self.fields.register_click(x, 0.0);
         self.set_focus(FocusArea::Viewer);
-        if std::mem::take(&mut self.tools.alt_click) {
+        let alt = std::mem::take(&mut self.tools.alt_click);
+        if alt && shift {
+            self.multi_start_box_selection(offset);
+            self.fields.drag = Some(crate::composer_field::FieldDrag::Editor);
+            return true;
+        }
+        if alt {
             self.multi_add_cursor_at(offset);
             return true;
         }
+        self.clear_box_selection();
         if std::mem::take(&mut self.tools.cmd_click) {
             // Cmd+click: put the caret there and go to its definition.
             self.set_caret(offset);
@@ -107,6 +114,9 @@ impl State {
         let Some(offset) = self.editor_offset_at(&key, x) else {
             return false;
         };
+        if self.tools.multi.block.is_some() {
+            return self.multi_extend_box_selection(offset);
+        }
         let before = self.editor.as_ref().map(|e| (e.cursor, e.anchor));
         self.edit_buffer(|field| field.move_to(offset, true));
         before != self.editor.as_ref().map(|e| (e.cursor, e.anchor))

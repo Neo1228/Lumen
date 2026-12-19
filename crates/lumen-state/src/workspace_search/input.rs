@@ -115,7 +115,8 @@ impl State {
             }),
             KeyInput::Copy => {
                 if !self.search_copy(field) {
-                    self.status = StatusMessage::info("Select text to copy");
+                    self.status =
+                        StatusMessage::info(crate::i18n::tr("state.msg.select_text_to_copy"));
                 }
             }
             KeyInput::Cut => {
@@ -273,7 +274,7 @@ impl State {
     fn paste_or_copy(&mut self, field: SearchField, cut: bool) {
         if !self.search_copy(field) {
             if !cut {
-                self.status = StatusMessage::info("Select text to copy");
+                self.status = StatusMessage::info(crate::i18n::tr("state.msg.select_text_to_copy"));
             }
             return;
         }
