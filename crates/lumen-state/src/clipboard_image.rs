@@ -123,7 +123,7 @@ fn detect_program() -> Option<PasteProgram> {
             });
         }
         let _ = temp;
-        return None;
+        None
     }
     #[cfg(target_os = "windows")]
     {
@@ -132,7 +132,7 @@ fn detect_program() -> Option<PasteProgram> {
 Add-Type -AssemblyName System.Drawing; \
 $img = [System.Windows.Forms.Clipboard]::GetImage(); \
 if ($img -ne $null) { $img.Save($env:LUMEN_CLIP_OUT, [System.Drawing.Imaging.ImageFormat]::Png) }";
-        return Some(PasteProgram {
+        Some(PasteProgram {
             program: powershell.display().to_string(),
             args: vec![
                 "-NoProfile".to_string(),
@@ -143,7 +143,7 @@ if ($img -ne $null) { $img.Save($env:LUMEN_CLIP_OUT, [System.Drawing.Imaging.Ima
             ],
             captures_stdout: false,
             env: vec![("LUMEN_CLIP_OUT".to_string(), temp.display().to_string())],
-        });
+        })
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
     {
