@@ -362,7 +362,8 @@ fn cached_system_scan_chooses_the_same_faces_as_a_fresh_scan() {
     ));
     let mut fresh = with_bundled(fresh);
     let loaded = scan_cache::load(&file, fingerprint).expect("cache just written");
-    let mut cached = with_bundled(super::from_scan(loaded));
+    let cached_locale = loaded.locale.clone();
+    let mut cached = with_bundled(super::from_scan(loaded, cached_locale));
 
     // The databases are the same, face by face.
     assert_eq!(summaries(cached.db()), summaries(fresh.db()));
@@ -500,8 +501,9 @@ fn font_start_bench() {
     let t = Instant::now();
     let loaded = scan_cache::load(&file, fingerprint).unwrap();
     let parse = t.elapsed();
+    let loaded_locale = loaded.locale.clone();
     let t = Instant::now();
-    let mut after = with_bundled(super::from_scan(loaded));
+    let mut after = with_bundled(super::from_scan(loaded, loaded_locale));
     let build = t.elapsed();
     let t = Instant::now();
     super::warm_face_data(&mut after);
@@ -564,8 +566,9 @@ fn font_build_bench() {
         drop(fonts);
 
         let scan = scan_cache::load(&file, fingerprint).unwrap();
+        let scan_locale = scan.locale.clone();
         let t = Instant::now();
-        let mut fonts = super::from_scan(scan);
+        let mut fonts = super::from_scan(scan, scan_locale);
         four_weights(&mut fonts);
         after.push(t.elapsed());
     }
@@ -604,4 +607,22 @@ fn hangul_shapes_with_bundled_pretendard() {
         );
     }
     assert!(hangul >= 6, "expected Hangul glyphs, got {hangul}");
+}
+
+#[test]
+fn ui_locale_selects_cjk_fallback_variants() {
+    use super::{effective_locale, ui_fallback_locale};
+    assert_eq!(ui_fallback_locale("ja"), Some("ja".to_owned()));
+    assert_eq!(ui_fallback_locale("ja-JP"), Some("ja".to_owned()));
+    assert_eq!(ui_fallback_locale("ko"), Some("ko".to_owned()));
+    assert_eq!(ui_fallback_locale("zh"), Some("zh-CN".to_owned()));
+    assert_eq!(ui_fallback_locale("zh-Hans"), Some("zh-CN".to_owned()));
+    assert_eq!(ui_fallback_locale("zh-Hant"), Some("zh-TW".to_owned()));
+    assert_eq!(ui_fallback_locale("zh-TW"), Some("zh-TW".to_owned()));
+    assert_eq!(ui_fallback_locale("zh-HK"), Some("zh-TW".to_owned()));
+    assert_eq!(ui_fallback_locale("en"), None);
+    assert_eq!(ui_fallback_locale("de"), None);
+    assert_eq!(effective_locale("en-US", None), "en-US");
+    assert_eq!(effective_locale("en-US", Some("ja")), "ja");
+    assert_eq!(effective_locale("en-US", Some("zh-TW")), "zh-TW");
 }
