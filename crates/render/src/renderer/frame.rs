@@ -235,6 +235,11 @@ impl Renderer {
                         text.family.as_deref(),
                     ))
                     .weight(Weight(text.weight.value()))
+                    .font_features(if text.no_ligatures {
+                        crate::text::plain_features()
+                    } else {
+                        glyphon::cosmic_text::FontFeatures::new()
+                    })
                     .style(if text.italic {
                         Style::Italic
                     } else {
