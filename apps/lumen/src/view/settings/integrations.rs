@@ -42,14 +42,19 @@ fn chip_color(chip: Chip) -> Color {
 fn chip(chip: Chip) -> El {
     let text = tr(chip.label());
     let color = chip_color(chip);
-    let w = crate::view::text::text_width_px(&text, 12.0, true).ceil() + 30.0;
+    let text_w = crate::view::text::text_width_px(&text, 12.0, false).ceil() + 3.0;
     row()
-        .size(Size::Fixed(w), Size::Fixed(24.0))
+        .size(Size::Fixed(text_w + 28.0), Size::Fixed(24.0))
         .radius(999.0)
         .border(over(color, t().card), 1.0)
         .fill(Color::rgba(color.r, color.g, color.b, 24))
-        .center()
-        .child(El::text(text, 12.0, color).medium())
+        .padding(Edges::xy(13.0, 0.0))
+        .align(Align::Center)
+        .child(
+            El::text(text, 12.0, color)
+                .medium()
+                .size(Size::Fixed(text_w), Size::Fixed(16.0)),
+        )
 }
 
 fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider) -> El {
