@@ -527,6 +527,11 @@ impl State {
             .collect()
     }
 
+    /// Every entry found, unfiltered (the Settings list).
+    pub fn skills_all(&self) -> Vec<SkillEntry> {
+        self.pages.skills.entries.clone()
+    }
+
     /// Enabled skill entries (not custom commands) for slash suggestions.
     pub(crate) fn skills_enabled_skills(&self) -> Vec<SkillEntry> {
         self.pages
