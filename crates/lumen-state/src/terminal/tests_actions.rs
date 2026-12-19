@@ -73,6 +73,7 @@ fn the_context_menu_follows_the_selection_and_the_link_under_the_pointer() {
             "Paste",
             "Select All",
             "Find…",
+            "Command history…",
             "Clear screen",
             "Reset terminal",
             "Set title…",
@@ -129,6 +130,13 @@ fn the_paste_row_pastes_the_clipboard_bracketed_for_programs_that_ask() {
     let (x, y) = at(3, 3);
     h.state.handle_context(x, y, Some("terminal.body".into()));
     run_row(&mut h, "Paste");
+    assert!(
+        h.state
+            .terminal_view()
+            .is_some_and(|view| view.paste.is_some()),
+        "a multi-line clipboard paste waits for confirmation"
+    );
+    h.state.handle_key(KeyInput::Enter);
     // `cat -v` shows the bracketed-paste markers (the probe switched mode 2004 on).
     h.wait_text("^[[200~echo hi");
     h.wait_text("second^[[201~");
