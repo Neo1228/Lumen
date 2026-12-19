@@ -25,6 +25,8 @@ use glyphon::fontdb::{Database, FaceInfo, Source, Weight};
 use glyphon::{Family, FontSystem};
 
 const GEIST_REGULAR: &[u8] = include_bytes!("../../../../assets/fonts/Geist-Regular.ttf");
+const GEIST_MEDIUM: &[u8] = include_bytes!("../../../../assets/fonts/Geist-Medium.ttf");
+const GEIST_SEMIBOLD: &[u8] = include_bytes!("../../../../assets/fonts/Geist-SemiBold.ttf");
 const GEIST_BOLD: &[u8] = include_bytes!("../../../../assets/fonts/Geist-Bold.ttf");
 const PRETENDARD: &[u8] = include_bytes!("../../../../assets/fonts/PretendardVariable.ttf");
 const JETBRAINS_MONO: &[u8] = include_bytes!("../../../../assets/fonts/JetBrainsMono-Regular.ttf");
@@ -202,7 +204,14 @@ fn warm_face_data(fonts: &mut FontSystem) {
 fn build() -> FontSystem {
     let mut fonts = system_fonts();
     let db = fonts.db_mut();
-    for data in [GEIST_REGULAR, GEIST_BOLD, PRETENDARD, JETBRAINS_MONO] {
+    for data in [
+        GEIST_REGULAR,
+        GEIST_MEDIUM,
+        GEIST_SEMIBOLD,
+        GEIST_BOLD,
+        PRETENDARD,
+        JETBRAINS_MONO,
+    ] {
         db.load_font_source(Source::Binary(Arc::new(data)));
     }
     db.set_sans_serif_family(SANS_FAMILY);
