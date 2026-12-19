@@ -96,6 +96,10 @@ pub(super) fn composer_fill() -> Color {
     t().chat_composer_surface
 }
 
+pub(super) fn floating_border() -> Color {
+    t().floating_border
+}
+
 /// Composite a translucent CSS border colour over the box's own background. CSS paints a
 /// border over the element's background (`background-clip: border-box`); Lumen strokes
 /// borders over the parent surface, so translucent borders are flattened here.
@@ -214,19 +218,36 @@ pub(super) const ALPHA_EDGE: u8 = 42;
 //   SHELL_CARD_RADIUS 8: cards/inline action buttons (approval, code actions, sheet close)
 //   COMPOSER_FIELD_RADIUS 14, jump-to-latest pill 16, avatars/dots full
 //   0: window controls (native rectangles) and viewer line gutters (Monaco rows are square)
-pub(super) const RADIUS_XS: f32 = 4.0;
+pub(super) const RADIUS_XS: f32 = crate::theme_tokens::RADIUS_XS;
 pub(super) const RADIUS_SM: f32 = crate::theme_tokens::RADIUS_SM;
-pub(super) const RADIUS_MD: f32 = 8.0;
-pub(super) const RADIUS_LG: f32 = 10.0;
+pub(super) const RADIUS_MD: f32 = crate::theme_tokens::RADIUS_MD;
+pub(super) const RADIUS_LG: f32 = crate::theme_tokens::RADIUS_LG;
+#[allow(dead_code, reason = "design-token step for composer and sheet radii")]
+pub(super) const RADIUS_XL: f32 = crate::theme_tokens::RADIUS_XL;
+#[allow(dead_code, reason = "design-token step documented for view owners")]
+pub(super) const RADIUS_2XL: f32 = crate::theme_tokens::RADIUS_2XL;
 
 /// Font sizes (px) of the chat/shell type scale.
+/// `text-3xs` (10px): keycaps and dense two-character chips.
+pub(super) const FS_3XS: f32 = 10.0;
 pub(super) const FS_TINY: f32 = 11.0;
 pub(super) const FS_CAPTION: f32 = 11.5;
 pub(super) const FS_SMALL: f32 = 12.0;
 pub(super) const FS_LABEL: f32 = 12.5;
 pub(super) const FS_BODY: f32 = 13.0;
-/// 10.5px metadata scale: diff/menu chips, source-control badges, agent status and rail search.
-pub(super) const FS_MICRO: f32 = 10.5;
+/// Metadata scale (diff/menu chips, source-control badges, agent status): the 10px step.
+pub(super) const FS_MICRO: f32 = FS_3XS;
+
+/// Icon sizes (px) on the SVG grid: `size-2.5`, `size-3`, `size-3.5`, `size-4`
+/// and `size-5`. Stroke width stays 2 on the 24px grid at every size.
+#[allow(dead_code, reason = "design-token step documented for view owners")]
+pub(super) const ICON_XS: f32 = 10.0;
+pub(super) const ICON_SM: f32 = 12.0;
+pub(super) const ICON_MD: f32 = 14.0;
+#[allow(dead_code, reason = "design-token step documented for view owners")]
+pub(super) const ICON_LG: f32 = 16.0;
+#[allow(dead_code, reason = "design-token step documented for view owners")]
+pub(super) const ICON_XL: f32 = 20.0;
 
 /// Single-line text box heights (px) shared by chips, labels and rows.
 pub(super) const LINE_H_MICRO: f32 = 14.0;
