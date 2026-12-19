@@ -1,7 +1,7 @@
 //! Window-geometry constants shared by `State` (layout math) and the view.
 
 pub const APP_HEADER_H: f32 = 36.0;
-pub const STATUS_H: f32 = 23.0;
+pub const STATUS_H: f32 = 24.0;
 /// In-window menu bar height above the header while shown.
 pub const MENU_BAR_H: f32 = 26.0;
 pub const RAIL_W: f32 = 40.0;
