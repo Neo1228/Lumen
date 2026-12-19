@@ -5,6 +5,7 @@
 
 use std::fmt::Write as _;
 
+use super::fit_path::text_width;
 use super::source_control_field::{field_height, field_rows, scm_text_field_rows};
 use super::source_control_icons as glyphs;
 use crate::icons::{self, AppIcon};
@@ -21,7 +22,7 @@ use crate::view::inspector::metrics::{
     TAB_PILL_PX,
 };
 use crate::view::prelude::*;
-use crate::view::text::{fit_mono_head, fit_text, mono_width, text_width, wrap_to_width};
+use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
 use crate::view::theme::{
     FS_MICRO, FS_SMALL, FS_TINY, LINE_H_MICRO, RADIUS_MD, RADIUS_SM, dim, edges, fg_text,
     inspector_surface, muted, over, sidebar_surface,
@@ -217,7 +218,17 @@ pub(in crate::view) fn tooltip(state: &State, key: &str) -> Option<String> {
         "scm.diff.full-file" => tr("scm.whole_file"),
         "scm.conflict.back" => tr("scm.back_to_scm"),
         "scm.conflict.stage" => tr("scm.stage_resolved"),
-        _ => return row_tooltip(key),
+        _ => {
+            // A file or folder row: the full path, since the row cuts long names.
+            if let Some(tail) = key
+                .strip_prefix("scm.row.")
+                .or_else(|| key.strip_prefix("scm.dir."))
+                && !key.contains('|')
+            {
+                return tail.split_once('.').map(|(_, path)| path.to_owned());
+            }
+            return row_tooltip(key);
+        }
     })
 }
 
@@ -233,6 +244,10 @@ fn row_tooltip(key: &str) -> Option<String> {
         "discard-all" => tr("scm.action.discard_all"),
         "delete-all" => tr("scm.action.delete_all"),
         "note-delete" => tr("scm.action.note_delete"),
+        "note-edit" => tr("inspector.diff.edit_note"),
+        "stage-folder" => tr("scm.action.stage_folder"),
+        "unstage-folder" => tr("scm.action.unstage_folder"),
+        "discard-folder" => tr("scm.action.discard_folder"),
         "stage-hunk" => tr("scm.action.stage_hunk"),
         "unstage-hunk" => tr("scm.action.unstage_hunk"),
         "discard-hunk" => tr("scm.action.discard_hunk"),
@@ -375,7 +390,7 @@ fn branch_block(state: &State, width: f32) -> El {
     let mut head = row()
         .size(Size::Fixed(inner), Size::Fixed(24.0))
         .align(Align::Center)
-        .gap(5.0);
+        .gap(4.0);
     let mut used = 24.0 + 5.0;
     let mut tail = String::new();
     if let Some(s) = snapshot {
@@ -521,7 +536,7 @@ fn status_line(state: &State, inner: f32) -> El {
         let label = base.unwrap_or_else(|| tr("scm.choose_base"));
         let budget = (inner - summary_w - 4.0 - 18.0).max(40.0);
         let shown = fit_mono_head(&label, FS_TINY, budget);
-        let shown_w = mono_width(&shown, FS_TINY);
+        let shown_w = mono_width(&shown, FS_TINY).ceil();
         let hovered = is_hovered(state, "scm.base");
         line = line.child(
             row()
@@ -647,7 +662,7 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
     let label = fit_text(&primary.label, FS_TINY, (primary_w - 36.0).max(30.0), true);
     let label_w = text_width(&label, FS_TINY, true) + 1.0;
     let has_glyph = glyph.is_some() && !primary.spinning;
-    let mut label_row = row().gap(5.0).align(Align::Center).size(
+    let mut label_row = row().gap(4.0).align(Align::Center).size(
         Size::Fixed(label_w + if has_glyph { 18.0 } else { 0.0 }),
         Size::Fixed(24.0),
     );
