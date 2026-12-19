@@ -1,0 +1,538 @@
+//! Workflow settings: Tasks defaults, the browser address bar, artifact limits and the saved
+//! terminal commands. They live in `workflow.json` beside `preferences.json`, so the byte-for-byte
+//! preferences schema stays as it is.
+
+use std::path::Path;
+
+use lumen_integrations::forge::MergeMethod;
+use serde::{Deserialize, Serialize};
+
+use super::{SettingsField, SettingsUi};
+use crate::State;
+use crate::forge_pages::{TaskKindFilter, TaskSourceFilter, TaskStateFilter};
+use crate::status::StatusMessage;
+
+const FILE: &str = "workflow.json";
+/// Larger than any real file; anything bigger is treated as damaged.
+const MAX_BYTES: u64 = 256 * 1024;
+
+/// Artifact preview sizes offered in Settings, in KiB.
+pub const ARTIFACT_PREVIEW_CHOICES: [u32; 4] = [16, 64, 256, 1024];
+/// Artifact list sizes offered in Settings.
+pub const ARTIFACT_LIMIT_CHOICES: [u32; 4] = [100, 250, 500, 1000];
+const ARTIFACT_PREVIEW_DEFAULT: u32 = 64;
+const ARTIFACT_LIMIT_DEFAULT: u32 = 500;
+
+/// The engine the browser address bar searches with when the text is not an address.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SearchEngine {
+    #[default]
+    Google,
+    DuckDuckGo,
+    Bing,
+    Brave,
+}
+
+impl SearchEngine {
+    pub const ALL: [Self; 4] = [Self::Google, Self::DuckDuckGo, Self::Bing, Self::Brave];
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Google => "Google",
+            Self::DuckDuckGo => "DuckDuckGo",
+            Self::Bing => "Bing",
+            Self::Brave => "Brave Search",
+        }
+    }
+
+    const fn template(self) -> &'static str {
+        match self {
+            Self::Google => "https://www.google.com/search?q=",
+            Self::DuckDuckGo => "https://duckduckgo.com/?q=",
+            Self::Bing => "https://www.bing.com/search?q=",
+            Self::Brave => "https://search.brave.com/search?q=",
+        }
+    }
+
+    /// Search URL for `query`, percent-encoded. `None` for text that is empty, has control
+    /// characters, or names a scheme (those stay address errors).
+    #[must_use]
+    pub fn search_url(self, query: &str) -> Option<String> {
+        let query = query.trim();
+        if query.is_empty() || query.contains("://") || query.chars().any(char::is_control) {
+            return None;
+        }
+        let mut url = String::from(self.template());
+        for byte in query.bytes() {
+            match byte {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                    url.push(char::from(byte));
+                }
+                b' ' => url.push('+'),
+                _ => url.push_str(&format!("%{byte:02X}")),
+            }
+        }
+        Some(url)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorkflowPrefs {
+    /// Task source the Tasks page starts on (`all`, `github`, `gitlab`, `linear`, `jira`).
+    pub tasks_source: String,
+    /// Task type the page starts on (`all`, `issues`, `prs`).
+    pub tasks_kind: String,
+    /// Task state the page starts on (`open`, `all`).
+    pub tasks_state: String,
+    /// Merge strategy a pull request page starts on (`merge`, `squash`, `rebase`).
+    pub merge_method: String,
+    pub search_engine: SearchEngine,
+    /// Page the browser opens first; empty opens a blank window.
+    pub browser_home: String,
+    /// Bytes the artifact preview reads, in KiB.
+    pub artifact_preview_kib: u32,
+    /// Most artifacts listed.
+    pub artifact_limit: u32,
+    /// Branch prefix `/worktree new` puts before the name when no branch is given.
+    pub branch_prefix: String,
+    /// Where `/worktree new` puts a worktree (`sibling` or `data`).
+    pub worktree_location: String,
+    /// Minutes between background `git fetch` runs; 0 is off.
+    pub fetch_minutes: u32,
+    /// Ask for Conventional Commits subject lines in generated commit messages.
+    pub commit_style: String,
+    /// Extra instructions added to the commit message prompt.
+    pub commit_hint: String,
+    /// Branch (or ref) `/worktree new` starts new branches from; empty uses the current commit.
+    pub default_base: String,
+    /// Feature flag overrides by flag id.
+    pub flags: std::collections::BTreeMap<String, bool>,
+    /// Saved SSH hosts.
+    pub remote_hosts: Vec<super::experimental::RemoteHost>,
+    /// When the next background fetch is due (not saved).
+    #[serde(skip)]
+    pub(crate) fetch_due: Option<std::time::Instant>,
+}
+
+/// Background fetch intervals offered in Settings, in minutes (0 is off).
+pub const FETCH_MINUTES_CHOICES: [u32; 5] = [0, 5, 15, 30, 60];
+const BRANCH_PREFIX_DEFAULT: &str = "wt/";
+const COMMIT_HINT_MAX: usize = 300;
+
+impl Default for WorkflowPrefs {
+    fn default() -> Self {
+        Self {
+            tasks_source: "all".to_owned(),
+            tasks_kind: "all".to_owned(),
+            tasks_state: "open".to_owned(),
+            merge_method: "merge".to_owned(),
+            search_engine: SearchEngine::Google,
+            browser_home: String::new(),
+            artifact_preview_kib: ARTIFACT_PREVIEW_DEFAULT,
+            artifact_limit: ARTIFACT_LIMIT_DEFAULT,
+            branch_prefix: BRANCH_PREFIX_DEFAULT.to_owned(),
+            worktree_location: "sibling".to_owned(),
+            fetch_minutes: 0,
+            commit_style: "plain".to_owned(),
+            commit_hint: String::new(),
+            default_base: String::new(),
+            flags: std::collections::BTreeMap::new(),
+            remote_hosts: Vec::new(),
+            fetch_due: None,
+        }
+    }
+}
+
+fn source_id(source: TaskSourceFilter) -> &'static str {
+    match source {
+        TaskSourceFilter::All => "all",
+        TaskSourceFilter::GitHub => "github",
+        TaskSourceFilter::GitLab => "gitlab",
+        TaskSourceFilter::Linear => "linear",
+        TaskSourceFilter::Jira => "jira",
+    }
+}
+
+fn kind_id(kind: TaskKindFilter) -> &'static str {
+    match kind {
+        TaskKindFilter::All => "all",
+        TaskKindFilter::Issues => "issues",
+        TaskKindFilter::PullRequests => "prs",
+    }
+}
+
+fn state_id(state: TaskStateFilter) -> &'static str {
+    match state {
+        TaskStateFilter::Open => "open",
+        TaskStateFilter::All => "all",
+    }
+}
+
+fn method_id(method: MergeMethod) -> &'static str {
+    match method {
+        MergeMethod::Merge => "merge",
+        MergeMethod::Squash => "squash",
+        MergeMethod::Rebase => "rebase",
+    }
+}
+
+impl WorkflowPrefs {
+    fn load(dir: &Path) -> Self {
+        let path = dir.join(FILE);
+        match crate::persist::read_capped_at(&path, MAX_BYTES) {
+            Ok(text) => serde_json::from_str(&text).unwrap_or_else(|_| {
+                lumen_core::fsutil::preserve_corrupt(&path);
+                Self::default()
+            }),
+            Err(_) => Self::default(),
+        }
+    }
+
+    fn save(&self, dir: &Path) -> Result<(), String> {
+        let text = serde_json::to_string_pretty(self).map_err(|err| err.to_string())?;
+        std::fs::create_dir_all(dir).map_err(|err| err.to_string())?;
+        lumen_core::fsutil::write_atomic(&dir.join(FILE), text).map_err(|err| err.to_string())
+    }
+
+    /// Task source the Tasks page starts on.
+    #[must_use]
+    pub fn task_source(&self) -> TaskSourceFilter {
+        TaskSourceFilter::ALL
+            .into_iter()
+            .find(|source| source_id(*source) == self.tasks_source)
+            .unwrap_or_default()
+    }
+
+    #[must_use]
+    pub fn task_kind(&self) -> TaskKindFilter {
+        TaskKindFilter::ALL
+            .into_iter()
+            .find(|kind| kind_id(*kind) == self.tasks_kind)
+            .unwrap_or_default()
+    }
+
+    #[must_use]
+    pub fn task_state(&self) -> TaskStateFilter {
+        if self.tasks_state == "all" {
+            TaskStateFilter::All
+        } else {
+            TaskStateFilter::Open
+        }
+    }
+
+    #[must_use]
+    pub fn merge_method(&self) -> MergeMethod {
+        MergeMethod::parse(&self.merge_method).unwrap_or(MergeMethod::Merge)
+    }
+
+    /// Whether generated commit messages ask for Conventional Commits subjects.
+    #[must_use]
+    pub fn commit_conventional(&self) -> bool {
+        self.commit_style == "conventional"
+    }
+
+    /// Whether new worktrees go to the data directory instead of next to the repository.
+    #[must_use]
+    pub fn worktrees_in_data_dir(&self) -> bool {
+        self.worktree_location == "data"
+    }
+
+    /// Bytes an artifact preview reads, kept to the offered range.
+    #[must_use]
+    pub fn artifact_preview_bytes(&self) -> u64 {
+        u64::from(self.artifact_preview_kib.clamp(4, 4096)) * 1024
+    }
+
+    /// Most artifacts listed, kept to a sane range.
+    #[must_use]
+    pub fn artifact_limit(&self) -> usize {
+        self.artifact_limit.clamp(10, 5000) as usize
+    }
+}
+
+impl SettingsUi {
+    pub(crate) fn load_workflow(dir: &Path) -> WorkflowPrefs {
+        WorkflowPrefs::load(dir)
+    }
+
+    /// Workflow settings (Tasks, browser, artifacts, quick commands).
+    #[must_use]
+    pub const fn workflow(&self) -> &WorkflowPrefs {
+        &self.workflow
+    }
+}
+
+impl State {
+    pub(super) fn save_workflow(&mut self) {
+        if let Err(err) = self.settings_ui.workflow.save(&self.data_dir) {
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.could_not_save_workflow_settings",
+                &[("err", crate::i18n::Arg::Str(&err.to_string()))],
+            ));
+        }
+    }
+
+    /// Status text in the interface language.
+    pub(super) fn workflow_note(&mut self, en: &str, ko: &str) {
+        let text = match self.lang() {
+            crate::Language::En => en,
+            crate::Language::Ko => ko,
+        };
+        self.settings_note(text);
+    }
+
+    // Tasks
+
+    /// Start the Tasks page and pull request page on the saved defaults. Runs before the first
+    /// load, so filters the user changed on the page later are left alone.
+    pub(crate) fn apply_task_defaults(&mut self) {
+        let prefs = &self.settings_ui.workflow;
+        let (source, kind, state) = (prefs.task_source(), prefs.task_kind(), prefs.task_state());
+        self.forge.tasks.source = source;
+        self.forge.tasks.kind = kind;
+        self.forge.tasks.state = state;
+    }
+
+    /// Merge strategy a freshly opened pull request page starts on.
+    pub(crate) fn default_merge_method(&self) -> MergeMethod {
+        self.settings_ui.workflow.merge_method()
+    }
+
+    pub fn settings_set_tasks_source(&mut self, source: TaskSourceFilter) {
+        self.settings_ui.workflow.tasks_source = source_id(source).to_owned();
+        self.set_tasks_source(source);
+        self.save_workflow();
+    }
+
+    pub fn settings_set_tasks_kind(&mut self, kind: TaskKindFilter) {
+        self.settings_ui.workflow.tasks_kind = kind_id(kind).to_owned();
+        self.set_tasks_kind(kind);
+        self.save_workflow();
+    }
+
+    pub fn settings_set_tasks_state(&mut self, state: TaskStateFilter) {
+        self.settings_ui.workflow.tasks_state = state_id(state).to_owned();
+        self.set_tasks_state_filter(state);
+        self.save_workflow();
+    }
+
+    pub fn settings_set_merge_method(&mut self, method: MergeMethod) {
+        self.settings_ui.workflow.merge_method = method_id(method).to_owned();
+        self.forge.pr.merge_method = method;
+        self.save_workflow();
+    }
+
+    // Browser
+
+    #[must_use]
+    pub fn browser_search_engine(&self) -> SearchEngine {
+        self.settings_ui.workflow.search_engine
+    }
+
+    pub fn settings_set_search_engine(&mut self, engine: SearchEngine) {
+        self.settings_ui.workflow.search_engine = engine;
+        self.save_workflow();
+    }
+
+    /// Search URL for address-bar text that is not an address.
+    pub(crate) fn browser_search_url(&self, text: &str) -> Option<String> {
+        self.browser_search_engine().search_url(text)
+    }
+
+    /// The page the browser opens first (empty: a blank page).
+    #[must_use]
+    pub fn browser_home(&self) -> &str {
+        &self.settings_ui.workflow.browser_home
+    }
+
+    /// Save the home page typed in the field. An empty field clears it; anything else must be a
+    /// web address.
+    pub fn settings_save_browser_home(&mut self) {
+        let raw = self
+            .settings_ui
+            .text(SettingsField::BrowserHome)
+            .trim()
+            .to_owned();
+        if raw.is_empty() {
+            self.settings_ui.workflow.browser_home.clear();
+            self.save_workflow();
+            self.workflow_note(
+                "Browser home page cleared",
+                "브라우저 홈페이지를 지웠습니다",
+            );
+            return;
+        }
+        match crate::browser::normalize_address(&raw) {
+            Ok(url) => {
+                self.settings_set_text(SettingsField::BrowserHome, &url);
+                self.settings_ui.workflow.browser_home = url;
+                self.save_workflow();
+                self.workflow_note(
+                    "Browser home page saved",
+                    "브라우저 홈페이지를 저장했습니다",
+                );
+            }
+            Err(err) => {
+                self.status = StatusMessage::error(err);
+            }
+        }
+    }
+
+    /// Open the home page in the browser panel.
+    pub fn settings_open_browser_home(&mut self) {
+        let home = self.settings_ui.workflow.browser_home.clone();
+        if home.is_empty() {
+            self.browser_show_panel();
+        } else {
+            self.browser_navigate_to(&home);
+        }
+    }
+
+    // Artifacts
+
+    pub fn settings_set_artifact_preview(&mut self, kib: u32) {
+        self.settings_ui.workflow.artifact_preview_kib = kib;
+        self.save_workflow();
+        self.artifacts_refresh();
+    }
+
+    pub fn settings_set_artifact_limit(&mut self, limit: u32) {
+        self.settings_ui.workflow.artifact_limit = limit;
+        self.save_workflow();
+        self.artifacts_refresh();
+    }
+
+    // Quick commands (the list itself lives in `quick-commands.json`, see `workspaces::quick`)
+
+    /// Add the command typed in the Settings form to the saved list.
+    pub fn settings_quick_add(&mut self) {
+        let label = self.settings_ui.text(SettingsField::QuickLabel).to_owned();
+        let command = self
+            .settings_ui
+            .text(SettingsField::QuickCommand)
+            .trim()
+            .to_owned();
+        if command.is_empty() {
+            self.workflow_note("Enter a command to save", "저장할 명령을 입력하세요");
+            return;
+        }
+        if self.nav.quick.commands.len() >= crate::MAX_QUICK_COMMANDS {
+            self.workflow_note(
+                "The quick command list is full",
+                "빠른 명령 목록이 가득 찼습니다",
+            );
+            return;
+        }
+        let before = self.nav.quick.commands.len();
+        self.nav.quick.label.set_text(&label);
+        self.nav.quick.command.set_text(&command);
+        self.add_quick_command();
+        if self.nav.quick.commands.len() > before {
+            self.settings_set_text(SettingsField::QuickLabel, "");
+            self.settings_set_text(SettingsField::QuickCommand, "");
+            self.workflow_note("Quick command saved", "빠른 명령을 저장했습니다");
+        }
+    }
+
+    /// Whether a saved command presses Enter after typing, for the next one added.
+    #[must_use]
+    pub fn settings_quick_enter(&self) -> bool {
+        self.nav.quick.enter
+    }
+
+    pub fn settings_quick_toggle_enter(&mut self) {
+        self.quick_manage_toggle_enter();
+    }
+
+    /// Type saved command `index` into the terminal from the Settings list.
+    pub fn settings_quick_run(&mut self, index: usize) {
+        self.run_quick_command(index);
+    }
+}
+
+impl State {
+    // Git
+
+    /// Folder `/worktree new` puts worktrees in; `None` puts them next to the repository.
+    pub(crate) fn worktree_location_dir(&self) -> Option<std::path::PathBuf> {
+        if !self.settings_ui.workflow.worktrees_in_data_dir() {
+            return None;
+        }
+        let dir = self.data_dir.join("worktrees");
+        std::fs::create_dir_all(&dir).ok()?;
+        Some(dir)
+    }
+
+    pub fn settings_set_worktree_location(&mut self, in_data_dir: bool) {
+        self.settings_ui.workflow.worktree_location =
+            if in_data_dir { "data" } else { "sibling" }.to_owned();
+        self.save_workflow();
+    }
+
+    pub fn settings_set_commit_conventional(&mut self, on: bool) {
+        self.settings_ui.workflow.commit_style =
+            if on { "conventional" } else { "plain" }.to_owned();
+        self.save_workflow();
+    }
+
+    pub fn settings_set_fetch_minutes(&mut self, minutes: u32) {
+        self.settings_ui.workflow.fetch_minutes = minutes;
+        self.settings_ui.workflow.fetch_due = None;
+        self.save_workflow();
+    }
+
+    /// Save the branch prefix typed in the field; it must make a valid branch name.
+    pub fn settings_save_branch_prefix(&mut self) {
+        let raw = self
+            .settings_ui
+            .text(SettingsField::GitBranchPrefix)
+            .trim()
+            .to_owned();
+        if raw.is_empty() || lumen_core::branch::BranchName::parse(&format!("{raw}x")).is_ok() {
+            self.settings_ui.workflow.branch_prefix = raw;
+            self.save_workflow();
+            self.workflow_note("Branch prefix saved", "브랜치 접두사를 저장했습니다");
+        } else {
+            self.status =
+                StatusMessage::error(crate::i18n::tr("state.msg.not_a_valid_branch_prefix"));
+        }
+    }
+
+    /// Save the extra commit message instructions typed in the field.
+    pub fn settings_save_commit_hint(&mut self) {
+        let hint: String = self
+            .settings_ui
+            .text(SettingsField::GitCommitHint)
+            .trim()
+            .chars()
+            .take(COMMIT_HINT_MAX)
+            .collect();
+        self.settings_ui.workflow.commit_hint = hint;
+        self.save_workflow();
+        self.workflow_note("Commit instructions saved", "커밋 지침을 저장했습니다");
+    }
+
+    /// Run the background fetch when its interval has passed. True when it started one.
+    pub(crate) fn poll_auto_fetch(&mut self) -> bool {
+        let minutes = self.settings_ui.workflow.fetch_minutes;
+        if minutes == 0 || self.scm_snapshot().is_none() {
+            return false;
+        }
+        let now = self.store.clock.now();
+        let step = std::time::Duration::from_secs(u64::from(minutes) * 60);
+        match self.settings_ui.workflow.fetch_due {
+            None => {
+                self.settings_ui.workflow.fetch_due = Some(now + step);
+                false
+            }
+            Some(due) if now >= due => {
+                self.settings_ui.workflow.fetch_due = Some(now + step);
+                self.scm_fetch();
+                true
+            }
+            Some(_) => false,
+        }
+    }
+}
