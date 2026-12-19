@@ -272,7 +272,7 @@ fn shape(fonts: &mut FontSystem, text: &str, weight: u16, mono: bool, italic: bo
     buffer.set_size(None, Some(40.0));
     let attrs = Attrs::new()
         .family(Family::Name(if mono {
-            super::MONO_FAMILY
+            super::PLATFORM_MONO_FAMILY
         } else {
             super::SANS_FAMILY
         }))
@@ -321,7 +321,7 @@ fn with_bundled(mut fonts: FontSystem) -> FontSystem {
         db.load_font_source(Source::Binary(std::sync::Arc::new(data)));
     }
     db.set_sans_serif_family(super::SANS_FAMILY);
-    db.set_monospace_family(super::MONO_FAMILY);
+    db.set_monospace_family(super::PLATFORM_MONO_FAMILY);
     fonts
 }
 
