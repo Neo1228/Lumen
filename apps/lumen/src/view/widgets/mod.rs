@@ -6,14 +6,16 @@ mod segmented;
 use crate::icons::{self, AppIcon};
 use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, slug, text_width};
+use crate::view::text::{fit_text, slug, text_width_px};
 use crate::view::theme::{
-    ALPHA_HOVER, ALPHA_NEUTRAL, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, PICKER_ROW_H, RADIUS_MD,
-    RADIUS_SM, dim, edges, fg_text, muted, sidebar_surface,
+    ALPHA_HOVER, ALPHA_NEUTRAL, FS_3XS, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, ICON_MD, ICON_SM,
+    PICKER_ROW_H, RADIUS_MD, RADIUS_SM, dim, edges, fg_text, muted, sidebar_surface,
 };
 
 pub(super) use overlay::{dialog_surface, modal_overlay, overlay_root, popover_surface, scrim};
-pub(super) use segmented::{segment_group, segment_group_height, switch_control};
+pub(super) use segmented::{
+    segment_group, segment_group_height, segment_group_natural_width, switch_control,
+};
 
 pub(super) fn is_hovered(state: &State, key: &str) -> bool {
     state.input().hovered == Some(key)
@@ -72,9 +74,10 @@ pub(super) fn scroll_thumb(
         ScrollThumb::Radix => (lane_x + 2.0, 9.0, 4.5, 102),
     };
     let travel = (track_h - thumb_h).max(0.0);
+    // Whole pixels: the thumb length and offset follow the scroll fraction, the paint does not.
     row()
-        .size(Size::Fixed(w), Size::Fixed(thumb_h))
-        .absolute(x, track_y + thumb_y.clamp(0.0, travel))
+        .size(Size::Fixed(w), Size::Fixed(thumb_h.round()))
+        .absolute(x.round(), (track_y + thumb_y.clamp(0.0, travel)).round())
         .fill(Color::rgba(m.r, m.g, m.b, alpha))
         .radius(radius)
 }
@@ -94,7 +97,7 @@ pub(super) fn dot(color: Color) -> El {
 pub(super) fn small_button(state: &State, label: &str, key: &str, width: f32) -> El {
     let hovered = is_hovered(state, key);
     let shown = fit_text(label, FS_SMALL, (width.max(24.0) - 8.0).max(8.0), false);
-    let label_w = text_width(&shown, FS_SMALL, false) + 1.0;
+    let label_w = text_width_px(&shown, FS_SMALL, false) + 1.0;
     row()
         .button(key, label)
         .size(Size::Fixed(width.max(24.0)), Size::Fixed(24.0))
@@ -189,7 +192,7 @@ pub(super) fn ghost_svg_button(
 
 /// Quick Open footer keycap: an 18px pill in the muted tone with 10px medium text.
 pub(super) fn keycap(key: &str) -> El {
-    let key_w = text_width(key, 10.0, false) + 16.0;
+    let key_w = text_width_px(key, FS_3XS, false) + 16.0;
     row()
         .size(Size::Fixed(key_w), Size::Fixed(18.0))
         .fill(Color::rgba(
@@ -202,7 +205,7 @@ pub(super) fn keycap(key: &str) -> El {
         .radius(9.0)
         .center()
         .child(
-            El::text(key, 10.0, fg_text())
+            El::text(key, FS_3XS, fg_text())
                 .medium()
                 .size(Size::Fixed(key_w - 15.0), Size::Fixed(14.0)),
         )
@@ -216,13 +219,14 @@ pub(super) fn small_button_with_icon(
     width: f32,
 ) -> El {
     let hovered = is_hovered(state, key);
+    // `xs` with a leading glyph: `px-1.5` (6px sides), `gap-1` (4px) and a 12px icon.
     let shown = fit_text(
         label,
         FS_SMALL,
-        (width.max(24.0) - 18.0 - 8.0).max(8.0),
+        (width.max(24.0) - ICON_SM - 4.0 - 12.0).max(8.0),
         false,
     );
-    let label_w = text_width(&shown, FS_SMALL, false) + 1.0;
+    let label_w = text_width_px(&shown, FS_SMALL, false) + 1.0;
     let color = if hovered { fg_text() } else { muted() };
     row()
         .button(key, label)
@@ -233,9 +237,9 @@ pub(super) fn small_button_with_icon(
             Color::TRANSPARENT
         })
         .radius(RADIUS_SM)
-        .gap(5.0)
+        .gap(4.0)
         .center()
-        .child(El::icon(icons::svg(icon), 13.0, color))
+        .child(El::icon(icons::svg(icon), ICON_SM, color))
         .child(
             El::text(shown, FS_SMALL, color)
                 .medium()
@@ -271,7 +275,7 @@ pub(super) fn msg_action_button(
         .center()
         .child(El::icon(
             icons::svg(icon),
-            14.0,
+            ICON_MD,
             if hovered {
                 t().accent_foreground
             } else {
@@ -308,10 +312,10 @@ pub(super) fn meta_toggle(
         .gap(6.0)
         .align(Align::Center)
         .on_press(move |s: &mut State| s.toggle_details(detail_key.clone()))
-        .child(El::icon(icons::svg(icon), 14.0, dim()))
+        .child(El::icon(icons::svg(icon), ICON_MD, dim()))
         .child(
             El::text(label, FS_BODY, if hovered { fg_text() } else { dim() }).size(
-                Size::Fixed(text_width(label, FS_BODY, false) + 1.0),
+                Size::Fixed(text_width_px(label, FS_BODY, false) + 1.0),
                 Size::Fixed(21.0),
             ),
         );
@@ -322,7 +326,7 @@ pub(super) fn meta_toggle(
             } else {
                 AppIcon::ChevronRight
             }),
-            14.0,
+            ICON_MD,
             dim(),
         ));
     }
@@ -353,11 +357,11 @@ pub(super) fn choice_row<F: Fn(&mut State) + 'static>(
     let note_w = if note.is_empty() {
         0.0
     } else {
-        text_width(&note, FS_CAPTION, false) + 1.0
+        text_width_px(&note, FS_CAPTION, false) + 1.0
     };
-    let label_budget = (row_w - 63.0 - note_w).max(32.0);
+    let label_budget = (row_w - 64.0 - note_w).max(32.0);
     let label = fit_text(label, FS_BODY, label_budget, false);
-    let label_w = text_width(&label, FS_BODY, false) + 1.0;
+    let label_w = text_width_px(&label, FS_BODY, false) + 1.0;
     let mut item = row()
         .key(key)
         .role("option")
@@ -371,9 +375,9 @@ pub(super) fn choice_row<F: Fn(&mut State) + 'static>(
         .gap(8.0)
         .align(Align::Center)
         .child(if selected {
-            El::icon(icons::svg(AppIcon::Check), 13.0, t().accent_foreground)
+            El::icon(icons::svg(AppIcon::Check), ICON_MD, t().accent_foreground)
         } else {
-            row().size(Size::Fixed(13.0), Size::Fixed(13.0))
+            row().size(Size::Fixed(ICON_MD), Size::Fixed(ICON_MD))
         })
         .child(El::text(label, FS_BODY, fg_text()).size(Size::Fixed(label_w), Size::Fixed(18.0)))
         .child(spacer())
@@ -393,14 +397,15 @@ pub(super) fn choice_row<F: Fn(&mut State) + 'static>(
     if selected {
         item = item.fill(t().accent);
     } else if hovered {
-        item = item.fill(fg_u8(24));
+        // Menu row focus fill: black/8 in light mode, white/14 in dark mode.
+        item = item.fill(fg_u8(if t().dark { 36 } else { 20 }));
     }
     item
 }
 
 pub(super) fn selector(state: &State, label: &str, key: &str, width: f32) -> El {
     let hovered = is_hovered(state, key);
-    let label_w = text_width(label, FS_SMALL, false) + 1.0;
+    let label_w = text_width_px(label, FS_SMALL, false) + 1.0;
     row()
         .button(key, label)
         .size(Size::Fixed(width), Size::Fixed(24.0))
@@ -419,7 +424,7 @@ pub(super) fn selector(state: &State, label: &str, key: &str, width: f32) -> El 
         )
         .child(El::icon(
             icons::svg(AppIcon::ChevronDown),
-            12.0,
+            ICON_SM,
             if hovered { muted() } else { dim() },
         ))
 }
@@ -457,7 +462,7 @@ pub(super) fn blank(height: f32) -> El {
 /// Regular label sized to its measured width (+1px slack) and fixed height `h`.
 pub(super) fn fixed_label(text: &str, size: f32, color: Color, h: f32) -> El {
     El::text(text, size, color).size(
-        Size::Fixed(text_width(text, size, false) + 1.0),
+        Size::Fixed(text_width_px(text, size, false) + 1.0),
         Size::Fixed(h),
     )
 }
@@ -465,7 +470,7 @@ pub(super) fn fixed_label(text: &str, size: f32, color: Color, h: f32) -> El {
 /// Medium-weight label measured at regular width (matches the painted run).
 pub(super) fn fixed_label_medium(text: &str, size: f32, color: Color, h: f32) -> El {
     El::text(text, size, color).medium().size(
-        Size::Fixed(text_width(text, size, false) + 1.0),
+        Size::Fixed(text_width_px(text, size, false) + 1.0),
         Size::Fixed(h),
     )
 }
@@ -482,7 +487,7 @@ pub(super) fn sized_label(
     measure_bold: bool,
 ) -> El {
     let text = text.into();
-    let width = text_width(&text, size, measure_bold) + 1.0;
+    let width = text_width_px(&text, size, measure_bold) + 1.0;
     El::text(text, size, color)
         .weight(weight)
         .size(Size::Fixed(width), Size::Fixed(h))
@@ -491,7 +496,7 @@ pub(super) fn sized_label(
 /// Semibold label measured at semibold width.
 pub(super) fn fixed_label_semibold(text: &str, size: f32, color: Color, h: f32) -> El {
     El::text(text, size, color).semibold().size(
-        Size::Fixed(text_width(text, size, true) + 1.0),
+        Size::Fixed(text_width_px(text, size, true) + 1.0),
         Size::Fixed(h),
     )
 }
