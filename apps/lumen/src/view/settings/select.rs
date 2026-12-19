@@ -9,16 +9,16 @@ use std::cell::RefCell;
 use crate::icons::{self, AppIcon};
 use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
+use crate::view::settings::fields::control_fill;
 use crate::view::settings::i18n::tr;
 use crate::view::text::fit_text;
 use crate::view::theme::{
-    ALPHA_HOVER, ALPHA_SOFT, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, control_border, fg_text,
-    muted, select_fill,
+    ALPHA_HOVER, ALPHA_SOFT, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, control_border, fg_text, muted,
 };
 use crate::view::widgets::{is_hovered, overlay_root, popover_surface, scrim};
 
-/// Height of the trigger (`h-8`).
-pub(in crate::view) const TRIGGER_H: f32 = 32.0;
+/// Height of the trigger (`min-height: 28px` in the settings shell).
+pub(in crate::view) const TRIGGER_H: f32 = 28.0;
 /// Width the trigger spends besides the label: `px-3` on both sides, the chevron and its gap.
 pub(in crate::view) const TRIGGER_CHROME_W: f32 = 12.0 + 12.0 + 16.0 + 8.0;
 /// Font of the trigger and its choices (`text-sm`).
@@ -96,12 +96,13 @@ pub(in crate::view) fn button(
 ) -> El {
     let key = key.to_owned();
     let hovered = is_hovered(state, &key);
-    let shown = fit_text(
-        selected_label,
-        FS_TITLE,
-        (width - TRIGGER_CHROME_W).max(24.0),
-        false,
-    );
+    // A trigger too narrow for a readable run shows only its chevron; the label names it.
+    let text_budget = width - TRIGGER_CHROME_W;
+    let shown = if text_budget < 28.0 {
+        String::new()
+    } else {
+        fit_text(selected_label, FS_TITLE, text_budget, false)
+    };
     row()
         .key(key)
         .role("button")
@@ -111,7 +112,7 @@ pub(in crate::view) fn button(
         .fill(if hovered {
             fg_u8(ALPHA_HOVER)
         } else {
-            select_fill()
+            control_fill()
         })
         .border(
             if open || hovered {
@@ -125,8 +126,12 @@ pub(in crate::view) fn button(
         .padding(Edges::xy(12.0, 0.0))
         .gap(8.0)
         .align(Align::Center)
-        .child(El::text(shown, FS_TITLE, fg_text()).size(Size::Grow(1.0), Size::Fixed(20.0)))
-        .child(El::icon(icons::svg(AppIcon::ChevronDown), 14.0, muted()))
+        .child(
+            El::text(shown, FS_TITLE, fg_text())
+                .medium()
+                .size(Size::Grow(1.0), Size::Fixed(20.0)),
+        )
+        .child(El::icon(icons::svg(AppIcon::ChevronsUpDown), 14.0, muted()))
 }
 
 /// Key of the trigger of the select `id`.
@@ -207,6 +212,8 @@ pub(in crate::view) fn place(trigger: (f32, f32, f32, f32), window: (f32, f32)) 
     } else {
         (y - OFFSET - panel_h).max(8.0)
     };
+    // A trigger scrolled out of the window still gets a list that stays on screen.
+    let top = top.min((window.1 - 8.0 - panel_h).max(8.0));
     let inner_w = panel_w - 2.0 * PANEL_PAD;
     let mut panel = popover_surface(format!("{}.group", pending.trigger_key))
         .role("listbox")
