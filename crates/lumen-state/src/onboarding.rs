@@ -351,11 +351,14 @@ impl State {
 
     /// True while a modal dialog (crash report or onboarding) owns the keyboard.
     pub fn modal_open(&self) -> bool {
-        self.crash_report.is_some() || self.onboarding.active
+        self.crash_report.is_some() || self.onboarding.active || self.tour.open
     }
 
     /// Route a key to the active modal dialog; true when one consumed it.
     pub fn modal_key(&mut self, key: &KeyInput) -> bool {
+        if self.tour.open {
+            return self.tour_key(key);
+        }
         if self.crash_report.is_some() {
             return self.crash_key(key);
         }
