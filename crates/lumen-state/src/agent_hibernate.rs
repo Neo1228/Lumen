@@ -62,7 +62,7 @@ pub(crate) struct HibernateState {
     last_check: Option<Instant>,
     next_id: u64,
     /// A conversation scan: the tab run it is for, and the result.
-    scan: Option<(u64, Job<Option<SessionRef>>)>,
+    pub(crate) scan: Option<(u64, Job<Option<SessionRef>>)>,
     /// Added to every tab's quiet time (tests).
     #[cfg(test)]
     pub(crate) skew: Duration,
