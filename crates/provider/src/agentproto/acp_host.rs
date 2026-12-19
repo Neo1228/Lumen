@@ -1,0 +1,401 @@
+//! Client-side services an ACP agent may call: `fs/*` and `terminal/*`.
+//!
+//! Every path is confined to the session working directory and symlink escapes are refused.
+//! Terminals run `command` + `args` directly (never through a shell string) with bounded output.
+
+use std::collections::HashMap;
+use std::io::Read;
+use std::path::{Component, Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use serde_json::{Value, json};
+
+/// Longest file `fs/read_text_file` returns.
+const MAX_READ_BYTES: u64 = 4 * 1024 * 1024;
+/// Longest file `fs/write_text_file` accepts.
+const MAX_WRITE_BYTES: usize = 8 * 1024 * 1024;
+/// Default output kept per terminal when the agent sets no limit.
+const DEFAULT_OUTPUT_LIMIT: usize = 1024 * 1024;
+/// Terminals one session may hold open.
+const MAX_TERMINALS: usize = 16;
+
+/// Resolve `path` (absolute) inside `root`, refusing `..` escapes and symlinks that leave it.
+/// The deepest existing ancestor is canonicalised, so a not-yet-created file is still checked.
+pub(crate) fn resolve_in_root(root: &Path, path: &str) -> Result<PathBuf, String> {
+    let candidate = PathBuf::from(path);
+    if !candidate.is_absolute() {
+        return Err(format!("path must be absolute: {path}"));
+    }
+    let mut normal = PathBuf::new();
+    for component in candidate.components() {
+        match component {
+            Component::ParentDir => {
+                if !normal.pop() {
+                    return Err("path escapes the filesystem root".to_string());
+                }
+            }
+            Component::CurDir => {}
+            other => normal.push(other.as_os_str()),
+        }
+    }
+    let canonical_root = root
+        .canonicalize()
+        .map_err(|err| format!("workspace root unavailable: {err}"))?;
+    let mut probe = normal.clone();
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    let resolved = loop {
+        match probe.canonicalize() {
+            Ok(real) => break real,
+            Err(_) => {
+                let Some(name) = probe.file_name().map(ToOwned::to_owned) else {
+                    return Err(format!("path does not resolve: {path}"));
+                };
+                tail.push(name);
+                if !probe.pop() {
+                    return Err(format!("path does not resolve: {path}"));
+                }
+            }
+        }
+    };
+    let mut full = resolved;
+    for name in tail.into_iter().rev() {
+        full.push(name);
+    }
+    if !full.starts_with(&canonical_root) {
+        return Err(format!("path is outside the workspace: {path}"));
+    }
+    Ok(full)
+}
+
+/// Path components that must never be written by an agent through the client.
+pub(crate) fn is_protected_write(root: &Path, full: &Path) -> bool {
+    let relative = root
+        .canonicalize()
+        .ok()
+        .and_then(|root| full.strip_prefix(root).ok().map(Path::to_path_buf))
+        .unwrap_or_else(|| full.to_path_buf());
+    relative
+        .components()
+        .any(|part| part.as_os_str() == ".git")
+}
+
+/// Read `path` as text with optional 1-based `line` and `limit` (lines).
+pub(crate) fn read_text(full: &Path, line: Option<u64>, limit: Option<u64>) -> Result<String, String> {
+    let meta = std::fs::metadata(full).map_err(|err| format!("cannot read file: {err}"))?;
+    if !meta.is_file() {
+        return Err("not a regular file".to_string());
+    }
+    if meta.len() > MAX_READ_BYTES {
+        return Err(format!("file is larger than {MAX_READ_BYTES} bytes"));
+    }
+    let bytes = std::fs::read(full).map_err(|err| format!("cannot read file: {err}"))?;
+    let text = String::from_utf8_lossy(&bytes).into_owned();
+    if line.is_none() && limit.is_none() {
+        return Ok(text);
+    }
+    let skip = usize::try_from(line.unwrap_or(1).saturating_sub(1)).unwrap_or(usize::MAX);
+    let take = limit.map_or(usize::MAX, |n| usize::try_from(n).unwrap_or(usize::MAX));
+    Ok(text.split_inclusive('\n').skip(skip).take(take).collect())
+}
+
+/// Write `content` to `full`, creating parents under the (already validated) path.
+pub(crate) fn write_text(full: &Path, content: &str) -> Result<(), String> {
+    if content.len() > MAX_WRITE_BYTES {
+        return Err(format!("content is larger than {MAX_WRITE_BYTES} bytes"));
+    }
+    if let Some(parent) = full.parent() {
+        std::fs::create_dir_all(parent).map_err(|err| format!("cannot create directory: {err}"))?;
+    }
+    std::fs::write(full, content).map_err(|err| format!("cannot write file: {err}"))
+}
+
+/// Exit state of a terminal command.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ExitInfo {
+    pub code: Option<i32>,
+    pub signal: Option<String>,
+}
+
+struct Terminal {
+    child: Child,
+    buf: Arc<Mutex<Vec<u8>>>,
+    truncated: Arc<AtomicBool>,
+    exit: Option<ExitInfo>,
+}
+
+impl Terminal {
+    fn poll(&mut self) -> Option<ExitInfo> {
+        if self.exit.is_none()
+            && let Ok(Some(status)) = self.child.try_wait()
+        {
+            self.exit = Some(exit_info(status));
+        }
+        self.exit.clone()
+    }
+}
+
+fn exit_info(status: std::process::ExitStatus) -> ExitInfo {
+    #[cfg(unix)]
+    let signal = {
+        use std::os::unix::process::ExitStatusExt;
+        status.signal().map(|sig| format!("SIG{sig}"))
+    };
+    #[cfg(not(unix))]
+    let signal = None;
+    ExitInfo {
+        code: status.code(),
+        signal,
+    }
+}
+
+fn pump_output(
+    mut reader: impl Read + Send + 'static,
+    buf: Arc<Mutex<Vec<u8>>>,
+    truncated: Arc<AtomicBool>,
+    limit: usize,
+) {
+    std::thread::spawn(move || {
+        let mut chunk = [0u8; 8192];
+        loop {
+            let read = match reader.read(&mut chunk) {
+                Ok(0) | Err(_) => return,
+                Ok(read) => read,
+            };
+            let Ok(mut out) = buf.lock() else { return };
+            out.extend_from_slice(&chunk[..read]);
+            if out.len() > limit {
+                let cut = out.len() - limit;
+                out.drain(..cut);
+                truncated.store(true, Ordering::Relaxed);
+            }
+        }
+    });
+}
+
+/// The terminals one ACP session created.
+#[derive(Default)]
+pub(crate) struct Terminals {
+    next: u64,
+    open: HashMap<String, Terminal>,
+}
+
+impl std::fmt::Debug for Terminals {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Terminals")
+            .field("open", &self.open.len())
+            .finish()
+    }
+}
+
+impl Terminals {
+    /// Start a command; returns its terminal id.
+    pub(crate) fn create(
+        &mut self,
+        root: &Path,
+        params: &Value,
+    ) -> Result<String, String> {
+        if self.open.len() >= MAX_TERMINALS {
+            return Err("too many open terminals".to_string());
+        }
+        let command = params
+            .get("command")
+            .and_then(Value::as_str)
+            .filter(|c| !c.is_empty())
+            .ok_or("missing command")?;
+        let mut cmd = Command::new(command);
+        if let Some(args) = params.get("args").and_then(Value::as_array) {
+            cmd.args(args.iter().filter_map(Value::as_str));
+        }
+        if let Some(env) = params.get("env").and_then(Value::as_array) {
+            for pair in env {
+                if let (Some(name), Some(value)) = (
+                    pair.get("name").and_then(Value::as_str),
+                    pair.get("value").and_then(Value::as_str),
+                ) && !name.is_empty()
+                    && !name.contains('=')
+                {
+                    cmd.env(name, value);
+                }
+            }
+        }
+        let cwd = match params.get("cwd").and_then(Value::as_str) {
+            Some(cwd) => resolve_in_root(root, cwd)?,
+            None => root.to_path_buf(),
+        };
+        cmd.current_dir(cwd)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            cmd.process_group(0);
+        }
+        let limit = params
+            .get("outputByteLimit")
+            .and_then(Value::as_u64)
+            .map_or(DEFAULT_OUTPUT_LIMIT, |n| {
+                usize::try_from(n).unwrap_or(DEFAULT_OUTPUT_LIMIT).clamp(1, 16 * DEFAULT_OUTPUT_LIMIT)
+            });
+        let mut child = cmd
+            .spawn()
+            .map_err(|err| format!("cannot start {command}: {err}"))?;
+        let buf = Arc::new(Mutex::new(Vec::new()));
+        let truncated = Arc::new(AtomicBool::new(false));
+        if let Some(stdout) = child.stdout.take() {
+            pump_output(stdout, Arc::clone(&buf), Arc::clone(&truncated), limit);
+        }
+        if let Some(stderr) = child.stderr.take() {
+            pump_output(stderr, Arc::clone(&buf), Arc::clone(&truncated), limit);
+        }
+        self.next += 1;
+        let id = format!("term_{}", self.next);
+        self.open.insert(
+            id.clone(),
+            Terminal {
+                child,
+                buf,
+                truncated,
+                exit: None,
+            },
+        );
+        Ok(id)
+    }
+
+    /// `terminal/output` result.
+    pub(crate) fn output(&mut self, id: &str) -> Result<Value, String> {
+        let term = self.open.get_mut(id).ok_or("unknown terminal")?;
+        let exit = term.poll();
+        let bytes = term.buf.lock().map(|b| b.clone()).unwrap_or_default();
+        let text = String::from_utf8_lossy(&bytes).trim_start_matches('\u{FFFD}').to_string();
+        let mut out = json!({
+            "output": text,
+            "truncated": term.truncated.load(Ordering::Relaxed),
+        });
+        if let Some(exit) = exit
+            && let Some(object) = out.as_object_mut()
+        {
+            object.insert(
+                "exitStatus".to_string(),
+                json!({"exitCode": exit.code, "signal": exit.signal}),
+            );
+        }
+        Ok(out)
+    }
+
+    /// Current exit state, `None` while running.
+    pub(crate) fn exit_of(&mut self, id: &str) -> Result<Option<ExitInfo>, String> {
+        let term = self.open.get_mut(id).ok_or("unknown terminal")?;
+        Ok(term.poll())
+    }
+
+    /// `terminal/kill`: stop the command, keep the terminal readable.
+    pub(crate) fn kill(&mut self, id: &str) -> Result<(), String> {
+        let term = self.open.get_mut(id).ok_or("unknown terminal")?;
+        if term.poll().is_none() {
+            crate::process::kill_child_tree(&mut term.child);
+            let _ = term.child.wait();
+            term.poll();
+        }
+        Ok(())
+    }
+
+    /// `terminal/release`: kill if running and forget the terminal.
+    pub(crate) fn release(&mut self, id: &str) -> Result<(), String> {
+        let mut term = self.open.remove(id).ok_or("unknown terminal")?;
+        if term.poll().is_none() {
+            crate::process::kill_child_tree(&mut term.child);
+            let _ = term.child.wait();
+        }
+        Ok(())
+    }
+
+    /// Kill everything still running (turn end, cancel, crash).
+    pub(crate) fn kill_all(&mut self) {
+        for (_, mut term) in self.open.drain() {
+            if term.poll().is_none() {
+                crate::process::kill_child_tree(&mut term.child);
+                let _ = term.child.wait();
+            }
+        }
+    }
+}
+
+impl Drop for Terminals {
+    fn drop(&mut self) {
+        self.kill_all();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_root(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("lumen-acp-host-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn resolves_inside_and_refuses_escapes() {
+        let root = temp_root("resolve");
+        let inside = root.join("src/new.rs");
+        let ok = resolve_in_root(&root, inside.to_str().unwrap()).unwrap();
+        assert!(ok.ends_with("src/new.rs"));
+        let escape = format!("{}/../outside.txt", root.display());
+        assert!(resolve_in_root(&root, &escape).is_err());
+        assert!(resolve_in_root(&root, "relative/path").is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_symlink_escape() {
+        let root = temp_root("symlink");
+        let outside = temp_root("symlink-out");
+        std::os::unix::fs::symlink(&outside, root.join("link")).unwrap();
+        let target = root.join("link/secret.txt");
+        assert!(resolve_in_root(&root, target.to_str().unwrap()).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+    }
+
+    #[test]
+    fn read_window_and_write_round_trip() {
+        let root = temp_root("rw");
+        let file = root.join("a.txt");
+        write_text(&file, "one\ntwo\nthree\nfour\n").unwrap();
+        assert_eq!(read_text(&file, Some(2), Some(2)).unwrap(), "two\nthree\n");
+        assert_eq!(read_text(&file, None, None).unwrap(), "one\ntwo\nthree\nfour\n");
+        assert!(is_protected_write(&root, &root.join(".git/hooks/pre-commit")));
+        assert!(!is_protected_write(&root, &file));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn terminal_runs_without_a_shell_and_reports_exit() {
+        let root = temp_root("term");
+        let mut terminals = Terminals::default();
+        let id = terminals
+            .create(&root, &json!({"command": "echo", "args": ["hello; rm -rf /"]}))
+            .unwrap();
+        for _ in 0..100 {
+            if terminals.exit_of(&id).unwrap().is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let out = terminals.output(&id).unwrap();
+        assert_eq!(out["output"], "hello; rm -rf /\n");
+        assert_eq!(out["exitStatus"]["exitCode"], 0);
+        terminals.release(&id).unwrap();
+        assert!(terminals.output(&id).is_err());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
