@@ -65,11 +65,8 @@ impl State {
     pub(super) fn scm_find_entry(&self, area: ScmArea, path: &str) -> Option<ScmEntry> {
         if area == ScmArea::Branch {
             return self
-                .scm
-                .compare
-                .as_ref()?
-                .entries
-                .iter()
+                .scm_branch_entries()
+                .into_iter()
                 .find(|e| e.path == path)
                 .cloned();
         }
