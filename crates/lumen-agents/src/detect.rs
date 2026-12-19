@@ -282,16 +282,34 @@ pub fn version_at_least(installed: &str, minimum: &str) -> bool {
     true
 }
 
+/// Spawn, retrying a few times on "text file busy": a binary that was written a moment ago (an
+/// installer or self-update) can still be held open for writing by a forked child.
+fn spawn_retrying(
+    mut spawn: impl FnMut() -> std::io::Result<std::process::Child>,
+) -> Option<std::process::Child> {
+    for attempt in 0..6 {
+        match spawn() {
+            Ok(child) => return Some(child),
+            Err(err) if err.raw_os_error() == Some(26) && attempt < 5 => {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(_) => return None,
+        }
+    }
+    None
+}
+
 /// Run `program --version` and parse the result.
 #[must_use]
 pub fn probe_version(program: &Path, timeout: Duration) -> Option<String> {
-    let mut child = Command::new(program)
-        .arg("--version")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .ok()?;
+    let mut child = spawn_retrying(|| {
+        Command::new(program)
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+    })?;
     let captured = capture(
         &mut child,
         CaptureLimits {
