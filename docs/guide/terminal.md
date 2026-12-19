@@ -9,7 +9,7 @@ Lumen embeds a PTY terminal with its own screen model, scrollback, search, and t
 | Open terminal | `/terminal`, rail terminal button |
 | New terminal tab | `Cmd/Ctrl+T`, `/terminal new` |
 | Next or previous terminal tab | `/terminal next`, `/terminal prev` |
-| Rename terminal tab | `/terminal rename <title>` |
+| Rename terminal tab | `/terminal rename <title>`, or **Set title…** in the terminal context menu (inline field) |
 | Restart session | `/terminal restart` |
 | Close tab | `/terminal close` or tab close button |
 | Clear or reset screen | `/terminal clear`, `/terminal reset` |
@@ -21,6 +21,8 @@ Lumen embeds a PTY terminal with its own screen model, scrollback, search, and t
 | Broadcast input toggle | Toolbar **Broadcast** button, `/terminal broadcast [on|off|toggle]` |
 | Open terminal in split | `/split vertical` or `/split horizontal` |
 | Interrupt foreground process | `Cmd/Ctrl+.` |
+| Equalize pane sizes | Terminal context menu **Equalize pane sizes** while split |
+| Expand or collapse pane | Terminal context menu **Expand pane** / **Collapse pane** while split |
 | Close split pane | `/split off`, command palette |
 
 `/terminal tab close` and `/terminal tab new` address the active tab explicitly.
@@ -37,6 +39,9 @@ Lumen embeds a PTY terminal with its own screen model, scrollback, search, and t
 - Multi-line pastes are held behind a confirmation card showing the line count and a short preview: **Paste** or `Enter` sends the text sanitised and bracketed as the program asked, **Cancel** or `Esc` discards it. Single-line pastes go straight through. Pasting from the context menu or the window follows the same rule.
 - Split panes own their terminal session and tab list: splitting the terminal starts a fresh shell in the new pane, each pane keeps its own tabs, focus follows the pointer and keys, resize follows the drawn grid, closing a pane stops its shells, and saved snapshots restore per pane. Each dock split seam can be dragged (or moved from the keyboard when focused) and every split's ratio persists independently in the dock tree.
 - **Broadcast** in the toolbar (visible when more than one terminal pane exists) selects a pane for broadcast input. While the typed-in pane is also selected, keystrokes, pastes and picked history commands go to every selected terminal pane; deselecting the source stops fan-out. A bell rings the pane's border briefly and flashes a yellow overlay; when the terminal pane is not focused (or the window is unfocused) it also raises a **Terminal bell** inbox entry, in-app toast and, when allowed, a desktop notification.
+- **Set title…** in the context menu turns the toolbar title into an inline field with the current name selected: typing edits it, `Enter` applies it and `Esc` discards it without touching the composer. `/terminal rename` still works from the command line.
+- While the dock is split, the terminal context menu also offers **Equalize pane sizes**, which resets every split ratio to a 50/50 split, and **Expand pane**, which paints the focused pane across the whole dock card with the seams hidden; the same row reads **Collapse pane** to restore the split. Closing the split clears an expanded pane.
+- The bottom hint row shows a **Shell integration** indicator (filled dot) when the shell has emitted OSC 133 prompt markers, or **No integration** when it has not; the indicator hides in panes narrower than 420 px.
 - A terminal tab with no shell session yet shows a centered empty state with a **Restart** button that starts the shell.
 - The toolbar reserves its right-hand controls first and shortens the title and tab strip to the pane width; below 420 px it folds History, Copy, Restart and Broadcast into the context menu while keeping New tab, Find and the pane controls. Exited tabs carry a red dot. Hovering a shortened title, tab label, working directory, hint, find query or find summary shows the full text in a tooltip.
 - The find bar drops the **All tabs** toggle and match summary when the pane is too narrow for them, keeping the query field and navigation usable.
