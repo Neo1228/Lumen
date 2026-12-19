@@ -9,8 +9,10 @@ pub(super) mod inline;
 pub(super) mod layout;
 pub(super) mod messages;
 pub(super) mod metrics;
+pub(super) mod rollup;
 pub(super) mod select;
 pub(super) mod table;
+pub(super) mod tool_card;
 pub(super) mod tools;
 pub(super) mod tooltip;
 
@@ -426,9 +428,10 @@ fn message_items_inner(
             let blocks = state.markdown_blocks(&msg.text);
             let mut message_items =
                 assistant_items(state, &session.id, index, msg, streaming, chat_w, &blocks);
+            // The trailing 22px spacer closes the message: the action row and the changed-files
+            // rollup go before it.
+            let spacer_item = message_items.pop();
             if actions {
-                // The trailing 22px spacer closes the message: actions go before it.
-                let spacer_item = message_items.pop();
                 message_items.push(assistant_actions_item(
                     state,
                     &session.id,
@@ -436,7 +439,10 @@ fn message_items_inner(
                     msg,
                     ctx.latest_assistant == Some(index),
                 ));
-                message_items.extend(spacer_item);
+            }
+            message_items.extend(rollup::rollup_item(state, &session.id, index, chat_w));
+            message_items.extend(spacer_item);
+            if actions {
                 // The hover group is the whole message: each item reports it.
                 message_items = message_items
                     .into_iter()
