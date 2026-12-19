@@ -19,23 +19,34 @@ use super::notes::ReviewNotes;
 use crate::State;
 
 mod ai;
+mod depth;
+mod depth_read;
+mod graph;
 mod input;
 pub(crate) mod ops;
 mod poll;
 pub(crate) mod read;
 mod scene;
+mod scope;
 #[cfg(test)]
 mod tests;
 
-pub use ops::{PrimaryKind, ScmAction, ScmMenuItem, ScmPrimary};
+pub use depth::{
+    BranchEdit, BranchInfo, CommitDetail, CommitRef, CommitRow, DepthConfirm, FailureKind,
+    HistoryLoad, PrDialog, PrField, Recovery, RecoveryAction, RefKind, ScmDepth, ScmView,
+    StashEntry,
+};
+pub use graph::{BottomPiece, GraphRow, LANE_COLORS, TopPiece};
+pub use ops::{OperationKind, OperationStep, PrimaryKind, ScmAction, ScmMenuItem, ScmPrimary};
 pub(crate) use read::git_text;
+pub use scope::{ChangeScope, ScopeFiles};
 
 /// How often the visible panel re-reads the repository.
 pub(crate) const REFRESH_EVERY: Duration = Duration::from_secs(3);
 /// Files listed per area before the panel says there are too many changes to list.
 pub(crate) const LIST_CAP: usize = 5000;
 /// Height of one file row in the panel list.
-pub const ROW_H: f32 = 26.0;
+pub const ROW_H: f32 = 24.0;
 /// Height of one section header in the panel list.
 pub const SECTION_H: f32 = 40.0;
 
@@ -238,6 +249,8 @@ pub enum ScmMenu {
     Commit,
     /// The comparison base picker.
     BaseRef,
+    /// The change scope picker.
+    Scope,
 }
 
 /// A destructive action waiting for its second click.
@@ -309,6 +322,10 @@ pub struct ScmState {
     pub(crate) load: ScmLoad,
     pub(crate) snapshot: Option<ScmSnapshot>,
     pub(crate) compare: Option<BranchCompare>,
+    /// Which changes the list shows.
+    pub(crate) scope: ChangeScope,
+    /// The files of the commit scope.
+    pub(crate) scope_files: Option<ScopeFiles>,
     /// The workspace the snapshot describes.
     pub(crate) cwd: PathBuf,
     pub(crate) last_read: Option<Instant>,
@@ -349,6 +366,8 @@ pub struct ScmState {
     pub(crate) field_rects: [std::cell::Cell<(f32, f32, f32, f32)>; 3],
     /// A commit-message request is waiting for the active agent's reply.
     pub(crate) ai_commit: Option<AiCommitPending>,
+    /// History, stashes, branches, bulk selection, the pull-request dialog and recovery.
+    pub(crate) depth: ScmDepth,
 }
 
 impl std::fmt::Debug for ScmState {
@@ -433,6 +452,8 @@ impl Default for ScmState {
             load: ScmLoad::Idle,
             snapshot: None,
             compare: None,
+            scope: ChangeScope::All,
+            scope_files: None,
             cwd: PathBuf::new(),
             last_read: None,
             refresh: None,
@@ -462,6 +483,7 @@ impl Default for ScmState {
             collapsed_dirs: HashSet::new(),
             field_rects: std::array::from_fn(|_| std::cell::Cell::new((0.0, 0.0, 0.0, 0.0))),
             ai_commit: None,
+            depth: ScmDepth::default(),
         }
     }
 }
@@ -507,6 +529,11 @@ impl State {
         &self.scm
     }
 
+    /// The depth views' state (history, stashes, branches, selection, dialogs).
+    pub fn scm_depth(&self) -> &ScmDepth {
+        &self.scm.depth
+    }
+
     /// The tab of the right inspector that is showing.
     pub fn inspector_tab(&self) -> InspectorTab {
         self.scm.tab
@@ -550,12 +577,11 @@ impl State {
             return rows;
         };
         for area in ScmArea::ALL {
+            if !scope::scope_area_visible(&self.scm.scope, area) {
+                continue;
+            }
             let mut entries: Vec<&ScmEntry> = if area == ScmArea::Branch {
-                self.scm
-                    .compare
-                    .as_ref()
-                    .map(|c| c.entries.iter().collect())
-                    .unwrap_or_default()
+                self.scm_branch_entries()
             } else {
                 snapshot.entries.iter().filter(|e| e.area == area).collect()
             };
@@ -684,11 +710,26 @@ impl State {
 
     /// Scroll the panel list by a wheel delta.
     pub(crate) fn scm_wheel(&mut self, delta: f32) -> bool {
+        if self.centre_diff_visible() {
+            if let Some(diff) = self.scm.diff.as_mut() {
+                diff.scroll_by(-delta);
+                return true;
+            }
+            if let Some(conflict) = self.scm.conflict.as_mut() {
+                conflict.scroll_by(-delta);
+                return true;
+            }
+            return false;
+        }
         if !self.panel_has_inspector_focus() || self.viewer.is_some() {
             return false;
         }
         if let Some(diff) = self.scm.diff.as_mut() {
             diff.scroll_by(-delta);
+            return true;
+        }
+        if self.scm.depth.view != ScmView::Changes || self.scm.depth.pr.is_some() {
+            self.scm_depth_scroll_by(delta);
             return true;
         }
         let (content, view) = self.scm.extent.get();
