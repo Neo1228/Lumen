@@ -13622,6 +13622,16 @@ pub static CATALOG: &[Message] = &[
         ko: " — 숨기기",
     },
     Message {
+        id: "shell.popovers.agent_rate",
+        source: "{provider} · {plan} · {percent}% used",
+        ko: "{provider} · {plan} · {percent}% 사용",
+    },
+    Message {
+        id: "shell.popovers.agent_reset",
+        source: "Resets in {span}",
+        ko: "{span} 후 재설정",
+    },
+    Message {
         id: "shell.popovers.cached_tokens",
         source: "Cached tokens",
         ko: "캐시된 토큰",
@@ -13640,6 +13650,11 @@ pub static CATALOG: &[Message] = &[
         id: "shell.popovers.disconnected",
         source: "Disconnected",
         ko: "연결 끊김",
+    },
+    Message {
+        id: "shell.popovers.external_usage",
+        source: "External agents",
+        ko: "외부 에이전트",
     },
     Message {
         id: "shell.popovers.label_desc",
@@ -19775,6 +19790,51 @@ pub static CATALOG: &[Message] = &[
         id: "state.window.opened",
         source: "Opened {workspace} in a new window (process {pid}).",
         ko: "{workspace, josa, 을, 를} 새 창에서 열었습니다(프로세스 {pid}).",
+    },
+    Message {
+        id: "stats.agent_active_days",
+        source: "{n} active days",
+        ko: "{n}일 활동",
+    },
+    Message {
+        id: "stats.agent_best_day",
+        source: "Best day: {day}",
+        ko: "최다 사용일: {day}",
+    },
+    Message {
+        id: "stats.agent_cache_share",
+        source: "{pct}% tokens served from cache",
+        ko: "토큰의 {pct}%가 캐시에서 제공됨",
+    },
+    Message {
+        id: "stats.agent_external",
+        source: "External agents",
+        ko: "외부 에이전트",
+    },
+    Message {
+        id: "stats.agent_no_sources",
+        source: "Enable agent sources in Settings → Usage & sessions to collect local usage.",
+        ko: "설정 → 사용량 및 세션에서 에이전트 소스를 활성화하면 로컬 사용량을 수집합니다.",
+    },
+    Message {
+        id: "stats.agent_provider_row",
+        source: "{tokens} tokens · {cost} · {events} events",
+        ko: "{tokens} 토큰 · {cost} · {events}회",
+    },
+    Message {
+        id: "stats.agent_sessions_indexed",
+        source: "{n} sessions indexed",
+        ko: "세션 {n}개 색인됨",
+    },
+    Message {
+        id: "stats.agent_total",
+        source: "{tokens} tokens · {cost} estimated",
+        ko: "{tokens} 토큰 · {cost} 추정",
+    },
+    Message {
+        id: "stats.agent_unpriced",
+        source: "Cost excludes unpriced models: {models}",
+        ko: "비용에서 가격 미정 모델 제외: {models}",
     },
     Message {
         id: "stats.by_model",
