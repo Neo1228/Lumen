@@ -6,7 +6,7 @@ use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use lumen_input::{Chord, ChordKey, ChordMods};
 
@@ -210,26 +210,15 @@ fn spawn_endpoint_server(
 ) -> (String, mpsc::Receiver<Vec<u8>>, std::thread::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = listener.local_addr().expect("addr");
-    listener.set_nonblocking(true).expect("nonblocking");
     let (tx, rx) = mpsc::channel();
     let handle = std::thread::spawn(move || {
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let mut stream = loop {
-            match listener.accept() {
-                Ok((stream, _)) => break Some(stream),
-                Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
-                    if Instant::now() >= deadline {
-                        break None;
-                    }
-                    std::thread::sleep(Duration::from_millis(2));
-                }
-                Err(_) => break None,
-            }
+        // Block until the worker connects: a loaded machine may take longer than any fixed
+        // deadline to start the recorder and upload the clip. Wait for it, do not expire.
+        let (mut stream, _) = match listener.accept() {
+            Ok(accepted) => accepted,
+            Err(_) => return,
         };
-        let Some(mut stream) = stream.take() else {
-            return;
-        };
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
         let mut buf = Vec::new();
         let mut chunk = [0u8; 4096];
         let mut content_length: Option<usize> = None;
@@ -346,6 +335,234 @@ fn dictation_settings_persist_in_preferences() {
     assert_eq!(value["dictation_whisper_model"], "/models/ggml-base.bin");
 }
 
+fn hold_chord(text: &str) -> lumen_input::HoldChord {
+    dictation::hold_key::parse(text).expect("hold chord parses")
+}
+
+fn recorder_script_with_wav(dir: &Path, sidecar: &Path, wav: &[u8]) -> PathBuf {
+    let source = dir.join("clip.wav");
+    fs::write(&source, wav).expect("wav fixture");
+    let path = dir.join("fake-rec-wav");
+    let body = format!(
+        "#!/bin/sh\ntrap 'exit 0' INT TERM\nout=\"\"\nfor a in \"$@\"; do out=\"$a\"; done\ncat '{}' > \"$out\"\nprintf '%s' \"$out\" > '{}'\nwhile :; do sleep 0.02; done\n",
+        source.display(),
+        sidecar.display()
+    );
+    write_script(&path, &body);
+    path
+}
+
+fn whisper_partial_script(
+    dir: &Path,
+    args_log: &Path,
+    partial: &str,
+    final_text: &str,
+    fail_partial: bool,
+) -> PathBuf {
+    let path = dir.join("fake-whisper-stream");
+    let partial_body = if fail_partial {
+        "printf '%s\\n' 'partial failed' >&2; exit 1".to_owned()
+    } else {
+        format!("printf '%s\\n' '{partial}'")
+    };
+    let body = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\ntarget=\"\"\nprev=\"\"\nfor a in \"$@\"; do if [ \"$prev\" = \"-f\" ]; then target=\"$a\"; fi; prev=\"$a\"; done\ncase \"$target\" in\n  *partial.wav) {partial_body} ;;\n  *) printf '%s\\n' '{final_text}' ;;\nesac\n",
+        args_log.display()
+    );
+    write_script(&path, &body);
+    path
+}
+
+fn configure_streaming_local(
+    state: &mut State,
+    dir: &Path,
+    recorder: PathBuf,
+    partial: Option<&str>,
+    final_text: &str,
+    fail_partial: bool,
+) -> PathBuf {
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).expect("bin dir");
+    let args_log = bin.join("stream.args");
+    let whisper = whisper_partial_script(
+        &bin,
+        &args_log,
+        partial.unwrap_or(""),
+        final_text,
+        fail_partial,
+    );
+    let model = dir.join("ggml-base.bin");
+    fs::write(&model, b"fake model").expect("model file");
+    state.dictation.fixed_backends = Some(fixed_backends(recorder, Some(whisper), Some(&model)));
+    state.settings_ui.prefs.dictation_engine = DictationEngine::Local;
+    state.settings_ui.prefs.dictation_whisper_model = model.to_string_lossy().into_owned();
+    args_log
+}
+
+#[test]
+fn hold_release_before_minimum_cancels_the_clip() {
+    let (mut state, dir) = fresh_state("dictation-hold-short");
+    let sidecar = dir.join("wav.path");
+    let args_log = dir.join("whisper.args");
+    configure_local(&mut state, &dir, &sidecar, &args_log, "never inserted");
+    state.draft = "keep".into();
+    state.dictation.min_hold_override = Some(Duration::from_secs(60));
+    let chord = hold_chord("Ctrl+Space");
+    state.handle_key(lumen_input::KeyInput::HoldPressed(chord));
+    assert_eq!(state.dictation_phase(), DictationPhase::Recording);
+    wait_for(&mut state, |_| wav_path_from_sidecar(&sidecar).is_some());
+    state.handle_key(lumen_input::KeyInput::HoldReleased);
+    wait_for(&mut state, |s| {
+        s.dictation_phase() == DictationPhase::Idle && s.status.contains("Hold the shortcut longer")
+    });
+    assert_eq!(state.draft, "keep");
+    let wav = wav_path_from_sidecar(&sidecar).expect("wav path");
+    wait_for(&mut state, |_| !wav.exists());
+}
+
+#[test]
+fn holding_the_shortcut_records_until_release() {
+    let (mut state, dir) = fresh_state("dictation-hold-long");
+    let sidecar = dir.join("wav.path");
+    let args_log = dir.join("whisper.args");
+    configure_local(&mut state, &dir, &sidecar, &args_log, "held text");
+    state.dictation.min_hold_override = Some(Duration::ZERO);
+    let chord = hold_chord("Ctrl+Space");
+    state.handle_key(lumen_input::KeyInput::HoldPressed(chord));
+    assert_eq!(state.dictation_phase(), DictationPhase::Recording);
+    wait_for(&mut state, |_| wav_path_from_sidecar(&sidecar).is_some());
+    let wav = wav_path_from_sidecar(&sidecar).expect("wav path");
+    state.handle_key(lumen_input::KeyInput::HoldReleased);
+    wait_for(&mut state, |s| {
+        s.dictation_phase() == DictationPhase::Idle && s.composer().draft.contains("held text")
+    });
+    assert_eq!(state.composer().draft, "held text");
+    wait_for(&mut state, |_| !wav.exists());
+}
+
+#[test]
+fn hold_shortcut_is_configurable_in_shortcuts_and_persists() {
+    let (mut state, dir) = fresh_state("dictation-hold-bind");
+    let default = hold_chord("Ctrl+Space");
+    let custom = hold_chord("Ctrl+Alt+Space");
+    assert!(state.keys.map.matches_hold(default));
+    assert!(!state.keys.map.matches_hold(custom));
+
+    state.start_shortcut_recording("chat.dictationHold", 0);
+    // A plain chord press does not finish the hold row.
+    let cmd_k = Chord {
+        key: ChordKey::Char('k'),
+        mods: ChordMods {
+            shift: false,
+            alt: false,
+            cmd: true,
+        },
+    };
+    assert!(state.handle_chord(cmd_k));
+    assert!(state.keys_recording());
+    state.handle_key(lumen_input::KeyInput::HoldPressed(custom));
+    assert!(!state.keys_recording());
+    assert!(state.keys.map.matches_hold(custom));
+    assert!(!state.keys.map.matches_hold(default));
+    let expected = dictation::hold_key::display(custom, cfg!(target_os = "macos"));
+    assert_eq!(state.shortcut_label("chat.dictationHold"), expected);
+    let file = fs::read_to_string(dir.join("data").join("keybindings.json")).expect("keybindings");
+    assert!(file.contains("chat.dictationHold"), "{file}");
+    assert!(file.contains("Ctrl+Alt+Space"), "{file}");
+    let reloaded = Keymap::load(&dir.join("data"));
+    assert!(reloaded.matches_hold(custom));
+    assert!(!reloaded.matches_hold(default));
+
+    state.start_shortcut_recording("chat.dictationHold", 0);
+    state.handle_key(lumen_input::KeyInput::Escape);
+    assert!(!state.keys_recording());
+}
+
+#[test]
+fn silence_after_speech_auto_stops_when_enabled() {
+    let (mut state, dir) = fresh_state("dictation-auto-stop");
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).expect("bin dir");
+    let mut pcm = Vec::new();
+    let tone_count = 16_000 * 600 / 1000;
+    pcm.extend((0..tone_count).map(|i| {
+        let phase = i as f32 * 2.0 * std::f32::consts::PI * 440.0 / 16_000.0;
+        (phase.sin() * 0.25 * 32_767.0) as i16
+    }));
+    pcm.extend(std::iter::repeat_n(0_i16, 16_000 * 1_600 / 1000));
+    let wav = dictation::wav::encode_pcm16_wav(16_000, 1, &pcm);
+    let sidecar = dir.join("wav.path");
+    let recorder = recorder_script_with_wav(&bin, &sidecar, &wav);
+    let whisper = whisper_script(&bin, &dir.join("whisper.args"), "auto stopped");
+    let model = dir.join("ggml-base.bin");
+    fs::write(&model, b"fake model").expect("model file");
+    state.dictation.fixed_backends = Some(fixed_backends(recorder, Some(whisper), Some(&model)));
+    state.settings_ui.prefs.dictation_engine = DictationEngine::Local;
+    state.settings_ui.prefs.dictation_whisper_model = model.to_string_lossy().into_owned();
+    assert!(!state.settings_ui.prefs.dictation_silence_stop);
+    state.set_dictation_silence_stop(true);
+    assert!(state.settings_ui.prefs.dictation_silence_stop);
+
+    state.toggle_dictation();
+    wait_for(&mut state, |s| {
+        s.dictation_phase() == DictationPhase::Idle && s.composer().draft.contains("auto stopped")
+    });
+    assert_eq!(state.composer().draft, "auto stopped");
+}
+
+#[test]
+fn local_whisper_streams_partials_while_recording() {
+    let (mut state, dir) = fresh_state("dictation-partial");
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).expect("bin dir");
+    let wav = dictation::wav::encode_pcm16_wav(16_000, 1, &vec![0_i16; 19_200]);
+    let sidecar = dir.join("wav.path");
+    let recorder = recorder_script_with_wav(&bin, &sidecar, &wav);
+    let _log = configure_streaming_local(
+        &mut state,
+        &dir,
+        recorder,
+        Some("live partial"),
+        "final words",
+        false,
+    );
+    state.toggle_dictation();
+    wait_for(&mut state, |_| wav_path_from_sidecar(&sidecar).is_some());
+    wait_for(&mut state, |s| {
+        s.dictation_partial() == Some("live partial")
+    });
+    assert_eq!(state.dictation_phase(), DictationPhase::Recording);
+    state.stop_dictation();
+    wait_for(&mut state, |s| {
+        s.dictation_phase() == DictationPhase::Idle && s.composer().draft.contains("final words")
+    });
+    assert_eq!(state.composer().draft, "final words");
+}
+
+#[test]
+fn failed_local_partial_still_inserts_the_final_transcript() {
+    let (mut state, dir) = fresh_state("dictation-partial-fail");
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).expect("bin dir");
+    let wav = dictation::wav::encode_pcm16_wav(16_000, 1, &vec![0_i16; 19_200]);
+    let sidecar = dir.join("wav.path");
+    let recorder = recorder_script_with_wav(&bin, &sidecar, &wav);
+    let log = configure_streaming_local(&mut state, &dir, recorder, None, "final only", true);
+    state.toggle_dictation();
+    wait_for(&mut state, |_| wav_path_from_sidecar(&sidecar).is_some());
+    wait_for(&mut state, |_| {
+        fs::read_to_string(&log)
+            .unwrap_or_default()
+            .contains("partial.wav")
+    });
+    assert!(state.dictation_partial().is_none());
+    state.stop_dictation();
+    wait_for(&mut state, |s| {
+        s.dictation_phase() == DictationPhase::Idle && s.composer().draft.contains("final only")
+    });
+    assert_eq!(state.composer().draft, "final only");
+}
+
 #[test]
 fn escape_cancels_an_active_recording() {
     let (mut state, dir) = fresh_state("dictation-escape");
@@ -354,7 +571,11 @@ fn escape_cancels_an_active_recording() {
     configure_local(&mut state, &dir, &sidecar, &args_log, "unused");
     state.toggle_dictation();
     wait_for(&mut state, |_| wav_path_from_sidecar(&sidecar).is_some());
+    let wav = wav_path_from_sidecar(&sidecar).expect("wav path written");
     assert_eq!(state.escape_target(), input::EscapeTarget::Dictation);
     state.handle_key(lumen_input::KeyInput::Escape);
     assert_eq!(state.dictation_phase(), DictationPhase::Idle);
+    // Wait for the worker to stop the recorder and clean up before the test process exits,
+    // or the detached worker's child would survive it.
+    wait_for(&mut state, |_| !wav.exists());
 }
