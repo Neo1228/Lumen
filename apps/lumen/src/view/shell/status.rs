@@ -9,7 +9,7 @@ use crate::view::shell::metrics::{
     STATUS_BLAME_MAX_W_PX, STATUS_COMPACT_BELOW_PX, STATUS_LEFT_BUDGET_RATIO, STATUS_SIDE_MIN_W_PX,
     STATUS_TEXT_MIN_W_PX,
 };
-use crate::view::text::{fit_text, text_width};
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
     ALPHA_HOVER, FS_TINY, LINE_H_SMALL, RADIUS_XS, STATUS_H, cyan, dim, edges, fg_text, muted,
 };
@@ -20,16 +20,21 @@ use crate::view::widgets::{fixed_label, is_hovered, spacer};
 const BAR_PAD: f32 = 14.0;
 const CHIP_PAD: f32 = 4.0;
 const CHIP_H: f32 = 20.0;
-const CHIP_GAP: f32 = 6.0;
+const CHIP_GAP: f32 = 8.0;
 const AREA_GAP: f32 = 16.0;
 const ICON_W: f32 = 12.0;
 
+/// Integer chip width: leading icon gap, padded 11px text.
+fn chip_width(text: &str, icon: bool) -> f32 {
+    let icon_w = if icon { ICON_W + CHIP_GAP } else { 0.0 };
+    (2.0 * CHIP_PAD + icon_w + text_width_px(text, FS_TINY, false)).ceil()
+}
+
 /// A status chip: optional leading icon, then 11px text, inside `CHIP_PAD` on both sides.
 fn chip(text: &str, color: Color, icon: Option<(AppIcon, Color)>) -> El {
-    let icon_w = icon.as_ref().map_or(0.0, |_| ICON_W + CHIP_GAP);
     let mut chip = row()
         .size(
-            Size::Fixed(2.0 * CHIP_PAD + icon_w + text_width(text, FS_TINY, false)),
+            Size::Fixed(chip_width(text, icon.is_some())),
             Size::Fixed(CHIP_H),
         )
         .padding(edges(CHIP_PAD, 0.0, CHIP_PAD, 0.0))
@@ -78,10 +83,7 @@ fn segment_button(state: &State, key: &str, label: &str, chip_el: El, on: bool) 
 
 /// Width one extra segment takes: its chip plus the gap that separates it.
 fn segment_width(text: &str, icon: bool) -> f32 {
-    2.0 * CHIP_PAD
-        + text_width(text, FS_TINY, false)
-        + if icon { ICON_W + CHIP_GAP } else { 0.0 }
-        + AREA_GAP
+    chip_width(text, icon) + AREA_GAP
 }
 
 pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
@@ -113,7 +115,7 @@ pub(in crate::view) fn status_row(state: &State, width: f32) -> El {
     let left_budget = (text_budget * STATUS_LEFT_BUDGET_RATIO).max(STATUS_SIDE_MIN_W_PX);
     let cwd = state.cwd_display();
     let left = fit_text(&cwd, FS_TINY, left_budget, false);
-    let left_w = text_width(&left, FS_TINY, false) + 1.0;
+    let left_w = text_width_px(&left, FS_TINY, false) + 1.0;
     // `max-w-64` (256px), and never more than the room the folder and status text leave.
     let blame = blame_raw.as_deref().map(|text| {
         let room = (text_budget
