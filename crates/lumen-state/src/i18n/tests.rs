@@ -123,6 +123,100 @@ fn formatter_handles_arguments_and_plurals() {
 }
 
 #[test]
+fn josa_attaches_the_particle_for_the_ending() {
+    let pair = |template: &str, value: &str| {
+        render(Language::Ko, template, &[("name", Arg::Str(value))]).expect("render")
+    };
+    // Hangul: final consonant takes the first particle, a vowel the second.
+    assert_eq!(pair("{name, josa, 을, 를}", "파일"), "파일을");
+    assert_eq!(pair("{name, josa, 을, 를}", "폴더"), "폴더를");
+    assert_eq!(pair("{name, josa, 이, 가}", "폴더"), "폴더가");
+    assert_eq!(pair("{name, josa, 은, 는}", "파일"), "파일은");
+    assert_eq!(pair("{name, josa, 은, 는}", "폴더"), "폴더는");
+    // ㄹ takes 로, other consonants take 으로, vowels take 로.
+    assert_eq!(pair("{name, josa, 으로, 로}", "파일"), "파일로");
+    assert_eq!(pair("{name, josa, 으로, 로}", "폴더"), "폴더로");
+    assert_eq!(pair("{name, josa, 으로, 로}", "저장소"), "저장소로");
+    assert_eq!(pair("{name, josa, 으로, 로}", "문서함"), "문서함으로");
+    // Latin letters, digits and trailing punctuation.
+    assert_eq!(pair("{name, josa, 을, 를}", "Lumen"), "Lumen을");
+    assert_eq!(pair("{name, josa, 을, 를}", "cargo"), "cargo를");
+    assert_eq!(
+        pair("{name, josa, 은, 는}", "pull request"),
+        "pull request는"
+    );
+    assert_eq!(pair("{name, josa, 이, 가}", "1"), "1이");
+    assert_eq!(pair("{name, josa, 이, 가}", "2"), "2가");
+    assert_eq!(pair("{name, josa, 이, 가}", "3"), "3이");
+    assert_eq!(pair("{name, josa, 이, 가}", "4"), "4가");
+    assert_eq!(pair("{name, josa, 이, 가}", "10"), "10이");
+    assert_eq!(pair("{name, josa, 을, 를}", "파일)"), "파일)을");
+    assert_eq!(pair("{name, josa, 으로, 로}", "1"), "1로");
+    assert_eq!(pair("{name, josa, 으로, 로}", "2"), "2로");
+    assert_eq!(pair("{name, josa, 으로, 로}", "3"), "3으로");
+    // The formatter counts as one argument name and a number argument renders grouped.
+    assert_eq!(
+        argument_names("승인 #{id, josa, 은, 는}").expect("names"),
+        vec!["id".to_owned()]
+    );
+    assert_eq!(
+        render(
+            Language::Ko,
+            "{n, josa, 이, 가}",
+            &[("n", Arg::Usize(1200))]
+        )
+        .expect("render"),
+        "1,200이"
+    );
+}
+
+#[test]
+fn josa_reports_malformed_selectors() {
+    assert!(render(Language::Ko, "{name, josa, 을}", &[("name", Arg::Str("a"))]).is_err());
+    assert!(
+        render(
+            Language::Ko,
+            "{name, josa, , 를}",
+            &[("name", Arg::Str("a"))]
+        )
+        .is_err()
+    );
+    assert!(
+        render(
+            Language::Ko,
+            "{name, josa, 을, 를",
+            &[("name", Arg::Str("a"))]
+        )
+        .is_err()
+    );
+    assert_eq!(
+        render(Language::Ko, "{name, josa, 을, 를}", &[]),
+        Err(FormatError::MissingArgument("name".to_owned()))
+    );
+    assert_eq!(
+        render(Language::Ko, "{name, nope, x}", &[("name", Arg::Str("a"))]),
+        Err(FormatError::Malformed(
+            "unknown formatter \"nope\"".to_owned()
+        ))
+    );
+}
+
+/// Dynamic names carry real particles rather than the ambiguous `을(를)` form.
+#[test]
+fn korean_templates_use_the_josa_formatter_instead_of_parentheses() {
+    for message in CATALOG {
+        for legacy in ["을(를)", "이(가)", "은(는)", "과(와)", "와(과)", "(으)로"] {
+            assert!(
+                !message.ko.contains(legacy),
+                "{} still uses {legacy}: {}",
+                message.id,
+                message.ko
+            );
+        }
+    }
+}
+
+#[test]
 fn formatter_reports_missing_and_malformed_arguments() {
     assert_eq!(
         render(Language::En, "Hello {name}", &[]),
@@ -312,4 +406,21 @@ fn third_language_scaffold_shows_how_a_language_is_added() {
             assert!(render(Language::En, template, &args).is_ok());
         }
     }
+}
+
+#[test]
+fn message_time_reads_like_a_chat_timestamp() {
+    // 2026-12-20 15:42 UTC.
+    let now = 1_797_781_320;
+    let at = |secs: i64| message_time(Language::En, now - secs, now);
+    assert_eq!(at(10 * 60), "3:32 PM");
+    assert_eq!(at(15 * 3_600 + 42 * 60), "12:00 AM");
+    assert_eq!(at(24 * 3_600), "Yesterday 3:42 PM");
+    assert_eq!(at(3 * 86_400), "Dec 17, 3:42 PM");
+    assert_eq!(at(400 * 86_400), "Nov 15, 2025, 3:42 PM");
+    assert_eq!(message_time(Language::Ko, now - 3_600, now), "오후 2:42");
+    assert_eq!(
+        message_time(Language::Ko, now - 24 * 3_600, now),
+        "어제 오후 3:42"
+    );
 }
