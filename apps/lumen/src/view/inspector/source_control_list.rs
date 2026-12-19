@@ -191,12 +191,13 @@ fn section_header(state: &State, width: f32, area: ScmArea, count: usize, collap
         ScmArea::Changes | ScmArea::Untracked => 48.0,
         ScmArea::Branch => 0.0,
     };
-    let label = area.label().to_uppercase();
+    let area_label = state.scm_area_label(area);
+    let label = area_label.to_uppercase();
     let label_w = text_width(&label, FS_SMALL, true) + 2.0;
     let count_text = count.to_string();
     let count_w = text_width(&count_text, FS_TINY, false) + 1.0;
     let toggle = row()
-        .button(key, area.label())
+        .button(key, area_label)
         .checked(!collapsed)
         .size(Size::Grow(1.0), Size::Fixed(24.0))
         .padding(edges(8.0, 0.0, 0.0, 0.0))
@@ -247,6 +248,8 @@ fn open_area(source: &DiffSource, area: ScmArea) -> bool {
             | (DiffSource::Unstaged, ScmArea::Changes)
             | (DiffSource::Untracked, ScmArea::Untracked)
             | (DiffSource::Branch(_), ScmArea::Branch)
+            | (DiffSource::Commit(_), ScmArea::Branch)
+            | (DiffSource::Range { .. }, ScmArea::Branch)
     )
 }
 
@@ -521,22 +524,39 @@ fn entry_row(
         label = label.child(fixed_label(&shown_dir, FS_TINY, muted(), 15.0));
     }
     let entry_for_open = entry.clone();
+    let selected = state.scm_is_selected(entry.area, &entry.path);
+    let select_mode = hovered || selected || state.scm_depth().selection_len() > 0;
+    let lead = if select_mode {
+        super::source_control_bulk::select_box(state, &format!("{key}|select"), selected, color)
+            .on_press({
+                let (area, path) = (entry.area, entry.path.clone());
+                move |s: &mut State| s.scm_select_toggle(area, &path)
+            })
+    } else {
+        row()
+            .size(Size::Fixed(24.0), Size::Fixed(24.0))
+            .justify(Justify::End)
+            .align(Align::Center)
+            .child(El::icon(
+                icons::svg(extension_icon(&entry.path)),
+                14.0,
+                color,
+            ))
+    };
     let mut row_el = row()
         .button(key, format!("{} {}", entry.kind.letter(), entry.path))
         .checked(active)
         .size(Size::Fixed(width), Size::Fixed(crate::state::ROW_H))
-        .padding(edges(indent, 0.0, 0.0, 0.0))
+        .padding(edges(indent - 10.0, 0.0, 0.0, 0.0))
         .gap(4.0)
         .align(Align::Center)
-        .on_press(move |s: &mut State| s.scm_open_entry(&entry_for_open))
-        .child(El::icon(
-            icons::svg(extension_icon(&entry.path)),
-            14.0,
-            color,
-        ))
+        .on_press(move |s: &mut State| s.scm_entry_press(&entry_for_open))
+        .child(lead)
         .child(label);
     if active {
         row_el = row_el.fill(t().accent);
+    } else if selected {
+        row_el = row_el.fill(mix_alpha(t().accent, 70.0, 255));
     } else if hovered {
         row_el = row_el.fill(mix_alpha(t().accent, 40.0, 255));
     }
