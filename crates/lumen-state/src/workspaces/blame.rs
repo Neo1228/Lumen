@@ -153,7 +153,9 @@ impl State {
             .map(|blame| blame.commit.clone())
             .unwrap_or_default();
         if commit.is_empty() {
-            self.status = StatusMessage::info("Uncommitted line · no commit to open");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.uncommitted_line_no_commit_to_open",
+            ));
             return;
         }
         let shown = commit.clone();
@@ -162,11 +164,18 @@ impl State {
             move |s, result| match result {
                 Ok(text) if s.task_workspace_is_current() => s.show_commit_viewer(&shown, &text),
                 Ok(_) => {
-                    s.status =
-                        StatusMessage::info("Commit view finished after the workspace changed");
+                    s.status = StatusMessage::info(crate::i18n::tr(
+                        "state.msg.commit_view_finished_after_the_workspace_changed",
+                    ));
                 }
                 Err(err) => {
-                    s.status = StatusMessage::error(format!("Git show failed: {err}"));
+                    s.status = StatusMessage::error(crate::i18n::tr_args(
+                        "state.msg.git_show_failed_err",
+                        &[(
+                            "err",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                        )],
+                    ));
                 }
             },
         );
@@ -175,7 +184,13 @@ impl State {
     /// Show `git show` output in the viewer under `git show <commit>`.
     pub(crate) fn show_commit_viewer(&mut self, commit: &str, output: &str) {
         if output.trim().is_empty() {
-            self.status = StatusMessage::info(format!("Commit {commit} is empty"));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.commit_commit_is_empty",
+                &[(
+                    "commit",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&commit)),
+                )],
+            ));
             return;
         }
         let path = format!("git show {commit}");
@@ -206,7 +221,13 @@ impl State {
         self.inspector_open = true;
         self.viewer_scroll = 0.0;
         self.set_focus(FocusArea::Viewer);
-        self.status = StatusMessage::info(format!("Viewing {path}"));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.viewing_path",
+            &[(
+                "path",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+            )],
+        ));
         self.save();
     }
 
