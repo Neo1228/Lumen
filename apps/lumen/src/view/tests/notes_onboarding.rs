@@ -136,3 +136,48 @@ fn about_pane_reports_no_channel_and_check_keeps_it_local() {
     click(&mut runtime, "settings.update-check");
     assert_eq!(runtime.state().update_status(), &UpdateStatus::NoChannel);
 }
+
+#[test]
+fn onboarding_stepper_jumps_between_steps_and_primary_shows_enter_hint() {
+    let dir = temp_dir("onboarding-stepper");
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    state.set_workspace(&dir);
+    state.open_onboarding();
+    let mut runtime = runtime_for(state, WIDE);
+    let tree = runtime.tree_text().to_owned();
+    for index in 0..4 {
+        assert!(
+            has_key(&runtime, &format!("onboarding.step.{index}")),
+            "missing step bar {index}: {tree}"
+        );
+    }
+    assert!(tree.contains("↵"), "primary action key hint: {tree}");
+    click(&mut runtime, "onboarding.step.2");
+    assert_eq!(runtime.state().onboarding().step().index(), 2);
+    assert!(has_key(&runtime, "onboarding.approval.auto"));
+    click(&mut runtime, "onboarding.step.0");
+    assert_eq!(runtime.state().onboarding().step().index(), 0);
+    assert!(runtime.tree_text().contains("Welcome to Lumen"));
+}
+
+#[test]
+fn tour_overlay_steps_open_from_settings_and_persist_seen() {
+    let dir = temp_dir("tour-view");
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    state.handle_resize(1512.0, 948.0);
+    state.show_settings();
+    let mut runtime = runtime_for(state, WIDE);
+    assert!(has_key(&runtime, "settings.tour.show"));
+    click(&mut runtime, "settings.tour.show");
+    let tree = runtime.tree_text().to_owned();
+    assert!(tree.contains("key=tour.dialog"), "{tree}");
+    assert!(tree.contains("Workspaces and worktrees"), "{tree}");
+    assert!(tree.contains("1 of 5"), "{tree}");
+    click(&mut runtime, "tour.next");
+    assert!(runtime.tree_text().contains("Agents and parallel runs"));
+    click(&mut runtime, "tour.back");
+    assert!(runtime.tree_text().contains("Workspaces and worktrees"));
+    click(&mut runtime, "tour.skip");
+    assert!(!runtime.state().tour_visible());
+    assert!(runtime.state().settings_ui().prefs().tour_seen);
+}
