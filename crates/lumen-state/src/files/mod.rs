@@ -93,7 +93,7 @@ impl State {
     pub fn toggle_inspector(&mut self) {
         self.inspector_open = !self.inspector_open;
         if self.inspector_open {
-            let area = if self.viewer.is_some() {
+            let area = if self.viewer_in_inspector() {
                 FocusArea::Viewer
             } else {
                 FocusArea::Files
@@ -146,5 +146,7 @@ pub(crate) struct FileTreeState {
     pub(crate) pending_open_line: Option<usize>,
     /// Show the Markdown preview when the pending open lands (menu: Open Markdown Preview).
     pub(crate) pending_preview: bool,
+    /// The pointer clicked a file row once: open it in a reusable preview tab.
+    pub(crate) open_preview_click: bool,
     pub(crate) viewer_restore_path: String,
 }
