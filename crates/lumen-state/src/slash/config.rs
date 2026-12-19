@@ -19,7 +19,13 @@ impl State {
             self.push_system(format!("Approval mode: {}", self.approval_mode.label()));
         } else if let Some(mode) = ApprovalMode::parse(rest) {
             self.approval_mode = mode;
-            self.status = StatusMessage::info(format!("Approvals: {}", mode.label()));
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.approvals_arg0",
+                &[(
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(mode.label()))),
+                )],
+            ));
             self.save();
         } else {
             self.push_system("Usage: /approvals <auto|ask|deny>");
@@ -122,7 +128,10 @@ impl State {
                 let next = !self.theme_dark;
                 self.set_theme(next);
             }
-            _ => self.status = StatusMessage::info("Usage: /theme [dark|light]"),
+            _ => {
+                self.status =
+                    StatusMessage::info(crate::i18n::tr("state.msg.usage_theme_dark_light"))
+            }
         }
     }
 
@@ -143,7 +152,9 @@ impl State {
             "axis" | "toggle" => self.toggle_split_axis(),
             "" => self.toggle_split_terminal(),
             _ => {
-                self.status = StatusMessage::info("Usage: /split [on|off|vertical|horizontal|axis]")
+                self.status = StatusMessage::info(crate::i18n::tr(
+                    "state.msg.usage_split_on_off_vertical_horizontal_axis",
+                ))
             }
         }
     }
@@ -151,21 +162,26 @@ impl State {
     pub(super) fn slash_layout(&mut self, rest: &str) {
         match rest.trim() {
             "reset" | "" => self.reset_layout(),
-            _ => self.status = StatusMessage::info("Usage: /layout reset"),
+            _ => self.status = StatusMessage::info(crate::i18n::tr("state.msg.usage_layout_reset")),
         }
     }
 
     pub(super) fn slash_vim(&mut self, rest: &str) {
         match parse_toggle(rest, self.vim_mode) {
             Some(on) => self.set_vim_mode(on),
-            None => self.status = StatusMessage::info("Usage: /vim [on|off]"),
+            None => {
+                self.status = StatusMessage::info(crate::i18n::tr("state.msg.usage_vim_on_off"))
+            }
         }
     }
 
     pub(super) fn slash_format_on_save(&mut self, rest: &str) {
         match parse_toggle(rest, self.format_on_save) {
             Some(on) => self.set_format_on_save(on),
-            None => self.status = StatusMessage::info("Usage: /format-on-save [on|off]"),
+            None => {
+                self.status =
+                    StatusMessage::info(crate::i18n::tr("state.msg.usage_format_on_save_on_off"))
+            }
         }
     }
 
