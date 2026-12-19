@@ -256,6 +256,10 @@ fn window_drag_starts_only_on_empty_space_or_the_drag_region() {
         Some("dock.1.tab.terminal"),
         true
     ))));
+    // App-drawn caption buttons on Linux and Windows belong to the app, not a window drag.
+    for key in ["window.minimize", "window.maximize", "window.close"] {
+        assert!(!starts_window_drag(Some(&info(Some(key), true))), "{key}");
+    }
     // An unkeyed passive hit (decoration) is still empty space to the OS.
     assert!(!starts_window_drag(Some(&info(None, true))));
     // The drag region itself, if made pressable, is an app target.
