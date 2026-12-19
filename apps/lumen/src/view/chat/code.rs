@@ -1,5 +1,6 @@
 //! Code-line helpers shared by chat code blocks, the viewer and approvals: language labels, syntax highlighting runs, stable element keys.
 
+use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::mono_width;
 use crate::view::theme::{
@@ -9,35 +10,37 @@ use crate::view::theme::{
 /// Code-fence language label: picker labels, then aliases, then the raw fence tag.
 pub(in crate::view) fn code_fence_language_label(tag: &str) -> String {
     let key = tag.trim().to_ascii_lowercase();
+    if key.is_empty() {
+        return tr("chat.code.plain_text");
+    }
     let known = |value: &str| -> Option<&'static str> {
         Some(match value {
-            "" => "Plain text",
-            "bash" => "Bash",
-            "c" => "C",
-            "carousel" => "carousel",
-            "cpp" => "C++",
-            "css" => "CSS",
-            "diff" => "Diff",
-            "go" => "Go",
-            "graphql" => "GraphQL",
-            "html" => "HTML",
-            "java" => "Java",
-            "javascript" => "JavaScript",
-            "json" => "JSON",
-            "kotlin" => "Kotlin",
-            "markdown" => "Markdown",
-            "mermaid" => "Mermaid",
-            "powershell" => "PowerShell",
-            "python" => "Python",
-            "ruby" => "Ruby",
-            "rust" => "Rust",
-            "scss" => "SCSS",
-            "shell" => "Shell",
-            "sql" => "SQL",
-            "swift" => "Swift",
-            "typescript" => "TypeScript",
-            "xml" => "XML",
-            "yaml" => "YAML",
+            "bash" => "Bash",             // i18n-ignore
+            "c" => "C",                   // i18n-ignore
+            "carousel" => "carousel",     // i18n-ignore
+            "cpp" => "C++",               // i18n-ignore
+            "css" => "CSS",               // i18n-ignore
+            "diff" => "Diff",             // i18n-ignore
+            "go" => "Go",                 // i18n-ignore
+            "graphql" => "GraphQL",       // i18n-ignore
+            "html" => "HTML",             // i18n-ignore
+            "java" => "Java",             // i18n-ignore
+            "javascript" => "JavaScript", // i18n-ignore
+            "json" => "JSON",             // i18n-ignore
+            "kotlin" => "Kotlin",         // i18n-ignore
+            "markdown" => "Markdown",     // i18n-ignore
+            "mermaid" => "Mermaid",       // i18n-ignore
+            "powershell" => "PowerShell", // i18n-ignore
+            "python" => "Python",         // i18n-ignore
+            "ruby" => "Ruby",             // i18n-ignore
+            "rust" => "Rust",             // i18n-ignore
+            "scss" => "SCSS",             // i18n-ignore
+            "shell" => "Shell",           // i18n-ignore
+            "sql" => "SQL",               // i18n-ignore
+            "swift" => "Swift",           // i18n-ignore
+            "typescript" => "TypeScript", // i18n-ignore
+            "xml" => "XML",               // i18n-ignore
+            "yaml" => "YAML",             // i18n-ignore
             _ => return None,
         })
     };
@@ -67,25 +70,28 @@ pub(in crate::view) fn code_fence_language_label(tag: &str) -> String {
         "rs" => "rust",
         "sh" | "shellscript" | "zsh" => "shell",
         "yml" => "yaml",
-        "ets" | "arkts" => return "ArkTS".to_owned(),
+        "ets" | "arkts" => return "ArkTS".to_owned(), // i18n-ignore
         _ => {
             return match key.as_str() {
-                "jsx" => "JSX",
-                "tsx" => "TSX",
-                "toml" => "TOML",
-                "php" => "PHP",
-                "lua" => "Lua",
-                "zig" => "Zig",
-                "dockerfile" | "docker" => "Dockerfile",
-                "csharp" | "cs" => "C#",
-                "jsonc" => "JSONC",
-                "ini" => "INI",
-                "make" | "makefile" => "Makefile",
+                "jsx" => "JSX",                          // i18n-ignore
+                "tsx" => "TSX",                          // i18n-ignore
+                "toml" => "TOML",                        // i18n-ignore
+                "php" => "PHP",                          // i18n-ignore
+                "lua" => "Lua",                          // i18n-ignore
+                "zig" => "Zig",                          // i18n-ignore
+                "dockerfile" | "docker" => "Dockerfile", // i18n-ignore
+                "csharp" | "cs" => "C#",                 // i18n-ignore
+                "jsonc" => "JSONC",                      // i18n-ignore
+                "ini" => "INI",                          // i18n-ignore
+                "make" | "makefile" => "Makefile",       // i18n-ignore
                 _ => tag,
             }
             .to_owned();
         }
     };
+    if alias.is_empty() {
+        return tr("chat.code.plain_text");
+    }
     known(alias).unwrap_or(tag).to_owned()
 }
 
@@ -297,16 +303,24 @@ fn rust_char_literal_len(chars: &[char], start: usize) -> Option<usize> {
     None
 }
 
+#[rustfmt::skip]
 fn keywords_for(lang: &str) -> &'static [&'static str] {
     match lang {
         "rust" => &[
-            "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum",
-            "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod",
-            "move", "mut", "pub", "ref", "return", "self", "Self", "static", "struct", "super",
-            "trait", "true", "type", "unsafe", "use", "where", "while", "Some", "None", "Ok",
-            "Err",
+            // i18n-ignore
+            "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else",
+            "enum", // i18n-ignore
+            "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match",
+            "mod", // i18n-ignore
+            "move", "mut", "pub", "ref", "return", "self", "Self", "static", // i18n-ignore
+            "struct", // i18n-ignore
+            "super",  // i18n-ignore
+            "trait", "true", "type", "unsafe", "use", "where", "while", "Some", "None", // i18n-ignore
+            "Ok",   // i18n-ignore
+            "Err",  // i18n-ignore
         ],
         "typescript" | "javascript" => &[
+            // i18n-ignore
             "abstract",
             "any",
             "as",
@@ -363,21 +377,26 @@ fn keywords_for(lang: &str) -> &'static [&'static str] {
             "typeof",
             "undefined",
             "unknown",
-            "var",
-            "void",
-            "while",
-            "yield",
+            "var",   // i18n-ignore
+            "void",  // i18n-ignore
+            "while", // i18n-ignore
+            "yield", // i18n-ignore
         ],
         "python" => &[
-            "False", "None", "True", "and", "as", "assert", "async", "await", "break", "class",
-            "continue", "def", "del", "elif", "else", "except", "finally", "for", "from", "global",
-            "if", "import", "in", "is", "lambda", "match", "case", "nonlocal", "not", "or", "pass",
-            "raise", "return", "self", "try", "while", "with", "yield",
+            // i18n-ignore
+            "False", "None", "True", "and", "as", "assert", "async", "await", "break", // i18n-ignore
+            "class", // i18n-ignore
+            "continue", "def", "del", "elif", "else", "except", "finally", "for", "from",
+            "global", // i18n-ignore
+            "if", "import", "in", "is", "lambda", "match", "case", "nonlocal", "not", "or",
+            "pass", // i18n-ignore
+            "raise", "return", "self", "try", "while", "with", "yield", // i18n-ignore
         ],
         "go" => &[
-            "break",
-            "case",
-            "chan",
+            // i18n-ignore
+            "break", // i18n-ignore
+            "case",  // i18n-ignore
+            "chan",  // i18n-ignore
             "const",
             "continue",
             "default",
@@ -407,46 +426,46 @@ fn keywords_for(lang: &str) -> &'static [&'static str] {
         "json" => &["true", "false", "null"],
         "toml" | "yaml" | "ini" => &["true", "false", "null"],
         "sql" => &[
-            "SELECT",
-            "FROM",
-            "WHERE",
-            "INSERT",
-            "INTO",
-            "VALUES",
-            "UPDATE",
-            "SET",
-            "DELETE",
-            "CREATE",
-            "TABLE",
-            "ALTER",
-            "DROP",
-            "INDEX",
-            "JOIN",
-            "LEFT",
-            "RIGHT",
-            "INNER",
-            "OUTER",
-            "ON",
-            "AS",
-            "AND",
-            "OR",
-            "NOT",
-            "NULL",
-            "IS",
-            "IN",
-            "ORDER",
-            "BY",
-            "GROUP",
-            "HAVING",
-            "LIMIT",
-            "OFFSET",
-            "DISTINCT",
-            "PRIMARY",
-            "KEY",
-            "FOREIGN",
-            "REFERENCES",
-            "select",
-            "from",
+            "SELECT",     // i18n-ignore
+            "FROM",       // i18n-ignore
+            "WHERE",      // i18n-ignore
+            "INSERT",     // i18n-ignore
+            "INTO",       // i18n-ignore
+            "VALUES",     // i18n-ignore
+            "UPDATE",     // i18n-ignore
+            "SET",        // i18n-ignore
+            "DELETE",     // i18n-ignore
+            "CREATE",     // i18n-ignore
+            "TABLE",      // i18n-ignore
+            "ALTER",      // i18n-ignore
+            "DROP",       // i18n-ignore
+            "INDEX",      // i18n-ignore
+            "JOIN",       // i18n-ignore
+            "LEFT",       // i18n-ignore
+            "RIGHT",      // i18n-ignore
+            "INNER",      // i18n-ignore
+            "OUTER",      // i18n-ignore
+            "ON",         // i18n-ignore
+            "AS",         // i18n-ignore
+            "AND",        // i18n-ignore
+            "OR",         // i18n-ignore
+            "NOT",        // i18n-ignore
+            "NULL",       // i18n-ignore
+            "IS",         // i18n-ignore
+            "IN",         // i18n-ignore
+            "ORDER",      // i18n-ignore
+            "BY",         // i18n-ignore
+            "GROUP",      // i18n-ignore
+            "HAVING",     // i18n-ignore
+            "LIMIT",      // i18n-ignore
+            "OFFSET",     // i18n-ignore
+            "DISTINCT",   // i18n-ignore
+            "PRIMARY",    // i18n-ignore
+            "KEY",        // i18n-ignore
+            "FOREIGN",    // i18n-ignore
+            "REFERENCES", // i18n-ignore
+            "select",     // i18n-ignore
+            "from",       // i18n-ignore
             "where",
             "insert",
             "into",
@@ -846,31 +865,34 @@ fn keywords_for(lang: &str) -> &'static [&'static str] {
             "unreachable",
             "usingnamespace",
             "var",
-            "volatile",
-            "while",
+            "volatile", // i18n-ignore
+            "while",    // i18n-ignore
         ],
         "dockerfile" => &[
-            "FROM",
-            "RUN",
-            "CMD",
-            "LABEL",
-            "EXPOSE",
-            "ENV",
-            "ADD",
-            "COPY",
-            "ENTRYPOINT",
-            "VOLUME",
-            "USER",
-            "WORKDIR",
-            "ARG",
-            "ONBUILD",
-            "STOPSIGNAL",
-            "HEALTHCHECK",
-            "SHELL",
+            // i18n-ignore
+            "FROM",        // i18n-ignore
+            "RUN",         // i18n-ignore
+            "CMD",         // i18n-ignore
+            "LABEL",       // i18n-ignore
+            "EXPOSE",      // i18n-ignore
+            "ENV",         // i18n-ignore
+            "ADD",         // i18n-ignore
+            "COPY",        // i18n-ignore
+            "ENTRYPOINT",  // i18n-ignore
+            "VOLUME",      // i18n-ignore
+            "USER",        // i18n-ignore
+            "WORKDIR",     // i18n-ignore
+            "ARG",         // i18n-ignore
+            "ONBUILD",     // i18n-ignore
+            "STOPSIGNAL",  // i18n-ignore
+            "HEALTHCHECK", // i18n-ignore
+            "SHELL",       // i18n-ignore
         ],
         "makefile" => &[
-            "ifeq", "ifneq", "ifdef", "ifndef", "else", "endif", "include", "define", "endef",
-            "export", "unexport", "override",
+            // i18n-ignore
+            "ifeq", "ifneq", "ifdef", "ifndef", "else", "endif", "include", "define",
+            "endef", // i18n-ignore
+            "export", "unexport", "override", // i18n-ignore
         ],
         "markdown" | "plaintext" | "html" | "xml" => &[],
         _ => &[],
@@ -903,6 +925,7 @@ pub(in crate::view) fn highlight_code_line(line: &str, lang: &str) -> Vec<(Strin
         } else if trimmed.starts_with("@@")
             || trimmed.starts_with("diff ")
             || trimmed.starts_with("index ")
+        // i18n-ignore
         {
             accent()
         } else if trimmed.starts_with('\\') {
