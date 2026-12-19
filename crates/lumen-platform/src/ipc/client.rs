@@ -30,7 +30,7 @@ impl Client {
         let token = match std::env::var(TOKEN_ENV) {
             Ok(token) if !token.trim().is_empty() => token.trim().to_owned(),
             _ => std::fs::read_to_string(endpoint::runtime_dir(data_dir).join("token"))
-                .map_err(|_| PlatformError::Denied("no IPC token found (is Lumen running for this user?)".to_owned()))?
+                .map_err(|_| PlatformError::Denied("Lumen is not running for this data directory (no control token found)".to_owned()))?
                 .trim()
                 .to_owned(),
         };
