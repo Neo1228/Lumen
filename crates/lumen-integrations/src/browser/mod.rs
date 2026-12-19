@@ -27,6 +27,7 @@ mod store;
 mod target;
 mod workspace;
 mod ws;
+mod ws_client;
 
 pub use annotate::{
     DesignAnnotation, add_annotation, annotations, format_annotation_for_chat,
@@ -51,6 +52,7 @@ pub use live::{
 pub use session::{BrowserHandle, BrowserStatus, connect_session};
 pub use target::{PageTarget, list_pages};
 pub use workspace::profile_dir_for;
+pub use ws_client::{WsClient, WsServerConn, close_code};
 
 #[cfg(test)]
 mod tests {
