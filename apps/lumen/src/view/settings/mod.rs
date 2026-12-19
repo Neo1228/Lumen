@@ -40,6 +40,7 @@ pub(super) mod skills;
 pub(super) mod status_pill;
 pub(super) mod system;
 pub(super) mod tasks;
+pub(super) mod usage;
 
 use crate::state::{FieldBox, ScrollRegion, SettingsField, SettingsPane};
 use crate::view::field::{key_rect, key_rects};
@@ -213,6 +214,7 @@ fn pane_rows(state: &State, pane: SettingsPane, cols: SettingsCols, kp: &str) ->
         SettingsPane::About => about::about_rows(state, cols, kp),
         SettingsPane::Skills => skills::skills_rows(state, cols, kp),
         SettingsPane::Artifacts => artifacts::artifacts_rows(state, cols, kp),
+        SettingsPane::Usage => usage::usage_rows(state, cols, kp),
         SettingsPane::QuickCommands => quick::quick_rows(state, cols, kp),
         SettingsPane::Tasks => tasks::tasks_rows(state, cols, kp),
         SettingsPane::Browser => browser::browser_rows(state, cols, kp),

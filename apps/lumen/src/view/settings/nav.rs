@@ -76,6 +76,7 @@ fn pane_icon(pane: SettingsPane) -> &'static str {
         SettingsPane::About => INFO,
         SettingsPane::Skills => icons::svg(AppIcon::Brain),
         SettingsPane::Artifacts => icons::svg(AppIcon::Files),
+        SettingsPane::Usage => icons::svg(AppIcon::History),
         SettingsPane::QuickCommands => ZAP,
         SettingsPane::Tasks => icons::svg(AppIcon::ListChecks),
         SettingsPane::Browser => icons::svg(AppIcon::Globe),
