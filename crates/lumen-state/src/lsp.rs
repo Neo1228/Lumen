@@ -67,7 +67,9 @@ impl State {
         let language = lumen_editor::lsp::language_id(&path);
         if self.tools.lsp_disabled {
             if explicit {
-                self.tools.lsp_note = Some("The language server is stopped · /lsp start".into());
+                self.tools.lsp_note = Some(crate::i18n::tr(
+                    "state.msg.the_language_server_is_stopped_lsp_start",
+                ));
             }
             return;
         }
@@ -144,9 +146,14 @@ impl State {
                 let language = plan.language.clone();
                 self.tools.lsp_plan = Some(plan);
                 self.lsp_send_open(open, &language);
-                self.status = StatusMessage::info(format!(
-                    "Starting language server {}…",
-                    self.tools.lsp_command.clone().unwrap_or_default()
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.starting_language_server_arg0",
+                    &[(
+                        "arg0",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                            &(self.tools.lsp_command.clone().unwrap_or_default()),
+                        )),
+                    )],
                 ));
             }
             Err(message) => {
@@ -248,9 +255,21 @@ impl State {
                 self.tools.lsp_note = None;
                 let restarted = std::mem::take(&mut self.tools.lsp_x.restart_pending);
                 self.status = StatusMessage::info(if restarted {
-                    format!("Language server restarted: {name}")
+                    crate::i18n::tr_args(
+                        "state.msg.language_server_restarted_name",
+                        &[(
+                            "name",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                        )],
+                    )
                 } else {
-                    format!("Language server ready: {name}")
+                    crate::i18n::tr_args(
+                        "state.msg.language_server_ready_name",
+                        &[(
+                            "name",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                        )],
+                    )
                 });
                 self.lsp_schedule_decor(true);
             }
@@ -284,14 +303,29 @@ impl State {
         match self.tools.lsp_backoff.crashed(self.store.clock.now()) {
             Some(due) => {
                 let wait = due.saturating_duration_since(self.store.clock.now());
-                self.tools.lsp_note = Some(format!(
-                    "Language server stopped ({reason}) · restarting in {}s",
-                    wait.as_secs().max(1)
+                self.tools.lsp_note = Some(crate::i18n::tr_args(
+                    "state.msg.language_server_stopped_reason_restarting_in_secs_s",
+                    &[
+                        (
+                            "reason",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&reason)),
+                        ),
+                        (
+                            "secs",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                &(wait.as_secs().max(1)),
+                            )),
+                        ),
+                    ],
                 ));
             }
             None => {
-                self.tools.lsp_note = Some(format!(
-                    "Language server stopped ({reason}) · gave up after repeated crashes · /lsp restart"
+                self.tools.lsp_note = Some(crate::i18n::tr_args(
+                    "state.msg.language_server_stopped_reason_gave_up_after_repeated_cr_5d3a361",
+                    &[(
+                        "reason",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&reason)),
+                    )],
                 ));
             }
         }
@@ -351,12 +385,10 @@ impl State {
                 self.tools.lsp_backoff.reset();
                 self.lsp_open_editor_as(true);
                 if self.tools.lsp.is_none() {
-                    self.status = StatusMessage::from(
-                        self.tools
-                            .lsp_note
-                            .clone()
-                            .unwrap_or_else(|| "Open a file in the editor first".into()),
-                    );
+                    self.status =
+                        StatusMessage::from(self.tools.lsp_note.clone().unwrap_or_else(|| {
+                            crate::i18n::tr("state.msg.open_a_file_in_the_editor_first")
+                        }));
                 }
             }
             _ => self.lsp_start_custom(trimmed),
@@ -367,26 +399,49 @@ impl State {
         let diagnostics =
             lumen_provider::count_noun(self.lsp_diagnostics.len(), "diagnostic", "diagnostics");
         let state = match self.tools.lsp.as_ref() {
-            Some(session) if session.is_ready() => format!(
-                "LSP connected · {}",
-                self.tools.lsp_command.clone().unwrap_or_default()
+            Some(session) if session.is_ready() => crate::i18n::tr_args(
+                "state.msg.lsp_connected_command",
+                &[(
+                    "command",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                        &(self.tools.lsp_command.clone().unwrap_or_default()),
+                    )),
+                )],
             ),
-            Some(_) => "LSP starting".to_owned(),
+            Some(_) => crate::i18n::tr("state.msg.lsp_starting"),
             None => self
                 .tools
                 .lsp_note
                 .clone()
-                .unwrap_or_else(|| "LSP not started".into()),
+                .unwrap_or_else(|| crate::i18n::tr("state.msg.lsp_not_started")),
         };
-        self.status = StatusMessage::info(format!("{state} · {diagnostics}"));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.state_diagnostics",
+            &[
+                (
+                    "state",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&state)),
+                ),
+                (
+                    "diagnostics",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&diagnostics)),
+                ),
+            ],
+        ));
     }
 
     fn lsp_servers_status(&mut self) {
         let names = self.lsp_server_names();
         self.status = StatusMessage::info(if names.is_empty() {
-            "No language server is running".to_owned()
+            crate::i18n::tr("state.msg.no_language_server_is_running")
         } else {
-            format!("Language servers: {}", names.join(", "))
+            crate::i18n::tr_args(
+                "state.msg.language_servers_names",
+                &[(
+                    "names",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(names.join(", ")))),
+                )],
+            )
         });
     }
 
@@ -398,7 +453,7 @@ impl State {
         self.tools.lsp_caps = None;
         self.tools.lsp_command = None;
         self.lsp_diagnostics.clear();
-        self.status = StatusMessage::info("LSP stopped");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.lsp_stopped"));
     }
 
     fn lsp_manual_restart(&mut self) {
@@ -409,7 +464,8 @@ impl State {
             return;
         };
         let Some(path) = self.editor_abs_path() else {
-            self.status = StatusMessage::info("Open a file in the editor first");
+            self.status =
+                StatusMessage::info(crate::i18n::tr("state.msg.open_a_file_in_the_editor_first"));
             return;
         };
         self.lsp_start(plan, &path);
@@ -445,8 +501,12 @@ impl State {
             lumen_editor::lsp::servers::find_executable(command, &search, &[], &self.cwd)
         };
         let Some(binary) = binary else {
-            self.status = StatusMessage::error(format!(
-                "LSP start failed: `{command}` was not found on PATH"
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.lsp_start_failed_command_was_not_found_on_path",
+                &[(
+                    "command",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&command)),
+                )],
             ));
             return;
         };
@@ -492,7 +552,7 @@ impl State {
         self.diag.rx = Some(rx);
         self.diag.running = true;
         self.diag.requested = print_when_done;
-        self.status = StatusMessage::info("Running diagnostics…");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.running_diagnostics"));
         let cwd = self.cwd.clone();
         std::thread::spawn(move || {
             let diagnostics = cargo_diagnostics(&cwd, DIAGNOSTICS_TIMEOUT);
