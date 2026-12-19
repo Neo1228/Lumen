@@ -8,6 +8,7 @@ use lumen_input::{Chord, ChordKey, ChordMods, KeyInput};
 use super::support::*;
 use crate::editor::PendingAction;
 use crate::*;
+use lumen_core::tabs::TabKind;
 
 fn cmd(ch: char) -> Chord {
     Chord {
@@ -444,4 +445,262 @@ fn session_restores_open_buffers_scroll_and_cursor() {
         "{}",
         restored.viewer_scroll
     );
+}
+
+#[test]
+fn preview_tab_is_reused_until_edited_moved_pinned_or_disabled() {
+    let (mut state, dir) = fresh_state("preview-tabs");
+    let workspace = dir.join("workspace");
+    for name in ["a.rs", "b.rs", "c.rs", "d.rs", "e.rs"] {
+        fs::write(workspace.join(name), format!("fn {name}() {{}}\n")).expect("write file");
+    }
+    state.open_file_preview("a.rs");
+    wait_for(&mut state, |s| {
+        s.viewer.as_ref().is_some_and(|v| v.path == "a.rs")
+    });
+    let tabs = state.editor_tabs();
+    assert_eq!(tabs.len(), 1);
+    assert!(tabs[0].preview && !tabs[0].pinned, "{tabs:?}");
+
+    // A second single click reuses the same preview tab in place.
+    state.open_file_preview("b.rs");
+    wait_for(&mut state, |s| {
+        s.viewer.as_ref().is_some_and(|v| v.path == "b.rs")
+    });
+    let tabs = state.editor_tabs();
+    assert_eq!(tabs.len(), 1, "preview tab reused: {tabs:?}");
+    assert_eq!(tabs[0].path, "b.rs");
+    assert!(tabs[0].preview);
+
+    // Editing promotes the preview tab to a permanent tab.
+    state.enter_edit_mode();
+    type_text(&mut state, "// x\n");
+    let tabs = state.editor_tabs();
+    assert!(!tabs[0].preview, "edit ends preview: {tabs:?}");
+    state.save_editor(false);
+    state.exit_edit_mode();
+
+    // The next single click opens a fresh preview tab beside it.
+    state.open_file_preview("c.rs");
+    wait_for(&mut state, |s| s.editor_tabs().len() == 2);
+    let tabs = state.editor_tabs();
+    assert_eq!(
+        tabs.iter()
+            .map(|t| (t.path.as_str(), t.preview))
+            .collect::<Vec<_>>(),
+        vec![("b.rs", false), ("c.rs", true)]
+    );
+
+    // Moving a preview tab makes it permanent.
+    assert!(state.move_editor_tab(1, 0));
+    assert!(state.editor_tabs().iter().all(|tab| !tab.preview));
+
+    // With Preview tabs off, single-click opens a permanent tab (no reuse, no italic flag).
+    state.set_preview_tabs(false);
+    state.open_file_preview("d.rs");
+    wait_for(&mut state, |s| s.editor_tabs().len() == 3);
+    let tabs = state.editor_tabs();
+    assert!(tabs.iter().all(|tab| !tab.preview));
+    state.set_preview_tabs(true);
+    state.open_file_preview("e.rs");
+    wait_for(&mut state, |s| s.editor_tabs().len() == 4);
+    let tabs = state.editor_tabs();
+    assert!(tabs.iter().any(|tab| tab.path == "e.rs" && tab.preview));
+}
+
+#[test]
+fn pinned_tabs_sit_left_survive_close_others_and_confirm_on_close() {
+    let (mut state, dir) = fresh_state("pinned-tabs");
+    let workspace = dir.join("workspace");
+    for name in ["a.rs", "b.rs", "c.rs", "d.rs"] {
+        fs::write(workspace.join(name), format!("fn {name}() {{}}\n")).expect("write file");
+    }
+    for name in ["a.rs", "b.rs", "c.rs"] {
+        open_in(&mut state, name, |s| {
+            s.viewer.as_ref().is_some_and(|v| v.path == name)
+        });
+    }
+    assert_eq!(
+        state
+            .editor_tabs()
+            .iter()
+            .map(|t| t.path.as_str())
+            .collect::<Vec<_>>(),
+        vec!["a.rs", "b.rs", "c.rs"]
+    );
+    // Pin b: it moves to the end of the pinned group on the left.
+    state.pin_editor_tab(1);
+    let tabs = state.editor_tabs();
+    assert_eq!(
+        tabs.iter()
+            .map(|t| (t.path.as_str(), t.pinned))
+            .collect::<Vec<_>>(),
+        vec![("b.rs", true), ("a.rs", false), ("c.rs", false)]
+    );
+    // The tab context menu offers unpin, close, close others and reopen.
+    let labels: Vec<String> = state
+        .context_menu_entries("editor.tab.0")
+        .into_iter()
+        .map(|row| row.label)
+        .collect();
+    assert!(labels.contains(&"Unpin Tab".to_owned()), "{labels:?}");
+    assert!(labels.contains(&"Close".to_owned()), "{labels:?}");
+    assert!(
+        labels.contains(&"Close other tabs".to_owned()),
+        "{labels:?}"
+    );
+    // Dragging an unpinned tab left cannot cross into the pinned group.
+    assert!(state.move_editor_tab(2, 0));
+    let tabs = state.editor_tabs();
+    assert_eq!(
+        tabs.iter().map(|t| t.path.as_str()).collect::<Vec<_>>(),
+        vec!["b.rs", "c.rs", "a.rs"]
+    );
+    // Dragging the pinned tab right stays pinned and first.
+    assert!(!state.move_editor_tab(0, 2));
+    assert_eq!(state.editor_tabs()[0].path, "b.rs");
+
+    // Middle-click on a pinned tab does nothing.
+    assert!(!state.handle_middle_click(Some("editor.tab.0")));
+    assert_eq!(state.editor_tabs().len(), 3);
+
+    // Close others keeps pinned tabs and the kept tab.
+    state.close_other_editor_tabs(2);
+    let tabs = state.editor_tabs();
+    assert_eq!(
+        tabs.iter().map(|t| t.path.as_str()).collect::<Vec<_>>(),
+        vec!["b.rs", "a.rs"]
+    );
+
+    // Closing a pinned tab asks first (default on); Cancel keeps it, Close closes it.
+    state.close_editor_tab(0);
+    assert_eq!(
+        state.editor_tabs().len(),
+        2,
+        "pinned tab waits for confirmation"
+    );
+    let confirm = state.confirm_state().expect("pinned close dialog");
+    assert!(confirm.show_dont_ask);
+    state.confirm_cancel();
+    assert_eq!(state.editor_tabs().len(), 2);
+    state.close_editor_tab(0);
+    state.confirm_accept();
+    wait_for(&mut state, |s| s.editor_tabs().len() == 1);
+    assert_eq!(state.editor_tabs()[0].path, "a.rs");
+
+    // Reopening restores the pinned state at the left.
+    assert!(state.reopen_closed_buffer());
+    wait_for(&mut state, |s| s.editor_tabs().len() == 2);
+    let tabs = state.editor_tabs();
+    assert_eq!(tabs[0].path, "b.rs");
+    assert!(tabs[0].pinned);
+
+    // With the confirmation setting off, a pinned tab closes at once.
+    state.set_confirm_close_pinned(false);
+    state.close_editor_tab(0);
+    wait_for(&mut state, |s| s.editor_tabs().len() == 1);
+    assert_eq!(state.editor_tabs()[0].path, "a.rs");
+
+    // A preview tab is promoted when pinned.
+    state.open_file_preview("d.rs");
+    wait_for(&mut state, |s| s.editor_tabs().len() == 2);
+    assert!(state.editor_tabs()[1].preview);
+    state.pin_editor_tab(1);
+    let tabs = state.editor_tabs();
+    assert!(tabs[0].pinned && !tabs[0].preview && tabs[0].path == "d.rs");
+}
+
+#[test]
+fn pinned_and_preview_state_persist_across_session_restore() {
+    let (mut state, dir) = fresh_state("pinned-restore");
+    let workspace = dir.join("workspace");
+    fs::write(workspace.join("a.rs"), "fn a() {}\n").expect("write a");
+    fs::write(workspace.join("b.rs"), "fn b() {}\n").expect("write b");
+    open_in(&mut state, "a.rs", |s| s.viewer.is_some());
+    state.pin_editor_tab(0);
+    state.open_file_preview("b.rs");
+    wait_for(&mut state, |s| s.editor_tabs().len() == 2);
+    assert!(state.editor_tabs()[0].pinned);
+    assert!(state.editor_tabs()[1].preview);
+    state.save();
+
+    let mut restored = State::new_with_data_dir(dir.join("data"));
+    wait_for(&mut restored, |s| {
+        s.editor_tabs().len() == 2 && s.viewer.is_some()
+    });
+    let tabs = restored.editor_tabs();
+    assert_eq!(tabs[0].path, "a.rs");
+    assert!(tabs[0].pinned, "{tabs:?}");
+    let b = tabs
+        .iter()
+        .find(|tab| tab.path == "b.rs")
+        .expect("b restored");
+    assert!(b.preview, "preview flag restored: {tabs:?}");
+}
+
+#[test]
+fn session_tabs_pin_sit_left_survive_close_others_and_confirm() {
+    let (mut state, _dir) = fresh_state("session-tabs-pin");
+    state.open_inbox();
+    state.show_settings();
+    state.toggle_pin_tab(PRIMARY_GROUP, &TabKind::Inbox);
+    let tabs = state.tabs().tabs.clone();
+    assert_eq!(tabs.first(), Some(&TabKind::Inbox), "{tabs:?}");
+    assert!(state.tabs().is_pinned(&TabKind::Inbox));
+    state.close_other_tabs(PRIMARY_GROUP, &TabKind::Settings);
+    assert!(
+        state.tabs().tabs.contains(&TabKind::Inbox),
+        "pinned survives close others"
+    );
+    assert!(state.tabs().tabs.contains(&TabKind::Settings));
+    // Closing the pinned tab asks first.
+    state.close_tab(INBOX_TAB);
+    assert!(state.confirm_state().is_some(), "pinned close confirmation");
+    assert!(state.tabs().tabs.contains(&TabKind::Inbox));
+    state.confirm_accept();
+    assert!(!state.tabs().tabs.contains(&TabKind::Inbox));
+}
+
+#[test]
+fn editor_tab_keyboard_selects_by_number_and_cycles_mru_with_overlay() {
+    let (mut state, dir) = fresh_state("editor-tab-keys");
+    state.set_open_files_in_side_panel(true);
+    let workspace = dir.join("workspace");
+    for name in ["a.rs", "b.rs", "c.rs"] {
+        fs::write(workspace.join(name), format!("fn {name}() {{}}\n")).expect("write file");
+    }
+    for name in ["a.rs", "b.rs", "c.rs"] {
+        open_in(&mut state, name, |s| {
+            s.viewer.as_ref().is_some_and(|v| v.path == name)
+        });
+    }
+    state.set_focus(FocusArea::Viewer);
+    state.switch_editor_tab(0);
+    // Cmd+3 selects the third editor tab.
+    assert!(state.handle_chord(cmd('3')));
+    assert_eq!(state.viewer.as_ref().map(|v| v.path.as_str()), Some("c.rs"));
+
+    // Ctrl+Tab cycles in MRU order and opens the switcher overlay.
+    state.switch_editor_tab(1);
+    state.handle_key(KeyInput::NextTab);
+    let switcher = state.tab_switcher().expect("switcher overlay");
+    assert!(switcher.items.len() == 3, "{:?}", switcher.items);
+    assert!(switcher.items[switcher.selected].active);
+    let active_label = state
+        .viewer
+        .as_ref()
+        .and_then(|v| v.path.rsplit('/').next())
+        .map(str::to_owned)
+        .unwrap_or_default();
+    assert_eq!(switcher.items[switcher.selected].label, active_label);
+    // Any other key dismisses the switcher.
+    state.handle_key(KeyInput::Left);
+    assert!(state.tab_switcher().is_none());
+
+    // Cmd+Shift+P pins the active editor tab while the viewer has focus.
+    let active = state.active_editor_tab_index().expect("active editor tab");
+    assert!(state.handle_chord(cmd_shift('p')));
+    assert!(state.editor_tab_pinned(0), "active tab pinned: {active}");
+    assert!(state.handle_chord(cmd_shift('p')));
+    assert!(!state.editor_tab_pinned(0));
 }
