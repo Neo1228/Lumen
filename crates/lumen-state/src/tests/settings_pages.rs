@@ -189,6 +189,19 @@ fn selecting_a_pane_resets_query_scroll_and_form() {
 }
 
 #[test]
+fn a_language_switch_rewrites_the_standing_ready_line() {
+    let dir = fresh_dir("settings-ready-language");
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    state.set_language(Lang::En);
+    assert_eq!(state.status(), "Ready");
+    state.set_language(Lang::Ko);
+    assert_eq!(state.status(), i18n::tr("state.status.ready"));
+    assert_ne!(state.status(), "Ready");
+    state.set_language(Lang::En);
+    assert_eq!(state.status(), "Ready");
+}
+
+#[test]
 fn preferences_survive_a_restart_and_a_damaged_file_is_kept_aside() {
     let dir = fresh_dir("settings-prefs");
     let data = dir.join("data");
@@ -765,4 +778,54 @@ fn companion_network_mode_uses_https_with_fingerprint_and_ca() {
         assert!(tls_dir.join(name).exists(), "{name}");
     }
     state.mobile_stop();
+}
+
+#[test]
+fn search_tolerates_typos_groups_by_pane_and_reports_the_tier() {
+    use crate::SettingsMatch;
+    // One edit in a word of four letters or more still finds it.
+    let hits = search_settings("termnal", false);
+    assert!(
+        hits.iter()
+            .any(|hit| hit.entry.pane == SettingsPane::Terminal),
+        "typo finds terminal"
+    );
+    // A title match outranks a section or keyword match.
+    let hits = search_settings("language", false);
+    assert_eq!(
+        hits.first().map(|hit| hit.matched),
+        Some(SettingsMatch::Title)
+    );
+    // Hits of one pane sit together.
+    let hits = search_settings("font", false);
+    let mut seen: Vec<SettingsPane> = Vec::new();
+    for hit in &hits {
+        if seen.last() != Some(&hit.entry.pane) {
+            assert!(
+                !seen.contains(&hit.entry.pane),
+                "pane groups are contiguous"
+            );
+            seen.push(hit.entry.pane);
+        }
+    }
+    // Short words get no typo tolerance.
+    assert!(search_settings("zq", false).is_empty());
+}
+
+#[test]
+fn arrows_walk_panes_and_typing_starts_a_search() {
+    let (mut state, _dir) = fresh_state("settings-arrows");
+    state.show_settings();
+    state.settings_select_pane(SettingsPane::General);
+    state.handle_key(KeyInput::Down);
+    assert_ne!(
+        state.settings_ui().pane(),
+        SettingsPane::General,
+        "Down moves to the next pane"
+    );
+    state.handle_key(KeyInput::Up);
+    assert_eq!(state.settings_ui().pane(), SettingsPane::General);
+    type_text(&mut state, "vim");
+    assert_eq!(state.settings_ui().focus(), Some(SettingsField::Search));
+    assert_eq!(state.settings_ui().query(), "vim");
 }
