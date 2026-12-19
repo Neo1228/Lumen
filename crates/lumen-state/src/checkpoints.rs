@@ -134,6 +134,9 @@ pub(crate) struct CheckpointState {
     next_id: u64,
     pending: Option<PendingTurn>,
     rewind: Option<PendingFileRewind>,
+    /// Bytes in the object directory once measured; kept current by `store_blob` and `prune` so a
+    /// turn commit does not rescan every object (that made N commits cost N^2 file stats).
+    object_bytes: std::cell::Cell<Option<u64>>,
 }
 
 impl CheckpointState {
@@ -144,6 +147,7 @@ impl CheckpointState {
             next_id: 1,
             pending: None,
             rewind: None,
+            object_bytes: std::cell::Cell::new(None),
         };
         state.load();
         state
@@ -213,6 +217,10 @@ impl CheckpointState {
             return (hash, true);
         }
         let stored = lumen_core::fsutil::write_private(&path, bytes).is_ok();
+        if stored && let Some(total) = self.object_bytes.get() {
+            self.object_bytes
+                .set(Some(total.saturating_add(bytes.len() as u64)));
+        }
         (hash, stored)
     }
 
@@ -292,19 +300,26 @@ impl CheckpointState {
     }
 
     fn prune(&mut self) {
+        let mut dropped = false;
         if self.turns.len() > MAX_TURNS {
             let drop = self.turns.len() - MAX_TURNS;
             self.turns.drain(0..drop);
+            dropped = true;
         }
         let dir = self.objects_dir();
-        let mut total = object_dir_bytes(&dir);
-        let mut referenced = self.referenced_hashes();
-        remove_unreferenced(&dir, &referenced);
+        // References only vanish when turns are dropped; the first prune after startup also clears
+        // blobs a crashed run left behind. Every other commit skips the directory scans.
+        let first = self.object_bytes.get().is_none();
+        if dropped || first {
+            remove_unreferenced(&dir, &self.referenced_hashes());
+            self.object_bytes.set(Some(object_dir_bytes(&dir)));
+        }
+        let mut total = self.object_bytes.get().unwrap_or(0);
         while total > MAX_OBJECT_STORE_BYTES && !self.turns.is_empty() {
             self.turns.remove(0);
-            referenced = self.referenced_hashes();
-            remove_unreferenced(&dir, &referenced);
+            remove_unreferenced(&dir, &self.referenced_hashes());
             total = object_dir_bytes(&dir);
+            self.object_bytes.set(Some(total));
         }
     }
 
@@ -857,6 +872,75 @@ impl State {
             .iter()
             .rev()
             .find(|turn| turn.session_id == session_id && turn.message_index == message_index)
+    }
+
+    /// The line diff of `path` in checkpoint turn `turn_id`, from the stored before and after
+    /// snapshots (`None` for binary, oversized or unsnapshotted files). Computed once per file.
+    pub fn turn_file_diff(
+        &self,
+        turn_id: u64,
+        path: &str,
+    ) -> Option<std::sync::Arc<lumen_provider::PreviewFile>> {
+        const MAX_DIFF_BYTES: usize = 256 * 1024;
+        let key = (turn_id, path.to_owned());
+        if let Some(hit) = self.chat_extras.rollup_diffs.borrow().get(&key) {
+            return hit.clone();
+        }
+        let built = self.build_turn_file_diff(turn_id, path, MAX_DIFF_BYTES);
+        self.chat_extras
+            .rollup_diffs
+            .borrow_mut()
+            .insert(key, built.clone());
+        built
+    }
+
+    fn build_turn_file_diff(
+        &self,
+        turn_id: u64,
+        path: &str,
+        max_bytes: usize,
+    ) -> Option<std::sync::Arc<lumen_provider::PreviewFile>> {
+        let turn = self
+            .checkpoints
+            .turns
+            .iter()
+            .find(|turn| turn.id == turn_id)?;
+        let change = turn.files.iter().find(|file| file.path == path)?;
+        let read = |hash: &Option<String>, stored: bool| -> Option<Option<String>> {
+            match hash {
+                None => Some(None),
+                Some(_) if !stored => None,
+                Some(hash) => {
+                    let bytes = self.checkpoints.read_blob(hash).ok()?;
+                    if bytes.len() > max_bytes {
+                        return None;
+                    }
+                    String::from_utf8(bytes).ok().map(Some)
+                }
+            }
+        };
+        let before = read(&change.before, change.before_stored)?;
+        let after = read(&change.after, change.after_stored)?;
+        let preview = lumen_provider::text_diff_preview(path, before.as_deref(), after.as_deref());
+        preview.files.into_iter().next().map(std::sync::Arc::new)
+    }
+
+    /// Open the Source Control panel and the first changed file of checkpoint turn `turn_id`
+    /// (the rollup card's "Review").
+    pub fn review_turn_changes(&mut self, turn_id: u64) -> bool {
+        let Some(path) = self
+            .checkpoints
+            .turns
+            .iter()
+            .find(|turn| turn.id == turn_id)
+            .and_then(|turn| turn.files.first())
+            .map(|file| file.path.clone())
+        else {
+            return false;
+        };
+        self.set_inspector_tab(crate::InspectorTab::SourceControl);
+        self.open_file(&path);
+        true
     }
 
     /// All checkpoint turns of the active session, oldest first.
