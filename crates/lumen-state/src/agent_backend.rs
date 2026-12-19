@@ -364,6 +364,63 @@ impl State {
         self.decide_approval(id, decision);
     }
 
+    /// Keys for a pending question or plan card while the composer is empty: `1`-`9` choose an
+    /// option of the current question, Left/Right switch questions, Enter submits a complete
+    /// card or approves a plan. True when the key was used.
+    pub(crate) fn agent_card_key(&mut self, key: &lumen_input::KeyInput) -> bool {
+        use lumen_input::KeyInput;
+        if !self.draft.is_empty() || !self.preedit.is_empty() {
+            return false;
+        }
+        let Some(item) = self.approval.gate.pending().into_iter().next() else {
+            return false;
+        };
+        match self.approval.gate.extra(item.id).kind {
+            ApprovalKind::Questions(questions) => {
+                let current = self.question_ui(item.id).current;
+                match key {
+                    KeyInput::Text(text) => {
+                        let Some(digit) = text.chars().next().and_then(|c| c.to_digit(10)) else {
+                            return false;
+                        };
+                        let Some(option) = (digit as usize).checked_sub(1) else {
+                            return false;
+                        };
+                        if text.chars().count() != 1
+                            || questions.get(current).is_none_or(|q| option >= q.options.len())
+                        {
+                            return false;
+                        }
+                        self.question_pick(item.id, current, option);
+                        true
+                    }
+                    KeyInput::Left => {
+                        self.question_go(item.id, current.saturating_sub(1));
+                        true
+                    }
+                    KeyInput::Right => {
+                        self.question_go(item.id, current + 1);
+                        true
+                    }
+                    KeyInput::Enter => {
+                        if self.question_complete(item.id) {
+                            self.question_submit(item.id);
+                        } else {
+                            self.question_advance(item.id);
+                        }
+                        true
+                    }
+                    _ => false,
+                }
+            }
+            ApprovalKind::PlanReview { .. } if matches!(key, KeyInput::Enter) => {
+                self.decide_approval(item.id, ApprovalDecision::Approve);
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// Persist external agent sessions after a turn.
     pub(crate) fn flush_agent_sessions(&mut self) {
         let now = lumen_core::timeutil::now_secs();

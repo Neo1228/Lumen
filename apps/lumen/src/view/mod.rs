@@ -25,6 +25,7 @@ pub(crate) mod access;
 mod agents_catalog;
 mod app_glyphs;
 mod app_menu;
+mod agent_cards;
 mod approval;
 mod artifacts;
 mod automations;

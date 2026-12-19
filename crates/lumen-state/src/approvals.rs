@@ -168,13 +168,6 @@ impl ApprovalGate {
             .unwrap_or_default()
     }
 
-    /// Attach an extra to a request pushed straight into `pending` (scenes and tests).
-    pub(crate) fn set_extra(&self, id: u64, extra: ApprovalExtra) {
-        if let Ok(mut inner) = self.inner.lock() {
-            inner.extras.insert(id, extra);
-        }
-    }
-
     pub(crate) fn pending_count(&self) -> usize {
         self.inner
             .lock()

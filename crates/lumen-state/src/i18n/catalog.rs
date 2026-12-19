@@ -1617,6 +1617,51 @@ pub static CATALOG: &[Message] = &[
         ko: "{title} 페이지로 전환",
     },
     Message {
+        id: "chat.agent_card.dismiss",
+        source: "Dismiss",
+        ko: "닫기",
+    },
+    Message {
+        id: "chat.agent_card.more_lines",
+        source: "… {n} more lines",
+        ko: "… {n}줄 더 있음",
+    },
+    Message {
+        id: "chat.agent_card.next",
+        source: "Next",
+        ko: "다음",
+    },
+    Message {
+        id: "chat.agent_card.pick_option_hint",
+        source: "Pick an option",
+        ko: "선택지를 고르세요",
+    },
+    Message {
+        id: "chat.agent_card.plan_hint",
+        source: "Or type what to change in the composer, then choose Keep planning",
+        ko: "바꿀 내용을 입력창에 적고 계획 계속하기를 누르세요",
+    },
+    Message {
+        id: "chat.agent_card.question_title",
+        source: "Question {n} of {total}",
+        ko: "질문 {total}개 중 {n}번째",
+    },
+    Message {
+        id: "chat.agent_card.submit",
+        source: "Submit answers",
+        ko: "답변 제출",
+    },
+    Message {
+        id: "chat.agent_card.type_answer_hint",
+        source: "Pick an option, or type your own answer in the composer",
+        ko: "선택지를 고르거나 입력창에 직접 답변을 입력하세요",
+    },
+    Message {
+        id: "chat.agent_card.typed_answer",
+        source: "Your answer: {text}",
+        ko: "내 답변: {text}",
+    },
+    Message {
         id: "chat.approval.allow",
         source: "Allow",
         ko: "허용",
