@@ -5,8 +5,8 @@
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{
-    CleanupPhase, CleanupRowView, CleanupView, CreateField, EvidenceTone, FieldBox, NavOverlay,
-    NewWorkspaceView, QuickField, QuickManageView,
+    CLEANUP_IDLE_DAYS, CleanupFilter, CleanupPhase, CleanupRowView, CleanupView, EvidenceTone,
+    FieldBox, NavOverlay, NewWorkspaceView, QuickField, QuickManageView,
 };
 use crate::theme_tokens::fg_u8;
 use crate::view::field::{FieldLook, single_line_body};
@@ -15,19 +15,19 @@ use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
-    ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, LINE_H_BODY, RADIUS_MD, RADIUS_SM,
-    SCRIM_ALPHA, cyan, dim, edges, fg_body, fg_text, green, muted, over, red, yellow,
+    ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, LINE_H_BODY, RADIUS_MD, RADIUS_SM, SCRIM_ALPHA,
+    cyan, dim, edges, fg_body, fg_text, green, muted, over, red, yellow,
 };
 use crate::view::widgets::{
-    dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, ghost_svg_button,
-    is_hovered, modal_overlay, scrim, spacer, switch_control,
+    dialog_surface, drop_shadow, fixed_label, fixed_label_medium, fixed_label_semibold,
+    ghost_svg_button, hairline, is_hovered, modal_overlay, scrim, spacer, switch_control,
 };
 
-const DIALOG_PAD: f32 = 24.0;
-const DIALOG_GAP: f32 = 16.0;
-const FIELD_H: f32 = 36.0;
-const LABEL_H: f32 = 16.0;
-const BUTTON_H: f32 = 32.0;
+pub(super) const DIALOG_PAD: f32 = 24.0;
+pub(super) const DIALOG_GAP: f32 = 16.0;
+pub(super) const FIELD_H: f32 = 36.0;
+pub(super) const LABEL_H: f32 = 16.0;
+pub(super) const BUTTON_H: f32 = 32.0;
 /// Dialog title: 18px semibold on a 22px line above an 18px description (`ui/dialog.tsx`).
 const TITLE_FS_PX: f32 = 18.0;
 const TITLE_LINE_H_PX: f32 = 24.0;
@@ -38,18 +38,41 @@ pub(in crate::view) fn nav_dialog_overlay(state: &State, width: f32, height: f32
     match state.nav_overlay() {
         NavOverlay::NewWorkspace => {
             let view = state.new_workspace_view()?;
-            Some(new_workspace_dialog(state, &view, width, height))
+            Some(super::dialogs_new::new_workspace_dialog(
+                state, &view, width, height,
+            ))
         }
         NavOverlay::Cleanup => {
             let view = state.cleanup_view()?;
             Some(cleanup_dialog(state, &view, width, height))
+        }
+        NavOverlay::AddRepo => {
+            let view = state.add_repo_view()?;
+            Some(super::dialogs_add::add_repo_dialog(
+                state, &view, width, height,
+            ))
+        }
+        NavOverlay::SetupGuide => {
+            let view = state.setup_guide_view()?;
+            Some(super::dialogs_setup::setup_guide_dialog(
+                state, &view, width, height,
+            ))
         }
         NavOverlay::QuickManage => {
             let view = state.quick_manage_view()?;
             Some(quick_manage_dialog(state, &view, width, height))
         }
         NavOverlay::Board => crate::view::shell::board::board_dialog(state, width, height),
-        NavOverlay::None | NavOverlay::QuickMenu | NavOverlay::Ports => None,
+        NavOverlay::None
+        | NavOverlay::QuickMenu
+        | NavOverlay::Ports
+        | NavOverlay::Usage
+        | NavOverlay::NewTab
+        | NavOverlay::Caffeinate
+        | NavOverlay::Accounts
+        | NavOverlay::Attention
+        | NavOverlay::Resources
+        | NavOverlay::Ssh => None,
     }
 }
 
@@ -80,17 +103,24 @@ pub(in crate::view) fn dialog_frame(
         .label(label.to_owned())
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .absolute(left, top);
-    modal_overlay(width, height, scrim_el, panel)
+    // `shadow-lg` under the dialog surface: the framework has no blur, so stacked layers.
+    let mut overlay = modal_overlay(width, height, scrim_el, panel);
+    let shadow = drop_shadow(left, top, panel_w, panel_h, 10.0, 12.0, 32.0, (0.55, 0.20));
+    let at = overlay.children.len().saturating_sub(1);
+    for (offset, layer) in shadow.into_iter().enumerate() {
+        overlay.children.insert(at + offset, layer);
+    }
+    overlay
 }
 
 /// The panel surface: `rounded-lg border border-floating-border` with `p-6` and `gap-4`.
-fn panel(key: &str) -> El {
+pub(super) fn panel(key: &str) -> El {
     dialog_surface(key)
         .padding(Edges::all(DIALOG_PAD))
         .gap(DIALOG_GAP)
 }
 
-fn title_block(title: &str, description: &str, width: f32) -> (El, f32) {
+pub(super) fn title_block(title: &str, description: &str, width: f32) -> (El, f32) {
     let description = fit_text(description, FS_BODY, width, false);
     (
         col()
@@ -106,7 +136,7 @@ fn title_block(title: &str, description: &str, width: f32) -> (El, f32) {
 }
 
 /// Stack `blocks` (element, height) into a panel and return it with its total height.
-fn stack(mut panel_el: El, blocks: Vec<(El, f32)>) -> (El, f32) {
+pub(super) fn stack(mut panel_el: El, blocks: Vec<(El, f32)>) -> (El, f32) {
     let count = blocks.len();
     let content: f32 = blocks.iter().map(|(_, h)| *h).sum();
     for (block, _) in blocks {
@@ -117,7 +147,13 @@ fn stack(mut panel_el: El, blocks: Vec<(El, f32)>) -> (El, f32) {
 }
 
 /// Shared single-line field body. The dialog reports its box once the panel origin is known.
-fn field_text(state: &State, key: &str, placeholder: &str, focused: bool, max_w: f32) -> El {
+pub(super) fn field_text(
+    state: &State,
+    key: &str,
+    placeholder: &str,
+    focused: bool,
+    max_w: f32,
+) -> El {
     let Some(field) = state.field_by_key(key) else {
         return row().size(Size::Grow(1.0), Size::Fixed(18.0));
     };
@@ -134,7 +170,14 @@ fn field_text(state: &State, key: &str, placeholder: &str, focused: bool, max_w:
 }
 
 /// Report the text origin of a labelled dialog field at `block_y` inside the panel.
-fn report_dialog_field(state: &State, key: &str, left: f32, top: f32, block_y: f32, width: f32) {
+pub(super) fn report_dialog_field(
+    state: &State,
+    key: &str,
+    left: f32,
+    top: f32,
+    block_y: f32,
+    width: f32,
+) {
     state.report_field_box(
         key,
         FieldBox {
@@ -147,13 +190,13 @@ fn report_dialog_field(state: &State, key: &str, left: f32, top: f32, block_y: f
     );
 }
 
-fn block_y(heights: &[f32], index: usize) -> f32 {
+pub(super) fn block_y(heights: &[f32], index: usize) -> f32 {
     let content: f32 = heights.iter().take(index).sum();
     DIALOG_PAD + 1.0 + content + DIALOG_GAP * index as f32
 }
 
 /// A labelled input box: 16px label, 36px bordered field (`h-9 rounded-md border`).
-fn labelled_field(
+pub(super) fn labelled_field(
     label: &str,
     key: &str,
     body: El,
@@ -183,14 +226,14 @@ fn labelled_field(
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum ButtonKind {
+pub(super) enum ButtonKind {
     Primary,
     Destructive,
     Ghost,
 }
 
 /// `ui/button.tsx` `size="sm"`: `h-8 px-3 text-xs`.
-fn dialog_button(
+pub(super) fn dialog_button(
     state: &State,
     key: &str,
     label: &str,
@@ -215,6 +258,12 @@ fn dialog_button(
             if hovered {
                 over(
                     Color::rgba(t().destructive.r, t().destructive.g, t().destructive.b, 230),
+                    t().panel_surface,
+                )
+            } else if t().dark {
+                // `dark:bg-destructive/60`.
+                over(
+                    Color::rgba(t().destructive.r, t().destructive.g, t().destructive.b, 153),
                     t().panel_surface,
                 )
             } else {
@@ -258,7 +307,7 @@ fn dialog_button(
     button
 }
 
-fn footer(buttons: Vec<El>) -> (El, f32) {
+pub(super) fn footer(buttons: Vec<El>) -> (El, f32) {
     let mut line = row()
         .size(Size::Grow(1.0), Size::Fixed(BUTTON_H))
         .gap(8.0)
@@ -270,7 +319,7 @@ fn footer(buttons: Vec<El>) -> (El, f32) {
     (line, BUTTON_H)
 }
 
-fn error_block(message: &str, width: f32) -> (El, f32) {
+pub(super) fn error_block(message: &str, width: f32) -> (El, f32) {
     let text = fit_text(message, FS_SMALL, width - 24.0, false);
     (
         row()
@@ -298,18 +347,9 @@ fn error_block(message: &str, width: f32) -> (El, f32) {
 
 // ---- new workspace ---------------------------------------------------------------------------
 
-const NEW_W: f32 = 560.0;
-const NEW_PAD: f32 = 20.0;
-const NEW_GAP: f32 = 10.0;
-const COMPACT_ROW_H: f32 = 36.0;
-const COMPACT_FIELD_H: f32 = 32.0;
-const COMPACT_LABEL_W: f32 = 112.0;
-
-fn compact_block_y(heights: &[f32], index: usize) -> f32 {
-    let content: f32 = heights.iter().take(index).sum();
-    NEW_PAD + 1.0 + content + NEW_GAP * index as f32
-}
-
+pub(super) const NEW_W: f32 = 512.0;
+pub(super) const NEW_PAD: f32 = 24.0;
+const NEW_GAP: f32 = 12.0;
 fn compact_panel(key: &str) -> El {
     dialog_surface(key)
         .padding(Edges::all(NEW_PAD))
@@ -328,466 +368,7 @@ fn stack_with_gap(mut panel_el: El, blocks: Vec<(El, f32)>, gap: f32, pad: f32) 
     (panel_el, total)
 }
 
-/// A 36px row with a 112px label on the left and a 32px field on the right.
-fn compact_field_row(
-    label: &str,
-    key: &str,
-    body: El,
-    focused: bool,
-    press: impl Fn(&mut State) + 'static,
-) -> (El, f32) {
-    let border = if focused { t().ring } else { t().input };
-    let field = row()
-        .button(key, label.to_owned())
-        .size(Size::Grow(1.0), Size::Fixed(COMPACT_FIELD_H))
-        .radius(RADIUS_MD)
-        .fill(t().background)
-        .border(over(border, t().background), 1.0)
-        .padding(Edges::xy(10.0, 0.0))
-        .align(Align::Center)
-        .gap(1.0)
-        .on_press(press)
-        .child(body);
-    (
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(COMPACT_ROW_H))
-            .gap(8.0)
-            .align(Align::Center)
-            .child(
-                row()
-                    .size(Size::Fixed(COMPACT_LABEL_W), Size::Fixed(16.0))
-                    .align(Align::Center)
-                    .child(fixed_label_medium(label, FS_SMALL, fg_body(), 16.0)),
-            )
-            .child(field),
-        COMPACT_ROW_H,
-    )
-}
-
-/// Report the text origin of a compact dialog field at `block_y` inside the panel.
-fn report_compact_field(state: &State, key: &str, left: f32, top: f32, block_y: f32, width: f32) {
-    state.report_field_box(
-        key,
-        FieldBox {
-            x: left + NEW_PAD + COMPACT_LABEL_W + 8.0 + 1.0 + 10.0,
-            y: top + block_y + (COMPACT_ROW_H - 18.0) / 2.0,
-            w: width,
-            h: 18.0,
-            font: FS_BODY,
-        },
-    );
-}
-
-fn small_inline_button(
-    state: &State,
-    key: &str,
-    label: &str,
-    enabled: bool,
-    checked: bool,
-    press: impl Fn(&mut State) + 'static,
-) -> El {
-    let hovered = is_hovered(state, key) && enabled;
-    let width = (text_width_px(label, FS_TINY, false) + 20.0).ceil();
-    let mut button = row()
-        .button(key, label.to_owned())
-        .checked(checked)
-        .size(Size::Fixed(width), Size::Fixed(COMPACT_FIELD_H))
-        .radius(RADIUS_SM)
-        .fill(if checked {
-            over(
-                Color::rgba(t().primary.r, t().primary.g, t().primary.b, 34),
-                t().background,
-            )
-        } else if hovered {
-            fg_u8(ALPHA_HOVER)
-        } else {
-            Color::TRANSPARENT
-        })
-        .border(
-            over(
-                if checked { t().primary } else { t().input },
-                t().background,
-            ),
-            1.0,
-        )
-        .center()
-        .child(fixed_label(
-            label,
-            FS_TINY,
-            if !enabled {
-                dim()
-            } else if checked {
-                fg_text()
-            } else {
-                muted()
-            },
-            16.0,
-        ));
-    if enabled {
-        button = button.on_press(press);
-    } else {
-        button = button
-            .focusable(false)
-            .access(lumen_framework::AccessInfo::default().with_disabled(true));
-    }
-    button
-}
-
-fn new_workspace_dialog(state: &State, view: &NewWorkspaceView, width: f32, height: f32) -> El {
-    let panel_w = NEW_W.min(width - 32.0);
-    let inner = panel_w - 2.0 * NEW_PAD - 2.0;
-    if view.creating {
-        return new_workspace_creating(state, view, panel_w, inner, width, height);
-    }
-    let body_w = (inner - COMPACT_LABEL_W - 8.0 - 22.0).max(80.0);
-    let base_w = (body_w - 88.0).max(60.0);
-    let link_w = (body_w - 78.0).max(60.0);
-    let mut blocks: Vec<(El, f32)> = Vec::new();
-    let mut heights: Vec<f32> = Vec::new();
-    let push = |blocks: &mut Vec<(El, f32)>, heights: &mut Vec<f32>, el: El, h: f32| {
-        blocks.push((el, h));
-        heights.push(h);
-    };
-    push(
-        &mut blocks,
-        &mut heights,
-        title_block(&tr("newws.title"), &tr("newws.description"), inner).0,
-        TITLE_BLOCK_H_PX,
-    );
-    // Repository
-    push(
-        &mut blocks,
-        &mut heights,
-        repo_field(view, inner),
-        COMPACT_ROW_H,
-    );
-    // Link issue or PR
-    let link_focus = view.focus == CreateField::Link;
-    let fetch_label = if view.linking {
-        "…".to_owned()
-    } else {
-        tr("newws.fetch")
-    };
-    let link_field = field_text(
-        state,
-        "newws.link",
-        &tr("newws.link_placeholder"),
-        link_focus,
-        link_w,
-    );
-    let link_body = row()
-        .size(Size::Grow(1.0), Size::Fixed(18.0))
-        .gap(8.0)
-        .align(Align::Center)
-        .child(link_field)
-        .child(small_inline_button(
-            state,
-            "newws.link.fetch",
-            &fetch_label,
-            !view.linking && !view.link.is_empty(),
-            view.link_status.is_some(),
-            |s: &mut State| s.new_workspace_lookup_link(),
-        ));
-    push(
-        &mut blocks,
-        &mut heights,
-        compact_field_row(
-            &tr("newws.link_label"),
-            "newws.link",
-            link_body,
-            link_focus,
-            |s: &mut State| s.new_workspace_focus(CreateField::Link),
-        )
-        .0,
-        COMPACT_ROW_H,
-    );
-    let link_idx = heights.len() - 1;
-    let mut link_note = view.link_status.clone().or_else(|| view.link_error.clone());
-    if view.linking {
-        link_note = Some(tr("newws.looking_up"));
-    }
-    if let Some(note) = link_note {
-        let failed = view.link_error.is_some();
-        let text = fit_text(&note, FS_CAPTION, inner - 120.0, false);
-        push(
-            &mut blocks,
-            &mut heights,
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(16.0))
-                .padding(edges(COMPACT_LABEL_W + 8.0, 0.0, 0.0, 0.0))
-                .child(fixed_label(
-                    &text,
-                    FS_CAPTION,
-                    if failed { red() } else { green() },
-                    16.0,
-                )),
-            16.0,
-        );
-    }
-    // Name
-    let name_focus = view.focus == CreateField::Name;
-    push(
-        &mut blocks,
-        &mut heights,
-        compact_field_row(
-            &tr("newws.name"),
-            "newws.name",
-            field_text(
-                state,
-                "newws.name",
-                &tr("newws.name_placeholder"),
-                name_focus,
-                body_w,
-            ),
-            name_focus,
-            |s: &mut State| s.new_workspace_focus(CreateField::Name),
-        )
-        .0,
-        COMPACT_ROW_H,
-    );
-    let name_idx = heights.len() - 1;
-    // Base branch with a fetch toggle
-    let base_focus = view.focus == CreateField::Base;
-    let base_label = if view.branch_count > 1 {
-        tr_args(
-            "newws.base_choose_short",
-            &[("count", Arg::Usize(view.branch_count))],
-        )
-    } else {
-        tr("newws.base")
-    };
-    let base_body = row()
-        .size(Size::Grow(1.0), Size::Fixed(18.0))
-        .gap(6.0)
-        .align(Align::Center)
-        .child(field_text(state, "newws.base", "main", base_focus, base_w))
-        .child(small_inline_button(
-            state,
-            "newws.fetch",
-            &tr("newws.fetch"),
-            true,
-            view.fetch_base,
-            |s: &mut State| s.new_workspace_toggle_fetch(),
-        ));
-    push(
-        &mut blocks,
-        &mut heights,
-        compact_field_row(
-            &base_label,
-            "newws.base",
-            base_body,
-            base_focus,
-            |s: &mut State| s.new_workspace_focus(CreateField::Base),
-        )
-        .0,
-        COMPACT_ROW_H,
-    );
-    let base_idx = heights.len() - 1;
-    // Prompt
-    let prompt_focus = view.focus == CreateField::Prompt;
-    push(
-        &mut blocks,
-        &mut heights,
-        compact_field_row(
-            &tr("newws.prompt_short"),
-            "newws.prompt",
-            field_text(
-                state,
-                "newws.prompt",
-                &tr("newws.prompt_placeholder"),
-                prompt_focus,
-                body_w,
-            ),
-            prompt_focus,
-            |s: &mut State| s.new_workspace_focus(CreateField::Prompt),
-        )
-        .0,
-        COMPACT_ROW_H,
-    );
-    let prompt_idx = heights.len() - 1;
-    // Prompt queue
-    let queue_focus = view.focus == CreateField::Queue;
-    let queue_body = row()
-        .size(Size::Grow(1.0), Size::Fixed(18.0))
-        .gap(8.0)
-        .align(Align::Center)
-        .child(field_text(
-            state,
-            "newws.queue",
-            &tr("newws.queue_placeholder"),
-            queue_focus,
-            body_w,
-        ));
-    push(
-        &mut blocks,
-        &mut heights,
-        compact_field_row(
-            &tr("newws.queue_label"),
-            "newws.queue",
-            queue_body,
-            queue_focus,
-            |s: &mut State| s.new_workspace_focus(CreateField::Queue),
-        )
-        .0,
-        COMPACT_ROW_H,
-    );
-    let queue_idx = heights.len() - 1;
-    let queue_text = if view.queued.is_empty() {
-        tr("newws.queue_empty")
-    } else {
-        let listed: Vec<String> = view
-            .queued
-            .iter()
-            .enumerate()
-            .map(|(i, prompt)| format!("{}. {}", i + 1, prompt.replace('\n', " ")))
-            .collect();
-        tr_args(
-            "newws.queue_summary",
-            &[
-                ("n", Arg::Usize(view.queued.len())),
-                ("list", Arg::Str(&listed.join("  "))),
-            ],
-        )
-    };
-    let queue_text = fit_text(
-        &queue_text,
-        FS_CAPTION,
-        inner - COMPACT_LABEL_W - 8.0,
-        false,
-    );
-    push(
-        &mut blocks,
-        &mut heights,
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(16.0))
-            .padding(edges(COMPACT_LABEL_W + 8.0, 0.0, 0.0, 0.0))
-            .child(fixed_label(&queue_text, FS_CAPTION, muted(), 16.0)),
-        16.0,
-    );
-    // Sparse checkout preset
-    let sparse_focus = view.focus == CreateField::Sparse;
-    let preset_detail = if view.preset_count > 0 {
-        tr_args(
-            "newws.sparse_choose",
-            &[("name", Arg::Str(&view.preset_label))],
-        )
-    } else {
-        tr_args("newws.sparse", &[("name", Arg::Str(&view.preset_label))])
-    };
-    let preset_detail = fit_text(&preset_detail, FS_CAPTION, inner - 24.0, false);
-    push(
-        &mut blocks,
-        &mut heights,
-        row()
-            .button("newws.sparse", tr("newws.sparse_preset"))
-            .size(Size::Grow(1.0), Size::Fixed(30.0))
-            .radius(RADIUS_SM)
-            .border(
-                if sparse_focus {
-                    over(t().ring, t().panel_surface)
-                } else {
-                    Color::TRANSPARENT
-                },
-                1.0,
-            )
-            .padding(Edges::xy(4.0, 0.0))
-            .align(Align::Center)
-            .on_press(|s: &mut State| {
-                s.new_workspace_focus(CreateField::Sparse);
-                s.new_workspace_cycle_sparse(1);
-            })
-            .child(fixed_label(&preset_detail, FS_CAPTION, muted(), 16.0)),
-        30.0,
-    );
-    // Setup switch
-    push(
-        &mut blocks,
-        &mut heights,
-        setup_row(state, view, inner),
-        COMPACT_ROW_H,
-    );
-    // Preview line
-    push(&mut blocks, &mut heights, preview_line(view, inner), 16.0);
-    if let Some(message) = view.error.as_deref() {
-        let (block, h) = error_block(message, inner);
-        push(&mut blocks, &mut heights, block, h);
-    }
-    let can_create = view.problem.is_none();
-    let buttons = vec![
-        dialog_button(
-            state,
-            "newws.cancel",
-            &tr("common.cancel"),
-            ButtonKind::Ghost,
-            true,
-            |s: &mut State| s.close_nav_overlay(),
-        ),
-        dialog_button(
-            state,
-            "newws.create",
-            &tr("newws.create"),
-            ButtonKind::Primary,
-            can_create,
-            |s: &mut State| s.submit_new_workspace(),
-        ),
-    ];
-    let (line, h) = footer(buttons);
-    push(&mut blocks, &mut heights, line, h);
-    let (body, panel_h) = stack_with_gap(compact_panel("newws.panel"), blocks, NEW_GAP, NEW_PAD);
-    let left = ((width - panel_w) / 2.0).round().max(8.0);
-    let top = ((height - panel_h) / 2.0).round().max(16.0);
-    report_compact_field(
-        state,
-        "newws.link",
-        left,
-        top,
-        compact_block_y(&heights, link_idx),
-        link_w,
-    );
-    report_compact_field(
-        state,
-        "newws.name",
-        left,
-        top,
-        compact_block_y(&heights, name_idx),
-        body_w,
-    );
-    report_compact_field(
-        state,
-        "newws.base",
-        left,
-        top,
-        compact_block_y(&heights, base_idx),
-        base_w,
-    );
-    report_compact_field(
-        state,
-        "newws.prompt",
-        left,
-        top,
-        compact_block_y(&heights, prompt_idx),
-        body_w,
-    );
-    report_compact_field(
-        state,
-        "newws.queue",
-        left,
-        top,
-        compact_block_y(&heights, queue_idx),
-        body_w,
-    );
-    dialog_frame(
-        "newws.scrim",
-        &tr("newws.title"),
-        body,
-        panel_w,
-        panel_h,
-        width,
-        height,
-    )
-}
-
-fn new_workspace_creating(
+pub(super) fn new_workspace_creating(
     state: &State,
     view: &NewWorkspaceView,
     panel_w: f32,
@@ -871,138 +452,18 @@ fn new_workspace_creating(
     )
 }
 
-fn repo_field(view: &NewWorkspaceView, inner: f32) -> El {
-    let focused = view.focus == CreateField::Repo;
-    let name = view.repo_name.clone();
-    let path = fit_text(&view.repo_path, FS_CAPTION, (inner * 0.5).max(80.0), false);
-    let mut body = row()
-        .size(Size::Grow(1.0), Size::Fixed(18.0))
-        .gap(8.0)
-        .align(Align::Center)
-        .child(El::icon(icons::svg(AppIcon::Folder), 14.0, muted()))
-        .child(fixed_label_medium(&name, FS_BODY, fg_text(), 18.0))
-        .child(fixed_label(&path, FS_CAPTION, dim(), 16.0))
-        .child(spacer());
-    if view.repo_count > 1 {
-        body = body.child(fixed_label(
-            &tr_args(
-                "newws.repositories",
-                &[("count", Arg::Usize(view.repo_count))],
-            ),
-            FS_TINY,
-            muted(),
-            16.0,
-        ));
-    }
-    compact_field_row(
-        &tr("newws.repository"),
-        "newws.repo",
-        body,
-        focused,
-        |s: &mut State| {
-            s.new_workspace_focus(CreateField::Repo);
-            s.new_workspace_cycle_repo(1);
-        },
-    )
-    .0
-}
-
-fn setup_row(state: &State, view: &NewWorkspaceView, inner: f32) -> El {
-    let mut parts = Vec::new();
-    if view.include_entries > 0 {
-        parts.push(tr_args(
-            "newws.setup_include",
-            &[("n", Arg::Usize(view.include_entries))],
-        ));
-    }
-    if view.include_globs > 0 {
-        parts.push(tr_args(
-            "newws.setup_globs",
-            &[("n", Arg::Usize(view.include_globs))],
-        ));
-    }
-    if view.hook_commands > 0 {
-        parts.push(tr_args(
-            "newws.setup_hooks",
-            &[("hooks", Arg::Usize(view.hook_commands))],
-        ));
-    }
-    if view.setup_script {
-        parts.push(if view.script_trusted {
-            tr("newws.setup_script_trusted")
-        } else {
-            tr("newws.setup_script_untrusted")
-        });
-    }
-    let detail = if parts.is_empty() {
-        tr("newws.setup_none_all")
-    } else {
-        parts.join(" · ")
-    };
-    let detail = fit_text(&detail, FS_CAPTION, inner - 32.0 - 12.0, false);
-    let enabled = view.include_entries
-        + view.include_globs
-        + view.hook_commands
-        + usize::from(view.setup_script && view.script_trusted)
-        > 0;
-    let focused = view.focus == CreateField::Setup;
-    row()
-        .size(Size::Grow(1.0), Size::Fixed(COMPACT_ROW_H))
-        .gap(12.0)
-        .align(Align::Center)
-        .radius(RADIUS_SM)
-        .border(
-            if focused {
-                over(t().ring, t().panel_surface)
-            } else {
-                Color::TRANSPARENT
-            },
-            1.0,
-        )
-        .padding(Edges::xy(4.0, 0.0))
-        .child(switch_control(
-            state,
-            "newws.setup",
-            &tr("newws.run_setup"),
-            view.run_setup && enabled,
-            |s: &mut State, _on| s.new_workspace_toggle_setup(),
-        ))
-        .child(
-            col()
-                .size(Size::Grow(1.0), Size::Fixed(32.0))
-                .gap(0.0)
-                .child(fixed_label_medium(
-                    &tr("newws.run_setup"),
-                    FS_SMALL,
-                    fg_body(),
-                    16.0,
-                ))
-                .child(fixed_label(&detail, FS_CAPTION, muted(), 16.0)),
-        )
-}
-
-fn preview_line(view: &NewWorkspaceView, inner: f32) -> El {
-    let text = if view.destination.is_empty() {
-        tr("newws.preview_prompt")
-    } else {
-        tr_args(
-            "newws.preview_branch",
-            &[
-                ("branch", Arg::Str(&view.branch)),
-                ("destination", Arg::Str(&view.destination)),
-            ],
-        )
-    };
-    let text = fit_text(&text, FS_CAPTION, inner, false);
-    row()
-        .size(Size::Grow(1.0), Size::Fixed(16.0))
-        .child(fixed_label(&text, FS_CAPTION, muted(), 16.0))
-}
-
 // ---- cleanup ---------------------------------------------------------------------------------
 
 const CLEANUP_W: f32 = 640.0;
 const CLEANUP_ROW_H: f32 = 52.0;
+/// `Review workspaces`: 720px tall like the reference's panel dialog, header `px-4 py-3`.
+const CLEANUP_PANEL_H: f32 = 720.0;
+const CLEANUP_HEADER_H: f32 = 52.0;
+/// `px-4 pb-2` pill row of 28px pills and the 28px search row under it (`h-7`).
+const CLEANUP_PILLS_H: f32 = 44.0;
+const CLEANUP_SEARCH_H: f32 = 36.0;
+const CLEANUP_FIELD_H: f32 = 28.0;
+const CLEANUP_FOOTER_H: f32 = 56.0;
 
 fn tone_color(tone: EvidenceTone) -> Color {
     match tone {
@@ -1013,7 +474,7 @@ fn tone_color(tone: EvidenceTone) -> Color {
 }
 
 /// A tick box (`ui/checkbox.tsx`: 16px, `rounded-[4px]`, primary when checked).
-fn checkbox(checked: bool, disabled: bool) -> El {
+pub(super) fn checkbox(checked: bool, disabled: bool) -> El {
     let mut boxed = row()
         .size(Size::Fixed(16.0), Size::Fixed(16.0))
         .radius(4.0)
@@ -1042,8 +503,15 @@ fn cleanup_row(
 ) -> El {
     let key = format!("cleanup.row.{index}");
     let hovered = is_hovered(state, &key);
-    let name = fit_text(&row_view.name, FS_BODY, inner * 0.4, true);
-    let branch = fit_text(&row_view.branch, FS_CAPTION, inner * 0.4, false);
+    let name = fit_text(&row_view.name, FS_BODY, inner * 0.35, true);
+    let detail = if row_view.project.is_empty() {
+        row_view.branch.clone()
+    } else if row_view.branch.is_empty() {
+        row_view.project.clone()
+    } else {
+        format!("{} · {}", row_view.project, row_view.branch)
+    };
+    let branch = fit_text(&detail, FS_CAPTION, inner * 0.4, false);
     let mut tags = row().size(Size::Grow(1.0), Size::Fixed(15.0)).gap(0.0);
     let mut used = 0.0;
     let budget = inner - 16.0 - 16.0 - 12.0;
@@ -1102,7 +570,9 @@ fn cleanup_row(
                             red(),
                             16.0,
                         ))
-                    }),
+                    })
+                    .child(spacer())
+                    .child(fixed_label(&row_view.age, FS_CAPTION, muted(), 16.0)),
             )
             .child(tags),
     );
@@ -1113,12 +583,25 @@ fn cleanup_row(
 }
 
 fn cleanup_dialog(state: &State, view: &CleanupView, width: f32, height: f32) -> El {
+    if view.phase == CleanupPhase::Pick {
+        let (body, panel_w, panel_h) = cleanup_review_panel(state, view, width, height);
+        return dialog_frame(
+            "cleanup.scrim",
+            &tr("cleanup.title"),
+            body,
+            panel_w,
+            panel_h,
+            width,
+            height,
+        );
+    }
     let panel_w = CLEANUP_W.min(width - 32.0);
     let inner = panel_w - 2.0 * DIALOG_PAD - 2.0;
     let mut blocks: Vec<(El, f32)> = Vec::new();
     match view.phase {
-        CleanupPhase::Pick => cleanup_pick(state, view, inner, &mut blocks),
-        CleanupPhase::Confirm => cleanup_confirm(state, view, inner, &mut blocks),
+        CleanupPhase::Pick | CleanupPhase::Confirm => {
+            cleanup_confirm(state, view, inner, &mut blocks);
+        }
         CleanupPhase::Removing => {
             blocks.push(title_block(
                 &tr("cleanup.removing_title"),
@@ -1154,28 +637,153 @@ fn cleanup_dialog(state: &State, view: &CleanupView, width: f32, height: f32) ->
     )
 }
 
-fn cleanup_pick(state: &State, view: &CleanupView, inner: f32, blocks: &mut Vec<(El, f32)>) {
-    let description = if view.scanning {
-        tr("cleanup.scanning")
+/// The "Review workspaces" dialog (picking phase): a header with the select-all box, preset
+/// pills with counts, a search field with a sort toggle, the rows and a footer with the
+/// destructive action.
+fn cleanup_review_panel(
+    state: &State,
+    view: &CleanupView,
+    width: f32,
+    height: f32,
+) -> (El, f32, f32) {
+    let panel_w = CLEANUP_W.min(width - 32.0);
+    let panel_h = CLEANUP_PANEL_H.min(height - 64.0).max(360.0);
+    let inner = panel_w - 2.0;
+    let meta = if view.scanning {
+        tr("cleanup.scanning_short")
+    } else if let Some(secs) = view.scanned_secs_ago {
+        tr_args("cleanup.scanned_ago", &[("n", Arg::Usize(secs as usize))])
     } else {
-        tr("cleanup.description")
+        String::new()
     };
-    blocks.push(title_block(&tr("cleanup.title"), &description, inner));
+    let shown = tr_args("cleanup.n_shown", &[("n", Arg::Usize(view.total))]);
+    let all_key = "cleanup.all";
+    let header = row()
+        .size(Size::Grow(1.0), Size::Fixed(CLEANUP_HEADER_H))
+        .padding(Edges::xy(16.0, 0.0))
+        .gap(10.0)
+        .align(Align::Center)
+        .child(
+            row()
+                .button(all_key, tr("cleanup.select_all"))
+                .checked(view.all_selected)
+                .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                .center()
+                .on_press(|s: &mut State| s.cleanup_toggle_all())
+                .child(checkbox(view.all_selected, view.total == 0)),
+        )
+        .child(
+            El::text(tr("cleanup.title"), FS_BODY + 1.0, fg_text())
+                .semibold()
+                .size(
+                    Size::Fixed(text_width_px(&tr("cleanup.title"), FS_BODY + 1.0, true) + 2.0),
+                    Size::Fixed(20.0),
+                ),
+        )
+        .child(fixed_label(
+            &fit_text(&meta, FS_SMALL, 220.0, false),
+            FS_SMALL,
+            dim(),
+            16.0,
+        ))
+        .child(spacer())
+        .child(fixed_label(&shown, FS_SMALL, muted(), 16.0))
+        .child(cleanup_refresh_button(state, view.scanning))
+        .child(ghost_svg_button(
+            state,
+            icons::svg(AppIcon::Close),
+            "cleanup.close.x",
+            tr("cleanup.close"),
+            16.0,
+            false,
+            |s: &mut State| s.close_nav_overlay(),
+        ));
+    let mut pills = row()
+        .size(Size::Grow(1.0), Size::Fixed(CLEANUP_PILLS_H))
+        .padding(Edges::xy(16.0, 8.0))
+        .gap(6.0)
+        .align(Align::Center);
+    for (index, filter) in CleanupFilter::ALL.into_iter().enumerate() {
+        pills = pills.child(cleanup_pill(
+            state,
+            filter,
+            view.counts[index],
+            view.filter == filter,
+        ));
+    }
+    let query_empty = view.query.is_empty();
+    let query_text = if query_empty {
+        tr("cleanup.search")
+    } else {
+        view.query.clone()
+    };
+    let sort_label = if view.newest_first {
+        tr("cleanup.newest_first")
+    } else {
+        tr("cleanup.oldest_first")
+    };
+    let sort_w = (text_width_px(&sort_label, FS_SMALL, false) + 44.0).ceil();
+    let search_border = if view.searching { t().ring } else { t().input };
+    let mut search = row()
+        .button("cleanup.search", tr("cleanup.search"))
+        .size(Size::Grow(1.0), Size::Fixed(CLEANUP_FIELD_H))
+        .radius(RADIUS_MD)
+        .border(over(search_border, t().dialog_surface), 1.0)
+        .padding(Edges::xy(10.0, 0.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .on_press(|s: &mut State| s.cleanup_focus_search(true))
+        .child(fixed_label(
+            &fit_text(&query_text, FS_SMALL, inner - sort_w - 80.0, false),
+            FS_SMALL,
+            if query_empty { dim() } else { fg_text() },
+            16.0,
+        ));
+    if view.searching {
+        search = search.child(
+            row()
+                .size(Size::Fixed(1.5), Size::Fixed(14.0))
+                .fill(fg_text())
+                .radius(0.75),
+        );
+    }
+    let sort_hover = is_hovered(state, "cleanup.sort");
+    let sort = row()
+        .button("cleanup.sort", sort_label.clone())
+        .size(Size::Fixed(sort_w), Size::Fixed(CLEANUP_FIELD_H))
+        .radius(RADIUS_MD)
+        .border(over(t().input, t().dialog_surface), 1.0)
+        .fill(if sort_hover {
+            fg_u8(ALPHA_HOVER)
+        } else {
+            Color::TRANSPARENT
+        })
+        .padding(Edges::xy(10.0, 0.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .on_press(|s: &mut State| s.cleanup_toggle_sort())
+        .child(fixed_label(&sort_label, FS_SMALL, fg_body(), 16.0))
+        .child(spacer())
+        .child(El::icon(icons::svg(AppIcon::ChevronDown), 12.0, muted()));
+    let search_row = row()
+        .size(Size::Grow(1.0), Size::Fixed(CLEANUP_SEARCH_H))
+        .padding(edges(16.0, 0.0, 16.0, 8.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(search)
+        .child(sort);
     let mut list = col()
         .key("cleanup.list")
         .role("list")
         .label(tr("cleanup.removable_list"))
-        .size(
-            Size::Grow(1.0),
-            Size::Fixed(CLEANUP_ROW_H * view.rows.len().max(1) as f32),
-        )
+        .size(Size::Grow(1.0), Size::Grow(1.0))
+        .padding(Edges::xy(8.0, 4.0))
         .gap(0.0);
     if view.rows.is_empty() {
         list = list.child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(CLEANUP_ROW_H))
-                .align(Align::Center)
-                .padding(Edges::xy(8.0, 0.0))
+                .size(Size::Grow(1.0), Size::Fixed(120.0))
+                .center()
                 .child(fixed_label(
                     &if view.scanning {
                         tr("cleanup.looking")
@@ -1193,12 +801,10 @@ fn cleanup_pick(state: &State, view: &CleanupView, inner: f32, blocks: &mut Vec<
             state,
             view.offset + index,
             row_view,
-            inner,
+            inner - 16.0,
             true,
         ));
     }
-    let list_h = CLEANUP_ROW_H * view.rows.len().max(1) as f32;
-    blocks.push((list, list_h));
     let summary = if view.selected == 0 {
         tr_args("cleanup.safe_summary", &[("safe", Arg::Usize(view.safe))])
     } else {
@@ -1215,49 +821,134 @@ fn cleanup_pick(state: &State, view: &CleanupView, inner: f32, blocks: &mut Vec<
     } else {
         tr_args("cleanup.remove_n", &[("n", Arg::Usize(view.selected))])
     };
-    let mut buttons = vec![
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(BUTTON_H))
-            .align(Align::Center)
-            .child(fixed_label(
-                &fit_text(&summary, FS_SMALL, inner - 300.0, false),
-                FS_SMALL,
-                muted(),
-                16.0,
-            )),
-    ];
-    buttons.push(dialog_button(
-        state,
-        "cleanup.safe",
-        &tr("cleanup.select_safe"),
-        ButtonKind::Ghost,
-        view.safe > 0,
-        |s: &mut State| s.cleanup_select_safe(),
-    ));
-    buttons.push(dialog_button(
-        state,
-        "cleanup.close",
-        &tr("cleanup.close"),
-        ButtonKind::Ghost,
-        true,
-        |s: &mut State| s.close_nav_overlay(),
-    ));
-    buttons.push(dialog_button(
-        state,
-        "cleanup.review",
-        &remove_label,
-        ButtonKind::Destructive,
-        view.selected > 0,
-        |s: &mut State| s.cleanup_review(),
-    ));
-    let mut line = row()
-        .size(Size::Grow(1.0), Size::Fixed(BUTTON_H))
+    let footer_row = row()
+        .size(Size::Grow(1.0), Size::Fixed(CLEANUP_FOOTER_H))
+        .padding(Edges::xy(16.0, 0.0))
         .gap(8.0)
-        .align(Align::Center);
-    for button in buttons {
-        line = line.child(button);
-    }
-    blocks.push((line, BUTTON_H));
+        .align(Align::Center)
+        .child(fixed_label(
+            &fit_text(&summary, FS_SMALL, inner - 300.0, false),
+            FS_SMALL,
+            muted(),
+            16.0,
+        ))
+        .child(spacer())
+        .child(dialog_button(
+            state,
+            "cleanup.safe",
+            &tr("cleanup.select_safe"),
+            ButtonKind::Ghost,
+            view.safe > 0,
+            |s: &mut State| s.cleanup_select_safe(),
+        ))
+        .child(dialog_button(
+            state,
+            "cleanup.close",
+            &tr("cleanup.close"),
+            ButtonKind::Ghost,
+            true,
+            |s: &mut State| s.close_nav_overlay(),
+        ))
+        .child(dialog_button(
+            state,
+            "cleanup.review",
+            &remove_label,
+            ButtonKind::Destructive,
+            view.selected > 0,
+            |s: &mut State| s.cleanup_review(),
+        ));
+    let body = dialog_surface("cleanup.panel")
+        .padding(Edges::all(0.0))
+        .gap(0.0)
+        .child(header)
+        .child(hairline(
+            // `border-b border-border/60`.
+            Color::rgba(
+                t().border.r,
+                t().border.g,
+                t().border.b,
+                (f32::from(t().border.a) * 0.6).round() as u8,
+            ),
+            1.0,
+        ))
+        .child(pills)
+        .child(search_row)
+        .child(list)
+        .child(footer_row);
+    (body, panel_w, panel_h)
+}
+
+/// A preset pill: label and count; the active one is filled with the foreground colour.
+fn cleanup_pill(state: &State, filter: CleanupFilter, count: usize, active: bool) -> El {
+    let key = format!("cleanup.filter.{}", filter.slug());
+    let label = tr(&format!("cleanup.filter.{}", filter.slug()));
+    let label = if filter == CleanupFilter::Idle {
+        tr_args(
+            "cleanup.filter.idle_days",
+            &[("n", Arg::Usize(CLEANUP_IDLE_DAYS as usize))],
+        )
+    } else {
+        label
+    };
+    let count_text = count.to_string();
+    let label_w = text_width_px(&label, FS_SMALL, true) + 1.0;
+    let count_w = text_width_px(&count_text, FS_SMALL, false) + 1.0;
+    let width = (label_w + count_w + 6.0 + 24.0).ceil();
+    let hovered = is_hovered(state, &key);
+    let (fill, text, count_color) = if active {
+        (
+            t().foreground,
+            t().background,
+            Color::rgba(t().background.r, t().background.g, t().background.b, 150),
+        )
+    } else {
+        (
+            if hovered { fg_u8(26) } else { fg_u8(16) },
+            fg_text(),
+            muted(),
+        )
+    };
+    row()
+        .button(key, label.clone())
+        .checked(active)
+        .size(Size::Fixed(width), Size::Fixed(28.0))
+        .radius(14.0)
+        .fill(fill)
+        .padding(Edges::xy(12.0, 0.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .on_press(move |s: &mut State| s.cleanup_set_filter(filter))
+        .child(fixed_label_medium(&label, FS_SMALL, text, 16.0))
+        .child(fixed_label(&count_text, FS_SMALL, count_color, 16.0))
+}
+
+fn cleanup_refresh_button(state: &State, scanning: bool) -> El {
+    let label = tr("cleanup.refresh");
+    let hovered = is_hovered(state, "cleanup.refresh");
+    let width = (text_width_px(&label, FS_SMALL, false) + 16.0 + 6.0 + 16.0).ceil();
+    row()
+        .button("cleanup.refresh", label.clone())
+        .size(Size::Fixed(width), Size::Fixed(28.0))
+        .radius(RADIUS_MD)
+        .fill(if hovered {
+            fg_u8(ALPHA_HOVER)
+        } else {
+            Color::TRANSPARENT
+        })
+        .padding(Edges::xy(8.0, 0.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .on_press(|s: &mut State| s.cleanup_refresh())
+        .child(El::icon(
+            if scanning {
+                nav_icons::LOADER
+            } else {
+                icons::svg(AppIcon::Refresh)
+            },
+            14.0,
+            if scanning { cyan() } else { muted() },
+        ))
+        .child(fixed_label(&label, FS_SMALL, fg_body(), 16.0))
 }
 
 fn cleanup_confirm(state: &State, view: &CleanupView, inner: f32, blocks: &mut Vec<(El, f32)>) {
@@ -1430,6 +1121,115 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
         FIELD_H,
         |s: &mut State| s.quick_manage_focus(QuickField::Command),
     ));
+    let option_button = |key: &str, label: String, active: bool, on: bool| {
+        row()
+            .button(key, label.clone())
+            .checked(on)
+            .size(Size::Grow(1.0), Size::Fixed(26.0))
+            .radius(RADIUS_SM)
+            .fill(if on {
+                t().accent
+            } else if active {
+                fg_u8(ALPHA_HOVER)
+            } else {
+                Color::TRANSPARENT
+            })
+            .border(over(t().border, t().panel_surface), 1.0)
+            .center()
+            .child(
+                El::text(
+                    label,
+                    FS_SMALL,
+                    if on { t().accent_foreground } else { fg_body() },
+                )
+                .size(Size::Grow(1.0), Size::Fixed(16.0)),
+            )
+    };
+    blocks.push((
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(26.0))
+            .gap(6.0)
+            .align(Align::Center)
+            .child(
+                option_button(
+                    "quick.scope",
+                    {
+                        let scope = if view.scope == crate::state::QuickScope::Global {
+                            tr("quick.scope_global")
+                        } else {
+                            tr("quick.scope_workspace")
+                        };
+                        tr("quick.scope_value").replace("{scope}", &scope)
+                    },
+                    view.focus == QuickField::Label,
+                    false,
+                )
+                .on_press(|s: &mut State| s.quick_manage_toggle_scope()),
+            )
+            .child(
+                option_button(
+                    "quick.action",
+                    if view.action == crate::state::QuickAction::AgentPrompt {
+                        tr("quick.action_agent")
+                    } else {
+                        tr("quick.action_command")
+                    },
+                    view.focus == QuickField::Label,
+                    false,
+                )
+                .on_press(|s: &mut State| s.quick_manage_toggle_action()),
+            ),
+        26.0,
+    ));
+    blocks.push((
+        row()
+            .size(Size::Grow(1.0), Size::Fixed(26.0))
+            .gap(6.0)
+            .align(Align::Center)
+            .child(
+                option_button(
+                    "quick.newtab",
+                    if view.new_tab {
+                        tr("quick.run_new_tab")
+                    } else {
+                        tr("quick.run_current")
+                    },
+                    view.focus == QuickField::Label,
+                    view.new_tab,
+                )
+                .on_press(|s: &mut State| s.quick_manage_toggle_new_tab()),
+            )
+            .then_if(
+                view.action == crate::state::QuickAction::AgentPrompt,
+                |row_el| {
+                    let agent = if view.agent.is_empty() {
+                        tr("quick.agent_default")
+                    } else {
+                        view.agent.clone()
+                    };
+                    row_el.child(
+                        option_button(
+                            "quick.agent",
+                            tr("quick.agent_value").replace("{agent}", &agent),
+                            view.focus == QuickField::Label,
+                            false,
+                        )
+                        .on_press(|s: &mut State| {
+                            s.quick_manage_set_agent(
+                                if s.quick_manage_view().is_some_and(|view| {
+                                    view.agent.is_empty() || view.agent == "claude"
+                                }) {
+                                    "codex"
+                                } else {
+                                    ""
+                                },
+                            );
+                        }),
+                    )
+                },
+            ),
+        26.0,
+    ));
     blocks.push((
         row()
             .size(Size::Grow(1.0), Size::Fixed(24.0))
@@ -1490,6 +1290,8 @@ fn quick_manage_dialog(state: &State, view: &QuickManageView, width: f32, height
         list_h,
         LABEL_H + 6.0 + FIELD_H,
         LABEL_H + 6.0 + FIELD_H,
+        26.0,
+        26.0,
         24.0,
     ];
     if view.error.is_some() {
@@ -1531,6 +1333,8 @@ fn quick_row(
         fit_text(&saved.command, FS_CAPTION, inner * 0.5, false)
     };
     row()
+        .role("listitem")
+        .label(format!("{} — {}", saved.label, saved.command))
         .size(Size::Grow(1.0), Size::Fixed(QUICK_ROW_H))
         .radius(RADIUS_MD)
         .padding(edges(8.0, 0.0, 4.0, 0.0))
