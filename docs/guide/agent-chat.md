@@ -73,6 +73,22 @@ After a turn that edited files, the assistant message shows the changed-files li
 
 `todo` replaces the workspace task list stored in `.lumen/todos.json` (up to 50 items). The chat shows the list in a panel above the composer with completed, in-progress and pending states. Both tools are allowed in Plan mode and need no approval.
 
+## Queued messages
+
+While a turn runs, `Enter` queues the draft instead of sending it. Queued prompts appear as cards above the composer, first to send first, with a numbered row each (a prompt with more lines shows `+N lines`; hover shows the whole text). Each row has buttons to **send now** (stops the running reply and starts that prompt at once), **edit** (moves the text back into the composer, ahead of any draft already there), **move up**, **move down** (hidden when only one prompt is queued) and **remove**. The card lists four rows and then `+N more queued`; at most 32 prompts wait.
+
+## Large pastes
+
+Pasting more than 8,000 characters into the composer opens a review card instead of flooding the draft: it shows the character and line counts and the first 420 characters in a monospaced preview. **Insert** (`Enter`) puts the whole text into the composer, **Save as file** writes it under `<data dir>/pastes/paste-<timestamp>.txt` and inserts that path, and **Cancel** (`Esc`) discards it.
+
+## File mentions
+
+Typing `@` after whitespace (or at the start of the draft) opens a file popover above the composer. It ranks workspace files with the same fuzzy scorer as Quick Open (file name matches beat folder matches, `src/ma` matches by segment, recent files first) and shows up to eight rows with the folder on the right. `Up`/`Down` select, `Tab` or `Enter` replace the whole `@token` with `@path ` (an existing following space is reused), `Esc` dismisses the popover until the token changes, and a click inserts a row. The first `@` builds the file index in the background and the popover says "Indexing workspace files…" until it is ready. Paths that contain whitespace are not offered because they cannot be written as one mention.
+
+## Image previews
+
+Press a staged image chip in the composer, or an attachment chip above a sent message, to open the image full size over the window. The picture is scaled down to fit (never up), the caption shows the file name, the pixel size and, for a set, `n of N`. `Left`/`Right` (or the arrow buttons) step through the images of the same message or draft, `Esc` or a click outside closes it. Stored images are re-verified against their content hash before they are shown; a missing or altered file shows "This image can no longer be read." instead.
+
 ## Slash suggestions
 
 While the draft starts with `/` and has no whitespace yet, a suggestion popover above the composer lists built-in commands, enabled skills, workspace custom commands and MCP prompts dynamically (refreshed while open, including after `list_changed`). Up/Down select, Tab or Enter accepts the row, Escape dismisses it for that draft; clicking a row accepts it, the hovered row is tinted, and a thin scroll thumb shows the window position when more than six rows match; typing a non-slash draft hides the popover with no layout change.
