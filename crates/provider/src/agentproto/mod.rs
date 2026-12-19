@@ -13,7 +13,7 @@
 pub(crate) mod acp;
 mod acp_host;
 mod ask;
-// pub(crate) mod claude;
+pub(crate) mod claude;
 // pub(crate) mod codex;
 mod rpc;
 mod wire;
@@ -21,6 +21,8 @@ mod wire;
 
 #[cfg(test)]
 mod acp_tests;
+#[cfg(test)]
+mod claude_tests;
 #[cfg(test)]
 mod testkit;
 
