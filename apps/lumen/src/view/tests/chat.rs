@@ -94,6 +94,7 @@ fn markdown_tables_and_quotes_render_in_transcript() {
             tokens: 0,
             cached_tokens: 0,
             cost_usd: 0.0,
+            timestamp: 0,
         });
     }
     let text = tree(state, 1568.0, 1005.0);
@@ -237,6 +238,7 @@ fn message_row_actions_render_for_the_live_session_with_unique_keys() {
                 tokens: 0,
                 cached_tokens: 0,
                 cost_usd: 0.0,
+                timestamp: 0,
             });
         }
     }
@@ -268,6 +270,7 @@ fn transcript_lines_are_reported_where_they_are_drawn() {
             tokens: 0,
             cached_tokens: 0,
             cost_usd: 0.0,
+            timestamp: 0,
         });
     }
     let mut runtime = Runtime::new(state, view, (1512.0, 948.0), Env::default());
@@ -338,6 +341,7 @@ fn failed_turn_offers_retry_and_composer_shows_the_workspace_footer() {
                 tokens: 0,
                 cached_tokens: 0,
                 cost_usd: 0.0,
+                timestamp: 0,
             });
         }
     }
