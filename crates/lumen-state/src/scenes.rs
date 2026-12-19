@@ -13,6 +13,40 @@ use crate::approvals::{MAIN_TURN_OWNER, PendingApproval};
 use crate::status::StatusMessage;
 use crate::util::shorten;
 
+impl State {
+    /// `<slug>[:light][:ko]`: open one settings pane in the chosen theme and language.
+    fn apply_pane_scene(&mut self, spec: &str) -> bool {
+        let mut parts = spec.split(':');
+        let Some(slug) = parts.next() else {
+            return false;
+        };
+        let Some(pane) = crate::SettingsPane::ALL
+            .iter()
+            .copied()
+            .find(|pane| pane.slug() == slug)
+        else {
+            return false;
+        };
+        let mut scroll: Option<f32> = None;
+        for flag in parts {
+            if let Some(value) = flag.strip_prefix("scroll=") {
+                scroll = value.parse::<f32>().ok().filter(|value| value.is_finite());
+                continue;
+            }
+            match flag {
+                "light" => self.set_theme(false),
+                "ko" => self.set_language(crate::Lang::Ko),
+                _ => return false,
+            }
+        }
+        self.show_settings_pane(pane);
+        if let Some(y) = scroll {
+            self.settings_scroll = y.max(0.0);
+        }
+        true
+    }
+}
+
 /// Puts a `State` into one named scene.
 type SceneBuilder = fn(&mut State);
 
@@ -24,89 +58,25 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.handle_key(lumen_input::KeyInput::Text("stream".into()));
     }),
     ("slash-popup", |state| state.scene_slash_popup()),
-    ("chat-empty", |state| state.scene_chat_empty()),
-    ("chat-rich", |state| state.scene_chat_rich()),
-    ("chat-busy", |state| state.scene_chat_busy()),
-    ("chat-busy-ko", |state| {
-        state.set_language(crate::Lang::Ko);
-        state.scene_chat_busy();
-    }),
-    ("chat-approval-ko", |state| {
-        state.set_language(crate::Lang::Ko);
-        state.scene_approval_full();
-    }),
-    ("chat-busy-light", |state| {
-        state.set_theme(false);
-        state.scene_chat_busy();
-    }),
-    ("viewer", |state| {
-        state.open_file("crates/framework/src/lib.rs");
-        for _ in 0..200 {
-            state.tick();
-            if state.viewer.is_some() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-    }),
-    ("viewer-large", |state| state.scene_viewer_large()),
-    ("viewer-edit", |state| {
-        state.open_file("crates/framework/src/lib.rs");
-        for _ in 0..200 {
-            state.tick();
-            if state.viewer.is_some() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        state.enter_edit_mode();
-    }),
-    ("editor-folds", |state| {
-        state.set_vim_mode(true);
-        state.open_file("crates/framework/src/lib.rs");
-        for _ in 0..200 {
-            state.tick();
-            if state.viewer.is_some() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        state.enter_edit_mode();
-        for ch in ":1,5fold".chars() {
-            state.handle_key(lumen_input::KeyInput::Text(ch.to_string()));
-        }
-        state.handle_key(lumen_input::KeyInput::Enter);
-    }),
-    ("editor-tabs", |state| state.scene_editor_tabs()),
-    ("editor-split", |state| state.scene_editor_split()),
-    ("editor-symbols", |state| state.scene_editor_symbols()),
-    ("editor-table", |state| state.scene_editor_table()),
-    ("editor-jpeg", |state| state.scene_editor_jpeg()),
-    ("editor-webp", |state| state.scene_editor_webp()),
-    ("editor-sticky", |state| state.scene_editor_sticky()),
-    ("editor-find-cursors", |state| {
-        state.scene_editor_find_cursors()
-    }),
-    ("editor-box", |state| state.scene_editor_box()),
-    ("viewer-preview", |state| state.scene_viewer_preview()),
-    ("light-viewer-preview", |state| {
-        state.set_theme(false);
-        state.scene_viewer_preview();
-    }),
-    ("agents", |state| state.scene_multi_agent()),
-    ("browser-live", |state| state.scene_browser_live()),
-    ("browser-error", |state| state.scene_browser_error()),
-    ("light-browser-error", |state| {
-        state.set_theme(false);
-        state.scene_browser_error();
-    }),
-    ("tour", |state| state.open_tour()),
     ("quick", |state| {
         state.open_quick_picker_query("provider");
         state.settle_background_jobs(Duration::from_secs(5));
     }),
     ("forge-tasks", |state| state.scene_forge_tasks()),
     ("forge-pr", |state| state.scene_forge_pr()),
+    ("forge-pr-files", |state| state.scene_forge_pr_files()),
+    ("light-forge-pr-files", |state| {
+        state.set_theme(false);
+        state.scene_forge_pr_files();
+    }),
+    ("forge-pr-files-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_forge_pr_files();
+    }),
+    ("forge-pr-conversation", |state| {
+        state.scene_forge_pr_files();
+        state.forge.pr.tab = crate::PrTab::Conversation;
+    }),
     ("forge-checks", |state| {
         state.scene_forge_tasks();
         state.scene_forge_checks();
@@ -121,6 +91,11 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("jump", |state| state.open_jump_picker()),
     ("settings", |state| state.show_settings()),
+    // QA hook: `LUMEN_SCENE_PANE=<slug>[:light][:ko]` opens one settings pane.
+    ("pane-env", |state| {
+        let spec = std::env::var("LUMEN_SCENE_PANE").unwrap_or_default();
+        state.apply_pane_scene(&spec);
+    }),
     ("shortcuts", |state| {
         state.show_settings_pane(crate::SettingsPane::Shortcuts);
     }),
@@ -134,6 +109,37 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     ("history", |state| state.scene_history()),
     ("artifacts", |state| state.scene_artifacts()),
     ("skills", |state| state.scene_skills()),
+    ("automations", |state| state.scene_automations()),
+    ("light-automations", |state| {
+        state.set_theme(false);
+        state.scene_automations();
+    }),
+    ("automations-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_automations();
+    }),
+    ("automations-empty", |state| state.scene_automations_empty()),
+    ("automations-runs", |state| state.scene_automations_runs()),
+    ("automations-editor", |state| {
+        state.scene_automations_editor()
+    }),
+    ("light-automations-editor", |state| {
+        state.set_theme(false);
+        state.scene_automations_editor();
+    }),
+    ("automations-editor-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_automations_editor();
+    }),
+    ("dashboard", |state| state.scene_dashboard()),
+    ("light-dashboard", |state| {
+        state.set_theme(false);
+        state.scene_dashboard();
+    }),
+    ("dashboard-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_dashboard();
+    }),
     ("settings-accounts", |state| state.scene_settings_accounts()),
     ("toasts", |state| state.scene_toasts()),
     ("light", |state| state.set_theme(false)),
@@ -160,13 +166,33 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.show_settings_pane(crate::SettingsPane::Appearance);
     }),
     ("settings-select", |state| {
-        state.show_settings_pane(crate::SettingsPane::General);
+        // The language row sits well down the General page: scroll to it so the list opens under
+        // a trigger that is on screen.
+        state.store.clock.freeze();
+        state.show_settings_anchor(crate::SettingsPane::General, "language");
         state.settings_toggle_select("language");
     }),
     ("light-settings-select", |state| {
         state.set_theme(false);
         state.show_settings_pane(crate::SettingsPane::Appearance);
         state.settings_toggle_select("colour-theme");
+    }),
+    ("settings-folder", |state| {
+        state.show_settings_pane(crate::SettingsPane::General);
+        state.settings_open_sub(crate::SettingsSub::WorkspaceFolder);
+    }),
+    ("settings-worktrees", |state| {
+        state.show_settings_pane(crate::SettingsPane::General);
+        state.settings_open_sub(crate::SettingsSub::Worktrees);
+    }),
+    ("settings-open-in", |state| {
+        state.show_settings_pane(crate::SettingsPane::General);
+        state.settings_open_sub(crate::SettingsSub::OpenIn);
+        state.scene_detect_every_app();
+    }),
+    ("settings-editor-diffs", |state| {
+        state.show_settings_pane(crate::SettingsPane::General);
+        state.settings_open_sub(crate::SettingsSub::EditorDiffs);
     }),
     ("settings-editor", |state| {
         state.show_settings_pane(crate::SettingsPane::Editor);
@@ -181,9 +207,7 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     ("settings-mobile", |state| {
         state.show_settings_pane(crate::SettingsPane::Mobile);
     }),
-    ("settings-privacy", |state| {
-        state.show_settings_pane(crate::SettingsPane::Privacy);
-    }),
+    ("settings-privacy", |state| state.scene_settings_privacy()),
     ("settings-git", |state| {
         state.show_settings_pane(crate::SettingsPane::Git);
     }),
@@ -202,6 +226,62 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     ("settings-skills", |state| {
         state.show_settings_pane(crate::SettingsPane::Skills);
     }),
+    // --- Settings panes A scenes ---
+    ("settings-plugins", |state| {
+        state.show_settings_pane(crate::SettingsPane::Plugins);
+    }),
+    ("light-settings-terminal", |state| {
+        state.set_theme(false);
+        state.show_settings_pane(crate::SettingsPane::Terminal);
+    }),
+    ("light-settings-browser", |state| {
+        state.set_theme(false);
+        state.show_settings_pane(crate::SettingsPane::Browser);
+    }),
+    ("light-settings-mobile", |state| {
+        state.set_theme(false);
+        state.show_settings_pane(crate::SettingsPane::Mobile);
+    }),
+    ("light-settings-mcp", |state| {
+        state.set_theme(false);
+        state.scene_settings_mcp();
+    }),
+    ("light-settings-tasks", |state| {
+        state.set_theme(false);
+        state.show_settings_pane(crate::SettingsPane::Tasks);
+    }),
+    ("light-settings-skills", |state| {
+        state.set_theme(false);
+        state.show_settings_pane(crate::SettingsPane::Skills);
+    }),
+    ("light-settings-plugins", |state| {
+        state.set_theme(false);
+        state.show_settings_pane(crate::SettingsPane::Plugins);
+    }),
+    ("ko-settings-terminal", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::Terminal);
+    }),
+    ("ko-settings-browser", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::Browser);
+    }),
+    ("ko-settings-mobile", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::Mobile);
+    }),
+    ("ko-settings-tasks", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::Tasks);
+    }),
+    ("ko-settings-skills", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::Skills);
+    }),
+    ("ko-settings-plugins", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.show_settings_pane(crate::SettingsPane::Plugins);
+    }),
     ("settings-repository", |state| {
         state.show_settings_pane(crate::SettingsPane::Repository);
     }),
@@ -219,6 +299,22 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("split", |state| state.toggle_split_terminal()),
     ("terminal-empty", |state| state.scene_terminal_empty()),
+    ("terminal-floating", |state| state.scene_floating_terminal()),
+    ("light-terminal-floating", |state| {
+        state.set_theme(false);
+        state.scene_floating_terminal();
+    }),
+    ("terminal-quick-menu", |state| {
+        state.scene_terminal_quick_menu()
+    }),
+    ("light-terminal-quick-menu", |state| {
+        state.set_theme(false);
+        state.scene_terminal_quick_menu();
+    }),
+    ("light-quick-menu", |state| {
+        state.set_theme(false);
+        state.scene_quick_menu();
+    }),
     ("light-terminal-empty", |state| {
         state.set_theme(false);
         state.scene_terminal_empty();
@@ -288,6 +384,9 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     ("new-workspace", |state| state.scene_new_workspace()),
     ("workspace-board", |state| state.scene_workspace_board()),
     ("cleanup", |state| state.scene_cleanup()),
+    ("add-repo", |state| state.scene_add_repo()),
+    ("add-repo-clone", |state| state.scene_add_repo_clone()),
+    ("setup-guide", |state| state.scene_setup_guide()),
     ("cleanup-confirm", |state| state.scene_cleanup_confirm()),
     ("quick-commands", |state| state.scene_quick_manage()),
     ("quick-menu", |state| state.scene_quick_menu()),
@@ -372,7 +471,7 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("light-settings-privacy", |state| {
         state.set_theme(false);
-        state.show_settings_pane(crate::SettingsPane::Privacy);
+        state.scene_settings_privacy();
     }),
     ("light-settings-korean", |state| {
         state.set_theme(false);
@@ -498,6 +597,210 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.start_search();
         state.handle_key(lumen_input::KeyInput::Text("zzzz-no-match".into()));
     }),
+    // ---- git depth scenes (history, commit, stashes, branches, bulk, recovery, PR) ----
+    ("scm-history", |state| state.scene_scm_history()),
+    ("scm-scope-menu", |state| state.scene_scm_scope_menu()),
+    ("scm-scope-commit", |state| state.scene_scm_scope_commit()),
+    ("scm-scope-range", |state| state.scene_scm_scope_range()),
+    ("light-scm-scope-menu", |state| {
+        state.set_theme(false);
+        state.scene_scm_scope_menu();
+    }),
+    ("scm-scope-menu-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_scm_scope_menu();
+    }),
+    ("scm-commit", |state| state.scene_scm_commit()),
+    ("scm-stashes", |state| state.scene_scm_stashes()),
+    ("scm-branches", |state| state.scene_scm_branches()),
+    ("scm-branches-confirm", |state| {
+        state.scene_scm_branches_confirm()
+    }),
+    ("scm-bulk", |state| state.scene_scm_bulk()),
+    ("scm-recovery", |state| state.scene_scm_recovery()),
+    ("scm-operation", |state| state.scene_scm_operation()),
+    ("scm-pr", |state| state.scene_scm_pr()),
+    ("scm-pr-done", |state| state.scene_scm_pr_done()),
+    ("light-scm-history", |state| {
+        state.set_theme(false);
+        state.scene_scm_history();
+    }),
+    ("light-scm-pr", |state| {
+        state.set_theme(false);
+        state.scene_scm_pr();
+    }),
+    // ---- end git depth scenes ----
+    // Product dialogs: shortcut sheet, what's new, update, trust, confirmations, export,
+    // notification setup, large paste and the feature gallery.
+    ("shortcuts-sheet", |state| state.scene_shortcuts_sheet()),
+    ("whats-new", |state| state.scene_whats_new()),
+    ("update-dialog", |state| state.scene_update_dialog()),
+    ("trust-dialog", |state| state.scene_trust_dialog()),
+    ("confirm-delete", |state| state.scene_confirm_delete()),
+    ("edit-details", |state| state.scene_edit_details()),
+    ("confirm-delete-workspace", |state| {
+        state.scene_confirm_delete_workspace();
+    }),
+    ("confirm-rename", |state| state.scene_confirm_rename()),
+    ("export-dialog", |state| state.scene_export_dialog()),
+    ("notification-setup", |state| {
+        state.scene_notification_setup()
+    }),
+    ("large-paste", |state| state.scene_large_paste()),
+    ("feature-wall", |state| state.scene_feature_wall()),
+    ("light-feature-wall", |state| {
+        state.set_theme(false);
+        state.scene_feature_wall();
+    }),
+    ("light-shortcuts-sheet", |state| {
+        state.set_theme(false);
+        state.scene_shortcuts_sheet();
+    }),
+    ("chat-empty", |state| state.scene_chat_empty()),
+    ("chat-rich", |state| state.scene_chat_rich()),
+    ("chat-md", |state| state.scene_chat_md()),
+    ("chat-rollup", |state| state.scene_chat_rollup()),
+    ("chat-busy", |state| state.scene_chat_busy()),
+    ("chat-model-popover", |state| {
+        state.scene_chat_empty();
+        state.set_picker(crate::PickerKind::Models);
+    }),
+    ("light-chat-model-popover", |state| {
+        state.set_theme(false);
+        state.scene_chat_empty();
+        state.set_picker(crate::PickerKind::Models);
+    }),
+    ("chat-mode-popover", |state| {
+        state.scene_chat_empty();
+        state.set_picker(crate::PickerKind::Modes);
+    }),
+    ("chat-chips", |state| {
+        state.scene_chat_empty();
+        state.set_plan_mode(true);
+        state.set_goal("Ship the retry fix");
+    }),
+    ("chat-busy-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_chat_busy();
+    }),
+    ("chat-approval-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_approval_full();
+    }),
+    ("chat-busy-light", |state| {
+        state.set_theme(false);
+        state.scene_chat_busy();
+    }),
+    ("viewer", |state| {
+        state.open_file("crates/framework/src/lib.rs");
+        for _ in 0..200 {
+            state.tick();
+            if state.viewer.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }),
+    ("viewer-large", |state| state.scene_viewer_large()),
+    ("viewer-edit", |state| {
+        state.open_file("crates/framework/src/lib.rs");
+        for _ in 0..200 {
+            state.tick();
+            if state.viewer.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        state.enter_edit_mode();
+    }),
+    ("editor-folds", |state| {
+        state.set_vim_mode(true);
+        state.open_file("crates/framework/src/lib.rs");
+        for _ in 0..200 {
+            state.tick();
+            if state.viewer.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        state.enter_edit_mode();
+        for ch in ":1,5fold".chars() {
+            state.handle_key(lumen_input::KeyInput::Text(ch.to_string()));
+        }
+        state.handle_key(lumen_input::KeyInput::Enter);
+    }),
+    ("editor-tabs", |state| state.scene_editor_tabs()),
+    ("editor-tabs-pinned", |state| {
+        state.scene_editor_tabs_pinned()
+    }),
+    ("light-editor-tabs-pinned", |state| {
+        state.set_theme(false);
+        state.scene_editor_tabs_pinned();
+    }),
+    ("editor-tabs-switcher", |state| {
+        state.scene_editor_tabs_switcher()
+    }),
+    ("light-editor-tabs-switcher", |state| {
+        state.set_theme(false);
+        state.scene_editor_tabs_switcher();
+    }),
+    ("editor-split", |state| state.scene_editor_split()),
+    ("editor-symbols", |state| state.scene_editor_symbols()),
+    ("editor-table", |state| state.scene_editor_table()),
+    ("editor-jpeg", |state| state.scene_editor_jpeg()),
+    ("editor-webp", |state| state.scene_editor_webp()),
+    ("viewer-image-anim", |state| state.scene_viewer_image_anim()),
+    ("viewer-image-apng", |state| state.scene_viewer_image_apng()),
+    ("editor-sticky", |state| state.scene_editor_sticky()),
+    ("editor-find-cursors", |state| {
+        state.scene_editor_find_cursors()
+    }),
+    ("editor-box", |state| state.scene_editor_box()),
+    ("viewer-preview", |state| state.scene_viewer_preview()),
+    ("light-viewer-preview", |state| {
+        state.set_theme(false);
+        state.scene_viewer_preview();
+    }),
+    ("agents", |state| state.scene_multi_agent()),
+    ("browser-live", |state| state.scene_browser_live()),
+    ("browser-error", |state| state.scene_browser_error()),
+    ("browser-history", |state| state.scene_browser_history()),
+    ("browser-newtab", |state| state.scene_browser_new_tab()),
+    ("light-browser-error", |state| {
+        state.set_theme(false);
+        state.scene_browser_error();
+    }),
+    ("tour", |state| state.open_tour()),
+    ("new-tab-menu", |state| state.scene_new_tab_menu()),
+    ("sidebar-collapsed", |state| state.scene_sidebar_collapsed()),
+    ("usage-popover", |state| state.scene_usage_popover()),
+    ("sidebar-light", |state| {
+        state.set_theme(false);
+        state.scene_workspaces();
+    }),
+    ("sidebar-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_workspaces();
+    }),
+    ("centre-tabs", |state| state.scene_centre_tabs()),
+    ("light-centre-tabs", |state| {
+        state.set_theme(false);
+        state.scene_centre_tabs();
+    }),
+    ("centre-tabs-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_centre_tabs();
+    }),
+    ("centre-markdown", |state| state.scene_centre_markdown()),
+    ("centre-diff", |state| {
+        state.scene_scm_diff(
+            crate::DiffLayout::Inline,
+            false,
+            false,
+            crate::DiffSource::Unstaged,
+        );
+    }),
+    ("viewer-side-panel", |state| state.scene_viewer_side_panel()),
 ];
 
 impl State {
@@ -525,6 +828,14 @@ impl State {
 impl State {
     /// A 20,000-line file scrolled to line 15,000 (rows wrap, so by wrapped rows): the viewer builds
     /// the visible rows only and the scrollbar thumb sits about three quarters down. The text is synthetic, so the scene needs no file.
+    /// A viewer a scene filled directly gets its buffer tab and the centre pane, like an opened file.
+    fn scene_adopt_viewer(&mut self) {
+        self.finish_opened_tab();
+        if let Some(path) = self.viewer.as_ref().map(|viewer| viewer.path.clone()) {
+            self.show_editor_centre(&path);
+        }
+    }
+
     /// Open a workspace file for a scene and wait (bounded) until it lands in a tab.
     fn scene_open_file(&mut self, path: &str) {
         self.open_file(path);
@@ -541,6 +852,50 @@ impl State {
         }
     }
 
+    /// One strip holding every kind of centre tab: a chat, a terminal, a pinned file, an edited
+    /// file, a permanent file and an italic preview tab in front, with the explorer beside it.
+    fn scene_centre_tabs(&mut self) {
+        self.bench
+            .open_in_primary_after(TabKind::Terminal, Some(&self.tabs().active.clone()));
+        self.scene_open_file("crates/framework/src/lib.rs");
+        self.pin_editor_tab(0);
+        self.scene_open_file("docs/guide/files.md");
+        self.scene_open_file("Cargo.toml");
+        self.open_file_preview("README.md");
+        for _ in 0..200 {
+            self.tick();
+            if self
+                .viewer
+                .as_ref()
+                .is_some_and(|viewer| viewer.path == "README.md")
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // Edit a buffer behind the front tab (a dirty buffer blocks opening another file).
+        if let Some(index) = self.editor_tab_for_path("docs/guide/files.md") {
+            self.switch_editor_tab(index);
+            self.enter_edit_mode();
+            self.handle_key(lumen_input::KeyInput::Text("// ".into()));
+        }
+        self.select_tab_kind(TabKind::Editor("README.md".into()));
+        self.sync_centre_tabs();
+    }
+
+    /// A Markdown page in its reading view next to its source tab.
+    fn scene_centre_markdown(&mut self) {
+        self.scene_open_file("crates/framework/src/lib.rs");
+        self.scene_viewer_preview();
+    }
+
+    /// The old placement: with "Open files in side panel" on the inspector hosts the viewer.
+    fn scene_viewer_side_panel(&mut self) {
+        self.set_open_files_in_side_panel(true);
+        self.scene_open_file("crates/framework/src/lib.rs");
+        self.scene_open_file("docs/guide/files.md");
+    }
+
     /// Two open buffers with a dirty dot on the edited one, README in front.
     fn scene_editor_tabs(&mut self) {
         self.scene_open_file("crates/framework/src/lib.rs");
@@ -549,6 +904,39 @@ impl State {
         self.enter_edit_mode();
         self.handle_key(lumen_input::KeyInput::Text("// ".into()));
         self.switch_editor_tab(1);
+    }
+
+    /// Pinned tabs on the left, a permanent buffer and an italic preview tab in front.
+    fn scene_editor_tabs_pinned(&mut self) {
+        self.scene_open_file("crates/framework/src/lib.rs");
+        self.pin_editor_tab(0);
+        self.scene_open_file("docs/guide/files.md");
+        self.scene_open_file("Cargo.toml");
+        self.switch_editor_tab(1);
+        self.open_file_preview("README.md");
+        for _ in 0..200 {
+            self.tick();
+            if self
+                .viewer
+                .as_ref()
+                .is_some_and(|viewer| viewer.path == "README.md")
+            {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// The Ctrl+Tab switcher overlay over three open editor tabs.
+    fn scene_editor_tabs_switcher(&mut self) {
+        // The overlay times out 1.6s after its last step: pin the clock so a slow render sees it.
+        self.store.clock.freeze();
+        self.scene_open_file("crates/framework/src/lib.rs");
+        self.scene_open_file("docs/guide/files.md");
+        self.scene_open_file("Cargo.toml");
+        self.switch_editor_tab(0);
+        self.set_focus(crate::types::FocusArea::Viewer);
+        self.cycle_editor_tab(1);
     }
 
     /// Two panes side by side with different buffers.
@@ -600,6 +988,7 @@ impl State {
         self.inspector_open = true;
         self.viewer_preview = false;
         self.set_focus(FocusArea::Viewer);
+        self.scene_adopt_viewer();
         if !self.viewer_table_active() {
             self.toggle_table_view();
         }
@@ -613,6 +1002,19 @@ impl State {
     /// A lossy WebP with an alpha plane opened from the repository renders as a decoded preview.
     fn scene_editor_webp(&mut self) {
         self.scene_open_file("crates/lumen-editor/tests/fixtures/photo.webp");
+    }
+
+    /// An animated GIF opened in the viewer: checkerboard, transport row and one fixed frame.
+    fn scene_viewer_image_anim(&mut self) {
+        self.scene_open_file("crates/lumen-editor/tests/fixtures/tiles.gif");
+        self.image_frame_step(2);
+    }
+
+    /// An animated PNG opened at 100% zoom in the viewer: frame two of the three-frame loop.
+    fn scene_viewer_image_apng(&mut self) {
+        self.scene_open_file("crates/lumen-editor/tests/fixtures/tiles.png");
+        self.image_frame_step(1);
+        self.image_zoom_actual();
     }
 
     /// A Rust function scrolled past its header: the enclosing symbol stays pinned at the top.
@@ -639,6 +1041,7 @@ impl State {
         self.inspector_open = true;
         self.viewer_preview = false;
         self.set_focus(FocusArea::Viewer);
+        self.scene_adopt_viewer();
         self.viewer_scroll = self.viewer_scroll_for_line(30);
     }
 
@@ -706,6 +1109,7 @@ impl State {
         });
         self.inspector_open = true;
         self.viewer_preview = false;
+        self.scene_adopt_viewer();
         self.viewer_scroll = self.viewer_scroll_for_line(14_999);
         self.set_focus(FocusArea::Viewer);
     }
@@ -772,6 +1176,44 @@ impl State {
             "agent",
             &session_id,
         );
+        self.push_inbox(
+            "Approval needed",
+            "Run cargo test --offline --workspace before committing.",
+            "approval",
+            &session_id,
+        );
+        self.push_inbox(
+            "Background command failed",
+            "cargo nextest run --offline -p lumen exited with code 101.",
+            "error",
+            &session_id,
+        );
+        // Seed two paired clients so the Activity page shows its paired-clients section.
+        let now = self.display_now_secs();
+        let devices = serde_json::json!({
+            "devices": [
+                {
+                    "id": "phone-1",
+                    "name": "Ada's iPhone",
+                    "token_hash": "00",
+                    "created_unix": now.saturating_sub(86_400),
+                    "last_seen_unix": now.saturating_sub(240)
+                },
+                {
+                    "id": "tablet-1",
+                    "name": "Desk iPad",
+                    "token_hash": "00",
+                    "created_unix": now.saturating_sub(3 * 86_400),
+                    "last_seen_unix": now.saturating_sub(7_200)
+                }
+            ]
+        });
+        let _ = std::fs::create_dir_all(&self.data_dir);
+        let _ = std::fs::write(
+            self.data_dir.join("companion.json"),
+            serde_json::to_string_pretty(&devices).unwrap_or_default(),
+        );
+        self.mobile_refresh_devices();
         self.open_inbox();
     }
 
@@ -968,7 +1410,9 @@ impl State {
             rx: None,
             cancel: Arc::new(AtomicBool::new(false)),
             started: now,
-            finished_secs: None,
+            // Pinned: a live run counts seconds from `started`, so the sheet and the sidebar row
+            // would read "1s" in a snapshot taken a second late instead of the "0s" they show.
+            finished_secs: Some(0),
         });
         self.agent_counter = 2;
         self.selected_agent = Some(2);
