@@ -7,7 +7,7 @@
 #   scripts/check.sh --flaky [N]  only the flaky-test hunt: N (default 20) stress iterations of the suite
 #                               under the `flaky-hunt` nextest profile (retries + flaky-result=fail)
 # Env: LOCKED=1 adds --locked (CI), OFFLINE=1 adds --offline (default when .local/toolchain exists),
-#      GATE_BASELINE=path (default /tmp/lumen-gate-baseline.txt),
+#      GATE_BASELINE=path (default tests/pixel-gate-baseline.txt),
 #      NEXTEST_PROFILE=name (default: `ci` when $CI is set, else `default`; see .config/nextest.toml).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -105,6 +105,6 @@ fi
 
 if [ "$GATE" = 1 ]; then
   step "pixel regression gate"
-  scripts/regression_gate.sh check "${GATE_BASELINE:-/tmp/lumen-gate-baseline.txt}"
+  scripts/regression_gate.sh check "${GATE_BASELINE:-$ROOT/tests/pixel-gate-baseline.txt}"
 fi
 printf '\nall checks passed\n'
