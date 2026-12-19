@@ -17,6 +17,7 @@ use crate::view::shell::chat_lane_width;
 use crate::view::shell::dock::{dock_drop_overlay, dock_seam, place_dock_pane};
 use crate::view::shell::header::app_header;
 use crate::view::shell::tabs::group_tab_strip;
+use crate::view::slash_popup::slash_popup;
 use crate::view::terminal::{terminal_body, terminal_body_with};
 use crate::view::theme::{
     ALPHA_ROW_HOVER, FS_BODY, FS_CAPTION, canvas, center_surface, chat_canvas, dim, divider,
@@ -446,6 +447,13 @@ pub(in crate::view) fn chat_flow(
         flow = flow.child(todo_panel(state, chat_w));
     }
     flow = flow.child(composer_row(state, chat_w, body_h));
+    if state.picker().kind == PickerKind::None
+        && let Some(popup) = slash_popup(
+            state, chat_w, pane_w, body_h, composer_h, todo_h, approval_h,
+        )
+    {
+        flow = flow.child(popup);
+    }
     if state.picker().kind != PickerKind::None && picker_h > 0.0 {
         let picker_y = (body_h - composer_h - approval_h - todo_h - picker_h).max(0.0);
         flow = flow.child(
