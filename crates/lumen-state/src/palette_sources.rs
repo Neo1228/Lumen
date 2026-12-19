@@ -6,7 +6,7 @@ use std::path::Path;
 use lumen_core::tabs::TabKind;
 
 use crate::State;
-use crate::types::{JumpEntry, JumpKind, JumpTarget};
+use crate::types::{JumpEntry, JumpKind, JumpMeta, JumpStatus, JumpTarget};
 use crate::util::shorten;
 use crate::workspace::RECENT_WORKSPACES_MAX;
 
@@ -79,6 +79,22 @@ impl JumpFilter {
     }
 }
 
+/// `3d`, `5h`, `12m`, `now`: the age Jump rows show (`then` is unix seconds; 0 means unknown).
+pub(crate) fn compact_age(now: u64, then: u64) -> String {
+    if then == 0 {
+        return String::new();
+    }
+    let secs = now.saturating_sub(then);
+    match secs {
+        0..=59 => "now".to_owned(),
+        60..=3599 => format!("{}m", secs / 60),
+        3600..=86_399 => format!("{}h", secs / 3600),
+        86_400..=2_591_999 => format!("{}d", secs / 86_400),
+        2_592_000..=31_535_999 => format!("{}mo", secs / 2_592_000),
+        _ => format!("{}y", secs / 31_536_000),
+    }
+}
+
 impl State {
     pub fn jump_filter(&self) -> JumpFilter {
         self.jump_filter
@@ -89,9 +105,15 @@ impl State {
             return;
         }
         self.jump_filter = filter;
+        self.jump_filter_open = false;
         let query = self.picker_query.clone();
         self.jump_results = self.build_jump_entries(&query);
         self.picker_index = 0;
+    }
+
+    /// Open or close the Filter menu next to the search field.
+    pub fn toggle_jump_filter_menu(&mut self) {
+        self.jump_filter_open = !self.jump_filter_open;
     }
 
     pub(super) fn cycle_jump_filter(&mut self, forward: bool) {
@@ -103,8 +125,13 @@ impl State {
         self.set_jump_filter(next);
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one pass over every Jump source keeps the ranking in one place"
+    )]
     pub(super) fn build_jump_entries(&self, query: &str) -> Vec<JumpEntry> {
         let mut entries: Vec<(i32, JumpEntry)> = Vec::new();
+        let now = lumen_core::timeutil::now_secs();
         // Workspaces first when browsing; scoring decides the order once a query is typed.
         let mut workspaces = self.recent_workspaces.clone();
         let current = self.cwd.to_string_lossy().into_owned();
@@ -122,10 +149,12 @@ impl State {
                 .filter(|name| !name.is_empty())
                 .unwrap_or(&path)
                 .to_owned();
+            let meta = self.workspace_jump_meta(&path);
             let entry = JumpEntry {
                 label,
                 detail: path.clone(),
                 target: JumpTarget::Workspace(path),
+                meta,
             };
             entries.push((-(index as i32) * 2, entry));
         }
@@ -142,13 +171,22 @@ impl State {
                 })
                 .unwrap_or_else(|| "No messages".into());
             let entry = JumpEntry {
-                label: format!(
-                    "{}{}",
-                    session.title,
-                    if session.unread { " · unread" } else { "" }
-                ),
+                label: session.title.clone(),
                 detail: preview,
                 target: JumpTarget::Session(session.id.clone()),
+                meta: JumpMeta {
+                    age: compact_age(now, session.updated),
+                    branch: String::new(),
+                    project: self.workspace_name(),
+                    status: if session.unread {
+                        JumpStatus::Unread
+                    } else {
+                        JumpStatus::Idle
+                    },
+                    current: self
+                        .active_session()
+                        .is_some_and(|active| active.id == session.id),
+                },
             };
             entries.push((10 - index as i32, entry));
             if index >= MAX_SESSION_JUMPS {
@@ -176,6 +214,10 @@ impl State {
                     label: task.title,
                     detail,
                     target,
+                    meta: JumpMeta {
+                        project: task.source.clone(),
+                        ..JumpMeta::default()
+                    },
                 },
             ));
         }
@@ -199,6 +241,11 @@ impl State {
                         label,
                         detail,
                         target: JumpTarget::Tab(tab.clone()),
+                        meta: JumpMeta {
+                            project: self.workspace_name(),
+                            current: self.tabs().active == *tab,
+                            ..JumpMeta::default()
+                        },
                     },
                 ));
                 tab_index += 1;
@@ -223,6 +270,46 @@ impl State {
         filtered.into_iter().map(|(_, entry)| entry).collect()
     }
 
+    /// Folder name of the open workspace.
+    fn workspace_name(&self) -> String {
+        self.cwd
+            .file_name()
+            .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
+    }
+
+    /// Branch, repository, age and status of a workspace row, from the last worktree scan.
+    fn workspace_jump_meta(&self, path: &str) -> JumpMeta {
+        let now = lumen_core::timeutil::now_secs();
+        let current = self.cwd.to_string_lossy() == path;
+        let mut meta = JumpMeta {
+            current,
+            ..JumpMeta::default()
+        };
+        let facts = self.jump_workspace_facts(path);
+        if facts.known {
+            meta.branch = facts.branch;
+            meta.project = facts.repo;
+            if let Some(time) = facts.last_commit {
+                meta.age = compact_age(now, time);
+            }
+        } else {
+            meta.project = Path::new(path)
+                .parent()
+                .and_then(Path::file_name)
+                .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
+        }
+        meta.status = if facts.sleeping {
+            JumpStatus::Sleeping
+        } else if current && self.turn.busy() {
+            JumpStatus::Working
+        } else if facts.unread {
+            JumpStatus::Unread
+        } else {
+            JumpStatus::Idle
+        };
+        meta
+    }
+
     /// Label and detail of an open tab for the Jump palette, or `None` for an internal duplicate.
     fn palette_tab_text(&self, tab: &TabKind) -> Option<(String, String)> {
         match tab {
@@ -235,6 +322,12 @@ impl State {
             TabKind::Tasks => Some(("Tasks".to_owned(), "Tab".to_owned())),
             TabKind::PullRequest => Some(("Pull request".to_owned(), "Tab".to_owned())),
             TabKind::Terminal => Some(("Terminal".to_owned(), "Tab".to_owned())),
+            TabKind::Diff => Some(("Diff".to_owned(), "Tab".to_owned())),
+            TabKind::Browser => Some(("Browser".to_owned(), "Tab".to_owned())),
+            TabKind::Editor(path) => Some((
+                path.rsplit('/').next().unwrap_or(path).to_owned(),
+                "File tab".to_owned(),
+            )),
         }
     }
 
