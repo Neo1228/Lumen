@@ -5,17 +5,22 @@ use std::path::Path;
 use serde::Deserialize;
 use serde_json::Value;
 
+use super::PrRow;
 use super::json::{array, lenient, names, number, object, objects, text};
 use super::process::run_cli;
 use super::{
     CLI_OUTPUT_CAP, CLI_PROBE_TIMEOUT, CLI_TIMEOUT, CheckItem, CommentItem, CreatedItem, Forge,
-    ForgeKind, IssueItem, MergeMethod, PrDetail, PrStatus, clamp_limit, or_else_empty,
+    ForgeKind, IssueItem, MergeMethod, PrDetail, PrStatus, Reviewer, clamp_limit, or_else_empty,
 };
 use crate::error::IntegrationsError;
 
 const PR_JSON_FIELDS: &str =
     "number,title,state,url,headRefName,baseRefName,mergeable,statusCheckRollup";
-const ISSUE_JSON_FIELDS: &str = "number,title,state,url,labels,assignees";
+/// Extra `gh pr list` columns for the Tasks page.
+const PR_ROW_EXTRA_FIELDS: &str = "author,assignees,labels,reviewRequests,latestReviews,reviewDecision,isDraft,updatedAt,mergeStateStatus";
+/// Extra `gh pr view` columns of the page: merge state, reviewers and auto-merge.
+const PR_DETAIL_EXTRA_FIELDS: &str = "isDraft,mergeStateStatus,reviewDecision,autoMergeRequest,reviewRequests,latestReviews,headRefOid";
+const ISSUE_JSON_FIELDS: &str = "number,title,state,url,labels,assignees,author,updatedAt";
 
 fn run_gh(cwd: &Path, args: &[&str]) -> Result<String, IntegrationsError> {
     run_cli("gh", args, Some(cwd), CLI_TIMEOUT, CLI_OUTPUT_CAP)
@@ -31,6 +36,19 @@ pub fn github_available() -> bool {
         CLI_OUTPUT_CAP,
     )
     .is_ok()
+}
+
+/// Login of the authenticated GitHub viewer (`gh api user`), used to resolve `@me` filters.
+pub fn github_viewer_login() -> Result<String, IntegrationsError> {
+    let stdout = run_cli("gh", &["api", "user"], None, CLI_TIMEOUT, CLI_OUTPUT_CAP)?;
+    let value: Value =
+        serde_json::from_str(&stdout).map_err(|err| format!("invalid gh api user JSON: {err}"))?;
+    Ok(value
+        .get("login")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_owned())
 }
 
 /// Discriminants index the `[passed, failed, pending]` counters in
@@ -129,6 +147,109 @@ pub fn parse_pr_list(json: &str) -> Vec<PrStatus> {
         .collect()
 }
 
+/// The Tasks-page columns of one `gh pr list` entry.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct RawPrExtra {
+    #[serde(deserialize_with = "object")]
+    author: RawAuthorLogin,
+    #[serde(deserialize_with = "lenient")]
+    assignees: Vec<Value>,
+    #[serde(deserialize_with = "lenient")]
+    labels: Vec<Value>,
+    #[serde(rename = "reviewRequests", deserialize_with = "lenient")]
+    review_requests: Vec<Value>,
+    #[serde(rename = "latestReviews", deserialize_with = "lenient")]
+    latest_reviews: Vec<Value>,
+    #[serde(rename = "reviewDecision", deserialize_with = "text")]
+    review_decision: String,
+    #[serde(rename = "isDraft", deserialize_with = "lenient")]
+    is_draft: bool,
+    #[serde(rename = "updatedAt", deserialize_with = "text")]
+    updated_at: String,
+    #[serde(rename = "mergeStateStatus", deserialize_with = "text")]
+    merge_state: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct RawAuthorLogin {
+    #[serde(deserialize_with = "text")]
+    login: String,
+}
+
+/// Requested reviewers (users by login, teams by slug) followed by those who already reviewed,
+/// each name once.
+fn reviewer_names(requests: &[Value], reviews: &[Value]) -> Vec<String> {
+    let mut out = names(requests, "login");
+    for team in requests
+        .iter()
+        .filter_map(|entry| entry.get("slug")?.as_str())
+    {
+        out.push(team.to_owned());
+    }
+    for review in reviews {
+        if let Some(login) = review
+            .get("author")
+            .and_then(|author| author.get("login"))
+            .and_then(Value::as_str)
+        {
+            out.push(login.to_owned());
+        }
+    }
+    let mut seen = Vec::new();
+    out.retain(|name| {
+        let fresh = !name.trim().is_empty() && !seen.contains(name);
+        if fresh {
+            seen.push(name.clone());
+        }
+        fresh
+    });
+    out
+}
+
+/// Parse a `gh pr list --json ...` array with the Tasks-page columns.
+pub fn parse_pr_rows(json: &str) -> Vec<PrRow> {
+    array(json)
+        .into_iter()
+        .filter(Value::is_object)
+        .filter_map(|entry| {
+            let raw: RawPr = serde_json::from_value(entry.clone()).ok()?;
+            let extra: RawPrExtra = serde_json::from_value(entry).unwrap_or_default();
+            Some(PrRow {
+                pr: PrStatus::from(raw),
+                author: extra.author.login,
+                assignees: names(&extra.assignees, "login"),
+                labels: names(&extra.labels, "name"),
+                reviewers: reviewer_names(&extra.review_requests, &extra.latest_reviews),
+                review_decision: extra.review_decision,
+                draft: extra.is_draft,
+                updated_at: extra.updated_at,
+                merge_state: extra.merge_state,
+            })
+        })
+        .collect()
+}
+
+/// List pull requests with the Tasks-page columns.
+pub fn github_pr_rows(
+    cwd: &Path,
+    limit: usize,
+    state: &str,
+    query: Option<&str>,
+) -> Result<Vec<PrRow>, IntegrationsError> {
+    let limit = clamp_limit(limit).to_string();
+    let state = gh_state(state, true);
+    let fields = format!("{PR_JSON_FIELDS},{PR_ROW_EXTRA_FIELDS}");
+    let mut args = vec![
+        "pr", "list", "--json", &fields, "-L", &limit, "--state", state,
+    ];
+    if let Some(query) = query.map(str::trim).filter(|query| !query.is_empty()) {
+        args.extend(["--search", query]);
+    }
+    Ok(parse_pr_rows(&run_gh(cwd, &args)?))
+}
+
 /// List pull requests for the repository at `cwd`.
 pub fn github_pr_list(cwd: &Path, limit: usize) -> Result<Vec<PrStatus>, IntegrationsError> {
     github_pr_list_filtered(cwd, limit, "open", None)
@@ -224,6 +345,7 @@ impl From<RawComment> for CommentItem {
             body: raw.body,
             created_at: raw.created_at,
             url: raw.url,
+            reactions: Vec::new(),
         }
     }
 }
@@ -242,7 +364,7 @@ struct RawPrDetailExtra {
 /// Pull request summary, description, author and comments.
 pub fn github_pr_detail(cwd: &Path, selector: &str) -> Result<PrDetail, IntegrationsError> {
     let selector = non_empty_selector(selector)?;
-    let fields = format!("{PR_JSON_FIELDS},body,author,comments");
+    let fields = format!("{PR_JSON_FIELDS},body,author,comments,{PR_DETAIL_EXTRA_FIELDS}");
     let stdout = run_gh(cwd, &["pr", "view", selector, "--json", &fields])?;
     let value: Value =
         serde_json::from_str(&stdout).map_err(|err| format!("invalid gh pr view JSON: {err}"))?;
@@ -251,8 +373,106 @@ pub fn github_pr_detail(cwd: &Path, selector: &str) -> Result<PrDetail, Integrat
     }
     let raw: RawPr = serde_json::from_value(value.clone())
         .map_err(|err| format!("invalid gh pr view JSON: {err}"))?;
-    let extra: RawPrDetailExtra =
-        serde_json::from_value(value).map_err(|err| format!("invalid gh pr view JSON: {err}"))?;
+    let merge: RawPrExtra = serde_json::from_value(value.clone()).unwrap_or_default();
+    let extra: RawPrDetailExtra = serde_json::from_value(value.clone())
+        .map_err(|err| format!("invalid gh pr view JSON: {err}"))?;
+    let comments = objects::<RawComment>(extra.comments.unwrap_or_default())
+        .into_iter()
+        .filter(|comment| !comment.body.is_empty())
+        .map(CommentItem::from)
+        .collect();
+    let auto_merge = value
+        .get("autoMergeRequest")
+        .filter(|request| request.is_object())
+        .map(|request| {
+            request
+                .get("mergeMethod")
+                .and_then(Value::as_str)
+                .map_or_else(|| "merge".to_owned(), |method| method.to_ascii_lowercase())
+        })
+        .map(|method| {
+            if method == "merge" || method == "squash" || method == "rebase" {
+                method
+            } else {
+                "merge".to_owned()
+            }
+        });
+    Ok(PrDetail {
+        pr: PrStatus::from(raw),
+        body: extra.body,
+        author: extra.author.login,
+        comments,
+        draft: merge.is_draft,
+        merge_state: merge.merge_state,
+        review_decision: merge.review_decision,
+        auto_merge,
+        reviewers: reviewers_with_state(&merge.review_requests, &merge.latest_reviews),
+        head_oid: value
+            .get("headRefOid")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_owned(),
+    })
+}
+
+/// Requested reviewers first (a re-requested reviewer shows as requested), then those who
+/// reviewed with the state of their latest review.
+fn reviewers_with_state(requests: &[Value], reviews: &[Value]) -> Vec<Reviewer> {
+    let mut out: Vec<Reviewer> = Vec::new();
+    let mut push = |name: &str, state: &str| {
+        let name = name.trim();
+        if !name.is_empty() && !out.iter().any(|existing| existing.name == name) {
+            out.push(Reviewer {
+                name: name.to_owned(),
+                state: state.to_owned(),
+            });
+        }
+    };
+    for login in names(requests, "login") {
+        push(&login, "REQUESTED");
+    }
+    for team in requests
+        .iter()
+        .filter_map(|entry| entry.get("slug")?.as_str())
+    {
+        push(team, "REQUESTED");
+    }
+    for review in reviews {
+        let login = review
+            .pointer("/author/login")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let state = review
+            .get("state")
+            .and_then(Value::as_str)
+            .unwrap_or("COMMENTED");
+        push(login, state);
+    }
+    out
+}
+
+/// Issue title, description, author and comments, in the pull request detail shape.
+pub fn github_issue_detail(cwd: &Path, selector: &str) -> Result<PrDetail, IntegrationsError> {
+    let selector = non_empty_selector(selector)?;
+    let stdout = run_gh(
+        cwd,
+        &[
+            "issue",
+            "view",
+            selector,
+            "--json",
+            "number,title,state,url,body,author,comments",
+        ],
+    )?;
+    let value: Value = serde_json::from_str(&stdout)
+        .map_err(|err| format!("invalid gh issue view JSON: {err}"))?;
+    if !value.is_object() {
+        return Err("unexpected gh issue view JSON".to_owned().into());
+    }
+    let raw: RawPr = serde_json::from_value(value.clone())
+        .map_err(|err| format!("invalid gh issue view JSON: {err}"))?;
+    let extra: RawPrDetailExtra = serde_json::from_value(value)
+        .map_err(|err| format!("invalid gh issue view JSON: {err}"))?;
     let comments = objects::<RawComment>(extra.comments.unwrap_or_default())
         .into_iter()
         .filter(|comment| !comment.body.is_empty())
@@ -263,6 +483,7 @@ pub fn github_pr_detail(cwd: &Path, selector: &str) -> Result<PrDetail, Integrat
         body: extra.body,
         author: extra.author.login,
         comments,
+        ..PrDetail::default()
     })
 }
 
@@ -410,6 +631,10 @@ struct RawIssue {
     labels: Vec<Value>,
     #[serde(deserialize_with = "lenient")]
     assignees: Vec<Value>,
+    #[serde(deserialize_with = "object")]
+    author: RawAuthor,
+    #[serde(rename = "updatedAt", deserialize_with = "text")]
+    updated_at: String,
 }
 
 impl From<RawIssue> for IssueItem {
@@ -425,6 +650,9 @@ impl From<RawIssue> for IssueItem {
             labels: names(&raw.labels, "name"),
             assignee: names(&raw.assignees, "login").join(", "),
             source: "github".to_owned(),
+            author: raw.author.login,
+            assignees: names(&raw.assignees, "login"),
+            updated_at: raw.updated_at,
         }
     }
 }
@@ -496,6 +724,55 @@ pub fn github_issue_create(
 pub struct GitHubForge;
 
 impl Forge for GitHubForge {
+    fn pr_files(&self, cwd: &Path, number: u64) -> Result<Vec<super::PrFile>, String> {
+        super::review::github_pr_files(cwd, number).map_err(String::from)
+    }
+
+    fn pr_threads(&self, cwd: &Path, number: u64) -> Result<super::PrThreads, String> {
+        super::review::github_pr_threads(cwd, number).map_err(String::from)
+    }
+
+    fn pr_auto_merge(
+        &self,
+        cwd: &Path,
+        number: u64,
+        enable: bool,
+        method: MergeMethod,
+    ) -> Result<String, String> {
+        super::review::github_pr_auto_merge(cwd, number, enable, method).map_err(String::from)
+    }
+
+    fn pr_resolve_thread(
+        &self,
+        cwd: &Path,
+        _number: u64,
+        thread_id: &str,
+        resolved: bool,
+    ) -> Result<(), String> {
+        super::review::github_resolve_thread(cwd, thread_id, resolved).map_err(String::from)
+    }
+
+    fn pr_thread_reply(
+        &self,
+        cwd: &Path,
+        _number: u64,
+        thread_id: &str,
+        body: &str,
+    ) -> Result<(), String> {
+        super::review::github_thread_reply(cwd, thread_id, body).map_err(String::from)
+    }
+
+    fn pr_file_comment(
+        &self,
+        cwd: &Path,
+        number: u64,
+        head_oid: &str,
+        path: &str,
+        body: &str,
+    ) -> Result<(), String> {
+        super::review::github_file_comment(cwd, number, head_oid, path, body).map_err(String::from)
+    }
+
     fn kind(&self) -> ForgeKind {
         ForgeKind::GitHub
     }
@@ -514,8 +791,22 @@ impl Forge for GitHubForge {
         github_pr_list_filtered(cwd, limit, state, query).map_err(String::from)
     }
 
+    fn pr_rows(
+        &self,
+        cwd: &Path,
+        limit: usize,
+        state: &str,
+        query: Option<&str>,
+    ) -> Result<Vec<PrRow>, String> {
+        github_pr_rows(cwd, limit, state, query).map_err(String::from)
+    }
+
     fn pr_detail(&self, cwd: &Path, selector: &str) -> Result<PrDetail, String> {
         github_pr_detail(cwd, selector).map_err(String::from)
+    }
+
+    fn issue_detail(&self, cwd: &Path, selector: &str) -> Result<PrDetail, String> {
+        github_issue_detail(cwd, selector).map_err(String::from)
     }
 
     fn pr_create(
@@ -565,6 +856,62 @@ impl Forge for GitHubForge {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn parse_pr_rows_reads_the_task_page_columns() {
+        let rows = parse_pr_rows(
+            &json!([{
+                "number": 7, "title": "Add retry", "state": "OPEN", "url": "u",
+                "headRefName": "retry", "baseRefName": "main", "mergeable": "MERGEABLE",
+                "statusCheckRollup": [{"conclusion": "SUCCESS"}, {"state": "PENDING"}],
+                "author": {"login": "mira"},
+                "assignees": [{"login": "jun"}],
+                "labels": [{"name": "bug"}, {"name": "ui"}],
+                "reviewRequests": [{"login": "ana"}, {"__typename": "Team", "slug": "core"}],
+                "latestReviews": [{"author": {"login": "ana"}, "state": "APPROVED"}, {"author": {"login": "bo"}}],
+                "reviewDecision": "APPROVED", "isDraft": true,
+                "updatedAt": "2026-12-19T10:00:00Z", "mergeStateStatus": "CLEAN"
+            }, "junk"])
+            .to_string(),
+        );
+        assert_eq!(rows.len(), 1);
+        let row = &rows[0];
+        assert_eq!(row.pr.number, 7);
+        assert_eq!(row.pr.checks, "1 passed, 1 pending");
+        assert_eq!(row.author, "mira");
+        assert_eq!(row.assignees, vec!["jun"]);
+        assert_eq!(row.labels, vec!["bug", "ui"]);
+        // Requested users, then teams, then reviewers not already listed; no duplicates.
+        assert_eq!(row.reviewers, vec!["ana", "core", "bo"]);
+        assert_eq!(row.review_decision, "APPROVED");
+        assert!(row.draft);
+        assert_eq!(row.updated_at, "2026-12-19T10:00:00Z");
+        assert_eq!(row.merge_state, "CLEAN");
+    }
+
+    #[test]
+    fn parse_pr_rows_survives_missing_columns() {
+        let rows = parse_pr_rows(r#"[{"number": 3, "title": "t"}]"#);
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].author.is_empty() && rows[0].reviewers.is_empty() && !rows[0].draft);
+        assert!(parse_pr_rows("not json").is_empty());
+    }
+
+    #[test]
+    fn issues_carry_author_assignees_and_update_time() {
+        let items = parse_gh_issues(
+            &json!([{
+                "number": 4, "title": "x", "state": "OPEN", "url": "u",
+                "author": {"login": "mira"}, "updatedAt": "2026-12-01T00:00:00Z",
+                "assignees": [{"login": "a"}, {"login": "b"}]
+            }])
+            .to_string(),
+        );
+        assert_eq!(items[0].author, "mira");
+        assert_eq!(items[0].assignees, vec!["a", "b"]);
+        assert_eq!(items[0].assignee, "a, b");
+        assert_eq!(items[0].updated_at, "2026-12-01T00:00:00Z");
+    }
 
     #[test]
     fn parse_pr_list_handles_nulls_missing_and_rollup_entries() {
