@@ -1,6 +1,7 @@
 //! Artifacts: files the agent created or changed, collected from the edit tool events recorded in
 //! session transcripts, with a bounded preview, copy and open/reveal actions.
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -37,11 +38,53 @@ pub struct ArtifactPreview {
     pub error: Option<String>,
 }
 
+/// Action filter chips on the Artifacts page.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum ArtifactActionFilter {
+    #[default]
+    All,
+    Created,
+    Edited,
+    Written,
+}
+
+impl ArtifactActionFilter {
+    pub const ALL: [Self; 4] = [Self::All, Self::Created, Self::Edited, Self::Written];
+
+    pub const fn key(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Created => "created",
+            Self::Edited => "edited",
+            Self::Written => "written",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Created => "Created",
+            Self::Edited => "Edited",
+            Self::Written => "Written",
+        }
+    }
+
+    pub(crate) fn matches(self, action: &str) -> bool {
+        match self {
+            Self::All => true,
+            other => other.label() == action,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct ArtifactsState {
     entries: Vec<Artifact>,
     loaded: bool,
     pub(crate) filter_session: Option<String>,
+    pub(crate) action_filter: ArtifactActionFilter,
+    pub(crate) query: lumen_core::textfield::TextField,
+    pub(crate) checked: HashSet<String>,
     pub(crate) selected: usize,
     pub(crate) preview: Option<ArtifactPreview>,
 }
@@ -313,16 +356,86 @@ impl State {
         }
     }
 
-    /// Artifacts matching the active session filter.
+    /// Artifacts matching the active session, action and search filters.
     pub fn artifacts(&self) -> Vec<Artifact> {
         let filter = self.pages.artifacts.filter_session.as_deref();
+        let action = self.pages.artifacts.action_filter;
+        let query = self.pages.artifacts.query.text().trim().to_lowercase();
         self.pages
             .artifacts
             .entries
             .iter()
             .filter(|artifact| filter.is_none_or(|id| id == artifact.session_id))
+            .filter(|artifact| action.matches(artifact.action))
+            .filter(|artifact| {
+                query.is_empty()
+                    || artifact.path.to_lowercase().contains(&query)
+                    || artifact.session_title.to_lowercase().contains(&query)
+                    || artifact.tool.to_lowercase().contains(&query)
+            })
             .cloned()
             .collect()
+    }
+
+    /// Re-run selection after the search field changed through typed keys.
+    pub(crate) fn artifacts_filter_changed(&mut self) {
+        self.pages.artifacts.selected = 0;
+        self.artifacts_reload_preview();
+    }
+
+    pub fn artifacts_action_filter(&self) -> ArtifactActionFilter {
+        self.pages.artifacts.action_filter
+    }
+
+    pub fn artifacts_set_action_filter(&mut self, filter: ArtifactActionFilter) {
+        self.artifacts_ensure_loaded();
+        self.pages.artifacts.action_filter = filter;
+        self.pages.artifacts.selected = 0;
+        self.artifacts_reload_preview();
+    }
+
+    pub fn artifacts_query(&self) -> &str {
+        self.pages.artifacts.query.text()
+    }
+
+    pub fn artifacts_query_field(&self) -> &lumen_core::textfield::TextField {
+        &self.pages.artifacts.query
+    }
+
+    pub fn artifacts_set_query(&mut self, query: &str) {
+        self.artifacts_ensure_loaded();
+        self.pages.artifacts.query.set_text(query);
+        self.pages.artifacts.query.move_doc_end(false);
+        self.pages.artifacts.selected = 0;
+        self.artifacts_reload_preview();
+    }
+
+    pub fn artifacts_clear_query(&mut self) {
+        self.artifacts_set_query("");
+    }
+
+    pub fn artifacts_is_checked(&self, path: &str) -> bool {
+        self.pages.artifacts.checked.contains(path)
+    }
+
+    pub fn artifacts_checked_count(&self) -> usize {
+        self.pages.artifacts.checked.len()
+    }
+
+    pub fn artifacts_toggle_checked(&mut self, path: &str) {
+        if !self.pages.artifacts.checked.remove(path) {
+            self.pages.artifacts.checked.insert(path.to_owned());
+        }
+    }
+
+    pub fn artifacts_clear_checked(&mut self) {
+        self.pages.artifacts.checked.clear();
+    }
+
+    pub fn artifacts_select_all_checked(&mut self) {
+        for artifact in self.artifacts() {
+            self.pages.artifacts.checked.insert(artifact.path);
+        }
     }
 
     /// Sessions that have at least one artifact, newest first.
@@ -641,5 +754,34 @@ mod tests {
         let failed = note("write_file", "write_file src/main.rs (3 bytes)", "error");
         assert!(!status_succeeded(&failed));
         assert!(edit_paths(&note("write_file", "write_file (missing path)", "done")).is_empty());
+    }
+
+    #[test]
+    fn artifact_filters_search_and_selection_work() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-artifacts-ui", "artifacts-ui");
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        state.set_workspace(dir.as_ref());
+        state.scene_artifacts();
+        let all = state.artifacts();
+        assert!(!all.is_empty());
+        let created = all.iter().filter(|a| a.action == "Created").count();
+        state.artifacts_set_action_filter(ArtifactActionFilter::Created);
+        assert_eq!(state.artifacts().len(), created);
+        assert!(state.artifacts().iter().all(|a| a.action == "Created"));
+        state.artifacts_set_action_filter(ArtifactActionFilter::All);
+        let needle = all[0].path.clone();
+        state.artifacts_set_query(&needle);
+        assert!(state.artifacts().iter().any(|a| a.path == needle));
+        state.artifacts_clear_query();
+        assert_eq!(state.artifacts().len(), all.len());
+        let path = all[0].path.clone();
+        assert!(!state.artifacts_is_checked(&path));
+        state.artifacts_toggle_checked(&path);
+        assert_eq!(state.artifacts_checked_count(), 1);
+        state.artifacts_select_all_checked();
+        let distinct: HashSet<_> = all.iter().map(|a| a.path.clone()).collect();
+        assert_eq!(state.artifacts_checked_count(), distinct.len());
+        state.artifacts_clear_checked();
+        assert_eq!(state.artifacts_checked_count(), 0);
     }
 }
