@@ -1,5 +1,5 @@
 //! Full-page overlays opened from slash commands and the palette: Stats, Session history,
-//! Artifacts and Skills. One page is open at a time over the main card; each keeps its own scroll
+//! Artifacts, Skills, Automations and the agent Dashboard board. One page is open at a time over the main card; each keeps its own scroll
 //! offset and UI state in the modules that own it.
 
 use std::cell::Cell;
@@ -9,6 +9,8 @@ use lumen_input::KeyInput;
 use crate::State;
 use crate::accounts::AccountsState;
 use crate::artifacts::ArtifactsState;
+use crate::automations_ui::AutomationsUi;
+use crate::dashboard::DashboardState;
 use crate::history::HistoryState;
 use crate::skills::SkillsState;
 use crate::stats::StatsState;
@@ -19,10 +21,19 @@ pub enum PageKind {
     History,
     Artifacts,
     Skills,
+    Automations,
+    Dashboard,
 }
 
 impl PageKind {
-    pub const ALL: [Self; 4] = [Self::Stats, Self::History, Self::Artifacts, Self::Skills];
+    pub const ALL: [Self; 6] = [
+        Self::Stats,
+        Self::History,
+        Self::Artifacts,
+        Self::Skills,
+        Self::Automations,
+        Self::Dashboard,
+    ];
 
     pub const fn title(self) -> &'static str {
         match self {
@@ -30,6 +41,8 @@ impl PageKind {
             Self::History => "Session history",
             Self::Artifacts => "Artifacts",
             Self::Skills => "Skills & commands",
+            Self::Automations => "Automations",
+            Self::Dashboard => "Dashboard",
         }
     }
 
@@ -41,6 +54,8 @@ impl PageKind {
             }
             Self::Artifacts => "Files the agent created or changed in each session",
             Self::Skills => "Skills and commands from .claude, .agents and .lumen",
+            Self::Automations => "Scheduled prompts, run history and fresh worktrees",
+            Self::Dashboard => "Agents grouped by what they need from you",
         }
     }
 
@@ -50,6 +65,8 @@ impl PageKind {
             Self::History => "history",
             Self::Artifacts => "artifacts",
             Self::Skills => "skills",
+            Self::Automations => "automations",
+            Self::Dashboard => "dashboard",
         }
     }
 
@@ -59,6 +76,8 @@ impl PageKind {
             Self::History => 1,
             Self::Artifacts => 2,
             Self::Skills => 3,
+            Self::Automations => 4,
+            Self::Dashboard => 5,
         }
     }
 }
@@ -67,7 +86,7 @@ impl PageKind {
 #[derive(Debug, Default)]
 pub(crate) struct Pages {
     pub(crate) open: Option<PageKind>,
-    scroll: [f32; 4],
+    scroll: [f32; 6],
     /// Content and visible height last reported by the view for the open page.
     extent: Cell<(f32, f32)>,
     pub(crate) stats: StatsState,
@@ -75,6 +94,8 @@ pub(crate) struct Pages {
     pub(crate) artifacts: ArtifactsState,
     pub(crate) skills: SkillsState,
     pub(crate) accounts: AccountsState,
+    pub(crate) automations: AutomationsUi,
+    pub(crate) dashboard: DashboardState,
 }
 
 impl Pages {
@@ -145,6 +166,8 @@ impl State {
             PageKind::History => self.open_history_page(),
             PageKind::Artifacts => self.open_artifacts_page(),
             PageKind::Skills => self.open_skills_page(),
+            PageKind::Automations => self.open_automations_page(),
+            PageKind::Dashboard => self.open_dashboard_page(),
         }
     }
 
@@ -154,6 +177,28 @@ impl State {
         let Some(kind) = self.pages.open else {
             return false;
         };
+        if kind == PageKind::Automations && self.automation_page_key(key) {
+            return true;
+        }
+        if kind == PageKind::Skills && self.skills_page_key(key) {
+            return true;
+        }
+        if kind == PageKind::Artifacts
+            && matches!(
+                key,
+                KeyInput::Text(_)
+                    | KeyInput::Backspace
+                    | KeyInput::Delete
+                    | KeyInput::Left
+                    | KeyInput::Right
+                    | KeyInput::Home
+                    | KeyInput::End
+            )
+        {
+            crate::composer_field::field::edit_field_key(&mut self.pages.artifacts.query, key);
+            self.artifacts_filter_changed();
+            return true;
+        }
         match key {
             KeyInput::Escape => {
                 self.close_page();
