@@ -344,6 +344,7 @@ fn deserialize_repairs_duplicate_tabs_and_stale_active() {
         TabModel {
             tabs: vec![TabKind::Terminal, TabKind::Terminal, TabKind::Settings],
             active: session("ghost"),
+            pinned: Vec::new(),
         },
     );
     groups.insert(
@@ -351,6 +352,7 @@ fn deserialize_repairs_duplicate_tabs_and_stale_active() {
         TabModel {
             tabs: vec![TabKind::Settings],
             active: TabKind::Settings,
+            pinned: Vec::new(),
         },
     );
     let leaf = |group| json!({"kind": "leaf", "group": group});
