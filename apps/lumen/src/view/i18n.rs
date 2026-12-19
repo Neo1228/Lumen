@@ -32,44 +32,63 @@ pub(in crate::view) fn tr_args(id: &str, args: &[(&str, Arg<'_>)]) -> String {
     i18n::text_args(lang(), id, args)
 }
 
+/// A catalog message whose plural block counts `n`.
+pub(in crate::view) fn tr_count(id: &str, n: usize) -> String {
+    i18n::text_args(lang(), id, &[("n", Arg::Usize(n))])
+}
+
 #[cfg(test)]
 mod tests {
-    use lumen_state::i18n::lookup;
+    use lumen_state::i18n::{argument_names, lookup};
 
     /// View modules whose user-facing strings live in the catalog. New user-facing text in
     /// these files must use a catalog id; the test below fails on a raw literal.
     const MODULES: &[(&str, &str)] = &[
-        ("shell/status.rs", include_str!("shell/status.rs")),
-        ("shell/sidebar.rs", include_str!("shell/sidebar.rs")),
-        ("shell/workspaces.rs", include_str!("shell/workspaces.rs")),
-        ("shell/dialogs.rs", include_str!("shell/dialogs.rs")),
-        ("shell/tabs.rs", include_str!("shell/tabs.rs")),
-        (
-            "shell/session_tabs.rs",
-            include_str!("shell/session_tabs.rs"),
-        ),
-        ("shell/agents.rs", include_str!("shell/agents.rs")),
-        ("shell/rail.rs", include_str!("shell/rail.rs")),
-        ("shell/header.rs", include_str!("shell/header.rs")),
-        ("shell/popovers.rs", include_str!("shell/popovers.rs")),
-        ("shell/dock.rs", include_str!("shell/dock.rs")),
-        ("shell/panes.rs", include_str!("shell/panes.rs")),
-        (
-            "shell/window_controls.rs",
-            include_str!("shell/window_controls.rs"),
-        ),
-        ("pickers/mod.rs", include_str!("pickers/mod.rs")),
-        ("pickers/rows.rs", include_str!("pickers/rows.rs")),
-        ("chat/mod.rs", include_str!("chat/mod.rs")),
-        ("chat/messages.rs", include_str!("chat/messages.rs")),
-        ("chat/find_bar.rs", include_str!("chat/find_bar.rs")),
-        ("composer.rs", include_str!("composer.rs")),
-        ("worker.rs", include_str!("worker.rs")),
+        ("about_dialog.rs", include_str!("about_dialog.rs")),
+        ("access.rs", include_str!("access.rs")),
+        ("agents_catalog.rs", include_str!("agents_catalog.rs")),
+        ("app_menu.rs", include_str!("app_menu.rs")),
         ("approval.rs", include_str!("approval.rs")),
-        ("onboarding.rs", include_str!("onboarding.rs")),
+        ("artifacts.rs", include_str!("artifacts.rs")),
+        ("browser.rs", include_str!("browser.rs")),
+        ("chat/blocks.rs", include_str!("chat/blocks.rs")),
+        ("chat/code.rs", include_str!("chat/code.rs")),
+        ("chat/code_block.rs", include_str!("chat/code_block.rs")),
+        ("chat/estimate.rs", include_str!("chat/estimate.rs")),
+        ("chat/find_bar.rs", include_str!("chat/find_bar.rs")),
+        ("chat/inline.rs", include_str!("chat/inline.rs")),
+        ("chat/layout.rs", include_str!("chat/layout.rs")),
+        ("chat/messages.rs", include_str!("chat/messages.rs")),
+        ("chat/mod.rs", include_str!("chat/mod.rs")),
+        ("chat/select.rs", include_str!("chat/select.rs")),
+        ("chat/table.rs", include_str!("chat/table.rs")),
+        ("chat/tools.rs", include_str!("chat/tools.rs")),
+        ("composer.rs", include_str!("composer.rs")),
+        ("context_menu.rs", include_str!("context_menu.rs")),
+        ("forge_checks.rs", include_str!("forge_checks.rs")),
+        ("forge_pages.rs", include_str!("forge_pages.rs")),
+        ("history.rs", include_str!("history.rs")),
+        ("inbox.rs", include_str!("inbox.rs")),
+        ("inspector/debug.rs", include_str!("inspector/debug.rs")),
+        ("inspector/diff.rs", include_str!("inspector/diff.rs")),
+        (
+            "inspector/diff_conflict.rs",
+            include_str!("inspector/diff_conflict.rs"),
+        ),
+        (
+            "inspector/diff_preview.rs",
+            include_str!("inspector/diff_preview.rs"),
+        ),
+        ("inspector/files.rs", include_str!("inspector/files.rs")),
+        ("inspector/notes.rs", include_str!("inspector/notes.rs")),
+        ("inspector/search.rs", include_str!("inspector/search.rs")),
         (
             "inspector/source_control.rs",
             include_str!("inspector/source_control.rs"),
+        ),
+        (
+            "inspector/source_control_field.rs",
+            include_str!("inspector/source_control_field.rs"),
         ),
         (
             "inspector/source_control_list.rs",
@@ -79,14 +98,94 @@ mod tests {
             "inspector/source_control_menus.rs",
             include_str!("inspector/source_control_menus.rs"),
         ),
+        ("inspector/viewer.rs", include_str!("inspector/viewer.rs")),
         (
-            "inspector/source_control_field.rs",
-            include_str!("inspector/source_control_field.rs"),
+            "inspector/viewer_editor.rs",
+            include_str!("inspector/viewer_editor.rs"),
         ),
+        (
+            "inspector/viewer_editor_lsp.rs",
+            include_str!("inspector/viewer_editor_lsp.rs"),
+        ),
+        (
+            "inspector/viewer_header.rs",
+            include_str!("inspector/viewer_header.rs"),
+        ),
+        (
+            "inspector/viewer_markdown.rs",
+            include_str!("inspector/viewer_markdown.rs"),
+        ),
+        (
+            "inspector/viewer_table.rs",
+            include_str!("inspector/viewer_table.rs"),
+        ),
+        (
+            "inspector/viewer_tabs.rs",
+            include_str!("inspector/viewer_tabs.rs"),
+        ),
+        ("mod.rs", include_str!("mod.rs")),
+        ("onboarding.rs", include_str!("onboarding.rs")),
+        ("overlays.rs", include_str!("overlays.rs")),
+        ("pages.rs", include_str!("pages.rs")),
+        ("pickers/context.rs", include_str!("pickers/context.rs")),
+        ("pickers/mod.rs", include_str!("pickers/mod.rs")),
+        ("pickers/rows.rs", include_str!("pickers/rows.rs")),
+        ("settings/about.rs", include_str!("settings/about.rs")),
+        ("settings/accounts.rs", include_str!("settings/accounts.rs")),
+        ("settings/agent.rs", include_str!("settings/agent.rs")),
+        (
+            "settings/extensions.rs",
+            include_str!("settings/extensions.rs"),
+        ),
+        ("settings/fields.rs", include_str!("settings/fields.rs")),
+        ("settings/general.rs", include_str!("settings/general.rs")),
+        ("settings/mcp.rs", include_str!("settings/mcp.rs")),
+        ("settings/mobile.rs", include_str!("settings/mobile.rs")),
+        ("settings/mod.rs", include_str!("settings/mod.rs")),
+        ("settings/nav.rs", include_str!("settings/nav.rs")),
+        ("settings/qr.rs", include_str!("settings/qr.rs")),
+        ("settings/repo.rs", include_str!("settings/repo.rs")),
+        ("settings/rows.rs", include_str!("settings/rows.rs")),
+        (
+            "settings/shortcuts.rs",
+            include_str!("settings/shortcuts.rs"),
+        ),
+        ("settings/system.rs", include_str!("settings/system.rs")),
+        ("shell/agents.rs", include_str!("shell/agents.rs")),
+        ("shell/board.rs", include_str!("shell/board.rs")),
+        ("shell/dialogs.rs", include_str!("shell/dialogs.rs")),
+        ("shell/dock.rs", include_str!("shell/dock.rs")),
+        ("shell/header.rs", include_str!("shell/header.rs")),
+        ("shell/nav_icons.rs", include_str!("shell/nav_icons.rs")),
+        ("shell/panes.rs", include_str!("shell/panes.rs")),
+        ("shell/pet.rs", include_str!("shell/pet.rs")),
+        ("shell/popovers.rs", include_str!("shell/popovers.rs")),
+        ("shell/rail.rs", include_str!("shell/rail.rs")),
+        (
+            "shell/session_tabs.rs",
+            include_str!("shell/session_tabs.rs"),
+        ),
+        ("shell/sidebar.rs", include_str!("shell/sidebar.rs")),
+        ("shell/status.rs", include_str!("shell/status.rs")),
+        ("shell/tabs.rs", include_str!("shell/tabs.rs")),
+        (
+            "shell/window_controls.rs",
+            include_str!("shell/window_controls.rs"),
+        ),
+        ("shell/workspaces.rs", include_str!("shell/workspaces.rs")),
+        ("skills.rs", include_str!("skills.rs")),
+        ("stats.rs", include_str!("stats.rs")),
+        ("terminal.rs", include_str!("terminal.rs")),
+        ("text.rs", include_str!("text.rs")),
+        ("toasts.rs", include_str!("toasts.rs")),
+        ("todo_panel.rs", include_str!("todo_panel.rs")),
+        ("widgets/overlay.rs", include_str!("widgets/overlay.rs")),
+        ("worker.rs", include_str!("worker.rs")),
     ];
 
     /// Non-catalog literals that are data, keycaps or format scaffolding rather than English
     /// prose: key names, a status keyword from the state layer, and separator templates.
+    /// Lines that carry a data table may end with `// i18n-ignore`.
     const ALLOWED: &[&str] = &[
         "{name} {count}",
         "Failed",
@@ -96,9 +195,50 @@ mod tests {
         "{}: {name}",
         "{version} · {}",
         "Ctrl+Shift+",
+        "Ctrl+",
+        "⌘{letter}",
         "L",
         "{tag}{base} · {body}",
         "{keep}…",
+        "Created",
+        "All",
+        "Aa",
+        "W",
+        "data directory",
+        "M",
+        "{SETTINGS_GROUP_MARKER}{title}",
+        "git diff",
+        "diff ",
+        "UTF-8",
+        "LF",
+        "now",
+        "CARGO_PKG_VERSION",
+        " · {failure}",
+        "{} {} (#{id})",
+        "{at} / {n}",
+        "{n:>digits$}",
+        "+{added} −{removed}",
+        r"\x89PNG\r\n\x1a\n",
+        "{image_note} · {}",
+        " · {encoding} · {eol}",
+        " · {d}",
+        "Ctrl+{letter}",
+        "B",
+        "N",
+        "I",
+        "F",
+        "{branch} · {}",
+        "{branch} · {} · {}",
+        "{place} · {source}",
+        "{:.1} MB",
+        "{:.1} KB",
+        "{size} B",
+        "#L",
+        "{minutes}m {secs}s",
+        "{}h {}m {secs}s",
+        "{:.1}M",
+        "{:.1}K",
+        "index ",
     ];
 
     fn technical(literal: &str) -> bool {
@@ -112,8 +252,35 @@ mod tests {
         })
     }
 
+    /// Remove escapes such as `\u{00d7}` so glyph-only literals are not treated as prose.
+    fn visible(literal: &str) -> String {
+        let mut out = String::new();
+        let mut chars = literal.chars().peekable();
+        while let Some(c) = chars.next() {
+            if c == '\\' {
+                match chars.next() {
+                    Some('u') => {
+                        if chars.peek() == Some(&'{') {
+                            chars.next();
+                            for inner in chars.by_ref() {
+                                if inner == '}' {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    Some(_) => out.push(' '),
+                    None => {}
+                }
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+
     fn letters(literal: &str) -> bool {
-        literal.chars().any(|c| c.is_alphabetic())
+        visible(literal).chars().any(|c| c.is_alphabetic())
     }
 
     /// Every string literal on one line, with the text before it on that line.
@@ -122,6 +289,9 @@ mod tests {
         let chars: Vec<char> = line.chars().collect();
         let mut code = String::new();
         let mut index = 0;
+        if line.contains("r#\"") {
+            return out;
+        }
         while index < chars.len() {
             let ch = chars[index];
             if ch == '"' {
@@ -159,18 +329,45 @@ mod tests {
         out
     }
 
+    /// Lines of a module outside `#[cfg(test)]` modules (tests assert English strings).
+    fn active_lines(source: &str) -> Vec<(usize, &str)> {
+        let mut out = Vec::new();
+        let mut in_tests = false;
+        let mut depth = 0i32;
+        for (number, line) in source.lines().enumerate() {
+            if in_tests {
+                depth += line.matches('{').count() as i32;
+                depth -= line.matches('}').count() as i32;
+                if depth <= 0 && line.contains('}') {
+                    in_tests = false;
+                }
+                continue;
+            }
+            if line.trim_start().starts_with("#[cfg(test)]") {
+                in_tests = true;
+                depth = 0;
+                continue;
+            }
+            out.push((number + 1, line));
+        }
+        out
+    }
+
     #[test]
     fn migrated_view_modules_use_catalog_ids() {
         let mut failures = Vec::new();
         for (name, source) in MODULES {
-            for (line_number, line) in source.lines().enumerate() {
-                if line.contains("#[allow(") || line.contains("reason =") {
+            for (line_number, line) in active_lines(source) {
+                if line.contains("#[allow(")
+                    || line.contains("reason =")
+                    || line.contains("// i18n-ignore")
+                {
                     continue;
                 }
                 for (literal, before) in literals(line) {
                     let trimmed = before.trim_end();
-                    let is_call = ["tr(", "tr_args(", "tr_count("].iter().any(|name| {
-                        trimmed.strip_suffix(name).is_some_and(|head| {
+                    let is_call = ["tr(", "tr_args(", "tr_count("].iter().any(|call| {
+                        trimmed.strip_suffix(call).is_some_and(|head| {
                             !head
                                 .chars()
                                 .next_back()
@@ -181,7 +378,7 @@ mod tests {
                         if lookup(&literal).is_none() {
                             failures.push(format!(
                                 "{name}:{}: unknown catalog id {literal:?}",
-                                line_number + 1
+                                line_number
                             ));
                         }
                         continue;
@@ -195,7 +392,7 @@ mod tests {
                     }
                     failures.push(format!(
                         "{name}:{}: raw user-facing literal {literal:?}; use a catalog id",
-                        line_number + 1
+                        line_number
                     ));
                 }
             }
@@ -203,6 +400,89 @@ mod tests {
         assert!(
             failures.is_empty(),
             "localisation lint failed:\n{}",
+            failures.join("\n")
+        );
+    }
+
+    /// Every `tr_args("id", &[...])` and `tr_count("id", ...)` literal call passes the
+    /// arguments its catalog message reads; a plural message is used through `tr_count`.
+    #[test]
+    fn catalog_calls_pass_their_arguments_and_plurals() {
+        let mut failures = Vec::new();
+        for (name, source) in MODULES {
+            let active: String = active_lines(source)
+                .into_iter()
+                .map(|(_, line)| format!("{line}\n"))
+                .collect();
+            let bytes = active.as_bytes();
+            let mut cursor = 0;
+            loop {
+                let next = ["tr_args(", "tr_count("]
+                    .iter()
+                    .filter_map(|pat| active[cursor..].find(pat))
+                    .min();
+                let Some(offset) = next else { break };
+                let start = cursor + offset;
+                let (call, end) = if active[start..].starts_with("tr_args(") {
+                    ("tr_args", start + "tr_args(".len())
+                } else {
+                    ("tr_count", start + "tr_count(".len())
+                };
+                cursor = end;
+                if !active[end..].starts_with('"') {
+                    continue;
+                }
+                let id_end = active[end + 1..].find('"').map(|i| end + 1 + i);
+                let Some(id_end) = id_end else { continue };
+                let id = &active[end + 1..id_end];
+                if lookup(id).is_none() {
+                    continue;
+                }
+                // Take the balanced call body.
+                let mut depth = 1i32;
+                let mut close = id_end;
+                for (index, ch) in active[id_end + 1..].char_indices() {
+                    match ch {
+                        '(' => depth += 1,
+                        ')' => {
+                            depth -= 1;
+                            if depth == 0 {
+                                close = id_end + 1 + index;
+                                break;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                let body = &active[id_end..close.min(bytes.len())];
+                let Some(message) = lookup(id) else { continue };
+                let needed = argument_names(message.source).unwrap_or_default();
+                let is_plural = message.source.contains("plural");
+                if call == "tr_count" {
+                    if !is_plural || needed != vec!["n".to_owned()] {
+                        failures.push(format!(
+                            "{name}: tr_count id {id:?} is not a simple {{n}} plural"
+                        ));
+                    }
+                    continue;
+                }
+                if is_plural {
+                    let has_n = body.contains("(\"n\"");
+                    if !has_n {
+                        failures.push(format!("{name}: plural id {id:?} needs an n argument"));
+                    }
+                }
+                for arg in needed {
+                    let needle = format!("(\"{arg}\"");
+                    if !body.contains(&needle) {
+                        failures.push(format!("{name}: call to {id:?} misses argument {arg:?}"));
+                    }
+                }
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "catalog argument check failed:\n{}",
             failures.join("\n")
         );
     }
