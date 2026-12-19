@@ -82,6 +82,54 @@ pub(crate) fn probe_os_reduce_motion(flag: Arc<AtomicBool>) {
     });
 }
 
+/// Read the OS light/dark appearance once (`None`: unknown or unsupported).
+pub(crate) fn read_os_dark() -> Option<bool> {
+    #[cfg(target_os = "macos")]
+    {
+        // Light mode makes `defaults` fail with no output; dark prints `Dark`.
+        let mut command = Command::new("defaults");
+        command.args(["read", "-g", "AppleInterfaceStyle"]);
+        probe_output(command).map(|text| text.trim().eq_ignore_ascii_case("dark"))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut command = Command::new("gsettings");
+        command.args(["get", "org.gnome.desktop.interface", "color-scheme"]);
+        probe_output(command).map(|text| text.contains("dark"))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        None
+    }
+}
+
+/// Poll the OS appearance every two seconds while `follow` is set, on its own thread. The thread
+/// ends once the state drops. Tests skip the poller so they stay deterministic.
+pub(crate) fn watch_os_dark(dark: Arc<AtomicBool>, follow: Arc<AtomicBool>) {
+    if cfg!(test) {
+        return;
+    }
+    if follow.load(Ordering::Relaxed)
+        && let Some(now) = read_os_dark()
+    {
+        dark.store(now, Ordering::Relaxed);
+    }
+    let (dark, follow) = (Arc::downgrade(&dark), Arc::downgrade(&follow));
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            let (Some(dark), Some(follow)) = (dark.upgrade(), follow.upgrade()) else {
+                return;
+            };
+            if follow.load(Ordering::Relaxed)
+                && let Some(now) = read_os_dark()
+            {
+                dark.store(now, Ordering::Relaxed);
+            }
+        }
+    });
+}
+
 /// Read the host High Contrast setting off the UI thread. Unsupported hosts stay false.
 pub(crate) fn probe_os_high_contrast(flag: Arc<AtomicBool>) {
     if cfg!(test) {
