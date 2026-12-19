@@ -59,6 +59,9 @@ Lumen keeps application state under the data directory and project-local configu
 | `browser-profiles/<hash>/` | Directory | Per-workspace browser profile |
 | `browser-history.json` | JSON | Browser history keyed by workspace |
 | `browser-bookmarks.json` | JSON | Saved browser bookmarks (title and URL) |
+| `agent-tools.json` | JSON | Agent tool switches: `browser_use`, `computer_use`, `computer_ask_each_action`, `computer_kill_chord` (0600) |
+| `browser-agent/<hash>.json` | JSON | Per-workspace browser allow-list of origins (`allowed_origins`, 0600) |
+| `computer-kill-switch` | sentinel | While present, computer-use actions are refused |
 | `overlay_state.json` | JSON | Dialog state: What's new and update-detail dismissals, feature gallery marker, workspace-remove confirmation preference |
 | `pastes/` | Directory | Saved large-paste text files referenced from the composer |
 | `companion-tailscale/` | Directory | Tailscale certificate and key fetched by `--tailscale-cert` (0600 in a 0700 directory) |
