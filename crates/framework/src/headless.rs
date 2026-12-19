@@ -51,7 +51,42 @@ pub(crate) fn run_headless<S: 'static>(
         system_dark: true,
         scale: options.scale,
     };
-    let mut runtime = Runtime::new((spec.state)(), spec.view, options.size, env);
+    let runtime = prepare_headless((spec.state)(), spec, options)?;
+    write_headless_outputs(spec, &runtime, options, env)
+}
+
+/// Run one scene in process, exactly as `--scene NAME --tree` does, over a state the caller
+/// built (a hermetic data directory, say) instead of `AppSpec::state`. The returned runtime has
+/// its final frame built: read `tree_text`, `scene` or `accessibility_tree` from it. Used by the
+/// determinism tests that render every scene repeatedly under perturbed timing.
+pub fn render_scene<S: 'static>(
+    spec: &AppSpec<S>,
+    state: S,
+    scene: Option<&str>,
+    size: (f32, f32),
+    scale: f32,
+) -> Result<Runtime<S>, RunError> {
+    let options = Options {
+        scene: scene.map(str::to_owned),
+        size,
+        scale,
+        ..Options::default()
+    };
+    prepare_headless(state, spec, &options)
+}
+
+/// Everything a headless run does before it writes outputs: build the runtime over `state`,
+/// apply the scene, the resize hook and the script, then pump ticks to the settled state.
+fn prepare_headless<S: 'static>(
+    state: S,
+    spec: &AppSpec<S>,
+    options: &Options,
+) -> Result<Runtime<S>, RunError> {
+    let env = Env {
+        system_dark: true,
+        scale: options.scale,
+    };
+    let mut runtime = Runtime::new(state, spec.view, options.size, env);
     if let Some(scene_name) = &options.scene {
         let mut found = false;
         for (name, modifier) in spec.scenes {
@@ -83,6 +118,16 @@ pub(crate) fn run_headless<S: 'static>(
         advance_seconds(spec, &mut runtime, at);
         pump_ticks(spec, &mut runtime);
     }
+    Ok(runtime)
+}
+
+/// Write the outputs a headless run was asked for (`--tree`, `--a11y`, `--snap`).
+fn write_headless_outputs<S: 'static>(
+    spec: &AppSpec<S>,
+    runtime: &Runtime<S>,
+    options: &Options,
+    env: Env,
+) -> Result<(), RunError> {
     if let Some(tree) = &options.tree {
         match tree {
             TreeTarget::File(path) => std::fs::write(path, runtime.tree_text())?,
@@ -93,7 +138,7 @@ pub(crate) fn run_headless<S: 'static>(
         print!("{}", runtime.accessibility_tree());
     }
     if let Some(path) = &options.snap {
-        snapshot(spec, &runtime, path, env.scale)?;
+        snapshot(spec, runtime, path, env.scale)?;
     }
     Ok(())
 }
@@ -230,9 +275,17 @@ const HEADLESS_TICK_POLL: Duration = Duration::from_millis(3);
 
 const HEADLESS_TICK_MAX_ITERS: u32 = 192;
 
+/// Most time one `pump_ticks` call spends waiting for `AppSpec::settle` work. Work that
+/// finishes by itself lands long before this, even on a saturated machine; it only bounds a
+/// hung worker so deterministic tooling cannot hang with it.
+const HEADLESS_SETTLE_BUDGET: Duration = Duration::from_secs(20);
+
 /// Pump `on_tick`/`busy` in headless mode until async state work settles.
-/// Bounded by both a wall-clock budget and an iteration cap so a persistent
-/// ticker cannot hang deterministic tooling.
+///
+/// Work that finishes by itself is awaited through `AppSpec::settle` with a generous bound that
+/// has nothing to do with the machine's speed, so the result never depends on load. The
+/// wall-clock budget and the iteration cap apply to what remains (a persistent ticker, such as a
+/// live terminal) and are counted without the time spent settling.
 pub(crate) fn pump_ticks<S: 'static>(spec: &AppSpec<S>, runtime: &mut Runtime<S>) {
     if spec.on_tick.is_none() {
         apply_focus_request(spec, runtime);
@@ -245,11 +298,23 @@ pub(crate) fn pump_ticks<S: 'static>(spec: &AppSpec<S>, runtime: &mut Runtime<S>
         return;
     }
     let start = Instant::now();
+    let mut settling = Duration::ZERO;
     let mut iterations = 0_u32;
     loop {
         let ticked = spec
             .on_tick
             .is_some_and(|tick| tick(runtime.state_mut_clean()));
+        // Land what is in flight (and what its landing starts) before looking at `busy`.
+        let settled = match spec.settle {
+            Some(settle) => {
+                let before = Instant::now();
+                let left = HEADLESS_SETTLE_BUDGET.saturating_sub(settling);
+                let waited = settle(runtime.state_mut_clean(), left);
+                settling += before.elapsed();
+                waited
+            }
+            None => false,
+        };
         apply_focus_request(spec, runtime);
         drain_announcements(spec, runtime);
         sync_theme(spec, runtime);
@@ -257,11 +322,20 @@ pub(crate) fn pump_ticks<S: 'static>(spec: &AppSpec<S>, runtime: &mut Runtime<S>
         // The final tick can mutate state while reporting that work settled.
         // Always rebuild once after invoking the callback.
         runtime.mark_dirty();
-        if !ticked && !busy {
+        if !ticked && !busy && !settled {
             break;
         }
+        if settled {
+            // Landing work may start more; look again without spending the polling budget.
+            if settling >= HEADLESS_SETTLE_BUDGET {
+                break;
+            }
+            continue;
+        }
         iterations += 1;
-        if iterations >= HEADLESS_TICK_MAX_ITERS || start.elapsed() >= HEADLESS_TICK_BUDGET {
+        if iterations >= HEADLESS_TICK_MAX_ITERS
+            || start.elapsed().saturating_sub(settling) >= HEADLESS_TICK_BUDGET
+        {
             break;
         }
         std::thread::sleep(HEADLESS_TICK_POLL);
