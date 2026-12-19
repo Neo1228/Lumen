@@ -30,6 +30,10 @@ pub(super) fn screenshot_stamp() -> u64 {
         .unwrap_or(0)
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "one match over worker operations sharing outcome bookkeeping"
+)]
 pub(super) fn run_op(
     client: &mut CdpClient,
     op: &BrowserOp,
@@ -43,32 +47,39 @@ pub(super) fn run_op(
         BrowserOp::Navigate(url) => {
             client.navigate(url)?;
             let _ = client.wait_until_idle(LOAD_IDLE_WAIT);
-            outcome.message = Some(format!("Navigated to {url}"));
+            outcome.message = Some(crate::i18n::tr_args(
+                "state.msg.navigated_to_url",
+                &[(
+                    "url",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&url)),
+                )],
+            ));
         }
         BrowserOp::Back => {
             if client.back()? {
                 let _ = client.wait_until_idle(LOAD_IDLE_WAIT);
-                outcome.message = Some("Went back".to_owned());
+                outcome.message = Some(crate::i18n::tr("state.msg.went_back"));
             } else {
-                outcome.message = Some("Already at first history entry".to_owned());
+                outcome.message = Some(crate::i18n::tr("state.msg.already_at_first_history_entry"));
             }
         }
         BrowserOp::Forward => {
             if client.forward()? {
                 let _ = client.wait_until_idle(LOAD_IDLE_WAIT);
-                outcome.message = Some("Went forward".to_owned());
+                outcome.message = Some(crate::i18n::tr("state.msg.went_forward"));
             } else {
-                outcome.message = Some("Already at latest history entry".to_owned());
+                outcome.message =
+                    Some(crate::i18n::tr("state.msg.already_at_latest_history_entry"));
             }
         }
         BrowserOp::Reload(ignore_cache) => {
             client.reload(*ignore_cache)?;
             let _ = client.wait_until_idle(LOAD_IDLE_WAIT);
-            outcome.message = Some("Reloaded".to_owned());
+            outcome.message = Some(crate::i18n::tr("state.msg.reloaded"));
         }
         BrowserOp::Stop => {
             client.stop_loading()?;
-            outcome.message = Some("Stopped loading".to_owned());
+            outcome.message = Some(crate::i18n::tr("state.msg.stopped_loading"));
         }
         BrowserOp::Find {
             query,
@@ -77,9 +88,14 @@ pub(super) fn run_op(
         } => {
             let result = client.find_in_page(query, *direction, *case_sensitive)?;
             outcome.find = Some(result);
-            outcome.message = Some(format!(
-                "Find: {} match(es)",
-                outcome.find.as_ref().map_or(0, |f| f.matches)
+            outcome.message = Some(crate::i18n::tr_args(
+                "state.msg.find_count_match_es",
+                &[(
+                    "count",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                        &(outcome.find.as_ref().map_or(0, |f| f.matches)),
+                    )),
+                )],
             ));
         }
         BrowserOp::ClearFind => {
@@ -87,25 +103,45 @@ pub(super) fn run_op(
         }
         BrowserOp::Logs => {
             let _ = client.poll_events(LOGS_POLL);
-            outcome.message = Some("Refreshed console and network logs".to_owned());
+            outcome.message = Some(crate::i18n::tr(
+                "state.msg.refreshed_console_and_network_logs",
+            ));
         }
         BrowserOp::Emulate(requested) => match requested.as_deref() {
             None | Some("") | Some("off") | Some("none") => {
                 client.clear_emulation()?;
                 outcome.device = Some(DeviceChange::Off);
-                outcome.message = Some("Device emulation cleared".to_owned());
+                outcome.message = Some(crate::i18n::tr("state.msg.device_emulation_cleared"));
             }
             Some(id) => {
-                let preset =
-                    find_device_preset(id).ok_or_else(|| format!("unknown device preset: {id}"))?;
+                let preset = find_device_preset(id).ok_or_else(|| {
+                    crate::i18n::tr_args(
+                        "state.msg.unknown_device_preset_id",
+                        &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                    )
+                })?;
                 client.emulate_device(preset)?;
                 outcome.device = Some(DeviceChange::Preset(preset.id));
-                outcome.message = Some(format!("Emulating {}", preset.name));
+                outcome.message = Some(crate::i18n::tr_args(
+                    "state.msg.emulating_name",
+                    &[(
+                        "name",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(preset.name))),
+                    )],
+                ));
             }
         },
         BrowserOp::ClearData(kind) => {
             client.clear_data((*kind).into())?;
-            outcome.message = Some(format!("Cleared {}", clear_data_summary((*kind).into())));
+            outcome.message = Some(crate::i18n::tr_args(
+                "state.msg.cleared_what",
+                &[(
+                    "what",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                        &(clear_data_summary((*kind).into())),
+                    )),
+                )],
+            ));
         }
         BrowserOp::Screenshot { path, clipboard } => {
             let _ = client.wait_until_idle(SCREENSHOT_IDLE_WAIT);
@@ -115,20 +151,42 @@ pub(super) fn run_op(
                 None if *clipboard => data_dir
                     .join(SCREENSHOTS_DIR)
                     .join(format!("shot-{}.png", screenshot_stamp())),
-                None => return Err("screenshot path is missing".to_owned()),
+                None => {
+                    return Err(crate::i18n::tr("state.msg.screenshot_path_is_missing").to_owned());
+                }
             };
             if let Some(parent) = target.parent()
                 && !parent.as_os_str().is_empty()
             {
-                fs::create_dir_all(parent)
-                    .map_err(|err| format!("screenshot directory create failed: {err}"))?;
+                fs::create_dir_all(parent).map_err(|err| {
+                    crate::i18n::tr_args(
+                        "state.msg.screenshot_directory_create_failed_err",
+                        &[(
+                            "err",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                        )],
+                    )
+                })?;
             }
-            lumen_core::fsutil::write_atomic(&target, &png)
-                .map_err(|err| format!("Screenshot write failed: {err}"))?;
-            let mut message = format!("Screenshot saved: {}", target.display());
+            lumen_core::fsutil::write_atomic(&target, &png).map_err(|err| {
+                crate::i18n::tr_args(
+                    "state.msg.screenshot_write_failed_err",
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
+                )
+            })?;
+            let mut message = crate::i18n::tr_args(
+                "state.msg.screenshot_saved_path",
+                &[(
+                    "path",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(target.display()))),
+                )],
+            );
             if *clipboard {
                 copy_image_to_clipboard(&target)?;
-                message.push_str(" · copied to clipboard");
+                message.push_str(&crate::i18n::tr("state.msg.copied_to_clipboard"));
             }
             outcome.screenshot = Some((png, target));
             outcome.message = Some(message);
