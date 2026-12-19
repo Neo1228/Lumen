@@ -5,19 +5,30 @@
 pub(super) mod about;
 pub(super) mod accounts;
 pub(super) mod agent;
+pub(super) mod artifacts;
+pub(super) mod browser;
+pub(super) mod experimental;
 pub(super) mod extensions;
 pub(super) mod fields;
 pub(super) mod general;
+pub(super) mod git_extra;
 pub(super) mod i18n;
+pub(super) mod i18n_panes;
+pub(super) mod i18n_workflow;
 pub(super) mod mcp;
 pub(super) mod metrics;
 pub(super) mod mobile;
 pub(super) mod nav;
 pub(super) mod qr;
+pub(super) mod quick;
+pub(super) mod remote;
 pub(super) mod repo;
 pub(super) mod rows;
+pub(super) mod select;
 pub(super) mod shortcuts;
+pub(super) mod skills;
 pub(super) mod system;
+pub(super) mod tasks;
 
 use crate::state::{FieldBox, ScrollRegion, SettingsField, SettingsPane};
 use crate::view::field::{key_rect, key_rects};
@@ -38,6 +49,7 @@ pub(super) fn settings_page(
     origin: (f32, f32),
 ) -> El {
     i18n::set_lang(state.lang());
+    select::reset();
     rows::set_compact_density(
         state.settings_ui().prefs().density == crate::state::Density::Compact,
     );
@@ -114,7 +126,7 @@ fn pane_view(
             width,
             height - HEADER_H,
             key_prefix,
-            origin,
+            (origin.0, origin.1 + HEADER_H),
         ))
 }
 
@@ -148,6 +160,14 @@ fn pane_rows(state: &State, pane: SettingsPane, cols: SettingsCols, kp: &str) ->
         SettingsPane::Privacy => system::privacy_rows(state, cols, kp),
         SettingsPane::Advanced => system::advanced_rows(state, cols, kp),
         SettingsPane::About => about::about_rows(state, cols, kp),
+        SettingsPane::Skills => skills::skills_rows(state, cols, kp),
+        SettingsPane::Artifacts => artifacts::artifacts_rows(state, cols, kp),
+        SettingsPane::QuickCommands => quick::quick_rows(state, cols, kp),
+        SettingsPane::Tasks => tasks::tasks_rows(state, cols, kp),
+        SettingsPane::Browser => browser::browser_rows(state, cols, kp),
+        SettingsPane::Voice => agent::dictation_rows(state, cols, kp),
+        SettingsPane::Remote => remote::remote_rows(state, cols, kp),
+        SettingsPane::Experimental => experimental::experimental_rows(state, cols, kp),
     }
 }
 
@@ -191,18 +211,18 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
         content_w,
         label_w,
     };
+    rows::set_content_width(content_w);
     let title = i18n::tr(pane.title()).to_string();
     page = page
         .child(
-            // `text-2xl font-semibold leading-tight` (SettingsSection.tsx:83): 24px on a 30px
-            // line, then `space-y-6` (24px) to the first group.
+            // 24px semibold on a 32px line, then 24px to the first group.
             row()
                 .key(format!("{key_prefix}settings.title"))
                 .heading(1)
                 .label(title.clone())
-                .size(Size::Grow(1.0), Size::Fixed(30.0))
+                .size(Size::Grow(1.0), Size::Fixed(32.0))
                 .align(Align::Center)
-                .child(fixed_label_semibold(&title, 24.0, fg_text(), 30.0)),
+                .child(fixed_label_semibold(&title, 24.0, fg_text(), 32.0)),
         )
         .child(blank(24.0))
         .children(pane_rows(state, pane, cols, key_prefix))
@@ -219,6 +239,12 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
     }
     let page_x = origin.0 + ((main_w - outer_w) * 0.5).floor();
     let page_y = origin.1 - scroll;
+    // An open select hangs under its trigger: find the trigger on the page and place the list.
+    if let Some(trigger) = select::pending_trigger_key()
+        && let Some(Some((x, y, w, h))) = key_rects(&page, &[trigger.as_str()]).first().copied()
+    {
+        select::place((page_x + x, page_y + y, w, h), state.panels().viewport);
+    }
     let keys: Vec<String> = SettingsField::ALL
         .iter()
         .map(|field| format!("{key_prefix}settings.field.{}", field.slug()))
