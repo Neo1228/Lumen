@@ -401,13 +401,21 @@ fn run_call(
             ToolOutcome::Error(text) => (text, ToolStatus::Error),
         }
     };
+    let (shown_result, image) = super::agent_tools::split_image_result(&result);
     emit(ChatEvent::Tool(ToolActivity {
         name: name.clone(),
         detail: summary,
         status,
-        result: bounded_tool_result(&result),
+        result: bounded_tool_result(shown_result),
     }));
-    messages.push(json!({"role": "tool", "tool_call_id": id, "content": result}));
+    let tool_content = match image {
+        Some(encoded) => json!([
+            {"type": "text", "text": shown_result},
+            {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{encoded}")}}
+        ]),
+        None => json!(result),
+    };
+    messages.push(json!({"role": "tool", "tool_call_id": id, "content": tool_content}));
 }
 
 pub(crate) fn send_native(

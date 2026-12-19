@@ -16,6 +16,8 @@ workspace = true
 
 [dependencies]
 lumen-common.workspace = true
+lumen-computer.workspace = true
+lumen-integrations.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
