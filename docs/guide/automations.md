@@ -5,7 +5,7 @@ Automations run a prompt in a workspace on a schedule. Definitions live in `auto
 ## Manage automations
 
 ```text
-/automate add <name> --schedule <expr> --workspace <dir> --prompt <text> [--precheck <cmd>]
+/automate add <name> --schedule <expr> --workspace <dir> --prompt <text> [--precheck <cmd>] [--fresh-worktree]
 /automate list
 /automate enable <id>
 /automate disable <id>
@@ -41,6 +41,9 @@ An automation may define `--precheck <shell command>`. Before launching the prom
 | Precheck failed | `skipped_precheck` with the detail text |
 | Workspace sleeping | `skipped_sleeping`; the workspace stays asleep until opened or woken |
 | Workspace archived | `skipped_archived`; the workspace stays archived until restored |
+| Fresh worktree failed | `failed` with the git reason in the detail |
+
+With `--fresh-worktree` (the Automations editor's **New run** workspace mode), each ready run creates a new sibling git worktree on its own `automation/<name>` branch and launches the prompt there; the original workspace is left untouched. If the worktree cannot be created the run records `failed`.
 
 Only one precheck job runs at a time. Dispatch cursors and per-automation leases live in `automations.cursor.json` and `automations.leases/` so multiple Lumen processes on one data directory do not double-run a slot.
 
