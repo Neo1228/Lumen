@@ -23,6 +23,10 @@ pub struct ShortcutRow {
     pub recording: Option<usize>,
     /// Why the last captured chord was refused.
     pub error: Option<String>,
+    /// Shares a chord with another action.
+    pub conflict: bool,
+    /// Disabled by the user, with its chords kept for Enable.
+    pub restorable: bool,
 }
 
 /// The rows of one category.
@@ -48,6 +52,7 @@ impl State {
     /// Every action, grouped by category in display order.
     pub fn shortcut_groups(&self) -> Vec<ShortcutGroup> {
         let map = &self.keys.map;
+        let conflicts = map.conflicting_actions();
         Category::ALL
             .iter()
             .filter_map(|category| {
@@ -73,6 +78,8 @@ impl State {
                             .as_ref()
                             .filter(|(id, _)| id == def.id)
                             .map(|(_, why)| why.clone()),
+                        conflict: conflicts.contains(def.id),
+                        restorable: self.settings_ui.shortcut_stash.contains_key(def.id),
                     })
                     .collect();
                 (!rows.is_empty()).then_some(ShortcutGroup {
