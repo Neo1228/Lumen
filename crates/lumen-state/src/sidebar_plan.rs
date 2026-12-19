@@ -3,17 +3,15 @@
 use lumen_core::layout::{self, session_slots_sized};
 
 use crate::State;
-use crate::model::RoleKind;
-use crate::status;
+use crate::workspaces::{SidebarSection, WORKSPACE_HEADER_H, WORKSPACE_NOTE_H};
 
-/// Main-agent card heights: title row only vs title + status line.
-const AGENT_CARD_TITLE_H: f32 = 24.0;
-const AGENT_CARD_DETAIL_H: f32 = 44.0;
-/// Most recent tool notes the activity block draws from.
-const RECENT_TOOLS_MAX: usize = 8;
-/// Workspace section header and its loading/empty note row.
-const WORKSPACE_HEADER_H: f32 = 36.0;
-const WORKSPACE_NOTE_H: f32 = 28.0;
+/// Height of the agents block: 8px, the 32px header, 8px and the 1px rule.
+const AGENTS_BLOCK_H: f32 = 49.0;
+/// Height of the Sessions header band: 4px and the 32px header.
+const SESSIONS_HEAD_H: f32 = 36.0;
+/// Height of the search field and of the checklist row, and the gap between them.
+const NAV_ROW_H: f32 = 31.5;
+const NAV_ROW_GAP: f32 = 1.0;
 
 /// Dense windows trim the agent and activity lists; as many session rows as fit are kept
 /// (the rest scroll behind a "more" row).
@@ -24,6 +22,9 @@ pub struct SidebarPlan {
     pub show_agents: bool,
     pub show_detail: bool,
     pub show_activity: bool,
+    pub agents_collapsed: bool,
+    pub activity_collapsed: bool,
+    pub sessions_collapsed: bool,
     pub session_slots: usize,
     pub show_overflow: bool,
 }
@@ -33,46 +34,6 @@ impl State {
     /// source for the view and for the scroll clamp.
     pub fn sidebar_height(&self) -> f32 {
         self.page_view_h().max(0.0)
-    }
-
-    fn agent_card_height(&self) -> f32 {
-        let label = if !self.pending_approvals().is_empty() {
-            status::card_waiting_for_approval()
-        } else if self.busy() {
-            status::card_thinking()
-        } else if self.active_agents() > 0 {
-            status::card_agents_running()
-        } else if self.is_active() {
-            status::card_working()
-        } else {
-            status::ready_text()
-        };
-        let ready = status::ready_text();
-        let redundant = self.status.text().eq_ignore_ascii_case(&ready)
-            || self.status.text().eq_ignore_ascii_case(&label);
-        if !redundant || !self.diagnostics.is_empty() {
-            AGENT_CARD_DETAIL_H
-        } else {
-            AGENT_CARD_TITLE_H
-        }
-    }
-
-    /// Tool notes of the newest assistant message that has any (capped), for the Activity block.
-    fn recent_tool_count(&self) -> usize {
-        let Some(session) = self.active_session() else {
-            return 0;
-        };
-        let mut count = 0usize;
-        for msg in session.messages.iter().rev() {
-            if msg.role != RoleKind::Assistant {
-                continue;
-            }
-            count += msg.tools.len().min(RECENT_TOOLS_MAX - count);
-            if count >= RECENT_TOOLS_MAX || !msg.tools.is_empty() {
-                break;
-            }
-        }
-        count
     }
 
     /// The sidebar layout for a column `height` tall.
@@ -86,57 +47,54 @@ impl State {
         } else {
             3
         };
-        let max_activity = if dense {
-            1
-        } else if compact {
-            2
-        } else {
-            4
-        };
         let show_agents = !self.agents.is_empty();
-        let agent_rows = self.agents.len().min(max_agents);
-        let show_detail = !compact && show_agents && self.selected_run().is_some();
-        let tools = self.recent_tool_count();
-        let show_activity = show_agents && self.active_agents() > 0 && tools > 0;
-        let activity_rows = tools.min(max_activity);
-        let has_checkpoint = self
-            .active_workspace_meta()
-            .is_some_and(|meta| !meta.comment.is_empty() || !meta.status.is_empty());
-        let agent_block = if show_agents {
-            1 + agent_rows + usize::from(show_detail)
-        } else {
+        let agents_collapsed =
+            show_agents && self.sidebar_section_collapsed(SidebarSection::Agents);
+        let sessions_collapsed = self.sidebar_section_collapsed(SidebarSection::Sessions);
+        let agent_rows = if agents_collapsed {
             0
+        } else {
+            self.agents.len().min(max_agents)
         };
-        let activity_block = if show_activity { 1 + activity_rows } else { 0 };
+        let show_detail =
+            !compact && show_agents && !agents_collapsed && self.selected_run().is_some();
         let compact_density = self.settings_ui.prefs.is_compact();
         let agent_row_h = if compact_density { 38.0 } else { 46.0 };
-        let activity_row_h = if compact_density { 22.0 } else { 26.0 };
-        let search_h = if compact_density { 28.0 } else { 32.0 };
-        let mut fixed_h = search_h + self.agent_card_height() + 8.0 + 8.0;
-        if has_checkpoint {
-            fixed_h += 31.0;
-        }
-        if show_agents {
-            fixed_h +=
-                42.0 + agent_rows as f32 * agent_row_h + if show_detail { 84.0 } else { 0.0 };
-        }
-        if show_activity {
-            fixed_h += 42.0 + activity_rows as f32 * activity_row_h;
-        }
-        // The workspace list sits above the agents: its header, lines and note row.
+        let search_h = if compact_density { 28.0 } else { NAV_ROW_H };
+        let checklist_h = if self.checklist_hidden() {
+            0.0
+        } else {
+            NAV_ROW_GAP + NAV_ROW_H
+        };
+        // New structure: search, checklist, Agents header and rows, divider, workspace list,
+        // remote rows, Sessions header, spacer. The activity block is no longer drawn.
         let workspaces = self.workspace_section(height);
-        let workspace_scanning = workspaces.is_none() && self.workspace_list_view().scanning;
-        if let Some(section) = &workspaces {
-            fixed_h += section.height;
-        } else if workspace_scanning {
-            fixed_h += WORKSPACE_HEADER_H + WORKSPACE_NOTE_H;
-        }
-        let workspace_children = workspaces.as_ref().map_or_else(
-            || usize::from(workspace_scanning) * 2,
-            |section| section.children(),
+        // With no list to show the section still draws its header and a note (scanning or empty).
+        let workspace_scanning = workspaces.is_none();
+        let workspace_h = match &workspaces {
+            Some(section) => section.height,
+            None if workspace_scanning => WORKSPACE_HEADER_H + WORKSPACE_NOTE_H,
+            None => 0.0,
+        };
+        // The workspace section is one block of the column (header, groups and notes inside).
+        let workspace_children = usize::from(workspaces.is_some() || workspace_scanning);
+        let remote_children = if self.remote_connected().is_empty() {
+            0
+        } else {
+            2
+        };
+        let _ = (
+            agent_rows,
+            agent_row_h,
+            show_agents,
+            agents_collapsed,
+            show_detail,
+            compact,
         );
-        let base_children =
-            6 + usize::from(has_checkpoint) + agent_block + activity_block + workspace_children;
+        let fixed_h = search_h + checklist_h + AGENTS_BLOCK_H + workspace_h + SESSIONS_HEAD_H;
+        // Search block, agents block, Sessions header and the trailing spacer.
+        let mut base_children = 4 + remote_children;
+        base_children += workspace_children;
         let (row_h, overflow_h) = if compact_density {
             (
                 layout::SIDEBAR_SESSION_ROW_H_COMPACT,
@@ -148,20 +106,27 @@ impl State {
                 layout::SIDEBAR_OVERFLOW_ROW_H,
             )
         };
-        let (session_slots, show_overflow) = session_slots_sized(
-            self.filtered_sessions().len(),
-            base_children,
-            fixed_h,
-            height,
-            row_h,
-            overflow_h,
-        );
+        let (session_slots, show_overflow) = if sessions_collapsed {
+            (0, false)
+        } else {
+            session_slots_sized(
+                self.filtered_sessions().len(),
+                base_children,
+                fixed_h,
+                height,
+                row_h,
+                overflow_h,
+            )
+        };
         SidebarPlan {
             max_agents,
-            max_activity,
+            max_activity: 0,
             show_agents,
             show_detail,
-            show_activity,
+            show_activity: false,
+            agents_collapsed,
+            activity_collapsed: false,
+            sessions_collapsed,
             session_slots,
             show_overflow,
         }
@@ -175,8 +140,13 @@ impl State {
 
     /// Farthest the session list scrolls: sessions beyond the rows the sidebar can show.
     pub(super) fn max_sidebar_scroll(&self) -> usize {
-        let slots = self.current_sidebar_plan().session_slots;
-        self.filtered_sessions().len().saturating_sub(slots)
+        let plan = self.current_sidebar_plan();
+        if plan.sessions_collapsed {
+            return 0;
+        }
+        self.filtered_sessions()
+            .len()
+            .saturating_sub(plan.session_slots)
     }
 }
 
