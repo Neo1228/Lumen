@@ -1,0 +1,266 @@
+//! Agents block of the Chat & agent pane: which CLI new agents start as, the permission each one
+//! launches with, folder trust and chat resume. Each row drives `lumen_state::PanePrefs`.
+
+use lumen_state::{AGENT_CLIS, AgentPermission, supports_permission};
+
+use crate::view::prelude::*;
+use crate::view::settings::fields::action_button;
+use crate::view::settings::rows::{
+    SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
+    settings_select_row, settings_switch_row,
+};
+
+/// One choice in a per-agent select.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AgentChoice {
+    /// Follow the "all agents" permission.
+    Inherit,
+    Mode(AgentPermission),
+    Off,
+}
+
+const SELECT_IDS: [&str; 10] = [
+    "agent_cli_0",
+    "agent_cli_1",
+    "agent_cli_2",
+    "agent_cli_3",
+    "agent_cli_4",
+    "agent_cli_5",
+    "agent_cli_6",
+    "agent_cli_7",
+    "agent_cli_8",
+    "agent_cli_9",
+];
+
+const fn mode_label(mode: AgentPermission) -> &'static str {
+    match mode {
+        AgentPermission::Ask => "Ask before acting",
+        AgentPermission::Auto => "Approve edits",
+        AgentPermission::Full => "Full access",
+    }
+}
+
+fn mode_key(mode: AgentPermission) -> &'static str {
+    match mode {
+        AgentPermission::Ask => "settings.agents.perm.ask",
+        AgentPermission::Auto => "settings.agents.perm.auto",
+        AgentPermission::Full => "settings.agents.perm.full",
+    }
+}
+
+fn apply_default_agent(state: &mut State, id: &'static str) {
+    state.set_default_agent(id);
+}
+
+fn apply_all_permission(state: &mut State, mode: AgentPermission) {
+    state.set_agent_permission_default(mode);
+}
+
+fn apply_agent_choice(state: &mut State, (index, choice): (usize, AgentChoice)) {
+    let Some(spec) = AGENT_CLIS.get(index) else {
+        return;
+    };
+    match choice {
+        AgentChoice::Off => state.set_agent_enabled(spec.id, false),
+        AgentChoice::Inherit => {
+            state.set_agent_enabled(spec.id, true);
+            let default = state.pane_prefs().permission;
+            state.set_agent_permission_override(spec.id, default);
+        }
+        AgentChoice::Mode(mode) => {
+            state.set_agent_enabled(spec.id, true);
+            state.set_agent_permission_override(spec.id, mode);
+        }
+    }
+}
+
+pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.pane_prefs();
+    let installed: Vec<(usize, &lumen_state::AgentCli)> = state
+        .agent_clis()
+        .iter()
+        .enumerate()
+        .filter(|(_, cli)| cli.status.installed())
+        .collect();
+    let default_id = state.default_agent_id().unwrap_or("");
+    let mut default_options: Vec<(&str, &str, bool, &'static str)> = vec![(
+        "Auto",
+        "settings.agents.default.auto",
+        prefs.default_agent.is_empty()
+            || !installed.iter().any(|(_, c)| c.id == prefs.default_agent),
+        "",
+    )];
+    let keys: Vec<String> = installed
+        .iter()
+        .map(|(_, cli)| format!("settings.agents.default.{}", cli.id))
+        .collect();
+    for ((_, cli), key) in installed.iter().zip(&keys) {
+        if prefs.agent_enabled(cli.id) {
+            default_options.push((
+                cli.name,
+                key.as_str(),
+                prefs.default_agent == cli.id,
+                cli.id,
+            ));
+        }
+    }
+    let all_options: Vec<(&str, &str, bool, AgentPermission)> = AgentPermission::ALL
+        .into_iter()
+        .map(|mode| {
+            (
+                mode_label(mode),
+                mode_key(mode),
+                prefs.permission == mode,
+                mode,
+            )
+        })
+        .collect();
+
+    let mut rows = vec![
+        settings_group_marker_desc("New agents", "Defaults for new agents on this computer."),
+        anchored(
+            state,
+            kp,
+            "agents-default",
+            settings_select_row(
+                state,
+                cols,
+                "Default agent",
+                if default_id.is_empty() {
+                    "No agent CLI found on PATH. Install one, then detect again."
+                } else {
+                    "The agent the catalog marks as default. Auto picks the first one found."
+                },
+                &default_options,
+                "agent_default",
+                kp,
+                apply_default_agent,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "agents-permission",
+            settings_select_row(
+                state,
+                cols,
+                "Permissions",
+                "What every agent may do without asking. Choosing one clears the per-agent exceptions.",
+                &all_options,
+                "agent_permission",
+                kp,
+                apply_all_permission,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "agents-trust",
+            settings_switch_row(
+                state,
+                cols,
+                "Trust folders automatically",
+                "Mark the folder as trusted for Claude and Codex before they start, so they skip the trust prompt.",
+                prefs.trust_folders,
+                &format!("{kp}settings.agents.trust"),
+                State::set_trust_folders,
+            ),
+        ),
+        settings_group_marker_desc(
+            "Agent CLIs",
+            "Agent command-line tools found on PATH, and what each may do without asking.",
+        ),
+    ];
+    if installed.is_empty() {
+        rows.push(settings_info_row(
+            "No agents detected",
+            "If one is installed, the probe may have timed out.".to_owned(),
+        ));
+    }
+    for (index, cli) in installed {
+        let enabled = prefs.agent_enabled(cli.id);
+        let overridden = prefs.permission_overrides.get(cli.id).copied();
+        let mut options: Vec<(&str, &str, bool, (usize, AgentChoice))> = vec![(
+            "Default",
+            "settings.agents.row.inherit",
+            enabled && overridden.is_none(),
+            (index, AgentChoice::Inherit),
+        )];
+        for mode in AgentPermission::ALL {
+            if supports_permission(cli.id, mode) {
+                options.push((
+                    mode_label(mode),
+                    mode_key(mode),
+                    enabled && overridden == Some(mode),
+                    (index, AgentChoice::Mode(mode)),
+                ));
+            }
+        }
+        options.push((
+            "Turned off",
+            "settings.agents.row.off",
+            !enabled,
+            (index, AgentChoice::Off),
+        ));
+        let detail = match (cli.status.version(), cli.status.path()) {
+            (Some(version), Some(path)) => format!("{version} · {path}"),
+            (None, Some(path)) => path.to_owned(),
+            _ => String::new(),
+        };
+        rows.push(settings_select_row(
+            state,
+            cols,
+            cli.name,
+            &detail,
+            &options,
+            SELECT_IDS.get(index).copied().unwrap_or("agent_cli_x"),
+            kp,
+            apply_agent_choice,
+        ));
+    }
+    rows.push(settings_action_row(
+        cols,
+        "Detect again",
+        "Look for agent CLIs on PATH once more.",
+        vec![action_button(
+            state,
+            kp,
+            "agents.detect",
+            "Refresh",
+            |s: &mut State| s.refresh_agent_clis(),
+        )],
+    ));
+    rows.push(settings_group_marker_desc(
+        "Chats",
+        "How running chats resume after a restart or usage limit.",
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "chats-resume",
+        settings_switch_row(
+            state,
+            cols,
+            "Resume running chats on restart",
+            "A reply that was cut off by closing the app is requested again when Lumen starts.",
+            prefs.resume_running_chats,
+            &format!("{kp}settings.chats.resume"),
+            State::set_resume_running_chats,
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "chats-limit",
+        settings_switch_row(
+            state,
+            cols,
+            "Continue when usage limits reset",
+            "After a rate or usage limit, send \u{201c}continue\u{201d} by itself once the provider says it has lifted.",
+            prefs.continue_after_limit,
+            &format!("{kp}settings.chats.limit"),
+            State::set_continue_after_limit,
+        ),
+    ));
+    rows
+}
