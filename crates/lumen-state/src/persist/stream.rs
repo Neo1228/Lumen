@@ -37,7 +37,7 @@ impl Blob {
         }
     }
 
-    fn write_to(&self, out: &mut impl Write) -> io::Result<()> {
+    pub(super) fn write_to(&self, out: &mut impl Write) -> io::Result<()> {
         match self {
             Self::Resident(raw) => out.write_all(raw.as_str().as_bytes()),
             Self::Spilled { path, len } => {
@@ -68,6 +68,11 @@ pub(super) struct Splice {
 }
 
 impl Splice {
+    /// Build a splice from its two parts.
+    pub(super) fn from_parts(head: String, tail: String) -> Self {
+        Self { head, tail }
+    }
+
     /// Cut the empty array (`[]`) that follows `prefix` out of `text`. `None` when `text` does not
     /// have that shape (the caller then skips the write rather than writing a wrong file).
     pub(super) fn cut(text: &str, prefix: &str) -> Option<Self> {
@@ -78,11 +83,16 @@ impl Splice {
         })
     }
 
-    /// Stream the document with `blobs` as the array. Returns the bytes written.
-    pub(super) fn write_to(&self, out: &mut impl Write, blobs: &[Blob]) -> io::Result<u64> {
+    /// Stream the document and return `(bytes, fnv1a64 of the bytes)`.
+    pub(super) fn write_to_counted(
+        &self,
+        out: &mut impl Write,
+        blobs: &[Blob],
+    ) -> io::Result<(u64, u64)> {
         let mut out = Counting {
             inner: out,
             bytes: 0,
+            hash: FNV_OFFSET,
         };
         out.write_all(self.head.as_bytes())?;
         out.write_all(b"[")?;
@@ -94,32 +104,78 @@ impl Splice {
         }
         out.write_all(b"]")?;
         out.write_all(self.tail.as_bytes())?;
-        Ok(out.bytes)
+        Ok((out.bytes, out.hash))
     }
 
-    /// The document as one string (the headless overlay reads its counter from it; tests).
+    /// The document as one string (tests).
+    #[cfg(test)]
     pub(super) fn render(&self, blobs: &[Blob]) -> io::Result<String> {
         let mut bytes = Vec::new();
-        self.write_to(&mut bytes, blobs)?;
+        self.write_to_counted(&mut bytes, blobs)?;
         String::from_utf8(bytes).map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))
     }
 }
 
-/// A writer that counts what passes through.
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
+
+/// A writer that counts and hashes what passes through.
 struct Counting<'a, W> {
     inner: &'a mut W,
     bytes: u64,
+    hash: u64,
 }
 
 impl<W: Write> Write for Counting<'_, W> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let written = self.inner.write(buf)?;
         self.bytes += written as u64;
+        for &byte in &buf[..written] {
+            self.hash ^= u64::from(byte);
+            self.hash = self.hash.wrapping_mul(FNV_PRIME);
+        }
         Ok(written)
     }
 
     fn flush(&mut self) -> io::Result<()> {
         self.inner.flush()
+    }
+}
+
+/// A JSON document cut around streaming blobs: `head`, the blobs as an array, `tail`.
+#[derive(Clone, Debug)]
+pub(super) struct RecordPayload {
+    pub(super) head: String,
+    pub(super) blobs: Vec<Blob>,
+    pub(super) tail: String,
+}
+
+impl RecordPayload {
+    pub(super) fn bytes(&self) -> u64 {
+        self.head.len() as u64
+            + self.tail.len() as u64
+            + self.blobs.iter().map(|blob| blob.len() as u64).sum::<u64>()
+            + 2
+            + self.blobs.len().saturating_sub(1) as u64
+    }
+
+    pub(super) fn write_to(&self, out: &mut impl Write) -> io::Result<u64> {
+        let mut out = Counting {
+            inner: out,
+            bytes: 0,
+            hash: FNV_OFFSET,
+        };
+        out.write_all(self.head.as_bytes())?;
+        out.write_all(b"[")?;
+        for (index, blob) in self.blobs.iter().enumerate() {
+            if index > 0 {
+                out.write_all(b",")?;
+            }
+            blob.write_to(&mut out)?;
+        }
+        out.write_all(b"]")?;
+        out.write_all(self.tail.as_bytes())?;
+        Ok(out.bytes)
     }
 }
 
@@ -130,17 +186,17 @@ pub(super) enum MainPayload {
 }
 
 impl MainPayload {
-    /// Write it to `target` (temp file, fsync, rename). Returns the bytes written.
-    pub(super) fn write_private(&self, target: &std::path::Path) -> io::Result<u64> {
+    /// Write it to `target` (temp file, fsync, rename). Returns `(bytes, digest)`.
+    pub(super) fn write_private(&self, target: &std::path::Path) -> io::Result<(u64, u64)> {
         match self {
             Self::Stream { splice, blobs } => {
-                let mut written = 0;
+                let mut result = (0, 0);
                 lumen_core::fsutil::write_private_with(target, |file| {
                     let mut out = io::BufWriter::with_capacity(256 * 1024, file);
-                    written = splice.write_to(&mut out, blobs)?;
+                    result = splice.write_to_counted(&mut out, blobs)?;
                     out.flush()
                 })?;
-                Ok(written)
+                Ok(result)
             }
         }
     }
