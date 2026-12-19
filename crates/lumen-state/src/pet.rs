@@ -130,7 +130,11 @@ impl State {
             return;
         }
         self.pet.prefs.pet_enabled = on;
-        self.save_pet_prefs(if on { "Pet enabled" } else { "Pet disabled" });
+        self.save_pet_prefs(if on {
+            crate::i18n::tr("state.msg.pet_enabled")
+        } else {
+            crate::i18n::tr("state.msg.pet_disabled")
+        });
     }
 
     /// Whether the pet overlay and its status segment are shown while enabled.
@@ -143,13 +147,23 @@ impl State {
     pub fn toggle_pet_visible(&mut self) {
         self.pet.prefs.pet_visible = !self.pet.prefs.pet_visible;
         let visible = self.pet.prefs.pet_visible;
-        self.save_pet_prefs(if visible { "Pet shown" } else { "Pet hidden" });
+        self.save_pet_prefs(if visible {
+            crate::i18n::tr("state.msg.pet_shown")
+        } else {
+            crate::i18n::tr("state.msg.pet_hidden")
+        });
     }
 
-    fn save_pet_prefs(&mut self, message: &str) {
+    fn save_pet_prefs(&mut self, message: String) {
         self.status = match self.pet.save() {
-            Ok(()) => StatusMessage::info(message.to_owned()),
-            Err(err) => StatusMessage::error(format!("Could not save pet preferences: {err}")),
+            Ok(()) => StatusMessage::info(message),
+            Err(err) => StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.could_not_save_pet_preferences_err",
+                &[(
+                    "err",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                )],
+            )),
         };
     }
 
@@ -222,7 +236,8 @@ impl State {
     pub(crate) fn scene_pet(&mut self) {
         self.scene_multi_agent();
         self.set_pet_enabled(true);
-        self.status = StatusMessage::info("Reviewing sidebar ordering race…");
+        self.status =
+            StatusMessage::info(crate::i18n::tr("state.msg.reviewing_sidebar_ordering_race"));
     }
 }
 
