@@ -81,6 +81,7 @@ fn wide_table_gets_a_horizontal_scroller_in_the_transcript() {
             tokens: 0,
             cached_tokens: 0,
             cost_usd: 0.0,
+            timestamp: 0,
         });
     }
     let text = tree(state, 1568.0, 1005.0);
@@ -99,6 +100,7 @@ fn wide_table_gets_a_horizontal_scroller_in_the_transcript() {
             tokens: 0,
             cached_tokens: 0,
             cost_usd: 0.0,
+            timestamp: 0,
         });
     }
     let text = tree(narrow, 1568.0, 1005.0);
