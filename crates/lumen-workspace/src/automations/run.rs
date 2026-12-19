@@ -162,6 +162,17 @@ pub fn finish_run(
     now_unix: u64,
 ) -> Result<AutomationRun, String> {
     let (status, detail) = match outcome {
+        Ok(()) if automation.fresh_worktree => match create_fresh_worktree(automation, now_unix) {
+            Ok((path, branch)) => (
+                RunStatus::Ready,
+                format!(
+                    "workspace={} prompt={} worktree={branch}",
+                    path.display(),
+                    automation.prompt
+                ),
+            ),
+            Err(err) => (RunStatus::Failed, format!("fresh worktree failed: {err}")),
+        },
         Ok(()) => (
             RunStatus::Ready,
             format!(
@@ -175,6 +186,91 @@ pub fn finish_run(
     let result = record_run(store, automation, status, detail, data_dir, now_unix);
     cursor::release_lease(data_dir, &automation.id);
     result
+}
+
+/// The workspace a recorded run launches in: the fresh worktree path from the run detail when
+/// one was created, otherwise the automation's configured workspace.
+pub fn workspace_for_run(automation: &Automation, detail: &str) -> String {
+    let rest = detail
+        .strip_prefix("workspace=")
+        .or_else(|| detail.split_once(" workspace=").map(|(_, rest)| rest));
+    if let Some(rest) = rest {
+        let end = rest.find(" prompt=").unwrap_or(rest.len());
+        let path = rest[..end].trim();
+        if !path.is_empty() {
+            return path.to_owned();
+        }
+    }
+    automation.workspace.clone()
+}
+
+/// Create a new git worktree next to the automation's repository, on a fresh branch, so every run
+/// starts from a clean checkout. Returns the worktree path and branch.
+pub(crate) fn create_fresh_worktree(
+    automation: &Automation,
+    now_unix: u64,
+) -> Result<(std::path::PathBuf, String), String> {
+    let workspace = Path::new(automation.workspace.trim());
+    if !workspace.is_dir() {
+        return Err(format!(
+            "automation workspace is not a directory: {}",
+            automation.workspace
+        ));
+    }
+    let root = crate::worktree_scan::main_checkout(workspace)
+        .or_else(|_| crate::worktree_scan::repo_root(workspace))
+        .map_err(|err| format!("workspace is not a git repository: {err}"))?;
+    let base_id: String = automation
+        .id
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() || ch == '-' {
+                ch.to_ascii_lowercase()
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let base_id = base_id.trim_matches('-').to_string();
+    let base_id = if base_id.is_empty() {
+        "automation".to_owned()
+    } else {
+        base_id
+    };
+    let short_id: String = base_id.chars().take(32).collect();
+    for attempt in 0..100_u32 {
+        let suffix = if attempt == 0 {
+            now_unix.to_string()
+        } else {
+            format!("{now_unix}-{attempt}")
+        };
+        let name = format!("{short_id}-{suffix}");
+        let branch = format!("automation/{name}");
+        if crate::worktree::validate_branch_name(&branch).is_err() {
+            continue;
+        }
+        let spec = crate::worktree_scan::CreateSpec {
+            name,
+            branch: branch.clone(),
+            ..Default::default()
+        };
+        if let Some(dest) = spec.destination(&root)
+            && dest.exists()
+        {
+            continue;
+        }
+        match crate::worktree_scan::create(&root, &spec) {
+            Ok(path) => return Ok((path, branch)),
+            Err(err) => {
+                let message = err.to_string();
+                if message.contains("already exists") && attempt < 99 {
+                    continue;
+                }
+                return Err(message);
+            }
+        }
+    }
+    Err("could not choose a unique worktree name".to_owned())
 }
 
 /// Record a run that was skipped for a reason other than the precheck (such as the workspace
@@ -242,7 +338,7 @@ fn record_run(
 mod tests {
     use super::*;
     use crate::automations::history::history;
-    use crate::automations::store::{find, load};
+    use crate::automations::store::{self, find, load};
     use crate::automations::test_support::{dummy, must_add, temp_dir};
     use std::fs;
     /// Ceiling for a precheck that must succeed: a busy machine can take seconds to start `sh`.
@@ -399,6 +495,88 @@ mod tests {
         assert!(history(&dir, 0).is_empty());
         assert!(history(&dir.join("missing"), 5).is_empty());
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fresh_worktree_option_creates_a_clean_checkout_per_run() {
+        let dir = temp_dir("fresh-worktree");
+        let repo = dir.join("repo");
+        assert!(fs::create_dir_all(&repo).is_ok());
+        let git = |args: &[&str]| {
+            std::process::Command::new("git")
+                .arg("-C")
+                .arg(&repo)
+                .args(args)
+                .env("GIT_AUTHOR_NAME", "Test")
+                .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
+                .env("GIT_COMMITTER_NAME", "Test")
+                .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
+                .output()
+        };
+        let Ok(init) = git(&["init", "-q", "-b", "main"]) else {
+            return;
+        };
+        if !init.status.success() {
+            return;
+        }
+        let _ = fs::write(repo.join("README.md"), "hello\n");
+        let _ = git(&["add", "README.md"]);
+        let _ = git(&["commit", "-q", "-m", "initial"]);
+        let mut store = load(&dir.join("data"));
+        let _ = fs::create_dir_all(dir.join("data"));
+        let auto = store::add_with_options(
+            &mut store,
+            "Fresh Task",
+            "@daily",
+            repo.to_string_lossy().as_ref(),
+            "ship it",
+            "",
+            true,
+        );
+        assert!(auto.is_ok(), "{auto:?}");
+        let Ok(auto) = auto else { return };
+        assert!(auto.fresh_worktree);
+        let first = run_now(&mut store, &auto.id, &dir.join("data"), 1_700_000_000);
+        assert!(first.is_ok(), "{first:?}");
+        let Ok(first) = first else { return };
+        assert_eq!(first.status, RunStatus::Ready, "{}", first.detail);
+        let first_path = workspace_for_run(&auto, &first.detail);
+        assert!(
+            Path::new(&first_path).join("README.md").is_file(),
+            "{first_path}"
+        );
+        assert!(
+            first.detail.contains("worktree=automation/"),
+            "{}",
+            first.detail
+        );
+        let second = run_now(&mut store, &auto.id, &dir.join("data"), 1_700_000_060);
+        let Ok(second) = second else {
+            return;
+        };
+        let second_path = workspace_for_run(&auto, &second.detail);
+        assert_ne!(first_path, second_path);
+        assert!(Path::new(&second_path).join("README.md").is_file());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fresh_worktree_failure_is_recorded_as_failed() {
+        let dir = temp_dir("fresh-fail");
+        let mut store = load(&dir);
+        let mut auto = must_add(&mut store, "Plain", "@daily", "/tmp", "p", "");
+        store.items[0].fresh_worktree = true;
+        auto.fresh_worktree = true;
+        let run = finish_run(&mut store, &auto, Ok(()), &dir, 1_700_000_000);
+        assert!(run.is_ok(), "{run:?}");
+        let Ok(run) = run else { return };
+        assert_eq!(run.status, RunStatus::Failed);
+        assert!(
+            run.detail.contains("fresh worktree failed"),
+            "{}",
+            run.detail
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }
