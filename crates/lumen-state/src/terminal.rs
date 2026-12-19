@@ -561,6 +561,7 @@ impl State {
         self.term.tabs.insert(insert, old);
         self.term.load_tab(target);
         self.term.tab_index = index;
+        self.wake_sleeping_agent();
         if clear_search {
             self.reset_terminal_transient();
         } else {
@@ -620,6 +621,7 @@ impl State {
         let target = self.term.tabs.remove(next);
         self.term.load_tab(target);
         self.term.tab_index = next;
+        self.wake_sleeping_agent();
         self.reset_terminal_transient();
         self.term.dirty = true;
         self.terminal_error = None;
@@ -1105,11 +1107,13 @@ pub(crate) fn restore_first_snapshot(
 pub(crate) struct TerminalTabState {
     pub(crate) session: Option<TerminalSession>,
     grid: (u16, u16),
-    title: Option<String>,
+    pub(crate) title: Option<String>,
     cwd: cwd::TerminalCwd,
     restored: Option<lumen_terminal::terminal_store::TerminalSnapshot>,
     last_save: u64,
     dirty: bool,
+    /// The agent this tab runs, remembered for hibernation.
+    pub(crate) agent: Option<crate::agent_hibernate::TabAgent>,
 }
 
 /// What the terminal toolbar strip reads for one terminal tab.
@@ -1170,6 +1174,8 @@ pub(crate) struct TerminalState {
     pub(crate) store_cache: Option<lumen_terminal::terminal_store::TerminalStore>,
     pub(crate) dirty: bool,
     pub(crate) grid: (u16, u16),
+    /// The agent the active tab runs, remembered for hibernation.
+    pub(crate) agent: Option<crate::agent_hibernate::TabAgent>,
 }
 
 impl Default for TerminalState {
@@ -1202,6 +1208,7 @@ impl Default for TerminalState {
             store_cache: None,
             dirty: false,
             grid: (0, 0),
+            agent: None,
         }
     }
 }
@@ -1261,6 +1268,7 @@ impl TerminalState {
             restored: self.restored.take(),
             last_save: self.last_save,
             dirty: self.dirty,
+            agent: self.agent.take(),
         }
     }
 
@@ -1273,6 +1281,7 @@ impl TerminalState {
         self.restored = tab.restored;
         self.last_save = tab.last_save;
         self.dirty = tab.dirty;
+        self.agent = tab.agent;
     }
 }
 

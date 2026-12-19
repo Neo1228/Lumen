@@ -1,0 +1,421 @@
+//! Hibernation of idle agent terminal tabs.
+//!
+//! A terminal tab that runs a catalog agent remembers how it was launched. When "Hibernate idle
+//! agents" is on and a background tab has been quiet for the chosen window, its process stops;
+//! the tab stays in the strip as "asleep" and showing it again relaunches the same conversation
+//! (`claude --resume <id>`, `codex resume <id>`) with the same arguments, environment, model
+//! and permission. The decision is `lumen_agents::sleep`; this module supplies the tab
+//! snapshots, finds the conversation id on a worker and performs the stop and the wake.
+//!
+//! Conversation ids are read from the CLIs' own session files, which exists for Claude and Codex;
+//! other agents never sleep until a status feed reports their session (see the catalog's
+//! `HIBERNATABLE` list). The active tab never sleeps. "Done" is approximated by the tab's output
+//! being quiet, as the workspace card does.
+
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use lumen_agents::Platform;
+use lumen_agents::launch::Permission;
+use lumen_agents::sleep::{
+    AgentState, SessionRef, Settings, SleepRecord, TabSnapshot, Verdict, evaluate,
+};
+use lumen_core::jobs::{Job, JobPoll};
+
+use crate::State;
+use crate::agent_launch_sessions::discover_agent_sessions;
+use crate::status::StatusMessage;
+use crate::util::home_dir;
+
+/// How often the planner looks at the background tabs.
+const CHECK_EVERY: Duration = Duration::from_secs(15);
+/// Output quiet for this long counts as "the agent finished its turn".
+const DONE_QUIET: Duration = Duration::from_secs(4);
+/// A scan that finds no conversation waits this long before the next one.
+const SCAN_RETRY: Duration = Duration::from_secs(300);
+/// Offset that keeps `now - quiet` from underflowing on the planner's millisecond clock.
+const CLOCK_BASE_MS: u64 = 48 * 60 * 60 * 1000;
+
+/// What a terminal tab remembers about the agent it runs.
+#[derive(Clone, Debug)]
+pub(crate) struct TabAgent {
+    /// Identity of the tab's agent run (survives tab reordering).
+    pub(crate) id: u64,
+    pub(crate) agent: &'static str,
+    pub(crate) user_args: Vec<String>,
+    pub(crate) user_env: Vec<(String, String)>,
+    pub(crate) model: Option<String>,
+    pub(crate) permission: Permission,
+    pub(crate) cwd: PathBuf,
+    /// Unix seconds the agent started.
+    pub(crate) launched: u64,
+    pub(crate) session: Option<SessionRef>,
+    /// Do not scan for the conversation before this.
+    retry_after: Option<Instant>,
+    /// Present while the tab's process is stopped.
+    pub(crate) sleeping: Option<SleepRecord>,
+}
+
+/// Planner bookkeeping.
+pub(crate) struct HibernateState {
+    base: Instant,
+    last_check: Option<Instant>,
+    next_id: u64,
+    /// A conversation scan: the tab run it is for, and the result.
+    scan: Option<(u64, Job<Option<SessionRef>>)>,
+    /// Added to every tab's quiet time (tests).
+    #[cfg(test)]
+    pub(crate) skew: Duration,
+}
+
+impl Default for HibernateState {
+    fn default() -> Self {
+        Self {
+            base: Instant::now(),
+            last_check: None,
+            next_id: 1,
+            scan: None,
+            #[cfg(test)]
+            skew: Duration::ZERO,
+        }
+    }
+}
+
+impl HibernateState {
+    pub(crate) fn next_id(&mut self) -> u64 {
+        let id = self.next_id;
+        self.next_id += 1;
+        id
+    }
+}
+
+impl TabAgent {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new(
+        id: u64,
+        agent: &'static str,
+        user_args: Vec<String>,
+        user_env: Vec<(String, String)>,
+        model: Option<String>,
+        permission: Permission,
+        cwd: PathBuf,
+        session: Option<SessionRef>,
+    ) -> Self {
+        Self {
+            id,
+            agent,
+            user_args,
+            user_env,
+            model,
+            permission,
+            cwd,
+            launched: lumen_core::timeutil::now_secs(),
+            session,
+            retry_after: None,
+            sleeping: None,
+        }
+    }
+}
+
+impl State {
+    fn hibernate_settings(&self) -> Settings {
+        let prefs = &self.agent_launch.prefs;
+        Settings {
+            enabled: prefs.hibernate_agents,
+            idle_ms: u64::from(prefs.hibernate_idle_minutes.clamp(1, 1_440)) * 60_000,
+        }
+    }
+
+    /// Tabs (other than the active one) that are asleep.
+    #[must_use]
+    pub fn sleeping_agent_tabs(&self) -> usize {
+        self.term
+            .tabs
+            .iter()
+            .filter(|tab| tab.agent.as_ref().is_some_and(|a| a.sleeping.is_some()))
+            .count()
+    }
+
+    /// Look at the background agent tabs; stop the ones that have been idle long enough. Called
+    /// from `tick`. True when a tab changed.
+    pub(crate) fn poll_agent_hibernation(&mut self) -> bool {
+        let mut changed = false;
+        if let Some((run, job)) = self.agent_launch.hibernate.scan.as_ref() {
+            let run = *run;
+            match job.poll() {
+                JobPoll::Pending => return false,
+                JobPoll::Done(found) => {
+                    self.agent_launch.hibernate.scan = None;
+                    changed = self.finish_scan(run, found);
+                }
+                JobPoll::Lost => self.agent_launch.hibernate.scan = None,
+            }
+        }
+        let settings = self.hibernate_settings();
+        if !settings.enabled || self.headless {
+            return changed;
+        }
+        let now = Instant::now();
+        if self
+            .agent_launch
+            .hibernate
+            .last_check
+            .is_some_and(|at| now.duration_since(at) < CHECK_EVERY)
+        {
+            return changed;
+        }
+        self.agent_launch.hibernate.last_check = Some(now);
+        changed | self.plan_hibernation(&settings, now)
+    }
+
+    fn plan_hibernation(&mut self, settings: &Settings, now: Instant) -> bool {
+        #[cfg(test)]
+        let skew = self.agent_launch.hibernate.skew;
+        #[cfg(not(test))]
+        let skew = Duration::ZERO;
+        let now_ms = CLOCK_BASE_MS
+            + u64::try_from(self.agent_launch.hibernate.base.elapsed().as_millis())
+                .unwrap_or(0)
+                .saturating_add(u64::try_from(skew.as_millis()).unwrap_or(0));
+        let mut sleep_now: Option<u64> = None;
+        let mut scan_for: Option<(u64, &'static str, PathBuf, u64)> = None;
+        for tab in &self.term.tabs {
+            let (Some(agent), Some(session)) = (tab.agent.as_ref(), tab.session.as_ref()) else {
+                continue;
+            };
+            if agent.sleeping.is_some() {
+                continue;
+            }
+            let quiet = session.quiet_for().saturating_add(skew);
+            let quiet_ms = u64::try_from(quiet.as_millis()).unwrap_or(u64::MAX);
+            let since = now_ms.saturating_sub(quiet_ms);
+            let snapshot = TabSnapshot {
+                tab: agent.id,
+                agent: agent.agent.to_owned(),
+                state: if quiet >= DONE_QUIET {
+                    AgentState::Done
+                } else {
+                    AgentState::Working
+                },
+                state_since_ms: since,
+                last_input_ms: None,
+                last_output_ms: Some(since),
+                visible: false,
+                live_subagents: 0,
+                dispatch_pending: false,
+                remote_driving: false,
+                process_alive: session.exit_info().is_none(),
+                // Judged as if the conversation were known; an unknown one is looked up next.
+                session: Some(agent.session.clone().unwrap_or(SessionRef {
+                    id: "?".to_owned(),
+                    transcript_path: None,
+                })),
+            };
+            if let Verdict::Sleep { tab } = evaluate(&snapshot, settings, now_ms) {
+                if agent.session.is_some() {
+                    sleep_now = Some(tab);
+                    break;
+                }
+                let retry_ok = agent.retry_after.is_none_or(|at| now >= at);
+                if retry_ok && scan_for.is_none() {
+                    scan_for = Some((tab, agent.agent, agent.cwd.clone(), agent.launched));
+                }
+            }
+        }
+        if let Some(tab) = sleep_now {
+            return self.sleep_agent_tab(tab);
+        }
+        if let Some((run, agent, cwd, launched)) = scan_for {
+            let home = self.agent_launch.sessions_home().or_else(home_dir);
+            let Some(home) = home else {
+                self.mark_scan_retry(run);
+                return false;
+            };
+            self.agent_launch.hibernate.scan = Some((
+                run,
+                Job::spawn(move || find_session(&home, &cwd, agent, launched)),
+            ));
+        }
+        false
+    }
+
+    fn mark_scan_retry(&mut self, run: u64) {
+        if let Some(agent) = self
+            .term
+            .tabs
+            .iter_mut()
+            .filter_map(|tab| tab.agent.as_mut())
+            .find(|agent| agent.id == run)
+        {
+            agent.retry_after = Some(Instant::now() + SCAN_RETRY);
+        }
+    }
+
+    fn finish_scan(&mut self, run: u64, found: Option<SessionRef>) -> bool {
+        let Some(session) = found else {
+            self.mark_scan_retry(run);
+            return false;
+        };
+        if let Some(agent) = self
+            .term
+            .tabs
+            .iter_mut()
+            .filter_map(|tab| tab.agent.as_mut())
+            .find(|agent| agent.id == run)
+        {
+            agent.session = Some(session);
+        }
+        // The next planner pass sleeps the tab if it is still idle.
+        self.agent_launch.hibernate.last_check = None;
+        true
+    }
+
+    /// Stop the process of the background tab running agent run `run` and keep what wakes it.
+    fn sleep_agent_tab(&mut self, run: u64) -> bool {
+        let Some(tab) = self
+            .term
+            .tabs
+            .iter_mut()
+            .find(|tab| tab.agent.as_ref().is_some_and(|a| a.id == run))
+        else {
+            return false;
+        };
+        let (Some(agent), Some(session)) = (tab.agent.as_mut(), tab.session.as_mut()) else {
+            return false;
+        };
+        let Some(conversation) = agent.session.clone() else {
+            return false;
+        };
+        session.kill();
+        let name = lumen_agents::spec(agent.agent).map_or(agent.agent, |spec| spec.label);
+        agent.sleeping = Some(SleepRecord {
+            agent: agent.agent.to_owned(),
+            session: conversation,
+            cwd: agent.cwd.to_string_lossy().into_owned(),
+            user_args: agent.user_args.clone(),
+            user_env: agent.user_env.clone(),
+            model: agent.model.clone(),
+            permission: agent.permission,
+            slept_at: lumen_core::timeutil::now_secs(),
+        });
+        tab.session = None;
+        tab.title = Some(crate::i18n::tr_args(
+            "state.msg.name_asleep",
+            &[("name", crate::i18n::Arg::Str(name))],
+        ));
+        true
+    }
+
+    /// The active tab holds a sleeping agent: relaunch its conversation. Called after a tab is
+    /// shown.
+    pub(crate) fn wake_sleeping_agent(&mut self) {
+        let Some(record) = self
+            .term
+            .agent
+            .as_ref()
+            .and_then(|agent| agent.sleeping.clone())
+        else {
+            return;
+        };
+        let Some(spec) = lumen_agents::spec(&record.agent) else {
+            return;
+        };
+        let program = self
+            .agent_cli(spec.id)
+            .and_then(|row| row.status.path())
+            .map(str::to_owned);
+        let planned = record.wake_plan(spec, program.as_deref(), Platform::current());
+        let title = spec.label.to_owned();
+        // The shell starts in the folder the agent ran in, not in the current workspace.
+        let workspace = std::mem::replace(&mut self.cwd, PathBuf::from(&record.cwd));
+        let started =
+            self.open_terminal_program(&planned.program, &planned.args, &planned.env, &title);
+        self.cwd = workspace;
+        match started {
+            Ok(()) => {
+                if let Some(agent) = self.term.agent.as_mut() {
+                    agent.sleeping = None;
+                    agent.launched = lumen_core::timeutil::now_secs();
+                }
+                self.agent_launch.running = Some(spec.id);
+                self.status = StatusMessage::info(crate::i18n::tr_args(
+                    "state.msg.name_resumed_after_sleeping",
+                    &[("name", crate::i18n::Arg::Str(spec.label))],
+                ));
+            }
+            Err(_) => {
+                // Keep the record: showing the tab again retries.
+            }
+        }
+    }
+
+    /// Remember how the agent in the active tab was launched, for hibernation.
+    pub(crate) fn register_tab_agent(
+        &mut self,
+        agent: &'static str,
+        user_args: Vec<String>,
+        user_env: Vec<(String, String)>,
+        model: Option<String>,
+        permission: Permission,
+        session: Option<SessionRef>,
+    ) {
+        let id = self.agent_launch.hibernate.next_id();
+        self.term.agent = Some(TabAgent::new(
+            id,
+            agent,
+            user_args,
+            user_env,
+            model,
+            permission,
+            self.cwd.clone(),
+            session,
+        ));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn skew_hibernation_clock_for_test(&mut self, by: Duration) {
+        self.agent_launch.hibernate.skew = by;
+        self.agent_launch.hibernate.last_check = None;
+    }
+}
+
+/// The newest conversation of `agent` in `cwd` that was written since the agent started.
+fn find_session(
+    home: &std::path::Path,
+    cwd: &std::path::Path,
+    agent: &str,
+    launched: u64,
+) -> Option<SessionRef> {
+    discover_agent_sessions(home, cwd)
+        .into_iter()
+        .filter(|entry| entry.agent == agent && entry.updated + 10 >= launched)
+        .max_by_key(|entry| entry.updated)
+        .map(|entry| SessionRef {
+            id: entry.id,
+            transcript_path: None,
+        })
+}
+
+impl State {
+    /// Turn hibernation of idle agent tabs on or off.
+    pub fn set_hibernate_agents(&mut self, on: bool) {
+        self.edit_pane_prefs(|p| p.hibernate_agents = on);
+    }
+
+    /// Step the idle window through the offered values (5 minutes to 4 hours).
+    pub fn step_hibernate_idle(&mut self, up: bool) {
+        const STEPS: [u32; 9] = [1, 5, 10, 15, 30, 60, 120, 240, 1_440];
+        self.edit_pane_prefs(|p| {
+            let at = STEPS
+                .iter()
+                .position(|&m| m >= p.hibernate_idle_minutes)
+                .unwrap_or(STEPS.len() - 1);
+            let next = if up {
+                (at + 1).min(STEPS.len() - 1)
+            } else {
+                at.saturating_sub(1)
+            };
+            p.hibernate_idle_minutes = STEPS[next];
+        });
+    }
+}
