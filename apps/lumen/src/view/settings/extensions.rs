@@ -1,79 +1,198 @@
 //! Extensions section of the Settings page: plugin, automation and project rows.
 
 use crate::state::i18n::Arg;
+use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
+use crate::view::settings::fields::action_button;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
-use crate::view::settings::rows::{anchor_first_row, settings_group_marker, settings_info_row};
+use crate::view::settings::rows::{
+    SettingsCols, anchor_first_row, anchored, settings_action_row, settings_group_marker,
+    settings_group_marker_desc, settings_info_row,
+};
 use crate::view::text::fit_text;
 use crate::view::theme::{FS_LABEL, dim, fg_body, green};
 use crate::view::widgets::small_button;
 
-/// Plugin rows.
+/// Plugin rows: the wide plugin manager (filters, search, sort, list or empty state).
 pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> Vec<El> {
-    let mut rows = vec![settings_group_marker("settings.plugins")];
-    rows.extend(plugin_list_rows(state, content_w, kp));
-    anchor_first_row(state, kp, "plugins", rows)
-}
-
-/// Automation rows.
-pub(in crate::view) fn automations_rows(state: &State, content_w: f32, kp: &str) -> Vec<El> {
-    let mut rows = vec![settings_group_marker("settings.automations")];
-    rows.extend(automation_list_rows(state, content_w, kp));
-    anchor_first_row(state, kp, "automations", rows)
-}
-
-/// Project rows.
-pub(in crate::view) fn projects_rows(state: &State, content_w: f32, kp: &str) -> Vec<El> {
-    let mut rows = vec![settings_group_marker("settings.projects")];
-    rows.extend(project_list_rows(state, content_w, kp));
-    anchor_first_row(state, kp, "projects", rows)
-}
-
-/// A 44px list row with its trailing controls (`gap-1.5`, 20px side inset).
-fn extension_row() -> El {
-    row()
-        .size(Size::Grow(1.0), Size::Fixed(44.0))
+    let prefs = state.pane_prefs();
+    let filter = prefs.plugin_filter.as_str();
+    let search = state
+        .settings_ui()
+        .text(crate::state::SettingsField::PluginSearch)
+        .trim()
+        .to_lowercase();
+    let cols = SettingsCols {
+        small: false,
+        stacked: false,
+        content_w,
+        label_w: (content_w - 226.0).max(120.0),
+    };
+    let _ = cols;
+    let mut rows: Vec<El> = Vec::new();
+    // Filter tabs, search field and refresh on one line.
+    let inactive = crate::view::theme::muted();
+    let mut filter_row = row()
+        .size(Size::Grow(1.0), Size::Fixed(36.0))
         .align(Align::Center)
-        .gap(6.0)
-        .padding(Edges::xy(20.0, 0.0))
-}
-
-/// The growing 14px title of an extension row, clipped to `budget` px.
-fn extension_title(text: &str, budget: f32) -> El {
-    El::text(
-        fit_text(text, TITLE_FS_PX, budget, false),
-        TITLE_FS_PX,
-        fg_body(),
-    )
-    .size(Size::Grow(1.0), Size::Fixed(TITLE_LINE_H_PX))
-}
-
-/// The faint line shown when a list is empty.
-fn extension_empty(message: &str, _content_w: f32) -> El {
-    settings_info_row(message, String::new())
-}
-
-fn plugin_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El> {
-    let mut out = Vec::new();
-    let enabled_plugins = state
-        .extensions()
-        .plugins
-        .iter()
-        .filter(|p| p.enabled && p.trusted)
-        .count();
-    out.push(settings_info_row(
-        "settings.plugins",
-        tr_args(
-            "settings.discovered_discovered_active_active",
-            &[
-                ("discovered", Arg::Usize(state.extensions().plugins.len())),
-                ("active", Arg::Usize(enabled_plugins)),
-            ],
-        ),
+        .gap(8.0);
+    let mut tab_group_w = 8.0 - 2.0;
+    let mut tab_group = row()
+        .size(Size::Fixed(0.0), Size::Fixed(36.0))
+        .align(Align::Center)
+        .fill(fg_u8(12))
+        .border(t().border, 1.0)
+        .radius(8.0)
+        .padding(Edges::all(3.0))
+        .gap(2.0);
+    for (id, label) in [
+        ("all", "All"),
+        ("installed", "agents.installed"),
+        ("not-installed", "agents.not_installed"),
+    ] {
+        let count = match id {
+            "all" => state.extensions().plugins.len(),
+            "installed" => state
+                .extensions()
+                .plugins
+                .iter()
+                .filter(|p| p.enabled && p.trusted)
+                .count(),
+            _ => state
+                .extensions()
+                .plugins
+                .iter()
+                .filter(|p| !(p.enabled && p.trusted))
+                .count(),
+        };
+        let active = filter == id;
+        let name = tr(label);
+        let text = format!("{name} {count}");
+        let w = (crate::view::text::text_width_px(&text, 13.0, true) + 20.0).ceil();
+        tab_group_w += w + 2.0;
+        let key = format!("{kp}settings.plugins.filter.{id}");
+        let target = id.to_owned();
+        tab_group = tab_group.child(
+            row()
+                .button(key, text.clone())
+                .size(Size::Fixed(w), Size::Fixed(28.0))
+                .radius(6.0)
+                .fill(if active {
+                    fg_u8(15)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .center()
+                .on_press(move |s: &mut State| s.set_plugin_filter(&target))
+                .child(
+                    El::text(
+                        text,
+                        13.0,
+                        if active {
+                            crate::view::theme::fg_text()
+                        } else {
+                            inactive
+                        },
+                    )
+                    .medium(),
+                ),
+        );
+    }
+    tab_group.style.width = Size::Fixed(tab_group_w);
+    filter_row = filter_row.child(tab_group);
+    filter_row = filter_row.child(crate::view::settings::fields::text_field(
+        state,
+        kp,
+        crate::state::SettingsField::PluginSearch,
+        "settings.search_plugins",
+        (content_w - tab_group_w - 32.0 - 16.0).clamp(140.0, 900.0),
     ));
-    for plugin in state.extensions().plugins {
+    let refresh_key = format!("{kp}settings.plugins.refresh");
+    let refresh_hovered = crate::view::widgets::is_hovered(state, &refresh_key);
+    filter_row = filter_row.child(
+        row()
+            .button(refresh_key, tr("agents.refresh"))
+            .size(Size::Fixed(32.0), Size::Fixed(32.0))
+            .fill(if refresh_hovered {
+                t().accent
+            } else {
+                crate::view::settings::fields::control_fill()
+            })
+            .border(crate::view::theme::control_border(), 1.0)
+            .radius(8.0)
+            .center()
+            .on_press(|s: &mut State| {
+                s.reload_plugins();
+            })
+            .child(El::icon(
+                crate::icons::svg(crate::icons::AppIcon::Refresh),
+                16.0,
+                crate::view::theme::muted(),
+            )),
+    );
+    rows.push(anchored(state, kp, "plugins", filter_row));
+    // Sort row and list.
+    let sort_index = if prefs.plugin_sort == "name" {
+        1_u8
+    } else {
+        0_u8
+    };
+    let mut plugins: Vec<_> = state.extensions().plugins.iter().collect();
+    match filter {
+        "installed" => plugins.retain(|p| p.enabled && p.trusted),
+        "not-installed" => plugins.retain(|p| !(p.enabled && p.trusted)),
+        _ => {}
+    }
+    if !search.is_empty() {
+        plugins.retain(|p| {
+            p.id.to_lowercase().contains(&search)
+                || p.manifest.name.to_lowercase().contains(&search)
+        });
+    }
+    if prefs.plugin_sort == "name" {
+        plugins.sort_by(|a, b| a.id.cmp(&b.id));
+    }
+    let total = plugins.len();
+    rows.push(crate::view::settings::rows::settings_select_row(
+        state,
+        cols,
+        &tr_args(
+            "settings.all_plugins_total",
+            &[("total", Arg::Usize(total))],
+        ),
+        "",
+        &[
+            (
+                "settings.most_installed",
+                "settings.plugins.sort.popular",
+                sort_index == 0,
+                0_u8,
+            ),
+            (
+                "newws.name",
+                "settings.plugins.sort.name",
+                sort_index == 1,
+                1_u8,
+            ),
+        ],
+        "plugins_sort",
+        kp,
+        State::set_plugin_sort,
+    ));
+    if plugins.is_empty() {
+        rows.push(settings_info_row(
+            "settings.no_plugins_found",
+            if search.is_empty() {
+                tr("settings.plugins_empty_hint")
+            } else {
+                tr("settings.plugins_no_match")
+            },
+        ));
+        return rows;
+    }
+    for plugin in plugins {
         let id = plugin.id.clone();
         let id_trust = plugin.id.clone();
         let trust_label = if plugin.trusted {
@@ -107,7 +226,7 @@ fn plugin_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El> 
         } else {
             "settings.disabled"
         };
-        out.push(
+        rows.push(
             extension_row()
                 .child(extension_title(
                     &format!("{} {}", plugin.id, plugin.manifest.version),
@@ -129,7 +248,7 @@ fn plugin_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El> 
                     small_button(
                         state,
                         &tr(trust_label),
-                        &format!("{key_prefix}settings.plugin.trust.{id}"),
+                        &format!("{kp}settings.plugin.trust.{id}"),
                         58.0,
                     )
                     .label(trust_a11y)
@@ -139,7 +258,7 @@ fn plugin_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El> 
                     small_button(
                         state,
                         &tr(enable_label),
-                        &format!("{key_prefix}settings.plugin.toggle.{id_trust}"),
+                        &format!("{kp}settings.plugin.toggle.{id_trust}"),
                         58.0,
                     )
                     .label(enable_a11y)
@@ -147,13 +266,123 @@ fn plugin_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El> 
                 ),
         );
     }
-    if state.extensions().plugins.is_empty() {
-        out.push(extension_empty(
-            "settings.no_plugins_installed_yet",
-            content_w,
-        ));
-    }
-    out
+    rows
+}
+
+/// The Add plugin and overflow buttons that sit at the right of the Plugins title.
+pub(in crate::view) fn plugins_header_actions(state: &State, kp: &str) -> El {
+    let add_w = (crate::view::text::text_width_px(&tr("settings.add_plugin"), 14.0, true) + 32.0)
+        .ceil()
+        .max(56.0);
+    row()
+        .key(format!("{kp}settings.plugins.actions"))
+        .size(Size::Fixed(add_w + 6.0 + 32.0), Size::Fixed(32.0))
+        .align(Align::Center)
+        .gap(6.0)
+        .child(action_button(
+            state,
+            kp,
+            "plugins.add",
+            "settings.add_plugin",
+            |s| s.reload_plugins(),
+        ))
+        .child(
+            crate::view::settings::fields::outline_button(
+                state,
+                "…",
+                &format!("{kp}settings.plugins.more"),
+                32.0,
+            )
+            .on_press(|s: &mut State| {
+                s.settings_show_note(&tr("settings.plugin_sources_are_read_from_the_data_folder"));
+            }),
+        )
+}
+
+/// Automation rows.
+pub(in crate::view) fn automations_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let content_w = cols.content_w;
+    let mut rows = vec![settings_group_marker("")];
+    rows.push(crate::view::settings::rows::settings_switch_row(
+        state,
+        cols,
+        "settings.show_automations_button",
+        "settings.keep_the_automations_button_in_the_left_rail_the",
+        state.pane_prefs().show_automations_button,
+        &format!("{kp}settings.automations.show_button"),
+        State::set_show_automations_button,
+    ));
+    rows.push(settings_group_marker_desc(
+        "settings.how_automations_work_2",
+        "settings.schedule_agent_runs_and_review_their_results_together",
+    ));
+    rows.push(settings_info_row(
+        "",
+        tr("settings.a_schedule_starts_a_prompt_in_the_folder_you_pick"),
+    ));
+    rows.extend(automation_list_rows(state, content_w, kp));
+    anchor_first_row(state, kp, "automations", rows)
+}
+
+/// Project rows.
+pub(in crate::view) fn projects_rows(state: &State, content_w: f32, kp: &str) -> Vec<El> {
+    let cols = SettingsCols {
+        small: false,
+        stacked: false,
+        content_w,
+        label_w: (content_w - 226.0).max(120.0),
+    };
+    let mut rows = vec![settings_group_marker_desc(
+        "settings.workspace_cleanup",
+        "settings.delete_old_workspaces_after_reviewing_unsaved_work_first",
+    )];
+    rows.push(anchored(
+        state,
+        kp,
+        "workspace-cleanup",
+        settings_action_row(
+            cols,
+            "settings.review_workspaces",
+            "settings.delete_workspaces_you_pick_lumen_rechecks_unsaved_work_first",
+            vec![action_button(
+                state,
+                kp,
+                "workspace.cleanup",
+                "settings.review_workspaces",
+                |s: &mut State| s.open_cleanup(),
+            )],
+        ),
+    ));
+    rows.push(settings_group_marker_desc(
+        "forge.tasks.tab.projects",
+        "settings.projects_registered_on_this_computer_and_their_checkouts",
+    ));
+    rows.extend(project_list_rows(state, content_w, kp));
+    anchor_first_row(state, kp, "projects", rows)
+}
+
+/// A 44px list row with its trailing controls (`gap-1.5`, 20px side inset).
+fn extension_row() -> El {
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(44.0))
+        .align(Align::Center)
+        .gap(6.0)
+        .padding(Edges::xy(20.0, 0.0))
+}
+
+/// The growing 14px title of an extension row, clipped to `budget` px.
+fn extension_title(text: &str, budget: f32) -> El {
+    El::text(
+        fit_text(text, TITLE_FS_PX, budget, false),
+        TITLE_FS_PX,
+        fg_body(),
+    )
+    .size(Size::Grow(1.0), Size::Fixed(TITLE_LINE_H_PX))
+}
+
+/// The faint line shown when a list is empty.
+fn extension_empty(message: &str, _content_w: f32) -> El {
+    settings_info_row(message, String::new())
 }
 
 fn automation_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El> {
@@ -225,12 +454,20 @@ fn automation_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<
                 .child(
                     small_button(
                         state,
-                        &tr("settings.remove"),
+                        &tr(
+                            if state.settings_ui().confirm_armed(
+                                &crate::state::Confirm::AutomationRemove(item.id.clone()),
+                            ) {
+                                "settings.confirm"
+                            } else {
+                                "settings.remove"
+                            },
+                        ),
                         &format!("{key_prefix}settings.auto.remove.{id_remove}"),
                         58.0,
                     )
                     .label(remove_a11y)
-                    .on_press(move |s: &mut State| s.remove_automation(&id_remove)),
+                    .on_press(move |s: &mut State| s.settings_remove_automation(&id_remove)),
                 ),
         );
     }
@@ -243,7 +480,7 @@ fn automation_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<
 fn project_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El> {
     let mut out = Vec::new();
     out.push(settings_info_row(
-        "settings.projects",
+        "",
         tr_args(
             "settings.n_registered",
             &[("n", Arg::Usize(state.extensions().projects.projects.len()))],
