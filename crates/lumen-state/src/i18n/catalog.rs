@@ -6052,6 +6052,11 @@ pub static CATALOG: &[Message] = &[
         ko: "이 워크스페이스에 파일이 없습니다",
     },
     Message {
+        id: "inspector.files.load_more",
+        source: "Load more…",
+        ko: "더 불러오기…",
+    },
+    Message {
         id: "inspector.files.no_matching",
         source: "No matching files",
         ko: "일치하는 파일이 없습니다",

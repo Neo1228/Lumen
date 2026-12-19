@@ -6,16 +6,28 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use super::*;
+use super::watcher::{PollWatcher, WatchEvent};
 use crate::State;
 use crate::status::StatusMessage;
 
-pub(super) fn scan_dir_job(root: PathBuf, dir: String, epoch: u64) -> ScanResult {
+/// Entries returned by one directory scan page; larger folders load more on demand.
+pub(crate) const FILE_PAGE_SIZE: usize = 500;
+/// Most entries one folder is ever listed with, bounding a pathological directory.
+const MAX_DIR_ENTRIES: usize = 20_000;
+
+pub(super) fn scan_dir_job(
+    root: PathBuf,
+    dir: String,
+    epoch: u64,
+    offset: usize,
+) -> ScanResult {
     let target = if dir.is_empty() {
         root
     } else {
         root.join(&dir)
     };
     let mut entries: Vec<(String, bool)> = Vec::new();
+    let mut omitted = false;
     match fs::read_dir(&target) {
         Ok(read) => {
             for entry in read.flatten() {
@@ -38,14 +50,29 @@ pub(super) fn scan_dir_job(root: PathBuf, dir: String, epoch: u64) -> ScanResult
                 if !is_dir && !meta.is_file() {
                     continue;
                 }
-                entries.push((name, is_dir));
+                if entries.len() < MAX_DIR_ENTRIES {
+                    entries.push((name, is_dir));
+                } else {
+                    omitted = true;
+                }
             }
-            entries.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-            entries.truncate(500);
+            entries.sort_by(|a, b| {
+                b.1.cmp(&a.1)
+                    .then_with(|| lumen_core::natural::natural_cmp(&a.0, &b.0))
+            });
+            let total = entries.len();
+            let page: Vec<(String, bool)> = entries
+                .into_iter()
+                .skip(offset)
+                .take(FILE_PAGE_SIZE)
+                .collect();
+            let has_more = offset + page.len() < total;
             ScanResult {
                 epoch,
                 dir,
-                entries,
+                entries: page,
+                offset,
+                has_more: has_more || omitted,
                 error: None,
             }
         }
@@ -53,6 +80,8 @@ pub(super) fn scan_dir_job(root: PathBuf, dir: String, epoch: u64) -> ScanResult
             epoch,
             dir,
             entries: Vec::new(),
+            offset,
+            has_more: false,
             error: Some(err.to_string()),
         },
     }
@@ -100,15 +129,23 @@ impl State {
             }
         };
         self.tree.epoch = self.tree.epoch.wrapping_add(1);
+        // Start (or re-baseline) the polling watcher on the resolved root.
+        self.tree.watcher = Some(PollWatcher::new(root.clone()));
         self.tree.dir_children.clear();
         self.tree.expanded_dirs.clear();
         self.tree.loading_dirs.clear();
+        self.tree.dir_more.clear();
         self.bump_file_tree();
         self.file_rows_changed();
         self.request_dir_scan(root, String::new());
     }
 
     pub(super) fn request_dir_scan(&mut self, root: PathBuf, dir: String) {
+        let offset = 0;
+        self.request_dir_scan_page(root, dir, offset);
+    }
+
+    fn request_dir_scan_page(&mut self, root: PathBuf, dir: String, offset: usize) {
         self.ensure_file_channel();
         let Some(tx) = self.tree.scan_tx.clone() else {
             return;
@@ -119,8 +156,30 @@ impl State {
         let epoch = self.tree.epoch;
         self.tree.pending_scans += 1;
         std::thread::spawn(move || {
-            let _ = tx.send(scan_dir_job(root, dir, epoch));
+            let _ = tx.send(scan_dir_job(root, dir, epoch, offset));
         });
+    }
+
+    /// Whether the folder at workspace-relative `rel` (`""` for the root) has more entries
+    /// than the pages loaded so far.
+    pub fn dir_has_more(&self, rel: &str) -> bool {
+        self.tree.dir_more.contains(rel.trim_matches('/'))
+    }
+
+    /// Load the next page of a folder that reported more entries.
+    pub fn load_more_in_dir(&mut self, rel: &str) {
+        let rel = rel.trim_matches('/').to_owned();
+        if !self.tree.dir_more.contains(&rel) || self.tree.loading_dirs.contains(&rel) {
+            return;
+        }
+        let offset = self.tree.dir_children.get(&rel).map_or(0, Vec::len);
+        if offset == 0 {
+            self.tree.dir_more.remove(&rel);
+            return;
+        }
+        if let Ok(root) = fs::canonicalize(&self.cwd) {
+            self.request_dir_scan_page(root, rel, offset);
+        }
     }
 
     pub fn toggle_dir(&mut self, rel: &str) {
@@ -145,6 +204,59 @@ impl State {
         }
         self.bump_file_tree();
         self.file_rows_changed();
+    }
+
+    /// Poll the workspace watcher; rescans affected loaded folders and refreshes git status
+    /// when something changed outside the app. Returns true when a scan was queued.
+    pub(crate) fn poll_file_watcher(&mut self) -> bool {
+        if self.headless {
+            return false;
+        }
+        let Some(watcher) = self.tree.watcher.as_mut() else {
+            return false;
+        };
+        let Ok(root) = fs::canonicalize(&self.cwd) else {
+            return false;
+        };
+        if watcher.root() != root.as_path() {
+            watcher.set_root(root.clone());
+            return false;
+        }
+        let events = watcher.poll(std::time::Instant::now());
+        if events.is_empty() {
+            return false;
+        }
+        self.apply_watch_events(&events)
+    }
+
+    /// Apply events from the watcher directly (tests and a forced rescan).
+    pub(crate) fn apply_watch_events(&mut self, events: &[WatchEvent]) -> bool {
+        let Ok(root) = fs::canonicalize(&self.cwd) else {
+            return false;
+        };
+        let mut parents: HashSet<String> = HashSet::new();
+        for event in events {
+            let Ok(rel) = event.path.strip_prefix(&root) else {
+                continue;
+            };
+            let parent = rel.parent().unwrap_or_else(|| std::path::Path::new(""));
+            let parent_text = parent.to_string_lossy().replace('\\', "/");
+            if parent_text.is_empty()
+                || self.tree.expanded_dirs.contains(parent_text.as_str())
+                || self.tree.dir_children.contains_key(parent_text.as_str())
+            {
+                parents.insert(parent_text);
+            }
+        }
+        if parents.is_empty() {
+            return false;
+        }
+        for parent in parents {
+            self.tree.dir_more.remove(&parent);
+            self.request_dir_scan(root.clone(), parent);
+        }
+        self.start_file_git_job();
+        true
     }
 
     /// Mark the flattened rows stale: call after any change to `dir_children` or `expanded_dirs`.
@@ -172,6 +284,7 @@ impl State {
         let dotfiles = explorer.visible.dotfiles;
         let show_ignored = explorer.visible.ignored;
         let query = self.file_filter_query();
+        let more_dirs = &self.tree.dir_more;
         let mark_for = |path: &str| explorer.git.mark(path);
         let ignored_for =
             |path: &str| explorer.git.is_ignored(path) || path.split('/').any(is_noise_dir);
@@ -185,16 +298,29 @@ impl State {
             depth,
             git_mark: mark_for(path),
             ignored: ignored_for(path),
+            more: false,
+        };
+        let more_row = |dir: &str, depth: usize| FileTreeEntry {
+            name: crate::i18n::tr("inspector.files.load_more"),
+            path: dir.to_owned(),
+            is_dir: false,
+            depth,
+            git_mark: None,
+            ignored: false,
+            more: true,
         };
         let mut rows = Vec::new();
         if query.is_empty() {
+            #[allow(clippy::too_many_arguments, reason = "recursive tree walk helper")]
             fn walk(
                 parent: &str,
                 depth: usize,
                 children: &HashMap<String, Vec<(String, bool)>>,
                 expanded: &HashSet<String>,
+                more: &HashSet<String>,
                 accept: &dyn Fn(&str, &str) -> bool,
                 entry: &dyn Fn(&str, &str, bool, usize) -> FileTreeEntry,
+                more_row: &dyn Fn(&str, usize) -> FileTreeEntry,
                 out: &mut Vec<FileTreeEntry>,
             ) {
                 let Some(entries) = children.get(parent) else {
@@ -211,11 +337,16 @@ impl State {
                     }
                     out.push(entry(name, &path, *is_dir, depth));
                     if *is_dir && expanded.contains(&path) {
-                        walk(&path, depth + 1, children, expanded, accept, entry, out);
+                        walk(&path, depth + 1, children, expanded, more, accept, entry, more_row, out);
                     }
                 }
+                if more.contains(parent) {
+                    out.push(more_row(parent, depth));
+                }
             }
-            walk("", 0, children, expanded, &visible, &entry, &mut rows);
+            walk(
+                "", 0, children, expanded, more_dirs, &visible, &entry, &more_row, &mut rows,
+            );
             return rows;
         }
         // Filter query: match name or path, keep the folders leading to a match and walk
@@ -223,13 +354,16 @@ impl State {
         let matches = |name: &str, path: &str| {
             name.to_lowercase().contains(&query) || path.to_lowercase().contains(&query)
         };
+        #[allow(clippy::too_many_arguments, reason = "recursive tree walk helper")]
         fn walk_filtered(
             parent: &str,
             depth: usize,
             children: &HashMap<String, Vec<(String, bool)>>,
+            more: &HashSet<String>,
             accept: &dyn Fn(&str, &str) -> bool,
             matches: &dyn Fn(&str, &str) -> bool,
             entry: &dyn Fn(&str, &str, bool, usize) -> FileTreeEntry,
+            more_row: &dyn Fn(&str, usize) -> FileTreeEntry,
             out: &mut Vec<FileTreeEntry>,
         ) -> bool {
             let Some(entries) = children.get(parent) else {
@@ -251,9 +385,11 @@ impl State {
                         &path,
                         depth + 1,
                         children,
+                        more,
                         accept,
                         matches,
                         entry,
+                        more_row,
                         &mut below,
                     );
                 if matches(name, &path) || child_match {
@@ -262,13 +398,53 @@ impl State {
                     any = true;
                 }
             }
+            if more.contains(parent) && (any || !entries.is_empty()) {
+                out.push(more_row(parent, depth));
+                any = true;
+            }
             any
         }
-        walk_filtered("", 0, children, &visible, &matches, &entry, &mut rows);
+        walk_filtered(
+            "", 0, children, more_dirs, &visible, &matches, &entry, &more_row, &mut rows,
+        );
         rows
     }
 
     pub fn expanded_dirs_contains(&self, rel: &str) -> bool {
         self.tree.expanded_dirs.contains(rel.trim_matches('/'))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn directory_scan_pages_past_five_hundred_entries_in_natural_order() {
+        let dir = lumen_core::testutil::TestDir::new("tree-paging");
+        for index in 0..1200 {
+            let name = format!("f{index}.txt");
+            if let Err(err) = fs::write(dir.join(&name), b"") {
+                panic!("write {name}: {err}");
+            }
+        }
+        let root = fs::canonicalize(&*dir).expect("canonical root");
+        let first = scan_dir_job(root.clone(), String::new(), 1, 0);
+        assert!(first.error.is_none());
+        assert_eq!(first.entries.len(), FILE_PAGE_SIZE);
+        assert!(first.has_more);
+        assert_eq!(first.entries[0].0, "f0.txt");
+        assert_eq!(first.entries[9].0, "f9.txt");
+        assert_eq!(first.entries[10].0, "f10.txt");
+
+        let second = scan_dir_job(root.clone(), String::new(), 1, FILE_PAGE_SIZE);
+        assert_eq!(second.entries.len(), FILE_PAGE_SIZE);
+        assert!(second.has_more);
+        assert_eq!(second.entries[0].0, "f500.txt");
+
+        let third = scan_dir_job(root, String::new(), 1, 1000);
+        assert_eq!(third.entries.len(), 200);
+        assert!(!third.has_more);
+        assert_eq!(third.entries[199].0, "f1199.txt");
     }
 }
