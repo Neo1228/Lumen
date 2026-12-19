@@ -45,6 +45,17 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         "Clear search" => "검색어 지우기",
         "Settings" => "설정",
         "Close settings" => "설정 닫기",
+        "Close menu" => "메뉴 닫기",
+        "No shortcuts match those filters." => "조건에 맞는 단축키가 없습니다.",
+        "Find a shortcut" => "단축키 찾기",
+        "Filter shortcuts" => "단축키 필터",
+        "All" => "전체",
+        "Modified" => "변경됨",
+        "Unassigned" => "미지정",
+        "Provider and model that new chats start with." => "새 채팅이 시작할 제공자와 모델입니다.",
+        "How much the model reasons before it answers." => {
+            "모델이 답하기 전에 얼마나 추론할지 정합니다."
+        }
         "Show settings navigation" => "설정 목록 보기",
         "Agents" => "에이전트",
         "Workspace" => "워크스페이스",
@@ -399,6 +410,6 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         "Import" => "가져오기",
         "Lumen" => "Lumen",
         "Platform" => "플랫폼",
-        _ => return None,
+        _ => return super::i18n_workflow::ko(text),
     })
 }
