@@ -1,0 +1,838 @@
+//! End-to-end tests: real connector threads and sockets against the hermetic fake servers, a
+//! scripted agent runner, and the real bot store, memory files and manager.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use lumen_core::testutil::TestDir;
+use serde_json::json;
+
+use crate::connector::ConnectorStatus;
+use crate::fakes::{FakeDiscord, FakeSlack, FakeTelegram, eventually};
+use crate::host::HostDeps;
+use crate::hub::{EventKind, Hub};
+use crate::manager::BotManager;
+use crate::model::{Bot, BotSchedule, ConnectorConfig, ConnectorKind};
+use crate::runner::{AgentRunner, RunRequest};
+use crate::secrets::{MemorySecretStore, SERVICE, SecretStore, account};
+use crate::store::BotStore;
+
+const WAIT: Duration = Duration::from_secs(15);
+
+type Script = dyn Fn(&RunRequest, &mut dyn FnMut(&str)) -> Result<String, String> + Send + Sync;
+
+struct Scripted {
+    script: Box<Script>,
+    seen: Mutex<Vec<RunRequest>>,
+}
+
+impl std::fmt::Debug for Scripted {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Scripted").finish_non_exhaustive()
+    }
+}
+
+impl AgentRunner for Scripted {
+    fn run(&self, request: &RunRequest, on_text: &mut dyn FnMut(&str)) -> Result<String, String> {
+        if let Ok(mut seen) = self.seen.lock() {
+            seen.push(request.clone());
+        }
+        (self.script)(request, on_text)
+    }
+}
+
+fn scripted(
+    script: impl Fn(&RunRequest, &mut dyn FnMut(&str)) -> Result<String, String> + Send + Sync + 'static,
+) -> Arc<Scripted> {
+    Arc::new(Scripted {
+        script: Box::new(script),
+        seen: Mutex::new(Vec::new()),
+    })
+}
+
+fn echo() -> Arc<Scripted> {
+    scripted(|request, _| Ok(format!("Echo: {}", request.prompt)))
+}
+
+struct World {
+    _dir: TestDir,
+    store: BotStore,
+    hub: Arc<Hub>,
+    secrets: Arc<MemorySecretStore>,
+    manager: BotManager,
+    bots: Vec<Bot>,
+}
+
+impl World {
+    fn new(runner: Arc<Scripted>) -> Self {
+        let dir = TestDir::new("bots-e2e");
+        let store = BotStore::new(dir.join("bots"));
+        let hub = Arc::new(Hub::default());
+        let secrets = Arc::new(MemorySecretStore::default());
+        let deps = HostDeps {
+            store: store.clone(),
+            secrets: secrets.clone(),
+            runner,
+            hub: hub.clone(),
+            state_dir: Some(dir.join("state")),
+            poll_secs: 1,
+        };
+        Self {
+            _dir: dir,
+            store,
+            hub,
+            secrets,
+            manager: BotManager::new(deps),
+            bots: Vec::new(),
+        }
+    }
+
+    /// A bot with one connector pointed at `endpoint`, tokens saved, allow-list `users`.
+    fn bot(
+        &mut self,
+        kind: ConnectorKind,
+        endpoint: &str,
+        tokens: &[(&str, &str)],
+        users: &[&str],
+        chats: &[&str],
+    ) -> Bot {
+        let mut bot = self
+            .store
+            .create(&mut self.bots, "Ada", None, 1)
+            .expect("create bot");
+        bot.connectors.push(ConnectorConfig {
+            allowed_users: users.iter().map(ToString::to_string).collect(),
+            allowed_chats: chats.iter().map(ToString::to_string).collect(),
+            endpoint: endpoint.to_owned(),
+            ..ConnectorConfig::new(kind)
+        });
+        for (field, value) in tokens {
+            self.secrets
+                .put(SERVICE, &account(&bot.id, kind.slug(), field), value)
+                .expect("secret");
+        }
+        self.bots = vec![bot.clone()];
+        self.manager.sync(&self.bots, true);
+        bot
+    }
+
+    fn connected(&self, bot: &Bot) -> bool {
+        eventually(WAIT, || {
+            self.manager
+                .statuses(&bot.id)
+                .iter()
+                .all(|(_, s)| s.is_connected())
+                && !self.manager.statuses(&bot.id).is_empty()
+        })
+    }
+}
+
+#[test]
+fn telegram_direct_message_runs_the_agent_in_the_bot_home_and_replies() {
+    let fake = FakeTelegram::start("123:ABC");
+    let runner = echo();
+    let mut world = World::new(runner.clone());
+    let bot = world.bot(
+        ConnectorKind::Telegram,
+        &fake.url(),
+        &[("bot_token", "123:ABC")],
+        &["42"],
+        &[],
+    );
+    assert!(
+        world.connected(&bot),
+        "{:?}",
+        world.manager.statuses(&bot.id)
+    );
+    assert_eq!(
+        world.manager.statuses(&bot.id)[0].1,
+        ConnectorStatus::Connected("@fake_bot".to_owned())
+    );
+    fake.push_message(42, 42, "private", "hello");
+    assert!(eventually(WAIT, || !fake.sent().is_empty()));
+    let sent = fake.sent();
+    assert_eq!(
+        (sent[0].chat_id, sent[0].text.as_str()),
+        (42, "Echo: hello")
+    );
+    assert!(sent[0].reply_to.is_some());
+    fake.push_message(42, 42, "private", "again");
+    assert!(eventually(WAIT, || fake.sent().len() == 2));
+    let seen = runner.seen.lock().expect("seen").clone();
+    assert_eq!(seen[0].cwd, world.store.home_dir(&bot));
+    assert!(seen[0].system.contains("Ada") && seen[0].system.contains("Telegram"));
+    assert!(seen[0].history.is_empty());
+    assert_eq!(
+        seen[1].history.len(),
+        2,
+        "the second message carries the first exchange"
+    );
+    // The cursor advanced past the delivered updates, and no event text holds the token.
+    let bodies = fake.poll_bodies();
+    assert!(
+        bodies
+            .last()
+            .and_then(|b| b["offset"].as_i64())
+            .unwrap_or(0)
+            > 100
+    );
+    assert!(bodies[0]["allowed_updates"] == json!(["message"]));
+    assert!(
+        world
+            .hub
+            .events(None)
+            .iter()
+            .all(|e| !e.text.contains("123:ABC"))
+    );
+    assert!(
+        fake.requests()
+            .iter()
+            .all(|r| r.path.starts_with("/bot123:ABC/"))
+    );
+}
+
+#[test]
+fn telegram_policy_declines_strangers_once_ignores_group_chatter_and_answers_commands() {
+    let fake = FakeTelegram::start("t:1");
+    let runner = echo();
+    let mut world = World::new(runner.clone());
+    let bot = world.bot(
+        ConnectorKind::Telegram,
+        &fake.url(),
+        &[("bot_token", "t:1")],
+        &["42"],
+        &[],
+    );
+    assert!(world.connected(&bot));
+    fake.push_message(7, 7, "private", "let me in");
+    fake.push_message(7, 7, "private", "please");
+    assert!(eventually(WAIT, || world
+        .hub
+        .access_requests(&bot.id)
+        .first()
+        .is_some_and(|r| r.count == 2)));
+    let notices: Vec<_> = fake
+        .sent()
+        .into_iter()
+        .filter(|m| m.text.contains("allow-list"))
+        .collect();
+    assert_eq!(notices.len(), 1, "one notice per hour");
+    assert!(notices[0].text.contains('7'));
+    fake.push_message(-100, 42, "supergroup", "chatter between people");
+    fake.push_message(42, 42, "private", "/status");
+    assert!(eventually(WAIT, || fake
+        .sent()
+        .iter()
+        .any(|m| m.text.contains("Ada"))));
+    assert!(
+        runner.seen.lock().expect("seen").is_empty(),
+        "neither the stranger nor the chatter reached the agent"
+    );
+    let status = fake
+        .sent()
+        .into_iter()
+        .find(|m| m.text.contains("Ada"))
+        .expect("status");
+    assert!(status.text.contains("Idle") && status.text.contains("Telegram connected (@fake_bot)"));
+}
+
+#[test]
+fn telegram_stop_cancels_the_run_and_queued_messages_wait_their_turn() {
+    let fake = FakeTelegram::start("t:2");
+    let release = Arc::new(AtomicBool::new(false));
+    let gate = release.clone();
+    let runner = scripted(move |request, _| {
+        while !request.cancel.load(Ordering::SeqCst)
+            && !(gate.load(Ordering::SeqCst) && request.prompt != "slow")
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        if request.cancel.load(Ordering::SeqCst) {
+            Err("cancelled".to_owned())
+        } else {
+            Ok(format!("done {}", request.prompt))
+        }
+    });
+    let mut world = World::new(runner);
+    let bot = world.bot(
+        ConnectorKind::Telegram,
+        &fake.url(),
+        &[("bot_token", "t:2")],
+        &["42"],
+        &[],
+    );
+    assert!(world.connected(&bot));
+    fake.push_message(42, 42, "private", "slow");
+    assert!(eventually(WAIT, || world.manager.active_runs(&bot.id) == 1));
+    fake.push_message(42, 42, "private", "second");
+    assert!(eventually(WAIT, || fake
+        .sent()
+        .iter()
+        .any(|m| m.text.contains("Queued"))));
+    fake.push_message(42, 42, "private", "/stop");
+    assert!(eventually(WAIT, || fake
+        .sent()
+        .iter()
+        .any(|m| m.text == "Stopped.")));
+    assert!(fake.sent().iter().any(|m| m.text == "Stopping."));
+    assert!(eventually(WAIT, || world.manager.active_runs(&bot.id) == 0));
+    assert!(
+        !fake.sent().iter().any(|m| m.text.contains("done second")),
+        "the queue was cleared by /stop"
+    );
+    release.store(true, Ordering::SeqCst);
+    fake.push_message(42, 42, "private", "third");
+    assert!(eventually(WAIT, || fake
+        .sent()
+        .iter()
+        .any(|m| m.text == "done third")));
+}
+
+#[test]
+fn telegram_rate_limit_and_long_replies() {
+    let fake = FakeTelegram::start("t:3");
+    let long = "word ".repeat(1800);
+    let reply = long.clone();
+    let mut world = World::new(scripted(move |_, _| Ok(reply.clone())));
+    let mut bot = world.bot(
+        ConnectorKind::Telegram,
+        &fake.url(),
+        &[("bot_token", "t:3")],
+        &["42"],
+        &[],
+    );
+    bot.connectors[0].rate_per_minute = 2;
+    world.bots = vec![bot.clone()];
+    world.manager.sync(&world.bots, true);
+    assert!(world.connected(&bot));
+    fake.push_message(42, 42, "private", "one");
+    assert!(eventually(WAIT, || fake.sent().len() >= 3));
+    let pieces: Vec<_> = fake.sent();
+    assert!(pieces.iter().all(|m| m.text.chars().count() <= 4096));
+    assert_eq!(
+        pieces
+            .iter()
+            .map(|m| m.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+            .split_whitespace()
+            .count(),
+        1800
+    );
+    fake.push_message(42, 42, "private", "two");
+    fake.push_message(42, 42, "private", "three");
+    assert!(eventually(WAIT, || fake
+        .sent()
+        .iter()
+        .any(|m| m.text.contains("too fast"))));
+}
+
+#[test]
+fn telegram_errors_conflict_recovers_bad_token_fails_and_send_rate_limits_retry() {
+    let fake = FakeTelegram::start("t:4");
+    let mut world = World::new(echo());
+    let bot = world.bot(
+        ConnectorKind::Telegram,
+        &fake.url(),
+        &[("bot_token", "t:4")],
+        &["42"],
+        &[],
+    );
+    assert!(world.connected(&bot));
+    fake.fail_next_poll(409, &json!({"ok": false, "error_code": 409, "description": "Conflict: terminated by other getUpdates request"}));
+    assert!(eventually(
+        WAIT,
+        || matches!(world.manager.statuses(&bot.id)[0].1, ConnectorStatus::Retrying(ref why) if why.contains("conflict"))
+    ));
+    assert!(world.connected(&bot), "polling resumes after the conflict");
+    fake.fail_next_send(429, &json!({"ok": false, "error_code": 429, "description": "Too Many Requests", "parameters": {"retry_after": 1}}));
+    fake.push_message(42, 42, "private", "hi");
+    assert!(
+        eventually(WAIT, || fake.sent().iter().any(|m| m.text == "Echo: hi")),
+        "the rate-limited send is retried after retry_after"
+    );
+
+    let mut other = World::new(echo());
+    let wrong = other.bot(
+        ConnectorKind::Telegram,
+        &fake.url(),
+        &[("bot_token", "wrong:token")],
+        &["42"],
+        &[],
+    );
+    assert!(eventually(
+        WAIT,
+        || matches!(other.manager.statuses(&wrong.id)[0].1, ConnectorStatus::Failed(ref why) if why.contains("Token rejected"))
+    ));
+    assert!(
+        other
+            .hub
+            .events(None)
+            .iter()
+            .all(|e| !e.text.contains("wrong:token"))
+    );
+    let mut remote = World::new(echo());
+    let bad = remote.bot(
+        ConnectorKind::Telegram,
+        "http://example.org",
+        &[("bot_token", "x:y")],
+        &["1"],
+        &[],
+    );
+    assert!(eventually(
+        WAIT,
+        || matches!(remote.manager.statuses(&bad.id)[0].1, ConnectorStatus::Failed(ref why) if why.contains("https"))
+    ));
+}
+
+#[test]
+fn slack_socket_mode_acks_replies_in_thread_dedupes_and_reconnects() {
+    let fake = FakeSlack::start("xapp-1-A", "xoxb-1-B");
+    let runner = echo();
+    let mut world = World::new(runner.clone());
+    let bot = world.bot(
+        ConnectorKind::Slack,
+        &fake.url(),
+        &[("app_token", "xapp-1-A"), ("bot_token", "xoxb-1-B")],
+        &["U1"],
+        &[],
+    );
+    assert!(
+        world.connected(&bot),
+        "{:?}",
+        world.manager.statuses(&bot.id)
+    );
+    assert!(
+        matches!(&world.manager.statuses(&bot.id)[0].1, ConnectorStatus::Connected(who) if who.contains("fakebot"))
+    );
+    fake.push_mention("C1", "U1", "what is up", "Ev1");
+    fake.push_mention("C1", "U1", "what is up", "Ev1");
+    assert!(eventually(WAIT, || !fake.posted().is_empty()));
+    let posted = fake.posted();
+    assert_eq!(posted[0].channel, "C1");
+    assert_eq!(posted[0].text, "Echo: what is up");
+    assert_eq!(posted[0].thread_ts.as_deref(), Some("1700000000.000100"));
+    assert!(
+        eventually(WAIT, || fake.acks().len() == 2),
+        "both deliveries are acknowledged"
+    );
+    assert_eq!(fake.acks()[0], json!({"envelope_id": "env-1"}));
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        fake.posted().len(),
+        1,
+        "the redelivered event id is dropped"
+    );
+
+    fake.push_dm("D1", "U1", "psst", "Ev2");
+    assert!(eventually(WAIT, || fake
+        .posted()
+        .iter()
+        .any(|p| p.channel == "D1" && p.thread_ts.is_none())));
+    fake.push_slash("C1", "U1", "/status", "");
+    assert!(eventually(WAIT, || fake
+        .posted()
+        .iter()
+        .any(|p| p.text.contains("Slack connected"))));
+    fake.push_slash("C9", "U9", "/ask", "may I?");
+    assert!(eventually(WAIT, || fake
+        .posted()
+        .iter()
+        .any(|p| p.channel == "C9" && p.text.contains("allow-list"))));
+
+    let (opens, connections) = (fake.open_calls(), fake.connections());
+    fake.refresh();
+    assert!(
+        eventually(WAIT, || fake.open_calls() > opens
+            && fake.connections() > connections),
+        "a refresh_requested disconnect opens a new socket"
+    );
+    assert!(world.connected(&bot));
+    fake.push_mention("C1", "U1", "after refresh", "Ev3");
+    assert!(eventually(WAIT, || fake
+        .posted()
+        .iter()
+        .any(|p| p.text == "Echo: after refresh")));
+    assert!(
+        fake.requests()
+            .iter()
+            .filter(|r| r.path == "/api/apps.connections.open")
+            .all(|r| r.header("authorization") == Some("Bearer xapp-1-A"))
+    );
+}
+
+#[test]
+fn slack_retries_a_rate_limited_post_and_reports_a_rejected_token() {
+    let fake = FakeSlack::start("xapp-2", "xoxb-2");
+    let mut world = World::new(echo());
+    let bot = world.bot(
+        ConnectorKind::Slack,
+        &fake.url(),
+        &[("app_token", "xapp-2"), ("bot_token", "xoxb-2")],
+        &["U1"],
+        &[],
+    );
+    assert!(world.connected(&bot));
+    fake.fail_next_post(
+        429,
+        &json!({"ok": false, "error": "ratelimited"}),
+        Some("1"),
+    );
+    fake.push_dm("D1", "U1", "hello", "EvA");
+    assert!(eventually(WAIT, || fake
+        .posted()
+        .iter()
+        .any(|p| p.text == "Echo: hello")));
+
+    let mut bad = World::new(echo());
+    let rejected = bad.bot(
+        ConnectorKind::Slack,
+        &fake.url(),
+        &[("app_token", "xapp-2"), ("bot_token", "xoxb-wrong")],
+        &["U1"],
+        &[],
+    );
+    assert!(eventually(
+        WAIT,
+        || matches!(bad.manager.statuses(&rejected.id)[0].1, ConnectorStatus::Failed(ref why) if why.contains("bot token"))
+    ));
+    let mut missing = World::new(echo());
+    let none = missing.bot(
+        ConnectorKind::Slack,
+        &fake.url(),
+        &[("bot_token", "xoxb-2")],
+        &["U1"],
+        &[],
+    );
+    assert!(eventually(
+        WAIT,
+        || matches!(missing.manager.statuses(&none.id)[0].1, ConnectorStatus::Failed(ref why) if why.contains("both"))
+    ));
+}
+
+#[test]
+fn discord_gateway_identifies_heartbeats_replies_and_resumes() {
+    let fake = FakeDiscord::start("dtoken", 150);
+    let runner = echo();
+    let mut world = World::new(runner);
+    let bot = world.bot(
+        ConnectorKind::Discord,
+        &fake.url(),
+        &[("bot_token", "dtoken")],
+        &["u1"],
+        &[],
+    );
+    assert!(
+        world.connected(&bot),
+        "{:?}",
+        world.manager.statuses(&bot.id)
+    );
+    let identify = fake.client_frame(2).expect("identify");
+    assert_eq!(identify["d"]["intents"], 37377);
+    assert_eq!(identify["d"]["token"], "dtoken");
+    assert!(
+        eventually(WAIT, || fake
+            .client_ops()
+            .iter()
+            .filter(|(_, op)| *op == 1)
+            .count()
+            >= 2),
+        "heartbeats keep coming"
+    );
+    fake.push_message("c1", "u1", "hello bot", true, true);
+    assert!(eventually(WAIT, || !fake.created().is_empty()));
+    let created = fake.created();
+    assert_eq!(
+        (created[0].channel.as_str(), created[0].content.as_str()),
+        ("c1", "Echo: hello bot")
+    );
+    assert!(created[0].reply_to.is_some());
+    // Chatter without a mention is ignored; a DM from the allowed user is answered.
+    fake.push_message("c1", "u1", "talking to someone else", false, true);
+    fake.push_message("dm1", "u1", "psst", false, false);
+    assert!(eventually(WAIT, || fake
+        .created()
+        .iter()
+        .any(|m| m.channel == "dm1")));
+    assert_eq!(fake.created().len(), 2);
+
+    // A dropped socket resumes the session with the last sequence number.
+    fake.close_with(1006);
+    assert!(
+        eventually(WAIT, || fake.client_frame(6).is_some()),
+        "{:?}",
+        fake.client_ops()
+    );
+    let resume = fake.client_frame(6).expect("resume");
+    assert_eq!(resume["d"]["session_id"], "sess-1");
+    assert!(resume["d"]["seq"].as_u64().unwrap_or(0) >= 3);
+    assert!(world.connected(&bot));
+    fake.push_message("c2", "u1", "after resume", true, true);
+    assert!(eventually(WAIT, || fake
+        .created()
+        .iter()
+        .any(|m| m.content == "Echo: after resume")));
+    assert_eq!(
+        fake.client_ops().iter().filter(|(_, op)| *op == 2).count(),
+        1,
+        "resume did not identify again"
+    );
+}
+
+#[test]
+fn discord_invalid_session_zombie_connection_and_fatal_close_codes() {
+    let fake = FakeDiscord::start("dt2", 100);
+    let mut world = World::new(echo());
+    let bot = world.bot(
+        ConnectorKind::Discord,
+        &fake.url(),
+        &[("bot_token", "dt2")],
+        &["u1"],
+        &[],
+    );
+    assert!(world.connected(&bot));
+    fake.invalid_session(false);
+    assert!(
+        eventually(WAIT, || fake
+            .client_ops()
+            .iter()
+            .filter(|(_, op)| *op == 2)
+            .count()
+            == 2),
+        "a non-resumable invalid session identifies again"
+    );
+    assert!(world.connected(&bot));
+    fake.stop_acking();
+    assert!(
+        eventually(WAIT, || fake.connections() >= 3),
+        "a missing heartbeat ACK closes the zombie connection"
+    );
+    assert!(eventually(WAIT, || fake.client_frame(6).is_some()));
+
+    let strict = FakeDiscord::start("good", 100);
+    let mut other = World::new(echo());
+    let rejected = other.bot(
+        ConnectorKind::Discord,
+        &strict.url(),
+        &[("bot_token", "bad")],
+        &["u1"],
+        &[],
+    );
+    assert!(eventually(
+        WAIT,
+        || matches!(other.manager.statuses(&rejected.id)[0].1, ConnectorStatus::Failed(ref why) if why.contains("token"))
+    ));
+
+    let intents = FakeDiscord::start("dt3", 100);
+    let mut third = World::new(echo());
+    let bot3 = third.bot(
+        ConnectorKind::Discord,
+        &intents.url(),
+        &[("bot_token", "dt3")],
+        &["u1"],
+        &[],
+    );
+    assert!(third.connected(&bot3));
+    intents.close_with(4014);
+    assert!(eventually(
+        WAIT,
+        || matches!(third.manager.statuses(&bot3.id)[0].1, ConnectorStatus::Failed(ref why) if why.contains("Message Content"))
+    ));
+}
+
+#[test]
+fn discord_rest_rate_limit_is_retried() {
+    let fake = FakeDiscord::start("dt4", 200);
+    let mut world = World::new(echo());
+    let bot = world.bot(
+        ConnectorKind::Discord,
+        &fake.url(),
+        &[("bot_token", "dt4")],
+        &["u1"],
+        &[],
+    );
+    assert!(world.connected(&bot));
+    fake.fail_next_create(
+        429,
+        &json!({"message": "You are being rate limited.", "retry_after": 0.5, "global": false}),
+    );
+    fake.push_message("c1", "u1", "hi", true, true);
+    assert!(eventually(WAIT, || fake
+        .created()
+        .iter()
+        .any(|m| m.content == "Echo: hi")));
+}
+
+#[test]
+fn schedules_fire_when_due_log_to_the_home_chat_and_announce() {
+    let fake = FakeTelegram::start("t:5");
+    let runner = scripted(|request, _| Ok(format!("Report for {}", request.prompt)));
+    let mut world = World::new(runner);
+    let mut bot = world.bot(
+        ConnectorKind::Telegram,
+        &fake.url(),
+        &[("bot_token", "t:5")],
+        &["42"],
+        &["99"],
+    );
+    assert!(world.connected(&bot));
+    bot.schedules = vec![
+        BotSchedule {
+            id: "s1".into(),
+            label: "Every minute".into(),
+            schedule: "* * * * *".into(),
+            prompt: "daily".into(),
+            enabled: true,
+            last_run: 1000,
+        },
+        BotSchedule {
+            id: "s2".into(),
+            label: "Off".into(),
+            schedule: "* * * * *".into(),
+            prompt: "never".into(),
+            enabled: false,
+            last_run: 1000,
+        },
+        BotSchedule {
+            id: "s3".into(),
+            label: "New".into(),
+            schedule: "* * * * *".into(),
+            prompt: "fresh".into(),
+            enabled: true,
+            last_run: 0,
+        },
+    ];
+    let mut bots = vec![bot.clone()];
+    assert!(world.manager.tick(&mut bots, 5000));
+    assert_eq!(bots[0].schedules[0].last_run, 5000);
+    assert_eq!(
+        bots[0].schedules[2].last_run, 5000,
+        "a schedule that never ran starts counting from now"
+    );
+    assert!(eventually(WAIT, || {
+        fake.sent()
+            .iter()
+            .any(|m| m.chat_id == 99 && m.text.contains("Report for daily"))
+    }));
+    assert!(eventually(WAIT, || world
+        .hub
+        .events(Some(&bot.id))
+        .iter()
+        .any(|e| e.kind == EventKind::ScheduleRun)));
+    assert!(
+        !fake
+            .sent()
+            .iter()
+            .any(|m| m.text.contains("never") || m.text.contains("fresh"))
+    );
+    let log = std::fs::read_to_string(crate::home::chat_log_path(
+        &world.store.home_dir(&bot),
+        crate::manager::HOME_CHAT,
+    ))
+    .expect("home chat log");
+    assert!(log.contains("Report for daily"));
+    assert!(
+        !world.manager.tick(&mut bots, 5001),
+        "nothing is due a second later"
+    );
+    bots[0].paused = true;
+    bots[0].schedules[0].last_run = 1000;
+    assert!(
+        !world.manager.tick(&mut bots, 9000),
+        "a paused bot never runs"
+    );
+}
+
+#[test]
+fn pausing_disabling_or_removing_a_bot_stops_its_connectors() {
+    let fake = FakeTelegram::start("t:6");
+    let mut world = World::new(echo());
+    let mut bot = world.bot(
+        ConnectorKind::Telegram,
+        &fake.url(),
+        &[("bot_token", "t:6")],
+        &["42"],
+        &[],
+    );
+    assert!(world.manager.is_running(&bot.id));
+    bot.paused = true;
+    world.manager.sync(std::slice::from_ref(&bot), true);
+    assert!(!world.manager.is_running(&bot.id));
+    bot.paused = false;
+    world.manager.sync(std::slice::from_ref(&bot), true);
+    assert!(world.manager.is_running(&bot.id));
+    world.manager.sync(std::slice::from_ref(&bot), false);
+    assert!(
+        !world.manager.is_running(&bot.id),
+        "turning bots off stops every host"
+    );
+    world.manager.sync(std::slice::from_ref(&bot), true);
+    world.manager.sync(&[], true);
+    assert!(!world.manager.is_running(&bot.id));
+}
+
+#[test]
+fn the_provider_runner_streams_a_fake_model_into_a_chat_reply() {
+    use lumen_provider::{ChatEvent, Effort, ModelSpec, ProviderRegistry};
+    let mut registry = ProviderRegistry::discover();
+    let spec = ModelSpec {
+        provider: "fake".into(),
+        provider_label: "Fake".into(),
+        id: "bots-test".into(),
+        label: "Bots test".into(),
+        efforts: vec![Effort::Medium],
+        available: true,
+        note: String::new(),
+        agentic: false,
+    };
+    registry.add_fake_model(
+        spec,
+        Arc::new(|request, emit| {
+            let last = request
+                .messages
+                .last()
+                .map(|m| m.content.clone())
+                .unwrap_or_default();
+            emit(ChatEvent::Delta("Model says: ".to_owned()));
+            emit(ChatEvent::Delta(last.clone()));
+            emit(ChatEvent::Done {
+                text: format!(
+                    "Model says: {last} (soul {})",
+                    request.system.contains("Ada")
+                ),
+            });
+        }),
+    );
+    let fake = FakeTelegram::start("t:7");
+    let dir = TestDir::new("bots-provider");
+    let store = BotStore::new(dir.join("bots"));
+    let hub = Arc::new(Hub::default());
+    let secrets = Arc::new(MemorySecretStore::default());
+    let runner = Arc::new(crate::runner::ProviderRunner::new(
+        Arc::new(registry),
+        Some(("fake".to_owned(), "bots-test".to_owned())),
+    ));
+    let mut manager = BotManager::new(HostDeps {
+        store: store.clone(),
+        secrets: secrets.clone(),
+        runner,
+        hub,
+        state_dir: None,
+        poll_secs: 1,
+    });
+    let mut bots = Vec::new();
+    let mut bot = store.create(&mut bots, "Ada", None, 1).expect("bot");
+    bot.connectors.push(ConnectorConfig {
+        allowed_users: vec!["42".into()],
+        endpoint: fake.url(),
+        ..ConnectorConfig::new(ConnectorKind::Telegram)
+    });
+    secrets
+        .put(SERVICE, &account(&bot.id, "telegram", "bot_token"), "t:7")
+        .expect("secret");
+    manager.sync(std::slice::from_ref(&bot), true);
+    fake.push_message(42, 42, "private", "ping");
+    assert!(eventually(WAIT, || !fake.sent().is_empty()));
+    assert_eq!(fake.sent()[0].text, "Model says: ping (soul true)");
+}
