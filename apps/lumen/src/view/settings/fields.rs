@@ -6,10 +6,8 @@ use crate::view::field::{FieldLook, single_line_body};
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::DESC_LINE_H_PX;
-use crate::view::text::{fit_text, text_width};
-use crate::view::theme::{
-    FS_BODY, FS_LABEL, FS_SMALL, control_border, dim, fg_text, muted, select_fill,
-};
+use crate::view::text::{fit_text, text_width_px, wrap_to_width};
+use crate::view::theme::{FS_BODY, FS_SMALL, control_border, dim, fg_text, muted, select_fill};
 
 /// Height of a field in a settings row (`h-8`).
 pub(in crate::view) const FIELD_H: f32 = 32.0;
@@ -74,19 +72,61 @@ pub(in crate::view) fn text_field(
 
 /// A short status word in a list row (`active`, `untrusted`), `width` px wide.
 pub(in crate::view) fn status_word(text: &str, color: Color, width: f32) -> El {
-    El::text(tr(text).to_string(), FS_LABEL, color)
+    El::text(tr(text).to_string(), FS_SMALL, color)
         .size(Size::Fixed(width), Size::Fixed(DESC_LINE_H_PX))
 }
 
 /// A row-height muted line of text (used for empty lists and read-only notes).
 pub(in crate::view) fn muted_line(text: String, budget: f32) -> El {
-    El::text(fit_text(&text, FS_LABEL, budget, false), FS_LABEL, muted())
-        .size(Size::Grow(1.0), Size::Fixed(44.0))
-        .padding(Edges::xy(20.0, 0.0))
+    // Wraps instead of cutting: a note or an error is read whole. It sits on the card's own
+    // inset, in line with the row titles above it.
+    let lines = wrap_to_width(&text, FS_SMALL, budget.max(80.0), false);
+    let height = lines.len().max(1) as f32 * DESC_LINE_H_PX + 20.0;
+    let mut block = col()
+        .size(Size::Grow(1.0), Size::Fixed(height))
+        .justify(Justify::Center);
+    for line in lines {
+        block = block.child(
+            El::text(line, FS_SMALL, muted()).size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX)),
+        );
+    }
+    block
 }
 
-/// A small button in a settings row: `settings.<id>` under the pane's key prefix, width fitted to
-/// its translated label.
+/// Height of a button in a settings row (`size="sm"`).
+pub(in crate::view) const BUTTON_H: f32 = 32.0;
+
+/// An outline button of a settings row (`variant="outline"`): `border-input` on the field fill,
+/// `rounded-md`, `px-3`, a 13px medium label; hover swaps the fill to the accent and the
+/// border to the ring colour.
+pub(in crate::view) fn outline_button(state: &State, label: &str, key: &str, width: f32) -> El {
+    let hovered = crate::view::widgets::is_hovered(state, key);
+    let shown = fit_text(label, 14.0, (width - 12.0).max(8.0), true);
+    let label_w = text_width_px(&shown, 14.0, true) + 1.0;
+    row()
+        .button(key, label)
+        .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
+        .fill(if hovered { t().accent } else { select_fill() })
+        .border(if hovered { t().ring } else { control_border() }, 1.0)
+        .radius(8.0)
+        .center()
+        .child(
+            El::text(
+                shown,
+                14.0,
+                if hovered {
+                    t().accent_foreground
+                } else {
+                    fg_text()
+                },
+            )
+            .medium()
+            .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+        )
+}
+
+/// A button in a settings row: `settings.<id>` under the pane's key prefix, width fitted to its
+/// translated label.
 pub(in crate::view) fn action_button(
     state: &State,
     key_prefix: &str,
@@ -95,9 +135,8 @@ pub(in crate::view) fn action_button(
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
     let shown = tr(label);
-    let width = (text_width(&shown, FS_SMALL, true) + 26.0).ceil().max(48.0);
-    crate::view::widgets::small_button(state, &shown, &format!("{key_prefix}settings.{id}"), width)
-        .on_press(on_press)
+    let width = (text_width_px(&shown, 14.0, true) + 32.0).ceil().max(56.0);
+    outline_button(state, &shown, &format!("{key_prefix}settings.{id}"), width).on_press(on_press)
 }
 
 /// [`action_button`] with its own accessible name (several rows share one label, such as Remove).
@@ -127,7 +166,9 @@ pub(in crate::view) fn danger_button(
     } else {
         label
     });
-    let width = (text_width(&shown, FS_SMALL, true) + 26.0).ceil().max(48.0);
+    let width = (text_width_px(&shown, FS_BODY, true) + 26.0)
+        .ceil()
+        .max(48.0);
     let key = format!("{key_prefix}settings.{id}");
     let hovered = crate::view::widgets::is_hovered(state, &key);
     let color = if armed || hovered {
@@ -138,7 +179,15 @@ pub(in crate::view) fn danger_button(
     let tint = t().destructive;
     row()
         .button(key, shown.clone().to_string())
-        .size(Size::Fixed(width), Size::Fixed(24.0))
+        .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
+        .border(
+            if armed || hovered {
+                tint
+            } else {
+                control_border()
+            },
+            1.0,
+        )
         .fill(if armed {
             Color::rgba(tint.r, tint.g, tint.b, 40)
         } else if hovered {
@@ -146,15 +195,15 @@ pub(in crate::view) fn danger_button(
         } else {
             Color::TRANSPARENT
         })
-        .radius(crate::view::theme::RADIUS_SM)
+        .radius(8.0)
         .center()
         .on_press(on_press)
         .child(
-            El::text(shown.clone().to_string(), FS_SMALL, color)
+            El::text(shown.clone().to_string(), FS_BODY, color)
                 .medium()
                 .size(
-                    Size::Fixed(text_width(&shown, FS_SMALL, false) + 1.0),
-                    Size::Fixed(16.0),
+                    Size::Fixed(text_width_px(&shown, FS_BODY, true) + 1.0),
+                    Size::Fixed(18.0),
                 ),
         )
 }
