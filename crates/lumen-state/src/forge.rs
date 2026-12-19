@@ -83,7 +83,21 @@ impl State {
     fn report(&mut self, result: Result<String, String>, label: &str) {
         match result {
             Ok(text) => self.push_system(&text),
-            Err(err) => self.status = StatusMessage::error(format!("{label} error: {err}")),
+            Err(err) => {
+                self.status = StatusMessage::error(crate::i18n::tr_args(
+                    "state.msg.label_error_err",
+                    &[
+                        (
+                            "label",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&label)),
+                        ),
+                        (
+                            "err",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                        ),
+                    ],
+                ))
+            }
         }
     }
 
