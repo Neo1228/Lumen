@@ -22,6 +22,12 @@ pub enum CenterTab {
     Inbox,
     Tasks,
     PullRequest,
+    /// An open file buffer drawn in the centre pane.
+    Editor,
+    /// The source-control diff or conflict view drawn in the centre pane.
+    Diff,
+    /// The embedded browser drawn in the centre pane.
+    Browser,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,11 +49,38 @@ pub enum JumpKind {
     Tab,
 }
 
+/// What a Jump row's leading dot says about the thing it opens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum JumpStatus {
+    #[default]
+    Idle,
+    /// An agent is mid-turn there.
+    Working,
+    /// Something finished there while the person was elsewhere.
+    Unread,
+    Sleeping,
+}
+
+/// The facts a Jump row shows beside its title: how long ago, which branch, which project.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct JumpMeta {
+    /// `3d`, `5h`, `12m`, `now`; empty when the age is unknown.
+    pub age: String,
+    /// Branch of a workspace row.
+    pub branch: String,
+    /// The repository (workspace, tab) or source (task) chip at the row's right end.
+    pub project: String,
+    pub status: JumpStatus,
+    /// The workspace, session or tab the person is in right now.
+    pub current: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JumpEntry {
     pub label: String,
     pub detail: String,
     pub(crate) target: JumpTarget,
+    pub meta: JumpMeta,
 }
 
 impl JumpEntry {
