@@ -95,6 +95,51 @@ fn pump_ticks_runs_until_idle_and_rebuilds() {
 }
 
 #[test]
+fn pump_ticks_waits_for_settled_work_past_the_polling_budget() {
+    #[derive(Default)]
+    struct Slow {
+        landed: bool,
+    }
+    fn view(s: &Slow, _: &mut Cx<Slow>) -> El {
+        El::text(
+            if s.landed { "landed" } else { "working" },
+            14.0,
+            Color::rgb(255, 255, 255),
+        )
+    }
+    // Work that stays pending for longer than the 500 ms polling budget.
+    fn settle(s: &mut Slow, _max: std::time::Duration) -> bool {
+        if s.landed {
+            return false;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(700));
+        s.landed = true;
+        true
+    }
+    let env = Env {
+        system_dark: true,
+        scale: 1.0,
+    };
+    let spec = AppSpec::new("slow", (120.0, 60.0), Slow::default, view)
+        .on_tick(|_: &mut Slow| false)
+        .busy(|s: &Slow| !s.landed);
+
+    // Without `settle` the pump gives up on busy work when its budget is spent.
+    let mut rt = Runtime::new(Slow::default(), view, (120.0, 60.0), env);
+    rt.frame(0.0);
+    pump_ticks(&spec, &mut rt);
+    assert!(rt.tree_text().contains("Text \"working\""));
+
+    // With it the snapshot shows the landed state, however slow the work is.
+    let spec = spec.settle(settle);
+    let mut rt = Runtime::new(Slow::default(), view, (120.0, 60.0), env);
+    rt.frame(0.0);
+    pump_ticks(&spec, &mut rt);
+    assert!(rt.state().landed);
+    assert!(rt.tree_text().contains("Text \"landed\""));
+}
+
+#[test]
 fn theme_dark_callback_updates_runtime_theme() {
     #[derive(Default)]
     struct State {
