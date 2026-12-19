@@ -237,3 +237,53 @@ fn disabling_a_shortcut_keeps_its_chords_for_enable() {
     assert!(!restored.restorable);
     assert!(state.shortcut_conflicts().is_empty());
 }
+
+#[test]
+fn git_branch_prefix_modes_removal_and_pr_defaults_persist() {
+    use crate::settings::SettingsField;
+    let (mut state, dir) = fresh_state("wf-git-modes");
+    let prefs = state.settings_ui().workflow();
+    assert_eq!(prefs.branch_prefix_for("Ana Lee"), "wt/");
+    state.settings_set_branch_prefix_mode_choice("git-username");
+    assert_eq!(
+        state.settings_ui().workflow().branch_prefix_for("Ana Lee"),
+        "ana-lee/"
+    );
+    state.settings_set_branch_prefix_mode_choice("none");
+    assert_eq!(
+        state.settings_ui().workflow().branch_prefix_for("Ana Lee"),
+        ""
+    );
+    state.settings_set_branch_prefix_mode_choice("custom");
+    assert!(state.settings_ui().workflow().delete_branch_on_remove);
+    state.settings_set_delete_branch_on_remove(false);
+    state.settings_set_pr_generate_on_open(false);
+    state.settings_set_text(SettingsField::GitCommitPrompt, "Custom prompt {diff}");
+    state.settings_save_commit_prompt();
+    let reloaded = reload(&dir);
+    let prefs = reloaded.settings_ui().workflow();
+    assert_eq!(prefs.branch_prefix_mode, "custom");
+    assert!(!prefs.delete_branch_on_remove);
+    assert!(!prefs.pr_generate_on_open);
+    assert_eq!(prefs.commit_prompt, "Custom prompt {diff}");
+    assert_eq!(
+        reloaded.settings_ui().text(SettingsField::GitCommitPrompt),
+        ""
+    );
+    let mut reloaded = reloaded;
+    reloaded.enter_settings_pane_for_test(SettingsPane::Git);
+    assert_eq!(
+        reloaded.settings_ui().text(SettingsField::GitCommitPrompt),
+        "Custom prompt {diff}"
+    );
+}
+
+#[test]
+fn diff_default_layout_follows_the_preference() {
+    let (mut state, _dir) = fresh_state("wf-diff-layout");
+    assert_eq!(state.default_diff_layout(), DiffLayout::Inline);
+    state.set_diff_default_view(DiffDefaultView::SideBySide);
+    assert_eq!(state.default_diff_layout(), DiffLayout::Split);
+    state.set_diff_default_view(DiffDefaultView::Inline);
+    assert_eq!(state.default_diff_layout(), DiffLayout::Inline);
+}
