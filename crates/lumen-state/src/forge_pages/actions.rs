@@ -77,10 +77,37 @@ impl State {
             }
             TaskKind::Issue => {
                 if task.url.is_empty() {
-                    self.status = StatusMessage::info(format!("{} {}", task.id, task.title));
+                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                        "state.msg.arg0_arg1",
+                        &[
+                            (
+                                "arg0",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(task.id))),
+                            ),
+                            (
+                                "arg1",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(task.title))),
+                            ),
+                        ],
+                    ));
                 } else {
-                    self.status =
-                        StatusMessage::info(format!("{} {} · {}", task.id, task.title, task.url));
+                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                        "state.msg.arg0_arg1_arg2",
+                        &[
+                            (
+                                "arg0",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(task.id))),
+                            ),
+                            (
+                                "arg1",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(task.title))),
+                            ),
+                            (
+                                "arg2",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(task.url))),
+                            ),
+                        ],
+                    ));
                 }
             }
         }
@@ -199,7 +226,8 @@ impl State {
     pub fn open_forge_pr(&mut self, selector: &str) {
         let selector = selector.trim();
         if selector.is_empty() {
-            self.status = StatusMessage::info("Usage: /forge pr-view <selector>");
+            self.status =
+                StatusMessage::info(crate::i18n::tr("state.msg.usage_forge_pr_view_selector"));
             return;
         }
         if self.forge.pr.selector != selector {
@@ -275,9 +303,12 @@ impl State {
         if !self.forge.pr.confirm_merge {
             self.forge.pr.confirm_merge = true;
             self.forge.pr.action_error = None;
-            self.status = StatusMessage::info(format!(
-                "Confirm merge of #{}: click Merge again",
-                detail.pr.number
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.confirm_merge_of_arg0_click_merge_again",
+                &[(
+                    "arg0",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(detail.pr.number))),
+                )],
             ));
             return;
         }
@@ -308,7 +339,13 @@ impl State {
                     }
                     Err(err) => {
                         s.forge.pr.action_error = Some(err.clone());
-                        s.status = StatusMessage::error(format!("Merge failed: {err}"));
+                        s.status = StatusMessage::error(crate::i18n::tr_args(
+                            "state.msg.merge_failed_err",
+                            &[(
+                                "err",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                            )],
+                        ));
                     }
                 }
             },
@@ -331,18 +368,21 @@ impl State {
     pub fn forge_post_comment(&mut self, body: &str) {
         let body = body.trim();
         if body.is_empty() {
-            self.status = StatusMessage::info("Usage: /forge comment <text>");
+            self.status =
+                StatusMessage::info(crate::i18n::tr("state.msg.usage_forge_comment_text"));
             return;
         }
         let selector = self.forge.pr.selector.trim().to_owned();
         if selector.is_empty() {
-            self.status = StatusMessage::error(
-                "Open a pull request first (/forge pr-view <selector>) then comment",
-            );
+            self.status = StatusMessage::error(crate::i18n::tr(
+                "state.msg.open_a_pull_request_first_forge_pr_view_selector_then_comment",
+            ));
             return;
         }
         if self.forge.pr.action.is_some() {
-            self.status = StatusMessage::info("A forge action is already running");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.a_forge_action_is_already_running",
+            ));
             return;
         }
         self.forge.pr.action = Some("Posting comment…".to_owned());
@@ -363,13 +403,19 @@ impl State {
                 }
                 match result {
                     Ok(()) => {
-                        s.status = StatusMessage::info("Comment posted");
+                        s.status = StatusMessage::info(crate::i18n::tr("state.msg.comment_posted"));
                         s.forge.pr.action_error = None;
                         s.reload_forge_pr();
                     }
                     Err(err) => {
                         s.forge.pr.action_error = Some(err.clone());
-                        s.status = StatusMessage::error(format!("Comment failed: {err}"));
+                        s.status = StatusMessage::error(crate::i18n::tr_args(
+                            "state.msg.comment_failed_err",
+                            &[(
+                                "err",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                            )],
+                        ));
                     }
                 }
             },
@@ -380,7 +426,8 @@ impl State {
     pub fn open_forge_checks(&mut self, selector: &str) {
         let selector = selector.trim();
         if selector.is_empty() {
-            self.status = StatusMessage::info("Usage: /forge checks <selector>");
+            self.status =
+                StatusMessage::info(crate::i18n::tr("state.msg.usage_forge_checks_selector"));
             return;
         }
         self.forge.checks.open = true;
@@ -425,12 +472,24 @@ impl State {
                         let count = items.len();
                         s.forge.checks.items = items;
                         s.forge.checks.error = None;
-                        s.status = StatusMessage::info(format!("Checks loaded: {count}"));
+                        s.status = StatusMessage::info(crate::i18n::tr_args(
+                            "state.msg.checks_loaded_count",
+                            &[(
+                                "count",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                            )],
+                        ));
                     }
                     Err(err) => {
                         s.forge.checks.items.clear();
                         s.forge.checks.error = Some(err.clone());
-                        s.status = StatusMessage::error(format!("Checks failed: {err}"));
+                        s.status = StatusMessage::error(crate::i18n::tr_args(
+                            "state.msg.checks_failed_err",
+                            &[(
+                                "err",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                            )],
+                        ));
                     }
                 }
             },
