@@ -174,6 +174,11 @@ fn search_sort_group_and_fold_change_what_the_list_shows() {
     assert_eq!(flat.groups.len(), 1);
     assert!(flat.groups[0].name.is_empty());
     state.toggle_workspace_group_by();
+    assert_eq!(state.workspace_list_view().group_by, GroupBy::Status);
+    state.toggle_workspace_group_by();
+    assert_eq!(state.workspace_list_view().group_by, GroupBy::Pr);
+    state.toggle_workspace_group_by();
+    assert_eq!(state.workspace_list_view().group_by, GroupBy::Repo);
     let root_text = root.to_string_lossy().into_owned();
     state.toggle_workspace_group(&root_text);
     let folded = state.workspace_list_view();
@@ -186,7 +191,7 @@ fn search_sort_group_and_fold_change_what_the_list_shows() {
 }
 
 #[test]
-fn sleeping_and_archived_worktrees_leave_the_active_list_and_are_remembered() {
+fn sleeping_worktrees_stay_dimmed_in_the_list_and_archived_ones_leave_it() {
     let scratch = Scratch::new("sleep");
     let root = repo(&scratch);
     let old = worktree(&root, "old");
@@ -200,7 +205,8 @@ fn sleeping_and_archived_worktrees_leave_the_active_list_and_are_remembered() {
     // The workspace the app is in and the main checkout cannot be hidden.
     state.toggle_workspace_sleep(&root.to_string_lossy());
     let active = state.workspace_list_view();
-    assert_eq!(names(&active), ["repo"], "{active:?}");
+    // A sleeping worktree stays in the list (dimmed, with a moon); an archived one leaves it.
+    assert_eq!(names(&active), ["repo", "repo-old"], "{active:?}");
     assert_eq!((active.sleeping, active.archived), (1, 1));
     state.set_workspace_view(ViewFilter::Sleeping);
     assert_eq!(names(&state.workspace_list_view()), ["repo-old"]);
@@ -259,9 +265,13 @@ fn the_new_workspace_dialog_creates_a_worktree_with_includes_and_setup_hooks() {
             .is_some_and(|v| v.error.as_deref() == Some("Name is required"))
     );
     text(&mut state, "login-fix");
-    // Tab: Name -> Base -> Prompt.
+    // Tab: Name -> Prompt (`Advanced` is collapsed, so Base is skipped).
     state.handle_key(KeyInput::Tab);
-    state.handle_key(KeyInput::Tab);
+    assert!(
+        state
+            .new_workspace_view()
+            .is_some_and(|v| v.focus == CreateField::Prompt)
+    );
     text(&mut state, "fix the login redirect");
     state.handle_key(KeyInput::Enter);
     assert!(state.new_workspace_view().is_some_and(|v| v.creating));
@@ -661,26 +671,31 @@ fn workspace_card_menu_offers_actions_and_renames_removes() {
     assert_eq!(
         labels,
         [
-            "Open",
-            "Rename…",
-            "Copy Path",
-            "Open in Terminal",
-            "Sleep Workspace",
-            "Archive Workspace",
-            "Remove Workspace",
+            "Sleep",
+            "Mark Unread",
+            "Mute Notifications",
+            "Delete",
+            "Edit Details…",
+            "Pin",
+            "Move to Status",
+            "Hand to bot…",
+            "Open in",
+            "Copy",
+            "Parent & Children",
+            "Project Group",
         ]
     );
     assert!(
         entries
             .iter()
-            .find(|row| row.label == "Remove Workspace")
+            .find(|row| row.label == "Delete")
             .is_some_and(|row| row.enabled)
     );
     let main_entries = state.context_menu_entries(&format!("ws.open.{main_index}"));
     assert!(
         main_entries
             .iter()
-            .find(|row| row.label == "Remove Workspace")
+            .find(|row| row.label == "Delete")
             .is_some_and(|row| !row.enabled)
     );
 
@@ -841,11 +856,15 @@ fn workspace_dialog_uses_repo_settings_sparse_script_and_prompt_queue() {
     assert_eq!(view.preset_count, 1);
     assert_eq!(view.preset_label, "Full checkout");
     text(&mut state, "settings-test");
-    // Name -> Base -> Prompt
-    state.handle_key(KeyInput::Tab);
+    // Name -> Prompt, then the queue inside `More options` (focusing it opens the sections).
     state.handle_key(KeyInput::Tab);
     text(&mut state, "first prompt");
-    state.handle_key(KeyInput::Tab);
+    state.new_workspace_focus(CreateField::Queue);
+    assert!(
+        state
+            .new_workspace_view()
+            .is_some_and(|v| v.advanced_open && v.more_open)
+    );
     text(&mut state, "queued second");
     state.handle_key(KeyInput::Enter);
     text(&mut state, "queued third");
@@ -853,8 +872,14 @@ fn workspace_dialog_uses_repo_settings_sparse_script_and_prompt_queue() {
     let view = state.new_workspace_view().expect("dialog open");
     assert_eq!(view.queued, ["queued second", "queued third"]);
     assert!(view.queue.is_empty());
-    // Prompt -> Queue -> Sparse
+    // Queue -> Sparse
     state.handle_key(KeyInput::Tab);
+    assert!(
+        state
+            .new_workspace_view()
+            .is_some_and(|v| v.focus == CreateField::Repo)
+    );
+    state.new_workspace_focus(CreateField::Sparse);
     state.handle_key(KeyInput::Right);
     let view = state.new_workspace_view().expect("dialog open");
     assert_eq!(view.preset_label, "Docs — docs");
@@ -1188,4 +1213,258 @@ fn repository_settings_pane_saves_and_trusts_repo_json() {
         lumen_workspace::repo_config::load(&root).setup_timeout_seconds,
         45
     );
+}
+
+#[test]
+fn cleanup_explains_squash_merges_and_filters_by_preset() {
+    let scratch = Scratch::new("cleanup-squash");
+    let root = repo(&scratch);
+    let squashed = worktree(&root, "squashed");
+    let open = worktree(&root, "open");
+    for (file, body) in [("s1.txt", "1"), ("s2.txt", "2")] {
+        assert!(std::fs::write(squashed.join(file), body).is_ok());
+        git(&squashed, &["add", "."]);
+        git(&squashed, &["commit", "-q", "-m", file]);
+    }
+    assert!(std::fs::write(open.join("o.txt"), "o").is_ok());
+    git(&open, &["add", "."]);
+    git(&open, &["commit", "-q", "-m", "open work"]);
+    // The base takes the whole branch as one squash commit.
+    git(&root, &["merge", "-q", "--squash", "wt/squashed"]);
+    git(&root, &["commit", "-q", "-m", "squash the branch"]);
+    let mut state = live_state(&scratch, &root);
+    wait_for(&mut state, |s| s.workspace_list_view().total == 3);
+    state.open_cleanup();
+    let view = state
+        .cleanup_view()
+        .unwrap_or_else(|| panic!("cleanup view"));
+    let tags = |view: &CleanupView, name: &str| -> Vec<String> {
+        view.rows
+            .iter()
+            .find(|row| row.name == name)
+            .map(|row| row.tags.iter().map(|tag| tag.text.clone()).collect())
+            .unwrap_or_default()
+    };
+    assert!(
+        tags(&view, "repo-squashed")
+            .iter()
+            .any(|t| t == "Squash-merged into main"),
+        "{view:?}"
+    );
+    assert!(tags(&view, "repo-open").iter().any(|t| t == "Not merged"));
+    // Counts follow `CleanupFilter::ALL`: all, merged, idle, clean, changed.
+    assert_eq!(view.counts[0], 2);
+    assert_eq!(view.counts[1], 1, "only the squashed branch is merged");
+    state.cleanup_set_filter(CleanupFilter::Merged);
+    let merged = state
+        .cleanup_view()
+        .unwrap_or_else(|| panic!("cleanup view"));
+    assert_eq!(merged.rows.len(), 1);
+    assert_eq!(merged.rows[0].name, "repo-squashed");
+    // The header checkbox ticks the listed row only.
+    state.cleanup_toggle_all();
+    assert_eq!(
+        state.cleanup_view().map(|v| (v.selected, v.all_selected)),
+        Some((1, true))
+    );
+    state.cleanup_toggle_all();
+    assert_eq!(state.cleanup_view().map(|v| v.selected), Some(0));
+    // Search narrows by name, project and branch.
+    state.cleanup_set_filter(CleanupFilter::All);
+    state.handle_key(KeyInput::Text("/".to_owned()));
+    text(&mut state, "open");
+    assert_eq!(state.cleanup_view().map(|v| v.rows.len()), Some(1));
+}
+
+#[test]
+fn cleanup_skips_a_worktree_that_gained_work_after_the_review() {
+    let scratch = Scratch::new("cleanup-recheck");
+    let root = repo(&scratch);
+    let late = worktree(&root, "late");
+    let mut state = live_state(&scratch, &root);
+    wait_for(&mut state, |s| s.workspace_list_view().total == 2);
+    state.open_cleanup();
+    text(&mut state, "a");
+    state.handle_key(KeyInput::Enter);
+    // Work lands between the review and the confirmation.
+    assert!(std::fs::write(late.join("late.txt"), "new work").is_ok());
+    state.handle_key(KeyInput::Enter);
+    wait_for(&mut state, |s| {
+        s.cleanup_view()
+            .is_some_and(|v| v.phase == CleanupPhase::Done)
+    });
+    assert!(late.exists(), "the re-check keeps the worktree");
+    assert!(state.cleanup_view().is_some_and(|v| {
+        v.results
+            .iter()
+            .any(|line| line.starts_with("Skipped repo-late"))
+    }));
+}
+
+#[test]
+fn worktrees_of_other_tools_stay_out_of_the_list_until_their_source_is_shown() {
+    let scratch = Scratch::new("sources");
+    let root = repo(&scratch);
+    let inside = root.join(".claude").join("worktrees").join("agent-1");
+    let _ = std::fs::create_dir_all(inside.parent().unwrap_or(&root));
+    git(
+        &root,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "-b",
+            "wt/agent-1",
+            &inside.to_string_lossy(),
+        ],
+    );
+    let mut state = live_state(&scratch, &root);
+    wait_for(&mut state, State::has_workspace_list);
+    assert_eq!(names(&state.workspace_list_view()), ["repo"]);
+    let hidden = state.hidden_worktrees();
+    assert_eq!(hidden.len(), 1, "{hidden:?}");
+    assert_eq!(hidden[0].source, "Claude Code");
+    state.show_hidden_worktree_source(&hidden[0].path);
+    wait_for(&mut state, |state| {
+        names(&state.workspace_list_view()).len() == 2
+    });
+    assert!(state.hidden_worktrees().is_empty());
+    // The workspace the app is in is never hidden.
+    state.set_worktree_built_in_shown("claude", false);
+    let cwd = std::fs::canonicalize(&inside).unwrap_or(inside);
+    state.set_workspace(&cwd);
+    wait_for(&mut state, |state| {
+        names(&state.workspace_list_view())
+            .iter()
+            .any(|n| n == "agent-1")
+    });
+}
+
+#[test]
+fn pin_mute_and_details_are_real_state_the_menu_and_rows_read() {
+    let scratch = Scratch::new("menu-state");
+    let root = repo(&scratch);
+    let a = worktree(&root, "alpha");
+    let b = worktree(&root, "beta");
+    let mut state = live_state(&scratch, &root);
+    wait_for(&mut state, |s| s.workspace_list_view().total == 3);
+    let row = |state: &State, path: &Path| {
+        state
+            .workspace_list_view()
+            .groups
+            .into_iter()
+            .flat_map(|group| group.rows)
+            .find(|row| row.path == path.to_string_lossy())
+            .unwrap_or_else(|| panic!("row for {}", path.display()))
+    };
+    let (a_path, b_path) = (
+        a.to_string_lossy().into_owned(),
+        b.to_string_lossy().into_owned(),
+    );
+    // Pinning lifts the row above the others whatever the sort.
+    state.toggle_workspace_pin(&b_path);
+    assert!(row(&state, &b).pinned && !row(&state, &a).pinned);
+    let order: Vec<String> = state
+        .workspace_list_view()
+        .groups
+        .into_iter()
+        .flat_map(|group| group.rows)
+        .filter(|r| !r.main)
+        .map(|r| r.path)
+        .collect();
+    assert_eq!(order.first(), Some(&b_path), "{order:?}");
+    state.toggle_workspace_pin(&b_path);
+    assert!(!row(&state, &b).pinned);
+    // Muting routes through the notification mute list.
+    state.toggle_workspace_mute(&a_path);
+    assert!(row(&state, &a).muted);
+    state.toggle_workspace_mute(&a_path);
+    assert!(!row(&state, &a).muted);
+    // Mark unread puts the unread mark on a workspace that is not open; toggling clears it.
+    state.toggle_workspace_unread(&a_path);
+    assert!(row(&state, &a).unread);
+    state.toggle_workspace_unread(&a_path);
+    assert!(!row(&state, &a).unread);
+    // Edit Details saves name, notes and colour.
+    state.open_confirm_rename_workspace(&a_path);
+    assert!(state.confirm_state().is_some_and(|c| c.details.is_some()));
+    state.confirm_set_color("#3b82f6");
+    state.handle_key(KeyInput::Tab);
+    for key in [
+        KeyInput::Text("check the flaky test".to_owned()),
+        KeyInput::Enter,
+    ] {
+        state.handle_key(key);
+    }
+    let saved = row(&state, &a);
+    assert_eq!(saved.color, "#3b82f6");
+    assert_eq!(saved.notes, "check the flaky test");
+    // The menu offers the rows with the state's own labels.
+    state.toggle_workspace_pin(&a_path);
+    let index = state
+        .workspace_list_view()
+        .groups
+        .into_iter()
+        .flat_map(|group| group.rows)
+        .position(|r| r.path == a_path)
+        .unwrap_or(0);
+    let labels: Vec<String> = state
+        .context_menu_entries(&format!("ws.card.{index}"))
+        .into_iter()
+        .map(|entry| entry.label)
+        .collect();
+    for wanted in ["Edit Details…", "Unpin", "Mute Notifications"] {
+        assert!(labels.iter().any(|l| l == wanted), "{wanted} in {labels:?}");
+    }
+}
+
+#[test]
+fn the_new_workspace_dialog_collapses_advanced_and_skips_hidden_fields() {
+    let scratch = Scratch::new("sections");
+    let root = repo(&scratch);
+    let mut state = live_state(&scratch, &root);
+    open_dialog_ready(&mut state);
+    let view = state.new_workspace_view().expect("dialog open");
+    assert!(!view.advanced_open && !view.more_open && !view.from_link);
+    // Collapsed: Tab walks Repo -> Name -> Prompt -> Repo, never into Base, Setup, Sparse or Queue.
+    state.new_workspace_focus(CreateField::Repo);
+    let mut seen = Vec::new();
+    for _ in 0..3 {
+        state.handle_key(KeyInput::Tab);
+        seen.push(state.new_workspace_view().expect("dialog open").focus);
+    }
+    assert_eq!(
+        seen,
+        [CreateField::Name, CreateField::Prompt, CreateField::Repo]
+    );
+    // The issue/PR source swaps Name for Link.
+    state.new_workspace_set_source(true);
+    state.new_workspace_focus(CreateField::Repo);
+    state.handle_key(KeyInput::Tab);
+    assert_eq!(
+        state.new_workspace_view().expect("dialog open").focus,
+        CreateField::Link
+    );
+    state.new_workspace_set_source(false);
+    // Opening Advanced adds Base and Setup; More options adds Queue and Sparse.
+    state.new_workspace_toggle_advanced();
+    state.new_workspace_focus(CreateField::Prompt);
+    state.handle_key(KeyInput::Tab);
+    assert_eq!(
+        state.new_workspace_view().expect("dialog open").focus,
+        CreateField::Base
+    );
+    state.new_workspace_toggle_more();
+    state.new_workspace_focus(CreateField::Setup);
+    state.handle_key(KeyInput::Tab);
+    assert_eq!(
+        state.new_workspace_view().expect("dialog open").focus,
+        CreateField::Sparse
+    );
+    // Closing Advanced moves focus off a field that disappears.
+    state.new_workspace_focus(CreateField::Base);
+    state.new_workspace_toggle_advanced();
+    let view = state.new_workspace_view().expect("dialog open");
+    assert!(!view.advanced_open);
+    assert_eq!(view.focus, CreateField::Prompt);
 }
