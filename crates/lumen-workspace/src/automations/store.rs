@@ -84,6 +84,19 @@ pub fn add(
     prompt: &str,
     precheck: &str,
 ) -> Result<Automation, WorkspaceError> {
+    add_with_options(store, name, schedule, workspace, prompt, precheck, false)
+}
+
+/// [`add`] with the fresh-worktree-per-run option.
+pub fn add_with_options(
+    store: &mut AutomationStore,
+    name: &str,
+    schedule: &str,
+    workspace: &str,
+    prompt: &str,
+    precheck: &str,
+    fresh_worktree: bool,
+) -> Result<Automation, WorkspaceError> {
     let name = name.trim();
     let name_len = name.chars().count();
     if name_len == 0 || name_len > MAX_NAME_CHARS {
@@ -121,9 +134,63 @@ pub fn add(
         precheck: precheck.to_string(),
         enabled: false,
         last_run_unix: None,
+        fresh_worktree,
     };
     store.items.push(automation.clone());
     Ok(automation)
+}
+
+/// Update an automation's editable fields, keeping its id, enable state and last run.
+#[allow(clippy::too_many_arguments, reason = "one argument per editable field")]
+pub fn update(
+    store: &mut AutomationStore,
+    selector: &str,
+    name: &str,
+    schedule: &str,
+    workspace: &str,
+    prompt: &str,
+    precheck: &str,
+    fresh_worktree: bool,
+) -> Result<Automation, WorkspaceError> {
+    let index = find_index(store, selector)?;
+    let name = name.trim();
+    let name_len = name.chars().count();
+    if name_len == 0 || name_len > MAX_NAME_CHARS {
+        return Err(format!("automation name must be 1-{MAX_NAME_CHARS} characters").into());
+    }
+    let lower_name = name.to_lowercase();
+    if store
+        .items
+        .iter()
+        .enumerate()
+        .any(|(i, existing)| i != index && existing.name.trim().to_lowercase() == lower_name)
+    {
+        return Err(format!("automation name already exists: {name}").into());
+    }
+    let schedule = parse_schedule(schedule)?;
+    let workspace = workspace.trim();
+    if workspace.is_empty() {
+        return Err(WorkspaceError::Message(
+            "automation workspace cannot be empty".to_string(),
+        ));
+    }
+    let prompt = prompt.trim();
+    if prompt.is_empty() {
+        return Err(WorkspaceError::Message(
+            "automation prompt cannot be empty".to_string(),
+        ));
+    }
+    let item = store
+        .items
+        .get_mut(index)
+        .ok_or_else(|| format!("automation not found: {selector}"))?;
+    item.name = name.to_string();
+    item.schedule = schedule;
+    item.workspace = workspace.to_string();
+    item.prompt = prompt.to_string();
+    item.precheck = precheck.trim().to_string();
+    item.fresh_worktree = fresh_worktree;
+    Ok(item.clone())
 }
 
 /// Enable or disable an automation selected by id or unique name.
