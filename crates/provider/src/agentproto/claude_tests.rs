@@ -3,7 +3,7 @@ use std::sync::atomic::Ordering;
 
 use serde_json::{Value, json};
 
-use super::claude::{command_args, run};
+use super::claude::{Outcome, command_args, run, run_collecting};
 use super::testkit::{FakeAgent, collect, connect, deltas, recording_hook, request};
 use crate::types::{
     AgentSession, ApprovalDecision, ApprovalKind, ChatEvent, HarnessMode, ProviderError,
@@ -458,4 +458,42 @@ fn unknown_control_requests_get_an_error_response() {
         &mut collect(&mut events),
     )
     .unwrap();
+}
+
+#[test]
+fn a_missing_conversation_on_resume_asks_the_caller_to_start_fresh() {
+    let wire = connect(|mut agent| {
+        read_user_message(&mut agent);
+        agent.send(
+            json!({"type": "result", "subtype": "error_during_execution", "is_error": true,
+            "result": "No conversation found with session ID: sess-old", "session_id": "x"}),
+        );
+    });
+    let mut req = request(HarnessMode::Build, None);
+    req.agent_session = Some(Arc::new(AgentSession::new(Some("sess-old".into()))));
+    let mut events = Vec::new();
+    let outcome = run_collecting(wire, &req, true, &mut collect(&mut events));
+    assert!(matches!(outcome, Outcome::ResumeFailed));
+    assert!(
+        !events.iter().any(|e| matches!(e, ChatEvent::Error(_))),
+        "the failed resume is retried, not shown as an error"
+    );
+
+    // The same text without --resume is an ordinary error.
+    let wire = connect(|mut agent| {
+        read_user_message(&mut agent);
+        agent.send(
+            json!({"type": "result", "subtype": "error_during_execution", "is_error": true,
+            "result": "No conversation found with session ID: sess-old"}),
+        );
+    });
+    let mut events = Vec::new();
+    let outcome = run_collecting(
+        wire,
+        &request(HarnessMode::Build, None),
+        false,
+        &mut collect(&mut events),
+    );
+    assert!(matches!(outcome, Outcome::Finished(Err(_))));
+    assert!(events.iter().any(|e| matches!(e, ChatEvent::Error(_))));
 }

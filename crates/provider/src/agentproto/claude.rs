@@ -102,13 +102,13 @@ pub(crate) fn send_claude_stream(
     }
 }
 
-enum Outcome {
+pub(crate) enum Outcome {
     Finished(Result<(), ProviderError>),
     ResumeFailed,
 }
 
 /// `run`, but report a `--resume` that found no conversation so the caller can start fresh.
-fn run_collecting(
+pub(crate) fn run_collecting(
     wire: Wire,
     request: &ChatRequest,
     resumed: bool,
