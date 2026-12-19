@@ -405,3 +405,100 @@ fn the_glass_flag_comes_from_the_window_host_only() {
     state.set_window_glass_active(false);
     assert!(!state.window_glass_active());
 }
+
+#[test]
+fn the_translucency_row_explains_what_the_window_host_reports() {
+    use lumen_input::{GlassPhase, GlassStatus};
+
+    let (mut state, _dir) = fresh_state("nm-glass-status");
+    assert_eq!(state.window_glass_status(), None);
+    assert!(
+        state.window_translucency_supported(),
+        "nothing is ruled out before the probe"
+    );
+    assert_eq!(
+        state.window_translucency_description_id(),
+        "settings.window_translucency_description"
+    );
+
+    let cases = [
+        (
+            GlassPhase::Available,
+            "mac-vibrancy",
+            "settings.window_translucency_description",
+            true,
+        ),
+        (
+            GlassPhase::Active,
+            "mac-vibrancy",
+            "settings.window_translucency_description",
+            true,
+        ),
+        (
+            GlassPhase::Available,
+            "windows-mica",
+            "settings.window_translucency_via_windows_mica",
+            true,
+        ),
+        (
+            GlassPhase::Active,
+            "kde-x11",
+            "settings.window_translucency_via_kde_x11",
+            true,
+        ),
+        (
+            GlassPhase::NeedsRestart,
+            "kde-wayland",
+            "settings.window_translucency_restart",
+            true,
+        ),
+        (
+            GlassPhase::Unavailable,
+            "windows-too-old",
+            "settings.window_translucency_blocked_windows_too_old",
+            false,
+        ),
+        (
+            GlassPhase::Unavailable,
+            "wayland-ext-only",
+            "settings.window_translucency_blocked_wayland_ext_only",
+            false,
+        ),
+        (
+            GlassPhase::Unavailable,
+            "unsupported-os",
+            "settings.window_translucency_unavailable",
+            false,
+        ),
+    ];
+    for (phase, code, id, supported) in cases {
+        state.set_window_glass_status(GlassStatus::new(phase, code));
+        assert_eq!(
+            state.window_translucency_description_id(),
+            id,
+            "{phase:?} {code}"
+        );
+        assert_eq!(
+            state.window_translucency_supported(),
+            supported,
+            "{phase:?} {code}"
+        );
+        assert!(i18n::lookup(id).is_some(), "{id} is not in the catalogue");
+    }
+}
+
+#[test]
+fn the_launch_preference_is_read_without_a_state() {
+    let (mut state, dir) = fresh_state("nm-glass-launch");
+    let data = dir.join("data");
+    assert!(!State::translucency_preference_in(&data), "no file: off");
+    state.set_window_translucency(true);
+    assert!(State::translucency_preference_in(&data));
+    state.set_window_translucency(false);
+    assert!(!State::translucency_preference_in(&data));
+    std::fs::write(data.join("preferences.json"), "{ not json").expect("damage the file");
+    assert!(
+        !State::translucency_preference_in(&data),
+        "damaged file: off"
+    );
+}
