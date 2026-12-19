@@ -75,6 +75,9 @@ fn inside_plugin_dir(dir: &std::path::Path, token: &str) -> Option<String> {
 /// Servers run in the workspace, so a plugin's `python3 server.py` would look for the script
 /// there: point the command and arguments at the plugin's own files and export its directory.
 fn anchor_to_plugin_dir(plugin: &Plugin, server: &mut PluginMcpServer) {
+    if server.url.is_some() {
+        return;
+    }
     let Ok(dir) = std::fs::canonicalize(&plugin.dir) else {
         return;
     };
@@ -103,8 +106,13 @@ pub fn mcp_servers(plugins: &[Plugin]) -> Vec<PluginMcpServer> {
         if !plugin.is_active() {
             continue;
         }
-        for server in &plugin.manifest.mcp {
-            let mut server = server.clone();
+        let declared = plugin.manifest.mcp.iter().cloned().chain(
+            plugin
+                .v2
+                .iter()
+                .flat_map(|v2| v2.manifest.contributes.mcp_servers.iter().map(super::v2::contrib::McpServer::to_legacy)),
+        );
+        for mut server in declared {
             anchor_to_plugin_dir(plugin, &mut server);
             if !used.insert(server.name.clone()) {
                 let base = format!("{}:{}", plugin.id, server.name);
