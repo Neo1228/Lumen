@@ -19,6 +19,31 @@ The Source Control panel and diff viewer cover staging, commits, branch work, re
 
 Stage, unstage, and discard paths or sections from row controls. Discarding asks for confirmation first. In the tree view, hovering a folder row shows **Stage folder**, **Unstage folder** and **Discard folder** (the discard asks first). Right-click a file row for **View Changes**, **Open File**, **Stage** or **Unstage**, **Discard Changes**, **Copy Path**, **Copy Relative Path** and the file-manager reveal; a folder row offers the path actions. Row names are cut in the middle so the extension stays visible, and hovering a row shows the full path. Choose the comparison base branch from the base picker to change the **Committed on Branch** range.
 
+## Views: Changes, History, Stashes, Branches
+
+A switcher under the branch row picks the view of the tab.
+
+- **Changes** is the file list and commit box described above.
+- **History** shows the recent commits (120 per page, **Load more** for the next) with a lane graph: vertical runs for branches, elbows where a branch forks or merges, a ring for a merge commit and a ringed node for `HEAD`. Ref chips mark `HEAD`, branches, remote branches and tags. The scope pill switches between all branches (every branch, remote and tag) and the current branch. Click a commit to open its page: author, date, full message, the changed files with line counts, and a copy-hash button. A file opens its diff against the first parent (a merge commit is shown against its first parent; a root commit against nothing).
+- **Stashes** lists saved stashes with branch and age. The field above the list names a new stash; **Stash** saves tracked and untracked changes. **Apply** keeps the stash, **Pop** applies and removes it, **Drop** asks first.
+- **Branches** lists local and remote branches (current first, ahead/behind counts). Click a row or its arrow to switch (a remote branch gets a tracking local branch), use the pencil to rename, the bin to delete. **New** opens the name field; names git would reject are refused before anything runs. Deleting asks first; a branch with unmerged commits asks a second time before it is force-deleted.
+
+## Selecting several files
+
+Hovering a changed file shows a checkbox where its icon is. Click it, or Cmd/Ctrl-click a row, to add the file to the selection; Shift-click selects the range from the last click. While files are selected a bar above the list shows the count with **Stage**, **Unstage**, **Discard** and **Clear**. Discarding the selection asks first and removes only the selected files. Files that leave the list (committed, reverted outside Lumen) drop out of the selection.
+
+## Undo, rebase and unfinished operations
+
+The commit menu adds **Stash changes**, **Undo last commit**, **Rebase onto base** and **Create pull request…**. Undo asks first, then soft-resets: the commit's changes stay staged and its message returns to the commit box. Rebase replays the branch onto the comparison base; if it stops, a banner names the operation (merge, rebase, cherry-pick or revert) with **Continue** (blocked while conflicts remain), **Skip** and **Abort**.
+
+## Failed push or pull
+
+A failed push, pull, sync or fetch keeps the git output in the notice and adds a recovery card that names the cause and offers the fix: **Pull** or **Force push (with lease)** after a rejected push, **Publish branch** when there is no upstream, **Open conflicts** after a conflicted pull, **Stash changes** when local changes block a pull, **Try again** for credentials and network failures. **Fix with AI** sends the failure, the branch and its upstream to the active agent. Nothing runs without a click.
+
+## Pull request dialog
+
+**Create pull request…** opens a dialog with title, description, reviewers and **Open as draft**. The title and description are generated from the branch's commits and changed files against the base (**Regenerate** rebuilds them). **Create** pushes the branch first when it is not published, then runs `gh pr create` (or `glab mr create` for GitLab remotes) with the reviewers, draft flag and base; the link appears in the dialog with **Copy link**. `Cmd/Ctrl+Enter` creates, `Esc` closes.
+
 ## Commit and remote actions
 
 The commit box supports **Generate commit message with agent**, which sends the staged diff (up to 60 KB) to the active agent and fills the commit box with the reply when the turn ends.
@@ -56,7 +81,8 @@ Open a diff from the panel or `/diff [staged] [path]`.
 - Syntax-colored unified diff in the right pane, up to 3,000 lines or 300 KB; larger diffs are truncated with a notice.
 - Split and inline layouts, wrap toggle, and fold expansion.
 - Hunk actions stage, unstage, or discard individual hunks where allowed.
-- Line selection supports review notes. `/note <text>` sends the selected viewer line to the chat as a review note.
+- Line selection supports review notes. Shift-click the `+` of a second line (or Shift-click after clicking a line) to make one note cover a range: the lines get a rule in the gutter and the card quotes up to four lines of the code. Notes sent to the agent carry `Lines: a-b` and a `Quote:` block.
+- `/note <text>` sends the selected viewer line to the chat as a review note.
 - A note card has **Edit note** and **Delete note**. Editing turns the card into the draft with its text filled in; saving replaces the text and marks the note unsent again.
 - Review notes are stored per repository under `review-notes/<hash>.json` in the data directory.
 
