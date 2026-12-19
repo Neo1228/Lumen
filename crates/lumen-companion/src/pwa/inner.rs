@@ -1,5 +1,6 @@
 //! State shared by the accept loop, connection threads and every [`super::CompanionServer`] handle.
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::thread::JoinHandle;
@@ -25,6 +26,8 @@ pub(crate) struct Inner {
     pub pair_failures: Mutex<PairFailures>,
     pub devices: Devices,
     pub actions: ActionLog,
+    /// Per-link request counters for unlisted shares `(/s/<id>/<token>)`.
+    pub share_hits: Mutex<HashMap<String, (Instant, u32)>>,
     pub join: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -44,6 +47,7 @@ impl Inner {
             pair_failures: Mutex::new(PairFailures::new(Instant::now())),
             devices,
             actions,
+            share_hits: Mutex::new(HashMap::new()),
             join: Mutex::new(None),
         })
     }
