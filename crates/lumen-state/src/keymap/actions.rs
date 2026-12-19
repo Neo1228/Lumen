@@ -146,7 +146,15 @@ impl State {
         // Round to the step so repeated presses return to exactly 1.0.
         let zoom = (zoom / ZOOM_STEP).round() * ZOOM_STEP;
         self.keys.zoom = zoom.clamp(ZOOM_MIN, ZOOM_MAX);
-        self.status = StatusMessage::info(format!("Zoom {}%", (self.keys.zoom * 100.0).round()));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.zoom_arg0",
+            &[(
+                "arg0",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                    &((self.keys.zoom * 100.0).round()),
+                )),
+            )],
+        ));
         self.save();
     }
 
@@ -177,7 +185,7 @@ impl State {
             self.select_tab_kind(kind);
             return;
         }
-        self.status = StatusMessage::info("No closed tab to reopen");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_closed_tab_to_reopen"));
     }
 
     pub fn can_reopen_closed_tab(&self) -> bool {
@@ -220,7 +228,9 @@ impl State {
     /// Rename the active session tab: the composer takes `/rename <title>` ready to edit.
     pub fn rename_active_tab(&mut self) {
         let TabKind::Session(_) = self.bench.center() else {
-            self.status = StatusMessage::info("Only session tabs can be renamed");
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.only_session_tabs_can_be_renamed",
+            ));
             return;
         };
         let Some(title) = self.active_session().map(|session| session.title.clone()) else {
@@ -230,7 +240,8 @@ impl State {
         self.set_focused_group(lumen_core::dock::PRIMARY_GROUP);
         let text = format!("/rename {title}");
         self.edit_draft(|field| field.replace_all(&text));
-        self.status = StatusMessage::info("Edit the title and press Enter");
+        self.status =
+            StatusMessage::info(crate::i18n::tr("state.msg.edit_the_title_and_press_enter"));
     }
 
     /// Show tab number `number` (1 to 9) of the focused pane.
@@ -274,7 +285,9 @@ impl State {
     fn find_in_view(&mut self) {
         match self.center_tab() {
             CenterTab::Settings => {
-                self.status = StatusMessage::info("Search is not available on this page");
+                self.status = StatusMessage::info(crate::i18n::tr(
+                    "state.msg.search_is_not_available_on_this_page",
+                ));
             }
             CenterTab::Chat => self.open_chat_find(),
             _ => self.focus_search(),
@@ -295,7 +308,9 @@ impl State {
         self.keys.recording = Some((action.to_owned(), slot));
         self.keys.error = None;
         self.picker = PickerKind::None;
-        self.status = StatusMessage::info("Press the new shortcut, or Esc to cancel");
+        self.status = StatusMessage::info(crate::i18n::tr(
+            "state.msg.press_the_new_shortcut_or_esc_to_cancel",
+        ));
     }
 
     /// Scene: the New session row waiting for keys after a refused chord (Cmd+K is the palette's).
@@ -329,7 +344,7 @@ impl State {
                 self.keys.recording = None;
                 self.keys.error = None;
                 self.persist_keymap();
-                self.status = StatusMessage::success("Shortcut saved");
+                self.status = StatusMessage::success(crate::i18n::tr("state.msg.shortcut_saved"));
             }
             Err(why) => self.keys.error = Some((action, why)),
         }
@@ -365,7 +380,8 @@ impl State {
         self.keys.error = None;
         self.keys.map.reset_all();
         self.persist_keymap();
-        self.status = StatusMessage::success("Shortcuts reset to defaults");
+        self.status =
+            StatusMessage::success(crate::i18n::tr("state.msg.shortcuts_reset_to_defaults"));
     }
 
     /// Re-read `keybindings.json` (after the user edited it by hand).
@@ -373,12 +389,18 @@ impl State {
         self.keys.map = super::Keymap::load(&self.data_dir);
         self.keys.recording = None;
         self.keys.error = None;
-        self.status = StatusMessage::info("Shortcuts reloaded");
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.shortcuts_reloaded"));
     }
 
     fn persist_keymap(&mut self) {
         if let Err(why) = self.keys.map.save(&self.data_dir) {
-            self.status = StatusMessage::error(format!("Could not save shortcuts: {why}"));
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.could_not_save_shortcuts_why",
+                &[(
+                    "why",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&why)),
+                )],
+            ));
         }
     }
 }
