@@ -67,7 +67,11 @@ impl Modifiers {
     /// Parse modifiers from a comma or plus separated list (`ctrl`, `shift`, `alt`, `cmd`, `meta`).
     pub fn parse(raw: &str) -> Result<Self, String> {
         let mut modifiers = Self::default();
-        for part in raw.split([',', '+']).map(str::trim).filter(|p| !p.is_empty()) {
+        for part in raw
+            .split([',', '+'])
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+        {
             match part.to_ascii_lowercase().as_str() {
                 "ctrl" | "control" | "ctl" => modifiers.control = true,
                 "alt" | "option" | "opt" => modifiers.alt = true,
@@ -173,13 +177,40 @@ pub struct Region {
 /// One desktop action requested by an agent.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ComputerAction {
-    Screenshot { region: Option<Region> },
-    MouseMove { x: f64, y: f64 },
-    Click { x: f64, y: f64, button: Button, count: u8, modifiers: Modifiers },
-    Drag { from_x: f64, from_y: f64, to_x: f64, to_y: f64, button: Button, modifiers: Modifiers },
-    Type { text: String },
-    Key { chord: KeyChord },
-    Scroll { x: f64, y: f64, delta_x: i32, delta_y: i32 },
+    Screenshot {
+        region: Option<Region>,
+    },
+    MouseMove {
+        x: f64,
+        y: f64,
+    },
+    Click {
+        x: f64,
+        y: f64,
+        button: Button,
+        count: u8,
+        modifiers: Modifiers,
+    },
+    Drag {
+        from_x: f64,
+        from_y: f64,
+        to_x: f64,
+        to_y: f64,
+        button: Button,
+        modifiers: Modifiers,
+    },
+    Type {
+        text: String,
+    },
+    Key {
+        chord: KeyChord,
+    },
+    Scroll {
+        x: f64,
+        y: f64,
+        delta_x: i32,
+        delta_y: i32,
+    },
 }
 
 impl ComputerAction {
@@ -233,8 +264,7 @@ pub fn blocked_shortcut(os: TargetOs, chord: &KeyChord) -> Option<&'static str> 
     } else {
         None
     };
-    if table.contains(&canonical.as_str())
-        || alt.as_deref().is_some_and(|alt| table.contains(&alt))
+    if table.contains(&canonical.as_str()) || alt.as_deref().is_some_and(|alt| table.contains(&alt))
     {
         Some(effect)
     } else {
@@ -258,12 +288,18 @@ pub fn sendkeys_chord(chord: &KeyChord) -> Result<String, String> {
         "end" => "{END}".to_owned(),
         "pageup" => "{PGUP}".to_owned(),
         "pagedown" => "{PGDN}".to_owned(),
-        key if key.starts_with('f') && key.len() >= 2 && key[1..].chars().all(|c| c.is_ascii_digit()) => {
+        key if key.starts_with('f')
+            && key.len() >= 2
+            && key[1..].chars().all(|c| c.is_ascii_digit()) =>
+        {
             format!("{{{}}}", key.to_ascii_uppercase())
         }
         key if key.chars().count() == 1 => {
             let ch = key.chars().next().unwrap_or_default();
-            if matches!(ch, '+' | '^' | '%' | '~' | '(' | ')' | '{' | '}' | '[' | ']') {
+            if matches!(
+                ch,
+                '+' | '^' | '%' | '~' | '(' | ')' | '{' | '}' | '[' | ']'
+            ) {
                 format!("{{{ch}}}")
             } else {
                 ch.to_string()

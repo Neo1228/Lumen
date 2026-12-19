@@ -22,13 +22,12 @@ mod settings;
 mod tests;
 
 pub use action::{
-    Button, ComputerAction, KeyChord, Modifiers, Region, TargetOs, blocked_shortcut,
-    sendkeys_chord,
+    Button, ComputerAction, KeyChord, Modifiers, Region, TargetOs, blocked_shortcut, sendkeys_chord,
 };
 pub use backend::{Computer, ComputerOutput, HelperStatus, PermissionReport};
 pub use policy::{
     CoordinateScale, MACOS_ACCESSIBILITY_LINK, MACOS_SCREEN_RECORDING_LINK, PermissionStep,
-    PngSize, SCREENSHOT_SECRET_WARNING, png_size, reset_command, permission_steps,
+    PngSize, SCREENSHOT_SECRET_WARNING, permission_steps, png_size, reset_command,
 };
 pub use settings::{
     DEFAULT_KILL_CHORD, KILL_SWITCH_ENV, KILL_SWITCH_FILE, SETTINGS_FILE, ToolSettings,

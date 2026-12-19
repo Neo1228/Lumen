@@ -17,7 +17,7 @@ pub const KILL_SWITCH_FILE: &str = "computer-kill-switch";
 /// Environment variable that engages the kill switch (`1`, `true`, `on`).
 pub const KILL_SWITCH_ENV: &str = "LUMEN_COMPUTER_KILL_SWITCH";
 /// Default kill-switch chord shown in settings.
-pub const DEFAULT_KILL_CHORD: &str = "cmd+shift+escape";
+pub const DEFAULT_KILL_CHORD: &str = "cmd+shift+.";
 /// Maximum settings file size read (bytes).
 const MAX_BYTES: u64 = 16 * 1024;
 
@@ -120,10 +120,12 @@ pub fn kill_switch_path(data_dir: &Path) -> PathBuf {
 /// True while the kill switch blocks computer use.
 #[must_use]
 pub fn kill_switch_engaged(data_dir: &Path) -> bool {
-    if std::env::var(KILL_SWITCH_ENV)
-        .ok()
-        .is_some_and(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "on" | "yes"))
-    {
+    if std::env::var(KILL_SWITCH_ENV).ok().is_some_and(|value| {
+        matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "on" | "yes"
+        )
+    }) {
         return true;
     }
     kill_switch_path(data_dir).exists()
@@ -178,7 +180,11 @@ mod tests {
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
-            let mode = fs::metadata(ToolSettings::path(&dir)).expect("meta").permissions().mode() & 0o777;
+            let mode = fs::metadata(ToolSettings::path(&dir))
+                .expect("meta")
+                .permissions()
+                .mode()
+                & 0o777;
             assert_eq!(mode, 0o600);
         }
         fs::remove_dir_all(&dir).ok();

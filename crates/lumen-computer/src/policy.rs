@@ -3,8 +3,7 @@
 use crate::action::{Region, TargetOs};
 
 /// Redaction warning shown before the first screenshot.
-pub const SCREENSHOT_SECRET_WARNING: &str =
-    "Screenshots capture every visible window and can contain passwords, tokens or private messages. Redaction is not automatic; review before sending to a model.";
+pub const SCREENSHOT_SECRET_WARNING: &str = "Screenshots capture every visible window and can contain passwords, tokens or private messages. Redaction is not automatic; review before sending to a model.";
 
 /// Pixel dimensions parsed from a PNG header.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,7 +50,12 @@ impl CoordinateScale {
     /// Derive scale from physical screenshot pixels and the logical desktop size.
     /// Falls back to `1.0` when either value is zero or implausible.
     #[must_use]
-    pub fn from_sizes(pixel_width: u32, pixel_height: u32, logical_width: f64, logical_height: f64) -> Self {
+    pub fn from_sizes(
+        pixel_width: u32,
+        pixel_height: u32,
+        logical_width: f64,
+        logical_height: f64,
+    ) -> Self {
         let derive = |pixels: u32, logical: f64| {
             let ratio = f64::from(pixels) / logical;
             if logical > 0.0 && (0.5..=4.0).contains(&ratio) {
@@ -217,7 +221,10 @@ mod tests {
 
     #[test]
     fn bounds_and_region_formatting() {
-        assert_eq!(parse_bounds("0, 0, 1440, 900"), Some((0.0, 0.0, 1440.0, 900.0)));
+        assert_eq!(
+            parse_bounds("0, 0, 1440, 900"),
+            Some((0.0, 0.0, 1440.0, 900.0))
+        );
         assert_eq!(parse_bounds("garbage"), None);
         let region = Region {
             x: 10.4,
@@ -232,8 +239,20 @@ mod tests {
     fn onboarding_links_and_reset_commands() {
         let steps = permission_steps(TargetOs::MacOs);
         assert_eq!(steps.len(), 2);
-        assert!(steps[0].deep_link.as_deref().unwrap().contains("Privacy_Accessibility"));
-        assert!(steps[1].reset_command.as_deref().unwrap().contains("tccutil reset"));
+        assert!(
+            steps[0]
+                .deep_link
+                .as_deref()
+                .unwrap()
+                .contains("Privacy_Accessibility")
+        );
+        assert!(
+            steps[1]
+                .reset_command
+                .as_deref()
+                .unwrap()
+                .contains("tccutil reset")
+        );
         assert_eq!(
             reset_command(TargetOs::MacOs, "screen_recording", "dev.lumen.app").as_deref(),
             Some("tccutil reset ScreenCapture dev.lumen.app")

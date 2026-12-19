@@ -62,10 +62,7 @@ static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 fn temp_png_path() -> PathBuf {
     let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    std::env::temp_dir().join(format!(
-        "lumen-computer-{}-{seq}.png",
-        std::process::id()
-    ))
+    std::env::temp_dir().join(format!("lumen-computer-{}-{seq}.png", std::process::id()))
 }
 
 fn coord(value: f64) -> String {
@@ -153,10 +150,8 @@ fn xdotool_key(key: &str) -> &str {
 /// macOS AppleScript for typing through System Events (text passed as argv).
 const OSA_KEYSTROKE_ARGV: &str =
     "on run argv\n  tell application \"System Events\" to keystroke (item 1 of argv)\nend run";
-const OSA_GLOBAL_BOUNDS: &str =
-    "tell application \"Finder\" to get bounds of window of desktop";
-const OSA_ACCESSIBILITY: &str =
-    "tell application \"System Events\" to get UI elements enabled";
+const OSA_GLOBAL_BOUNDS: &str = "tell application \"Finder\" to get bounds of window of desktop";
+const OSA_ACCESSIBILITY: &str = "tell application \"System Events\" to get UI elements enabled";
 
 const PS_SCREENSHOT: &str = r#"
 Add-Type -AssemblyName System.Windows.Forms
@@ -299,7 +294,12 @@ impl Computer {
             .ok_or_else(|| format!("{} helper not found on PATH: {name}", self.os.label()))
     }
 
-    fn run(&self, program: &Path, args: &[String], env: &[(&str, String)]) -> Result<RunOutput, String> {
+    fn run(
+        &self,
+        program: &Path,
+        args: &[String],
+        env: &[(&str, String)],
+    ) -> Result<RunOutput, String> {
         let mut command = Command::new(program);
         command.args(args);
         for (key, value) in env {
@@ -363,7 +363,10 @@ impl Computer {
 
     /// Open the macOS Privacy pane for one onboarding step (`accessibility` or `screen_recording`).
     pub fn open_permission_settings(&self, step_id: &str) -> Result<(), String> {
-        let Some(step) = permission_steps(self.os).into_iter().find(|step| step.id == step_id) else {
+        let Some(step) = permission_steps(self.os)
+            .into_iter()
+            .find(|step| step.id == step_id)
+        else {
             return Err(format!("unknown permission step: {step_id}"));
         };
         let Some(link) = step.deep_link else {
@@ -387,10 +390,7 @@ impl Computer {
         if let ComputerAction::Key { chord } = action
             && let Some(effect) = blocked_shortcut(self.os, chord)
         {
-            return Err(format!(
-                "refused shortcut {}: {effect}",
-                chord.canonical()
-            ));
+            return Err(format!("refused shortcut {}: {effect}", chord.canonical()));
         }
         match action {
             ComputerAction::Screenshot { region } => self.screenshot(region.as_ref()),
@@ -418,8 +418,12 @@ impl Computer {
                 button,
                 modifiers,
             } => match self.os {
-                TargetOs::MacOs => self.mac_drag(*from_x, *from_y, *to_x, *to_y, *button, *modifiers),
-                TargetOs::Linux => self.linux_drag(*from_x, *from_y, *to_x, *to_y, *button, *modifiers),
+                TargetOs::MacOs => {
+                    self.mac_drag(*from_x, *from_y, *to_x, *to_y, *button, *modifiers)
+                }
+                TargetOs::Linux => {
+                    self.linux_drag(*from_x, *from_y, *to_x, *to_y, *button, *modifiers)
+                }
                 TargetOs::Windows => self.windows_drag(*from_x, *from_y, *to_x, *to_y, *button),
             },
             ComputerAction::Type { text } => match self.os {
@@ -430,7 +434,9 @@ impl Computer {
             ComputerAction::Key { chord } => match self.os {
                 TargetOs::MacOs => self.mac_key(chord),
                 TargetOs::Linux => self.linux_key(chord),
-                TargetOs::Windows => sendkeys_chord(chord).and_then(|text| self.windows_sendkeys(&text)),
+                TargetOs::Windows => {
+                    sendkeys_chord(chord).and_then(|text| self.windows_sendkeys(&text))
+                }
             },
             ComputerAction::Scroll {
                 x,
@@ -438,7 +444,9 @@ impl Computer {
                 delta_x,
                 delta_y,
             } => match self.os {
-                TargetOs::MacOs => Err("scroll needs cliclick/osascript fallback; not available on macOS".to_owned()),
+                TargetOs::MacOs => Err(
+                    "scroll needs cliclick/osascript fallback; not available on macOS".to_owned(),
+                ),
                 TargetOs::Linux => self.linux_scroll(*x, *y, *delta_x, *delta_y),
                 TargetOs::Windows => self.windows_scroll(*x, *y, *delta_x, *delta_y),
             },
@@ -536,7 +544,10 @@ impl Computer {
         let dims = match self.os {
             TargetOs::MacOs => parse_bounds(&output.stdout).map(|(_, _, w, h)| (w, h)),
             _ => {
-                let mut parts = output.stdout.split_whitespace().filter_map(|p| p.parse::<f64>().ok());
+                let mut parts = output
+                    .stdout
+                    .split_whitespace()
+                    .filter_map(|p| p.parse::<f64>().ok());
                 match (parts.next(), parts.next()) {
                     (Some(w), Some(h)) if w > 0.0 && h > 0.0 => Some((w, h)),
                     _ => None,
@@ -545,7 +556,14 @@ impl Computer {
         };
         match dims {
             Some((logical_w, logical_h)) => {
-                used.push(if self.os == TargetOs::MacOs { "osascript" } else { "xdotool" }.to_owned());
+                used.push(
+                    if self.os == TargetOs::MacOs {
+                        "osascript"
+                    } else {
+                        "xdotool"
+                    }
+                    .to_owned(),
+                );
                 CoordinateScale::from_sizes(width, height, logical_w, logical_h)
             }
             None => CoordinateScale::default(),
@@ -570,10 +588,20 @@ impl Computer {
         };
         let args = vec![format!("m:{},{}", coord(x), coord(y))];
         self.run(&cliclick, &args, &[])?;
-        Ok(done(format!("moved pointer to {x:.0},{y:.0}"), vec!["cliclick"]))
+        Ok(done(
+            format!("moved pointer to {x:.0},{y:.0}"),
+            vec!["cliclick"],
+        ))
     }
 
-    fn mac_click(&self, x: f64, y: f64, button: Button, count: u8, modifiers: Modifiers) -> Result<ComputerOutput, String> {
+    fn mac_click(
+        &self,
+        x: f64,
+        y: f64,
+        button: Button,
+        count: u8,
+        modifiers: Modifiers,
+    ) -> Result<ComputerOutput, String> {
         let count = count.max(1);
         if let Some(cliclick) = self.which("cliclick") {
             let mut args = Vec::new();
@@ -592,7 +620,10 @@ impl Computer {
             return Ok(done(format!("clicked {x:.0},{y:.0}"), vec!["cliclick"]));
         }
         if button != Button::Left || count > 1 || modifiers.any() {
-            return Err("this click needs cliclick on PATH; System Events supports only a plain left click".to_owned());
+            return Err(
+                "this click needs cliclick on PATH; System Events supports only a plain left click"
+                    .to_owned(),
+            );
         }
         let osascript = self.program("osascript")?;
         let script = format!(
@@ -604,7 +635,15 @@ impl Computer {
         Ok(done(format!("clicked {x:.0},{y:.0}"), vec!["osascript"]))
     }
 
-    fn mac_drag(&self, from_x: f64, from_y: f64, to_x: f64, to_y: f64, _button: Button, modifiers: Modifiers) -> Result<ComputerOutput, String> {
+    fn mac_drag(
+        &self,
+        from_x: f64,
+        from_y: f64,
+        to_x: f64,
+        to_y: f64,
+        _button: Button,
+        modifiers: Modifiers,
+    ) -> Result<ComputerOutput, String> {
         let Some(cliclick) = self.which("cliclick") else {
             return Err("dragging on macOS needs cliclick on PATH".to_owned());
         };
@@ -626,12 +665,22 @@ impl Computer {
         if let Some(cliclick) = self.which("cliclick") {
             let args = vec![format!("t:{text}")];
             self.run(&cliclick, &args, &[])?;
-            return Ok(done(format!("typed {} characters", text.chars().count()), vec!["cliclick"]));
+            return Ok(done(
+                format!("typed {} characters", text.chars().count()),
+                vec!["cliclick"],
+            ));
         }
         let osascript = self.program("osascript")?;
-        let args = vec!["-e".to_owned(), OSA_KEYSTROKE_ARGV.to_owned(), text.to_owned()];
+        let args = vec![
+            "-e".to_owned(),
+            OSA_KEYSTROKE_ARGV.to_owned(),
+            text.to_owned(),
+        ];
         self.run(&osascript, &args, &[])?;
-        Ok(done(format!("typed {} characters", text.chars().count()), vec!["osascript"]))
+        Ok(done(
+            format!("typed {} characters", text.chars().count()),
+            vec!["osascript"],
+        ))
     }
 
     fn mac_key(&self, chord: &KeyChord) -> Result<ComputerOutput, String> {
@@ -653,9 +702,8 @@ impl Computer {
             format!(" using {{{}}}", using.join(", "))
         };
         let args = if let Some(code) = mac_key_code(&chord.key) {
-            let script = format!(
-                "tell application \"System Events\" to key code {code}{using_clause}"
-            );
+            let script =
+                format!("tell application \"System Events\" to key code {code}{using_clause}");
             vec!["-e".to_owned(), script]
         } else {
             let script = format!(
@@ -664,26 +712,52 @@ impl Computer {
             vec!["-e".to_owned(), script, chord.key.clone()]
         };
         self.run(&osascript, &args, &[])?;
-        Ok(done(format!("pressed {}", chord.canonical()), vec!["osascript"]))
+        Ok(done(
+            format!("pressed {}", chord.canonical()),
+            vec!["osascript"],
+        ))
     }
 
     // ---- Linux (xdotool, else ydotool) ----
 
     fn linux_move(&self, x: f64, y: f64) -> Result<ComputerOutput, String> {
         if let Some(xdotool) = self.which("xdotool") {
-            let args = vec!["mousemove".to_owned(), "--sync".to_owned(), coord(x), coord(y)];
+            let args = vec![
+                "mousemove".to_owned(),
+                "--sync".to_owned(),
+                coord(x),
+                coord(y),
+            ];
             self.run(&xdotool, &args, &[])?;
-            return Ok(done(format!("moved pointer to {x:.0},{y:.0}"), vec!["xdotool"]));
+            return Ok(done(
+                format!("moved pointer to {x:.0},{y:.0}"),
+                vec!["xdotool"],
+            ));
         }
         if let Some(ydotool) = self.which("ydotool") {
-            let args = vec!["mousemove".to_owned(), "--absolute".to_owned(), coord(x), coord(y)];
+            let args = vec![
+                "mousemove".to_owned(),
+                "--absolute".to_owned(),
+                coord(x),
+                coord(y),
+            ];
             self.run(&ydotool, &args, &[])?;
-            return Ok(done(format!("moved pointer to {x:.0},{y:.0}"), vec!["ydotool"]));
+            return Ok(done(
+                format!("moved pointer to {x:.0},{y:.0}"),
+                vec!["ydotool"],
+            ));
         }
         Err("Linux input needs xdotool or ydotool on PATH".to_owned())
     }
 
-    fn linux_click(&self, x: f64, y: f64, button: Button, count: u8, modifiers: Modifiers) -> Result<ComputerOutput, String> {
+    fn linux_click(
+        &self,
+        x: f64,
+        y: f64,
+        button: Button,
+        count: u8,
+        modifiers: Modifiers,
+    ) -> Result<ComputerOutput, String> {
         let count = count.max(1);
         if let Some(xdotool) = self.which("xdotool") {
             let mut args: Vec<String> = Vec::new();
@@ -722,7 +796,12 @@ impl Computer {
             return Ok(done(format!("clicked {x:.0},{y:.0}"), vec!["xdotool"]));
         }
         if let Some(ydotool) = self.which("ydotool") {
-            let move_args = vec!["mousemove".to_owned(), "--absolute".to_owned(), coord(x), coord(y)];
+            let move_args = vec![
+                "mousemove".to_owned(),
+                "--absolute".to_owned(),
+                coord(x),
+                coord(y),
+            ];
             self.run(&ydotool, &move_args, &[])?;
             let code = match button {
                 Button::Left => "0x40",
@@ -738,7 +817,15 @@ impl Computer {
         Err("Linux input needs xdotool or ydotool on PATH".to_owned())
     }
 
-    fn linux_drag(&self, from_x: f64, from_y: f64, to_x: f64, to_y: f64, button: Button, _modifiers: Modifiers) -> Result<ComputerOutput, String> {
+    fn linux_drag(
+        &self,
+        from_x: f64,
+        from_y: f64,
+        to_x: f64,
+        to_y: f64,
+        button: Button,
+        _modifiers: Modifiers,
+    ) -> Result<ComputerOutput, String> {
         if let Some(xdotool) = self.which("xdotool") {
             let b = button_number(button).to_string();
             let args = vec![
@@ -767,11 +854,21 @@ impl Computer {
                 Button::Right => "0x41",
                 Button::Middle => "0x42",
             };
-            let before = vec!["mousemove".to_owned(), "--absolute".to_owned(), coord(from_x), coord(from_y)];
+            let before = vec![
+                "mousemove".to_owned(),
+                "--absolute".to_owned(),
+                coord(from_x),
+                coord(from_y),
+            ];
             self.run(&ydotool, &before, &[])?;
             let down = vec!["mousedown".to_owned(), code.to_owned()];
             self.run(&ydotool, &down, &[])?;
-            let to = vec!["mousemove".to_owned(), "--absolute".to_owned(), coord(to_x), coord(to_y)];
+            let to = vec![
+                "mousemove".to_owned(),
+                "--absolute".to_owned(),
+                coord(to_x),
+                coord(to_y),
+            ];
             self.run(&ydotool, &to, &[])?;
             let up = vec!["mouseup".to_owned(), code.to_owned()];
             self.run(&ydotool, &up, &[])?;
@@ -785,21 +882,35 @@ impl Computer {
 
     fn linux_type(&self, text: &str) -> Result<ComputerOutput, String> {
         if let Some(xdotool) = self.which("xdotool") {
-            let args = vec!["type".to_owned(), "--delay".to_owned(), "1".to_owned(), "--".to_owned(), text.to_owned()];
+            let args = vec![
+                "type".to_owned(),
+                "--delay".to_owned(),
+                "1".to_owned(),
+                "--".to_owned(),
+                text.to_owned(),
+            ];
             self.run(&xdotool, &args, &[])?;
-            return Ok(done(format!("typed {} characters", text.chars().count()), vec!["xdotool"]));
+            return Ok(done(
+                format!("typed {} characters", text.chars().count()),
+                vec!["xdotool"],
+            ));
         }
         if let Some(ydotool) = self.which("ydotool") {
             let args = vec!["type".to_owned(), text.to_owned()];
             self.run(&ydotool, &args, &[])?;
-            return Ok(done(format!("typed {} characters", text.chars().count()), vec!["ydotool"]));
+            return Ok(done(
+                format!("typed {} characters", text.chars().count()),
+                vec!["ydotool"],
+            ));
         }
         Err("Linux input needs xdotool or ydotool on PATH".to_owned())
     }
 
     fn linux_key(&self, chord: &KeyChord) -> Result<ComputerOutput, String> {
         let Some(xdotool) = self.which("xdotool") else {
-            return Err("key chords on Linux need xdotool; ydotool requires numeric key codes".to_owned());
+            return Err(
+                "key chords on Linux need xdotool; ydotool requires numeric key codes".to_owned(),
+            );
         };
         let mut combo: Vec<String> = Vec::new();
         if chord.modifiers.control {
@@ -815,17 +926,35 @@ impl Computer {
             combo.push("super".to_owned());
         }
         combo.push(xdotool_key(&chord.key).to_owned());
-        let args = vec!["key".to_owned(), "--clearmodifiers".to_owned(), combo.join("+")];
+        let args = vec![
+            "key".to_owned(),
+            "--clearmodifiers".to_owned(),
+            combo.join("+"),
+        ];
         self.run(&xdotool, &args, &[])?;
-        Ok(done(format!("pressed {}", chord.canonical()), vec!["xdotool"]))
+        Ok(done(
+            format!("pressed {}", chord.canonical()),
+            vec!["xdotool"],
+        ))
     }
 
-    fn linux_scroll(&self, x: f64, y: f64, delta_x: i32, delta_y: i32) -> Result<ComputerOutput, String> {
+    fn linux_scroll(
+        &self,
+        x: f64,
+        y: f64,
+        delta_x: i32,
+        delta_y: i32,
+    ) -> Result<ComputerOutput, String> {
         let Some(xdotool) = self.which("xdotool") else {
             return Err("scrolling on Linux needs xdotool".to_owned());
         };
         let cap = |delta: i32| delta.clamp(-20, 20).unsigned_abs().to_string();
-        let mut args = vec!["mousemove".to_owned(), "--sync".to_owned(), coord(x), coord(y)];
+        let mut args = vec![
+            "mousemove".to_owned(),
+            "--sync".to_owned(),
+            coord(x),
+            coord(y),
+        ];
         if delta_y != 0 {
             let button = if delta_y > 0 { "5" } else { "4" };
             args.extend([
@@ -865,10 +994,19 @@ impl Computer {
             script.to_owned(),
         ];
         self.run(&program, &args, env)?;
-        Ok(done("powershell action complete".to_owned(), vec!["powershell"]))
+        Ok(done(
+            "powershell action complete".to_owned(),
+            vec!["powershell"],
+        ))
     }
 
-    fn windows_mouse(&self, x: f64, y: f64, button: Button, count: u8) -> Result<ComputerOutput, String> {
+    fn windows_mouse(
+        &self,
+        x: f64,
+        y: f64,
+        button: Button,
+        count: u8,
+    ) -> Result<ComputerOutput, String> {
         let (down, up) = if count == 0 {
             (0u32, 0u32)
         } else {
@@ -892,7 +1030,14 @@ impl Computer {
         Ok(out)
     }
 
-    fn windows_drag(&self, from_x: f64, from_y: f64, to_x: f64, to_y: f64, button: Button) -> Result<ComputerOutput, String> {
+    fn windows_drag(
+        &self,
+        from_x: f64,
+        from_y: f64,
+        to_x: f64,
+        to_y: f64,
+        button: Button,
+    ) -> Result<ComputerOutput, String> {
         let (down, up) = windows_button_flags(button);
         let mut out = self.run_ps(
             PS_DRAG,
@@ -909,7 +1054,13 @@ impl Computer {
         Ok(out)
     }
 
-    fn windows_scroll(&self, x: f64, y: f64, delta_x: i32, delta_y: i32) -> Result<ComputerOutput, String> {
+    fn windows_scroll(
+        &self,
+        x: f64,
+        y: f64,
+        delta_x: i32,
+        delta_y: i32,
+    ) -> Result<ComputerOutput, String> {
         let wheel = (-delta_y.clamp(-20, 20)) * 120;
         let mut args = vec![
             ("LUMEN_COMPUTER_X", coord(x)),
@@ -917,7 +1068,10 @@ impl Computer {
             ("LUMEN_COMPUTER_DELTA", wheel.to_string()),
         ];
         if delta_x != 0 {
-            args.push(("LUMEN_COMPUTER_DELTA_H", (delta_x.clamp(-20, 20) * 120).to_string()));
+            args.push((
+                "LUMEN_COMPUTER_DELTA_H",
+                (delta_x.clamp(-20, 20) * 120).to_string(),
+            ));
         }
         let mut out = self.run_ps(PS_SCROLL, &args)?;
         out.text = format!("scrolled at {x:.0},{y:.0}");
