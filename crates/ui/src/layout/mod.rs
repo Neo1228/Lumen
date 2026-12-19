@@ -155,6 +155,16 @@ fn push_paint(el: &El, frame: Frame, scene: &mut Scene) {
     if el.style.blink {
         mark_blinker(scene);
     }
+    if el.style.fade_fill
+        && let (Some(key), Some(last)) = (&el.key, scene.rects.len().checked_sub(1))
+    {
+        scene.fadables.push((last as u32, Arc::clone(key)));
+    }
+    if el.style.pulse != 0
+        && let Some(last) = scene.rects.len().checked_sub(1)
+    {
+        scene.pulsers.push((last as u32, el.style.pulse));
+    }
 }
 
 /// Register the rect just pushed as a blinking caret.
@@ -216,6 +226,7 @@ fn push_text(el: &El, spec: &TextSpec, frame: Frame, cx: &LayoutCx<'_>, scene: &
         size: spec.size,
         color: spec.color,
         mono: spec.mono,
+        no_ligatures: spec.no_ligatures,
         family: spec.family.clone(),
         weight: spec.weight,
         italic: spec.italic,
