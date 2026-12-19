@@ -76,6 +76,10 @@ fn the_context_menu_follows_the_selection_and_the_link_under_the_pointer() {
             "Command history…",
             "Clear screen",
             "Reset terminal",
+            "Split terminal right",
+            "Split terminal down",
+            "Open floating terminal",
+            "Quick commands…",
             "Set title…",
             "Copy terminal output",
             "Copy last command output",
@@ -211,9 +215,26 @@ fn rename_names_the_tab_the_toolbar_and_the_menu_prefill_and_empty_restores() {
         Some("build server")
     );
     assert_eq!(h.state.status, "Terminal renamed to build server");
-    // The menu row prefills the composer with the current name.
+    // The menu row opens the inline rename field with the current name selected.
     h.state.run_terminal_action(TerminalAction::SetTitle);
-    assert_eq!(h.state.draft, "/terminal rename build server");
+    assert!(h.state.draft.is_empty(), "rename stays inline");
+    assert_eq!(
+        h.state
+            .terminal_view()
+            .and_then(|view| view.rename)
+            .map(|rename| rename.text),
+        Some("build server".to_owned())
+    );
+    // The name is selected, so typing replaces it.
+    h.state.handle_key(KeyInput::Text("api".into()));
+    h.state.handle_key(KeyInput::Enter);
+    assert_eq!(h.state.terminal_tab_label(), "api");
+    assert!(
+        h.state
+            .terminal_view()
+            .is_some_and(|view| view.rename.is_none())
+    );
+    h.state.terminal_set_title("build server");
     // Long names are cut, control characters dropped, empty restores the default.
     h.state.terminal_set_title(&"x\u{7}".repeat(80));
     assert_eq!(h.state.terminal_tab_label().chars().count(), 40);
