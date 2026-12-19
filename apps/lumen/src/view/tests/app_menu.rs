@@ -93,8 +93,8 @@ fn open_recent_submenu_and_about_dialog_render() {
 fn settings_choice_moves_or_hides_the_menu_bar() {
     let (_dir, mut state) = fresh("appmenu-setting");
     state.show_settings_pane(SettingsPane::General);
-    state.handle_resize(1512.0, 948.0);
-    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    state.handle_resize(1512.0, 1800.0);
+    let mut runtime = runtime_for(state, (1512.0, 1800.0));
     assert!(runtime.tree_text().contains("key=appmenu.bar"));
     click(&mut runtime, "settings.menu_bar.hidden");
     assert!(!runtime.state().menu_bar_visible());
@@ -141,5 +141,55 @@ fn the_translucency_switch_is_an_appearance_row_and_changes_only_the_preference(
     assert!(
         !runtime.state().window_glass_active(),
         "the window host, not the view, turns the glass on"
+    );
+}
+
+#[test]
+fn every_status_the_window_host_can_report_has_a_catalogue_message() {
+    use lumen_framework::{GLASS_BACKEND_CODES, GLASS_BLOCKER_CODES, GlassPhase, GlassStatus};
+
+    let (_dir, mut state) = fresh("appmenu-glass-codes");
+    let mut cases: Vec<GlassStatus> = Vec::new();
+    for code in GLASS_BACKEND_CODES {
+        for phase in [
+            GlassPhase::Available,
+            GlassPhase::Active,
+            GlassPhase::NeedsRestart,
+        ] {
+            cases.push(GlassStatus::new(phase, code));
+        }
+    }
+    for code in GLASS_BLOCKER_CODES {
+        cases.push(GlassStatus::new(GlassPhase::Unavailable, code));
+    }
+    for status in cases {
+        state.set_window_glass_status(status);
+        let id = state.window_translucency_description_id();
+        let message = crate::state::i18n::lookup(&id)
+            .unwrap_or_else(|| panic!("{status:?}: no catalogue message `{id}`"));
+        assert!(!message.source.is_empty() && !message.ko.is_empty(), "{id}");
+    }
+}
+
+#[test]
+fn the_translucency_row_says_why_it_cannot_work() {
+    use lumen_framework::{GlassPhase, GlassStatus};
+
+    let (_dir, mut state) = fresh("appmenu-glass-why");
+    state.show_settings_pane(SettingsPane::Appearance);
+    state.handle_resize(1512.0, 948.0);
+    state.set_window_glass_status(GlassStatus::new(
+        GlassPhase::Unavailable,
+        "wayland-ext-only",
+    ));
+    let runtime = runtime_for(state, (1512.0, 948.0));
+    let tree = runtime.tree_text();
+    assert!(
+        tree.contains("ext-background-effect"),
+        "the row names the missing protocol: {tree}"
+    );
+    assert!(
+        !tree.contains("Blur the desktop behind the sidebar"),
+        "an unavailable status replaces the plain description"
     );
 }
