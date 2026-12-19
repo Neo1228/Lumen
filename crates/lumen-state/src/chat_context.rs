@@ -267,12 +267,24 @@ fn build_context_with(
 }
 
 /// Base system prompt sent with every chat turn (memory and skills are appended separately).
-pub(crate) fn base_system_prompt(cwd: &Path, mode: HarnessMode) -> String {
-    format!(
+pub(crate) fn base_system_prompt(cwd: &Path, mode: HarnessMode, goal: Option<&str>) -> String {
+    let mut prompt = format!(
         "You are Lumen, a concise coding agent inside the Lumen native desktop app. Working directory: {}. Harness mode: {}. Inspect files before editing, keep changes minimal, and never reveal or request secrets.",
         cwd.display(),
         mode.label()
-    )
+    );
+    if mode == HarnessMode::Plan {
+        prompt.push_str(
+            " Plan mode is on: do not edit files or run commands. Investigate with the read-only tools, then reply with a numbered plan (files to change, what changes, risks) and wait for the user's go-ahead before any edit.",
+        );
+    }
+    if let Some(goal) = goal.filter(|goal| !goal.trim().is_empty()) {
+        prompt.push_str(
+            " Standing goal for this session, which every reply works toward until it is met: ",
+        );
+        prompt.push_str(goal.trim());
+    }
+    prompt
 }
 
 // ---- workspace instructions ----
