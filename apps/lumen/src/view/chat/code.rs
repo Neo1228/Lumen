@@ -4,7 +4,8 @@ use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::mono_width;
 use crate::view::theme::{
-    accent, code_cmt, code_fn, code_kw, code_num, code_str, code_text, green, red, yellow,
+    accent, code_cmt, code_constant, code_control, code_fn, code_kw, code_num, code_str, code_text,
+    code_type, code_variable, green, red, yellow,
 };
 
 /// Code-fence language label: picker labels, then aliases, then the raw fence tag.
@@ -909,6 +910,76 @@ fn push_str(out: &mut Vec<(String, Color)>, text: &[char], color: Color) {
     }
 }
 
+/// Languages whose identifiers get the Dark+ variable / constant / type colours.
+fn colors_identifiers(lang: &str) -> bool {
+    matches!(
+        lang,
+        "typescript"
+            | "javascript"
+            | "rust"
+            | "python"
+            | "go"
+            | "java"
+            | "kotlin"
+            | "swift"
+            | "csharp"
+            | "c"
+            | "cpp"
+    )
+}
+
+/// `keyword.control` of the Dark+ theme: flow, import and exception keywords.
+fn is_control_keyword(lang: &str, word: &str) -> bool {
+    colors_identifiers(lang)
+        && matches!(
+            word,
+            "return"
+                | "if"
+                | "else"
+                | "for"
+                | "while"
+                | "do"
+                | "switch"
+                | "case"
+                | "default"
+                | "break"
+                | "continue"
+                | "try"
+                | "catch"
+                | "finally"
+                | "throw"
+                | "import"
+                | "export"
+                | "from"
+                | "await"
+                | "yield"
+                | "match"
+                | "loop"
+                | "raise"
+                | "except"
+                | "with"
+                | "defer"
+                | "go"
+                | "select"
+        )
+}
+
+/// Colour of an identifier that is neither a keyword nor a call.
+fn identifier_color(lang: &str, word: &str) -> Color {
+    if !colors_identifiers(lang) {
+        return code_text();
+    }
+    let has_lower = word.chars().any(|c| c.is_lowercase());
+    let has_upper = word.chars().any(|c| c.is_uppercase());
+    if has_upper && !has_lower && word.chars().filter(|c| c.is_alphabetic()).count() > 1 {
+        code_constant()
+    } else if word.chars().next().is_some_and(char::is_uppercase) && has_lower {
+        code_type()
+    } else {
+        code_variable()
+    }
+}
+
 /// Syntax-highlight one line of `lang`. Every character of `line` is emitted exactly once in
 /// order; `diff` lines are tinted whole by marker.
 pub(in crate::view) fn highlight_code_line(line: &str, lang: &str) -> Vec<(String, Color)> {
@@ -1118,13 +1189,17 @@ pub(in crate::view) fn highlight_code_line(line: &str, lang: &str) -> Vec<(Strin
                 next += 1;
             }
             let color = if is_keyword_for(lang, &word) {
-                code_kw()
+                if is_control_keyword(lang, &word) {
+                    code_control()
+                } else {
+                    code_kw()
+                }
             } else if chars.get(next) == Some(&'(')
                 || (lang == "rust" && chars.get(next) == Some(&'!'))
             {
                 code_fn()
             } else {
-                code_text()
+                identifier_color(lang, &word)
             };
             out.push((word, color));
             continue;
