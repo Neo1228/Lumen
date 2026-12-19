@@ -2,7 +2,7 @@
 
 Open Settings with `Cmd/Ctrl+,`, `/settings`, or the rail settings button. Settings takes over the whole window below the title bar: the app sidebar, rail, session tabs, inspector, dock and status bar are hidden while it is open. A 256px navigation column (Back to app, Search settings, then the panes in five groups) sits on the left; the breadcrumb `Settings > Pane` and a close button run along the top of the content, which is a centred column of titled cards. **Esc**, **Back to app** and the close button return to the tab you came from. Below 760px the navigation collapses to an icon rail (the magnifier opens the full list with search). The last status message ("Saved", an error) shows as a small pill at the bottom of the window because the status bar is hidden. Changes save immediately.
 
-Navigation groups, in order: General and Plugins; **Agents** (Chat & agent, Voice, MCP servers, Skills, Automations, Artifacts); **Connections** (Remote hosts, Mobile); **Workspace** (Workspaces, Editor, Terminal, Quick commands, Git, Repository, Tasks, Browser); **App** (Appearance, Notifications, Keyboard shortcuts, Privacy, Advanced, Experimental, About).
+Navigation groups, in order: General and Plugins; **Agents** (Chat & agent, Voice, MCP servers, Skills, Automations, Artifacts); **Connections** (Remote hosts, Mobile, Integrations); **Workspace** (Workspaces, Editor, Terminal, Quick commands, Git, Repository, Tasks, Browser); **App** (Appearance, Notifications, Keyboard shortcuts, Privacy, Advanced, Experimental, About).
 
 ![Settings, light theme](../screenshots/lumen-light-settings.png)
 
@@ -31,6 +31,7 @@ Navigation groups, in order: General and Plugins; **Agents** (Chat & agent, Voic
 | Skills | Every skill and custom command found for the workspace with an on/off switch, refresh, shortcut to the Skills page |
 | Artifacts | Shortcut to the Artifacts page, how many edited files are listed, how much of a file the preview reads |
 | Quick commands | Saved terminal commands: run, remove, add (label, command, press Enter after typing) |
+| Integrations | Review providers (GitHub, GitLab, Bitbucket, Azure DevOps, Gitea) and task providers (Linear, Jira): status chip, setup form, connection test with scopes and rate limit, several accounts per provider; see [Connecting providers](forge.md#connecting-providers-settings--integrations) |
 | Tasks | Source, type and state the Tasks page starts on, default merge method of the pull request page, shortcut to the page |
 | Browser | Address-bar search engine, home page, clear cookies, cache or everything |
 | Remote hosts | Saved SSH hosts for `lumen remote` servers: label, address, port, Copy and Remove; Connect opens a real SSH session (stdio JSON channel to `lumen remote --stdio`) sharing one ControlMaster socket, with session status, Disconnect, Reconnect, Terminal (`ssh -tt` in the selected workspace), remote workspaces with Open, expandable remote file tree with Reload, a Prompt row that runs on the remote headless state, and an SSH forward (`-L` to the remote companion) with Copy and Stop |

@@ -22,6 +22,7 @@ Lumen exposes settings through the **Settings** view: it takes over the whole wi
 | Quick commands | Workspace | Saved commands list, Add quick command (label, command, Enter) |
 | Git | Workspace | Repository facts, Git identity, Worktrees, Background fetch, Default base branch, Branch prefix, Worktree location, Conventional commits, Commit message instructions |
 | Repository | Workspace | Default base branch, Setup script, Setup timeout, Include globs (saved to `.lumen/repo.json`), Repository settings trust, Workspace hooks trust, Workspace MCP trust, Mute this workspace, Worktree include file, Checkpoint |
+| Integrations | Connections | Provider accounts (see the forge guide); no preference keys, accounts live in `integrations.json` and tokens in the secret store |
 | Tasks | Workspace | Default task source, type and state, Merge method |
 | Browser | Workspace | Search engine, Home page, Clear cookies, Clear cache, Clear everything |
 | Appearance | App | Theme, Colour theme, UI zoom, Density, Reduce motion, Window translucency, Sidebar, Inspector, Wide inspector |
