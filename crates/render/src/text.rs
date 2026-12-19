@@ -1,3 +1,4 @@
+use glyphon::cosmic_text::{FeatureTag, FontFeatures};
 use glyphon::{Attrs, Buffer, Metrics, Shaping, TextBounds, Weight};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -51,7 +52,12 @@ impl MeasureState {
         buffer.set_size(None, Some(line_height * lines + 1.0));
         let attrs = Attrs::new()
             .family(family_for(&fonts, mono, family))
-            .weight(Weight(weight));
+            .weight(Weight(weight))
+            .font_features(if mono {
+                plain_features()
+            } else {
+                FontFeatures::new()
+            });
         buffer.set_text(text, &attrs, Shaping::Advanced, None);
         buffer.shape_until_scroll(&mut fonts, false);
         buffer
@@ -59,6 +65,21 @@ impl MeasureState {
             .map(|run| run.line_w)
             .fold(0.0_f32, f32::max)
     }
+}
+
+/// Shaping features with ligatures and contextual alternates off: `=>`, `->`
+/// and `!=` stay plain glyph pairs, like the reference's code font.
+pub(crate) fn plain_features() -> FontFeatures {
+    let mut features = FontFeatures::new();
+    for tag in [
+        FeatureTag::STANDARD_LIGATURES,
+        FeatureTag::CONTEXTUAL_LIGATURES,
+        FeatureTag::CONTEXTUAL_ALTERNATES,
+        FeatureTag::DISCRETIONARY_LIGATURES,
+    ] {
+        features.disable(tag);
+    }
+    features
 }
 
 thread_local! {
@@ -227,6 +248,7 @@ pub(crate) struct TextKey {
     pub(crate) size: u32,
     pub(crate) height: u32,
     pub(crate) mono: bool,
+    pub(crate) no_ligatures: bool,
     /// FNV hash of the named family, `0` for the default face.
     pub(crate) family: u64,
     pub(crate) weight: u16,
@@ -368,6 +390,7 @@ pub(crate) fn text_key(text: &TextPrimitive) -> TextKey {
         size: text.size.to_bits(),
         height: text.rect.h.to_bits(),
         mono: text.mono,
+        no_ligatures: text.no_ligatures,
         family: text
             .family
             .as_deref()
@@ -382,5 +405,45 @@ pub(crate) fn text_key(text: &TextPrimitive) -> TextKey {
         wrap: text.wrap,
         max_lines: text.max_lines,
         ellipsis: text.ellipsis,
+    }
+}
+
+#[cfg(test)]
+mod ligature_tests {
+    use super::*;
+    use lumen_ui::{Color, El, NodeKind};
+
+    #[test]
+    fn plain_features_switch_every_ligature_table_off() {
+        let features = plain_features();
+        let tags: Vec<_> = features
+            .features
+            .iter()
+            .map(|f| (*f.tag.as_bytes(), f.value))
+            .collect();
+        for tag in [b"liga", b"clig", b"calt", b"dlig"] {
+            assert!(tags.contains(&(*tag, 0)), "{tags:?}");
+        }
+    }
+
+    #[test]
+    fn mono_text_is_marked_without_ligatures_and_prose_is_not() {
+        let mono = El::mono("=>", 12.0, Color::rgb(255, 255, 255));
+        let NodeKind::Text(spec) = &mono.kind else {
+            panic!("mono is a text node");
+        };
+        assert!(spec.mono && spec.no_ligatures);
+        let prose = El::text("=>", 12.0, Color::rgb(255, 255, 255));
+        let NodeKind::Text(spec) = &prose.kind else {
+            panic!("text is a text node");
+        };
+        assert!(!spec.no_ligatures);
+    }
+
+    #[test]
+    fn arrows_keep_one_cell_per_glyph_in_the_mono_face() {
+        let pair = measure_text("=>", 12.0, true, false);
+        let single = measure_text("=", 12.0, true, false);
+        assert!((pair - 2.0 * single).abs() < 0.01, "{pair} vs {single}");
     }
 }
