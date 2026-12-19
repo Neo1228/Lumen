@@ -2355,6 +2355,7 @@ dependencies = [
  "lumen-framework",
  "lumen-integrations",
  "lumen-provider",
+ "lumen-render",
  "lumen-state",
  "lumen-terminal",
  "roxmltree",
