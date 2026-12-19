@@ -214,7 +214,7 @@ fn legacy_fnv_devices_migrate_to_sha256_on_first_use_and_can_be_revoked() -> Res
 
 #[test]
 fn the_approval_card_shows_what_the_tool_will_do_not_just_its_name() {
-    let app = crate::pwa::assets::APP.body;
+    let app = crate::pwa::assets::APP.text();
     assert!(
         app.contains("item.detail"),
         "the page never reads the approval detail"
@@ -285,13 +285,13 @@ fn a_paired_device_cannot_unpair_another_one() -> Result<(), String> {
 
 #[test]
 fn pairing_code_is_never_put_in_a_url_or_a_get_form() {
-    let pair = crate::pwa::assets::PAIR.body;
+    let pair = crate::pwa::assets::PAIR.text();
     assert!(pair.contains("fetch('/api/pair'"));
     assert!(pair.contains("method: 'POST'"));
     assert!(!pair.contains("method=\"get\""));
     assert!(!pair.contains("?code="));
     assert!(!pair.contains("URLSearchParams"));
-    let app = crate::pwa::assets::APP.body;
+    let app = crate::pwa::assets::APP.text();
     assert!(app.contains("/api/devices"));
     assert!(app.contains("data-revoke="));
     assert!(!app.contains("navigator.sendBeacon('/api/pair'"));
