@@ -12,9 +12,12 @@
 use std::path::Path;
 use std::time::Duration;
 
+mod bitbucket;
 mod format;
+mod gitea;
 mod github;
 mod gitlab;
+mod hosted;
 mod jira;
 mod json;
 mod linear;
@@ -27,7 +30,10 @@ mod review_gitlab;
 
 use serde::{Deserialize, Serialize};
 
+pub use bitbucket::BitbucketClient;
 pub use format::{format_issue_list, format_pr_list};
+pub use gitea::GiteaClient;
+pub use hosted::{AuthStatus, BranchReview, ChecksSummary, HostedReview, NewReview};
 
 /// Upper bound for forge CLI (`gh`, `glab`) subprocess execution.
 pub(super) const CLI_TIMEOUT: Duration = Duration::from_secs(20);
