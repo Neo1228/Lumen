@@ -252,7 +252,19 @@ fn a_chord_the_user_took_stops_firing_its_old_action() {
 fn recording_refuses_taken_chords_and_escape_cancels() {
     let (mut state, _dir) = fresh_state("keymap-record");
     state.start_shortcut_recording("session.new", 0);
+    // A chord owned by another bindable action opens a pending conflict, not an error.
     assert!(state.handle_chord(cmd_char('k')));
+    assert!(state.keys.recording.is_some());
+    assert!(
+        state
+            .keys
+            .conflict
+            .as_ref()
+            .is_some_and(|pending| pending.other.title == "Command palette")
+    );
+    state.dismiss_shortcut_conflict();
+    // A chord owned by a fixed action is refused with a message and the recorder keeps waiting.
+    assert!(state.handle_chord(cmd_char('q')));
     assert!(
         state.keys.recording.is_some(),
         "a refused chord keeps the recorder waiting"
@@ -263,11 +275,7 @@ fn recording_refuses_taken_chords_and_escape_cancels() {
         .flat_map(|group| &group.rows)
         .find(|row| row.id == "session.new")
         .expect("row");
-    assert!(
-        row.error
-            .as_deref()
-            .is_some_and(|e| e.contains("Command palette"))
-    );
+    assert!(row.error.as_deref().is_some_and(|e| e.contains("Quit")));
     assert_eq!(row.recording, Some(0));
     state.handle_key(KeyInput::Escape);
     assert!(state.keys.recording.is_none());
@@ -513,4 +521,73 @@ fn chords_do_not_fire_behind_an_open_picker() {
         "the palette's own key path handles it"
     );
     assert_eq!(state.sessions.len(), sessions);
+}
+
+#[test]
+fn reference_actions_dispatch_to_existing_features() {
+    let (mut state, _dir) = fresh_state("keymap-reference-actions");
+    assert!(press(&mut state, "view.plugins", None));
+    assert_eq!(state.settings_ui().pane(), SettingsPane::Plugins);
+    assert!(press(&mut state, "sidebar.explorer.toggle", None));
+    assert_eq!(state.focus(), FocusArea::Files);
+    assert!(press(&mut state, "tab.nextSameType", None));
+    assert!(press(&mut state, "tab.previousSameType", None));
+    state.cycle_tab(-1);
+    assert!(press(&mut state, "terminal.toggleNativeChat", None));
+    assert_eq!(state.center_tab(), CenterTab::Terminal);
+    state.show_settings();
+    assert!(press(&mut state, "find", None));
+    assert_eq!(
+        state.settings_ui().focus(),
+        Some(SettingsField::Search),
+        "Mod+F focuses the settings search box"
+    );
+}
+
+#[test]
+fn export_and_import_keybindings_round_trip() {
+    struct NoClipboard;
+    impl Clipboard for NoClipboard {
+        fn set_text(&self, _text: &str) -> bool {
+            true
+        }
+    }
+    let (mut state, dir) = fresh_state("keymap-export-import");
+    state.set_clipboard_backend(Box::new(NoClipboard));
+    let exported = state.keys.map.export_text();
+    let document: serde_json::Value = serde_json::from_str(&exported).expect("json");
+    let bindings = document["bindings"].as_object().expect("bindings");
+    assert!(bindings.contains_key("tab.close"));
+    assert!(
+        !bindings.contains_key("editor.save"),
+        "fixed rows are not exported"
+    );
+    let path = dir.join("incoming.json");
+    fs::write(
+        &path,
+        r#"{ "bindings": { "tab.close": ["Mod+Shift+Alt+W"] } }"#,
+    )
+    .expect("write");
+    state.import_shortcuts(path.to_string_lossy().as_ref());
+    assert!(state.shortcuts_modified());
+    assert_eq!(
+        state.keys.map.chords("tab.close")[0],
+        parse("Mod+Shift+Alt+W").expect("chord")
+    );
+    let reloaded = Keymap::load(&dir.join("data"));
+    assert_eq!(
+        reloaded.chords("tab.close")[0],
+        parse("Mod+Shift+Alt+W").expect("chord")
+    );
+    // Export writes the effective map into the data directory.
+    state.export_shortcuts();
+    let written = dir.join("data").join(keymap::KEYBINDINGS_EXPORT_FILE);
+    assert!(written.is_file());
+    let written_doc: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&written).expect("read")).expect("json");
+    assert_eq!(
+        written_doc["bindings"]["tab.close"][0],
+        to_text(parse("Mod+Shift+Alt+W").expect("chord")),
+        "export carries the effective binding"
+    );
 }
