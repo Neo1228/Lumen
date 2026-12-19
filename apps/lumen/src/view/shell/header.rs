@@ -14,7 +14,7 @@ use crate::view::shell::metrics::{
     SIDEBAR_TOGGLE_H_PX, SIDEBAR_TOGGLE_ICON_PX, SIDEBAR_TOGGLE_W_PX,
 };
 use crate::view::shell::session_tabs::session_tabs;
-use crate::view::text::{format_tokens, text_width};
+use crate::view::text::{format_tokens, text_width_px};
 use crate::view::theme::{
     ALPHA_HOVER, FS_SMALL, LINE_H_SMALL, RADIUS_SM, RADIUS_XS, edges, fg_text, header_surface,
     muted,
@@ -41,11 +41,13 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32) -> El {
     } else {
         tr("shell.header.inbox")
     };
-    let inbox_w =
-        (text_width(&inbox_label, FS_SMALL, false) + INBOX_CHIP_CHROME_PX).max(INBOX_CHIP_MIN_W_PX);
+    let inbox_w = (text_width_px(&inbox_label, FS_SMALL, false) + INBOX_CHIP_CHROME_PX)
+        .max(INBOX_CHIP_MIN_W_PX)
+        .ceil();
     let inspector_w = if show_inspector_toggle {
-        (text_width(&tr("shell.header.inspector"), FS_SMALL, false) + INSPECTOR_CHIP_CHROME_PX)
+        (text_width_px(&tr("shell.header.inspector"), FS_SMALL, false) + INSPECTOR_CHIP_CHROME_PX)
             .max(INSPECTOR_CHIP_MIN_W_PX)
+            .ceil()
     } else {
         0.0
     };
@@ -63,7 +65,7 @@ pub(in crate::view) fn app_header(state: &State, main_w: f32) -> El {
     let cost_w = if compact {
         0.0
     } else {
-        text_width(&cost_text, FS_SMALL, false) + 1.0
+        (text_width_px(&cost_text, FS_SMALL, false) + 1.0).ceil()
     };
     let fixed_children = 1
         + usize::from(show_sidebar_toggle)
@@ -215,7 +217,7 @@ fn header_chip(state: &State, chip: HeaderChip<'_>) -> El {
             foreground,
         ))
         .child(El::text(chip.label, FS_SMALL, foreground).medium().size(
-            Size::Fixed(text_width(chip.label, FS_SMALL, false) + 1.0),
+            Size::Fixed(text_width_px(chip.label, FS_SMALL, false) + 1.0),
             Size::Fixed(LINE_H_SMALL),
         ))
 }
