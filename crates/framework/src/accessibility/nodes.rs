@@ -228,6 +228,9 @@ fn apply_access(node: &mut Node, role: Role, access: &lumen_ui::AccessInfo, owns
     if access.disabled {
         node.set_disabled();
     }
+    if access.modal && matches!(role, Role::Dialog | Role::AlertDialog) {
+        node.set_modal();
+    }
 }
 
 /// The text of a password field as an assistive technology sees it: one bullet per character.
