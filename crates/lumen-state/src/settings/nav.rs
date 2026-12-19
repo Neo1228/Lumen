@@ -15,6 +15,7 @@ use super::themes::ThemesUi;
 use super::{DoctorState, GitFacts, McpUi, MobileUi, Prefs, PrivacyUi};
 use crate::State;
 use crate::composer_field::field::edit_field_key;
+use crate::remote_hosts::RemoteHostsUi;
 use crate::status::StatusMessage;
 use crate::types::CenterTab;
 
@@ -60,18 +61,26 @@ pub enum SettingsPane {
 pub enum SettingsGroup {
     Top,
     Agents,
+    Connections,
     Workspace,
     App,
 }
 
 impl SettingsGroup {
-    pub const ALL: [Self; 4] = [Self::Top, Self::Agents, Self::Workspace, Self::App];
+    pub const ALL: [Self; 5] = [
+        Self::Top,
+        Self::Agents,
+        Self::Connections,
+        Self::Workspace,
+        Self::App,
+    ];
 
     /// The group's heading; the first group has none.
     pub const fn title(self) -> Option<&'static str> {
         match self {
             Self::Top => None,
             Self::Agents => Some("Agents"),
+            Self::Connections => Some("Connections"),
             Self::Workspace => Some("Workspace"),
             Self::App => Some("App"),
         }
@@ -82,26 +91,26 @@ impl SettingsPane {
     /// Every pane in sidebar order.
     pub const ALL: [Self; 25] = [
         Self::General,
-        Self::Appearance,
+        Self::Plugins,
         Self::Agent,
         Self::Voice,
         Self::Mcp,
         Self::Skills,
-        Self::Plugins,
         Self::Automations,
         Self::Artifacts,
+        Self::Remote,
+        Self::Mobile,
+        Self::Projects,
         Self::Editor,
         Self::Terminal,
         Self::QuickCommands,
         Self::Git,
+        Self::Repository,
         Self::Tasks,
         Self::Browser,
-        Self::Remote,
-        Self::Projects,
-        Self::Repository,
+        Self::Appearance,
         Self::Notifications,
         Self::Shortcuts,
-        Self::Mobile,
         Self::Privacy,
         Self::Advanced,
         Self::Experimental,
@@ -119,23 +128,64 @@ impl SettingsPane {
             Self::Editor => "Editor",
             Self::Terminal => "Terminal",
             Self::Git => "Git",
-            Self::Projects => "Projects",
+            Self::Projects => "Workspaces & input",
             Self::Repository => "Repository",
             Self::Notifications => "Notifications",
-            Self::Shortcuts => "Shortcuts",
+            Self::Shortcuts => "Keyboard shortcuts",
             Self::Mobile => "Mobile",
-            Self::Privacy => "Privacy",
+            Self::Privacy => "Privacy & security",
             Self::Advanced => "Advanced",
             Self::About => "About",
-            Self::Skills => "Skills",
+            Self::Skills => "Share skills",
             Self::Artifacts => "Artifacts",
             Self::QuickCommands => "Quick commands",
-            Self::Tasks => "Tasks",
+            Self::Tasks => "Task sources",
             Self::Browser => "Browser",
             Self::Voice => "Voice",
             Self::Remote => "Remote hosts",
             Self::Experimental => "Experimental",
         }
+    }
+
+    /// The line under the pane title (`None` for General, which opens straight on its groups).
+    pub const fn description(self) -> Option<&'static str> {
+        Some(match self {
+            Self::General => return None,
+            Self::Appearance => {
+                "Theme, zoom, density, motion and the layout of the sidebar and inspector."
+            }
+            Self::Agent => {
+                "Default model, effort and approval for chat and agents, and provider accounts."
+            }
+            Self::Mcp => "Servers your agents can use. Changes apply to new sessions.",
+            Self::Plugins => "Install and manage plugins.",
+            Self::Automations => "Prompts that run on a schedule.",
+            Self::Editor => "Font, wrapping, keybindings and formatting for files and diffs.",
+            Self::Terminal => "Shells, renderer, sessions, and terminal behavior.",
+            Self::Git => "Branch naming, base refs, and commit message style.",
+            Self::Projects => "Workspaces cleanup, projects and input behavior.",
+            Self::Repository => "Base branch, setup script and file copies for this repository.",
+            Self::Notifications => "Native desktop notifications for agent and terminal events.",
+            Self::Shortcuts => "Keyboard shortcuts for common actions.",
+            Self::Mobile => "Control terminals and agents from your phone.",
+            Self::Privacy => {
+                "Stored data, provider endpoints, secrets, permissions and what leaves this computer."
+            }
+            Self::Advanced => "Diagnostics, the data folder and low-level options.",
+            Self::About => "Version, build and licences.",
+            Self::Skills => {
+                "Share your skills with an unlisted link. Anyone who has it can install them."
+            }
+            Self::Artifacts => "Files agents produced and how they preview.",
+            Self::QuickCommands => "Saved terminal commands you can run in one click.",
+            Self::Tasks => {
+                "Connect providers, install the Linear skill, and choose what appears in Tasks."
+            }
+            Self::Browser => "Home page, link routing, and session cookies.",
+            Self::Voice => "Dictation backend and model.",
+            Self::Remote => "Remote hosts Lumen can open workspaces on.",
+            Self::Experimental => "Features that are still taking shape.",
+        })
     }
 
     pub const fn slug(self) -> &'static str {
@@ -178,26 +228,25 @@ impl SettingsPane {
 
     pub const fn group(self) -> SettingsGroup {
         match self {
-            Self::General | Self::Appearance => SettingsGroup::Top,
+            Self::General | Self::Plugins => SettingsGroup::Top,
             Self::Agent
-            | Self::Mcp
-            | Self::Plugins
-            | Self::Automations
-            | Self::Skills
             | Self::Voice
+            | Self::Mcp
+            | Self::Skills
+            | Self::Automations
             | Self::Artifacts => SettingsGroup::Agents,
-            Self::Editor
+            Self::Remote | Self::Mobile => SettingsGroup::Connections,
+            Self::Projects
+            | Self::Editor
             | Self::Terminal
-            | Self::Git
-            | Self::Projects
-            | Self::Repository
             | Self::QuickCommands
+            | Self::Git
+            | Self::Repository
             | Self::Tasks
-            | Self::Remote
             | Self::Browser => SettingsGroup::Workspace,
-            Self::Notifications
+            Self::Appearance
+            | Self::Notifications
             | Self::Shortcuts
-            | Self::Mobile
             | Self::Privacy
             | Self::Advanced
             | Self::Experimental
@@ -257,6 +306,48 @@ pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "workdir",
         "Working directory",
         "cwd folder path workspace",
+    ),
+    entry(
+        P::General,
+        "tab-order",
+        "Tab order",
+        "tabs cycle most recent position ctrl tab switch",
+    ),
+    entry(
+        P::Editor,
+        "open-files-side-panel",
+        "Open files in side panel",
+        "files tabs centre center inspector viewer markdown diff preview editor",
+    ),
+    entry(
+        P::General,
+        "auto-save",
+        "Auto save",
+        "save edits pause automatically editor write",
+    ),
+    entry(
+        P::General,
+        "editor-link",
+        "Editor and diffs",
+        "editor settings font wrap keybindings format",
+    ),
+    entry(
+        P::General,
+        "confirm-close-running",
+        "Closing a running chat or terminal",
+        "confirm ask close stop running agent command tab",
+    ),
+    entry(
+        P::General,
+        "confirm-delete-workspace",
+        "Deleting a workspace",
+        "confirm ask remove delete workspace",
+    ),
+    entry(
+        P::General,
+        "confirm-delete-automation",
+        "Deleting an automation",
+        "confirm ask remove delete automation",
     ),
     entry(P::Appearance, "theme", "Theme", "dark light color mode"),
     entry(
@@ -338,6 +429,12 @@ pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "dictation-language",
         "Dictation language",
         "spoken korean english japanese",
+    ),
+    entry(
+        P::Voice,
+        "dictation-silence",
+        "Stop after silence",
+        "vad voice activity auto stop pause quiet",
     ),
     entry(
         P::Voice,
@@ -601,6 +698,48 @@ pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "mute unmute silent",
     ),
     entry(
+        P::Notifications,
+        "notify-approval",
+        "Approval needed",
+        "tool permission answer wait notify",
+    ),
+    entry(
+        P::Notifications,
+        "notify-error",
+        "Errors",
+        "failure failed turn job error notify",
+    ),
+    entry(
+        P::Notifications,
+        "notify-job",
+        "Background job done",
+        "file operation finished notify",
+    ),
+    entry(
+        P::Notifications,
+        "notify-bell",
+        "Terminal bell",
+        "bell character terminal notify",
+    ),
+    entry(
+        P::Notifications,
+        "notify-dnd",
+        "Do not disturb",
+        "silence mute banner sound",
+    ),
+    entry(
+        P::Notifications,
+        "notify-quiet",
+        "Quiet hours",
+        "schedule silence hours night",
+    ),
+    entry(
+        P::Notifications,
+        "notify-permission",
+        "Notifications",
+        "permission allow banner backend",
+    ),
+    entry(
         P::Shortcuts,
         "shortcuts",
         "Keyboard shortcuts",
@@ -631,10 +770,40 @@ pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "revoke phone remove",
     ),
     entry(
+        P::Mobile,
+        "tailscale",
+        "Tailscale",
+        "magicdns serve certificate https tailnet phone ca",
+    ),
+    entry(
+        P::Mobile,
+        "local-discovery",
+        "Local discovery",
+        "mdns bonjour avahi dns-sd _lumen._tcp find",
+    ),
+    entry(
         P::Privacy,
         "telemetry",
         "Telemetry",
         "analytics tracking crash reports",
+    ),
+    entry(
+        P::Privacy,
+        "network",
+        "Provider endpoints",
+        "network requests provider api endpoint leaves machine",
+    ),
+    entry(
+        P::Privacy,
+        "secrets",
+        "API key storage",
+        "secrets keys keychain provider json dotenv",
+    ),
+    entry(
+        P::Privacy,
+        "permissions",
+        "Permissions",
+        "notifications microphone system permission",
     ),
     entry(
         P::Privacy,
@@ -837,60 +1006,155 @@ pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
     ),
 ];
 
+/// Which part of an entry a query matched, best tier first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum SettingsMatch {
+    Title,
+    Section,
+    Description,
+    Keyword,
+}
+
 /// A matching catalogue entry with its rank.
 #[derive(Clone, Copy, Debug)]
 pub struct SettingsHit {
     pub entry: &'static SettingsEntry,
+    /// The best tier any query word matched in.
+    pub matched: SettingsMatch,
 }
 
-/// Entries matching every word of `query`, best first: a title that starts with a word beats a
-/// word inside the title, which beats a keyword, which beats the pane name.
+/// Edit distance between `a` and `b`, or `None` once it exceeds `max` (bounded, so a long word
+/// costs at most `max + 1` cells per row).
+fn bounded_distance(a: &str, b: &str, max: usize) -> Option<usize> {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    if a.len().abs_diff(b.len()) > max {
+        return None;
+    }
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    for (i, ca) in a.iter().enumerate() {
+        let mut cur = vec![i + 1];
+        let mut best = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            let v = (prev[j] + cost).min(prev[j + 1] + 1).min(cur[j] + 1);
+            best = best.min(v);
+            cur.push(v);
+        }
+        if best > max {
+            return None;
+        }
+        prev = cur;
+    }
+    prev.last().copied().filter(|d| *d <= max)
+}
+
+/// Typos tolerated for a query word: none below four letters, one up to six, two beyond.
+const fn typo_budget(len: usize) -> usize {
+    match len {
+        0..=3 => 0,
+        4..=6 => 1,
+        _ => 2,
+    }
+}
+
+fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|ch: char| !ch.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+}
+
+/// Rank of `term` against one lowercase `text` (lower is better): exact word 0, text prefix 1,
+/// word prefix 2, substring 4, typo 6, relative to the tier base.
+fn rank_in(text: &str, term: &str) -> Option<u32> {
+    if text.starts_with(term) {
+        return Some(if text == term { 0 } else { 1 });
+    }
+    if words(text).any(|word| word == term) {
+        return Some(0);
+    }
+    if words(text).any(|word| word.starts_with(term)) {
+        return Some(2);
+    }
+    if text.contains(term) {
+        return Some(4);
+    }
+    let budget = typo_budget(term.chars().count());
+    if budget > 0
+        && words(text).any(|word| {
+            let head: String = word.chars().take(term.chars().count()).collect();
+            bounded_distance(term, word, budget).is_some()
+                || (word.chars().count() > term.chars().count()
+                    && bounded_distance(term, &head, budget).is_some())
+        })
+    {
+        return Some(6);
+    }
+    None
+}
+
+/// Entries matching every word of `query`, best first. Tiers: title, then section (the pane
+/// name), then the pane description, then keywords; inside a tier an exact word beats a prefix,
+/// a prefix beats a substring, and a small typo ranks last. Hits are grouped by pane, the pane
+/// holding the best hit first.
 pub fn search_settings(query: &str, shortcuts_available: bool) -> Vec<SettingsHit> {
     let terms: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
     if terms.is_empty() {
         return Vec::new();
     }
-    let mut scored: Vec<(u32, usize, &'static SettingsEntry)> = Vec::new();
+    let mut scored: Vec<(u32, usize, SettingsMatch, &'static SettingsEntry)> = Vec::new();
     for (index, entry) in SETTINGS_ENTRIES.iter().enumerate() {
         if entry.pane == SettingsPane::Shortcuts && !shortcuts_available {
             continue;
         }
         let title = entry.title.to_lowercase();
-        let pane = entry.pane.title().to_lowercase();
+        let section = entry.pane.title().to_lowercase();
+        let description = entry.pane.description().unwrap_or("").to_lowercase();
+        let keywords = entry.keywords.to_lowercase();
         let mut score = 0;
+        let mut best = SettingsMatch::Keyword;
         let mut all = true;
         for term in &terms {
-            let rank = if title.starts_with(term.as_str()) {
-                0
-            } else if title
-                .split_whitespace()
-                .any(|word| word.starts_with(term.as_str()))
-            {
-                1
-            } else if title.contains(term.as_str()) {
-                2
-            } else if entry
-                .keywords
-                .split_whitespace()
-                .any(|word| word.starts_with(term.as_str()))
-            {
-                4
-            } else if pane.contains(term.as_str()) {
-                6
-            } else {
+            let hit = rank_in(&title, term)
+                .map(|r| (r, SettingsMatch::Title))
+                .or_else(|| rank_in(&section, term).map(|r| (10 + r, SettingsMatch::Section)))
+                .or_else(|| {
+                    (term.chars().count() >= 3)
+                        .then(|| rank_in(&description, term))
+                        .flatten()
+                        .map(|r| (20 + r, SettingsMatch::Description))
+                })
+                .or_else(|| rank_in(&keywords, term).map(|r| (30 + r, SettingsMatch::Keyword)));
+            let Some((rank, tier)) = hit else {
                 all = false;
                 break;
             };
             score += rank;
+            best = best.min(tier);
         }
         if all {
-            scored.push((score, index, entry));
+            scored.push((score, index, best, entry));
         }
     }
-    scored.sort_by_key(|&(score, index, _)| (score, index));
+    let panes = SettingsPane::ALL;
+    let rank_of = |pane: SettingsPane| panes.iter().position(|p| *p == pane).unwrap_or(0);
+    let mut group_best: Vec<(SettingsPane, u32)> = Vec::new();
+    for (score, _, _, entry) in &scored {
+        match group_best.iter_mut().find(|(pane, _)| *pane == entry.pane) {
+            Some((_, best)) => *best = (*best).min(*score),
+            None => group_best.push((entry.pane, *score)),
+        }
+    }
+    let group_key = |pane: SettingsPane| {
+        let best = group_best
+            .iter()
+            .find(|(p, _)| *p == pane)
+            .map_or(u32::MAX, |(_, b)| *b);
+        (best, rank_of(pane))
+    };
+    scored.sort_by_key(|&(score, index, _, entry)| (group_key(entry.pane), score, index));
     scored
         .into_iter()
-        .map(|(_, _, entry)| SettingsHit { entry })
+        .map(|(_, _, matched, entry)| SettingsHit { entry, matched })
         .collect()
 }
 
@@ -918,6 +1182,7 @@ pub enum SettingsField {
     BrowserHome,
     GitBranchPrefix,
     GitCommitHint,
+    GitCommitPrompt,
     ShortcutSearch,
     DictationEndpoint,
     DictationModel,
@@ -926,6 +1191,14 @@ pub enum SettingsField {
     RemoteLabel,
     RemoteHost,
     RemotePort,
+    RemotePrompt,
+    WorkspaceDir,
+    WorktreeRoot,
+    OpenInLabel,
+    OpenInCommand,
+    KeybindingsPath,
+    MobileMachineName,
+    PluginSearch,
 }
 
 impl SettingsField {
@@ -953,6 +1226,7 @@ impl SettingsField {
             Self::BrowserHome => "browser-home",
             Self::GitBranchPrefix => "git-branch-prefix",
             Self::GitCommitHint => "git-commit-hint",
+            Self::GitCommitPrompt => "git-commit-prompt",
             Self::ShortcutSearch => "shortcut-search",
             Self::DictationEndpoint => "dictation-endpoint",
             Self::DictationModel => "dictation-model",
@@ -961,10 +1235,18 @@ impl SettingsField {
             Self::RemoteLabel => "remote-label",
             Self::RemoteHost => "remote-host",
             Self::RemotePort => "remote-port",
+            Self::RemotePrompt => "remote-prompt",
+            Self::WorkspaceDir => "workspace-dir",
+            Self::WorktreeRoot => "worktree-root",
+            Self::OpenInLabel => "open-in-label",
+            Self::OpenInCommand => "open-in-command",
+            Self::KeybindingsPath => "keybindings-path",
+            Self::MobileMachineName => "mobile-machine-name",
+            Self::PluginSearch => "plugin-search",
         }
     }
 
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 38] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -986,6 +1268,7 @@ impl SettingsField {
         Self::BrowserHome,
         Self::GitBranchPrefix,
         Self::GitCommitHint,
+        Self::GitCommitPrompt,
         Self::ShortcutSearch,
         Self::DictationEndpoint,
         Self::DictationModel,
@@ -994,6 +1277,14 @@ impl SettingsField {
         Self::RemoteLabel,
         Self::RemoteHost,
         Self::RemotePort,
+        Self::RemotePrompt,
+        Self::WorkspaceDir,
+        Self::WorktreeRoot,
+        Self::OpenInLabel,
+        Self::OpenInCommand,
+        Self::KeybindingsPath,
+        Self::MobileMachineName,
+        Self::PluginSearch,
     ];
 
     pub(crate) const REMOTE_FORM: [Self; 3] =
@@ -1038,6 +1329,7 @@ pub enum Confirm {
     ClearRecents,
     ForgetTrust,
     McpRemove(String),
+    AutomationRemove(String),
 }
 
 /// Everything the Settings page remembers between frames.
@@ -1062,6 +1354,7 @@ pub struct SettingsUi {
     pub(crate) doctor: DoctorState,
     pub(crate) git: GitFacts,
     pub(crate) mobile: MobileUi,
+    pub(crate) remote: RemoteHostsUi,
     pub(crate) privacy: PrivacyUi,
     /// Custom colour themes read from the data dir.
     pub(crate) themes: ThemesUi,
@@ -1069,6 +1362,12 @@ pub struct SettingsUi {
     pub(crate) os_reduce_motion: Arc<AtomicBool>,
     /// Cached OS High Contrast flag, filled on a background thread.
     pub(crate) os_high_contrast: Arc<AtomicBool>,
+    /// Cached OS dark appearance, refreshed by a poller while `os_follow_theme` is set.
+    pub(crate) os_dark: Arc<AtomicBool>,
+    /// Whether the poller should read the OS appearance (mirrors `Prefs::follow_system_theme`).
+    pub(crate) os_follow_theme: Arc<AtomicBool>,
+    /// The OS appearance the last tick saw, to repaint on a change.
+    pub(crate) os_dark_seen: Cell<bool>,
     /// Whether the view has a Shortcuts pane to show.
     shortcuts_available: bool,
     /// Row dropdown currently expanded (`settings_select_row`).
@@ -1079,8 +1378,21 @@ pub struct SettingsUi {
     pub(super) select_choices: std::cell::RefCell<Vec<super::select::Choice>>,
     /// Filter chip of the Shortcuts pane (0 all, 1 modified, 2 unassigned, 3 conflicts).
     pub(super) shortcut_filter: usize,
+    /// Category filter of the Shortcuts pane (0 all, else 1 + index into `ShortcutCategory::ALL`).
+    pub(super) shortcut_category: usize,
+    /// Scope filter of the Shortcuts pane (0 all, else 1 + index into `ShortcutScope::ALL`).
+    pub(super) shortcut_scope: usize,
     /// Chords of actions the user disabled this run, for one-press Enable.
     pub(crate) shortcut_stash: HashMap<String, Vec<Chord>>,
+    /// Runtime state of the General pane's tab order, auto save and confirmations.
+    pub(crate) general: super::general_prefs::GeneralRuntime,
+    /// The General sub-page that is open (`None`: the pane itself).
+    pub(crate) sub: Option<super::SettingsSub>,
+    /// `general.json`: workspace folder, worktree sources and the Open in apps.
+    pub(crate) general_file: super::GeneralFile,
+    pub(crate) general_pages: super::general_pages::GeneralPagesRuntime,
+    /// Id of a new custom Open in app that is not saved yet.
+    pub(crate) custom_draft: Option<String>,
 }
 
 impl SettingsUi {
@@ -1090,6 +1402,9 @@ impl SettingsUi {
         crate::os::probe_os_reduce_motion(Arc::clone(&os_reduce_motion));
         crate::os::probe_os_high_contrast(Arc::clone(&os_high_contrast));
         let prefs = Prefs::load(data_dir);
+        let os_dark = Arc::new(AtomicBool::new(false));
+        let os_follow_theme = Arc::new(AtomicBool::new(prefs.follow_system_theme));
+        crate::os::watch_os_dark(Arc::clone(&os_dark), Arc::clone(&os_follow_theme));
         let fields: HashMap<SettingsField, TextField> = SettingsField::ALL
             .iter()
             .map(|field| {
@@ -1117,16 +1432,27 @@ impl SettingsUi {
             doctor: DoctorState::default(),
             git: GitFacts::default(),
             mobile: MobileUi::default(),
+            remote: RemoteHostsUi::default(),
             privacy: PrivacyUi::default(),
             themes: ThemesUi::load(data_dir),
             os_reduce_motion,
+            os_dark_seen: Cell::new(os_dark.load(std::sync::atomic::Ordering::Relaxed)),
+            os_dark,
+            os_follow_theme,
             os_high_contrast,
             shortcuts_available: true,
             open_select: None,
             select_cursor: None,
             select_choices: std::cell::RefCell::new(Vec::new()),
             shortcut_filter: 0,
+            shortcut_category: 0,
+            shortcut_scope: 0,
             shortcut_stash: HashMap::new(),
+            general: super::general_prefs::GeneralRuntime::default(),
+            sub: None,
+            general_file: super::GeneralFile::load(data_dir),
+            general_pages: super::general_pages::GeneralPagesRuntime::default(),
+            custom_draft: None,
         };
         ui.prefill_dictation_fields();
         ui
@@ -1156,6 +1482,11 @@ impl SettingsUi {
 
     pub const fn pane(&self) -> SettingsPane {
         self.pane
+    }
+
+    /// The General sub-page that is open.
+    pub const fn sub(&self) -> Option<super::SettingsSub> {
+        self.sub
     }
 
     /// The row dropdown currently expanded, keyed by its id.
@@ -1260,6 +1591,10 @@ impl SettingsUi {
         &self.mobile
     }
 
+    pub const fn remote(&self) -> &RemoteHostsUi {
+        &self.remote
+    }
+
     pub const fn privacy(&self) -> &PrivacyUi {
         &self.privacy
     }
@@ -1308,6 +1643,9 @@ impl State {
     pub fn settings_select_pane(&mut self, pane: SettingsPane) {
         let ui = &mut self.settings_ui;
         ui.pane = pane;
+        ui.sub = None;
+        ui.general_pages.editing_app = None;
+        ui.custom_draft = None;
         if let Some(query) = ui.field_mut(SettingsField::Search) {
             query.set_text("");
         }
@@ -1384,6 +1722,11 @@ impl State {
         };
         let (pane, anchor) = (hit.entry.pane, hit.entry.anchor);
         self.settings_select_pane(pane);
+        if pane == SettingsPane::General
+            && let Some(sub) = super::SettingsSub::owning(anchor)
+        {
+            self.settings_open_sub(sub);
+        }
         self.settings_ui.pending_anchor = Some(anchor);
         self.settings_ui.highlight = Some((anchor, self.store.clock.now()));
         if anchor == "mcp-add" {
@@ -1399,7 +1742,36 @@ impl State {
     }
 
     pub fn settings_blur(&mut self) {
+        let was = self.settings_ui.focus.take();
+        if was == Some(SettingsField::WorkspaceDir) {
+            self.commit_workspace_dir();
+        }
+    }
+
+    /// Open a General sub-page (its breadcrumb and back button replace the pane title).
+    pub fn settings_open_sub(&mut self, sub: super::SettingsSub) {
+        let ui = &mut self.settings_ui;
+        ui.pane = SettingsPane::General;
+        ui.sub = Some(sub);
+        ui.focus = None;
+        ui.pending_anchor = None;
+        ui.highlight = None;
+        ui.confirm = None;
+        ui.open_select = None;
+        self.settings_scroll = 0.0;
+        self.enter_general_sub(sub);
+    }
+
+    /// Leave the open sub-page for the General pane.
+    pub fn settings_close_sub(&mut self) {
+        if self.settings_ui.sub.is_none() {
+            return;
+        }
+        self.settings_ui.sub = None;
         self.settings_ui.focus = None;
+        self.settings_ui.general_pages.editing_app = None;
+        self.settings_ui.custom_draft = None;
+        self.settings_scroll = 0.0;
     }
 
     /// The editing state of a settings text field.
@@ -1454,6 +1826,12 @@ impl State {
         if self.settings_ui.focus.is_some() {
             self.settings_blur();
         }
+    }
+
+    /// Settings is the active centre tab: it fills the window below the title bar and the app
+    /// chrome (rail, sidebar, tabs, inspector, status bar) is hidden.
+    pub fn settings_fullscreen(&self) -> bool {
+        self.center_tab() == CenterTab::Settings
     }
 
     /// Whether a Settings tab is showing (the centre or the active tab of a dock pane).
@@ -1592,12 +1970,22 @@ impl State {
                 self.settings_save_browser_home();
                 self.settings_blur();
             }
+            SettingsField::MobileMachineName => {
+                let name = self.settings_ui.text(field).trim().to_owned();
+                self.set_mobile_machine_name(name);
+                self.settings_blur();
+            }
+            SettingsField::PluginSearch => self.settings_blur(),
             SettingsField::GitBranchPrefix => {
                 self.settings_save_branch_prefix();
                 self.settings_blur();
             }
             SettingsField::GitCommitHint => {
                 self.settings_save_commit_hint();
+                self.settings_blur();
+            }
+            SettingsField::GitCommitPrompt => {
+                self.settings_save_commit_prompt();
                 self.settings_blur();
             }
             SettingsField::GitDefaultBase => {
@@ -1607,7 +1995,19 @@ impl State {
             SettingsField::RemoteLabel | SettingsField::RemoteHost | SettingsField::RemotePort => {
                 self.settings_remote_add()
             }
+            SettingsField::RemotePrompt => self.settings_remote_prompt_submit(),
+            SettingsField::WorkspaceDir => {
+                self.commit_workspace_dir();
+                self.settings_blur();
+            }
+            SettingsField::WorktreeRoot => self.add_worktree_source_from_field(),
+            SettingsField::OpenInLabel | SettingsField::OpenInCommand => self.finish_open_in_edit(),
             SettingsField::ShortcutSearch => self.settings_blur(),
+            SettingsField::KeybindingsPath => {
+                let path = self.settings_ui.text(field).to_owned();
+                self.import_shortcuts(&path);
+                self.settings_blur();
+            }
             SettingsField::DictationEndpoint => {
                 let endpoint = self.settings_ui.text(field).to_owned();
                 self.set_dictation_endpoint(&endpoint);
@@ -1635,8 +2035,15 @@ impl State {
                 }
                 self.settings_clear_query();
             }
+            SettingsField::MobileMachineName => {
+                let name = self.settings_ui.text(field).trim().to_owned();
+                self.set_mobile_machine_name(name);
+                self.settings_blur();
+            }
+            SettingsField::PluginSearch => self.settings_blur(),
             SettingsField::TerminalShell
             | SettingsField::ColorSchemePath
+            | SettingsField::KeybindingsPath
             | SettingsField::DictationEndpoint
             | SettingsField::DictationModel
             | SettingsField::DictationWhisperModel => self.settings_blur(),
@@ -1654,10 +2061,22 @@ impl State {
             | SettingsField::BrowserHome
             | SettingsField::GitBranchPrefix
             | SettingsField::GitCommitHint
+            | SettingsField::GitCommitPrompt
             | SettingsField::GitDefaultBase
             | SettingsField::RemoteLabel
             | SettingsField::RemoteHost
-            | SettingsField::RemotePort => self.settings_blur(),
+            | SettingsField::RemotePort
+            | SettingsField::RemotePrompt
+            | SettingsField::WorktreeRoot => self.settings_blur(),
+            SettingsField::WorkspaceDir => {
+                self.prefill_workspace_dir();
+                self.settings_blur();
+            }
+            SettingsField::OpenInLabel | SettingsField::OpenInCommand => {
+                self.settings_ui.general_pages.editing_app = None;
+                self.settings_ui.custom_draft = None;
+                self.settings_blur();
+            }
             SettingsField::ShortcutSearch => {
                 if self.settings_ui.text(field).is_empty() {
                     self.settings_blur();
@@ -1805,7 +2224,13 @@ impl State {
         }
         changed |= self.poll_settings_mobile();
         changed |= self.poll_auto_fetch();
+        changed |= self.land_folder_picker();
         changed
+    }
+
+    #[cfg(test)]
+    pub(crate) fn enter_settings_pane_for_test(&mut self, pane: SettingsPane) {
+        self.enter_settings_pane(pane);
     }
 
     fn enter_settings_pane(&mut self, pane: SettingsPane) {
@@ -1813,7 +2238,12 @@ impl State {
             SettingsPane::Mcp => self.mcp_reload(),
             SettingsPane::Repository => self.refresh_git_facts(),
             SettingsPane::Privacy => self.refresh_data_size(),
-            SettingsPane::Mobile => self.mobile_refresh_devices(),
+            SettingsPane::Mobile => {
+                self.mobile_refresh_devices();
+                let name = self.pane_prefs().mobile_machine_name.clone();
+                self.settings_set_text(SettingsField::MobileMachineName, &name);
+            }
+            SettingsPane::Plugins => self.settings_set_text(SettingsField::PluginSearch, ""),
             SettingsPane::Terminal => {
                 let shell = self.settings_ui.prefs.terminal_shell.clone();
                 self.settings_set_text(SettingsField::TerminalShell, &shell);
@@ -1829,8 +2259,10 @@ impl State {
                 self.refresh_git_facts();
                 let prefix = self.settings_ui.workflow.branch_prefix.clone();
                 let hint = self.settings_ui.workflow.commit_hint.clone();
+                let prompt = self.settings_ui.workflow.commit_prompt.clone();
                 self.settings_set_text(SettingsField::GitBranchPrefix, &prefix);
                 self.settings_set_text(SettingsField::GitCommitHint, &hint);
+                self.settings_set_text(SettingsField::GitCommitPrompt, &prompt);
                 let base = self.settings_ui.workflow.default_base.clone();
                 self.settings_set_text(SettingsField::GitDefaultBase, &base);
             }
@@ -1845,5 +2277,73 @@ impl State {
     /// Short note for the status line.
     pub(crate) fn settings_note(&mut self, text: impl Into<String>) {
         self.status = StatusMessage::info(text.into());
+    }
+}
+
+// --- settings shell: keyboard navigation of the sidebar ---
+impl State {
+    /// Keys over the Settings page while no field or dropdown owns the keyboard: Up and Down
+    /// walk the pane list (or the search results), Enter opens the chosen result and a printable
+    /// key starts a search.
+    pub(crate) fn settings_nav_key(&mut self, key: &KeyInput) -> bool {
+        if self.center_tab() != CenterTab::Settings
+            || self.settings_ui.focus.is_some()
+            || self.settings_ui.open_select.is_some()
+        {
+            return false;
+        }
+        let searching = !self.settings_ui.query().trim().is_empty();
+        match key {
+            KeyInput::Up | KeyInput::Down => {
+                let forward = matches!(key, KeyInput::Down);
+                if searching {
+                    let count = self.settings_ui.results().len();
+                    if count > 0 {
+                        let step = if forward { 1 } else { count - 1 };
+                        self.settings_ui.result_index =
+                            (self.settings_ui.result_index + step) % count;
+                    }
+                    return true;
+                }
+                // The order the sidebar lists them: by group, then as declared.
+                let panes: Vec<SettingsPane> = SettingsGroup::ALL
+                    .into_iter()
+                    .flat_map(|group| {
+                        SettingsPane::ALL
+                            .into_iter()
+                            .filter(move |pane| pane.group() == group)
+                    })
+                    .filter(|p| {
+                        *p != SettingsPane::Shortcuts || self.settings_ui.shortcuts_available
+                    })
+                    .collect();
+                let at = panes
+                    .iter()
+                    .position(|p| *p == self.settings_ui.pane)
+                    .unwrap_or(0);
+                let next = if forward {
+                    (at + 1) % panes.len()
+                } else {
+                    (at + panes.len() - 1) % panes.len()
+                };
+                let open = self.settings_ui.nav_open;
+                self.settings_select_pane(panes[next]);
+                self.settings_ui.nav_open = open;
+                true
+            }
+            KeyInput::Enter if searching => {
+                let index = self.settings_ui.result_index;
+                self.settings_activate_result(index);
+                true
+            }
+            KeyInput::Text(text)
+                if !text.trim().is_empty() && text.chars().all(|ch| !ch.is_control()) =>
+            {
+                self.settings_focus_field(SettingsField::Search);
+                self.settings_field_key(key);
+                true
+            }
+            _ => false,
+        }
     }
 }
