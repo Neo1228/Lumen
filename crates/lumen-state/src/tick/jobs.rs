@@ -396,7 +396,11 @@ pub(crate) const JOBS: &[JobSlot] = &[
     slot(
         "settings_ui",
         &[],
-        &["poll_settings_ui", "poll_settings_mobile"],
+        &[
+            "poll_settings_ui",
+            "poll_settings_mobile",
+            "poll_auto_fetch",
+        ],
         None,
         poll_settings_ui,
         false,
@@ -407,6 +411,26 @@ pub(crate) const JOBS: &[JobSlot] = &[
         &["browser_poll"],
         Some(browser_pending),
         browser_poll,
+        false,
+    ),
+    slot(
+        "dictation",
+        &["DictationPipeline.rx"],
+        &["poll_dictation"],
+        Some(dictation_pending),
+        poll_dictation,
+        true,
+    ),
+    slot(
+        "context",
+        &[
+            "RemoteJob.rx",
+            "RemoteState.inflight",
+            "VocabState.inflight",
+        ],
+        &["poll_background", "poll_remote", "poll_vocab"],
+        Some(context_pending),
+        poll_context,
         false,
     ),
     slot("pet", &[], &["poll_pet"], None, poll_pet, false),
@@ -584,6 +608,22 @@ fn poll_nav(state: &mut State) -> bool {
 
 fn poll_settings_ui(state: &mut State) -> bool {
     state.poll_settings_ui()
+}
+
+fn poll_dictation(state: &mut State) -> bool {
+    state.poll_dictation()
+}
+
+fn dictation_pending(state: &State) -> bool {
+    state.dictation.is_pending()
+}
+
+fn poll_context(state: &mut State) -> bool {
+    state.drain_context_jobs()
+}
+
+fn context_pending(state: &State) -> bool {
+    state.context.has_inflight()
 }
 
 fn poll_pet(state: &mut State) -> bool {
