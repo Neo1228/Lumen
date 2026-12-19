@@ -153,9 +153,20 @@ fn timeout() -> HttpError {
     HttpError::new(408, "request timeout")
 }
 
+/// A blocking stream whose socket read timeout can be updated between reads.
+pub(crate) trait HttpIo: Read {
+    fn set_read_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()>;
+}
+
+impl HttpIo for TcpStream {
+    fn set_read_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()> {
+        TcpStream::set_read_timeout(self, timeout)
+    }
+}
+
 /// Read one chunk, never waiting past `deadline` in total.
-fn read_before(
-    stream: &mut TcpStream,
+fn read_before<S: HttpIo>(
+    stream: &mut S,
     buf: &mut [u8],
     deadline: Instant,
 ) -> Result<usize, HttpError> {
@@ -176,12 +187,12 @@ fn read_before(
     })
 }
 
-pub(crate) fn read_request(stream: &mut TcpStream) -> Result<Request, HttpError> {
+pub(crate) fn read_request<S: HttpIo>(stream: &mut S) -> Result<Request, HttpError> {
     read_request_within(stream, REQUEST_DEADLINE)
 }
 
-pub(crate) fn read_request_within(
-    stream: &mut TcpStream,
+pub(crate) fn read_request_within<S: HttpIo>(
+    stream: &mut S,
     total: Duration,
 ) -> Result<Request, HttpError> {
     let deadline = Instant::now() + total;
