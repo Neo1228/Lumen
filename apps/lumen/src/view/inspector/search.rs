@@ -2,6 +2,7 @@
 //! whole-word and regex toggles, include/exclude glob fields, replace with preview and
 //! per-match/per-file/all apply, and streaming results grouped by file with highlighted matches.
 
+use super::fit_path::fit_middle;
 use crate::state::i18n::Arg;
 use crate::state::{FieldBox, SearchField, SearchPhase, SearchRow};
 use crate::theme_tokens::mix_alpha;
@@ -12,10 +13,10 @@ use crate::view::inspector::metrics::{
 };
 use crate::view::inspector::source_control_field::field_fill;
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, mono_width, text_width};
+use crate::view::text::{fit_mono_head, fit_text, mono_width, text_width_px};
 use crate::view::theme::{
-    FS_CAPTION, FS_SMALL, FS_TINY, LINE_H_BODY, LINE_H_MICRO, LINE_H_SMALL, RADIUS_MD, RADIUS_SM,
-    dim, edges, fg_text, inspector_surface, muted, over,
+    FS_CAPTION, FS_SMALL, FS_TINY, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, dim, edges,
+    fg_text, inspector_surface, muted, over,
 };
 use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, thumb_len};
 
@@ -526,14 +527,14 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
     };
     let inner_w = (width - ROW_INSET - action_w).max(40.0);
     let count_text = count.to_string();
-    let count_w = text_width(&count_text, FS_TINY, false) + 2.0;
-    let name = fit_text(
+    let count_w = text_width_px(&count_text, FS_TINY, false) + 2.0;
+    let name = fit_middle(
         path,
         FS_SMALL,
         (inner_w - count_w - SEARCH_ACTION_W_PX).max(30.0),
         false,
     );
-    let name_w = text_width(&name, FS_SMALL, true) + 2.0;
+    let name_w = text_width_px(&name, FS_SMALL, true) + 2.0;
     let path_text = path.to_string();
     let toggle = row()
         .button(key, path)
@@ -558,7 +559,7 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
             )
             .size(
                 Size::Fixed(SEARCH_TOGGLE_ICON_W_PX),
-                Size::Fixed(LINE_H_MICRO),
+                Size::Fixed(LINE_H_SMALL),
             ),
         )
         .child(
@@ -568,7 +569,7 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
         )
         .child(
             El::text(count_text, FS_TINY, muted())
-                .size(Size::Fixed(count_w), Size::Fixed(LINE_H_MICRO)),
+                .size(Size::Fixed(count_w), Size::Fixed(LINE_H_SMALL)),
         );
     let mut row_el = row()
         .size(Size::Fixed(width), Size::Fixed(FILE_ROW_H))
@@ -589,7 +590,10 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
                 .radius(RADIUS_SM)
                 .center()
                 .on_press(move |s: &mut State| s.search_apply_file(&target))
-                .child(El::text("↔", FS_SMALL, muted()).fit_content()),
+                .child(
+                    El::text("↔", FS_SMALL, muted())
+                        .size(Size::Fixed(16.0), Size::Fixed(LINE_H_SMALL)),
+                ),
         );
     }
     row_el
@@ -633,7 +637,7 @@ fn match_row(
         .align(Align::Center)
         .child(
             El::mono(line_text, FS_TINY, dim())
-                .size(Size::Fixed(line_w), Size::Fixed(LINE_H_MICRO)),
+                .size(Size::Fixed(line_w), Size::Fixed(LINE_H_SMALL)),
         )
         .child(highlighted_line(
             line_content,
@@ -656,7 +660,10 @@ fn match_row(
                 .on_press(move |s: &mut State| {
                     s.search_apply_match(&replace_path, line, column);
                 })
-                .child(El::text("↔", FS_SMALL, muted()).fit_content()),
+                .child(
+                    El::text("↔", FS_SMALL, muted())
+                        .size(Size::Fixed(16.0), Size::Fixed(LINE_H_SMALL)),
+                ),
         );
     }
     let mut body = col()
@@ -712,14 +719,22 @@ fn highlighted_line(content: &str, column: u32, length: u32, max_w: f32) -> El {
         .clip()
         .align(Align::Center)
         .gap(0.0);
-    if !before.is_empty() {
-        let w = mono_width(&before, FS_CAPTION).min(max_w) + 1.0;
+    // The three segments share the row: each takes what is left, the cut one ends in `…`.
+    let mut left = max_w;
+    fn segment(text: String, left: &mut f32) -> (String, f32) {
+        let shown = fit_mono_head(&text, FS_CAPTION, (*left - 1.0).max(0.0));
+        let w = (mono_width(&shown, FS_CAPTION).ceil() + 1.0).min((*left).max(0.0));
+        *left -= w;
+        (shown, w)
+    }
+    if !before.is_empty() && left > 1.0 {
+        let (shown, w) = segment(before, &mut left);
         row_el = row_el.child(
-            El::mono(before, FS_CAPTION, fg_text()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
+            El::mono(shown, FS_CAPTION, fg_text()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
         );
     }
-    if !hit.is_empty() {
-        let w = mono_width(&hit, FS_CAPTION).min(max_w) + 1.0;
+    if !hit.is_empty() && left > 1.0 {
+        let (shown, w) = segment(hit, &mut left);
         row_el = row_el.child(
             row()
                 .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL))
@@ -727,15 +742,15 @@ fn highlighted_line(content: &str, column: u32, length: u32, max_w: f32) -> El {
                 .radius(2.0)
                 .align(Align::Center)
                 .child(
-                    El::mono(hit, FS_CAPTION, fg_text())
+                    El::mono(shown, FS_CAPTION, fg_text())
                         .size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
                 ),
         );
     }
-    if !after.is_empty() {
-        let w = mono_width(&after, FS_CAPTION).min(max_w) + 1.0;
+    if !after.is_empty() && left > 1.0 {
+        let (shown, w) = segment(after, &mut left);
         row_el = row_el.child(
-            El::mono(after, FS_CAPTION, fg_text()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
+            El::mono(shown, FS_CAPTION, fg_text()).size(Size::Fixed(w), Size::Fixed(LINE_H_SMALL)),
         );
     }
     row_el
