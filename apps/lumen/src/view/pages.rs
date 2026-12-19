@@ -5,7 +5,7 @@ use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{PageKind, State};
 use crate::theme_tokens::STATUS_H;
-use crate::view::i18n::{tr, tr_args};
+use crate::view::i18n::{align_start, tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::theme::{
     FS_SMALL, RADIUS_MD, canvas, divider, edges, fg_text, frame_divider, muted,
@@ -42,7 +42,7 @@ pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> 
     let inner = row()
         .size(Size::Fixed(page_w), Size::Fixed(total_h))
         .justify(Justify::Center)
-        .align(Align::Start)
+        .align(align_start())
         .child(body);
     let mut viewport = col()
         .size(Size::Fixed(page_w), Size::Fixed(body_h))
