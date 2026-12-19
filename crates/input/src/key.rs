@@ -57,6 +57,8 @@ pub enum WindowCommand {
     ToggleFullscreen,
     Close,
     Drag,
+    /// Raise and focus the window (another window asked this one to come forward).
+    Raise,
 }
 
 /// Modifiers of a [`Chord`]. `cmd` is the platform primary modifier: Command
