@@ -4,9 +4,11 @@
 use std::fmt::Write as _;
 
 use crate::icons::AppIcon;
+use crate::state::i18n::Arg;
 use crate::state::{AgentCli, AgentCliStatus, AgentField, AgentSessionEntry, FieldBox};
 use crate::theme_tokens::fg_u8;
 use crate::view::field::{FieldLook, single_line_body};
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, fit_text_owned, format_tokens, short_time_ago, text_width};
 use crate::view::theme::{
@@ -96,7 +98,7 @@ fn catalog_dialog(state: &State, width: f32, height: f32) -> El {
     }
     let panel = dialog_surface("agents.dialog")
         .role("dialog")
-        .label("Agents")
+        .label(tr("agents.agents"))
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .absolute(left, top)
         .child(catalog_header(state, panel_w))
@@ -104,7 +106,7 @@ fn catalog_dialog(state: &State, width: f32, height: f32) -> El {
         .child(viewport);
     let scrim_el = scrim(
         "agents.scrim",
-        "Close agent catalog",
+        &tr("agents.close_catalog"),
         width,
         height,
         SCRIM_ALPHA,
@@ -115,9 +117,13 @@ fn catalog_dialog(state: &State, width: f32, height: f32) -> El {
 
 fn catalog_header(state: &State, panel_w: f32) -> El {
     let detecting = state.agent_detection_running();
-    let refresh_label = if detecting { "Detecting…" } else { "Refresh" };
-    let title = "Agents";
-    let subtitle = "Launch an installed CLI agent in a terminal tab for this workspace.";
+    let refresh_label = if detecting {
+        tr("agents.detecting")
+    } else {
+        tr("agents.refresh")
+    };
+    let title = tr("agents.agents");
+    let subtitle = tr("agents.launch_subtitle");
     row()
         .size(Size::Fixed(panel_w), Size::Fixed(HEADER_H))
         .padding(edges(PAD_X, 12.0, 12.0, 10.0))
@@ -127,13 +133,13 @@ fn catalog_header(state: &State, panel_w: f32) -> El {
             col()
                 .size(Size::Grow(1.0), Size::Fixed(42.0))
                 .gap(2.0)
-                .child(El::text(title, 16.0, fg_text()).semibold().size(
-                    Size::Fixed(text_width(title, 16.0, true) + 1.0),
+                .child(El::text(title.clone(), 16.0, fg_text()).semibold().size(
+                    Size::Fixed(text_width(&title, 16.0, true) + 1.0),
                     Size::Fixed(20.0),
                 ))
                 .child(
                     El::text(
-                        fit_text(subtitle, FS_SMALL, (panel_w - 240.0).max(120.0), false),
+                        fit_text(&subtitle, FS_SMALL, (panel_w - 240.0).max(120.0), false),
                         FS_SMALL,
                         muted(),
                     )
@@ -141,7 +147,7 @@ fn catalog_header(state: &State, panel_w: f32) -> El {
                 ),
         )
         .child(
-            small_button(state, refresh_label, "agents.refresh", 88.0)
+            small_button(state, &refresh_label, "agents.refresh", 88.0)
                 .on_press(|s: &mut State| s.refresh_agent_clis()),
         )
         .child(
@@ -149,7 +155,7 @@ fn catalog_header(state: &State, panel_w: f32) -> El {
                 state,
                 AppIcon::Close,
                 "agents.close",
-                "Close agent catalog",
+                &tr("agents.close_catalog"),
                 14.0,
                 muted(),
             )
@@ -178,8 +184,11 @@ fn catalog_column(
         column,
         (
             section_header(
-                "Installed",
-                Some(&format!("{installed_count} detected")),
+                &tr("agents.installed"),
+                Some(&tr_args(
+                    "agents.detected_n",
+                    &[("n", Arg::Usize(installed_count))],
+                )),
                 content_w,
             ),
             SECTION_H,
@@ -187,11 +196,11 @@ fn catalog_column(
     );
     if installed_count == 0 {
         let text = if state.agent_detection_running() {
-            "Detecting installed agents…"
+            tr("agents.detecting_installed")
         } else {
-            "No agents detected. Install one below or refresh detection."
+            tr("agents.no_agents")
         };
-        column = add(column, empty_row(text, content_w));
+        column = add(column, empty_row(&text, content_w));
     }
     for cli in clis.iter().filter(|cli| cli.status.installed()) {
         column = add(column, (agent_row(state, cli, content_w), AGENT_ROW_H));
@@ -205,18 +214,18 @@ fn catalog_column(
         column,
         (
             section_header(
-                "Available to install",
-                Some(&format!("{others_count} agents")),
+                &tr("agents.available"),
+                Some(&tr_args(
+                    "agents.others_n",
+                    &[("n", Arg::Usize(others_count))],
+                )),
                 content_w,
             ),
             SECTION_H,
         ),
     );
     if others_count == 0 {
-        column = add(
-            column,
-            empty_row("Every catalog agent is installed.", content_w),
-        );
+        column = add(column, empty_row(&tr("agents.all_installed"), content_w));
     }
     for cli in clis.iter().filter(|cli| !cli.status.installed()) {
         column = add(column, (agent_row(state, cli, content_w), AGENT_ROW_H));
@@ -226,22 +235,19 @@ fn catalog_column(
         column,
         (
             section_header(
-                "Continue a session",
-                Some("Claude and Codex sessions for this workspace"),
+                &tr("agents.continue_session"),
+                Some(&tr("agents.continue_hint")),
                 content_w,
             ),
             SECTION_H,
         ),
     );
     if state.agent_sessions_loading() {
-        column = add(column, empty_row("Loading sessions…", content_w));
+        column = add(column, empty_row(&tr("agents.loading_sessions"), content_w));
     } else {
         let sessions = state.agent_sessions();
         if sessions.is_empty() {
-            column = add(
-                column,
-                empty_row("No Claude or Codex sessions for this workspace.", content_w),
-            );
+            column = add(column, empty_row(&tr("agents.no_sessions"), content_w));
         } else {
             let now = now_secs();
             for entry in sessions {
@@ -299,10 +305,13 @@ fn agent_row(state: &State, cli: &AgentCli, content_w: f32) -> El {
     let installed = cli.status.installed();
     let checking = matches!(&cli.status, AgentCliStatus::Checking);
     let detail = match (cli.status.version(), cli.status.path()) {
-        (Some(version), Some(path)) => format!("v{version} · {path}"),
+        (Some(version), Some(path)) => tr_args(
+            "agents.version_path",
+            &[("version", Arg::Str(version)), ("path", Arg::Str(path))],
+        ),
         (None, Some(path)) => path.to_owned(),
-        _ if checking => "Checking…".to_owned(),
-        _ => "Not installed".to_owned(),
+        _ if checking => tr("agents.checking"),
+        _ => tr("agents.not_installed"),
     };
     let dot_color = if installed {
         green()
@@ -346,12 +355,16 @@ fn agent_row(state: &State, cli: &AgentCli, content_w: f32) -> El {
         let expanded = state.agent_expanded() == Some(cli.id);
         let id = cli.id.to_owned();
         let toggle_id = cli.id.to_owned();
-        let toggle_label = if expanded { "Hide" } else { "Settings" };
+        let toggle_label = if expanded {
+            tr("agents.hide")
+        } else {
+            tr("agents.settings")
+        };
         line = line
             .child(
                 small_button(
                     state,
-                    toggle_label,
+                    &toggle_label,
                     &format!("agents.settings.{}", cli.id),
                     66.0,
                 )
@@ -359,7 +372,7 @@ fn agent_row(state: &State, cli: &AgentCli, content_w: f32) -> El {
             )
             .child(primary_button(
                 state,
-                "Launch",
+                &tr("agents.launch"),
                 &format!("agents.launch.{}", cli.id),
                 66.0,
                 move |s: &mut State| {
@@ -412,7 +425,7 @@ fn install_card(state: &State, cli: &AgentCli, content_w: f32) -> (El, f32) {
     let home_id = cli.id.to_owned();
     let inner_w = (content_w - 16.0).max(120.0);
     let command_w = (inner_w - 172.0).max(80.0);
-    let note = format!("Install {} to launch it here, then Refresh.", cli.name);
+    let note = tr_args("agents.install_note", &[("cli", Arg::Str(cli.name))]);
     let card = col()
         .key(format!("agents.install.{}", cli.id))
         .size(Size::Fixed(content_w), Size::Fixed(INSTALL_H))
@@ -448,7 +461,7 @@ fn install_card(state: &State, cli: &AgentCli, content_w: f32) -> (El, f32) {
                 .child(
                     small_button(
                         state,
-                        "Copy",
+                        &tr("agents.copy"),
                         &format!("agents.install.copy.{}", cli.id),
                         58.0,
                     )
@@ -457,7 +470,7 @@ fn install_card(state: &State, cli: &AgentCli, content_w: f32) -> (El, f32) {
                 .child(
                     small_button(
                         state,
-                        "Open page",
+                        &tr("agents.open_page"),
                         &format!("agents.install.home.{}", cli.id),
                         84.0,
                     )
@@ -479,7 +492,12 @@ fn settings_card(
         .size(Size::Fixed(inner_w), Size::Fixed(32.0))
         .gap(6.0)
         .align(Align::Center)
-        .child(fixed_label_medium("Model", FS_SMALL, muted(), 16.0));
+        .child(fixed_label_medium(
+            &tr("agents.model"),
+            FS_SMALL,
+            muted(),
+            16.0,
+        ));
     let id = cli.id.to_owned();
     for (label, value) in cli.model_options() {
         let key_slug = if value.is_empty() { "default" } else { value };
@@ -489,7 +507,10 @@ fn settings_card(
         let chip_w = text_width(label, FS_TINY, true) + 20.0;
         let chip_id = id.clone();
         let chosen = value.to_owned();
-        let chip_name = format!("{} model {label}", cli.name);
+        let chip_name = tr_args(
+            "agents.model_chip",
+            &[("cli", Arg::Str(cli.name)), ("label", Arg::Str(label))],
+        );
         model_row = model_row.child(
             row()
                 .button(key, chip_name)
@@ -545,8 +566,9 @@ fn field_row(state: &State, cli: &AgentCli, field: AgentField, width: f32) -> El
     };
     let key = format!("agents.{}.field.{}", cli.id, field.slug());
     let label = format!("{} {}", cli.name, field.label());
+    let no_prompt = tr("agents.no_default_prompt");
     let placeholder = if field == AgentField::Prompt {
-        "No default prompt"
+        no_prompt.as_str()
     } else {
         field.placeholder()
     };
@@ -624,15 +646,19 @@ fn session_row(state: &State, entry: &AgentSessionEntry, content_w: f32, now: u6
     }
     if entry.tokens > 0 {
         detail.push_str(" · ");
-        let _ = write!(detail, "{} tokens", format_tokens(entry.tokens));
+        let _ = detail.write_str(&tr_args(
+            "agents.tokens_n",
+            &[("n", Arg::Str(&format_tokens(entry.tokens)))],
+        ));
     }
     detail.push_str(" · ");
     detail.push_str(&short_time_ago(entry.updated, now));
     let text_w = (content_w - 118.0).max(80.0);
     let agent = entry.agent;
     let session_id = entry.id.clone();
+    let untitled = tr("agents.untitled");
     let title = if entry.title.trim().is_empty() {
-        "Untitled session"
+        untitled.as_str()
     } else {
         entry.title.as_str()
     };
@@ -667,7 +693,7 @@ fn session_row(state: &State, entry: &AgentSessionEntry, content_w: f32, now: u6
         )
         .child(primary_button(
             state,
-            "Resume",
+            &tr("agents.resume"),
             &format!("agents.resume.{}.{}", entry.agent, entry.id),
             68.0,
             move |s: &mut State| {
@@ -695,7 +721,7 @@ fn failure_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     let card_h = 32.0 + 20.0 + 28.0 + output_h + 30.0 + 6.0 * gaps;
     let left = ((width - card_w) / 2.0).round().max(8.0);
     let top = ((height - card_h - 36.0).max(12.0)).round();
-    let title_text = format!("{} failed", failure.name);
+    let title_text = tr_args("agents.failed", &[("name", Arg::Str(&failure.name))]);
     let mut card = col()
         .key("agent.failure")
         .role("alert")
@@ -770,12 +796,12 @@ fn failure_overlay(state: &State, width: f32, height: f32) -> Option<El> {
             .justify(Justify::End)
             .align(Align::Center)
             .child(
-                small_button(state, "Dismiss", "agent.failure.dismiss", 74.0)
+                small_button(state, &tr("agents.dismiss"), "agent.failure.dismiss", 74.0)
                     .on_press(|s: &mut State| s.dismiss_agent_failure()),
             )
             .child(primary_button(
                 state,
-                "Retry",
+                &tr("agents.retry"),
                 "agent.failure.retry",
                 68.0,
                 |s: &mut State| {
