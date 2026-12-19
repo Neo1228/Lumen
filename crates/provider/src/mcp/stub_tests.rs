@@ -165,6 +165,34 @@ fn a_tools_list_changed_notification_refreshes_the_tools_on_the_next_turn() {
     );
 }
 
+#[test]
+fn list_changed_notifications_refresh_tools_resources_and_prompts() {
+    let fx = Fixture::new("listchangedall");
+    let mut manager = fx.manager(&[]);
+    assert_eq!(manager.list_all_resources().len(), 2);
+    assert_eq!(manager.list_all_prompts().len(), 1);
+    assert_eq!(
+        manager_call_unlisted(&mut manager, "bump_all"),
+        Ok("bumped all".to_string())
+    );
+    assert_eq!(
+        names(&mut manager),
+        vec!["mcp__stub__echo", "mcp__stub__second"]
+    );
+    let uris: Vec<String> = manager
+        .list_all_resources()
+        .into_iter()
+        .map(|(_, resource)| resource.uri)
+        .collect();
+    assert_eq!(uris, ["stub://readme", "stub://data", "stub://extra"]);
+    let prompts: Vec<String> = manager
+        .list_all_prompts()
+        .into_iter()
+        .map(|(_, prompt)| prompt.name)
+        .collect();
+    assert_eq!(prompts, ["review", "second"]);
+}
+
 /// Call a tool the server accepts but did not list (like a tool added later), via the route of `echo`.
 fn manager_call_unlisted(manager: &mut McpManager, tool: &str) -> Result<String, String> {
     Ok(manager.call_unlisted_for_test("mcp__stub__echo", tool, &json!({}))?)
