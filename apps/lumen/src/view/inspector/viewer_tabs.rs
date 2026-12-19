@@ -7,13 +7,15 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, shorten, text_width_px};
 use crate::view::theme::{
-    FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_XS, accent, divider, fg_text, muted,
+    FS_CAPTION, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_XS, accent, divider, fg_text, muted,
     sidebar_surface,
 };
 use crate::view::widgets::is_hovered;
 
-/// Height of the tab strip row.
-pub(super) const TAB_STRIP_H: f32 = 28.0;
+/// Height of the tab strip row (reference `--workspace-tab-row-height`).
+pub(super) const TAB_STRIP_H: f32 = 32.0;
+/// Pill height of one tab (reference `--pill-height`).
+const TAB_PILL_H: f32 = 26.0;
 /// Height of the breadcrumb row.
 pub(super) const BREADCRUMB_H: f32 = 20.0;
 /// Height of one pane's title row while split.
@@ -36,14 +38,19 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
         .label(tr("inspector.tabs.open_buffers"))
         .size(Size::Grow(1.0), Size::Fixed(TAB_STRIP_H))
         .fill(sidebar_surface())
-        .padding(Edges::xy(8.0, 2.0))
-        .gap(4.0)
+        .padding(Edges::xy(6.0, 3.0))
+        .gap(6.0)
         .align(Align::Center);
     let budget = (width - 12.0).max(80.0);
     let mut used = 0.0_f32;
     for tab in &tabs {
         let label = shorten(&tab.title, 18);
-        let want = (text_width_px(&label, FS_SMALL, false) + 48.0).clamp(58.0, 150.0);
+        // Pinned tabs stay compact; preview tabs keep the full title width.
+        let want = if tab.pinned {
+            (text_width_px(&label, FS_SMALL, false) + 40.0).clamp(48.0, 96.0)
+        } else {
+            (text_width_px(&label, FS_SMALL, false) + 48.0).clamp(58.0, 150.0)
+        };
         if used + want > budget && !tab.active && used > 60.0 {
             continue;
         }
@@ -56,19 +63,21 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
         let mut cell = row()
             .key(key)
             .role("tab")
-            .label(format!(
-                "{}{}",
-                tab.title,
+            .label({
+                let mut text = tab.title.clone();
                 if tab.dirty {
-                    tr("inspector.tabs.unsaved")
-                } else {
-                    String::new()
+                    text.push_str(&tr("inspector.tabs.unsaved"));
                 }
-            ))
-            .size(Size::Fixed(want), Size::Fixed(TAB_STRIP_H - 4.0))
+                if tab.pinned {
+                    text.push_str(" · ");
+                    text.push_str(&tr("inspector.tabs.pinned"));
+                }
+                text
+            })
+            .size(Size::Fixed(want), Size::Fixed(TAB_PILL_H))
             .padding(Edges::xy(8.0, 0.0))
-            .gap(5.0)
-            .radius(RADIUS_XS)
+            .gap(4.0)
+            .radius(RADIUS_MD)
             .align(Align::Center)
             .button(
                 format!("editor.tab.{index}"),
@@ -83,10 +92,15 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
         } else if hovered {
             cell = cell.fill(fg_u8(18));
         }
-        cell = cell.child(
-            El::text(label, FS_SMALL, if is_active { fg_text() } else { muted() })
-                .size(Size::Grow(1.0), Size::Fixed(16.0)),
-        );
+        let title_el = El::text(label, FS_SMALL, if is_active { fg_text() } else { muted() })
+            .size(Size::Grow(1.0), Size::Fixed(16.0));
+        // A preview tab shows its title in italic until edited, pinned or moved.
+        let title_el = if tab.preview {
+            title_el.italic()
+        } else {
+            title_el
+        };
+        cell = cell.child(title_el);
         // One slot for the unsaved dot and the close button: the dot gives way on hover.
         if tab.dirty && !hovered {
             cell = cell.child(
