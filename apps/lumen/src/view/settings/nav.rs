@@ -9,23 +9,27 @@ use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::field_key;
+use crate::view::settings::glyphs;
 use crate::view::settings::i18n::tr;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, RADIUS_MD, dim, divider, edges, fg_text, muted, sidebar_surface,
+    FS_BODY, FS_SMALL, RADIUS_MD, divider, edges, fg_text, muted, sidebar_surface,
 };
 use crate::view::widgets::{
-    ScrollThumb, fixed_label, fixed_label_medium, icon_button, is_hovered, scroll_thumb, thumb_len,
+    ScrollThumb, blank, fixed_label, fixed_label_medium, icon_button, is_hovered, scroll_thumb,
+    thumb_len,
 };
 
 /// Width of the settings sidebar (`w-64`).
 pub(in crate::view) const SIDEBAR_W: f32 = 256.0;
 /// Page header height (`h-12`).
 pub(in crate::view) const HEADER_H: f32 = 48.0;
-/// Panes narrower than this hide the sidebar behind the header's navigation button.
-pub(in crate::view) const NARROW_W: f32 = 720.0;
+/// Panes narrower than this hide the sidebar behind the header's navigation button (the
+/// reference's compact breakpoint).
+pub(in crate::view) const NARROW_W: f32 = 816.0;
+/// Width of the left navigation sheet shown on a narrow pane (`w-72`).
+pub(in crate::view) const SHEET_W: f32 = 288.0;
 const ITEM_H: f32 = 32.0;
-const RESULT_H: f32 = 46.0;
 
 const SMARTPHONE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>"#;
 const SHIELD_CHECK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>"#;
@@ -37,14 +41,27 @@ const PALETTE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" heig
 const MIC: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19v3"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><rect x="9" y="2" width="6" height="13" rx="3"/></svg>"#;
 const FLASK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2v6a2 2 0 0 0 .245.96l5.51 10.08A2 2 0 0 1 18 22H6a2 2 0 0 1-1.755-2.96l5.51-10.08A2 2 0 0 0 10 8V2"/><path d="M6.453 15h11.094"/><path d="M8.5 2h7"/></svg>"#;
 
+/// Room the window chrome takes from the settings window: the top of the sidebar on macOS (the
+/// traffic lights float there) and the right end of the page header elsewhere (the window
+/// buttons float there). Zero while the in-window menu bar owns that strip.
+pub(in crate::view) fn chrome_inset(state: &State) -> (f32, f32) {
+    if crate::view::app_menu::menu_bar_height(state) > 0.0 {
+        (0.0, 0.0)
+    } else if cfg!(target_os = "macos") {
+        (28.0, 0.0)
+    } else {
+        (0.0, 138.0)
+    }
+}
+
 /// lucide glyph for each pane.
 fn pane_icon(pane: SettingsPane) -> &'static str {
     match pane {
-        SettingsPane::General => icons::svg(AppIcon::Settings),
+        SettingsPane::General => glyphs::HOUSE,
         SettingsPane::Appearance => PALETTE,
         SettingsPane::Agent => icons::svg(AppIcon::Bot),
         SettingsPane::Mcp => icons::svg(AppIcon::Server),
-        SettingsPane::Plugins => icons::svg(AppIcon::Plug),
+        SettingsPane::Plugins => glyphs::BLOCKS,
         SettingsPane::Automations => icons::svg(AppIcon::History),
         SettingsPane::Editor => icons::svg(AppIcon::FileCode),
         SettingsPane::Terminal => icons::svg(AppIcon::SquareTerminal),
@@ -194,10 +211,10 @@ fn match_mask(text: &str, query: &str) -> Option<Vec<bool>> {
 }
 
 /// A result title with the matched query terms highlighted.
-fn highlight_title(title: &str, query: &str, max_w: f32, color: Color, h: f32) -> El {
-    let shown = fit_text(title, FS_BODY, max_w, false);
+fn highlight_title(title: &str, query: &str, max_w: f32, color: Color, h: f32, font: f32) -> El {
+    let shown = fit_text(title, font, max_w, false);
     let Some(marked) = match_mask(&shown, query) else {
-        return fixed_label(&shown, FS_BODY, color, h);
+        return fixed_label(&shown, font, color, h);
     };
     let mut out = row()
         .size(Size::Fixed(max_w), Size::Fixed(h))
@@ -222,22 +239,23 @@ fn highlight_title(title: &str, query: &str, max_w: f32, color: Color, h: f32) -
         let text = &shown[from..to];
         if on {
             let weight = lumen_framework::FontWeight::SemiBold;
-            let w =
-                lumen_framework::render::measure_text_weight(text, FS_BODY, false, weight) + 1.0;
+            let w = lumen_framework::render::measure_text_weight(text, font, false, weight) + 1.0;
             out = out.child(
-                El::text(text.to_owned(), FS_BODY, fg_text())
+                El::text(text.to_owned(), font, fg_text())
                     .weight(weight)
                     .size(Size::Fixed(w), Size::Fixed(h)),
             );
         } else {
-            let w = text_width_px(text, FS_BODY, false) + 1.0;
-            out = out.child(
-                El::text(text.to_owned(), FS_BODY, color).size(Size::Fixed(w), Size::Fixed(h)),
-            );
+            let w = text_width_px(text, font, false) + 1.0;
+            out = out
+                .child(El::text(text.to_owned(), font, color).size(Size::Fixed(w), Size::Fixed(h)));
         }
     }
     out
 }
+
+/// The second line of a result: where a non-title match was found, with its words highlighted.
+const RESULT_TITLE_FS: f32 = 13.0;
 
 /// One match in the results list.
 fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Option<(El, f32)> {
@@ -258,25 +276,29 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
     } else {
         Color::TRANSPARENT
     };
-    // Title and pane name wrap at the text column; the row grows with them.
-    let title_lines = wrap_to_width(&title, FS_BODY, text_w, false);
-    let context_lines = wrap_to_width(&context, FS_SMALL, text_w, false);
-    let text_h = title_lines.len() as f32 * 20.0 + context_lines.len() as f32 * 16.0;
-    let height = RESULT_H.max(text_h + 12.0);
+    // Title wraps at the text column; a snippet line (one line, cut) follows when the match was
+    // outside the title. The row grows with them.
+    // The reference lists results flat: a `13px/18px` title (`py-1.5`) and, when the page
+    // differs from the title, a `text-xs` line naming the page.
+    let title_lines = wrap_to_width(&title, RESULT_TITLE_FS, text_w, false);
+    let snippet = (context != title).then(|| context.clone());
+    let text_h = title_lines.len() as f32 * 18.0 + if snippet.is_some() { 16.0 } else { 0.0 };
+    let height = (text_h + 12.0).max(30.0);
     let mut text_col = col()
         .size(Size::Grow(1.0), Size::Fixed(text_h))
-        .justify(Justify::Center);
+        .justify(Justify::Start);
     for line in &title_lines {
         text_col = text_col.child(highlight_title(
             line,
             ui.query(),
             text_w,
             if selected { fg_text() } else { side_fg(85.0) },
-            20.0,
+            18.0,
+            RESULT_TITLE_FS,
         ));
     }
-    for line in &context_lines {
-        text_col = text_col.child(fixed_label(line, FS_SMALL, side_fg(65.0), 16.0));
+    if let Some(snippet) = snippet {
+        text_col = text_col.child(fixed_label(&snippet, FS_SMALL, side_fg(65.0), 16.0));
     }
     Some((
         row()
@@ -290,25 +312,35 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
             .size(Size::Fixed(width), Size::Fixed(height))
             .fill(fill)
             .radius(RADIUS_MD)
-            .padding(Edges::xy(12.0, 0.0))
-            .align(Align::Center)
+            .padding(Edges::xy(12.0, 6.0))
+            .align(Align::Start)
             .gap(8.0)
             .on_press(move |s: &mut State| s.settings_activate_result(index))
-            .child(El::icon(
-                pane_icon(hit.entry.pane),
-                16.0,
-                if selected { fg_text() } else { side_fg(80.0) },
-            ))
+            .child(
+                col()
+                    .size(Size::Fixed(16.0), Size::Fixed(18.0))
+                    .padding(edges(0.0, 2.0, 0.0, 0.0))
+                    .child(El::icon(
+                        pane_icon(hit.entry.pane),
+                        16.0,
+                        if selected { fg_text() } else { side_fg(80.0) },
+                    )),
+            )
             .child(text_col)
             .then_if(selected, |el| {
                 el.border(side_fg(if t().dark { 15.0 } else { 20.0 }), 1.0)
                     .child(
-                        row()
-                            .size(Size::Fixed(keycap_w), Size::Fixed(20.0))
-                            .fill(fg_u8(20))
-                            .radius(4.0)
-                            .center()
-                            .child(fixed_label("↵", FS_SMALL, muted(), 16.0)),
+                        col()
+                            .size(Size::Fixed(keycap_w), Size::Fixed(height - 12.0))
+                            .justify(Justify::Center)
+                            .child(
+                                row()
+                                    .size(Size::Fixed(keycap_w), Size::Fixed(20.0))
+                                    .fill(fg_u8(20))
+                                    .radius(4.0)
+                                    .center()
+                                    .child(fixed_label("↵", FS_SMALL, muted(), 16.0)),
+                            ),
                     )
             }),
         height,
@@ -358,11 +390,12 @@ fn results_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
         return (out, message_h + ITEM_H);
     }
     for index in 0..hits.len() {
+        if index > 0 {
+            // `space-y-0.5` between results.
+            out.push(row().size(Size::Fixed(width), Size::Fixed(2.0)));
+            height += 2.0;
+        }
         if let Some((item, item_h)) = result_row(state, key_prefix, index, width) {
-            if index > 0 {
-                out.push(row().size(Size::Fixed(width), Size::Fixed(2.0)));
-                height += 2.0;
-            }
             out.push(item);
             height += item_h;
         }
@@ -399,7 +432,7 @@ fn search_field(state: &State, key_prefix: &str, width: f32) -> El {
     let inner = state.settings_ui().field(field);
     let has_text = inner.is_some_and(|f| !f.is_empty());
     let clear_w = if has_text { 28.0 } else { 0.0 };
-    let budget = (width - 16.0 - 16.0 - 8.0 - clear_w - 4.0).max(24.0);
+    let budget = (width - 2.0 - 22.0 - 16.0 - 8.0 - clear_w - 4.0).max(24.0);
     let hovered = is_hovered(state, &key);
     let committed = state.settings_ui().query().to_owned();
     let caret = inner.map_or(0, |f| f.caret().min(committed.len()));
@@ -433,20 +466,13 @@ fn search_field(state: &State, key_prefix: &str, width: f32) -> El {
         )
         .size(Size::Fixed(width), Size::Fixed(ITEM_H))
         .fill(if hovered && !focused {
-            fg_u8(22)
+            fg_u8(18)
         } else {
-            fg_u8(13)
+            fg_u8(11)
         })
-        .border(
-            if focused {
-                t().ring
-            } else {
-                Color::TRANSPARENT
-            },
-            1.0,
-        )
+        .border(if focused { t().ring } else { fg_u8(38) }, 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(8.0, 0.0))
+        .padding(Edges::xy(11.0, 0.0))
         .align(Align::Center)
         .gap(8.0)
         .on_press(|s: &mut State| s.settings_focus_field(SettingsField::Search))
@@ -485,6 +511,7 @@ pub(in crate::view) fn settings_sidebar(
     height: f32,
 ) -> El {
     let inner_w = width - 24.0;
+    let top_inset = chrome_inset(state).0;
     let back_key = format!("{key_prefix}settings.back");
     let back_hover = is_hovered(state, &back_key);
     let back = row()
@@ -500,19 +527,19 @@ pub(in crate::view) fn settings_sidebar(
                     Color::TRANSPARENT
                 })
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(10.0, 0.0))
+                .padding(Edges::xy(12.0, 0.0))
                 .align(Align::Center)
                 .gap(8.0)
                 .on_press(|s: &mut State| s.settings_back())
                 .child(El::icon(
                     icons::svg(AppIcon::ArrowLeft),
                     16.0,
-                    if back_hover { fg_text() } else { side_fg(80.0) },
+                    if back_hover { fg_text() } else { side_fg(65.0) },
                 ))
-                .child(fixed_label(
-                    &fit_text(&tr("settings.back_to_app"), FS_BODY, inner_w - 40.0, false),
-                    FS_BODY,
-                    if back_hover { fg_text() } else { side_fg(80.0) },
+                .child(fixed_label_medium(
+                    &fit_text(&tr("settings.back_to_app"), 14.0, inner_w - 40.0, true),
+                    14.0,
+                    if back_hover { fg_text() } else { side_fg(65.0) },
                     20.0,
                 )),
         );
@@ -528,7 +555,7 @@ pub(in crate::view) fn settings_sidebar(
         pane_list(state, key_prefix, inner_w)
     };
     // `pt-3 pb-4` around the list; it scrolls under the search box.
-    let view_h = (height - HEADER_H - ITEM_H - 16.0).max(40.0);
+    let view_h = (height - top_inset - HEADER_H - ITEM_H - 16.0).max(40.0);
     let total_h = content_h + 12.0 + 16.0;
     state.settings_ui().report_nav_extent(total_h, view_h);
     let offset = state
@@ -545,7 +572,12 @@ pub(in crate::view) fn settings_sidebar(
         .size(Size::Fixed(width), Size::Fixed(view_h))
         .clip()
         .child(list);
-    if total_h > view_h {
+    // The reference scrollbar stays hidden at rest: it shows while the pointer is over the list.
+    let over_nav = state.input().hovered.is_some_and(|key| {
+        key.starts_with(&format!("{key_prefix}settings.nav."))
+            || key == format!("{key_prefix}settings.sidebar")
+    });
+    if total_h > view_h && over_nav {
         let thumb_h = thumb_len(view_h, view_h, total_h);
         let thumb_y = (view_h - thumb_h) * (offset / (total_h - view_h));
         viewport = viewport.child(scroll_thumb(
@@ -560,6 +592,7 @@ pub(in crate::view) fn settings_sidebar(
     col()
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(t().worktree_sidebar)
+        .child(blank(top_inset))
         .child(back)
         .child(search)
         .child(viewport)
@@ -578,7 +611,12 @@ pub(in crate::view) fn settings_header(
     let root = tr("settings.settings").to_string();
     let mut bar = row()
         .size(Size::Fixed(width), Size::Fixed(HEADER_H - 1.0))
-        .padding(Edges::xy(if narrow { 12.0 } else { 16.0 }, 0.0))
+        .padding(edges(
+            if narrow { 12.0 } else { 16.0 },
+            0.0,
+            (if narrow { 12.0 } else { 16.0 }) + chrome_inset(state).1,
+            0.0,
+        ))
         .align(Align::Center)
         .gap(8.0);
     if narrow {
@@ -594,24 +632,68 @@ pub(in crate::view) fn settings_header(
             .on_press(|s: &mut State| s.settings_toggle_nav()),
         );
     }
+    let sub_title = state
+        .settings_ui()
+        .sub()
+        .filter(|_| pane == SettingsPane::General)
+        .map(|sub| tr(sub.title()).to_string());
     let crumb_budget = (width - 32.0 - 24.0 - 40.0 - if narrow { 36.0 } else { 0.0 }).max(60.0);
     let root_w = text_width_px(&root, FS_BODY, false);
-    // The root crumb gives way first when the title would not fit beside it (`@max-2xl/header:hidden`).
-    let show_root = root_w + 22.0 + text_width_px(&title, FS_BODY, true) <= crumb_budget;
+    let sep_w = 22.0;
+    let current = sub_title.clone().unwrap_or_else(|| title.clone());
+    let parent_w = if sub_title.is_some() {
+        text_width_px(&title, FS_BODY, false) + 12.0 + sep_w
+    } else {
+        0.0
+    };
+    // The root crumb gives way first when the trail would not fit (`@max-2xl/header:hidden`).
+    let show_root =
+        root_w + sep_w + parent_w + text_width_px(&current, FS_BODY, true) <= crumb_budget;
     if show_root {
         bar = bar
             .child(fixed_label(&root, FS_BODY, muted(), 20.0))
-            .child(El::icon(icons::svg(AppIcon::ChevronRight), 14.0, dim()));
+            .child(El::icon(icons::svg(AppIcon::ChevronRight), 14.0, muted()));
     }
+    if sub_title.is_some() {
+        let key = format!("{key_prefix}settings.crumb.parent");
+        let hovered = is_hovered(state, &key);
+        let parent_budget = (crumb_budget - if show_root { root_w + sep_w } else { 0.0 }) * 0.5;
+        bar = bar
+            .child(
+                row()
+                    .button(key, title.clone())
+                    .size(
+                        Size::Fixed(
+                            text_width_px(
+                                &fit_text(&title, FS_BODY, parent_budget.max(40.0), false),
+                                FS_BODY,
+                                false,
+                            ) + 13.0,
+                        ),
+                        Size::Fixed(24.0),
+                    )
+                    .radius(6.0)
+                    .fill(if hovered {
+                        crate::view::widgets::ghost_hover_fill()
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .center()
+                    .on_press(|s: &mut State| s.settings_close_sub())
+                    .child(fixed_label(
+                        &fit_text(&title, FS_BODY, parent_budget.max(40.0), false),
+                        FS_BODY,
+                        if hovered { fg_text() } else { muted() },
+                        20.0,
+                    )),
+            )
+            .child(El::icon(icons::svg(AppIcon::ChevronRight), 14.0, muted()));
+    }
+    let used = if show_root { root_w + sep_w } else { 0.0 } + parent_w;
     bar = bar
         .child(
             El::text(
-                fit_text(
-                    &title,
-                    FS_BODY,
-                    (crumb_budget - if show_root { root_w + 22.0 } else { 0.0 }).max(40.0),
-                    false,
-                ),
+                fit_text(&current, FS_BODY, (crumb_budget - used).max(40.0), false),
                 FS_BODY,
                 fg_text(),
             )
