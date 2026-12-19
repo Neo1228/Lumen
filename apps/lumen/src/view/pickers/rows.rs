@@ -1,16 +1,20 @@
 //! Rows of each picker kind and the window of rows that fits the panel.
 
 use crate::icons::{self, AppIcon};
-use crate::state::{JumpKind, PickerKind};
+use crate::state::{JumpEntry, JumpKind, JumpStatus, PickerKind};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr;
 use crate::view::pickers::picker_empty;
+use crate::view::pickers::{JUMP_ROW_H, JUMP_SECTION_H};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{
-    FS_BODY, FS_CAPTION, FS_TINY, PICKER_ROW_H, RADIUS_MD, dim, edges, fg_text, muted, over, yellow,
+    FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, PICKER_ROW_H, RADIUS_LG, RADIUS_MD, dim, edges,
+    fg_text, muted, over, yellow,
 };
-use crate::view::widgets::{choice_row, fixed_label, fixed_label_medium, spacer};
+use crate::view::widgets::{
+    choice_row, fixed_label, fixed_label_medium, fixed_label_semibold, spacer,
+};
 use lumen_provider::{Effort, HarnessMode, ModelSpec};
 /// First visible row so the selection stays centred once the list scrolls.
 fn picker_window_start(state: &State, len: usize, max_rows: usize) -> usize {
@@ -197,31 +201,33 @@ fn quick_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) 
 }
 
 fn jump_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize) {
-    let (items, count, _headers) = jump_list_items(state, inner_w, max_rows);
+    let (items, count, _height) = jump_list_items(state, inner_w, max_rows);
     (items, count)
 }
 
-/// The Jump dialog list: optional uppercase section headers on a browse (empty query) list and
-/// one 40px bordered row per selectable entry. Returns the elements, total count and how many
-/// section headers were added in the visible window.
+/// The Jump dialog list: uppercase section headers on a browse (empty query) list and one 48px
+/// bordered row per selectable entry. Returns the elements, total count and the height of the
+/// visible window (rows plus section headers).
 pub(super) fn jump_list_items(
     state: &State,
     inner_w: f32,
     max_rows: usize,
-) -> (Vec<El>, usize, usize) {
+) -> (Vec<El>, usize, f32) {
     let entries = &state.picker().jump_results;
     let count = entries.len();
     if count == 0 {
-        return (vec![picker_empty(&tr("picker.empty.jump"), inner_w)], 0, 0);
+        return (
+            vec![picker_empty(&tr("picker.empty.jump"), inner_w)],
+            0,
+            0.0,
+        );
     }
     let start = picker_window_start(state, count, max_rows);
     let end = (start + max_rows).min(count);
     let grouped = state.picker().query.trim().is_empty();
-    let row_inner = (inner_w - 24.0).max(80.0);
-    let detail_budget = (row_inner * 0.46).clamp(60.0, 360.0);
-    let label_budget = (row_inner - 15.0 - 12.0 - 12.0 - detail_budget).max(60.0);
     let mut items = Vec::with_capacity(end - start + 2);
     let mut headers = 0usize;
+    let mut rows_h = 0.0f32;
     let mut previous: Option<JumpKind> = None;
     for index in start..end {
         let entry = &entries[index];
@@ -231,31 +237,33 @@ pub(super) fn jump_list_items(
             headers += 1;
         }
         previous = Some(kind);
-        let kind_icon = match kind {
-            JumpKind::Session => AppIcon::MessageSquare,
-            JumpKind::Workspace => AppIcon::FolderOpen,
-            JumpKind::PullRequest | JumpKind::Issue => AppIcon::ListChecks,
-            JumpKind::Tab => AppIcon::LayoutPanelLeft,
-        };
-        let label = fit_text(&entry.label, FS_BODY, label_budget, false);
-        let detail = fit_text(&entry.detail, FS_TINY, detail_budget, false);
+        rows_h += jump_row_h(kind);
         items.push(jump_option_row(
-            format!("jump.{index}"),
-            format!("{} · {}", entry.label, entry.detail),
+            state,
             index,
             index == state.picker().index,
-            kind_icon,
-            (&label, &detail),
+            entry,
+            inner_w,
         ));
     }
-    (items, count, headers)
+    (items, count, headers as f32 * JUMP_SECTION_H + rows_h)
 }
 
-/// Section heading above a run of jump rows: 11px medium uppercase muted text on a 30px band.
+/// Row height by kind: chat and tab rows are 43px, workspace and task rows 48px (`py-2.5`
+/// around a 20px name line, plus the taller workspace secondary line).
+pub(super) fn jump_row_h(kind: JumpKind) -> f32 {
+    match kind {
+        JumpKind::Session | JumpKind::Tab => JUMP_ROW_H,
+        _ => JUMP_ROW_H,
+    }
+}
+
+/// Section heading above a run of jump rows: 11px medium uppercase muted text (`Recent
+/// workspaces` while browsing).
 fn jump_section_header(kind: JumpKind, inner_w: f32) -> El {
     let id = match kind {
         JumpKind::Session => "picker.section.sessions",
-        JumpKind::Workspace => "picker.section.workspaces",
+        JumpKind::Workspace => "picker.section.recent_workspaces",
         JumpKind::PullRequest => "picker.section.prs",
         JumpKind::Issue => "picker.section.issues",
         JumpKind::Tab => "picker.section.tabs",
@@ -272,12 +280,12 @@ fn jump_section_header(kind: JumpKind, inner_w: f32) -> El {
         color.r,
         color.g,
         color.b,
-        (f32::from(color.a) * 0.7).round() as u8,
+        (f32::from(color.a) * 0.8).round() as u8,
     );
     row()
         .role("presentation")
-        .size(Size::Grow(1.0), Size::Fixed(32.0))
-        .padding(edges(12.0, 12.0, 0.0, 4.0))
+        .size(Size::Grow(1.0), Size::Fixed(JUMP_SECTION_H))
+        .padding(edges(12.0, 12.0, 6.0, 0.0))
         .align(Align::Center)
         .child(El::text(shown.clone(), FS_TINY, faded).medium().size(
             Size::Fixed(text_width_px(&shown, FS_TINY, true) + 2.0),
@@ -285,36 +293,180 @@ fn jump_section_header(kind: JumpKind, inner_w: f32) -> El {
         ))
 }
 
-/// One Jump palette row: `rounded-lg border border-transparent px-3 py-2.5`, selected rows get
-/// the accent fill and a visible border.
+/// The dot (or kind glyph) in the row's 16px leading slot.
+fn jump_leading(entry: &JumpEntry, selected: bool) -> El {
+    let slot = row().size(Size::Fixed(16.0), Size::Fixed(20.0)).center();
+    let glyph_color = if selected { fg_text() } else { muted() };
+    match entry.kind() {
+        JumpKind::Workspace => {
+            let color = match entry.meta.status {
+                JumpStatus::Working => yellow(),
+                JumpStatus::Unread => t().ring,
+                JumpStatus::Sleeping => dim(),
+                JumpStatus::Idle => Color::rgba(
+                    t().muted_foreground.r,
+                    t().muted_foreground.g,
+                    t().muted_foreground.b,
+                    150,
+                ),
+            };
+            slot.child(
+                row()
+                    .size(Size::Fixed(6.0), Size::Fixed(6.0))
+                    .radius(3.0)
+                    .fill(color),
+            )
+        }
+        JumpKind::Session => slot.child(El::icon(
+            icons::svg(AppIcon::MessageSquare),
+            14.0,
+            if entry.meta.status == JumpStatus::Unread {
+                t().ring
+            } else {
+                glyph_color
+            },
+        )),
+        JumpKind::PullRequest => slot.child(El::icon(
+            include_str!("../../../../../assets/icons/git-pull-request.svg"),
+            14.0,
+            glyph_color,
+        )),
+        JumpKind::Issue => slot.child(El::icon(icons::svg(AppIcon::CircleDot), 14.0, glyph_color)),
+        JumpKind::Tab => slot.child(El::icon(
+            icons::svg(AppIcon::LayoutPanelLeft),
+            14.0,
+            glyph_color,
+        )),
+    }
+}
+
+/// The project chip at the row's right end: `rounded-md border bg-muted px-2 py-1 text-[11px]
+/// font-semibold`, led by a 14px badge with the first letters of the name.
+fn jump_chip(project: &str, max_w: f32) -> Option<(El, f32)> {
+    if project.is_empty() {
+        return None;
+    }
+    let initials: String = project
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|part| !part.is_empty())
+        .take(2)
+        .filter_map(|part| part.chars().next())
+        .flat_map(char::to_uppercase)
+        .collect();
+    let name = fit_text(
+        project,
+        FS_TINY,
+        (max_w - 16.0 - 18.0 - 6.0).max(24.0),
+        true,
+    );
+    let width = (16.0 + 18.0 + 6.0 + text_width_px(&name, FS_TINY, true) + 2.0).ceil();
+    // The sidebar's repository badge: violet ink on a violet wash.
+    let badge = if t().dark {
+        Color::rgb(214, 198, 252)
+    } else {
+        Color::rgb(56, 37, 98)
+    };
+    let chip = row()
+        .size(Size::Fixed(width), Size::Fixed(24.0))
+        .radius(RADIUS_MD)
+        .border(over(t().border, t().dialog_surface), 1.0)
+        .fill(fg_u8(10))
+        .padding(Edges::xy(8.0, 0.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .child(
+            row()
+                .size(Size::Fixed(18.0), Size::Fixed(18.0))
+                .radius(4.0)
+                .fill(Color::rgba(badge.r, badge.g, badge.b, 60))
+                .center()
+                .child(El::text(initials.clone(), FS_TINY, badge).semibold().size(
+                    Size::Fixed(text_width_px(&initials, FS_TINY, true) + 1.0),
+                    Size::Fixed(15.0),
+                )),
+        )
+        .child(fixed_label_semibold(&name, FS_TINY, fg_text(), 16.0));
+    Some((chip, width))
+}
+
+/// One Jump palette row (`palette-row`: `rounded-lg border border-transparent px-3 py-2.5`),
+/// selected rows get the accent fill and a visible border.
 fn jump_option_row(
-    key: String,
-    aria_label: String,
+    state: &State,
     index: usize,
     selected: bool,
-    icon: AppIcon,
-    (label, detail): (&str, &str),
+    entry: &JumpEntry,
+    inner_w: f32,
 ) -> El {
-    let label_color = if selected {
+    let key = format!("jump.{index}");
+    let aria = if entry.detail.is_empty() {
+        entry.label.clone()
+    } else {
+        format!("{} · {}", entry.label, entry.detail)
+    };
+    let row_inner = (inner_w - 2.0 - 24.0).max(120.0);
+    let (chip, chip_w) = jump_chip(&entry.meta.project, row_inner * 0.28).unzip();
+    let chip_w = chip_w.unwrap_or(0.0);
+    let text_budget = (row_inner - 16.0 - 12.0 - chip_w - 12.0).max(80.0);
+    // Name first (up to 62% of the line), then age and the second text in what is left.
+    let name = fit_text(&entry.label, FS_BODY + 1.0, text_budget * 0.62, true);
+    let mut used = text_width_px(&name, FS_BODY + 1.0, true) + 2.0;
+    let name_color = if selected {
         t().accent_foreground
     } else {
         fg_text()
     };
-    let icon_color = if selected { label_color } else { muted() };
-    row()
+    let mut line = row()
+        .size(Size::Grow(1.0), Size::Fixed(20.0))
+        .gap(8.0)
+        .align(Align::Center)
+        .child(fixed_label_semibold(&name, FS_BODY + 1.0, name_color, 20.0));
+    if !entry.meta.age.is_empty() {
+        let age_w = text_width_px(&entry.meta.age, FS_TINY, true) + 1.0;
+        used += 8.0 + age_w;
+        line = line.child(fixed_label_medium(&entry.meta.age, FS_TINY, dim(), 16.0));
+    }
+    if entry.meta.current {
+        let word = tr("picker.jump.current");
+        let w = text_width_px(&word, FS_TINY, false) + 12.0;
+        used += 8.0 + w;
+        line = line.child(
+            row()
+                .size(Size::Fixed(w), Size::Fixed(16.0))
+                .radius(6.0)
+                .border(over(t().border, t().dialog_surface), 1.0)
+                .center()
+                .child(fixed_label(&word, FS_TINY, muted(), 16.0)),
+        );
+    }
+    let second = match entry.kind() {
+        JumpKind::Workspace => entry.meta.branch.clone(),
+        _ => entry.detail.clone(),
+    };
+    if !second.is_empty() {
+        let remaining = (text_budget - used - 8.0 - 10.0).max(0.0);
+        let shown = fit_text(&second, FS_SMALL, remaining, false);
+        if !shown.is_empty() {
+            line = line
+                .child(fixed_label("·", FS_SMALL, dim(), 16.0))
+                .child(fixed_label_medium(&shown, FS_SMALL, muted(), 16.0));
+        }
+    }
+    let mut item = row()
         .key(key)
         .role("option")
-        .label(aria_label)
+        .label(aria)
         .checked(selected)
         .focusable(selected)
-        .size(Size::Grow(1.0), Size::Fixed(40.0))
-        .radius(8.0)
-        .padding(Edges::xy(12.0, 10.0))
+        .size(Size::Grow(1.0), Size::Fixed(jump_row_h(entry.kind())))
+        .radius(RADIUS_LG)
+        .padding(Edges::xy(12.0, 0.0))
         .gap(12.0)
         .align(Align::Center)
         .border(
             if selected {
-                over(t().border, t().accent)
+                // `data-[selected=true]:border-border` reads 15% white on the accent fill.
+                over(fg_u8(37), t().accent)
             } else {
                 Color::TRANSPARENT
             },
@@ -322,10 +474,13 @@ fn jump_option_row(
         )
         .then_if(selected, |el| el.fill(t().accent))
         .on_press(move |s: &mut State| s.picker_pick(index))
-        .child(El::icon(icons::svg(icon), 15.0, icon_color))
-        .child(fixed_label_medium(label, FS_BODY, label_color, 18.0))
-        .child(spacer())
-        .child(fixed_label(detail, FS_TINY, muted(), 16.0))
+        .child(jump_leading(entry, selected))
+        .child(line.size(Size::Grow(1.0), Size::Fixed(20.0)));
+    if let Some(chip) = chip {
+        item = item.child(chip);
+    }
+    let _ = state;
+    item
 }
 
 /// One `option` row of the Quick Open / Jump dialogs: icon, medium label, faint trailing detail.
