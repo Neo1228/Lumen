@@ -127,6 +127,7 @@ fn approval_split_and_jump_render() {
                 .collect::<Vec<_>>()
                 .join("\n\n"),
             thought: String::new(),
+            images: Vec::new(),
             thought_secs: None,
             tools: Vec::new(),
             error: false,
