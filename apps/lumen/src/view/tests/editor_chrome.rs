@@ -40,10 +40,10 @@ fn the_footer_shows_position_format_and_problem_counts() {
     runtime.frame(0.0);
     let tree = runtime.tree_text().to_owned();
     assert!(tree.contains("key=editor.footer "), "{tree}");
-    assert!(
-        tree.contains("Ln 1, Col 1 · LF · UTF-8"),
-        "position and format are in the footer"
-    );
+    assert!(tree.contains("Ln 1, Col 1"), "position is in the footer");
+    assert!(tree.contains("key=editor.status.eol"), "{tree}");
+    assert!(tree.contains("key=editor.status.encoding"), "{tree}");
+    assert!(tree.contains("key=editor.status.indent"), "{tree}");
     assert!(tree.contains("key=editor.problems "));
 }
 
@@ -151,4 +151,68 @@ fn the_debug_panel_shows_session_controls_and_breakpoints() {
     assert!(tree.contains("key=debug.continue "));
     assert!(tree.contains("key=debug.next "));
     assert!(tree.contains("key=debug.stop "));
+}
+
+#[test]
+fn the_status_segments_open_pickers_and_change_eol_encoding_and_indent() {
+    let (_dir, mut runtime) = editing("chrome-status-pickers", "fn a() {}\n");
+    runtime.frame(0.0);
+    click(&mut runtime, "editor.status.eol");
+    runtime.frame(0.0);
+    let tree = runtime.tree_text().to_owned();
+    assert!(tree.contains("key=editor.status.picker "), "{tree}");
+    assert!(tree.contains("CRLF"), "{tree}");
+    click(&mut runtime, "editor.status.option.1");
+    runtime.frame(0.0);
+    let state = runtime.state();
+    assert_eq!(state.eol_label(), Some("CRLF"));
+    assert!(state.editor_status_picker().is_none());
+    assert!(!runtime.tree_text().contains("key=editor.status.picker "));
+    // Encoding picker lists the four encodings and applies the chosen one.
+    click(&mut runtime, "editor.status.encoding");
+    runtime.frame(0.0);
+    let tree = runtime.tree_text().to_owned();
+    assert!(tree.contains("UTF-16 LE"), "{tree}");
+    click(&mut runtime, "editor.status.option.2");
+    runtime.frame(0.0);
+    assert_eq!(runtime.state().editor_encoding_label(), Some("UTF-16 LE"));
+    // Indent picker shows the indentation choices and picks Spaces: 4.
+    click(&mut runtime, "editor.status.indent");
+    runtime.frame(0.0);
+    assert!(runtime.tree_text().contains("Spaces: 4"));
+    click(&mut runtime, "editor.status.option.2");
+    runtime.frame(0.0);
+    assert!(runtime.state().editor_status_picker().is_none());
+}
+
+#[test]
+fn the_header_wrap_toggle_updates_the_preference_and_read_only_files_show_a_badge() {
+    let (_dir, mut runtime) = editing("chrome-wrap", "alpha\n");
+    runtime.frame(0.0);
+    assert!(runtime.state().settings_ui().prefs().word_wrap());
+    click(&mut runtime, "viewer.wrap");
+    runtime.frame(0.0);
+    assert!(!runtime.state().settings_ui().prefs().word_wrap());
+    click(&mut runtime, "viewer.wrap");
+    runtime.frame(0.0);
+    assert!(runtime.state().settings_ui().prefs().word_wrap());
+
+    // A binary file opens read-only and names the reason in the header.
+    let dir = temp_dir("chrome-readonly");
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    let _ = std::fs::write(dir.join("blob.bin"), [0u8, 1, 2, 0, 4]);
+    *state.raw().cwd = dir.to_path_buf();
+    state.open_file("blob.bin");
+    for _ in 0..400 {
+        if state.inspector().viewer.is_some() {
+            break;
+        }
+        state.tick();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let mut runtime = runtime_for(state, (1568.0, 1005.0));
+    runtime.frame(0.0);
+    let tree = runtime.tree_text().to_owned();
+    assert!(tree.contains("key=viewer.readonly"), "{tree}");
+    assert!(tree.contains("Read-only"), "{tree}");
 }
