@@ -23,6 +23,17 @@ impl State {
         self.show_settings_pane(SettingsPane::Remote);
     }
 
+    /// The Privacy pane with a fixed data size: the live measurement walks the data directory,
+    /// whose size moves while the scene renders, so the scene keeps it from starting.
+    pub(crate) fn scene_settings_privacy(&mut self) {
+        self.settings_ui.privacy.loading = true;
+        self.show_settings_pane(SettingsPane::Privacy);
+        let privacy = &mut self.settings_ui.privacy;
+        privacy.bytes = Some(22_528);
+        privacy.truncated = false;
+        privacy.loading = false;
+    }
+
     /// `LUMEN_SCENE_PANE` (slug), `LUMEN_SCENE_LANG` (`ko`), `LUMEN_SCENE_THEME` (`light`) and
     /// `LUMEN_SCENE_DENSITY` (`compact`) pick the combination; unset values keep the defaults.
     pub(crate) fn scene_settings_pass(&mut self) {
