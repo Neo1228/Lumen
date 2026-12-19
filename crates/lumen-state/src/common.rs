@@ -46,7 +46,19 @@ pub(crate) fn more_not_shown(hidden: usize) -> String {
 
 /// An info status line with a subject prefix (`Subject: detail`).
 pub(crate) fn subject_status(subject: &str, detail: impl AsRef<str>) -> StatusMessage {
-    StatusMessage::info(format!("{subject}: {}", detail.as_ref()))
+    StatusMessage::info(crate::i18n::tr_args(
+        "state.msg.subject_arg0",
+        &[
+            (
+                "subject",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&subject)),
+            ),
+            (
+                "arg0",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(detail.as_ref()))),
+            ),
+        ],
+    ))
 }
 
 /// A prefixed info status with the detail shortened to `max` characters.
