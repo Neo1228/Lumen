@@ -12,6 +12,7 @@
 use std::path::Path;
 use std::time::Duration;
 
+mod adf;
 mod azure_devops;
 mod bitbucket;
 mod format;
@@ -31,6 +32,7 @@ mod review_gitlab;
 
 use serde::{Deserialize, Serialize};
 
+pub use adf::{adf_to_text, text_to_adf};
 pub use azure_devops::AzureDevOpsClient;
 pub use bitbucket::BitbucketClient;
 pub use format::{format_issue_list, format_pr_list};
