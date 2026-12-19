@@ -2404,6 +2404,7 @@ version = "0.1.0"
 dependencies = [
  "lumen-companion",
  "lumen-core",
+ "lumen-orchestration",
  "lumen-provider",
  "lumen-remote",
  "lumen-state",
@@ -2493,6 +2494,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lumen-orchestration"
+version = "0.1.0"
+dependencies = [
+ "lumen-workspace",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lumen-provider"
 version = "0.1.0"
 dependencies = [
@@ -2541,6 +2551,7 @@ dependencies = [
  "lumen-editor",
  "lumen-input",
  "lumen-integrations",
+ "lumen-orchestration",
  "lumen-provider",
  "lumen-terminal",
  "lumen-workspace",

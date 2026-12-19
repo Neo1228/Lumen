@@ -1,0 +1,586 @@
+//! Orchestration records: runs, tasks, gates, dispatches and messages.
+//!
+//! Everything here is plain serde data and is persisted line by line in the run's JSONL log, so a
+//! restarted process rebuilds the same state by replaying the records.
+
+use serde::{Deserialize, Serialize};
+
+/// Longest task goal or prompt kept, in characters.
+pub const MAX_TEXT_CHARS: usize = 8_000;
+/// Most tasks one run may hold.
+pub const MAX_TASKS: usize = 128;
+/// Most attempts one task may make (1 initial + retries).
+pub const MAX_RETRIES: u32 = 8;
+
+/// Truncate `text` to `max` characters, marking the cut.
+pub fn truncate(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_owned();
+    }
+    let mut out: String = text.chars().take(max.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+/// What a task is doing right now.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskState {
+    #[default]
+    Pending,
+    Ready,
+    Running,
+    Verifying,
+    Review,
+    Passed,
+    Failed,
+    Cancelled,
+}
+
+impl TaskState {
+    /// Terminal states never change again.
+    pub const fn is_terminal(self) -> bool {
+        matches!(self, Self::Passed | Self::Failed | Self::Cancelled)
+    }
+
+    /// Active states occupy a concurrency slot.
+    pub const fn is_active(self) -> bool {
+        matches!(self, Self::Running | Self::Verifying | Self::Review)
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Ready => "ready",
+            Self::Running => "running",
+            Self::Verifying => "verifying",
+            Self::Review => "review",
+            Self::Passed => "passed",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+        }
+    }
+}
+
+/// A precondition that must pass after the worker reports success.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum GateSpec {
+    /// A command run in the task's worktree; exit code 0 passes. No shell is involved.
+    Tests {
+        #[serde(default)]
+        command: Vec<String>,
+    },
+    /// A reviewer agent inspects the worktree and answers with an approval JSON object.
+    Review {
+        #[serde(default)]
+        prompt: String,
+    },
+}
+
+impl GateSpec {
+    /// `tests` with the default `cargo test` command.
+    pub fn default_tests() -> Self {
+        Self::Tests {
+            command: vec!["cargo".into(), "test".into()],
+        }
+    }
+
+    /// `review` with an empty extra prompt.
+    pub fn default_review() -> Self {
+        Self::Review {
+            prompt: String::new(),
+        }
+    }
+
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Tests { .. } => "tests",
+            Self::Review { .. } => "review",
+        }
+    }
+}
+
+/// How one agent CLI is invoked: `program args... <prompt>`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AgentConfig {
+    pub program: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+}
+
+impl AgentConfig {
+    pub fn new(program: impl Into<String>, args: &[&str]) -> Self {
+        Self {
+            program: program.into(),
+            args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.program.trim().is_empty()
+    }
+}
+
+/// Roles that pick an agent CLI from settings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AgentRole {
+    Coordinator,
+    Worker,
+    Reviewer,
+}
+
+impl AgentRole {
+    pub const ALL: [Self; 3] = [Self::Coordinator, Self::Worker, Self::Reviewer];
+
+    pub const fn id(self) -> &'static str {
+        match self {
+            Self::Coordinator => "coordinator",
+            Self::Worker => "worker",
+            Self::Reviewer => "reviewer",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Coordinator => "Coordinator agent",
+            Self::Worker => "Worker agent",
+            Self::Reviewer => "Reviewer agent",
+        }
+    }
+}
+
+/// Settings for orchestration, persisted at `<data>/orchestration/config.json`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct OrchestrationConfig {
+    /// Active tasks allowed at once.
+    pub max_concurrent: u32,
+    /// Retries after the first failed attempt.
+    pub max_retries: u32,
+    /// Per-task worker timeout in seconds, 0 means no timeout.
+    pub timeout_secs: u64,
+    /// Extra instructions prepended to every coordinator and worker prompt.
+    pub coordinator_prompt: String,
+    pub coordinator_agent: AgentConfig,
+    pub worker_agent: AgentConfig,
+    pub reviewer_agent: AgentConfig,
+    /// Add a tests gate to tasks decomposed by the coordinator unless the plan sets gates.
+    pub default_tests_gate: bool,
+    /// Command for the default tests gate.
+    pub test_command: Vec<String>,
+    /// Add a reviewer gate after tests pass.
+    pub default_review_gate: bool,
+    /// Release the task's worktree after it passes.
+    pub worker_auto_release: bool,
+    /// Maximum nested worker depth (coordinator is depth 0; workers cannot exceed this).
+    pub max_worker_depth: u32,
+}
+
+impl Default for OrchestrationConfig {
+    fn default() -> Self {
+        Self {
+            max_concurrent: 3,
+            max_retries: 1,
+            timeout_secs: 1_800,
+            coordinator_prompt: "Break the goal into small, independent tasks. Return one JSON object: {\"tasks\":[{\"id\":\"t1\",\"title\":\"short title\",\"prompt\":\"what the worker must do\",\"deps\":[],\"gate\":\"tests|review|none\"}]} with acyclic dependencies.".to_owned(),
+            coordinator_agent: AgentConfig::new("claude", &["-p"]),
+            worker_agent: AgentConfig::new("claude", &["-p"]),
+            reviewer_agent: AgentConfig::new("claude", &["-p"]),
+            default_tests_gate: false,
+            test_command: vec!["cargo".into(), "test".into()],
+            default_review_gate: false,
+            worker_auto_release: true,
+            max_worker_depth: 4,
+        }
+    }
+}
+
+impl OrchestrationConfig {
+    /// Clamp numeric fields to their supported ranges.
+    pub fn sanitize(&mut self) {
+        self.max_concurrent = self.max_concurrent.clamp(1, 16);
+        self.max_retries = self.max_retries.min(MAX_RETRIES);
+        self.timeout_secs = self.timeout_secs.min(86_400);
+        self.max_worker_depth = self.max_worker_depth.clamp(1, 8);
+        self.coordinator_prompt = truncate(&self.coordinator_prompt, MAX_TEXT_CHARS);
+        if self.test_command.is_empty() {
+            self.test_command = vec!["cargo".into(), "test".into()];
+        }
+    }
+
+    /// The configured agent for `role`.
+    pub fn agent(&self, role: AgentRole) -> &AgentConfig {
+        match role {
+            AgentRole::Coordinator => &self.coordinator_agent,
+            AgentRole::Worker => &self.worker_agent,
+            AgentRole::Reviewer => &self.reviewer_agent,
+        }
+    }
+}
+
+/// One dispatch attempt of a task.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DispatchStatus {
+    Running,
+    Exited,
+    Done,
+    Failed,
+    Timeout,
+    Interrupted,
+    Cancelled,
+}
+
+/// What kind of agent a dispatch runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DispatchKind {
+    Worker,
+    Reviewer,
+}
+
+/// One agent launch for a task.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Dispatch {
+    pub id: String,
+    pub task_id: String,
+    pub kind: DispatchKind,
+    pub agent: String,
+    pub worktree: String,
+    pub attempt: u32,
+    pub status: DispatchStatus,
+    pub started_at: u64,
+    #[serde(default)]
+    pub finished_at: Option<u64>,
+    #[serde(default)]
+    pub exit_code: Option<i32>,
+    #[serde(default)]
+    pub pid: Option<u32>,
+    #[serde(default)]
+    pub result: Option<String>,
+}
+
+/// One node of the task graph.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Task {
+    pub id: String,
+    pub title: String,
+    pub prompt: String,
+    #[serde(default)]
+    pub deps: Vec<String>,
+    /// Program override; empty uses the configured worker agent.
+    #[serde(default)]
+    pub agent: String,
+    #[serde(default)]
+    pub gates: Vec<GateSpec>,
+    #[serde(default)]
+    pub gate_index: u32,
+    #[serde(default = "default_task_retries")]
+    pub max_retries: u32,
+    #[serde(default = "default_timeout")]
+    pub timeout_secs: u64,
+    #[serde(default)]
+    pub state: TaskState,
+    #[serde(default)]
+    pub attempts: u32,
+    #[serde(default)]
+    pub worktree: String,
+    #[serde(default)]
+    pub branch: String,
+    #[serde(default)]
+    pub summary: Option<String>,
+    #[serde(default)]
+    pub error: Option<String>,
+    #[serde(default)]
+    pub gate_output: Option<String>,
+    #[serde(default)]
+    pub dispatches: Vec<Dispatch>,
+    /// Insertion order, so scheduling is deterministic.
+    #[serde(default)]
+    pub order: u64,
+}
+
+fn default_task_retries() -> u32 {
+    1
+}
+
+fn default_timeout() -> u64 {
+    1_800
+}
+
+impl Task {
+    /// Latest dispatch, if any.
+    pub fn last_dispatch(&self) -> Option<&Dispatch> {
+        self.dispatches.last()
+    }
+
+    /// Latest running dispatch, if any.
+    pub fn active_dispatch(&self) -> Option<&Dispatch> {
+        self.dispatches
+            .iter()
+            .rev()
+            .find(|dispatch| dispatch.status == DispatchStatus::Running)
+    }
+
+    /// Mutable latest running dispatch, if any.
+    pub fn active_dispatch_mut(&mut self) -> Option<&mut Dispatch> {
+        self.dispatches
+            .iter_mut()
+            .rev()
+            .find(|dispatch| dispatch.status == DispatchStatus::Running)
+    }
+}
+
+/// A task before it is added to a run (coordinator output or a manual plan).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskSpec {
+    pub id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub prompt: String,
+    #[serde(default)]
+    pub deps: Vec<String>,
+    #[serde(default)]
+    pub agent: String,
+    #[serde(default)]
+    pub gates: Vec<GateSpec>,
+    #[serde(default)]
+    pub max_retries: Option<u32>,
+    #[serde(default)]
+    pub timeout_secs: Option<u64>,
+}
+
+/// What a coordinator returns for a goal.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Plan {
+    #[serde(default)]
+    pub tasks: Vec<TaskSpec>,
+}
+
+/// Run lifecycle.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RunState {
+    #[default]
+    Running,
+    Completed,
+    Failed,
+    Cancelled,
+}
+
+impl RunState {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Completed => "completed",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+        }
+    }
+}
+
+/// Message kinds carried by the local mailbox.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MessageKind {
+    #[default]
+    Status,
+    Dispatch,
+    WorkerDone,
+    Handoff,
+    Question,
+    Answer,
+    Review,
+    Gate,
+    Note,
+}
+
+impl MessageKind {
+    pub fn parse(raw: &str) -> Self {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "dispatch" => Self::Dispatch,
+            "worker_done" | "done" => Self::WorkerDone,
+            "handoff" => Self::Handoff,
+            "question" => Self::Question,
+            "answer" => Self::Answer,
+            "review" => Self::Review,
+            "gate" => Self::Gate,
+            "note" => Self::Note,
+            _ => Self::Status,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Status => "status",
+            Self::Dispatch => "dispatch",
+            Self::WorkerDone => "worker_done",
+            Self::Handoff => "handoff",
+            Self::Question => "question",
+            Self::Answer => "answer",
+            Self::Review => "review",
+            Self::Gate => "gate",
+            Self::Note => "note",
+        }
+    }
+}
+
+/// One mailbox message between two agents of a run.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Message {
+    pub id: String,
+    pub run_id: String,
+    pub from: String,
+    pub to: String,
+    #[serde(default)]
+    pub kind: MessageKind,
+    #[serde(default)]
+    pub subject: String,
+    #[serde(default)]
+    pub body: String,
+    #[serde(default)]
+    pub task_id: Option<String>,
+    pub created_at: u64,
+    #[serde(default)]
+    pub read: bool,
+}
+
+/// Run metadata stored in the first log record.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunMeta {
+    pub id: String,
+    pub goal: String,
+    #[serde(default)]
+    pub repo: Option<String>,
+    #[serde(default)]
+    pub base_branch: Option<String>,
+    #[serde(default)]
+    pub workspace: String,
+    pub created_at: u64,
+    #[serde(default)]
+    pub config: OrchestrationConfig,
+}
+
+/// Rebuilt run state.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Run {
+    pub meta: RunMeta,
+    #[serde(default)]
+    pub state: RunState,
+    #[serde(default)]
+    pub tasks: Vec<Task>,
+    #[serde(default)]
+    pub messages: Vec<Message>,
+    #[serde(default)]
+    pub updated_at: u64,
+    #[serde(default)]
+    pub cancelled: bool,
+}
+
+impl Run {
+    pub fn new(meta: RunMeta) -> Self {
+        Self {
+            updated_at: meta.created_at,
+            meta,
+            state: RunState::Running,
+            tasks: Vec::new(),
+            messages: Vec::new(),
+            cancelled: false,
+        }
+    }
+
+    pub fn task(&self, id: &str) -> Option<&Task> {
+        self.tasks.iter().find(|task| task.id == id)
+    }
+
+    pub fn task_mut(&mut self, id: &str) -> Option<&mut Task> {
+        self.tasks.iter_mut().find(|task| task.id == id)
+    }
+
+    /// Short id used in branch and worktree names.
+    pub fn short_id(&self) -> String {
+        let clean: String = self
+            .meta
+            .id
+            .chars()
+            .filter(|ch| ch.is_ascii_alphanumeric() || *ch == '-')
+            .collect();
+        let tail: String = clean
+            .rsplit('-')
+            .next()
+            .unwrap_or(clean.as_str())
+            .chars()
+            .take(6)
+            .collect();
+        if tail.is_empty() {
+            "run".to_owned()
+        } else {
+            tail
+        }
+    }
+
+    /// Next message id for this run.
+    pub fn next_message_id(&self) -> String {
+        format!("m{}", self.messages.len() + 1)
+    }
+}
+
+/// One line of a run's JSONL log.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "event", rename_all = "snake_case")]
+pub enum Event {
+    RunCreated { meta: RunMeta },
+    TaskAdded { task: Task },
+    TaskUpdated { task: Task },
+    MessageAdded { message: Message },
+    MessagesRead { ids: Vec<String> },
+    RunUpdated { state: RunState, cancelled: bool, at: u64 },
+    Recovery { at: u64, requeued: Vec<String> },
+}
+
+/// Apply one log record to the in-memory run. Unknown or stale records are ignored.
+pub fn apply_event(run: &mut Run, event: Event) {
+    match event {
+        Event::RunCreated { meta } => {
+            let created = meta.created_at;
+            *run = Run::new(meta);
+            run.updated_at = created;
+        }
+        Event::TaskAdded { task } => {
+            if !run.tasks.iter().any(|known| known.id == task.id) {
+                run.tasks.push(task);
+            }
+        }
+        Event::TaskUpdated { task } => {
+            if let Some(slot) = run.tasks.iter_mut().find(|known| known.id == task.id) {
+                *slot = task;
+            }
+        }
+        Event::MessageAdded { message } => {
+            if !run.messages.iter().any(|known| known.id == message.id) {
+                run.messages.push(message);
+            }
+        }
+        Event::MessagesRead { ids } => {
+            for message in &mut run.messages {
+                if ids.iter().any(|id| id == &message.id) {
+                    message.read = true;
+                }
+            }
+        }
+        Event::RunUpdated {
+            state,
+            cancelled,
+            at,
+        } => {
+            run.state = state;
+            run.cancelled = cancelled;
+            run.updated_at = at;
+        }
+        Event::Recovery { at, .. } => {
+            run.updated_at = at;
+        }
+    }
+}
