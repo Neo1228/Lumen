@@ -361,6 +361,17 @@ fn inspector_file_row_with(
     // FileExplorerRow.tsx:149-155: `h-[26px] gap-1 rounded-sm px-2 py-1 text-xs`, padding-left
     // `depth * 16 + 8`, 12px chevron / file / folder glyphs in muted-foreground.
     let indent = 8.0 + entry.depth as f32 * 16.0;
+    if entry.more {
+        let dir = entry.path.clone();
+        return row()
+            .button(format!("more.{}", entry.path), entry.path.clone())
+            .size(Size::Grow(1.0), Size::Fixed(state.files_row_h()))
+            .radius(RADIUS_SM)
+            .padding(edges(indent + 16.0, 2.0, 8.0, 2.0))
+            .align(Align::Center)
+            .on_press(move |s: &mut State| s.load_more_in_dir(&dir))
+            .child(El::text(entry.name.clone(), FS_SMALL, muted()).fit_content());
+    }
     let badge_w = if entry.git_mark.is_some() { 16.0 } else { 0.0 };
     let name_budget = (width - indent - 48.0 - badge_w).max(48.0);
     let selected = state.file_is_selected(&entry.path);
