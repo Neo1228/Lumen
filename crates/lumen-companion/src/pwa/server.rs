@@ -130,7 +130,7 @@ impl CompanionServer {
     pub fn ca_url(&self) -> Option<String> {
         self.inner
             .tls
-            .fingerprint
+            .ca_pem
             .as_ref()
             .map(|_| format!("{}://{}/tls/ca.pem", self.scheme(), self.pair_host()))
     }
