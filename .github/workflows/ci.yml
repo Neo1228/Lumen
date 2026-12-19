@@ -288,7 +288,8 @@ jobs:
               -e 's#/tmp/lumen-gate-[A-Za-z0-9]+#/tmp/lumen-gate-X#g' \
               -e 's/sh-[0-9.]+[$#%] *//g' \
               -e 's/· [0-9.]+ (B|KB|MB|GB)/· SIZE/g' \
-              -e 's/[0-9]+s · 640 tok/Ns · 640 tok/g' | awk '
+              -e 's/[0-9]+s · 640 tok/Ns · 640 tok/g' \
+              -e '/GATE_(HOME|WS)/ s/ \[[-0-9.]+,[-0-9.]+ [0-9.]+x[0-9.]+\]$//' | awk '
               function indent(line) { match(line, /^ */); return RLENGTH }
               {
                 depth = indent($0)
@@ -308,7 +309,7 @@ jobs:
           for scene in "${SHOTS[@]}"; do
             home="$(mktemp -d /tmp/lg-XXXXXX)"
             (cd "$WS" && timeout 60 xvfb-run -a \
-              env LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
+              env HOME="$home" LUMEN_HOME="$home" LUMEN_SEED_DATA=1 LUMEN_FONTS=bundled "$BIN" \
               --scene "$scene" --tree "$home/tree.txt" --size 1512x948 --scale 2 >/dev/null)
             actual="$(normalise_tree "$home/tree.txt" "$home" | shasum | cut -c1-40)"
             if [ "${RECORD:-false}" = "true" ]; then
@@ -338,6 +339,14 @@ jobs:
           if [ "$mismatches" -ne 0 ]; then
             exit 1
           fi
+      - name: Upload recorded Linux structure baseline
+        if: inputs.record_linux_scenes
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-scene-baseline
+          path: dist/linux-structure-baseline.txt
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload scene captures
         if: always()
         uses: actions/upload-artifact@v4
