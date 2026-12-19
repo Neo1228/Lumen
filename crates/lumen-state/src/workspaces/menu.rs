@@ -44,6 +44,60 @@ impl State {
         });
     }
 
+    /// Notes and colours saved per worktree path (Edit Details).
+    pub(crate) fn nav_prefs_for_details(
+        &self,
+    ) -> (
+        std::collections::BTreeMap<String, String>,
+        std::collections::BTreeMap<String, String>,
+    ) {
+        let prefs = &self.nav.list.prefs;
+        (prefs.notes.clone(), prefs.colors.clone())
+    }
+
+    /// Menu row: pin the worktree to the top of its list, or unpin it.
+    pub fn toggle_workspace_pin(&mut self, path: &str) {
+        let pinned = &mut self.nav.list.prefs.pinned;
+        if !pinned.remove(path) {
+            pinned.insert(path.to_owned());
+        }
+        self.save_nav_prefs();
+    }
+
+    /// Menu row: mark finished work in the worktree unread (the title turns bold and the card
+    /// gets its unread dot), or read. The open workspace is always read.
+    pub fn toggle_workspace_unread(&mut self, path: &str) {
+        if self.nav.list.unread.contains_key(path) {
+            self.clear_workspace_unread(path);
+        } else {
+            self.mark_workspace_unread(std::path::Path::new(path), "lumen");
+        }
+    }
+
+    /// Menu row: silence or restore notifications from the worktree.
+    pub fn toggle_workspace_mute(&mut self, path: &str) {
+        let muted = self.is_workspace_muted(std::path::Path::new(path));
+        self.set_workspace_muted_path(path, !muted);
+    }
+
+    /// Edit Details: the display name, notes and accent colour of a worktree. Empty values reset.
+    pub fn set_workspace_details(&mut self, path: &str, title: &str, notes: &str, color: &str) {
+        let notes = crate::util::shorten(notes.trim(), 600);
+        let prefs = &mut self.nav.list.prefs;
+        if notes.is_empty() {
+            prefs.notes.remove(path);
+        } else {
+            prefs.notes.insert(path.to_owned(), notes);
+        }
+        let color = color.trim();
+        if color.is_empty() {
+            prefs.colors.remove(path);
+        } else {
+            prefs.colors.insert(path.to_owned(), color.to_owned());
+        }
+        self.set_workspace_title(path, title);
+    }
+
     /// Menu row: switch to the workspace and prefill `/worktree rename <name>` in the composer.
     pub(crate) fn rename_workspace_row(&mut self, path: &str) {
         let current = self.cwd.to_string_lossy().into_owned();
@@ -130,9 +184,18 @@ impl State {
         };
         let removed_path = path.to_owned();
         let label = format!("Removing {name}");
+        let delete_branch = self.settings_ui().workflow().delete_branch_on_remove;
         self.spawn_task(
             label,
-            move || worktree_scan::remove(&root, &canonical, branch.as_deref(), false),
+            move || {
+                worktree_scan::remove_with_branch(
+                    &root,
+                    &canonical,
+                    branch.as_deref(),
+                    false,
+                    delete_branch,
+                )
+            },
             move |s, result| match result {
                 Ok(()) => {
                     let prefs = &mut s.nav.list.prefs;
