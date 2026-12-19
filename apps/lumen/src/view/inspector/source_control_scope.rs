@@ -1,0 +1,371 @@
+//! The change scope row above the Changes list and its menu: all changes, uncommitted work, the
+//! last commit, one commit or a range of commits. Specs follow the reference panel: a 34px row
+//! with 12px side padding, the scope word in 12px medium, the file count in 10px muted; the
+//! menu lists two-line items (title, 10px detail) and the commits of the branch.
+
+use super::fit_path::text_width;
+use crate::icons::{self, AppIcon};
+use crate::state::i18n::Arg;
+use crate::state::{ChangeScope, CommitRow, HistoryLoad, ScmMenu};
+use crate::view::i18n::{lang, tr, tr_args};
+use crate::view::prelude::*;
+use crate::view::text::fit_text;
+use crate::view::theme::{FS_MICRO, FS_SMALL, RADIUS_MD, RADIUS_SM, edges, fg_text, muted};
+use crate::view::widgets::{hairline, is_hovered, spacer};
+
+/// Height of the scope row.
+pub(super) const SCOPE_H: f32 = 34.0;
+/// Height of one two-line menu item.
+const ITEM_H: f32 = 38.0;
+/// Commits the menu shows before it scrolls.
+const MENU_COMMITS: usize = 8;
+/// Height of the footer button that opens the History view.
+const OLDER_H: f32 = 28.0;
+
+fn count_text(n: usize) -> String {
+    let key = if n == 1 {
+        "scm.scope.file"
+    } else {
+        "scm.scope.files"
+    };
+    tr_args(key, &[("n", Arg::Usize(n))])
+}
+
+fn commits_text(n: usize) -> String {
+    let key = if n == 1 {
+        "scm.scope.commit"
+    } else {
+        "scm.scope.commits"
+    };
+    tr_args(key, &[("n", Arg::Usize(n))])
+}
+
+fn short(id: &str) -> &str {
+    id.get(..7).unwrap_or(id)
+}
+
+fn subject_of(state: &State, id: &str) -> String {
+    state
+        .scm_depth()
+        .commits()
+        .iter()
+        .find(|commit| commit.id == id)
+        .map_or_else(|| short(id).to_owned(), |commit| commit.subject.clone())
+}
+
+/// The word on the scope button.
+pub(super) fn scope_title(state: &State) -> String {
+    match state.scm_scope() {
+        ChangeScope::All => tr("scm.scope.title.all"),
+        ChangeScope::Uncommitted => tr("scm.scope.title.uncommitted"),
+        ChangeScope::LastCommit => tr("scm.scope.title.last"),
+        ChangeScope::Commit(id) => subject_of(state, id),
+        ChangeScope::Range { from, to } => format!("{}..{}", short(from), short(to)),
+    }
+}
+
+/// The scope row: scope button, clear button (when narrowed) and the file count.
+pub(super) fn scope_bar(state: &State, width: f32) -> El {
+    let title = scope_title(state);
+    let narrowed = *state.scm_scope() != ChangeScope::All;
+    let count = state
+        .scm_scope_summary()
+        .map(|(files, _)| files.to_string())
+        .unwrap_or_default();
+    let count_w = text_width(&count, FS_MICRO, false).ceil() + 1.0;
+    let clear_w = if narrowed { 24.0 + 2.0 } else { 0.0 };
+    let inner = width - 24.0;
+    let label_budget = (inner - clear_w - count_w - 8.0 - 12.0 - 8.0).max(40.0);
+    let shown = fit_text(&title, FS_SMALL, label_budget, true);
+    let shown_w = text_width(&shown, FS_SMALL, true).ceil() + 1.0;
+    let open = state.scm().menu() == Some(ScmMenu::Scope);
+    let hovered = is_hovered(state, "scm.scope") || open;
+    let trigger = row()
+        .button("scm.scope", tr("scm.scope.pick"))
+        .checked(open)
+        .size(Size::Fixed(shown_w + 4.0 + 12.0 + 2.0), Size::Fixed(24.0))
+        .padding(edges(2.0, 0.0, 2.0, 0.0))
+        .fill(if hovered {
+            t().accent
+        } else {
+            Color::TRANSPARENT
+        })
+        .radius(RADIUS_MD)
+        .align(Align::Center)
+        .on_press(|s: &mut State| s.scm_toggle_scope_menu())
+        .child(
+            El::text(shown, FS_SMALL, fg_text())
+                .medium()
+                .size(Size::Fixed(shown_w), Size::Fixed(16.0)),
+        )
+        .child(El::icon(icons::svg(AppIcon::ChevronDown), 12.0, muted()));
+    let mut bar = row()
+        .size(Size::Fixed(width), Size::Fixed(SCOPE_H))
+        .padding(edges(12.0, 0.0, 12.0, 0.0))
+        .gap(2.0)
+        .align(Align::Center)
+        .child(trigger);
+    if narrowed {
+        let clear_hover = is_hovered(state, "scm.scope.clear");
+        bar = bar.child(
+            row()
+                .button("scm.scope.clear", tr("scm.scope.clear"))
+                .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                .fill(if clear_hover {
+                    t().accent
+                } else {
+                    Color::TRANSPARENT
+                })
+                .radius(RADIUS_MD)
+                .center()
+                .on_press(|s: &mut State| s.scm_set_scope(ChangeScope::All))
+                .child(El::icon(icons::svg(AppIcon::Close), 12.0, muted())),
+        );
+    }
+    if !count.is_empty() {
+        bar = bar.child(
+            El::text(count, FS_MICRO, muted()).size(Size::Fixed(count_w), Size::Fixed(14.0)),
+        );
+    }
+    bar.child(spacer())
+}
+
+/// A 10px line of text vertically centred in a row of `height`.
+fn micro_row(width: f32, height: f32, text: El) -> El {
+    row()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .align(Align::Center)
+        .child(text.size(Size::Fixed(width - 16.0), Size::Fixed(14.0)))
+}
+
+fn item(
+    state: &State,
+    key: String,
+    w: f32,
+    title: &str,
+    detail: &str,
+    selected: bool,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
+    let hovered = is_hovered(state, &key);
+    let text_w = w - 8.0 - 22.0 - 8.0;
+    let mut text = col()
+        .gap(1.0)
+        .size(Size::Fixed(text_w), Size::Fixed(ITEM_H - 8.0));
+    text = text.child(
+        El::text(
+            fit_text(title, FS_SMALL, text_w, false),
+            FS_SMALL,
+            fg_text(),
+        )
+        .size(Size::Fixed(text_w), Size::Fixed(16.0)),
+    );
+    text = text.child(
+        El::text(fit_text(detail, FS_MICRO, text_w, false), FS_MICRO, muted())
+            .size(Size::Fixed(text_w), Size::Fixed(14.0)),
+    );
+    row()
+        .button(key, title.to_owned())
+        .role("menuitemradio")
+        .checked(selected)
+        .size(Size::Fixed(w - 8.0), Size::Fixed(ITEM_H))
+        .fill(if hovered {
+            t().accent
+        } else {
+            Color::TRANSPARENT
+        })
+        .radius(RADIUS_SM)
+        .padding(edges(6.0, 4.0, 8.0, 4.0))
+        .gap(4.0)
+        .align(Align::Start)
+        .on_press(on_press)
+        .child(if selected {
+            El::icon(icons::svg(AppIcon::Check), 12.0, fg_text())
+        } else {
+            row().size(Size::Fixed(12.0), Size::Fixed(12.0))
+        })
+        .child(text)
+}
+
+fn commit_detail(state: &State, commit: &CommitRow) -> String {
+    let when = crate::state::i18n::relative_time(lang(), commit.time, state.scm_depth().now_secs());
+    format!("{} · {} · {}", short(&commit.id), commit.author, when)
+}
+
+/// Menu height for the rows it lists (used to place it).
+fn menu_height(commits: usize, note: bool) -> f32 {
+    let list = commits.min(MENU_COMMITS) as f32 * ITEM_H;
+    let base = 4.0 + 3.0 * ITEM_H + 5.0 + 22.0;
+    base + list.max(if note { 26.0 } else { 0.0 }) + 3.0 + OLDER_H + 18.0 + 4.0 + 2.0
+}
+
+/// The scope menu, `y` below the top of the panel.
+pub(super) fn scope_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
+    let w = (width - 16.0).clamp(160.0, 340.0);
+    let scope = state.scm_scope().clone();
+    let depth = state.scm_depth();
+    let commits = depth.commits();
+    let all_detail = {
+        let files = state.scm_scope_summary_for(&ChangeScope::All);
+        let ahead = state
+            .scm()
+            .compare()
+            .filter(|c| c.error.is_none())
+            .map_or(0, |c| c.ahead as usize);
+        if ahead > 0 {
+            format!("{} · {}", count_text(files), commits_text(ahead))
+        } else {
+            count_text(files)
+        }
+    };
+    let uncommitted_files = state.scm_scope_summary_for(&ChangeScope::Uncommitted);
+    let uncommitted_detail = if uncommitted_files == 0 {
+        tr("scm.scope.none")
+    } else {
+        count_text(uncommitted_files)
+    };
+    let last_detail = commits
+        .first()
+        .map(|commit| commit.subject.clone())
+        .unwrap_or_default();
+    let note = match depth.history_load() {
+        HistoryLoad::Failed(_) => Some(tr("git.history.failed")),
+        _ if commits.is_empty() => Some(if matches!(depth.history_load(), HistoryLoad::Ready) {
+            tr("scm.scope.empty")
+        } else {
+            tr("scm.scope.loading")
+        }),
+        _ => None,
+    };
+    let h = menu_height(commits.len(), note.is_some());
+    let mut menu = col()
+        .key("scm.scope.menu")
+        .role("menu")
+        .label(tr("scm.scope.menu"))
+        .size(Size::Fixed(w), Size::Fixed(h))
+        .fill(t().popover)
+        .border(t().border, 1.0)
+        .radius(RADIUS_MD)
+        .padding(edges(4.0, 4.0, 4.0, 4.0))
+        .gap(0.0);
+    for (key, title, detail, target) in [
+        (
+            "scm.scope.all",
+            tr("scm.scope.title.all"),
+            all_detail,
+            ChangeScope::All,
+        ),
+        (
+            "scm.scope.uncommitted",
+            tr("scm.scope.title.uncommitted"),
+            uncommitted_detail,
+            ChangeScope::Uncommitted,
+        ),
+        (
+            "scm.scope.last",
+            tr("scm.scope.title.last"),
+            last_detail,
+            ChangeScope::LastCommit,
+        ),
+    ] {
+        let selected = scope == target;
+        menu = menu.child(item(
+            state,
+            key.to_owned(),
+            w,
+            &title,
+            &detail,
+            selected,
+            move |s: &mut State| s.scm_set_scope(target.clone()),
+        ));
+    }
+    menu = menu
+        .child(row().size(Size::Fixed(1.0), Size::Fixed(2.0)))
+        .child(hairline(t().border, 1.0))
+        .child(row().size(Size::Fixed(1.0), Size::Fixed(2.0)));
+    let heading = if state.scm().compare().is_some() {
+        tr("scm.scope.commits_branch")
+    } else {
+        tr("scm.scope.commits_recent")
+    };
+    menu = menu.child(micro_row(
+        w - 8.0,
+        22.0,
+        El::text(heading, FS_MICRO, muted()).medium(),
+    ));
+    if let Some(note) = note {
+        menu = menu.child(micro_row(w - 8.0, 26.0, El::text(note, FS_MICRO, muted())));
+    }
+    let shown = commits.len().min(MENU_COMMITS);
+    if shown > 0 {
+        for commit in commits.iter().take(shown) {
+            {
+                let key = format!("scm.scope.commit.{}", commit.id);
+                let selected = match &scope {
+                    ChangeScope::Commit(id) => *id == commit.id,
+                    ChangeScope::Range { from, to } => *from == commit.id || *to == commit.id,
+                    _ => false,
+                };
+                let id = commit.id.clone();
+                menu = menu.child(item(
+                    state,
+                    key,
+                    w,
+                    &commit.subject,
+                    &commit_detail(state, commit),
+                    selected,
+                    move |s: &mut State| s.scm_scope_press_commit(&id),
+                ));
+            }
+        }
+    }
+    let older_hover = is_hovered(state, "scm.scope.older");
+    menu = menu
+        .child(row().size(Size::Fixed(1.0), Size::Fixed(2.0)))
+        .child(hairline(t().border, 1.0))
+        .child(
+            row()
+                .button("scm.scope.older", tr("scm.scope.older"))
+                .role("menuitem")
+                .size(Size::Fixed(w - 8.0), Size::Fixed(OLDER_H))
+                .fill(if older_hover {
+                    t().accent
+                } else {
+                    Color::TRANSPARENT
+                })
+                .radius(RADIUS_SM)
+                .padding(edges(8.0, 0.0, 8.0, 0.0))
+                .align(Align::Center)
+                .on_press(|s: &mut State| {
+                    s.scm_close_menu();
+                    s.scm_set_view(crate::state::ScmView::History);
+                })
+                .child(
+                    El::text(tr("scm.scope.older"), FS_SMALL, fg_text())
+                        .size(Size::Auto, Size::Fixed(16.0)),
+                ),
+        )
+        .child(micro_row(
+            w - 8.0,
+            18.0,
+            El::text(
+                fit_text(&tr("scm.scope.hint"), FS_MICRO, w - 24.0, false),
+                FS_MICRO,
+                muted(),
+            ),
+        ));
+    col()
+        .size(Size::Fixed(width), Size::Fixed(panel_h))
+        .absolute(0.0, 0.0)
+        .layer(1)
+        .child(
+            row()
+                .key("scm.menu.scrim")
+                .role("presentation")
+                .size(Size::Fixed(width), Size::Fixed(panel_h))
+                .on_press(|s: &mut State| s.scm_close_menu())
+                .absolute(0.0, 0.0),
+        )
+        .child(menu.absolute(8.0, y))
+}
