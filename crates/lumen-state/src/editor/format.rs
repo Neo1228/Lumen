@@ -44,13 +44,59 @@ impl State {
         let runner = self.tools.format_runner;
         let timeout = self.tools.tool_timeout;
         let snapshot = text.clone();
+        let configured = self.configured_formatter(&path);
+        let cwd = self.cwd.clone();
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.formatting"));
+        let job = if let Some(command) = configured {
+            Job::spawn(move || {
+                lumen_editor::editor_tools::format_with_command(
+                    &command,
+                    &full,
+                    &cwd,
+                    &snapshot,
+                    timeout,
+                )
+            })
+        } else {
+            Job::spawn(move || runner(&full, &snapshot, timeout))
+        };
         self.tools.format_job = Some(FormatJob {
-            job: Job::spawn(move || runner(&full, &snapshot, timeout)),
+            job,
             path,
             text,
             save_after,
         });
+    }
+
+    /// Configured external formatter for `path`: extension first, then common language aliases.
+    pub(crate) fn configured_formatter(&self, path: &str) -> Option<String> {
+        let ext = Path::new(path)
+            .extension()
+            .and_then(|ext| ext.to_str())?
+            .to_ascii_lowercase();
+        let formatters = &self.settings_ui.prefs.editor_formatters;
+        if let Some(command) = formatters.get(&ext).filter(|command| !command.trim().is_empty()) {
+            return Some(command.clone());
+        }
+        let alias = match ext.as_str() {
+            "py" | "pyi" => Some("python"),
+            "js" | "mjs" | "cjs" | "jsx" => Some("javascript"),
+            "ts" | "tsx" => Some("typescript"),
+            "rs" => Some("rust"),
+            "go" => Some("golang"),
+            "md" | "markdown" => Some("markdown"),
+            "sh" | "bash" | "zsh" => Some("shell"),
+            "yml" | "yaml" => Some("yaml"),
+            "rb" => Some("ruby"),
+            "kt" => Some("kotlin"),
+            "cs" => Some("csharp"),
+            "cpp" | "cc" | "cxx" | "h" | "hpp" => Some("cpp"),
+            _ => None,
+        }?;
+        formatters
+            .get(alias)
+            .filter(|command| !command.trim().is_empty())
+            .cloned()
     }
 
     pub(crate) fn poll_format_job(&mut self) -> bool {

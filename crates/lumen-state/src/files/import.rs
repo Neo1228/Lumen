@@ -1,7 +1,6 @@
 //! Copy OS-dropped files and folders into a workspace folder without overwriting anything.
 
 use std::fs;
-use std::io;
 use std::path::{Component, Path, PathBuf};
 
 /// Most files copied by one drop.
@@ -35,7 +34,7 @@ pub fn resolve_target_dir(root: &Path, dir_rel: &str) -> Result<PathBuf, String>
     }
     let root = fs::canonicalize(root).map_err(|err| format!("workspace root: {err}"))?;
     let target = if rel.is_empty() {
-        root
+        root.clone()
     } else {
         let joined = root.join(rel);
         fs::canonicalize(&joined).map_err(|err| format!("target folder: {err}"))?

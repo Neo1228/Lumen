@@ -30,14 +30,18 @@ mod cells;
 mod cwd;
 mod emulator;
 mod find;
+mod images;
 mod input;
 mod marks;
 mod palette;
 mod search;
+pub mod theme_library;
 pub mod shell;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_images;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests_bench;
@@ -59,10 +63,11 @@ mod tests_shell_state;
 pub use cells::{DefaultColors, Highlight, Rgb8, TerminalCell, Underline, indexed_rgb, text_cells};
 pub use cwd::process_cwd;
 pub use emulator::{
-    CursorShape, CursorView, ExitBadge, Overlay, SCROLLBACK_BYTES, SelectKind, Snapshot,
-    history_lines_for,
+    CursorShape, CursorView, ExitBadge, Overlay, PlacedImage, SCROLLBACK_BYTES, SelectKind,
+    Snapshot, history_lines_for,
 };
 pub use find::{FindOptions, InvalidPattern};
+pub use images::{ImageFormat, InlineImage};
 pub use input::{
     InputModes, Key, Mods, MouseAction, MouseButton, MouseEncoding, MouseEvent, MouseMode,
     NamedKey, encode_key, encode_mouse, encode_paste, quote_path, sanitize_paste,

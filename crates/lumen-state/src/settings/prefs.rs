@@ -474,6 +474,12 @@ pub struct Prefs {
     pub terminal_line_height: f32,
     /// Wrap long lines in the file viewer and editor; off scrolls sideways instead.
     pub word_wrap: bool,
+    /// Draw the compressed code minimap beside the editor.
+    pub editor_minimap: bool,
+    /// Show inline git blame annotations beside editor lines.
+    pub editor_inline_blame: bool,
+    /// External formatter command per language id or extension (`{file}` and `{relative}` placeholders).
+    pub editor_formatters: std::collections::BTreeMap<String, String>,
     /// History rows the terminal keeps (at the session's width).
     pub terminal_scrollback: u32,
     /// Copy a terminal mouse selection to the clipboard as soon as it is released.
@@ -1002,6 +1008,35 @@ impl State {
         self.set_terminal_line_height(
             self.settings_ui.prefs.terminal_line_height() + delta * TERMINAL_LINE_HEIGHT_STEP,
         );
+    }
+
+    pub fn set_editor_minimap(&mut self, on: bool) {
+        self.settings_ui.prefs.editor_minimap = on;
+        self.save_prefs();
+    }
+
+    pub fn set_editor_inline_blame(&mut self, on: bool) {
+        self.settings_ui.prefs.editor_inline_blame = on;
+        self.save_prefs();
+    }
+
+    /// Set (or clear with an empty command) the external formatter for `language`
+    /// (a language id or file extension, without the dot).
+    pub fn set_editor_formatter(&mut self, language: &str, command: &str) {
+        let key = language.trim().trim_start_matches('.').to_ascii_lowercase();
+        if key.is_empty() {
+            return;
+        }
+        let command = command.trim();
+        if command.is_empty() {
+            self.settings_ui.prefs.editor_formatters.remove(&key);
+        } else {
+            self.settings_ui
+                .prefs
+                .editor_formatters
+                .insert(key, command.to_owned());
+        }
+        self.save_prefs();
     }
 
     pub fn set_word_wrap(&mut self, on: bool) {

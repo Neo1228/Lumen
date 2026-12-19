@@ -39,7 +39,12 @@ const MAX_SCROLL_MARKS: usize = 200;
 /// Buffer address, length, content fingerprint, frame, rotation and the decoded image.
 type ImageCacheEntry = (usize, usize, u64, usize, u8, Arc<Image>);
 
+/// Rasterized SVG viewer image keyed by path, content hash, target width and height.
+type SvgCacheEntry = (String, u64, u32, u32, Arc<Image>);
+
 thread_local! {
+    /// The last rasterized SVG shown in the viewer, so a repaint skips XML parsing and raster work.
+    static VIEWER_SVG: RefCell<Option<SvgCacheEntry>> = const { RefCell::new(None) };
     /// The last decoded viewer image, keyed by buffer address/length, a content fingerprint,
     /// frame index and rotation, so a repaint does not decode the same frame again.
     static VIEWER_IMAGE: RefCell<Option<ImageCacheEntry>> = const { RefCell::new(None) };
@@ -69,6 +74,144 @@ fn image_fingerprint(png: &[u8]) -> u64 {
 fn decode_image_bytes(state: &State) -> Option<Arc<Image>> {
     let (width, height, rgba) = state.viewer_image_display_rgba()?;
     Image::new(width, height, rgba)
+}
+
+/// Premultiplied RGBA from the SVG rasterizer to straight-alpha RGBA for the GPU image.
+fn unpremultiply(mut rgba: Vec<u8>) -> Vec<u8> {
+    for pixel in rgba.chunks_exact_mut(4) {
+        let alpha = pixel[3];
+        if alpha > 0 && alpha < 255 {
+            for channel in &mut pixel[..3] {
+                *channel = ((u32::from(*channel) * 255 + u32::from(alpha) / 2) / u32::from(alpha))
+                    .min(255) as u8;
+            }
+        }
+    }
+    rgba
+}
+
+/// Native SVG viewer body: rasterize the document with the icon pipeline's renderer and show it
+/// with the same zoom controls as images. `None` when the file cannot be read or parsed.
+fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32) -> Option<El> {
+    let full = state.cwd.join(path);
+    let bytes = std::fs::read(&full).ok()?;
+    let text = String::from_utf8(bytes).ok()?;
+    let (base_w, base_h) = lumen_render::svg_icon::document_dimensions(&text).unwrap_or((512, 512));
+    let max_side = 1024u32;
+    let scale_down = (max_side as f32 / base_w as f32)
+        .min(max_side as f32 / base_h as f32)
+        .min(1.0);
+    let render_w = ((base_w as f32 * scale_down).round() as u32).clamp(1, max_side);
+    let render_h = ((base_h as f32 * scale_down).round() as u32).clamp(1, max_side);
+    let hash = image_fingerprint(text.as_bytes());
+    let cached = VIEWER_SVG.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .filter(|(known, known_hash, w, h, _)| {
+                known == path && *known_hash == hash && *w == render_w && *h == render_h
+            })
+            .map(|entry| Arc::clone(&entry.4))
+    });
+    let image = match cached {
+        Some(image) => image,
+        None => {
+            let rgba = lumen_render::svg_icon::rasterize_colored(
+                &text,
+                render_w,
+                render_h,
+                lumen_ui::Color::rgb(0, 0, 0),
+            )?;
+            let image = Image::new(render_w, render_h, unpremultiply(rgba))?;
+            VIEWER_SVG.with(|cell| {
+                *cell.borrow_mut() = Some((
+                    path.to_owned(),
+                    hash,
+                    render_w,
+                    render_h,
+                    Arc::clone(&image),
+                ));
+            });
+            image
+        }
+    };
+    let view = state.image_view();
+    let bar_h = 34.0;
+    let image_h = (body_h - bar_h).max(40.0);
+    let avail_w = width.max(40.0);
+    let avail_h = (image_h - 16.0).max(24.0);
+    let (iw, ih) = (image.width() as f32, image.height() as f32);
+    let fit = (avail_w / iw.max(1.0))
+        .min(avail_h / ih.max(1.0))
+        .clamp(0.01, 1.0);
+    let scale = match view.zoom {
+        crate::state::ImageZoom::Fit => fit,
+        crate::state::ImageZoom::Actual => 1.0,
+        crate::state::ImageZoom::Custom(value) => value.clamp(0.05, 16.0),
+    };
+    let (w, h) = ((iw * scale).max(1.0), (ih * scale).max(1.0));
+    let x = ((avail_w - w) * 0.5).max(0.0);
+    let y = ((avail_h - h) * 0.5).max(0.0);
+    let canvas = row()
+        .key("viewer.svg.canvas")
+        .role("img")
+        .label(tr("inspector.viewer.image_preview"))
+        .size(Size::Grow(1.0), Size::Fixed(image_h))
+        .clip()
+        .child(
+            El::image(image)
+                .key("viewer.svg.bitmap")
+                .absolute(x, y)
+                .size(Size::Fixed(w), Size::Fixed(h)),
+        );
+    let tools = row()
+        .key("viewer.svg.tools")
+        .size(Size::Grow(1.0), Size::Fixed(bar_h - 1.0))
+        .padding(Edges::xy(10.0, 0.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .child(
+            El::text(
+                format!("{base_w} × {base_h} · SVG"),
+                FS_TINY,
+                muted(),
+            )
+            .fit_content(),
+        )
+        .child(spacer())
+        .child(
+            small_button(
+                state,
+                &tr("inspector.viewer.image_fit"),
+                "viewer.svg.fit",
+                48.0,
+            )
+            .on_press(|s: &mut State| s.image_zoom_fit()),
+        )
+        .child(
+            small_button(
+                state,
+                "-",
+                "viewer.svg.zoom_out",
+                28.0,
+            )
+            .on_press(|s: &mut State| s.image_zoom_out()),
+        )
+        .child(
+            small_button(
+                state,
+                "+",
+                "viewer.svg.zoom_in",
+                28.0,
+            )
+            .on_press(|s: &mut State| s.image_zoom_in()),
+        );
+    Some(
+        col()
+            .key("viewer.svg")
+            .size(Size::Grow(1.0), Size::Fixed(body_h))
+            .child(canvas)
+            .child(tools),
+    )
 }
 
 fn decoded_viewer_image(
@@ -606,6 +749,13 @@ fn viewer_body_inner(state: &State, width: f32, body_h: f32) -> El {
         }
     }
     let lower_path = viewer.path.to_lowercase();
+    if lower_path.ends_with(".svg")
+        && !viewer.is_binary
+        && !state.inspector().edit_mode
+        && let Some(body) = svg_viewer_body(state, &viewer.path, width, body_h)
+    {
+        return body;
+    }
     let markdown = lower_path.ends_with(".md") || lower_path.ends_with(".markdown");
     if state.inspector().viewer_preview && markdown && !viewer.is_binary {
         return viewer_markdown_preview(state, &viewer.lines, width, body_h);
