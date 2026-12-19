@@ -11,6 +11,8 @@ mod catalog;
 mod format;
 mod numbers;
 #[cfg(test)]
+mod status_lint;
+#[cfg(test)]
 mod tests;
 
 pub use catalog::{CATALOG, Message, lookup};
@@ -109,6 +111,11 @@ pub fn current() -> Language {
     CURRENT.with(Cell::get)
 }
 
+/// The stable id of the first catalog message whose English source equals `source`.
+pub fn id_for_source(source: &str) -> Option<&'static str> {
+    CATALOG.iter().find(|m| m.source == source).map(|m| m.id)
+}
+
 /// Render one catalog message in `language`.
 pub fn try_text(
     language: Language,
@@ -139,6 +146,22 @@ pub fn tr_args(id: &str, args: &[(&str, Arg<'_>)]) -> String {
 /// Render one catalog message without arguments in the thread's current language.
 pub fn tr(id: &str) -> String {
     tr_args(id, &[])
+}
+
+/// Render any displayable value as an argument string.
+///
+/// State status messages often format a field, a path or a count for one placeholder; this keeps
+/// that conversion in one place so call sites stay concise and allocation-correct.
+pub fn display_arg(value: &impl std::fmt::Display) -> String {
+    value.to_string()
+}
+
+/// Render the catalog message whose English source equals `source`, or return it unchanged.
+///
+/// This bridges stable English strings produced by helpers and enums that are not yet keyed by
+/// catalog id; the catalog still owns the Korean wording.
+pub fn tr_source(source: &str) -> String {
+    id_for_source(source).map_or_else(|| source.to_owned(), tr)
 }
 
 /// A short count phrase: `n` plus the plural-named source entry (`one`/`many` English, Korean
