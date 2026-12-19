@@ -143,14 +143,14 @@ impl State {
         if viewer.is_binary || viewer.lines.is_empty() {
             return None;
         }
-        let row_h = lumen_core::layout::VIEWER_ROW_H;
+        let row_h = self.editor_row_height();
         let scroll = self.viewer_scroll.max(0.0);
         if scroll <= 0.0 {
             return None;
         }
         if self.tools.metrics.borrow().total_rows() == 0 {
             let max_chars =
-                lumen_core::textfield::code::max_chars_for(self.layout_widths().inspector.max(1.0));
+                lumen_core::textfield::code::max_chars_for(self.viewer_pane_width().max(1.0));
             self.viewer_total_rows(max_chars, false);
         }
         let top_row = (scroll / row_h).floor() as usize;
@@ -191,7 +191,7 @@ impl State {
         } else if let Some(line) = viewer.selected_line {
             line
         } else {
-            let row_h = lumen_core::layout::VIEWER_ROW_H;
+            let row_h = self.editor_row_height();
             let row = (self.viewer_scroll.max(0.0) / row_h).ceil() as usize;
             self.viewer_line_at_row(row).0
         };
