@@ -54,13 +54,21 @@ impl State {
     ) {
         let label = label.into();
         if self.tasks.len() >= MAX_TASKS {
-            self.status = StatusMessage::error(format!(
-                "Too many background commands running; not started: {label}"
+            self.status = StatusMessage::error(crate::i18n::tr_args(
+                "state.msg.too_many_background_commands_running_not_started_label",
+                &[(
+                    "label",
+                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&label)),
+                )],
             ));
             return;
         }
         self.status = StatusMessage::working(&label);
-        let job = Job::spawn(work);
+        let language = self.lang();
+        let job = Job::spawn(move || {
+            crate::i18n::set_current(language);
+            work()
+        });
         let mut done = Some(done);
         let origin = TaskOrigin {
             session_id: self
@@ -104,9 +112,17 @@ impl State {
                     changed = true;
                 }
                 TaskPoll::Lost => {
-                    self.status =
-                        StatusMessage::error(format!("Background command failed: {}", task.label));
-                    self.record_error("Background command failed", &task.label);
+                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                        "state.msg.background_command_failed_arg0",
+                        &[(
+                            "arg0",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(task.label))),
+                        )],
+                    ));
+                    self.record_error(
+                        &crate::i18n::tr("state.msg.background_command_failed"),
+                        &task.label,
+                    );
                     changed = true;
                 }
             }
