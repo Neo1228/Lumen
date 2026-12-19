@@ -51,8 +51,20 @@ impl State {
             ));
             return;
         }
+        if let Some(owner) = self.windows.owner_of(path) {
+            let _ = self.windows.request_focus(&owner.id);
+            self.status = StatusMessage::info(crate::i18n::tr_args(
+                "state.window.already_open",
+                &[(
+                    "workspace",
+                    crate::i18n::Arg::Str(&path.display().to_string()),
+                )],
+            ));
+            return;
+        }
         let previous = self.cwd.clone();
         self.cwd = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        self.windows.set_workspace(&self.cwd);
         if previous != self.cwd {
             self.invalidate_workspace_branch();
             self.invalidate_todos();
