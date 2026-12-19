@@ -225,6 +225,21 @@ fn parse_port(raw: &str, port: &str) -> Result<u16, String> {
 /// Validate `url` and resolve its host. Every resolved address must be public; a name that
 /// resolves to both a public and a private address is refused outright.
 pub fn validate_url(raw: &str) -> Result<ValidatedUrl, String> {
+    validate_url_with(raw, &|host, port| {
+        (host, port)
+            .to_socket_addrs()
+            .map(|addrs| addrs.collect())
+            .map_err(|err| format!("could not resolve host '{host}': {err}"))
+    })
+}
+
+/// Host resolver used by [`validate_url_with`].
+pub type HostResolver<'a> = &'a dyn Fn(&str, u16) -> Result<Vec<SocketAddr>, String>;
+
+/// Validate `url` with an explicit host resolver. The returned addresses are the ones the caller
+/// must connect to, so a second lookup (which a hostile DNS server could answer differently) is
+/// never made: connect to [`ValidatedUrl::addrs`] with the original host for `Host` and TLS SNI.
+pub fn validate_url_with(raw: &str, resolver: HostResolver<'_>) -> Result<ValidatedUrl, String> {
     let (scheme, host, port, target) = split_url(raw)?;
     let default_port = if scheme == "https" { 443 } else { 80 };
     let port = port.unwrap_or(default_port);
@@ -235,10 +250,7 @@ pub fn validate_url(raw: &str) -> Result<ValidatedUrl, String> {
     let addrs: Vec<SocketAddr> = if let Ok(ip) = literal.parse::<IpAddr>() {
         vec![SocketAddr::new(ip, port)]
     } else {
-        let resolved = (host.as_str(), port)
-            .to_socket_addrs()
-            .map_err(|err| refuse(raw, &format!("could not resolve host '{host}': {err}")))?;
-        resolved.collect()
+        resolver(&host, port).map_err(|err| refuse(raw, &err))?
     };
     if addrs.is_empty() {
         return Err(refuse(raw, "host resolved to no addresses"));
