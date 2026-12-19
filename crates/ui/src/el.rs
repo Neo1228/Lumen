@@ -173,6 +173,7 @@ impl El {
                 size,
                 color,
                 mono: false,
+                no_ligatures: false,
                 family: None,
                 weight: FontWeight::Regular,
                 italic: false,
@@ -292,8 +293,17 @@ impl El {
         let mut el = Self::text(content, size, color);
         if let NodeKind::Text(spec) = &mut el.kind {
             spec.mono = true;
+            spec.no_ligatures = true;
         }
         el
+    }
+
+    /// Shape text with ligatures and contextual alternates on or off.
+    pub fn ligatures(mut self, enabled: bool) -> Self {
+        if let NodeKind::Text(spec) = &mut self.kind {
+            spec.no_ligatures = !enabled;
+        }
+        self
     }
 
     /// Name the font family of a text element. Unknown names fall back to the
@@ -473,6 +483,14 @@ impl El {
         self
     }
 
+    /// Mark a dialog as modal: it blocks the surfaces behind it. Keeps other access facts.
+    pub fn modal(mut self) -> Self {
+        let mut access = self.access.as_deref().cloned().unwrap_or_default();
+        access = access.with_modal(true);
+        self.access = Some(Arc::new(access));
+        self
+    }
+
     /// Run `handler` on the app state when the element is pressed.
     pub fn on_press<S: 'static>(mut self, handler: impl Fn(&mut S) + 'static) -> Self {
         let callback: Box<dyn Fn(&mut S)> = Box::new(handler);
@@ -583,6 +601,28 @@ impl El {
     /// never branch on a blink phase in the view.
     pub fn blink(mut self) -> Self {
         self.style.blink = true;
+        self
+    }
+
+    /// Ease the element's fill to a new colour when the view changes it, over the base duration
+    /// (hover, selected and pressed fills painted by the view). Needs a key; the first frame
+    /// and reduced motion paint the new colour at once.
+    pub fn fade_fill(mut self) -> Self {
+        self.style.fade_fill = true;
+        self
+    }
+
+    /// Mark the element's fill as a loading placeholder that breathes (skeleton rows, spinner
+    /// dots). `phase` in 0..1 offsets it within [`crate::SHIMMER_PERIOD`], so siblings can
+    /// sweep. The runtime patches the retained scene each frame; reduced motion holds the fill
+    /// still. Give the element a fill.
+    pub fn pulse(mut self, phase: f32) -> Self {
+        let phase = if phase.is_finite() {
+            phase.rem_euclid(1.0)
+        } else {
+            0.0
+        };
+        self.style.pulse = 1 + (phase * 254.0).round() as u8;
         self
     }
 
