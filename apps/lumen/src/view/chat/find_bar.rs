@@ -4,7 +4,7 @@
 use crate::icons::AppIcon;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width};
+use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{FS_SMALL, FS_TINY, muted, over};
 use crate::view::widgets::icon_button;
 
@@ -24,7 +24,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
         None
     } else {
         let before: String = bar.query.chars().take(bar.caret).collect();
-        Some(text_width(&before, FS_SMALL, false))
+        Some(text_width_px(&before, FS_SMALL, false).round())
     };
     let mut field = row()
         .key("chat.find.field")
@@ -82,7 +82,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
             .align(Align::Center)
             .child(field)
             .child(
-                El::text(summary, FS_TINY, muted()).size(Size::Fixed(SUMMARY_W), Size::Fixed(14.0)),
+                El::text(summary, FS_TINY, muted()).size(Size::Fixed(SUMMARY_W), Size::Fixed(16.0)),
             )
             .child(
                 icon_button(
