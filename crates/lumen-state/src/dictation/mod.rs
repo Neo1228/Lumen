@@ -7,7 +7,11 @@
 //! Temporary WAV files live in the system temp directory under a unique name and are removed as
 //! soon as the recording ends, on every path including cancel and failure.
 
+mod cleanup;
 mod detect;
+pub(crate) mod hold_key;
+pub(crate) mod vad;
+pub(crate) mod wav;
 mod worker;
 
 use std::path::PathBuf;
@@ -30,6 +34,10 @@ pub(crate) const MAX_RECORD_SECONDS: u32 = 120;
 pub(crate) const MAX_WAV_BYTES: u64 = 24 * 1024 * 1024;
 /// Interval between input level readings while recording.
 const LEVEL_READ_INTERVAL: Duration = Duration::from_millis(60);
+/// Shortest hold that produces a transcript; a shorter press cancels the clip.
+pub(crate) const MIN_HOLD_DURATION: Duration = Duration::from_millis(300);
+/// Delay before a release ends a hold; a press inside it (auto-repeat) cancels it.
+pub(crate) const HOLD_RELEASE_GRACE: Duration = Duration::from_millis(60);
 
 /// How transcription is performed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -147,6 +155,14 @@ pub(crate) struct DictationState {
     started: Option<Instant>,
     level: f32,
     level_at: Option<Instant>,
+    /// Current recording was started by the hold shortcut and ends on its release.
+    hold_active: bool,
+    /// When the hold key was released; the grace delay lets auto-repeat cancel it.
+    hold_released_at: Option<Instant>,
+    /// Test override for the minimum hold duration (`None` uses [`MIN_HOLD_DURATION`]).
+    pub(crate) min_hold_override: Option<Duration>,
+    /// Latest partial transcript from the local streaming pass, while recording.
+    partial: Option<String>,
     pub(crate) backends: DictationBackends,
     /// Fixed backend list for deterministic scenes and tests; `None` probes the machine.
     pub(crate) fixed_backends: Option<DictationBackends>,
@@ -175,6 +191,10 @@ impl Default for DictationState {
             started: None,
             level: 0.0,
             level_at: None,
+            hold_active: false,
+            hold_released_at: None,
+            min_hold_override: None,
+            partial: None,
             backends: DictationBackends::default(),
             fixed_backends: None,
             key_override: None,
@@ -218,6 +238,11 @@ impl State {
     /// Smoothed input level in `0.0..=1.0` while recording.
     pub fn dictation_level(&self) -> f32 {
         self.dictation.level
+    }
+
+    /// Latest partial transcript while recording, when the engine streams one.
+    pub fn dictation_partial(&self) -> Option<&str> {
+        self.dictation.partial.as_deref()
     }
 
     /// Last detected recorder, local whisper and endpoint backends.
@@ -283,6 +308,18 @@ impl State {
         ));
     }
 
+    /// Stop recording on its own after a pause once speech was heard.
+    pub fn set_dictation_silence_stop(&mut self, on: bool) {
+        self.settings_ui.prefs.dictation_silence_stop = on;
+        self.save_prefs();
+        let id = if on {
+            "state.dictation.silence_stop_on"
+        } else {
+            "state.dictation.silence_stop_off"
+        };
+        self.status = StatusMessage::info(tr(id));
+    }
+
     pub fn set_dictation_endpoint(&mut self, endpoint: &str) {
         self.settings_ui.prefs.dictation_endpoint = endpoint.trim().to_owned();
         self.save_prefs();
@@ -325,7 +362,13 @@ impl State {
     /// a fixed input level, without starting a recorder.
     pub(crate) fn scene_dictation_recording(&mut self) {
         self.dictation.phase = DictationPhase::Recording;
-        self.dictation.started = Some(Instant::now());
+        // Started an hour from now: `elapsed()` saturates at zero, so the readout stays "0:00"
+        // however late the snapshot is taken.
+        self.dictation.started = Some(
+            Instant::now()
+                .checked_add(Duration::from_secs(3600))
+                .unwrap_or_else(Instant::now),
+        );
         self.dictation.level = 0.58;
         self.dictation.session_id = self.active_session().map(|session| session.id.clone());
         self.status = StatusMessage::info(tr("state.dictation.recording_hint"));
@@ -339,6 +382,83 @@ impl State {
     }
 
     // ---- start / stop / cancel ---------------------------------------------------------------
+
+    /// A hold key press or release from the window host. Returns `true` for the hold variants;
+    /// every other key takes the normal path.
+    pub(crate) fn dictation_hold_key(&mut self, key: &lumen_input::KeyInput) -> bool {
+        match key {
+            lumen_input::KeyInput::HoldPressed(chord) => {
+                if self.keys_recording() {
+                    self.record_hold_chord(*chord);
+                    return true;
+                }
+                if self.modal_open() || self.picker != crate::types::PickerKind::None {
+                    return true;
+                }
+                if self.keys.map.matches_hold(*chord) {
+                    self.hold_dictation_pressed();
+                }
+                true
+            }
+            lumen_input::KeyInput::HoldReleased => {
+                if !self.keys_recording() {
+                    self.hold_dictation_released();
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// The hold shortcut went down: start when idle; a repeated press cancels a pending release.
+    pub(crate) fn hold_dictation_pressed(&mut self) {
+        match self.dictation.phase {
+            DictationPhase::Idle => {
+                self.start_dictation();
+                if self.dictation.phase == DictationPhase::Recording {
+                    self.dictation.hold_active = true;
+                    self.dictation.hold_released_at = None;
+                }
+            }
+            DictationPhase::Recording => {
+                if self.dictation.hold_active {
+                    self.dictation.hold_released_at = None;
+                }
+            }
+            DictationPhase::Transcribing => {}
+        }
+    }
+
+    /// The hold shortcut went up: end the recording after the release grace.
+    pub(crate) fn hold_dictation_released(&mut self) {
+        if self.dictation.phase == DictationPhase::Recording
+            && self.dictation.hold_active
+            && self.dictation.hold_released_at.is_none()
+        {
+            self.dictation.hold_released_at = Some(Instant::now());
+        }
+    }
+
+    fn finish_hold_release(&mut self, released_at: Instant) {
+        if self.dictation.phase != DictationPhase::Recording {
+            self.dictation.hold_active = false;
+            return;
+        }
+        let min_hold = self
+            .dictation
+            .min_hold_override
+            .unwrap_or(MIN_HOLD_DURATION);
+        let held = self.dictation.started.map_or(Duration::MAX, |started| {
+            released_at.saturating_duration_since(started)
+        });
+        self.dictation.hold_active = false;
+        if held < min_hold {
+            self.cancel_dictation();
+            self.status = StatusMessage::info(tr("state.dictation.hold_too_short"));
+        } else {
+            self.stop_dictation();
+        }
+    }
 
     /// Mic button and shortcut entry: start when idle, stop when recording, cancel while
     /// transcribing.
@@ -388,6 +508,7 @@ impl State {
             max_seconds: MAX_RECORD_SECONDS,
             transcriber,
             language: self.lang(),
+            silence_auto_stop: self.settings_ui.prefs.dictation_silence_stop,
         };
         let spawned = std::thread::Builder::new()
             .name("lumen-dictation".to_owned())
@@ -404,6 +525,9 @@ impl State {
         self.dictation.started = Some(now);
         self.dictation.level = 0.0;
         self.dictation.level_at = Some(now);
+        self.dictation.hold_active = false;
+        self.dictation.hold_released_at = None;
+        self.dictation.partial = None;
         self.dictation.temp_path = Some(wav_path);
         self.dictation.session_id = self.active_session().map(|session| session.id.clone());
         self.dictation.pipeline = Some(DictationPipeline { tx, rx: event_rx });
@@ -423,6 +547,8 @@ impl State {
         self.dictation.phase = DictationPhase::Transcribing;
         self.dictation.started = Some(Instant::now());
         self.dictation.level = 0.0;
+        self.dictation.hold_active = false;
+        self.dictation.hold_released_at = None;
         self.dictation.temp_path = None;
         self.status = StatusMessage::info(tr("state.dictation.transcribing"));
     }
@@ -439,6 +565,9 @@ impl State {
         self.dictation.started = None;
         self.dictation.level = 0.0;
         self.dictation.level_at = None;
+        self.dictation.hold_active = false;
+        self.dictation.hold_released_at = None;
+        self.dictation.partial = None;
         self.dictation.temp_path = None;
         self.dictation.session_id = None;
         self.status = StatusMessage::info(tr("state.dictation.cancelled"));
@@ -507,13 +636,20 @@ impl State {
 
     /// Apply worker events, update the input level and insert finished transcripts.
     pub(super) fn poll_dictation(&mut self) -> bool {
+        let mut changed = false;
+        if let Some(released_at) = self.dictation.hold_released_at
+            && released_at.elapsed() >= HOLD_RELEASE_GRACE
+        {
+            self.dictation.hold_released_at = None;
+            self.finish_hold_release(released_at);
+            changed = true;
+        }
         let mut events = Vec::new();
         if let Some(pipeline) = &self.dictation.pipeline {
             while let Ok(event) = pipeline.rx.try_recv() {
                 events.push(event);
             }
         }
-        let mut changed = false;
         for event in events {
             changed |= self.apply_dictation_event(event);
         }
@@ -543,6 +679,16 @@ impl State {
                 self.dictation.temp_path = None;
                 true
             }
+            DictationEvent::Partial(text) => {
+                if self.dictation.phase == DictationPhase::Recording {
+                    let text = text.trim();
+                    if !text.is_empty() && self.dictation.partial.as_deref() != Some(text) {
+                        self.dictation.partial = Some(text.to_owned());
+                        return true;
+                    }
+                }
+                false
+            }
             DictationEvent::Done(text) => {
                 self.clear_dictation_after_job();
                 let text = text.trim();
@@ -550,6 +696,17 @@ impl State {
                     self.status = StatusMessage::info(tr("state.dictation.no_speech"));
                     return true;
                 }
+                let cleaned;
+                let text = if self.pane_prefs().remove_fillers {
+                    cleaned = cleanup::remove_fillers(text);
+                    if cleaned.is_empty() {
+                        self.status = StatusMessage::info(tr("state.dictation.no_speech"));
+                        return true;
+                    }
+                    cleaned.as_str()
+                } else {
+                    text
+                };
                 let current = self.active_session().map(|session| session.id.clone());
                 if self.dictation.session_id.is_some() && self.dictation.session_id != current {
                     self.status = StatusMessage::info(tr("state.dictation.discarded"));
@@ -580,6 +737,9 @@ impl State {
         self.dictation.started = None;
         self.dictation.level = 0.0;
         self.dictation.level_at = None;
+        self.dictation.hold_active = false;
+        self.dictation.hold_released_at = None;
+        self.dictation.partial = None;
         self.dictation.temp_path = None;
         self.dictation.session_id = None;
     }
