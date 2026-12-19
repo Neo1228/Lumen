@@ -4,6 +4,8 @@ use std::fmt::Write as _;
 
 use crate::icons::AppIcon;
 use crate::state::BarKind;
+use crate::state::i18n::Arg;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_left, fit_text, format_bytes, mono_width, shorten, text_width};
 use crate::view::theme::{FS_CAPTION, FS_LABEL, FS_SMALL, edges, fg_text, muted, sidebar_surface};
@@ -21,11 +23,12 @@ fn viewer_meta_note(state: &State) -> String {
             let mut meta = if let Some(image_note) = state.viewer_image_note() {
                 format!("{image_note} · {}", format_bytes(viewer.size))
             } else {
-                format!(
-                    "{} line{} · {}",
-                    line_count,
-                    if line_count == 1 { "" } else { "s" },
-                    format_bytes(viewer.size)
+                tr_args(
+                    "inspector.viewer.meta_lines",
+                    &[
+                        ("n", Arg::Usize(line_count)),
+                        ("size", Arg::Str(&format_bytes(viewer.size))),
+                    ],
                 )
             };
             if let (Some(encoding), Some(eol)) = (viewer.encoding, viewer.eol)
@@ -34,27 +37,34 @@ fn viewer_meta_note(state: &State) -> String {
                 let _ = write!(meta, " · {encoding} · {eol}");
             }
             if viewer.is_binary && viewer.image_png.is_none() {
-                meta.push_str(" · binary hex");
+                meta.push_str(&tr("inspector.viewer.binary_hex"));
             }
             if viewer.truncated {
-                meta.push_str(" · truncated");
+                meta.push_str(&tr("inspector.viewer.truncated"));
             }
             let diag_count = state.diagnostics_for(&viewer.path).len();
             if diag_count > 0 {
-                let _ = write!(meta, " · {diag_count} diag");
+                let _ = meta.write_str(&tr_args(
+                    "inspector.viewer.diag",
+                    &[("n", Arg::Usize(diag_count))],
+                ));
             }
             if !viewer.search.is_empty() {
-                let _ = write!(
-                    meta,
-                    " · /{}/ {}{}",
-                    shorten(&viewer.search, 12),
-                    viewer.search_matches.len(),
-                    if viewer.search_matches.is_empty() {
-                        ""
-                    } else {
-                        " hits"
-                    }
-                );
+                let _ = meta.write_str(&tr_args(
+                    "inspector.viewer.search_line",
+                    &[
+                        ("query", Arg::Str(&shorten(&viewer.search, 12))),
+                        ("n", Arg::Usize(viewer.search_matches.len())),
+                        (
+                            "hits",
+                            Arg::Str(&if viewer.search_matches.is_empty() {
+                                String::new()
+                            } else {
+                                tr("inspector.viewer.hits")
+                            }),
+                        ),
+                    ],
+                ));
             }
             meta
         })
@@ -118,7 +128,10 @@ pub(in crate::view) fn inspector_viewer_header(state: &State, width: f32) -> El 
         .map(|viewer| fit_mono_left(&viewer.path, 12.5, path_budget))
         .unwrap_or_default();
     let meta_label = if state.inspector().edit_mode {
-        format!("Editing · {footer_note}")
+        tr_args(
+            "inspector.viewer.editing",
+            &[("note", Arg::Str(&footer_note))],
+        )
     } else {
         footer_note
     };
@@ -175,9 +188,15 @@ fn viewer_title_row(
         .gap(6.0)
         .align(Align::Center);
     row1.child(
-        small_button_with_icon(state, "Back", AppIcon::ChevronLeft, "viewer.back", 66.0)
-            .label("Back to files")
-            .on_press(|s: &mut State| s.close_viewer()),
+        small_button_with_icon(
+            state,
+            &tr("inspector.viewer.back"),
+            AppIcon::ChevronLeft,
+            "viewer.back",
+            66.0,
+        )
+        .label(tr("inspector.viewer.back_to_files"))
+        .on_press(|s: &mut State| s.close_viewer()),
     )
     .child(
         El::mono(path.to_owned(), FS_LABEL, fg_text())
@@ -214,24 +233,32 @@ fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button
                 state,
                 AppIcon::Search,
                 "viewer.find",
-                "Find in file",
+                &tr("inspector.viewer.find_in_file"),
                 14.0,
                 muted(),
             )
             .on_press(|s: &mut State| s.open_editor_bar(BarKind::Find)),
             small_button(
                 state,
-                if dirty { "Save" } else { "Saved" },
+                &if dirty {
+                    tr("inspector.viewer.save")
+                } else {
+                    tr("inspector.viewer.saved")
+                },
                 "viewer.save",
                 50.0,
             )
-            .label(if dirty { "Save file" } else { "File saved" })
+            .label(if dirty {
+                tr("inspector.viewer.save_file")
+            } else {
+                tr("inspector.viewer.file_saved")
+            })
             .on_press(|s: &mut State| s.save_editor(false)),
             icon_button(
                 state,
                 AppIcon::Refresh,
                 "viewer.reload",
-                "Reload file",
+                &tr("inspector.viewer.reload_file"),
                 14.0,
                 muted(),
             )
@@ -243,18 +270,18 @@ fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button
         controls.push(
             small_button(
                 state,
-                if state.inspector().viewer_preview {
-                    "Code"
+                &if state.inspector().viewer_preview {
+                    tr("inspector.viewer.code")
                 } else {
-                    "Preview"
+                    tr("inspector.viewer.preview")
                 },
                 "viewer.preview",
                 58.0,
             )
             .label(if state.inspector().viewer_preview {
-                "Show source"
+                tr("inspector.viewer.show_source")
             } else {
-                "Preview Markdown"
+                tr("inspector.viewer.preview_markdown")
             })
             .on_press(|s: &mut State| s.toggle_viewer_preview()),
         );
@@ -264,21 +291,25 @@ fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button
         controls.push(
             small_button(
                 state,
-                if table_on { "Raw" } else { "Table" },
+                &if table_on {
+                    tr("inspector.viewer.raw")
+                } else {
+                    tr("inspector.viewer.table")
+                },
                 "viewer.table",
                 54.0,
             )
             .label(if table_on {
-                "Show raw text"
+                tr("inspector.viewer.show_raw")
             } else {
-                "Show as table"
+                tr("inspector.viewer.show_as_table")
             })
             .on_press(|s: &mut State| s.toggle_table_view()),
         );
     }
     controls.push(
-        small_button(state, "Edit", "viewer.edit", 46.0)
-            .label("Edit file")
+        small_button(state, &tr("inspector.viewer.edit"), "viewer.edit", 46.0)
+            .label(tr("inspector.viewer.edit_file"))
             .on_press(|s: &mut State| s.enter_edit_mode()),
     );
     controls
@@ -289,7 +320,7 @@ fn inspector_close_button(state: &State) -> El {
         state,
         AppIcon::Close,
         "inspector.close",
-        "Close inspector",
+        &tr("inspector.files.close_inspector"),
         14.0,
         muted(),
     )
@@ -305,12 +336,18 @@ fn viewer_meta_row(state: &State, meta: &str, show_wide: bool, move_close: bool)
         .child(fixed_label(meta, FS_CAPTION, muted(), 16.0))
         .child(spacer())
         .child(
-            small_button_with_icon(state, "Copy", AppIcon::Copy, "viewer.copy", 64.0)
-                .label("Copy file")
-                .on_press(|s: &mut State| {
-                    let content = s.viewer_content();
-                    s.copy_text(&content, "file");
-                }),
+            small_button_with_icon(
+                state,
+                &tr("inspector.viewer.copy"),
+                AppIcon::Copy,
+                "viewer.copy",
+                64.0,
+            )
+            .label(tr("inspector.viewer.copy_file"))
+            .on_press(|s: &mut State| {
+                let content = s.viewer_content();
+                s.copy_text(&content, "file");
+            }),
         )
         .child(inspector_wide_button(state, show_wide));
     if move_close {
@@ -341,11 +378,11 @@ pub(in crate::view) fn inspector_wide_width(state: &State, show: bool) -> f32 {
         return 0.0;
     }
     let label = if state.panels().inspector_wide {
-        "Restore"
+        tr("inspector.viewer.restore")
     } else {
-        "Widen"
+        tr("inspector.viewer.widen")
     };
-    (text_width(label, FS_SMALL, false) + 20.0).max(46.0)
+    (text_width(&label, FS_SMALL, false) + 20.0).max(46.0)
 }
 
 pub(in crate::view) fn inspector_wide_button(state: &State, show: bool) -> El {
@@ -353,12 +390,18 @@ pub(in crate::view) fn inspector_wide_button(state: &State, show: bool) -> El {
         return row().size(Size::Fixed(0.0), Size::Fixed(0.0));
     }
     let (label, accessible) = if state.panels().inspector_wide {
-        ("Restore", "Restore inspector width")
+        (
+            tr("inspector.viewer.restore"),
+            tr("inspector.viewer.restore_width"),
+        )
     } else {
-        ("Widen", "Widen inspector")
+        (
+            tr("inspector.viewer.widen"),
+            tr("inspector.viewer.widen_inspector"),
+        )
     };
     let width = inspector_wide_width(state, true);
-    small_button(state, label, "inspector.wide", width)
+    small_button(state, &label, "inspector.wide", width)
         .label(accessible)
         .on_press(|s: &mut State| s.toggle_inspector_wide())
 }
