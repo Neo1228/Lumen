@@ -45,6 +45,8 @@ pub(super) fn create_worktree(
     name: &str,
     branch: &str,
     timeout: Duration,
+    location: Option<&Path>,
+    base: &str,
 ) -> Result<String, WorktreeError> {
     let root_text = run_shell_in(
         cwd,
@@ -58,9 +60,8 @@ pub(super) fn create_worktree(
         .file_name()
         .and_then(|name| name.to_str())
         .ok_or(WorktreeError::NoRepoName)?;
-    let dest = root
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
+    let dest = location
+        .unwrap_or_else(|| root.parent().unwrap_or_else(|| Path::new(".")))
         .join(format!("{repo_name}-{name}"));
     if dest.exists() {
         return Err(WorktreeError::Exists(dest.display().to_string()));
@@ -68,12 +69,11 @@ pub(super) fn create_worktree(
     let branch =
         lumen_core::branch::BranchName::parse(branch).map_err(|_invalid| WorktreeError::Branch)?;
     let dest_text = dest.to_string_lossy().into_owned();
-    run_shell_in(
-        cwd,
-        &git_command(&["worktree", "add", "-b", branch.as_str(), &dest_text]),
-        timeout,
-    )
-    .map_err(WorktreeError::Add)?;
+    let mut add = vec!["worktree", "add", "-b", branch.as_str(), dest_text.as_str()];
+    if !base.is_empty() {
+        add.push(base);
+    }
+    run_shell_in(cwd, &git_command(&add), timeout).map_err(WorktreeError::Add)?;
     lumen_workspace::worktree::copy_includes(&root, &dest);
     Ok(dest_text)
 }
@@ -218,7 +218,17 @@ impl State {
         let branch = parts
             .get(2)
             .map(|b| (*b).to_owned())
-            .unwrap_or_else(|| format!("wt/{name}"));
+            .unwrap_or_else(|| format!("{}{name}", self.settings_ui().workflow().branch_prefix));
+        let location = self.worktree_location_dir();
+        // The repository's own base (`.lumen/repo.json`) wins over the Git settings one.
+        let repo_base = lumen_workspace::worktree_scan::main_checkout(&self.cwd)
+            .map(|root| lumen_workspace::repo_config::load(&root).default_base)
+            .unwrap_or_default();
+        let base = if repo_base.trim().is_empty() {
+            self.settings_ui().workflow().default_base.clone()
+        } else {
+            repo_base.trim().to_owned()
+        };
         let cwd = self.cwd.clone();
         let timeout = self.shell_timeout;
         let name = name.to_owned();
@@ -226,7 +236,16 @@ impl State {
         let work_branch = branch.clone();
         self.spawn_task(
             format!("git worktree add {name}"),
-            move || create_worktree(&cwd, &work_name, &work_branch, timeout),
+            move || {
+                create_worktree(
+                    &cwd,
+                    &work_name,
+                    &work_branch,
+                    timeout,
+                    location.as_deref(),
+                    &base,
+                )
+            },
             move |s, result| match result {
                 Ok(dest) => {
                     s.new_session();
