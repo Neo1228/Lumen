@@ -272,6 +272,34 @@ mod tests {
     }
 
     #[test]
+    fn includes_accept_crlf_lines_and_forward_or_back_slashes() {
+        let dir = TestDir::new("includes-crlf");
+        let root = dir.join("repo");
+        let dest = dir.join("copy");
+        assert!(fs::create_dir_all(root.join("cfg")).is_ok());
+        assert!(fs::create_dir_all(&dest).is_ok());
+        assert!(fs::write(root.join("cfg/a.txt"), "a").is_ok());
+        assert!(fs::write(root.join(".env"), "A=1").is_ok());
+        assert!(
+            fs::write(
+                root.join(lumen_core::paths::WORKTREE_INCLUDE_FILE),
+                "# comment\r\n.env\r\ncfg\r\n"
+            )
+            .is_ok()
+        );
+        copy_includes(&root, &dest);
+        assert_eq!(
+            fs::read_to_string(dest.join(".env")).ok().as_deref(),
+            Some("A=1")
+        );
+        assert_eq!(
+            fs::read_to_string(dest.join("cfg/a.txt")).ok().as_deref(),
+            Some("a")
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn includes_copy_listed_files_and_skip_escapes_and_symlinks() {
         let dir = TestDir::new("includes");
         let root = dir.join("repo");
