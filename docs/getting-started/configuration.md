@@ -90,10 +90,10 @@ Keys merge in the order environment, provider config section, then `~/.omp/agent
 
 ## Where settings persist
 
-- Change UI settings in the **Settings** tab (17 panes). Changes save immediately.
+- Change UI settings in the **Settings** view (25 panes, opened with `Cmd/Ctrl+,`); it takes over the whole window and returns to the previous tab when closed. Changes save immediately.
 - Session state, layout, approval policy, Vim mode, and format-on-save live in `sessions.json` and its `sessions.log.jsonl` journal.
 - Language, notification detail, font sizes, terminal shell, scrollback, and wrapping live in `preferences.json`.
-- Key overrides live in `keybindings.json` or are recorded from the Shortcuts pane.
+- Key overrides live in `keybindings.json` or are recorded from the Keyboard shortcuts pane.
 
 ## Related pages
 
