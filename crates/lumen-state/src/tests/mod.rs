@@ -1,5 +1,6 @@
 //! State unit tests.
 
+mod agent_history;
 mod agent_launch;
 mod agents_approvals;
 mod app_menu;
