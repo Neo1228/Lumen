@@ -7,6 +7,7 @@
 //! - this file: `State`'s load/save/sync behaviour.
 
 mod cold;
+mod journal;
 mod log;
 mod read;
 mod save;
@@ -25,7 +26,7 @@ use lumen_provider::{Effort, HarnessMode};
 
 use lumen_core::fsutil::{ensure_private_dir, write_private};
 use lumen_core::jobs::{Job, JobPoll};
-use lumen_core::session::{merge_sessions, session_fingerprint};
+use lumen_core::session::{Session, merge_sessions, session_fingerprint};
 use lumen_core::tabs::{TabKind, TabModel};
 use lumen_core::timeutil::now_secs;
 use lumen_core::workbench::Workbench;
@@ -53,11 +54,8 @@ pub(super) const DRAFT_FILE: &str = "draft.json";
 /// writer or a hostile replacement, not a draft.
 pub(crate) const MAX_DRAFT_BYTES: u64 = 1024 * 1024;
 
-/// Snapshots at least this large are appended to the log at most every `LOG_MIN_INTERVAL`.
+/// A delta at least this large compacts the journal instead of appending.
 const LOG_THROTTLE_BYTES: usize = 1024 * 1024;
-
-/// Minimum gap between large append-only log records.
-const LOG_MIN_INTERVAL: Duration = Duration::from_secs(10);
 
 /// Rotate the append-only log once it has grown this much (at least) past its last checkpoint.
 const LOG_ROTATE_BYTES: u64 = 4 * 1024 * 1024;
@@ -79,7 +77,7 @@ pub(crate) const SAVE_DEBOUNCE: Duration = Duration::from_millis(400);
 /// in `synced` but no longer in memory was deleted locally.
 pub(super) struct SessionSync {
     pub(super) synced: HashMap<String, u64>,
-    pub(super) stamp: Option<(SystemTime, u64)>,
+    pub(super) stamp: StoreStamp,
     pub(super) last_poll: Option<Instant>,
     /// A read of the store another process wrote, running off the UI thread.
     pub(super) read: Option<ExternalRead>,
@@ -91,7 +89,7 @@ impl Default for SessionSync {
     fn default() -> Self {
         Self {
             synced: HashMap::new(),
-            stamp: None,
+            stamp: StoreStamp::default(),
             last_poll: None,
             read: None,
             reader: read_persisted,
@@ -99,11 +97,18 @@ impl Default for SessionSync {
     }
 }
 
+/// The stamps of the snapshot and the journal: either changing means another process wrote.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct StoreStamp {
+    pub(super) store: Option<(SystemTime, u64)>,
+    pub(super) log: Option<(SystemTime, u64)>,
+}
+
 /// A store read in flight: the stamp it was started for, and the stamp the state had then.
 pub(super) struct ExternalRead {
     job: Job<Option<Persisted>>,
-    stamp: Option<(SystemTime, u64)>,
-    base: Option<(SystemTime, u64)>,
+    stamp: StoreStamp,
+    base: StoreStamp,
 }
 
 /// Largest session store or log read into memory. A bigger file (a runaway writer, a hostile
@@ -208,32 +213,68 @@ impl State {
                 backup.display()
             ));
         }
-        self.apply_persisted(persisted)
+        let loaded = self.apply_persisted(persisted);
+        if loaded {
+            self.seed_store_cache();
+        }
+        loaded
     }
 
     /// Fingerprint of the on-disk store used to notice writes by other processes.
-    pub(super) fn store_stamp(&self) -> Option<(SystemTime, u64)> {
-        let meta = fs::metadata(&self.store.path).ok()?;
-        Some((meta.modified().ok()?, meta.len()))
+    pub(super) fn store_stamp(&self) -> StoreStamp {
+        fn stamp(path: &Path) -> Option<(SystemTime, u64)> {
+            let meta = fs::metadata(path).ok()?;
+            Some((meta.modified().ok()?, meta.len()))
+        }
+        StoreStamp {
+            store: stamp(&self.store.path),
+            log: stamp(&self.store.log_path),
+        }
+    }
+
+    /// Fill the session cache and digest from a freshly loaded store so an unchanged save does
+    /// no work and the next changed save can append a patch.
+    fn seed_store_cache(&mut self) {
+        let list = {
+            let mut cache = self.store.sessions_cache.borrow_mut();
+            cache.seed(&self.sessions);
+            cache.list_fingerprint().unwrap_or(0)
+        };
+        let rest = serde_json::to_string(&self.store_view::<&[Session]>(&[]));
+        if let Ok(rest) = rest {
+            self.store
+                .saved_digest
+                .set(journal::snapshot_digest(&rest, list));
+        }
+        let snapshot_bytes = fs::metadata(&self.store.path).map_or(0, |meta| meta.len());
+        self.store.snapshot_bytes.set(snapshot_bytes);
+        let ready = snapshot_bytes > 0
+            && journal::read_header(&self.store.log_path)
+                .is_some_and(|header| header.base == self.store.saved_digest.get());
+        self.store.journal_ready.set(ready);
+        self.store.log_checkpoint_due.set(!ready);
+        self.store.journal_delta_bytes.set(if ready {
+            fs::metadata(&self.store.log_path).map_or(0, |meta| meta.len())
+        } else {
+            0
+        });
     }
 
     /// Record the in-memory sessions as matching the store on disk.
-    pub(super) fn mark_sessions_synced(&mut self, stamp: Option<(SystemTime, u64)>) {
-        self.store.session_sync.synced = self
-            .sessions
-            .iter()
-            .map(|session| {
-                // A cold session's messages are not in memory: it counts as synced at the
-                // fingerprint it had when it left.
-                let fingerprint = self
-                    .store
-                    .sessions_cache
-                    .borrow()
-                    .untouched_spilled_fingerprint(session)
-                    .unwrap_or_else(|| session_fingerprint(session));
-                (session.id.clone(), fingerprint)
-            })
-            .collect();
+    pub(super) fn mark_sessions_synced(&mut self, stamp: StoreStamp) {
+        let cache = self.store.sessions_cache.borrow();
+        let mut synced = HashMap::with_capacity(self.sessions.len());
+        for session in &self.sessions {
+            // A cold session's messages are not in memory: it counts as synced at the
+            // fingerprint it had when it left.
+            let fingerprint = cache
+                .untouched_spilled_fingerprint(session)
+                .or_else(|| cache.fingerprint(&session.id))
+                .unwrap_or_else(|| session_fingerprint(session));
+            synced.insert(session.id.clone(), fingerprint);
+        }
+        drop(cache);
+        self.store.session_sync.synced = synced;
         self.store.session_sync.stamp = stamp;
     }
 
@@ -376,7 +417,7 @@ impl State {
     }
 
     fn load_log_fallback(&mut self, corrupt: bool) -> bool {
-        let rotated = self.store.log_path.with_extension("log.jsonl.1");
+        let rotated = PathBuf::from(format!("{}.1", self.store.log_path.display()));
         let paths = [self.store.log_path.clone(), rotated];
         // Newest lines first, read backwards: a log of tens of MiB costs what its last
         // checkpoint and the deltas after it cost, and a line past the store cap is skipped
@@ -388,7 +429,13 @@ impl State {
             else {
                 continue;
             };
-            if log::recover_lines(lines, |store| self.apply_persisted(store)) {
+            if log::recover_lines(lines, |store| {
+                let loaded = self.apply_persisted(store);
+                if loaded {
+                    self.seed_store_cache();
+                }
+                loaded
+            }) {
                 if corrupt {
                     self.status = StatusMessage::info("Recovered from append-only session log");
                 }
@@ -721,6 +768,11 @@ pub(crate) struct PersistState {
     pub(crate) log_path: PathBuf,
     pub(crate) saved_digest: Cell<u64>,
     pub(crate) saved_companion_digest: Cell<u64>,
+    /// Size of the last snapshot (`sessions.json`) and delta bytes appended since it.
+    pub(crate) snapshot_bytes: Cell<u64>,
+    pub(crate) journal_delta_bytes: Cell<u64>,
+    /// True when the journal header names the current snapshot, so deltas can append to it.
+    pub(crate) journal_ready: Cell<bool>,
     pub(crate) saved_draft_digest: Cell<u64>,
     pub(crate) sessions_cache: std::cell::RefCell<SessionsCache>,
     pub(crate) save_stats: SaveStats,
@@ -728,13 +780,10 @@ pub(crate) struct PersistState {
     /// Time source of the debounce and the external-session poll; tests freeze it.
     pub(crate) clock: crate::clock::Clock,
     pub(crate) save_requested: Option<Instant>,
-    pub(crate) log_synced: std::cell::RefCell<HashMap<String, u64>>,
     pub(crate) log_checkpoint_due: Cell<bool>,
-    pub(crate) log_checkpoint_bytes: Cell<u64>,
     pub(crate) session_sync: SessionSync,
     pub(crate) session_only_writer: bool,
     pub(crate) last_log_append: Cell<Option<Instant>>,
-    pub(crate) last_log_fingerprint: Cell<u64>,
     /// When the cold-transcript eviction pass last ran.
     pub(crate) last_cold_check: Cell<Option<Instant>>,
     /// The idle draft write running on a worker, with the digest it records once written.
@@ -762,6 +811,9 @@ impl PersistState {
             log_path,
             saved_digest: Cell::new(0),
             saved_companion_digest: Cell::new(0),
+            snapshot_bytes: Cell::new(0),
+            journal_delta_bytes: Cell::new(0),
+            journal_ready: Cell::new(false),
             saved_draft_digest: Cell::new(0),
             sessions_cache: Default::default(),
             save_stats: SaveStats::default(),
@@ -769,13 +821,10 @@ impl PersistState {
             save_debounce: Duration::ZERO,
             clock: Default::default(),
             save_requested: None,
-            log_synced: Default::default(),
             log_checkpoint_due: Cell::new(true),
-            log_checkpoint_bytes: Cell::new(0),
             session_sync: SessionSync::default(),
             session_only_writer: false,
             last_log_append: Cell::new(None),
-            last_log_fingerprint: Cell::new(0),
             last_cold_check: Cell::new(None),
             draft_write: Default::default(),
             bench_seen: Workbench::empty(),
