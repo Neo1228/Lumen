@@ -258,6 +258,8 @@ impl State {
         reason = "one file-open entry point: resolve path, classify and route to a tab"
     )]
     pub fn open_file(&mut self, raw_path: &str) {
+        let preview_intent = std::mem::take(&mut self.tools.tabs.open_preview)
+            && self.settings_ui.prefs.preview_tabs;
         let mut base = raw_path
             .trim()
             .trim_matches(['"', '\'', '(', ')', '`'])
@@ -317,7 +319,13 @@ impl State {
         }
         if let Some(index) = self.editor_tab_for_request(cleaned) {
             self.switch_editor_tab(index);
+            if !preview_intent {
+                self.make_editor_tab_permanent(index);
+            }
             self.apply_line_hint(line_hint);
+            if let Some(path) = self.viewer.as_ref().map(|viewer| viewer.path.clone()) {
+                self.show_editor_centre(&path);
+            }
             self.after_file_shown();
             return;
         }
@@ -384,6 +392,7 @@ impl State {
                 crate::i18n::Arg::Str(&crate::i18n::display_arg(&(path_label(cleaned)))),
             )],
         ));
+        self.tools.tabs.pending_preview_intent = preview_intent;
         let cleaned_owned = cleaned.to_owned();
         let language = crate::i18n::current();
         std::thread::spawn(move || {
@@ -408,12 +417,48 @@ impl State {
             return;
         }
         self.viewer_preview = !self.viewer_preview;
+        if self.viewer_preview {
+            self.viewer_split_preview = false;
+        }
         self.viewer_scroll = 0.0;
         self.status = StatusMessage::from(if self.viewer_preview {
             crate::i18n::tr("state.msg.markdown_preview")
         } else {
             crate::i18n::tr("state.msg.source_view")
         });
+    }
+
+    /// Toggle the Markdown split preview: source on the left, rendered page on the right.
+    pub fn toggle_viewer_split_preview(&mut self) {
+        let Some(viewer) = self.viewer.as_ref() else {
+            self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_open_file"));
+            return;
+        };
+        let markdown = viewer.path.to_lowercase().ends_with(".md")
+            || viewer.path.to_lowercase().ends_with(".markdown");
+        if !markdown || viewer.is_binary {
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.preview_is_available_for_markdown_files",
+            ));
+            return;
+        }
+        self.viewer_split_preview = !self.viewer_split_preview;
+        if self.viewer_split_preview {
+            self.viewer_preview = false;
+        }
+        self.viewer_scroll = 0.0;
+        self.status = StatusMessage::info(if self.viewer_split_preview {
+            crate::i18n::tr("state.msg.markdown_split_preview")
+        } else {
+            crate::i18n::tr("state.msg.source_view")
+        });
+    }
+
+    /// Select the source view (closing rendered and split previews).
+    pub fn show_viewer_source(&mut self) {
+        self.viewer_preview = false;
+        self.viewer_split_preview = false;
+        self.viewer_scroll = 0.0;
     }
 }
 
@@ -428,6 +473,7 @@ impl State {
         }
         self.viewer = None;
         self.viewer_scroll = 0.0;
+        self.viewer_split_preview = false;
         self.reset_editor_tabs();
         if self.inspector_open {
             self.set_focus(FocusArea::Files);
@@ -511,5 +557,64 @@ impl State {
                 ],
             ));
         }
+    }
+}
+
+#[cfg(test)]
+mod split_preview_tests {
+    use super::*;
+
+    fn markdown_state() -> State {
+        let dir = std::env::temp_dir().join(format!(
+            "lumen-split-preview-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos())
+        ));
+        fs::create_dir_all(&dir).ok();
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        state.cwd = dir;
+        state.viewer = Some(crate::types::ViewerState {
+            rev: 0,
+            path: "guide.md".into(),
+            is_binary: false,
+            size: 24,
+            lines: vec!["# Guide".into(), "Body".into()],
+            image_png: None,
+            encoding: Some("UTF-8"),
+            eol: Some("LF"),
+            truncated: false,
+            search: String::new(),
+            search_matches: Vec::new(),
+            search_index: 0,
+            selected_line: None,
+        });
+        state
+    }
+
+    #[test]
+    fn split_preview_toggles_and_is_exclusive_with_rendered_preview() {
+        let mut state = markdown_state();
+        state.toggle_viewer_split_preview();
+        assert!(state.inspector().viewer_split_preview);
+        assert!(!state.inspector().viewer_preview);
+        // Turning rendered preview on turns split off.
+        state.toggle_viewer_preview();
+        assert!(state.inspector().viewer_preview);
+        assert!(!state.inspector().viewer_split_preview);
+        // Source clears both.
+        state.toggle_viewer_split_preview();
+        state.show_viewer_source();
+        assert!(!state.inspector().viewer_preview);
+        assert!(!state.inspector().viewer_split_preview);
+        // Non-markdown files refuse split preview with an explanatory status.
+        if let Some(viewer) = state.viewer.as_mut() {
+            viewer.path = "code.rs".into();
+        }
+        state.toggle_viewer_split_preview();
+        assert!(!state.inspector().viewer_split_preview);
+        assert!(state.status.to_string().to_lowercase().contains("preview"));
+        let _ = fs::remove_dir_all(&state.cwd);
     }
 }
