@@ -254,6 +254,50 @@ fn launch_passes_saved_args_env_model_and_prompt_to_the_cli() {
 
 #[cfg(unix)]
 #[test]
+fn launch_adds_the_permission_flag_and_honours_turned_off_agents() {
+    let (mut state, dir) = fresh_state("agent-permission");
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).expect("bin");
+    let script = fake_cli(&bin, "fake-claude", LOG_ARGS);
+    let out = dir.join("launch.log");
+    state.set_agent_cli_status_for_test("claude", installed(&script, "2.1.0"));
+    assert!(state.set_agent_env("claude", &format!("OUT_FILE={}", out.display())));
+    assert!(state.set_agent_args("claude", "--verbose"));
+    state.set_agent_permission_default(AgentPermission::Full);
+    assert!(state.launch_agent_cli("claude"));
+    wait_for(&mut state, |_| {
+        fs::read_to_string(&out).is_ok_and(|text| text.contains("ENV:"))
+    });
+    let log = fs::read_to_string(&out).expect("launch log");
+    let lines: Vec<&str> = log.lines().collect();
+    assert_eq!(lines[..2], ["--verbose", "--dangerously-skip-permissions"]);
+    // An override back to Ask drops the flag; the default stays Full for the others.
+    state.set_agent_permission_override("claude", AgentPermission::Ask);
+    assert_eq!(
+        state.pane_prefs().permission_for("claude"),
+        AgentPermission::Ask
+    );
+    assert_eq!(
+        state.pane_prefs().permission_for("codex"),
+        AgentPermission::Full
+    );
+    // Choosing the all-agents value clears exceptions.
+    state.set_agent_permission_default(AgentPermission::Auto);
+    assert!(state.pane_prefs().permission_overrides.is_empty());
+    // A turned-off agent does not launch.
+    state.set_agent_enabled("claude", false);
+    assert!(!state.launch_agent_cli("claude"));
+    assert!(state.status.contains("turned off"));
+    // Saved across a restart.
+    drop(state);
+    let reopened = State::new_with_data_dir(dir.join("data"));
+    assert_eq!(reopened.pane_prefs().permission, AgentPermission::Auto);
+    assert!(!reopened.pane_prefs().agent_enabled("claude"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[cfg(unix)]
+#[test]
 fn quick_nonzero_exit_raises_failure_card_and_retry_runs_again() {
     let (mut state, dir) = fresh_state("agent-failure");
     let bin = dir.join("bin");
