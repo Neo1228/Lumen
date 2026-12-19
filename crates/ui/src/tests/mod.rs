@@ -15,3 +15,4 @@ mod scale;
 mod scene;
 mod scroll;
 mod text_input;
+mod transitions;
