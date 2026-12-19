@@ -6,6 +6,9 @@
 //! plumbing); this file routes arguments and holds the shared error formatting.
 
 mod ask;
+mod control;
+#[cfg(test)]
+mod control_tests;
 mod file;
 mod git;
 mod serve;
@@ -100,6 +103,13 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
             print!("{}", spec::completions(shell)?);
             Ok(0)
         }
+        "ipc" => control::run_ipc(&args[1..], data_dir),
+        "workspaces" => control::run_workspaces(&args[1..], data_dir),
+        "approvals" => control::run_approvals(&args[1..], data_dir),
+        "open" => control::run_open(&args[1..], data_dir),
+        "mcp" => control::run_mcp(&args[1..], data_dir),
+        "update" => control::run_update(&args[1..], data_dir),
+        "telemetry" => control::run_telemetry(&args[1..], data_dir),
         "worktree" => worktree::run_worktree(&args[1..], data_dir),
         "file" => file::run_file(&args[1..], data_dir),
         "session" => session::run_session(&args[1..], data_dir),
