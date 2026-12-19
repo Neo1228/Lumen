@@ -11,13 +11,32 @@ pub enum NavOverlay {
     None,
     NewWorkspace,
     Cleanup,
+    /// The "Add a project" dialog: open a folder, clone from a URL or create a repository.
+    AddRepo,
+    /// The "Getting started" checklist of eight milestones.
+    SetupGuide,
     /// The menu under the terminal header that types a saved command.
     QuickMenu,
     /// The dialog that adds and removes saved commands.
     QuickManage,
     Ports,
+    /// The status bar's usage popover: session and app token/cost totals.
+    Usage,
     /// The workspace board listing every workspace with its state and quick actions.
     Board,
+    /// The new-tab popover under the tab strip's plus button: create icons, a filter field, agent
+    /// launch rows with model submenus and recent items.
+    NewTab,
+    /// The status bar's keep-awake (caffeinate) popover.
+    Caffeinate,
+    /// The status bar's account switcher popover.
+    Accounts,
+    /// The status bar's attention popover listing agents that need the user.
+    Attention,
+    /// The status bar's resource usage popover.
+    Resources,
+    /// The status bar's SSH hosts popover.
+    Ssh,
 }
 
 /// Longest text any dialog field takes, in graphemes.
