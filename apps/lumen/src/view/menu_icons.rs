@@ -1,0 +1,196 @@
+//! The 15 px leading glyph of a menu row (`menu-item.ts` `ROW_ICON`: `size-[15px]`, stroke 1.5,
+//! muted foreground). The menu model carries actions, not icons, so the glyph is chosen from the
+//! action the way `shortcut_hint` chooses a key chord; every action has one so labels of one menu
+//! start at the same x.
+
+use std::sync::LazyLock;
+
+use crate::icons::{self, AppIcon};
+use crate::state::{MenuAction, ScmRowOp, TabAction, TerminalAction};
+use crate::view::app_glyphs::open_in_glyph;
+
+/// The glyph at stroke width 1.5 (`[&_svg]:stroke-[1.5]`): the asset set draws 2px strokes on the
+/// 24px grid, so each glyph is rewritten once and then kept by its static.
+fn thin(svg: &str) -> String {
+    svg.replace("stroke-width=\"2\"", "stroke-width=\"1.5\"")
+}
+
+macro_rules! glyphs {
+    ($($id:ident => $svg:expr),* $(,)?) => {
+        $(static $id: LazyLock<String> = LazyLock::new(|| thin($svg));)*
+    };
+}
+
+macro_rules! lucide {
+    ($name:literal) => {
+        include_str!(concat!("../../../../assets/icons/", $name, ".svg"))
+    };
+}
+
+glyphs! {
+    TRASH => lucide!("trash-2"),
+    MOON => lucide!("moon"),
+    BELL => lucide!("bell"),
+    BELL_OFF => lucide!("bell-off"),
+    PIN => lucide!("pin"),
+    PENCIL => lucide!("pencil"),
+    COPY => lucide!("copy"),
+    FOLDER_OPEN => lucide!("folder-open"),
+    FOLDER_PLUS => lucide!("folder-plus"),
+    FILE_PLUS => lucide!("file-plus"),
+    EXTERNAL => lucide!("square-arrow-out-up-right"),
+    ARCHIVE => lucide!("archive"),
+    ARROW_UP_RIGHT => lucide!("arrow-up-right"),
+    UNDO => lucide!("undo-2"),
+    REDO => lucide!("redo-2"),
+    CLOSE => lucide!("x"),
+    COLUMNS => lucide!("columns-2"),
+    ROWS => lucide!("rows-2"),
+    TERMINAL => lucide!("square-terminal"),
+    EYE => lucide!("eye"),
+    PASTE => lucide!("clipboard-paste"),
+    SELECT_ALL => lucide!("text-select"),
+    RESTART => lucide!("rotate-ccw"),
+    ERASER => lucide!("eraser"),
+    RENAME_FIELD => lucide!("text-cursor-input"),
+    MAIL_OPEN => lucide!("mail-open"),
+    LINK => lucide!("link"),
+    COLLAPSE => lucide!("list-collapse"),
+    FORK => lucide!("git-fork"),
+    GLOBE => lucide!("globe"),
+    SEARCH => lucide!("search"),
+    HISTORY => lucide!("history"),
+    CHECKS => lucide!("check-check"),
+    PLUS => lucide!("plus"),
+    MINUS => lucide!("minus"),
+    REPLY => lucide!("reply"),
+    ARROW_LEFT => icons::svg(AppIcon::ArrowLeft),
+    ARROW_RIGHT => icons::svg(AppIcon::ArrowRight),
+    LIST_CHECKS => icons::svg(AppIcon::ListChecks),
+    BOT => icons::svg(AppIcon::Bot),
+    SIDEBAR => icons::svg(AppIcon::SidebarToggle),
+    PANEL_RIGHT => icons::svg(AppIcon::PanelRight),
+    SETTINGS => icons::svg(AppIcon::Settings),
+}
+
+/// Glyph SVG for a row's action.
+pub(super) fn action_icon(action: &MenuAction) -> &'static str {
+    match action {
+        MenuAction::OpenIn { app, .. } | MenuAction::OpenWorkspaceIn { app, .. } => {
+            open_in_glyph(app)
+        }
+        _ => glyph(action).as_str(),
+    }
+}
+
+fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
+    match action {
+        MenuAction::OpenSubmenu => &FOLDER_OPEN,
+        MenuAction::OpenSession(_) | MenuAction::OpenInboxEntry(_) => &ARROW_UP_RIGHT,
+        MenuAction::CopySessionPath(_)
+        | MenuAction::CopySessionTitle(_)
+        | MenuAction::CopyPath(_)
+        | MenuAction::CopyRelativePath(_)
+        | MenuAction::DuplicateFile(_)
+        | MenuAction::CopyWorkspacePath(_)
+        | MenuAction::CopyWorkspaceName(_)
+        | MenuAction::CopyWorkspaceBranch(_)
+        | MenuAction::CopyMessage(_)
+        | MenuAction::CopyTerminalOutput => &COPY,
+        MenuAction::ToggleSessionRead(_) => &BELL,
+        MenuAction::ToggleInboxRead(_) => &MAIL_OPEN,
+        MenuAction::ForkSession(_) | MenuAction::ForkFromMessage(_) => &FORK,
+        MenuAction::RenameSession(_)
+        | MenuAction::RenamePath(_)
+        | MenuAction::RenameWorkspace(_)
+        | MenuAction::EditWorkspaceDetails(_) => &PENCIL,
+        MenuAction::ToggleWorkspacePin(_) => &PIN,
+        MenuAction::ToggleWorkspaceUnread(_) => &BELL,
+        MenuAction::ToggleWorkspaceMute(_) => &BELL_OFF,
+        MenuAction::SetWorkspaceStatus { .. } => &LIST_CHECKS,
+        MenuAction::DeleteSession(_)
+        | MenuAction::DeletePath { .. }
+        | MenuAction::DeleteTargets { .. }
+        | MenuAction::RemoveWorkspace(_) => &TRASH,
+        MenuAction::NewFile(_) => &FILE_PLUS,
+        MenuAction::NewFolder(_) | MenuAction::NewWorkspace => &FOLDER_PLUS,
+        MenuAction::OpenInTerminal(_)
+        | MenuAction::OpenWorkspaceTerminal(_)
+        | MenuAction::OpenTerminalTab => &TERMINAL,
+        MenuAction::ViewFile(_)
+        | MenuAction::OpenMarkdownPreview(_)
+        | MenuAction::ToggleFileDotfiles
+        | MenuAction::ToggleFileIgnored => &EYE,
+        MenuAction::ScmRow { op, .. } => match op {
+            ScmRowOp::View => &EYE,
+            ScmRowOp::OpenFile => &ARROW_UP_RIGHT,
+            ScmRowOp::Stage => &PLUS,
+            ScmRowOp::Unstage => &MINUS,
+            ScmRowOp::Discard => &UNDO,
+            ScmRowOp::CopyPath | ScmRowOp::CopyRelativePath => &COPY,
+            ScmRowOp::Reveal => &FOLDER_OPEN,
+        },
+        MenuAction::CollapseFolder(_) => &COLLAPSE,
+        MenuAction::RevealInFileManager(_) | MenuAction::OpenWorkspace(_) => &FOLDER_OPEN,
+        MenuAction::OpenIn { .. } | MenuAction::OpenWorkspaceIn { .. } => &EXTERNAL,
+        MenuAction::UndoFileOp | MenuAction::RewindToMessage(_) => &UNDO,
+        MenuAction::RedoFileOp => &REDO,
+        MenuAction::CloseTab(_)
+        | MenuAction::CloseGroupTab { .. }
+        | MenuAction::CloseDockGroup(_)
+        | MenuAction::CloseEditorTab(_)
+        | MenuAction::CloseOtherEditorTabs(_)
+        | MenuAction::DismissInboxEntry(_) => &CLOSE,
+        MenuAction::TogglePinEditorTab(_) => &PIN,
+        MenuAction::ReopenClosedEditorTab => &UNDO,
+        MenuAction::SplitTab { axis, .. } => match axis {
+            lumen_core::dock::SplitAxis::Horizontal => &COLUMNS,
+            lumen_core::dock::SplitAxis::Vertical => &ROWS,
+        },
+        MenuAction::SplitWithTerminal => &COLUMNS,
+        MenuAction::MoveTabToPrimary(_) => &ARROW_UP_RIGHT,
+        MenuAction::Tab(tab) => match tab {
+            TabAction::Pin { .. } => &PIN,
+            TabAction::Rename { .. } => &RENAME_FIELD,
+            TabAction::Move { delta, .. } => {
+                if *delta < 0 {
+                    &ARROW_LEFT
+                } else {
+                    &ARROW_RIGHT
+                }
+            }
+            TabAction::Reopen => &UNDO,
+            _ => &CLOSE,
+        },
+        MenuAction::ToggleWorkspaceSleep(_) => &MOON,
+        MenuAction::ToggleWorkspaceArchive(_) => &ARCHIVE,
+        MenuAction::NewSession => &PLUS,
+        MenuAction::OpenBrowserPanel => &GLOBE,
+        MenuAction::OpenTasks => &LIST_CHECKS,
+        MenuAction::OpenAgentCatalog => &BOT,
+        MenuAction::ToggleSidebar => &SIDEBAR,
+        MenuAction::ToggleInspector => &PANEL_RIGHT,
+        MenuAction::OpenSettings => &SETTINGS,
+        MenuAction::ReplyToMessage(_) => &REPLY,
+        MenuAction::RestartTerminal => &RESTART,
+        MenuAction::Terminal(action) => match action {
+            TerminalAction::Copy | TerminalAction::CopyLink(_) | TerminalAction::CopyLastOutput => {
+                &COPY
+            }
+            TerminalAction::Paste => &PASTE,
+            TerminalAction::SelectAll => &SELECT_ALL,
+            TerminalAction::OpenLink(_) => &EXTERNAL,
+            TerminalAction::Find => &SEARCH,
+            TerminalAction::Clear | TerminalAction::Reset => &ERASER,
+            TerminalAction::SetTitle => &RENAME_FIELD,
+            TerminalAction::History => &HISTORY,
+            TerminalAction::ToggleBroadcast => &LINK,
+            TerminalAction::EqualizePanes | TerminalAction::ToggleExpandPane => &COLUMNS,
+            TerminalAction::SplitRight => &COLUMNS,
+            TerminalAction::SplitDown => &ROWS,
+            TerminalAction::ToggleFloating => &PANEL_RIGHT,
+            TerminalAction::QuickCommands => &TERMINAL,
+        },
+        MenuAction::MarkAllInboxRead => &CHECKS,
+    }
+}
