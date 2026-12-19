@@ -159,6 +159,7 @@ fn with_ipc(label: &str) -> (lumen_core::testutil::TestDir, State) {
     let dir = lumen_core::testutil::short_temp_dir();
     let _ = label;
     let mut state = State::new_with_data_dir(dir.join("d"));
+    state.cwd = dir.to_path_buf();
     state.platform.ipc = lumen_platform::ipc::Server::start(&state.data_dir, "9.9.9").ok();
     assert!(state.platform.ipc.is_some());
     (dir, state)
