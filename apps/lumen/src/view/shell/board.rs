@@ -1,9 +1,11 @@
 //! The workspace board: a wide modal board listing every workspace of every repository with its
 //! agent state, branch, pull request and CI status, last activity and quick actions.
 
+use crate::state::i18n::Arg;
 use crate::state::{BoardRowView, FieldBox};
 use crate::theme_tokens::fg_u8;
 use crate::view::field::{FieldLook, single_line_body};
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::theme::{
@@ -50,15 +52,15 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
     let name = fit_text(&card.name, 13.0, name_w, true);
     let mut tags = Vec::new();
     if card.active {
-        tags.push("current".to_owned());
+        tags.push(tr("board.current"));
     }
     if card.main {
-        tags.push("main".to_owned());
+        tags.push(tr("board.main"));
     }
     if card.archived {
-        tags.push("archived".to_owned());
+        tags.push(tr("board.archived"));
     } else if card.sleeping {
-        tags.push("sleeping".to_owned());
+        tags.push(tr("board.sleeping"));
     }
     if card.dirty > 0 {
         tags.push(format!("●{}", card.dirty));
@@ -70,7 +72,7 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
         tags.push(format!("↓{}", card.behind));
     }
     let branch = if card.branch.is_empty() {
-        "detached HEAD".to_owned()
+        tr("board.detached")
     } else {
         card.branch.clone()
     };
@@ -86,21 +88,25 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
     let path3 = card.path.clone();
     let close_path = card.path.clone();
     let (sleep_label, sleep_key) = if card.archived {
-        ("Restore", format!("board.restore.{index}"))
+        (tr("board.restore"), format!("board.restore.{index}"))
     } else if card.sleeping {
-        ("Wake", format!("board.wake.{index}"))
+        (tr("board.wake"), format!("board.wake.{index}"))
     } else {
-        ("Sleep", format!("board.sleep.{index}"))
+        (tr("board.sleep"), format!("board.sleep.{index}"))
     };
-    let open = small_button(state, "Open", &format!("board.open.{index}"), ACTION_OPEN_W).on_press(
-        move |s: &mut State| {
-            s.board_select_path(&path);
-            s.board_open_path(&path);
-        },
-    );
+    let open = small_button(
+        state,
+        &tr("board.open"),
+        &format!("board.open.{index}"),
+        ACTION_OPEN_W,
+    )
+    .on_press(move |s: &mut State| {
+        s.board_select_path(&path);
+        s.board_open_path(&path);
+    });
     let prompt = small_button(
         state,
-        "Prompt",
+        &tr("board.prompt"),
         &format!("board.prompt.{index}"),
         ACTION_PROMPT_W,
     )
@@ -108,7 +114,7 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
         s.board_select_path(&path2);
         s.board_run_prompt_path(&path2);
     });
-    let sleep = small_button(state, sleep_label, &sleep_key, ACTION_SLEEP_W).on_press(
+    let sleep = small_button(state, &sleep_label, &sleep_key, ACTION_SLEEP_W).on_press(
         move |s: &mut State| {
             s.board_select_path(&path3);
             s.board_sleep_path(&path3);
@@ -142,7 +148,7 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
                 14.0,
             ));
     } else {
-        pr_col = pr_col.child(fixed_label("no PR", FS_TINY, dim(), 14.0));
+        pr_col = pr_col.child(fixed_label(&tr("board.no_pr"), FS_TINY, dim(), 14.0));
     }
     let list_label = format!(
         "{}, {}, {}, {}, {}, {}, {}",
@@ -232,14 +238,11 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
         heights.push(h);
     };
     let description = if view.scanning {
-        "Scanning workspaces…".to_owned()
+        tr("board.scanning")
     } else if view.total == 0 {
-        "No workspaces yet · open a git repository to start".to_owned()
+        tr("board.none_yet")
     } else {
-        format!(
-            "{} workspaces · agent, branch, PR and CI, last activity · Enter opens, Tab switches to rows",
-            view.total
-        )
+        tr_args("board.description", &[("n", Arg::Usize(view.total))])
     };
     let description = fit_text(&description, FS_BODY, inner, false);
     push(
@@ -249,7 +252,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
             .size(Size::Grow(1.0), Size::Fixed(BOARD_TITLE_H))
             .gap(4.0)
             .child(fixed_label_semibold(
-                "Workspace board",
+                &tr("board.title"),
                 18.0,
                 fg_text(),
                 22.0,
@@ -262,7 +265,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
     let mut list = col()
         .key("board.list")
         .role("list")
-        .label("Workspaces")
+        .label(tr("board.title"))
         .size(Size::Grow(1.0), Size::Fixed(rows_h))
         .gap(0.0);
     if view.rows.is_empty() {
@@ -271,7 +274,12 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
                 .size(Size::Grow(1.0), Size::Fixed(BOARD_ROW_H))
                 .padding(Edges::xy(8.0, 0.0))
                 .align(Align::Center)
-                .child(fixed_label("No workspaces to show", FS_BODY, muted(), 18.0)),
+                .child(fixed_label(
+                    &tr("board.no_workspaces"),
+                    FS_BODY,
+                    muted(),
+                    18.0,
+                )),
         );
     }
     for (index, row) in view.rows.iter().enumerate() {
@@ -301,7 +309,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
                 "board.prompt",
                 field,
                 prompt_focus,
-                "Ask the selected workspace to do something",
+                &tr("board.prompt_placeholder"),
                 field_w,
                 FieldLook {
                     font: FS_BODY,
@@ -321,14 +329,16 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
             row()
                 .size(Size::Fixed(PROMPT_LABEL_W), Size::Fixed(16.0))
                 .align(Align::Center)
-                .child(fixed_label_semibold("Prompt", FS_SMALL, fg_body(), 16.0)),
+                .child(fixed_label_semibold(
+                    &tr("board.prompt"),
+                    FS_SMALL,
+                    fg_body(),
+                    16.0,
+                )),
         )
         .child(
             row()
-                .button(
-                    "board.prompt",
-                    "Prompt for the selected workspace".to_owned(),
-                )
+                .button("board.prompt", tr("board.prompt_aria"))
                 .role("text")
                 .size(Size::Fixed(field_w + 22.0), Size::Fixed(32.0))
                 .radius(RADIUS_MD)
@@ -346,11 +356,11 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
                 .child(body),
         )
         .child(
-            small_button(state, "Run prompt", "board.run", 88.0)
+            small_button(state, &tr("board.run_prompt"), "board.run", 88.0)
                 .on_press(|s: &mut State| s.board_run_selected_prompt()),
         )
         .child(
-            small_button(state, "Close", "board.close", 56.0)
+            small_button(state, &tr("board.close"), "board.close", 56.0)
                 .on_press(|s: &mut State| s.close_nav_overlay()),
         );
     push(&mut blocks, &mut heights, prompt_row, BOARD_PROMPT_H);
@@ -380,7 +390,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
     );
     let scrim_el = scrim(
         "board.scrim",
-        "Close workspace board",
+        &tr("board.close_board"),
         width,
         height,
         SCRIM_ALPHA,
@@ -388,7 +398,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
     );
     let panel_el = panel
         .role("dialog")
-        .label("Workspace board".to_owned())
+        .label(tr("board.title"))
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .absolute(left, top);
     Some(modal_overlay(width, height, scrim_el, panel_el))
