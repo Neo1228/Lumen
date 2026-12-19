@@ -190,7 +190,12 @@ impl ProviderRegistry {
         models.extend(claude::models(&claude_path));
 
         let acp_agents = discover_acp_agents();
-        models.extend(acp_agents.iter().filter(|a| a.agent.is_some()).map(acp_model));
+        models.extend(
+            acp_agents
+                .iter()
+                .filter(|a| a.agent.is_some())
+                .map(acp_model),
+        );
 
         models.extend(ollama::models());
         models.extend(anthropic::models());
@@ -288,7 +293,11 @@ impl ProviderRegistry {
             out.push(("Claude CLI", "local process (own account)".to_owned(), true));
         }
         for acp in self.acp_agents.iter().filter(|a| a.agent.is_some()) {
-            out.push(("ACP agent", format!("{} ({})", acp.label, acp.command), true));
+            out.push((
+                "ACP agent",
+                format!("{} ({})", acp.label, acp.command),
+                true,
+            ));
         }
         out
     }

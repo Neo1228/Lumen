@@ -21,15 +21,19 @@ fn read_user_message(agent: &mut FakeAgent) -> Value {
 }
 
 fn init(agent: &mut FakeAgent) {
-    agent.send(json!({"type": "system", "subtype": "init", "session_id": "sess-1",
-        "model": "claude-sonnet", "tools": ["Bash", "Edit"]}));
+    agent.send(
+        json!({"type": "system", "subtype": "init", "session_id": "sess-1",
+        "model": "claude-sonnet", "tools": ["Bash", "Edit"]}),
+    );
 }
 
 fn result(agent: &mut FakeAgent, text: &str) {
-    agent.send(json!({"type": "result", "subtype": "success", "is_error": false,
+    agent.send(
+        json!({"type": "result", "subtype": "success", "is_error": false,
         "result": text, "session_id": "sess-1", "total_cost_usd": 0.0123,
         "usage": {"input_tokens": 120, "output_tokens": 45,
-                  "cache_read_input_tokens": 10, "cache_creation_input_tokens": 0}}));
+                  "cache_read_input_tokens": 10, "cache_creation_input_tokens": 0}}),
+    );
 }
 
 fn permission(agent: &mut FakeAgent, id: &str, tool: &str, input: Value, extra: Value) -> Value {
@@ -62,22 +66,41 @@ fn argv_uses_the_control_protocol_flags() {
     assert!(joined.ends_with("--resume sess-9"));
     assert!(command_args(&req, None).iter().all(|a| a != "--resume"));
     req.mode = HarnessMode::Plan;
-    assert!(command_args(&req, None).join(" ").contains("--permission-mode plan"));
+    assert!(
+        command_args(&req, None)
+            .join(" ")
+            .contains("--permission-mode plan")
+    );
     req.mode = HarnessMode::Full;
-    assert!(command_args(&req, None).join(" ").contains("bypassPermissions"));
+    assert!(
+        command_args(&req, None)
+            .join(" ")
+            .contains("bypassPermissions")
+    );
 }
 
 #[test]
 fn permission_round_trip_streams_text_tools_and_usage() {
     let wire = connect(|mut agent| {
         let user = read_user_message(&mut agent);
-        assert!(user["message"]["content"].as_str().unwrap().contains("hello agent"));
+        assert!(
+            user["message"]["content"]
+                .as_str()
+                .unwrap()
+                .contains("hello agent")
+        );
         init(&mut agent);
-        agent.send(json!({"type": "stream_event", "event": {"type": "content_block_delta",
-            "delta": {"type": "text_delta", "text": "Running tests. "}}}));
-        let reply = permission(&mut agent, "req_a", "Bash",
+        agent.send(
+            json!({"type": "stream_event", "event": {"type": "content_block_delta",
+            "delta": {"type": "text_delta", "text": "Running tests. "}}}),
+        );
+        let reply = permission(
+            &mut agent,
+            "req_a",
+            "Bash",
             json!({"command": "npm test", "description": "Run the test suite"}),
-            json!({"permission_suggestions": [{"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": "npm test:*"}], "behavior": "allow", "destination": "session"}]}));
+            json!({"permission_suggestions": [{"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": "npm test:*"}], "behavior": "allow", "destination": "session"}]}),
+        );
         assert_eq!(reply["subtype"], "success");
         assert_eq!(reply["response"]["behavior"], "allow");
         assert_eq!(reply["response"]["updatedInput"]["command"], "npm test");
@@ -85,8 +108,10 @@ fn permission_round_trip_streams_text_tools_and_usage() {
             {"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {"command": "npm test"}}]}}));
         agent.send(json!({"type": "user", "message": {"content": [
             {"type": "tool_result", "tool_use_id": "toolu_1", "content": "42 passed", "is_error": false}]}}));
-        agent.send(json!({"type": "stream_event", "event": {"type": "content_block_delta",
-            "delta": {"type": "text_delta", "text": "All green."}}}));
+        agent.send(
+            json!({"type": "stream_event", "event": {"type": "content_block_delta",
+            "delta": {"type": "text_delta", "text": "All green."}}}),
+        );
         result(&mut agent, "Running tests. All green.");
     });
     let (hook, seen) = recording_hook(|_| ApprovalDecision::Approve);
@@ -97,27 +122,67 @@ fn permission_round_trip_streams_text_tools_and_usage() {
     run(wire, &req, false, &mut collect(&mut events)).unwrap();
     assert_eq!(slot.id().as_deref(), Some("sess-1"));
     assert_eq!(deltas(&events), "Running tests. All green.");
-    assert!(events.iter().any(|e| matches!(e, ChatEvent::Tool(t) if t.name == "Bash" && t.result == "42 passed")));
-    assert!(events.iter().any(|e| matches!(e, ChatEvent::Usage { input_tokens: 130, output_tokens: 45, cached_input_tokens: 10, .. })));
+    assert!(
+        events.iter().any(
+            |e| matches!(e, ChatEvent::Tool(t) if t.name == "Bash" && t.result == "42 passed")
+        )
+    );
+    assert!(events.iter().any(|e| matches!(
+        e,
+        ChatEvent::Usage {
+            input_tokens: 130,
+            output_tokens: 45,
+            cached_input_tokens: 10,
+            ..
+        }
+    )));
     assert!(matches!(events.last(), Some(ChatEvent::Done { .. })));
     let seen = seen.lock().unwrap();
     assert_eq!(seen[0].tool, "Bash");
     assert_eq!(seen[0].detail, "npm test");
-    assert_eq!(seen[0].always_label.as_deref(), Some("Always allow npm commands"));
+    assert_eq!(
+        seen[0].always_label.as_deref(),
+        Some("Always allow npm commands")
+    );
 }
 
 #[test]
 fn decisions_map_to_behaviors() {
     let wire = connect(|mut agent| {
         read_user_message(&mut agent);
-        let always = permission(&mut agent, "r1", "Bash", json!({"command": "ls"}),
-            json!({"permission_suggestions": [{"type": "addRules", "rules": [{"toolName": "Bash"}], "behavior": "allow", "destination": "session"}]}));
+        let always = permission(
+            &mut agent,
+            "r1",
+            "Bash",
+            json!({"command": "ls"}),
+            json!({"permission_suggestions": [{"type": "addRules", "rules": [{"toolName": "Bash"}], "behavior": "allow", "destination": "session"}]}),
+        );
         assert_eq!(always["response"]["behavior"], "allow");
-        assert_eq!(always["response"]["updatedPermissions"][0]["type"], "addRules");
-        let denied = permission(&mut agent, "r2", "Bash", json!({"command": "rm -rf /"}), json!({}));
+        assert_eq!(
+            always["response"]["updatedPermissions"][0]["type"],
+            "addRules"
+        );
+        let denied = permission(
+            &mut agent,
+            "r2",
+            "Bash",
+            json!({"command": "rm -rf /"}),
+            json!({}),
+        );
         assert_eq!(denied["response"]["behavior"], "deny");
-        assert!(denied["response"]["message"].as_str().unwrap().contains("use trash instead"));
-        let plain = permission(&mut agent, "r3", "Bash", json!({"command": "pwd"}), json!({}));
+        assert!(
+            denied["response"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("use trash instead")
+        );
+        let plain = permission(
+            &mut agent,
+            "r3",
+            "Bash",
+            json!({"command": "pwd"}),
+            json!({}),
+        );
         assert_eq!(plain["response"]["behavior"], "deny");
         assert!(!plain["response"]["message"].as_str().unwrap().is_empty());
         result(&mut agent, "ok");
@@ -129,7 +194,13 @@ fn decisions_map_to_behaviors() {
         _ => ApprovalDecision::Deny,
     });
     let mut events = Vec::new();
-    run(wire, &request(HarnessMode::Build, Some(hook)), false, &mut collect(&mut events)).unwrap();
+    run(
+        wire,
+        &request(HarnessMode::Build, Some(hook)),
+        false,
+        &mut collect(&mut events),
+    )
+    .unwrap();
 }
 
 #[test]
@@ -148,10 +219,19 @@ fn ask_user_question_returns_answers_keyed_by_question_text() {
         assert_eq!(reply["response"]["behavior"], "allow");
         let updated = &reply["response"]["updatedInput"];
         assert_eq!(updated["questions"], sent["questions"]);
-        assert_eq!(updated["answers"]["How should I format the output?"], "Summary");
-        assert_eq!(updated["answers"]["Which sections should I include?"], "Introduction, Conclusion");
+        assert_eq!(
+            updated["answers"]["How should I format the output?"],
+            "Summary"
+        );
+        assert_eq!(
+            updated["answers"]["Which sections should I include?"],
+            "Introduction, Conclusion"
+        );
         let freeform = permission(&mut agent, "q2", "AskUserQuestion", sent.clone(), json!({}));
-        assert_eq!(freeform["response"]["updatedInput"]["response"], "just do the simple one");
+        assert_eq!(
+            freeform["response"]["updatedInput"]["response"],
+            "just do the simple one"
+        );
         let dismissed = permission(&mut agent, "q3", "AskUserQuestion", sent.clone(), json!({}));
         assert_eq!(dismissed["response"]["behavior"], "deny");
         result(&mut agent, "done");
@@ -163,17 +243,33 @@ fn ask_user_question_returns_answers_keyed_by_question_text() {
         };
         match step.fetch_add(1, Ordering::SeqCst) {
             0 => ApprovalDecision::Answers(vec![
-                QuestionAnswer { id: questions[0].id.clone(), question: questions[0].question.clone(), answers: vec!["Summary".into()] },
-                QuestionAnswer { id: questions[1].id.clone(), question: questions[1].question.clone(), answers: vec!["Introduction".into(), "Conclusion".into()] },
+                QuestionAnswer {
+                    id: questions[0].id.clone(),
+                    question: questions[0].question.clone(),
+                    answers: vec!["Summary".into()],
+                },
+                QuestionAnswer {
+                    id: questions[1].id.clone(),
+                    question: questions[1].question.clone(),
+                    answers: vec!["Introduction".into(), "Conclusion".into()],
+                },
             ]),
             1 => ApprovalDecision::DenyWith("just do the simple one".into()),
             _ => ApprovalDecision::Deny,
         }
     });
     let mut events = Vec::new();
-    run(wire, &request(HarnessMode::Build, Some(hook)), false, &mut collect(&mut events)).unwrap();
+    run(
+        wire,
+        &request(HarnessMode::Build, Some(hook)),
+        false,
+        &mut collect(&mut events),
+    )
+    .unwrap();
     let seen = seen.lock().unwrap();
-    let ApprovalKind::Questions(shown) = &seen[0].kind else { panic!("questions") };
+    let ApprovalKind::Questions(shown) = &seen[0].kind else {
+        panic!("questions")
+    };
     assert_eq!(shown.len(), 2);
     assert!(shown[1].multi_select);
     assert_eq!(shown[0].header, "Format");
@@ -188,7 +284,12 @@ fn exit_plan_mode_is_a_plan_review() {
         assert_eq!(approved["response"]["behavior"], "allow");
         let kept = permission(&mut agent, "p2", "ExitPlanMode", plan, json!({}));
         assert_eq!(kept["response"]["behavior"], "deny");
-        assert!(kept["response"]["message"].as_str().unwrap().contains("split step 2"));
+        assert!(
+            kept["response"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("split step 2")
+        );
         result(&mut agent, "ok");
     });
     let step = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -200,9 +301,17 @@ fn exit_plan_mode_is_a_plan_review() {
         }
     });
     let mut events = Vec::new();
-    run(wire, &request(HarnessMode::Plan, Some(hook)), false, &mut collect(&mut events)).unwrap();
+    run(
+        wire,
+        &request(HarnessMode::Plan, Some(hook)),
+        false,
+        &mut collect(&mut events),
+    )
+    .unwrap();
     let seen = seen.lock().unwrap();
-    assert!(matches!(&seen[0].kind, ApprovalKind::PlanReview { markdown } if markdown.contains("Fix the bug")));
+    assert!(
+        matches!(&seen[0].kind, ApprovalKind::PlanReview { markdown } if markdown.contains("Fix the bug"))
+    );
 }
 
 #[test]
@@ -219,12 +328,30 @@ fn edit_gets_a_diff_preview_and_partial_hunks_rewrite_the_input() {
         connect(move |mut agent| {
             read_user_message(&mut agent);
             let content: String = (1..=40)
-                .map(|n| if n == 2 || n == 39 { format!("LINE {n}\n") } else { format!("line {n}\n") })
+                .map(|n| {
+                    if n == 2 || n == 39 {
+                        format!("LINE {n}\n")
+                    } else {
+                        format!("line {n}\n")
+                    }
+                })
                 .collect();
-            let reply = permission(&mut agent, "e1", "Write", json!({"file_path": path, "content": content}), json!({}));
-            let kept = reply["response"]["updatedInput"]["content"].as_str().unwrap().to_string();
+            let reply = permission(
+                &mut agent,
+                "e1",
+                "Write",
+                json!({"file_path": path, "content": content}),
+                json!({}),
+            );
+            let kept = reply["response"]["updatedInput"]["content"]
+                .as_str()
+                .unwrap()
+                .to_string();
             assert!(kept.contains("LINE 2\n"), "selected hunk applied");
-            assert!(kept.contains("line 39\n") && !kept.contains("LINE 39"), "other hunk left alone");
+            assert!(
+                kept.contains("line 39\n") && !kept.contains("LINE 39"),
+                "other hunk left alone"
+            );
             result(&mut agent, "ok");
         })
     };
@@ -238,7 +365,11 @@ fn edit_gets_a_diff_preview_and_partial_hunks_rewrite_the_input() {
     let mut events = Vec::new();
     run(wire, &req, false, &mut collect(&mut events)).unwrap();
     assert_eq!(seen.lock().unwrap().len(), 1);
-    assert_eq!(std::fs::read_to_string(&file).unwrap(), original, "the client never writes the file itself");
+    assert_eq!(
+        std::fs::read_to_string(&file).unwrap(),
+        original,
+        "the client never writes the file itself"
+    );
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -247,19 +378,23 @@ fn cancel_sends_interrupt_and_denies_pending_prompts() {
     let (tx, rx) = std::sync::mpsc::channel::<()>();
     let wire = connect(move |mut agent| {
         read_user_message(&mut agent);
-        agent.send(json!({"type": "control_request", "request_id": "pend", "request": {
-            "subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "sleep 100"}}}));
+        agent.send(
+            json!({"type": "control_request", "request_id": "pend", "request": {
+            "subtype": "can_use_tool", "tool_name": "Bash", "input": {"command": "sleep 100"}}}),
+        );
         tx.send(()).unwrap();
         let mut denied = false;
         let mut interrupted = false;
         while !(denied && interrupted) {
             let message = agent.read().unwrap();
-            if message["type"] == "control_response" && message["response"]["request_id"] == "pend" {
+            if message["type"] == "control_response" && message["response"]["request_id"] == "pend"
+            {
                 assert_eq!(message["response"]["response"]["behavior"], "deny");
                 assert_eq!(message["response"]["response"]["interrupt"], true);
                 denied = true;
             }
-            if message["type"] == "control_request" && message["request"]["subtype"] == "interrupt" {
+            if message["type"] == "control_request" && message["request"]["subtype"] == "interrupt"
+            {
                 interrupted = true;
             }
         }
@@ -287,16 +422,25 @@ fn crash_before_result_is_reported() {
         init(&mut agent);
     });
     let mut events = Vec::new();
-    let result = run(wire, &request(HarnessMode::Build, None), false, &mut collect(&mut events));
-    assert!(matches!(result, Err(ProviderError::Other(ref m)) if m.contains("Claude Code exited unexpectedly")));
+    let result = run(
+        wire,
+        &request(HarnessMode::Build, None),
+        false,
+        &mut collect(&mut events),
+    );
+    assert!(
+        matches!(result, Err(ProviderError::Other(ref m)) if m.contains("Claude Code exited unexpectedly"))
+    );
 }
 
 #[test]
 fn unknown_control_requests_get_an_error_response() {
     let wire = connect(|mut agent| {
         read_user_message(&mut agent);
-        agent.send(json!({"type": "control_request", "request_id": "h1", "request": {
-            "subtype": "hook_callback", "callback_id": "x", "input": {}}}));
+        agent.send(
+            json!({"type": "control_request", "request_id": "h1", "request": {
+            "subtype": "hook_callback", "callback_id": "x", "input": {}}}),
+        );
         let reply = loop {
             let message = agent.read().unwrap();
             if message["type"] == "control_response" && message["response"]["request_id"] == "h1" {
@@ -307,5 +451,11 @@ fn unknown_control_requests_get_an_error_response() {
         result(&mut agent, "ok");
     });
     let mut events = Vec::new();
-    run(wire, &request(HarnessMode::Build, None), false, &mut collect(&mut events)).unwrap();
+    run(
+        wire,
+        &request(HarnessMode::Build, None),
+        false,
+        &mut collect(&mut events),
+    )
+    .unwrap();
 }

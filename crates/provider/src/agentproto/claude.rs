@@ -274,7 +274,11 @@ impl Turn<'_> {
         self.send(&json!({"type": "control_request", "request_id": id, "request": request}))
     }
 
-    fn respond(&mut self, request_id: &Value, payload: Result<Value, String>) -> Result<(), ProviderError> {
+    fn respond(
+        &mut self,
+        request_id: &Value,
+        payload: Result<Value, String>,
+    ) -> Result<(), ProviderError> {
         let response = match payload {
             Ok(body) => json!({"subtype": "success", "request_id": request_id, "response": body}),
             Err(error) => json!({"subtype": "error", "request_id": request_id, "error": error}),
@@ -287,7 +291,11 @@ impl Turn<'_> {
         let message = user_message(self.request, resumed);
         self.send(&message)?;
         loop {
-            if self.request.cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            if self
+                .request
+                .cancel
+                .load(std::sync::atomic::Ordering::Relaxed)
+            {
                 self.begin_cancel()?;
             }
             if let Some(at) = self.cancel_at
@@ -307,11 +315,8 @@ impl Turn<'_> {
                     return Err(self.crash());
                 }
                 Some(Inbox::Answer { token, decision }) => self.on_answer(token, decision)?,
-                Some(Inbox::Line(line)) => {
-                    if self.on_line(&line)? {
-                        return self.finish();
-                    }
-                }
+                Some(Inbox::Line(line)) if self.on_line(&line)? => return self.finish(),
+                Some(Inbox::Line(_)) => {}
             }
         }
     }
@@ -356,7 +361,11 @@ impl Turn<'_> {
         let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
             return Ok(false);
         };
-        match value.get("type").and_then(Value::as_str).unwrap_or_default() {
+        match value
+            .get("type")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+        {
             "control_request" => {
                 self.on_control_request(&value)?;
                 Ok(false)
@@ -402,9 +411,15 @@ impl Turn<'_> {
     fn on_control_request(&mut self, value: &Value) -> Result<(), ProviderError> {
         let request_id = value.get("request_id").cloned().unwrap_or(Value::Null);
         let body = value.get("request").cloned().unwrap_or(Value::Null);
-        let subtype = body.get("subtype").and_then(Value::as_str).unwrap_or_default();
+        let subtype = body
+            .get("subtype")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
         if subtype != "can_use_tool" {
-            return self.respond(&request_id, Err(format!("unsupported control request: {subtype}")));
+            return self.respond(
+                &request_id,
+                Err(format!("unsupported control request: {subtype}")),
+            );
         }
         if self.cancel_at.is_some() {
             return self.respond(
@@ -412,7 +427,11 @@ impl Turn<'_> {
                 Ok(json!({"behavior": "deny", "message": "Cancelled by the user", "interrupt": true})),
             );
         }
-        let tool = body.get("tool_name").and_then(Value::as_str).unwrap_or("tool").to_string();
+        let tool = body
+            .get("tool_name")
+            .and_then(Value::as_str)
+            .unwrap_or("tool")
+            .to_string();
         let input = body.get("input").cloned().unwrap_or_else(|| json!({}));
         let suggestions = body
             .get("permission_suggestions")
@@ -454,7 +473,11 @@ impl Turn<'_> {
                 )
             }
             "ExitPlanMode" => {
-                let markdown = input.get("plan").and_then(Value::as_str).unwrap_or_default().to_string();
+                let markdown = input
+                    .get("plan")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
                 (
                     PendingAsk::Plan {
                         request_id: request_id.clone(),
@@ -462,7 +485,10 @@ impl Turn<'_> {
                     },
                     ApprovalRequest {
                         tool: "plan".to_string(),
-                        detail: truncate_chars(markdown.lines().next().unwrap_or_default(), DETAIL_TEXT_CHARS),
+                        detail: truncate_chars(
+                            markdown.lines().next().unwrap_or_default(),
+                            DETAIL_TEXT_CHARS,
+                        ),
                         preview: None,
                         kind: ApprovalKind::PlanReview { markdown },
                         always_label: None,
@@ -485,7 +511,11 @@ impl Turn<'_> {
                     },
                     ApprovalRequest {
                         tool: tool.clone(),
-                        detail: tool_detail(&tool, &input, body.get("description").and_then(Value::as_str)),
+                        detail: tool_detail(
+                            &tool,
+                            &input,
+                            body.get("description").and_then(Value::as_str),
+                        ),
                         preview,
                         kind: ApprovalKind::Tool,
                         always_label,
@@ -530,7 +560,8 @@ impl Turn<'_> {
                 } else {
                     let message = match decision.feedback() {
                         Some(text) => format!("The user wants to keep planning: {text}"),
-                        None => "The user wants to keep planning; do not start implementing yet".to_string(),
+                        None => "The user wants to keep planning; do not start implementing yet"
+                            .to_string(),
                     };
                     json!({"behavior": "deny", "message": message})
                 };
@@ -544,7 +575,14 @@ impl Turn<'_> {
                 edit,
                 preview,
             } => {
-                let payload = tool_payload(&tool, &input, &suggestions, edit.as_ref(), preview.as_ref(), &decision);
+                let payload = tool_payload(
+                    &tool,
+                    &input,
+                    &suggestions,
+                    edit.as_ref(),
+                    preview.as_ref(),
+                    &decision,
+                );
                 self.respond(&request_id, Ok(payload))
             }
         }
@@ -569,7 +607,10 @@ fn tool_payload(
             if !suggestions.is_empty()
                 && let Some(object) = payload.as_object_mut()
             {
-                object.insert("updatedPermissions".to_string(), Value::Array(suggestions.to_vec()));
+                object.insert(
+                    "updatedPermissions".to_string(),
+                    Value::Array(suggestions.to_vec()),
+                );
             }
             payload
         }
@@ -577,7 +618,12 @@ fn tool_payload(
             let (Some(edit), Some(preview)) = (edit, preview) else {
                 return json!({"behavior": "deny", "message": format!("{tool}: partial approval is not possible for this call")});
             };
-            match crate::native::apply_selected_hunks(edit.before.as_deref(), preview, ids, &edit.after) {
+            match crate::native::apply_selected_hunks(
+                edit.before.as_deref(),
+                preview,
+                ids,
+                &edit.after,
+            ) {
                 Ok(partial) => {
                     let mut updated = input.clone();
                     if let Some(object) = updated.as_object_mut() {
@@ -585,7 +631,10 @@ fn tool_payload(
                             object.insert("content".to_string(), json!(partial));
                         } else {
                             // Edit: replace the whole file text with the selected-hunks result.
-                            object.insert("old_string".to_string(), json!(edit.before.clone().unwrap_or_default()));
+                            object.insert(
+                                "old_string".to_string(),
+                                json!(edit.before.clone().unwrap_or_default()),
+                            );
                             object.insert("new_string".to_string(), json!(partial));
                             object.insert("replace_all".to_string(), json!(false));
                         }
@@ -593,10 +642,14 @@ fn tool_payload(
                     let _ = &edit.path;
                     json!({"behavior": "allow", "updatedInput": updated})
                 }
-                Err(reason) => json!({"behavior": "deny", "message": format!("Could not apply the selected hunks: {reason}")}),
+                Err(reason) => {
+                    json!({"behavior": "deny", "message": format!("Could not apply the selected hunks: {reason}")})
+                }
             }
         }
-        ApprovalDecision::Deny => json!({"behavior": "deny", "message": format!("The user denied {tool}")}),
+        ApprovalDecision::Deny => {
+            json!({"behavior": "deny", "message": format!("The user denied {tool}")})
+        }
         ApprovalDecision::DenyWith(reply) => {
             let text = reply.trim();
             let message = if text.is_empty() {
@@ -633,13 +686,20 @@ fn tool_label(tool: &str, input: &Value) -> String {
             .get("command")
             .and_then(Value::as_str)
             .and_then(|command| command.split_whitespace().next())
-            .map_or_else(|| "commands".to_string(), |first| format!("{first} commands")),
+            .map_or_else(
+                || "commands".to_string(),
+                |first| format!("{first} commands"),
+            ),
         other => other.to_string(),
     }
 }
 
 /// For `Write` and `Edit`, read the file and compute the diff the user is asked to approve.
-fn edit_preview(cwd: &Path, tool: &str, input: &Value) -> (Option<EditPlan>, Option<ApprovalPreview>) {
+fn edit_preview(
+    cwd: &Path,
+    tool: &str,
+    input: &Value,
+) -> (Option<EditPlan>, Option<ApprovalPreview>) {
     if tool != "Write" && tool != "Edit" {
         return (None, None);
     }
@@ -652,12 +712,17 @@ fn edit_preview(cwd: &Path, tool: &str, input: &Value) -> (Option<EditPlan>, Opt
         cwd.join(path)
     };
     let before = match std::fs::metadata(&full) {
-        Ok(meta) if meta.is_file() && meta.len() <= MAX_PREVIEW_BYTES => std::fs::read_to_string(&full).ok(),
+        Ok(meta) if meta.is_file() && meta.len() <= MAX_PREVIEW_BYTES => {
+            std::fs::read_to_string(&full).ok()
+        }
         Ok(_) => return (None, None),
         Err(_) => None,
     };
     let after = if tool == "Write" {
-        input.get("content").and_then(Value::as_str).map(str::to_string)
+        input
+            .get("content")
+            .and_then(Value::as_str)
+            .map(str::to_string)
     } else {
         let (Some(old), Some(new)) = (
             input.get("old_string").and_then(Value::as_str),
@@ -671,7 +736,11 @@ fn edit_preview(cwd: &Path, tool: &str, input: &Value) -> (Option<EditPlan>, Opt
         if old.is_empty() || !base.contains(old) {
             return (None, None);
         }
-        if input.get("replace_all").and_then(Value::as_bool).unwrap_or(false) {
+        if input
+            .get("replace_all")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
             Some(base.replace(old, new))
         } else {
             Some(base.replacen(old, new, 1))

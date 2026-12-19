@@ -12,26 +12,22 @@
 
 pub(crate) mod acp;
 mod acp_host;
+#[cfg(test)]
+mod acp_tests;
 mod ask;
 pub(crate) mod catalog;
 pub(crate) mod claude;
-pub(crate) mod codex;
-mod rpc;
-mod wire;
-
-
-#[cfg(test)]
-mod acp_tests;
 #[cfg(test)]
 mod claude_tests;
+pub(crate) mod codex;
 #[cfg(test)]
 mod codex_tests;
+mod rpc;
 #[cfg(test)]
 mod spawn_tests;
 #[cfg(test)]
 mod testkit;
-
-pub(crate) use wire::Wire;
+pub(crate) mod wire;
 
 use std::time::Duration;
 
