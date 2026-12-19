@@ -51,14 +51,8 @@ fn extension_title(text: &str, budget: f32) -> El {
 }
 
 /// The faint line shown when a list is empty.
-fn extension_empty(message: &str, content_w: f32) -> El {
-    El::text(
-        fit_text(&tr(message), FS_LABEL, (content_w - 32.0).max(120.0), false),
-        FS_LABEL,
-        dim(),
-    )
-    .size(Size::Grow(1.0), Size::Fixed(44.0))
-    .padding(Edges::xy(20.0, 0.0))
+fn extension_empty(message: &str, _content_w: f32) -> El {
+    settings_info_row(message, String::new())
 }
 
 fn plugin_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El> {
@@ -75,7 +69,7 @@ fn plugin_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El> 
             "settings.discovered_discovered_active_active",
             &[
                 ("discovered", Arg::Usize(state.extensions().plugins.len())),
-                ("settings.active_2", Arg::Usize(enabled_plugins)),
+                ("active", Arg::Usize(enabled_plugins)),
             ],
         ),
     ));
