@@ -26,7 +26,9 @@ impl State {
         }
         self.hooks_announced = Some(pending.fingerprint.clone());
         self.push_system(pending_note(&pending));
-        self.status = StatusMessage::info("Workspace hooks need approval · /hooks trust");
+        self.status = StatusMessage::info(crate::i18n::tr(
+            "state.msg.workspace_hooks_need_approval_hooks_trust",
+        ));
     }
 
     /// `/hooks [trust|untrust|status]`.
@@ -49,8 +51,13 @@ impl State {
                         ));
                     }
                     Err(err) => {
-                        self.status =
-                            StatusMessage::error(format!("Could not trust the hooks: {err}"));
+                        self.status = StatusMessage::error(crate::i18n::tr_args(
+                            "state.msg.could_not_trust_the_hooks_err",
+                            &[(
+                                "err",
+                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                            )],
+                        ));
                     }
                 },
             },
@@ -60,7 +67,13 @@ impl State {
                     self.push_system("Workspace hooks are no longer trusted.");
                 }
                 Err(err) => {
-                    self.status = StatusMessage::error(format!("Could not withdraw trust: {err}"))
+                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                        "state.msg.could_not_withdraw_trust_err",
+                        &[(
+                            "err",
+                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                        )],
+                    ))
                 }
             },
             _ => self.push_system("Usage: /hooks [status|trust|untrust]"),
@@ -90,7 +103,7 @@ impl State {
                         ));
                     }
                     Err(err) => {
-                        self.status = StatusMessage::error(format!("Could not trust the MCP servers: {err}"));
+                        self.status = StatusMessage::error(crate::i18n::tr_args("state.msg.could_not_trust_the_mcp_servers_err", &[("err", crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)))]));
                     }
                 },
             },
@@ -100,7 +113,7 @@ impl State {
                     self.push_system("Workspace MCP servers are no longer trusted.");
                 }
                 Err(err) => {
-                    self.status = StatusMessage::error(format!("Could not withdraw trust: {err}"));
+                    self.status = StatusMessage::error(crate::i18n::tr_args("state.msg.could_not_withdraw_trust_err", &[("err", crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)))]));
                 }
             },
             _ => self.push_system("Usage: /mcp [status|trust|untrust]"),
@@ -116,7 +129,9 @@ impl State {
             return;
         }
         self.mcp_announced = Some(pending.fingerprint.clone());
-        self.status = StatusMessage::info("Workspace MCP servers need approval · /mcp trust");
+        self.status = StatusMessage::info(crate::i18n::tr(
+            "state.msg.workspace_mcp_servers_need_approval_mcp_trust",
+        ));
         self.push_system(mcp_note(&pending));
     }
 }
