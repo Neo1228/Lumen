@@ -9,5 +9,6 @@
 | [repository-workflow.md](repository-workflow.md) | Branches, commits, pull requests, merge policy, repository settings |
 | [style.md](style.md) | Code and documentation conventions, module layout, lints |
 | [roadmap.md](roadmap.md) | Open and unverified items |
+| [design-tokens.md](design-tokens.md) | Colour palette, radii, typography, spacing, states, scrollbars, icons and motion tokens |
 
 Related: [../architecture/README.md](../architecture/README.md), [../diagrams/README.md](../diagrams/README.md), root [CONTRIBUTING.md](../../CONTRIBUTING.md).
