@@ -523,11 +523,11 @@ impl Table {
                     lines = lines.max(wrap_words(&cell.words, space, text_w));
                 }
             }
-            height += lines * TABLE_LINE_H + 2.0 * TABLE_PAD_Y + 1.0;
+            height += lines * TABLE_LINE_H + 2.0 * TABLE_PAD_Y + 2.0;
         }
-        // One hairline fewer than rows.
-        height = (height - 1.0).max(32.0);
-        let strip = if overflows { TRACK + 2.0 } else { 0.0 };
+        // Every row carries its collapsed border pixels (one above, one below).
+        height = height.max(32.0);
+        let strip = if overflows { TRACK + 2.0 } else { 2.0 };
         (strip, height)
     }
 }
@@ -593,7 +593,7 @@ impl Shape {
         let mut builder = Builder::default();
         let kind = match msg.role {
             RoleKind::User => {
-                builder.user(&msg.text);
+                builder.user(&msg.text, msg.images.len());
                 Kind::UserLatin
             }
             RoleKind::System => {
@@ -677,9 +677,13 @@ impl Builder {
         });
     }
 
-    fn user(&mut self, text: &str) {
-        // Bubble: 22 px of padding, 16 px under it (the hover row adds its own).
+    fn user(&mut self, text: &str, images: usize) {
+        // Bubble: 22 px of padding, 16 px under it (the hover row adds its own); an attachment
+        // chip row adds its own height above.
         self.fixed += 22.0 + 16.0;
+        if images > 0 {
+            self.fixed += crate::view::chat::messages::ATTACH_ROW_H;
+        }
         let mut any = false;
         for line in text.lines() {
             any = true;
@@ -729,7 +733,13 @@ impl Builder {
         if !msg.tools.is_empty() {
             self.fixed += META_TOGGLE_H;
             if expanded {
-                self.fixed += msg.tools.len() as f32 * TOOL_ROW_H + 6.0;
+                self.fixed += msg.tools.len() as f32 * TOOL_ROW_H
+                    + msg
+                        .tools
+                        .iter()
+                        .map(crate::view::chat::tool_card::tool_card_height)
+                        .sum::<f32>()
+                    + 6.0;
             }
         }
         if msg.text.trim().is_empty() && streaming {
