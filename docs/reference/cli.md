@@ -107,6 +107,7 @@ lumen ask [--workspace DIR] [--new] [--approvals auto|deny] [--json] <prompt>
 
 ```text
 lumen remote [--bind ADDR] [--workspace DIR] [--show-password]
+lumen remote --stdio [--data-dir DIR] [--workspace DIR]
 ```
 
 | Flag | Value | Description |
@@ -114,6 +115,10 @@ lumen remote [--bind ADDR] [--workspace DIR] [--show-password]
 | `-b`, `--bind` | `ADDR` | Listen address (default `127.0.0.1:2222`) |
 | `-w`, `--workspace` | `DIR` | Workspace directory. Must exist |
 | `--show-password` | — | Print the generated login password once |
+| `--stdio` | — | Serve the line-delimited JSON protocol on stdin/stdout for an SSH remote workspace; conflicts with `--bind` and `--show-password` |
+| `--data-dir` | `DIR` | Data directory for `--stdio` (default: the Lumen data dir) |
+
+`--stdio` requests are one JSON object per line with `id` and `op`: `hello`, `list_workspaces` (`root`), `open_workspace` (`path`), `list_dir` (`path`), `read_file` (`path`), `prompt` (`text`), `quit`. Replies are `{"id":N,"ok":true,...}` or `{"id":N,"ok":false,"error":"..."}`. Paths escaping the active workspace and the same remote-restricted slash commands as the REPL are refused; prompts run on the remote headless state with tool approvals denied.
 
 Default builds include the `ssh` feature. Without it, `lumen remote` exits 2 with a feature message. See [Remote, serve, and companion](../guide/remote-companion.md).
 
@@ -121,6 +126,7 @@ Default builds include the `ssh` feature. Without it, `lumen remote` exits 2 wit
 
 ```text
 lumen companion [--bind ADDR] [--workspace DIR] [--insecure-http] [--tls-proxy]
+                [--tailscale] [--tailscale-cert] [--no-mdns]
 ```
 
 | Flag | Value | Description |
@@ -129,8 +135,11 @@ lumen companion [--bind ADDR] [--workspace DIR] [--insecure-http] [--tls-proxy]
 | `-w`, `--workspace` | `DIR` | Workspace directory |
 | `--insecure-http` | — | Force plain HTTP on a non-loopback address (unencrypted; prints a warning) |
 | `--tls-proxy` | — | An HTTPS reverse proxy on loopback ends TLS; the device cookie is `Secure` |
+| `--tailscale` | — | Run `tailscale serve --bg <port>` and listen on loopback behind it (`--tls-proxy` cookies, MagicDNS URL) |
+| `--tailscale-cert` | — | Fetch a certificate with `tailscale cert` into `<data dir>/companion-tailscale/`, bind `0.0.0.0`, and serve it directly |
+| `--no-mdns` | — | Do not advertise `_lumen._tcp` with `dns-sd`/`avahi-publish-service` |
 
-A non-loopback bind serves HTTPS with a local CA by default (see [companion TLS](../architecture/companion-tls.md)). `--tls-proxy` on a non-loopback bind without `--insecure-http` exits 2.
+A non-loopback bind serves HTTPS with a local CA by default, or with the `tailscale cert` certificate when present (see [companion TLS](../architecture/companion-tls.md)). `--tls-proxy` on a non-loopback bind without `--insecure-http` exits 2. `--tailscale` requires the CLI, a loopback bind and a MagicDNS name; `--tailscale-cert` cannot be combined with `--tailscale`, `--tls-proxy` or `--insecure-http` and refuses a loopback bind.
 
 ### `serve`
 
