@@ -37,6 +37,8 @@ pub struct SpawnSpec {
     pub env: Vec<(String, String)>,
     pub cwd: PathBuf,
     pub data_dir: PathBuf,
+    /// How long the plugin may take to answer `initialize`.
+    pub init_timeout: Duration,
 }
 
 type Pending = Arc<Mutex<BTreeMap<u64, Sender<Result<Value, RpcError>>>>>;
@@ -139,7 +141,7 @@ impl PluginProcess {
             "granted": ctx.granted.iter().map(|c| c.kind.name()).collect::<Vec<_>>(),
             "hasWorkspace": ctx.workspace.is_some(),
         });
-        match process.request("initialize", &init, INIT_TIMEOUT) {
+        match process.request("initialize", &init, spec.init_timeout) {
             Ok(_) => Ok(process),
             Err(err) => {
                 process.kill();
