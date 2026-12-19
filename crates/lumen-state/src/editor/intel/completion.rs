@@ -344,6 +344,12 @@ impl State {
             let at = self.editor.as_ref().map_or(0, |e| e.cursor);
             self.select_range(at, at + select_len);
         }
-        self.status = StatusMessage::info(format!("Inserted {label}"));
+        self.status = StatusMessage::info(crate::i18n::tr_args(
+            "state.msg.inserted_label",
+            &[(
+                "label",
+                crate::i18n::Arg::Str(&crate::i18n::display_arg(&label)),
+            )],
+        ));
     }
 }
