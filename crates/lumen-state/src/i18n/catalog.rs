@@ -6057,6 +6057,51 @@ pub static CATALOG: &[Message] = &[
         ko: "더 불러오기…",
     },
     Message {
+        id: "state.msg.table_edit_needs_the_open_editor",
+        source: "Cannot edit the table while another file is open in the editor",
+        ko: "편집기에 다른 파일이 열려 있어 표를 편집할 수 없습니다",
+    },
+    Message {
+        id: "shell.newtab.search_web",
+        source: "Search the web for “{query}”",
+        ko: "웹에서 “{query}” 검색",
+    },
+    Message {
+        id: "state.msg.nothing_imported",
+        source: "Nothing was imported",
+        ko: "가져온 항목이 없습니다",
+    },
+    Message {
+        id: "state.msg.import_skipped",
+        source: "Import skipped",
+        ko: "가져오기를 건너뛰었습니다",
+    },
+    Message {
+        id: "state.msg.import_failed_err",
+        source: "Import failed: {err}",
+        ko: "가져오기 실패: {err}",
+    },
+    Message {
+        id: "state.msg.no_files_to_copy_to_the_clipboard",
+        source: "No files to copy to the clipboard",
+        ko: "클립보드에 복사할 파일이 없습니다",
+    },
+    Message {
+        id: "state.msg.file_copied_to_clipboard",
+        source: "File copied to clipboard",
+        ko: "파일을 클립보드에 복사했습니다",
+    },
+    Message {
+        id: "state.msg.files_copied_to_clipboard",
+        source: "{n} files copied to clipboard",
+        ko: "파일 {n}개를 클립보드에 복사했습니다",
+    },
+    Message {
+        id: "state.msg.copy_failed_err",
+        source: "Copy failed: {err}",
+        ko: "복사 실패: {err}",
+    },
+    Message {
         id: "inspector.files.no_matching",
         source: "No matching files",
         ko: "일치하는 파일이 없습니다",

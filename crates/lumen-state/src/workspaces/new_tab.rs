@@ -25,6 +25,10 @@ pub enum NewTabAction {
     AgentSettings,
     Workspace(String),
     Session(String),
+    /// Open a workspace file (or an already open tab) at this path.
+    OpenFile(String),
+    /// Open this URL in the browser panel.
+    OpenUrl(String),
 }
 
 /// How a row draws.
@@ -34,6 +38,8 @@ pub enum NewTabRowKind {
     Action,
     Workspace,
     Session,
+    File,
+    Url,
     /// A muted group caption such as "Recent"; not selectable.
     Header,
 }
@@ -240,6 +246,77 @@ impl State {
                 });
             }
         }
+        // Unified omnibox: open tabs first (an existing tab wins over a duplicate file row).
+        let mut seen_paths: Vec<String> = Vec::new();
+        for (index, tab) in self.editor_tabs().iter().enumerate() {
+            let hay = format!("{} {}", tab.title, tab.path).to_ascii_lowercase();
+            if hay.contains(&query) || matches(&tab.title, &query) {
+                seen_paths.push(tab.path.clone());
+                rows.push(NewTabRow {
+                    key: format!("newtab.tab.{index}"),
+                    label: tab.title.clone(),
+                    detail: parent_dir(&tab.path),
+                    kind: NewTabRowKind::Session,
+                    action: Some(NewTabAction::OpenFile(tab.path.clone())),
+                    submenu: false,
+                });
+            }
+        }
+        for (index, path) in self.omnibox_files(&query).into_iter().enumerate() {
+            if seen_paths.iter().any(|known| known == &path) {
+                continue;
+            }
+            let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
+            rows.push(NewTabRow {
+                key: format!("newtab.file.{index}"),
+                label: name,
+                detail: parent_dir(&path),
+                kind: NewTabRowKind::File,
+                action: Some(NewTabAction::OpenFile(path)),
+                submenu: false,
+            });
+        }
+        for (index, entry) in self
+            .browser_ui
+            .history
+            .iter()
+            .filter(|entry| {
+                entry.url.to_ascii_lowercase().contains(&query)
+                    || entry.title.to_ascii_lowercase().contains(&query)
+            })
+            .take(4)
+            .enumerate()
+        {
+            let label = if entry.title.is_empty() {
+                entry.url.clone()
+            } else {
+                entry.title.clone()
+            };
+            rows.push(NewTabRow {
+                key: format!("newtab.link.{index}"),
+                label,
+                detail: entry.url.clone(),
+                kind: NewTabRowKind::Url,
+                action: Some(NewTabAction::OpenUrl(entry.url.clone())),
+                submenu: false,
+            });
+        }
+        if let Some(url) = self.browser_search_url(&self.nav.new_tab.query.text()) {
+            rows.push(NewTabRow {
+                key: "newtab.websearch".to_owned(),
+                label: crate::i18n::tr_args(
+                    "shell.newtab.search_web",
+                    &[(
+                        "query",
+                        crate::i18n::Arg::Str(self.nav.new_tab.query.text().trim()),
+                    )],
+                ),
+                detail: url.clone(),
+                kind: NewTabRowKind::Url,
+                action: Some(NewTabAction::OpenUrl(url)),
+                submenu: false,
+            });
+        }
         for row in self.new_tab_recent_items() {
             let hay = format!("{} {}", row.label, row.detail);
             if matches(&hay, &query) {
@@ -247,6 +324,42 @@ impl State {
             }
         }
         rows
+    }
+
+    /// Files matching an omnibox query: the quick index when built, else a bounded scan.
+    fn omnibox_files(&self, query: &str) -> Vec<String> {
+        let location = lumen_workspace::quick::parse_location(query);
+        let path_query = location.query.to_ascii_lowercase();
+        if path_query.is_empty() {
+            return Vec::new();
+        }
+        if !self.quick_index.tracked.is_empty() || !self.quick_index.ignored.is_empty() {
+            return lumen_workspace::quick::rank(
+                &self.quick_index,
+                &location.query,
+                &self.recent_files,
+                6,
+            );
+        }
+        let root = std::fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let mut matched: Vec<String> = self
+            .recent_files
+            .iter()
+            .filter(|path| path.to_ascii_lowercase().contains(&path_query))
+            .take(3)
+            .cloned()
+            .collect();
+        let mut scanned = Vec::new();
+        crate::palette::quick_scan(&root, &root, &path_query, 0, &mut scanned);
+        for path in scanned {
+            if matched.len() >= 6 {
+                break;
+            }
+            if !matched.contains(&path) {
+                matched.push(path);
+            }
+        }
+        matched
     }
 
     fn new_tab_recent_items(&self) -> Vec<NewTabRow> {
@@ -397,6 +510,11 @@ impl State {
                     self.select_session(index);
                 }
             }
+            NewTabAction::OpenFile(path) => self.open_file(&path),
+            NewTabAction::OpenUrl(url) => {
+                self.browser_navigate_to(&url);
+                self.browser_show_panel();
+            }
         }
     }
 
@@ -533,5 +651,12 @@ impl State {
                 self.new_tab_run(row.action);
             }
         }
+    }
+}
+
+fn parent_dir(path: &str) -> String {
+    match path.rsplit_once('/') {
+        Some((parent, _)) if !parent.is_empty() => parent.to_owned(),
+        _ => String::new(),
     }
 }
