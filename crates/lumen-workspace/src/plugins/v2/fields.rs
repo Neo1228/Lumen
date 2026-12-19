@@ -95,15 +95,6 @@ pub(super) fn opt_str(obj: &Obj, key: &str, at: &str, max: usize) -> Res<Option<
     }
 }
 
-pub(super) fn opt_body(obj: &Obj, key: &str, at: &str, max: usize) -> Res<Option<String>> {
-    let path = join(at, key);
-    match obj.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::String(text)) => Ok(Some(body(text, max, &path)?)),
-        Some(other) => Err(format!("{path}: expected a string, found {}", kind(other))),
-    }
-}
-
 pub(super) fn opt_bool(obj: &Obj, key: &str, at: &str) -> Res<Option<bool>> {
     match obj.get(key) {
         None | Some(Value::Null) => Ok(None),

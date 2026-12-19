@@ -93,8 +93,8 @@ impl CapabilityKind {
             Self::FsRead | Self::FsWrite => (1, 2),
             Self::NetFetch => (1, 3),
             Self::ProcessSpawn => (1, 4),
-            Self::WorkspaceWrite | Self::TerminalRead | Self::AgentRead => (1, 6),
-            Self::AgentLaunch | Self::AppearanceWrite => (1, 7),
+            Self::WorkspaceWrite | Self::TerminalRead => (1, 6),
+            Self::AgentRead | Self::AgentLaunch | Self::AppearanceWrite => (1, 7),
             Self::AutomationRead | Self::AutomationWrite => (1, 8),
             Self::HistoryRead => (1, 9),
         }
