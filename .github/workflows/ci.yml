@@ -81,7 +81,7 @@ jobs:
       - run: cargo test --locked --workspace --doc
       - name: Upload test report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: junit-${{ matrix.os }}
           path: target/nextest/ci/junit.xml
@@ -178,7 +178,7 @@ jobs:
         run: scripts/regression_gate.sh check-structure tests/pixel-gate-structure-baseline.txt
       - name: Upload mismatch outputs
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pixel-gate-mismatches
           path: target/pixel-gate/
@@ -341,7 +341,7 @@ jobs:
           fi
       - name: Upload recorded Linux structure baseline
         if: inputs.record_linux_scenes
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-scene-baseline
           path: dist/linux-structure-baseline.txt
@@ -349,7 +349,7 @@ jobs:
           retention-days: 14
       - name: Upload scene captures
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: linux-doc-scenes
           path: |
