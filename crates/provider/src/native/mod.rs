@@ -9,6 +9,7 @@ mod shell;
 mod stream;
 mod tool_json;
 mod web_fetch;
+mod workspace_snapshot;
 
 #[cfg(test)]
 mod leak_tests;
