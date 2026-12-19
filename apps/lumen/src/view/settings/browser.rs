@@ -1,21 +1,79 @@
-//! Browser pane: how the address bar searches, the home page and the browser's stored data.
+//! Browser pane: agent browser use, home page, search engine, zoom, memory saver and browsing data.
 
 use crate::state::{BrowserClearKind, SearchEngine, SettingsField};
 use crate::view::prelude::*;
-use crate::view::settings::fields::{action_button, text_field};
+use crate::view::settings::fields::{action_button, muted_line, text_field};
+use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
-    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_select_row,
+    SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
+    settings_info_row, settings_select_row, settings_switch_row,
 };
+
+const ZOOMS: [(&str, &str); 7] = [
+    ("50%", "50%"),
+    ("75%", "75%"),
+    ("90%", "90%"),
+    ("100%", "100%"),
+    ("110%", "110%"),
+    ("125%", "125%"),
+    ("150%", "150%"),
+];
+const MEMORY_MINUTES: [&str; 4] = ["15 minutes", "30 minutes", "1 hour", "4 hours"];
+const USER_AGENTS: [(&str, &str); 3] = [
+    ("Native", "Use the built-in browser identity."),
+    (
+        "Clean",
+        "Trim the client hints and platform details pages can read.",
+    ),
+    ("Custom", "Send a fixed user agent for new pages."),
+];
+const ROUTING: [&str; 3] = [
+    "Open in Lumen",
+    "Open in the system browser",
+    "Ask each time",
+];
+const PLACEMENT: [&str; 3] = ["Split beside the current pane", "New tab", "New window"];
+const CLICK: [&str; 2] = ["Same tab", "New tab"];
+const MIDDLE: [&str; 2] = ["New tab", "Same tab"];
+const PROFILE_NEW: [&str; 2] = ["Share the Default profile", "Give each worktree a profile"];
+const REMOTE: [&str; 2] = ["Open in this computer's browser", "Open on the remote host"];
+
+fn indexed<'a>(
+    labels: &'a [&'a str],
+    prefix: &'a str,
+    current: u8,
+) -> Vec<(&'a str, String, bool, u8)> {
+    labels
+        .iter()
+        .enumerate()
+        .map(|(i, label)| {
+            (
+                *label,
+                format!("settings.{prefix}.{i}"),
+                current as usize == i,
+                i as u8,
+            )
+        })
+        .collect()
+}
+
+fn as_refs<'a>(owned: &'a [(&'a str, String, bool, u8)]) -> Vec<(&'a str, &'a str, bool, u8)> {
+    owned
+        .iter()
+        .map(|(label, key, selected, value)| (*label, key.as_str(), *selected, *value))
+        .collect()
+}
 
 pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let small = SettingsCols {
         small: true,
         ..cols
     };
+    let prefs = state.pane_prefs();
     let field_w = if cols.stacked {
-        (cols.content_w - 8.0 - 130.0).max(80.0)
+        (cols.content_w - 8.0 - 80.0).max(80.0)
     } else {
-        214.0 + 40.0
+        214.0 + 20.0
     };
     let engine = state.browser_search_engine();
     let keys: Vec<String> = SearchEngine::ALL
@@ -35,37 +93,142 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             )
         })
         .collect();
-    vec![
-        settings_group_marker("Address bar"),
+    let zoom_labels: Vec<&str> = ZOOMS.iter().map(|(label, _)| *label).collect();
+    let zoom_owned = indexed(&zoom_labels, "browser.zoom.opt", prefs.browser_zoom);
+    let zoom_opts = as_refs(&zoom_owned);
+    let minutes_owned = indexed(
+        &MEMORY_MINUTES,
+        "browser.memory.opt",
+        prefs.browser_memory_minutes,
+    );
+    let minutes_opts = as_refs(&minutes_owned);
+    let ua_labels: Vec<&str> = USER_AGENTS.iter().map(|(label, _)| *label).collect();
+    let ua_owned = indexed(&ua_labels, "browser.ua.opt", prefs.browser_user_agent);
+    let ua_opts = as_refs(&ua_owned);
+    let route_owned = indexed(&ROUTING, "browser.routing.opt", prefs.browser_link_routing);
+    let route_opts = as_refs(&route_owned);
+    let place_owned = indexed(
+        &PLACEMENT,
+        "browser.placement.opt",
+        prefs.browser_open_placement,
+    );
+    let place_opts = as_refs(&place_owned);
+    let plain_owned = indexed(&CLICK, "browser.plain.opt", prefs.browser_plain_click);
+    let plain_opts = as_refs(&plain_owned);
+    let middle_owned = indexed(&MIDDLE, "browser.middle.opt", prefs.browser_middle_click);
+    let middle_opts = as_refs(&middle_owned);
+    let profile_owned = indexed(
+        &PROFILE_NEW,
+        "browser.profile.opt",
+        prefs.browser_profile_new_tabs,
+    );
+    let profile_opts = as_refs(&profile_owned);
+    let remote_owned = indexed(
+        &REMOTE,
+        "browser.remote.opt",
+        prefs.browser_remote_workspaces,
+    );
+    let remote_opts = as_refs(&remote_owned);
+    let ssh_owned = indexed(&REMOTE, "browser.ssh.opt", prefs.browser_ssh_workspaces);
+    let ssh_opts = as_refs(&ssh_owned);
+    let mut rows = vec![
+        settings_group_marker(""),
         anchored(
             state,
             kp,
-            "search-engine",
-            settings_select_row(
+            "browser-agent-use",
+            settings_switch_row(
                 state,
-                small,
-                "Search engine",
-                "Text typed in the address bar that is not a web address is searched with this engine.",
-                &options,
-                "browser_engine",
-                kp,
-                State::settings_set_search_engine,
+                cols,
+                "Agent browser use",
+                "Let coding agents drive this browser. Uses your local browser session and the Browser Use skill.",
+                prefs.browser_agent_use,
+                &format!("{kp}settings.browser.agent_use"),
+                State::set_browser_agent_use,
             ),
         ),
+    ];
+    if prefs.browser_agent_use {
+        rows.push(settings_action_row(
+            cols,
+            "Use an existing browser session",
+            "Maps your browser into a new Lumen browser tab so agents share its cookies and logins.",
+            vec![action_button(
+                state,
+                kp,
+                "browser.session.open",
+                "Open browser",
+                |s| s.browser_show_panel(),
+            )],
+        ));
+        rows.push(settings_action_row(
+            cols,
+            "1 · Browser Use skill",
+            "Enables agents to navigate and test pages in this browser.",
+            vec![
+                El::text(tr("Check failed"), 12.5, crate::view::theme::yellow())
+                    .size(Size::Fixed(82.0), Size::Fixed(20.0)),
+                action_button(state, kp, "browser.skill.recheck", "Re-check", |s| {
+                    s.refresh_skills();
+                }),
+            ],
+        ));
+        rows.push(settings_action_row(
+            cols,
+            "2 · Import browser cookies",
+            "Import logins into Default so agents can use sites you are signed in to.",
+            vec![action_button(
+                state,
+                kp,
+                "browser.cookies.import",
+                "Import",
+                |s| {
+                    s.settings_show_note("No cookies imported");
+                },
+            )],
+        ));
+        rows.push(settings_info_row(
+            "Try it — example prompts",
+            tr("Paste any of these into a chat with the Browser Use skill."),
+        ));
+        for (i, prompt) in [
+            "Using the browser, open https://example.com and summarise the page.",
+            "Take a screenshot of my open browser tabs.",
+            "With the browser, go to our staging site and check the sign-in form.",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let text = *prompt;
+            rows.push(settings_action_row(
+                cols,
+                "",
+                prompt,
+                vec![action_button(
+                    state,
+                    kp,
+                    &format!("browser.prompt.{i}"),
+                    "Copy",
+                    move |s| s.copy_text(text, "prompt"),
+                )],
+            ));
+        }
+    }
+    rows.extend([
         anchored(
             state,
             kp,
             "browser-home",
             settings_action_row(
                 cols,
-                "Home page",
-                "Opened when the browser starts. Empty starts on a blank page.",
+                "Default home page",
+                "Leave blank to open an empty tab on startup.",
                 vec![
                     text_field(
                         state,
                         kp,
                         SettingsField::BrowserHome,
-                        "https://docs.rs",
+                        "https://example.com",
                         field_w,
                     ),
                     action_button(state, kp, "browser.home.save", "Save", |s| {
@@ -77,27 +240,207 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 ],
             ),
         ),
-        settings_group_marker("Stored data"),
         anchored(
             state,
             kp,
-            "browser-clear",
-            settings_action_row(
-                cols,
-                "Clear browsing data",
-                "Removes cookies, cache or site storage from the browser Lumen drives.",
-                vec![
-                    action_button(state, kp, "browser.clear.cookies", "Cookies", |s| {
-                        s.browser_clear_data(BrowserClearKind::Cookies);
-                    }),
-                    action_button(state, kp, "browser.clear.cache", "Cache", |s| {
-                        s.browser_clear_data(BrowserClearKind::Cache);
-                    }),
-                    action_button(state, kp, "browser.clear.all", "Everything", |s| {
-                        s.browser_clear_data(BrowserClearKind::All);
-                    }),
-                ],
+            "search-engine",
+            settings_select_row(
+                state,
+                small,
+                "Default search engine",
+                "Used for searches in the address bar.",
+                &options,
+                "browser_engine",
+                kp,
+                State::settings_set_search_engine,
             ),
         ),
-    ]
+        anchored(
+            state,
+            kp,
+            "browser-zoom",
+            settings_select_row(
+                state,
+                small,
+                "Default zoom",
+                "Zoom for sites you haven't zoomed yourself. Pages you zoom keep their own level.",
+                &zoom_opts,
+                "browser_zoom",
+                kp,
+                State::set_browser_zoom,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "browser-memory-saver",
+            settings_switch_row(
+                state,
+                cols,
+                "Memory Saver",
+                "Unload inactive tabs to free memory. Reloading restores the page where you left it.",
+                prefs.browser_memory_saver,
+                &format!("{kp}settings.browser.memory_saver"),
+                State::set_browser_memory_saver,
+            ),
+        ),
+    ]);
+    if prefs.browser_memory_saver {
+        rows.push(settings_select_row(
+            state,
+            small,
+            "Unviewed for",
+            "Unload tabs after this much time without being viewed.",
+            &minutes_opts,
+            "browser_memory_minutes",
+            kp,
+            State::set_browser_memory_minutes,
+        ));
+    }
+    rows.extend([
+        settings_select_row(
+            state,
+            small,
+            "Browser identity",
+            "Set the user agent for pages rendered in Lumen's browser. Native keeps client hints intact.",
+            &ua_opts,
+            "browser_user_agent",
+            kp,
+            State::set_browser_user_agent,
+        ),
+        settings_info_row(
+            "Site permissions",
+            "Review site permissions for your profiles. No sites have been allowed or blocked yet."
+                .to_owned(),
+        ),
+        settings_select_row(
+            state,
+            small,
+            "Link routing",
+            "Open web links in Lumen. Sign-in and OAuth flows still open in your system browser.",
+            &route_opts,
+            "browser_link_routing",
+            kp,
+            State::set_browser_link_routing,
+        ),
+        settings_switch_row(
+            state,
+            cols,
+            "Hold Shift to open in Lumen",
+            "Use Shift plus click to open a link in Lumen when links go to your system browser.",
+            prefs.browser_modifier_shift,
+            &format!("{kp}settings.browser.modifier_shift"),
+            State::set_browser_modifier_shift,
+        ),
+        settings_switch_row(
+            state,
+            cols,
+            "Open links in the background",
+            "Open links from terminals, chat links and documents in the background without switching to them.",
+            prefs.browser_open_background,
+            &format!("{kp}settings.browser.open_background"),
+            State::set_browser_open_background,
+        ),
+        settings_select_row(
+            state,
+            small,
+            "Open links as",
+            "Split opens beside the current tab; a tab opens in the same browser pane.",
+            &place_opts,
+            "browser_open_placement",
+            kp,
+            State::set_browser_open_placement,
+        ),
+        settings_select_row(
+            state,
+            small,
+            "Plain click",
+            "Choose what a click does. Cmd/Ctrl-click and Shift-click keep their usual system behavior.",
+            &plain_opts,
+            "browser_plain_click",
+            kp,
+            State::set_browser_plain_click,
+        ),
+        settings_select_row(
+            state,
+            small,
+            "Middle click",
+            "Choose what a mouse-wheel click does on a link.",
+            &middle_opts,
+            "browser_middle_click",
+            kp,
+            State::set_browser_middle_click,
+        ),
+        settings_switch_row(
+            state,
+            cols,
+            "Localhost worktree labels",
+            "Give each worktree its own localhost label so parallel dev servers are easy to tell apart.",
+            prefs.browser_localhost_labels,
+            &format!("{kp}settings.browser.localhost_labels"),
+            State::set_browser_localhost_labels,
+        ),
+        settings_select_row(
+            state,
+            small,
+            "Profile for new tabs",
+            "Share the Default profile or keep each worktree's cookies and logins separate.",
+            &profile_opts,
+            "browser_profile_new_tabs",
+            kp,
+            State::set_browser_profile_new_tabs,
+        ),
+        settings_select_row(
+            state,
+            small,
+            "Remote server workspaces",
+            "Applies to new pages. Traffic from remote workspaces can stay on this computer.",
+            &remote_opts,
+            "browser_remote_workspaces",
+            kp,
+            State::set_browser_remote_workspaces,
+        ),
+        settings_select_row(
+            state,
+            small,
+            "SSH workspaces",
+            "Where browser traffic leaves for workspaces opened over SSH.",
+            &ssh_opts,
+            "browser_ssh_workspaces",
+            kp,
+            State::set_browser_ssh_workspaces,
+        ),
+    ]);
+    // Lumen's own browsing data controls stay below the reference rows.
+    rows.push(settings_group_marker_desc(
+        "Stored data",
+        "Cookies, cache and site storage used by the built-in browser.",
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "browser-clear",
+        settings_action_row(
+            cols,
+            "Clear browsing data",
+            "Removes cookies, cache or site storage from the browser Lumen drives.",
+            vec![
+                action_button(state, kp, "browser.clear.cookies", "Cookies", |s| {
+                    s.browser_clear_data(BrowserClearKind::Cookies);
+                }),
+                action_button(state, kp, "browser.clear.cache", "Cache", |s| {
+                    s.browser_clear_data(BrowserClearKind::Cache);
+                }),
+                action_button(state, kp, "browser.clear.all", "Everything", |s| {
+                    s.browser_clear_data(BrowserClearKind::All);
+                }),
+            ],
+        ),
+    ));
+    rows.push(muted_line(
+        "Passwords, cookies and extensions live in this computer's browser profiles and stay local."
+            .to_owned(),
+        cols.content_w - 8.0,
+    ));
+    rows
 }
