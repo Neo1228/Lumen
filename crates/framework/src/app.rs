@@ -130,6 +130,20 @@ pub struct AppSpec<S: 'static> {
     /// Called when the OS window gains or loses focus (foreground vs background).
     pub on_window_focus: Option<fn(&mut S, bool)>,
     pub window_command: Option<fn(&mut S) -> Option<WindowCommand>>,
+    /// macOS: the native menu bar. Polled (throttled) while the window is alive; the host builds
+    /// and updates the system menu from it and routes a chosen row to [`AppSpec::on_menu`].
+    /// Other platforms ignore it (the app keeps its own in-window menu).
+    pub native_menu: Option<fn(&S) -> lumen_input::NativeMenuBar>,
+    /// A native menu row of kind `Action` was chosen: its id.
+    pub on_menu: Option<fn(&mut S, &str)>,
+    /// Called once the window exists: `true` when the system menu bar was installed (the app can
+    /// hide its own bar), `false` on platforms or runs without one.
+    pub on_native_menu: Option<fn(&mut S, bool)>,
+    /// Polled every frame: the app wants a translucent, blurred window background (macOS). The
+    /// renderer then clears to transparent; the app paints translucent chrome fills.
+    pub window_translucent: Option<fn(&S) -> bool>,
+    /// Reports whether the translucent window is really in effect (`true`) or unavailable here.
+    pub on_window_glass: Option<fn(&mut S, bool)>,
 }
 
 impl<S: 'static> std::fmt::Debug for AppSpec<S> {
@@ -205,6 +219,11 @@ impl<S: 'static> AppSpec<S> {
             on_focus_change: None,
             on_window_focus: None,
             window_command: None,
+            native_menu: None,
+            on_menu: None,
+            on_native_menu: None,
+            window_translucent: None,
+            on_window_glass: None,
         }
     }
 
@@ -439,6 +458,36 @@ impl<S: 'static> AppSpec<S> {
     /// Poll for a window command the app wants (see [`WindowCommand`]).
     pub const fn window_command(mut self, callback: fn(&mut S) -> Option<WindowCommand>) -> Self {
         self.window_command = Some(callback);
+        self
+    }
+
+    /// Provide the native (system) menu bar model; see [`AppSpec::native_menu`].
+    pub const fn native_menu(mut self, callback: fn(&S) -> lumen_input::NativeMenuBar) -> Self {
+        self.native_menu = Some(callback);
+        self
+    }
+
+    /// Callback for a chosen native menu action id; see [`AppSpec::on_menu`].
+    pub const fn on_menu(mut self, callback: fn(&mut S, &str)) -> Self {
+        self.on_menu = Some(callback);
+        self
+    }
+
+    /// Learn whether the native menu bar is active; see [`AppSpec::on_native_menu`].
+    pub const fn on_native_menu(mut self, callback: fn(&mut S, bool)) -> Self {
+        self.on_native_menu = Some(callback);
+        self
+    }
+
+    /// Ask for a translucent blurred window background; see [`AppSpec::window_translucent`].
+    pub const fn window_translucent(mut self, callback: fn(&S) -> bool) -> Self {
+        self.window_translucent = Some(callback);
+        self
+    }
+
+    /// Learn whether translucency is in effect; see [`AppSpec::on_window_glass`].
+    pub const fn on_window_glass(mut self, callback: fn(&mut S, bool)) -> Self {
+        self.on_window_glass = Some(callback);
         self
     }
 }
