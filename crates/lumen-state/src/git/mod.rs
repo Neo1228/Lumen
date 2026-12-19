@@ -19,13 +19,16 @@ pub use conflict::{
 };
 pub use diff::{
     DRAFT_H, DiffLayout, DiffLine, DiffLoad, DiffRow, DiffSource, DiffView, DraftAnchor, FOLD_H,
-    HUNK_H, LINE_H, LineKind, NOTE_H,
+    HUNK_H, LINE_H, LineKind, NOTE_H, QUOTE_LINE_H,
 };
 pub use notes::{NoteSide, ReviewNote, ReviewNotes};
 pub use scm::{
-    BranchCompare, InspectorTab, NoticeKind, PrimaryKind, ROW_H, SECTION_H, ScmAction, ScmArea,
-    ScmBusy, ScmConfirm, ScmEntry, ScmField, ScmKind, ScmLoad, ScmMenu, ScmMenuItem, ScmNotice,
-    ScmPrimary, ScmRow, ScmSnapshot, ScmState,
+    BottomPiece, BranchCompare, BranchEdit, BranchInfo, ChangeScope, CommitDetail, CommitRef,
+    CommitRow, DepthConfirm, FailureKind, GraphRow, HistoryLoad, InspectorTab, LANE_COLORS,
+    NoticeKind, OperationKind, OperationStep, PrDialog, PrField, PrimaryKind, ROW_H, Recovery,
+    RecoveryAction, RefKind, SECTION_H, ScmAction, ScmArea, ScmBusy, ScmConfirm, ScmDepth,
+    ScmEntry, ScmField, ScmKind, ScmLoad, ScmMenu, ScmMenuItem, ScmNotice, ScmPrimary, ScmRow,
+    ScmSnapshot, ScmState, ScmView, ScopeFiles, StashEntry, TopPiece,
 };
 
 #[cfg(test)]
