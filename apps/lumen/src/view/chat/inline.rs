@@ -1,6 +1,7 @@
 //! Inline Markdown text: width measurement, word wrapping and `rich_line` painting of styled runs (emphasis, inline code, links).
 
 use crate::markdown::inline_spans;
+use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::chat::code::stable_key;
 use crate::view::chat::metrics::{
@@ -8,6 +9,7 @@ use crate::view::chat::metrics::{
     INLINE_CODE_PAD_X_PX, INLINE_CODE_SIZE_RATIO, INLINE_MIN_LINE_W_PX, INLINE_MIN_RUN_W_PX,
     INLINE_MIN_WRAP_EM,
 };
+use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::text::{looks_like_file_path, mono_width, text_width};
 use crate::view::theme::{ALPHA_HOVER, RADIUS_SM, code_text, inline_code, muted};
@@ -336,7 +338,7 @@ pub(in crate::view) fn rich_line_weighted(
             let w = mono_width(&span.text, mono_size) + INLINE_CODE_EXTRA_W_PX;
             if looks_like_file_path(&span.text) {
                 let path = span.text;
-                let label = format!("Open file {path}");
+                let label = tr_args("chat.inline.open_file", &[("path", Arg::Str(&path))]);
                 let key = stable_key("ref", &path, "", 0);
                 out = out.child(
                     El::mono(path.clone(), mono_size, muted())
@@ -378,7 +380,7 @@ pub(in crate::view) fn rich_line_weighted(
                 }
                 if let Some(target) = target {
                     let key = stable_key("chat.link", &piece, &target, 0);
-                    let label = format!("Open link {target}");
+                    let label = tr_args("chat.inline.open_link", &[("target", Arg::Str(&target))]);
                     out = out.child(
                         El::text(piece, size, t().callout_note)
                             .then_if(span_bold, El::semibold)
