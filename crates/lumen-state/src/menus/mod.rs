@@ -11,6 +11,7 @@ pub(crate) mod file_ops;
 mod scm_menu;
 mod session;
 
+pub use self::scm_menu::ScmRowOp;
 pub(crate) use self::session::MenuSession;
 
 use lumen_core::dock::SplitAxis;
@@ -47,7 +48,7 @@ pub enum MenuAction {
     ScmRow {
         area: crate::git::ScmArea,
         path: String,
-        op: scm_menu::ScmRowOp,
+        op: ScmRowOp,
     },
     OpenMarkdownPreview(String),
     CollapseFolder(String),
@@ -62,10 +63,15 @@ pub enum MenuAction {
         path: String,
         is_dir: bool,
     },
-    /// Open a row in an external app (VS Code, Zed, Cursor, Xcode).
+    /// Open a row in an app of the Open in registry (`app` is its id; `path` is relative to the workspace).
     OpenIn {
-        app: crate::files::OpenInApp,
+        app: String,
         path: String,
+    },
+    /// Open the worktree at `path` in an app of the Open in registry.
+    OpenWorkspaceIn {
+        path: String,
+        app: String,
     },
     ToggleFileDotfiles,
     ToggleFileIgnored,
@@ -86,16 +92,37 @@ pub enum MenuAction {
     CloseDockGroup(u32),
     /// A tab-strip row: rename, move, close others, close all, reopen.
     Tab(crate::workspaces::TabAction),
+    /// Editor tab strip rows (`editor.tab.N`): pin/unpin, close, close others, reopen.
+    TogglePinEditorTab(usize),
+    CloseEditorTab(usize),
+    CloseOtherEditorTabs(usize),
+    ReopenClosedEditorTab,
     /// Workspace card rows (path of the worktree).
     OpenWorkspace(String),
     RenameWorkspace(String),
+    ToggleWorkspacePin(String),
+    ToggleWorkspaceUnread(String),
+    ToggleWorkspaceMute(String),
+    /// Edit Details: name, notes and accent colour.
+    EditWorkspaceDetails(String),
     CopyWorkspacePath(String),
+    CopyWorkspaceName(String),
+    CopyWorkspaceBranch(String),
+    SetWorkspaceStatus {
+        path: String,
+        status: String,
+    },
     OpenWorkspaceTerminal(String),
     ToggleWorkspaceSleep(String),
     ToggleWorkspaceArchive(String),
     RemoveWorkspace(String),
     SplitWithTerminal,
     NewSession,
+    OpenTerminalTab,
+    OpenBrowserPanel,
+    NewWorkspace,
+    OpenTasks,
+    OpenAgentCatalog,
     ToggleSidebar,
     ToggleInspector,
     OpenSettings,
@@ -204,15 +231,33 @@ impl State {
             MenuAction::MoveTabToPrimary(kind) => self.move_tab_to_group(&kind, 0),
             MenuAction::CloseDockGroup(group) => self.close_dock_group(group),
             MenuAction::Tab(action) => self.run_tab_action(action),
+            MenuAction::TogglePinEditorTab(index) => self.toggle_pin_editor_tab(index),
+            MenuAction::CloseEditorTab(index) => self.close_editor_tab(index),
+            MenuAction::CloseOtherEditorTabs(index) => self.close_other_editor_tabs(index),
+            MenuAction::ReopenClosedEditorTab => {
+                self.reopen_closed_buffer();
+            }
             MenuAction::OpenWorkspace(path) => self.open_workspace_row(&path),
             MenuAction::RenameWorkspace(path) => self.rename_workspace_row(&path),
+            MenuAction::ToggleWorkspacePin(path) => self.toggle_workspace_pin(&path),
+            MenuAction::ToggleWorkspaceUnread(path) => self.toggle_workspace_unread(&path),
+            MenuAction::ToggleWorkspaceMute(path) => self.toggle_workspace_mute(&path),
+            MenuAction::EditWorkspaceDetails(path) => self.open_confirm_rename_workspace(&path),
             MenuAction::CopyWorkspacePath(path) => self.copy_text(&path, "path"),
+            MenuAction::CopyWorkspaceName(path) => self.copy_workspace_field(&path, false),
+            MenuAction::CopyWorkspaceBranch(path) => self.copy_workspace_field(&path, true),
             MenuAction::OpenWorkspaceTerminal(path) => self.open_workspace_terminal(&path),
+            MenuAction::OpenWorkspaceIn { path, app } => self.open_workspace_in(&path, &app),
             MenuAction::ToggleWorkspaceSleep(path) => self.toggle_workspace_sleep(&path),
             MenuAction::ToggleWorkspaceArchive(path) => self.toggle_workspace_archive(&path),
             MenuAction::RemoveWorkspace(path) => self.remove_workspace_row(&path),
             MenuAction::SplitWithTerminal => self.toggle_split_terminal(),
             MenuAction::NewSession => self.new_session(),
+            MenuAction::OpenTerminalTab => self.run_keymap_action_id("tab.newTerminal"),
+            MenuAction::OpenBrowserPanel => self.browser_show_panel(),
+            MenuAction::NewWorkspace => self.open_new_workspace(),
+            MenuAction::OpenTasks => self.open_tasks(),
+            MenuAction::OpenAgentCatalog => self.open_agent_catalog(),
             MenuAction::ToggleSidebar => self.toggle_sidebar(),
             MenuAction::ToggleInspector => self.toggle_inspector(),
             MenuAction::OpenSettings => self.show_settings(),
@@ -250,6 +295,25 @@ impl State {
             }
             MenuAction::MarkAllInboxRead => self.mark_all_inbox_read(),
             _ => {}
+        }
+    }
+
+    /// Copy the display name (or branch) of the workspace row at `path`; empty values copy nothing.
+    fn copy_workspace_field(&mut self, path: &str, branch: bool) {
+        let row = self
+            .workspace_list_view()
+            .groups
+            .into_iter()
+            .flat_map(|group| group.rows)
+            .find(|row| row.path == path);
+        let Some(row) = row else { return };
+        let (text, label) = if branch {
+            (row.branch, "branch")
+        } else {
+            (row.name, "name")
+        };
+        if !text.is_empty() {
+            self.copy_text(&text, label);
         }
     }
 
