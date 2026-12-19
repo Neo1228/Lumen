@@ -30,6 +30,7 @@ mod chat_context;
 mod chat_extras;
 mod checkpoints;
 mod clipboard;
+mod clipboard_image;
 mod clock;
 mod common;
 mod composer_field;
@@ -71,6 +72,7 @@ mod persist;
 mod pet;
 mod plugins;
 mod projects;
+mod provider_headers;
 mod reads;
 mod report;
 mod sample;
@@ -82,6 +84,7 @@ mod settings;
 mod sidebar_plan;
 mod skills;
 mod slash;
+mod slash_popup;
 mod stats;
 mod status;
 pub use status::{StatusKind, StatusMessage};
@@ -194,16 +197,19 @@ pub use self::settings::{
     Lang, LoadedTheme, McpEntry, McpForm, McpTransport, McpUi, MobileUi, NotifyEvent, NotifySound,
     Prefs, PrivacyUi, ReduceMotion, SEARCH_RESULT_LIMIT, SETTINGS_ENTRIES, SettingsEntry,
     SettingsField, SettingsGroup, SettingsHit, SettingsPane, SettingsUi, TERMINAL_FONT_DEFAULT,
-    TERMINAL_FONT_MAX, TERMINAL_FONT_MIN, TERMINAL_SCROLLBACK_CHOICES, TerminalScheme,
+    TERMINAL_FONT_MAX, TERMINAL_FONT_MIN, TERMINAL_LINE_HEIGHT_DEFAULT, TERMINAL_LINE_HEIGHT_MAX,
+    TERMINAL_LINE_HEIGHT_MIN, TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily, TerminalScheme,
     TerminalSchemeColors, ThemeFile, ToolProbe, WorkspaceMcpTrust, parse_alacritty_toml,
     parse_alacritty_yaml, parse_ghostty_conf, parse_hex_rgba, parse_itermcolors, parse_kitty_conf,
     parse_terminal_scheme, quote_word, search_settings, split_words,
 };
 pub use self::sidebar_plan::SidebarPlan;
 pub use self::skills::{SkillEntry, SkillFilter, SkillKind, SkillScope};
+pub use self::slash_popup::{SlashSuggestion, SlashSuggestionKind};
 pub use self::stats::{DayStat, ModelStat, SessionStat, StatsRange, StatsSnapshot, UsageEntry};
 pub use self::terminal::{
-    GridRect, SearchBarView, TerminalAction, TerminalGrid, TerminalTabInfo, TerminalView,
+    GridRect, HistoryPickerView, PastePromptView, SearchBarView, TerminalAction, TerminalGrid,
+    TerminalTabInfo, TerminalView,
 };
 pub use self::types::CenterTab;
 pub use self::types::DragKind;
@@ -449,6 +455,12 @@ pub struct State {
     approval: ApprovalState,
     /// Per-turn file checkpoints and pending file restore.
     checkpoints: checkpoints::CheckpointState,
+    /// Last response headers from a provider turn (rate limit, retry, request id).
+    provider_headers: provider_headers::ProviderHeadersState,
+    /// Off-thread clipboard image export result.
+    clipboard_image: clipboard_image::ClipboardImage,
+    /// Slash suggestion popover selection and dynamic row cache.
+    slash_popup: slash_popup::SlashPopupState,
     tree: FileTreeState,
     store: PersistState,
     diag: DiagState,
@@ -702,6 +714,9 @@ impl State {
             notices: Vec::new(),
             approval: ApprovalState::new(),
             checkpoints: checkpoints::CheckpointState::new(&data_dir),
+            provider_headers: provider_headers::ProviderHeadersState::default(),
+            clipboard_image: clipboard_image::ClipboardImage::default(),
+            slash_popup: slash_popup::SlashPopupState::default(),
             tree: FileTreeState::default(),
             store: PersistState::new(persist_path, log_path),
             diag: DiagState::default(),
