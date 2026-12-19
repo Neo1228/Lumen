@@ -406,7 +406,8 @@ impl State {
             None => {
                 self.quick_root = Some(done.root);
                 if indexing {
-                    self.status = StatusMessage::error("Indexing failed");
+                    self.status =
+                        StatusMessage::error(crate::i18n::tr("state.msg.indexing_failed"));
                 }
             }
         }
