@@ -88,6 +88,9 @@ impl State {
         if self.terminal_paste_key(key) {
             return true;
         }
+        if self.terminal_rename_key(key) {
+            return true;
+        }
         if self.terminal_history_key(key) {
             return true;
         }
