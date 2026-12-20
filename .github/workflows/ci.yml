@@ -96,6 +96,32 @@ jobs:
       - run: cargo machete
       - run: cargo deny check
 
+  # Startup, idle CPU, memory and large-repo budgets from scripts/ci/perf_budget.py.
+  perf-budgets:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Linux system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-nextest
+      - run: cargo build --locked -p lumen
+      - name: Performance budgets
+        env:
+          BIN: target/debug/lumen
+          LUMEN_PERF_MAX_VERSION_MS: "1200"
+          LUMEN_PERF_MAX_STATUS_MS: "2000"
+          LUMEN_PERF_MAX_IDLE_CPU_PCT: "25"
+        run: python3 scripts/ci/perf_budget.py
+
   # Linux unit/integration tests and doctests. macOS tests run in extended.yml.
   nextest:
     needs: changes
