@@ -529,6 +529,14 @@ pub struct PrFilesState {
     pub layout: DiffLayout,
     /// Key of the request in the viewed store (`host/owner/repo#number`).
     pub key: String,
+    /// File tree filter query.
+    pub query: String,
+    /// The filter input has keyboard focus.
+    pub filter_focus: bool,
+    /// The file tree panel is hidden.
+    pub tree_collapsed: bool,
+    /// Collapsed directories of the file tree (`"src/panel"`).
+    pub collapsed_dirs: BTreeSet<String>,
 }
 
 impl PrFilesState {
