@@ -63,9 +63,25 @@ A non-zero exit within 10 seconds raises a card with what ran, the exit status a
 
 **Copy output** copies up to 16 KiB of the captured output.
 
+## Installing and updating
+
+An agent that is not installed shows **Install** next to **Copy** and **Open page**. An installed agent with a newer release shows **Update**. Both open a confirmation that shows the exact command and what runs it: a plain command (`npm install -g @google/gemini-cli`) runs directly, a piped installer (`curl … | bash`, `irm … | iex`) runs through your login shell (`$SHELL -lc`, PowerShell on Windows), with the catalog text as its single argument. Nothing runs before **Run in terminal**; then the command runs in the terminal tab, where its output stays visible and Ctrl+C stops it. When the process ends, Lumen detects the agents again and the status line says whether the agent is now installed or at which version.
+
+An update uses, in order: the agent's own update command when the installed version has one (`claude update`, `codex update` from 0.126.0), the catalog's manual command, `npm install -g <package>@latest` for npm-published agents, and the install command again. Agents whose update is only a web page show **Open page**.
+
+**Check for agent updates** (Settings → Chat & agent, on by default) reads each installed agent's newest release once a day from npm or GitHub (one small request each, no credentials) and raises one notification per new version; **Update** appears on the row. The last check and the versions already announced are kept in `agent_updates.json`. Turn it off and no request is made.
+
+## Open agents as
+
+Settings → Chat & agent → **Open agents as** chooses where an agent opens: **Terminal** (default, the agent's own TUI in a terminal tab) or **Chat** (a chat session that drives the CLI through its structured protocol: Claude, Codex and the agents that speak ACP). One agent can override the default (`agent_surfaces` in `pane_prefs.json`). The New tab menu, the launcher and plugins' `agent.launch` follow it; an agent with no chat backend, or whose CLI cannot be found, opens in a terminal tab and the status line says so.
+
+## Keys in agent tabs
+
+While a tab runs a known agent (started by Lumen, or recognised from the status feed), some keys are encoded the way that agent's TUI reads them: **Shift+Enter** inserts a newline (`ESC CR`, or `CSI 13;2u` when the agent enabled the Kitty keyboard protocol); **Ctrl+Enter** sends `CSI 13;5u` for the agents that read it (Claude, Gemini, Cursor, Droid, Grok and others); **Ctrl+Delete** sends `ESC d` for Claude, Gemini and the like (not on Windows and not inside a full-screen editor the agent opened); **Cmd+Left/Right** send Home/End under the Kitty protocol, and Ctrl+A/E for the agents that bind Home/End themselves. A plain shell tab keeps the ordinary encodings.
+
 ## Hibernation
 
-Settings → Chat & agent → **Hibernate idle agents** (off by default) with **Hibernate after** (5 minutes to 4 hours, default 30) stops a finished agent in a background terminal tab and resumes the same conversation when you show the tab. A tab sleeps only when all of these hold: it is not the tab you are looking at; the agent is Claude or Codex (the agents whose conversation id Lumen reads from their own session files); its output has been quiet for the whole window; its conversation was found. The sleeping tab keeps its place with "(asleep)" in its title; showing it runs `claude --resume <id>` or `codex resume <id>` in the folder the agent ran in, with the same arguments, environment, model and permission. If a resume fails, the failure card appears as for any launch.
+Settings → Chat & agent → **Hibernate idle agents** (off by default) with **Hibernate after** (5 minutes to 4 hours, default 30) stops a finished agent in a background terminal tab and resumes the same conversation when you show the tab. A tab sleeps only when all of these hold: it is not the tab you are looking at; the agent has a resume command (Claude, Codex, Gemini, Antigravity, OpenCode, Pi, MiMo Code, Droid, Grok, Devin, OMP); the agent's turn is finished (for Claude and Codex judged by quiet output, for the other agents by the status hooks' `done` state, with no subagents or background tasks); it has been idle for the whole window; its conversation id is known (read from Claude's and Codex's own session files, or reported by the status hooks for the others — so the other agents sleep only with **Agent status hooks** on). Each agent run has its own status key, so two agent tabs in one pane never share a status row. The sleeping tab keeps its place with "(asleep)" in its title; showing it runs the agent's resume form (`claude --resume <id>`, `codex resume <id>`, `gemini --resume <id>`, …) in the folder the agent ran in, with the same arguments, environment, model and permission. If a resume fails, the failure card appears as for any launch.
 
 ## Per-agent settings
 
@@ -73,4 +89,4 @@ In the launcher overlay, an agent's settings card has **Command** (a program to 
 
 ## Where things are stored
 
-`agent_catalog.json` keeps per-agent command, arguments, environment, default prompt and model; `pane_prefs.json` keeps the default agent, permissions, the enabled set, folder trust and hibernation. Ids saved by earlier versions (`cursor-agent`) are migrated to the catalog's ids (`cursor`) when read.
+`agent_catalog.json` keeps per-agent command, arguments, environment, default prompt and model; `pane_prefs.json` keeps the default agent, permissions, the enabled set, folder trust, hibernation, the chat-or-terminal surface and the update check; `agent_updates.json` keeps the last release check. Ids saved by earlier versions (`cursor-agent`) are migrated to the catalog's ids (`cursor`) when read.
