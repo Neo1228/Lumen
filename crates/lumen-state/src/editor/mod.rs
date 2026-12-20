@@ -506,6 +506,8 @@ pub(crate) struct EditorToolsState {
     pub(crate) indent: lumen_editor::indent::IndentStyle,
     pub(crate) last_edit: Option<std::time::Instant>,
     pub(crate) disk_checked: Option<std::time::Instant>,
+    /// Last disk stamp seen for the read-only viewer: `(path, len, mtime)`.
+    pub(crate) viewer_disk: Option<(String, u64, Option<std::time::SystemTime>)>,
     pub(crate) vim: lumen_editor::vim::Vim,
     /// Marks (`ma`, `'<`) the engine set; they follow the text between keys.
     pub(crate) vim_marks: lumen_editor::vim::Marks,
@@ -593,6 +595,7 @@ impl EditorToolsState {
             indent: lumen_editor::indent::IndentStyle::Spaces(4),
             last_edit: None,
             disk_checked: None,
+            viewer_disk: None,
             vim: lumen_editor::vim::Vim::new(),
             vim_marks: lumen_editor::vim::Marks::new(),
             vim_message: None,

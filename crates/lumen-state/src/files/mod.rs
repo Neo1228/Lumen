@@ -24,7 +24,9 @@ mod tree;
 pub use self::explorer::{FileInlineView, InlineMode, OpenInApp, SelectMode};
 pub use self::git_status::GitMark;
 #[cfg(test)]
-pub(super) use self::open::read_file_job;
+pub(crate) use self::open::read_file_job;
+#[cfg(not(test))]
+pub(crate) use self::open::read_file_job;
 pub(super) use self::search::GrepJob;
 pub(crate) use self::secrets::{is_secret_component, is_secret_path};
 pub(super) use self::tree::is_ignored_entry;
@@ -142,17 +144,17 @@ impl ScanSide {
     }
 }
 
-pub(super) struct OpenResult {
-    pub(super) seq: u64,
-    pub(super) path: String,
-    pub(super) is_binary: bool,
-    pub(super) size: u64,
-    pub(super) lines: Vec<String>,
-    pub(super) image_png: Option<Vec<u8>>,
-    pub(super) encoding: Option<&'static str>,
-    pub(super) eol: Option<&'static str>,
-    pub(super) truncated: bool,
-    pub(super) error: Option<String>,
+pub(crate) struct OpenResult {
+    pub(crate) seq: u64,
+    pub(crate) path: String,
+    pub(crate) is_binary: bool,
+    pub(crate) size: u64,
+    pub(crate) lines: Vec<String>,
+    pub(crate) image_png: Option<Vec<u8>>,
+    pub(crate) encoding: Option<&'static str>,
+    pub(crate) eol: Option<&'static str>,
+    pub(crate) truncated: bool,
+    pub(crate) error: Option<String>,
 }
 
 /// Longest file path shown whole in a status message; longer ones keep both ends.

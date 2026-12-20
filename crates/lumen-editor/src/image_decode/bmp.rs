@@ -163,8 +163,8 @@ fn parse_dib(
         height /= 2;
     }
     let (w, h) = checked_dimensions(
-        u32::try_from(width).map_err(|_| DecodeError::Dimensions)?,
-        u32::try_from(height).map_err(|_| DecodeError::Dimensions)?,
+        u32::try_from(width).map_err(|_overflow| DecodeError::Dimensions)?,
+        u32::try_from(height).map_err(|_overflow| DecodeError::Dimensions)?,
     )?;
     // Masks: inside a V3+ header, or right after a 40-byte one with BI_BITFIELDS.
     let mut mask_values = [0u32; 4];
@@ -362,14 +362,20 @@ fn rle_indices(data: &[u8], w: usize, h: usize, four_bit: bool) -> Result<Vec<u8
 }
 
 fn opaque(image: &mut DecodedImage) {
-    for pixel in image.rgba.chunks_exact_mut(4) {
+    for pixel in image.rgba.as_chunks_mut::<4>().0 {
         pixel[3] = 255;
     }
 }
 
 /// Apply an ICO entry's 1-bit AND mask when the pixels carry no alpha of their own.
 fn apply_and_mask(data: &[u8], dib: &Dib, image: &mut DecodedImage) {
-    let has_alpha = dib.bpp == 32 && image.rgba.chunks_exact(4).any(|pixel| pixel[3] != 0);
+    let has_alpha = dib.bpp == 32
+        && image
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|pixel| pixel[3] != 0);
     if has_alpha {
         return;
     }
@@ -388,7 +394,14 @@ fn apply_and_mask(data: &[u8], dib: &Dib, image: &mut DecodedImage) {
             image.rgba[(out_row * w + x) * 4 + 3] = if hidden { 0 } else { 255 };
         }
     }
-    if dib.bpp == 32 && !image.rgba.chunks_exact(4).any(|pixel| pixel[3] != 0) {
+    if dib.bpp == 32
+        && !image
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|pixel| pixel[3] != 0)
+    {
         opaque(image);
     }
 }
