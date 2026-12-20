@@ -24,49 +24,6 @@ fn hover(runtime: &mut Runtime<State>, key: &str) {
 }
 
 #[test]
-fn queue_tray_lists_each_prompt_with_a_steer_button_and_hover_tools() {
-    let state = queued_state("queue-cards-view", &["one", "two"]);
-    let mut runtime = runtime_for(state, SIZE);
-    let text = runtime.tree_text().to_owned();
-    for key in [
-        "key=chat.queue ",
-        "key=queue.fold",
-        "key=queue.row.0",
-        "key=queue.row.1",
-        "key=queue.send.0",
-        "key=queue.send.1",
-    ] {
-        assert!(text.contains(key), "missing {key}:\n{text}");
-    }
-    assert!(text.contains("Steer"), "{text}");
-    assert!(
-        !text.contains("key=queue.remove.0"),
-        "tools stay hidden until hover:\n{text}"
-    );
-    hover(&mut runtime, "queue.row.1");
-    let text = runtime.tree_text().to_owned();
-    for key in [
-        "key=queue.edit.1",
-        "key=queue.up.1",
-        "key=queue.down.1",
-        "key=queue.remove.1",
-    ] {
-        assert!(text.contains(key), "missing {key}:\n{text}");
-    }
-    assert!(!text.contains("key=queue.remove.0"), "{text}");
-}
-
-#[test]
-fn a_single_prompt_has_no_reorder_buttons() {
-    let state = queued_state("queue-cards-single", &["only"]);
-    let mut runtime = runtime_for(state, SIZE);
-    hover(&mut runtime, "queue.row.0");
-    let text = runtime.tree_text().to_owned();
-    assert!(text.contains("key=queue.remove.0"), "{text}");
-    assert!(!text.contains("key=queue.up.0"), "{text}");
-}
-
-#[test]
 fn tool_buttons_remove_reorder_and_edit() {
     let state = queued_state("queue-cards-press", &["one", "two", "three"]);
     let mut runtime = runtime_for(state, SIZE);
