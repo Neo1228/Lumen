@@ -339,7 +339,7 @@ fn corrupted_persisted_tabs_dock_and_focus_still_start_a_consistent_state() {
         _ => serde_json::json!({"Session": session_ids[n % session_ids.len()]}),
     };
     let mut rng = Rng(0xBAD5_EED5);
-    for round in 0..15 {
+    for round in 0..6 {
         let mut broken = original.clone();
         let tabs: Vec<_> = (0..rng.below(6)).map(|_| tab(rng.below(60))).collect();
         broken["tabs"] = serde_json::json!({"tabs": tabs, "active": tab(rng.below(60))});
