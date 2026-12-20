@@ -13,7 +13,7 @@ use crate::view::settings::rows::{
     settings_switch_row,
 };
 use crate::view::text::{text_width_px_weight, wrap_to_width};
-use crate::view::theme::{control_border, fg_text, green, muted, over, red, yellow};
+use crate::view::theme::{control_border, fg_text, muted, over, red};
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered};
 
 /// `AgentSkillSetupPanel` (inline variant): icon tile, status pill, error, description, action.
@@ -29,15 +29,15 @@ const SKILL_DESC_LINE_PX: f32 = 17.875;
 const RECHECK_H_PX: f32 = 32.0;
 
 /// The status pill: `rounded-full border px-2 py-0.5 text-[11px] font-medium` with a 6px dot.
-fn status_pill(text: &str, tone: Color) -> (El, f32) {
+fn status_pill(text: &str, tone: Color, base: Color) -> (El, f32) {
     let label_w = text_width_px_weight(text, 11.0, lumen_framework::FontWeight::Medium) + 1.0;
     let w = 1.0 + 8.0 + 6.0 + 6.0 + label_w + 8.0 + 1.0;
     let card = t().card;
     let pill = row()
         .size(Size::Fixed(w), Size::Fixed(PILL_H_PX))
         .radius(999.0)
-        .fill(over(Color::rgba(tone.r, tone.g, tone.b, 26), card))
-        .border(over(Color::rgba(tone.r, tone.g, tone.b, 102), card), 1.0)
+        .fill(over(Color::rgba(base.r, base.g, base.b, 26), card))
+        .border(over(Color::rgba(base.r, base.g, base.b, 102), card), 1.0)
         .padding(Edges::xy(8.0, 0.0))
         .align(Align::Center)
         .gap(6.0)
@@ -45,7 +45,7 @@ fn status_pill(text: &str, tone: Color) -> (El, f32) {
             row()
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))
                 .radius(999.0)
-                .fill(tone),
+                .fill(base),
         )
         .child(
             El::text(text.to_owned(), 11.0, tone)
@@ -60,10 +60,29 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
     let title = tr("settings.orchestration_tools");
     let missing = state.orchestration_check().map(<[_]>::to_vec);
     let ready = missing.as_ref().is_some_and(Vec::is_empty);
-    let (pill_text, tone) = if ready {
-        (tr("settings.orchestration_status_ready"), green())
+    // `IntegrationStatusPill`: Tailwind emerald/amber, 500 for the dot, fill and border, 300 (dark)
+    // or 700 (light) for the text.
+    let dark = t().dark;
+    let (pill_text, tone, base) = if ready {
+        (
+            tr("settings.orchestration_status_ready"),
+            if dark {
+                Color::rgb(94, 233, 181)
+            } else {
+                Color::rgb(0, 122, 85)
+            },
+            Color::rgb(0, 188, 125),
+        )
     } else {
-        (tr("settings.orchestration_status_attention"), yellow())
+        (
+            tr("settings.orchestration_status_attention"),
+            if dark {
+                Color::rgb(255, 210, 48)
+            } else {
+                Color::rgb(187, 77, 0)
+            },
+            Color::rgb(254, 154, 0),
+        )
     };
     let error = missing.filter(|list| !list.is_empty()).map(|list| {
         let names: Vec<String> = list
@@ -93,7 +112,7 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
         SKILL_TITLE_FS_PX,
         lumen_framework::FontWeight::SemiBold,
     ) + 1.0;
-    let (pill, pill_w) = status_pill(&pill_text, tone);
+    let (pill, pill_w) = status_pill(&pill_text, tone, base);
     // The pill wraps under the title when the row is narrow (`flex-wrap gap-y-1`).
     let wraps = title_w + 12.0 + pill_w > text_w;
     let title_row_h = if wraps {
