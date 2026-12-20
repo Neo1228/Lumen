@@ -148,7 +148,12 @@ fn picker_rows_are_options_in_a_listbox_with_a_live_result_count() {
 #[test]
 fn settings_controls_are_labelled_radios_switches_and_headings() {
     let mut runtime = scene("settings");
-    click(&mut runtime, "settings.nav.appearance");
+    // Appearance sits below the sidebar fold now, so open it through the state.
+    runtime
+        .state_mut()
+        .show_settings_pane(crate::state::SettingsPane::Appearance);
+    runtime.frame(0.0);
+    runtime.frame(0.0);
     assert_eq!(role_of(&runtime, "settings.title"), "heading");
     assert_eq!(role_of(&runtime, "settings.group.interface"), "heading");
     let level = |key: &str| {
@@ -761,8 +766,8 @@ fn tab_walks_settings_and_activates_controls() {
         "settings.field.search",
         "settings.nav.general",
         "settings.nav.agent",
-        "settings.nav.shortcuts",
-        // The sidebar scrolls: with 25 panes the last few sit below the scene's fold.
+        "settings.nav.browser",
+        // The sidebar scrolls: with 30 panes the last few sit below the scene's fold.
         "settings.nav.mobile",
         "settings.close",
         // The General page opens with the workspace, tab and confirmation rows.
@@ -1418,9 +1423,13 @@ contract_sweep_test!(a11y_contract_sweep_232_240, 232, 240);
 contract_sweep_test!(a11y_contract_sweep_240_248, 240, 248);
 contract_sweep_test!(a11y_contract_sweep_248_256, 248, 256);
 contract_sweep_test!(a11y_contract_sweep_256_264, 256, 264);
+contract_sweep_test!(a11y_contract_sweep_264_272, 264, 272);
+contract_sweep_test!(a11y_contract_sweep_272_280, 272, 280);
+contract_sweep_test!(a11y_contract_sweep_280_288, 280, 288);
+contract_sweep_test!(a11y_contract_sweep_288_296, 288, 296);
 
 /// End of the fixed chunks above.
-const CONTRACT_STATIC_END: usize = 264;
+const CONTRACT_STATIC_END: usize = 296;
 
 /// Scenes past the fixed chunks: audited here so the sweep covers any `SCENES` length. When the
 /// tail grows past a few scenes, add `contract_sweep_test!` entries and move

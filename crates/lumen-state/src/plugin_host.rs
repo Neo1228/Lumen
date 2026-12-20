@@ -518,7 +518,12 @@ impl State {
         }
     }
 
-    fn poll_plugin_calls(&mut self) -> bool {
+    /// Whether a plugin command call is still running off the UI thread.
+    pub(crate) fn plugin_calls_pending(&self) -> bool {
+        !self.plugin_host.calls.is_empty()
+    }
+
+    pub(crate) fn poll_plugin_calls(&mut self) -> bool {
         let mut changed = false;
         let mut index = 0;
         while index < self.plugin_host.calls.len() {

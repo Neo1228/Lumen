@@ -169,7 +169,20 @@ fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32) -> Option
         .padding(Edges::xy(10.0, 0.0))
         .gap(6.0)
         .align(Align::Center)
-        .child(El::text(format!("{base_w} × {base_h} · SVG"), FS_TINY, muted()).fit_content())
+        .child(
+            El::text(
+                tr_args(
+                    "inspector.viewer.svg_dimensions",
+                    &[
+                        ("width", Arg::Usize(base_w as usize)),
+                        ("height", Arg::Usize(base_h as usize)),
+                    ],
+                ),
+                FS_TINY,
+                muted(),
+            )
+            .fit_content(),
+        )
         .child(spacer())
         .child(
             small_button(

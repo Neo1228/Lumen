@@ -304,6 +304,11 @@ pub(super) const PALETTE_COMMANDS: &[PaletteCommand] = &[
         shortcut: "",
     },
     PaletteCommand {
+        id: "orchestration",
+        label: "Open orchestration",
+        shortcut: "",
+    },
+    PaletteCommand {
         id: "account_profile",
         label: "Switch account profile",
         shortcut: "",

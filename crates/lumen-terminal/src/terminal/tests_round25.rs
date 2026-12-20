@@ -141,7 +141,8 @@ fn kitty_keyboard_protocol_mode_is_parsed_from_pty_output() {
         session.modes().kitty_disambiguate
     });
     assert!(!session.modes().kitty_report_all);
-    session.write(b"printf '\\033[>3u\\033[<u\\n'\n");
+    // Push 3, then pop twice: the stack unwinds past the first push back to the legacy mode.
+    session.write(b"printf '\\033[>3u\\033[<u\\033[<u\\n'\n");
     wait_for("kitty mode pop", || {
         session.poll();
         !session.modes().kitty_disambiguate

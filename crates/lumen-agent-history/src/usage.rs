@@ -600,13 +600,15 @@ fn scan_gemini(home: &Path, limits: &ScanLimits) -> Vec<UsageEvent> {
         }
         let mut model = String::new();
         let mut total = TokenCounts::default();
-        let mut timestamp = file.modified;
+        // The newest message timestamp wins; the file's mtime is only the fallback, otherwise a
+        // fresh checkout would move every old session to today.
+        let mut latest: Option<u64> = None;
         for message in &messages {
             if let Some(found) = str_of(message, "model") {
                 model = found.to_owned();
             }
             if let Some(stamp) = str_of(message, "timestamp").and_then(parse_iso_secs) {
-                timestamp = timestamp.max(stamp);
+                latest = Some(latest.map_or(stamp, |known| known.max(stamp)));
             }
             if let Some(tokens) = message.get("tokens") {
                 total.input += u64_of(tokens, "input").unwrap_or(0);
@@ -618,6 +620,7 @@ fn scan_gemini(home: &Path, limits: &ScanLimits) -> Vec<UsageEvent> {
         if total.total() == 0 {
             continue;
         }
+        let timestamp = latest.unwrap_or(file.modified);
         let priced = false;
         out.push(UsageEvent {
             source: Source::Gemini,

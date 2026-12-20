@@ -245,9 +245,25 @@ fn multi_line_paste_prompt_cancels_and_confirms_while_single_line_goes_through()
     h.state.handle_key(KeyInput::Enter);
     h.wait_text("^[[200~one");
     h.wait_text("two^[[201~");
-    // Empty clipboard paste stays a status message.
+    // An empty clipboard asks the image reader (a stub that finds nothing) and reports it.
+    h.state
+        .set_clipboard_image_program(Some(crate::clipboard_image::PasteProgram {
+            program: "/bin/sh".to_string(),
+            args: vec!["-c".to_string(), "exit 0".to_string()],
+            captures_stdout: false,
+            env: Vec::new(),
+        }));
     h.state.terminal_paste_clipboard();
-    assert_eq!(h.state.status, "Clipboard is empty");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while h.state.clipboard_image_pending() && Instant::now() < deadline {
+        h.state.tick();
+        std::thread::sleep(Duration::from_millis(4));
+    }
+    assert!(
+        h.state.status.text().contains("no image"),
+        "{}",
+        h.state.status.text()
+    );
 }
 
 #[test]
