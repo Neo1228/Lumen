@@ -747,7 +747,13 @@ mod rows {
             &[],
         ),
         // Reference actions for features Lumen has under another name (FeatureLeftovers57).
-        bindable("dashboard.toggle", "Toggle Agent Dashboard", Global, &[], &[]),
+        bindable(
+            "dashboard.toggle",
+            "Toggle Agent Dashboard",
+            Global,
+            &[],
+            &[],
+        ),
         bindable(
             "floatingTerminal.toggle",
             "Toggle Floating Terminal",

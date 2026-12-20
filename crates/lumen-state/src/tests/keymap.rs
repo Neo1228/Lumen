@@ -612,7 +612,10 @@ fn reference_actions_for_features_lumen_has_are_bindable() {
     ] {
         let def = ACTIONS.iter().find(|def| def.id == id);
         assert!(def.is_some(), "{id} is in the table");
-        assert!(def.is_some_and(|def| def.kind == Kind::Bindable), "{id} can be rebound");
+        assert!(
+            def.is_some_and(|def| def.kind == Kind::Bindable),
+            "{id} can be rebound"
+        );
     }
 }
 
@@ -630,7 +633,7 @@ fn word_wrap_action_flips_the_preference() {
 fn dashboard_action_opens_and_closes_the_dashboard_page() {
     let (mut state, _dir) = fresh_state("keymap-dashboard");
     state.run_keymap_action_id("dashboard.toggle");
-    assert_eq!(state.page(), Some(crate::PageKind::Dashboard));
+    assert_eq!(state.page(), Some(PageKind::Dashboard));
     state.run_keymap_action_id("dashboard.toggle");
     assert_eq!(state.page(), None);
 }

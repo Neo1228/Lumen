@@ -329,7 +329,14 @@ impl TerminalSession {
     ) -> Result<Self, String> {
         if let Some((program, args)) = wsl_shell(cwd) {
             let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            return Self::spawn_with_args_config(&wsl_host_dir(), &program, &args, rows, cols, config);
+            return Self::spawn_with_args_config(
+                &wsl_host_dir(),
+                &program,
+                &args,
+                rows,
+                cols,
+                config,
+            );
         }
         let choice = shell::default_shell();
         let args: &[&str] = if choice.login { &["-l"] } else { &[] };

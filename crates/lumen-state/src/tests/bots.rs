@@ -516,7 +516,11 @@ fn dragging_an_item_card_to_another_lane_moves_it() {
     let register = |state: &State| {
         state.kanban_reset(Board::Items);
         for status in bots::ItemStatus::ALL {
-            state.kanban_lane(&format!("lane.{}", status.slug()), Board::Items, status.slug());
+            state.kanban_lane(
+                &format!("lane.{}", status.slug()),
+                Board::Items,
+                status.slug(),
+            );
         }
         state.kanban_card("card.1", Board::Items, "open", &id);
     };
@@ -525,11 +529,17 @@ fn dragging_an_item_card_to_another_lane_moves_it() {
     state.handle_pointer_down(10.0, 10.0, Some("card.1".to_owned()));
     assert!(state.kanban_drag().is_none(), "pressed is not yet a drag");
     state.handle_pointer_move(11.0, 11.0);
-    assert!(state.kanban_drag().is_none(), "inside the slop it stays a click");
+    assert!(
+        state.kanban_drag().is_none(),
+        "inside the slop it stays a click"
+    );
     state.hovered = Some("lane.waiting".to_owned());
     state.handle_pointer_move(10.0, 90.0);
     let view = state.kanban_drag().expect("moving");
-    assert_eq!((view.board, view.card.as_str(), view.over.as_deref()), (Board::Items, id.as_str(), Some("waiting")));
+    assert_eq!(
+        (view.board, view.card.as_str(), view.over.as_deref()),
+        (Board::Items, id.as_str(), Some("waiting"))
+    );
     // Over its own lane there is nothing to drop into.
     state.hovered = Some("lane.open".to_owned());
     state.handle_pointer_move(10.0, 12.0);
@@ -551,5 +561,8 @@ fn dragging_an_item_card_to_another_lane_moves_it() {
     assert!(!state.kanban_move(Board::Items, &id, "no-such-lane"));
     assert!(!state.kanban_move(Board::Items, "missing", "done"));
     assert!(state.kanban_move(Board::Items, &id, "done"));
-    assert!(!state.kanban_move(Board::Items, &id, "done"), "already there");
+    assert!(
+        !state.kanban_move(Board::Items, &id, "done"),
+        "already there"
+    );
 }
