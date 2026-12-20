@@ -715,7 +715,7 @@ impl State {
     )]
     fn blank(data_dir: PathBuf) -> Self {
         let providers = Arc::new(ProviderRegistry::discover());
-        let bots = bots_ui::BotsUi::new(&data_dir, Arc::clone(&providers));
+        let bots = bots_ui::BotsUi::new(&data_dir);
         let persist_path = data_dir.join(lumen_core::paths::SESSIONS_FILE);
         let log_path = data_dir.join(lumen_core::paths::SESSIONS_LOG_FILE);
         Self {

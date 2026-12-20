@@ -45,10 +45,12 @@ pub trait AgentRunner: Send + Sync + std::fmt::Debug {
     fn run(&self, request: &RunRequest, on_text: &mut dyn FnMut(&str)) -> Result<String, String>;
 }
 
-/// Runs bot turns through the app's provider registry (native harness, CLI agents, API models).
+/// Runs bot turns through a provider registry (native harness, CLI agents, API models).
 #[derive(Clone, Debug)]
 pub struct ProviderRunner {
-    registry: Arc<ProviderRegistry>,
+    /// `None` discovers the registry for every run, so a key or account added since the bot
+    /// started is picked up and no other owner has to share its registry.
+    registry: Option<Arc<ProviderRegistry>>,
     /// `(provider, model)` used when the bot sets none.
     default_model: Option<(String, String)>,
 }
@@ -58,12 +60,21 @@ impl ProviderRunner {
     #[must_use]
     pub fn new(registry: Arc<ProviderRegistry>, default_model: Option<(String, String)>) -> Self {
         Self {
-            registry,
+            registry: Some(registry),
             default_model,
         }
     }
 
-    fn resolve(&self, bot: &Bot) -> Result<(String, String), String> {
+    /// A runner that discovers the providers anew for each run.
+    #[must_use]
+    pub const fn discovering() -> Self {
+        Self {
+            registry: None,
+            default_model: None,
+        }
+    }
+
+    fn resolve(&self, registry: &ProviderRegistry, bot: &Bot) -> Result<(String, String), String> {
         let (provider, model) = (bot.agent.provider.trim(), bot.agent.model.trim());
         if !provider.is_empty() && !model.is_empty() {
             return Ok((provider.to_owned(), model.to_owned()));
@@ -71,7 +82,7 @@ impl ProviderRunner {
         if let Some((provider, model)) = &self.default_model {
             return Ok((provider.clone(), model.clone()));
         }
-        self.registry
+        registry
             .default_model()
             .map(|spec| (spec.provider.clone(), spec.id.clone()))
             .ok_or_else(|| "no model is available for this bot".to_owned())
@@ -95,7 +106,15 @@ fn effort_of(name: &str) -> Effort {
 
 impl AgentRunner for ProviderRunner {
     fn run(&self, request: &RunRequest, on_text: &mut dyn FnMut(&str)) -> Result<String, String> {
-        let (provider, model) = self.resolve(&request.bot)?;
+        let discovered;
+        let registry = match &self.registry {
+            Some(shared) => shared.as_ref(),
+            None => {
+                discovered = ProviderRegistry::discover();
+                &discovered
+            }
+        };
+        let (provider, model) = self.resolve(registry, &request.bot)?;
         let mut messages: Vec<ChatMessage> = request
             .history
             .iter()
@@ -129,7 +148,7 @@ impl AgentRunner for ProviderRunner {
         let mut streamed = String::new();
         let mut done: Option<String> = None;
         let mut failure: Option<String> = None;
-        let result = self.registry.send(&chat, &mut |event| match event {
+        let result = registry.send(&chat, &mut |event| match event {
             ChatEvent::Delta(text) => {
                 on_text(&text);
                 streamed.push_str(&text);

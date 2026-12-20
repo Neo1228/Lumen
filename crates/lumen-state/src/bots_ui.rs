@@ -94,10 +94,7 @@ impl std::fmt::Debug for BotsUi {
 }
 
 impl BotsUi {
-    pub(crate) fn new(
-        data_dir: &std::path::Path,
-        providers: Arc<lumen_provider::ProviderRegistry>,
-    ) -> Self {
+    pub(crate) fn new(data_dir: &std::path::Path) -> Self {
         let root = data_dir.join("bots");
         let store = BotStore::new(root.clone());
         let secrets = Arc::new(FileSecretStore::new(root.join("secrets.json")));
@@ -105,7 +102,7 @@ impl BotsUi {
         let deps = HostDeps {
             store: store.clone(),
             secrets: Arc::<FileSecretStore>::clone(&secrets),
-            runner: Arc::new(ProviderRunner::new(providers, None)),
+            runner: Arc::new(ProviderRunner::discovering()),
             hub: Arc::clone(&hub),
             state_dir: Some(root.join("state")),
             poll_secs: 25,
