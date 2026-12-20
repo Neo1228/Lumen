@@ -12119,6 +12119,30 @@ pub static CATALOG: &[Message] = &[
         source: "Behaviour",
     },
     Message {
+        id: "settings.terminal.scheme_card",
+        source: "Terminal colour scheme {name}",
+    },
+    Message {
+        id: "settings.terminal.scheme_default",
+        source: "Palette",
+    },
+    Message {
+        id: "settings.terminal.scheme_default_label",
+        source: "Use the named terminal palette",
+    },
+    Message {
+        id: "settings.terminal.theme_library",
+        source: "Theme library",
+    },
+    Message {
+        id: "settings.terminal.theme_library_desc",
+        source: "Bundled colour schemes for the terminal. Press a card to use it; the first card returns to the named palette. Import more from a file under Appearance.",
+    },
+    Message {
+        id: "settings.terminal.theme_library_group_desc",
+        source: "Preview and pick a colour scheme for terminal panes.",
+    },
+    Message {
         id: "settings.terminal_appearance",
         source: "Terminal appearance",
     },
@@ -17311,6 +17335,14 @@ pub static CATALOG: &[Message] = &[
         source: "Terminal restarted",
     },
     Message {
+        id: "state.msg.terminal_scheme_arg0",
+        source: "Terminal colour scheme: {arg0}",
+    },
+    Message {
+        id: "state.msg.terminal_scheme_default",
+        source: "Terminal colour scheme: named palette",
+    },
+    Message {
         id: "state.msg.terminal_title_cleared",
         source: "Terminal title cleared",
     },
@@ -18317,6 +18349,14 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "terminal.broadcast_aria",
         source: "Broadcast input to selected panes",
+    },
+    Message {
+        id: "terminal.chips.label",
+        source: "Recently pasted images",
+    },
+    Message {
+        id: "terminal.chips.open",
+        source: "Open pasted image {path}",
     },
     Message {
         id: "terminal.close_find",

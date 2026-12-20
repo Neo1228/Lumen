@@ -47,6 +47,7 @@ pub(super) mod skills;
 pub(super) mod status_pill;
 pub(super) mod system;
 pub(super) mod tasks;
+mod terminal_themes;
 pub(super) mod usage;
 
 use crate::state::{FieldBox, ScrollRegion, SettingsField, SettingsPane};

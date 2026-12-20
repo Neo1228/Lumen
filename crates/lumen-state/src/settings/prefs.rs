@@ -530,6 +530,8 @@ pub struct Prefs {
     pub editor_minimap: bool,
     /// Show inline git blame annotations beside editor lines.
     pub editor_inline_blame: bool,
+    /// Id of the bundled terminal colour scheme in use; empty means the named palette.
+    pub terminal_scheme: String,
     /// External formatter command per language id or extension (`{file}` and `{relative}` placeholders).
     pub editor_formatters: std::collections::BTreeMap<String, String>,
     /// History rows the terminal keeps (at the session's width).
@@ -640,6 +642,7 @@ impl Default for Prefs {
             word_wrap: true,
             editor_minimap: false,
             editor_inline_blame: false,
+            terminal_scheme: String::new(),
             editor_formatters: std::collections::BTreeMap::new(),
             terminal_scrollback: 10_000,
             terminal_copy_on_select: false,
@@ -1124,7 +1127,30 @@ impl State {
         ));
     }
 
+    /// Use bundled colour scheme `id` for terminals; an empty or unknown id returns to the
+    /// named palette.
+    pub fn set_terminal_scheme(&mut self, id: &str) {
+        let known = lumen_terminal::terminal::theme_library::find(id);
+        self.settings_ui.prefs.terminal_scheme = known.map(|scheme| scheme.id.to_owned()).unwrap_or_default();
+        self.apply_terminal_preferences();
+        self.save_prefs();
+        self.status = match known {
+            Some(scheme) => StatusMessage::info(crate::i18n::tr_args(
+                "state.msg.terminal_scheme_arg0",
+                &[("arg0", Arg::Str(&crate::i18n::display_arg(&scheme.label)))],
+            )),
+            None => StatusMessage::info(crate::i18n::tr("state.msg.terminal_scheme_default")),
+        };
+    }
+
+    /// The bundled scheme in use, if one is chosen.
+    #[must_use]
+    pub fn terminal_scheme(&self) -> Option<&'static lumen_terminal::terminal::theme_library::BundledScheme> {
+        lumen_terminal::terminal::theme_library::find(&self.settings_ui.prefs.terminal_scheme)
+    }
+
     pub fn set_terminal_palette(&mut self, palette: TerminalPalette) {
+        self.settings_ui.prefs.terminal_scheme.clear();
         self.settings_ui.prefs.terminal_palette = palette;
         self.apply_terminal_preferences();
         self.save_prefs();
