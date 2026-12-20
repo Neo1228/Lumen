@@ -59,8 +59,6 @@ pub(super) const BRUSH_CLEANING: &str = lucide!(
     r#"<path d="m16 22-1-4"/><path d="M19 13.99a1 1 0 0 0 1-1V12a2 2 0 0 0-2-2h-3a1 1 0 0 1-1-1V4a2 2 0 0 0-4 0v5a1 1 0 0 1-1 1H6a2 2 0 0 0-2 2v.99a1 1 0 0 0 1 1"/><path d="M5 14h14l1.973 6.767A1 1 0 0 1 20 22H4a1 1 0 0 1-.973-1.233z"/><path d="m8 22 1-4"/>"#
 );
 
-pub(super) const LOADER: &str = lucide!(r#"<path d="M21 12a9 9 0 1 1-6.219-8.56"/>"#);
-
 pub(super) const GIT_PULL_REQUEST: &str = lucide!(
     r#"<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/>"#
 );

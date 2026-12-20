@@ -47,7 +47,7 @@ pub use runtime::{
 };
 pub use scene::{
     EnterRange, HitInfo, HitTarget, IconPrimitive, ImagePrimitive, InputRegion, RectPrimitive,
-    Scene, TextPrimitive, build_scene,
+    SHIMMER_LAYERS, Scene, Shimmer, TextPrimitive, build_scene,
 };
 pub use scroll::{Overflow, RoundedClip, ScrollRegion, ScrollbarStyle, resolve_corner_radii};
 pub use style::{

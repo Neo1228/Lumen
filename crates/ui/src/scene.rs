@@ -118,6 +118,23 @@ pub struct EnterRange {
     pub images: std::ops::Range<u32>,
 }
 
+/// Overlay layers of a shimmering text ([`crate::El::shimmer`]).
+pub const SHIMMER_LAYERS: usize = 3;
+
+/// A shimmering text: the three overlay texts that follow the base text in `Scene::texts`, whose
+/// clip the runtime moves.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shimmer {
+    /// Index of the first overlay (the widest band); the others follow.
+    pub first: u32,
+    /// The text's box, which the band crosses.
+    pub area: Rect,
+    /// Clip the text already had; the band stays inside it.
+    pub clip: Option<Rect>,
+    /// Font size, for the width of the band.
+    pub size: f32,
+}
+
 /// An SVG icon tinted with one colour. Build one with [`IconPrimitive::new`].
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
@@ -526,6 +543,8 @@ pub struct Scene {
     pub pulsers: Vec<(u32, u8)>,
     /// Like `pulsers`, but stepped ([`crate::El::pulse_stepped`]).
     pub step_pulsers: Vec<(u32, u8)>,
+    /// Shimmering texts ([`crate::El::shimmer`]).
+    pub shimmers: Vec<Shimmer>,
     /// Indices into `icons` of the spinning icons with their steps per turn ([`crate::El::spin`]).
     pub spinners: Vec<(u32, u8)>,
     /// Indices into `icons` of the icons whose rotation eases, with their keys
@@ -971,6 +990,7 @@ pub(crate) fn build_scene_into(
     scene.blinkers.clear();
     scene.pulsers.clear();
     scene.step_pulsers.clear();
+    scene.shimmers.clear();
     scene.spinners.clear();
     scene.turners.clear();
     scene.enters.clear();

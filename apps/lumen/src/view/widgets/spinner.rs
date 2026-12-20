@@ -32,14 +32,32 @@ pub(in crate::view) fn disclosure_chevron(
         })
 }
 
+/// The fill of a determinate progress bar of full width `track_w`, `filled` px of it showing. The
+/// bar is full width, slid left behind its clipped track, so a new value glides into place on a
+/// spring (about 300 ms) instead of jumping. Key it (`key`) and clip the track with
+/// `clip_rounded`.
+pub(in crate::view) fn progress_fill(
+    key: &str,
+    track_w: f32,
+    filled: f32,
+    height: f32,
+    color: Color,
+) -> El {
+    row()
+        .key(key)
+        .size(Size::Fixed(track_w), Size::Fixed(height))
+        .radius(height / 2.0)
+        .fill(color)
+        .absolute(filled.clamp(0.0, track_w) - track_w, 0.0)
+        .motion(lumen_framework::motion::PROGRESS)
+}
+
 /// The loading mark: a three-quarter ring that turns (an hourglass when motion is reduced).
 pub(in crate::view) fn loading_spinner(size: f32, color: Color) -> El {
     if crate::theme_tokens::motion::reduced() {
         El::icon(HOURGLASS, size, color)
     } else {
-        El::icon(icons::svg(AppIcon::Loader), size, color)
-            .key("loading.spinner")
-            .spin()
+        El::icon(icons::svg(AppIcon::Loader), size, color).spin()
     }
 }
 
@@ -65,6 +83,21 @@ mod tests {
         assert!((open.style.rotation - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
         assert!(open.style.ease_rotation && closed.style.ease_rotation);
         assert_eq!(open.key.as_deref(), Some("c"));
+    }
+
+    #[test]
+    fn a_progress_fill_sits_left_of_its_track_by_what_is_missing() {
+        let bar = progress_fill("p", 100.0, 40.0, 6.0, Color::rgb(1, 2, 3));
+        assert_eq!(
+            bar.style.position,
+            lumen_framework::Position::Absolute { x: -60.0, y: 0.0 }
+        );
+        assert!(bar.style.motion.is_some());
+        let full = progress_fill("p", 100.0, 400.0, 6.0, Color::rgb(1, 2, 3));
+        assert_eq!(
+            full.style.position,
+            lumen_framework::Position::Absolute { x: 0.0, y: 0.0 }
+        );
     }
 
     #[test]

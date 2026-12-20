@@ -27,9 +27,9 @@ pub(crate) fn reduced() -> bool {
     REDUCED.with(Cell::get)
 }
 
-/// 100 ms: press feedback, hover fade-in.
+/// 100 ms: quick feedback.
 pub(crate) const FAST_MS: u32 = 100;
-/// 150 ms: hover fade-out, focus ring, scrollbar, popover enter.
+/// 150 ms: hover and press tint, focus ring, scrollbar, popover enter and exit.
 pub(crate) const BASE_MS: u32 = 150;
 /// 200 ms: dialog enter, accordion, sidebar collapse, tab switch, toast enter.
 pub(crate) const MEDIUM_MS: u32 = 200;
