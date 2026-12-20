@@ -27,6 +27,18 @@ pub struct WebhookEvent {
     pub payload: Value,
 }
 
+/// A new webhook id (`wh_<12 hex>`).
+#[must_use]
+pub fn new_hook_id() -> String {
+    crate::ids::new_id("wh")
+}
+
+/// A new random signing secret.
+#[must_use]
+pub fn new_secret() -> String {
+    format!("{}{}", crate::ids::new_id("s"), crate::ids::new_id("k"))
+}
+
 /// The inbox file for a bots directory.
 #[must_use]
 pub fn inbox_path(bots_root: &Path) -> PathBuf {
