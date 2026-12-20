@@ -23,6 +23,8 @@ pub enum PageKind {
     Skills,
     Automations,
     Dashboard,
+    /// A panel or page a plugin draws, or a plugin's detail; not in [`PageKind::ALL`].
+    Plugin,
 }
 
 impl PageKind {
@@ -43,6 +45,7 @@ impl PageKind {
             Self::Skills => "Skills & commands",
             Self::Automations => "Automations",
             Self::Dashboard => "Dashboard",
+            Self::Plugin => "Plugin",
         }
     }
 
@@ -56,6 +59,7 @@ impl PageKind {
             Self::Skills => "Skills and commands from .claude, .agents and .lumen",
             Self::Automations => "Scheduled prompts, run history and fresh worktrees",
             Self::Dashboard => "Agents grouped by what they need from you",
+            Self::Plugin => "Drawn by a plugin",
         }
     }
 
@@ -67,6 +71,7 @@ impl PageKind {
             Self::Skills => "skills",
             Self::Automations => "automations",
             Self::Dashboard => "dashboard",
+            Self::Plugin => "plugin",
         }
     }
 
@@ -78,6 +83,7 @@ impl PageKind {
             Self::Skills => 3,
             Self::Automations => 4,
             Self::Dashboard => 5,
+            Self::Plugin => 6,
         }
     }
 }
@@ -86,7 +92,7 @@ impl PageKind {
 #[derive(Debug, Default)]
 pub(crate) struct Pages {
     pub(crate) open: Option<PageKind>,
-    scroll: [f32; 6],
+    scroll: [f32; 7],
     /// Content and visible height last reported by the view for the open page.
     extent: Cell<(f32, f32)>,
     pub(crate) stats: StatsState,
@@ -168,6 +174,8 @@ impl State {
             PageKind::Skills => self.open_skills_page(),
             PageKind::Automations => self.open_automations_page(),
             PageKind::Dashboard => self.open_dashboard_page(),
+            // Opened with a surface (`open_plugin_surface`); without one there is nothing to show.
+            PageKind::Plugin => {}
         }
     }
 

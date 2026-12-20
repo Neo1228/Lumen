@@ -1199,6 +1199,10 @@ pub enum SettingsField {
     KeybindingsPath,
     MobileMachineName,
     PluginSearch,
+    /// Where to install a plugin from (git URL, folder or archive).
+    PluginSource,
+    /// The one text field a plugin setting or form value is edited in.
+    PluginValue,
 }
 
 impl SettingsField {
@@ -1243,10 +1247,12 @@ impl SettingsField {
             Self::KeybindingsPath => "keybindings-path",
             Self::MobileMachineName => "mobile-machine-name",
             Self::PluginSearch => "plugin-search",
+            Self::PluginSource => "plugin-source",
+            Self::PluginValue => "plugin-value",
         }
     }
 
-    pub const ALL: [Self; 38] = [
+    pub const ALL: [Self; 40] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -1285,6 +1291,8 @@ impl SettingsField {
         Self::KeybindingsPath,
         Self::MobileMachineName,
         Self::PluginSearch,
+        Self::PluginSource,
+        Self::PluginValue,
     ];
 
     pub(crate) const REMOTE_FORM: [Self; 3] =
@@ -1976,6 +1984,11 @@ impl State {
                 self.settings_blur();
             }
             SettingsField::PluginSearch => self.settings_blur(),
+            SettingsField::PluginSource => {
+                self.install_plugin_from_field();
+                self.settings_blur();
+            }
+            SettingsField::PluginValue => self.plugin_commit_edit(),
             SettingsField::GitBranchPrefix => {
                 self.settings_save_branch_prefix();
                 self.settings_blur();
@@ -2040,7 +2053,10 @@ impl State {
                 self.set_mobile_machine_name(name);
                 self.settings_blur();
             }
-            SettingsField::PluginSearch => self.settings_blur(),
+            SettingsField::PluginSearch | SettingsField::PluginSource | SettingsField::PluginValue => {
+                self.plugin_host.editing = None;
+                self.settings_blur();
+            }
             SettingsField::TerminalShell
             | SettingsField::ColorSchemePath
             | SettingsField::KeybindingsPath

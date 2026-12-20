@@ -287,6 +287,7 @@ impl State {
             && !self.is_workspace_muted(cwd)
             && self.settings_ui.prefs.notifies_kind(kind);
         let sound = self.delivery_sound_choice(kind, decision);
+        self.plugin_fire_hook(event, &payload.to_string());
         // Hooks and desktop notifications can take seconds: never run them on the UI thread.
         let job = AttentionJob {
             cwd: cwd.to_path_buf(),
@@ -305,6 +306,7 @@ impl State {
     /// Run the user hooks configured for `event` in `cwd` on a worker. Failures come back through
     /// the status line on tick; `has_pending_io` stays true until the worker ends.
     pub(crate) fn run_event_hooks(&self, cwd: &Path, event: &'static str, payload: String) {
+        self.plugin_fire_hook(event, &payload);
         self.spawn_attention_job(AttentionJob {
             cwd: cwd.to_path_buf(),
             event,
