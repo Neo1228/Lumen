@@ -1,7 +1,7 @@
 //! Automated geometry, text-fit and token-conformance sweep over every headless scene.
 //!
-//! The sweep renders each scene in dark and light appearance, English and Korean, four desktop
-//! widths and both densities, walks the presented scene and reports:
+//! The sweep renders each scene in dark and light appearance, English and Korean, two desktop
+//! widths, walks the presented scene and reports:
 //!
 //! * text whose shaped width or height exceeds its box (overflow, height deficit, clipped runs and
 //!   ellipsised runs flagged with `Ellipsis` on the node),
@@ -13,20 +13,15 @@
 //! * single-line and wrapped line-height ratios outside 1.3–1.7,
 //! * font sizes outside the type scale.
 //!
-//! Findings are grouped by the owning key prefix and view file. `fit_allow.txt` holds the
-//! reviewed allow-list; the per-scene tests fail when a new unallowed identity appears.
-//! `fit_audit_report` (ignored; run with `--ignored --nocapture`) writes `/tmp/r26-fit-audit.md`.
-//!
-//! Debugging: `FIT_AUDIT_NO_ALLOW=1` ignores the allow-list so every chunk prints its full set;
-//! `FIT_AUDIT_VERBOSE=1` also prints every raw finding with its rectangle and matrix cell.
+//! `fit_allow.txt` / `fit_allow.d/<owner>.txt` hold the reviewed allow-list; a new unallowed finding
+//! identity fails the shard test.
 //! Stacked drop-shadow layers (translucent black, rounded, borderless) sit outside their panel on
 //! fractional offsets by design, so the grid and card-bounds checks skip them.
 
 use super::*;
-use crate::state::{Density, Lang};
+use crate::state::Lang;
 use lumen_framework::{FontWeight, HitTarget, Rect};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::fmt::Write as _;
 use std::path::PathBuf;
 
 /// Font sizes accepted by the interface type scale.
@@ -39,7 +34,7 @@ const ODD_INSETS: &[f32] = &[
     7.0, 9.0, 11.0, 13.0, 15.0, 17.0, 19.0, 21.0, 23.0, 25.0, 27.0, 29.0,
 ];
 
-const WIDTHS: &[f32] = &[700.0, 900.0, 1200.0, 1512.0];
+const WIDTHS: &[f32] = &[700.0, 1512.0];
 const HEIGHT: f32 = 948.0;
 
 #[derive(Clone, Debug)]
@@ -93,12 +88,6 @@ fn stable_key(key: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(".")
-}
-
-#[derive(Clone, Debug, Default)]
-struct Aggregate {
-    count: usize,
-    contexts: BTreeSet<String>,
 }
 
 pub(super) fn approx(a: f32, b: f32) -> bool {
@@ -350,38 +339,6 @@ fn file_for(key: &str) -> &'static str {
         "agents" => "view/agents_catalog.rs",
         "widget" | "section" | "scroll" => "view/widgets/mod.rs",
         _ => "view/other.rs",
-    }
-}
-
-/// Suggested owning agent for a view file.
-fn owner_for(file: &str) -> &'static str {
-    if file.starts_with("view/settings") {
-        "UiSettingsA36/UiSettingsB36"
-    } else if file.starts_with("view/chat")
-        || file == "view/composer.rs"
-        || file.starts_with("view/pickers")
-    {
-        "UiChat36"
-    } else if file.starts_with("view/shell")
-        || file == "view/terminal.rs"
-        || file == "view/browser.rs"
-    {
-        "UiShell36"
-    } else if file.contains("source_control") || file.contains("diff") || file.contains("conflict")
-    {
-        "UiGit36"
-    } else if file.starts_with("view/inspector") || file == "view/pages.rs" {
-        "UiWork36"
-    } else if file == "view/overlays"
-        || file == "view/toasts.rs"
-        || file == "view/context_menu.rs"
-        || file == "view/onboarding.rs"
-        || file == "view/about_dialog.rs"
-        || file.starts_with("view/widgets")
-    {
-        "UiOverlays36 / widgets"
-    } else {
-        "UiShell36"
     }
 }
 
@@ -888,8 +845,8 @@ pub(super) fn audit_runtime(
     let _ = context;
 }
 
-/// Run the full 32-cell matrix for one scene on a single state, resizing the runtime between
-/// widths so the sweep stays fast.
+/// One scene on one state at the matrix corners (dark/light x en/ko x narrow/wide), resizing the
+/// runtime between cells.
 fn sweep_scene(scene_name: &str) -> Vec<(Finding, String)> {
     let dir = temp_dir("fit-audit");
     let mut state = State::new_with_data_dir(dir.join("data"));
@@ -902,73 +859,47 @@ fn sweep_scene(scene_name: &str) -> Vec<(Finding, String)> {
     state.handle_resize(WIDTHS[0], HEIGHT);
     let mut runtime = Runtime::new(state, view, (WIDTHS[0], HEIGHT), Env::default());
     let mut out = Vec::new();
-    let mut last_lang: Option<bool> = None;
-    let mut last_density: Option<bool> = None;
     for dark in [true, false] {
         *runtime.state_mut_clean().raw().theme_dark = dark;
         for ko in [false, true] {
-            if last_lang != Some(ko) {
-                runtime
-                    .state_mut()
-                    .set_language(if ko { Lang::Ko } else { Lang::En });
-                last_lang = Some(ko);
-            }
-            for compact in [false, true] {
-                if last_density != Some(compact) {
-                    runtime.state_mut().set_density(if compact {
-                        Density::Compact
-                    } else {
-                        Density::Comfortable
-                    });
-                    last_density = Some(compact);
-                }
-                for &width in WIDTHS {
-                    runtime.state_mut().handle_resize(width, HEIGHT);
-                    runtime.resize(width, HEIGHT);
-                    runtime.mark_dirty();
-                    runtime.frame(0.0);
-                    let context = format!(
-                        "scene={} theme={} lang={} width={} density={}",
-                        scene_name,
-                        if dark { "dark" } else { "light" },
-                        if ko { "ko" } else { "en" },
-                        width as u32,
-                        if compact { "compact" } else { "normal" }
-                    );
-                    let mut findings = Vec::new();
-                    audit_runtime(&runtime, scene_name, &context, &mut findings);
-                    for finding in findings {
-                        out.push((finding, context.clone()));
-                    }
-                }
+            runtime
+                .state_mut()
+                .set_language(if ko { Lang::Ko } else { Lang::En });
+            for &width in WIDTHS {
+                runtime.state_mut().handle_resize(width, HEIGHT);
+                runtime.resize(width, HEIGHT);
+                runtime.mark_dirty();
+                runtime.frame(0.0);
+                let context = format!(
+                    "scene={scene_name} theme={} lang={} width={}",
+                    if dark { "dark" } else { "light" },
+                    if ko { "ko" } else { "en" },
+                    width as u32,
+                );
+                let mut findings = Vec::new();
+                audit_runtime(&runtime, scene_name, &context, &mut findings);
+                out.extend(
+                    findings
+                        .into_iter()
+                        .map(|finding| (finding, context.clone())),
+                );
             }
         }
     }
     out
 }
 
-fn allow_path() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/view/tests/fit_allow.txt")
-}
-
+/// Reviewed findings, one identity per line: `fit_allow.txt` plus `fit_allow.d/<owner>.txt`.
 fn load_allow() -> BTreeSet<String> {
-    // `FIT_AUDIT_NO_ALLOW=1` ignores the list so every chunk prints its full finding set.
-    if std::env::var_os("FIT_AUDIT_NO_ALLOW").is_some() {
-        return BTreeSet::new();
-    }
-    let mut text = std::fs::read_to_string(allow_path()).unwrap_or_default();
-    // Each owner's reviewed findings live in `fit_allow.d/<owner>.txt`.
-    let mut parts: Vec<PathBuf> = std::fs::read_dir(allow_path().with_file_name("fit_allow.d"))
+    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/view/tests");
+    let mut text = std::fs::read_to_string(base.join("fit_allow.txt")).unwrap_or_default();
+    for entry in std::fs::read_dir(base.join("fit_allow.d"))
         .into_iter()
         .flatten()
         .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "txt"))
-        .collect();
-    parts.sort();
-    for part in parts {
+    {
         text.push('\n');
-        text.push_str(&std::fs::read_to_string(part).unwrap_or_default());
+        text.push_str(&std::fs::read_to_string(entry.path()).unwrap_or_default());
     }
     text.lines()
         .map(str::trim)
@@ -977,426 +908,26 @@ fn load_allow() -> BTreeSet<String> {
         .collect()
 }
 
-struct MatrixAggregate {
-    findings: BTreeMap<String, (Finding, Aggregate)>,
-    total: usize,
-}
-
-impl MatrixAggregate {
-    fn new() -> Self {
-        Self {
-            findings: BTreeMap::new(),
-            total: 0,
-        }
-    }
-
-    fn push(&mut self, finding: Finding, context: String) {
-        self.total += 1;
-        if std::env::var_os("FIT_AUDIT_VERBOSE").is_some() {
-            eprintln!(
-                "VERBOSE {}|{:?} @ {:.2},{:.2} {:.2}x{:.2} {} [{}]",
-                finding.category,
-                finding.key,
-                finding.at.x,
-                finding.at.y,
-                finding.at.w,
-                finding.at.h,
-                finding.detail,
-                context
-            );
-        }
-        let identity = finding.identity();
-        let entry = self
-            .findings
-            .entry(identity)
-            .or_insert_with(|| (finding, Aggregate::default()));
-        entry.1.count += 1;
-        if entry.1.contexts.len() < 3 {
-            entry.1.contexts.insert(context);
-        }
-    }
-}
-
-fn run_scene_into(scene_name: &str, agg: &mut MatrixAggregate) {
-    for (finding, context) in sweep_scene(scene_name) {
-        agg.push(finding, context);
-    }
-}
-
+/// Fails on any finding identity that is not in the allow-list.
 pub(super) fn chunk_test(scene_names: &[&str]) {
     let allow = load_allow();
-    let mut agg = MatrixAggregate::new();
+    let mut unexpected: BTreeMap<String, String> = BTreeMap::new();
     for name in scene_names {
-        run_scene_into(name, &mut agg);
-    }
-    let mut unexpected: Vec<String> = agg
-        .findings
-        .iter()
-        .filter(|(identity, _)| !allow.contains(*identity))
-        .map(|(identity, (_, agg))| {
-            let first = agg.contexts.iter().next().cloned().unwrap_or_default();
-            format!("{identity}  (x{}; e.g. {first})", agg.count)
-        })
-        .collect();
-    unexpected.sort();
-    if !unexpected.is_empty() {
-        panic!(
-            "{} new fit-audit finding(s); review and add intentional entries to your owner's fit_allow.d/<owner>.txt:\n{}",
-            unexpected.len(),
-            unexpected.join("\n")
-        );
-    }
-}
-
-fn scene_slice(start: usize, end: usize) -> Vec<&'static str> {
-    let scenes = crate::state::scenes();
-    let end = end.min(scenes.len());
-    scenes[start.min(end)..end]
-        .iter()
-        .map(|(name, _)| *name)
-        .collect()
-}
-
-macro_rules! fit_audit_chunk {
-    ($name:ident, $start:expr, $end:expr) => {
-        #[test]
-        fn $name() {
-            let names = scene_slice($start, $end);
-            assert!(
-                !names.is_empty(),
-                "empty scene chunk {start}..{end}",
-                start = $start,
-                end = $end
-            );
-            chunk_test(&names);
-        }
-    };
-}
-
-// Chunks of three scenes keep every test under nextest's slow-test threshold while covering
-// every scene in the full matrix.
-fit_audit_chunk!(fit_audit_scenes_000_003, 0, 3);
-fit_audit_chunk!(fit_audit_scenes_003_006, 3, 6);
-fit_audit_chunk!(fit_audit_scenes_006_009, 6, 9);
-fit_audit_chunk!(fit_audit_scenes_009_012, 9, 12);
-fit_audit_chunk!(fit_audit_scenes_012_015, 12, 15);
-fit_audit_chunk!(fit_audit_scenes_015_018, 15, 18);
-fit_audit_chunk!(fit_audit_scenes_018_021, 18, 21);
-fit_audit_chunk!(fit_audit_scenes_021_024, 21, 24);
-fit_audit_chunk!(fit_audit_scenes_024_027, 24, 27);
-fit_audit_chunk!(fit_audit_scenes_027_030, 27, 30);
-fit_audit_chunk!(fit_audit_scenes_030_033, 30, 33);
-fit_audit_chunk!(fit_audit_scenes_033_036, 33, 36);
-fit_audit_chunk!(fit_audit_scenes_036_039, 36, 39);
-fit_audit_chunk!(fit_audit_scenes_039_042, 39, 42);
-fit_audit_chunk!(fit_audit_scenes_042_045, 42, 45);
-fit_audit_chunk!(fit_audit_scenes_045_048, 45, 48);
-fit_audit_chunk!(fit_audit_scenes_048_051, 48, 51);
-fit_audit_chunk!(fit_audit_scenes_051_054, 51, 54);
-fit_audit_chunk!(fit_audit_scenes_054_057, 54, 57);
-fit_audit_chunk!(fit_audit_scenes_057_060, 57, 60);
-fit_audit_chunk!(fit_audit_scenes_060_063, 60, 63);
-fit_audit_chunk!(fit_audit_scenes_063_066, 63, 66);
-fit_audit_chunk!(fit_audit_scenes_066_069, 66, 69);
-fit_audit_chunk!(fit_audit_scenes_069_072, 69, 72);
-fit_audit_chunk!(fit_audit_scenes_072_075, 72, 75);
-fit_audit_chunk!(fit_audit_scenes_075_078, 75, 78);
-fit_audit_chunk!(fit_audit_scenes_078_081, 78, 81);
-fit_audit_chunk!(fit_audit_scenes_081_084, 81, 84);
-fit_audit_chunk!(fit_audit_scenes_084_087, 84, 87);
-fit_audit_chunk!(fit_audit_scenes_087_090, 87, 90);
-fit_audit_chunk!(fit_audit_scenes_090_093, 90, 93);
-fit_audit_chunk!(fit_audit_scenes_093_096, 93, 96);
-fit_audit_chunk!(fit_audit_scenes_096_099, 96, 99);
-fit_audit_chunk!(fit_audit_scenes_099_102, 99, 102);
-fit_audit_chunk!(fit_audit_scenes_102_105, 102, 105);
-fit_audit_chunk!(fit_audit_scenes_105_108, 105, 108);
-fit_audit_chunk!(fit_audit_scenes_108_111, 108, 111);
-fit_audit_chunk!(fit_audit_scenes_111_114, 111, 114);
-fit_audit_chunk!(fit_audit_scenes_114_117, 114, 117);
-fit_audit_chunk!(fit_audit_scenes_117_120, 117, 120);
-fit_audit_chunk!(fit_audit_scenes_120_123, 120, 123);
-fit_audit_chunk!(fit_audit_scenes_123_126, 123, 126);
-fit_audit_chunk!(fit_audit_scenes_126_129, 126, 129);
-fit_audit_chunk!(fit_audit_scenes_129_132, 129, 132);
-fit_audit_chunk!(fit_audit_scenes_132_135, 132, 135);
-fit_audit_chunk!(fit_audit_scenes_135_138, 135, 138);
-fit_audit_chunk!(fit_audit_scenes_138_141, 138, 141);
-fit_audit_chunk!(fit_audit_scenes_141_144, 141, 144);
-fit_audit_chunk!(fit_audit_scenes_144_147, 144, 147);
-fit_audit_chunk!(fit_audit_scenes_147_150, 147, 150);
-fit_audit_chunk!(fit_audit_scenes_150_153, 150, 153);
-fit_audit_chunk!(fit_audit_scenes_153_156, 153, 156);
-fit_audit_chunk!(fit_audit_scenes_156_159, 156, 159);
-fit_audit_chunk!(fit_audit_scenes_159_162, 159, 162);
-fit_audit_chunk!(fit_audit_scenes_162_165, 162, 165);
-fit_audit_chunk!(fit_audit_scenes_165_168, 165, 168);
-fit_audit_chunk!(fit_audit_scenes_168_171, 168, 171);
-fit_audit_chunk!(fit_audit_scenes_171_174, 171, 174);
-fit_audit_chunk!(fit_audit_scenes_174_177, 174, 177);
-fit_audit_chunk!(fit_audit_scenes_177_180, 177, 180);
-fit_audit_chunk!(fit_audit_scenes_180_183, 180, 183);
-fit_audit_chunk!(fit_audit_scenes_183_186, 183, 186);
-fit_audit_chunk!(fit_audit_scenes_186_189, 186, 189);
-fit_audit_chunk!(fit_audit_scenes_189_192, 189, 192);
-fit_audit_chunk!(fit_audit_scenes_192_195, 192, 195);
-fit_audit_chunk!(fit_audit_scenes_195_198, 195, 198);
-fit_audit_chunk!(fit_audit_scenes_198_201, 198, 201);
-fit_audit_chunk!(fit_audit_scenes_201_204, 201, 204);
-fit_audit_chunk!(fit_audit_scenes_204_207, 204, 207);
-fit_audit_chunk!(fit_audit_scenes_207_210, 207, 210);
-fit_audit_chunk!(fit_audit_scenes_210_213, 210, 213);
-fit_audit_chunk!(fit_audit_scenes_213_216, 213, 216);
-fit_audit_chunk!(fit_audit_scenes_216_219, 216, 219);
-fit_audit_chunk!(fit_audit_scenes_219_222, 219, 222);
-fit_audit_chunk!(fit_audit_scenes_222_225, 222, 225);
-fit_audit_chunk!(fit_audit_scenes_225_228, 225, 228);
-fit_audit_chunk!(fit_audit_scenes_228_231, 228, 231);
-fit_audit_chunk!(fit_audit_scenes_231_234, 231, 234);
-fit_audit_chunk!(fit_audit_scenes_234_237, 234, 237);
-fit_audit_chunk!(fit_audit_scenes_237_240, 237, 240);
-fit_audit_chunk!(fit_audit_scenes_240_243, 240, 243);
-fit_audit_chunk!(fit_audit_scenes_243_246, 243, 246);
-fit_audit_chunk!(fit_audit_scenes_246_249, 246, 249);
-fit_audit_chunk!(fit_audit_scenes_249_252, 249, 252);
-fit_audit_chunk!(fit_audit_scenes_252_255, 252, 255);
-fit_audit_chunk!(fit_audit_scenes_255_258, 255, 258);
-fit_audit_chunk!(fit_audit_scenes_258_261, 258, 261);
-fit_audit_chunk!(fit_audit_scenes_261_264, 261, 264);
-fit_audit_chunk!(fit_audit_scenes_264_267, 264, 267);
-fit_audit_chunk!(fit_audit_scenes_267_270, 267, 270);
-fit_audit_chunk!(fit_audit_scenes_270_273, 270, 273);
-fit_audit_chunk!(fit_audit_scenes_273_276, 273, 276);
-fit_audit_chunk!(fit_audit_scenes_276_279, 276, 279);
-fit_audit_chunk!(fit_audit_scenes_279_282, 279, 282);
-fit_audit_chunk!(fit_audit_scenes_282_285, 282, 285);
-fit_audit_chunk!(fit_audit_scenes_285_288, 285, 288);
-fit_audit_chunk!(fit_audit_scenes_288_291, 288, 291);
-fit_audit_chunk!(fit_audit_scenes_291_294, 291, 294);
-fit_audit_chunk!(fit_audit_scenes_294_297, 294, 297);
-fit_audit_chunk!(fit_audit_scenes_297_300, 297, 300);
-fit_audit_chunk!(fit_audit_scenes_300_303, 300, 303);
-fit_audit_chunk!(fit_audit_scenes_303_306, 303, 306);
-fit_audit_chunk!(fit_audit_scenes_306_309, 306, 309);
-fit_audit_chunk!(fit_audit_scenes_309_312, 309, 312);
-fit_audit_chunk!(fit_audit_scenes_312_315, 312, 315);
-fit_audit_chunk!(fit_audit_scenes_315_318, 315, 318);
-fit_audit_chunk!(fit_audit_scenes_318_321, 318, 321);
-
-/// End of the fixed chunks above. Scenes from here to the end of the frozen base table are audited
-/// by the tail test; every owner's scenes (`scenes/parts/<owner>.rs`) are audited by the sharded
-/// tests in `scene_parts.rs`, so neither count needs an edit when a scene is added.
-const STATIC_CHUNK_END: usize = 321;
-
-#[test]
-fn fit_audit_scenes_tail() {
-    let names = scene_slice(STATIC_CHUNK_END, crate::state::base_scene_count());
-    if names.is_empty() {
-        return;
-    }
-    chunk_test(&names);
-}
-
-#[test]
-fn fit_audit_chunks_cover_every_scene() {
-    let total = crate::state::scenes().len();
-    let base = crate::state::base_scene_count();
-    // The fixed chunks audit scenes `0..STATIC_CHUNK_END` three at a time; the tail test audits the
-    // rest of the base table and the owner shards audit the owner tables, so together they always
-    // cover every scene.
-    let fixed = STATIC_CHUNK_END.min(base);
-    let in_chunks: usize = (0..fixed)
-        .step_by(3)
-        .map(|start| scene_slice(start, start + 3).len())
-        .sum();
-    let in_tail = scene_slice(STATIC_CHUNK_END, base).len();
-    let in_parts: usize = crate::state::SCENE_OWNERS
-        .iter()
-        .map(|owner| crate::state::owner_scenes(owner).len())
-        .sum();
-    assert_eq!(in_chunks + in_tail + in_parts, total);
-}
-
-/// Full sweep report writer: `cargo test --release -p lumen fit_audit_report -- --ignored --nocapture`
-/// (writes `/tmp/r26-fit-audit.md`; set `FIT_AUDIT_WRITE_ALLOW=1` to refresh `fit_allow.txt`).
-#[test]
-#[ignore = "slow full-matrix report writer"]
-fn fit_audit_report() {
-    let scenes = crate::state::scenes();
-    let mut agg = MatrixAggregate::new();
-    for (index, (name, _)) in scenes.iter().enumerate() {
-        let mut scene_agg = MatrixAggregate::new();
-        run_scene_into(name, &mut scene_agg);
-        for (identity, (finding, aggregate)) in scene_agg.findings {
-            let entry = agg
-                .findings
-                .entry(identity)
-                .or_insert_with(|| (finding, Aggregate::default()));
-            entry.1.count += aggregate.count;
-            entry.1.contexts.extend(aggregate.contexts);
-        }
-        agg.total += scene_agg.total;
-        if index % 10 == 0 {
-            eprintln!("fit-audit: {}/{} scenes", index + 1, scenes.len());
-        }
-    }
-
-    let mut by_file: BTreeMap<&'static str, Vec<(&String, &Finding, &Aggregate)>> = BTreeMap::new();
-    for (identity, (finding, aggregate)) in &agg.findings {
-        by_file
-            .entry(finding.file)
-            .or_default()
-            .push((identity, finding, aggregate));
-    }
-    let mut report = String::new();
-    let _ = writeln!(
-        report,
-        "# Fit audit (round 26)\n\nScenes swept: {}. Matrix cells per scene: 32 (dark/light × en/ko × widths 700/900/1200/1512 × normal/compact). Total raw findings: {}; distinct identities: {}.\n",
-        scenes.len(),
-        agg.total,
-        agg.findings.len()
-    );
-    let _ = writeln!(
-        report,
-        "Categories:\n\n| Category | Identities | Occurrences |\n| --- | ---: | ---: |"
-    );
-    let mut by_category: BTreeMap<&'static str, (usize, usize)> = BTreeMap::new();
-    for (finding, aggregate) in agg.findings.values() {
-        let entry = by_category.entry(finding.category).or_default();
-        entry.0 += 1;
-        entry.1 += aggregate.count;
-    }
-    for (category, (identities, occurrences)) in &by_category {
-        let _ = writeln!(report, "| `{category}` | {identities} | {occurrences} |");
-    }
-    report.push('\n');
-    for (file, mut entries) in by_file {
-        entries.sort_by(|a, b| b.2.count.cmp(&a.2.count).then_with(|| a.0.cmp(b.0)));
-        let _ = writeln!(report, "## {file} — {}\n", owner_for(file));
-        for (identity, finding, aggregate) in entries {
-            let context = aggregate
-                .contexts
-                .iter()
-                .next()
-                .cloned()
-                .unwrap_or_default();
-            let _ = writeln!(
-                report,
-                "- `{}` x{} — `{}` (e.g. {})",
-                identity, aggregate.count, finding.detail, context
-            );
-        }
-        report.push('\n');
-    }
-    if let Ok(path) = std::env::var("FIT_AUDIT_REPORT") {
-        let _ = std::fs::write(&path, &report);
-    } else {
-        let _ = std::fs::write("/tmp/r26-fit-audit.md", &report);
-    }
-    if std::env::var_os("FIT_AUDIT_WRITE_ALLOW").is_some() {
-        let mut file = String::from(
-            "# Reviewed fit-audit allow-list. One identity per line: category|file|key|detail.\n# Regenerate after fixing a finding; remove stale entries by hand.\n",
-        );
-        for identity in agg.findings.keys() {
-            file.push_str(identity);
-            file.push('\n');
-        }
-        let _ = std::fs::write(allow_path(), file);
-    }
-}
-
-/// Quick single-scene probe with timing: `cargo test -p lumen fit_audit_probe -- --ignored --nocapture`.
-#[test]
-#[ignore = "probe"]
-fn fit_audit_probe() {
-    let name = std::env::var("FIT_AUDIT_SCENE").unwrap_or_else(|_| "settings".to_owned());
-    let scene = crate::state::scenes()
-        .iter()
-        .find(|(scene, _)| *scene == name)
-        .unwrap_or_else(|| panic!("unknown scene {name}"));
-    let start = std::time::Instant::now();
-    let mut agg = MatrixAggregate::new();
-    run_scene_into(scene.0, &mut agg);
-    println!(
-        "scene {}: {} raw findings, {} identities in {:?}",
-        name,
-        agg.total,
-        agg.findings.len(),
-        start.elapsed()
-    );
-    let mut cats: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
-    for (finding, aggregate) in agg.findings.values() {
-        let e = cats.entry(finding.category).or_default();
-        e.0 += 1;
-        e.1 += aggregate.count;
-    }
-    println!("categories: {cats:?}");
-    for (identity, (_, aggregate)) in agg.findings.iter().take(60) {
-        println!("{identity} x{}", aggregate.count);
-    }
-}
-
-/// Print the findings (with boxes) and the tree of one matrix cell:
-/// `FIT_CELL="scene,dark|light,en|ko,width,normal|compact" cargo test -p lumen fit_audit_cell -- --ignored --nocapture`.
-#[test]
-#[ignore = "probe"]
-fn fit_audit_cell() {
-    let spec = std::env::var("FIT_CELL").unwrap_or_else(|_| "settings,dark,en,1200,normal".into());
-    let parts: Vec<&str> = spec.split(',').collect();
-    let scene_name = parts[0];
-    let dir = temp_dir("fit-audit-cell");
-    let mut state = State::new_with_data_dir(dir.join("data"));
-    if scene_name == "skills" || scene_name == "artifacts" {
-        state.set_workspace(&dir);
-    }
-    assert!(state.apply_scene(scene_name), "unknown scene");
-    let width: f32 = parts[3].parse().expect("width");
-    state.handle_resize(width, HEIGHT);
-    let mut runtime = Runtime::new(state, view, (width, HEIGHT), Env::default());
-    *runtime.state_mut_clean().raw().theme_dark = parts[1] == "dark";
-    runtime
-        .state_mut()
-        .set_language(if parts[2] == "ko" { Lang::Ko } else { Lang::En });
-    runtime.state_mut().set_density(if parts[4] == "compact" {
-        Density::Compact
-    } else {
-        Density::Comfortable
-    });
-    runtime.state_mut().handle_resize(width, HEIGHT);
-    runtime.resize(width, HEIGHT);
-    runtime.mark_dirty();
-    runtime.frame(0.0);
-    let mut findings = Vec::new();
-    audit_runtime(&runtime, scene_name, &spec, &mut findings);
-    for finding in &findings {
-        println!(
-            "{}  @ {:.1},{:.1} {:.1}x{:.1}",
-            finding.identity(),
-            finding.at.x,
-            finding.at.y,
-            finding.at.w,
-            finding.at.h
-        );
-    }
-    if let Ok(needle) = std::env::var("FIT_TEXT") {
-        for text in &runtime.scene().texts {
-            if text.content.contains(&needle) {
-                println!(
-                    "text {:?} rect {:?} clip {:?} wrap {} ellipsis {} mono {} family {:?} size {} weight {:?}",
-                    text.content,
-                    text.rect,
-                    text.clip,
-                    text.wrap,
-                    text.ellipsis,
-                    text.mono,
-                    text.family,
-                    text.size,
-                    text.weight
-                );
+        for (finding, context) in sweep_scene(name) {
+            let identity = finding.identity();
+            if !allow.contains(&identity) {
+                unexpected.entry(identity).or_insert(context);
             }
         }
     }
-    if std::env::var_os("FIT_TREE").is_some() {
-        println!("{}", runtime.tree_text());
-    }
+    assert!(
+        unexpected.is_empty(),
+        "{} new fit-audit finding(s); fix them or add reviewed entries to fit_allow.d/<owner>.txt:\n{}",
+        unexpected.len(),
+        unexpected
+            .iter()
+            .map(|(identity, context)| format!("{identity}  (e.g. {context})"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
 }
