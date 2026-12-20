@@ -538,6 +538,10 @@ fn temp_dir(tag: &str) -> std::path::PathBuf {
 }
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one linear sequence of steps; splitting would hide the order"
+)]
 fn state_glue_feeds_sidebar_dashboard_attention_and_notifications() {
     let dir = temp_dir("glue");
     let mut state = State::new_with_data_dir(dir.clone());

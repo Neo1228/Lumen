@@ -16,6 +16,10 @@ pub(super) struct Outcome {
 }
 
 impl<S: 'static> WindowState<S> {
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one linear sequence of steps; splitting would hide the order"
+    )]
     pub(super) fn handle_event(&mut self, event: WindowEvent) -> Outcome {
         let mut exit = false;
         let mut error = None;

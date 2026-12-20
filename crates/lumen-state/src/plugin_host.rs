@@ -245,6 +245,10 @@ impl std::fmt::Debug for PluginHost {
 }
 
 impl PluginHost {
+    #[allow(
+        clippy::clone_on_ref_ptr,
+        reason = "the clone coerces to a trait object"
+    )]
     pub(crate) fn new(data_dir: &std::path::Path) -> Self {
         let bridge = Arc::new(SharedBridge::new());
         let runtime = Arc::new(PluginRuntime::new(

@@ -42,7 +42,7 @@ pub fn decode_pair(
 }
 
 fn checker_rgb(x: u32, y: u32) -> [u8; 3] {
-    if ((x / 8) + (y / 8)) % 2 == 0 {
+    if ((x / 8) + (y / 8)).is_multiple_of(2) {
         [232, 232, 232]
     } else {
         [204, 204, 204]

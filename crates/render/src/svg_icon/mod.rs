@@ -34,11 +34,13 @@ const DEFAULT_VIEWBOX: (f32, f32, f32, f32) = (0.0, 0.0, 24.0, 24.0);
 /// Rasterize a document for the SVG viewer, keeping its own fill and stroke colours.
 ///
 /// `fallback` tints `currentColor` and shapes that name no paint; icons pass their theme colour.
+#[must_use]
 pub fn rasterize_colored(svg: &str, width: u32, height: u32, fallback: Color) -> Option<Vec<u8>> {
     rasterize(svg, width, height, fallback)
 }
 
 /// Natural pixel size declared by the root `width`/`height` attributes, else the viewBox.
+#[must_use]
 pub fn document_dimensions(svg: &str) -> Option<(u32, u32)> {
     let doc = Document::parse(svg).ok()?;
     let root = doc.root_element();
