@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | `version` | Semantic versions with pre-release ordering | Unit tests |
 | `http` | https-only outbound client (loopback `http` allowed), manual redirects re-validated per hop, SSRF check via `lumen-common` | Fake server |
-| `updater` | Channels, GitHub and manifest feeds, signature and checksum verification, resumable download, bounded tar/zip staging, helper-script install, rollback, schedule | Fake release server, fake bundles, real helper script run on Unix |
+| `updater` | Channels, GitHub and manifest feeds, signature and checksum verification, resumable download, bounded tar/zip staging, helper-script install, rollback, schedule | Fake release server, fake macOS `.app` and Windows `.zip` bundles, real POSIX helper on the host and PowerShell on Windows |
 | `telemetry` | Consent state machine, closed event registry, local log, outbox, optional upload | Fake collector |
 | `crash` | Report store, breadcrumbs, redaction, issue link, optional upload, panic hook | Fake collector, a panicking thread |
 | `ipc` | Private local endpoint, capability tokens, client | Real sockets with a fake app loop |

@@ -269,6 +269,7 @@ impl State {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.empty_file_path"));
             return;
         }
+        self.note_feature("editor");
         let mut hash_line_hint = None;
         if let Some((prefix, suffix)) = base.rsplit_once("#L")
             && !prefix.is_empty()

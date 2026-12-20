@@ -91,6 +91,7 @@ impl State {
             self.push_system(WORKTREE_USAGE);
             return;
         };
+        self.note_feature("git");
         match action {
             "current" => self.worktree_current(),
             "set" | "checkpoint" => self.handle_worktree_set(&rest[action.len()..]),

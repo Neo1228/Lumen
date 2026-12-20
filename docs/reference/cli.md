@@ -243,7 +243,9 @@ Agent contract: the runtime sets `LUMEN_ORCHESTRATION_RUN_ID`, `_TASK_ID`, `_ROL
 
 Loopback API routes (all but `GET /health` need `Authorization: Bearer <token>`): `GET /runs`, `GET /runs/latest`, `GET /runs/<id>`, `GET /runs/<id>/inbox?agent=&peek=1`, `POST /runs/<id>/send`, `POST /runs/<id>/done`, `POST /runs/<id>/gate`, `POST /runs/<id>/cancel`, `POST /runs` (`{goal, repo?, base?, plan?}`).
 
-MCP tools: `orchestrate_start`, `orchestrate_status`, `orchestrate_list`, `orchestrate_add_task`, `orchestrate_send`, `orchestrate_inbox`, `orchestrate_done`, `orchestrate_gate`, `orchestrate_tick`, `orchestrate_recover`, `orchestrate_cancel`, `orchestrate_config`, `orchestrate_inbox_info`.
+MCP tools: `orchestrate_start`, `orchestrate_status`, `orchestrate_list`, `orchestrate_add_task`, `orchestrate_send`, `orchestrate_inbox`, `orchestrate_done`, `orchestrate_gate`, `orchestrate_tick`, `orchestrate_recover`, `orchestrate_cancel`, `orchestrate_config`, `orchestrate_inbox_info` (standalone `lumen orchestrate mcp`), and `lumen_orchestration_*` on the app-driving `lumen mcp serve` server.
+
+When the Lumen desktop app is running for the same data directory, the verbs go through its control endpoint (`orchestration.*`; tokens need `orchestrate`, reads need `read`) so its engine and dashboard see the run; without the app they use the store directly.
 
 ### Control commands
 

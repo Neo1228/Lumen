@@ -55,6 +55,15 @@ lumen update sign --key ./keys/lumen-update.key dist/SHA256SUMS
 lumen update verify --pub ./keys/lumen-update.pub dist/SHA256SUMS
 ```
 
+### Embedding a release signing key
+
+1. Run `lumen update keygen --out ./keys` once. It writes `keys/lumen-update.key` (the 64-hex private seed, mode 0600) and `keys/lumen-update.pub` (the public key). Keep the private key out of the repository and never put it in logs.
+2. Paste the contents of `keys/lumen-update.pub` into `BUILTIN_PUBLIC_KEY` in `crates/lumen-platform/src/updater/mod.rs` and rebuild, so every installed copy trusts that key without user configuration. A user can still override it with `public_key` in `updates.json` (Settings > About).
+3. Add the contents of `keys/lumen-update.key` as the repository secret `LUMEN_UPDATE_KEY`. The release workflow signs `SHA256SUMS` with the Linux build of `lumen` and publishes `SHA256SUMS.minisig` next to `SHA256SUMS` when the secret is set; without the secret it publishes an unsigned checksum file, which the app labels "checksum only".
+4. Verify a downloaded release with `lumen update verify --pub ./keys/lumen-update.pub SHA256SUMS`.
+
+For a local release directory, `LUMEN_UPDATE_KEY=./keys/lumen-update.key scripts/release_checksums.sh dist` packs the macOS payload, writes `SHA256SUMS` and its `.minisig`.
+
 ## Installing and rolling back
 
 The download resumes after an interruption (`Range` requests) and keeps its `.part` file when cancelled. Install is refused while agents are running. Then, per platform:

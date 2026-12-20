@@ -26,13 +26,15 @@ pub enum Cap {
     Notes,
     /// Use the in-app browser.
     Browser,
+    /// Start, drive and resolve multi-agent orchestration runs.
+    Orchestrate,
     /// Manage tokens and quit the app.
     Admin,
 }
 
 impl Cap {
     /// Every capability.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Read,
         Self::Open,
         Self::Prompt,
@@ -40,6 +42,7 @@ impl Cap {
         Self::Workspaces,
         Self::Notes,
         Self::Browser,
+        Self::Orchestrate,
         Self::Admin,
     ];
 
@@ -54,6 +57,7 @@ impl Cap {
             Self::Workspaces => "workspaces",
             Self::Notes => "notes",
             Self::Browser => "browser",
+            Self::Orchestrate => "orchestrate",
             Self::Admin => "admin",
         }
     }
@@ -187,6 +191,71 @@ pub const METHODS: &[Method] = &[
         name: "browser.navigate",
         cap: Some(Cap::Browser),
         about: "navigate the connected browser {url}",
+    },
+    Method {
+        name: "orchestration.list",
+        cap: Some(Cap::Read),
+        about: "orchestration runs with task counters",
+    },
+    Method {
+        name: "orchestration.status",
+        cap: Some(Cap::Read),
+        about: "task graph, states and messages of one run {run?}",
+    },
+    Method {
+        name: "orchestration.config",
+        cap: Some(Cap::Read),
+        about: "orchestration settings",
+    },
+    Method {
+        name: "orchestration.configure",
+        cap: Some(Cap::Orchestrate),
+        about: "replace the orchestration settings",
+    },
+    Method {
+        name: "orchestration.start",
+        cap: Some(Cap::Orchestrate),
+        about: "start a run from a goal or plan {goal, repo?, base?, plan?, depth?}",
+    },
+    Method {
+        name: "orchestration.add_task",
+        cap: Some(Cap::Orchestrate),
+        about: "add a task to a run {run?, id, title?, prompt?, deps?, agent?, gate?}",
+    },
+    Method {
+        name: "orchestration.send",
+        cap: Some(Cap::Orchestrate),
+        about: "send a mailbox message to an agent {run?, from?, to, subject?, body?}",
+    },
+    Method {
+        name: "orchestration.inbox",
+        cap: Some(Cap::Orchestrate),
+        about: "read mailbox messages for an agent {run?, agent, peek?}",
+    },
+    Method {
+        name: "orchestration.done",
+        cap: Some(Cap::Orchestrate),
+        about: "report a task result {run?, task, status?, summary?}",
+    },
+    Method {
+        name: "orchestration.gate",
+        cap: Some(Cap::Orchestrate),
+        about: "approve or reject a review gate {run?, task, approved, note?}",
+    },
+    Method {
+        name: "orchestration.tick",
+        cap: Some(Cap::Orchestrate),
+        about: "run one scheduler step for a run {run?}",
+    },
+    Method {
+        name: "orchestration.recover",
+        cap: Some(Cap::Orchestrate),
+        about: "requeue tasks left active by a previous process {run?}",
+    },
+    Method {
+        name: "orchestration.cancel",
+        cap: Some(Cap::Orchestrate),
+        about: "cancel a run or one task {run?, task?}",
     },
     Method {
         name: "tokens.issue",

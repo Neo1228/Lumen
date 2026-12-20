@@ -8,10 +8,11 @@
 use std::collections::{BTreeMap, HashSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use serde_json::json;
+use serde_json::{Value, json};
 
+use lumen_orchestration::RunState;
 use lumen_orchestration::mcp;
 use lumen_orchestration::model::{
     AgentConfig, GateSpec, MessageKind, OrchestrationConfig, TaskSpec,
@@ -19,6 +20,7 @@ use lumen_orchestration::model::{
 use lumen_orchestration::runtime::Orchestrator;
 use lumen_orchestration::server;
 use lumen_orchestration::store::Store;
+use lumen_platform::ipc::Client;
 
 use crate::error::CliError;
 
@@ -100,6 +102,79 @@ fn data_dir_of(provided: Option<&Path>) -> PathBuf {
     provided.map_or_else(lumen_state::default_data_dir, Path::to_path_buf)
 }
 
+/// Call one IPC method when the desktop app is running; `None` when no app answers.
+fn live(dir: &Path, method: &str, params: Value) -> Result<Option<Value>, CliError> {
+    let Ok(mut client) = Client::connect(dir) else {
+        return Ok(None);
+    };
+    client
+        .call(method, params)
+        .map(Some)
+        .map_err(|err| runtime(err.to_string()))
+}
+
+fn live_run(value: Value) -> Result<lumen_orchestration::Run, CliError> {
+    serde_json::from_value(value).map_err(|err| runtime(format!("unexpected run response: {err}")))
+}
+
+/// Drive a run on the running app until it finishes or the timeout elapses.
+fn drive_live(
+    dir: &Path,
+    run_id: &str,
+    timeout_secs: u64,
+    poll_ms: u64,
+    recover: bool,
+) -> Result<lumen_orchestration::Run, CliError> {
+    if recover {
+        let _ = live(dir, "orchestration.recover", json!({ "run": run_id }))?;
+    }
+    let started = Instant::now();
+    loop {
+        let response = live(dir, "orchestration.tick", json!({ "run": run_id }))?
+            .ok_or_else(|| runtime("the Lumen app stopped while driving the run"))?;
+        let run = live_run(response.get("run").cloned().unwrap_or(response))?;
+        if run.state != RunState::Running {
+            return Ok(run);
+        }
+        if timeout_secs > 0 && started.elapsed() >= Duration::from_secs(timeout_secs) {
+            return Err(runtime(format!(
+                "run '{run_id}' did not finish in {timeout_secs}s"
+            )));
+        }
+        std::thread::sleep(Duration::from_millis(poll_ms.max(5)));
+    }
+}
+
+/// Wait on the running app: read the run until it leaves Running. `None` when no app runs.
+fn wait_live(
+    dir: &Path,
+    run_id: Option<&str>,
+    timeout_secs: u64,
+    poll_ms: u64,
+) -> Result<Option<lumen_orchestration::Run>, CliError> {
+    let started = Instant::now();
+    loop {
+        let mut params = json!({});
+        if let Some(id) = run_id {
+            params["run"] = json!(id);
+        }
+        let Some(response) = live(dir, "orchestration.status", params)? else {
+            return Ok(None);
+        };
+        let run = live_run(response)?;
+        if run.state != RunState::Running {
+            return Ok(Some(run));
+        }
+        if timeout_secs > 0 && started.elapsed() >= Duration::from_secs(timeout_secs) {
+            return Err(runtime(format!(
+                "run '{}' did not finish in {timeout_secs}s",
+                run.meta.id
+            )));
+        }
+        std::thread::sleep(Duration::from_millis(poll_ms.max(5)));
+    }
+}
+
 /// Run one `lumen orchestrate` command.
 pub(crate) fn run_orchestrate(raw: &[String], data_dir: Option<&Path>) -> Result<i32, CliError> {
     let (args, override_dir) = extract_data_dir(raw)?;
@@ -166,7 +241,7 @@ fn extract_data_dir(args: &[String]) -> Result<(Vec<String>, Option<PathBuf>), C
     Ok((rest, dir))
 }
 
-fn print_json(value: &serde_json::Value) -> Result<(), CliError> {
+fn print_json(value: &Value) -> Result<(), CliError> {
     let text = serde_json::to_string_pretty(value).map_err(|err| runtime(err.to_string()))?;
     println!("{text}");
     Ok(())
@@ -280,6 +355,38 @@ fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32, CliError> 
     } else {
         goal.to_owned()
     };
+    let mut live_params = json!({ "goal": goal_text, "depth": depth });
+    if let Some(repo) = &repo {
+        live_params["repo"] = json!(repo.to_string_lossy());
+    }
+    if let Some(base) = args.value("--base") {
+        live_params["base"] = json!(base);
+    }
+    if let Some(path) = &plan_file {
+        let text = std::fs::read_to_string(path)
+            .map_err(|err| runtime(format!("cannot read plan {}: {err}", path.display())))?;
+        live_params["plan_text"] = json!(text);
+    }
+    if let Some(value) = live(dir, "orchestration.start", live_params)? {
+        let started = live_run(value)?;
+        let timeout = parse_u64(args.value("--timeout"), 0, "--timeout")?;
+        let poll = parse_u64(args.value("--poll-ms"), 40, "--poll-ms")?;
+        let run = if drive {
+            let recover = !args.switch("--no-recover");
+            drive_live(dir, &started.meta.id, timeout, poll, recover)?
+        } else {
+            started
+        };
+        if args.json() {
+            print_json(&json!(run))?;
+        } else {
+            println!("{}", run_line(&run));
+            for task in &run.tasks {
+                println!("{}", task_line(task));
+            }
+        }
+        return Ok(if run.state == RunState::Failed { 1 } else { 0 });
+    }
     let mut orchestrator = Orchestrator::open(dir);
     let run = orchestrator
         .start(
@@ -309,11 +416,7 @@ fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32, CliError> 
             println!("{}", task_line(task));
         }
     }
-    Ok(if run.state == lumen_orchestration::RunState::Failed {
-        1
-    } else {
-        0
-    })
+    Ok(if run.state == RunState::Failed { 1 } else { 0 })
 }
 
 fn parse_u64(value: Option<&str>, default: u64, flag: &str) -> Result<u64, CliError> {
@@ -356,6 +459,20 @@ fn cmd_add_task(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     let args = Args::parse(rest, &valued, &["--json"])?;
     let run_id = args.required("--run")?;
     let spec = task_spec_from_args(&args)?;
+    let live_params = json!({
+        "run": run_id,
+        "spec": serde_json::to_value(&spec).map_err(runtime)?,
+    });
+    if let Some(value) = live(dir, "orchestration.add_task", live_params)? {
+        let task: lumen_orchestration::Task =
+            serde_json::from_value(value).map_err(|err| runtime(err.to_string()))?;
+        if args.json() {
+            print_json(&json!(task))?;
+        } else {
+            println!("{}", task_line(&task));
+        }
+        return Ok(0);
+    }
     let mut orchestrator = Orchestrator::open(dir);
     let task = orchestrator.add_task(run_id, spec).map_err(runtime)?;
     if args.json() {
@@ -368,8 +485,13 @@ fn cmd_add_task(rest: &[String], dir: &Path) -> Result<i32, CliError> {
 
 fn cmd_list(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     let args = Args::parse(rest, &[], &["--json"])?;
-    let store = Store::new(dir);
-    let runs = store.list_runs().map_err(runtime)?;
+    let runs = match live(dir, "orchestration.list", json!({}))? {
+        Some(value) => serde_json::from_value::<Vec<lumen_orchestration::RunSummary>>(
+            value.get("runs").cloned().unwrap_or(Value::Null),
+        )
+        .map_err(runtime)?,
+        None => Store::new(dir).list_runs().map_err(runtime)?,
+    };
     if args.json() {
         print_json(&json!(runs))?;
     } else {
@@ -418,30 +540,44 @@ fn task_line(task: &lumen_orchestration::Task) -> String {
     )
 }
 
+fn print_run_details(run: &lumen_orchestration::Run, as_json: bool) -> Result<(), CliError> {
+    if as_json {
+        print_json(&json!(run))?;
+        return Ok(());
+    }
+    println!("{}", run_line(run));
+    for task in &run.tasks {
+        println!("{}", task_line(task));
+        if let Some(error) = &task.error {
+            println!("      error: {error}");
+        }
+        if let Some(summary) = &task.summary {
+            println!("      summary: {}", one_line(summary, 120));
+        }
+    }
+    let unread = run.messages.iter().filter(|message| !message.read).count();
+    if !run.messages.is_empty() {
+        println!("  messages: {} ({} unread)", run.messages.len(), unread);
+    }
+    Ok(())
+}
+
 fn cmd_status(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     let args = Args::parse(rest, &["--run"], &["--json"])?;
+    let live_params = match args.value("--run") {
+        Some(id) => json!({ "run": id }),
+        None => json!({}),
+    };
+    if let Some(value) = live(dir, "orchestration.status", live_params)? {
+        let run = live_run(value)?;
+        print_run_details(&run, args.json())?;
+        return Ok(0);
+    }
     let mut orchestrator = Orchestrator::open(dir);
     let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
     orchestrator.poll(&run_id).map_err(runtime)?;
     let run = orchestrator.run(&run_id).map_err(runtime)?;
-    if args.json() {
-        print_json(&json!(run))?;
-    } else {
-        println!("{}", run_line(&run));
-        for task in &run.tasks {
-            println!("{}", task_line(task));
-            if let Some(error) = &task.error {
-                println!("      error: {error}");
-            }
-            if let Some(summary) = &task.summary {
-                println!("      summary: {}", one_line(summary, 120));
-            }
-        }
-        let unread = run.messages.iter().filter(|message| !message.read).count();
-        if !run.messages.is_empty() {
-            println!("  messages: {} ({} unread)", run.messages.len(), unread);
-        }
-    }
+    print_run_details(&run, args.json())?;
     Ok(0)
 }
 
@@ -473,16 +609,43 @@ fn cmd_tick(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         &["--run", "--timeout", "--poll-ms"],
         &["--json", "--wait"],
     )?;
-    let mut orchestrator = Orchestrator::open(dir);
-    let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
-    let run = if args.switch("--wait") {
-        let timeout = parse_u64(args.value("--timeout"), 0, "--timeout")?;
-        let poll = parse_u64(args.value("--poll-ms"), 40, "--poll-ms")?;
-        orchestrator
-            .drive(&run_id, timeout, poll, false)
-            .map_err(runtime)?
+    let timeout = parse_u64(args.value("--timeout"), 0, "--timeout")?;
+    let poll = parse_u64(args.value("--poll-ms"), 40, "--poll-ms")?;
+    let requested_run = args.value("--run").map(str::to_owned);
+    let live_run_result = if args.switch("--wait") {
+        let run_id = match requested_run.clone() {
+            Some(id) => Some(id),
+            None => match live(dir, "orchestration.status", json!({}))? {
+                Some(value) => Some(live_run(value)?.meta.id),
+                None => None,
+            },
+        };
+        match run_id {
+            Some(id) => Some(drive_live(dir, &id, timeout, poll, false)?),
+            None => None,
+        }
     } else {
-        orchestrator.tick(&run_id).map_err(runtime)?.run
+        let mut params = json!({});
+        if let Some(id) = &requested_run {
+            params["run"] = json!(id);
+        }
+        match live(dir, "orchestration.tick", params)? {
+            Some(value) => Some(live_run(value.get("run").cloned().unwrap_or(value))?),
+            None => None,
+        }
+    };
+    let run = if let Some(run) = live_run_result {
+        run
+    } else {
+        let mut orchestrator = Orchestrator::open(dir);
+        let run_id = resolve_run_id(&orchestrator, requested_run.as_deref())?;
+        if args.switch("--wait") {
+            orchestrator
+                .drive(&run_id, timeout, poll, false)
+                .map_err(runtime)?
+        } else {
+            orchestrator.tick(&run_id).map_err(runtime)?.run
+        }
     };
     if args.json() {
         print_json(&json!(run))?;
@@ -492,11 +655,7 @@ fn cmd_tick(rest: &[String], dir: &Path) -> Result<i32, CliError> {
             println!("{}", task_line(task));
         }
     }
-    Ok(if run.state == lumen_orchestration::RunState::Failed {
-        1
-    } else {
-        0
-    })
+    Ok(if run.state == RunState::Failed { 1 } else { 0 })
 }
 
 fn cmd_send(rest: &[String], dir: &Path) -> Result<i32, CliError> {
@@ -510,10 +669,36 @@ fn cmd_send(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         "--task",
     ];
     let args = Args::parse(rest, &valued, &["--json"])?;
-    let mut orchestrator = Orchestrator::open(dir);
-    let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
     let from = args.value("--from").unwrap_or("coordinator").to_owned();
     let to = args.required("--to")?.to_owned();
+    let mut live_params = json!({
+        "from": from,
+        "to": to,
+        "kind": args.value("--kind").unwrap_or("status"),
+        "subject": args.value("--subject").unwrap_or(""),
+        "body": args.value("--body").unwrap_or(""),
+    });
+    if let Some(run) = args.value("--run") {
+        live_params["run"] = json!(run);
+    }
+    if let Some(task) = args.value("--task") {
+        live_params["task"] = json!(task);
+    }
+    if let Some(value) = live(dir, "orchestration.send", live_params)? {
+        let message: lumen_orchestration::Message =
+            serde_json::from_value(value).map_err(|err| runtime(err.to_string()))?;
+        if args.json() {
+            print_json(&json!(message))?;
+        } else {
+            println!(
+                "{}  {} -> {}  {}",
+                message.id, message.from, message.to, message.subject
+            );
+        }
+        return Ok(0);
+    }
+    let mut orchestrator = Orchestrator::open(dir);
+    let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
     let kind = MessageKind::parse(args.value("--kind").unwrap_or("status"));
     let message = orchestrator
         .send(
@@ -539,38 +724,60 @@ fn cmd_send(rest: &[String], dir: &Path) -> Result<i32, CliError> {
 
 fn cmd_inbox(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     let args = Args::parse(rest, &["--run", "--agent", "--to"], &["--json", "--peek"])?;
-    let mut orchestrator = Orchestrator::open(dir);
-    let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
     let agent = args
         .value("--agent")
         .or_else(|| args.value("--to"))
         .ok_or_else(|| invalid("--agent is required"))?;
+    let mut live_params = json!({
+        "agent": agent,
+        "peek": args.switch("--peek"),
+    });
+    if let Some(run) = args.value("--run") {
+        live_params["run"] = json!(run);
+    }
+    if let Some(value) = live(dir, "orchestration.inbox", live_params)? {
+        let messages: Vec<lumen_orchestration::Message> =
+            serde_json::from_value(value.get("messages").cloned().unwrap_or(Value::Null))
+                .map_err(|err| runtime(err.to_string()))?;
+        print_messages(&messages, args.json())?;
+        return Ok(0);
+    }
+    let mut orchestrator = Orchestrator::open(dir);
+    let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
     let messages = orchestrator
         .inbox(&run_id, agent, args.switch("--peek"))
         .map_err(runtime)?;
-    if args.json() {
+    print_messages(&messages, args.json())?;
+    Ok(0)
+}
+
+fn print_messages(
+    messages: &[lumen_orchestration::Message],
+    as_json: bool,
+) -> Result<(), CliError> {
+    if as_json {
         print_json(&json!(messages))?;
-    } else {
-        for message in &messages {
-            println!(
-                "{}  {} [{}] {} -> {}: {}",
-                message.id,
-                message.created_at,
-                message.kind.label(),
-                message.from,
-                message.to,
-                if message.subject.is_empty() {
-                    message.body.as_str()
-                } else {
-                    message.subject.as_str()
-                }
-            );
-            if !message.subject.is_empty() && !message.body.is_empty() {
-                println!("    {}", one_line(&message.body, 200));
+        return Ok(());
+    }
+    for message in messages {
+        println!(
+            "{}  {} [{}] {} -> {}: {}",
+            message.id,
+            message.created_at,
+            message.kind.label(),
+            message.from,
+            message.to,
+            if message.subject.is_empty() {
+                message.body.as_str()
+            } else {
+                message.subject.as_str()
             }
+        );
+        if !message.subject.is_empty() && !message.body.is_empty() {
+            println!("    {}", one_line(&message.body, 200));
         }
     }
-    Ok(0)
+    Ok(())
 }
 
 fn cmd_done(rest: &[String], dir: &Path) -> Result<i32, CliError> {
@@ -579,7 +786,6 @@ fn cmd_done(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         &["--run", "--task", "--status", "--summary", "--body"],
         &["--json"],
     )?;
-    let run_id = resolve_run_id(&Orchestrator::open(dir), args.value("--run"))?;
     let task = args.required("--task")?;
     let status = args.value("--status").unwrap_or("ok");
     let ok = !matches!(
@@ -587,6 +793,23 @@ fn cmd_done(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         "failed" | "fail" | "error"
     );
     let summary = args.value("--summary").or_else(|| args.value("--body"));
+    let mut live_params = json!({ "task": task, "status": status });
+    if let Some(run) = args.value("--run") {
+        live_params["run"] = json!(run);
+    }
+    if let Some(summary) = summary {
+        live_params["summary"] = json!(summary);
+    }
+    if let Some(value) = live(dir, "orchestration.done", live_params)? {
+        let run = live_run(value)?;
+        if args.json() {
+            print_json(&json!(run))?;
+        } else {
+            println!("{}", run_line(&run));
+        }
+        return Ok(if run.state == RunState::Failed { 1 } else { 0 });
+    }
+    let run_id = resolve_run_id(&Orchestrator::open(dir), args.value("--run"))?;
     let mut orchestrator = Orchestrator::open(dir);
     let run = orchestrator
         .mark_done(&run_id, task, ok, summary)
@@ -596,11 +819,7 @@ fn cmd_done(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     } else {
         println!("{}", run_line(&run));
     }
-    Ok(if run.state == lumen_orchestration::RunState::Failed {
-        1
-    } else {
-        0
-    })
+    Ok(if run.state == RunState::Failed { 1 } else { 0 })
 }
 
 fn cmd_gate(rest: &[String], dir: &Path) -> Result<i32, CliError> {
@@ -609,7 +828,6 @@ fn cmd_gate(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         &["--run", "--task", "--note"],
         &["--json", "--approve", "--reject"],
     )?;
-    let run_id = resolve_run_id(&Orchestrator::open(dir), args.value("--run"))?;
     let task = args.required("--task")?;
     let approved = if args.switch("--reject") {
         false
@@ -618,6 +836,23 @@ fn cmd_gate(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     } else {
         return Err(invalid("pass --approve or --reject"));
     };
+    let mut live_params = json!({ "task": task, "approved": approved });
+    if let Some(run) = args.value("--run") {
+        live_params["run"] = json!(run);
+    }
+    if let Some(note) = args.value("--note") {
+        live_params["note"] = json!(note);
+    }
+    if let Some(value) = live(dir, "orchestration.gate", live_params)? {
+        let run = live_run(value)?;
+        if args.json() {
+            print_json(&json!(run))?;
+        } else {
+            println!("{}", run_line(&run));
+        }
+        return Ok(if run.state == RunState::Failed { 1 } else { 0 });
+    }
+    let run_id = resolve_run_id(&Orchestrator::open(dir), args.value("--run"))?;
     let mut orchestrator = Orchestrator::open(dir);
     let run = orchestrator
         .gate_decision(&run_id, task, approved, args.value("--note"))
@@ -627,15 +862,27 @@ fn cmd_gate(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     } else {
         println!("{}", run_line(&run));
     }
-    Ok(if run.state == lumen_orchestration::RunState::Failed {
-        1
-    } else {
-        0
-    })
+    Ok(if run.state == RunState::Failed { 1 } else { 0 })
 }
 
 fn cmd_cancel(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     let args = Args::parse(rest, &["--run", "--task"], &["--json"])?;
+    let mut live_params = json!({});
+    if let Some(run) = args.value("--run") {
+        live_params["run"] = json!(run);
+    }
+    if let Some(task) = args.value("--task") {
+        live_params["task"] = json!(task);
+    }
+    if let Some(value) = live(dir, "orchestration.cancel", live_params)? {
+        let run = live_run(value)?;
+        if args.json() {
+            print_json(&json!(run))?;
+        } else {
+            println!("{}", run_line(&run));
+        }
+        return Ok(0);
+    }
     let run_id = resolve_run_id(&Orchestrator::open(dir), args.value("--run"))?;
     let mut orchestrator = Orchestrator::open(dir);
     let run = orchestrator
@@ -655,6 +902,35 @@ fn cmd_recover(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         &["--run", "--timeout", "--poll-ms"],
         &["--json", "--drive"],
     )?;
+    let timeout = parse_u64(args.value("--timeout"), 0, "--timeout")?;
+    let poll = parse_u64(args.value("--poll-ms"), 40, "--poll-ms")?;
+    let mut live_params = json!({});
+    if let Some(run) = args.value("--run") {
+        live_params["run"] = json!(run);
+    }
+    if let Some(value) = live(dir, "orchestration.recover", live_params)? {
+        let run = live_run(value.get("run").cloned().unwrap_or(Value::Null))?;
+        let requeued: Vec<String> =
+            serde_json::from_value(value.get("requeued").cloned().unwrap_or(Value::Null))
+                .map_err(runtime)?;
+        let run_id = run.meta.id.clone();
+        if args.switch("--drive") {
+            let run = drive_live(dir, &run_id, timeout, poll, false)?;
+            if args.json() {
+                print_json(&json!({"requeued": requeued, "run": run}))?;
+            } else {
+                println!("requeued: {}", requeued.join(", "));
+                println!("{}", run_line(&run));
+            }
+            return Ok(0);
+        }
+        if args.json() {
+            print_json(&json!({"run": run_id, "requeued": requeued}))?;
+        } else {
+            println!("requeued: {}", requeued.join(", "));
+        }
+        return Ok(0);
+    }
     let mut orchestrator = Orchestrator::open(dir);
     let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
     let requeued = orchestrator.recover(&run_id).map_err(runtime)?;
@@ -682,10 +958,21 @@ fn cmd_recover(rest: &[String], dir: &Path) -> Result<i32, CliError> {
 
 fn cmd_wait(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     let args = Args::parse(rest, &["--run", "--timeout", "--poll-ms"], &["--json"])?;
-    let orchestrator = Orchestrator::open(dir);
-    let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
     let timeout = parse_u64(args.value("--timeout"), 900, "--timeout")?;
     let poll = parse_u64(args.value("--poll-ms"), 50, "--poll-ms")?;
+    if let Some(run) = wait_live(dir, args.value("--run"), timeout, poll)? {
+        if args.json() {
+            print_json(&json!(run))?;
+        } else {
+            println!("{}", run_line(&run));
+            for task in &run.tasks {
+                println!("{}", task_line(task));
+            }
+        }
+        return Ok(if run.state == RunState::Failed { 1 } else { 0 });
+    }
+    let orchestrator = Orchestrator::open(dir);
+    let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
     let run = orchestrator.wait(&run_id, timeout, poll).map_err(runtime)?;
     if args.json() {
         print_json(&json!(run))?;
@@ -695,11 +982,7 @@ fn cmd_wait(rest: &[String], dir: &Path) -> Result<i32, CliError> {
             println!("{}", task_line(task));
         }
     }
-    Ok(if run.state == lumen_orchestration::RunState::Failed {
-        1
-    } else {
-        0
-    })
+    Ok(if run.state == RunState::Failed { 1 } else { 0 })
 }
 
 fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
@@ -723,7 +1006,13 @@ fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     ];
     let args = Args::parse(rest, &valued, &["--json", "--reset"])?;
     let store = Store::new(dir);
-    let mut config = store.load_config();
+    let live_config = live(dir, "orchestration.config", json!({}))?;
+    let app_live = live_config.is_some();
+    let mut config = match live_config {
+        Some(value) => serde_json::from_value::<OrchestrationConfig>(value)
+            .map_err(|err| runtime(err.to_string()))?,
+        None => store.load_config(),
+    };
     if args.switch("--reset") {
         config = OrchestrationConfig::default();
     }
@@ -783,7 +1072,17 @@ fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     }
     let changed = !args.values.is_empty() || args.switch("--reset");
     if changed {
-        store.save_config(&config).map_err(runtime)?;
+        if app_live {
+            if let Some(value) = live(dir, "orchestration.configure", json!({ "config": config }))?
+            {
+                config = serde_json::from_value::<OrchestrationConfig>(value)
+                    .map_err(|err| runtime(err.to_string()))?;
+            } else {
+                store.save_config(&config).map_err(runtime)?;
+            }
+        } else {
+            store.save_config(&config).map_err(runtime)?;
+        }
     }
     if args.json() {
         print_json(&json!(config))?;

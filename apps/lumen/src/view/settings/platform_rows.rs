@@ -2,10 +2,10 @@
 //! endpoint. Texts come from the `platform.*` catalog ids.
 
 use crate::state::i18n::Arg;
-use crate::state::{Channel, Mode, TelemetryPane};
+use crate::state::{Channel, Mode, SettingsField, TelemetryPane};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::settings::fields::{action_button, danger_button};
+use crate::view::settings::fields::{action_button, danger_button, text_field};
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
     settings_toggle_row,
@@ -192,6 +192,17 @@ pub(super) fn privacy_extra_rows(state: &State, cols: SettingsCols, kp: &str) ->
     } else {
         tr("platform.settings.crash_endpoint_none")
     };
+    let field_w = if cols.stacked {
+        (cols.content_w - 8.0 - 66.0).max(80.0)
+    } else {
+        160.0
+    };
+    let apply = |field: SettingsField, label: &'static str, action: fn(&mut State, &str)| {
+        action_button(state, kp, label, "settings.apply", move |s| {
+            let value = s.settings_ui().text(field).to_owned();
+            action(s, &value);
+        })
+    };
     let mut rows = vec![
         anchored(
             state,
@@ -220,7 +231,54 @@ pub(super) fn privacy_extra_rows(state: &State, cols: SettingsCols, kp: &str) ->
                 ],
             ),
         ),
-        settings_info_row("platform.settings.crash_reports", crash_destination),
+        anchored(
+            state,
+            kp,
+            "telemetry-endpoint",
+            settings_action_row(
+                cols,
+                "platform.settings.telemetry_endpoint",
+                "platform.settings.telemetry_endpoint_desc",
+                vec![
+                    text_field(
+                        state,
+                        kp,
+                        SettingsField::TelemetryEndpoint,
+                        "platform.settings.endpoint_placeholder",
+                        field_w,
+                    ),
+                    apply(
+                        SettingsField::TelemetryEndpoint,
+                        "telemetry-endpoint-save",
+                        State::set_telemetry_endpoint,
+                    ),
+                ],
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "crash-endpoint",
+            settings_action_row(
+                cols,
+                "platform.settings.crash_reports",
+                &crash_destination,
+                vec![
+                    text_field(
+                        state,
+                        kp,
+                        SettingsField::CrashEndpoint,
+                        "platform.settings.endpoint_placeholder",
+                        field_w,
+                    ),
+                    apply(
+                        SettingsField::CrashEndpoint,
+                        "crash-endpoint-save",
+                        State::set_crash_endpoint,
+                    ),
+                ],
+            ),
+        ),
     ];
     rows.push(settings_group_marker_desc(
         "platform.settings.control",

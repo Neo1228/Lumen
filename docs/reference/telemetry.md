@@ -18,7 +18,7 @@ Telemetry in Lumen is opt-in, off by default and local-first. This page is the c
 | Event | When | Properties (allowed values) | Max per minute |
 |---|---|---|---|
 | `app_opened` | The app started. | `version`: app version; `os`: macos, linux, windows; `arch`: x86_64, aarch64 | 2 |
-| `feature_used` | A feature area was used at least once in this session. | `feature`: settings, ipc | 30 |
+| `feature_used` | A feature area was used at least once in this session. | `feature`: settings, ipc, terminal, editor, browser, search, agents, git, plugins, orchestration, forge, automations, bots | 30 |
 | `agent_run_finished` | An agent turn ended. | `backend`: native, cli_agent, other; `outcome`: completed, failed, cancelled | 20 |
 | `update_check` | An update check finished. | `outcome`: available, up_to_date, failed; `channel`: stable, beta | 5 |
 | `update_applied` | An update install ended. | `result`: applied, failed, rolled_back; `channel`: stable, beta | 5 |

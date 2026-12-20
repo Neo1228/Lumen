@@ -422,6 +422,7 @@ impl State {
 
     /// Open the Bots pane on one bot's page (`None` = the list).
     pub fn bots_open(&mut self, id: Option<&str>) {
+        self.note_feature("bots");
         self.bots.selected = id
             .filter(|id| self.bots.bots.iter().any(|bot| bot.id == *id))
             .map(str::to_owned);
