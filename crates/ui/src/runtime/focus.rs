@@ -248,6 +248,32 @@ impl<S: 'static> Runtime<S> {
         }
     }
 
+    /// Dialog focus entry: when the active layer holds a `dialog`/`alertdialog` and nothing has
+    /// focus, focus its first focusable key without showing the ring (the next Tab shows it).
+    /// Returns whether focus moved. The runtime calls it when a new input layer becomes active.
+    pub fn enter_dialog_focus(&mut self) -> bool {
+        if self.focus_key.is_some() || self.active_layer == 0 {
+            return false;
+        }
+        let layer = self.active_layer;
+        let is_dialog = self.scene.hits.iter().any(|hit| {
+            hit.layer == layer
+                && hit.role.as_deref().is_some_and(|role| {
+                    role.eq_ignore_ascii_case("dialog") || role.eq_ignore_ascii_case("alertdialog")
+                })
+        });
+        if !is_dialog {
+            return false;
+        }
+        let Some(first) = self.focusable_keys().into_iter().next() else {
+            return false;
+        };
+        self.focus_key = Some(first);
+        self.focus_visible = false;
+        self.dirty = true;
+        true
+    }
+
     fn focusable_keys(&self) -> Vec<String> {
         let mut keys = Vec::new();
         for hit in &self.scene.hits {
@@ -349,5 +375,48 @@ mod tests {
                 assert!(contrast(color, theme.bg) >= RING_MIN_CONTRAST);
             }
         }
+    }
+
+    #[test]
+    fn dialog_entry_focuses_first_control_of_a_dialog_layer_only() {
+        use crate::el::{col, el};
+        use crate::runtime::{Cx, Env};
+        fn view(open: &bool, _: &mut Cx<bool>) -> crate::el::El {
+            let mut root = col().w_full().h_full().child(
+                el().key("base")
+                    .role("button")
+                    .focusable(true)
+                    .size_px(80.0, 30.0),
+            );
+            if *open {
+                root = root.child(
+                    el().key("dlg")
+                        .role("dialog")
+                        .layer(1)
+                        .size_px(120.0, 80.0)
+                        .absolute(0.0, 40.0)
+                        .child(
+                            el().key("dlg.ok")
+                                .role("button")
+                                .focusable(true)
+                                .size_px(60.0, 24.0),
+                        ),
+                );
+            }
+            root
+        }
+        let env = Env {
+            system_dark: true,
+            scale: 1.0,
+        };
+        let mut rt = Runtime::new(false, view, (200.0, 200.0), env);
+        rt.frame(0.0);
+        assert!(!rt.enter_dialog_focus());
+        *rt.state_mut() = true;
+        rt.frame(0.0);
+        assert!(rt.enter_dialog_focus());
+        assert_eq!(rt.focused_key(), Some("dlg.ok"));
+        assert!(!rt.focus_visible());
+        assert!(!rt.enter_dialog_focus());
     }
 }
