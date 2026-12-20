@@ -66,10 +66,7 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     };
     let opted_in = state.telemetry_pane().enabled;
     let mut rows = vec![
-        settings_group_marker_desc(
-            "settings.telemetry",
-            "settings.usage_data_sharing_and_what_leaves_this_computer",
-        ),
+        settings_group_marker(""),
         anchored(
             state,
             kp,
@@ -84,32 +81,104 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 State::set_telemetry_opt_in,
             ),
         ),
-        settings_info_row(
-            "settings.network_use",
-            tr("settings.only_the_model_provider_you_choose_and_the_tools_you_run_are_con")
-                .to_string(),
+        anchored(
+            state,
+            kp,
+            "privacy-diagnostics",
+            settings_action_row(
+                cols,
+                "settings_b.privacy.diagnostics",
+                &tr("settings_b.privacy.diagnostics_desc"),
+                vec![action_button(
+                    state,
+                    kp,
+                    "privacy.diagnostics",
+                    "settings_b.privacy.diagnostics_create",
+                    |s: &mut State| s.settings_create_diagnostics(),
+                )],
+            ),
         ),
     ];
-    rows.extend(crate::view::settings::platform_rows::privacy_extra_rows(
-        state, cols, kp,
+    // macOS permissions follow the telemetry card, as on the reference pane.
+    rows.push(settings_group_marker_desc(
+        "settings.permissions",
+        "settings_b.privacy.permissions_desc",
     ));
+    let notify = state.notification_status();
     rows.push(anchored(
         state,
         kp,
-        "privacy-diagnostics",
+        "permissions",
         settings_action_row(
             cols,
-            "settings_b.privacy.diagnostics",
-            &tr("settings_b.privacy.diagnostics_desc"),
+            "settings.notification_permission",
+            &tr("settings_b.privacy.notifications_desc"),
             vec![action_button(
                 state,
                 kp,
-                "privacy.diagnostics",
-                "settings_b.privacy.diagnostics_create",
-                |s: &mut State| s.settings_create_diagnostics(),
+                "permission.notifications.open",
+                "settings.open_system_settings",
+                |s: &mut State| s.open_os_privacy(false),
             )],
         ),
     ));
+    if !notify.permission_note.is_empty() {
+        rows.push(settings_info_row(
+            "settings.notification_backend",
+            notify.permission_note.to_owned(),
+        ));
+    }
+    rows.push(settings_action_row(
+        cols,
+        "settings_b.privacy.mic_camera",
+        &tr("settings_b.privacy.mic_camera_desc"),
+        vec![action_button(
+            state,
+            kp,
+            "permission.mic.open",
+            "settings.open_system_settings",
+            |s: &mut State| s.open_os_privacy(true),
+        )],
+    ));
+    for (anchor, title, desc, pane) in [
+        (
+            "permission-screen",
+            "settings_b.privacy.screen_recording",
+            "settings_b.privacy.screen_recording_desc",
+            "screen",
+        ),
+        (
+            "permission-fulldisk",
+            "settings_b.privacy.full_disk",
+            "settings_b.privacy.full_disk_desc",
+            "fulldisk",
+        ),
+        (
+            "permission-localnetwork",
+            "settings_b.privacy.local_network",
+            "settings_b.privacy.local_network_desc",
+            "localnetwork",
+        ),
+    ] {
+        rows.push(anchored(
+            state,
+            kp,
+            anchor,
+            settings_action_row(
+                cols,
+                title,
+                &tr(desc),
+                vec![action_button(
+                    state,
+                    kp,
+                    &format!("permission.{pane}.open"),
+                    "settings.open_system_settings",
+                    move |s: &mut State| s.open_os_privacy_pane(pane),
+                )],
+            ),
+        ));
+    }
+    rows.push(settings_group_marker(""));
     rows.push(settings_info_row(
         "settings_b.privacy.telemetry_env",
         tr("settings_b.privacy.telemetry_env_desc").to_string(),
@@ -255,86 +324,6 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             settings_info_row(
                 "settings.key_storage",
                 tr("settings_b.privacy.key_storage_desc"),
-            ),
-        ));
-    }
-
-    // SetPanesC43: permission status for notifications and the microphone.
-    rows.push(settings_group_marker_desc(
-        "settings.permissions",
-        "settings_b.privacy.permissions_desc",
-    ));
-    let notify = state.notification_status();
-    rows.push(anchored(
-        state,
-        kp,
-        "permissions",
-        settings_action_row(
-            cols,
-            "settings.notification_permission",
-            &tr("settings_b.privacy.notifications_desc"),
-            vec![action_button(
-                state,
-                kp,
-                "permission.notifications.open",
-                "settings.open_system_settings",
-                |s: &mut State| s.open_os_privacy(false),
-            )],
-        ),
-    ));
-    if !notify.permission_note.is_empty() {
-        rows.push(settings_info_row(
-            "settings.notification_backend",
-            notify.permission_note.to_owned(),
-        ));
-    }
-    rows.push(settings_action_row(
-        cols,
-        "settings_b.privacy.mic_camera",
-        &tr("settings_b.privacy.mic_camera_desc"),
-        vec![action_button(
-            state,
-            kp,
-            "permission.mic.open",
-            "settings.open_system_settings",
-            |s: &mut State| s.open_os_privacy(true),
-        )],
-    ));
-    for (anchor, title, desc, pane) in [
-        (
-            "permission-screen",
-            "settings_b.privacy.screen_recording",
-            "settings_b.privacy.screen_recording_desc",
-            "screen",
-        ),
-        (
-            "permission-fulldisk",
-            "settings_b.privacy.full_disk",
-            "settings_b.privacy.full_disk_desc",
-            "fulldisk",
-        ),
-        (
-            "permission-localnetwork",
-            "settings_b.privacy.local_network",
-            "settings_b.privacy.local_network_desc",
-            "localnetwork",
-        ),
-    ] {
-        rows.push(anchored(
-            state,
-            kp,
-            anchor,
-            settings_action_row(
-                cols,
-                title,
-                &tr(desc),
-                vec![action_button(
-                    state,
-                    kp,
-                    &format!("permission.{pane}.open"),
-                    "settings.open_system_settings",
-                    move |s: &mut State| s.open_os_privacy_pane(pane),
-                )],
             ),
         ));
     }

@@ -283,14 +283,20 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             state,
             kp,
             "repo-setup-timeout",
-            repo_field_row(
-                state,
+            settings_action_row(
                 cols,
-                kp,
                 "settings.setup_timeout",
                 "settings.seconds_the_setup_script_may_run_before_it_is_stopped",
-                SettingsField::RepoTimeout,
-                "300",
+                vec![
+                    text_field(
+                        state,
+                        kp,
+                        SettingsField::RepoTimeout,
+                        "300",
+                        if cols.stacked { 80.0 } else { 96.0 },
+                    ),
+                    El::text("s", FS_LABEL, crate::view::theme::muted()),
+                ],
             ),
         ),
         anchored(
@@ -424,6 +430,24 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
             settings_info_row(
                 "settings.checkpoint",
                 fit_text(&checkpoint, FS_LABEL, budget(cols), false),
+            ),
+        ),
+        settings_group_marker_desc(
+            "Sidebar",
+            "Hide this project from the sidebar. You can show it again from Settings.",
+        ),
+        anchored(
+            state,
+            kp,
+            "repo-hidden",
+            settings_switch_row(
+                state,
+                cols,
+                "Hide from sidebar",
+                "Hide this project from the sidebar.",
+                state.settings_hidden_repo(),
+                &format!("{kp}settings.repo.hidden"),
+                State::settings_set_hidden_repo,
             ),
         ),
     ]);
