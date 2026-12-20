@@ -10,7 +10,7 @@ pub(super) enum PaintKind {
     Rgb(u8, u8, u8),
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Style {
     pub(super) fill: PaintKind,
     pub(super) stroke: PaintKind,
@@ -21,6 +21,8 @@ pub(super) struct Style {
     pub(super) opacity: f32,
     pub(super) fill_opacity: f32,
     pub(super) stroke_opacity: f32,
+    pub(super) dash: Option<Vec<f32>>,
+    pub(super) dash_offset: f32,
 }
 
 impl Default for Style {
@@ -34,6 +36,8 @@ impl Default for Style {
             opacity: 1.0,
             fill_opacity: 1.0,
             stroke_opacity: 1.0,
+            dash: None,
+            dash_offset: 0.0,
         }
     }
 }
@@ -49,6 +53,8 @@ impl Style {
             "opacity",
             "fill-opacity",
             "stroke-opacity",
+            "stroke-dasharray",
+            "stroke-dashoffset",
         ] {
             if let Some(value) = property(node, prop) {
                 self.apply_property(prop, value);
@@ -97,6 +103,27 @@ impl Style {
             "stroke-opacity" => {
                 if let Some(o) = parse_opacity(value) {
                     self.stroke_opacity = o;
+                }
+            }
+            "stroke-dasharray" => {
+                if value.eq_ignore_ascii_case("none") {
+                    self.dash = None;
+                } else {
+                    let mut scanner = super::number::NumberScanner::new(value);
+                    let mut list = Vec::new();
+                    while let Some(n) = scanner.next() {
+                        if n.is_finite() && n >= 0.0 {
+                            list.push(n);
+                        }
+                    }
+                    if list.len() >= 2 && list.len() % 2 == 0 && list.iter().any(|n| *n > 0.0) {
+                        self.dash = Some(list);
+                    }
+                }
+            }
+            "stroke-dashoffset" => {
+                if let Some(offset) = parse_length(value).filter(|n| n.is_finite()) {
+                    self.dash_offset = offset;
                 }
             }
             _ => {}

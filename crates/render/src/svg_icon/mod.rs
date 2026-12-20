@@ -107,7 +107,7 @@ pub(crate) fn rasterize(svg: &str, width: u32, height: u32, color: Color) -> Opt
     // Render the root's children using the root style/matrix. The root itself is
     // not a drawable shape, so only groups/shapes inside are visited.
     for child in root.children() {
-        render_node(child, root_style, mat, view, color, &mut pixmap);
+        render_node(child, &root_style, mat, view, color, &mut pixmap);
     }
 
     let data = pixmap.data().to_vec();

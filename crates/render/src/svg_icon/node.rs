@@ -16,7 +16,7 @@ const MITER_LIMIT: f32 = 4.0;
 
 pub(super) fn render_node(
     node: Node<'_, '_>,
-    parent_style: Style,
+    parent_style: &Style,
     parent_mat: Mat,
     view: Mat,
     color: Color,
@@ -30,10 +30,10 @@ pub(super) fn render_node(
         "defs" | "clipPath" | "mask" | "symbol" | "marker" | "pattern" | "title" | "desc"
         | "metadata" | "style" | "linearGradient" | "radialGradient" | "filter" => return,
         "g" | "svg" => {
-            let style = parent_style.apply_node(node);
-            let mat = parent_mat.compose(parse_transform(node.attribute("transform")));
+            let style = parent_style.clone().apply_node(node);
+            let user = parent_mat.compose(parse_transform(node.attribute("transform")));
             for child in node.children() {
-                render_node(child, style, mat, view, color, pixmap);
+                render_node(child, &style, user, view, color, pixmap);
             }
             return;
         }
@@ -41,9 +41,11 @@ pub(super) fn render_node(
         _ => return,
     }
 
-    let style = parent_style.apply_node(node);
+    let style = parent_style.clone().apply_node(node);
     let local = parse_transform(node.attribute("transform"));
-    let mat = parent_mat.compose(local).compose(view);
+    // Device = viewBox * root/group transforms * local transform: local transforms operate in
+    // user space before the viewBox scales to pixels.
+    let mat = view.compose(parent_mat).compose(local);
     if !mat.a.is_finite()
         || !mat.b.is_finite()
         || !mat.c.is_finite()
@@ -87,7 +89,10 @@ pub(super) fn render_node(
             miter_limit: MITER_LIMIT,
             line_cap: style.line_cap,
             line_join: style.line_join,
-            dash: None,
+            dash: style
+                .dash
+                .as_ref()
+                .and_then(|array| tiny_skia::StrokeDash::new(array.clone(), style.dash_offset)),
         };
         let mut paint = Paint::default();
         paint.set_color_rgba8(r, g, b, alpha);
