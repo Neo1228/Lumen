@@ -6,6 +6,7 @@ pub(super) mod about;
 pub(super) mod accounts;
 pub(super) mod agent;
 mod agent_cli;
+mod plugin_detail;
 pub(super) mod artifacts;
 pub(super) mod browser;
 pub(super) mod experimental;
