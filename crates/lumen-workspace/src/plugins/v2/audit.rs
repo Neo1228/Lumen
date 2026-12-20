@@ -50,7 +50,10 @@ pub struct Audit {
 impl Audit {
     /// The log under `<plugins dir>/audit.log.jsonl`.
     pub fn new(plugins_dir: &Path) -> Self {
-        Self { path: plugins_dir.join(FILE), max_bytes: MAX_BYTES }
+        Self {
+            path: plugins_dir.join(FILE),
+            max_bytes: MAX_BYTES,
+        }
     }
 
     pub fn path(&self) -> &Path {
@@ -58,15 +61,26 @@ impl Audit {
     }
 
     /// Append one decision. Failures to write never fail the call being audited.
-    pub fn record(&self, plugin: &str, method: &str, capability: Option<&str>, outcome: Outcome, detail: &str) {
-        let ts = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    pub fn record(
+        &self,
+        plugin: &str,
+        method: &str,
+        capability: Option<&str>,
+        outcome: Outcome,
+        detail: &str,
+    ) {
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
         let detail: String = detail
             .chars()
             .map(|ch| if ch.is_control() { ' ' } else { ch })
             .take(MAX_DETAIL_CHARS)
             .collect();
         let line = json!({"ts": ts, "plugin": plugin, "method": method, "capability": capability, "outcome": outcome.name(), "detail": detail});
-        let _guard = WRITE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _guard = WRITE
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(parent) = self.path.parent() {
             let _ = fs::create_dir_all(parent);
         }
@@ -98,7 +112,10 @@ impl Audit {
                     ts: value.get("ts")?.as_u64()?,
                     plugin: value.get("plugin")?.as_str()?.to_owned(),
                     method: value.get("method")?.as_str()?.to_owned(),
-                    capability: value.get("capability").and_then(Value::as_str).map(str::to_owned),
+                    capability: value
+                        .get("capability")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
                     outcome: value.get("outcome")?.as_str()?.to_owned(),
                     detail: value.get("detail")?.as_str()?.to_owned(),
                 })
@@ -120,15 +137,36 @@ mod tests {
     fn records_filters_and_sanitises() {
         let dir = TestDir::new("audit");
         let audit = Audit::new(&dir);
-        audit.record("a", "fs.read", Some("fs:read"), Outcome::Allowed, "src/lib.rs");
-        audit.record("b", "net.fetch", Some("net:fetch"), Outcome::Denied, "evil.dev\nforged line");
-        audit.record("a", "storage.get", Some("storage:own"), Outcome::Error, &"x".repeat(500));
+        audit.record(
+            "a",
+            "fs.read",
+            Some("fs:read"),
+            Outcome::Allowed,
+            "src/lib.rs",
+        );
+        audit.record(
+            "b",
+            "net.fetch",
+            Some("net:fetch"),
+            Outcome::Denied,
+            "evil.dev\nforged line",
+        );
+        audit.record(
+            "a",
+            "storage.get",
+            Some("storage:own"),
+            Outcome::Error,
+            &"x".repeat(500),
+        );
         let all = audit.tail(None, 10);
         assert_eq!(all.len(), 3);
         assert_eq!(all[1].detail, "evil.dev forged line");
         assert_eq!(all[2].detail.chars().count(), MAX_DETAIL_CHARS);
         let only_a = audit.tail(Some("a"), 10);
-        assert_eq!(only_a.iter().map(|e| e.method.as_str()).collect::<Vec<_>>(), ["fs.read", "storage.get"]);
+        assert_eq!(
+            only_a.iter().map(|e| e.method.as_str()).collect::<Vec<_>>(),
+            ["fs.read", "storage.get"]
+        );
         assert_eq!(audit.tail(None, 1).len(), 1);
         assert_eq!(audit.tail(None, 1)[0].plugin, "a");
     }

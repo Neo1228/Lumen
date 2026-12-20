@@ -19,14 +19,24 @@ const RATE_LIMIT: u32 = 120;
 pub(crate) fn parse_path(path: &str) -> Option<(&str, &str, ShareFile)> {
     let rest = path.strip_prefix("/s/")?;
     let (id, tail) = rest.split_once('/')?;
-    if id.is_empty() || id.len() > 64 || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
+    if id.is_empty()
+        || id.len() > 64
+        || !id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
         return None;
     }
     let (token, file) = match tail.split_once('/') {
         Some((token, name)) => (token, ShareFile::parse(name)?),
         None => (tail, ShareFile::Landing),
     };
-    if token.len() < 16 || token.len() > 128 || !token.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-' || b == b'_') {
+    if token.len() < 16
+        || token.len() > 128
+        || !token
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() || b == b'-' || b == b'_')
+    {
         return None;
     }
     Some((id, token, file))
@@ -145,7 +155,11 @@ fn landing_html(
     for entry in &unpacked.manifest.entries {
         let path = escape(&entry.path);
         let size = entry.size;
-        let executable = if entry.executable { " · executable" } else { "" };
+        let executable = if entry.executable {
+            " · executable"
+        } else {
+            ""
+        };
         rows.push_str(&format!(
             "<li><code>{path}</code> <span>{size} bytes{executable}</span></li>"
         ));
@@ -246,7 +260,11 @@ mod tests {
             headers: super::super::http::Headers::default(),
             body: Vec::new(),
         };
-        let missing = match handle(&inner, "/s/nope/abcdef0123456789", &request("/s/nope/abcdef0123456789")) {
+        let missing = match handle(
+            &inner,
+            "/s/nope/abcdef0123456789",
+            &request("/s/nope/abcdef0123456789"),
+        ) {
             Ok(_) => return Err("missing share must 404".to_owned()),
             Err(err) => err,
         };
@@ -260,11 +278,16 @@ mod tests {
                 creator: "lumen".into(),
                 created_at: 10,
             },
-            vec![lumen_share::BundleFile::new("artifact/note.md", b"# Note\n".to_vec())],
+            vec![lumen_share::BundleFile::new(
+                "artifact/note.md",
+                b"# Note\n".to_vec(),
+            )],
         )
         .map_err(|err| err.to_string())?;
         let store = ShareStore::new(dir.to_path_buf());
-        store.write_companion_bundle("id1", &packed).map_err(|e| e.to_string())?;
+        store
+            .write_companion_bundle("id1", &packed)
+            .map_err(|e| e.to_string())?;
         let token = "abcdef0123456789";
         let link = lumen_share::SharedLink {
             id: "id1".into(),
@@ -282,19 +305,29 @@ mod tests {
             bundle_bytes: packed.bytes.len() as u64,
         };
         store.upsert(link).map_err(|e| e.to_string())?;
-        let landing = handle(&inner, &format!("/s/id1/{token}"), &request("")).map_err(|e| e.message.to_string())?;
+        let landing = handle(&inner, &format!("/s/id1/{token}"), &request(""))
+            .map_err(|e| e.message.to_string())?;
         assert_eq!(landing.status, 200);
         assert!(landing.content_type.starts_with("text/html"));
         let html = String::from_utf8_lossy(&landing.body);
         assert!(html.contains("Note"));
         assert!(html.contains("lumen skills install"));
-        let bundle = handle(&inner, &format!("/s/id1/{token}/bundle.lumenshare"), &request(""))
-            .map_err(|e| e.message.to_string())?;
+        let bundle = handle(
+            &inner,
+            &format!("/s/id1/{token}/bundle.lumenshare"),
+            &request(""),
+        )
+        .map_err(|e| e.message.to_string())?;
         assert_eq!(bundle.body.as_ref(), packed.bytes.as_slice());
         assert_eq!(bundle.content_type, "application/gzip");
-        let manifest = handle(&inner, &format!("/s/id1/{token}/manifest.json"), &request(""))
-            .map_err(|e| e.message.to_string())?;
-        let value: serde_json::Value = serde_json::from_slice(&manifest.body).map_err(|e| e.to_string())?;
+        let manifest = handle(
+            &inner,
+            &format!("/s/id1/{token}/manifest.json"),
+            &request(""),
+        )
+        .map_err(|e| e.message.to_string())?;
+        let value: serde_json::Value =
+            serde_json::from_slice(&manifest.body).map_err(|e| e.to_string())?;
         assert_eq!(value.get("name").and_then(|v| v.as_str()), Some("Note"));
         let bad = match handle(&inner, "/s/id1/ffffffffffffffff", &request("")) {
             Ok(_) => return Err("bad token must 404".to_owned()),

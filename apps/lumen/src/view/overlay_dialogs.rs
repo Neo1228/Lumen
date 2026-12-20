@@ -2326,7 +2326,6 @@ fn feature_wall_overlay(state: &State, wall: &FeatureWall, width: f32, height: f
     )
 }
 
-
 /// Consent for managed agent status hooks: no third-party config is written before this.
 fn agent_hooks_consent_overlay(state: &State, width: f32, height: f32) -> El {
     let panel_w = (width - 48.0).clamp(340.0, 460.0);

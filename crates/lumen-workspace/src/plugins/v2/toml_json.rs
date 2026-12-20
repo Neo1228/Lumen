@@ -70,15 +70,27 @@ title = "B"
 action = { slash = "/help" }
 "#,
         );
-        let Ok(value) = value else { panic!("{value:?}") };
+        let Ok(value) = value else {
+            panic!("{value:?}")
+        };
         assert_eq!(value["manifestVersion"], 2);
         assert_eq!(value["engines"]["lumen"], ">=0.1.0");
-        assert_eq!(value["contributes"]["commands"][1]["action"]["slash"], "/help");
-        assert_eq!(value["contributes"]["commands"].as_array().map(Vec::len), Some(2));
+        assert_eq!(
+            value["contributes"]["commands"][1]["action"]["slash"],
+            "/help"
+        );
+        assert_eq!(
+            value["contributes"]["commands"].as_array().map(Vec::len),
+            Some(2)
+        );
     }
 
     #[test]
     fn syntax_errors_are_reported() {
-        assert!(parse("id = ").err().is_some_and(|err| err.starts_with("manifest is not valid TOML")));
+        assert!(
+            parse("id = ")
+                .err()
+                .is_some_and(|err| err.starts_with("manifest is not valid TOML"))
+        );
     }
 }

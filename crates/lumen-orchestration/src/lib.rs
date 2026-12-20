@@ -25,11 +25,11 @@ pub mod server;
 pub mod store;
 
 pub use decompose::{decompose_with_agent, load_plan_file, parse_plan};
-pub use graph::{plan_waves, validate_specs, Outcome};
+pub use graph::{Outcome, plan_waves, validate_specs};
 pub use model::{
     AgentConfig, AgentRole, Dispatch, DispatchKind, DispatchStatus, Event, GateSpec, Message,
     MessageKind, OrchestrationConfig, Plan, Run, RunMeta, RunState, Task, TaskSpec, TaskState,
 };
 pub use runtime::Orchestrator;
-pub use server::{start_server, ServerHandle};
-pub use store::{fresh_id, now_secs, summarize, ApiEndpoint, RunSummary, Store};
+pub use server::{ServerHandle, start_server};
+pub use store::{ApiEndpoint, RunSummary, Store, fresh_id, now_secs, summarize};

@@ -118,8 +118,7 @@ impl State {
             return;
         }
         let refs: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
-        let Some(command) = clipboard_files::file_clipboard_command(&refs, host_platform())
-        else {
+        let Some(command) = clipboard_files::file_clipboard_command(&refs, host_platform()) else {
             return;
         };
         let what = if files.len() == 1 {

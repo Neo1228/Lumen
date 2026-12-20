@@ -598,13 +598,20 @@ fn import_preview_dialog(
         files = files.child(fixed_label(
             &fit_text(&format!("{}{flag}", file.path), FS_TINY, inner, false),
             FS_TINY,
-            if file.executable || file.script { yellow() } else { muted() },
+            if file.executable || file.script {
+                yellow()
+            } else {
+                muted()
+            },
             15.0,
         ));
     }
     if preview.files.len() > 6 {
         files = files.child(fixed_label(
-            &tr_args("skills.import_more", &[("n", Arg::Usize(preview.files.len() - 6))]),
+            &tr_args(
+                "skills.import_more",
+                &[("n", Arg::Usize(preview.files.len() - 6))],
+            ),
             FS_TINY,
             dim(),
             15.0,
@@ -613,9 +620,17 @@ fn import_preview_dialog(
     let scripts = if preview.scripts.is_empty() {
         tr("skills.import_no_scripts")
     } else {
-        format!("{}: {}", tr("skills.import_scripts"), preview.scripts.join(", "))
+        format!(
+            "{}: {}",
+            tr("skills.import_scripts"),
+            preview.scripts.join(", ")
+        )
     };
-    let executables = format!("{}: {}", tr("skills.import_executables"), preview.executables.len());
+    let executables = format!(
+        "{}: {}",
+        tr("skills.import_executables"),
+        preview.executables.len()
+    );
     let secrets = if preview.secret_warnings.is_empty() {
         String::new()
     } else {
@@ -640,7 +655,12 @@ fn import_preview_dialog(
             15.0,
         ))
         .child(fixed_label(
-            &fit_text(&format!("{}: {}", tr("skills.import_freshness"), freshness), FS_TINY, inner, false),
+            &fit_text(
+                &format!("{}: {}", tr("skills.import_freshness"), freshness),
+                FS_TINY,
+                inner,
+                false,
+            ),
             FS_TINY,
             dim(),
             15.0,

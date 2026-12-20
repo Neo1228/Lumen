@@ -24,11 +24,11 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::model::{MessageKind, OrchestrationConfig, Plan};
 use crate::runtime::Orchestrator;
-use crate::store::{fresh_id, summarize, ApiEndpoint, Store};
+use crate::store::{ApiEndpoint, Store, fresh_id, summarize};
 
 const MAX_REQUEST_BYTES: usize = 512 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
@@ -79,15 +79,13 @@ impl Drop for ServerHandle {
 }
 
 /// Start the loopback API on `bind:port` (port 0 picks a free port).
-pub fn start_server(
-    data_dir: &Path,
-    bind: &str,
-    port: u16,
-) -> Result<ServerHandle, String> {
+pub fn start_server(data_dir: &Path, bind: &str, port: u16) -> Result<ServerHandle, String> {
     let host = bind.trim();
     let loopback = matches!(host, "127.0.0.1" | "::1" | "localhost");
     if !loopback {
-        return Err("orchestration API only binds a loopback address (127.0.0.1 or ::1)".to_owned());
+        return Err(
+            "orchestration API only binds a loopback address (127.0.0.1 or ::1)".to_owned(),
+        );
     }
     let store = Store::new(data_dir);
     let listener = TcpListener::bind((host, port))
@@ -306,7 +304,10 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-#[allow(clippy::too_many_lines, reason = "one arm per route keeps the HTTP table in one place")]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one arm per route keeps the HTTP table in one place"
+)]
 fn route(request: &Request, state: &ServerState) -> Response {
     let segments: Vec<&str> = request
         .path
@@ -352,10 +353,7 @@ fn route(request: &Request, state: &ServerState) -> Response {
             let kind = MessageKind::parse(&string_field(&body, "kind"));
             let subject = string_field(&body, "subject");
             let text = string_field(&body, "body");
-            let task = body
-                .get("task")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
+            let task = body.get("task").and_then(Value::as_str).map(str::to_owned);
             with_orchestrator(state, |orch| {
                 let message = orch
                     .send(id, &from, &to, kind, &subject, &text, task.as_deref())
@@ -395,10 +393,7 @@ fn route(request: &Request, state: &ServerState) -> Response {
                 .get("approved")
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
-            let note = body
-                .get("note")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
+            let note = body.get("note").and_then(Value::as_str).map(str::to_owned);
             with_orchestrator(state, |orch| {
                 let run = orch
                     .gate_decision(id, &task, approved, note.as_deref())
@@ -408,14 +403,9 @@ fn route(request: &Request, state: &ServerState) -> Response {
         }
         ("POST", ["runs", id, "cancel"]) => {
             let body = json_body(request).unwrap_or_else(|_| json!({}));
-            let task = body
-                .get("task")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
+            let task = body.get("task").and_then(Value::as_str).map(str::to_owned);
             with_orchestrator(state, |orch| {
-                let run = orch
-                    .cancel(id, task.as_deref())
-                    .map_err(|err| (400, err))?;
+                let run = orch.cancel(id, task.as_deref()).map_err(|err| (400, err))?;
                 Ok(json!(run))
             })
         }

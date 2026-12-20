@@ -101,10 +101,7 @@ fn data_dir_of(provided: Option<&Path>) -> PathBuf {
 }
 
 /// Run one `lumen orchestrate` command.
-pub(crate) fn run_orchestrate(
-    raw: &[String],
-    data_dir: Option<&Path>,
-) -> Result<i32, CliError> {
+pub(crate) fn run_orchestrate(raw: &[String], data_dir: Option<&Path>) -> Result<i32, CliError> {
     let (args, override_dir) = extract_data_dir(raw)?;
     let dir = match override_dir {
         Some(dir) => dir,
@@ -188,7 +185,13 @@ fn task_spec_from_args(args: &Args) -> Result<TaskSpec, CliError> {
         })
         .unwrap_or_default();
     let mut gates = Vec::new();
-    match args.value("--gate").unwrap_or("none").trim().to_ascii_lowercase().as_str() {
+    match args
+        .value("--gate")
+        .unwrap_or("none")
+        .trim()
+        .to_ascii_lowercase()
+        .as_str()
+    {
         "tests" | "test" => {
             let command = match args.value("--test-cmd") {
                 Some(raw) => raw.split_whitespace().map(str::to_owned).collect(),
@@ -200,10 +203,17 @@ fn task_spec_from_args(args: &Args) -> Result<TaskSpec, CliError> {
             prompt: args.value("--review-prompt").unwrap_or("").to_owned(),
         }),
         "none" | "" => {}
-        other => return Err(invalid(format!("unknown gate '{other}' (tests, review or none)"))),
+        other => {
+            return Err(invalid(format!(
+                "unknown gate '{other}' (tests, review or none)"
+            )));
+        }
     }
     let max_retries = match args.value("--retries") {
-        Some(raw) => Some(raw.parse::<u32>().map_err(|_| invalid("--retries needs a number"))?),
+        Some(raw) => Some(
+            raw.parse::<u32>()
+                .map_err(|_| invalid("--retries needs a number"))?,
+        ),
         None => None,
     };
     let timeout_secs = match args.value("--timeout") {
@@ -244,14 +254,19 @@ fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32, CliError> 
     ];
     let switches = ["--json", "--recover", "--no-recover"];
     let args = Args::parse(rest, &valued, &switches)?;
-    let goal = args.value("--goal").or_else(|| args.value("--spec")).unwrap_or("");
+    let goal = args
+        .value("--goal")
+        .or_else(|| args.value("--spec"))
+        .unwrap_or("");
     let plan_file = args.value("--plan").map(PathBuf::from);
     if goal.trim().is_empty() && plan_file.is_none() {
         return Err(invalid("--goal or --plan is required"));
     }
     let repo = args.value("--repo").map(PathBuf::from);
     let depth = match args.value("--depth") {
-        Some(raw) => raw.parse::<u32>().map_err(|_| invalid("--depth needs a number"))?,
+        Some(raw) => raw
+            .parse::<u32>()
+            .map_err(|_| invalid("--depth needs a number"))?,
         None => {
             let parent = std::env::var("LUMEN_ORCHESTRATION_DEPTH")
                 .ok()
@@ -294,7 +309,11 @@ fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32, CliError> 
             println!("{}", task_line(task));
         }
     }
-    Ok(if run.state == lumen_orchestration::RunState::Failed { 1 } else { 0 })
+    Ok(if run.state == lumen_orchestration::RunState::Failed {
+        1
+    } else {
+        0
+    })
 }
 
 fn parse_u64(value: Option<&str>, default: u64, flag: &str) -> Result<u64, CliError> {
@@ -375,7 +394,10 @@ fn run_line(run: &lumen_orchestration::Run) -> String {
         "{}  {}  {}/{} tasks  {}",
         run.meta.id,
         run.state.label(),
-        run.tasks.iter().filter(|task| task.state == lumen_orchestration::TaskState::Passed).count(),
+        run.tasks
+            .iter()
+            .filter(|task| task.state == lumen_orchestration::TaskState::Passed)
+            .count(),
         run.tasks.len(),
         run.meta.goal
     )
@@ -417,11 +439,7 @@ fn cmd_status(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         }
         let unread = run.messages.iter().filter(|message| !message.read).count();
         if !run.messages.is_empty() {
-            println!(
-                "  messages: {} ({} unread)",
-                run.messages.len(),
-                unread
-            );
+            println!("  messages: {} ({} unread)", run.messages.len(), unread);
         }
     }
     Ok(0)
@@ -474,18 +492,27 @@ fn cmd_tick(rest: &[String], dir: &Path) -> Result<i32, CliError> {
             println!("{}", task_line(task));
         }
     }
-    Ok(if run.state == lumen_orchestration::RunState::Failed { 1 } else { 0 })
+    Ok(if run.state == lumen_orchestration::RunState::Failed {
+        1
+    } else {
+        0
+    })
 }
 
 fn cmd_send(rest: &[String], dir: &Path) -> Result<i32, CliError> {
-    let valued = ["--run", "--from", "--to", "--subject", "--body", "--kind", "--task"];
+    let valued = [
+        "--run",
+        "--from",
+        "--to",
+        "--subject",
+        "--body",
+        "--kind",
+        "--task",
+    ];
     let args = Args::parse(rest, &valued, &["--json"])?;
     let mut orchestrator = Orchestrator::open(dir);
     let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
-    let from = args
-        .value("--from")
-        .unwrap_or("coordinator")
-        .to_owned();
+    let from = args.value("--from").unwrap_or("coordinator").to_owned();
     let to = args.required("--to")?.to_owned();
     let kind = MessageKind::parse(args.value("--kind").unwrap_or("status"));
     let message = orchestrator
@@ -502,7 +529,10 @@ fn cmd_send(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     if args.json() {
         print_json(&json!(message))?;
     } else {
-        println!("{}  {} -> {}  {}", message.id, message.from, message.to, message.subject);
+        println!(
+            "{}  {} -> {}  {}",
+            message.id, message.from, message.to, message.subject
+        );
     }
     Ok(0)
 }
@@ -566,7 +596,11 @@ fn cmd_done(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     } else {
         println!("{}", run_line(&run));
     }
-    Ok(if run.state == lumen_orchestration::RunState::Failed { 1 } else { 0 })
+    Ok(if run.state == lumen_orchestration::RunState::Failed {
+        1
+    } else {
+        0
+    })
 }
 
 fn cmd_gate(rest: &[String], dir: &Path) -> Result<i32, CliError> {
@@ -593,7 +627,11 @@ fn cmd_gate(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     } else {
         println!("{}", run_line(&run));
     }
-    Ok(if run.state == lumen_orchestration::RunState::Failed { 1 } else { 0 })
+    Ok(if run.state == lumen_orchestration::RunState::Failed {
+        1
+    } else {
+        0
+    })
 }
 
 fn cmd_cancel(rest: &[String], dir: &Path) -> Result<i32, CliError> {
@@ -643,11 +681,7 @@ fn cmd_recover(rest: &[String], dir: &Path) -> Result<i32, CliError> {
 }
 
 fn cmd_wait(rest: &[String], dir: &Path) -> Result<i32, CliError> {
-    let args = Args::parse(
-        rest,
-        &["--run", "--timeout", "--poll-ms"],
-        &["--json"],
-    )?;
+    let args = Args::parse(rest, &["--run", "--timeout", "--poll-ms"], &["--json"])?;
     let orchestrator = Orchestrator::open(dir);
     let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
     let timeout = parse_u64(args.value("--timeout"), 900, "--timeout")?;
@@ -661,7 +695,11 @@ fn cmd_wait(rest: &[String], dir: &Path) -> Result<i32, CliError> {
             println!("{}", task_line(task));
         }
     }
-    Ok(if run.state == lumen_orchestration::RunState::Failed { 1 } else { 0 })
+    Ok(if run.state == lumen_orchestration::RunState::Failed {
+        1
+    } else {
+        0
+    })
 }
 
 fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
@@ -756,12 +794,33 @@ fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         println!("worker depth: {}", config.max_worker_depth);
         println!(
             "tests gate: {} ({})",
-            if config.default_tests_gate { "on" } else { "off" },
+            if config.default_tests_gate {
+                "on"
+            } else {
+                "off"
+            },
             config.test_command.join(" ")
         );
-        println!("review gate: {}", if config.default_review_gate { "on" } else { "off" });
-        println!("auto release: {}", if config.worker_auto_release { "on" } else { "off" });
-        println!("coordinator agent: {}", agent_line(&config.coordinator_agent));
+        println!(
+            "review gate: {}",
+            if config.default_review_gate {
+                "on"
+            } else {
+                "off"
+            }
+        );
+        println!(
+            "auto release: {}",
+            if config.worker_auto_release {
+                "on"
+            } else {
+                "off"
+            }
+        );
+        println!(
+            "coordinator agent: {}",
+            agent_line(&config.coordinator_agent)
+        );
         println!("worker agent: {}", agent_line(&config.worker_agent));
         println!("reviewer agent: {}", agent_line(&config.reviewer_agent));
         println!("coordinator prompt: {}", config.coordinator_prompt);
@@ -813,7 +872,10 @@ fn cmd_serve(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         print_json(&json!(endpoint))?;
     } else {
         println!("orchestration API listening on {}", handle.url());
-        println!("token written to {}", Store::new(dir).root().join("api.json").display());
+        println!(
+            "token written to {}",
+            Store::new(dir).root().join("api.json").display()
+        );
     }
     let _ = std::io::stdout().flush();
     // Serve until interrupted (Ctrl-C); the endpoint file stays while this process runs.

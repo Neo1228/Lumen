@@ -11,7 +11,11 @@ struct Dir(PathBuf);
 
 impl Dir {
     fn new(tag: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("lumen-cli-plugin-{tag}-{}-{}", std::process::id(), COUNTER.fetch_add(1, Ordering::Relaxed)));
+        let path = std::env::temp_dir().join(format!(
+            "lumen-cli-plugin-{tag}-{}-{}",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
         let _ = std::fs::remove_dir_all(&path);
         assert!(std::fs::create_dir_all(&path).is_ok());
         Self(path)
@@ -35,21 +39,64 @@ fn new_validate_pack_install_trust_and_remove() {
     let (data, work) = (root.0.join("data"), root.0.join("work"));
     assert!(std::fs::create_dir_all(&work).is_ok());
     let w = work.display().to_string();
-    assert_eq!(run(&["plugin", "new", "tools-pack", "--profile", "declarative", "--dir", &w], &data), Ok(0));
+    assert_eq!(
+        run(
+            &[
+                "plugin",
+                "new",
+                "tools-pack",
+                "--profile",
+                "declarative",
+                "--dir",
+                &w
+            ],
+            &data
+        ),
+        Ok(0)
+    );
     let folder = work.join("tools-pack").display().to_string();
     assert_eq!(run(&["plugin", "validate", &folder], &data), Ok(0));
-    assert_eq!(run(&["plugin", "pack", &folder, "--out", &work.join("out").display().to_string()], &data), Ok(0));
+    assert_eq!(
+        run(
+            &[
+                "plugin",
+                "pack",
+                &folder,
+                "--out",
+                &work.join("out").display().to_string()
+            ],
+            &data
+        ),
+        Ok(0)
+    );
     let archive = work.join("out").join("tools-pack-0.1.0.lumenplugin");
     assert!(archive.is_file());
-    assert_eq!(run(&["plugin", "install", &archive.display().to_string()], &data), Ok(0));
-    assert!(data.join("plugins").join("tools-pack").join("lumen-plugin.json").is_file());
+    assert_eq!(
+        run(
+            &["plugin", "install", &archive.display().to_string()],
+            &data
+        ),
+        Ok(0)
+    );
+    assert!(
+        data.join("plugins")
+            .join("tools-pack")
+            .join("lumen-plugin.json")
+            .is_file()
+    );
     // Consent is explicit: without --yes it prints the review and exits 1, nothing is granted.
     assert_eq!(run(&["plugin", "trust", "tools-pack"], &data), Ok(1));
     assert!(!data.join("plugin-consent.json").exists());
-    assert_eq!(run(&["plugin", "trust", "tools-pack", "--yes"], &data), Ok(0));
+    assert_eq!(
+        run(&["plugin", "trust", "tools-pack", "--yes"], &data),
+        Ok(0)
+    );
     assert!(data.join("plugin-consent.json").is_file());
     assert_eq!(run(&["plugin", "list"], &data), Ok(0));
-    assert_eq!(run(&["plugin", "inspect", "tools-pack", "--json"], &data), Ok(0));
+    assert_eq!(
+        run(&["plugin", "inspect", "tools-pack", "--json"], &data),
+        Ok(0)
+    );
     assert_eq!(run(&["plugin", "disable", "tools-pack"], &data), Ok(0));
     assert_eq!(run(&["plugin", "enable", "tools-pack"], &data), Ok(0));
     assert_eq!(run(&["plugin", "update", "--check"], &data), Ok(0));
@@ -65,9 +112,36 @@ fn validate_reports_problems_with_exit_code_one() {
     let data = root.0.join("data");
     let folder = root.0.join("bad");
     assert!(std::fs::create_dir_all(&folder).is_ok());
-    assert!(std::fs::write(folder.join("lumen-plugin.json"), r#"{"manifestVersion": 2, "id": "BAD"}"#).is_ok());
-    assert_eq!(run(&["plugin", "validate", &folder.display().to_string(), "--json"], &data), Ok(1));
-    assert_eq!(run(&["plugin", "validate", &root.0.join("missing").display().to_string()], &data), Ok(1));
+    assert!(
+        std::fs::write(
+            folder.join("lumen-plugin.json"),
+            r#"{"manifestVersion": 2, "id": "BAD"}"#
+        )
+        .is_ok()
+    );
+    assert_eq!(
+        run(
+            &[
+                "plugin",
+                "validate",
+                &folder.display().to_string(),
+                "--json"
+            ],
+            &data
+        ),
+        Ok(1)
+    );
+    assert_eq!(
+        run(
+            &[
+                "plugin",
+                "validate",
+                &root.0.join("missing").display().to_string()
+            ],
+            &data
+        ),
+        Ok(1)
+    );
 }
 
 #[test]
@@ -75,9 +149,14 @@ fn usage_errors_are_usage_errors() {
     let root = Dir::new("usage");
     let data = root.0.join("data");
     assert!(run(&["plugin"], &data).is_err_and(|e| e.contains("usage")));
-    assert!(run(&["plugin", "bogus"], &data).is_err_and(|e| e.contains("unknown plugin subcommand")));
+    assert!(
+        run(&["plugin", "bogus"], &data).is_err_and(|e| e.contains("unknown plugin subcommand"))
+    );
     assert!(run(&["plugin", "new"], &data).is_err_and(|e| e.contains("requires <id>")));
-    assert!(run(&["plugin", "new", "x", "--profile", "root"], &data).is_err_and(|e| e.contains("--profile")));
+    assert!(
+        run(&["plugin", "new", "x", "--profile", "root"], &data)
+            .is_err_and(|e| e.contains("--profile"))
+    );
     assert!(run(&["plugin", "install", "ext::sh -c id"], &data).is_err());
     assert!(run(&["plugin", "install", "http://git.acme.dev/a"], &data).is_err());
     assert!(run(&["plugin", "audit", "--limit", "many"], &data).is_err());

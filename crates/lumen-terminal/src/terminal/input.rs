@@ -697,7 +697,10 @@ mod tests {
             kitty_disambiguate: true,
             ..PLAIN
         };
-        assert_eq!(named(NamedKey::Escape, Mods::NONE, &disambiguate), "\x1b[27u");
+        assert_eq!(
+            named(NamedKey::Escape, Mods::NONE, &disambiguate),
+            "\x1b[27u"
+        );
         assert_eq!(named(NamedKey::Enter, SHIFT, &disambiguate), "\x1b[13;2u");
         assert_eq!(named(NamedKey::Enter, Mods::NONE, &disambiguate), "\r");
         assert_eq!(named(NamedKey::Up, Mods::NONE, &disambiguate), "\x1b[A");

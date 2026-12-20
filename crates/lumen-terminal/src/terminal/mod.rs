@@ -36,18 +36,17 @@ mod marks;
 mod palette;
 mod program_status;
 mod search;
-pub mod theme_library;
 pub mod shell;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod tests_images;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests_bench;
 #[cfg(test)]
 mod tests_corpus;
+#[cfg(test)]
+mod tests_images;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests_programs;
@@ -62,6 +61,7 @@ mod tests_shell_integration;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests_shell_state;
+pub mod theme_library;
 
 pub use cells::{DefaultColors, Highlight, Rgb8, TerminalCell, Underline, indexed_rgb, text_cells};
 pub use cwd::process_cwd;

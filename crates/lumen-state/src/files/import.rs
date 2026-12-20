@@ -88,10 +88,7 @@ pub(super) fn import_paths(
     let target = resolve_target_dir(root, dir_rel)?;
     let root = fs::canonicalize(root).map_err(|err| format!("workspace root: {err}"))?;
     let mut report = ImportReport::default();
-    let mut budget = Budget {
-        files: 0,
-        bytes: 0,
-    };
+    let mut budget = Budget { files: 0, bytes: 0 };
     for source in sources {
         let meta = match fs::symlink_metadata(source) {
             Ok(meta) => meta,
@@ -127,7 +124,9 @@ pub(super) fn import_paths(
         };
         if copied {
             if let Ok(rel) = destination.strip_prefix(&root) {
-                report.imported.push(rel.to_string_lossy().replace('\\', "/"));
+                report
+                    .imported
+                    .push(rel.to_string_lossy().replace('\\', "/"));
             }
         } else {
             report.skipped.push(source.display().to_string());

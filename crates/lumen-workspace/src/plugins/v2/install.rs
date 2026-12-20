@@ -31,7 +31,11 @@ static STAGE_COUNTER: AtomicU64 = AtomicU64::new(0);
 pub enum Source {
     Path(PathBuf),
     Archive(PathBuf),
-    Git { url: String, reference: Option<String>, commit: Option<String> },
+    Git {
+        url: String,
+        reference: Option<String>,
+        commit: Option<String>,
+    },
 }
 
 impl Source {
@@ -51,20 +55,32 @@ impl Source {
             if let Some(reference) = &reference {
                 validate_ref(reference)?;
             }
-            return Ok(Self::Git { url: url_part.to_owned(), reference, commit: None });
+            return Ok(Self::Git {
+                url: url_part.to_owned(),
+                reference,
+                commit: None,
+            });
         }
         let path = PathBuf::from(text);
         if path.is_dir() {
             return Ok(Self::Path(path));
         }
         if path.is_file() {
-            let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+            let ext = path
+                .extension()
+                .and_then(|e| e.to_str())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
             if ext == "zip" || ext == "lumenplugin" {
                 return Ok(Self::Archive(path));
             }
-            return Err(format!("{text} is a file but not a .zip or .lumenplugin archive"));
+            return Err(format!(
+                "{text} is a file but not a .zip or .lumenplugin archive"
+            ));
         }
-        Err(format!("\"{text}\" is not a git URL, a folder or an archive that exists"))
+        Err(format!(
+            "\"{text}\" is not a git URL, a folder or an archive that exists"
+        ))
     }
 
     fn kind(&self) -> SourceKind {
@@ -84,26 +100,40 @@ impl Source {
 }
 
 fn is_git_url(text: &str) -> bool {
-    text.starts_with("https://") || text.starts_with("ssh://") || text.starts_with("http://") || is_scp_like(text)
+    text.starts_with("https://")
+        || text.starts_with("ssh://")
+        || text.starts_with("http://")
+        || is_scp_like(text)
 }
 
 fn is_scp_like(text: &str) -> bool {
     // user@host:path (and not a Windows drive such as C:\x or a path with a scheme).
     text.split_once('@').is_some_and(|(user, rest)| {
-        !user.is_empty() && !user.contains(['/', ':']) && rest.split_once(':').is_some_and(|(host, path)| !host.is_empty() && !host.contains('/') && !path.is_empty())
+        !user.is_empty()
+            && !user.contains(['/', ':'])
+            && rest.split_once(':').is_some_and(|(host, path)| {
+                !host.is_empty() && !host.contains('/') && !path.is_empty()
+            })
     })
 }
 
 /// Allowed git remotes: https, ssh and scp-like. Never `ext::`, `file://`, `fd::` or an option
 /// disguised as a URL, never plain http, never credentials embedded in the URL.
 pub fn validate_git_url(url: &str) -> Res<()> {
-    if url.starts_with('-') || url.contains("::") || url.chars().any(|ch| ch.is_control() || ch.is_whitespace()) || url.len() > 512 {
+    if url.starts_with('-')
+        || url.contains("::")
+        || url.chars().any(|ch| ch.is_control() || ch.is_whitespace())
+        || url.len() > 512
+    {
         return Err("that is not a usable git URL".into());
     }
     if url.starts_with("http://") {
         return Err("plain http:// git URLs are not allowed; use https://".into());
     }
-    if let Some(rest) = url.strip_prefix("https://").or_else(|| url.strip_prefix("ssh://")) {
+    if let Some(rest) = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("ssh://"))
+    {
         let authority = rest.split('/').next().unwrap_or_default();
         if authority.contains('@') && url.starts_with("https://") {
             return Err("do not put credentials in a git URL".into());
@@ -124,8 +154,16 @@ fn validate_ref(reference: &str) -> Res<()> {
         && reference.len() <= 128
         && !reference.starts_with('-')
         && !reference.contains("..")
-        && reference.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-/+".contains(&b));
-    if ok { Ok(()) } else { Err(format!("\"{reference}\" is not a usable branch, tag or commit")) }
+        && reference
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"._-/+".contains(&b));
+    if ok {
+        Ok(())
+    } else {
+        Err(format!(
+            "\"{reference}\" is not a usable branch, tag or commit"
+        ))
+    }
 }
 
 /// Runs git for [`install`] and the update check.
@@ -142,9 +180,26 @@ pub struct SystemGit;
 
 /// Arguments of the shallow clone. Public so tests can pin the safety flags.
 pub fn clone_args(url: &str, reference: Option<&str>, dest: &Path) -> Vec<String> {
-    let mut args: Vec<String> = ["-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "protocol.ssh.allow=always", "-c", "core.symlinks=false", "-c", "advice.detachedHead=false", "clone", "--depth", "1", "--no-tags", "--single-branch", "--no-recurse-submodules"]
-        .map(str::to_owned)
-        .to_vec();
+    let mut args: Vec<String> = [
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.https.allow=always",
+        "-c",
+        "protocol.ssh.allow=always",
+        "-c",
+        "core.symlinks=false",
+        "-c",
+        "advice.detachedHead=false",
+        "clone",
+        "--depth",
+        "1",
+        "--no-tags",
+        "--single-branch",
+        "--no-recurse-submodules",
+    ]
+    .map(str::to_owned)
+    .to_vec();
     if let Some(reference) = reference {
         args.extend(["--branch".to_owned(), reference.to_owned()]);
     }
@@ -154,15 +209,39 @@ pub fn clone_args(url: &str, reference: Option<&str>, dest: &Path) -> Vec<String
 
 fn git(args: &[String], cwd: Option<&Path>) -> Res<String> {
     let mut command = Command::new("git");
-    command.args(args).env("GIT_TERMINAL_PROMPT", "0").env("GIT_ALLOW_PROTOCOL", "https:ssh").env("GIT_CONFIG_NOSYSTEM", "1").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_ALLOW_PROTOCOL", "https:ssh")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     if let Some(cwd) = cwd {
         command.current_dir(cwd);
     }
     let mut child = spawn_group(&mut command).map_err(|err| format!("could not run git: {err}"))?;
-    let captured = capture(&mut child, CaptureLimits { timeout: GIT_TIMEOUT, max_bytes: 256 * 1024, grace: Duration::from_millis(500), timeout_grace: Duration::from_millis(200) });
+    let captured = capture(
+        &mut child,
+        CaptureLimits {
+            timeout: GIT_TIMEOUT,
+            max_bytes: 256 * 1024,
+            grace: Duration::from_millis(500),
+            timeout_grace: Duration::from_millis(200),
+        },
+    );
     match captured.outcome {
-        WaitOutcome::Exited(status) if status.success() => Ok(String::from_utf8_lossy(&captured.stdout).into_owned()),
-        WaitOutcome::Exited(_) => Err(format!("git failed: {}", String::from_utf8_lossy(&captured.stderr).lines().last().unwrap_or("unknown error").trim())),
+        WaitOutcome::Exited(status) if status.success() => {
+            Ok(String::from_utf8_lossy(&captured.stdout).into_owned())
+        }
+        WaitOutcome::Exited(_) => Err(format!(
+            "git failed: {}",
+            String::from_utf8_lossy(&captured.stderr)
+                .lines()
+                .last()
+                .unwrap_or("unknown error")
+                .trim()
+        )),
         WaitOutcome::TimedOut => Err("git timed out after 120 s".into()),
         WaitOutcome::Failed(err) => Err(format!("git failed: {err}")),
     }
@@ -176,9 +255,17 @@ impl GitRunner for SystemGit {
     }
 
     fn remote_commit(&self, url: &str, reference: Option<&str>) -> Res<String> {
-        let args = vec!["ls-remote".to_owned(), "--".to_owned(), url.to_owned(), reference.unwrap_or("HEAD").to_owned()];
+        let args = vec![
+            "ls-remote".to_owned(),
+            "--".to_owned(),
+            url.to_owned(),
+            reference.unwrap_or("HEAD").to_owned(),
+        ];
         let out = git(&args, None)?;
-        out.split_whitespace().next().map(str::to_owned).ok_or_else(|| "the remote has no such branch or tag".to_owned())
+        out.split_whitespace()
+            .next()
+            .map(str::to_owned)
+            .ok_or_else(|| "the remote has no such branch or tag".to_owned())
     }
 }
 
@@ -197,15 +284,24 @@ pub struct Installed {
 }
 
 fn unique_stage(plugins: &Path) -> Res<PathBuf> {
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
-    let stage = plugins.join(format!(".staging-{}-{}-{nanos}", std::process::id(), STAGE_COUNTER.fetch_add(1, Ordering::SeqCst)));
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.subsec_nanos());
+    let stage = plugins.join(format!(
+        ".staging-{}-{}-{nanos}",
+        std::process::id(),
+        STAGE_COUNTER.fetch_add(1, Ordering::SeqCst)
+    ));
     fs::create_dir_all(&stage).map_err(|err| format!("cannot create a staging folder: {err}"))?;
     Ok(stage)
 }
 
 fn copy_tree(from: &Path, to: &Path, files: &mut usize, bytes: &mut u64) -> Res<()> {
     fs::create_dir_all(to).map_err(|err| format!("cannot create {}: {err}", to.display()))?;
-    for entry in fs::read_dir(from).map_err(|err| format!("cannot read {}: {err}", from.display()))?.filter_map(Result::ok) {
+    for entry in fs::read_dir(from)
+        .map_err(|err| format!("cannot read {}: {err}", from.display()))?
+        .filter_map(Result::ok)
+    {
         let name = entry.file_name();
         if name == ".git" {
             continue;
@@ -213,7 +309,10 @@ fn copy_tree(from: &Path, to: &Path, files: &mut usize, bytes: &mut u64) -> Res<
         let kind = entry.file_type().map_err(|err| err.to_string())?;
         let (src, dst) = (entry.path(), to.join(&name));
         if kind.is_symlink() {
-            return Err(format!("{} is a symbolic link; plugins cannot contain links", src.display()));
+            return Err(format!(
+                "{} is a symbolic link; plugins cannot contain links",
+                src.display()
+            ));
         }
         if kind.is_dir() {
             copy_tree(&src, &dst, files, bytes)?;
@@ -221,7 +320,10 @@ fn copy_tree(from: &Path, to: &Path, files: &mut usize, bytes: &mut u64) -> Res<
             *files += 1;
             *bytes += entry.metadata().map_or(0, |meta| meta.len());
             if *files > MAX_FILES || *bytes > MAX_BYTES {
-                return Err(format!("the plugin is larger than {MAX_FILES} files or {} MiB", MAX_BYTES / (1024 * 1024)));
+                return Err(format!(
+                    "the plugin is larger than {MAX_FILES} files or {} MiB",
+                    MAX_BYTES / (1024 * 1024)
+                ));
             }
             fs::copy(&src, &dst).map_err(|err| format!("cannot copy {}: {err}", src.display()))?;
         }
@@ -233,7 +335,10 @@ fn copy_tree(from: &Path, to: &Path, files: &mut usize, bytes: &mut u64) -> Res<
 /// wrap everything in one).
 fn manifest_root(stage: &Path) -> Res<(PathBuf, Format)> {
     let at = |dir: &Path| -> Option<Format> {
-        match (dir.join("lumen-plugin.json").is_file(), dir.join("lumen-plugin.toml").is_file()) {
+        match (
+            dir.join("lumen-plugin.json").is_file(),
+            dir.join("lumen-plugin.toml").is_file(),
+        ) {
             (true, false) => Some(Format::Json),
             (false, true) => Some(Format::Toml),
             _ => None,
@@ -242,7 +347,12 @@ fn manifest_root(stage: &Path) -> Res<(PathBuf, Format)> {
     if let Some(format) = at(stage) {
         return Ok((stage.to_path_buf(), format));
     }
-    let subs: Vec<PathBuf> = fs::read_dir(stage).map_err(|err| err.to_string())?.filter_map(Result::ok).filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.path()).collect();
+    let subs: Vec<PathBuf> = fs::read_dir(stage)
+        .map_err(|err| err.to_string())?
+        .filter_map(Result::ok)
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .map(|e| e.path())
+        .collect();
     if let [only] = subs.as_slice()
         && let Some(format) = at(only)
     {
@@ -252,31 +362,56 @@ fn manifest_root(stage: &Path) -> Res<(PathBuf, Format)> {
 }
 
 fn read_manifest(root: &Path, format: Format) -> Res<ManifestV2> {
-    let name = if format == Format::Json { "lumen-plugin.json" } else { "lumen-plugin.toml" };
-    let (text, _) = crate::plugins::manifest::read_manifest_file(&root.join(name), super::manifest::MAX_MANIFEST_BYTES)?;
-    if format == Format::Json && !serde_json::from_str::<serde_json::Value>(&text).is_ok_and(|v| super::manifest::is_v2(&v)) {
+    let name = if format == Format::Json {
+        "lumen-plugin.json"
+    } else {
+        "lumen-plugin.toml"
+    };
+    let (text, _) = crate::plugins::manifest::read_manifest_file(
+        &root.join(name),
+        super::manifest::MAX_MANIFEST_BYTES,
+    )?;
+    if format == Format::Json
+        && !serde_json::from_str::<serde_json::Value>(&text)
+            .is_ok_and(|v| super::manifest::is_v2(&v))
+    {
         return Err("this is a format-1 plugin (no manifestVersion); copy its folder into the plugins folder instead of installing it".into());
     }
     parse_text(&text, format)
 }
 
 /// Install `source` into `<data_dir>/plugins/<id>`. `lumen` is this build's version.
-pub fn install(data_dir: &Path, source: &Source, git: &dyn GitRunner, lumen: &Version) -> Res<Installed> {
+pub fn install(
+    data_dir: &Path,
+    source: &Source,
+    git: &dyn GitRunner,
+    lumen: &Version,
+) -> Res<Installed> {
     let plugins = data_dir.join("plugins");
-    fs::create_dir_all(&plugins).map_err(|err| format!("cannot create the plugins folder: {err}"))?;
+    fs::create_dir_all(&plugins)
+        .map_err(|err| format!("cannot create the plugins folder: {err}"))?;
     let stage = unique_stage(&plugins)?;
     let result = install_staged(data_dir, &plugins, &stage, source, git, lumen);
     let _ = fs::remove_dir_all(&stage);
     result
 }
 
-fn install_staged(data_dir: &Path, plugins: &Path, stage: &Path, source: &Source, git: &dyn GitRunner, lumen: &Version) -> Res<Installed> {
+fn install_staged(
+    data_dir: &Path,
+    plugins: &Path,
+    stage: &Path,
+    source: &Source,
+    git: &dyn GitRunner,
+    lumen: &Version,
+) -> Res<Installed> {
     let unpacked = stage.join("unpacked");
     let mut commit = None;
     match source {
         Source::Path(path) => {
-            let root = fs::canonicalize(path).map_err(|err| format!("cannot read {}: {err}", path.display()))?;
-            if root.starts_with(fs::canonicalize(plugins).unwrap_or_else(|_| plugins.to_path_buf())) {
+            let root = fs::canonicalize(path)
+                .map_err(|err| format!("cannot read {}: {err}", path.display()))?;
+            if root.starts_with(fs::canonicalize(plugins).unwrap_or_else(|_| plugins.to_path_buf()))
+            {
                 return Err("that folder is already inside the plugins folder".into());
             }
             copy_tree(&root, &unpacked, &mut 0, &mut 0)?;
@@ -284,13 +419,19 @@ fn install_staged(data_dir: &Path, plugins: &Path, stage: &Path, source: &Source
         Source::Archive(path) => {
             zip::extract(path, &unpacked)?;
         }
-        Source::Git { url, reference, commit: pinned } => {
+        Source::Git {
+            url,
+            reference,
+            commit: pinned,
+        } => {
             validate_git_url(url)?;
             let head = git.clone_shallow(url, reference.as_deref(), &unpacked)?;
             if let Some(pinned) = pinned
                 && !head.starts_with(pinned.as_str())
             {
-                return Err(format!("the repository is at {head}, not the pinned commit {pinned}"));
+                return Err(format!(
+                    "the repository is at {head}, not the pinned commit {pinned}"
+                ));
             }
             let _ = fs::remove_dir_all(unpacked.join(".git"));
             commit = Some(head);
@@ -310,7 +451,8 @@ fn install_staged(data_dir: &Path, plugins: &Path, stage: &Path, source: &Source
     let backup = stage.join("previous");
     let replaced = installed_version(&dest);
     if dest.exists() {
-        fs::rename(&dest, &backup).map_err(|err| format!("cannot move the old version aside: {err}"))?;
+        fs::rename(&dest, &backup)
+            .map_err(|err| format!("cannot move the old version aside: {err}"))?;
     }
     if let Err(err) = fs::rename(&root, &dest) {
         if backup.exists() {
@@ -331,7 +473,9 @@ fn install_staged(data_dir: &Path, plugins: &Path, stage: &Path, source: &Source
             commit,
             content_hash: content_hash.clone(),
             version: manifest.version.to_string(),
-            installed_at: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()),
+            installed_at: SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs()),
         },
     );
     if let Err(err) = recorded {
@@ -342,12 +486,22 @@ fn install_staged(data_dir: &Path, plugins: &Path, stage: &Path, source: &Source
         }
         return Err(err);
     }
-    Ok(Installed { name: manifest.name.clone(), version: manifest.version.to_string(), dir: dest, content_hash, replaced, needs_consent: manifest.profile != super::profile::Profile::Data, id })
+    Ok(Installed {
+        name: manifest.name.clone(),
+        version: manifest.version.to_string(),
+        dir: dest,
+        content_hash,
+        replaced,
+        needs_consent: manifest.profile != super::profile::Profile::Data,
+        id,
+    })
 }
 
 fn installed_version(dir: &Path) -> Option<String> {
     let (root, format) = manifest_root(dir).ok()?;
-    read_manifest(&root, format).ok().map(|m| m.version.to_string())
+    read_manifest(&root, format)
+        .ok()
+        .map(|m| m.version.to_string())
 }
 
 /// Remove an installed plugin: its folder, its data, its consent and its lock entry. A plugin that
@@ -358,7 +512,9 @@ pub fn uninstall(data_dir: &Path, id: &str, keep_data: bool) -> Res<()> {
     }
     let dir = data_dir.join("plugins").join(id);
     if !dir.is_dir() {
-        return Err(format!("plugin \"{id}\" is not installed in the data folder"));
+        return Err(format!(
+            "plugin \"{id}\" is not installed in the data folder"
+        ));
     }
     if fs::symlink_metadata(&dir).is_ok_and(|meta| meta.file_type().is_symlink()) {
         return Err("the plugin folder is a symbolic link; remove it by hand".into());
@@ -375,7 +531,10 @@ pub fn uninstall(data_dir: &Path, id: &str, keep_data: bool) -> Res<()> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UpdateStatus {
     UpToDate,
-    Available { installed: String, latest: String },
+    Available {
+        installed: String,
+        latest: String,
+    },
     /// The origin cannot say (an archive, or a folder that moved).
     Unknown(String),
 }
@@ -383,17 +542,26 @@ pub enum UpdateStatus {
 /// Compare the installed plugin with where it came from.
 pub fn check_update(data_dir: &Path, id: &str, git: &dyn GitRunner) -> Res<UpdateStatus> {
     let lock = lock::load(data_dir);
-    let provenance = lock.get(id).ok_or_else(|| format!("plugin \"{id}\" has no install record (it was not installed by Lumen)"))?;
+    let provenance = lock.get(id).ok_or_else(|| {
+        format!("plugin \"{id}\" has no install record (it was not installed by Lumen)")
+    })?;
     match provenance.kind {
         SourceKind::Git => {
             let latest = git.remote_commit(&provenance.origin, provenance.reference.as_deref())?;
             let installed = provenance.commit.clone().unwrap_or_default();
-            Ok(if latest == installed { UpdateStatus::UpToDate } else { UpdateStatus::Available { installed, latest } })
+            Ok(if latest == installed {
+                UpdateStatus::UpToDate
+            } else {
+                UpdateStatus::Available { installed, latest }
+            })
         }
         SourceKind::Local => {
             let origin = Path::new(&provenance.origin);
             if !origin.is_dir() {
-                return Ok(UpdateStatus::Unknown(format!("{} no longer exists", provenance.origin)));
+                return Ok(UpdateStatus::Unknown(format!(
+                    "{} no longer exists",
+                    provenance.origin
+                )));
             }
             let stage = unique_stage(&data_dir.join("plugins"))?;
             let outcome = (|| {
@@ -403,24 +571,42 @@ pub fn check_update(data_dir: &Path, id: &str, git: &dyn GitRunner) -> Res<Updat
             })();
             let _ = fs::remove_dir_all(&stage);
             let latest = outcome?;
-            Ok(if latest == provenance.content_hash { UpdateStatus::UpToDate } else { UpdateStatus::Available { installed: provenance.content_hash.clone(), latest } })
+            Ok(if latest == provenance.content_hash {
+                UpdateStatus::UpToDate
+            } else {
+                UpdateStatus::Available {
+                    installed: provenance.content_hash.clone(),
+                    latest,
+                }
+            })
         }
-        SourceKind::Archive => Ok(UpdateStatus::Unknown("installed from an archive; install the new archive to update".into())),
+        SourceKind::Archive => Ok(UpdateStatus::Unknown(
+            "installed from an archive; install the new archive to update".into(),
+        )),
     }
 }
 
 /// Reinstall from the recorded origin. The content changes, so consent must be given again.
 pub fn update(data_dir: &Path, id: &str, git: &dyn GitRunner, lumen: &Version) -> Res<Installed> {
     let lock = lock::load(data_dir);
-    let provenance = lock.get(id).ok_or_else(|| format!("plugin \"{id}\" has no install record"))?;
+    let provenance = lock
+        .get(id)
+        .ok_or_else(|| format!("plugin \"{id}\" has no install record"))?;
     let source = match provenance.kind {
-        SourceKind::Git => Source::Git { url: provenance.origin.clone(), reference: provenance.reference.clone(), commit: None },
+        SourceKind::Git => Source::Git {
+            url: provenance.origin.clone(),
+            reference: provenance.reference.clone(),
+            commit: None,
+        },
         SourceKind::Local => Source::Path(PathBuf::from(&provenance.origin)),
         SourceKind::Archive => Source::Archive(PathBuf::from(&provenance.origin)),
     };
     let installed = install(data_dir, &source, git, lumen)?;
     if installed.id != id {
-        return Err(format!("the source now provides \"{}\" instead of \"{id}\"; the old plugin was left in place", installed.id));
+        return Err(format!(
+            "the source now provides \"{}\" instead of \"{id}\"; the old plugin was left in place",
+            installed.id
+        ));
     }
     Ok(installed)
 }

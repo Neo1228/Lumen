@@ -1,8 +1,12 @@
 //! Hermetic CLI tests: fake agent CLIs on PATH talk to the store through the real
 //! `lumen-orchestrate` binary (inbox, send, done), and the CLI drives runs, gates and recovery.
 
-#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic, reason = "test assertions and fixtures")]
-
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "test assertions and fixtures"
+)]
 #![cfg(unix)]
 
 use std::ffi::OsString;
@@ -162,26 +166,32 @@ echo "INBOX $LUMEN_ORCHESTRATION_TASK_ID:" >> "{log}"
         Some(&bin),
         Some(&work),
         &env,
-        &["run", "--goal", "ship the release", "--timeout", "20", "--poll-ms", "20", "--json"],
+        &[
+            "run",
+            "--goal",
+            "ship the release",
+            "--timeout",
+            "20",
+            "--poll-ms",
+            "20",
+            "--json",
+        ],
     );
     let run = ok_json(&run_out);
     assert_eq!(run["state"], "completed");
     assert_eq!(run["tasks"][0]["state"], "passed");
     assert_eq!(run["tasks"][1]["state"], "passed");
-    assert_eq!(
-        run["tasks"][0]["summary"],
-        "posted by fake t1"
-    );
-    assert_eq!(
-        run["tasks"][1]["summary"],
-        "posted by fake t2"
-    );
+    assert_eq!(run["tasks"][0]["summary"], "posted by fake t1");
+    assert_eq!(run["tasks"][1]["summary"], "posted by fake t2");
     let coord = std::fs::read_to_string(&coord_log).expect("coord log");
     assert!(coord.contains("coordinator"), "{coord}");
     let log = std::fs::read_to_string(&agent_log).expect("agent log");
     assert!(log.contains("INBOX t1:"), "{log}");
     assert!(log.contains("INBOX t2:"), "{log}");
-    assert!(log.contains("handoff from t1"), "worker messages were not delivered:\n{log}");
+    assert!(
+        log.contains("handoff from t1"),
+        "worker messages were not delivered:\n{log}"
+    );
     let list = ok_json(&run_cli(&data, None, None, &[], &["list", "--json"]));
     assert!(list.as_array().is_some_and(|runs| runs.len() == 1));
     let status = ok_json(&run_cli(&data, None, None, &[], &["status", "--json"]));
@@ -204,7 +214,14 @@ fn cli_gates_mailbox_add_task_and_recovery() {
         None,
         Some(&dir.0),
         &[],
-        &["start", "--goal", "gated", "--plan", plan.to_str().expect("path"), "--json"],
+        &[
+            "start",
+            "--goal",
+            "gated",
+            "--plan",
+            plan.to_str().expect("path"),
+            "--json",
+        ],
     ));
     let run_id = started["meta"]["id"].as_str().expect("run id").to_owned();
     assert_eq!(started["tasks"][0]["state"], "ready");
@@ -215,8 +232,8 @@ fn cli_gates_mailbox_add_task_and_recovery() {
         None,
         &[],
         &[
-            "add-task", "--run", &run_id, "--id", "t3", "--title", "extra",
-            "--prompt", "p3", "--deps", "t1", "--json",
+            "add-task", "--run", &run_id, "--id", "t3", "--title", "extra", "--prompt", "p3",
+            "--deps", "t1", "--json",
         ],
     ));
     assert_eq!(task["state"], "pending");
@@ -225,7 +242,9 @@ fn cli_gates_mailbox_add_task_and_recovery() {
         None,
         None,
         &[],
-        &["add-task", "--run", &run_id, "--id", "t4", "--deps", "missing"],
+        &[
+            "add-task", "--run", &run_id, "--id", "t4", "--deps", "missing",
+        ],
     );
     assert!(!bad.status.success());
 
@@ -236,8 +255,20 @@ fn cli_gates_mailbox_add_task_and_recovery() {
         None,
         &[],
         &[
-            "send", "--run", &run_id, "--from", "coordinator", "--to", "t1",
-            "--subject", "check", "--body", "please look", "--kind", "status", "--json",
+            "send",
+            "--run",
+            &run_id,
+            "--from",
+            "coordinator",
+            "--to",
+            "t1",
+            "--subject",
+            "check",
+            "--body",
+            "please look",
+            "--kind",
+            "status",
+            "--json",
         ],
     ));
     assert_eq!(sent["id"], "m1");
@@ -262,7 +293,9 @@ fn cli_gates_mailbox_add_task_and_recovery() {
         None,
         None,
         &[],
-        &["inbox", "--run", &run_id, "--agent", "t1", "--peek", "--json"],
+        &[
+            "inbox", "--run", &run_id, "--agent", "t1", "--peek", "--json",
+        ],
     ));
     assert_eq!(peek.as_array().map(Vec::len), Some(1));
 
@@ -272,7 +305,18 @@ fn cli_gates_mailbox_add_task_and_recovery() {
         None,
         None,
         &[],
-        &["done", "--run", &run_id, "--task", "t1", "--status", "ok", "--summary", "ready for review", "--json"],
+        &[
+            "done",
+            "--run",
+            &run_id,
+            "--task",
+            "t1",
+            "--status",
+            "ok",
+            "--summary",
+            "ready for review",
+            "--json",
+        ],
     ));
     assert_eq!(review["tasks"][0]["state"], "review");
     let approved = ok_json(&run_cli(
@@ -280,7 +324,17 @@ fn cli_gates_mailbox_add_task_and_recovery() {
         None,
         None,
         &[],
-        &["gate", "--run", &run_id, "--task", "t1", "--approve", "--note", "lgtm", "--json"],
+        &[
+            "gate",
+            "--run",
+            &run_id,
+            "--task",
+            "t1",
+            "--approve",
+            "--note",
+            "lgtm",
+            "--json",
+        ],
     ));
     assert_eq!(approved["tasks"][0]["state"], "passed");
     assert_eq!(approved["tasks"][1]["state"], "ready");
@@ -290,14 +344,18 @@ fn cli_gates_mailbox_add_task_and_recovery() {
         None,
         None,
         &[],
-        &["done", "--run", &run_id, "--task", "t2", "--status", "ok", "--json"],
+        &[
+            "done", "--run", &run_id, "--task", "t2", "--status", "ok", "--json",
+        ],
     ));
     let finished = ok_json(&run_cli(
         &data,
         None,
         None,
         &[],
-        &["done", "--run", &run_id, "--task", "t3", "--status", "ok", "--json"],
+        &[
+            "done", "--run", &run_id, "--task", "t3", "--status", "ok", "--json",
+        ],
     ));
     assert_eq!(finished["state"], "completed");
 
@@ -313,7 +371,14 @@ fn cli_gates_mailbox_add_task_and_recovery() {
         None,
         Some(&dir.0),
         &[],
-        &["start", "--goal", "recover", "--plan", plan2.to_str().expect("path"), "--json"],
+        &[
+            "start",
+            "--goal",
+            "recover",
+            "--plan",
+            plan2.to_str().expect("path"),
+            "--json",
+        ],
     ));
     let crashed_id = crashed["meta"]["id"].as_str().expect("id").to_owned();
     let store = lumen_orchestration::Store::new(&data);

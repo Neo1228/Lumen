@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use crate::agent::{extract_json, run_agent, AgentEnv};
+use crate::agent::{AgentEnv, extract_json, run_agent};
 use crate::graph::validate_specs;
 use crate::model::{GateSpec, OrchestrationConfig, Plan, TaskSpec};
 
@@ -50,7 +50,9 @@ pub fn decompose_with_agent(
         };
         return Err(format!(
             "coordinator agent exited {}: {}",
-            output.code.map_or("without code".to_owned(), |c| c.to_string()),
+            output
+                .code
+                .map_or("without code".to_owned(), |c| c.to_string()),
             crate::model::truncate(detail, 300)
         ));
     }
@@ -145,9 +147,7 @@ fn parse_objects(value: &serde_json::Value) -> Result<Plan, String> {
                 .get("max_retries")
                 .and_then(serde_json::Value::as_u64)
                 .map(|value| u32::try_from(value).unwrap_or(u32::MAX)),
-            timeout_secs: item
-                .get("timeout_secs")
-                .and_then(serde_json::Value::as_u64),
+            timeout_secs: item.get("timeout_secs").and_then(serde_json::Value::as_u64),
         });
     }
     Ok(Plan { tasks: out })
@@ -182,10 +182,7 @@ fn apply_default_gates(tasks: &mut [TaskSpec], config: &OrchestrationConfig) {
 }
 
 /// Load a plan file (`--plan <file>`).
-pub fn load_plan_file(
-    path: &Path,
-    config: &OrchestrationConfig,
-) -> Result<Vec<TaskSpec>, String> {
+pub fn load_plan_file(path: &Path, config: &OrchestrationConfig) -> Result<Vec<TaskSpec>, String> {
     let text = std::fs::read_to_string(path)
         .map_err(|err| format!("cannot read plan {}: {err}", path.display()))?;
     parse_plan(&text, config)

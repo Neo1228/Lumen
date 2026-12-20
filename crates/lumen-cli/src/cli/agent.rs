@@ -11,7 +11,8 @@ use serde_json::json;
 use super::invalid_argument;
 use crate::error::CliError;
 use lumen_state::agent_status::{
-    AgentStatusStore, InstallStatus, agent_hooks_dir, install_all, remove_all, status_all, user_home,
+    AgentStatusStore, InstallStatus, agent_hooks_dir, install_all, remove_all, status_all,
+    user_home,
 };
 
 fn parse_flags(rest: &[String]) -> Result<(bool, Option<PathBuf>, Vec<String>), CliError> {
@@ -30,7 +31,9 @@ fn parse_flags(rest: &[String]) -> Result<(bool, Option<PathBuf>, Vec<String>), 
                 index += 1;
             }
             other if other.starts_with('-') => {
-                return Err(invalid_argument(format!("unknown flag '{other}' for agent")));
+                return Err(invalid_argument(format!(
+                    "unknown flag '{other}' for agent"
+                )));
             }
             other => positionals.push(other.to_owned()),
         }

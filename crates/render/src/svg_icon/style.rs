@@ -144,7 +144,12 @@ pub(super) fn parse_color(v: &str) -> Option<(u8, u8, u8)> {
     if let Some(inner) = v.strip_prefix("rgb(").and_then(|s| s.strip_suffix(')')) {
         let parts: Vec<&str> = inner.split([',', ' ']).filter(|p| !p.is_empty()).collect();
         if parts.len() == 3 {
-            let channel = |p: &str| p.trim().parse::<f32>().ok().map(|n| n.clamp(0.0, 255.0) as u8);
+            let channel = |p: &str| {
+                p.trim()
+                    .parse::<f32>()
+                    .ok()
+                    .map(|n| n.clamp(0.0, 255.0) as u8)
+            };
             return Some((channel(parts[0])?, channel(parts[1])?, channel(parts[2])?));
         }
         return None;

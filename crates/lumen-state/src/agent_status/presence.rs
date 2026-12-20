@@ -51,10 +51,7 @@ const CLI_NAMES: &[(&str, &str)] = &[
 
 fn basename(arg: &str) -> &str {
     let trimmed = arg.trim_matches(|c| c == '"' || c == '\'');
-    let name = trimmed
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(trimmed);
+    let name = trimmed.rsplit(['/', '\\']).next().unwrap_or(trimmed);
     name.strip_suffix(".exe")
         .or_else(|| name.strip_suffix(".cmd"))
         .or_else(|| name.strip_suffix(".bat"))
@@ -78,7 +75,9 @@ fn is_headless(id: &str, argv: &[String]) -> bool {
     let has = |flag: &str| args.iter().any(|arg| arg == flag);
     let subcommand = args.first().map(String::as_str).unwrap_or("");
     match id {
-        "claude" | "openclaude" => has("-p") || has("--print") || has("--output-format") && has("--input-format"),
+        "claude" | "openclaude" => {
+            has("-p") || has("--print") || has("--output-format") && has("--input-format")
+        }
         "codex" => subcommand == "exec",
         "gemini" => has("-p") || has("--prompt") && args.iter().any(|arg| arg == "--output-format"),
         "opencode" | "opencode2" => subcommand == "run",
@@ -212,8 +211,14 @@ mod tests {
     #[test]
     fn recognizes_interactive_agents() {
         assert_eq!(agent_from_argv(&argv(&["claude"])), Some("claude"));
-        assert_eq!(agent_from_argv(&argv(&["/opt/homebrew/bin/codex"])), Some("codex"));
-        assert_eq!(agent_from_argv(&argv(&["node", "/usr/lib/claude", "--resume"])), Some("claude"));
+        assert_eq!(
+            agent_from_argv(&argv(&["/opt/homebrew/bin/codex"])),
+            Some("codex")
+        );
+        assert_eq!(
+            agent_from_argv(&argv(&["node", "/usr/lib/claude", "--resume"])),
+            Some("claude")
+        );
         assert_eq!(agent_from_argv(&argv(&["gemini", "-i"])), Some("gemini"));
     }
 

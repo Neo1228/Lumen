@@ -35,7 +35,11 @@ pub struct HostError {
 
 impl HostError {
     pub fn new(code: i64, message: impl Into<String>) -> Self {
-        Self { code, message: message.into(), data: None }
+        Self {
+            code,
+            message: message.into(),
+            data: None,
+        }
     }
 
     pub fn invalid(message: impl Into<String>) -> Self {
@@ -86,7 +90,10 @@ pub struct NetResponse {
 pub trait NetClient: Send + Sync + std::fmt::Debug {
     fn resolve(&self, host: &str, port: u16) -> Result<Vec<SocketAddr>, String> {
         use std::net::ToSocketAddrs as _;
-        (host, port).to_socket_addrs().map(Iterator::collect).map_err(|err| format!("could not resolve host '{host}': {err}"))
+        (host, port)
+            .to_socket_addrs()
+            .map(Iterator::collect)
+            .map_err(|err| format!("could not resolve host '{host}': {err}"))
     }
     fn fetch_once(&self, request: &NetRequest) -> Result<NetResponse, String>;
 }
@@ -108,7 +115,11 @@ struct MethodSpec {
 }
 
 const fn m(name: &'static str, cap: Option<CapabilityKind>, minor: u32) -> MethodSpec {
-    MethodSpec { name, cap, since: (1, minor) }
+    MethodSpec {
+        name,
+        cap,
+        since: (1, minor),
+    }
 }
 
 use CapabilityKind as K;
@@ -163,7 +174,10 @@ const METHODS: [MethodSpec; 45] = [
 
 /// Every host API method name with its capability and first version, for docs and tooling.
 pub fn method_table() -> Vec<(&'static str, Option<&'static str>, (u32, u32))> {
-    let mut rows: Vec<_> = METHODS.iter().map(|spec| (spec.name, spec.cap.map(CapabilityKind::name), spec.since)).collect();
+    let mut rows: Vec<_> = METHODS
+        .iter()
+        .map(|spec| (spec.name, spec.cap.map(CapabilityKind::name), spec.since))
+        .collect();
     rows.push(("plugin.request", None, (1, 10)));
     rows
 }
@@ -183,7 +197,10 @@ struct Limiter {
 impl Limiter {
     fn admit(queue: &mut VecDeque<Instant>, window: Duration, max: usize) -> bool {
         let now = Instant::now();
-        while queue.front().is_some_and(|at| now.duration_since(*at) > window) {
+        while queue
+            .front()
+            .is_some_and(|at| now.duration_since(*at) > window)
+        {
             queue.pop_front();
         }
         if queue.len() >= max {
@@ -225,7 +242,16 @@ pub struct HostParts {
 
 impl HostContext {
     pub fn new(parts: HostParts) -> Self {
-        let HostParts { manifest, plugin_dir, data_dir, workspace, granted, bridge, net, live } = parts;
+        let HostParts {
+            manifest,
+            plugin_dir,
+            data_dir,
+            workspace,
+            granted,
+            bridge,
+            net,
+            live,
+        } = parts;
         Self {
             plugin_id: manifest.id.clone(),
             store: PluginStore::new(&data_dir, &manifest.id),
@@ -243,25 +269,51 @@ impl HostContext {
     }
 
     pub(super) fn granted_cap(&self, kind: CapabilityKind) -> Option<&Capability> {
-        self.granted.iter().find(|capability| capability.kind == kind)
+        self.granted
+            .iter()
+            .find(|capability| capability.kind == kind)
     }
 
     /// Events the plugin subscribed to.
     pub fn subscriptions(&self) -> Vec<String> {
-        self.subscriptions.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect()
+        self.subscriptions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .cloned()
+            .collect()
     }
 
     /// Does this plugin want `event` pushed?
     pub fn wants_event(&self, event: &str) -> bool {
-        self.subscriptions.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains(event)
+        self.subscriptions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains(event)
     }
 
     fn declared_api(&self) -> (u32, u32) {
-        self.manifest.host_api.as_deref().and_then(parse_api).unwrap_or((1, 0))
+        self.manifest
+            .host_api
+            .as_deref()
+            .and_then(parse_api)
+            .unwrap_or((1, 0))
     }
 
-    pub(super) fn log(&self, method: &str, kind: Option<CapabilityKind>, outcome: Outcome, detail: &str) {
-        self.audit.record(&self.plugin_id, method, kind.map(CapabilityKind::name), outcome, detail);
+    pub(super) fn log(
+        &self,
+        method: &str,
+        kind: Option<CapabilityKind>,
+        outcome: Outcome,
+        detail: &str,
+    ) {
+        self.audit.record(
+            &self.plugin_id,
+            method,
+            kind.map(CapabilityKind::name),
+            outcome,
+            detail,
+        );
     }
 
     /// Check scope and run one host API call.
@@ -270,12 +322,21 @@ impl HostContext {
             return self.gated(method, None, (1, 10), params);
         }
         let Some(spec) = METHODS.iter().find(|spec| spec.name == method) else {
-            return Err(HostError::new(code::METHOD_NOT_FOUND, format!("unknown host method \"{method}\"")));
+            return Err(HostError::new(
+                code::METHOD_NOT_FOUND,
+                format!("unknown host method \"{method}\""),
+            ));
         };
         self.gated(method, spec.cap, spec.since, params)
     }
 
-    fn gated(&self, method: &str, cap: Option<CapabilityKind>, since: (u32, u32), params: &Value) -> HostResult {
+    fn gated(
+        &self,
+        method: &str,
+        cap: Option<CapabilityKind>,
+        since: (u32, u32),
+        params: &Value,
+    ) -> HostResult {
         if since > self.declared_api() {
             let message = format!(
                 "{method} needs host API {}.{}; the manifest declares engines.hostApi {}.{}",
@@ -284,31 +345,56 @@ impl HostContext {
                 self.declared_api().0,
                 self.declared_api().1
             );
-            self.log(method, cap, Outcome::Denied, "newer than the declared host API");
+            self.log(
+                method,
+                cap,
+                Outcome::Denied,
+                "newer than the declared host API",
+            );
             return Err(HostError::new(code::NOT_DECLARED, message));
         }
         if since > HOST_API {
-            return Err(HostError::new(code::METHOD_NOT_FOUND, "this Lumen does not serve that host API version"));
+            return Err(HostError::new(
+                code::METHOD_NOT_FOUND,
+                "this Lumen does not serve that host API version",
+            ));
         }
         if let Some(kind) = cap
             && self.granted_cap(kind).is_none()
         {
             self.log(method, cap, Outcome::Denied, "capability not granted");
-            return Err(HostError::new(code::DENIED, format!("{method} needs the \"{}\" capability, which the user has not granted", kind.name()))
-                .with_data(json!({"capability": kind.name()})));
+            return Err(HostError::new(
+                code::DENIED,
+                format!(
+                    "{method} needs the \"{}\" capability, which the user has not granted",
+                    kind.name()
+                ),
+            )
+            .with_data(json!({"capability": kind.name()})));
         }
         if params.to_string().len() > MAX_PARAMS_BYTES {
             return Err(HostError::invalid("the parameters are larger than 256 KiB"));
         }
         {
-            let mut limiter = self.limiter.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut limiter = self
+                .limiter
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if !Limiter::admit(&mut limiter.calls, RATE_WINDOW, RATE_CALLS) {
                 self.log(method, cap, Outcome::Denied, "rate limited");
-                return Err(HostError::new(code::RATE_LIMITED, "too many host calls; slow down"));
+                return Err(HostError::new(
+                    code::RATE_LIMITED,
+                    "too many host calls; slow down",
+                ));
             }
-            if method == "notifications.show" && !Limiter::admit(&mut limiter.notifications, NOTIFY_WINDOW, NOTIFY_CALLS) {
+            if method == "notifications.show"
+                && !Limiter::admit(&mut limiter.notifications, NOTIFY_WINDOW, NOTIFY_CALLS)
+            {
                 self.log(method, cap, Outcome::Denied, "notification rate limited");
-                return Err(HostError::new(code::RATE_LIMITED, "at most 10 notifications a minute"));
+                return Err(HostError::new(
+                    code::RATE_LIMITED,
+                    "at most 10 notifications a minute",
+                ));
             }
         }
         let result = self.handle(method, params);
@@ -318,7 +404,16 @@ impl HostContext {
                     self.log(method, cap, Outcome::Allowed, &self.detail(method, params));
                 }
             }
-            Err(err) => self.log(method, cap, if err.code == code::DENIED { Outcome::Denied } else { Outcome::Error }, &format!("{}: {}", self.detail(method, params), err.message)),
+            Err(err) => self.log(
+                method,
+                cap,
+                if err.code == code::DENIED {
+                    Outcome::Denied
+                } else {
+                    Outcome::Error
+                },
+                &format!("{}: {}", self.detail(method, params), err.message),
+            ),
         }
         result
     }
@@ -339,26 +434,66 @@ impl HostContext {
     fn handle(&self, method: &str, params: &Value) -> HostResult {
         match method {
             "host.info" => Ok(self.info()),
-            "storage.get" => self.store.storage_get(&key(params)?).map(|value| json!({"value": value})).map_err(HostError::failed),
+            "storage.get" => self
+                .store
+                .storage_get(&key(params)?)
+                .map(|value| json!({"value": value}))
+                .map_err(HostError::failed),
             "storage.set" => {
-                let value = params.get("value").cloned().ok_or_else(|| HostError::invalid("value: required"))?;
-                self.store.storage_set(&key(params)?, value).map(|()| json!({})).map_err(HostError::failed)
+                let value = params
+                    .get("value")
+                    .cloned()
+                    .ok_or_else(|| HostError::invalid("value: required"))?;
+                self.store
+                    .storage_set(&key(params)?, value)
+                    .map(|()| json!({}))
+                    .map_err(HostError::failed)
             }
-            "storage.delete" => self.store.storage_delete(&key(params)?).map(|had| json!({"deleted": had})).map_err(HostError::failed),
-            "storage.keys" => self.store.storage_keys().map(|keys| json!({"keys": keys})).map_err(HostError::failed),
-            "secrets.get" => self.store.secret_get(&key(params)?).map(|value| json!({"value": value})).map_err(HostError::failed),
+            "storage.delete" => self
+                .store
+                .storage_delete(&key(params)?)
+                .map(|had| json!({"deleted": had}))
+                .map_err(HostError::failed),
+            "storage.keys" => self
+                .store
+                .storage_keys()
+                .map(|keys| json!({"keys": keys}))
+                .map_err(HostError::failed),
+            "secrets.get" => self
+                .store
+                .secret_get(&key(params)?)
+                .map(|value| json!({"value": value}))
+                .map_err(HostError::failed),
             "secrets.set" => {
-                let value = params.get("value").and_then(Value::as_str).ok_or_else(|| HostError::invalid("value: expected a string"))?;
-                self.store.secret_set(&key(params)?, value).map(|()| json!({})).map_err(HostError::failed)
+                let value = params
+                    .get("value")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| HostError::invalid("value: expected a string"))?;
+                self.store
+                    .secret_set(&key(params)?, value)
+                    .map(|()| json!({}))
+                    .map_err(HostError::failed)
             }
-            "secrets.delete" => self.store.secret_delete(&key(params)?).map(|had| json!({"deleted": had})).map_err(HostError::failed),
+            "secrets.delete" => self
+                .store
+                .secret_delete(&key(params)?)
+                .map(|had| json!({"deleted": had}))
+                .map_err(HostError::failed),
             "secrets.protection" => Ok(json!({"protection": PluginStore::protection()})),
-            "settings.get" => {
-                self.store.setting_get(&self.manifest.contributes.settings, &key(params)?).map(|value| json!({"value": value})).map_err(HostError::invalid)
-            }
+            "settings.get" => self
+                .store
+                .setting_get(&self.manifest.contributes.settings, &key(params)?)
+                .map(|value| json!({"value": value}))
+                .map_err(HostError::invalid),
             "settings.set" => {
-                let value = params.get("value").cloned().ok_or_else(|| HostError::invalid("value: required"))?;
-                self.store.setting_set(&self.manifest.contributes.settings, &key(params)?, value).map(|()| json!({})).map_err(HostError::invalid)
+                let value = params
+                    .get("value")
+                    .cloned()
+                    .ok_or_else(|| HostError::invalid("value: required"))?;
+                self.store
+                    .setting_set(&self.manifest.contributes.settings, &key(params)?, value)
+                    .map(|()| json!({}))
+                    .map_err(HostError::invalid)
             }
             "events.subscribe" => self.subscribe(params),
             "statusBar.update" => self.status_update(params),
@@ -379,8 +514,13 @@ impl HostContext {
         match method {
             "notifications.show" => {
                 let body = str_param(params, "body", 512)?;
-                let title = opt_str_param(params, "title", 96)?.unwrap_or_else(|| self.manifest.name.clone());
-                self.bridge.call(&self.plugin_id, method, &json!({"title": title, "body": body, "plugin": self.manifest.name}))
+                let title = opt_str_param(params, "title", 96)?
+                    .unwrap_or_else(|| self.manifest.name.clone());
+                self.bridge.call(
+                    &self.plugin_id,
+                    method,
+                    &json!({"title": title, "body": body, "plugin": self.manifest.name}),
+                )
             }
             "terminal.sendText" => {
                 let text = str_param(params, "text", 8192)?;
@@ -389,9 +529,12 @@ impl HostContext {
             "commands.run" => {
                 let line = str_param(params, "command", 512)?;
                 if !line.starts_with('/') {
-                    return Err(HostError::invalid("command: a slash command line starting with '/'"));
+                    return Err(HostError::invalid(
+                        "command: a slash command line starting with '/'",
+                    ));
                 }
-                self.bridge.call(&self.plugin_id, method, &json!({"command": line}))
+                self.bridge
+                    .call(&self.plugin_id, method, &json!({"command": line}))
             }
             _ => self.bridge.call(&self.plugin_id, method, params),
         }
@@ -410,30 +553,56 @@ impl HostContext {
     }
 
     fn subscribe(&self, params: &Value) -> HostResult {
-        let list = params.get("events").and_then(Value::as_array).ok_or_else(|| HostError::invalid("events: expected an array"))?;
+        let list = params
+            .get("events")
+            .and_then(Value::as_array)
+            .ok_or_else(|| HostError::invalid("events: expected an array"))?;
         let mut chosen = BTreeSet::new();
         for item in list {
-            let name = item.as_str().ok_or_else(|| HostError::invalid("events: expected strings"))?;
-            if !self.manifest.contributes.events.iter().any(|declared| declared == name) {
-                return Err(HostError::invalid(format!("\"{name}\" is not in the manifest's contributes.events")));
+            let name = item
+                .as_str()
+                .ok_or_else(|| HostError::invalid("events: expected strings"))?;
+            if !self
+                .manifest
+                .contributes
+                .events
+                .iter()
+                .any(|declared| declared == name)
+            {
+                return Err(HostError::invalid(format!(
+                    "\"{name}\" is not in the manifest's contributes.events"
+                )));
             }
             chosen.insert(name.to_owned());
         }
-        let mut subs = self.subscriptions.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut subs = self
+            .subscriptions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         subs.extend(chosen);
         Ok(json!({"events": subs.iter().cloned().collect::<Vec<_>>()}))
     }
 
     fn status_update(&self, params: &Value) -> HostResult {
         let id = str_param(params, "id", 64)?;
-        if !self.manifest.contributes.status_bar_items.iter().any(|item| item.id == id) {
-            return Err(HostError::invalid(format!("\"{id}\" is not a status bar item this plugin contributes")));
+        if !self
+            .manifest
+            .contributes
+            .status_bar_items
+            .iter()
+            .any(|item| item.id == id)
+        {
+            return Err(HostError::invalid(format!(
+                "\"{id}\" is not a status bar item this plugin contributes"
+            )));
         }
         let tone = opt_str_param(params, "tone", 16)?;
         if let Some(tone) = &tone
             && !["neutral", "accent", "success", "warning", "danger"].contains(&tone.as_str())
         {
-            return Err(HostError::invalid("tone: not one of neutral, accent, success, warning, danger"));
+            return Err(HostError::invalid(
+                "tone: not one of neutral, accent, success, warning, danger",
+            ));
         }
         let icon = opt_str_param(params, "icon", 32)?;
         if let Some(icon) = &icon
@@ -448,7 +617,15 @@ impl HostContext {
                 return Err(HostError::invalid("text must be one plain line"));
             }
         }
-        self.live.set_status(&id, StatusOverride { text, icon, tone, tooltip });
+        self.live.set_status(
+            &id,
+            StatusOverride {
+                text,
+                icon,
+                tone,
+                tooltip,
+            },
+        );
         Ok(json!({}))
     }
 
@@ -460,15 +637,33 @@ impl HostContext {
             _ => return Err(HostError::invalid("kind: \"panel\" or \"page\"")),
         };
         let c = &self.manifest.contributes;
-        let known = if page { c.pages.iter().any(|p| p.id == id) } else { c.panels.iter().any(|p| p.id == id) };
+        let known = if page {
+            c.pages.iter().any(|p| p.id == id)
+        } else {
+            c.panels.iter().any(|p| p.id == id)
+        };
         if !known {
-            return Err(HostError::invalid(format!("\"{id}\" is not a {} this plugin contributes", if page { "page" } else { "panel" })));
+            return Err(HostError::invalid(format!(
+                "\"{id}\" is not a {} this plugin contributes",
+                if page { "page" } else { "panel" }
+            )));
         }
-        let tree = parse_tree(params.get("tree").ok_or_else(|| HostError::invalid("tree: required"))?, "tree").map_err(HostError::invalid)?;
+        let tree = parse_tree(
+            params
+                .get("tree")
+                .ok_or_else(|| HostError::invalid("tree: required"))?,
+            "tree",
+        )
+        .map_err(HostError::invalid)?;
         let mut used = Vec::new();
         tree.commands(&mut used);
-        if let Some(missing) = used.iter().find(|command| !c.commands.iter().any(|known| &known.id == *command)) {
-            return Err(HostError::invalid(format!("tree: \"{missing}\" is not a command this plugin contributes")));
+        if let Some(missing) = used
+            .iter()
+            .find(|command| !c.commands.iter().any(|known| &known.id == *command))
+        {
+            return Err(HostError::invalid(format!(
+                "tree: \"{missing}\" is not a command this plugin contributes"
+            )));
         }
         self.live.set_tree(page, &id, tree);
         Ok(json!({}))
@@ -482,17 +677,22 @@ impl HostContext {
 
     /// Does the grant for `kind` list `item` in its scope? (`Roots`, `Hosts`, `Programs`.)
     pub(super) fn scope_allows(&self, kind: CapabilityKind, item: &str) -> bool {
-        self.granted_cap(kind).is_some_and(|capability| match &capability.scope {
-            Scope::None => true,
-            Scope::Roots(roots) => roots.iter().any(|root| root.name() == item),
-            Scope::Hosts(hosts) => hosts.iter().any(|pattern| super::caps::host_matches(pattern, item)),
-            Scope::Programs(programs) => programs.iter().any(|program| program == item),
-        })
+        self.granted_cap(kind)
+            .is_some_and(|capability| match &capability.scope {
+                Scope::None => true,
+                Scope::Roots(roots) => roots.iter().any(|root| root.name() == item),
+                Scope::Hosts(hosts) => hosts
+                    .iter()
+                    .any(|pattern| super::caps::host_matches(pattern, item)),
+                Scope::Programs(programs) => programs.iter().any(|program| program == item),
+            })
     }
 }
 
 fn url_host(url: &str) -> String {
-    lumen_common::web_policy::split_url(url).map(|(_, host, _, _)| host).unwrap_or_default()
+    lumen_common::web_policy::split_url(url)
+        .map(|(_, host, _, _)| host)
+        .unwrap_or_default()
 }
 
 pub(super) fn key(params: &Value) -> Result<String, HostError> {
@@ -500,21 +700,32 @@ pub(super) fn key(params: &Value) -> Result<String, HostError> {
 }
 
 pub(super) fn obj(params: &Value) -> Result<&Map<String, Value>, HostError> {
-    params.as_object().ok_or_else(|| HostError::invalid("params must be an object"))
+    params
+        .as_object()
+        .ok_or_else(|| HostError::invalid("params must be an object"))
 }
 
 pub(super) fn str_param(params: &Value, name: &str, max: usize) -> Result<String, HostError> {
-    let text = obj(params)?.get(name).and_then(Value::as_str).ok_or_else(|| HostError::invalid(format!("{name}: expected a string")))?;
+    let text = obj(params)?
+        .get(name)
+        .and_then(Value::as_str)
+        .ok_or_else(|| HostError::invalid(format!("{name}: expected a string")))?;
     if text.is_empty() || text.chars().count() > max {
         return Err(HostError::invalid(format!("{name}: 1-{max} characters")));
     }
     Ok(text.to_owned())
 }
 
-pub(super) fn opt_str_param(params: &Value, name: &str, max: usize) -> Result<Option<String>, HostError> {
+pub(super) fn opt_str_param(
+    params: &Value,
+    name: &str,
+    max: usize,
+) -> Result<Option<String>, HostError> {
     match obj(params)?.get(name) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) if text.chars().count() <= max => Ok(Some(text.clone())),
-        Some(_) => Err(HostError::invalid(format!("{name}: a string of at most {max} characters"))),
+        Some(_) => Err(HostError::invalid(format!(
+            "{name}: a string of at most {max} characters"
+        ))),
     }
 }

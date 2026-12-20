@@ -33,7 +33,13 @@ impl Report {
     pub fn render(&self) -> String {
         let mut out = String::new();
         if let Some(manifest) = &self.manifest {
-            out.push_str(&format!("{} {} ({}, {} files)\n", manifest.id, manifest.version, manifest.profile.name(), self.files));
+            out.push_str(&format!(
+                "{} {} ({}, {} files)\n",
+                manifest.id,
+                manifest.version,
+                manifest.profile.name(),
+                self.files
+            ));
         }
         for error in &self.errors {
             out.push_str(&format!("error: {error}\n"));
@@ -47,7 +53,10 @@ impl Report {
 }
 
 fn manifest_file(dir: &Path) -> Result<(PathBuf, Format), String> {
-    match (dir.join("lumen-plugin.json").is_file(), dir.join("lumen-plugin.toml").is_file()) {
+    match (
+        dir.join("lumen-plugin.json").is_file(),
+        dir.join("lumen-plugin.toml").is_file(),
+    ) {
         (true, false) => Ok((dir.join("lumen-plugin.json"), Format::Json)),
         (false, true) => Ok((dir.join("lumen-plugin.toml"), Format::Toml)),
         (true, true) => Err("both lumen-plugin.json and lumen-plugin.toml exist; keep one".into()),
@@ -55,13 +64,24 @@ fn manifest_file(dir: &Path) -> Result<(PathBuf, Format), String> {
     }
 }
 
-fn file_size(dir: &Path, rel: &str, max: u64, what: &str, errors: &mut Vec<String>) -> Option<PathBuf> {
+fn file_size(
+    dir: &Path,
+    rel: &str,
+    max: u64,
+    what: &str,
+    errors: &mut Vec<String>,
+) -> Option<PathBuf> {
     let path = dir.join(rel);
     match fs::symlink_metadata(&path) {
         Err(_) => errors.push(format!("{what}: \"{rel}\" does not exist")),
-        Ok(meta) if meta.file_type().is_symlink() => errors.push(format!("{what}: \"{rel}\" is a symbolic link")),
+        Ok(meta) if meta.file_type().is_symlink() => {
+            errors.push(format!("{what}: \"{rel}\" is a symbolic link"))
+        }
         Ok(meta) if !meta.is_file() => errors.push(format!("{what}: \"{rel}\" is not a file")),
-        Ok(meta) if meta.len() > max => errors.push(format!("{what}: \"{rel}\" is larger than {} KiB", max / 1024)),
+        Ok(meta) if meta.len() > max => errors.push(format!(
+            "{what}: \"{rel}\" is larger than {} KiB",
+            max / 1024
+        )),
         Ok(_) => return Some(path),
     }
     None
@@ -86,7 +106,9 @@ pub fn validate_dir(dir: &Path) -> Report {
             return report;
         }
     };
-    let parsed = crate::plugins::manifest::read_manifest_file(&path, super::manifest::MAX_MANIFEST_BYTES).and_then(|(text, _)| parse_text(&text, format));
+    let parsed =
+        crate::plugins::manifest::read_manifest_file(&path, super::manifest::MAX_MANIFEST_BYTES)
+            .and_then(|(text, _)| parse_text(&text, format));
     let manifest = match parsed {
         Ok(manifest) => manifest,
         Err(err) => {
@@ -115,8 +137,15 @@ fn check_files(dir: &Path, m: &ManifestV2, report: &mut Report) {
         if let Some(path) = file_size(dir, &theme.path, MAX_THEME_BYTES, &what, errors) {
             match read_json_object(&path) {
                 Ok(map) => {
-                    if map.get("name").and_then(Value::as_str).is_none_or(|name| name.trim().is_empty()) {
-                        errors.push(format!("{what}: \"{}\" needs a non-empty \"name\"", theme.path));
+                    if map
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .is_none_or(|name| name.trim().is_empty())
+                    {
+                        errors.push(format!(
+                            "{what}: \"{}\" needs a non-empty \"name\"",
+                            theme.path
+                        ));
                     }
                 }
                 Err(err) => errors.push(format!("{what}: \"{}\" {err}", theme.path)),
@@ -128,8 +157,15 @@ fn check_files(dir: &Path, m: &ManifestV2, report: &mut Report) {
         if let Some(path) = file_size(dir, &pack.path, MAX_LANGUAGE_PACK_BYTES, &what, errors) {
             match read_json_object(&path) {
                 Ok(map) => {
-                    if let Some(key) = map.iter().find(|(_, value)| !value.is_string()).map(|(key, _)| key) {
-                        errors.push(format!("{what}: \"{}\" key \"{key}\" must map to a string", pack.path));
+                    if let Some(key) = map
+                        .iter()
+                        .find(|(_, value)| !value.is_string())
+                        .map(|(key, _)| key)
+                    {
+                        errors.push(format!(
+                            "{what}: \"{}\" key \"{key}\" must map to a string",
+                            pack.path
+                        ));
                     }
                 }
                 Err(err) => errors.push(format!("{what}: \"{}\" {err}", pack.path)),
@@ -146,20 +182,34 @@ fn check_files(dir: &Path, m: &ManifestV2, report: &mut Report) {
     }
     if let Some(icon) = &m.icon
         && let Some(path) = file_size(dir, icon, MAX_ICON_BYTES, "icon", errors)
-        && fs::read(&path).map(|bytes| !bytes.starts_with(&PNG_MAGIC)).unwrap_or(true)
+        && fs::read(&path)
+            .map(|bytes| !bytes.starts_with(&PNG_MAGIC))
+            .unwrap_or(true)
     {
         errors.push(format!("icon: \"{icon}\" is not a PNG image"));
     }
     if let Some(main) = &m.main
         && main.program.starts_with("./")
     {
-        file_size(dir, &main.program[2..], 8 * 1024 * 1024, "main.program", errors);
+        file_size(
+            dir,
+            &main.program[2..],
+            8 * 1024 * 1024,
+            "main.program",
+            errors,
+        );
     }
     for server in &c.mcp_servers {
         if let Some(command) = server.command.as_deref()
             && let Some(relative) = command.strip_prefix("./")
         {
-            file_size(dir, relative, 8 * 1024 * 1024, &format!("mcp server \"{}\"", server.name), errors);
+            file_size(
+                dir,
+                relative,
+                8 * 1024 * 1024,
+                &format!("mcp server \"{}\"", server.name),
+                errors,
+            );
         }
     }
 }
@@ -176,9 +226,19 @@ fn check_style(m: &ManifestV2, report: &mut Report) {
         warnings.push("engines.hostApi: declare the host API version you test against".into());
     }
     for command in &m.contributes.commands {
-        let used = m.contributes.keybindings.iter().any(|k| k.command == command.id)
-            || m.contributes.status_bar_items.iter().any(|s| s.command.as_deref() == Some(&command.id))
-            || m.contributes.context_menus.iter().any(|menu| menu.command == command.id)
+        let used = m
+            .contributes
+            .keybindings
+            .iter()
+            .any(|k| k.command == command.id)
+            || m.contributes
+                .status_bar_items
+                .iter()
+                .any(|s| s.command.as_deref() == Some(&command.id))
+            || m.contributes
+                .context_menus
+                .iter()
+                .any(|menu| menu.command == command.id)
             || command.palette
             || command.slash.is_some();
         if !used {
@@ -201,28 +261,48 @@ pub fn pack(dir: &Path, out_dir: &Path) -> Result<Packed, String> {
     let report = validate_dir(dir);
     let manifest = match (&report.manifest, report.errors.is_empty()) {
         (Some(manifest), true) => manifest.clone(),
-        _ => return Err(format!("the plugin is not valid:\n{}", report.render().trim_end())),
+        _ => {
+            return Err(format!(
+                "the plugin is not valid:\n{}",
+                report.render().trim_end()
+            ));
+        }
     };
     let files = zip::list_files(dir)?;
-    fs::create_dir_all(out_dir).map_err(|err| format!("cannot create {}: {err}", out_dir.display()))?;
+    fs::create_dir_all(out_dir)
+        .map_err(|err| format!("cannot create {}: {err}", out_dir.display()))?;
     let path = out_dir.join(format!("{}-{}.lumenplugin", manifest.id, manifest.version));
     let bytes = zip::create(dir, &files, &path)?;
-    Ok(Packed { path, files: files.len(), bytes, content_hash: installed_content_hash(dir)? })
+    Ok(Packed {
+        path,
+        files: files.len(),
+        bytes,
+        content_hash: installed_content_hash(dir)?,
+    })
 }
 
 /// Create a new plugin folder `<parent>/<id>` for `profile`. Returns the files written.
 pub fn scaffold(parent: &Path, id: &str, profile: Profile) -> Result<Vec<String>, String> {
     if !super::fields::valid_ident(id) || id.contains('.') {
-        return Err(format!("\"{id}\" is not a valid plugin id (lowercase letters, digits, '-' and '_')"));
+        return Err(format!(
+            "\"{id}\" is not a valid plugin id (lowercase letters, digits, '-' and '_')"
+        ));
     }
     let dir = parent.join(id);
     if dir.exists() {
         return Err(format!("{} already exists", dir.display()));
     }
-    let title: String = id.split(['-', '_']).filter(|part| !part.is_empty()).map(|part| {
-        let mut chars = part.chars();
-        chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
-    }).collect::<Vec<_>>().join(" ");
+    let title: String = id
+        .split(['-', '_'])
+        .filter(|part| !part.is_empty())
+        .map(|part| {
+            let mut chars = part.chars();
+            chars.next().map_or_else(String::new, |first| {
+                first.to_uppercase().chain(chars).collect()
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
     let mut files: Vec<(String, String)> = Vec::new();
     let mut manifest = json!({
         "$schema": "https://raw.githubusercontent.com/Neo1228/Lumen/main/docs/schemas/plugins/lumen-plugin.v2.schema.json",
@@ -245,7 +325,9 @@ pub fn scaffold(parent: &Path, id: &str, profile: Profile) -> Result<Vec<String>
                 {"type": "button", "label": "Git status", "command": "status", "variant": "primary"}
             ]}}]
         }),
-        Profile::Mcp => json!({"mcpServers": [{"name": id.replace('-', "_"), "command": "./server.sh", "args": []}]}),
+        Profile::Mcp => {
+            json!({"mcpServers": [{"name": id.replace('-', "_"), "command": "./server.sh", "args": []}]})
+        }
         Profile::Command => {
             manifest["main"] = json!({"program": "python3", "args": ["plugin.py"]});
             manifest["capabilities"] = json!(["storage:own", "notifications:show"]);
@@ -262,13 +344,17 @@ pub fn scaffold(parent: &Path, id: &str, profile: Profile) -> Result<Vec<String>
         // `statusBar.update` needs the declared item; the stub keeps it fresh.
         manifest["contributes"]["statusBarItems"][0]["tone"] = json!("accent");
     }
-    files.push(("lumen-plugin.json".into(), serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())? + "\n"));
+    files.push((
+        "lumen-plugin.json".into(),
+        serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())? + "\n",
+    ));
     files.push(("README.md".into(), format!("# {title}\n\nA Lumen plugin (`{}` profile).\n\n```sh\nlumen plugin validate .\nlumen plugin pack .\nlumen plugin install .\n```\n", profile.name())));
     let mut written = Vec::new();
     for (name, body) in &files {
         let path = dir.join(name);
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|err| format!("cannot create {}: {err}", parent.display()))?;
+            fs::create_dir_all(parent)
+                .map_err(|err| format!("cannot create {}: {err}", parent.display()))?;
         }
         fs::write(&path, body).map_err(|err| format!("cannot write {}: {err}", path.display()))?;
         #[cfg(unix)]
@@ -282,7 +368,10 @@ pub fn scaffold(parent: &Path, id: &str, profile: Profile) -> Result<Vec<String>
     // The scaffold must always validate: a template that fails its own validator is a bug.
     let report = validate_dir(&dir);
     if !report.is_ok() {
-        return Err(format!("internal error: the generated plugin is invalid:\n{}", report.render()));
+        return Err(format!(
+            "internal error: the generated plugin is invalid:\n{}",
+            report.render()
+        ));
     }
     Ok(written)
 }
@@ -339,19 +428,35 @@ mod tests {
     #[test]
     fn every_scaffold_validates_and_packs() {
         let dir = TestDir::new("scaffold");
-        for (id, profile) in [("data-pack", Profile::Data), ("decl-pack", Profile::Declarative), ("mcp-pack", Profile::Mcp), ("cmd-pack", Profile::Command)] {
+        for (id, profile) in [
+            ("data-pack", Profile::Data),
+            ("decl-pack", Profile::Declarative),
+            ("mcp-pack", Profile::Mcp),
+            ("cmd-pack", Profile::Command),
+        ] {
             let written = scaffold(&dir, id, profile);
-            let Ok(written) = written else { panic!("{id}: {written:?}") };
-            assert!(written.contains(&"lumen-plugin.json".to_owned()) && written.contains(&"README.md".to_owned()));
+            let Ok(written) = written else {
+                panic!("{id}: {written:?}")
+            };
+            assert!(
+                written.contains(&"lumen-plugin.json".to_owned())
+                    && written.contains(&"README.md".to_owned())
+            );
             let report = validate_dir(&dir.join(id));
             assert!(report.is_ok(), "{id}: {}", report.render());
             assert!(report.warnings.is_empty(), "{id}: {:?}", report.warnings);
             let packed = pack(&dir.join(id), &dir.join("dist"));
-            let Ok(packed) = packed else { panic!("{id}: {packed:?}") };
+            let Ok(packed) = packed else {
+                panic!("{id}: {packed:?}")
+            };
             assert!(packed.path.ends_with(format!("{id}-0.1.0.lumenplugin")));
             assert!(packed.bytes > 0);
         }
-        assert!(scaffold(&dir, "data-pack", Profile::Data).err().is_some_and(|e| e.contains("already exists")));
+        assert!(
+            scaffold(&dir, "data-pack", Profile::Data)
+                .err()
+                .is_some_and(|e| e.contains("already exists"))
+        );
         assert!(scaffold(&dir, "Bad Id", Profile::Data).is_err());
         assert!(scaffold(&dir, "a.b", Profile::Data).is_err());
     }
@@ -362,13 +467,24 @@ mod tests {
         assert!(scaffold(&dir, "pack-me", Profile::Declarative).is_ok());
         let one = pack(&dir.join("pack-me"), &dir.join("a"));
         let two = pack(&dir.join("pack-me"), &dir.join("b"));
-        let (Ok(one), Ok(two)) = (one, two) else { panic!("pack") };
+        let (Ok(one), Ok(two)) = (one, two) else {
+            panic!("pack")
+        };
         assert_eq!(fs::read(&one.path).ok(), fs::read(&two.path).ok());
         assert_eq!(one.content_hash, two.content_hash);
         let data = dir.join("data");
         let git = NoGit;
-        let installed = super::super::install::install(&data, &super::super::install::Source::Archive(one.path), &git, &super::super::semver::Version::new(0, 1, 0));
-        assert_eq!(installed.map(|i| i.content_hash), Ok(one.content_hash), "packing and installing agree on the content hash");
+        let installed = super::super::install::install(
+            &data,
+            &super::super::install::Source::Archive(one.path),
+            &git,
+            &super::super::semver::Version::new(0, 1, 0),
+        );
+        assert_eq!(
+            installed.map(|i| i.content_hash),
+            Ok(one.content_hash),
+            "packing and installing agree on the content hash"
+        );
     }
 
     struct NoGit;
@@ -388,15 +504,43 @@ mod tests {
         let root = dir.join("broken");
         assert!(fs::remove_file(root.join("themes").join("dusk.json")).is_ok());
         let report = validate_dir(&root);
-        assert!(report.errors.iter().any(|e| e.contains("does not exist")), "{report:?}");
+        assert!(
+            report.errors.iter().any(|e| e.contains("does not exist")),
+            "{report:?}"
+        );
         assert!(fs::write(root.join("themes").join("dusk.json"), "[1]").is_ok());
-        assert!(validate_dir(&root).errors.iter().any(|e| e.contains("must be a JSON object")));
+        assert!(
+            validate_dir(&root)
+                .errors
+                .iter()
+                .any(|e| e.contains("must be a JSON object"))
+        );
         assert!(fs::write(root.join("themes").join("dusk.json"), r#"{"colors": {}}"#).is_ok());
-        assert!(validate_dir(&root).errors.iter().any(|e| e.contains("non-empty \"name\"")));
+        assert!(
+            validate_dir(&root)
+                .errors
+                .iter()
+                .any(|e| e.contains("non-empty \"name\""))
+        );
         assert!(fs::write(root.join("themes").join("dusk.json"), "x".repeat(70 * 1024)).is_ok());
-        assert!(validate_dir(&root).errors.iter().any(|e| e.contains("larger than 64 KiB")));
-        assert!(pack(&root, &dir.join("out")).err().is_some_and(|e| e.contains("not valid")));
-        assert!(!dir.join("out").exists() || fs::read_dir(dir.join("out")).map(|d| d.count()).unwrap_or(0) == 0);
+        assert!(
+            validate_dir(&root)
+                .errors
+                .iter()
+                .any(|e| e.contains("larger than 64 KiB"))
+        );
+        assert!(
+            pack(&root, &dir.join("out"))
+                .err()
+                .is_some_and(|e| e.contains("not valid"))
+        );
+        assert!(
+            !dir.join("out").exists()
+                || fs::read_dir(dir.join("out"))
+                    .map(|d| d.count())
+                    .unwrap_or(0)
+                    == 0
+        );
         assert!(validate_dir(&dir.join("nowhere")).errors[0].contains("no lumen-plugin"));
     }
 
@@ -418,7 +562,10 @@ mod tests {
         assert!(fs::write(root.join("s.md"), [0xff, 0xfe]).is_ok());
         assert!(fs::write(root.join("icon.png"), "not a png").is_ok());
         let errors = validate_dir(&root).errors.join("\n");
-        assert!(errors.contains("key \"n\" must map to a string"), "{errors}");
+        assert!(
+            errors.contains("key \"n\" must map to a string"),
+            "{errors}"
+        );
         assert!(errors.contains("not UTF-8"), "{errors}");
         assert!(errors.contains("not a PNG"), "{errors}");
         assert!(fs::write(root.join("l").join("ko.json"), r#"{"a": "b"}"#).is_ok());
@@ -442,7 +589,12 @@ mod tests {
         assert!(fs::write(root.join("lumen-plugin.json"), manifest.to_string()).is_ok());
         let report = validate_dir(&root);
         assert!(report.is_ok());
-        assert!(report.warnings.iter().any(|w| w.contains("cannot be reached")));
+        assert!(
+            report
+                .warnings
+                .iter()
+                .any(|w| w.contains("cannot be reached"))
+        );
         assert!(report.warnings.iter().any(|w| w.starts_with("description")));
     }
 }

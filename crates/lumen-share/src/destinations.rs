@@ -11,10 +11,10 @@ use serde_json::{Value, json};
 
 use crate::bundle::{BundleKind, PackedBundle, validate_name};
 use crate::error::ShareError;
-use crate::sigv4::{Credentials, PresignRequest, SignRequest, format_timestamp, presign_url, sign_request};
-use crate::store::{
-    DestinationKind, GistConfig, S3Config, ShareSettings, ShareStore, SharedLink,
+use crate::sigv4::{
+    Credentials, PresignRequest, SignRequest, format_timestamp, presign_url, sign_request,
 };
+use crate::store::{DestinationKind, GistConfig, S3Config, ShareSettings, ShareStore, SharedLink};
 use crate::util::{base64_encode, random_hex, slug};
 
 const HTTP_TIMEOUT_SECS: u64 = 25;
@@ -53,7 +53,10 @@ pub fn destination_from_settings(
         ))),
         DestinationKind::Companion => {
             let base = if settings.companion_base.trim().is_empty() {
-                companion_base.unwrap_or("http://127.0.0.1:7341").trim().to_owned()
+                companion_base
+                    .unwrap_or("http://127.0.0.1:7341")
+                    .trim()
+                    .to_owned()
             } else {
                 settings.companion_base.trim().to_owned()
             };
@@ -177,14 +180,28 @@ impl ShareDestination for GistDestination {
     fn publish(&self, bundle: &PackedBundle, _now: u64) -> Result<Published, ShareError> {
         let manifest = &bundle.manifest;
         let short = &manifest.signature[..10.min(manifest.signature.len())];
-        let file_name = format!("{}-{short}.{}.b64", slug(&manifest.name), crate::bundle::EXT);
+        let file_name = format!(
+            "{}-{short}.{}.b64",
+            slug(&manifest.name),
+            crate::bundle::EXT
+        );
         let content = base64_encode(&bundle.bytes);
         let description = if manifest.description.trim().is_empty() {
             format!("Lumen {} bundle: {}", manifest.kind.slug(), manifest.name)
         } else {
-            format!("Lumen {} bundle: {} — {}", manifest.kind.slug(), manifest.name, manifest.description)
+            format!(
+                "Lumen {} bundle: {} — {}",
+                manifest.kind.slug(),
+                manifest.name,
+                manifest.description
+            )
         };
-        if let Some(token) = self.config.token.as_deref().filter(|token| !token.trim().is_empty()) {
+        if let Some(token) = self
+            .config
+            .token
+            .as_deref()
+            .filter(|token| !token.trim().is_empty())
+        {
             let base = self.api_base()?;
             let url = format!("{base}/gists");
             let payload = json!({
@@ -238,7 +255,12 @@ impl ShareDestination for GistDestination {
         if link.remote_id.is_empty() {
             return Ok(());
         }
-        if self.config.token.as_deref().is_some_and(|token| !token.trim().is_empty()) {
+        if self
+            .config
+            .token
+            .as_deref()
+            .is_some_and(|token| !token.trim().is_empty())
+        {
             let base = self.api_base()?;
             let token = self.config.token.as_deref().unwrap_or_default().trim();
             let url = format!("{base}/gists/{}", link.remote_id);
@@ -369,7 +391,10 @@ impl ShareDestination for S3Destination {
         let endpoint = Endpoint::parse(&self.config.endpoint)?;
         validate_bucket(&self.config.bucket)?;
         let short = &bundle.manifest.signature[..10.min(bundle.manifest.signature.len())];
-        let key = object_key(&self.config.prefix, &format!("{}-{short}", slug(&bundle.manifest.name)));
+        let key = object_key(
+            &self.config.prefix,
+            &format!("{}-{short}", slug(&bundle.manifest.name)),
+        );
         let path = endpoint.object_path(&self.config.bucket, &key);
         let encoded_path = crate::sigv4::canonical_uri(&path);
         let timestamp = format_timestamp(now);
@@ -380,7 +405,12 @@ impl ShareDestination for S3Destination {
             ("x-amz-content-sha256".to_owned(), payload_hash.clone()),
             ("x-amz-date".to_owned(), timestamp.clone()),
         ];
-        if let Some(token) = self.config.session_token.as_deref().filter(|token| !token.is_empty()) {
+        if let Some(token) = self
+            .config
+            .session_token
+            .as_deref()
+            .filter(|token| !token.is_empty())
+        {
             signed_headers.push(("x-amz-security-token".to_owned(), token.to_owned()));
         }
         let signed = sign_request(&SignRequest {
@@ -400,7 +430,12 @@ impl ShareDestination for S3Destination {
             .header("x-amz-content-sha256", &payload_hash)
             .header("x-amz-date", &timestamp)
             .header("Authorization", &signed.authorization);
-        if let Some(token) = self.config.session_token.as_deref().filter(|token| !token.is_empty()) {
+        if let Some(token) = self
+            .config
+            .session_token
+            .as_deref()
+            .filter(|token| !token.is_empty())
+        {
             request = request.header("x-amz-security-token", token);
         }
         let response = request.send(bundle.bytes.as_slice());
@@ -411,7 +446,12 @@ impl ShareDestination for S3Destination {
                 error_detail(&body)
             )));
         }
-        let public_url = if let Some(base) = self.config.public_base.as_deref().filter(|b| !b.trim().is_empty()) {
+        let public_url = if let Some(base) = self
+            .config
+            .public_base
+            .as_deref()
+            .filter(|b| !b.trim().is_empty())
+        {
             validate_base_url(base, false)?;
             format!("{}/{}", base.trim_end_matches('/'), key)
         } else {
@@ -460,7 +500,12 @@ impl ShareDestination for S3Destination {
             ("x-amz-content-sha256".to_owned(), empty_hash.clone()),
             ("x-amz-date".to_owned(), timestamp.clone()),
         ];
-        if let Some(token) = self.config.session_token.as_deref().filter(|token| !token.is_empty()) {
+        if let Some(token) = self
+            .config
+            .session_token
+            .as_deref()
+            .filter(|token| !token.is_empty())
+        {
             signed_headers.push(("x-amz-security-token".to_owned(), token.to_owned()));
         }
         let signed = sign_request(&SignRequest {
@@ -480,7 +525,12 @@ impl ShareDestination for S3Destination {
             .header("x-amz-content-sha256", &empty_hash)
             .header("x-amz-date", &timestamp)
             .header("Authorization", &signed.authorization);
-        if let Some(token) = self.config.session_token.as_deref().filter(|token| !token.is_empty()) {
+        if let Some(token) = self
+            .config
+            .session_token
+            .as_deref()
+            .filter(|token| !token.is_empty())
+        {
             request = request.header("x-amz-security-token", token);
         }
         let (status, body) = finish_http("S3 delete", request.call())?;
@@ -702,11 +752,7 @@ pub fn destination_label(kind: DestinationKind) -> &'static str {
 
 /// Build a `SharedLink` from a published result and bundle, for storing in `ShareStore`.
 #[must_use]
-pub fn link_from_published(
-    published: Published,
-    bundle: &PackedBundle,
-    now: u64,
-) -> SharedLink {
+pub fn link_from_published(published: Published, bundle: &PackedBundle, now: u64) -> SharedLink {
     SharedLink {
         id: published.id,
         kind: bundle.manifest.kind,
@@ -815,7 +861,9 @@ mod tests {
         (format!("http://{addr}"), seen, handle)
     }
 
-    fn read_request(stream: &mut std::net::TcpStream) -> (String, String, Vec<(String, String)>, Vec<u8>) {
+    fn read_request(
+        stream: &mut std::net::TcpStream,
+    ) -> (String, String, Vec<(String, String)>, Vec<u8>) {
         use std::io::Read;
         let mut buf = Vec::new();
         let mut chunk = [0u8; 4096];
@@ -870,7 +918,10 @@ mod tests {
         pack_redacted(
             BundleKind::Skills,
             &meta,
-            vec![BundleFile::new("skills/alpha/SKILL.md", b"# Alpha\n".to_vec())],
+            vec![BundleFile::new(
+                "skills/alpha/SKILL.md",
+                b"# Alpha\n".to_vec(),
+            )],
             None,
         )
         .expect("pack")
@@ -917,9 +968,19 @@ mod tests {
             .expect("present");
         assert_eq!(read.id, link.id);
         assert_eq!(bytes, bundle.bytes);
-        assert!(store.read_companion_bundle(&link.id, &link.token, 160).expect("read").is_none());
+        assert!(
+            store
+                .read_companion_bundle(&link.id, &link.token, 160)
+                .expect("read")
+                .is_none()
+        );
         store.revoke(&link.id).expect("revoke");
-        assert!(store.read_companion_bundle(&link.id, &link.token, 120).expect("read").is_none());
+        assert!(
+            store
+                .read_companion_bundle(&link.id, &link.token, 120)
+                .expect("read")
+                .is_none()
+        );
     }
 
     #[test]
@@ -934,12 +995,21 @@ mod tests {
                 );
                 let value: Value = serde_json::from_slice(&request.body).expect("json");
                 assert_eq!(value.get("public").and_then(Value::as_bool), Some(false));
-                let files = value.get("files").and_then(Value::as_object).expect("files");
+                let files = value
+                    .get("files")
+                    .and_then(Value::as_object)
+                    .expect("files");
                 let file = files.values().next().expect("file");
-                let content = file.get("content").and_then(Value::as_str).expect("content");
+                let content = file
+                    .get("content")
+                    .and_then(Value::as_str)
+                    .expect("content");
                 let decoded = crate::util::base64_decode(content).expect("base64");
                 assert!(decoded.starts_with(&[0x1f, 0x8b]), "gzip magic");
-                (201, r#"{"id":"g1","html_url":"https://gist.github.com/g1"}"#.to_owned())
+                (
+                    201,
+                    r#"{"id":"g1","html_url":"https://gist.github.com/g1"}"#.to_owned(),
+                )
             } else {
                 assert_eq!(request.method, "DELETE");
                 assert_eq!(request.target, "/gists/g1");
@@ -971,7 +1041,10 @@ mod tests {
                 assert!(request.target.starts_with("/bucket/skills/"));
                 assert!(request.target.ends_with(".lumenshare"));
                 let auth = header(&request, "authorization").expect("authorization");
-                assert!(auth.starts_with("AWS4-HMAC-SHA256 Credential=AKID"), "{auth}");
+                assert!(
+                    auth.starts_with("AWS4-HMAC-SHA256 Credential=AKID"),
+                    "{auth}"
+                );
                 let timestamp = header(&request, "x-amz-date").expect("date");
                 let payload_hash = header(&request, "x-amz-content-sha256").expect("payload hash");
                 assert_eq!(payload_hash, lumen_common::hash::sha256_hex(&request.body));
@@ -1042,7 +1115,9 @@ mod tests {
                 expiry_secs: None,
             },
         };
-        let url = dest.presign_put("shares/a.lumenshare", 1_700_000_000).expect("presign");
+        let url = dest
+            .presign_put("shares/a.lumenshare", 1_700_000_000)
+            .expect("presign");
         assert!(url.starts_with("https://s3.us-east-1.amazonaws.com/bucket/shares/a.lumenshare?"));
         assert!(url.contains("X-Amz-Signature="));
         assert!(url.contains("X-Amz-Expires=604800"));

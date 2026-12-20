@@ -531,13 +531,30 @@ impl Run {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Event {
-    RunCreated { meta: RunMeta },
-    TaskAdded { task: Task },
-    TaskUpdated { task: Task },
-    MessageAdded { message: Message },
-    MessagesRead { ids: Vec<String> },
-    RunUpdated { state: RunState, cancelled: bool, at: u64 },
-    Recovery { at: u64, requeued: Vec<String> },
+    RunCreated {
+        meta: RunMeta,
+    },
+    TaskAdded {
+        task: Task,
+    },
+    TaskUpdated {
+        task: Task,
+    },
+    MessageAdded {
+        message: Message,
+    },
+    MessagesRead {
+        ids: Vec<String>,
+    },
+    RunUpdated {
+        state: RunState,
+        cancelled: bool,
+        at: u64,
+    },
+    Recovery {
+        at: u64,
+        requeued: Vec<String>,
+    },
 }
 
 /// Apply one log record to the in-memory run. Unknown or stale records are ignored.

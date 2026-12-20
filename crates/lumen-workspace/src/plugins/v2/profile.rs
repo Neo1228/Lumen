@@ -15,7 +15,12 @@ pub enum Profile {
     Command,
 }
 
-pub const ALL_PROFILES: [Profile; 4] = [Profile::Data, Profile::Declarative, Profile::Mcp, Profile::Command];
+pub const ALL_PROFILES: [Profile; 4] = [
+    Profile::Data,
+    Profile::Declarative,
+    Profile::Mcp,
+    Profile::Command,
+];
 
 impl Profile {
     pub fn name(self) -> &'static str {
@@ -28,16 +33,22 @@ impl Profile {
     }
 
     pub fn parse(name: &str) -> Option<Self> {
-        ALL_PROFILES.into_iter().find(|profile| profile.name() == name)
+        ALL_PROFILES
+            .into_iter()
+            .find(|profile| profile.name() == name)
     }
 
     /// One line for the consent dialog and the plugin list.
     pub fn summary(self) -> &'static str {
         match self {
             Self::Data => "Data only: themes and translations. Nothing runs.",
-            Self::Declarative => "Declarative: commands, shortcuts, panels and settings described as data. Nothing runs by itself.",
+            Self::Declarative => {
+                "Declarative: commands, shortcuts, panels and settings described as data. Nothing runs by itself."
+            }
             Self::Mcp => "MCP: declares tool servers that agents may start.",
-            Self::Command => "Command: runs a program on your computer and talks to Lumen through the host API.",
+            Self::Command => {
+                "Command: runs a program on your computer and talks to Lumen through the host API."
+            }
         }
     }
 
@@ -69,7 +80,10 @@ pub const POINT_PROFILES: [(&str, Profile); 17] = [
 ];
 
 pub fn point_profile(point: &str) -> Option<Profile> {
-    POINT_PROFILES.iter().find(|(name, _)| *name == point).map(|(_, profile)| *profile)
+    POINT_PROFILES
+        .iter()
+        .find(|(name, _)| *name == point)
+        .map(|(_, profile)| *profile)
 }
 
 /// Points reserved for a later format: they must be empty.
@@ -81,7 +95,11 @@ mod tests {
 
     #[test]
     fn profiles_are_ordered_and_named() {
-        assert!(Profile::Data < Profile::Declarative && Profile::Declarative < Profile::Mcp && Profile::Mcp < Profile::Command);
+        assert!(
+            Profile::Data < Profile::Declarative
+                && Profile::Declarative < Profile::Mcp
+                && Profile::Mcp < Profile::Command
+        );
         for profile in ALL_PROFILES {
             assert_eq!(Profile::parse(profile.name()), Some(profile));
         }

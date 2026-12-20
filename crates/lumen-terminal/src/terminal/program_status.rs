@@ -15,7 +15,8 @@ pub const PROGRAM_STATUS_OSC_PREFIX: &[u8] = b"\x1b]7501;";
 /// Capability name advertised by a terminal that answers the protocol.
 pub const PROGRAM_STATUS_RUNTIME_CAPABILITY: &str = "terminal.program-status.v1";
 /// The only bytes a supporting terminal writes back to a `?` probe.
-pub const PROGRAM_STATUS_QUERY_REPLY: &str = "\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\";
+pub const PROGRAM_STATUS_QUERY_REPLY: &str =
+    "\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\";
 /// The spec caps the whole sequence at 4096 bytes; introducer and terminator take 9.
 pub const PROGRAM_STATUS_MAX_BODY_BYTES: usize = 4087;
 
@@ -236,9 +237,10 @@ fn decode_text(encoded: &str, max_decoded: usize) -> Option<String> {
     }
     let text = String::from_utf8(bytes).ok()?;
     // The spec refuses decoded C0/DEL/C1 controls.
-    if text.chars().any(|c| {
-        matches!(c as u32, 0x00..=0x1f | 0x7f..=0x9f)
-    }) {
+    if text
+        .chars()
+        .any(|c| matches!(c as u32, 0x00..=0x1f | 0x7f..=0x9f))
+    {
         return None;
     }
     Some(text)
@@ -403,7 +405,11 @@ fn marker_prefix_carry(data: &[u8]) -> usize {
     if suffix.len() >= PROGRAM_STATUS_OSC_PREFIX.len() {
         return data.len();
     }
-    let markers: [&[u8]; 3] = [PROGRAM_STATUS_OSC_PREFIX, PROMPT_START_MARKER, FULL_RESET_MARKER];
+    let markers: [&[u8]; 3] = [
+        PROGRAM_STATUS_OSC_PREFIX,
+        PROMPT_START_MARKER,
+        FULL_RESET_MARKER,
+    ];
     for marker in markers {
         if marker.len() > suffix.len() && marker.starts_with(suffix) {
             return last_esc;
@@ -433,9 +439,7 @@ impl Osc7501Scanner {
 
     /// Consume `bytes` and return every event in stream order.
     pub fn feed(&mut self, bytes: &[u8]) -> Vec<ProgramStatusEvent> {
-        if self.pending.is_empty()
-            && !bytes.contains(&0x1b)
-        {
+        if self.pending.is_empty() && !bytes.contains(&0x1b) {
             return Vec::new();
         }
         let mut data = std::mem::take(&mut self.pending);
@@ -483,8 +487,8 @@ impl Osc7501Scanner {
                 let terminator = find_osc_terminator(&data, body_start, limit);
                 let Some(after) = frame_end_index(&terminator) else {
                     // A trailing ESC may open the ST of a body already at the cap.
-                    let retainable = PROGRAM_STATUS_MAX_BODY_BYTES
-                        + usize::from(data.last() == Some(&0x1b));
+                    let retainable =
+                        PROGRAM_STATUS_MAX_BODY_BYTES + usize::from(data.last() == Some(&0x1b));
                     if data.len().saturating_sub(body_start) <= retainable {
                         hold_from = Some(esc);
                         break;
@@ -495,7 +499,9 @@ impl Osc7501Scanner {
                 };
                 if !frame_aborted(&terminator) {
                     let body_end = match terminator {
-                        FrameEnd::Bel(index) | FrameEnd::Aborted(index) | FrameEnd::Esc(index) => index,
+                        FrameEnd::Bel(index) | FrameEnd::Aborted(index) | FrameEnd::Esc(index) => {
+                            index
+                        }
                         FrameEnd::St(index) => index,
                         FrameEnd::Pending => body_start,
                     };
@@ -517,8 +523,11 @@ impl Osc7501Scanner {
             }
             // A truncated prefix of a marker at the end of the chunk waits for the next chunk.
             let remaining = &data[esc..];
-            let markers: [&[u8]; 3] =
-                [PROGRAM_STATUS_OSC_PREFIX, PROMPT_START_MARKER, FULL_RESET_MARKER];
+            let markers: [&[u8]; 3] = [
+                PROGRAM_STATUS_OSC_PREFIX,
+                PROMPT_START_MARKER,
+                FULL_RESET_MARKER,
+            ];
             if remaining.len() < PROGRAM_STATUS_OSC_PREFIX.len()
                 && markers
                     .iter()
@@ -627,7 +636,10 @@ mod tests {
         assert_eq!(events, vec![ProgramStatusEvent::Query]);
         let mut big = Vec::new();
         big.extend_from_slice(b"\x1b]7501;state=working:");
-        big.extend(std::iter::repeat_n(b'a', PROGRAM_STATUS_MAX_BODY_BYTES + 40));
+        big.extend(std::iter::repeat_n(
+            b'a',
+            PROGRAM_STATUS_MAX_BODY_BYTES + 40,
+        ));
         big.extend_from_slice(b"\x07\x1b]7501;state=done\x07");
         let events = scanner.feed(&big);
         assert_eq!(

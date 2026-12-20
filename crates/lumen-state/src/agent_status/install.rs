@@ -105,7 +105,13 @@ const CLAUDE_COMPAT_EVENTS: &[&str] = &[
     "PermissionRequest",
     "PostCompact",
 ];
-const GEMINI_EVENTS: &[&str] = &["BeforeAgent", "AfterAgent", "BeforeTool", "AfterTool", "Notification"];
+const GEMINI_EVENTS: &[&str] = &[
+    "BeforeAgent",
+    "AfterAgent",
+    "BeforeTool",
+    "AfterTool",
+    "Notification",
+];
 const CURSOR_EVENTS: &[&str] = &[
     "beforeSubmitPrompt",
     "stop",
@@ -145,29 +151,178 @@ const KIMI_EVENTS: &[&str] = &[
 ];
 
 const SPECS: &[InstallerSpec] = &[
-    InstallerSpec { id: "claude", config_rel: ".claude/settings.json", style: ConfigStyle::ClaudeJson, events: CLAUDE_EVENTS, matcher_events: CLAUDE_MATCHER_EVENTS },
-    InstallerSpec { id: "openclaude", config_rel: ".openclaude/settings.json", style: ConfigStyle::ClaudeJson, events: CLAUDE_COMPAT_EVENTS, matcher_events: CLAUDE_MATCHER_EVENTS },
-    InstallerSpec { id: "codex", config_rel: ".codex/config.toml", style: ConfigStyle::CodexNotifyToml, events: CODEX_EVENTS, matcher_events: &[] },
-    InstallerSpec { id: "gemini", config_rel: ".gemini/settings.json", style: ConfigStyle::GeminiJson, events: GEMINI_EVENTS, matcher_events: &[] },
-    InstallerSpec { id: "qoder", config_rel: ".qoder/settings.json", style: ConfigStyle::ClaudeJson, events: CLAUDE_COMPAT_EVENTS, matcher_events: CLAUDE_MATCHER_EVENTS },
-    InstallerSpec { id: "qoder-cn", config_rel: ".qoder-cn/settings.json", style: ConfigStyle::ClaudeJson, events: CLAUDE_COMPAT_EVENTS, matcher_events: CLAUDE_MATCHER_EVENTS },
-    InstallerSpec { id: "qwen-code", config_rel: ".qwen/settings.json", style: ConfigStyle::ClaudeJson, events: CLAUDE_COMPAT_EVENTS, matcher_events: CLAUDE_MATCHER_EVENTS },
-    InstallerSpec { id: "codebuddy", config_rel: ".codebuddy/settings.json", style: ConfigStyle::ClaudeJson, events: CLAUDE_COMPAT_EVENTS, matcher_events: CLAUDE_MATCHER_EVENTS },
-    InstallerSpec { id: "antigravity", config_rel: ".antigravity/settings.json", style: ConfigStyle::ClaudeJson, events: CLAUDE_COMPAT_EVENTS, matcher_events: CLAUDE_MATCHER_EVENTS },
-    InstallerSpec { id: "amp", config_rel: ".config/amp/plugins/lumen-hook/settings.json", style: ConfigStyle::ClaudeJson, events: &["tool.call", "pre_tool_call", "stop", "prompt.submit"], matcher_events: &[] },
-    InstallerSpec { id: "cursor", config_rel: ".cursor/hooks.json", style: ConfigStyle::CursorJson, events: CURSOR_EVENTS, matcher_events: &[] },
-    InstallerSpec { id: "droid", config_rel: ".factory/settings.json", style: ConfigStyle::ClaudeJson, events: CLAUDE_COMPAT_EVENTS, matcher_events: CLAUDE_MATCHER_EVENTS },
-    InstallerSpec { id: "command-code", config_rel: ".command-code/settings.json", style: ConfigStyle::ClaudeJson, events: CLAUDE_COMPAT_EVENTS, matcher_events: CLAUDE_MATCHER_EVENTS },
-    InstallerSpec { id: "grok", config_rel: ".grok/settings.json", style: ConfigStyle::ClaudeJson, events: CLAUDE_COMPAT_EVENTS, matcher_events: CLAUDE_MATCHER_EVENTS },
-    InstallerSpec { id: "copilot", config_rel: ".copilot/hooks/lumen.json", style: ConfigStyle::CopilotJson, events: COPILOT_EVENTS, matcher_events: &["PreToolUse", "PostToolUse", "PostToolUseFailure", "PermissionRequest"] },
-    InstallerSpec { id: "hermes", config_rel: ".hermes/settings.json", style: ConfigStyle::ClaudeJson, events: CLAUDE_COMPAT_EVENTS, matcher_events: CLAUDE_MATCHER_EVENTS },
-    InstallerSpec { id: "devin", config_rel: ".devin/settings.json", style: ConfigStyle::ClaudeJson, events: CLAUDE_COMPAT_EVENTS, matcher_events: CLAUDE_MATCHER_EVENTS },
-    InstallerSpec { id: "kimi", config_rel: ".kimi-code/config.toml", style: ConfigStyle::KimiToml, events: KIMI_EVENTS, matcher_events: &[] },
-    InstallerSpec { id: "muse", config_rel: ".muse/settings.json", style: ConfigStyle::ClaudeJson, events: CLAUDE_COMPAT_EVENTS, matcher_events: CLAUDE_MATCHER_EVENTS },
-    InstallerSpec { id: "zcode", config_rel: ".zcode/settings.json", style: ConfigStyle::ClaudeJson, events: CLAUDE_COMPAT_EVENTS, matcher_events: CLAUDE_MATCHER_EVENTS },
-    InstallerSpec { id: "dsh", config_rel: ".dsh/settings.json", style: ConfigStyle::ClaudeJson, events: CLAUDE_COMPAT_EVENTS, matcher_events: CLAUDE_MATCHER_EVENTS },
-    InstallerSpec { id: "jcode", config_rel: ".jcode/settings.json", style: ConfigStyle::ClaudeJson, events: CLAUDE_COMPAT_EVENTS, matcher_events: CLAUDE_MATCHER_EVENTS },
-    InstallerSpec { id: "kiro", config_rel: ".kiro/hooks.json", style: ConfigStyle::CursorJson, events: &["agentSpawn", "userPromptSubmit", "preToolUse", "postToolUse", "stop"], matcher_events: &[] },
+    InstallerSpec {
+        id: "claude",
+        config_rel: ".claude/settings.json",
+        style: ConfigStyle::ClaudeJson,
+        events: CLAUDE_EVENTS,
+        matcher_events: CLAUDE_MATCHER_EVENTS,
+    },
+    InstallerSpec {
+        id: "openclaude",
+        config_rel: ".openclaude/settings.json",
+        style: ConfigStyle::ClaudeJson,
+        events: CLAUDE_COMPAT_EVENTS,
+        matcher_events: CLAUDE_MATCHER_EVENTS,
+    },
+    InstallerSpec {
+        id: "codex",
+        config_rel: ".codex/config.toml",
+        style: ConfigStyle::CodexNotifyToml,
+        events: CODEX_EVENTS,
+        matcher_events: &[],
+    },
+    InstallerSpec {
+        id: "gemini",
+        config_rel: ".gemini/settings.json",
+        style: ConfigStyle::GeminiJson,
+        events: GEMINI_EVENTS,
+        matcher_events: &[],
+    },
+    InstallerSpec {
+        id: "qoder",
+        config_rel: ".qoder/settings.json",
+        style: ConfigStyle::ClaudeJson,
+        events: CLAUDE_COMPAT_EVENTS,
+        matcher_events: CLAUDE_MATCHER_EVENTS,
+    },
+    InstallerSpec {
+        id: "qoder-cn",
+        config_rel: ".qoder-cn/settings.json",
+        style: ConfigStyle::ClaudeJson,
+        events: CLAUDE_COMPAT_EVENTS,
+        matcher_events: CLAUDE_MATCHER_EVENTS,
+    },
+    InstallerSpec {
+        id: "qwen-code",
+        config_rel: ".qwen/settings.json",
+        style: ConfigStyle::ClaudeJson,
+        events: CLAUDE_COMPAT_EVENTS,
+        matcher_events: CLAUDE_MATCHER_EVENTS,
+    },
+    InstallerSpec {
+        id: "codebuddy",
+        config_rel: ".codebuddy/settings.json",
+        style: ConfigStyle::ClaudeJson,
+        events: CLAUDE_COMPAT_EVENTS,
+        matcher_events: CLAUDE_MATCHER_EVENTS,
+    },
+    InstallerSpec {
+        id: "antigravity",
+        config_rel: ".antigravity/settings.json",
+        style: ConfigStyle::ClaudeJson,
+        events: CLAUDE_COMPAT_EVENTS,
+        matcher_events: CLAUDE_MATCHER_EVENTS,
+    },
+    InstallerSpec {
+        id: "amp",
+        config_rel: ".config/amp/plugins/lumen-hook/settings.json",
+        style: ConfigStyle::ClaudeJson,
+        events: &["tool.call", "pre_tool_call", "stop", "prompt.submit"],
+        matcher_events: &[],
+    },
+    InstallerSpec {
+        id: "cursor",
+        config_rel: ".cursor/hooks.json",
+        style: ConfigStyle::CursorJson,
+        events: CURSOR_EVENTS,
+        matcher_events: &[],
+    },
+    InstallerSpec {
+        id: "droid",
+        config_rel: ".factory/settings.json",
+        style: ConfigStyle::ClaudeJson,
+        events: CLAUDE_COMPAT_EVENTS,
+        matcher_events: CLAUDE_MATCHER_EVENTS,
+    },
+    InstallerSpec {
+        id: "command-code",
+        config_rel: ".command-code/settings.json",
+        style: ConfigStyle::ClaudeJson,
+        events: CLAUDE_COMPAT_EVENTS,
+        matcher_events: CLAUDE_MATCHER_EVENTS,
+    },
+    InstallerSpec {
+        id: "grok",
+        config_rel: ".grok/settings.json",
+        style: ConfigStyle::ClaudeJson,
+        events: CLAUDE_COMPAT_EVENTS,
+        matcher_events: CLAUDE_MATCHER_EVENTS,
+    },
+    InstallerSpec {
+        id: "copilot",
+        config_rel: ".copilot/hooks/lumen.json",
+        style: ConfigStyle::CopilotJson,
+        events: COPILOT_EVENTS,
+        matcher_events: &[
+            "PreToolUse",
+            "PostToolUse",
+            "PostToolUseFailure",
+            "PermissionRequest",
+        ],
+    },
+    InstallerSpec {
+        id: "hermes",
+        config_rel: ".hermes/settings.json",
+        style: ConfigStyle::ClaudeJson,
+        events: CLAUDE_COMPAT_EVENTS,
+        matcher_events: CLAUDE_MATCHER_EVENTS,
+    },
+    InstallerSpec {
+        id: "devin",
+        config_rel: ".devin/settings.json",
+        style: ConfigStyle::ClaudeJson,
+        events: CLAUDE_COMPAT_EVENTS,
+        matcher_events: CLAUDE_MATCHER_EVENTS,
+    },
+    InstallerSpec {
+        id: "kimi",
+        config_rel: ".kimi-code/config.toml",
+        style: ConfigStyle::KimiToml,
+        events: KIMI_EVENTS,
+        matcher_events: &[],
+    },
+    InstallerSpec {
+        id: "muse",
+        config_rel: ".muse/settings.json",
+        style: ConfigStyle::ClaudeJson,
+        events: CLAUDE_COMPAT_EVENTS,
+        matcher_events: CLAUDE_MATCHER_EVENTS,
+    },
+    InstallerSpec {
+        id: "zcode",
+        config_rel: ".zcode/settings.json",
+        style: ConfigStyle::ClaudeJson,
+        events: CLAUDE_COMPAT_EVENTS,
+        matcher_events: CLAUDE_MATCHER_EVENTS,
+    },
+    InstallerSpec {
+        id: "dsh",
+        config_rel: ".dsh/settings.json",
+        style: ConfigStyle::ClaudeJson,
+        events: CLAUDE_COMPAT_EVENTS,
+        matcher_events: CLAUDE_MATCHER_EVENTS,
+    },
+    InstallerSpec {
+        id: "jcode",
+        config_rel: ".jcode/settings.json",
+        style: ConfigStyle::ClaudeJson,
+        events: CLAUDE_COMPAT_EVENTS,
+        matcher_events: CLAUDE_MATCHER_EVENTS,
+    },
+    InstallerSpec {
+        id: "kiro",
+        config_rel: ".kiro/hooks.json",
+        style: ConfigStyle::CursorJson,
+        events: &[
+            "agentSpawn",
+            "userPromptSubmit",
+            "preToolUse",
+            "postToolUse",
+            "stop",
+        ],
+        matcher_events: &[],
+    },
 ];
 
 pub fn installer_specs() -> &'static [InstallerSpec] {
@@ -233,7 +388,9 @@ fn write_sidecar(
     installed_text: &str,
 ) -> Result<(), String> {
     let path = sidecar_path(data_dir, agent);
-    let parent = path.parent().ok_or_else(|| "sidecar path has no parent".to_owned())?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| "sidecar path has no parent".to_owned())?;
     std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
     let value = json!({
         "config_path": config.to_string_lossy(),
@@ -263,7 +420,10 @@ fn baseline_for_install(data_dir: &Path, agent: &str, config: &Path) -> (bool, O
         && sidecar.get("installed_text").and_then(Value::as_str) == current.as_deref()
         && current.is_some()
     {
-        let had_file = sidecar.get("had_file").and_then(Value::as_bool).unwrap_or(false);
+        let had_file = sidecar
+            .get("had_file")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let original = sidecar
             .get("original")
             .and_then(Value::as_str)
@@ -317,7 +477,12 @@ fn owned_command_present(definition: &Value, command: &str, agent: &str) -> bool
         })
 }
 
-fn claude_definition(command: &str, event: &str, spec: &InstallerSpec, milliseconds: bool) -> Value {
+fn claude_definition(
+    command: &str,
+    event: &str,
+    spec: &InstallerSpec,
+    milliseconds: bool,
+) -> Value {
     let timeout = if milliseconds { 5_000 } else { 5 };
     let mut hook = json!({"type": "command", "command": command, "timeout": timeout});
     if milliseconds {
@@ -332,7 +497,11 @@ fn claude_definition(command: &str, event: &str, spec: &InstallerSpec, milliseco
     definition
 }
 
-fn json_status(spec: &InstallerSpec, config: &Path, script: &Path) -> Result<(usize, Value), String> {
+fn json_status(
+    spec: &InstallerSpec,
+    config: &Path,
+    script: &Path,
+) -> Result<(usize, Value), String> {
     let Ok(text) = std::fs::read_to_string(config) else {
         return Ok((0, json!({})));
     };
@@ -357,7 +526,13 @@ fn json_status(spec: &InstallerSpec, config: &Path, script: &Path) -> Result<(us
     Ok((installed, value))
 }
 
-fn status_from_counts(spec: &InstallerSpec, config: &Path, script: &Path, installed: usize, detail: Option<String>) -> InstallStatus {
+fn status_from_counts(
+    spec: &InstallerSpec,
+    config: &Path,
+    script: &Path,
+    installed: usize,
+    detail: Option<String>,
+) -> InstallStatus {
     let total = spec.events.len();
     let state = if detail.is_some() && installed == 0 {
         InstallState::Error
@@ -394,7 +569,15 @@ pub fn install(agent: &str, home: &Path, data_dir: &Path) -> InstallStatus {
     };
     let script = match write_hook_script(data_dir, spec.id) {
         Ok(path) => path,
-        Err(err) => return status_from_counts(spec, &config_path(spec, home), &PathBuf::new(), 0, Some(err)),
+        Err(err) => {
+            return status_from_counts(
+                spec,
+                &config_path(spec, home),
+                &PathBuf::new(),
+                0,
+                Some(err),
+            );
+        }
     };
     let config = config_path(spec, home);
     let result = match spec.style {
@@ -411,7 +594,12 @@ pub fn install(agent: &str, home: &Path, data_dir: &Path) -> InstallStatus {
     }
 }
 
-fn install_json(spec: &InstallerSpec, config: &Path, script: &Path, data_dir: &Path) -> Result<(), String> {
+fn install_json(
+    spec: &InstallerSpec,
+    config: &Path,
+    script: &Path,
+    data_dir: &Path,
+) -> Result<(), String> {
     let (had_file, original) = baseline_for_install(data_dir, spec.id, config);
     let mut root: Value = match &original {
         Some(text) => serde_json::from_str(text)
@@ -419,7 +607,10 @@ fn install_json(spec: &InstallerSpec, config: &Path, script: &Path, data_dir: &P
         None => json!({}),
     };
     let Some(root_object) = root.as_object_mut() else {
-        return Err(format!("Could not parse {}: not a JSON object", config.display()));
+        return Err(format!(
+            "Could not parse {}: not a JSON object",
+            config.display()
+        ));
     };
     if spec.style == ConfigStyle::CopilotJson && !root_object.contains_key("version") {
         root_object.insert("version".to_owned(), json!(1));
@@ -428,7 +619,10 @@ fn install_json(spec: &InstallerSpec, config: &Path, script: &Path, data_dir: &P
         .entry("hooks".to_owned())
         .or_insert_with(|| json!({}));
     let Some(hooks_object) = hooks.as_object_mut() else {
-        return Err(format!("Could not parse {}: hooks is not an object", config.display()));
+        return Err(format!(
+            "Could not parse {}: hooks is not an object",
+            config.display()
+        ));
     };
     let command = hook_command(script);
     let milliseconds = spec.style == ConfigStyle::GeminiJson;
@@ -448,12 +642,27 @@ fn install_json(spec: &InstallerSpec, config: &Path, script: &Path, data_dir: &P
         definitions.retain(|definition| !owned_definition(definition, spec.id));
         definitions.push(claude_definition(&command, event, spec, milliseconds));
     }
-    let text = format!("{}\n", serde_json::to_string_pretty(&root).map_err(|err| err.to_string())?);
+    let text = format!(
+        "{}\n",
+        serde_json::to_string_pretty(&root).map_err(|err| err.to_string())?
+    );
     write_config(config, &text)?;
-    write_sidecar(data_dir, spec.id, config, had_file, original.as_deref(), &text)
+    write_sidecar(
+        data_dir,
+        spec.id,
+        config,
+        had_file,
+        original.as_deref(),
+        &text,
+    )
 }
 
-fn install_cursor_json(spec: &InstallerSpec, config: &Path, script: &Path, data_dir: &Path) -> Result<(), String> {
+fn install_cursor_json(
+    spec: &InstallerSpec,
+    config: &Path,
+    script: &Path,
+    data_dir: &Path,
+) -> Result<(), String> {
     let (had_file, original) = baseline_for_install(data_dir, spec.id, config);
     let mut root: Value = match &original {
         Some(text) => serde_json::from_str(text)
@@ -461,14 +670,22 @@ fn install_cursor_json(spec: &InstallerSpec, config: &Path, script: &Path, data_
         None => json!({"version": 1}),
     };
     let Some(root_object) = root.as_object_mut() else {
-        return Err(format!("Could not parse {}: not a JSON object", config.display()));
+        return Err(format!(
+            "Could not parse {}: not a JSON object",
+            config.display()
+        ));
     };
-    root_object.entry("version".to_owned()).or_insert_with(|| json!(1));
+    root_object
+        .entry("version".to_owned())
+        .or_insert_with(|| json!(1));
     let hooks = root_object
         .entry("hooks".to_owned())
         .or_insert_with(|| json!({}));
     let Some(hooks_object) = hooks.as_object_mut() else {
-        return Err(format!("Could not parse {}: hooks is not an object", config.display()));
+        return Err(format!(
+            "Could not parse {}: hooks is not an object",
+            config.display()
+        ));
     };
     let command = hook_command(script);
     for event in spec.events {
@@ -487,12 +704,27 @@ fn install_cursor_json(spec: &InstallerSpec, config: &Path, script: &Path, data_
         definitions.retain(|definition| !owned_definition(definition, spec.id));
         definitions.push(json!({"command": command}));
     }
-    let text = format!("{}\n", serde_json::to_string_pretty(&root).map_err(|err| err.to_string())?);
+    let text = format!(
+        "{}\n",
+        serde_json::to_string_pretty(&root).map_err(|err| err.to_string())?
+    );
     write_config(config, &text)?;
-    write_sidecar(data_dir, spec.id, config, had_file, original.as_deref(), &text)
+    write_sidecar(
+        data_dir,
+        spec.id,
+        config,
+        had_file,
+        original.as_deref(),
+        &text,
+    )
 }
 
-fn install_codex_toml(spec: &InstallerSpec, config: &Path, script: &Path, data_dir: &Path) -> Result<(), String> {
+fn install_codex_toml(
+    spec: &InstallerSpec,
+    config: &Path,
+    script: &Path,
+    data_dir: &Path,
+) -> Result<(), String> {
     let (had_file, original) = baseline_for_install(data_dir, spec.id, config);
     let mut doc: DocumentMut = match &original {
         Some(text) => text
@@ -506,10 +738,22 @@ fn install_codex_toml(spec: &InstallerSpec, config: &Path, script: &Path, data_d
     doc["notify"] = value(array);
     let text = doc.to_string();
     write_config(config, &text)?;
-    write_sidecar(data_dir, spec.id, config, had_file, original.as_deref(), &text)
+    write_sidecar(
+        data_dir,
+        spec.id,
+        config,
+        had_file,
+        original.as_deref(),
+        &text,
+    )
 }
 
-fn install_kimi_toml(spec: &InstallerSpec, config: &Path, script: &Path, data_dir: &Path) -> Result<(), String> {
+fn install_kimi_toml(
+    spec: &InstallerSpec,
+    config: &Path,
+    script: &Path,
+    data_dir: &Path,
+) -> Result<(), String> {
     let (had_file, original) = baseline_for_install(data_dir, spec.id, config);
     let mut doc: DocumentMut = match &original {
         Some(text) => text
@@ -550,7 +794,14 @@ fn install_kimi_toml(spec: &InstallerSpec, config: &Path, script: &Path, data_di
     }
     let text = doc.to_string();
     write_config(config, &text)?;
-    write_sidecar(data_dir, spec.id, config, had_file, original.as_deref(), &text)
+    write_sidecar(
+        data_dir,
+        spec.id,
+        config,
+        had_file,
+        original.as_deref(),
+        &text,
+    )
 }
 
 fn write_config(config: &Path, text: &str) -> Result<(), String> {
@@ -580,11 +831,20 @@ pub fn remove(agent: &str, home: &Path, data_dir: &Path) -> InstallStatus {
     if let (Some(sidecar), Some(current)) = (&sidecar, &current)
         && sidecar.get("installed_text").and_then(Value::as_str) == Some(current.as_str())
     {
-        let had_file = sidecar.get("had_file").and_then(Value::as_bool).unwrap_or(false);
+        let had_file = sidecar
+            .get("had_file")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         let original = sidecar.get("original").and_then(Value::as_str);
         if had_file && let Some(original) = original {
             if write_config(&config, original).is_err() {
-                return status_from_counts(spec, &config, &script, 0, Some("could not restore original config".to_owned()));
+                return status_from_counts(
+                    spec,
+                    &config,
+                    &script,
+                    0,
+                    Some("could not restore original config".to_owned()),
+                );
             }
         } else {
             let _ = std::fs::remove_file(&config);
@@ -617,7 +877,10 @@ fn strip_json(spec: &InstallerSpec, config: &Path) -> Result<(), String> {
     let mut root: Value = serde_json::from_str(&text)
         .map_err(|err| format!("Could not parse {}: {err}", config.display()))?;
     let Some(root_object) = root.as_object_mut() else {
-        return Err(format!("Could not parse {}: not a JSON object", config.display()));
+        return Err(format!(
+            "Could not parse {}: not a JSON object",
+            config.display()
+        ));
     };
     if let Some(hooks) = root_object.get_mut("hooks").and_then(Value::as_object_mut) {
         let keys: Vec<String> = hooks.keys().cloned().collect();
@@ -633,7 +896,10 @@ fn strip_json(spec: &InstallerSpec, config: &Path) -> Result<(), String> {
             root_object.remove("hooks");
         }
     }
-    let text = format!("{}\n", serde_json::to_string_pretty(&root).map_err(|err| err.to_string())?);
+    let text = format!(
+        "{}\n",
+        serde_json::to_string_pretty(&root).map_err(|err| err.to_string())?
+    );
     write_config(config, &text)
 }
 
@@ -710,12 +976,13 @@ pub fn status(agent: &str, home: &Path, data_dir: &Path) -> InstallStatus {
     let config = config_path(spec, home);
     let script = super::scripts::script_path(data_dir, spec.id);
     match spec.style {
-        ConfigStyle::ClaudeJson | ConfigStyle::GeminiJson | ConfigStyle::CopilotJson | ConfigStyle::CursorJson => {
-            match json_status(spec, &config, &script) {
-                Ok((installed, _)) => status_from_counts(spec, &config, &script, installed, None),
-                Err(detail) => status_from_counts(spec, &config, &script, 0, Some(detail)),
-            }
-        }
+        ConfigStyle::ClaudeJson
+        | ConfigStyle::GeminiJson
+        | ConfigStyle::CopilotJson
+        | ConfigStyle::CursorJson => match json_status(spec, &config, &script) {
+            Ok((installed, _)) => status_from_counts(spec, &config, &script, installed, None),
+            Err(detail) => status_from_counts(spec, &config, &script, 0, Some(detail)),
+        },
         ConfigStyle::CodexNotifyToml => match std::fs::read_to_string(&config) {
             Ok(text) => match text.parse::<DocumentMut>() {
                 Ok(doc) => {
@@ -728,14 +995,22 @@ pub fn status(agent: &str, home: &Path, data_dir: &Path) -> InstallStatus {
                             array
                                 .iter()
                                 .filter(|value| {
-                                    value.as_str().is_some_and(|text| is_owned_command(text, spec.id))
+                                    value
+                                        .as_str()
+                                        .is_some_and(|text| is_owned_command(text, spec.id))
                                 })
                                 .count()
                         });
                     let _ = command;
                     status_from_counts(spec, &config, &script, usize::from(installed > 0), None)
                 }
-                Err(_) => status_from_counts(spec, &config, &script, 0, Some(format!("Could not parse {}", config.display()))),
+                Err(_) => status_from_counts(
+                    spec,
+                    &config,
+                    &script,
+                    0,
+                    Some(format!("Could not parse {}", config.display())),
+                ),
             },
             Err(_) => status_from_counts(spec, &config, &script, 0, None),
         },
@@ -743,7 +1018,8 @@ pub fn status(agent: &str, home: &Path, data_dir: &Path) -> InstallStatus {
             Ok(text) => match text.parse::<DocumentMut>() {
                 Ok(doc) => {
                     let mut installed = 0usize;
-                    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+                    let mut seen: std::collections::HashSet<String> =
+                        std::collections::HashSet::new();
                     if let Some(tables) = doc.get("hooks").and_then(Item::as_array_of_tables) {
                         for table in tables.iter() {
                             let owned = table
@@ -760,7 +1036,13 @@ pub fn status(agent: &str, home: &Path, data_dir: &Path) -> InstallStatus {
                     }
                     status_from_counts(spec, &config, &script, installed, None)
                 }
-                Err(_) => status_from_counts(spec, &config, &script, 0, Some(format!("Could not parse {}", config.display()))),
+                Err(_) => status_from_counts(
+                    spec,
+                    &config,
+                    &script,
+                    0,
+                    Some(format!("Could not parse {}", config.display())),
+                ),
             },
             Err(_) => status_from_counts(spec, &config, &script, 0, None),
         },
@@ -830,16 +1112,23 @@ mod tests {
         let second = install("claude", &home, &data);
         assert_eq!(second.state, InstallState::Installed);
         let after_second = std::fs::read_to_string(&config).expect("read");
-        let stop_after = serde_json::from_str::<Value>(&after_second).expect("json")["hooks"]["Stop"]
-            .as_array()
-            .expect("stop")
-            .len();
-        assert_eq!(stop_after, 2, "second install replaces the managed entry, not duplicates");
+        let stop_after =
+            serde_json::from_str::<Value>(&after_second).expect("json")["hooks"]["Stop"]
+                .as_array()
+                .expect("stop")
+                .len();
+        assert_eq!(
+            stop_after, 2,
+            "second install replaces the managed entry, not duplicates"
+        );
         assert!(after_second.contains("say done"));
 
         let removed = remove("claude", &home, &data);
         assert_eq!(removed.state, InstallState::NotInstalled);
-        assert_eq!(std::fs::read_to_string(&config).expect("restored"), original);
+        assert_eq!(
+            std::fs::read_to_string(&config).expect("restored"),
+            original
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -882,14 +1171,23 @@ mod tests {
         let data = root.join("data");
         let config = home.join(".cursor/hooks.json");
         std::fs::create_dir_all(config.parent().expect("parent")).expect("dir");
-        std::fs::write(&config, "{\"version\": 1, \"hooks\": {\"stop\": [{\"command\": \"existing\"}]}}\n").expect("write");
+        std::fs::write(
+            &config,
+            "{\"version\": 1, \"hooks\": {\"stop\": [{\"command\": \"existing\"}]}}\n",
+        )
+        .expect("write");
         let status = install("cursor", &home, &data);
         assert_eq!(status.state, InstallState::Installed);
-        let value: Value = serde_json::from_str(&std::fs::read_to_string(&config).expect("read")).expect("json");
+        let value: Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).expect("read")).expect("json");
         assert_eq!(value["version"], 1);
         let stop = value["hooks"]["stop"].as_array().expect("stop");
         assert!(stop.iter().any(|d| d["command"] == "existing"));
-        assert!(stop.iter().any(|d| d["command"].as_str().is_some_and(|c| c.contains("lumen-cursor-hook"))));
+        assert!(stop.iter().any(|d| {
+            d["command"]
+                .as_str()
+                .is_some_and(|c| c.contains("lumen-cursor-hook"))
+        }));
         remove("cursor", &home, &data);
         let _ = std::fs::remove_dir_all(root);
     }
@@ -910,7 +1208,10 @@ mod tests {
         assert!(text.contains("notify = ["));
         assert!(text.contains("lumen-codex-hook"));
         remove("codex", &home, &data);
-        assert_eq!(std::fs::read_to_string(&codex).expect("restored"), original_codex);
+        assert_eq!(
+            std::fs::read_to_string(&codex).expect("restored"),
+            original_codex
+        );
 
         let kimi = home.join(".kimi-code/config.toml");
         std::fs::create_dir_all(kimi.parent().expect("parent")).expect("dir");
@@ -922,8 +1223,16 @@ mod tests {
         assert!(text.contains("[[hooks]]"));
         assert!(text.contains("event = \"Stop\""));
         remove("kimi", &home, &data);
-        assert!(std::fs::read_to_string(&kimi).expect("restored").contains("[ui]"));
-        assert!(!std::fs::read_to_string(&kimi).expect("restored").contains("[[hooks]]"));
+        assert!(
+            std::fs::read_to_string(&kimi)
+                .expect("restored")
+                .contains("[ui]")
+        );
+        assert!(
+            !std::fs::read_to_string(&kimi)
+                .expect("restored")
+                .contains("[[hooks]]")
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -943,7 +1252,11 @@ mod tests {
             assert_eq!(status.state, InstallState::NotInstalled, "{status:?}");
         }
         let listed = status_all(&home, &data);
-        assert!(listed.iter().all(|status| status.state == InstallState::NotInstalled));
+        assert!(
+            listed
+                .iter()
+                .all(|status| status.state == InstallState::NotInstalled)
+        );
         let _ = std::fs::remove_dir_all(root);
     }
 
@@ -954,11 +1267,14 @@ mod tests {
         let data = root.join("data");
         install("claude", &home, &data);
         let config = home.join(".claude/settings.json");
-        let mut value: Value = serde_json::from_str(&std::fs::read_to_string(&config).expect("read")).expect("json");
+        let mut value: Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).expect("read")).expect("json");
         value["theme"] = json!("light");
-        std::fs::write(&config, serde_json::to_string_pretty(&value).expect("json")).expect("write");
+        std::fs::write(&config, serde_json::to_string_pretty(&value).expect("json"))
+            .expect("write");
         remove("claude", &home, &data);
-        let after: Value = serde_json::from_str(&std::fs::read_to_string(&config).expect("read")).expect("json");
+        let after: Value =
+            serde_json::from_str(&std::fs::read_to_string(&config).expect("read")).expect("json");
         assert_eq!(after["theme"], "light");
         assert!(after.get("hooks").is_none());
         let _ = std::fs::remove_dir_all(root);

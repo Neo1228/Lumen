@@ -54,11 +54,17 @@ pub struct PluginProcess {
 }
 
 fn push_log(logs: &Mutex<VecDeque<String>>, file: Option<&PathBuf>, line: &str) {
-    let clean: String = line.chars().map(|ch| if ch.is_control() { ' ' } else { ch }).take(LOG_LINE_CHARS).collect();
+    let clean: String = line
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .take(LOG_LINE_CHARS)
+        .collect();
     if let Some(path) = file {
         append_log_file(path, &clean);
     }
-    let mut ring = logs.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut ring = logs
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if ring.len() >= LOG_LINES {
         ring.pop_front();
     }
@@ -88,14 +94,23 @@ fn append_log_file(path: &PathBuf, line: &str) {
 
 /// `<data>/plugins/logs/<id>.log`
 pub fn log_path(data_dir: &std::path::Path, id: &str) -> PathBuf {
-    data_dir.join("plugins").join("logs").join(format!("{id}.log"))
+    data_dir
+        .join("plugins")
+        .join("logs")
+        .join(format!("{id}.log"))
 }
 
 impl PluginProcess {
     /// Start the child, wait for its `initialize` answer (at most [`INIT_TIMEOUT`]).
     pub fn start(spec: &SpawnSpec, ctx: Arc<HostContext>) -> Result<Self, String> {
         let mut command = Command::new(&spec.program);
-        command.args(&spec.args).current_dir(&spec.cwd).env_clear().stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        command
+            .args(&spec.args)
+            .current_dir(&spec.cwd)
+            .env_clear()
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         for name in PASS_ENV {
             if let Some(value) = std::env::var_os(name) {
                 command.env(name, value);
@@ -108,9 +123,19 @@ impl PluginProcess {
             .env("LUMEN_PLUGIN_ID", &ctx.plugin_id)
             .env("LUMEN_PLUGIN_DIR", &ctx.plugin_dir)
             .env("LUMEN_PLUGIN_DATA", ctx.store.dir())
-            .env("LUMEN_HOST_API", format!("{}.{}", super::manifest::HOST_API.0, super::manifest::HOST_API.1));
-        let mut child = spawn_group(&mut command).map_err(|err| format!("could not start {}: {err}", spec.program.display()))?;
-        let (Some(stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
+            .env(
+                "LUMEN_HOST_API",
+                format!(
+                    "{}.{}",
+                    super::manifest::HOST_API.0,
+                    super::manifest::HOST_API.1
+                ),
+            );
+        let mut child = spawn_group(&mut command)
+            .map_err(|err| format!("could not start {}: {err}", spec.program.display()))?;
+        let (Some(stdin), Some(stdout), Some(stderr)) =
+            (child.stdin.take(), child.stdout.take(), child.stderr.take())
+        else {
             kill_tree(&mut child);
             return Err("could not attach to the plugin's pipes".into());
         };
@@ -124,17 +149,34 @@ impl PluginProcess {
             let logs = Arc::clone(&logs);
             let file = log_file.clone();
             std::thread::spawn(move || {
-                for line in BufReader::new(stderr.take(8 * 1024 * 1024)).lines().map_while(Result::ok) {
+                for line in BufReader::new(stderr.take(8 * 1024 * 1024))
+                    .lines()
+                    .map_while(Result::ok)
+                {
                     push_log(&logs, Some(&file), &format!("stderr: {line}"));
                 }
             });
         }
         {
-            let (logs, pending, alive, stdin) = (Arc::clone(&logs), Arc::clone(&pending), Arc::clone(&alive), Arc::clone(&stdin));
+            let (logs, pending, alive, stdin) = (
+                Arc::clone(&logs),
+                Arc::clone(&pending),
+                Arc::clone(&alive),
+                Arc::clone(&stdin),
+            );
             let ctx = Arc::clone(&ctx);
-            std::thread::spawn(move || reader(stdout, &ctx, &logs, &log_file, &pending, &stdin, &alive));
+            std::thread::spawn(move || {
+                reader(stdout, &ctx, &logs, &log_file, &pending, &stdin, &alive)
+            });
         }
-        let process = Self { child: Mutex::new(child), stdin, pending, next_id: AtomicU64::new(1), logs, alive };
+        let process = Self {
+            child: Mutex::new(child),
+            stdin,
+            pending,
+            next_id: AtomicU64::new(1),
+            logs,
+            alive,
+        };
         let init = json!({
             "hostApi": format!("{}.{}", super::manifest::HOST_API.0, super::manifest::HOST_API.1),
             "plugin": ctx.plugin_id,
@@ -158,29 +200,59 @@ impl PluginProcess {
         if line.len() > MAX_LINE_BYTES {
             return Err("message too large".into());
         }
-        let mut stdin = self.stdin.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        stdin.write_all(line.as_bytes()).and_then(|()| stdin.write_all(b"\n")).and_then(|()| stdin.flush()).map_err(|err| format!("the plugin is not accepting messages: {err}"))
+        let mut stdin = self
+            .stdin
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        stdin
+            .write_all(line.as_bytes())
+            .and_then(|()| stdin.write_all(b"\n"))
+            .and_then(|()| stdin.flush())
+            .map_err(|err| format!("the plugin is not accepting messages: {err}"))
     }
 
     /// Send a request and wait for the answer.
-    pub fn request(&self, method: &str, params: &Value, timeout: Duration) -> Result<Value, RpcError> {
-        let fail = |message: String| RpcError { code: -32000, message, data: None };
+    pub fn request(
+        &self,
+        method: &str,
+        params: &Value,
+        timeout: Duration,
+    ) -> Result<Value, RpcError> {
+        let fail = |message: String| RpcError {
+            code: -32000,
+            message,
+            data: None,
+        };
         if !self.is_alive() {
             return Err(fail("the plugin process has exited".into()));
         }
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
         let (tx, rx) = mpsc::channel();
-        self.pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(id, tx);
+        self.pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(id, tx);
         if let Err(err) = self.write_line(&rpc::request(id, method, params)) {
-            self.pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&id);
+            self.pending
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(&id);
             return Err(fail(err));
         }
         let answer = rx.recv_timeout(timeout);
-        self.pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&id);
+        self.pending
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&id);
         match answer {
             Ok(result) => result,
-            Err(mpsc::RecvTimeoutError::Timeout) => Err(fail(format!("the plugin did not answer {method} in {} s", timeout.as_secs()))),
-            Err(mpsc::RecvTimeoutError::Disconnected) => Err(fail("the plugin process exited before answering".into())),
+            Err(mpsc::RecvTimeoutError::Timeout) => Err(fail(format!(
+                "the plugin did not answer {method} in {} s",
+                timeout.as_secs()
+            ))),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                Err(fail("the plugin process exited before answering".into()))
+            }
         }
     }
 
@@ -189,12 +261,20 @@ impl PluginProcess {
     }
 
     pub fn logs(&self) -> Vec<String> {
-        self.logs.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().cloned().collect()
+        self.logs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .cloned()
+            .collect()
     }
 
     fn kill(&self) {
         self.alive.store(false, Ordering::SeqCst);
-        let mut child = self.child.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut child = self
+            .child
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         kill_tree(&mut child);
         let _ = child.wait();
     }
@@ -230,11 +310,18 @@ fn reader(
     loop {
         line.clear();
         // `take` bounds one line; a longer one ends the session rather than growing memory.
-        let read = reader.by_ref().take(MAX_LINE_BYTES as u64 + 1).read_line(&mut line);
+        let read = reader
+            .by_ref()
+            .take(MAX_LINE_BYTES as u64 + 1)
+            .read_line(&mut line);
         match read {
             Ok(0) | Err(_) => break,
             Ok(_) if line.len() > MAX_LINE_BYTES => {
-                push_log(logs, Some(log_file), "host: a message exceeded 1 MiB; closing the plugin");
+                push_log(
+                    logs,
+                    Some(log_file),
+                    "host: a message exceeded 1 MiB; closing the plugin",
+                );
                 break;
             }
             Ok(_) => {}
@@ -244,29 +331,52 @@ fn reader(
             continue;
         }
         match rpc::parse_line(text) {
-            Err(err) => push_log(logs, Some(log_file), &format!("host: ignored a malformed message: {}", err.message)),
+            Err(err) => push_log(
+                logs,
+                Some(log_file),
+                &format!("host: ignored a malformed message: {}", err.message),
+            ),
             Ok(Incoming::Response { id, result }) => {
-                if let Some(tx) = id.as_u64().and_then(|id| pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&id)) {
+                if let Some(tx) = id.as_u64().and_then(|id| {
+                    pending
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .remove(&id)
+                }) {
                     let _ = tx.send(result);
                 }
             }
             Ok(Incoming::Notification { method, params }) => {
                 if method == "log" {
-                    let message = params.get("message").and_then(Value::as_str).unwrap_or_default();
+                    let message = params
+                        .get("message")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
                     push_log(logs, Some(log_file), &format!("log: {message}"));
                 }
             }
             Ok(Incoming::Request { id, method, params }) => {
                 if workers.load(Ordering::SeqCst) >= MAX_WORKERS {
-                    write(stdin, &rpc::response_err(&id, super::host::code::RATE_LIMITED, "too many calls in flight", None));
+                    write(
+                        stdin,
+                        &rpc::response_err(
+                            &id,
+                            super::host::code::RATE_LIMITED,
+                            "too many calls in flight",
+                            None,
+                        ),
+                    );
                     continue;
                 }
                 workers.fetch_add(1, Ordering::SeqCst);
-                let (ctx, stdin, workers) = (Arc::clone(ctx), Arc::clone(stdin), Arc::clone(&workers));
+                let (ctx, stdin, workers) =
+                    (Arc::clone(ctx), Arc::clone(stdin), Arc::clone(&workers));
                 std::thread::spawn(move || {
                     let answer = match ctx.dispatch(&method, &params) {
                         Ok(result) => rpc::response_ok(&id, &result),
-                        Err(err) => rpc::response_err(&id, err.code, &err.message, err.data.as_ref()),
+                        Err(err) => {
+                            rpc::response_err(&id, err.code, &err.message, err.data.as_ref())
+                        }
                     };
                     write(&stdin, &answer);
                     workers.fetch_sub(1, Ordering::SeqCst);
@@ -276,10 +386,18 @@ fn reader(
     }
     alive.store(false, Ordering::SeqCst);
     // Wake every caller still waiting.
-    pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    pending
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clear();
 }
 
 fn write(stdin: &Mutex<ChildStdin>, line: &str) {
-    let mut stdin = stdin.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    let _ = stdin.write_all(line.as_bytes()).and_then(|()| stdin.write_all(b"\n")).and_then(|()| stdin.flush());
+    let mut stdin = stdin
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _ = stdin
+        .write_all(line.as_bytes())
+        .and_then(|()| stdin.write_all(b"\n"))
+        .and_then(|()| stdin.flush());
 }

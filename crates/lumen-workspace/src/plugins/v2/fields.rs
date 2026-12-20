@@ -26,7 +26,11 @@ pub(super) fn object<'a>(value: &'a Value, at: &str) -> Res<&'a Obj> {
 /// Refuse any key outside `allowed`: a typo must never silently drop a restriction.
 pub(super) fn only_keys(obj: &Obj, allowed: &[&str], at: &str) -> Res<()> {
     if let Some(unknown) = obj.keys().find(|key| !allowed.contains(&key.as_str())) {
-        let place = if at.is_empty() { String::new() } else { format!("{at}.") };
+        let place = if at.is_empty() {
+            String::new()
+        } else {
+            format!("{at}.")
+        };
         return Err(format!(
             "{place}{unknown}: unknown field (expected one of: {})",
             allowed.join(", ")
@@ -36,7 +40,11 @@ pub(super) fn only_keys(obj: &Obj, allowed: &[&str], at: &str) -> Res<()> {
 }
 
 fn join(at: &str, key: &str) -> String {
-    if at.is_empty() { key.to_owned() } else { format!("{at}.{key}") }
+    if at.is_empty() {
+        key.to_owned()
+    } else {
+        format!("{at}.{key}")
+    }
 }
 
 /// Bidirectional-control and invisible formatting characters that can disguise text.
@@ -51,7 +59,9 @@ pub(super) fn display(raw: &str, max: usize, at: &str) -> Res<String> {
         return Err(format!("{at}: longer than {max} characters"));
     }
     if text.chars().any(|ch| ch.is_control() || is_spoofing(ch)) {
-        return Err(format!("{at}: contains a control or direction-override character (it must be plain text)"));
+        return Err(format!(
+            "{at}: contains a control or direction-override character (it must be plain text)"
+        ));
     }
     Ok(text.to_owned())
 }
@@ -65,7 +75,9 @@ pub(super) fn body(raw: &str, max: usize, at: &str) -> Res<String> {
         .chars()
         .any(|ch| (ch.is_control() && !matches!(ch, '\n' | '\t' | '\r')) || is_spoofing(ch))
     {
-        return Err(format!("{at}: contains a control or direction-override character"));
+        return Err(format!(
+            "{at}: contains a control or direction-override character"
+        ));
     }
     Ok(raw.replace("\r\n", "\n"))
 }
@@ -99,7 +111,11 @@ pub(super) fn opt_bool(obj: &Obj, key: &str, at: &str) -> Res<Option<bool>> {
     match obj.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Bool(flag)) => Ok(Some(*flag)),
-        Some(other) => Err(format!("{}: expected a boolean, found {}", join(at, key), kind(other))),
+        Some(other) => Err(format!(
+            "{}: expected a boolean, found {}",
+            join(at, key),
+            kind(other)
+        )),
     }
 }
 
@@ -111,7 +127,11 @@ pub(super) fn opt_f64(obj: &Obj, key: &str, at: &str) -> Res<Option<f64>> {
             .filter(|n| n.is_finite())
             .map(Some)
             .ok_or_else(|| format!("{}: not a finite number", join(at, key))),
-        Some(other) => Err(format!("{}: expected a number, found {}", join(at, key), kind(other))),
+        Some(other) => Err(format!(
+            "{}: expected a number, found {}",
+            join(at, key),
+            kind(other)
+        )),
     }
 }
 
@@ -121,7 +141,10 @@ pub(super) fn opt_enum(obj: &Obj, key: &str, at: &str, allowed: &[&str]) -> Res<
     match obj.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(text)) if allowed.contains(&text.as_str()) => Ok(Some(text.clone())),
-        Some(Value::String(text)) => Err(format!("{path}: \"{text}\" is not one of: {}", allowed.join(", "))),
+        Some(Value::String(text)) => Err(format!(
+            "{path}: \"{text}\" is not one of: {}",
+            allowed.join(", ")
+        )),
         Some(other) => Err(format!("{path}: expected a string, found {}", kind(other))),
     }
 }
@@ -131,15 +154,22 @@ pub(super) fn opt_array<'a>(obj: &'a Obj, key: &str, at: &str, max: usize) -> Re
     let path = join(at, key);
     match obj.get(key) {
         None | Some(Value::Null) => Ok(&[]),
-        Some(Value::Array(array)) if array.len() > max => {
-            Err(format!("{path}: {} entries, at most {max} allowed", array.len()))
-        }
+        Some(Value::Array(array)) if array.len() > max => Err(format!(
+            "{path}: {} entries, at most {max} allowed",
+            array.len()
+        )),
         Some(Value::Array(array)) => Ok(array),
         Some(other) => Err(format!("{path}: expected an array, found {}", kind(other))),
     }
 }
 
-pub(super) fn str_list(obj: &Obj, key: &str, at: &str, max: usize, max_chars: usize) -> Res<Vec<String>> {
+pub(super) fn str_list(
+    obj: &Obj,
+    key: &str,
+    at: &str,
+    max: usize,
+    max_chars: usize,
+) -> Res<Vec<String>> {
     let path = join(at, key);
     let mut out = Vec::new();
     for (index, item) in opt_array(obj, key, at, max)?.iter().enumerate() {
@@ -158,9 +188,9 @@ pub(super) fn valid_ident(text: &str) -> bool {
         && text.len() <= 64
         && text.starts_with(|c: char| c.is_ascii_lowercase())
         && !text.ends_with(['-', '.', '_'])
-        && text
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'.' | b'_'))
+        && text.bytes().all(|b| {
+            b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'.' | b'_')
+        })
         && !text.contains("..")
         && !matches!(text, "constructor" | "prototype" | "__proto__")
 }
@@ -185,9 +215,9 @@ pub(super) fn rel_path(raw: &str, at: &str) -> Res<String> {
         || text.contains('\\')
         || text.contains(':')
         || text.chars().any(char::is_control)
-        || text.split('/').any(|part| {
-            part.is_empty() || part == "." || part == ".." || is_device_name(part)
-        });
+        || text
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == ".." || is_device_name(part));
     if bad {
         return Err(format!(
             "{at}: \"{raw}\" must be a relative path inside the plugin (no '..', absolute, backslash or device names)"
@@ -199,7 +229,9 @@ pub(super) fn rel_path(raw: &str, at: &str) -> Res<String> {
 fn is_device_name(part: &str) -> bool {
     let stem = part.split('.').next().unwrap_or(part).to_ascii_uppercase();
     matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || ((stem.starts_with("COM") || stem.starts_with("LPT")) && stem.len() == 4 && stem.as_bytes()[3].is_ascii_digit())
+        || ((stem.starts_with("COM") || stem.starts_with("LPT"))
+            && stem.len() == 4
+            && stem.as_bytes()[3].is_ascii_digit())
 }
 
 pub(super) fn req_path(obj: &Obj, key: &str, at: &str) -> Res<String> {

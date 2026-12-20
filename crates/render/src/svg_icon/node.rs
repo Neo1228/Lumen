@@ -65,7 +65,8 @@ pub(super) fn render_node(
     // Fills.
     if style.fill != PaintKind::None
         && tag != "line"
-        && let Some((r, g, b, alpha)) = paint_rgba(style.fill, color, style.opacity * style.fill_opacity)
+        && let Some((r, g, b, alpha)) =
+            paint_rgba(style.fill, color, style.opacity * style.fill_opacity)
         && alpha > 0
     {
         let mut paint = Paint::default();

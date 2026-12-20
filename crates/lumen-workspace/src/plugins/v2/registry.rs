@@ -49,12 +49,27 @@ pub struct Entry<'a, T> {
 
 /// Format-2 plugins that are enabled and consented (or data-only).
 pub fn active(plugins: &[Plugin]) -> Vec<&PluginV2> {
-    plugins.iter().filter(|plugin| plugin.enabled).filter_map(|plugin| plugin.v2.as_deref()).filter(|v2| v2.consent.is_active()).collect()
+    plugins
+        .iter()
+        .filter(|plugin| plugin.enabled)
+        .filter_map(|plugin| plugin.v2.as_deref())
+        .filter(|v2| v2.consent.is_active())
+        .collect()
 }
 
 /// Items of one contribution point across active plugins, in discovery order.
-pub fn entries<'a, T>(plugins: &'a [Plugin], pick: impl Fn(&'a Contributes) -> &'a [T]) -> Vec<Entry<'a, T>> {
-    active(plugins).into_iter().flat_map(|plugin| pick(&plugin.manifest.contributes).iter().map(move |item| Entry { plugin, item })).collect()
+pub fn entries<'a, T>(
+    plugins: &'a [Plugin],
+    pick: impl Fn(&'a Contributes) -> &'a [T],
+) -> Vec<Entry<'a, T>> {
+    active(plugins)
+        .into_iter()
+        .flat_map(|plugin| {
+            pick(&plugin.manifest.contributes)
+                .iter()
+                .map(move |item| Entry { plugin, item })
+        })
+        .collect()
 }
 
 /// The legacy view of a v2 manifest: slash aliases for commands whose action is a slash command.
@@ -66,9 +81,11 @@ pub fn legacy_manifest(manifest: &ManifestV2) -> PluginManifest {
         .commands
         .iter()
         .filter_map(|command| match (&command.slash, &command.action) {
-            (Some(alias), Some(super::contrib::Action::Slash(line))) => {
-                Some(PluginCommand { alias: alias.clone(), command: line.clone(), description: command.title.clone() })
-            }
+            (Some(alias), Some(super::contrib::Action::Slash(line))) => Some(PluginCommand {
+                alias: alias.clone(),
+                command: line.clone(),
+                description: command.title.clone(),
+            }),
             _ => None,
         })
         .collect();
@@ -79,7 +96,11 @@ pub fn legacy_manifest(manifest: &ManifestV2) -> PluginManifest {
         commands,
         hooks: Vec::new(),
         mcp: Vec::new(),
-        permissions: manifest.capabilities.iter().map(|capability| capability.kind.name().to_owned()).collect(),
+        permissions: manifest
+            .capabilities
+            .iter()
+            .map(|capability| capability.kind.name().to_owned())
+            .collect(),
     }
 }
 
@@ -129,16 +150,24 @@ pub fn summarize(plugin: &PluginV2) -> ConsentSummary {
         warnings.push("This plugin runs a program on your computer with your user's permissions. The permissions above limit what it can ask Lumen to do, not what the program itself can do.".to_owned());
     }
     if !c.mcp_servers.is_empty() {
-        warnings.push(format!("Declares {} MCP server(s) that agents may start.", c.mcp_servers.len()));
+        warnings.push(format!(
+            "Declares {} MCP server(s) that agents may start.",
+            c.mcp_servers.len()
+        ));
     }
     if !c.terminal_profiles.is_empty() || !c.agents.is_empty() {
-        warnings.push("Adds terminal profiles or agents that start programs when you pick them.".to_owned());
+        warnings.push(
+            "Adds terminal profiles or agents that start programs when you pick them.".to_owned(),
+        );
     }
     if !c.skills.is_empty() {
         warnings.push("Adds skills: instructions that agents follow.".to_owned());
     }
     if !c.keybindings.is_empty() {
-        warnings.push(format!("Binds {} keyboard shortcut(s).", c.keybindings.len()));
+        warnings.push(format!(
+            "Binds {} keyboard shortcut(s).",
+            c.keybindings.len()
+        ));
     }
     let stale = match &plugin.consent {
         ConsentState::Stale(why) => Some(*why),
@@ -148,7 +177,11 @@ pub fn summarize(plugin: &PluginV2) -> ConsentSummary {
         profile: manifest.profile,
         profile_line: manifest.profile.summary(),
         capabilities,
-        contributions: c.counts().into_iter().filter(|(_, count)| *count > 0).collect(),
+        contributions: c
+            .counts()
+            .into_iter()
+            .filter(|(_, count)| *count > 0)
+            .collect(),
         warnings,
         stale,
     }
@@ -156,11 +189,20 @@ pub fn summarize(plugin: &PluginV2) -> ConsentSummary {
 
 /// A capability kind the plugin holds a grant for (convenience for the UI).
 pub fn holds(plugin: &PluginV2, kind: CapabilityKind) -> bool {
-    plugin.granted().iter().any(|capability| capability.kind == kind)
+    plugin
+        .granted()
+        .iter()
+        .any(|capability| capability.kind == kind)
 }
 
 /// Build the legacy [`Plugin`] row for a loaded v2 plugin.
-pub fn into_plugin(v2: PluginV2, id: &str, source: &str, content_hash: String, enabled: bool) -> Plugin {
+pub fn into_plugin(
+    v2: PluginV2,
+    id: &str,
+    source: &str,
+    content_hash: String,
+    enabled: bool,
+) -> Plugin {
     Plugin {
         id: id.to_owned(),
         manifest: legacy_manifest(&v2.manifest),
@@ -176,5 +218,8 @@ pub fn into_plugin(v2: PluginV2, id: &str, source: &str, content_hash: String, e
 
 /// Where this plugin's folder lives relative to the data dir, for display.
 pub fn short_dir(plugin: &PluginV2, data_dir: &Path) -> String {
-    plugin.dir.strip_prefix(data_dir).map_or_else(|_| plugin.dir.display().to_string(), |rel| rel.display().to_string())
+    plugin.dir.strip_prefix(data_dir).map_or_else(
+        |_| plugin.dir.display().to_string(),
+        |rel| rel.display().to_string(),
+    )
 }

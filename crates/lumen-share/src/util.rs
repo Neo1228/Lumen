@@ -118,7 +118,14 @@ mod tests {
         assert_eq!(base64_encode(b"fo"), "Zm8=");
         assert_eq!(base64_encode(b"foo"), "Zm9v");
         assert_eq!(base64_encode(b"foobar"), "Zm9vYmFy");
-        for input in [b"".as_slice(), b"f", b"fo", b"foo", b"foobar", &[0, 255, 128, 1]] {
+        for input in [
+            b"".as_slice(),
+            b"f",
+            b"fo",
+            b"foo",
+            b"foobar",
+            &[0, 255, 128, 1],
+        ] {
             let encoded = base64_encode(input);
             assert_eq!(base64_decode(&encoded).as_deref(), Some(input));
         }

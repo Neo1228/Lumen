@@ -1464,11 +1464,7 @@ impl State {
                 return TerminalSession::spawn_shell_with(&self.cwd, rows, cols, config);
             }
             return TerminalSession::spawn_shell_with_env_config(
-                &self.cwd,
-                rows,
-                cols,
-                &env,
-                config,
+                &self.cwd, rows, cols, &env, config,
             );
         }
         let args: &[&str] = if cfg!(target_os = "macos") {
@@ -1476,15 +1472,7 @@ impl State {
         } else {
             &[]
         };
-        TerminalSession::spawn_with_env_config(
-            &self.cwd,
-            custom,
-            args,
-            &env,
-            rows,
-            cols,
-            config,
-        )
+        TerminalSession::spawn_with_env_config(&self.cwd, custom, args, &env, rows, cols, config)
     }
 
     /// Push the palette and history length onto running shells so a preference change shows

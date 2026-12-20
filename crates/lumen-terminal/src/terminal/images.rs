@@ -250,7 +250,10 @@ impl ImageScanner {
             id = *self.chunks.keys().next().unwrap_or(&0);
         }
         if more {
-            let slot = self.chunks.entry(id).or_insert_with(|| (format, Vec::new(), cols, rows));
+            let slot = self
+                .chunks
+                .entry(id)
+                .or_insert_with(|| (format, Vec::new(), cols, rows));
             let decoded = decode_base64(payload.as_bytes())?;
             if slot.1.len() + decoded.len() > MAX_IMAGE_BYTES {
                 self.chunks.remove(&id);
@@ -332,7 +335,9 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() || haystack.len() < needle.len() {
         return None;
     }
-    haystack.windows(needle.len()).position(|window| window == needle)
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
 }
 
 /// Offset of the end of an OSC body (BEL or ST, not included).
@@ -351,11 +356,7 @@ fn osc_end(body: &[u8]) -> Option<usize> {
 }
 
 fn osc_terminator_len(rest: &[u8]) -> usize {
-    if rest.first() == Some(&0x07) {
-        1
-    } else {
-        2
-    }
+    if rest.first() == Some(&0x07) { 1 } else { 2 }
 }
 
 #[cfg(test)]
@@ -370,12 +371,24 @@ mod tests {
         const TABLE: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         let mut out = String::new();
         for chunk in data.chunks(3) {
-            let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+            let b = [
+                chunk[0],
+                *chunk.get(1).unwrap_or(&0),
+                *chunk.get(2).unwrap_or(&0),
+            ];
             let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
             out.push(TABLE[((n >> 18) & 63) as usize] as char);
             out.push(TABLE[((n >> 12) & 63) as usize] as char);
-            out.push(if chunk.len() > 1 { TABLE[((n >> 6) & 63) as usize] as char } else { '=' });
-            out.push(if chunk.len() > 2 { TABLE[(n & 63) as usize] as char } else { '=' });
+            out.push(if chunk.len() > 1 {
+                TABLE[((n >> 6) & 63) as usize] as char
+            } else {
+                '='
+            });
+            out.push(if chunk.len() > 2 {
+                TABLE[(n & 63) as usize] as char
+            } else {
+                '='
+            });
         }
         out
     }
@@ -421,10 +434,7 @@ mod tests {
     #[test]
     fn non_inline_and_invalid_payloads_are_ignored() {
         let png = tiny_png();
-        let not_inline = format!(
-            "\x1b]1337;File=inline=0:{};\x07",
-            b64(&png)
-        );
+        let not_inline = format!("\x1b]1337;File=inline=0:{};\x07", b64(&png));
         let bad = b"\x1b]1337;File=inline=1:!!!notbase64!!!\x07".to_vec();
         let mut scanner = ImageScanner::new();
         assert!(scanner.feed(not_inline.as_bytes()).is_empty());
@@ -440,14 +450,22 @@ mod tests {
     fn kitty_transmit_and_display_png_and_jpeg() {
         let png = tiny_png();
         let mut scanner = ImageScanner::new();
-        let images: Vec<InlineImage> = scanner.feed(&kitty("a=T,f=32,i=7,c=3,r=2", &png)).into_iter().map(|(_, img)| img).collect();
+        let images: Vec<InlineImage> = scanner
+            .feed(&kitty("a=T,f=32,i=7,c=3,r=2", &png))
+            .into_iter()
+            .map(|(_, img)| img)
+            .collect();
         assert_eq!(images.len(), 1);
         assert_eq!(images[0].id, 7);
         assert_eq!(images[0].format, ImageFormat::Png);
         assert_eq!(images[0].cols, Some(3));
         assert_eq!(images[0].rows, Some(2));
         let jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
-        let images: Vec<InlineImage> = scanner.feed(&kitty("a=T,f=100,i=8", &jpeg)).into_iter().map(|(_, img)| img).collect();
+        let images: Vec<InlineImage> = scanner
+            .feed(&kitty("a=T,f=100,i=8", &jpeg))
+            .into_iter()
+            .map(|(_, img)| img)
+            .collect();
         assert_eq!(images.len(), 1);
         assert_eq!(images[0].format, ImageFormat::Jpeg);
         assert_eq!(images[0].data, jpeg);
@@ -462,7 +480,11 @@ mod tests {
         let chunk1 = format!("\x1b_Ga=T,f=32,i=9,m=1:{first}\x1b\\").into_bytes();
         assert!(scanner.feed(&chunk1).is_empty());
         let chunk2 = format!("\x1b_Gm=0:{second}\x1b\\").into_bytes();
-        let images: Vec<InlineImage> = scanner.feed(&chunk2).into_iter().map(|(_, img)| img).collect();
+        let images: Vec<InlineImage> = scanner
+            .feed(&chunk2)
+            .into_iter()
+            .map(|(_, img)| img)
+            .collect();
         assert_eq!(images.len(), 1);
         assert_eq!(images[0].data, png);
         assert_eq!(images[0].id, 9);
@@ -473,7 +495,11 @@ mod tests {
         let png = tiny_png();
         let mut scanner = ImageScanner::new();
         assert!(scanner.feed(&kitty("a=t,f=32,i=11", &png)).is_empty());
-        let placed: Vec<InlineImage> = scanner.feed(b"\x1b_Ga=p,i=11,c=5,r=4\x1b\\").into_iter().map(|(_, img)| img).collect();
+        let placed: Vec<InlineImage> = scanner
+            .feed(b"\x1b_Ga=p,i=11,c=5,r=4\x1b\\")
+            .into_iter()
+            .map(|(_, img)| img)
+            .collect();
         assert_eq!(placed.len(), 1);
         assert_eq!(placed[0].data, png);
         assert_eq!(placed[0].cols, Some(5));

@@ -12,8 +12,8 @@ use lumen_terminal::terminal::{
 
 use super::model::{
     AGENT_AUTH_BLOCK_QUIET_MS, AGENT_DONE_QUIET_MS, AgentOutcome, AgentStatusState, DotState,
-    HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS, HookUpdate, ProgramStatusFacet,
-    StatusNotice, StatusOrigin, StatusPayload, StatusTransition, SubagentRow,
+    HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS, HookUpdate, ProgramStatusFacet, StatusNotice,
+    StatusOrigin, StatusPayload, StatusTransition, SubagentRow,
 };
 use super::title::{TitleStatus, classify_title};
 
@@ -54,7 +54,13 @@ pub struct AgentStatusRow {
 }
 
 impl AgentStatusRow {
-    fn new(pane_key: &str, origin: StatusOrigin, payload: StatusPayload, state: AgentStatusState, now: u64) -> Self {
+    fn new(
+        pane_key: &str,
+        origin: StatusOrigin,
+        payload: StatusPayload,
+        state: AgentStatusState,
+        now: u64,
+    ) -> Self {
         Self {
             pane_key: pane_key.to_owned(),
             workspace: None,
@@ -86,7 +92,11 @@ impl AgentStatusRow {
     }
 
     pub fn phase(&self) -> AgentPhase {
-        phase_of(self.payload.state, self.payload.outcome, self.payload.session_boundary)
+        phase_of(
+            self.payload.state,
+            self.payload.outcome,
+            self.payload.session_boundary,
+        )
     }
 
     pub fn dot_state(&self) -> Option<DotState> {
@@ -169,7 +179,10 @@ fn phase_transition(from: AgentPhase, to: AgentPhase) -> Option<StatusTransition
     }
 }
 
-fn transition_outcome(outcome: Option<AgentOutcome>, session_boundary: bool) -> Option<StatusTransition> {
+fn transition_outcome(
+    outcome: Option<AgentOutcome>,
+    session_boundary: bool,
+) -> Option<StatusTransition> {
     let _ = session_boundary;
     match outcome {
         Some(AgentOutcome::Failure | AgentOutcome::Interruption) => Some(StatusTransition::Errored),
@@ -251,7 +264,12 @@ impl AgentStatusStore {
         std::mem::take(&mut self.removed)
     }
 
-    fn push_notice(&mut self, row: &AgentStatusRow, transition: StatusTransition, outcome: Option<AgentOutcome>) {
+    fn push_notice(
+        &mut self,
+        row: &AgentStatusRow,
+        transition: StatusTransition,
+        outcome: Option<AgentOutcome>,
+    ) {
         let notice = StatusNotice {
             pane_key: row.pane_key.clone(),
             agent_type: row.agent_type().to_owned(),
@@ -311,7 +329,12 @@ impl AgentStatusStore {
         }
     }
 
-    fn cancel_gates_for(&mut self, pane_key: &str, new_state: Option<AgentStatusState>, state_started_at: u64) {
+    fn cancel_gates_for(
+        &mut self,
+        pane_key: &str,
+        new_state: Option<AgentStatusState>,
+        state_started_at: u64,
+    ) {
         if new_state != Some(AgentStatusState::Done) {
             self.pending_done.remove(pane_key);
         }
@@ -367,7 +390,10 @@ impl AgentStatusStore {
             if row.payload.state != Some(AgentStatusState::Waiting) {
                 return row.payload.state;
             }
-            let restored = row.state_before_wait.take().unwrap_or(AgentStatusState::Working);
+            let restored = row
+                .state_before_wait
+                .take()
+                .unwrap_or(AgentStatusState::Working);
             row.payload.state = Some(restored);
             row.payload.session_boundary = false;
             row.payload.outcome = None;
@@ -388,15 +414,27 @@ impl AgentStatusStore {
         let row = match self.rows.get_mut(&pane_key) {
             Some(row) => row,
             None => {
-                let mut row = AgentStatusRow::new(&pane_key, StatusOrigin::Hook, update.payload.clone(), new_state, now);
+                let mut row = AgentStatusRow::new(
+                    &pane_key,
+                    StatusOrigin::Hook,
+                    update.payload.clone(),
+                    new_state,
+                    now,
+                );
                 row.workspace = update.payload.workspace.clone();
                 self.rows.insert(pane_key.clone(), row);
                 let row = self.rows.get_mut(&pane_key)?;
                 row.turn_open = update.opens_turn;
                 let phase = row.phase();
                 let observed = next_phase(AgentPhase::Rest, phase);
-                let transition = phase_transition(AgentPhase::Rest, observed)
-                    .and_then(|t| if new_state == AgentStatusState::Done { transition_outcome(row.payload.outcome, row.payload.session_boundary).or(Some(t)) } else { Some(t) });
+                let transition = phase_transition(AgentPhase::Rest, observed).and_then(|t| {
+                    if new_state == AgentStatusState::Done {
+                        transition_outcome(row.payload.outcome, row.payload.session_boundary)
+                            .or(Some(t))
+                    } else {
+                        Some(t)
+                    }
+                });
                 if let Some(transition) = transition {
                     let outcome = row.payload.outcome;
                     let row = self.rows.get(&pane_key).cloned()?;
@@ -420,7 +458,10 @@ impl AgentStatusStore {
 
         let same_state = row.payload.state == Some(new_state);
         let entering_wait = new_state == AgentStatusState::Waiting
-            && !matches!(row.payload.state, Some(AgentStatusState::Waiting | AgentStatusState::Blocked));
+            && !matches!(
+                row.payload.state,
+                Some(AgentStatusState::Waiting | AgentStatusState::Blocked)
+            );
         let mut payload = update.payload;
         if payload.prompt.is_none() {
             payload.prompt = previous_prompt;
@@ -498,7 +539,8 @@ impl AgentStatusStore {
         let observed = next_phase(previous_phase, new_phase);
         let mut transition = phase_transition(previous_phase, observed);
         if new_phase == AgentPhase::Done
-            && let Some(outcome_transition) = transition_outcome(row.payload.outcome, row.payload.session_boundary)
+            && let Some(outcome_transition) =
+                transition_outcome(row.payload.outcome, row.payload.session_boundary)
             && transition == Some(StatusTransition::TurnFinished)
         {
             transition = Some(outcome_transition);
@@ -522,7 +564,13 @@ impl AgentStatusStore {
             let mut payload = update.payload.clone();
             payload.state = Some(AgentStatusState::Working);
             payload.session_boundary = false;
-            let mut row = AgentStatusRow::new(pane_key, StatusOrigin::Hook, payload, AgentStatusState::Working, now);
+            let mut row = AgentStatusRow::new(
+                pane_key,
+                StatusOrigin::Hook,
+                payload,
+                AgentStatusState::Working,
+                now,
+            );
             row.subagents_merge(&update.payload.subagents);
             self.rows.insert(pane_key.to_owned(), row);
             return;
@@ -591,14 +639,22 @@ impl AgentStatusStore {
             {
                 if finish {
                     row.payload.subagents.retain(|child| child.id != id);
-                } else if let Some(child) = row.payload.subagents.iter_mut().find(|child| child.id == id) {
+                } else if let Some(child) = row
+                    .payload
+                    .subagents
+                    .iter_mut()
+                    .find(|child| child.id == id)
+                {
                     child.state = state;
                     child.tool_name = report.title.clone();
                     child.updated_at = now;
                 } else {
                     row.payload.subagents.push(SubagentRow {
                         id: id.to_owned(),
-                        agent_type: report.app.clone().map(|app| app_agent_type(&app).to_owned()),
+                        agent_type: report
+                            .app
+                            .clone()
+                            .map(|app| app_agent_type(&app).to_owned()),
                         state,
                         tool_name: report.title.clone(),
                         updated_at: now,
@@ -667,12 +723,7 @@ impl AgentStatusStore {
                     true
                 } else {
                     let program_working_since = row.program_working_since;
-                    hook_yield_ends_at(
-                        row,
-                        projected_state,
-                        program_working_since,
-                        now,
-                    )
+                    hook_yield_ends_at(row, projected_state, program_working_since, now)
                 }
             }
         };
@@ -689,13 +740,20 @@ impl AgentStatusStore {
             let previous_facet = row.program_status.clone();
             let previous_working_since = row.program_working_since;
             let previous_history = row.state_history.clone();
-            let was_app = row.program_status.as_ref().and_then(|facet| facet.app.clone());
+            let was_app = row
+                .program_status
+                .as_ref()
+                .and_then(|facet| facet.app.clone());
             row.origin = StatusOrigin::Osc;
             row.stale = false;
             row.payload = StatusPayload {
                 state: Some(projected_state),
-                agent_type: previous_agent_type
-                    .or_else(|| report.app.as_deref().map(|app| app_agent_type(app).to_owned())),
+                agent_type: previous_agent_type.or_else(|| {
+                    report
+                        .app
+                        .as_deref()
+                        .map(|app| app_agent_type(app).to_owned())
+                }),
                 prompt: previous_prompt,
                 provider_session: previous_session,
                 model: previous_model,
@@ -757,7 +815,8 @@ impl AgentStatusStore {
         if payload.session_boundary {
             payload.outcome = outcome;
         }
-        let mut row = AgentStatusRow::new(pane_key, StatusOrigin::Osc, payload, projected_state, now);
+        let mut row =
+            AgentStatusRow::new(pane_key, StatusOrigin::Osc, payload, projected_state, now);
         row.program_status = Some(facet);
         if now_working {
             row.program_working_since = Some(now);
@@ -775,7 +834,13 @@ impl AgentStatusStore {
     /// Apply a terminal title. Title evidence is the legacy fallback: it only decides a pane no
     /// hook or OSC report owns, or one whose owner has been silent for two minutes and the
     /// title shows activity the row has left.
-    pub fn apply_title(&mut self, pane_key: &str, title: &str, workspace: Option<&str>, now: u64) -> bool {
+    pub fn apply_title(
+        &mut self,
+        pane_key: &str,
+        title: &str,
+        workspace: Option<&str>,
+        now: u64,
+    ) -> bool {
         let Some(status) = classify_title(title) else {
             // A shell title while a title-owned row is at rest proves the agent exited.
             if let Some(row) = self.rows.get(pane_key)
@@ -794,19 +859,24 @@ impl AgentStatusStore {
             return false;
         };
         let new_state = status.state();
-        let silent = self
-            .rows
-            .get(pane_key)
-            .is_none_or(|row| now.saturating_sub(row.evidence_observed_at) >= HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS);
+        let silent = self.rows.get(pane_key).is_none_or(|row| {
+            now.saturating_sub(row.evidence_observed_at)
+                >= HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS
+        });
         if let Some(row) = self.rows.get_mut(pane_key) {
             let owned = row.origin == StatusOrigin::Hook || row.origin == StatusOrigin::Osc;
-            if owned && !(silent && row.payload.state != Some(new_state) && status != TitleStatus::Idle) {
+            if owned
+                && !(silent && row.payload.state != Some(new_state) && status != TitleStatus::Idle)
+            {
                 if row.title.as_deref() != Some(title) {
                     row.title = Some(title.to_owned());
                 }
                 return false;
             }
-            if row.title.as_deref() == Some(title) && row.payload.state == Some(new_state) && row.origin == StatusOrigin::Title {
+            if row.title.as_deref() == Some(title)
+                && row.payload.state == Some(new_state)
+                && row.origin == StatusOrigin::Title
+            {
                 return false;
             }
         }
@@ -817,7 +887,8 @@ impl AgentStatusStore {
         let session_boundary = false;
         let row = match self.rows.get_mut(pane_key) {
             Some(row) => {
-                let same = row.payload.state == Some(new_state) && row.origin == StatusOrigin::Title;
+                let same =
+                    row.payload.state == Some(new_state) && row.origin == StatusOrigin::Title;
                 row.origin = StatusOrigin::Title;
                 row.stale = false;
                 row.title = Some(title.to_owned());
@@ -845,7 +916,8 @@ impl AgentStatusStore {
                     session_boundary,
                     ..StatusPayload::default()
                 };
-                let mut row = AgentStatusRow::new(pane_key, StatusOrigin::Title, payload, new_state, now);
+                let mut row =
+                    AgentStatusRow::new(pane_key, StatusOrigin::Title, payload, new_state, now);
                 row.title = Some(title.to_owned());
                 row.workspace = workspace.map(str::to_owned);
                 self.rows.insert(pane_key.to_owned(), row.clone());
@@ -876,7 +948,13 @@ impl AgentStatusStore {
 
     /// Foreground process fallback: record a recognized agent process; a missing process clears
     /// a process/title-owned row after its terminal closed.
-    pub fn apply_process(&mut self, pane_key: &str, process: Option<(&str, u32)>, workspace: Option<&str>, now: u64) -> bool {
+    pub fn apply_process(
+        &mut self,
+        pane_key: &str,
+        process: Option<(&str, u32)>,
+        workspace: Option<&str>,
+        now: u64,
+    ) -> bool {
         match process {
             Some((agent, pid)) => {
                 if let Some(row) = self.rows.get_mut(pane_key) {
@@ -893,7 +971,13 @@ impl AgentStatusStore {
                     agent_type: Some(agent.to_owned()),
                     ..StatusPayload::default()
                 };
-                let mut row = AgentStatusRow::new(pane_key, StatusOrigin::Process, payload, AgentStatusState::Working, now);
+                let mut row = AgentStatusRow::new(
+                    pane_key,
+                    StatusOrigin::Process,
+                    payload,
+                    AgentStatusState::Working,
+                    now,
+                );
                 row.agent_process = Some(pid);
                 row.workspace = workspace.map(str::to_owned);
                 self.rows.insert(pane_key.to_owned(), row);
@@ -903,7 +987,10 @@ impl AgentStatusStore {
                 let Some(row) = self.rows.get(pane_key) else {
                     return false;
                 };
-                if row.origin == StatusOrigin::Process || (row.origin == StatusOrigin::Title && row.payload.state != Some(AgentStatusState::Working)) {
+                if row.origin == StatusOrigin::Process
+                    || (row.origin == StatusOrigin::Title
+                        && row.payload.state != Some(AgentStatusState::Working))
+                {
                     self.rows.remove(pane_key);
                     self.removed.push(pane_key.to_owned());
                     self.records.remove(pane_key);
@@ -958,7 +1045,10 @@ impl AgentStatusStore {
             let current_ok = self.rows.get(&key).is_some_and(|row| {
                 row.payload.state == Some(AgentStatusState::Done)
                     && row.state_started_at == pending.state_started_at
-                    && !row.payload.outcome.is_some_and(AgentOutcome::ended_on_purpose)
+                    && !row
+                        .payload
+                        .outcome
+                        .is_some_and(AgentOutcome::ended_on_purpose)
             });
             if current_ok {
                 self.notices.push(pending.notice);
@@ -978,7 +1068,9 @@ impl AgentStatusStore {
             let still_auth = current.is_some_and(|row| {
                 row.is_transient_auth_block() && row.state_started_at == pending.state_started_at
             });
-            if still_auth || current.is_some_and(|row| row.payload.state == Some(AgentStatusState::Waiting)) {
+            if still_auth
+                || current.is_some_and(|row| row.payload.state == Some(AgentStatusState::Waiting))
+            {
                 self.notices.push(pending.notice);
             }
         }
@@ -1014,7 +1106,8 @@ impl AgentStatusStore {
         let mut rows: Vec<&AgentStatusRow> = self.rows.values().collect();
         rows.sort_by_key(|row| row.pane_key.clone());
         rows.truncate(64);
-        let text = serde_json::to_string(&Saved { version: 1, rows }).map_err(|err| err.to_string())?;
+        let text =
+            serde_json::to_string(&Saved { version: 1, rows }).map_err(|err| err.to_string())?;
         if text.len() > 128 * 1024 {
             return Err("agent status snapshot exceeds 128 KiB".to_owned());
         }
@@ -1098,7 +1191,9 @@ fn project_root(
 ) -> Option<(AgentStatusState, bool, Option<AgentOutcome>)> {
     let previous_state = previous.map(|root| root.state);
     match report.state {
-        ReportedState::State(ProgramState::Working) => Some((AgentStatusState::Working, false, None)),
+        ReportedState::State(ProgramState::Working) => {
+            Some((AgentStatusState::Working, false, None))
+        }
         ReportedState::State(ProgramState::Blocked) => {
             let state = match report.kind {
                 Some(kind) if kind.is_turn_scoped() => AgentStatusState::Waiting,
@@ -1106,8 +1201,12 @@ fn project_root(
             };
             Some((state, false, None))
         }
-        ReportedState::State(ProgramState::Done) => Some((AgentStatusState::Done, false, Some(AgentOutcome::Success))),
-        ReportedState::State(ProgramState::Error) => Some((AgentStatusState::Done, false, Some(AgentOutcome::Failure))),
+        ReportedState::State(ProgramState::Done) => {
+            Some((AgentStatusState::Done, false, Some(AgentOutcome::Success)))
+        }
+        ReportedState::State(ProgramState::Error) => {
+            Some((AgentStatusState::Done, false, Some(AgentOutcome::Failure)))
+        }
         ReportedState::State(ProgramState::Idle) => {
             if previous_state == Some(ReportedState::State(ProgramState::Done)) {
                 return None;
@@ -1143,7 +1242,10 @@ fn hook_yield_ends_at(
         .received_at
         .saturating_add(HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS);
     if previous_state == AgentStatusState::Done {
-        if matches!(projected_state, AgentStatusState::Waiting | AgentStatusState::Working) {
+        if matches!(
+            projected_state,
+            AgentStatusState::Waiting | AgentStatusState::Working
+        ) {
             let done_at = row.evidence_observed_at;
             match program_working_since {
                 Some(since) if since > done_at => {
@@ -1157,8 +1259,10 @@ fn hook_yield_ends_at(
         }
         return false;
     }
-    if matches!(previous_state, AgentStatusState::Waiting | AgentStatusState::Blocked)
-        && projected_state == AgentStatusState::Working
+    if matches!(
+        previous_state,
+        AgentStatusState::Waiting | AgentStatusState::Blocked
+    ) && projected_state == AgentStatusState::Working
         && program_working_since.is_some_and(|since| since <= row.received_at)
     {
         return false;
@@ -1185,4 +1289,3 @@ fn set_owner_only_dir(path: &std::path::Path) {
     #[cfg(not(unix))]
     let _ = path;
 }
-

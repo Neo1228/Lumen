@@ -67,7 +67,9 @@ fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() || haystack.len() < needle.len() {
         return None;
     }
-    haystack.windows(needle.len()).position(|window| window == needle)
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
 }
 
 /// Read metadata from an audio/video file's header bytes, or `None` when unrecognized.
@@ -216,7 +218,11 @@ fn mp4(bytes: &[u8]) -> Option<MediaInfo> {
     let quicktime = brand == b"qt  ";
     let mut info = MediaInfo {
         kind: Some(MediaKind::Audio),
-        format: if quicktime { "MOV".into() } else { "MP4".into() },
+        format: if quicktime {
+            "MOV".into()
+        } else {
+            "MP4".into()
+        },
         ..MediaInfo::default()
     };
     if let Some(pos) = find_bytes(bytes, b"mvhd") {
@@ -302,7 +308,10 @@ fn id3_text(payload: &[u8]) -> String {
         }
         _ => rest.to_vec(),
     };
-    let text = String::from_utf8_lossy(&bytes).trim_matches('\0').trim().to_owned();
+    let text = String::from_utf8_lossy(&bytes)
+        .trim_matches('\0')
+        .trim()
+        .to_owned();
     text
 }
 
@@ -364,7 +373,12 @@ fn mp3(bytes: &[u8]) -> Option<MediaInfo> {
     let bitrate_index = usize::from(b2 >> 4);
     let rate_index = usize::from((b2 >> 2) & 0x03);
     let channel_mode = b2 >> 6;
-    if version_bits == 1 || layer_bits == 0 || bitrate_index == 0 || bitrate_index == 15 || rate_index == 3 {
+    if version_bits == 1
+        || layer_bits == 0
+        || bitrate_index == 0
+        || bitrate_index == 15
+        || rate_index == 3
+    {
         return None;
     }
     const RATES: [u32; 3] = [44100, 48000, 32000];
@@ -418,7 +432,10 @@ fn ebml_vint(bytes: &[u8], at: usize, keep_marker: bool) -> Option<(u64, usize)>
     Some((value, length))
 }
 
-#[allow(clippy::too_many_lines, reason = "one compact EBML walk for Info, Tracks and Tags")]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one compact EBML walk for Info, Tracks and Tags"
+)]
 fn ebml(bytes: &[u8]) -> Option<MediaInfo> {
     if !bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
         return None;
@@ -476,7 +493,9 @@ fn ebml(bytes: &[u8]) -> Option<MediaInfo> {
                         let Some((child_id, child_len)) = ebml_vint(data, inner, true) else {
                             break;
                         };
-                        let Some((child_size, child_size_len)) = ebml_vint(data, inner + child_len, false) else {
+                        let Some((child_size, child_size_len)) =
+                            ebml_vint(data, inner + child_len, false)
+                        else {
                             break;
                         };
                         let child_body = inner + child_len + child_size_len;
@@ -496,7 +515,11 @@ fn ebml(bytes: &[u8]) -> Option<MediaInfo> {
                                 }
                             }
                             0x7BA9 => {
-                                ctx.title = Some(String::from_utf8_lossy(&data[child_body..child_end]).trim_matches('\0').to_owned());
+                                ctx.title = Some(
+                                    String::from_utf8_lossy(&data[child_body..child_end])
+                                        .trim_matches('\0')
+                                        .to_owned(),
+                                );
                             }
                             _ => {}
                         }
@@ -509,7 +532,9 @@ fn ebml(bytes: &[u8]) -> Option<MediaInfo> {
                         let Some((child_id, child_len)) = ebml_vint(data, inner, true) else {
                             break;
                         };
-                        let Some((child_size, child_size_len)) = ebml_vint(data, inner + child_len, false) else {
+                        let Some((child_size, child_size_len)) =
+                            ebml_vint(data, inner + child_len, false)
+                        else {
                             break;
                         };
                         let child_body = inner + child_len + child_size_len;
@@ -520,11 +545,18 @@ fn ebml(bytes: &[u8]) -> Option<MediaInfo> {
                         if child_id == 0xAE {
                             let mut track_at = child_body;
                             while track_at + 2 <= child_end {
-                                let Some((tid, tl)) = ebml_vint(data, track_at, true) else { break; };
-                                let Some((tsize, tsl)) = ebml_vint(data, track_at + tl, false) else { break; };
+                                let Some((tid, tl)) = ebml_vint(data, track_at, true) else {
+                                    break;
+                                };
+                                let Some((tsize, tsl)) = ebml_vint(data, track_at + tl, false)
+                                else {
+                                    break;
+                                };
                                 let tb = track_at + tl + tsl;
                                 let te = (tb + tsize as usize).min(child_end);
-                                if tb > child_end { break; }
+                                if tb > child_end {
+                                    break;
+                                }
                                 match tid {
                                     0x83 => {
                                         if ebml_uint(&data[tb..te]) == Some(1) {
@@ -536,13 +568,25 @@ fn ebml(bytes: &[u8]) -> Option<MediaInfo> {
                                     0xE0 => {
                                         let mut va = tb;
                                         while va + 2 <= te {
-                                            let Some((vid, vl)) = ebml_vint(data, va, true) else { break; };
-                                            let Some((vsize, vsl)) = ebml_vint(data, va + vl, false) else { break; };
+                                            let Some((vid, vl)) = ebml_vint(data, va, true) else {
+                                                break;
+                                            };
+                                            let Some((vsize, vsl)) =
+                                                ebml_vint(data, va + vl, false)
+                                            else {
+                                                break;
+                                            };
                                             let vb = va + vl + vsl;
                                             let ve = (vb + vsize as usize).min(te);
                                             match vid {
-                                                0xB0 => ctx.width = ebml_uint(&data[vb..ve]).map(|v| v as u32),
-                                                0xBA => ctx.height = ebml_uint(&data[vb..ve]).map(|v| v as u32),
+                                                0xB0 => {
+                                                    ctx.width =
+                                                        ebml_uint(&data[vb..ve]).map(|v| v as u32)
+                                                }
+                                                0xBA => {
+                                                    ctx.height =
+                                                        ebml_uint(&data[vb..ve]).map(|v| v as u32)
+                                                }
                                                 _ => {}
                                             }
                                             va = ve;
@@ -551,13 +595,25 @@ fn ebml(bytes: &[u8]) -> Option<MediaInfo> {
                                     0xE1 => {
                                         let mut aa = tb;
                                         while aa + 2 <= te {
-                                            let Some((aid, al)) = ebml_vint(data, aa, true) else { break; };
-                                            let Some((asize, asl)) = ebml_vint(data, aa + al, false) else { break; };
+                                            let Some((aid, al)) = ebml_vint(data, aa, true) else {
+                                                break;
+                                            };
+                                            let Some((asize, asl)) =
+                                                ebml_vint(data, aa + al, false)
+                                            else {
+                                                break;
+                                            };
                                             let ab = aa + al + asl;
                                             let ae = (ab + asize as usize).min(te);
                                             match aid {
-                                                0xB5 => ctx.sample_rate = ebml_float(&data[ab..ae]).map(|v| v.round() as u32),
-                                                0x9F => ctx.channels = ebml_uint(&data[ab..ae]).map(|v| v as u8),
+                                                0xB5 => {
+                                                    ctx.sample_rate = ebml_float(&data[ab..ae])
+                                                        .map(|v| v.round() as u32)
+                                                }
+                                                0x9F => {
+                                                    ctx.channels =
+                                                        ebml_uint(&data[ab..ae]).map(|v| v as u8)
+                                                }
                                                 _ => {}
                                             }
                                             aa = ae;
@@ -806,6 +862,10 @@ mod tests {
         assert_eq!(linux.program, "xdg-open");
         let windows = default_player_command(Path::new("C:\\w\\a.mp3"), false, true);
         assert_eq!(windows.program, "powershell");
-        assert!(windows.args.contains(&"Start-Process -LiteralPath $args[0]".to_owned()));
+        assert!(
+            windows
+                .args
+                .contains(&"Start-Process -LiteralPath $args[0]".to_owned())
+        );
     }
 }

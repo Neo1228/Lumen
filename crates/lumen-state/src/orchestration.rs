@@ -3,10 +3,8 @@
 //! The engine and its JSONL store live in `lumen-orchestration`; this module reads the store into
 //! [`OrchestrationUi`] for the view and writes the settings edits back to `config.json`.
 
-use lumen_orchestration::model::{
-    AgentConfig, AgentRole, OrchestrationConfig, Run, TaskState,
-};
-use lumen_orchestration::store::{Store, RunSummary};
+use lumen_orchestration::model::{AgentConfig, AgentRole, OrchestrationConfig, Run, TaskState};
+use lumen_orchestration::store::{RunSummary, Store};
 
 use crate::State;
 use crate::pages::PageKind;
@@ -88,15 +86,13 @@ impl State {
     pub fn orchestration_step(&mut self, field: OrchestrationNumber, delta: i32) {
         self.update_orchestration_config(|config| match field {
             OrchestrationNumber::Concurrency => {
-                config.max_concurrent =
-                    step_u32(config.max_concurrent, delta, 1, 16);
+                config.max_concurrent = step_u32(config.max_concurrent, delta, 1, 16);
             }
             OrchestrationNumber::Retries => {
                 config.max_retries = step_u32(config.max_retries, delta, 0, 8);
             }
             OrchestrationNumber::Timeout => {
-                config.timeout_secs =
-                    step_u64(config.timeout_secs, delta, 60, 86_400, 300);
+                config.timeout_secs = step_u64(config.timeout_secs, delta, 60, 86_400, 300);
             }
             OrchestrationNumber::Depth => {
                 config.max_worker_depth = step_u32(config.max_worker_depth, delta, 1, 8);
@@ -145,7 +141,10 @@ impl State {
             return;
         }
         self.update_orchestration_config(|config| config.coordinator_prompt = prompt.clone());
-        if let Some(field) = self.settings_ui.field_mut(crate::SettingsField::OrchestrationPrompt) {
+        if let Some(field) = self
+            .settings_ui
+            .field_mut(crate::SettingsField::OrchestrationPrompt)
+        {
             field.set_text("");
             field.move_doc_end(false);
         }

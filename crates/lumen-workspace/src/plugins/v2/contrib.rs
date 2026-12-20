@@ -24,9 +24,34 @@ pub const PUSH_EVENTS: [&str; 4] = [
     "settings.changed",
 ];
 pub const ICONS: [&str; 28] = [
-    "activity", "bar-chart", "bell", "blocks", "book", "bot", "bug", "calendar", "cloud", "code",
-    "database", "file-text", "flag", "folder", "gauge", "globe", "hammer", "layers", "lightbulb",
-    "package", "plug", "puzzle", "rocket", "star", "terminal", "wrench", "zap", "refresh",
+    "activity",
+    "bar-chart",
+    "bell",
+    "blocks",
+    "book",
+    "bot",
+    "bug",
+    "calendar",
+    "cloud",
+    "code",
+    "database",
+    "file-text",
+    "flag",
+    "folder",
+    "gauge",
+    "globe",
+    "hammer",
+    "layers",
+    "lightbulb",
+    "package",
+    "plug",
+    "puzzle",
+    "rocket",
+    "star",
+    "terminal",
+    "wrench",
+    "zap",
+    "refresh",
 ];
 pub const MENU_TARGETS: [&str; 6] = ["file", "folder", "editor", "terminal", "git-change", "tab"];
 
@@ -52,7 +77,10 @@ pub const LIMITS: [(&str, usize); 17] = [
 ];
 
 fn limit(point: &str) -> usize {
-    LIMITS.iter().find(|(name, _)| *name == point).map_or(16, |(_, max)| *max)
+    LIMITS
+        .iter()
+        .find(|(name, _)| *name == point)
+        .map_or(16, |(_, max)| *max)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -148,8 +176,15 @@ impl McpServer {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SettingType {
-    String { multiline: bool, max_length: Option<usize> },
-    Number { min: Option<f64>, max: Option<f64>, integer: bool },
+    String {
+        multiline: bool,
+        max_length: Option<usize>,
+    },
+    Number {
+        min: Option<f64>,
+        max: Option<f64>,
+        integer: bool,
+    },
     Boolean,
 }
 
@@ -253,9 +288,26 @@ impl Contributes {
 }
 
 const POINTS: [&str; 20] = [
-    "commands", "keybindings", "themes", "terminalThemes", "terminalProfiles", "quickCommands",
-    "agents", "mcpServers", "settings", "panels", "pages", "statusBarItems", "skills",
-    "contextMenus", "languagePacks", "hooks", "events", "taskSources", "connections", "sidebarCards",
+    "commands",
+    "keybindings",
+    "themes",
+    "terminalThemes",
+    "terminalProfiles",
+    "quickCommands",
+    "agents",
+    "mcpServers",
+    "settings",
+    "panels",
+    "pages",
+    "statusBarItems",
+    "skills",
+    "contextMenus",
+    "languagePacks",
+    "hooks",
+    "events",
+    "taskSources",
+    "connections",
+    "sidebarCards",
 ];
 
 /// Parse `contributes`.
@@ -266,7 +318,9 @@ pub fn parse_contributes(value: &Value) -> Res<Contributes> {
         if let Some(entries) = obj.get(reserved)
             && entries.as_array().is_none_or(|array| !array.is_empty())
         {
-            return Err(format!("contributes.{reserved}: reserved for a later format; it must be empty"));
+            return Err(format!(
+                "contributes.{reserved}: reserved for a later format; it must be empty"
+            ));
         }
     }
     let at = |point: &str| field("contributes", point);
@@ -275,7 +329,12 @@ pub fn parse_contributes(value: &Value) -> Res<Contributes> {
     out.keybindings = each(obj, "keybindings", &at("keybindings"), keybinding)?;
     out.themes = each(obj, "themes", &at("themes"), file_entry)?;
     out.terminal_themes = each(obj, "terminalThemes", &at("terminalThemes"), file_entry)?;
-    out.terminal_profiles = each(obj, "terminalProfiles", &at("terminalProfiles"), terminal_profile)?;
+    out.terminal_profiles = each(
+        obj,
+        "terminalProfiles",
+        &at("terminalProfiles"),
+        terminal_profile,
+    )?;
     out.quick_commands = each(obj, "quickCommands", &at("quickCommands"), quick_command)?;
     out.agents = each(obj, "agents", &at("agents"), agent)?;
     out.mcp_servers = each(obj, "mcpServers", &at("mcpServers"), mcp_server)?;
@@ -290,29 +349,61 @@ pub fn parse_contributes(value: &Value) -> Res<Contributes> {
     out.events = events(obj)?;
     unique(&out.commands, |c| c.id.clone(), "commands", "id")?;
     unique(&out.themes, |c| c.id.clone(), "themes", "id")?;
-    unique(&out.terminal_themes, |c| c.id.clone(), "terminalThemes", "id")?;
-    unique(&out.terminal_profiles, |c| c.id.clone(), "terminalProfiles", "id")?;
+    unique(
+        &out.terminal_themes,
+        |c| c.id.clone(),
+        "terminalThemes",
+        "id",
+    )?;
+    unique(
+        &out.terminal_profiles,
+        |c| c.id.clone(),
+        "terminalProfiles",
+        "id",
+    )?;
     unique(&out.quick_commands, |c| c.id.clone(), "quickCommands", "id")?;
     unique(&out.agents, |c| c.id.clone(), "agents", "id")?;
     unique(&out.mcp_servers, |c| c.name.clone(), "mcpServers", "name")?;
     unique(&out.settings, |c| c.key.clone(), "settings", "key")?;
     unique(&out.panels, |c| c.id.clone(), "panels", "id")?;
     unique(&out.pages, |c| c.id.clone(), "pages", "id")?;
-    unique(&out.status_bar_items, |c| c.id.clone(), "statusBarItems", "id")?;
+    unique(
+        &out.status_bar_items,
+        |c| c.id.clone(),
+        "statusBarItems",
+        "id",
+    )?;
     unique(&out.skills, |c| c.id.clone(), "skills", "id")?;
     unique(&out.context_menus, |c| c.id.clone(), "contextMenus", "id")?;
-    unique(&out.language_packs, |c| c.locale.to_ascii_lowercase(), "languagePacks", "locale")?;
+    unique(
+        &out.language_packs,
+        |c| c.locale.to_ascii_lowercase(),
+        "languagePacks",
+        "locale",
+    )?;
     unique(&out.hooks, |c| c.event.clone(), "hooks", "event")?;
-    let slashes: Vec<&String> = out.commands.iter().filter_map(|c| c.slash.as_ref()).collect();
-    if let Some(dup) = slashes.iter().find(|slash| slashes.iter().filter(|other| other == slash).count() > 1) {
-        return Err(format!("contributes.commands: the slash alias \"{dup}\" is used twice"));
+    let slashes: Vec<&String> = out
+        .commands
+        .iter()
+        .filter_map(|c| c.slash.as_ref())
+        .collect();
+    if let Some(dup) = slashes
+        .iter()
+        .find(|slash| slashes.iter().filter(|other| other == slash).count() > 1)
+    {
+        return Err(format!(
+            "contributes.commands: the slash alias \"{dup}\" is used twice"
+        ));
     }
     Ok(out)
 }
 
 fn each<T>(obj: &Obj, point: &str, at: &str, parse: impl Fn(&Obj, &str) -> Res<T>) -> Res<Vec<T>> {
     let mut out = Vec::new();
-    for (i, item) in opt_array(obj, point, "contributes", limit(point))?.iter().enumerate() {
+    for (i, item) in opt_array(obj, point, "contributes", limit(point))?
+        .iter()
+        .enumerate()
+    {
         let item_at = index(at, i);
         out.push(parse(object(item, &item_at)?, &item_at)?);
     }
@@ -324,7 +415,9 @@ fn unique<T>(items: &[T], key: impl Fn(&T) -> String, point: &str, name: &str) -
     for item in items {
         let key = key(item);
         if !seen.insert(key.clone()) {
-            return Err(format!("contributes.{point}: the {name} \"{key}\" is used twice"));
+            return Err(format!(
+                "contributes.{point}: the {name} \"{key}\" is used twice"
+            ));
         }
     }
     Ok(())
@@ -335,12 +428,31 @@ fn icon(obj: &Obj, at: &str) -> Res<Option<String>> {
 }
 
 fn command(obj: &Obj, at: &str) -> Res<Command> {
-    only_keys(obj, &["id", "title", "description", "when", "slash", "palette", "action"], at)?;
-    let slash = opt_str(obj, "slash", at, 64)?.map(|alias| alias.trim_start_matches('/').to_ascii_lowercase());
+    only_keys(
+        obj,
+        &[
+            "id",
+            "title",
+            "description",
+            "when",
+            "slash",
+            "palette",
+            "action",
+        ],
+        at,
+    )?;
+    let slash = opt_str(obj, "slash", at, 64)?
+        .map(|alias| alias.trim_start_matches('/').to_ascii_lowercase());
     if let Some(alias) = &slash
-        && (alias.is_empty() || !alias.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
+        && (alias.is_empty()
+            || !alias
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'))
     {
-        return Err(format!("{}: \"{alias}\" must be lowercase letters, digits and '-'", field(at, "slash")));
+        return Err(format!(
+            "{}: \"{alias}\" must be lowercase letters, digits and '-'",
+            field(at, "slash")
+        ));
     }
     let action = match obj.get("action") {
         None | Some(Value::Null) => None,
@@ -350,7 +462,8 @@ fn command(obj: &Obj, at: &str) -> Res<Command> {
         id: req_ident(obj, "id", at)?,
         title: req_str(obj, "title", at, 128)?,
         description: opt_str(obj, "description", at, 256)?.unwrap_or_default(),
-        workspace_only: opt_enum(obj, "when", at, &["global", "workspace"])?.as_deref() == Some("workspace"),
+        workspace_only: opt_enum(obj, "when", at, &["global", "workspace"])?.as_deref()
+            == Some("workspace"),
         slash,
         palette: opt_bool(obj, "palette", at)?.unwrap_or(true),
         action,
@@ -366,7 +479,10 @@ fn action(value: &Value, at: &str) -> Res<Action> {
     if obj.contains_key("slash") {
         let line = req_str(obj, "slash", at, 512)?;
         if !line.starts_with('/') {
-            return Err(format!("{}: a slash command line must start with '/'", field(at, "slash")));
+            return Err(format!(
+                "{}: a slash command line must start with '/'",
+                field(at, "slash")
+            ));
         }
         return Ok(Action::Slash(line));
     }
@@ -377,14 +493,33 @@ fn action(value: &Value, at: &str) -> Res<Action> {
 }
 
 const KEY_NAMES: [&str; 18] = [
-    "enter", "escape", "tab", "space", "backspace", "delete", "up", "down", "left", "right", "home",
-    "end", "pageup", "pagedown", "comma", "period", "slash", "backquote",
+    "enter",
+    "escape",
+    "tab",
+    "space",
+    "backspace",
+    "delete",
+    "up",
+    "down",
+    "left",
+    "right",
+    "home",
+    "end",
+    "pageup",
+    "pagedown",
+    "comma",
+    "period",
+    "slash",
+    "backquote",
 ];
 
 /// `Mod+Shift+K`: modifiers (`Mod`, `Ctrl`, `Alt`, `Shift`, `Cmd`) joined by `+`, then one key. At
 /// least one non-Shift modifier is required so a plugin cannot capture plain typing.
 pub fn normalize_chord(text: &str) -> Option<String> {
-    let parts: Vec<String> = text.split('+').map(|part| part.trim().to_ascii_lowercase()).collect();
+    let parts: Vec<String> = text
+        .split('+')
+        .map(|part| part.trim().to_ascii_lowercase())
+        .collect();
     let (key, mods) = parts.split_last()?;
     let mut seen = BTreeSet::new();
     for modifier in mods {
@@ -403,14 +538,22 @@ pub fn normalize_chord(text: &str) -> Option<String> {
     if !seen.iter().any(|name| *name != "shift") {
         return None;
     }
-    let key_ok = (key.len() == 1 && key.bytes().all(|b| b.is_ascii_alphanumeric() || b"[]-=;'\\".contains(&b)))
+    let key_ok = (key.len() == 1
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"[]-=;'\\".contains(&b)))
         || KEY_NAMES.contains(&key.as_str())
-        || (key.len() >= 2 && key.starts_with('f') && key[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)));
+        || (key.len() >= 2
+            && key.starts_with('f')
+            && key[1..].parse::<u8>().is_ok_and(|n| (1..=12).contains(&n)));
     if !key_ok {
         return None;
     }
     let order = ["mod", "ctrl", "cmd", "alt", "shift"];
-    let mut chord: Vec<&str> = order.into_iter().filter(|name| seen.contains(name)).collect();
+    let mut chord: Vec<&str> = order
+        .into_iter()
+        .filter(|name| seen.contains(name))
+        .collect();
     chord.push(key);
     Some(chord.join("+"))
 }
@@ -419,27 +562,41 @@ fn keybinding(obj: &Obj, at: &str) -> Res<Keybinding> {
     only_keys(obj, &["command", "key", "when"], at)?;
     let raw = req_str(obj, "key", at, 64)?;
     let key = normalize_chord(&raw).ok_or_else(|| {
-        format!("{}: \"{raw}\" is not a chord such as Mod+Shift+K (needs Mod, Ctrl, Alt or Cmd)", field(at, "key"))
+        format!(
+            "{}: \"{raw}\" is not a chord such as Mod+Shift+K (needs Mod, Ctrl, Alt or Cmd)",
+            field(at, "key")
+        )
     })?;
     Ok(Keybinding {
         command: req_ident(obj, "command", at)?,
         key,
-        workspace_only: opt_enum(obj, "when", at, &["global", "workspace"])?.as_deref() == Some("workspace"),
+        workspace_only: opt_enum(obj, "when", at, &["global", "workspace"])?.as_deref()
+            == Some("workspace"),
     })
 }
 
 fn file_entry(obj: &Obj, at: &str) -> Res<FileEntry> {
     only_keys(obj, &["id", "title", "path"], at)?;
-    Ok(FileEntry { id: req_ident(obj, "id", at)?, title: req_str(obj, "title", at, 128)?, path: req_path(obj, "path", at)? })
+    Ok(FileEntry {
+        id: req_ident(obj, "id", at)?,
+        title: req_str(obj, "title", at, 128)?,
+        path: req_path(obj, "path", at)?,
+    })
 }
 
 fn language_pack(obj: &Obj, at: &str) -> Res<LanguagePack> {
     only_keys(obj, &["locale", "path", "displayName"], at)?;
     let locale = req_str(obj, "locale", at, 35)?;
-    let ok = locale.split('-').all(|part| !part.is_empty() && part.len() <= 8 && part.bytes().all(|b| b.is_ascii_alphanumeric()))
-        && locale.split('-').next().is_some_and(|lang| (2..=3).contains(&lang.len()) && lang.bytes().all(|b| b.is_ascii_alphabetic()));
+    let ok = locale.split('-').all(|part| {
+        !part.is_empty() && part.len() <= 8 && part.bytes().all(|b| b.is_ascii_alphanumeric())
+    }) && locale.split('-').next().is_some_and(|lang| {
+        (2..=3).contains(&lang.len()) && lang.bytes().all(|b| b.is_ascii_alphabetic())
+    });
     if !ok {
-        return Err(format!("{}: \"{locale}\" is not a BCP 47 locale (ko, pt-BR, zh-Hant)", field(at, "locale")));
+        return Err(format!(
+            "{}: \"{locale}\" is not a BCP 47 locale (ko, pt-BR, zh-Hant)",
+            field(at, "locale")
+        ));
     }
     Ok(LanguagePack {
         display_name: opt_str(obj, "displayName", at, 64)?.unwrap_or_else(|| locale.clone()),
@@ -466,7 +623,9 @@ fn env_map(obj: &Obj, at: &str) -> Res<Vec<(String, String)>> {
         if !valid {
             return Err(format!("{path}: invalid variable name \"{key}\""));
         }
-        let text = value.as_str().ok_or_else(|| format!("{}: expected a string", field(&path, key)))?;
+        let text = value
+            .as_str()
+            .ok_or_else(|| format!("{}: expected a string", field(&path, key)))?;
         out.push((key.clone(), display(text, 1024, &field(&path, key))?));
     }
     Ok(out)
@@ -487,7 +646,10 @@ fn terminal_profile(obj: &Obj, at: &str) -> Res<TerminalProfile> {
 fn program(obj: &Obj, key: &str, at: &str) -> Res<String> {
     let text = req_str(obj, key, at, 512)?;
     if text.starts_with('-') || text.contains("..") && text.contains('/') {
-        return Err(format!("{}: \"{text}\" is not a program name or path", field(at, key)));
+        return Err(format!(
+            "{}: \"{text}\" is not a program name or path",
+            field(at, key)
+        ));
     }
     Ok(text)
 }
@@ -503,7 +665,11 @@ fn quick_command(obj: &Obj, at: &str) -> Res<QuickCommand> {
 }
 
 fn agent(obj: &Obj, at: &str) -> Res<AgentEntry> {
-    only_keys(obj, &["id", "name", "command", "args", "env", "description"], at)?;
+    only_keys(
+        obj,
+        &["id", "name", "command", "args", "env", "description"],
+        at,
+    )?;
     Ok(AgentEntry {
         id: req_ident(obj, "id", at)?,
         name: req_str(obj, "name", at, 64)?,
@@ -517,26 +683,56 @@ fn agent(obj: &Obj, at: &str) -> Res<AgentEntry> {
 fn mcp_server(obj: &Obj, at: &str) -> Res<McpServer> {
     only_keys(obj, &["name", "url", "command", "args", "env"], at)?;
     let name = req_str(obj, "name", at, 64)?;
-    if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
-        return Err(format!("{}: letters, digits, '-' and '_' only", field(at, "name")));
+    if !name
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        return Err(format!(
+            "{}: letters, digits, '-' and '_' only",
+            field(at, "name")
+        ));
     }
     let url = opt_str(obj, "url", at, 512)?;
-    let command = obj.get("command").map(|_| program(obj, "command", at)).transpose()?;
+    let command = obj
+        .get("command")
+        .map(|_| program(obj, "command", at))
+        .transpose()?;
     if url.is_some() == command.is_some() {
         return Err(format!("{at}: give either url or command"));
     }
     if let Some(url) = &url
-        && !(url.starts_with("https://") || url.starts_with("http://localhost") || url.starts_with("http://127.0.0.1"))
+        && !(url.starts_with("https://")
+            || url.starts_with("http://localhost")
+            || url.starts_with("http://127.0.0.1"))
     {
         return Err(format!("{}: must be an https:// address", field(at, "url")));
     }
-    Ok(McpServer { name, url, command, args: str_list(obj, "args", at, 64, 1024)?, env: env_map(obj, at)? })
+    Ok(McpServer {
+        name,
+        url,
+        command,
+        args: str_list(obj, "args", at, 64, 1024)?,
+        env: env_map(obj, at)?,
+    })
 }
 
 fn setting(obj: &Obj, at: &str) -> Res<Setting> {
     only_keys(
         obj,
-        &["key", "title", "description", "type", "default", "enum", "enumLabels", "minimum", "maximum", "maxLength", "multiline", "placeholder"],
+        &[
+            "key",
+            "title",
+            "description",
+            "type",
+            "default",
+            "enum",
+            "enumLabels",
+            "minimum",
+            "maximum",
+            "maxLength",
+            "multiline",
+            "placeholder",
+        ],
         at,
     )?;
     let ty = opt_enum(obj, "type", at, &["string", "number", "integer", "boolean"])?
@@ -547,14 +743,21 @@ fn setting(obj: &Obj, at: &str) -> Res<Setting> {
             multiline: opt_bool(obj, "multiline", at)?.unwrap_or(false),
             max_length: opt_f64(obj, "maxLength", at)?.map(|n| n.clamp(1.0, 65_536.0) as usize),
         },
-        other => SettingType::Number { min: opt_f64(obj, "minimum", at)?, max: opt_f64(obj, "maximum", at)?, integer: other == "integer" },
+        other => SettingType::Number {
+            min: opt_f64(obj, "minimum", at)?,
+            max: opt_f64(obj, "maximum", at)?,
+            integer: other == "integer",
+        },
     };
     let default = obj.get("default").cloned().filter(|value| !value.is_null());
     let options = setting_options(obj, at, &ty)?;
     if let Some(default) = &default
         && !setting_value_ok(&ty, &options, default)
     {
-        return Err(format!("{}: does not fit the setting's type or limits", field(at, "default")));
+        return Err(format!(
+            "{}: does not fit the setting's type or limits",
+            field(at, "default")
+        ));
     }
     Ok(Setting {
         key: req_ident(obj, "key", at)?,
@@ -571,7 +774,10 @@ fn setting_options(obj: &Obj, at: &str, ty: &SettingType) -> Res<Vec<(Value, Str
     let values = opt_array(obj, "enum", at, 64)?;
     let labels = str_list(obj, "enumLabels", at, 64, 128)?;
     if !labels.is_empty() && labels.len() != values.len() {
-        return Err(format!("{}: needs one label per enum value", field(at, "enumLabels")));
+        return Err(format!(
+            "{}: needs one label per enum value",
+            field(at, "enumLabels")
+        ));
     }
     let mut out = Vec::new();
     for (i, value) in values.iter().enumerate() {
@@ -581,9 +787,16 @@ fn setting_options(obj: &Obj, at: &str, ty: &SettingType) -> Res<Vec<(Value, Str
             SettingType::Boolean => false,
         };
         if !fits {
-            return Err(format!("{}: does not fit the setting's type", index(&field(at, "enum"), i)));
+            return Err(format!(
+                "{}: does not fit the setting's type",
+                index(&field(at, "enum"), i)
+            ));
         }
-        let label = labels.get(i).cloned().unwrap_or_else(|| value.as_str().map_or_else(|| value.to_string(), str::to_owned));
+        let label = labels.get(i).cloned().unwrap_or_else(|| {
+            value
+                .as_str()
+                .map_or_else(|| value.to_string(), str::to_owned)
+        });
         out.push((value.clone(), label));
     }
     Ok(out)
@@ -597,11 +810,17 @@ pub fn setting_value_ok(ty: &SettingType, options: &[(Value, String)], value: &V
     match (ty, value) {
         (SettingType::Boolean, Value::Bool(_)) => true,
         (SettingType::String { max_length, .. }, Value::String(text)) => {
-            max_length.is_none_or(|max| text.chars().count() <= max) && text.chars().count() <= 65_536
+            max_length.is_none_or(|max| text.chars().count() <= max)
+                && text.chars().count() <= 65_536
         }
-        (SettingType::Number { min, max, integer }, Value::Number(number)) => number.as_f64().is_some_and(|n| {
-            n.is_finite() && min.is_none_or(|m| n >= m) && max.is_none_or(|m| n <= m) && (!integer || n.fract() == 0.0)
-        }),
+        (SettingType::Number { min, max, integer }, Value::Number(number)) => {
+            number.as_f64().is_some_and(|n| {
+                n.is_finite()
+                    && min.is_none_or(|m| n >= m)
+                    && max.is_none_or(|m| n <= m)
+                    && (!integer || n.fract() == 0.0)
+            })
+        }
         _ => false,
     }
 }
@@ -622,15 +841,36 @@ fn panel(obj: &Obj, at: &str, page: bool) -> Res<Panel> {
 }
 
 fn status_item(obj: &Obj, at: &str) -> Res<StatusItem> {
-    only_keys(obj, &["id", "text", "icon", "tone", "tooltip", "alignment", "command"], at)?;
+    only_keys(
+        obj,
+        &[
+            "id",
+            "text",
+            "icon",
+            "tone",
+            "tooltip",
+            "alignment",
+            "command",
+        ],
+        at,
+    )?;
     Ok(StatusItem {
         id: req_ident(obj, "id", at)?,
         text: opt_str(obj, "text", at, 48)?.unwrap_or_default(),
         icon: icon(obj, at)?,
-        tone: opt_enum(obj, "tone", at, &["neutral", "accent", "success", "warning", "danger"])?.unwrap_or_else(|| "neutral".into()),
+        tone: opt_enum(
+            obj,
+            "tone",
+            at,
+            &["neutral", "accent", "success", "warning", "danger"],
+        )?
+        .unwrap_or_else(|| "neutral".into()),
         tooltip: opt_str(obj, "tooltip", at, 128)?.unwrap_or_default(),
         right: opt_enum(obj, "alignment", at, &["left", "right"])?.as_deref() != Some("left"),
-        command: obj.get("command").map(|_| req_ident(obj, "command", at)).transpose()?,
+        command: obj
+            .get("command")
+            .map(|_| req_ident(obj, "command", at))
+            .transpose()?,
     })
 }
 
@@ -650,23 +890,37 @@ fn skill(obj: &Obj, at: &str) -> Res<Skill> {
 
 fn context_menu(obj: &Obj, at: &str) -> Res<ContextMenu> {
     only_keys(obj, &["id", "title", "target", "command"], at)?;
-    let target = opt_enum(obj, "target", at, &MENU_TARGETS)?.ok_or_else(|| format!("{}: required", field(at, "target")))?;
-    Ok(ContextMenu { id: req_ident(obj, "id", at)?, title: req_str(obj, "title", at, 64)?, target, command: req_ident(obj, "command", at)? })
+    let target = opt_enum(obj, "target", at, &MENU_TARGETS)?
+        .ok_or_else(|| format!("{}: required", field(at, "target")))?;
+    Ok(ContextMenu {
+        id: req_ident(obj, "id", at)?,
+        title: req_str(obj, "title", at, 64)?,
+        target,
+        command: req_ident(obj, "command", at)?,
+    })
 }
 
 fn hook(obj: &Obj, at: &str) -> Res<Hook> {
     only_keys(obj, &["event", "onError"], at)?;
-    let event = opt_enum(obj, "event", at, &HOOK_EVENTS)?.ok_or_else(|| format!("{}: required", field(at, "event")))?;
-    Ok(Hook { event, deny_on_error: opt_enum(obj, "onError", at, &["pass", "deny"])?.as_deref() == Some("deny") })
+    let event = opt_enum(obj, "event", at, &HOOK_EVENTS)?
+        .ok_or_else(|| format!("{}: required", field(at, "event")))?;
+    Ok(Hook {
+        event,
+        deny_on_error: opt_enum(obj, "onError", at, &["pass", "deny"])?.as_deref() == Some("deny"),
+    })
 }
 
 fn events(obj: &Obj) -> Res<Vec<String>> {
     let mut out: Vec<String> = Vec::new();
-    for (i, item) in opt_array(obj, "events", "contributes", limit("events"))?.iter().enumerate() {
+    for (i, item) in opt_array(obj, "events", "contributes", limit("events"))?
+        .iter()
+        .enumerate()
+    {
         let at = index("contributes.events", i);
         let entry = object(item, &at)?;
         only_keys(entry, &["on"], &at)?;
-        let on = opt_enum(entry, "on", &at, &PUSH_EVENTS)?.ok_or_else(|| format!("{}: required", field(&at, "on")))?;
+        let on = opt_enum(entry, "on", &at, &PUSH_EVENTS)?
+            .ok_or_else(|| format!("{}: required", field(&at, "on")))?;
         if out.contains(&on) {
             return Err(format!("{}: \"{on}\" is listed twice", field(&at, "on")));
         }
@@ -738,25 +992,73 @@ mod tests {
     #[test]
     fn bad_contributions_are_refused() {
         let cases = [
-            (json!({"commands": [{"id": "a", "title": "A"}, {"id": "a", "title": "B"}]}), "used twice"),
-            (json!({"commands": [{"id": "a", "title": "A", "action": {"slash": "help"}}]}), "must start with '/'"),
-            (json!({"commands": [{"id": "a", "title": "A", "action": {"slash": "/x", "panel": "p"}}]}), "exactly one"),
-            (json!({"keybindings": [{"command": "a", "key": "K"}]}), "not a chord"),
-            (json!({"keybindings": [{"command": "a", "key": "Shift+K"}]}), "not a chord"),
-            (json!({"themes": [{"id": "a", "title": "A", "path": "../x.json"}]}), "relative path"),
-            (json!({"themes": [{"id": "a", "title": "A", "path": "C:/x.json"}]}), "relative path"),
-            (json!({"themes": [{"id": "a", "title": "A", "path": "themes/CON.json"}]}), "relative path"),
+            (
+                json!({"commands": [{"id": "a", "title": "A"}, {"id": "a", "title": "B"}]}),
+                "used twice",
+            ),
+            (
+                json!({"commands": [{"id": "a", "title": "A", "action": {"slash": "help"}}]}),
+                "must start with '/'",
+            ),
+            (
+                json!({"commands": [{"id": "a", "title": "A", "action": {"slash": "/x", "panel": "p"}}]}),
+                "exactly one",
+            ),
+            (
+                json!({"keybindings": [{"command": "a", "key": "K"}]}),
+                "not a chord",
+            ),
+            (
+                json!({"keybindings": [{"command": "a", "key": "Shift+K"}]}),
+                "not a chord",
+            ),
+            (
+                json!({"themes": [{"id": "a", "title": "A", "path": "../x.json"}]}),
+                "relative path",
+            ),
+            (
+                json!({"themes": [{"id": "a", "title": "A", "path": "C:/x.json"}]}),
+                "relative path",
+            ),
+            (
+                json!({"themes": [{"id": "a", "title": "A", "path": "themes/CON.json"}]}),
+                "relative path",
+            ),
             (json!({"hooks": [{"event": "on_nothing"}]}), "not one of"),
-            (json!({"mcpServers": [{"name": "a"}]}), "either url or command"),
-            (json!({"mcpServers": [{"name": "a", "url": "http://evil.acme.dev"}]}), "https"),
-            (json!({"settings": [{"key": "a", "title": "A", "type": "integer", "default": 1.5}]}), "does not fit"),
-            (json!({"settings": [{"key": "a", "title": "A", "type": "string", "enum": [1]}]}), "does not fit"),
-            (json!({"panels": [{"id": "a", "title": "A", "icon": "skull"}]}), "not one of"),
-            (json!({"languagePacks": [{"locale": "x", "path": "a.json"}]}), "BCP 47"),
-            (json!({"languagePacks": [{"locale": "ko", "path": "a.json"}, {"locale": "KO", "path": "b.json"}]}), "used twice"),
+            (
+                json!({"mcpServers": [{"name": "a"}]}),
+                "either url or command",
+            ),
+            (
+                json!({"mcpServers": [{"name": "a", "url": "http://evil.acme.dev"}]}),
+                "https",
+            ),
+            (
+                json!({"settings": [{"key": "a", "title": "A", "type": "integer", "default": 1.5}]}),
+                "does not fit",
+            ),
+            (
+                json!({"settings": [{"key": "a", "title": "A", "type": "string", "enum": [1]}]}),
+                "does not fit",
+            ),
+            (
+                json!({"panels": [{"id": "a", "title": "A", "icon": "skull"}]}),
+                "not one of",
+            ),
+            (
+                json!({"languagePacks": [{"locale": "x", "path": "a.json"}]}),
+                "BCP 47",
+            ),
+            (
+                json!({"languagePacks": [{"locale": "ko", "path": "a.json"}, {"locale": "KO", "path": "b.json"}]}),
+                "used twice",
+            ),
             (json!({"sidebarCards": [{}]}), "reserved"),
             (json!({"unknownPoint": []}), "unknown field"),
-            (json!({"skills": [{"id": "a", "title": "A", "path": "a.txt"}]}), "Markdown"),
+            (
+                json!({"skills": [{"id": "a", "title": "A", "path": "a.txt"}]}),
+                "Markdown",
+            ),
         ];
         for (value, expect) in cases {
             let err = contributes(value.clone()).err().unwrap_or_default();
@@ -767,30 +1069,58 @@ mod tests {
     #[test]
     fn limits_apply_per_point() {
         let many: Vec<Value> = (0..9).map(|i| json!({"id": format!("s{i}")})).collect();
-        let err = contributes(json!({"statusBarItems": many})).err().unwrap_or_default();
+        let err = contributes(json!({"statusBarItems": many}))
+            .err()
+            .unwrap_or_default();
         assert!(err.contains("at most 8"), "{err}");
     }
 
     #[test]
     fn chords_normalise() {
-        assert_eq!(normalize_chord("Shift+Mod+K").as_deref(), Some("mod+shift+k"));
+        assert_eq!(
+            normalize_chord("Shift+Mod+K").as_deref(),
+            Some("mod+shift+k")
+        );
         assert_eq!(normalize_chord("Alt+F5").as_deref(), Some("alt+f5"));
-        assert_eq!(normalize_chord("Ctrl+Mod+Enter").as_deref(), Some("mod+ctrl+enter"));
-        for bad in ["", "K", "Mod", "Mod+", "Mod+Mod+K", "Mod+F13", "Mod+Hyper+K", "Mod+KK"] {
+        assert_eq!(
+            normalize_chord("Ctrl+Mod+Enter").as_deref(),
+            Some("mod+ctrl+enter")
+        );
+        for bad in [
+            "",
+            "K",
+            "Mod",
+            "Mod+",
+            "Mod+Mod+K",
+            "Mod+F13",
+            "Mod+Hyper+K",
+            "Mod+KK",
+        ] {
             assert!(normalize_chord(bad).is_none(), "{bad}");
         }
     }
 
     #[test]
     fn setting_values_respect_limits() {
-        let ty = SettingType::Number { min: Some(1.0), max: Some(5.0), integer: true };
+        let ty = SettingType::Number {
+            min: Some(1.0),
+            max: Some(5.0),
+            integer: true,
+        };
         assert!(setting_value_ok(&ty, &[], &json!(3)));
         assert!(!setting_value_ok(&ty, &[], &json!(3.5)));
         assert!(!setting_value_ok(&ty, &[], &json!(9)));
         assert!(!setting_value_ok(&ty, &[], &json!("3")));
-        let text = SettingType::String { multiline: false, max_length: Some(3) };
+        let text = SettingType::String {
+            multiline: false,
+            max_length: Some(3),
+        };
         assert!(setting_value_ok(&text, &[], &json!("abc")));
         assert!(!setting_value_ok(&text, &[], &json!("abcd")));
-        assert!(!setting_value_ok(&text, &[(json!("x"), "X".into())], &json!("abc")));
+        assert!(!setting_value_ok(
+            &text,
+            &[(json!("x"), "X".into())],
+            &json!("abc")
+        ));
     }
 }

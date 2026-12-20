@@ -169,14 +169,7 @@ fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32) -> Option
         .padding(Edges::xy(10.0, 0.0))
         .gap(6.0)
         .align(Align::Center)
-        .child(
-            El::text(
-                format!("{base_w} × {base_h} · SVG"),
-                FS_TINY,
-                muted(),
-            )
-            .fit_content(),
-        )
+        .child(El::text(format!("{base_w} × {base_h} · SVG"), FS_TINY, muted()).fit_content())
         .child(spacer())
         .child(
             small_button(
@@ -188,24 +181,12 @@ fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32) -> Option
             .on_press(|s: &mut State| s.image_zoom_fit()),
         )
         .child(
-            small_button(
-                state,
-                "-",
-                "viewer.svg.zoom_out",
-                28.0,
-            )
-            .on_press(|s: &mut State| {
+            small_button(state, "-", "viewer.svg.zoom_out", 28.0).on_press(|s: &mut State| {
                 s.image_zoom_out();
             }),
         )
         .child(
-            small_button(
-                state,
-                "+",
-                "viewer.svg.zoom_in",
-                28.0,
-            )
-            .on_press(|s: &mut State| {
+            small_button(state, "+", "viewer.svg.zoom_in", 28.0).on_press(|s: &mut State| {
                 s.image_zoom_in();
             }),
         );

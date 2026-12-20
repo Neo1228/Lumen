@@ -180,7 +180,9 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         kp,
         State::set_plugin_sort,
     ));
-    rows.extend(crate::view::settings::plugin_detail::install_rows(state, cols, kp));
+    rows.extend(crate::view::settings::plugin_detail::install_rows(
+        state, cols, kp,
+    ));
     if plugins.is_empty() {
         rows.push(settings_info_row(
             "settings.no_plugins_found",
@@ -231,7 +233,13 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         } else {
             "settings.disabled"
         };
-        let status_w = if is_v2 { (crate::view::text::text_width_px(&tr(status), FS_LABEL, false) + 8.0).ceil().max(64.0) } else { 64.0 };
+        let status_w = if is_v2 {
+            (crate::view::text::text_width_px(&tr(status), FS_LABEL, false) + 8.0)
+                .ceil()
+                .max(64.0)
+        } else {
+            64.0
+        };
         let details_w = if is_v2 { 64.0 + 6.0 } else { 0.0 };
         let mut line = extension_row()
             .child(extension_title(
@@ -256,7 +264,11 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
             line = line.child(
                 small_button(
                     state,
-                    &tr(if selected { "plugins.row.hide" } else { "plugins.row.details" }),
+                    &tr(if selected {
+                        "plugins.row.hide"
+                    } else {
+                        "plugins.row.details"
+                    }),
                     &format!("{kp}settings.plugin.details.{details_id}"),
                     64.0,
                 )
@@ -288,7 +300,9 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         if state.plugin_selected() == Some(plugin.id.as_str())
             && let Some(detail) = state.plugin_detail(&plugin.id)
         {
-            rows.extend(crate::view::settings::plugin_detail::detail_rows(state, cols, &detail, kp));
+            rows.extend(crate::view::settings::plugin_detail::detail_rows(
+                state, cols, &detail, kp,
+            ));
         }
     }
     rows

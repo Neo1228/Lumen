@@ -636,10 +636,10 @@ impl State {
 
     /// The bundled terminal schemes for the Settings library list.
     #[must_use]
-    pub fn bundled_terminal_schemes() -> &'static [lumen_terminal::terminal::theme_library::BundledScheme] {
+    pub fn bundled_terminal_schemes()
+    -> &'static [lumen_terminal::terminal::theme_library::BundledScheme] {
         lumen_terminal::terminal::theme_library::schemes()
     }
-
 }
 
 fn parse_ansi(values: &[String]) -> Option<[(u8, u8, u8); 16]> {

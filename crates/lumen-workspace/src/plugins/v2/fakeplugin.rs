@@ -12,7 +12,14 @@ use std::time::Duration;
 pub(super) fn spec(mode: &str, data_dir: &std::path::Path, cwd: &std::path::Path) -> SpawnSpec {
     SpawnSpec {
         program: std::env::current_exe().unwrap_or_else(|_| PathBuf::from("lumen-workspace-tests")),
-        args: ["--exact", "plugins::v2::fakeplugin::fake_plugin_main", "--nocapture", "--test-threads=1"].map(str::to_owned).to_vec(),
+        args: [
+            "--exact",
+            "plugins::v2::fakeplugin::fake_plugin_main",
+            "--nocapture",
+            "--test-threads=1",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
         env: vec![("LUMEN_FAKE_PLUGIN".to_owned(), mode.to_owned())],
         cwd: cwd.to_path_buf(),
         data_dir: data_dir.to_path_buf(),
@@ -28,7 +35,12 @@ fn send(line: &str) {
 }
 
 /// Call a host method and wait for its answer (lines for other ids are skipped).
-fn call(lines: &mut impl Iterator<Item = String>, id: u64, method: &str, params: &Value) -> Result<Value, i64> {
+fn call(
+    lines: &mut impl Iterator<Item = String>,
+    id: u64,
+    method: &str,
+    params: &Value,
+) -> Result<Value, i64> {
     send(&rpc::request(id, method, params));
     for line in lines.by_ref() {
         if let Ok(Incoming::Response { id: got, result }) = rpc::parse_line(&line)
@@ -61,7 +73,10 @@ fn fake_plugin_main() {
             Ok(Incoming::Request { id, method, params }) => match method.as_str() {
                 "initialize" => {
                     send(&rpc::response_ok(&id, &json!({"ready": true})));
-                    send(&rpc::notification("log", &json!({"message": "initialized"})));
+                    send(&rpc::notification(
+                        "log",
+                        &json!({"message": "initialized"}),
+                    ));
                     if mode == "crash-after-init" {
                         std::process::exit(4);
                     }
@@ -71,15 +86,30 @@ fn fake_plugin_main() {
                     let command = params["command"].as_str().unwrap_or_default().to_owned();
                     let answer = match command.as_str() {
                         "store" => {
-                            let stored = call(&mut lines, next_id, "storage.set", &json!({"key": "last", "value": params["args"]}));
+                            let stored = call(
+                                &mut lines,
+                                next_id,
+                                "storage.set",
+                                &json!({"key": "last", "value": params["args"]}),
+                            );
                             json!({"stored": stored.is_ok()})
                         }
                         "forbidden" => {
-                            let result = call(&mut lines, next_id, "fs.read", &json!({"root": "workspace", "path": "x"}));
+                            let result = call(
+                                &mut lines,
+                                next_id,
+                                "fs.read",
+                                &json!({"root": "workspace", "path": "x"}),
+                            );
                             json!({"code": result.err()})
                         }
                         "status" => {
-                            let result = call(&mut lines, next_id, "statusBar.update", &json!({"id": "s", "text": "from plugin"}));
+                            let result = call(
+                                &mut lines,
+                                next_id,
+                                "statusBar.update",
+                                &json!({"id": "s", "text": "from plugin"}),
+                            );
                             json!({"ok": result.is_ok()})
                         }
                         _ => json!({"echo": params["args"]}),
@@ -89,7 +119,12 @@ fn fake_plugin_main() {
                 "shutdown" => {
                     send(&rpc::response_ok(&id, &Value::Null));
                 }
-                other => send(&rpc::response_err(&id, -32601, &format!("unknown {other}"), None)),
+                other => send(&rpc::response_err(
+                    &id,
+                    -32601,
+                    &format!("unknown {other}"),
+                    None,
+                )),
             },
             Ok(Incoming::Notification { method, params }) => {
                 if method == "exit" {
@@ -97,7 +132,12 @@ fn fake_plugin_main() {
                 }
                 if method == "hook" || method == "event" {
                     next_id += 1;
-                    let _ = call(&mut lines, next_id, "storage.set", &json!({"key": format!("seen-{method}"), "value": params}));
+                    let _ = call(
+                        &mut lines,
+                        next_id,
+                        "storage.set",
+                        &json!({"key": format!("seen-{method}"), "value": params}),
+                    );
                 }
             }
             _ => {}

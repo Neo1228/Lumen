@@ -1,7 +1,7 @@
 //! State unit tests.
 
-mod agent_history;
 mod agent_backend;
+mod agent_history;
 mod agent_launch;
 mod agents_approvals;
 mod app_menu;
@@ -36,20 +36,20 @@ mod git_commands;
 mod image_lightbox;
 mod inbox_keepawake;
 mod insights_pages;
-mod orchestration;
 mod integrations_pane;
 mod key_routing;
 mod keymap;
 mod lsp_editor;
 mod lsp_features;
 mod mcp_trust;
-mod plugin_host;
 mod menu_keys;
 mod misc_state;
+mod orchestration;
 mod persist_golden;
 mod persist_journal;
 mod persist_robust;
 mod persist_store;
+mod plugin_host;
 mod pointer_rebuilds;
 mod real_debug_adapter;
 mod round7;

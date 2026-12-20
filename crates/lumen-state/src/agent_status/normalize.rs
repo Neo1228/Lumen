@@ -4,9 +4,7 @@
 
 use serde_json::Value;
 
-use super::model::{
-    AgentOutcome, AgentStatusState, HookUpdate, StatusPayload, SubagentRow,
-};
+use super::model::{AgentOutcome, AgentStatusState, HookUpdate, StatusPayload, SubagentRow};
 
 const PROMPT_MAX_CHARS: usize = 4_000;
 const TOOL_INPUT_MAX_CHARS: usize = 200;
@@ -52,7 +50,15 @@ fn tool_input_preview(body: &Value) -> Option<String> {
         return Some(truncate(text.trim(), TOOL_INPUT_MAX_CHARS));
     }
     let object = input.as_object()?;
-    for key in ["command", "file_path", "path", "pattern", "query", "url", "prompt"] {
+    for key in [
+        "command",
+        "file_path",
+        "path",
+        "pattern",
+        "query",
+        "url",
+        "prompt",
+    ] {
         if let Some(Value::String(text)) = object.get(key)
             && !text.trim().is_empty()
         {
@@ -65,12 +71,18 @@ fn tool_input_preview(body: &Value) -> Option<String> {
 fn base_payload(body: &Value, agent_type: &str) -> StatusPayload {
     StatusPayload {
         agent_type: Some(agent_type.to_owned()),
-        prompt: text_field(body, &["prompt", "user_prompt", "message"]).map(|text| truncate(&text, PROMPT_MAX_CHARS)),
+        prompt: text_field(body, &["prompt", "user_prompt", "message"])
+            .map(|text| truncate(&text, PROMPT_MAX_CHARS)),
         tool_name: text_field(body, &["tool_name", "toolName", "tool"]),
         tool_input: tool_input_preview(body),
         last_assistant_message: text_field(
             body,
-            &["last_assistant_message", "lastAssistantMessage", "response", "assistant_message"],
+            &[
+                "last_assistant_message",
+                "lastAssistantMessage",
+                "response",
+                "assistant_message",
+            ],
         ),
         model: text_field(body, &["model", "model_id"]),
         provider_session: text_field(
@@ -78,13 +90,19 @@ fn base_payload(body: &Value, agent_type: &str) -> StatusPayload {
             &["session_id", "sessionId", "conversation_id", "thread_id"],
         ),
         transcript_path: text_field(body, &["transcript_path", "transcriptPath"]),
-        workspace: text_field(body, &["cwd", "workspace", "working_directory", "workspace_path"]),
+        workspace: text_field(
+            body,
+            &["cwd", "workspace", "working_directory", "workspace_path"],
+        ),
         ..StatusPayload::default()
     }
 }
 
 fn subagent_id(body: &Value) -> Option<String> {
-    text_field(body, &["agent_id", "agentId", "teammate_name", "teammateName"])
+    text_field(
+        body,
+        &["agent_id", "agentId", "teammate_name", "teammateName"],
+    )
 }
 
 fn is_question_tool(tool_name: Option<&str>) -> bool {
@@ -109,7 +127,10 @@ fn subagent_update(body: &Value, state: AgentStatusState, now: u64) -> Option<Su
 
 fn claude_event(body: &Value, event_name: &str, now: u64) -> Option<HookUpdate> {
     let mut payload = base_payload(body, "claude");
-    let agent_type = payload.agent_type.clone().unwrap_or_else(|| "claude".to_owned());
+    let agent_type = payload
+        .agent_type
+        .clone()
+        .unwrap_or_else(|| "claude".to_owned());
     let mut opens_turn = false;
     let mut turn_boundary = false;
 
@@ -288,7 +309,10 @@ fn generic_event(source: &str, body: &Value, event_name: &str) -> Option<HookUpd
     let mut opens_turn = false;
     let mut turn_boundary = false;
     let has_error = text_field(body, &["error", "error_message"]).is_some();
-    let state = if lower.contains("permission") || lower.contains("askuser") || lower.contains("question") {
+    let state = if lower.contains("permission")
+        || lower.contains("askuser")
+        || lower.contains("question")
+    {
         payload.state = Some(AgentStatusState::Waiting);
         Some(AgentStatusState::Waiting)
     } else if lower.contains("sessionstart")
@@ -328,7 +352,8 @@ fn generic_event(source: &str, body: &Value, event_name: &str) -> Option<HookUpd
         || lower.contains("request")
     {
         payload.state = Some(AgentStatusState::Working);
-        opens_turn = lower.contains("prompt") || lower.contains("beforeagent") || lower.contains("submit");
+        opens_turn =
+            lower.contains("prompt") || lower.contains("beforeagent") || lower.contains("submit");
         Some(AgentStatusState::Working)
     } else if lower.contains("tool") || lower.contains("pre_") || lower.contains("post_") {
         payload.state = Some(AgentStatusState::Working);
@@ -356,15 +381,17 @@ fn generic_event(source: &str, body: &Value, event_name: &str) -> Option<HookUpd
 }
 
 /// Normalise one hook event body. `event_name` falls back to the body's own event fields.
-pub fn normalize_hook(
-    source: &str,
-    body: &Value,
-    pane_key: &str,
-    now: u64,
-) -> Option<HookUpdate> {
+pub fn normalize_hook(source: &str, body: &Value, pane_key: &str, now: u64) -> Option<HookUpdate> {
     let event_name = text_field(
         body,
-        &["hook_event_name", "hookEventName", "event_name", "eventName", "event", "type"],
+        &[
+            "hook_event_name",
+            "hookEventName",
+            "event_name",
+            "eventName",
+            "event",
+            "type",
+        ],
     )?;
     let mut update = match source {
         "claude" | "openclaude" | "qoder" | "qoder-cn" | "qwen-code" | "codebuddy" => {
@@ -382,8 +409,8 @@ pub fn normalize_hook(
     };
     update.pane_key = pane_key.to_owned();
     if update.pane_key.is_empty() {
-        update.pane_key = text_field(body, &["pane_key", "paneKey", "lumen_pane_key"])
-            .unwrap_or_default();
+        update.pane_key =
+            text_field(body, &["pane_key", "paneKey", "lumen_pane_key"]).unwrap_or_default();
     }
     if update.pane_key.is_empty() {
         return None;

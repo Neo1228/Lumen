@@ -479,7 +479,10 @@ impl State {
         let root = self.cwd.clone();
         let after_bytes = std::fs::read(root.join(path)).ok();
         let before_bytes = lumen_workspace::worktree_scan::head_file_bytes(&root, path);
-        match lumen_editor::image_compare::decode_pair(before_bytes.as_deref(), after_bytes.as_deref()) {
+        match lumen_editor::image_compare::decode_pair(
+            before_bytes.as_deref(),
+            after_bytes.as_deref(),
+        ) {
             Ok((before, after)) => super::ImageDiff {
                 mode: lumen_editor::image_compare::CompareMode::SideBySide,
                 before,

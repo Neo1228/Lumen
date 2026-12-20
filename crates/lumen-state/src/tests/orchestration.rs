@@ -10,10 +10,7 @@ fn settings_edit_and_persist_orchestration_config() {
     let defaults = state.orchestration_config();
     assert_eq!(defaults.max_concurrent, 3);
     state.settings_select_pane(SettingsPane::Orchestration);
-    assert_eq!(
-        state.settings_ui().pane(),
-        SettingsPane::Orchestration
-    );
+    assert_eq!(state.settings_ui().pane(), SettingsPane::Orchestration);
     state.orchestration_step(OrchestrationNumber::Concurrency, 2);
     state.orchestration_step(OrchestrationNumber::Retries, 1);
     state.orchestration_step(OrchestrationNumber::Depth, -2);
@@ -90,10 +87,7 @@ fn dashboard_reads_runs_and_recovers_interrupted_tasks() {
                 1,
             );
             let task = run.task("a").cloned().ok_or("missing task")?;
-            store.append_event(
-                &run_id,
-                &lumen_orchestration::Event::TaskUpdated { task },
-            )?;
+            store.append_event(&run_id, &lumen_orchestration::Event::TaskUpdated { task })?;
             Ok(())
         })
         .expect("crash");

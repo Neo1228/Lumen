@@ -146,7 +146,9 @@ pub fn windows_script(source: &str) -> String {
 /// Write the hook script for `source` and return its path.
 pub fn write_hook_script(data_dir: &Path, source: &str) -> Result<PathBuf, String> {
     let path = script_path(data_dir, source);
-    let parent = path.parent().ok_or_else(|| "hook script has no parent".to_owned())?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| "hook script has no parent".to_owned())?;
     let content = if cfg!(windows) {
         windows_script(source)
     } else {

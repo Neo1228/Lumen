@@ -71,12 +71,9 @@ pub fn run_agent(
     for (key, value) in &env.vars {
         command.env(key, value);
     }
-    let mut child = command.spawn().map_err(|err| {
-        format!(
-            "cannot start agent '{}': {err}",
-            config.program.trim()
-        )
-    })?;
+    let mut child = command
+        .spawn()
+        .map_err(|err| format!("cannot start agent '{}': {err}", config.program.trim()))?;
     let stdout_pipe = child.stdout.take();
     let stderr_pipe = child.stderr.take();
     let stdout_handle = thread::spawn(move || capture(stdout_pipe));

@@ -36,7 +36,11 @@ fn declarative(id: &str) -> serde_json::Value {
 }
 
 fn palette_ids(state: &State) -> Vec<String> {
-    state.filtered_palette_commands().iter().map(|command| command.id.to_owned()).collect()
+    state
+        .filtered_palette_commands()
+        .iter()
+        .map(|command| command.id.to_owned())
+        .collect()
 }
 
 #[test]
@@ -44,22 +48,43 @@ fn consent_dialog_gates_everything_a_plugin_adds() {
     let (mut state, dir) = fresh_state("plugin-consent");
     write_plugin(&state, "helper", &declarative("helper"));
     state.refresh_plugins();
-    assert!(!palette_ids(&state).iter().any(|id| id.starts_with("plugin:")), "no consent, no palette entry");
+    assert!(
+        !palette_ids(&state)
+            .iter()
+            .any(|id| id.starts_with("plugin:")),
+        "no consent, no palette entry"
+    );
     assert!(state.plugin_status_items().is_empty());
     state.handle_command("/helpme");
-    assert!(state.status.contains("Unknown command") || !state.status.contains("Commands:"), "{}", state.status);
+    assert!(
+        state.status.contains("Unknown command") || !state.status.contains("Commands:"),
+        "{}",
+        state.status
+    );
     // Trusting opens the consent dialog; nothing is granted until Allow.
     state.toggle_plugin_trusted("helper");
     let confirm = state.overlay_dialogs.confirm.clone();
-    let Some(confirm) = confirm else { panic!("no consent dialog") };
+    let Some(confirm) = confirm else {
+        panic!("no consent dialog")
+    };
     assert!(matches!(&confirm.kind, ConfirmKind::PluginConsent { id } if id == "helper"));
-    assert!(confirm.title.contains("Helper") && confirm.body.contains("Declarative"), "{confirm:?}");
+    assert!(
+        confirm.title.contains("Helper") && confirm.body.contains("Declarative"),
+        "{confirm:?}"
+    );
     assert!(!state.data_dir.join("plugin-consent.json").exists());
     state.confirm_accept();
     settle(&mut state);
-    assert!(state.plugins.iter().all(|plugin| plugin.trusted), "{}", state.status);
+    assert!(
+        state.plugins.iter().all(|plugin| plugin.trusted),
+        "{}",
+        state.status
+    );
     assert!(palette_ids(&state).contains(&"plugin:helper:help-me".to_owned()));
-    assert!(!palette_ids(&state).contains(&"plugin:helper:hidden".to_owned()), "palette: false hides an entry");
+    assert!(
+        !palette_ids(&state).contains(&"plugin:helper:hidden".to_owned()),
+        "palette: false hides an entry"
+    );
     assert_eq!(state.plugin_status_items().len(), 1);
     // Withdrawing consent takes it all away again.
     state.toggle_plugin_trusted("helper");
@@ -78,14 +103,27 @@ fn plugin_commands_run_slash_actions_and_open_panels() {
     settle(&mut state);
     state.new_session();
     state.execute_palette_command("plugin:helper:help-me");
-    let last = state.active_session().and_then(|s| s.messages.last()).map(|m| m.text.clone()).unwrap_or_default();
+    let last = state
+        .active_session()
+        .and_then(|s| s.messages.last())
+        .map(|m| m.text.clone())
+        .unwrap_or_default();
     assert!(last.starts_with("Commands:"), "{last}");
     state.handle_command("/helpme");
-    assert!(state.active_session().and_then(|s| s.messages.last()).is_some_and(|m| m.text.starts_with("Commands:")));
+    assert!(
+        state
+            .active_session()
+            .and_then(|s| s.messages.last())
+            .is_some_and(|m| m.text.starts_with("Commands:"))
+    );
     state.execute_palette_command("plugin:helper:open");
     assert_eq!(state.page(), Some(PageKind::Plugin));
     let view = state.plugin_surface_view();
-    assert!(view.as_ref().is_some_and(|v| v.title == "Home" && v.tree.is_some()), "{view:?}");
+    assert!(
+        view.as_ref()
+            .is_some_and(|v| v.title == "Home" && v.tree.is_some()),
+        "{view:?}"
+    );
     state.plugin_ui_press("help-me", serde_json::Value::Null);
     // Unknown plugin or command ids are refused, not run.
     state.execute_palette_command("plugin:ghost:help-me");
@@ -109,8 +147,21 @@ fn plugin_settings_validate_and_cycle() {
     });
     write_plugin(&state, "setter", &manifest);
     state.refresh_plugins();
-    let values = |state: &State| state.plugin_settings("setter").into_iter().map(|(s, v)| (s.key, v)).collect::<Vec<_>>();
-    assert_eq!(values(&state), vec![("mode".into(), Some(json!("a"))), ("loud".into(), None), ("count".into(), Some(json!(2)))]);
+    let values = |state: &State| {
+        state
+            .plugin_settings("setter")
+            .into_iter()
+            .map(|(s, v)| (s.key, v))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        values(&state),
+        vec![
+            ("mode".into(), Some(json!("a"))),
+            ("loud".into(), None),
+            ("count".into(), Some(json!(2)))
+        ]
+    );
     state.cycle_plugin_setting("setter", "mode");
     state.cycle_plugin_setting("setter", "loud");
     state.set_plugin_setting("setter", "count", json!(9));
@@ -118,7 +169,14 @@ fn plugin_settings_validate_and_cycle() {
     state.begin_plugin_setting_edit("setter", "count");
     state.settings_set_text(SettingsField::PluginValue, "4");
     state.plugin_commit_edit();
-    assert_eq!(values(&state), vec![("mode".into(), Some(json!("b"))), ("loud".into(), Some(json!(true))), ("count".into(), Some(json!(4)))]);
+    assert_eq!(
+        values(&state),
+        vec![
+            ("mode".into(), Some(json!("b"))),
+            ("loud".into(), Some(json!(true))),
+            ("count".into(), Some(json!(4)))
+        ]
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -127,14 +185,33 @@ fn install_from_a_folder_through_the_slash_command() {
     let (mut state, dir) = fresh_state("plugin-install");
     let src = dir.join("src-plugin");
     assert!(fs::create_dir_all(&src).is_ok());
-    assert!(fs::write(src.join("lumen-plugin.json"), declarative("from-folder").to_string()).is_ok());
+    assert!(
+        fs::write(
+            src.join("lumen-plugin.json"),
+            declarative("from-folder").to_string()
+        )
+        .is_ok()
+    );
     state.handle_command(&format!("/plugins install {}", src.display()));
     settle(&mut state);
-    assert!(state.data_dir.join("plugins").join("from-folder").is_dir(), "{}", state.status);
-    assert!(state.plugins.iter().any(|plugin| plugin.id == "from-folder" && !plugin.trusted));
+    assert!(
+        state.data_dir.join("plugins").join("from-folder").is_dir(),
+        "{}",
+        state.status
+    );
+    assert!(
+        state
+            .plugins
+            .iter()
+            .any(|plugin| plugin.id == "from-folder" && !plugin.trusted)
+    );
     assert!(state.plugin_is_installed("from-folder"));
     state.handle_command("/plugins install ext::sh -c id");
-    assert!(state.status.contains("not a git URL") || state.status.contains("usable"), "{}", state.status);
+    assert!(
+        state.status.contains("not a git URL") || state.status.contains("usable"),
+        "{}",
+        state.status
+    );
     state.handle_command("/plugins uninstall from-folder");
     settle(&mut state);
     assert!(!state.data_dir.join("plugins").join("from-folder").exists());
@@ -149,10 +226,19 @@ fn plugin_themes_are_mirrored_into_the_theme_folder_and_removed_with_the_plugin(
         "engines": {"lumen": ">=0.1.0"}, "contributes": {"themes": [{"id": "dusk", "title": "Dusk", "path": "dusk.json"}]}
     });
     let plugin_dir = write_plugin(&state, "dusk-pack", &manifest);
-    assert!(fs::write(plugin_dir.join("dusk.json"), r##"{"name": "Dusk", "dark": true, "colors": {"background": "#101018"}}"##).is_ok());
+    assert!(
+        fs::write(
+            plugin_dir.join("dusk.json"),
+            r##"{"name": "Dusk", "dark": true, "colors": {"background": "#101018"}}"##
+        )
+        .is_ok()
+    );
     state.refresh_plugins();
     plugin_host::sync_theme_files_for_tests(&state.data_dir, &state.plugins);
-    let mirrored = state.data_dir.join("themes").join("plugin-dusk-pack-dusk.json");
+    let mirrored = state
+        .data_dir
+        .join("themes")
+        .join("plugin-dusk-pack-dusk.json");
     assert!(mirrored.is_file());
     assert!(fs::remove_dir_all(&plugin_dir).is_ok());
     state.refresh_plugins();
@@ -177,12 +263,21 @@ fn a_command_plugin_runs_as_a_real_process() {
     assert!(fs::write(plugin_dir.join("run.sh"), script).is_ok());
     {
         use std::os::unix::fs::PermissionsExt as _;
-        assert!(fs::set_permissions(plugin_dir.join("run.sh"), fs::Permissions::from_mode(0o755)).is_ok());
+        assert!(
+            fs::set_permissions(plugin_dir.join("run.sh"), fs::Permissions::from_mode(0o755))
+                .is_ok()
+        );
     }
     state.refresh_plugins();
     state.toggle_plugin_trusted("scripted");
     let confirm = state.overlay_dialogs.confirm.clone().expect("dialog");
-    assert!(confirm.warning.as_deref().is_some_and(|w| w.contains("runs a program")), "{confirm:?}");
+    assert!(
+        confirm
+            .warning
+            .as_deref()
+            .is_some_and(|w| w.contains("runs a program")),
+        "{confirm:?}"
+    );
     state.confirm_accept();
     settle(&mut state);
     assert!(state.plugins.iter().all(|plugin| plugin.trusted));
@@ -220,10 +315,17 @@ fn every_capability_profile_and_point_has_english_and_korean_text() {
         ids.push(format!("plugins.cap.{key}.desc"));
     }
     ids.extend(ALL_PROFILES.map(|profile| format!("plugins.profile.{}", profile.name())));
-    ids.extend(POINT_PROFILES.iter().map(|(point, _)| format!("plugins.point.{}", point.to_lowercase())));
+    ids.extend(
+        POINT_PROFILES
+            .iter()
+            .map(|(point, _)| format!("plugins.point.{}", point.to_lowercase())),
+    );
     for id in ids {
         let message = i18n::lookup(&id);
-        assert!(message.is_some_and(|m| !m.source.is_empty() && !m.template(Language::Ko).is_empty()), "{id} is missing from the catalog");
+        assert!(
+            message.is_some_and(|m| !m.source.is_empty() && !m.template(Language::Ko).is_empty()),
+            "{id} is missing from the catalog"
+        );
     }
 }
 
@@ -233,9 +335,17 @@ fn catalog_text_matches_the_engine_copy() {
     use lumen_workspace::plugins::v2::caps::ALL_KINDS;
     for kind in ALL_KINDS {
         let id = format!("plugins.cap.{}.desc", kind.name().replace(':', "_"));
-        assert_eq!(i18n::lookup(&id).map(|m| m.source), Some(kind.description()), "{id}");
+        assert_eq!(
+            i18n::lookup(&id).map(|m| m.source),
+            Some(kind.description()),
+            "{id}"
+        );
         let id = format!("plugins.cap.{}.title", kind.name().replace(':', "_"));
-        assert_eq!(i18n::lookup(&id).map(|m| m.source), Some(kind.title()), "{id}");
+        assert_eq!(
+            i18n::lookup(&id).map(|m| m.source),
+            Some(kind.title()),
+            "{id}"
+        );
     }
 }
 
@@ -253,7 +363,17 @@ fn the_consent_dialog_speaks_the_current_language() {
     state.toggle_plugin_trusted("korean");
     let confirm = state.overlay_dialogs.confirm.clone().expect("dialog");
     assert!(confirm.title.contains("허용"), "{}", confirm.title);
-    assert!(confirm.body.contains("프로그램 실행") && confirm.body.contains("[git]"), "{}", confirm.body);
-    assert!(confirm.warning.as_deref().is_some_and(|w| w.contains("사용자 권한")), "{confirm:?}");
+    assert!(
+        confirm.body.contains("프로그램 실행") && confirm.body.contains("[git]"),
+        "{}",
+        confirm.body
+    );
+    assert!(
+        confirm
+            .warning
+            .as_deref()
+            .is_some_and(|w| w.contains("사용자 권한")),
+        "{confirm:?}"
+    );
     let _ = fs::remove_dir_all(&dir);
 }

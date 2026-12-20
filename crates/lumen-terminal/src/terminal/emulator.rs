@@ -21,9 +21,7 @@ use super::images::{ImageScanner, InlineImage};
 use super::input::InputModes;
 use super::marks::{MarkKind, Osc133Scanner, ShellCommand, ShellEvent};
 use super::palette::TerminalColors;
-use super::program_status::{
-    Osc7501Scanner, PROGRAM_STATUS_QUERY_REPLY, ProgramStatusEvent,
-};
+use super::program_status::{Osc7501Scanner, PROGRAM_STATUS_QUERY_REPLY, ProgramStatusEvent};
 use super::search::{TerminalLink, TerminalMatch};
 
 /// Memory the scrollback of one terminal may use. A cell is `size_of::<Cell>()` bytes, so the history length
@@ -312,7 +310,14 @@ impl Emulator {
                 done = at;
             }
             let anchor_line = self.term.grid().cursor.point.line.0;
-            let anchor_col = self.term.grid().cursor.point.column.0.min(u16::MAX as usize) as u16;
+            let anchor_col = self
+                .term
+                .grid()
+                .cursor
+                .point
+                .column
+                .0
+                .min(u16::MAX as usize) as u16;
             if self.inline_images.len() >= 128 {
                 self.inline_images.remove(0);
             }

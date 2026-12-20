@@ -1,7 +1,12 @@
 //! End-to-end runtime tests with fake agent CLIs (POSIX shell scripts on PATH or absolute).
 
-#![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic, clippy::field_reassign_with_default, reason = "test assertions and fixtures")]
-
+#![allow(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::field_reassign_with_default,
+    reason = "test assertions and fixtures"
+)]
 #![cfg(unix)]
 
 use std::os::unix::fs::PermissionsExt;
@@ -9,10 +14,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use lumen_orchestration::model::{
-    AgentConfig, GateSpec, OrchestrationConfig, TaskSpec, TaskState,
-};
 use lumen_orchestration::Orchestrator;
+use lumen_orchestration::model::{AgentConfig, GateSpec, OrchestrationConfig, TaskSpec, TaskState};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -103,18 +106,29 @@ fn dispatches_tasks_in_dependency_order_and_collects_results() {
     for task in &done.tasks {
         assert_eq!(task.state, TaskState::Passed, "{task:?}");
         assert_eq!(task.attempts, 1);
-        assert!(task.summary.as_deref().is_some_and(|text| text.contains("finished")));
+        assert!(
+            task.summary
+                .as_deref()
+                .is_some_and(|text| text.contains("finished"))
+        );
     }
     let lines = std::fs::read_to_string(&log).expect("log");
     let first_pos = lines.find("first|worker|").expect("first ran");
     let second_pos = lines.find("second|worker|").expect("second ran");
-    assert!(first_pos < second_pos, "second task ran before dependency:\n{lines}");
+    assert!(
+        first_pos < second_pos,
+        "second task ran before dependency:\n{lines}"
+    );
 }
 
 #[test]
 fn tests_gate_command_failure_retries_then_fails() {
     let dir = TempDir::new("gate-tests");
-    let worker = script(&dir.0, "fake-worker", "echo '{\"status\":\"ok\",\"summary\":\"ok\"}'");
+    let worker = script(
+        &dir.0,
+        "fake-worker",
+        "echo '{\"status\":\"ok\",\"summary\":\"ok\"}'",
+    );
     let mut orch = Orchestrator::open(&dir.0);
     let mut cfg = config(&worker);
     cfg.max_retries = 1;
@@ -131,7 +145,11 @@ fn tests_gate_command_failure_retries_then_fails() {
     let task = done.task("gated").expect("task");
     assert_eq!(task.state, TaskState::Failed);
     assert_eq!(task.attempts, 2);
-    assert!(task.error.as_deref().is_some_and(|err| err.contains("tests gate failed")));
+    assert!(
+        task.error
+            .as_deref()
+            .is_some_and(|err| err.contains("tests gate failed"))
+    );
 
     // Passing command lets the task pass.
     let mut passing = spec("gated", &[]);
@@ -144,14 +162,21 @@ fn tests_gate_command_failure_retries_then_fails() {
     let done = orch
         .drive(&run.meta.id, 15, 20, false)
         .expect("drive passing");
-    assert_eq!(done.task("gated").map(|task| task.state), Some(TaskState::Passed));
+    assert_eq!(
+        done.task("gated").map(|task| task.state),
+        Some(TaskState::Passed)
+    );
 }
 
 #[test]
 fn review_gate_spawns_reviewer_and_approval_passes_task() {
     let dir = TempDir::new("gate-review");
     let log = dir.0.join("review.log");
-    let worker = script(&dir.0, "fake-worker", "echo '{\"status\":\"ok\",\"summary\":\"implemented\"}'");
+    let worker = script(
+        &dir.0,
+        "fake-worker",
+        "echo '{\"status\":\"ok\",\"summary\":\"implemented\"}'",
+    );
     let reviewer = script(
         &dir.0,
         "fake-reviewer",
@@ -172,9 +197,7 @@ fn review_gate_spawns_reviewer_and_approval_passes_task() {
     let run = orch
         .start_with_specs("goal", None, None, vec![task], dir.0.clone())
         .expect("run");
-    let done = orch
-        .drive(&run.meta.id, 15, 20, false)
-        .expect("drive");
+    let done = orch.drive(&run.meta.id, 15, 20, false).expect("drive");
     let task = done.task("reviewed").expect("task");
     assert_eq!(task.state, TaskState::Passed, "{task:?}");
     assert_eq!(task.attempts, 1);
@@ -186,7 +209,11 @@ fn review_gate_spawns_reviewer_and_approval_passes_task() {
 #[test]
 fn rejected_review_without_retries_fails_task() {
     let dir = TempDir::new("gate-reject");
-    let worker = script(&dir.0, "fake-worker", "echo '{\"status\":\"ok\",\"summary\":\"implemented\"}'");
+    let worker = script(
+        &dir.0,
+        "fake-worker",
+        "echo '{\"status\":\"ok\",\"summary\":\"implemented\"}'",
+    );
     let reviewer = script(
         &dir.0,
         "fake-reviewer",
@@ -204,12 +231,14 @@ fn rejected_review_without_retries_fails_task() {
     let run = orch
         .start_with_specs("goal", None, None, vec![task], dir.0.clone())
         .expect("run");
-    let done = orch
-        .drive(&run.meta.id, 15, 20, false)
-        .expect("drive");
+    let done = orch.drive(&run.meta.id, 15, 20, false).expect("drive");
     let task = done.task("reviewed").expect("task");
     assert_eq!(task.state, TaskState::Failed);
-    assert!(task.gate_output.as_deref().is_some_and(|out| out.contains("missing tests")));
+    assert!(
+        task.gate_output
+            .as_deref()
+            .is_some_and(|out| out.contains("missing tests"))
+    );
 }
 
 #[test]
@@ -227,7 +256,11 @@ fn worker_timeout_fails_task() {
     let done = orch.drive(&run.meta.id, 15, 20, false).expect("drive");
     let task = done.task("slow").expect("task");
     assert_eq!(task.state, TaskState::Failed);
-    assert!(task.error.as_deref().is_some_and(|err| err.contains("timed out")));
+    assert!(
+        task.error
+            .as_deref()
+            .is_some_and(|err| err.contains("timed out"))
+    );
 }
 
 #[test]
@@ -257,8 +290,14 @@ fn failed_attempt_retries_then_succeeds() {
     assert_eq!(task.state, TaskState::Passed);
     assert_eq!(task.attempts, 2);
     assert_eq!(task.dispatches.len(), 2);
-    assert_eq!(task.dispatches[0].status, lumen_orchestration::DispatchStatus::Failed);
-    assert_eq!(task.dispatches[1].status, lumen_orchestration::DispatchStatus::Done);
+    assert_eq!(
+        task.dispatches[0].status,
+        lumen_orchestration::DispatchStatus::Failed
+    );
+    assert_eq!(
+        task.dispatches[1].status,
+        lumen_orchestration::DispatchStatus::Done
+    );
 }
 
 #[test]
@@ -308,9 +347,17 @@ fn each_task_runs_in_its_own_git_worktree() {
         let task = done.task(id).expect("task");
         assert_eq!(task.state, TaskState::Passed, "{task:?}");
         assert!(!task.worktree.is_empty());
-        assert!(task.branch.starts_with("lumen-orchestrate-"), "{}", task.branch);
+        assert!(
+            task.branch.starts_with("lumen-orchestrate-"),
+            "{}",
+            task.branch
+        );
         let worktree = PathBuf::from(&task.worktree);
-        assert!(worktree.join("README.md").is_file(), "{}", worktree.display());
+        assert!(
+            worktree.join("README.md").is_file(),
+            "{}",
+            worktree.display()
+        );
         assert!(worktree.join(format!("task-{id}.txt")).is_file());
         assert_ne!(worktree, repo);
         paths.push(worktree);

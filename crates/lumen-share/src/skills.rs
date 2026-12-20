@@ -23,9 +23,7 @@ use crate::bundle::{
 use crate::destinations::{destination_from_settings, publish_and_record};
 use crate::error::ShareError;
 use crate::redact::redact_bytes;
-use crate::store::{
-    ProvenanceStore, ShareSettings, ShareStore, SharedLink, SkillProvenance,
-};
+use crate::store::{ProvenanceStore, ShareSettings, ShareStore, SharedLink, SkillProvenance};
 
 /// Maximum skill folder files accepted while reading.
 pub const MAX_SKILL_FILES: usize = 256;
@@ -105,7 +103,10 @@ impl Freshness {
 pub enum ImportSource {
     Bundle(Vec<u8>),
     Url(String),
-    Git { url: String, revision: Option<String> },
+    Git {
+        url: String,
+        revision: Option<String>,
+    },
     Folder(PathBuf),
 }
 
@@ -116,7 +117,10 @@ impl ImportSource {
         let trimmed = text.trim();
         if trimmed.starts_with("git@") || trimmed.starts_with("git+") || trimmed.ends_with(".git") {
             let url = trimmed.strip_prefix("git+").unwrap_or(trimmed).to_owned();
-            return Self::Git { url, revision: None };
+            return Self::Git {
+                url,
+                revision: None,
+            };
         }
         if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
             return Self::Url(trimmed.to_owned());
@@ -292,12 +296,22 @@ impl GitBackend for SystemGit {
             "-m".to_owned(),
             message.to_owned(),
         ])?;
-        let mut push = vec!["-C".to_owned(), dest_text, "push".to_owned(), remote.to_owned()];
+        let mut push = vec![
+            "-C".to_owned(),
+            dest_text,
+            "push".to_owned(),
+            remote.to_owned(),
+        ];
         if let Some(branch) = branch {
             push.push(format!("HEAD:{branch}"));
         }
         run_git(&push)?;
-        let output = run_git(&["-C".to_owned(), dest.display().to_string(), "rev-parse".to_owned(), "HEAD".to_owned()])?;
+        let output = run_git(&[
+            "-C".to_owned(),
+            dest.display().to_string(),
+            "rev-parse".to_owned(),
+            "HEAD".to_owned(),
+        ])?;
         Ok(String::from_utf8_lossy(&output).trim().to_owned())
     }
 }
@@ -341,8 +355,12 @@ fn run_git(args: &[String]) -> Result<Vec<u8>, ShareError> {
             "git failed ({status}): {}",
             String::from_utf8_lossy(&captured.stderr).trim()
         ))),
-        lumen_common::proc::WaitOutcome::TimedOut => Err(ShareError::Import("git timed out".to_owned())),
-        lumen_common::proc::WaitOutcome::Failed(err) => Err(ShareError::Import(format!("git failed: {err}"))),
+        lumen_common::proc::WaitOutcome::TimedOut => {
+            Err(ShareError::Import("git timed out".to_owned()))
+        }
+        lumen_common::proc::WaitOutcome::Failed(err) => {
+            Err(ShareError::Import(format!("git failed: {err}")))
+        }
     }
 }
 
@@ -351,9 +369,8 @@ pub fn read_skill_folder(root: &Path) -> Result<SkillFolder, ShareError> {
     let skill_file = if root.join("SKILL.md").is_file() {
         root.to_path_buf()
     } else {
-        find_skill_dir(root).ok_or_else(|| {
-            ShareError::Import(format!("no SKILL.md under {}", root.display()))
-        })?
+        find_skill_dir(root)
+            .ok_or_else(|| ShareError::Import(format!("no SKILL.md under {}", root.display())))?
     };
     let metadata = fs::read_to_string(skill_file.join("SKILL.md")).unwrap_or_default();
     let (front, _) = split_frontmatter(&metadata);
@@ -366,13 +383,7 @@ pub fn read_skill_folder(root: &Path) -> Result<SkillFolder, ShareError> {
         });
     let description = frontmatter_value(&front, "description").unwrap_or_default();
     let mut files = Vec::new();
-    collect_files(
-        &skill_file,
-        &skill_file,
-        "",
-        0,
-        &mut files,
-    )?;
+    collect_files(&skill_file, &skill_file, "", 0, &mut files)?;
     files.sort_by(|a, b| a.path.cmp(&b.path));
     Ok(SkillFolder {
         name,
@@ -409,7 +420,9 @@ fn collect_files(
     out: &mut Vec<BundleFile>,
 ) -> Result<(), ShareError> {
     if depth > MAX_DEPTH {
-        return Err(ShareError::Import("skill folder is nested too deeply".to_owned()));
+        return Err(ShareError::Import(
+            "skill folder is nested too deeply".to_owned(),
+        ));
     }
     let mut entries: Vec<_> = fs::read_dir(dir)?.collect::<Result<Vec<_>, _>>()?;
     entries.sort_by_key(|entry| entry.file_name());
@@ -473,7 +486,10 @@ fn split_frontmatter(text: &str) -> (String, String) {
     let Some(rest) = text.strip_prefix("---") else {
         return (String::new(), text.to_owned());
     };
-    let rest = rest.strip_prefix('\n').or_else(|| rest.strip_prefix("\r\n")).unwrap_or(rest);
+    let rest = rest
+        .strip_prefix('\n')
+        .or_else(|| rest.strip_prefix("\r\n"))
+        .unwrap_or(rest);
     match rest.find("\n---") {
         Some(end) => (rest[..end].to_owned(), rest[end + 4..].to_owned()),
         None => (String::new(), text.to_owned()),
@@ -528,8 +544,8 @@ fn is_script_path(path: &str) -> bool {
     }
     let lower = path.to_ascii_lowercase();
     [
-        ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".py", ".js", ".mjs", ".ts", ".rb",
-        ".pl", ".php", ".lua",
+        ".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd", ".py", ".js", ".mjs", ".ts", ".rb", ".pl",
+        ".php", ".lua",
     ]
     .iter()
     .any(|ext| lower.ends_with(ext))
@@ -557,11 +573,10 @@ pub fn prepare_skills_bundle(
             )));
         }
         for file in &folder.files {
-            preview_files.push(BundleFile::new(
-                format!("skills/{segment}/{}", file.path),
-                file.data.clone(),
-            )
-            .executable(file.executable));
+            preview_files.push(
+                BundleFile::new(format!("skills/{segment}/{}", file.path), file.data.clone())
+                    .executable(file.executable),
+            );
         }
         let mut files = folder.files.clone();
         files.sort_by(|a, b| a.path.cmp(&b.path));
@@ -661,7 +676,9 @@ pub fn import_from(
             let folders = discover_skill_folders(&dir)?;
             let _ = fs::remove_dir_all(&dir);
             if folders.is_empty() {
-                return Err(ShareError::Import("no SKILL.md found in the repository".to_owned()));
+                return Err(ShareError::Import(
+                    "no SKILL.md found in the repository".to_owned(),
+                ));
             }
             let files = folders_to_bundle_files(&folders);
             let digest = digest_files(&files);
@@ -688,14 +705,21 @@ pub fn import_from(
             }
             if path.is_file() {
                 let bytes = fs::read(path)?;
-                let mut preview = import_bundle(&bytes, "bundle", &path.display().to_string(), Freshness::default())?;
+                let mut preview = import_bundle(
+                    &bytes,
+                    "bundle",
+                    &path.display().to_string(),
+                    Freshness::default(),
+                )?;
                 preview.freshness.fetched_at = now;
                 return Ok(preview);
             }
             let folders = discover_skill_folders(path)
                 .or_else(|_| read_skill_folder(path).map(|folder| vec![folder]))?;
             if folders.is_empty() {
-                return Err(ShareError::Import("no SKILL.md found in the folder".to_owned()));
+                return Err(ShareError::Import(
+                    "no SKILL.md found in the folder".to_owned(),
+                ));
             }
             let files = folders_to_bundle_files(&folders);
             let digest = digest_files(&files);
@@ -849,14 +873,20 @@ fn discover_skill_folders(root: &Path) -> Result<Vec<SkillFolder>, ShareError> {
         return Ok(folders);
     }
     for candidate in ["skills", "."] {
-        let base = if candidate == "." { root.to_path_buf() } else { root.join(candidate) };
+        let base = if candidate == "." {
+            root.to_path_buf()
+        } else {
+            root.join(candidate)
+        };
         let Ok(entries) = fs::read_dir(&base) else {
             continue;
         };
         let mut paths: Vec<PathBuf> = entries
             .flatten()
             .map(|entry| entry.path())
-            .filter(|path| path.is_dir() && !is_ignored_dir(path) && path.join("SKILL.md").is_file())
+            .filter(|path| {
+                path.is_dir() && !is_ignored_dir(path) && path.join("SKILL.md").is_file()
+            })
             .collect();
         paths.sort();
         for path in paths {
@@ -1024,11 +1054,14 @@ pub fn install_preview(
             let staged = staging.join(&segment);
             let dest = dest_root.join(&segment);
             if dest.exists() {
-                let backup = dest_root.join(format!(".old-{}-{}", segment, crate::util::random_hex(4)));
+                let backup =
+                    dest_root.join(format!(".old-{}-{}", segment, crate::util::random_hex(4)));
                 fs::rename(&dest, &backup)?;
                 if fs::rename(&staged, &dest).is_err() {
                     let _ = fs::rename(&backup, &dest);
-                    return Err(ShareError::Io("could not move the staged skill into place".to_owned()));
+                    return Err(ShareError::Io(
+                        "could not move the staged skill into place".to_owned(),
+                    ));
                 }
                 let _ = fs::remove_dir_all(&backup);
             } else {
@@ -1099,7 +1132,10 @@ mod tests {
             &dir,
             "alpha",
             "Alpha tools",
-            &[("scripts/run.sh", "#!/bin/sh\necho hi\n"), ("notes.txt", "hello")],
+            &[
+                ("scripts/run.sh", "#!/bin/sh\necho hi\n"),
+                ("notes.txt", "hello"),
+            ],
         );
         let folder = read_skill_folder(&path).expect("read");
         assert_eq!(folder.name, "alpha");
@@ -1126,16 +1162,25 @@ mod tests {
             "alpha",
             "Alpha tools",
             &[
-                ("scripts/run.sh", "#!/bin/sh\nexport KEY=ghp_abcdefghijklmnopqrstuvwxyz0123456789\n"),
+                (
+                    "scripts/run.sh",
+                    "#!/bin/sh\nexport KEY=ghp_abcdefghijklmnopqrstuvwxyz0123456789\n",
+                ),
                 ("notes.txt", "home /Users/alice/work\n"),
             ],
         );
         let folder = read_skill_folder(&path).expect("read");
-        let (packed, preview) = prepare_skills_bundle("Alpha Tools", "tools", vec![folder], 1_700_000_000)
-            .expect("prepare");
+        let (packed, preview) =
+            prepare_skills_bundle("Alpha Tools", "tools", vec![folder], 1_700_000_000)
+                .expect("prepare");
         assert_eq!(preview.skill_count, 1);
         assert_eq!(preview.file_count, 3);
-        assert!(preview.script_paths.iter().any(|p| p.ends_with("scripts/run.sh")));
+        assert!(
+            preview
+                .script_paths
+                .iter()
+                .any(|p| p.ends_with("scripts/run.sh"))
+        );
         assert_eq!(packed.manifest.kind, BundleKind::Skills);
         let unpacked = bundle::unpack(&packed.bytes).expect("unpack");
         let script = unpacked
@@ -1149,11 +1194,22 @@ mod tests {
     #[test]
     fn bundle_import_preview_trust_gate_and_provenance() {
         let dir = temp_dir("import");
-        let skill_dir = write_skill(&dir, "alpha", "Alpha tools", &[("scripts/run.sh", "echo hi\n")]);
+        let skill_dir = write_skill(
+            &dir,
+            "alpha",
+            "Alpha tools",
+            &[("scripts/run.sh", "echo hi\n")],
+        );
         let folder = read_skill_folder(&skill_dir).expect("read");
-        let (packed, _) = prepare_skills_bundle("Alpha Tools", "tools", vec![folder], 100).expect("prepare");
-        let preview = import_bundle(&packed.bytes, "bundle", "file:///b.lumenshare", Freshness::default())
-            .expect("preview");
+        let (packed, _) =
+            prepare_skills_bundle("Alpha Tools", "tools", vec![folder], 100).expect("prepare");
+        let preview = import_bundle(
+            &packed.bytes,
+            "bundle",
+            "file:///b.lumenshare",
+            Freshness::default(),
+        )
+        .expect("preview");
         assert_eq!(preview.skills.len(), 1);
         assert_eq!(preview.skills[0].name, "alpha");
         assert!(preview.needs_attention());
@@ -1161,14 +1217,37 @@ mod tests {
 
         let dest = dir.join("installed");
         let provenance = ProvenanceStore::new(&*dir);
-        assert!(install_preview(&preview, &packed.bytes, TrustDecision::Untrusted, &dest, &provenance, 200).is_err());
+        assert!(
+            install_preview(
+                &preview,
+                &packed.bytes,
+                TrustDecision::Untrusted,
+                &dest,
+                &provenance,
+                200
+            )
+            .is_err()
+        );
         assert!(!dest.join("alpha").exists());
         // Base64 gist text also imports.
         let b64 = crate::util::base64_encode(&packed.bytes);
-        let decoded_preview = import_bundle(b64.as_bytes(), "url", "https://gist.test/x", Freshness::default()).expect("b64");
+        let decoded_preview = import_bundle(
+            b64.as_bytes(),
+            "url",
+            "https://gist.test/x",
+            Freshness::default(),
+        )
+        .expect("b64");
         assert_eq!(decoded_preview.digest, preview.digest);
-        let records = install_preview(&preview, &packed.bytes, TrustDecision::Trusted, &dest, &provenance, 200)
-            .expect("install");
+        let records = install_preview(
+            &preview,
+            &packed.bytes,
+            TrustDecision::Trusted,
+            &dest,
+            &provenance,
+            200,
+        )
+        .expect("install");
         assert_eq!(records.len(), 1);
         assert!(dest.join("alpha/SKILL.md").is_file());
         assert!(dest.join("alpha/scripts/run.sh").is_file());
@@ -1183,17 +1262,35 @@ mod tests {
         let dir = temp_dir("replace");
         let skill_dir = write_skill(&dir, "alpha", "Alpha one", &[]);
         let folder = read_skill_folder(&skill_dir).expect("read");
-        let (packed, _) = prepare_skills_bundle("Alpha", "", vec![folder.clone()], 100).expect("prepare");
-        let preview = import_bundle(&packed.bytes, "bundle", "bundle", Freshness::default()).expect("preview");
+        let (packed, _) =
+            prepare_skills_bundle("Alpha", "", vec![folder.clone()], 100).expect("prepare");
+        let preview = import_bundle(&packed.bytes, "bundle", "bundle", Freshness::default())
+            .expect("preview");
         let dest = dir.join("installed");
         let provenance = ProvenanceStore::new(&*dir);
-        install_preview(&preview, &packed.bytes, TrustDecision::Trusted, &dest, &provenance, 10)
-            .expect("install one");
+        install_preview(
+            &preview,
+            &packed.bytes,
+            TrustDecision::Trusted,
+            &dest,
+            &provenance,
+            10,
+        )
+        .expect("install one");
         fs::write(dest.join("alpha/marker.txt"), "old").expect("marker");
-        let (packed2, _) = prepare_skills_bundle("Alpha", "", vec![folder], 200).expect("prepare two");
-        let preview2 = import_bundle(&packed2.bytes, "bundle", "bundle", Freshness::default()).expect("preview two");
-        install_preview(&preview2, &packed2.bytes, TrustDecision::Trusted, &dest, &provenance, 20)
-            .expect("install two");
+        let (packed2, _) =
+            prepare_skills_bundle("Alpha", "", vec![folder], 200).expect("prepare two");
+        let preview2 = import_bundle(&packed2.bytes, "bundle", "bundle", Freshness::default())
+            .expect("preview two");
+        install_preview(
+            &preview2,
+            &packed2.bytes,
+            TrustDecision::Trusted,
+            &dest,
+            &provenance,
+            20,
+        )
+        .expect("install two");
         assert!(!dest.join("alpha/marker.txt").exists());
     }
 
@@ -1266,7 +1363,12 @@ mod tests {
     }
 
     impl GitBackend for FakeGit {
-        fn clone(&self, _url: &str, _revision: Option<&str>, dest: &Path) -> Result<String, ShareError> {
+        fn clone(
+            &self,
+            _url: &str,
+            _revision: Option<&str>,
+            dest: &Path,
+        ) -> Result<String, ShareError> {
             copy_tree(&self.clone_dir, dest)?;
             Ok(self.commit.clone())
         }
@@ -1279,7 +1381,10 @@ mod tests {
             message: &str,
         ) -> Result<String, ShareError> {
             let files = list_files(dest);
-            self.pushed.lock().expect("lock").push(format!("{message}|{}", files.join(",")));
+            self.pushed
+                .lock()
+                .expect("lock")
+                .push(format!("{message}|{}", files.join(",")));
             Ok("newcommit".to_owned())
         }
     }
@@ -1371,8 +1476,16 @@ mod tests {
             destination: crate::store::DestinationKind::FileExport,
             ..ShareSettings::default()
         };
-        let (link, preview) = publish_skills(&dir, &settings, None, "Alpha Tools", "desc", vec![folder], 42)
-            .expect("publish");
+        let (link, preview) = publish_skills(
+            &dir,
+            &settings,
+            None,
+            "Alpha Tools",
+            "desc",
+            vec![folder],
+            42,
+        )
+        .expect("publish");
         assert_eq!(link.kind, BundleKind::Skills);
         assert!(Path::new(link.local_path.as_deref().unwrap_or_default()).is_file());
         assert_eq!(preview.name, "Alpha Tools");

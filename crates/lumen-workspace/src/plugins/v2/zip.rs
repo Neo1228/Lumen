@@ -21,11 +21,17 @@ const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
 type Res<T> = Result<T, String>;
 
 fn le16(bytes: &[u8], at: usize) -> Res<usize> {
-    bytes.get(at..at + 2).map(|b| usize::from(u16::from_le_bytes([b[0], b[1]]))).ok_or_else(|| "the archive is truncated".to_owned())
+    bytes
+        .get(at..at + 2)
+        .map(|b| usize::from(u16::from_le_bytes([b[0], b[1]])))
+        .ok_or_else(|| "the archive is truncated".to_owned())
 }
 
 fn le32(bytes: &[u8], at: usize) -> Res<u64> {
-    bytes.get(at..at + 4).map(|b| u64::from(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))).ok_or_else(|| "the archive is truncated".to_owned())
+    bytes
+        .get(at..at + 4)
+        .map(|b| u64::from(u32::from_le_bytes([b[0], b[1], b[2], b[3]])))
+        .ok_or_else(|| "the archive is truncated".to_owned())
 }
 
 /// One entry of the central directory.
@@ -47,7 +53,9 @@ fn safe_name(raw: &str) -> Res<String> {
         || name.contains('\\')
         || name.contains(':')
         || name.chars().any(char::is_control)
-        || name.split('/').any(|part| part.is_empty() || part == "." || part == "..");
+        || name
+            .split('/')
+            .any(|part| part.is_empty() || part == "." || part == "..");
     if bad {
         return Err(format!("the archive has an unsafe entry name \"{raw}\""));
     }
@@ -69,7 +77,8 @@ fn entries(bytes: &[u8]) -> Res<Vec<Entry>> {
     if count > MAX_ENTRIES {
         return Err(format!("the archive has more than {MAX_ENTRIES} entries"));
     }
-    let mut at = usize::try_from(cd_offset).map_err(|_overflow| "bad central directory".to_owned())?;
+    let mut at =
+        usize::try_from(cd_offset).map_err(|_overflow| "bad central directory".to_owned())?;
     let mut out = Vec::with_capacity(count);
     let mut seen = BTreeSet::new();
     for _ in 0..count {
@@ -78,11 +87,18 @@ fn entries(bytes: &[u8]) -> Res<Vec<Entry>> {
         }
         let flags = le16(bytes, at + 8)?;
         let method = le16(bytes, at + 10)?;
-        let (name_len, extra_len, comment_len) = (le16(bytes, at + 28)?, le16(bytes, at + 30)?, le16(bytes, at + 32)?);
+        let (name_len, extra_len, comment_len) = (
+            le16(bytes, at + 28)?,
+            le16(bytes, at + 30)?,
+            le16(bytes, at + 32)?,
+        );
         let host = bytes.get(at + 5).copied().unwrap_or(0);
         let attrs = le32(bytes, at + 38)?;
-        let raw = bytes.get(at + 46..at + 46 + name_len).ok_or("the archive is truncated")?;
-        let name = std::str::from_utf8(raw).map_err(|_invalid| "an entry name is not UTF-8".to_owned())?;
+        let raw = bytes
+            .get(at + 46..at + 46 + name_len)
+            .ok_or("the archive is truncated")?;
+        let name =
+            std::str::from_utf8(raw).map_err(|_invalid| "an entry name is not UTF-8".to_owned())?;
         if flags & 1 != 0 {
             return Err("encrypted archives are not supported".into());
         }
@@ -94,7 +110,15 @@ fn entries(bytes: &[u8]) -> Res<Vec<Entry>> {
         if !seen.insert(name.to_ascii_lowercase()) {
             return Err(format!("the archive lists \"{name}\" twice"));
         }
-        out.push(Entry { name, method, crc: u32::try_from(le32(bytes, at + 16)?).unwrap_or(0), compressed: le32(bytes, at + 20)?, size: le32(bytes, at + 24)?, offset: le32(bytes, at + 42)?, is_dir });
+        out.push(Entry {
+            name,
+            method,
+            crc: u32::try_from(le32(bytes, at + 16)?).unwrap_or(0),
+            compressed: le32(bytes, at + 20)?,
+            size: le32(bytes, at + 24)?,
+            offset: le32(bytes, at + 42)?,
+            is_dir,
+        });
         at += 46 + name_len + extra_len + comment_len;
     }
     Ok(out)
@@ -106,21 +130,38 @@ fn inflate(entry: &Entry, bytes: &[u8]) -> Res<Vec<u8>> {
         return Err(format!("the local header of \"{}\" is damaged", entry.name));
     }
     let start = at + 30 + le16(bytes, at + 26)? + le16(bytes, at + 28)?;
-    let end = start.checked_add(usize::try_from(entry.compressed).map_err(|_overflow| "bad size".to_owned())?).ok_or("bad size")?;
+    let end = start
+        .checked_add(usize::try_from(entry.compressed).map_err(|_overflow| "bad size".to_owned())?)
+        .ok_or("bad size")?;
     let data = bytes.get(start..end).ok_or("the archive is truncated")?;
     let mut out = Vec::new();
     match entry.method {
         0 => out.extend_from_slice(data),
         8 => {
-            DeflateDecoder::new(data).take(MAX_FILE_BYTES + 1).read_to_end(&mut out).map_err(|err| format!("\"{}\" is damaged: {err}", entry.name))?;
+            DeflateDecoder::new(data)
+                .take(MAX_FILE_BYTES + 1)
+                .read_to_end(&mut out)
+                .map_err(|err| format!("\"{}\" is damaged: {err}", entry.name))?;
         }
-        other => return Err(format!("\"{}\" uses compression method {other}, which is not supported", entry.name)),
+        other => {
+            return Err(format!(
+                "\"{}\" uses compression method {other}, which is not supported",
+                entry.name
+            ));
+        }
     }
     if out.len() as u64 > MAX_FILE_BYTES {
-        return Err(format!("\"{}\" is larger than {} MiB", entry.name, MAX_FILE_BYTES / (1024 * 1024)));
+        return Err(format!(
+            "\"{}\" is larger than {} MiB",
+            entry.name,
+            MAX_FILE_BYTES / (1024 * 1024)
+        ));
     }
     if out.len() as u64 != entry.size {
-        return Err(format!("\"{}\" does not match its recorded size", entry.name));
+        return Err(format!(
+            "\"{}\" does not match its recorded size",
+            entry.name
+        ));
     }
     let mut crc = Crc::new();
     crc.update(&out);
@@ -134,7 +175,10 @@ fn inflate(entry: &Entry, bytes: &[u8]) -> Res<Vec<u8>> {
 pub fn extract(archive: &Path, dest: &Path) -> Res<usize> {
     let meta = fs::metadata(archive).map_err(|err| format!("cannot read the archive: {err}"))?;
     if meta.len() > MAX_ARCHIVE_BYTES {
-        return Err(format!("the archive is larger than {} MiB", MAX_ARCHIVE_BYTES / (1024 * 1024)));
+        return Err(format!(
+            "the archive is larger than {} MiB",
+            MAX_ARCHIVE_BYTES / (1024 * 1024)
+        ));
     }
     let bytes = fs::read(archive).map_err(|err| format!("cannot read the archive: {err}"))?;
     extract_bytes(&bytes, dest)
@@ -144,7 +188,10 @@ pub fn extract_bytes(bytes: &[u8], dest: &Path) -> Res<usize> {
     let list = entries(bytes)?;
     let total: u64 = list.iter().map(|entry| entry.size).sum();
     if total > MAX_TOTAL_BYTES {
-        return Err(format!("the archive unpacks to more than {} MiB", MAX_TOTAL_BYTES / (1024 * 1024)));
+        return Err(format!(
+            "the archive unpacks to more than {} MiB",
+            MAX_TOTAL_BYTES / (1024 * 1024)
+        ));
     }
     fs::create_dir_all(dest).map_err(|err| format!("cannot create {}: {err}", dest.display()))?;
     let mut written = 0;
@@ -152,12 +199,17 @@ pub fn extract_bytes(bytes: &[u8], dest: &Path) -> Res<usize> {
     for entry in &list {
         let target = dest.join(&entry.name);
         if entry.is_dir {
-            fs::create_dir_all(&target).map_err(|err| format!("cannot create {}: {err}", target.display()))?;
+            fs::create_dir_all(&target)
+                .map_err(|err| format!("cannot create {}: {err}", target.display()))?;
             continue;
         }
         // A file and a folder with the same path would make the second write land in the first.
         let mut parent = String::new();
-        for part in entry.name.split('/').take(entry.name.split('/').count() - 1) {
+        for part in entry
+            .name
+            .split('/')
+            .take(entry.name.split('/').count() - 1)
+        {
             if !parent.is_empty() {
                 parent.push('/');
             }
@@ -168,9 +220,11 @@ pub fn extract_bytes(bytes: &[u8], dest: &Path) -> Res<usize> {
         }
         let data = inflate(entry, bytes)?;
         if let Some(dir) = target.parent() {
-            fs::create_dir_all(dir).map_err(|err| format!("cannot create {}: {err}", dir.display()))?;
+            fs::create_dir_all(dir)
+                .map_err(|err| format!("cannot create {}: {err}", dir.display()))?;
         }
-        fs::write(&target, &data).map_err(|err| format!("cannot write {}: {err}", target.display()))?;
+        fs::write(&target, &data)
+            .map_err(|err| format!("cannot write {}: {err}", target.display()))?;
         files.insert(entry.name.clone());
         written += 1;
     }
@@ -187,15 +241,23 @@ pub fn create(root: &Path, files: &[String], out: &Path) -> Res<u64> {
         let path = root.join(name.as_str());
         let data = fs::read(&path).map_err(|err| format!("cannot read {name}: {err}"))?;
         if data.len() as u64 > MAX_FILE_BYTES {
-            return Err(format!("{name} is larger than {} MiB", MAX_FILE_BYTES / (1024 * 1024)));
+            return Err(format!(
+                "{name} is larger than {} MiB",
+                MAX_FILE_BYTES / (1024 * 1024)
+            ));
         }
         let mut crc = Crc::new();
         crc.update(&data);
         let mut encoder = DeflateEncoder::new(Vec::new(), flate2::Compression::new(6));
         encoder.write_all(&data).map_err(|err| err.to_string())?;
         let packed = encoder.finish().map_err(|err| err.to_string())?;
-        let (method, payload) = if packed.len() < data.len() { (8u16, packed) } else { (0u16, data.clone()) };
-        let offset = u32::try_from(body.len()).map_err(|_overflow| "the archive is too large".to_owned())?;
+        let (method, payload) = if packed.len() < data.len() {
+            (8u16, packed)
+        } else {
+            (0u16, data.clone())
+        };
+        let offset =
+            u32::try_from(body.len()).map_err(|_overflow| "the archive is too large".to_owned())?;
         let (len, size, csize) = (
             u16::try_from(name.len()).map_err(|_overflow| "a name is too long".to_owned())?,
             u32::try_from(data.len()).map_err(|_overflow| "a file is too large".to_owned())?,
@@ -216,7 +278,11 @@ pub fn create(root: &Path, files: &[String], out: &Path) -> Res<u64> {
         body.extend_from_slice(&0u16.to_le_bytes());
         body.extend_from_slice(name.as_bytes());
         body.extend_from_slice(&payload);
-        let mode: u32 = if is_executable(&path) { 0o100_755 } else { 0o100_644 };
+        let mode: u32 = if is_executable(&path) {
+            0o100_755
+        } else {
+            0o100_644
+        };
         central.extend_from_slice(&0x0201_4b50u32.to_le_bytes());
         central.extend_from_slice(&0x031Eu16.to_le_bytes());
         central.extend_from_slice(&20u16.to_le_bytes());
@@ -233,8 +299,10 @@ pub fn create(root: &Path, files: &[String], out: &Path) -> Res<u64> {
         central.extend_from_slice(&offset.to_le_bytes());
         central.extend_from_slice(name.as_bytes());
     }
-    let cd_offset = u32::try_from(body.len()).map_err(|_overflow| "the archive is too large".to_owned())?;
-    let cd_size = u32::try_from(central.len()).map_err(|_overflow| "the archive is too large".to_owned())?;
+    let cd_offset =
+        u32::try_from(body.len()).map_err(|_overflow| "the archive is too large".to_owned())?;
+    let cd_size =
+        u32::try_from(central.len()).map_err(|_overflow| "the archive is too large".to_owned())?;
     let count = u16::try_from(names.len()).map_err(|_overflow| "too many files".to_owned())?;
     body.extend_from_slice(&central);
     body.extend_from_slice(&0x0605_4b50u32.to_le_bytes());
@@ -265,15 +333,24 @@ pub fn list_files(root: &Path) -> Res<Vec<String>> {
     let mut out = Vec::new();
     let mut stack: Vec<PathBuf> = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
-        for entry in fs::read_dir(&dir).map_err(|err| format!("cannot read {}: {err}", dir.display()))?.filter_map(Result::ok) {
+        for entry in fs::read_dir(&dir)
+            .map_err(|err| format!("cannot read {}: {err}", dir.display()))?
+            .filter_map(Result::ok)
+        {
             let path = entry.path();
             let kind = entry.file_type().map_err(|err| err.to_string())?;
-            let rel = path.strip_prefix(root).map_err(|err| err.to_string())?.to_string_lossy().replace('\\', "/");
+            let rel = path
+                .strip_prefix(root)
+                .map_err(|err| err.to_string())?
+                .to_string_lossy()
+                .replace('\\', "/");
             if rel == ".git" || rel.ends_with(".lumenplugin") && !rel.contains('/') {
                 continue;
             }
             if kind.is_symlink() {
-                return Err(format!("\"{rel}\" is a symbolic link; plugins cannot contain links"));
+                return Err(format!(
+                    "\"{rel}\" is a symbolic link; plugins cannot contain links"
+                ));
             }
             if kind.is_dir() {
                 stack.push(path);
@@ -314,8 +391,14 @@ mod tests {
         assert_eq!(fs::read(&one).ok(), fs::read(&two).ok());
         let out = dir.join("out");
         assert_eq!(extract(&one, &out), Ok(3));
-        assert_eq!(fs::read(out.join("sub").join("b.bin")).ok(), Some(vec![0, 1, 2, 255]));
-        assert_eq!(fs::read_to_string(out.join("a.txt")).map(|t| t.len()).ok(), Some(2400));
+        assert_eq!(
+            fs::read(out.join("sub").join("b.bin")).ok(),
+            Some(vec![0, 1, 2, 255])
+        );
+        assert_eq!(
+            fs::read_to_string(out.join("a.txt")).map(|t| t.len()).ok(),
+            Some(2400)
+        );
     }
 
     #[cfg(unix)]
@@ -327,7 +410,11 @@ mod tests {
         sample_tree(&src);
         assert!(fs::set_permissions(src.join("a.txt"), fs::Permissions::from_mode(0o755)).is_ok());
         assert!(std::os::unix::fs::symlink("/etc/passwd", src.join("link")).is_ok());
-        assert!(list_files(&src).err().is_some_and(|err| err.contains("symbolic link")));
+        assert!(
+            list_files(&src)
+                .err()
+                .is_some_and(|err| err.contains("symbolic link"))
+        );
         assert!(fs::remove_file(src.join("link")).is_ok());
         let files = list_files(&src).unwrap_or_default();
         let archive = dir.join("a.zip");
@@ -392,24 +479,52 @@ mod tests {
     fn stored<'a>(name: &'a str, data: &'a [u8]) -> Raw<'a> {
         let mut crc = Crc::new();
         crc.update(data);
-        Raw { name, method: 0, payload: data, size: data.len() as u32, crc: crc.sum(), attrs: 0, host: 0 }
+        Raw {
+            name,
+            method: 0,
+            payload: data,
+            size: data.len() as u32,
+            crc: crc.sum(),
+            attrs: 0,
+            host: 0,
+        }
     }
 
     #[test]
     fn hostile_archives_are_refused() {
         let dir = TestDir::new("zip-bad");
-        for name in ["../escape.txt", "/abs.txt", "a/../../b", "a\\b", "C:evil", "a//b", "./x"] {
+        for name in [
+            "../escape.txt",
+            "/abs.txt",
+            "a/../../b",
+            "a\\b",
+            "C:evil",
+            "a//b",
+            "./x",
+        ] {
             let bytes = build(&[stored(name, b"x")]);
             let out = dir.join(format!("out-{}", name.len()));
             let err = extract_bytes(&bytes, &out).err().unwrap_or_default();
             assert!(err.contains("unsafe entry name"), "{name}: {err}");
         }
         assert!(!dir.join("escape.txt").exists());
-        let link = build(&[Raw { attrs: 0o120_777 << 16, host: 3, ..stored("l", b"/etc/passwd") }]);
-        assert!(extract_bytes(&link, &dir.join("l")).err().is_some_and(|e| e.contains("symbolic link")));
+        let link = build(&[Raw {
+            attrs: 0o120_777 << 16,
+            host: 3,
+            ..stored("l", b"/etc/passwd")
+        }]);
+        assert!(
+            extract_bytes(&link, &dir.join("l"))
+                .err()
+                .is_some_and(|e| e.contains("symbolic link"))
+        );
         let mut corrupt = build(&[stored("f", b"hello")]);
         corrupt[31] ^= 0xff;
-        assert!(extract_bytes(&corrupt, &dir.join("c")).err().is_some_and(|e| e.contains("checksum")));
+        assert!(
+            extract_bytes(&corrupt, &dir.join("c"))
+                .err()
+                .is_some_and(|e| e.contains("checksum"))
+        );
         assert!(extract_bytes(b"not a zip at all", &dir.join("n")).is_err());
         assert!(extract_bytes(&[], &dir.join("e")).is_err());
     }
@@ -423,17 +538,53 @@ mod tests {
         let packed = encoder.finish().unwrap_or_default();
         assert!(packed.len() < 64 * 1024, "the bomb is tiny on disk");
         // Honest size field: refused by the cap.
-        let honest = build(&[Raw { name: "z", method: 8, payload: &packed, size: huge.len() as u32, crc: 0, attrs: 0, host: 0 }]);
-        let err = extract_bytes(&honest, &dir.join("a")).err().unwrap_or_default();
-        assert!(err.contains("larger than") || err.contains("unpacks to more"), "{err}");
+        let honest = build(&[Raw {
+            name: "z",
+            method: 8,
+            payload: &packed,
+            size: huge.len() as u32,
+            crc: 0,
+            attrs: 0,
+            host: 0,
+        }]);
+        let err = extract_bytes(&honest, &dir.join("a"))
+            .err()
+            .unwrap_or_default();
+        assert!(
+            err.contains("larger than") || err.contains("unpacks to more"),
+            "{err}"
+        );
         // Lying size field (claims 10 bytes): the inflater still stops at the cap, never at the lie.
-        let lying = build(&[Raw { name: "z", method: 8, payload: &packed, size: 10, crc: 0, attrs: 0, host: 0 }]);
-        let err = extract_bytes(&lying, &dir.join("b")).err().unwrap_or_default();
+        let lying = build(&[Raw {
+            name: "z",
+            method: 8,
+            payload: &packed,
+            size: 10,
+            crc: 0,
+            attrs: 0,
+            host: 0,
+        }]);
+        let err = extract_bytes(&lying, &dir.join("b"))
+            .err()
+            .unwrap_or_default();
         assert!(err.contains("larger than"), "{err}");
         // An archive claiming a huge total is refused before anything is written.
         let names: Vec<String> = (0..5).map(|i| format!("f{i}")).collect();
-        let total: Vec<Raw<'_>> = names.iter().map(|name| Raw { name, method: 0, payload: b"", size: 7_000_000, crc: 0, attrs: 0, host: 0 }).collect();
-        let err = extract_bytes(&build(&total), &dir.join("c")).err().unwrap_or_default();
+        let total: Vec<Raw<'_>> = names
+            .iter()
+            .map(|name| Raw {
+                name,
+                method: 0,
+                payload: b"",
+                size: 7_000_000,
+                crc: 0,
+                attrs: 0,
+                host: 0,
+            })
+            .collect();
+        let err = extract_bytes(&build(&total), &dir.join("c"))
+            .err()
+            .unwrap_or_default();
         assert!(err.contains("unpacks to more"), "{err}");
         assert!(!dir.join("c").exists());
     }
@@ -442,9 +593,17 @@ mod tests {
     fn duplicate_and_case_colliding_names_are_refused() {
         let dir = TestDir::new("zip-dup");
         let both = build(&[stored("A.txt", b"1"), stored("a.TXT", b"2")]);
-        assert!(extract_bytes(&both, &dir.join("o")).err().is_some_and(|e| e.contains("twice")));
+        assert!(
+            extract_bytes(&both, &dir.join("o"))
+                .err()
+                .is_some_and(|e| e.contains("twice"))
+        );
         let file_then_folder = build(&[stored("x", b"1"), stored("x/y", b"2")]);
-        assert!(extract_bytes(&file_then_folder, &dir.join("p")).err().is_some_and(|e| e.contains("both a file and a folder")));
+        assert!(
+            extract_bytes(&file_then_folder, &dir.join("p"))
+                .err()
+                .is_some_and(|e| e.contains("both a file and a folder"))
+        );
         assert_eq!(safe_name("dir/"), Ok("dir".to_owned()));
         assert!(safe_name("CON/../x").is_err());
     }

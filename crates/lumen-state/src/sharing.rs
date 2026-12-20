@@ -4,13 +4,13 @@
 use std::fs;
 use std::path::Path;
 
+use lumen_share::util::slug;
 use lumen_share::{
     BundleFile, BundleMeta, DestinationKind, HttpFetcher, ImportPreview, ImportSource,
-    ProvenanceStore, S3Config, ShareError, ShareSettings, ShareStore, SharedLink,
-    SkillProvenance, SystemGit, TrustDecision, destination_from_settings, import_from,
-    install_preview, publish_and_record, read_skill_folder,
+    ProvenanceStore, S3Config, ShareError, ShareSettings, ShareStore, SharedLink, SkillProvenance,
+    SystemGit, TrustDecision, destination_from_settings, import_from, install_preview,
+    publish_and_record, read_skill_folder,
 };
-use lumen_share::util::slug;
 
 use crate::status::StatusMessage;
 use crate::{State, util};
@@ -78,7 +78,11 @@ impl State {
     #[must_use]
     pub fn share_links(&self) -> Vec<SharedLink> {
         let mut links = ShareStore::new(&self.data_dir).load_or_empty();
-        links.sort_by(|a, b| b.created_at.cmp(&a.created_at).then_with(|| a.id.cmp(&b.id)));
+        links.sort_by(|a, b| {
+            b.created_at
+                .cmp(&a.created_at)
+                .then_with(|| a.id.cmp(&b.id))
+        });
         links
     }
 
@@ -115,16 +119,23 @@ impl State {
             }
             DestinationKind::GitHubGist | DestinationKind::S3 => {
                 let settings = self.share_settings();
-                let destination = destination_from_settings(&self.data_dir, &settings, self.companion_base().as_deref());
+                let destination = destination_from_settings(
+                    &self.data_dir,
+                    &settings,
+                    self.companion_base().as_deref(),
+                );
                 match destination {
-                    Ok(destination) => destination.revoke(&link, now).and_then(|()| store.revoke(id).map(|_| ())),
+                    Ok(destination) => destination
+                        .revoke(&link, now)
+                        .and_then(|()| store.revoke(id).map(|_| ())),
                     Err(err) => Err(err),
                 }
             }
         };
         match result {
             Ok(()) => {
-                self.status = StatusMessage::success(crate::i18n::tr("state.msg.share_link_revoked"));
+                self.status =
+                    StatusMessage::success(crate::i18n::tr("state.msg.share_link_revoked"));
                 true
             }
             Err(err) => {
@@ -252,8 +263,7 @@ impl State {
             created_at: lumen_core::timeutil::now_secs(),
         };
         let home = util::home_dir();
-        let packed =
-            lumen_share::artifact_bundle(&name, &file_name, data, meta, home.as_deref());
+        let packed = lumen_share::artifact_bundle(&name, &file_name, data, meta, home.as_deref());
         self.publish_bundle(packed)
     }
 
@@ -275,14 +285,18 @@ impl State {
         let now = lumen_core::timeutil::now_secs();
         let preview_name = format!("{name} skills");
         let description = folder.description.clone();
-        let (bundle, _preview) =
-            match lumen_share::prepare_skills_bundle(&preview_name, &description, vec![folder], now) {
-                Ok(value) => value,
-                Err(err) => {
-                    self.share_error(&err);
-                    return None;
-                }
-            };
+        let (bundle, _preview) = match lumen_share::prepare_skills_bundle(
+            &preview_name,
+            &description,
+            vec![folder],
+            now,
+        ) {
+            Ok(value) => value,
+            Err(err) => {
+                self.share_error(&err);
+                return None;
+            }
+        };
         let settings = self.share_settings();
         let destination = match destination_from_settings(
             &self.data_dir,
@@ -376,9 +390,7 @@ impl State {
             Ok(preview) => {
                 self.pages.skills.import_preview = Some(preview);
                 self.pages.skills.import_error = None;
-                self.status = StatusMessage::info(crate::i18n::tr(
-                    "state.msg.skill_import_review",
-                ));
+                self.status = StatusMessage::info(crate::i18n::tr("state.msg.skill_import_review"));
                 true
             }
             Err(err) => {
@@ -434,9 +446,7 @@ impl State {
         self.pages.skills.import_preview = None;
         self.pages.skills.import_error = None;
         self.pages.skills.install_open = false;
-        self.status = StatusMessage::info(crate::i18n::tr(
-            "state.msg.skill_import_cancelled",
-        ));
+        self.status = StatusMessage::info(crate::i18n::tr("state.msg.skill_import_cancelled"));
     }
 
     /// Installed-skill provenance records, sorted by name.
@@ -557,10 +567,12 @@ mod tests {
             .expect("present");
         assert!(bytes.starts_with(&[0x1f, 0x8b]));
         assert!(state.sharing_revoke(&link.id));
-        assert!(store
-            .read_companion_bundle(&link.id, &link.token, lumen_core::timeutil::now_secs())
-            .expect("read")
-            .is_none());
+        assert!(
+            store
+                .read_companion_bundle(&link.id, &link.token, lumen_core::timeutil::now_secs())
+                .expect("read")
+                .is_none()
+        );
     }
 
     #[test]

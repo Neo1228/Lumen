@@ -95,7 +95,9 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
         PageKind::Automations => tr("automations.title"),
         PageKind::Dashboard => tr("dashboard.title"),
         PageKind::Orchestration => tr("orchestration.title"),
-        PageKind::Plugin => state.plugin_surface_view().map_or_else(|| kind.title().to_owned(), |view| view.title),
+        PageKind::Plugin => state
+            .plugin_surface_view()
+            .map_or_else(|| kind.title().to_owned(), |view| view.title),
         _ => kind.title().to_owned(),
     };
     let close = row()

@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lumen_core::jobs::{Job, JobPoll};
+use lumen_workspace::plugins::Plugin;
 use lumen_workspace::plugins::v2::audit::{Audit, AuditEntry};
 use lumen_workspace::plugins::v2::bridge::{Effect, SharedBridge};
 use lumen_workspace::plugins::v2::consent;
@@ -22,7 +23,6 @@ use lumen_workspace::plugins::v2::runtime::{PluginRuntime, RuntimeStatus};
 use lumen_workspace::plugins::v2::semver::Version;
 use lumen_workspace::plugins::v2::store::PluginStore;
 use lumen_workspace::plugins::v2::ui_tree::{FieldKind, UiNode};
-use lumen_workspace::plugins::Plugin;
 use serde_json::{Value, json};
 
 use crate::State;
@@ -36,7 +36,6 @@ const SYNC_EVERY: Duration = Duration::from_millis(500);
 const MAX_PALETTE_ENTRIES: usize = 256;
 /// Prefix of the palette ids of plugin commands: `plugin:<plugin>:<command>`.
 pub(crate) const PALETTE_PREFIX: &str = "plugin:";
-
 
 /// Catalog id suffix of a capability kind (`fs:read` -> `fs_read`).
 fn cap_key(kind: &str) -> String {
@@ -60,12 +59,20 @@ fn contribution_labels(summary: &ConsentSummary) -> Vec<String> {
     summary
         .contributions
         .iter()
-        .map(|(point, count)| tr_args(&format!("plugins.point.{}", point.to_lowercase()), &[("n", Arg::Usize(*count))]))
+        .map(|(point, count)| {
+            tr_args(
+                &format!("plugins.point.{}", point.to_lowercase()),
+                &[("n", Arg::Usize(*count))],
+            )
+        })
         .collect()
 }
 
 /// The consent warnings of a plugin in the current language, most important first.
-fn localized_warnings(v2: &PluginV2, profile: lumen_workspace::plugins::v2::profile::Profile) -> Vec<String> {
+fn localized_warnings(
+    v2: &PluginV2,
+    profile: lumen_workspace::plugins::v2::profile::Profile,
+) -> Vec<String> {
     use lumen_workspace::plugins::v2::profile::Profile;
     let c = &v2.manifest.contributes;
     let mut out = Vec::new();
@@ -73,7 +80,10 @@ fn localized_warnings(v2: &PluginV2, profile: lumen_workspace::plugins::v2::prof
         out.push(tr("plugins.warn.runs_program"));
     }
     if !c.mcp_servers.is_empty() {
-        out.push(tr_args("plugins.warn.mcp", &[("n", Arg::Usize(c.mcp_servers.len()))]));
+        out.push(tr_args(
+            "plugins.warn.mcp",
+            &[("n", Arg::Usize(c.mcp_servers.len()))],
+        ));
     }
     if !c.terminal_profiles.is_empty() || !c.agents.is_empty() {
         out.push(tr("plugins.warn.programs"));
@@ -82,7 +92,10 @@ fn localized_warnings(v2: &PluginV2, profile: lumen_workspace::plugins::v2::prof
         out.push(tr("plugins.warn.skills"));
     }
     if !c.keybindings.is_empty() {
-        out.push(tr_args("plugins.warn.keybindings", &[("n", Arg::Usize(c.keybindings.len()))]));
+        out.push(tr_args(
+            "plugins.warn.keybindings",
+            &[("n", Arg::Usize(c.keybindings.len()))],
+        ));
     }
     out
 }
@@ -149,7 +162,12 @@ impl NetClient for UreqNet {
             request.timeout,
             request.max_bytes,
         )?;
-        Ok(NetResponse { status: response.status, headers: response.headers, body: response.body, truncated: response.truncated })
+        Ok(NetResponse {
+            status: response.status,
+            headers: response.headers,
+            body: response.body,
+            truncated: response.truncated,
+        })
     }
 }
 
@@ -220,14 +238,20 @@ pub(crate) struct PluginHost {
 
 impl std::fmt::Debug for PluginHost {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("PluginHost").field("selected", &self.selected).finish_non_exhaustive()
+        f.debug_struct("PluginHost")
+            .field("selected", &self.selected)
+            .finish_non_exhaustive()
     }
 }
 
 impl PluginHost {
     pub(crate) fn new(data_dir: &std::path::Path) -> Self {
         let bridge = Arc::new(SharedBridge::new());
-        let runtime = Arc::new(PluginRuntime::new(data_dir, bridge.clone(), Arc::new(UreqNet)));
+        let runtime = Arc::new(PluginRuntime::new(
+            data_dir,
+            bridge.clone(),
+            Arc::new(UreqNet),
+        ));
         Self {
             runtime,
             bridge,
@@ -254,7 +278,9 @@ fn lumen_version() -> Version {
 /// The set is bounded by the distinct commands plugins ever declared.
 fn intern(text: String) -> &'static str {
     static SET: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
-    let mut guard = SET.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut guard = SET
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let set = guard.get_or_insert_with(HashSet::new);
     if let Some(found) = set.get(text.as_str()) {
         return found;
@@ -265,7 +291,10 @@ fn intern(text: String) -> &'static str {
 }
 
 fn v2_of<'a>(plugins: &'a [Plugin], id: &str) -> Option<&'a Arc<PluginV2>> {
-    plugins.iter().find(|plugin| plugin.id == id).and_then(|plugin| plugin.v2.as_ref())
+    plugins
+        .iter()
+        .find(|plugin| plugin.id == id)
+        .and_then(|plugin| plugin.v2.as_ref())
 }
 
 impl State {
@@ -279,11 +308,19 @@ impl State {
         }
         let mut changed = false;
         let now = Instant::now();
-        if self.plugin_host.last_sync.is_none_or(|at| now.duration_since(at) >= SYNC_EVERY) {
+        if self
+            .plugin_host
+            .last_sync
+            .is_none_or(|at| now.duration_since(at) >= SYNC_EVERY)
+        {
             self.plugin_host.last_sync = Some(now);
             self.plugin_host_sync();
         }
-        if self.plugin_host.last_publish.is_none_or(|at| now.duration_since(at) >= PUBLISH_EVERY) {
+        if self
+            .plugin_host
+            .last_publish
+            .is_none_or(|at| now.duration_since(at) >= PUBLISH_EVERY)
+        {
             self.plugin_host.last_publish = Some(now);
             self.plugin_publish_snapshots();
         }
@@ -292,7 +329,13 @@ impl State {
             changed = true;
         }
         changed |= self.poll_plugin_calls();
-        let notes: Vec<String> = std::mem::take(&mut *self.plugin_host.notes.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        let notes: Vec<String> = std::mem::take(
+            &mut *self
+                .plugin_host
+                .notes
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
         if let Some(last) = notes.last() {
             self.status = StatusMessage::info(last.clone());
             changed = true;
@@ -307,7 +350,10 @@ impl State {
             self.plugins
                 .iter()
                 .filter(|plugin| plugin.v2.is_some())
-                .map(|plugin| format!("{}:{}:{}:{}", plugin.id, plugin.manifest_hash, plugin.trusted, plugin.enabled))
+                .map(|plugin| format!(
+                    "{}:{}:{}:{}",
+                    plugin.id, plugin.manifest_hash, plugin.trusted, plugin.enabled
+                ))
                 .collect::<Vec<_>>()
                 .join(",")
         );
@@ -328,12 +374,18 @@ impl State {
 
     fn plugin_publish_snapshots(&mut self) {
         let bridge = &self.plugin_host.bridge;
-        let name = self.cwd.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        let name = self
+            .cwd
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
         bridge.publish(
             "workspace.readContext",
             json!({"displayName": name, "path": self.cwd.display().to_string(), "branch": self.workspace_branch()}),
         );
-        bridge.publish("workspace.list", json!([{"name": name, "path": self.cwd.display().to_string()}]));
+        bridge.publish(
+            "workspace.list",
+            json!([{"name": name, "path": self.cwd.display().to_string()}]),
+        );
         bridge.publish("appearance.read", json!({"dark": self.theme_dark}));
         bridge.publish("terminal.list", json!([]));
         bridge.publish("agents.list", json!([]));
@@ -342,7 +394,14 @@ impl State {
     }
 
     fn perform_plugin_effect(&mut self, effect: Effect) {
-        let text = |key: &str| effect.params.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+        let text = |key: &str| {
+            effect
+                .params
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_owned()
+        };
         match effect.method.as_str() {
             "notifications.show" => {
                 let title = text("title");
@@ -353,7 +412,12 @@ impl State {
             "terminal.sendText" => {
                 if self.term.session.is_some() {
                     self.terminal_text(&text("text"));
-                    if effect.params.get("enter").and_then(Value::as_bool).unwrap_or(false) {
+                    if effect
+                        .params
+                        .get("enter")
+                        .and_then(Value::as_bool)
+                        .unwrap_or(false)
+                    {
                         self.terminal_send(b"\r");
                     }
                 }
@@ -363,15 +427,29 @@ impl State {
             "agent.launch" => {
                 let agent = text("agent");
                 let prompt = text("prompt");
-                self.launch_agent_cli_with(if agent.is_empty() { "claude" } else { &agent }, None, (!prompt.is_empty()).then_some(prompt.as_str()));
+                self.launch_agent_cli_with(
+                    if agent.is_empty() { "claude" } else { &agent },
+                    None,
+                    (!prompt.is_empty()).then_some(prompt.as_str()),
+                );
             }
             "plugin.request" => {
                 let (plugin, command) = (text("plugin"), text("command"));
-                self.run_plugin_command(&plugin, &command, effect.params.get("args").cloned().unwrap_or(Value::Null));
+                self.run_plugin_command(
+                    &plugin,
+                    &command,
+                    effect.params.get("args").cloned().unwrap_or(Value::Null),
+                );
             }
             other => {
                 let audit = Audit::new(&self.data_dir.join("plugins"));
-                audit.record(&effect.plugin, other, None, lumen_workspace::plugins::v2::audit::Outcome::Error, "this Lumen build does not perform that action yet");
+                audit.record(
+                    &effect.plugin,
+                    other,
+                    None,
+                    lumen_workspace::plugins::v2::audit::Outcome::Error,
+                    "this Lumen build does not perform that action yet",
+                );
             }
         }
     }
@@ -381,15 +459,33 @@ impl State {
     /// Run a contributed command: a declared action, or a call into the plugin's process.
     pub fn run_plugin_command(&mut self, plugin_id: &str, command_id: &str, args: Value) {
         let Some(v2) = v2_of(&self.plugins, plugin_id).cloned() else {
-            self.status = StatusMessage::error(tr_args("plugins.msg.unavailable", &[("id", Arg::Str(plugin_id))]));
+            self.status = StatusMessage::error(tr_args(
+                "plugins.msg.unavailable",
+                &[("id", Arg::Str(plugin_id))],
+            ));
             return;
         };
-        let Some(command) = v2.manifest.contributes.commands.iter().find(|command| command.id == command_id) else {
-            self.status = StatusMessage::error(tr_args("plugins.msg.no_command", &[("id", Arg::Str(plugin_id)), ("command", Arg::Str(command_id))]));
+        let Some(command) = v2
+            .manifest
+            .contributes
+            .commands
+            .iter()
+            .find(|command| command.id == command_id)
+        else {
+            self.status = StatusMessage::error(tr_args(
+                "plugins.msg.no_command",
+                &[
+                    ("id", Arg::Str(plugin_id)),
+                    ("command", Arg::Str(command_id)),
+                ],
+            ));
             return;
         };
         if !self.plugin_active(plugin_id) {
-            self.status = StatusMessage::error(tr_args("plugins.msg.needs_consent", &[("id", Arg::Str(plugin_id))]));
+            self.status = StatusMessage::error(tr_args(
+                "plugins.msg.needs_consent",
+                &[("id", Arg::Str(plugin_id))],
+            ));
             return;
         }
         match &command.action {
@@ -403,9 +499,17 @@ impl State {
                 self.plugin_host.calls.push(Call {
                     plugin,
                     command,
-                    job: Job::spawn(move || runtime.run_command(&work_plugin, &work_command, &args)),
+                    job: Job::spawn(move || {
+                        runtime.run_command(&work_plugin, &work_command, &args)
+                    }),
                 });
-                self.status = StatusMessage::info(tr_args("plugins.msg.running", &[("plugin", Arg::Str(&v2.manifest.name)), ("command", Arg::Str(command_id))]));
+                self.status = StatusMessage::info(tr_args(
+                    "plugins.msg.running",
+                    &[
+                        ("plugin", Arg::Str(&v2.manifest.name)),
+                        ("command", Arg::Str(command_id)),
+                    ],
+                ));
             }
         }
     }
@@ -420,9 +524,15 @@ impl State {
                     let call = self.plugin_host.calls.remove(index);
                     let label = format!("{} {}", call.plugin, call.command);
                     self.status = match polled {
-                        JobPoll::Done(Ok(_)) => StatusMessage::info(tr_args("plugins.msg.done", &[("label", Arg::Str(&label))])),
+                        JobPoll::Done(Ok(_)) => StatusMessage::info(tr_args(
+                            "plugins.msg.done",
+                            &[("label", Arg::Str(&label))],
+                        )),
                         JobPoll::Done(Err(err)) => StatusMessage::error(format!("{label}: {err}")), // plugin-authored text
-                        _ => StatusMessage::error(tr_args("plugins.msg.call_lost", &[("label", Arg::Str(&label))])),
+                        _ => StatusMessage::error(tr_args(
+                            "plugins.msg.call_lost",
+                            &[("label", Arg::Str(&label))],
+                        )),
                     };
                     changed = true;
                 }
@@ -432,7 +542,9 @@ impl State {
     }
 
     fn plugin_active(&self, id: &str) -> bool {
-        self.plugins.iter().any(|plugin| plugin.id == id && plugin.enabled && plugin.trusted)
+        self.plugins
+            .iter()
+            .any(|plugin| plugin.id == id && plugin.enabled && plugin.trusted)
     }
 
     /// Palette entries of active plugins: `<Plugin>: <title>`.
@@ -444,7 +556,11 @@ impl State {
             }
             let label = format!("{}: {}", entry.plugin.manifest.name, entry.item.title);
             let id = format!("{PALETTE_PREFIX}{}:{}", entry.plugin.id(), entry.item.id);
-            out.push(PaletteCommand { id: intern(id), label: intern(label), shortcut: "" });
+            out.push(PaletteCommand {
+                id: intern(id),
+                label: intern(label),
+                shortcut: "",
+            });
         }
         out
     }
@@ -481,7 +597,10 @@ impl State {
             return;
         }
         let runtime = Arc::clone(&self.plugin_host.runtime);
-        let (event, payload) = (event.to_owned(), serde_json::from_str::<Value>(payload).unwrap_or_else(|_| json!({"text": payload})));
+        let (event, payload) = (
+            event.to_owned(),
+            serde_json::from_str::<Value>(payload).unwrap_or_else(|_| json!({"text": payload})),
+        );
         std::thread::spawn(move || runtime.fire_hook(&event, &payload));
     }
 
@@ -491,7 +610,11 @@ impl State {
         registry::entries(&self.plugins, |c| c.status_bar_items.as_slice())
             .into_iter()
             .map(|entry| {
-                let live = self.plugin_host.runtime.live(entry.plugin.id()).status(&entry.item.id);
+                let live = self
+                    .plugin_host
+                    .runtime
+                    .live(entry.plugin.id())
+                    .status(&entry.item.id);
                 let live = live.unwrap_or_default();
                 PluginStatusItem {
                     plugin: entry.plugin.id().to_owned(),
@@ -499,7 +622,13 @@ impl State {
                     text: live.text.unwrap_or_else(|| entry.item.text.clone()),
                     icon: live.icon.or_else(|| entry.item.icon.clone()),
                     tone: live.tone.unwrap_or_else(|| entry.item.tone.clone()),
-                    tooltip: live.tooltip.unwrap_or_else(|| if entry.item.tooltip.is_empty() { entry.plugin.manifest.name.clone() } else { entry.item.tooltip.clone() }),
+                    tooltip: live.tooltip.unwrap_or_else(|| {
+                        if entry.item.tooltip.is_empty() {
+                            entry.plugin.manifest.name.clone()
+                        } else {
+                            entry.item.tooltip.clone()
+                        }
+                    }),
                     right: entry.item.right,
                     command: entry.item.command.clone(),
                 }
@@ -511,10 +640,24 @@ impl State {
     pub fn plugin_surfaces(&self) -> Vec<(Surface, String)> {
         let mut out = Vec::new();
         for entry in registry::entries(&self.plugins, |c| c.panels.as_slice()) {
-            out.push((Surface { plugin: entry.plugin.id().to_owned(), page: false, id: entry.item.id.clone() }, entry.item.title.clone()));
+            out.push((
+                Surface {
+                    plugin: entry.plugin.id().to_owned(),
+                    page: false,
+                    id: entry.item.id.clone(),
+                },
+                entry.item.title.clone(),
+            ));
         }
         for entry in registry::entries(&self.plugins, |c| c.pages.as_slice()) {
-            out.push((Surface { plugin: entry.plugin.id().to_owned(), page: true, id: entry.item.id.clone() }, entry.item.title.clone()));
+            out.push((
+                Surface {
+                    plugin: entry.plugin.id().to_owned(),
+                    page: true,
+                    id: entry.item.id.clone(),
+                },
+                entry.item.title.clone(),
+            ));
         }
         out
     }
@@ -523,7 +666,11 @@ impl State {
         if !self.plugin_active(plugin) {
             return;
         }
-        self.plugin_host.surface = Some(Surface { plugin: plugin.to_owned(), page, id: id.to_owned() });
+        self.plugin_host.surface = Some(Surface {
+            plugin: plugin.to_owned(),
+            page,
+            id: id.to_owned(),
+        });
         self.pages.open(crate::pages::PageKind::Plugin);
     }
 
@@ -532,9 +679,23 @@ impl State {
         let surface = self.plugin_host.surface.clone()?;
         let v2 = v2_of(&self.plugins, &surface.plugin)?;
         let c = &v2.manifest.contributes;
-        let declared = if surface.page { c.pages.iter().find(|p| p.id == surface.id) } else { c.panels.iter().find(|p| p.id == surface.id) }?;
-        let tree = self.plugin_host.runtime.live(&surface.plugin).tree(surface.page, &surface.id).or_else(|| declared.tree.clone());
-        Some(SurfaceView { title: declared.title.clone(), plugin_name: v2.manifest.name.clone(), tree, surface })
+        let declared = if surface.page {
+            c.pages.iter().find(|p| p.id == surface.id)
+        } else {
+            c.panels.iter().find(|p| p.id == surface.id)
+        }?;
+        let tree = self
+            .plugin_host
+            .runtime
+            .live(&surface.plugin)
+            .tree(surface.page, &surface.id)
+            .or_else(|| declared.tree.clone());
+        Some(SurfaceView {
+            title: declared.title.clone(),
+            plugin_name: v2.manifest.name.clone(),
+            tree,
+            surface,
+        })
     }
 
     /// A button, list row or form submission in a plugin's UI.
@@ -547,29 +708,51 @@ impl State {
     }
 
     /// Value a form field currently holds on the open surface (user's edit or the default).
-    pub fn plugin_form_value(&self, surface: &Surface, field: &str, default: Option<&Value>) -> Option<Value> {
+    pub fn plugin_form_value(
+        &self,
+        surface: &Surface,
+        field: &str,
+        default: Option<&Value>,
+    ) -> Option<Value> {
         let key = format!("{}/{}/{field}", surface.plugin, surface.id);
-        self.plugin_host.form_values.get(&key).cloned().or_else(|| default.cloned())
+        self.plugin_host
+            .form_values
+            .get(&key)
+            .cloned()
+            .or_else(|| default.cloned())
     }
 
     pub fn plugin_form_set(&mut self, surface: &Surface, field: &str, value: Value) {
-        self.plugin_host.form_values.insert(format!("{}/{}/{field}", surface.plugin, surface.id), value);
+        self.plugin_host
+            .form_values
+            .insert(format!("{}/{}/{field}", surface.plugin, surface.id), value);
     }
 
     /// Submit a form: check the values against its fields, then run its command.
-    pub fn plugin_form_submit(&mut self, fields: &[lumen_workspace::plugins::v2::ui_tree::FormField], command: &str) {
+    pub fn plugin_form_submit(
+        &mut self,
+        fields: &[lumen_workspace::plugins::v2::ui_tree::FormField],
+        command: &str,
+    ) {
         let Some(surface) = self.plugin_host.surface.clone() else {
             return;
         };
         let mut values = serde_json::Map::new();
         for field in fields {
-            if let Some(value) = self.plugin_form_value(&surface, &field.key, field.default.as_ref()) {
+            if let Some(value) =
+                self.plugin_form_value(&surface, &field.key, field.default.as_ref())
+            {
                 values.insert(field.key.clone(), value);
             }
         }
         match lumen_workspace::plugins::v2::ui_tree::check_submission(fields, &values) {
             Ok(clean) => self.plugin_ui_press(command, Value::Object(clean)),
-            Err(err) => self.status = StatusMessage::error(tr_args("plugins.msg.form_error", &[("err", Arg::Str(&err))])),
+            Err(err) => {
+                self.status = StatusMessage::error(tr_args(
+                    "plugins.msg.form_error",
+                    &[("err", Arg::Str(&err))],
+                ))
+            }
         }
     }
 
@@ -580,7 +763,11 @@ impl State {
     }
 
     pub fn toggle_plugin_selected(&mut self, id: &str) {
-        self.plugin_host.selected = if self.plugin_host.selected.as_deref() == Some(id) { None } else { Some(id.to_owned()) };
+        self.plugin_host.selected = if self.plugin_host.selected.as_deref() == Some(id) {
+            None
+        } else {
+            Some(id.to_owned())
+        };
     }
 
     pub fn plugin_consent_summary(&self, id: &str) -> Option<ConsentSummary> {
@@ -588,7 +775,11 @@ impl State {
     }
 
     pub fn plugin_runtime_status(&self, id: &str) -> Option<RuntimeStatus> {
-        self.plugin_host.runtime.status().into_iter().find(|row| row.id == id)
+        self.plugin_host
+            .runtime
+            .status()
+            .into_iter()
+            .find(|row| row.id == id)
     }
 
     pub fn plugin_audit_tail(&self, id: &str, limit: usize) -> Vec<AuditEntry> {
@@ -611,7 +802,20 @@ impl State {
             return Vec::new();
         };
         let store = PluginStore::new(&self.data_dir, id);
-        v2.manifest.contributes.settings.iter().map(|setting| (setting.clone(), store.setting_get(&v2.manifest.contributes.settings, &setting.key).ok().flatten())).collect()
+        v2.manifest
+            .contributes
+            .settings
+            .iter()
+            .map(|setting| {
+                (
+                    setting.clone(),
+                    store
+                        .setting_get(&v2.manifest.contributes.settings, &setting.key)
+                        .ok()
+                        .flatten(),
+                )
+            })
+            .collect()
     }
 
     pub fn set_plugin_setting(&mut self, id: &str, key: &str, value: Value) {
@@ -620,20 +824,37 @@ impl State {
         };
         let store = PluginStore::new(&self.data_dir, id);
         match store.setting_set(&v2.manifest.contributes.settings, key, value) {
-            Ok(()) => self.status = StatusMessage::info(tr_args("plugins.msg.saved", &[("plugin", Arg::Str(&v2.manifest.name)), ("key", Arg::Str(key))])),
+            Ok(()) => {
+                self.status = StatusMessage::info(tr_args(
+                    "plugins.msg.saved",
+                    &[
+                        ("plugin", Arg::Str(&v2.manifest.name)),
+                        ("key", Arg::Str(key)),
+                    ],
+                ))
+            }
             Err(err) => self.status = StatusMessage::error(err),
         }
     }
 
     /// Step a boolean setting or cycle an enum setting (the click on a settings row).
     pub fn cycle_plugin_setting(&mut self, id: &str, key: &str) {
-        let Some((setting, current)) = self.plugin_settings(id).into_iter().find(|(setting, _)| setting.key == key) else {
+        let Some((setting, current)) = self
+            .plugin_settings(id)
+            .into_iter()
+            .find(|(setting, _)| setting.key == key)
+        else {
             return;
         };
         let next = match (&setting.ty, &setting.options) {
-            (SettingType::Boolean, _) => Value::Bool(!current.and_then(|v| v.as_bool()).unwrap_or(false)),
+            (SettingType::Boolean, _) => {
+                Value::Bool(!current.and_then(|v| v.as_bool()).unwrap_or(false))
+            }
             (_, options) if !options.is_empty() => {
-                let at = options.iter().position(|(value, _)| Some(value) == current.as_ref()).map_or(0, |i| (i + 1) % options.len());
+                let at = options
+                    .iter()
+                    .position(|(value, _)| Some(value) == current.as_ref())
+                    .map_or(0, |i| (i + 1) % options.len());
                 options[at].0.clone()
             }
             _ => return,
@@ -643,13 +864,20 @@ impl State {
 
     /// Start editing a text or number setting in the shared plugin text field.
     pub fn begin_plugin_setting_edit(&mut self, id: &str, key: &str) {
-        let current = self.plugin_settings(id).into_iter().find(|(setting, _)| setting.key == key).and_then(|(_, value)| value);
+        let current = self
+            .plugin_settings(id)
+            .into_iter()
+            .find(|(setting, _)| setting.key == key)
+            .and_then(|(_, value)| value);
         let text = match current {
             Some(Value::String(text)) => text,
             Some(other) => other.to_string(),
             None => String::new(),
         };
-        self.plugin_host.editing = Some(Editing::Setting { plugin: id.to_owned(), key: key.to_owned() });
+        self.plugin_host.editing = Some(Editing::Setting {
+            plugin: id.to_owned(),
+            key: key.to_owned(),
+        });
         self.settings_set_text(crate::SettingsField::PluginValue, &text);
         self.settings_focus_field(crate::SettingsField::PluginValue);
     }
@@ -664,14 +892,19 @@ impl State {
 
     /// Start typing into a text or number field of the open plugin page.
     pub fn begin_plugin_form_edit(&mut self, surface: &Surface, key: &str, current: &str) {
-        self.plugin_host.editing = Some(Editing::FormField { surface: surface.clone(), key: key.to_owned() });
+        self.plugin_host.editing = Some(Editing::FormField {
+            surface: surface.clone(),
+            key: key.to_owned(),
+        });
         self.plugin_host.edit_buffer = current.to_owned();
     }
 
     /// The field of the open page being typed into, with the text so far.
     pub fn plugin_form_editing(&self) -> Option<(&str, &str)> {
         match &self.plugin_host.editing {
-            Some(Editing::FormField { key, .. }) => Some((key.as_str(), self.plugin_host.edit_buffer.as_str())),
+            Some(Editing::FormField { key, .. }) => {
+                Some((key.as_str(), self.plugin_host.edit_buffer.as_str()))
+            }
             _ => None,
         }
     }
@@ -685,7 +918,9 @@ impl State {
         match key {
             KeyInput::Text(text) => {
                 if self.plugin_host.edit_buffer.chars().count() + text.chars().count() <= 4096 {
-                    self.plugin_host.edit_buffer.extend(text.chars().filter(|ch| !ch.is_control()));
+                    self.plugin_host
+                        .edit_buffer
+                        .extend(text.chars().filter(|ch| !ch.is_control()));
                 }
             }
             KeyInput::Backspace => {
@@ -705,18 +940,39 @@ impl State {
             return;
         };
         let text = std::mem::take(&mut self.plugin_host.edit_buffer);
-        let is_number = self.plugin_surface_view().and_then(|view| view.tree).is_some_and(|tree| form_field_is_number(&tree, &key));
-        let value = if is_number { serde_json::from_str::<Value>(text.trim()).ok().filter(Value::is_number).unwrap_or(Value::String(text)) } else { Value::String(text) };
+        let is_number = self
+            .plugin_surface_view()
+            .and_then(|view| view.tree)
+            .is_some_and(|tree| form_field_is_number(&tree, &key));
+        let value = if is_number {
+            serde_json::from_str::<Value>(text.trim())
+                .ok()
+                .filter(Value::is_number)
+                .unwrap_or(Value::String(text))
+        } else {
+            Value::String(text)
+        };
         self.plugin_form_set(&surface, &key, value);
     }
 
     /// Enter in the plugin text field: store the value.
     pub(crate) fn plugin_commit_edit(&mut self) {
-        let text = self.settings_ui.text(crate::SettingsField::PluginValue).to_owned();
+        let text = self
+            .settings_ui
+            .text(crate::SettingsField::PluginValue)
+            .to_owned();
         match self.plugin_host.editing.take() {
             Some(Editing::Setting { plugin, key }) => {
-                let number = self.plugin_settings(&plugin).into_iter().find(|(s, _)| s.key == key).is_some_and(|(s, _)| matches!(s.ty, SettingType::Number { .. }));
-                let value = if number { serde_json::from_str::<Value>(text.trim()).unwrap_or(Value::String(text)) } else { Value::String(text) };
+                let number = self
+                    .plugin_settings(&plugin)
+                    .into_iter()
+                    .find(|(s, _)| s.key == key)
+                    .is_some_and(|(s, _)| matches!(s.ty, SettingType::Number { .. }));
+                let value = if number {
+                    serde_json::from_str::<Value>(text.trim()).unwrap_or(Value::String(text))
+                } else {
+                    Value::String(text)
+                };
                 self.set_plugin_setting(&plugin, &key, value);
             }
             Some(form @ Editing::FormField { .. }) => self.plugin_host.editing = Some(form),
@@ -724,7 +980,6 @@ impl State {
         }
         self.settings_blur();
     }
-
 
     /// The detail rows of a format-2 plugin, or `None` for a format-1 plugin.
     pub fn plugin_detail(&self, id: &str) -> Option<PluginDetail> {
@@ -734,16 +989,31 @@ impl State {
         let capabilities = summary
             .capabilities
             .iter()
-            .map(|row| DetailCapability { title: cap_title(row.kind), description: cap_desc(row.kind), scope: row.scope.clone(), sensitive: row.sensitive, granted: row.granted })
+            .map(|row| DetailCapability {
+                title: cap_title(row.kind),
+                description: cap_desc(row.kind),
+                scope: row.scope.clone(),
+                sensitive: row.sensitive,
+                granted: row.granted,
+            })
             .collect();
         let settings = self
             .plugin_settings(id)
             .into_iter()
             .map(|(setting, value)| {
                 let kind = match (&setting.ty, setting.options.is_empty()) {
-                    (SettingType::Boolean, _) => DetailSettingKind::Switch(value.as_ref().and_then(Value::as_bool).unwrap_or(false)),
+                    (SettingType::Boolean, _) => DetailSettingKind::Switch(
+                        value.as_ref().and_then(Value::as_bool).unwrap_or(false),
+                    ),
                     (_, false) => {
-                        let label = setting.options.iter().find(|(option, _)| Some(option) == value.as_ref()).map_or_else(|| tr("plugins.detail.empty_value"), |(_, label)| label.clone());
+                        let label = setting
+                            .options
+                            .iter()
+                            .find(|(option, _)| Some(option) == value.as_ref())
+                            .map_or_else(
+                                || tr("plugins.detail.empty_value"),
+                                |(_, label)| label.clone(),
+                            );
                         DetailSettingKind::Choice(label)
                     }
                     _ => DetailSettingKind::Text(match &value {
@@ -752,26 +1022,77 @@ impl State {
                         None => tr("plugins.detail.empty_value"),
                     }),
                 };
-                DetailSetting { key: setting.key, title: setting.title, description: setting.description, kind }
+                DetailSetting {
+                    key: setting.key,
+                    title: setting.title,
+                    description: setting.description,
+                    kind,
+                }
             })
             .collect();
-        let process = (v2.manifest.profile == lumen_workspace::plugins::v2::profile::Profile::Command && plugin.trusted).then(|| match self.plugin_runtime_status(id) {
-            Some(status) if status.state == lumen_workspace::plugins::v2::runtime::RunState::Running => tr("plugins.detail.process_running"),
-            Some(status) if status.last_error.is_some() => tr_args("plugins.detail.process_failed", &[("error", Arg::Str(status.last_error.as_deref().unwrap_or_default()))]),
-            _ => tr("plugins.detail.process_idle"),
-        });
+        let process = (v2.manifest.profile
+            == lumen_workspace::plugins::v2::profile::Profile::Command
+            && plugin.trusted)
+            .then(|| match self.plugin_runtime_status(id) {
+                Some(status)
+                    if status.state == lumen_workspace::plugins::v2::runtime::RunState::Running =>
+                {
+                    tr("plugins.detail.process_running")
+                }
+                Some(status) if status.last_error.is_some() => tr_args(
+                    "plugins.detail.process_failed",
+                    &[(
+                        "error",
+                        Arg::Str(status.last_error.as_deref().unwrap_or_default()),
+                    )],
+                ),
+                _ => tr("plugins.detail.process_idle"),
+            });
         Some(PluginDetail {
             id: id.to_owned(),
             profile_line: profile_line(summary.profile),
-            source: v2.provenance.as_ref().map(|p| tr_args("plugins.detail.source_line", &[("kind", Arg::Str(p.kind.name())), ("origin", Arg::Str(&format!("{}{}", p.origin, p.commit.as_deref().map(|c| format!(" @ {}", c.chars().take(10).collect::<String>())).unwrap_or_default())))])),
+            source: v2.provenance.as_ref().map(|p| {
+                tr_args(
+                    "plugins.detail.source_line",
+                    &[
+                        ("kind", Arg::Str(p.kind.name())),
+                        (
+                            "origin",
+                            Arg::Str(&format!(
+                                "{}{}",
+                                p.origin,
+                                p.commit
+                                    .as_deref()
+                                    .map(|c| format!(
+                                        " @ {}",
+                                        c.chars().take(10).collect::<String>()
+                                    ))
+                                    .unwrap_or_default()
+                            )),
+                        ),
+                    ],
+                )
+            }),
             capabilities,
             contributions: contribution_labels(&summary),
             warnings: localized_warnings(v2, summary.profile),
             settings,
-            activity: self.plugin_audit_tail(id, 5).into_iter().rev().map(|row| format!("{} {} {}", row.outcome, row.method, row.detail)).collect(),
+            activity: self
+                .plugin_audit_tail(id, 5)
+                .into_iter()
+                .rev()
+                .map(|row| format!("{} {} {}", row.outcome, row.method, row.detail))
+                .collect(),
             process,
             update_note: self.plugin_update_note(id).map(str::to_owned),
-            surfaces: if plugin.trusted && plugin.enabled { self.plugin_surfaces().into_iter().filter(|(surface, _)| surface.plugin == id).collect() } else { Vec::new() },
+            surfaces: if plugin.trusted && plugin.enabled {
+                self.plugin_surfaces()
+                    .into_iter()
+                    .filter(|(surface, _)| surface.plugin == id)
+                    .collect()
+            } else {
+                Vec::new()
+            },
             installed: self.plugin_is_installed(id),
             trusted: plugin.trusted,
             stale: summary.stale.is_some(),
@@ -798,20 +1119,39 @@ impl State {
             body.push_str("\n\n");
             body.push_str(&tr("plugins.consent.permissions"));
             for row in &summary.capabilities {
-                let scope = if row.scope.is_empty() { String::new() } else { format!(" [{}]", row.scope) };
-                body.push_str(&format!("\n{} {}{scope}: {}", if row.sensitive { "!" } else { "-" }, cap_title(row.kind), cap_desc(row.kind)));
+                let scope = if row.scope.is_empty() {
+                    String::new()
+                } else {
+                    format!(" [{}]", row.scope)
+                };
+                body.push_str(&format!(
+                    "\n{} {}{scope}: {}",
+                    if row.sensitive { "!" } else { "-" },
+                    cap_title(row.kind),
+                    cap_desc(row.kind)
+                ));
             }
         }
         let adds = contribution_labels(&summary);
         if !adds.is_empty() {
             body.push_str("\n\n");
-            body.push_str(&tr_args("plugins.consent.adds", &[("list", Arg::Str(&adds.join(", ")))]));
+            body.push_str(&tr_args(
+                "plugins.consent.adds",
+                &[("list", Arg::Str(&adds.join(", ")))],
+            ));
         }
         let warning = localized_warnings(&v2, summary.profile).into_iter().next();
         let stale = summary.stale.is_some();
         self.set_confirm(crate::ConfirmState {
             kind: crate::ConfirmKind::PluginConsent { id: id.to_owned() },
-            title: tr_args(if stale { "plugins.consent.title_changed" } else { "plugins.consent.title" }, &[("name", Arg::Str(&name))]),
+            title: tr_args(
+                if stale {
+                    "plugins.consent.title_changed"
+                } else {
+                    "plugins.consent.title"
+                },
+                &[("name", Arg::Str(&name))],
+            ),
             body,
             confirm_label: tr("plugins.consent.allow"),
             destructive: false,
@@ -858,7 +1198,11 @@ impl State {
 
     /// Install from the text in the Plugins pane's source field.
     pub fn install_plugin_from_field(&mut self) {
-        let text = self.settings_ui.text(crate::SettingsField::PluginSource).trim().to_owned();
+        let text = self
+            .settings_ui
+            .text(crate::SettingsField::PluginSource)
+            .trim()
+            .to_owned();
         self.install_plugin_source(&text);
         self.settings_set_text(crate::SettingsField::PluginSource, "");
     }
@@ -889,7 +1233,10 @@ impl State {
             move |s, result| {
                 let note = match result {
                     Ok(UpdateStatus::UpToDate) => "up to date".to_owned(),
-                    Ok(UpdateStatus::Available { latest, .. }) => format!("update available ({})", latest.chars().take(10).collect::<String>()),
+                    Ok(UpdateStatus::Available { latest, .. }) => format!(
+                        "update available ({})",
+                        latest.chars().take(10).collect::<String>()
+                    ),
                     Ok(UpdateStatus::Unknown(why)) => why,
                     Err(err) => err,
                 };
@@ -919,7 +1266,11 @@ impl State {
 
     /// True for a plugin that was installed by Lumen (it has provenance and sits in the data dir).
     pub fn plugin_is_installed(&self, id: &str) -> bool {
-        self.plugins.iter().any(|plugin| plugin.id == id && plugin.source == "local" && plugin.v2.as_ref().is_some_and(|v2| v2.provenance.is_some()))
+        self.plugins.iter().any(|plugin| {
+            plugin.id == id
+                && plugin.source == "local"
+                && plugin.v2.as_ref().is_some_and(|v2| v2.provenance.is_some())
+        })
     }
 
     pub fn plugin_data_dir(&self, id: &str) -> PathBuf {
@@ -932,14 +1283,20 @@ impl State {
 fn sync_theme_files(data_dir: &std::path::Path, plugins: &[Plugin]) {
     let dir = data_dir.join("themes");
     let mut wanted: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-    for entry in registry::entries(plugins, |c| c.themes.as_slice()).into_iter().chain(registry::entries(plugins, |c| c.terminal_themes.as_slice())) {
+    for entry in registry::entries(plugins, |c| c.themes.as_slice())
+        .into_iter()
+        .chain(registry::entries(plugins, |c| c.terminal_themes.as_slice()))
+    {
         let Ok(bytes) = std::fs::read(entry.plugin.path(&entry.item.path)) else {
             continue;
         };
         if bytes.len() as u64 > lumen_workspace::plugins::v2::devtools::MAX_THEME_BYTES {
             continue;
         }
-        wanted.insert(format!("plugin-{}-{}.json", entry.plugin.id(), entry.item.id), bytes);
+        wanted.insert(
+            format!("plugin-{}-{}.json", entry.plugin.id(), entry.item.id),
+            bytes,
+        );
     }
     if wanted.is_empty() && !dir.is_dir() {
         return;
@@ -948,7 +1305,8 @@ fn sync_theme_files(data_dir: &std::path::Path, plugins: &[Plugin]) {
     if let Ok(existing) = std::fs::read_dir(&dir) {
         for file in existing.filter_map(Result::ok) {
             let name = file.file_name().to_string_lossy().into_owned();
-            if name.starts_with("plugin-") && name.ends_with(".json") && !wanted.contains_key(&name) {
+            if name.starts_with("plugin-") && name.ends_with(".json") && !wanted.contains_key(&name)
+            {
                 let _ = std::fs::remove_file(file.path());
             }
         }
@@ -969,8 +1327,12 @@ pub(crate) fn sync_theme_files_for_tests(data_dir: &std::path::Path, plugins: &[
 
 fn form_field_is_number(tree: &UiNode, key: &str) -> bool {
     match tree {
-        UiNode::Stack { children, .. } => children.iter().any(|child| form_field_is_number(child, key)),
-        UiNode::Form { fields, .. } => fields.iter().any(|field| field.key == key && matches!(field.kind, FieldKind::Number)),
+        UiNode::Stack { children, .. } => children
+            .iter()
+            .any(|child| form_field_is_number(child, key)),
+        UiNode::Form { fields, .. } => fields
+            .iter()
+            .any(|field| field.key == key && matches!(field.kind, FieldKind::Number)),
         _ => false,
     }
 }
@@ -1010,7 +1372,10 @@ fn chord_matches(key: &str, pressed: lumen_input::Chord) -> bool {
         name if name.chars().count() == 1 => ChordKey::Char(name.chars().next().unwrap_or(' ')),
         _ => return false,
     };
-    pressed.key == chord_key && pressed.mods.cmd == cmd && pressed.mods.shift == wants("shift") && pressed.mods.alt == wants("alt")
+    pressed.key == chord_key
+        && pressed.mods.cmd == cmd
+        && pressed.mods.shift == wants("shift")
+        && pressed.mods.alt == wants("alt")
 }
 
 #[cfg(test)]
@@ -1019,18 +1384,42 @@ mod tests {
     use lumen_input::{Chord, ChordKey, ChordMods};
 
     fn chord(key: ChordKey, shift: bool, alt: bool, cmd: bool) -> Chord {
-        Chord { key, mods: ChordMods { shift, alt, cmd } }
+        Chord {
+            key,
+            mods: ChordMods { shift, alt, cmd },
+        }
     }
 
     #[test]
     fn plugin_chords_match_exactly() {
-        assert!(chord_matches("Mod+Shift+K", chord(ChordKey::Char('k'), true, false, true)));
-        assert!(!chord_matches("Mod+Shift+K", chord(ChordKey::Char('k'), false, false, true)));
-        assert!(!chord_matches("Mod+K", chord(ChordKey::Char('k'), false, true, true)));
-        assert!(chord_matches("Alt+F5", chord(ChordKey::F(5), false, true, false)));
-        assert!(chord_matches("Ctrl+Enter", chord(ChordKey::Enter, false, false, true)));
-        assert!(!chord_matches("K", chord(ChordKey::Char('k'), false, false, false)), "a chord needs a modifier");
-        assert!(!chord_matches("Mod+Hyper+K", chord(ChordKey::Char('k'), false, false, true)));
+        assert!(chord_matches(
+            "Mod+Shift+K",
+            chord(ChordKey::Char('k'), true, false, true)
+        ));
+        assert!(!chord_matches(
+            "Mod+Shift+K",
+            chord(ChordKey::Char('k'), false, false, true)
+        ));
+        assert!(!chord_matches(
+            "Mod+K",
+            chord(ChordKey::Char('k'), false, true, true)
+        ));
+        assert!(chord_matches(
+            "Alt+F5",
+            chord(ChordKey::F(5), false, true, false)
+        ));
+        assert!(chord_matches(
+            "Ctrl+Enter",
+            chord(ChordKey::Enter, false, false, true)
+        ));
+        assert!(
+            !chord_matches("K", chord(ChordKey::Char('k'), false, false, false)),
+            "a chord needs a modifier"
+        );
+        assert!(!chord_matches(
+            "Mod+Hyper+K",
+            chord(ChordKey::Char('k'), false, false, true)
+        ));
     }
 
     #[test]

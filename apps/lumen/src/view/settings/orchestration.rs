@@ -24,12 +24,24 @@ fn step_row(
         tr(title).as_str(),
         description.as_str(),
         vec![
-            action_button(state, kp, &format!("orch.{id}.down"), "settings.orchestration_minus", move |s| {
-                s.orchestration_step(field, -1);
-            }),
-            action_button(state, kp, &format!("orch.{id}.up"), "settings.orchestration_plus", move |s| {
-                s.orchestration_step(field, 1);
-            }),
+            action_button(
+                state,
+                kp,
+                &format!("orch.{id}.down"),
+                "settings.orchestration_minus",
+                move |s| {
+                    s.orchestration_step(field, -1);
+                },
+            ),
+            action_button(
+                state,
+                kp,
+                &format!("orch.{id}.up"),
+                "settings.orchestration_plus",
+                move |s| {
+                    s.orchestration_step(field, 1);
+                },
+            ),
         ],
     )
 }
@@ -211,13 +223,19 @@ pub(super) fn orchestration_rows(state: &State, cols: SettingsCols, kp: &str) ->
                 "settings.orchestration_prompt_placeholder",
                 field_w,
             ),
-            action_button(state, kp, "orch.prompt.save", "settings.orchestration_save", |s| {
-                let prompt = s
-                    .settings_ui()
-                    .text(SettingsField::OrchestrationPrompt)
-                    .to_owned();
-                s.orchestration_set_prompt(&prompt);
-            }),
+            action_button(
+                state,
+                kp,
+                "orch.prompt.save",
+                "settings.orchestration_save",
+                |s| {
+                    let prompt = s
+                        .settings_ui()
+                        .text(SettingsField::OrchestrationPrompt)
+                        .to_owned();
+                    s.orchestration_set_prompt(&prompt);
+                },
+            ),
         ],
     ));
     rows.push(settings_group_marker_desc(
@@ -227,22 +245,30 @@ pub(super) fn orchestration_rows(state: &State, cols: SettingsCols, kp: &str) ->
     rows.push(settings_action_row(
         cols,
         tr("settings.orchestration_open").as_str(),
-        &format!(
-            "{} {}",
-            tr("settings.orchestration_runs_desc"),
-            runs.len()
-        ),
-        vec![action_button(state, kp, "orch.open", "settings.orchestration_open_graph", |s| {
-            s.open_orchestration_page();
-        })],
+        &format!("{} {}", tr("settings.orchestration_runs_desc"), runs.len()),
+        vec![action_button(
+            state,
+            kp,
+            "orch.open",
+            "settings.orchestration_open_graph",
+            |s| {
+                s.open_orchestration_page();
+            },
+        )],
     ));
     rows.push(settings_action_row(
         cols,
         tr("settings.orchestration_recover").as_str(),
         tr("settings.orchestration_recover_desc").as_str(),
-        vec![action_button(state, kp, "orch.recover", "settings.orchestration_recover_button", |s| {
-            s.orchestration_recover();
-        })],
+        vec![action_button(
+            state,
+            kp,
+            "orch.recover",
+            "settings.orchestration_recover_button",
+            |s| {
+                s.orchestration_recover();
+            },
+        )],
     ));
     rows.push(settings_group_marker_desc(
         "settings.orchestration_cli",

@@ -103,7 +103,9 @@ fn redact_paths(line: &str, home: Option<&Path>) -> (String, RedactionReport) {
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'/' && let Some((end, Some(marker))) = home_path_at(&text, i, "Unix") {
+        if bytes[i] == b'/'
+            && let Some((end, Some(marker))) = home_path_at(&text, i, "Unix")
+        {
             out.push_str(marker);
             i = end;
             report.paths += 1;
@@ -255,7 +257,10 @@ fn known_prefix_token(line: &str, i: usize) -> Option<(usize, usize)> {
         }
     }
     if (rest.starts_with("AKIA") || rest.starts_with("ASIA")) && rest.len() >= 20 {
-        let n = rest.bytes().take_while(|b| b.is_ascii_uppercase() || b.is_ascii_digit()).count();
+        let n = rest
+            .bytes()
+            .take_while(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+            .count();
         if n >= 20 {
             return Some((i + n, 4));
         }
@@ -276,7 +281,10 @@ fn auth_scheme(line: &str, i: usize) -> Option<(usize, String)> {
     let tail = rest.get(scheme_len..)?;
     let n = tail.bytes().take_while(|b| is_token_char(*b)).count();
     if n >= 8 {
-        Some((i + scheme_len + n, format!("{}[REDACTED]", &rest[..scheme_len])))
+        Some((
+            i + scheme_len + n,
+            format!("{}[REDACTED]", &rest[..scheme_len]),
+        ))
     } else {
         None
     }
@@ -380,12 +388,19 @@ fn secret_assignment(line: &str, i: usize) -> Option<(usize, String)> {
     } else {
         bytes[pos..]
             .iter()
-            .position(|b| b.is_ascii_whitespace() || matches!(b, b',' | b';' | b'&' | b')' | b'}' | b']'))
+            .position(|b| {
+                b.is_ascii_whitespace() || matches!(b, b',' | b';' | b'&' | b')' | b'}' | b']')
+            })
             .map(|offset| pos + offset)
             .unwrap_or(bytes.len())
     };
     let value = &after[start_content..end_content];
-    if value.len() < 4 || value.starts_with('[') || value == "null" || value == "true" || value == "false" {
+    if value.len() < 4
+        || value.starts_with('[')
+        || value == "null"
+        || value == "true"
+        || value == "false"
+    {
         return None;
     }
     let end = if let Some(q) = quote {
@@ -429,12 +444,7 @@ mod tests {
             "OPENAI=sk-proj-abcdefghijklmnopqrstuvwx\nGH ghp_abcdefghijklmnopqrstuvwxyz0123456789\nAuthorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig\naws={aws_key}\n"
         );
         let (out, report) = redact_text(&input, None);
-        for secret in [
-            "sk-proj-",
-            "ghp_",
-            "eyJhbGci",
-            aws_key,
-        ] {
+        for secret in ["sk-proj-", "ghp_", "eyJhbGci", aws_key] {
             assert!(!out.contains(secret), "{secret} leaked: {out}");
         }
         assert!(report.secrets >= 4, "{report:?}");

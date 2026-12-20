@@ -37,7 +37,8 @@ type Res<T> = Result<T, String>;
 
 /// Parse and validate manifest text (format 1).
 pub(super) fn parse_manifest(raw: &str) -> Res<PluginManifest> {
-    let value = serde_json::from_str::<Value>(raw).map_err(|err| format!("manifest is not valid JSON: {err}"))?;
+    let value = serde_json::from_str::<Value>(raw)
+        .map_err(|err| format!("manifest is not valid JSON: {err}"))?;
     validate_manifest(&value)
 }
 

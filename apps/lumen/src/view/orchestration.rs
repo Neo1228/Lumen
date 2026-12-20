@@ -5,7 +5,10 @@
 //! review/passed/failed/cancelled; the summary row gives run totals and active dispatches.
 
 use crate::state::i18n::Arg;
-use crate::state::{OrchestrationRunState as RunState, OrchestrationTask as Task, OrchestrationTaskState as TaskState};
+use crate::state::{
+    OrchestrationRunState as RunState, OrchestrationTask as Task,
+    OrchestrationTaskState as TaskState,
+};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
@@ -108,13 +111,17 @@ fn task_card(task: &Task, width: f32) -> (El, f32) {
             .join(" → ")
     };
     let mut col = col()
-        .size(Size::Fixed(width), Size::Fixed(if detail.is_empty() { 66.0 } else { 84.0 }))
+        .size(
+            Size::Fixed(width),
+            Size::Fixed(if detail.is_empty() { 66.0 } else { 84.0 }),
+        )
         .padding(edges(14.0, 10.0, 14.0, 10.0))
         .gap(3.0)
         .fill(t().card)
         .border(over(state_color(task.state), t().border), 1.0)
         .radius(RADIUS_LG);
-    let id_w = (crate::view::text::text_width_px(&task.id, FS_BODY, true) + 4.0).min(inner_w * 0.35);
+    let id_w =
+        (crate::view::text::text_width_px(&task.id, FS_BODY, true) + 4.0).min(inner_w * 0.35);
     let gates_w = if gates.is_empty() {
         0.0
     } else {
@@ -128,7 +135,12 @@ fn task_card(task: &Task, width: f32) -> (El, f32) {
             fg_text(),
             20.0,
         ),
-        fixed_label(&fit_text(&title, FS_BODY, title_w, false), FS_BODY, fg_text(), 20.0),
+        fixed_label(
+            &fit_text(&title, FS_BODY, title_w, false),
+            FS_BODY,
+            fg_text(),
+            20.0,
+        ),
     ];
     if !gates.is_empty() {
         header_children.push(fixed_label(
@@ -177,11 +189,7 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
                 FS_BODY,
                 fg_text(),
             ))
-            .child(El::text(
-                tr("orchestration.empty_hint"),
-                FS_SMALL,
-                muted(),
-            ));
+            .child(El::text(tr("orchestration.empty_hint"), FS_SMALL, muted()));
         return (body, 200.0);
     };
     let mut blocks: Vec<El> = Vec::new();
@@ -191,7 +199,11 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
         .iter()
         .filter(|task| task.state == TaskState::Passed)
         .count();
-    let active = run.tasks.iter().filter(|task| task.state.is_active()).count();
+    let active = run
+        .tasks
+        .iter()
+        .filter(|task| task.state.is_active())
+        .count();
     let failed = run
         .tasks
         .iter()
@@ -254,7 +266,12 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
             row()
                 .size(Size::Fixed(width), Size::Fixed(32.0))
                 .align(Align::Center)
-                .child(fixed_label(&tr("orchestration.no_tasks"), FS_SMALL, muted(), 18.0)),
+                .child(fixed_label(
+                    &tr("orchestration.no_tasks"),
+                    FS_SMALL,
+                    muted(),
+                    18.0,
+                )),
         );
         total += 32.0;
     }

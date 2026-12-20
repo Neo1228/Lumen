@@ -33,7 +33,10 @@ fn digit_run_end(bytes: &[u8], from: usize) -> usize {
 fn compare_digits(a: &[u8], b: &[u8]) -> Ordering {
     let a_trim = &a[a.iter().take_while(|byte| **byte == b'0').count()..];
     let b_trim = &b[b.iter().take_while(|byte| **byte == b'0').count()..];
-    a_trim.len().cmp(&b_trim.len()).then_with(|| a_trim.cmp(b_trim))
+    a_trim
+        .len()
+        .cmp(&b_trim.len())
+        .then_with(|| a_trim.cmp(b_trim))
 }
 
 fn natural_fold(a: &str, b: &str) -> Ordering {
@@ -82,7 +85,10 @@ mod tests {
             sorted(vec!["file100", "file9", "file99", "file10"]),
             vec!["file9", "file10", "file99", "file100"]
         );
-        assert_eq!(sorted(vec!["9", "99", "100", "2"]), vec!["2", "9", "99", "100"]);
+        assert_eq!(
+            sorted(vec!["9", "99", "100", "2"]),
+            vec!["2", "9", "99", "100"]
+        );
         assert!(natural_cmp("v1.2.10", "v1.2.9") == Ordering::Greater);
         assert!(natural_cmp("a2b10", "a2b2") == Ordering::Greater);
     }
@@ -103,7 +109,10 @@ mod tests {
 
     #[test]
     fn unicode_and_empty_names() {
-        assert_eq!(sorted(vec!["한글10", "한글2", "한글"]), vec!["한글", "한글2", "한글10"]);
+        assert_eq!(
+            sorted(vec!["한글10", "한글2", "한글"]),
+            vec!["한글", "한글2", "한글10"]
+        );
         assert_eq!(natural_cmp("", "a"), Ordering::Less);
         assert_eq!(natural_cmp("", ""), Ordering::Equal);
     }

@@ -28,7 +28,12 @@ struct Inner {
 
 impl LiveUi {
     fn with<T>(&self, apply: impl FnOnce(&mut Inner) -> T) -> T {
-        apply(&mut self.inner.lock().unwrap_or_else(std::sync::PoisonError::into_inner))
+        apply(
+            &mut self
+                .inner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        )
     }
 
     pub fn set_status(&self, id: &str, update: StatusOverride) {

@@ -393,7 +393,13 @@ pub(super) struct QuickJob {
     pub(super) refresh: bool,
 }
 
-pub(crate) fn quick_scan(root: &Path, dir: &Path, query: &str, depth: usize, out: &mut Vec<String>) {
+pub(crate) fn quick_scan(
+    root: &Path,
+    dir: &Path,
+    query: &str,
+    depth: usize,
+    out: &mut Vec<String>,
+) {
     if depth > QUICK_SCAN_DEPTH || out.len() >= QUICK_SCAN_RESULTS {
         return;
     }
@@ -759,7 +765,9 @@ impl State {
                 let path = self.cwd.display().to_string();
                 self.open_confirm_delete_workspace(&path);
             }
-            other if other.starts_with(crate::plugin_host::PALETTE_PREFIX) => self.run_plugin_palette(other),
+            other if other.starts_with(crate::plugin_host::PALETTE_PREFIX) => {
+                self.run_plugin_palette(other)
+            }
             _ => {}
         }
     }
