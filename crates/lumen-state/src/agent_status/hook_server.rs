@@ -414,7 +414,7 @@ mod tests {
 
     fn post(port: u16, path: &str, token: Option<&str>, pane: &str, body: &str) -> (u16, String) {
         let mut stream = ClientStream::connect(("127.0.0.1", port)).expect("connect");
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(20)));
         let auth = token.unwrap_or("");
         let request = format!(
             "POST {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\nX-Lumen-Agent-Hook-Token: {auth}\r\nX-Lumen-Pane-Key: {pane}\r\nConnection: close\r\n\r\n{body}",

@@ -140,16 +140,16 @@ impl PollWatcher {
             return Vec::new();
         }
         self.last_tick = Some(now);
-        self.poll_step()
+        self.scan_step()
     }
 
     /// One bounded poll step regardless of the interval.
     #[cfg(test)]
-    pub(crate) fn poll_now(&mut self) -> Vec<WatchEvent> {
-        self.poll_step()
+    pub(crate) fn scan_now(&mut self) -> Vec<WatchEvent> {
+        self.scan_step()
     }
 
-    fn poll_step(&mut self) -> Vec<WatchEvent> {
+    fn scan_step(&mut self) -> Vec<WatchEvent> {
         let mut events: Vec<WatchEvent> = Vec::new();
         if !self.dirs.contains_key(Path::new(&self.root)) {
             // Baseline pass: record the current tree without reporting it.
@@ -499,11 +499,11 @@ mod tests {
         let dir = lumen_core::testutil::TestDir::new("watch-basic");
         let root = fs::canonicalize(&*dir).expect("canonical");
         let mut watcher = PollWatcher::new(root.clone());
-        assert!(watcher.poll_now().is_empty());
+        assert!(watcher.scan_now().is_empty());
         assert_eq!(watcher.watched_dirs(), 1);
 
         fs::write(root.join("a.txt"), b"one").expect("write");
-        let events = watcher.poll_now();
+        let events = watcher.scan_now();
         assert!(
             events
                 .iter()
@@ -512,7 +512,7 @@ mod tests {
         );
 
         fs::write(root.join("a.txt"), b"much longer content").expect("modify");
-        let events = watcher.poll_now();
+        let events = watcher.scan_now();
         assert!(
             events
                 .iter()
@@ -521,7 +521,7 @@ mod tests {
         );
 
         fs::remove_file(root.join("a.txt")).expect("remove");
-        let events = watcher.poll_now();
+        let events = watcher.scan_now();
         assert!(
             events
                 .iter()
@@ -535,9 +535,9 @@ mod tests {
         let dir = lumen_core::testutil::TestDir::new("watch-nested");
         let root = fs::canonicalize(&*dir).expect("canonical");
         let mut watcher = PollWatcher::new(root.clone());
-        let _ = watcher.poll_now();
+        let _ = watcher.scan_now();
         fs::create_dir(root.join("sub")).expect("mkdir");
-        let events = watcher.poll_now();
+        let events = watcher.scan_now();
         assert!(
             events
                 .iter()
@@ -545,7 +545,7 @@ mod tests {
         );
         assert_eq!(watcher.watched_dirs(), 2, "new directory watched");
         fs::write(root.join("sub").join("b.txt"), b"x").expect("write");
-        let events = watcher.poll_now();
+        let events = watcher.scan_now();
         assert!(
             events
                 .iter()
@@ -560,9 +560,9 @@ mod tests {
         let root = fs::canonicalize(&*dir).expect("canonical");
         fs::write(root.join("a.txt"), b"x").expect("write");
         let mut watcher = PollWatcher::new(root.clone());
-        let _ = watcher.poll_now();
+        let _ = watcher.scan_now();
         // The file is unchanged: a full step emits nothing and keeps the same record.
-        assert!(watcher.poll_now().is_empty());
+        assert!(watcher.scan_now().is_empty());
         assert_eq!(watcher.watched_dirs(), 1);
     }
 
@@ -586,7 +586,7 @@ mod tests {
         let dir = lumen_core::testutil::TestDir::new("watch-rescan");
         let root = fs::canonicalize(&*dir).expect("canonical");
         let mut watcher = PollWatcher::new(root.clone());
-        let _ = watcher.poll_now();
+        let _ = watcher.scan_now();
         fs::write(root.join("missed.txt"), b"y").expect("write");
         let events = watcher.force_rescan();
         assert!(
@@ -605,15 +605,15 @@ mod tests {
             fs::write(root.join(format!("f{index}")), b"").expect("write");
         }
         let mut watcher = PollWatcher::new(root.clone());
-        let _ = watcher.poll_now();
+        let _ = watcher.scan_now();
         for index in 0..(FILE_BUDGET + 50) {
             fs::write(root.join(format!("f{index}")), b"changed content").expect("modify");
         }
-        let first = watcher.poll_now();
+        let first = watcher.scan_now();
         assert!(first.len() <= FILE_BUDGET);
         let mut total = first.len();
         for _ in 0..4 {
-            total += watcher.poll_now().len();
+            total += watcher.scan_now().len();
             if total >= FILE_BUDGET + 50 {
                 break;
             }

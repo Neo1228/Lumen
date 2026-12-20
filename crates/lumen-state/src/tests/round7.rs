@@ -250,6 +250,7 @@ fn file_and_folder_menus_follow_explorer_order() {
             "New Folder",
             "Copy Path",
             "Copy Relative Path",
+            "Copy File to Clipboard",
             "Duplicate",
             "View File",
             "Open Markdown Preview",

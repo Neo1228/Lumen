@@ -5907,6 +5907,10 @@ pub static CATALOG: &[Message] = &[
         source: "Split preview",
     },
     Message {
+        id: "inspector.viewer.svg_dimensions",
+        source: "{width} × {height} · SVG",
+    },
+    Message {
         id: "inspector.viewer.table",
         source: "Table",
     },

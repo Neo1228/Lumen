@@ -114,6 +114,14 @@ pub(crate) const JOBS: &[JobSlot] = &[
         poll_attach_picker,
         false,
     ),
+    slot(
+        "plugin_calls",
+        &["Call.job"],
+        &["poll_plugin_calls"],
+        Some(plugin_calls_pending),
+        poll_plugin_calls,
+        false,
+    ),
     slot("tooltip", &[], &[], None, tooltip, false),
     slot(
         "slash_popup",
@@ -316,6 +324,7 @@ pub(crate) const JOBS: &[JobSlot] = &[
         &[
             "poll_async_io",
             "poll_scan_results",
+            "poll_file_watcher",
             "poll_open_results",
             "poll_diagnostics_result",
             "poll_file_git_status",
@@ -543,6 +552,14 @@ fn poll_attach_picker(state: &mut State) -> bool {
 
 fn attach_picker_pending(state: &State) -> bool {
     state.attach_picker_pending()
+}
+
+fn plugin_calls_pending(state: &State) -> bool {
+    state.plugin_calls_pending()
+}
+
+fn poll_plugin_calls(state: &mut State) -> bool {
+    state.poll_plugin_calls()
 }
 
 fn poll_clipboard_image(state: &mut State) -> bool {

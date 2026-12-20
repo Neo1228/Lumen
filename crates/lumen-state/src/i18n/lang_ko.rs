@@ -1476,6 +1476,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("inspector.viewer.show_source", "소스 보기"),
     ("inspector.viewer.source", "소스"),
     ("inspector.viewer.split_preview", "분할 미리보기"),
+    ("inspector.viewer.svg_dimensions", "{width} × {height} · SVG"),
     ("inspector.viewer.table", "표"),
     ("inspector.viewer.toggle_breakpoint", "{n}행 중단점 전환"),
     ("inspector.viewer.truncated", " · 일부만 표시"),

@@ -23,6 +23,9 @@ impl State {
         self.scene_multi_agent();
         let gate = Arc::clone(&self.approval.gate);
         if let Ok(mut inner) = gate.inner.lock() {
+            // Request ids start from a per-process random base; pin them so scene keys (which
+            // embed the id) render the same every time.
+            gate.next_id.store(0, Ordering::Relaxed);
             let id = gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
             inner.extras.insert(id, extra);
             inner.pending.push(PendingApproval {
