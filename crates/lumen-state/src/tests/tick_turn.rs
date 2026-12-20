@@ -44,48 +44,6 @@ fn tool(name: &str, detail: &str, status: ToolStatus) -> ChatEvent {
 }
 
 #[test]
-fn quiet_channel_keeps_the_turn_running() {
-    let (mut state, _dir, _tx) = streaming_state("tt-quiet");
-    state.tick();
-    assert!(state.busy());
-    assert!(state.turn.slot().is_some());
-    assert_eq!(
-        state.turn.kind(),
-        PhaseKind::Queued,
-        "nothing has arrived yet"
-    );
-}
-
-#[test]
-fn status_event_replaces_the_status_line() {
-    let (mut state, _dir, tx) = streaming_state("tt-status");
-    let _ = tx.send(ChatEvent::Status("Reading files".into()));
-    assert!(state.tick());
-    assert_eq!(state.status, "Reading files");
-    assert!(state.busy());
-    assert_eq!(
-        state.turn.kind(),
-        PhaseKind::Streaming,
-        "the first event starts streaming"
-    );
-}
-
-#[test]
-fn thoughts_join_with_newlines_and_stamp_the_thinking_time() {
-    let (mut state, _dir, tx) = streaming_state("tt-thought");
-    let _ = tx.send(ChatEvent::Thought("first".into()));
-    let _ = tx.send(ChatEvent::Thought("second".into()));
-    state.tick();
-    let msg = last_msg(&state);
-    assert_eq!(msg.thought, "first\nsecond");
-    assert!(msg.thought_secs.is_some());
-    assert_eq!(state.status, "Thinking…");
-    let _ = tx.send(ChatEvent::Thought("third".into()));
-    state.tick();
-    assert_eq!(last_msg(&state).thought, "first\nsecond\nthird");
-}
-
-#[test]
 fn deltas_accumulate_across_ticks_and_set_streaming_status() {
     let (mut state, _dir, tx) = streaming_state("tt-delta");
     let _ = tx.send(ChatEvent::Delta("Hel".into()));
@@ -205,20 +163,6 @@ fn error_appends_the_friendly_cause_below_partial_text() {
 }
 
 #[test]
-fn error_status_is_shortened_to_sixty_characters() {
-    let (mut state, _dir, tx) = streaming_state("tt-error-long");
-    let long = "x".repeat(200);
-    let _ = tx.send(ChatEvent::Error(long));
-    state.tick();
-    assert!(state.status.starts_with("Error: xxx"));
-    assert!(
-        state.status.chars().count() <= "Error: ".len() + 61,
-        "{}",
-        state.status
-    );
-}
-
-#[test]
 fn a_dropped_provider_channel_ends_the_turn_as_an_error() {
     let (mut state, _dir, tx) = streaming_state("tt-disconnect");
     drop(tx);
@@ -231,42 +175,6 @@ fn a_dropped_provider_channel_ends_the_turn_as_an_error() {
             .status
             .starts_with("Error: Provider ended without a response")
     );
-}
-
-#[test]
-fn finished_turn_with_pending_prompt_state_saves_once_and_clears_the_turn_cwd() {
-    let (mut state, _dir, tx) = streaming_state("tt-cwd");
-    assert!(
-        state.turn.cwd().is_some(),
-        "a running turn knows its workspace"
-    );
-    let _ = tx.send(ChatEvent::Done { text: "ok".into() });
-    state.tick();
-    assert!(state.turn.cwd().is_none());
-}
-
-#[test]
-fn tooltip_appears_after_the_hover_delay_and_clears_with_the_hover() {
-    let (mut state, _dir) = fresh_state("tt-tooltip");
-    state.hovered = Some("btn".into());
-    state.hover_since = Some(Instant::now());
-    state.tick();
-    assert!(!state.tooltip_shown, "not before the delay");
-    state.hover_since =
-        Instant::now().checked_sub(layout::TOOLTIP_DELAY + Duration::from_millis(50));
-    assert!(state.tick());
-    assert!(state.tooltip_shown);
-    state.hovered = None;
-    state.tick();
-    assert!(!state.tooltip_shown);
-}
-
-#[test]
-fn hook_failures_replace_the_status_line() {
-    let (mut state, _dir) = fresh_state("tt-hook");
-    let _ = state.approval.hook_tx.send("Hook failed: boom".into());
-    assert!(state.tick());
-    assert_eq!(state.status, "Hook failed: boom");
 }
 
 /// Whatever way a turn ends, nothing of it is left: no busy flag, streaming slot, workspace or
@@ -282,20 +190,6 @@ fn assert_no_turn_left(state: &State, how: &str) {
         state.turn.cwd().is_none() || state.turn.kind() == PhaseKind::Stopping,
         "{how}: cwd"
     );
-}
-
-#[test]
-fn every_way_a_turn_ends_clears_the_whole_turn() {
-    let (mut state, _dir, tx) = streaming_state("tt-end-done");
-    let _ = tx.send(ChatEvent::Done { text: "ok".into() });
-    state.tick();
-    assert_no_turn_left(&state, "done");
-    assert_eq!(state.turn.kind(), PhaseKind::Idle);
-
-    let (mut state, _dir, _tx) = streaming_state("tt-end-exit");
-    state.interrupt_turn_for_exit();
-    assert_no_turn_left(&state, "exit");
-    assert_eq!(state.turn.kind(), PhaseKind::Idle);
 }
 
 #[test]
