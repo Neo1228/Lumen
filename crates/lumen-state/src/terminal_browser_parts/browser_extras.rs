@@ -94,7 +94,7 @@ impl State {
 
     /// Right-click on the reload button opens the menu; true when the click was consumed.
     pub(crate) fn browser_reload_context(&mut self) -> bool {
-        if self.input().hovered.as_deref() != Some("browser.reload_stop") {
+        if self.input().hovered != Some("browser.reload_stop") {
             return false;
         }
         self.parts.terminal_browser.browser.reload_menu = true;

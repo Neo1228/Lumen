@@ -6,13 +6,12 @@ use lumen_state::terminal_browser_parts::{
 };
 
 use super::dialog_kit::{
-    FIELD_BLOCK_H, PAD, button, error_block, field, footer, frame, frame_role, panel_height,
+    FIELD_BLOCK_H, PAD, button, error_block, field, footer, frame, menu_frame, panel_height,
     stacked, title_block,
 };
 use crate::icons::{self, AppIcon};
 use crate::state::State;
 use crate::state::i18n::Arg;
-use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_text, fit_text, mono_width};
@@ -26,9 +25,10 @@ const W: f32 = 480.0;
 const ROW_H: f32 = 52.0;
 /// Row plus its `my-0.5` margins.
 const PITCH: f32 = 56.0;
-/// 6px inset, 44px input box, 1px divider (measured on the reference at 4x).
-const SEARCH_H: f32 = 51.0;
-/// 1px divider, 4px padding, 36px row, 4px padding.
+/// 9px top inset (border, panel padding and the search wrapper's inset), 44px search row and
+/// the 1px divider under it (measured on the reference at 4x).
+const SEARCH_H: f32 = 54.0;
+/// 1px divider, 4px padding, 30px row, 4px padding and the 6px panel bottom padding.
 const FOOT_H: f32 = 45.0;
 const ROWS_MAX: usize = 5;
 const NONE_H: f32 = 48.0;
@@ -71,7 +71,10 @@ fn icon_button(
 
 fn menu(state: &State, width: f32, height: f32) -> El {
     let panel_w = W.min(width - 16.0);
-    let inner = panel_w - 2.0;
+    let inner = panel_w;
+    // Panel padding+border (7px) is folded into each row's inset so content is 466px wide and
+    // inner rows 458px, like the reference `p-[6px]` panel with `mx-1` rows.
+    let content = inner - 14.0;
     let query = state.quick_query().to_owned();
     let cursor = state.quick_menu_cursor();
     let shown: Vec<_> = state
@@ -93,21 +96,28 @@ fn menu(state: &State, width: f32, height: f32) -> El {
     };
     let panel_h = 2.0 + SEARCH_H + 8.0 + list_h + FOOT_H;
     let divider = || {
-        row()
+        col()
             .size(Size::Fixed(inner), Size::Fixed(1.0))
-            .fill(over(t().border, t().popover))
+            .padding(edges(7.0, 0.0, 7.0, 0.0))
+            .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)).fill(over(
+                Color::rgba(t().border.r, t().border.g, t().border.b, t().border.a / 2),
+                t().popover,
+            )))
     };
     let search = col()
         .size(Size::Fixed(inner), Size::Fixed(SEARCH_H - 1.0))
-        .padding(edges(6.0, 6.0, 6.0, 0.0))
+        .padding(edges(7.0, 9.0, 7.0, 0.0))
         .child(
             row()
-                .size(Size::Fixed(inner - 12.0), Size::Fixed(44.0))
-                .padding(Edges::xy(12.0, 0.0))
+                .size(Size::Fixed(content), Size::Fixed(44.0))
+                .padding(Edges::xy(8.0, 0.0))
                 .gap(8.0)
                 .align(Align::Center)
                 .radius(RADIUS_SM)
-                .fill(over(fg_u8(8), t().popover))
+                .fill(over(
+                    Color::rgba(t().secondary.r, t().secondary.g, t().secondary.b, 77),
+                    t().popover,
+                ))
                 .child(El::icon(icons::svg(AppIcon::Search), 14.0, muted()))
                 .child(
                     El::text_input("quick.search", query.clone(), FS_SMALL, fg_text())
@@ -119,11 +129,11 @@ fn menu(state: &State, width: f32, height: f32) -> El {
         );
     let mut list = col()
         .size(Size::Fixed(inner), Size::Fixed(list_h + 8.0))
-        .padding(Edges::xy(0.0, 4.0));
+        .padding(edges(7.0, 4.0, 7.0, 4.0));
     if window.is_empty() {
         list = list.child(
             row()
-                .size(Size::Fixed(inner), Size::Fixed(NONE_H))
+                .size(Size::Fixed(content), Size::Fixed(NONE_H))
                 .center()
                 .child(fixed_label(
                     &tr("terminal_browser.quick.none"),
@@ -149,7 +159,8 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                 .iter()
                 .any(|key| is_hovered(state, key));
         // 8px padding each side, play icon 12, two 8px gaps, three 24px hit targets with 2px gaps.
-        let text_w = (inner - 16.0 - 12.0 - 16.0 - 3.0 * 24.0 - 4.0).max(40.0);
+        let row_w = content - 8.0;
+        let text_w = (row_w - 16.0 - 12.0 - 16.0 - 3.0 * 24.0 - 4.0).max(40.0);
         let label = fit_text(&command.label, FS_SMALL, text_w, true);
         let body = fit_mono_text(
             command.command.lines().next().unwrap_or_default(),
@@ -189,7 +200,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
         }
         list = list.child(
             row()
-                .size(Size::Fixed(inner), Size::Fixed(PITCH))
+                .size(Size::Fixed(content), Size::Fixed(PITCH))
                 .padding(Edges::xy(4.0, 2.0))
                 .child(
                     row()
@@ -236,7 +247,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                                         ))
                                         .child(El::mono(body.clone(), FS_TINY, muted()).size(
                                             Size::Fixed(mono_width(&body, FS_TINY) + 1.0),
-                                            Size::Fixed(16.0),
+                                            Size::Fixed(18.0),
                                         )),
                                 ),
                         )
@@ -247,10 +258,11 @@ fn menu(state: &State, width: f32, height: f32) -> El {
     let add = tr("terminal_browser.quick.add");
     let footer_row = col()
         .size(Size::Fixed(inner), Size::Fixed(FOOT_H))
+        .padding(edges(7.0, 0.0, 7.0, 0.0))
         .child(divider())
         .child(
             col()
-                .size(Size::Fixed(inner), Size::Fixed(FOOT_H - 1.0))
+                .size(Size::Fixed(content), Size::Fixed(FOOT_H - 1.0))
                 .padding(Edges::all(4.0))
                 .child(
                     row()
@@ -258,7 +270,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                         .role("button")
                         .label(add.clone())
                         .focusable(true)
-                        .size(Size::Grow(1.0), Size::Fixed(32.0))
+                        .size(Size::Grow(1.0), Size::Fixed(30.0))
                         .radius(5.0)
                         .padding(Edges::xy(8.0, 0.0))
                         .gap(8.0)
@@ -270,7 +282,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                         })
                         .on_press(|s: &mut State| s.quick_editor_new())
                         .child(El::icon(icons::svg(AppIcon::Plus), 14.0, muted()))
-                        .child(fixed_label(&add, FS_SMALL, muted(), 20.0)),
+                        .child(fixed_label(&add, FS_SMALL, muted(), 16.0)),
                 ),
         );
     let panel = popover_surface("quick.menu")
@@ -281,9 +293,8 @@ fn menu(state: &State, width: f32, height: f32) -> El {
         .child(divider())
         .child(list)
         .child(footer_row);
-    frame_role(
+    menu_frame(
         "quick.menu.scrim",
-        "menu",
         &tr("shell.popovers.quick_commands"),
         panel,
         (panel_w, panel_h),
