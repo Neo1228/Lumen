@@ -117,6 +117,11 @@ impl State {
         if !self.browser_ui.open || self.browser_ui.live.is_some() {
             return;
         }
+        // A test that sets the flag never gets a real browser process.
+        #[cfg(test)]
+        if SUPPRESS_BROWSER_OPS.with(std::cell::Cell::get) {
+            return;
+        }
         let layout = self.browser_layout();
         let width = layout.viewport_w;
         let height = layout.viewport_h;
@@ -166,6 +171,7 @@ impl State {
 
     /// Track runtime focus moves into/out of the page viewport.
     pub(crate) fn browser_focus_changed(&mut self, key: Option<&str>) {
+        self.tb_focus_changed(key);
         if !self.browser_ui.open {
             self.browser_ui.page_focused = false;
             return;
@@ -204,7 +210,49 @@ impl State {
                 changed = true;
             }
         }
+        changed |= self.browser_follow_popup();
         changed
+    }
+
+    /// A page opened a window: ask for the tab list until the new tab shows, then switch to it
+    /// when the page opened it from a user gesture. Gives up after three seconds.
+    fn browser_follow_popup(&mut self) -> bool {
+        let Some(wait) = self.browser_ui.popup_wait.clone() else {
+            return false;
+        };
+        let new_tab = self
+            .browser_ui
+            .tabs
+            .iter()
+            .find(|tab| !wait.known.contains(&tab.id))
+            .map(|tab| tab.id.clone());
+        if let Some(id) = new_tab {
+            self.browser_ui.popup_wait = None;
+            let host = wait.url.split("://").nth(1).unwrap_or(&wait.url);
+            let host = host
+                .split(['/', '?', '#'])
+                .next()
+                .unwrap_or(host)
+                .to_owned();
+            self.browser_ui.notice = Some(crate::i18n::tr_args(
+                if wait.follow {
+                    "terminal_browser.popup.opened"
+                } else {
+                    "terminal_browser.popup.background"
+                },
+                &[("host", crate::i18n::Arg::Str(&host))],
+            ));
+            if wait.follow {
+                self.browser_select_tab(&id);
+            }
+            return true;
+        }
+        if wait.started.elapsed() > std::time::Duration::from_secs(3) {
+            self.browser_ui.popup_wait = None;
+            return true;
+        }
+        self.browser_send(LiveCommand::RefreshTabs);
+        false
     }
 
     /// Tick slot predicate: keep frames scheduled while the live panel is
@@ -218,7 +266,7 @@ impl State {
                 .is_some_and(|live| live.shared().status_connected())
     }
 
-    pub(super) fn browser_send(&self, command: LiveCommand) -> bool {
+    pub(crate) fn browser_send(&self, command: LiveCommand) -> bool {
         self.browser_ui
             .live
             .as_ref()
@@ -441,7 +489,7 @@ impl State {
         if self.browser_ui.page.loading {
             self.browser_stop();
         } else {
-            self.browser_reload();
+            self.browser_reload_soft();
         }
     }
 
@@ -877,6 +925,9 @@ impl State {
 
     /// Forward a secondary click inside the page viewport.
     pub(crate) fn browser_context(&mut self, x: f32, y: f32) -> bool {
+        if self.browser_ui.open && self.browser_reload_context() {
+            return true;
+        }
         if !self.browser_ui.open || self.browser_ui.prompt.is_some() {
             return false;
         }

@@ -161,6 +161,12 @@ pub(in crate::view) fn browser_overlay(state: &State, width: f32, height: f32) -
     } else {
         ui.page_label()
     };
+    let suggestions = if ui.menu_open || state.browser_reload_menu_open() {
+        Vec::new()
+    } else {
+        state.browser_address_suggestions()
+    };
+    let dropdown_open = state.browser_reload_menu_open() || !suggestions.is_empty();
     let panel = col()
         .key("browser.panel")
         .role("region")
@@ -180,9 +186,25 @@ pub(in crate::view) fn browser_overlay(state: &State, width: f32, height: f32) -
                 .child(browser_find_row(state, panel_w))
         })
         .child(hairline(divider(), 1.0))
-        .child(browser_main_row(state, width, height, &page_label))
+        // While a dropdown is open the page area is left blank: the page list and the library
+        // row draw their text above later siblings, so a menu over them would be unreadable.
+        .child(if dropdown_open {
+            col()
+                .key("browser.main.blank")
+                .size(Size::Grow(1.0), Size::Grow(1.0))
+                .fill(canvas())
+        } else {
+            browser_main_row(state, width, height, &page_label)
+        })
         .child(hairline(divider(), 1.0))
-        .child(browser_footer(state));
+        .child(browser_footer(state))
+        // The menus are children of the clipped panel so they paint above its text.
+        .then_if(state.browser_reload_menu_open(), |el| {
+            el.child(browser_reload_menu(state, panel_w, panel_h))
+        })
+        .then_if(!suggestions.is_empty(), |el| {
+            el.child(browser_suggestions(state, &suggestions, panel_w))
+        });
     let mut root = overlay_root(width, height)
         .key("browser.overlay")
         .child(panel);
@@ -199,6 +221,135 @@ pub(in crate::view) fn browser_overlay(state: &State, width: f32, height: f32) -
         root = root.child(browser_menu(state, x, y, panel_w));
     }
     Some(root)
+}
+
+/// Right-click menu of the reload button: normal, hard and cache-clearing reload.
+fn browser_reload_menu(state: &State, width: f32, height: f32) -> El {
+    let menu_w = 236.0;
+    let mut menu = col()
+        .key("browser.reload.menu")
+        .role("menu")
+        .label(tr("terminal_browser.reload.menu"))
+        .size(Size::Fixed(menu_w), Size::Fixed(3.0 * 26.0 + 12.0 + 2.0))
+        .absolute(64.0, HEADER_H + ADDRESS_H - 4.0)
+        .fill(over(t().sidebar, canvas()))
+        .border(over(t().border, canvas()), 1.0)
+        .radius(RADIUS_MD)
+        .padding(Edges::all(6.0))
+        .gap(0.0);
+    browser_menu_item(
+        state,
+        &mut menu,
+        menu_w,
+        "browser.reload.normal",
+        &tr("terminal_browser.reload.normal"),
+        "",
+        |s: &mut State| s.browser_reload_soft(),
+    );
+    browser_menu_item(
+        state,
+        &mut menu,
+        menu_w,
+        "browser.reload.hard",
+        &tr("terminal_browser.reload.hard"),
+        "",
+        |s: &mut State| s.browser_reload_hard(),
+    );
+    browser_menu_item(
+        state,
+        &mut menu,
+        menu_w,
+        "browser.reload.clear",
+        &tr("terminal_browser.reload.clear"),
+        "",
+        |s: &mut State| s.browser_reload_clear_cache(),
+    );
+    col()
+        .key("browser.reload.layer")
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .absolute(0.0, 0.0)
+        .child(
+            row()
+                .key("browser.reload.scrim")
+                .role("button")
+                .label(tr("shell.popovers.close_menu"))
+                .size(Size::Fixed(width), Size::Fixed(height))
+                .absolute(0.0, 0.0)
+                .on_press(|s: &mut State| s.browser_reload_menu_close()),
+        )
+        .child(menu)
+}
+
+/// History and bookmark matches under the address field while it is being edited.
+fn browser_suggestions(
+    state: &State,
+    suggestions: &[crate::state::terminal_browser_parts::AddressSuggestion],
+    panel_w: f32,
+) -> El {
+    let menu_w = (panel_w - 96.0 - 120.0).clamp(180.0, 640.0);
+    let row_h = 32.0;
+    let inner = menu_w - 12.0;
+    let mut menu = col()
+        .key("browser.suggest")
+        .role("listbox")
+        .label(tr("terminal_browser.address.suggestions"))
+        .size(
+            Size::Fixed(menu_w),
+            Size::Fixed(row_h * suggestions.len() as f32 + 12.0 + 2.0),
+        )
+        .absolute(96.0, HEADER_H + ADDRESS_H - 4.0)
+        .fill(over(t().sidebar, canvas()))
+        .border(over(t().border, canvas()), 1.0)
+        .radius(RADIUS_MD)
+        .padding(Edges::all(6.0))
+        .gap(0.0);
+    for (index, entry) in suggestions.iter().enumerate() {
+        let key = format!("browser.suggest.{index}");
+        let url = entry.url.clone();
+        let title_w = ((inner - 16.0 - 13.0 - 12.0) * 0.4).floor();
+        let url_w = inner - 16.0 - 13.0 - 12.0 - title_w;
+        let title = if entry.title.is_empty() {
+            fit_text(&entry.url, FS_SMALL, title_w, false)
+        } else {
+            fit_text(&entry.title, FS_SMALL, title_w, false)
+        };
+        menu = menu.child(
+            row()
+                .key(key.clone())
+                .role("option")
+                .label(entry.url.clone())
+                .focusable(true)
+                .size(Size::Fixed(inner), Size::Fixed(row_h))
+                .radius(RADIUS_SM)
+                .padding(Edges::xy(8.0, 0.0))
+                .gap(6.0)
+                .align(Align::Center)
+                .fill(if is_hovered(state, &key) {
+                    fg_u8(ALPHA_ROW_HOVER)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .on_press(move |s: &mut State| s.browser_navigate_to(&url))
+                .child(El::icon(
+                    icons::svg(if entry.bookmark {
+                        AppIcon::Pin
+                    } else {
+                        AppIcon::Globe
+                    }),
+                    13.0,
+                    muted(),
+                ))
+                .child(
+                    El::text(title, FS_SMALL, fg_text())
+                        .size(Size::Fixed(title_w), Size::Fixed(16.0)),
+                )
+                .child(
+                    El::text(fit_middle(&entry.url, FS_TINY, url_w), FS_TINY, muted())
+                        .size(Size::Fixed(url_w), Size::Fixed(16.0)),
+                ),
+        );
+    }
+    menu
 }
 
 fn status_color(state: &State) -> Color {
