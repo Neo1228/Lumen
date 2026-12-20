@@ -35,7 +35,7 @@ fn bar_padding() -> (f32, f32) {
     if cfg!(target_os = "macos") {
         (80.0, 8.0)
     } else {
-        (8.0, 132.0)
+        (8.0, crate::view::theme::WINDOW_CONTROLS_W)
     }
 }
 

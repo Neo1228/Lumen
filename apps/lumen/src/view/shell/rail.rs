@@ -28,9 +28,23 @@ pub(in crate::view) fn left_header(state: &State, width: f32) -> El {
         && !state.page_fullscreen();
     // Traffic-light gutter (80) + the app-name chip's 2px margin and 6px padding.
     let pad_left = if cfg!(target_os = "macos") {
-        88.0
+        // The 8px of name margin is the first thing to go in the narrowest column.
+        if width >= 88.0 + 32.0 + 48.0 {
+            88.0
+        } else {
+            80.0
+        }
     } else {
         10.0
+    };
+    // Toggle and history pair keep their hit size: the gaps, then the right padding, give way
+    // first when the column is at its narrowest.
+    let spare = width - pad_left - 32.0 - 48.0;
+    let (gap, pad_right) = if sidebar_visible {
+        let gap = ((spare - 12.0) / 2.0).clamp(0.0, 10.0);
+        (gap, (spare - 2.0 * gap).clamp(0.0, 12.0))
+    } else {
+        (10.0, 12.0)
     };
     let mut header = row()
         .key("titlebar.drag")
@@ -39,20 +53,26 @@ pub(in crate::view) fn left_header(state: &State, width: f32) -> El {
             Size::Fixed(crate::theme_tokens::APP_HEADER_H),
         )
         .fill(crate::view::glass::chrome(sidebar_surface()))
-        .padding(edges(pad_left, 0.0, 12.0, 0.0))
-        .gap(10.0)
+        .padding(edges(pad_left, 0.0, pad_right, 0.0))
+        .gap(gap)
         .align(Align::Center)
         .clip();
     if sidebar_visible {
+        // The name gives way when it would squeeze the toggle below its hit size: the gutter,
+        // name, toggle, history pair and the 10px gaps all have to fit.
+        let name_w = text_width_px("Lumen", FS_SMALL, true).ceil() + 1.0; // i18n-ignore
+        let fits = width >= pad_left + name_w + 32.0 + 48.0 + 12.0 + 3.0 * 10.0 + 24.0;
         header = header
-            .children(state.pane_prefs().show_titlebar_app_name.then(|| {
-                fixed_label_semibold(
-                    "Lumen", // i18n-ignore
-                    FS_SMALL,
-                    t().worktree_sidebar_foreground,
-                    16.0,
-                )
-            }))
+            .children(
+                (state.pane_prefs().show_titlebar_app_name && fits).then(|| {
+                    fixed_label_semibold(
+                        "Lumen", // i18n-ignore
+                        FS_SMALL,
+                        t().worktree_sidebar_foreground,
+                        16.0,
+                    )
+                }),
+            )
             .child(sidebar_toggle_button(state))
             .child(spacer())
             .child(
@@ -297,9 +317,18 @@ pub(in crate::view) fn rail_button(
     } else {
         label.to_owned()
     };
+    // A popup opener and a one-shot action are plain buttons; the page buttons mark the current
+    // page, which is not a toggle state.
+    let access = match key {
+        "rail.more" => lumen_framework::AccessInfo::default().with_menu_popup(),
+        _ => lumen_framework::AccessInfo::default().with_current(active),
+    };
     let mut button = row()
         .button(key, label_text)
-        .checked(active)
+        .then_if(!matches!(key, "rail.more" | "rail.reveal"), |button| {
+            button.checked(active)
+        })
+        .access(access)
         .size(Size::Fixed(28.0), Size::Fixed(28.0))
         .radius(RADIUS_MD)
         .center()

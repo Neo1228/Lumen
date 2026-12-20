@@ -296,7 +296,7 @@ pub use self::image_lightbox::LightboxView;
 pub use self::kanban::{Board, CardDragView};
 pub use self::keymap::{
     ACTIONS as KEYMAP_ACTIONS, Category as ShortcutCategory, KEYBINDINGS_FILE, Keymap,
-    Scope as ShortcutScope, ShortcutConflict, ShortcutGroup, ShortcutRow,
+    Scope as ShortcutScope, ShortcutConflict, ShortcutGroup, ShortcutRow, ZOOM_MAX, ZOOM_MIN,
 };
 pub use self::menu_nav::MenuCursor;
 pub use self::menus::{MenuAction, MenuEntry, ScmRowOp};
@@ -981,7 +981,7 @@ impl State {
             agent_history: agent_history::AgentHistoryState::default(),
             dictation: dictation::DictationState::default(),
             approval_mode: ApprovalMode::Ask,
-            keepawake_mode: KeepAwakeMode::Busy,
+            keepawake_mode: KeepAwakeMode::Off,
             keepawake_guard: None,
             notifications: false,
             sample_data: false,

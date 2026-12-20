@@ -86,6 +86,9 @@ pub(super) fn settings_page(
             return row()
                 .size(Size::Fixed(main_w), Size::Fixed(height))
                 .align(Align::Start)
+                .enter(crate::view::widgets::enter::settings_shell(&format!(
+                    "{key_prefix}settings.shell"
+                )))
                 .child(page);
         }
         let sheet_w = SHEET_W.min(main_w);
@@ -118,6 +121,9 @@ pub(super) fn settings_page(
         return row()
             .size(Size::Fixed(main_w), Size::Fixed(height))
             .align(Align::Start)
+            .enter(crate::view::widgets::enter::settings_shell(&format!(
+                "{key_prefix}settings.shell"
+            )))
             .child(page)
             .child(crate::view::widgets::modal_overlay(
                 main_w, height, scrim, panel,
@@ -129,6 +135,9 @@ pub(super) fn settings_page(
     row()
         .size(Size::Fixed(main_w), Size::Fixed(height))
         .align(Align::Start)
+        .enter(crate::view::widgets::enter::settings_shell(&format!(
+            "{key_prefix}settings.shell"
+        )))
         .child(sidebar)
         .child(
             row()

@@ -25,7 +25,7 @@ use crate::view::widgets::{
 /// line and the user's own words. Returns `(head, first quoted line, remaining body)`.
 pub(in crate::view) fn reply_quote(text: &str) -> Option<(&str, &str, &str)> {
     let (head, after) = text.split_once('\n')?;
-    let head = head.strip_prefix("> Replying to ")?.strip_suffix(':')?;
+    let head = head.strip_prefix("> Replying to ")?.strip_suffix(':')?; // i18n-ignore
     let mut excerpt: Option<&str> = None;
     let mut offset = 0_usize;
     let mut saw_quote = false;
@@ -63,9 +63,11 @@ pub(in crate::view) fn message_body(text: &str) -> &str {
 
 /// Chip label for a reply quote head (`my earlier message` or `the earlier message from <name>`).
 fn reply_label(head: &str) -> String {
-    if head == "my earlier message" {
+    const OWN: &str = "my earlier message"; // i18n-ignore
+    const OTHER: &str = "the earlier message from "; // i18n-ignore
+    if head == OWN {
         tr("chat_agents.reply.replied_to_you")
-    } else if let Some(name) = head.strip_prefix("the earlier message from ") {
+    } else if let Some(name) = head.strip_prefix(OTHER) {
         tr_args("chat_agents.reply.replied_to", &[("name", Arg::Str(name))])
     } else {
         tr("chat_agents.reply.replied_to_you")

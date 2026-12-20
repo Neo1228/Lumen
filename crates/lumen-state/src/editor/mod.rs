@@ -11,7 +11,7 @@ use crate::State;
 use crate::files::path_label;
 use crate::status::StatusMessage;
 
-mod bg_autosave;
+pub(crate) mod bg_autosave;
 mod centre;
 mod compare;
 pub(crate) mod debug;

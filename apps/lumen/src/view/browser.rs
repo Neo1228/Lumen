@@ -1571,6 +1571,15 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
         let cy = cursor.y.clamp(0.0, (height - 20.0).max(0.0));
         view = view.child(
             row()
+                .key("browser.agent_cursor_glow")
+                .size(Size::Fixed(22.0), Size::Fixed(28.0))
+                .absolute((cx - 4.0).max(0.0), (cy - 4.0).max(0.0))
+                .border(accent(), 1.0)
+                .radius(6.0)
+                .flash(crate::view::widgets::enter::browser_agent_glow()),
+        );
+        view = view.child(
+            row()
                 .key("browser.agent_cursor")
                 .size(Size::Fixed(14.0), Size::Fixed(20.0))
                 .absolute(cx, cy)
@@ -1637,7 +1646,7 @@ fn url_host(url: &str) -> String {
     if authority.starts_with('[') {
         return authority
             .split_once(']')
-            .map_or_else(|| authority.to_owned(), |(host, _)| format!("{host}]"));
+            .map_or_else(|| authority.to_owned(), |(host, _)| format!("{host}]")); // i18n-ignore
     }
     authority.split(':').next().unwrap_or(authority).to_owned()
 }
@@ -1649,22 +1658,33 @@ fn is_local_host(host: &str) -> bool {
 /// Title and description for a failed load.
 fn load_failure_copy(failure: &LoadFailure) -> (String, String) {
     let host = url_host(&failure.url);
-    let host_arg = [("host", Arg::Str(&host))];
     match failure.kind {
         LoadFailureKind::NotFound => (
-            tr_args("terminal_browser.load.dns_title", &host_arg),
+            tr_args(
+                "terminal_browser.load.dns_title",
+                &[("host", Arg::Str(&host))],
+            ),
             tr("terminal_browser.load.dns_desc"),
         ),
         LoadFailureKind::Refused if is_local_host(&host) => (
-            tr_args("terminal_browser.load.not_running_title", &host_arg),
+            tr_args(
+                "terminal_browser.load.not_running_title",
+                &[("host", Arg::Str(&host))],
+            ),
             tr("terminal_browser.load.not_running_desc"),
         ),
         LoadFailureKind::Refused => (
-            tr_args("terminal_browser.load.refused_title", &host_arg),
+            tr_args(
+                "terminal_browser.load.refused_title",
+                &[("host", Arg::Str(&host))],
+            ),
             tr("terminal_browser.load.refused_desc"),
         ),
         LoadFailureKind::Timeout => (
-            tr_args("terminal_browser.load.timeout_title", &host_arg),
+            tr_args(
+                "terminal_browser.load.timeout_title",
+                &[("host", Arg::Str(&host))],
+            ),
             tr("terminal_browser.load.refused_desc"),
         ),
         LoadFailureKind::Offline => (
@@ -1672,12 +1692,18 @@ fn load_failure_copy(failure: &LoadFailure) -> (String, String) {
             tr("terminal_browser.load.offline_desc"),
         ),
         LoadFailureKind::Reset => (
-            tr_args("terminal_browser.load.reset_title", &host_arg),
+            tr_args(
+                "terminal_browser.load.reset_title",
+                &[("host", Arg::Str(&host))],
+            ),
             tr("terminal_browser.load.refused_desc"),
         ),
         LoadFailureKind::Certificate => (
             tr("terminal_browser.load.insecure_title"),
-            tr_args("terminal_browser.load.cert_desc", &host_arg),
+            tr_args(
+                "terminal_browser.load.cert_desc",
+                &[("host", Arg::Str(&host))],
+            ),
         ),
         LoadFailureKind::Other => (
             tr("terminal_browser.load.other_title"),

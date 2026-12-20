@@ -620,7 +620,10 @@ fn file_header(state: &State, index: usize, view: &PrFileView, width: f32, key_p
     ));
     right = right.child(crate::view::widgets::hit_target(
         row()
-            .button(format!("{key}.link"), tr("forge.pr.files.expand"))
+            .button(
+                format!("{key}.link"),
+                tr_args("forge.pr.files.expand", &[("path", Arg::Str(&file.path))]),
+            )
             .on_press(move |s: &mut State| s.pr_toggle_file(index)),
         row()
             .size(Size::Fixed(20.0), Size::Fixed(20.0))

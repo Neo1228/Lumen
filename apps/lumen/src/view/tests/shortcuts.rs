@@ -131,12 +131,14 @@ fn reset_all_asks_before_it_resets() {
     runtime.state_mut().disable_shortcut("sidebar.toggle");
     runtime.frame(0.0);
     assert!(runtime.state().shortcuts_modified());
-    click(&mut runtime, "settings.shortcuts.reset_all");
+    click(&mut runtime, "settings.select.shortcut_file_actions");
+    click(&mut runtime, "settings.shortcuts.menu.reset");
     assert!(runtime.state().shortcuts_modified());
     assert!(runtime.state().shortcuts_reset_pending());
     click(&mut runtime, "settings.shortcuts.reset_cancel");
     assert!(runtime.state().shortcuts_modified());
-    click(&mut runtime, "settings.shortcuts.reset_all");
+    click(&mut runtime, "settings.select.shortcut_file_actions");
+    click(&mut runtime, "settings.shortcuts.menu.reset");
     click(&mut runtime, "settings.shortcuts.reset_confirm");
     assert!(!runtime.state().shortcuts_modified());
     assert!(!runtime.state().shortcuts_reset_pending());

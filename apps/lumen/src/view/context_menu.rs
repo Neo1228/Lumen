@@ -192,7 +192,7 @@ fn panel(
     let key = format!("context.menu.{level}");
     let mut list = popover_surface(key.clone())
         // A submenu opens to the right of its trigger row and slides in from there.
-        .enter(crate::view::widgets::enter::popover(
+        .enter(crate::view::widgets::enter::context_menu(
             &key,
             if level == 0 {
                 crate::view::widgets::enter::Side::Bottom

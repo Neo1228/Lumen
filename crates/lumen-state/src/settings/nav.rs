@@ -205,7 +205,7 @@ impl SettingsPane {
             Self::Remote => "Remote hosts Lumen can open workspaces on.",
             Self::Orchestration => "Coordinate multiple coding agents through Lumen.",
             Self::Sharing => "Share sessions, artifacts and skills, or export a bundle.",
-            Self::Experimental => "Features that are still taking shape.",
+            Self::Experimental => "New features that are still taking shape. Give them a try.",
             Self::Integrations => "Connect GitHub, GitLab, Linear, and source-hosting services.",
         })
     }
@@ -394,8 +394,8 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
     entry(
         P::Appearance,
         "colour-theme",
-        "Colour theme",
-        "custom themes json palette picker",
+        "Color theme",
+        "custom themes json palette picker colour",
     ),
     entry(
         P::Appearance,
@@ -608,22 +608,27 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
     entry(
         P::Terminal,
         "terminal-import",
-        "Import colour scheme",
-        "itermcolors alacritty ghostty kitty theme colours",
+        "Import color scheme",
+        "itermcolors alacritty ghostty kitty theme colours colour scheme",
     ),
     entry(
-        P::Git,
+        P::Repository,
         "git-repository",
         "Repository",
         "branch remote origin root",
     ),
     entry(
-        P::Git,
+        P::Repository,
         "git-identity",
         "Git identity",
         "user name email author",
     ),
-    entry(P::Git, "git-worktrees", "Worktrees", "linked worktree list"),
+    entry(
+        P::Repository,
+        "git-worktrees",
+        "Worktrees",
+        "linked worktree list",
+    ),
     entry(
         P::Projects,
         "projects",
@@ -1118,7 +1123,7 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "concurrency workers agents limit",
     ),
     entry(
-        P::Sharing,
+        P::Artifacts,
         "share-artifact-links",
         "Allow publishing public artifact links",
         "artifacts sharing links publish public team",

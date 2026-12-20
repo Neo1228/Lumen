@@ -137,7 +137,7 @@ pub(in crate::view) fn centre_viewer_header(state: &State, width: f32) -> El {
 
 fn viewer_header(state: &State, width: f32, centre: bool) -> El {
     let controls_inset = if !centre && cfg!(not(target_os = "macos")) {
-        132.0
+        crate::view::theme::WINDOW_CONTROLS_W
     } else {
         0.0
     };

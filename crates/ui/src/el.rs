@@ -661,6 +661,14 @@ impl El {
         self
     }
 
+    /// [`El::collapse`] with `curve` for both directions (compact agent expansion:
+    /// `lumen_framework::transitions::COMPACT_EXPANSION`, 180 ms cubic-bezier(0.16, 1, 0.3, 1)).
+    pub fn collapse_eased(mut self, open: bool, curve: crate::runtime::Transition) -> Self {
+        self.style.collapse = Some(open);
+        self.style.collapse_curve = Some(curve);
+        self
+    }
+
     /// Turn an icon once per [`crate::SPINNER_PERIOD`] in [`crate::SPINNER_STEPS`] discrete
     /// steps, on the clock every spinner shares (so they all show the same angle), by patching
     /// the retained scene. A stepped spinner wakes the host 12 times a second, not every frame.
