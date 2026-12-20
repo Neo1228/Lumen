@@ -33,7 +33,6 @@ mod editor_tools;
 mod file_ops;
 mod files_viewer;
 mod fixup_parts;
-mod git_commands;
 mod git_parts;
 mod image_lightbox;
 mod inbox_keepawake;
