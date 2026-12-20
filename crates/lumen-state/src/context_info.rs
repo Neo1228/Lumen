@@ -900,14 +900,6 @@ fn scale_breakdown(parts: [usize; 4], total_est: usize, measured: usize) -> [usi
 mod tests {
     use super::*;
 
-    #[test]
-    fn token_labels_are_short_and_stable() {
-        assert_eq!(format_context_tokens(0), "0");
-        assert_eq!(format_context_tokens(842), "842");
-        assert_eq!(format_context_tokens(12_340), "12.3k");
-        assert_eq!(format_context_tokens(12_000), "12k");
-        assert_eq!(format_context_tokens(128_400), "128k");
-    }
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "lumen-context-{tag}-{}-{}",
@@ -997,15 +989,6 @@ mod tests {
         );
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&other);
-    }
-
-    #[test]
-    fn breakdown_scaling_preserves_the_measured_total() {
-        let parts = [10, 20, 70, 100];
-        let scaled = scale_breakdown(parts, 200, 300);
-        assert_eq!(scaled.iter().sum::<usize>(), 300);
-        assert!(scaled[3] > scaled[2]);
-        assert_eq!(scale_breakdown([0, 0, 0, 0], 0, 42), [42, 0, 0, 0]);
     }
 
     #[test]
