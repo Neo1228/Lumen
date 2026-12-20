@@ -4,8 +4,9 @@
 //! the plugin are answered on short-lived worker threads through [`HostContext::dispatch`], so one
 //! slow call never stalls the reader. stderr is drained into a bounded log ring (and a log file).
 //!
-//! The child runs with the user's own permissions. The host API gates what the plugin can ask
-//! *Lumen* to do; it is not an operating-system sandbox, and the consent dialog says so.
+//! The host API gates what the plugin can ask *Lumen* to do. Where the system offers one, the
+//! child is also confined by an operating-system sandbox built from the granted capabilities
+//! (see `sandbox`); the consent dialog states which case applies.
 
 use super::host::HostContext;
 use super::rpc::{self, Incoming, MAX_LINE_BYTES, RpcError};
@@ -39,6 +40,8 @@ pub struct SpawnSpec {
     pub data_dir: PathBuf,
     /// How long the plugin may take to answer `initialize`.
     pub init_timeout: Duration,
+    /// Confine the child with the operating system's sandbox when one exists.
+    pub sandbox: super::sandbox::SandboxMode,
 }
 
 type Pending = Arc<Mutex<BTreeMap<u64, Sender<Result<Value, RpcError>>>>>;
@@ -103,9 +106,16 @@ pub fn log_path(data_dir: &std::path::Path, id: &str) -> PathBuf {
 impl PluginProcess {
     /// Start the child, wait for its `initialize` answer (at most [`INIT_TIMEOUT`]).
     pub fn start(spec: &SpawnSpec, ctx: Arc<HostContext>) -> Result<Self, String> {
-        let mut command = Command::new(&spec.program);
+        let plan = super::sandbox::plan_for(
+            &ctx.granted,
+            &ctx.plugin_dir,
+            ctx.store.dir(),
+            ctx.workspace.as_deref(),
+        );
+        let (program, args) = super::sandbox::wrap(spec.sandbox, &plan, &spec.program, &spec.args)?;
+        let mut command = Command::new(program);
         command
-            .args(&spec.args)
+            .args(args)
             .current_dir(&spec.cwd)
             .env_clear()
             .stdin(Stdio::piped())

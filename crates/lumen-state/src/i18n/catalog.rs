@@ -8335,8 +8335,16 @@ pub static CATALOG: &[Message] = &[
         source: "Adds terminal profiles or agents that start programs when you pick them.",
     },
     Message {
+        id: "plugins.warn.runs_partial",
+        source: "This plugin runs a program on your computer. {mechanism} blocks its direct network access, but the program can still read and write any file you can. The permissions above limit what it can ask Lumen to do.",
+    },
+    Message {
         id: "plugins.warn.runs_program",
-        source: "This plugin runs a program on your computer with your user's permissions. The permissions above limit what it can ask Lumen to do, not what the program itself can do.",
+        source: "This plugin runs a program on your computer with your user's permissions and is not sandboxed on this system. The permissions above limit what it can ask Lumen to do, not what the program itself can do.",
+    },
+    Message {
+        id: "plugins.warn.runs_sandboxed",
+        source: "This plugin runs a program on your computer inside a sandbox ({mechanism}): no direct network access, and files only in the folders you grant. Web, program and workspace access go through Lumen and stay limited to the permissions above.",
     },
     Message {
         id: "plugins.warn.skills",

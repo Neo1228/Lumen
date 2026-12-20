@@ -68,6 +68,26 @@ fn contribution_labels(summary: &ConsentSummary) -> Vec<String> {
         .collect()
 }
 
+/// The "this runs a program" warning, worded for what the operating system can enforce here.
+fn command_warning() -> String {
+    use lumen_workspace::plugins::v2::sandbox::{Mechanism, detect};
+    let status = detect();
+    let mechanism = match status.mechanism {
+        Mechanism::SandboxExec => "macOS sandbox-exec",
+        Mechanism::Bwrap => "bubblewrap",
+        Mechanism::UnshareNet => "Linux unshare",
+        Mechanism::None => return tr("plugins.warn.runs_program"),
+    };
+    tr_args(
+        if status.level == "full" {
+            "plugins.warn.runs_sandboxed"
+        } else {
+            "plugins.warn.runs_partial"
+        },
+        &[("mechanism", Arg::Str(mechanism))],
+    )
+}
+
 /// The consent warnings of a plugin in the current language, most important first.
 fn localized_warnings(
     v2: &PluginV2,
@@ -77,7 +97,7 @@ fn localized_warnings(
     let c = &v2.manifest.contributes;
     let mut out = Vec::new();
     if profile == Profile::Command {
-        out.push(tr("plugins.warn.runs_program"));
+        out.push(command_warning());
     }
     if !c.mcp_servers.is_empty() {
         out.push(tr_args(
