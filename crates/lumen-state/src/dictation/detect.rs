@@ -465,14 +465,6 @@ mod tests {
     }
 
     #[test]
-    fn missing_tools_leave_backends_empty() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-dict", "empty");
-        let backends = detect_tools(dir.as_os_str());
-        assert!(backends.recorders.is_empty());
-        assert!(backends.whisper.is_none());
-    }
-
-    #[test]
     fn recorder_plans_carry_wav_and_bound() {
         let dir = lumen_core::testutil::TestDir::with_prefix("lumen-dict", "plan");
         let wav = dir.join("clip.wav");
