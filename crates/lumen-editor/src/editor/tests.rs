@@ -228,3 +228,38 @@ fn a_save_leaves_no_temporary_file_and_keeps_symlink_targets() -> Result<(), Str
     );
     Ok(())
 }
+
+#[test]
+fn a_detached_save_keeps_text_typed_after_the_snapshot_dirty() -> Result<(), String> {
+    let dir = TempDir::new()?;
+    write_file(&dir.path().join("a.txt"), b"one")?;
+    let mut editor = load(dir.path(), "a.txt", 1024)?;
+    editor.insert_str("x");
+    let request = editor.save_request(dir.path(), false)?;
+    editor.insert_str("y");
+    let receipt = request.run()?;
+    editor.apply_save(receipt);
+    assert_eq!(read_file(&dir.path().join("a.txt"))?, "xone");
+    assert!(editor.dirty, "the later keystroke is not on disk");
+    assert_eq!(editor.original_text, "xone");
+    editor.save(dir.path())?;
+    assert!(!editor.dirty);
+    assert_eq!(read_file(&dir.path().join("a.txt"))?, "xyone");
+    Ok(())
+}
+
+#[test]
+fn a_detached_save_refuses_a_file_that_changed_since_the_read() -> Result<(), String> {
+    let dir = TempDir::new()?;
+    write_file(&dir.path().join("a.txt"), b"one")?;
+    let mut editor = load(dir.path(), "a.txt", 1024)?;
+    editor.insert_str("x");
+    let request = editor.save_request(dir.path(), false)?;
+    write_file(&dir.path().join("a.txt"), b"other")?;
+    assert_eq!(request.run().err().as_deref(), Some(DISK_CHANGED));
+    assert_eq!(read_file(&dir.path().join("a.txt"))?, "other");
+    let forced = editor.save_request(dir.path(), true)?.run()?;
+    editor.apply_save(forced);
+    assert_eq!(read_file(&dir.path().join("a.txt"))?, "xone");
+    Ok(())
+}

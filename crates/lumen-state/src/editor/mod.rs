@@ -36,6 +36,8 @@ mod outline;
 mod pointer;
 mod problems;
 mod save;
+mod save_queue;
+mod split_edit;
 mod status;
 mod table_edit;
 mod table_ui;
@@ -189,6 +191,7 @@ impl State {
         self.sync_editor_view(changed);
         if changed || moved {
             self.ensure_editor_caret_visible();
+            self.split_follow_caret();
         }
         Some(out)
     }
@@ -548,6 +551,8 @@ pub(crate) struct EditorToolsState {
     pub(crate) prompt: Option<EditPrompt>,
     pub(crate) after_save: Option<PendingAction>,
     pub(crate) format_job: Option<FormatJob>,
+    /// A large-buffer save running on a worker thread.
+    pub(crate) save_job: Option<save_queue::SaveFlight>,
     pub(crate) lsp_job: Option<crate::lsp::LspJob>,
     /// Breakpoints, the debug-adapter session and what the Debug panel shows.
     pub(crate) debug: debug::DebugState,
@@ -615,6 +620,7 @@ impl EditorToolsState {
             prompt: None,
             after_save: None,
             format_job: None,
+            save_job: None,
             lsp_job: None,
             debug: debug::DebugState::default(),
             format_runner: lumen_editor::editor_tools::format_text,
