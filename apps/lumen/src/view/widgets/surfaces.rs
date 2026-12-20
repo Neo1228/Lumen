@@ -235,6 +235,7 @@ pub(in crate::view) struct DialogScaffold<'a> {
     height: f32,
     shadow: bool,
     highlight: bool,
+    right_sheet: bool,
     on_scrim: Option<Box<dyn Fn(&mut State) + 'static>>,
 }
 
@@ -258,6 +259,7 @@ impl<'a> DialogScaffold<'a> {
             height,
             shadow: false,
             highlight: false,
+            right_sheet: false,
             on_scrim: None,
         }
     }
@@ -272,14 +274,33 @@ impl<'a> DialogScaffold<'a> {
         self
     }
 
+    /// Dock the panel to the right edge at full window height.
+    pub(in crate::view) fn right_sheet(mut self) -> Self {
+        self.right_sheet = true;
+        self
+    }
+
     pub(in crate::view) fn on_scrim(mut self, on_scrim: impl Fn(&mut State) + 'static) -> Self {
         self.on_scrim = Some(Box::new(on_scrim));
         self
     }
 
     pub(in crate::view) fn build(self) -> El {
-        let left = ((self.width - self.panel_w) / 2.0).round().max(8.0);
-        let top = ((self.height - self.panel_h) / 2.0).round().max(16.0);
+        let left = if self.right_sheet {
+            (self.width - self.panel_w).round().max(0.0)
+        } else {
+            ((self.width - self.panel_w) / 2.0).round().max(8.0)
+        };
+        let top = if self.right_sheet {
+            0.0
+        } else {
+            ((self.height - self.panel_h) / 2.0).round().max(16.0)
+        };
+        let panel_h = if self.right_sheet {
+            self.height
+        } else {
+            self.panel_h
+        };
         let close = self
             .on_scrim
             .unwrap_or_else(|| Box::new(|_s: &mut State| {}));
@@ -296,7 +317,7 @@ impl<'a> DialogScaffold<'a> {
             .role("dialog")
             .label(self.label.to_owned())
             .access(lumen_framework::AccessInfo::default().with_modal(true))
-            .size(Size::Fixed(self.panel_w), Size::Fixed(self.panel_h))
+            .size(Size::Fixed(self.panel_w), Size::Fixed(panel_h))
             .absolute(left, top);
         if self.shadow {
             panel = panel.shadow(lumen_framework::Shadow::dialog(t().dark));
