@@ -79,6 +79,8 @@ pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         });
         if let Some(session) = state.remote_session(index) {
             rows.extend(session_rows(state, cols, kp, index, host, session));
+        } else {
+            rows.push(settings_info_row("Status", "Not connected".to_owned()));
         }
     }
     rows.push(anchored(

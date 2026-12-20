@@ -108,6 +108,9 @@ pub(super) fn ko(text: &str) -> Option<&'static str> {
         // Actions
         "Open settings" => "설정 열기",
         "Command palette" => "명령 팔레트",
+        "Search everything" => "전체 검색",
+        "Previous worktree" => "이전 워크트리",
+        "Next worktree" => "다음 워크트리",
         "Go to file" => "파일로 이동",
         "Jump to session or workspace" => "세션 또는 워크스페이스로 이동",
         "New session" => "새 세션",

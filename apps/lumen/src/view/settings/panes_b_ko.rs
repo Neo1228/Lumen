@@ -258,6 +258,179 @@ pub(super) fn ko(text: &str) -> Option<&'static str> {
         "Connect Jira Cloud or update Jira API token credentials." => {
             "Jira Cloud를 연결하거나 Jira API 토큰 자격 증명을 업데이트합니다."
         }
+        "Hosted-review creation defaults" => "호스팅 리뷰 생성 기본값",
+        "Defaults used when the hosted-review composer opens." => {
+            "호스팅 리뷰 작성기를 열 때 쓰는 기본값입니다."
+        }
+        "Create hosted reviews as drafts unless changed in the composer." => {
+            "작성기에서 바꾸지 않으면 호스팅 리뷰를 초안으로 만듭니다."
+        }
+        "Use review template when available" => "리뷰 템플릿이 있으면 사용",
+        "Prefer repository pull request templates when no description is set." => {
+            "설명이 없으면 저장소의 풀 리퀘스트 템플릿을 먼저 씁니다."
+        }
+        "Generate details when opening Create PR" => "Create PR을 열 때 세부 정보 생성",
+        "Run hosted-review detail generation once when the composer opens." => {
+            "작성기를 열 때 호스팅 리뷰 세부 정보 생성을 한 번 실행합니다."
+        }
+        "Open hosted review after creation" => "만든 뒤 호스팅 리뷰 열기",
+        "Open the created hosted review in your browser after submit." => {
+            "제출한 뒤 만든 호스팅 리뷰를 브라우저에서 엽니다."
+        }
+        "Source Control AI defaults" => "소스 제어 AI 기본값",
+        "Choose which AI actions appear and the agent recipes they run." => {
+            "표시할 AI 동작과 각 동작이 실행할 에이전트 레시피를 고릅니다."
+        }
+        "Show Source Control AI actions" => "소스 제어 AI 동작 표시",
+        "Adds action recipes for Source Control commit, pull request, branch-name, and fix actions." => {
+            "소스 제어 커밋, 풀 리퀘스트, 브랜치 이름, 수정 동작의 레시피를 추가합니다."
+        }
+        "Action recipes" => "동작 레시피",
+        "Agent, CLI arguments, and command template used by each Source Control AI button." => {
+            "각 소스 제어 AI 버튼이 쓰는 에이전트, CLI 인수, 명령 템플릿입니다."
+        }
+        "Commit message" => "커밋 메시지",
+        "Generate the commit message from staged changes." => {
+            "스테이지된 변경에서 커밋 메시지를 생성합니다."
+        }
+        "Pull request details" => "풀 리퀘스트 세부 정보",
+        "Generate the hosted review title and description." => {
+            "호스팅 리뷰 제목과 설명을 생성합니다."
+        }
+        "Branch name" => "브랜치 이름",
+        "Rename Lumen-created branches from the initial agent task." => {
+            "처음 에이전트 작업으로 Lumen이 만든 브랜치의 이름을 바꿉니다."
+        }
+        "Commit failure fixes" => "커밋 실패 수정",
+        "Start an agent when a commit hook or git commit fails." => {
+            "커밋 훅이나 git commit이 실패하면 에이전트를 시작합니다."
+        }
+        "Push failure fixes" => "푸시 실패 수정",
+        "Start an agent when a pre-push hook or git push fails." => {
+            "pre-push 훅이나 git push가 실패하면 에이전트를 시작합니다."
+        }
+        "Broken checks fixes" => "실패한 체크 수정",
+        "Start an agent from failed hosted-review checks." => {
+            "실패한 호스팅 리뷰 체크에서 에이전트를 시작합니다."
+        }
+        "Conflict resolution" => "충돌 해결",
+        "Start an agent for local or hosted-review merge conflicts." => {
+            "로컬 또는 호스팅 리뷰 병합 충돌에 에이전트를 시작합니다."
+        }
+        "Review comment resolution" => "리뷰 코멘트 해결",
+        "Start an agent from selected unresolved PR or MR comments." => {
+            "선택한 미해결 PR 또는 MR 코멘트에서 에이전트를 시작합니다."
+        }
+        "Updates" => "업데이트",
+        "How often to check for pull request and CI changes." => {
+            "풀 리퀘스트와 CI 변경을 확인하는 주기입니다."
+        }
+        "PR Updates" => "PR 업데이트",
+        "How often Lumen checks GitHub for pull request and CI changes." => {
+            "Lumen이 GitHub에서 풀 리퀘스트와 CI 변경을 확인하는 주기입니다."
+        }
+        "Automatic" => "자동",
+        "Less often" => "더 드물게",
+        "Manual" => "수동",
+        "GitHub API budget" => "GitHub API 예산",
+        "Current GitHub CLI REST, Search, and GraphQL rate limits." => {
+            "현재 GitHub CLI REST, 검색, GraphQL 요율 한도입니다."
+        }
+        "REST" => "REST",
+        "Connect GitHub CLI to read the rate limit." => {
+            "요율 한도를 읽으려면 GitHub CLI를 연결하세요."
+        }
+        "Search" => "검색",
+        "Connect GitHub CLI to read the search rate limit." => {
+            "검색 요율 한도를 읽으려면 GitHub CLI를 연결하세요."
+        }
+        "GraphQL" => "GraphQL",
+        "Connect GitHub CLI to read the GraphQL rate limit." => {
+            "GraphQL 요율 한도를 읽으려면 GitHub CLI를 연결하세요."
+        }
+        "GitLab API budget" => "GitLab API 예산",
+        "Current GitLab CLI REST rate-limit headers when available." => {
+            "사용 가능한 GitLab CLI REST 요율 한도 헤더입니다."
+        }
+        "GitLab REST" => "GitLab REST",
+        "Connect GitLab CLI to read the rate limit." => {
+            "요율 한도를 읽으려면 GitLab CLI를 연결하세요."
+        }
+        "Session & cookies" => "세션 및 쿠키",
+        "Manage browser profiles and import cookies from Chrome, Edge, Comet, or other browsers." => {
+            "브라우저 프로필을 관리하고 Chrome, Edge, Comet 또는 다른 브라우저에서 쿠키를 가져옵니다."
+        }
+        "Select a default profile for new browser tabs. Import cookies and switch profiles per-tab via the ··· toolbar menu." => {
+            "새 브라우저 탭의 기본 프로필을 고릅니다. ··· 도구 모음 메뉴에서 쿠키를 가져오고 탭별로 프로필을 바꿉니다."
+        }
+        "Add profile" => "프로필 추가",
+        "Browser profiles are managed in the browser panel" => {
+            "브라우저 프로필은 브라우저 패널에서 관리합니다."
+        }
+        "Suggest importing logins on sign-in pages" => "로그인 화면에서 로그인 가져오기 제안",
+        "On sign-in pages, offer to import newer cookies for that site from another local browser." => {
+            "로그인 화면에서 다른 로컬 브라우저의 최신 쿠키를 이 사이트로 가져오도록 제안합니다."
+        }
+        "Cookies" => "쿠키",
+        "Remove cookies stored for the active browser profile." => {
+            "활성 브라우저 프로필에 저장된 쿠키를 지웁니다."
+        }
+        "Clear cookies…" => "쿠키 지우기…",
+        "Google cookies" => "Google 쿠키",
+        "Lumen skips device-bound Google cookies. For sign-in problems, clear Google cookies in the active profile and sign in again. Other sites stay signed in." => {
+            "Lumen은 기기에 묶인 Google 쿠키를 건너뜁니다. 로그인 문제가 있으면 활성 프로필의 Google 쿠키를 지우고 다시 로그인하세요. 다른 사이트의 로그인은 유지됩니다."
+        }
+        "Clear Google cookies…" => "Google 쿠키 지우기…",
+        "Passwords" => "비밀번호",
+        "Saved logins for Lumen’s browser: add, import, edit and delete them." => {
+            "Lumen 브라우저에 저장된 로그인을 추가, 가져오기, 수정, 삭제합니다."
+        }
+        "Saved logins" => "저장된 로그인",
+        "No saved logins yet. Saved logins live in this computer’s browser profiles and stay local." => {
+            "아직 저장된 로그인이 없습니다. 저장된 로그인은 이 컴퓨터의 브라우저 프로필에만 보관됩니다."
+        }
+        "Extensions" => "확장 프로그램",
+        "Chrome extensions for the selected local browser profile." => {
+            "선택한 로컬 브라우저 프로필의 Chrome 확장 프로그램입니다."
+        }
+        "Enable extensions" => "확장 프로그램 사용",
+        "Run Chrome extensions from the selected local browser profile." => {
+            "선택한 로컬 브라우저 프로필에서 Chrome 확장 프로그램을 실행합니다."
+        }
+        "Installed extensions" => "설치된 확장 프로그램",
+        "No extensions installed. Add one from the Chrome Web Store in the browser panel." => {
+            "설치된 확장 프로그램이 없습니다. 브라우저 패널의 Chrome Web Store에서 추가하세요."
+        }
+        "Review site permissions for your camera, microphone, location, external apps and more. No sites have been allowed or blocked yet." => {
+            "카메라, 마이크, 위치, 외부 앱 등의 사이트 권한을 검토합니다. 아직 허용하거나 차단한 사이트가 없습니다."
+        }
+        "Default emulator device" => "기본 에뮬레이터 기기",
+        "Choose which emulator device Lumen opens by default." => {
+            "Lumen이 기본으로 여는 에뮬레이터 기기를 고릅니다."
+        }
+        "Ask every time" => "매번 묻기",
+        "Emulator availability" => "에뮬레이터 사용 가능 여부",
+        "Check whether Xcode, simctl, serve-sim, and emulator devices are ready. No emulator devices detected." => {
+            "Xcode, simctl, serve-sim 및 에뮬레이터 기기가 준비됐는지 확인합니다. 감지된 에뮬레이터 기기가 없습니다."
+        }
+        "Sidebar" => "사이드바",
+        "Hide this project from the sidebar. You can show it again from Settings." => {
+            "사이드바에서 이 프로젝트를 숨깁니다. 설정에서 다시 표시할 수 있습니다."
+        }
+        "Hide from sidebar" => "사이드바에서 숨기기",
+        "Hide this project from the sidebar." => "사이드바에서 이 프로젝트를 숨깁니다.",
+        "Not connected" => "연결 안 됨",
+        "Publish a bundle, install from a link, or manage installed and shared skills." => {
+            "묶음을 게시하거나 링크에서 설치하거나 설치 및 공유한 스킬을 관리합니다."
+        }
+        "Try it — example prompts" => "예시 프롬프트",
+        "Paste any of these into Claude Code, Codex, or another agent in a project where the skill is installed." => {
+            "이 중 하나를 스킬이 설치된 프로젝트의 Claude Code, Codex 또는 다른 에이전트에 붙여넣으세요."
+        }
+        "Agent CLI control" => "에이전트 CLI 제어",
+        "Use Lumen CLI commands to list, attach, tap, and type into a mobile emulator." => {
+            "Lumen CLI 명령으로 모바일 에뮬레이터를 나열, 연결, 탭, 입력합니다."
+        }
         _ => return None,
     })
 }
