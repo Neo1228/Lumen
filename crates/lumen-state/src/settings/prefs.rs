@@ -1056,6 +1056,7 @@ impl State {
     pub fn set_telemetry_opt_in(&mut self, on: bool) {
         self.settings_ui.prefs.telemetry_opted_in = on;
         self.save_prefs();
+        self.set_telemetry_choice(on);
         self.status = StatusMessage::info(crate::i18n::tr(if on {
             "state.msg.telemetry_opted_in_saved"
         } else {
