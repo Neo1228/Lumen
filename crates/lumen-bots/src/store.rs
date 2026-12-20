@@ -146,6 +146,21 @@ impl BotStore {
         template: Option<&Template>,
         now: u64,
     ) -> Result<Bot, StoreError> {
+        self.create_in(bots, name, template, now, false)
+    }
+
+    /// Like [`BotStore::create`], installing the Korean template skill text when `korean`.
+    ///
+    /// # Errors
+    /// [`StoreError::TooMany`] past [`MAX_BOTS`]; I/O failures.
+    pub fn create_in(
+        &self,
+        bots: &mut Vec<Bot>,
+        name: &str,
+        template: Option<&Template>,
+        now: u64,
+        korean: bool,
+    ) -> Result<Bot, StoreError> {
         if bots.len() >= MAX_BOTS {
             return Err(StoreError::TooMany);
         }
@@ -179,7 +194,7 @@ impl BotStore {
             )
             .map_err(|err| io::Error::other(err.to_string()))?;
             for skill in template.skill_assets() {
-                install_skill(&dir, skill)?;
+                install_skill(&dir, skill, korean)?;
             }
         }
         bots.push(bot.clone());
@@ -215,12 +230,13 @@ impl BotStore {
 }
 
 /// Write one bundled skill as `skills/<name>/SKILL.md` in `dir`.
-fn install_skill(dir: &Path, skill: &templates::SkillAsset) -> io::Result<()> {
+fn install_skill(dir: &Path, skill: &templates::SkillAsset, korean: bool) -> io::Result<()> {
     let folder = dir.join("skills").join(skill.name);
     std::fs::create_dir_all(&folder)?;
+    let (summary, body) = (skill.summary_in(korean), skill.body_in(korean));
     let text = format!(
         "---\nname: {}\ndescription: {}\n---\n\n{}",
-        skill.name, skill.summary, skill.body
+        skill.name, summary, body
     );
     lumen_core::fsutil::write_atomic(&folder.join("SKILL.md"), text)
 }
