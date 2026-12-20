@@ -924,7 +924,6 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
 
     #[test]
     fn schedule_text_composes_zone_catchup_and_cron() {
@@ -948,5 +947,4 @@ mod tests {
         draft.custom.set_text("0 12 * * 1-5");
         assert_eq!(draft.schedule_text(), "0 12 * * 1-5");
     }
-
 }
