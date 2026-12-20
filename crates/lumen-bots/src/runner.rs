@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use lumen_provider::{
-    ChatEvent, ChatMessage, ChatRequest, Effort, HarnessMode, ProviderRegistry, Role,
+    ChatEvent, ChatMessage, ChatRequest, Effort, HarnessMode, McpServerConfig, ProviderRegistry,
+    Role,
 };
 
 use crate::home::{self, MEMORY_FILE, SOUL_FILE};
@@ -33,6 +34,8 @@ pub struct RunRequest {
     pub prompt: String,
     pub cwd: PathBuf,
     pub cancel: Arc<AtomicBool>,
+    /// MCP servers selected for this bot and run.
+    pub mcp_servers: Vec<McpServerConfig>,
 }
 
 /// Runs one agent turn.
@@ -143,7 +146,7 @@ impl AgentRunner for ProviderRunner {
             messages,
             cancel: request.cancel.clone(),
             approval: None,
-            mcp_servers: Vec::new(),
+            mcp_servers: request.mcp_servers.clone(),
             agent_session: None,
         };
         let mut streamed = String::new();
@@ -184,6 +187,14 @@ pub fn system_prompt(bot: &Bot, soul: &str, memory: &Memory, channel: &str) -> S
     if !block.is_empty() {
         out.push_str("\n\n");
         out.push_str(&block);
+    }
+    if let Some(hint) = crate::mcp::tools_hint(bot) {
+        out.push_str("\n\n");
+        out.push_str(&hint);
+    }
+    if let Some(hint) = crate::mcp::mcp_hint(bot) {
+        out.push_str("\n\n");
+        out.push_str(&hint);
     }
     out.push_str(&format!(
         "\n\nYou are {name}. You are talking through {channel}. Reply in plain text, short and direct. \

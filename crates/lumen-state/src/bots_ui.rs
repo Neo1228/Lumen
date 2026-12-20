@@ -7,8 +7,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use lumen_bots::connector::ConnectorStatus;
+use lumen_bots::items::{Item, ItemsBoard};
 use lumen_bots::memory::{Fact, HistoryEntry, MemoryFiles};
-use lumen_bots::model::{Bot, BotMode, BotSchedule, BotScope, ConnectorConfig, ConnectorKind};
+use lumen_bots::model::{
+    Bot, BotMode, BotSchedule, BotScope, ConnectorConfig, ConnectorKind, WebhookConfig,
+    WebhookProvider,
+};
+use lumen_bots::rooms::{GroupRoom, RoomStore, apply_rooms};
 use lumen_bots::secrets::{self, FileSecretStore, SecretStore};
 use lumen_bots::templates::{self, Category, Template};
 use lumen_bots::{AccessRequest, BotEvent, BotManager, BotStore, HostDeps, Hub, ProviderRunner};
@@ -78,6 +83,9 @@ pub(crate) struct BotsUi {
     pub(crate) selected: Option<String>,
     pub(crate) templates: TemplatesUi,
     pub(crate) connector_open: Option<ConnectorKind>,
+    room_store: RoomStore,
+    pub(crate) rooms: Vec<GroupRoom>,
+    last_sweep: Option<Instant>,
     /// Set by the scene builders: show data-relative paths so renders are identical everywhere.
     scene: bool,
     last_poll: Option<Instant>,
@@ -113,6 +121,8 @@ impl BotsUi {
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_default();
         let bots = store.load();
+        let room_store = RoomStore::new(root.clone());
+        let rooms = room_store.load();
         let mut ui = Self {
             store,
             secrets,
@@ -123,6 +133,9 @@ impl BotsUi {
             selected: None,
             templates: TemplatesUi::default(),
             connector_open: None,
+            room_store,
+            rooms,
+            last_sweep: None,
             scene: false,
             last_poll: None,
             fingerprint: String::new(),
@@ -133,7 +146,19 @@ impl BotsUi {
     }
 
     fn sync(&mut self) {
-        self.manager.sync(&self.bots, self.prefs.enabled);
+        let effective = apply_rooms(&self.bots, &self.rooms);
+        self.manager.sync(&effective, self.prefs.enabled);
+    }
+
+    /// The combined system prompt and folder of the bot whose home chat is `session_id`.
+    pub(crate) fn chat_binding_for(&self, session_id: &str) -> Option<(PathBuf, String)> {
+        let bot = self
+            .bots
+            .iter()
+            .find(|bot| !bot.home_session.is_empty() && bot.home_session == session_id)?;
+        let cwd = lumen_bots::runner::resolve_cwd(&self.store, bot).ok()?;
+        let system = lumen_bots::runner::load_system(&self.store, bot, "Lumen chat");
+        Some((cwd, system))
     }
 
     fn save_bots(&self) {
@@ -158,6 +183,52 @@ impl BotsUi {
         let id = self.selected.as_deref()?;
         self.bots.iter().find(|bot| bot.id == id)
     }
+
+    /// Service due work that is not host I/O: PR watch polls, verified webhooks and the
+    /// workspace cleanup sweep. Returns true when bots were saved.
+    fn service_due(&mut self, now: u64) -> bool {
+        let mut saved = false;
+        for bot in &mut self.bots {
+            if self.manager.poll_pr_watch(bot, now) {
+                saved = true;
+            }
+        }
+        for event in lumen_bots::webhooks::take_inbox(self.store.root()) {
+            let Some(bot) = self.bots.iter().find(|bot| bot.id == event.bot_id).cloned() else {
+                continue;
+            };
+            let Some(hook) = bot.webhooks.iter().find(|hook| hook.id == event.hook_id) else {
+                continue;
+            };
+            if !lumen_bots::webhooks::accepts(hook, &event) {
+                continue;
+            }
+            self.hub.note(
+                &bot.id,
+                lumen_bots::EventKind::Webhook,
+                format!("{} {}", event.provider.title(), event.event),
+            );
+            self.manager.run_webhook(&bot, &event);
+        }
+        if self.prefs.enabled
+            && self.prefs.cleanup_finished
+            && self
+                .last_sweep
+                .is_none_or(|at| at.elapsed() >= Duration::from_secs(600))
+        {
+            self.last_sweep = Some(Instant::now());
+            let removed = self.manager.cleanup_workspaces(&self.bots, now);
+            if !removed.is_empty() {
+                saved = true;
+            }
+        }
+        saved
+    }
+}
+
+/// The look prompt used when the owner leaves it empty.
+fn default_look_prompt() -> String {
+    "Look around the workspace and home folder. Note what changed since yesterday, what is stale or blocked, and what needs attention.".to_owned()
 }
 
 fn split_list(text: &str) -> Vec<String> {
@@ -372,6 +443,11 @@ impl State {
             BotScope::Worktree { repo, .. } => repo.clone(),
         };
         self.settings_set_text(SettingsField::BotScopePath, &path);
+        self.settings_set_text(SettingsField::BotTools, &bot.tools.join(", "));
+        self.settings_set_text(SettingsField::BotMcpServers, &bot.mcp_servers.join(", "));
+        self.settings_set_text(SettingsField::BotLookSchedule, &bot.look_around.schedule);
+        self.settings_set_text(SettingsField::BotLookPrompt, &bot.look_around.prompt);
+        self.settings_set_text(SettingsField::BotPrRepos, &bot.pr_watch.repos.join(", "));
     }
 
     /// Create a bot (`template_id` empty = blank), open its page and return its id.
@@ -379,7 +455,11 @@ impl State {
         let template = templates::find(template_id);
         let now = lumen_core::timeutil::now_secs();
         let mut list = std::mem::take(&mut self.bots.bots);
-        let created = self.bots.store.create(&mut list, "", template, now);
+        let korean = self.lang() == crate::Language::Ko;
+        let created = self
+            .bots
+            .store
+            .create_in(&mut list, "", template, now, korean);
         self.bots.bots = list;
         match created {
             Ok(bot) => {
@@ -558,6 +638,435 @@ impl State {
                 &format!("중복된 기억 {removed}개를 지웠습니다"),
             );
         }
+    }
+
+    /// Tidy the memory with the bot's model on a background thread (one undoable snapshot).
+    pub fn bots_memory_tidy_model(&mut self) {
+        let Some(bot) = self.bots.selected_bot().cloned() else {
+            return;
+        };
+        self.bots
+            .manager
+            .spawn_tidy_memory(&bot, lumen_core::timeutil::now_secs());
+        self.workflow_note(
+            "Tidying memory with the model…",
+            "모델로 기억을 정리하는 중…",
+        );
+    }
+
+    // ---- items -----------------------------------------------------------------------------
+
+    /// The open bot's items board, oldest first.
+    pub fn bots_items(&self) -> Vec<Item> {
+        self.bots
+            .selected_bot()
+            .map(|bot| ItemsBoard::new(&self.bots.store.home_dir(bot)).load())
+            .unwrap_or_default()
+    }
+
+    pub fn bots_add_item(&mut self) {
+        let Some(bot) = self.bots.selected_bot().cloned() else {
+            return;
+        };
+        let title = self
+            .settings_ui
+            .text(SettingsField::BotItemAdd)
+            .trim()
+            .to_owned();
+        let home = self.bots.store.home_dir(&bot);
+        let board = ItemsBoard::new(&home);
+        match board.add(&title, "", "you", lumen_core::timeutil::now_secs()) {
+            Ok(item) => {
+                self.bots.hub.note(
+                    &bot.id,
+                    lumen_bots::EventKind::Item,
+                    format!("added: {}", item.title),
+                );
+                self.settings_set_text(SettingsField::BotItemAdd, "");
+            }
+            Err(problem) => self.workflow_note(
+                &format!("Cannot add the item: {problem}"),
+                &format!("항목을 추가할 수 없습니다: {problem}"),
+            ),
+        }
+    }
+
+    /// Move an item to its next status.
+    pub fn bots_cycle_item(&mut self, id: &str) {
+        let Some(bot) = self.bots.selected_bot().cloned() else {
+            return;
+        };
+        let home = self.bots.store.home_dir(&bot);
+        let board = ItemsBoard::new(&home);
+        let Some(current) = board.load().into_iter().find(|item| item.id == id) else {
+            return;
+        };
+        let next = current.status.next();
+        if board
+            .set_status(id, next, lumen_core::timeutil::now_secs())
+            .is_ok()
+        {
+            self.bots.hub.note(
+                &bot.id,
+                lumen_bots::EventKind::Item,
+                format!("{} -> {}", current.title, next.label()),
+            );
+        }
+    }
+
+    pub fn bots_remove_item(&mut self, id: &str) {
+        let Some(bot) = self.bots.selected_bot().cloned() else {
+            return;
+        };
+        let home = self.bots.store.home_dir(&bot);
+        let _ = ItemsBoard::new(&home).remove(id);
+    }
+
+    // ---- look around -----------------------------------------------------------------------
+
+    pub fn bots_set_look_around(&mut self, on: bool) {
+        self.bots_edit(|bot| bot.look_around.enabled = on);
+    }
+
+    /// Save the look-around schedule and prompt fields.
+    pub fn bots_commit_look_around(&mut self) {
+        let schedule = self
+            .settings_ui
+            .text(SettingsField::BotLookSchedule)
+            .trim()
+            .to_owned();
+        let prompt = self
+            .settings_ui
+            .text(SettingsField::BotLookPrompt)
+            .trim()
+            .to_owned();
+        let schedule = if schedule.is_empty() {
+            "0 9 * * 1-5".to_owned()
+        } else {
+            schedule
+        };
+        if lumen_workspace::automations::next_run_after(&schedule, 0).is_none() {
+            self.workflow_note(
+                "Enter a valid schedule such as 0 9 * * 1-5",
+                "0 9 * * 1-5 같은 올바른 일정을 입력하세요",
+            );
+            return;
+        }
+        self.bots_edit(|bot| {
+            bot.look_around.schedule = schedule;
+            bot.look_around.prompt = prompt;
+        });
+    }
+
+    /// Run a look-around now.
+    pub fn bots_run_look_now(&mut self) {
+        let Some(bot) = self.bots.selected_bot().cloned() else {
+            return;
+        };
+        let prompt = if bot.look_around.prompt.trim().is_empty() {
+            default_look_prompt()
+        } else {
+            bot.look_around.prompt.clone()
+        };
+        self.bots.manager.run_look_around(
+            &bot,
+            "Look around",
+            &prompt,
+            lumen_core::timeutil::now_secs(),
+        );
+    }
+
+    /// Report files of `bot`, newest first (file names under `reports/`).
+    pub fn bots_look_reports(&self, bot: &Bot) -> Vec<String> {
+        let dir = self.bots.store.home_dir(bot).join("reports");
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .map(|entries| {
+                entries
+                    .filter_map(Result::ok)
+                    .filter_map(|entry| entry.file_name().into_string().ok())
+                    .filter(|name| name.ends_with(".md"))
+                    .collect()
+            })
+            .unwrap_or_default();
+        names.sort_unstable_by(|a, b| b.cmp(a));
+        names.truncate(5);
+        names
+    }
+
+    pub fn bots_open_report(&mut self, bot: &Bot, name: &str) {
+        if name.contains('/') || name.contains('\\') || name.contains("..") {
+            return;
+        }
+        let path = self.bots.store.home_dir(bot).join("reports").join(name);
+        self.open_file(&path.to_string_lossy());
+    }
+
+    // ---- tools, MCP servers and PR watch ---------------------------------------------------
+
+    pub fn bots_commit_tools(&mut self) {
+        let tools = split_list(self.settings_ui.text(SettingsField::BotTools));
+        self.bots_edit(|bot| bot.tools = tools);
+    }
+
+    pub fn bots_commit_mcp(&mut self) {
+        let servers = split_list(self.settings_ui.text(SettingsField::BotMcpServers));
+        self.bots_edit(|bot| bot.mcp_servers = servers);
+    }
+
+    /// MCP server names configured in the open bot's home `mcp.json`.
+    pub fn bots_mcp_configured(&self) -> Vec<String> {
+        let Some(bot) = self.bots.selected_bot() else {
+            return Vec::new();
+        };
+        let path = self
+            .bots
+            .store
+            .home_dir(bot)
+            .join(lumen_bots::home::MCP_FILE);
+        std::fs::read_to_string(path)
+            .map(|text| {
+                lumen_provider::parse_mcp_config(&text)
+                    .servers
+                    .into_iter()
+                    .map(|server| server.name)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    pub fn bots_set_pr_watch(&mut self, on: bool) {
+        self.bots_edit(|bot| bot.pr_watch.enabled = on);
+    }
+
+    pub fn bots_commit_pr_repos(&mut self) {
+        let repos = split_list(self.settings_ui.text(SettingsField::BotPrRepos));
+        if repos
+            .iter()
+            .any(|repo| repo.matches('/').count() != 1 || repo.contains(".."))
+        {
+            self.workflow_note(
+                "Repositories must look like owner/name",
+                "저장소는 owner/name 형식이어야 합니다",
+            );
+            return;
+        }
+        self.bots_edit(|bot| bot.pr_watch.repos = repos);
+    }
+
+    /// Store a pull-request polling token (empty clears it).
+    pub fn bots_set_pr_token(&mut self, token: &str) {
+        let Some(bot_id) = self.bots.selected.clone() else {
+            return;
+        };
+        let account = secrets::account(&bot_id, "pr_watch", "token");
+        let token = token.trim();
+        if token.is_empty() {
+            let _ = self.bots.secrets.delete(secrets::SERVICE, &account);
+            self.workflow_note(
+                "Pull-request token cleared",
+                "풀 리퀘스트 토큰을 지웠습니다",
+            );
+        } else if self
+            .bots
+            .secrets
+            .put(secrets::SERVICE, &account, token)
+            .is_ok()
+        {
+            self.workflow_note(
+                "Pull-request token saved",
+                "풀 리퀘스트 토큰을 저장했습니다",
+            );
+        }
+    }
+
+    // ---- group rooms -----------------------------------------------------------------------
+
+    /// Every group room.
+    pub fn bots_rooms(&self) -> &[GroupRoom] {
+        &self.bots.rooms
+    }
+
+    /// Rooms `bot_id` belongs to.
+    pub fn bots_rooms_for(&self, bot_id: &str) -> Vec<GroupRoom> {
+        self.bots
+            .rooms
+            .iter()
+            .filter(|room| room.bots.iter().any(|id| id == bot_id))
+            .cloned()
+            .collect()
+    }
+
+    /// Add the open bot to a new room on `connector` with the name and chat fields.
+    pub fn bots_add_room(&mut self, connector: ConnectorKind) {
+        let Some(bot_id) = self.bots.selected.clone() else {
+            return;
+        };
+        let name = self
+            .settings_ui
+            .text(SettingsField::BotRoomName)
+            .trim()
+            .to_owned();
+        let chat = self
+            .settings_ui
+            .text(SettingsField::BotRoomChat)
+            .trim()
+            .to_owned();
+        let room = GroupRoom {
+            name,
+            connector,
+            chat,
+            bots: vec![bot_id],
+            mention_only: true,
+            created_at: lumen_core::timeutil::now_secs(),
+            ..GroupRoom::default()
+        };
+        let mut rooms = self.bots.rooms.clone();
+        match self.bots.room_store.add(&mut rooms, room, &self.bots.bots) {
+            Ok(saved) => {
+                self.bots.rooms = rooms;
+                self.settings_set_text(SettingsField::BotRoomName, "");
+                self.settings_set_text(SettingsField::BotRoomChat, "");
+                self.bots.hub.note(
+                    &saved.bots[0],
+                    lumen_bots::EventKind::Started,
+                    format!("group room {} ({})", saved.name, saved.connector.title()),
+                );
+                self.bots.sync();
+            }
+            Err(problem) => self.workflow_note(
+                &format!("Cannot add the room: {problem}"),
+                &format!("방을 추가할 수 없습니다: {problem}"),
+            ),
+        }
+    }
+
+    pub fn bots_remove_room(&mut self, id: &str) {
+        let mut rooms = self.bots.rooms.clone();
+        if self.bots.room_store.remove(&mut rooms, id).is_ok() {
+            self.bots.rooms = rooms;
+            self.bots.sync();
+        }
+    }
+
+    // ---- webhooks --------------------------------------------------------------------------
+
+    /// The companion path a provider posts to.
+    #[must_use]
+    pub fn bots_webhook_path(&self, bot: &Bot, hook: &WebhookConfig) -> String {
+        format!("/api/bots/webhooks/{}/{}", bot.id, hook.id)
+    }
+
+    /// Add a webhook for the open bot using the signing secret in the field.
+    pub fn bots_add_webhook(&mut self, provider: WebhookProvider) {
+        let Some(bot_id) = self.bots.selected.clone() else {
+            return;
+        };
+        let secret = self
+            .settings_ui
+            .text(SettingsField::BotWebhookSecret)
+            .trim()
+            .to_owned();
+        if secret.len() < 8 {
+            self.workflow_note(
+                "Enter a signing secret of at least 8 characters",
+                "8자 이상의 서명 비밀 값을 입력하세요",
+            );
+            return;
+        }
+        let hook_id = lumen_bots::webhooks::new_hook_id();
+        if self
+            .bots
+            .secrets
+            .put(
+                secrets::SERVICE,
+                &secrets::account(&bot_id, "webhook", &hook_id),
+                &secret,
+            )
+            .is_err()
+        {
+            self.workflow_note("Cannot save the secret", "비밀 값을 저장할 수 없습니다");
+            return;
+        }
+        self.settings_set_text(SettingsField::BotWebhookSecret, "");
+        self.bots_edit(|bot| {
+            bot.webhooks.push(WebhookConfig {
+                id: hook_id.clone(),
+                provider,
+                enabled: true,
+                events: Vec::new(),
+            });
+        });
+        self.workflow_note(
+            &format!(
+                "Webhook added: {provider} posts to /api/bots/webhooks/{bot_id}/{hook_id}",
+                provider = provider.title()
+            ),
+            &format!(
+                "웹훅을 추가했습니다: {provider}가 /api/bots/webhooks/{bot_id}/{hook_id}로 보냅니다",
+                provider = provider.title()
+            ),
+        );
+    }
+
+    pub fn bots_remove_webhook(&mut self, hook_id: &str) {
+        let Some(bot_id) = self.bots.selected.clone() else {
+            return;
+        };
+        let _ = self.bots.secrets.delete(
+            secrets::SERVICE,
+            &secrets::account(&bot_id, "webhook", hook_id),
+        );
+        self.bots_edit(|bot| bot.webhooks.retain(|hook| hook.id != hook_id));
+    }
+
+    // ---- home chat as a Lumen session ------------------------------------------------------
+
+    /// Open (or continue) the bot's home chat as a chat session in the chat view.
+    pub fn bots_open_home_chat(&mut self, bot_id: &str) {
+        let Some(bot) = self.bots.bots.iter().find(|bot| bot.id == bot_id).cloned() else {
+            return;
+        };
+        let cwd = match lumen_bots::runner::resolve_cwd(&self.bots.store, &bot) {
+            Ok(cwd) => cwd,
+            Err(problem) => {
+                self.workflow_note(
+                    &format!("Cannot open the chat: {problem}"),
+                    &format!("채팅을 열 수 없습니다: {problem}"),
+                );
+                return;
+            }
+        };
+        if self.cwd != cwd {
+            self.set_workspace(&cwd);
+        }
+        self.close_page();
+        self.close_settings();
+        if !bot.home_session.is_empty()
+            && let Some(index) = self
+                .sessions
+                .iter()
+                .position(|session| session.id == bot.home_session)
+        {
+            self.select_session(index);
+            self.home();
+            return;
+        }
+        self.new_session();
+        let Some(session_id) = self.active_session().map(|session| session.id.clone()) else {
+            return;
+        };
+        if let Some(session) = self.active_session_mut() {
+            session.title = format!("{} chat", bot.name);
+        }
+        if let Some(found) = self.bots.bots.iter_mut().find(|b| b.id == bot_id) {
+            found.home_session = session_id.clone();
+        }
+        self.bots.save_bots();
+        self.bots
+            .hub
+            .note(bot_id, lumen_bots::EventKind::Command, "home chat opened");
+        self.home();
+        self.save();
     }
 
     // ---- connectors ------------------------------------------------------------------------
@@ -803,6 +1312,27 @@ impl State {
                 self.bots_set_scope(kind);
             }
             SettingsField::BotCron | SettingsField::BotPrompt => self.bots_add_schedule(),
+            SettingsField::BotItemAdd => self.bots_add_item(),
+            SettingsField::BotLookSchedule | SettingsField::BotLookPrompt => {
+                self.bots_commit_look_around()
+            }
+            SettingsField::BotRoomName | SettingsField::BotRoomChat => {
+                let connector = self
+                    .bots
+                    .selected_bot()
+                    .and_then(|bot| bot.connectors.iter().find(|c| c.enabled).map(|c| c.kind))
+                    .unwrap_or(ConnectorKind::Telegram);
+                self.bots_add_room(connector);
+            }
+            SettingsField::BotTools => self.bots_commit_tools(),
+            SettingsField::BotMcpServers => self.bots_commit_mcp(),
+            SettingsField::BotPrRepos => self.bots_commit_pr_repos(),
+            SettingsField::BotPrToken => {
+                let token = self.settings_ui.text(SettingsField::BotPrToken).to_owned();
+                self.bots_set_pr_token(&token);
+                self.settings_set_text(SettingsField::BotPrToken, "");
+            }
+            SettingsField::BotWebhookSecret => {}
             SettingsField::BotChats
             | SettingsField::BotUsers
             | SettingsField::BotTokenA
@@ -829,12 +1359,15 @@ impl State {
             return false;
         }
         self.bots.last_poll = Some(Instant::now());
-        if self.bots.prefs.enabled
-            && self
-                .bots
-                .manager
-                .tick(&mut self.bots.bots, lumen_core::timeutil::now_secs())
-        {
+        let now = lumen_core::timeutil::now_secs();
+        let mut dirty = false;
+        if self.bots.prefs.enabled && self.bots.manager.tick(&mut self.bots.bots, now) {
+            dirty = true;
+        }
+        if self.bots.prefs.enabled && self.bots.service_due(now) {
+            dirty = true;
+        }
+        if dirty {
             self.bots.save_bots();
         }
         let mut fingerprint = String::new();

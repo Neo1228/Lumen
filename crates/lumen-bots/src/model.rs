@@ -99,9 +99,12 @@ impl Default for BotSchedule {
 }
 
 /// A chat service a bot can listen on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectorKind {
+    #[default]
     Telegram,
     Slack,
     Discord,
@@ -177,6 +180,8 @@ pub struct ConnectorConfig {
     pub rate_per_minute: u32,
     /// API base override for self-hosted gateways and tests; empty = the real service.
     pub endpoint: String,
+    /// In group chats, answer only messages that mention the bot or reply to it.
+    pub mention_only: bool,
 }
 
 impl Default for ConnectorConfig {
@@ -188,6 +193,7 @@ impl Default for ConnectorConfig {
             allowed_users: Vec::new(),
             rate_per_minute: 0,
             endpoint: String::new(),
+            mention_only: true,
         }
     }
 }
@@ -220,6 +226,130 @@ impl ConnectorConfig {
     }
 }
 
+/// A proactive scan the bot runs on a schedule: it reads its workspace and writes a report.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LookAround {
+    pub enabled: bool,
+    /// Five-field cron text.
+    pub schedule: String,
+    /// What to look for; empty uses the default brief.
+    pub prompt: String,
+    /// Unix seconds of the last run (0 = never).
+    pub last_run: u64,
+}
+
+impl Default for LookAround {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            schedule: "0 9 * * 1-5".to_owned(),
+            prompt: String::new(),
+            last_run: 0,
+        }
+    }
+}
+
+/// Polling configured repositories for pull-request changes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PrWatch {
+    pub enabled: bool,
+    /// `owner/name` repositories.
+    pub repos: Vec<String>,
+    /// Seconds between polls (0 = the default of 300).
+    pub interval_secs: u64,
+    /// Unix seconds of the last poll.
+    pub last_poll: u64,
+    /// GitHub-compatible API base; empty = `https://api.github.com`.
+    pub endpoint: String,
+    /// What the last poll saw, so only changes trigger a run.
+    pub seen: Vec<SeenPr>,
+}
+
+impl PrWatch {
+    /// Polling period in seconds.
+    #[must_use]
+    pub const fn interval(&self) -> u64 {
+        if self.interval_secs == 0 {
+            300
+        } else {
+            self.interval_secs
+        }
+    }
+}
+
+/// One open pull request remembered from the last poll.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SeenPr {
+    pub repo: String,
+    pub number: u64,
+    pub updated_at: String,
+    pub title: String,
+}
+
+/// A service that can deliver webhooks to a bot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WebhookProvider {
+    GitHub,
+    Linear,
+}
+
+impl WebhookProvider {
+    /// Every provider, in list order.
+    pub const ALL: [Self; 2] = [Self::GitHub, Self::Linear];
+
+    /// Stable lowercase name.
+    #[must_use]
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::GitHub => "github",
+            Self::Linear => "linear",
+        }
+    }
+
+    /// Display name.
+    #[must_use]
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::GitHub => "GitHub",
+            Self::Linear => "Linear",
+        }
+    }
+
+    /// The provider named `text`, any case.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|provider| provider.slug().eq_ignore_ascii_case(text.trim()))
+    }
+}
+
+/// One webhook a bot accepts. The signing secret lives in the secret store, never here.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WebhookConfig {
+    pub id: String,
+    pub provider: WebhookProvider,
+    pub enabled: bool,
+    /// Event names accepted (such as `pull_request` or `Issue`); empty accepts all.
+    pub events: Vec<String>,
+}
+
+impl Default for WebhookConfig {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            provider: WebhookProvider::GitHub,
+            enabled: true,
+            events: Vec::new(),
+        }
+    }
+}
+
 /// A bot: a named, persistent agent teammate.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -240,6 +370,18 @@ pub struct Bot {
     /// Desktop notifications for this bot's events.
     pub notifications: bool,
     pub stale_after_days: u32,
+    /// Proactive workspace scan on a schedule.
+    pub look_around: LookAround,
+    /// Tool names the bot may use; empty means whatever its agent allows.
+    pub tools: Vec<String>,
+    /// MCP server names the bot may use; empty means every server configured for it.
+    pub mcp_servers: Vec<String>,
+    /// Pull-request polling.
+    pub pr_watch: PrWatch,
+    /// Webhooks accepted for this bot.
+    pub webhooks: Vec<WebhookConfig>,
+    /// Id of the Lumen chat session bound to this bot's home chat (empty = none yet).
+    pub home_session: String,
     pub created_at: u64,
     /// Fields written by a newer build, kept so saving never drops them.
     #[serde(flatten)]
@@ -261,6 +403,12 @@ impl Default for Bot {
             connectors: Vec::new(),
             notifications: true,
             stale_after_days: DEFAULT_STALE_DAYS,
+            look_around: LookAround::default(),
+            tools: Vec::new(),
+            mcp_servers: Vec::new(),
+            pr_watch: PrWatch::default(),
+            webhooks: Vec::new(),
+            home_session: String::new(),
             created_at: 0,
             extra: BTreeMap::new(),
         }

@@ -186,10 +186,13 @@ pub use lumen_orchestration::model::{
 /// The bot model and its parts, for the view.
 pub mod bots {
     pub use lumen_bots::connector::ConnectorStatus;
+    pub use lumen_bots::items::{Item, ItemStatus};
     pub use lumen_bots::memory::{Fact, HistoryEntry};
     pub use lumen_bots::model::{
-        Bot, BotMode, BotSchedule, BotScope, ConnectorKind, avatar_hue, avatar_letter,
+        Bot, BotMode, BotSchedule, BotScope, ConnectorKind, LookAround, PrWatch, WebhookConfig,
+        WebhookProvider, avatar_hue, avatar_letter,
     };
+    pub use lumen_bots::rooms::GroupRoom;
     pub use lumen_bots::templates::{Category, TEMPLATES, Template};
     pub use lumen_bots::{AccessRequest, BotEvent, EventKind};
 }

@@ -9,6 +9,7 @@
 #![warn(clippy::print_stdout)]
 
 mod chatlog;
+pub mod cleanup;
 pub mod connector;
 #[cfg(test)]
 mod e2e_tests;
@@ -19,20 +20,32 @@ pub mod home;
 pub mod host;
 pub mod hub;
 mod ids;
+pub mod items;
 pub mod manager;
+pub mod mcp;
 pub mod memory;
 pub mod model;
+pub mod prwatch;
+pub mod rooms;
 pub mod runner;
 pub mod secrets;
 pub mod store;
 mod template_data;
 mod template_skills;
+mod template_skills_ko;
 pub mod templates;
+pub mod webhooks;
 
 pub use host::{BotHost, HostDeps};
 pub use hub::{AccessRequest, BotEvent, EventKind, Hub};
+pub use items::{Item, ItemStatus, ItemsBoard};
 pub use manager::BotManager;
-pub use model::{Bot, BotAgent, BotMode, BotSchedule, BotScope, ConnectorConfig, ConnectorKind};
+pub use model::{
+    Bot, BotAgent, BotMode, BotSchedule, BotScope, ConnectorConfig, ConnectorKind, LookAround,
+    PrWatch, SeenPr, WebhookConfig, WebhookProvider,
+};
+pub use prwatch::{PrEvent, PrEventKind};
+pub use rooms::{GroupRoom, RoomStore};
 pub use runner::{AgentRunner, ProviderRunner, RunRequest};
 pub use secrets::{FileSecretStore, MemorySecretStore, SecretStore};
 pub use store::BotStore;

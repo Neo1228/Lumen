@@ -438,6 +438,71 @@ impl<'a> MemoryFiles<'a> {
         Ok(removed)
     }
 
+    /// Replace the facts with a model's tidied list, keeping the preamble and reusing anchors
+    /// of unchanged facts. Logs one snapshot entry (`tidy-model`) that [`MemoryFiles::undo`] can
+    /// restore. Returns the number of facts that changed (removed, added or rewritten).
+    ///
+    /// # Errors
+    /// I/O failures.
+    pub fn replace_with_model(&self, facts: &[String], now: u64) -> Result<usize, HomeError> {
+        let old = self.load()?;
+        if facts.is_empty()
+            || facts.len() == old.facts().len()
+                && facts
+                    .iter()
+                    .zip(old.facts())
+                    .all(|(new, old)| new.eq_ignore_ascii_case(&old.text))
+        {
+            return Ok(0);
+        }
+        let old_render = old.render();
+        let mut next = Memory::parse(&old.preamble.join("\n"));
+        let mut changed = old.facts().len().saturating_sub(facts.len());
+        let mut used: Vec<String> = Vec::new();
+        for (index, text) in facts.iter().enumerate() {
+            if let Some(old_fact) = old
+                .facts()
+                .iter()
+                .find(|old| old.text.eq_ignore_ascii_case(text))
+                && !used.contains(&old_fact.anchor)
+            {
+                used.push(old_fact.anchor.clone());
+                next.facts.push(Fact {
+                    anchor: old_fact.anchor.clone(),
+                    text: normalize(text),
+                });
+                continue;
+            }
+            let anchor = derive_anchor(text, &next.facts);
+            next.facts.push(Fact {
+                anchor,
+                text: normalize(text),
+            });
+            if old
+                .facts()
+                .get(index)
+                .is_some_and(|old_fact| !old_fact.text.eq_ignore_ascii_case(text))
+            {
+                changed += 1;
+            }
+        }
+        let new_render = next.render();
+        if new_render == old_render {
+            return Ok(0);
+        }
+        self.save(&next)?;
+        self.record(&HistoryEntry {
+            at: now,
+            source: "model".to_owned(),
+            op: "tidy-model".to_owned(),
+            anchor: String::new(),
+            before: old_render,
+            after: new_render,
+            index: 0,
+        })?;
+        Ok(changed.max(1))
+    }
+
     /// Undo the change recorded in `entry` and log the undo. Returns `false` when the memory no
     /// longer matches (the fact was changed again).
     ///
@@ -466,6 +531,16 @@ impl<'a> MemoryFiles<'a> {
                 }
             }
             "edit" => memory.edit(&entry.anchor, &entry.before).is_ok(),
+            "tidy-model" => {
+                if memory.render() != entry.after {
+                    false
+                } else {
+                    let restored = Memory::parse(&entry.before);
+                    self.save(&restored)?;
+                    memory = restored;
+                    true
+                }
+            }
             _ => false,
         };
         if !done {
@@ -483,6 +558,53 @@ impl<'a> MemoryFiles<'a> {
         })?;
         Ok(true)
     }
+}
+
+/// The prompt sent to the model to tidy `memory`: deduplicate and merge facts into short
+/// bullets, keeping every distinct fact.
+#[must_use]
+pub fn tidy_prompt(memory: &Memory) -> String {
+    let mut out = String::from(
+        "Rewrite this memory list as short, deduplicated facts.\n\
+         Rules: merge facts that say the same thing; keep every distinct fact; one fact per line; \
+         start every line with \"- \"; no headings, no numbering, no commentary; at most 600 \
+         characters per line; never invent a fact that is not in the list.\n\nCurrent memory:\n",
+    );
+    for fact in memory.facts() {
+        out.push_str("- ");
+        out.push_str(&fact.text);
+        out.push('\n');
+    }
+    out
+}
+
+/// Parse a model's tidy answer into facts: bullet lines only (a leading `-`, `*` or `•`), trimmed,
+/// deduplicated case-insensitively and capped.
+#[must_use]
+pub fn parse_tidy_reply(reply: &str) -> Vec<String> {
+    let mut facts: Vec<String> = Vec::new();
+    for line in reply.lines() {
+        let line = line.trim();
+        let Some(body) = line
+            .strip_prefix("- ")
+            .or_else(|| line.strip_prefix("* "))
+            .or_else(|| line.strip_prefix("• "))
+        else {
+            continue;
+        };
+        let text = normalize(body)
+            .chars()
+            .take(FACT_MAX_CHARS)
+            .collect::<String>();
+        if text.is_empty() || facts.iter().any(|known| known.eq_ignore_ascii_case(&text)) {
+            continue;
+        }
+        facts.push(text);
+        if facts.len() >= MEMORY_CAP {
+            break;
+        }
+    }
+    facts
 }
 
 /// The memory facts as a prompt block (empty when there are none).
@@ -568,6 +690,49 @@ mod tests {
         assert_eq!(files.load().expect("load").facts().len(), 2);
         assert_eq!(files.history().len(), 1);
         assert_eq!(files.tidy(10).expect("tidy"), 0);
+    }
+
+    #[test]
+    fn model_tidy_prompt_and_reply_parse() {
+        let memory = Memory::parse("- likes tabs\n- Likes tabs\n- ships on Friday\n");
+        let prompt = tidy_prompt(&memory);
+        assert!(prompt.contains("- likes tabs") && prompt.contains("ships on Friday"));
+        let reply = "Here you go:\n- likes tabs\n- ships on Friday\n* LIKES TABS\n- \n- uses a dark theme\n";
+        assert_eq!(
+            parse_tidy_reply(reply),
+            vec![
+                "likes tabs".to_owned(),
+                "ships on Friday".to_owned(),
+                "uses a dark theme".to_owned()
+            ]
+        );
+    }
+
+    #[test]
+    fn model_tidy_replaces_facts_and_undo_restores_the_snapshot() {
+        let dir = TestDir::new("memory-model-tidy");
+        std::fs::write(
+            dir.join(MEMORY_FILE),
+            "# Memory\n\nNotes.\n\n- likes tabs\n- prefers tabs\n- ships on Friday\n",
+        )
+        .expect("seed");
+        let files = MemoryFiles::new(&dir);
+        let before = files.load().expect("load");
+        let facts = vec!["likes tabs".to_owned(), "ships on Friday".to_owned()];
+        let changed = files.replace_with_model(&facts, 5).expect("tidy");
+        assert!(changed >= 1);
+        assert_eq!(files.load().expect("load").facts().len(), 2);
+        assert!(files.load().expect("load").render().contains("Notes."));
+        // A second identical run changes nothing.
+        assert_eq!(files.replace_with_model(&facts, 6).expect("tidy"), 0);
+        let history = files.history();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].op, "tidy-model");
+        assert!(files.undo(&history[0], 7).expect("undo"));
+        assert_eq!(files.load().expect("load"), before);
+        let history = files.history();
+        // Undoing again fails because the memory no longer matches.
+        assert!(!files.undo(&history[0], 8).expect("undo twice"));
     }
 
     #[test]

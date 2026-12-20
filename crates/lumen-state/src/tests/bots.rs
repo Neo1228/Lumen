@@ -243,3 +243,263 @@ fn schedules_validate_their_cron_text() {
     state.bots_remove_schedule(&schedule.id);
     assert!(state.bots_selected().expect("bot").schedules.is_empty());
 }
+
+#[test]
+fn items_board_actions_add_cycle_and_remove() {
+    let (mut state, _dir) = fresh_state("bots-items");
+    state.bots_create("").expect("bot");
+    state.settings_set_text(SettingsField::BotItemAdd, "Review PR #412");
+    state.bots_add_item();
+    state.settings_set_text(SettingsField::BotItemAdd, "Draft notes");
+    state.bots_add_item();
+    let items = state.bots_items();
+    assert_eq!(items.len(), 2);
+    assert!(
+        items
+            .iter()
+            .all(|item| item.status == bots::ItemStatus::Open)
+    );
+    let id = items[0].id.clone();
+    state.bots_cycle_item(&id);
+    assert_eq!(
+        state
+            .bots_items()
+            .iter()
+            .find(|i| i.id == id)
+            .expect("item")
+            .status,
+        bots::ItemStatus::InProgress
+    );
+    state.bots_cycle_item(&id);
+    state.bots_cycle_item(&id);
+    assert_eq!(
+        state
+            .bots_items()
+            .iter()
+            .find(|i| i.id == id)
+            .expect("item")
+            .status,
+        bots::ItemStatus::Done
+    );
+    state.bots_remove_item(&id);
+    assert_eq!(state.bots_items().len(), 1);
+}
+
+#[test]
+fn look_around_settings_save_and_reports_list_newest_first() {
+    let (mut state, _dir) = fresh_state("bots-look");
+    state.bots_create("").expect("bot");
+    let bot = state.bots_selected().expect("bot").clone();
+    state.bots_set_look_around(true);
+    state.settings_set_text(SettingsField::BotLookSchedule, "not a cron");
+    state.bots_commit_look_around();
+    assert_eq!(
+        state.bots_selected().expect("bot").look_around.schedule,
+        "0 9 * * 1-5",
+        "an invalid schedule is refused"
+    );
+    state.settings_set_text(SettingsField::BotLookSchedule, "0 8 * * 1-5");
+    state.settings_set_text(SettingsField::BotLookPrompt, "Check open PRs");
+    state.bots_commit_look_around();
+    let saved = state.bots_selected().expect("bot").clone();
+    assert!(saved.look_around.enabled && saved.look_around.schedule == "0 8 * * 1-5");
+    assert_eq!(saved.look_around.prompt, "Check open PRs");
+    let reports = state.bots_home_dir(&bot).join("reports");
+    std::fs::create_dir_all(&reports).expect("dir");
+    std::fs::write(reports.join("look-around-100.md"), "old").expect("write");
+    std::fs::write(reports.join("look-around-200.md"), "new").expect("write");
+    assert_eq!(
+        state.bots_look_reports(&bot),
+        vec![
+            "look-around-200.md".to_owned(),
+            "look-around-100.md".to_owned()
+        ]
+    );
+}
+
+#[test]
+fn tools_mcp_pr_watch_and_webhooks_are_saved_and_validated() {
+    let (mut state, dir) = fresh_state("bots-tools");
+    state.bots_create("").expect("bot");
+    state.settings_set_text(SettingsField::BotTools, "read_file, run_tests");
+    state.bots_commit_tools();
+    state.settings_set_text(SettingsField::BotMcpServers, "docs, repo");
+    state.bots_commit_mcp();
+    let home = state.bots_home_dir(state.bots_selected().expect("bot"));
+    std::fs::write(
+        home.join("mcp.json"),
+        r#"{"mcpServers":{"docs":{"command":"docs-mcp"},"repo":{"command":"repo-mcp"}}}"#,
+    )
+    .expect("write");
+    assert_eq!(
+        state.bots_mcp_configured(),
+        vec!["docs".to_owned(), "repo".to_owned()]
+    );
+    state.bots_set_pr_watch(true);
+    state.settings_set_text(SettingsField::BotPrRepos, "bad-repo");
+    state.bots_commit_pr_repos();
+    assert!(
+        state
+            .bots_selected()
+            .expect("bot")
+            .pr_watch
+            .repos
+            .is_empty(),
+        "an invalid repository is refused"
+    );
+    state.settings_set_text(SettingsField::BotPrRepos, "o/r, a/b");
+    state.bots_commit_pr_repos();
+    state.settings_set_text(SettingsField::BotPrToken, "ghp-token");
+    state.bots_field_enter(SettingsField::BotPrToken);
+    let bot = state.bots_selected().expect("bot").clone();
+    assert_eq!(bot.pr_watch.repos, vec!["o/r".to_owned(), "a/b".to_owned()]);
+    assert!(bot.pr_watch.enabled);
+    // Webhooks need a long enough signing secret.
+    state.settings_set_text(SettingsField::BotWebhookSecret, "short");
+    state.bots_add_webhook(bots::WebhookProvider::GitHub);
+    assert!(state.bots_selected().expect("bot").webhooks.is_empty());
+    state.settings_set_text(SettingsField::BotWebhookSecret, "gh-secret-1234");
+    state.bots_add_webhook(bots::WebhookProvider::GitHub);
+    let bot = state.bots_selected().expect("bot").clone();
+    let hook = bot.webhooks[0].clone();
+    assert_eq!(hook.provider, bots::WebhookProvider::GitHub);
+    assert!(
+        state
+            .bots_webhook_path(&bot, &hook)
+            .starts_with("/api/bots/webhooks/")
+    );
+    let reloaded = reload(&dir);
+    assert_eq!(reloaded.bots_list()[0].webhooks, vec![hook.clone()]);
+    let secret_path = dir.join("data/bots/secrets.json");
+    let secrets = std::fs::read_to_string(&secret_path).expect("secrets");
+    assert!(secrets.contains(&hook.id));
+    state.bots_remove_webhook(&hook.id);
+    assert!(reload(&dir).bots_list()[0].webhooks.is_empty());
+    let secrets = std::fs::read_to_string(&secret_path).expect("secrets");
+    assert!(!secrets.contains(&hook.id));
+}
+
+#[test]
+fn group_rooms_add_the_open_bot_and_persist() {
+    let (mut state, dir) = fresh_state("bots-rooms");
+    state.bots_create("").expect("bot");
+    let bot_id = state.bots_selected().expect("bot").id.clone();
+    state.settings_set_text(SettingsField::BotRoomName, "");
+    state.settings_set_text(SettingsField::BotRoomChat, "-100200");
+    state.bots_add_room(ConnectorKind::Telegram);
+    assert!(state.bots_rooms().is_empty(), "a name is required");
+    state.settings_set_text(SettingsField::BotRoomName, "Ops");
+    state.bots_add_room(ConnectorKind::Telegram);
+    let rooms = state.bots_rooms().to_vec();
+    assert_eq!(rooms.len(), 1);
+    assert_eq!(rooms[0].chat, "-100200");
+    assert_eq!(rooms[0].bots, vec![bot_id.clone()]);
+    assert!(rooms[0].mention_only);
+    assert_eq!(state.bots_rooms_for(&bot_id).len(), 1);
+    let id = rooms[0].id.clone();
+    state.bots_remove_room(&id);
+    assert!(state.bots_rooms().is_empty());
+    state.settings_set_text(SettingsField::BotRoomName, "Ops");
+    state.settings_set_text(SettingsField::BotRoomChat, "-100200");
+    state.bots_add_room(ConnectorKind::Telegram);
+    assert_eq!(reload(&dir).bots_rooms().len(), 1);
+}
+
+#[test]
+fn the_home_chat_opens_and_continues_as_one_lumen_session() {
+    let (mut state, _dir) = fresh_state("bots-home-chat");
+    state.bots_create("").expect("bot");
+    let bot = state.bots_selected().expect("bot").clone();
+    state.bots_open_home_chat(&bot.id);
+    assert_eq!(state.center_tab(), CenterTab::Chat);
+    let bound = state.bots_selected().expect("bot").home_session.clone();
+    assert!(!bound.is_empty());
+    let session = state
+        .sessions
+        .iter()
+        .find(|s| s.id == bound)
+        .expect("session");
+    assert!(session.title.contains("chat") || session.title == bot.name);
+    assert_eq!(
+        state.cwd.canonicalize().expect("cwd"),
+        state.bots_home_dir(&bot).canonicalize().expect("home")
+    );
+    // Opening again continues the same session instead of making another.
+    let count = state.sessions.len();
+    state.bots_open_home_chat(&bot.id);
+    assert_eq!(state.sessions.len(), count);
+    assert_eq!(state.active_session().expect("active").id, bound);
+    assert_eq!(state.bots_selected().expect("bot").home_session, bound);
+}
+
+#[test]
+fn korean_template_bots_get_korean_skill_text() {
+    let (mut state, _dir) = fresh_state("bots-ko-skills");
+    state.set_language(Lang::Ko);
+    state.bots_create("email-digest").expect("bot");
+    let bot = state.bots_selected().expect("bot").clone();
+    let skill = std::fs::read_to_string(
+        state
+            .bots_home_dir(&bot)
+            .join("skills/email-digest/SKILL.md"),
+    )
+    .expect("skill");
+    assert!(skill.contains("받은 메일") || skill.contains("메일 요약"));
+    assert!(
+        state
+            .bots_template_matches()
+            .iter()
+            .any(|t| t.id == "meeting-prep")
+    );
+}
+
+#[test]
+fn verified_webhook_inbox_events_start_the_bot_on_tick() {
+    let (mut state, dir) = fresh_state("bots-webhook-inbox");
+    state.bots_create("").expect("bot");
+    let bot = state.bots_selected().expect("bot").clone();
+    state.settings_set_text(SettingsField::BotWebhookSecret, "gh-secret-1234");
+    state.bots_add_webhook(bots::WebhookProvider::GitHub);
+    let hook = state.bots_selected().expect("bot").webhooks[0].clone();
+    let event = lumen_bots::webhooks::WebhookEvent {
+        at: 10,
+        bot_id: bot.id.clone(),
+        hook_id: hook.id.clone(),
+        provider: bots::WebhookProvider::GitHub,
+        event: "pull_request".into(),
+        delivery: "d-1".into(),
+        payload: serde_json::json!({"action": "opened", "number": 7}),
+    };
+    let inbox = dir.join("data/bots/webhook-inbox.jsonl");
+    std::fs::create_dir_all(inbox.parent().expect("parent")).expect("dir");
+    std::fs::write(
+        &inbox,
+        format!("{}\n", lumen_bots::webhooks::encode_event(&event)),
+    )
+    .expect("write");
+    state.tick();
+    assert!(!inbox.exists(), "the inbox is claimed once");
+    assert!(
+        state.bots_events(&bot.id).iter().any(|e| {
+            e.kind == lumen_bots::EventKind::Webhook && e.text.contains("pull_request")
+        })
+    );
+    // A rejected event (hook event filter mismatch) is dropped without a run.
+    let mut other = event.clone();
+    other.event = "push".into();
+    std::fs::write(
+        &inbox,
+        format!("{}\n", lumen_bots::webhooks::encode_event(&other)),
+    )
+    .expect("write");
+    state.bots.bots[0].webhooks[0].events = vec!["pull_request".into()];
+    std::thread::sleep(Duration::from_millis(750));
+    state.tick();
+    assert!(!inbox.exists());
+    assert!(
+        !state
+            .bots_events(&bot.id)
+            .iter()
+            .any(|e| e.kind == lumen_bots::EventKind::Webhook && e.text.contains("push"))
+    );
+}
