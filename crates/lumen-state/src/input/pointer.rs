@@ -40,6 +40,10 @@ impl State {
             self.pointer = (x, y);
             return self.selection_pointer_move(x, y);
         }
+        if let Some((y0, scroll0, total_h, view_h)) = self.fields.minimap_drag {
+            self.pointer = (x, y);
+            return self.minimap_drag_to(y0, scroll0, total_h, view_h, y);
+        }
         if let Some(key) = self.fields.drag_field.clone() {
             self.pointer = (x, y);
             return self.field_pointer_drag(&key, x);
@@ -316,6 +320,17 @@ impl State {
             Some(row) if row.starts_with("edit.") => {
                 self.editor_pointer_down(row, x, shift);
             }
+            Some(row) if row.starts_with("viewer.minimap.") => {
+                if let Some(fraction) = row
+                    .trim_start_matches("viewer.minimap.")
+                    .parse::<f32>()
+                    .ok()
+                    .map(|index| (index + 0.5) / crate::editor::MINIMAP_STRIPS as f32)
+                {
+                    self.minimap_jump(fraction);
+                    self.minimap_press(y);
+                }
+            }
             Some("viewer.image.canvas") => {
                 self.image_pan_start(x, y);
             }
@@ -435,6 +450,7 @@ impl State {
         self.file_pointer_up(key.as_deref());
         self.selection_pointer_up();
         self.field_pointer_up();
+        self.fields.minimap_drag = None;
         match std::mem::take(&mut self.drag) {
             Drag::Resize(_) => self.save(),
             Drag::Floating { .. } => self.commit_floating_bounds(),
@@ -677,6 +693,14 @@ impl State {
         if self.center_tab() == CenterTab::Editor {
             if self.viewer.is_some() {
                 if self.image_wheel_at(x, y, delta) {
+                    return;
+                }
+                if self.viewer_pdf_active()
+                    && !self.inspector().edit_mode
+                    && self.viewer_pdf().is_some_and(|pdf| pdf.thumbs)
+                    && x - left_total <= crate::viewer_ext::PDF_THUMB_STRIP_W + 2.0
+                    && self.pdf_scroll_thumbs(delta)
+                {
                     return;
                 }
                 self.scroll_viewer_wheel(delta);

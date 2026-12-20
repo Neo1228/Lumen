@@ -2,6 +2,9 @@
 
 use crate::State;
 
+/// Press strips along the minimap's height (shared with the view).
+pub(crate) const MINIMAP_STRIPS: usize = 20;
+
 /// Narrowest file view that still shows a minimap.
 const MIN_WIDTH_FOR_MINIMAP: f32 = 360.0;
 
@@ -28,6 +31,41 @@ impl State {
         if (self.viewer_scroll - target).abs() > f32::EPSILON {
             self.viewer_scroll = target;
             self.mark_dirty();
+        }
+    }
+
+    /// Begin a minimap drag at pointer `y`, jumping to `fraction` first and anchoring the
+    /// current scroll so subsequent pointer moves scroll proportionally to the document.
+    pub(crate) fn minimap_press(&mut self, y: f32) {
+        let Some((total_h, view_h)) = self.viewer_reported_extent() else {
+            return;
+        };
+        let max = (total_h - view_h).max(0.0);
+        let start = self.viewer_scroll.min(max);
+        self.fields.minimap_drag = Some((y, start, total_h, view_h));
+    }
+
+    /// Continue a minimap drag: moving the pointer by `view_h` scrolls the whole document.
+    /// Returns whether the scroll offset changed.
+    pub(crate) fn minimap_drag_to(
+        &mut self,
+        y0: f32,
+        scroll0: f32,
+        total_h: f32,
+        view_h: f32,
+        y: f32,
+    ) -> bool {
+        if view_h <= 0.0 || total_h <= 0.0 {
+            return false;
+        }
+        let max = (total_h - view_h).max(0.0);
+        let target = (scroll0 + (y - y0) / view_h * total_h).clamp(0.0, max);
+        if (self.viewer_scroll - target).abs() > f32::EPSILON {
+            self.viewer_scroll = target;
+            self.mark_dirty();
+            true
+        } else {
+            false
         }
     }
 }
