@@ -112,7 +112,7 @@ pub struct Template {
     /// What the bot does in its first chat.
     pub first: &'static str,
     pub first_ko: &'static str,
-    /// Two lines of sample chat shown in the detail pane.
+    /// Two lines of preview chat shown in the detail pane.
     pub preview: [&'static str; 2],
     pub skills: &'static [&'static str],
     pub schedules: &'static [TemplateSchedule],

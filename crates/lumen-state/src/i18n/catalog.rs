@@ -1497,8 +1497,8 @@ pub static CATALOG: &[Message] = &[
         ko: "첫 대화",
     },
     Message {
-        id: "bots.five_field_cron_for_example_0_9_1_5_for_weekdays",
-        source: "Five-field cron, for example 0 9 * * 1-5 for weekdays at 9.",
+        id: "bots.five_field_cron_such_as_0_9_1_5_for_weekdays_at_9",
+        source: "Five-field cron, such as 0 9 * * 1-5 for weekdays at 9.",
         ko: "5필드 cron입니다. 예: 0 9 * * 1-5는 평일 9시입니다.",
     },
     Message {
