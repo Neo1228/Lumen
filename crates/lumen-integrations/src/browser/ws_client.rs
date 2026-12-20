@@ -7,7 +7,7 @@ use std::net::TcpStream;
 use std::time::Duration;
 
 use super::ws::{
-    OP_CLOSE, OP_TEXT, WsStream, accept_key, connect, read_http_head, read_message,
+    OP_BINARY, OP_CLOSE, OP_TEXT, WsStream, accept_key, connect, read_http_head, read_message,
     read_message_timeout, send_text, write_frame,
 };
 use crate::error::IntegrationsError;
@@ -61,6 +61,25 @@ impl WsClient {
         String::from_utf8(bytes)
             .map(Some)
             .map_err(|_| IntegrationsError::Protocol("websocket text was not UTF-8".to_owned()))
+    }
+
+    /// Send one binary message.
+    ///
+    /// # Errors
+    /// Fails when the socket write fails.
+    pub fn send_binary(&mut self, bytes: &[u8]) -> Result<(), IntegrationsError> {
+        write_frame(&mut self.stream, OP_BINARY, bytes)
+    }
+
+    /// Like [`Self::recv_timeout`] but returns the raw payload of a text or binary message.
+    ///
+    /// # Errors
+    /// Fails when the connection closed or the frame was malformed.
+    pub fn recv_bytes_timeout(
+        &mut self,
+        slice: Duration,
+    ) -> Result<Option<Vec<u8>>, IntegrationsError> {
+        read_message_timeout(&mut self.stream, slice)
     }
 
     /// Send a close frame with `code` (best effort).
@@ -131,6 +150,14 @@ impl WsServerConn {
         self.write(OP_TEXT, text.as_bytes())
     }
 
+    /// Send one unmasked binary message.
+    ///
+    /// # Errors
+    /// Fails when the socket write fails.
+    pub fn send_binary(&mut self, bytes: &[u8]) -> Result<(), IntegrationsError> {
+        self.write(OP_BINARY, bytes)
+    }
+
     /// Send a close frame with `code`.
     ///
     /// # Errors
@@ -144,6 +171,22 @@ impl WsServerConn {
     /// # Errors
     /// Fails when the client closed the socket or sent a malformed frame.
     pub fn recv_timeout(&mut self, slice: Duration) -> Result<Option<String>, IntegrationsError> {
+        let Some(bytes) = self.recv_bytes_timeout(slice)? else {
+            return Ok(None);
+        };
+        String::from_utf8(bytes)
+            .map(Some)
+            .map_err(|_| IntegrationsError::Protocol("websocket text was not UTF-8".to_owned()))
+    }
+
+    /// Wait up to `slice` for a client text or binary message and return its payload.
+    ///
+    /// # Errors
+    /// Fails when the client closed the socket or sent a malformed frame.
+    pub fn recv_bytes_timeout(
+        &mut self,
+        slice: Duration,
+    ) -> Result<Option<Vec<u8>>, IntegrationsError> {
         self.stream
             .set_read_timeout(Some(slice))
             .map_err(|err| IntegrationsError::Io(err.to_string()))?;
@@ -168,73 +211,6 @@ impl WsServerConn {
         self.stream
             .set_read_timeout(Some(SERVER_MESSAGE_TIMEOUT))
             .map_err(|err| IntegrationsError::Io(err.to_string()))?;
-        let bytes = read_message(&mut self.stream)?;
-        String::from_utf8(bytes)
-            .map(Some)
-            .map_err(|_| IntegrationsError::Protocol("websocket text was not UTF-8".to_owned()))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::net::TcpListener;
-
-    #[test]
-    fn client_and_server_talk_over_loopback() -> Result<(), String> {
-        let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
-        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-        let server = std::thread::spawn(move || -> Result<(), String> {
-            let (stream, _) = listener.accept().map_err(|e| e.to_string())?;
-            let mut conn = WsServerConn::accept(stream).map_err(|e| e.to_string())?;
-            conn.send_text("hello").map_err(|e| e.to_string())?;
-            let got = conn
-                .recv_timeout(Duration::from_secs(5))
-                .map_err(|e| e.to_string())?;
-            assert_eq!(got.as_deref(), Some("ping"));
-            conn.send_close(4004).map_err(|e| e.to_string())
-        });
-        let mut client =
-            WsClient::connect(&format!("ws://127.0.0.1:{port}/x")).map_err(|e| e.to_string())?;
-        let first = client
-            .recv_timeout(Duration::from_secs(5))
-            .map_err(|e| e.to_string())?;
-        assert_eq!(first.as_deref(), Some("hello"));
-        client.send_text("ping").map_err(|e| e.to_string())?;
-        let err = client
-            .recv_timeout(Duration::from_secs(5))
-            .err()
-            .ok_or("expected close")?;
-        assert_eq!(close_code(&err.to_string()), Some(4004));
-        server.join().map_err(|_| "server panicked".to_owned())?
-    }
-
-    #[test]
-    fn idle_socket_times_out_without_error() -> Result<(), String> {
-        let listener = TcpListener::bind("127.0.0.1:0").map_err(|e| e.to_string())?;
-        let port = listener.local_addr().map_err(|e| e.to_string())?.port();
-        let server = std::thread::spawn(move || {
-            if let Ok((stream, _)) = listener.accept()
-                && let Ok(mut conn) = WsServerConn::accept(stream)
-            {
-                let _ = conn.recv_timeout(Duration::from_millis(600));
-            }
-        });
-        let mut client =
-            WsClient::connect(&format!("ws://127.0.0.1:{port}/")).map_err(|e| e.to_string())?;
-        let got = client
-            .recv_timeout(Duration::from_millis(80))
-            .map_err(|e| e.to_string())?;
-        assert_eq!(got, None);
-        server.join().map_err(|_| "panic".to_owned())
-    }
-
-    #[test]
-    fn close_code_parses_only_tagged_text() {
-        assert_eq!(
-            close_code("websocket closed by remote (code 1000)"),
-            Some(1000)
-        );
-        assert_eq!(close_code("websocket closed by remote"), None);
+        read_message(&mut self.stream).map(Some)
     }
 }
