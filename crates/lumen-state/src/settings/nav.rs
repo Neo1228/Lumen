@@ -203,9 +203,7 @@ impl SettingsPane {
             Self::Browser => "Home page, link routing, and session cookies.",
             Self::Voice => "Dictation backend and model.",
             Self::Remote => "Remote hosts Lumen can open workspaces on.",
-            Self::Orchestration => {
-                "Concurrency limits, default agents and the coordinator prompt for multi-agent runs."
-            }
+            Self::Orchestration => "Coordinate multiple coding agents through Lumen.",
             Self::Sharing => "Share sessions, artifacts and skills, or export a bundle.",
             Self::Experimental => "Features that are still taking shape.",
             Self::Integrations => "Connect GitHub, GitLab, Linear, and source-hosting services.",
@@ -1317,6 +1315,7 @@ pub enum SettingsField {
     QuickLabel,
     QuickCommand,
     BrowserHome,
+    BrowserCookieFile,
     GitBranchPrefix,
     GitCommitHint,
     GitCommitPrompt,
@@ -1337,6 +1336,7 @@ pub enum SettingsField {
     MobileMachineName,
     PluginSearch,
     OrchestrationPrompt,
+    OrchestrationDepth,
     BotName,
     BotInstructions,
     BotMemoryAdd,
@@ -1397,6 +1397,7 @@ impl SettingsField {
             Self::QuickLabel => "quick-label",
             Self::QuickCommand => "quick-command",
             Self::BrowserHome => "browser-home",
+            Self::BrowserCookieFile => "browser-cookie-file",
             Self::GitBranchPrefix => "git-branch-prefix",
             Self::GitCommitHint => "git-commit-hint",
             Self::GitCommitPrompt => "git-commit-prompt",
@@ -1417,6 +1418,7 @@ impl SettingsField {
             Self::MobileMachineName => "mobile-machine-name",
             Self::PluginSearch => "plugin-search",
             Self::OrchestrationPrompt => "orchestration-prompt",
+            Self::OrchestrationDepth => "orchestration-depth",
             Self::BotName => "bot-name",
             Self::BotInstructions => "bot-instructions",
             Self::BotMemoryAdd => "bot-memory-add",
@@ -1451,7 +1453,7 @@ impl SettingsField {
         }
     }
 
-    pub const ALL: [Self; 70] = [
+    pub const ALL: [Self; 72] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -1471,6 +1473,7 @@ impl SettingsField {
         Self::QuickLabel,
         Self::QuickCommand,
         Self::BrowserHome,
+        Self::BrowserCookieFile,
         Self::GitBranchPrefix,
         Self::GitCommitHint,
         Self::GitCommitPrompt,
@@ -1491,6 +1494,7 @@ impl SettingsField {
         Self::MobileMachineName,
         Self::PluginSearch,
         Self::OrchestrationPrompt,
+        Self::OrchestrationDepth,
         Self::BotName,
         Self::BotInstructions,
         Self::BotMemoryAdd,
@@ -1999,6 +2003,13 @@ impl State {
         if was == Some(SettingsField::WorkspaceDir) {
             self.commit_workspace_dir();
         }
+        if was == Some(SettingsField::OrchestrationDepth) {
+            let text = self
+                .settings_ui
+                .text(SettingsField::OrchestrationDepth)
+                .to_owned();
+            self.orchestration_commit_depth_text(&text);
+        }
     }
 
     /// Open a General sub-page (its breadcrumb and back button replace the pane title).
@@ -2272,6 +2283,11 @@ impl State {
                 self.settings_save_browser_home();
                 self.settings_blur();
             }
+            SettingsField::BrowserCookieFile => {
+                let path = self.settings_ui.text(field).to_owned();
+                self.browser_import_cookies(&path);
+                self.settings_blur();
+            }
             SettingsField::MobileMachineName => {
                 let name = self.settings_ui.text(field).trim().to_owned();
                 self.set_mobile_machine_name(name);
@@ -2338,6 +2354,7 @@ impl State {
                 self.orchestration_set_prompt(&prompt);
                 self.settings_blur();
             }
+            SettingsField::OrchestrationDepth => self.settings_blur(),
             _ => {}
         }
     }
@@ -2391,6 +2408,10 @@ impl State {
             | SettingsField::TelemetryEndpoint
             | SettingsField::CrashEndpoint
             | SettingsField::OrchestrationPrompt => self.settings_blur(),
+            SettingsField::OrchestrationDepth => {
+                self.orchestration_sync_depth_field();
+                self.settings_blur();
+            }
             SettingsField::AccountName
             | SettingsField::AccountBaseUrl
             | SettingsField::AccountKeys
@@ -2409,6 +2430,7 @@ impl State {
             | SettingsField::QuickLabel
             | SettingsField::QuickCommand
             | SettingsField::BrowserHome
+            | SettingsField::BrowserCookieFile
             | SettingsField::GitBranchPrefix
             | SettingsField::GitCommitHint
             | SettingsField::GitCommitPrompt
@@ -2632,6 +2654,8 @@ impl State {
             SettingsPane::Orchestration => {
                 self.orchestration_refresh();
                 self.settings_set_text(SettingsField::OrchestrationPrompt, "");
+                self.orchestration_sync_depth_field();
+                self.orchestration_recheck();
             }
             _ => {}
         }

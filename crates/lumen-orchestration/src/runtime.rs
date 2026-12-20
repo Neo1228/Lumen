@@ -14,10 +14,14 @@ use crate::agent::{AgentEnv, AgentOutput, run_agent};
 use crate::decompose::{decompose_with_agent, load_plan_file};
 use crate::graph::{self, Outcome};
 use crate::model::{
-    DispatchKind, DispatchStatus, Event, GateSpec, Message, MessageKind, OrchestrationConfig, Run,
-    RunMeta, RunState, Task, TaskSpec, TaskState,
+    Decider, DispatchKind, DispatchStatus, Event, GateSpec, Message, MessageKind,
+    OrchestrationConfig, PermissionRequest, PermissionStatus, Run, RunMeta, RunState, Task,
+    TaskSpec, TaskState, truncate,
 };
 use crate::store::{Store, fresh_id, now_secs};
+
+/// Most permission requests one run keeps.
+const MAX_PERMISSIONS: usize = 256;
 
 /// Result of one driver tick.
 #[derive(Clone, Debug)]
@@ -334,8 +338,8 @@ impl Orchestrator {
                 from: from.to_owned(),
                 to: to.to_owned(),
                 kind,
-                subject: crate::model::truncate(subject.trim(), 200),
-                body: crate::model::truncate(body, crate::model::MAX_TEXT_CHARS),
+                subject: truncate(subject.trim(), 200),
+                body: truncate(body, crate::model::MAX_TEXT_CHARS),
                 task_id: task_id.map(str::to_owned),
                 created_at: now_secs(),
                 read: false,
@@ -907,6 +911,156 @@ impl Orchestrator {
         Ok(true)
     }
 
+    /// A worker asks for permission to do `action` (`lumen orchestrate permission request`).
+    /// The request waits for an answer from the user or, when the setting allows it, a
+    /// coordinator; the coordinator also gets a mailbox message so it notices.
+    pub fn request_permission(
+        &mut self,
+        run_id: &str,
+        task_id: &str,
+        action: &str,
+        reason: &str,
+    ) -> Result<PermissionRequest, String> {
+        let action = action.trim();
+        if action.is_empty() {
+            return Err("permission request needs --action".to_owned());
+        }
+        let coordinator_approvals = self.store.load_config().coordinator_approvals;
+        self.store.with_lock(|store| {
+            let run = store.load_run(run_id)?;
+            if run.task(task_id).is_none() {
+                return Err(format!("unknown task '{task_id}'"));
+            }
+            if run.permissions.len() >= MAX_PERMISSIONS {
+                return Err(format!(
+                    "run already has {MAX_PERMISSIONS} permission requests"
+                ));
+            }
+            let request = PermissionRequest {
+                id: format!("p{}", run.permissions.len() + 1),
+                run_id: run_id.to_owned(),
+                task_id: task_id.to_owned(),
+                action: truncate(action, 500),
+                reason: truncate(reason.trim(), 1_000),
+                status: PermissionStatus::Pending,
+                decided_by: None,
+                decision_reason: String::new(),
+                created_at: now_secs(),
+                decided_at: None,
+            };
+            store.append_event(
+                run_id,
+                &Event::PermissionRequested {
+                    request: request.clone(),
+                },
+            )?;
+            if coordinator_approvals {
+                let message = Message {
+                    id: run.next_message_id(),
+                    run_id: run_id.to_owned(),
+                    from: task_id.to_owned(),
+                    to: "coordinator".to_owned(),
+                    kind: MessageKind::Question,
+                    subject: truncate(
+                        &format!("permission {}: {}", request.id, request.action),
+                        200,
+                    ),
+                    body: request.reason.clone(),
+                    task_id: Some(task_id.to_owned()),
+                    created_at: now_secs(),
+                    read: false,
+                };
+                store.append_event(run_id, &Event::MessageAdded { message })?;
+            }
+            Ok(request)
+        })
+    }
+
+    /// Answer a pending permission request. The first answer counts. A coordinator answer needs
+    /// the "coordinators approve worker permissions" setting and a reason; a user answer needs
+    /// neither. The asking worker's inbox receives the decision.
+    pub fn decide_permission(
+        &mut self,
+        run_id: &str,
+        id: &str,
+        allow: bool,
+        by: Decider,
+        reason: &str,
+    ) -> Result<PermissionRequest, String> {
+        let reason = reason.trim();
+        if by == Decider::Coordinator {
+            if !self.store.load_config().coordinator_approvals {
+                return Err(
+                    "coordinator approvals are off; ask the user to answer this request".to_owned(),
+                );
+            }
+            if reason.is_empty() {
+                return Err("a coordinator answer needs --reason".to_owned());
+            }
+        }
+        self.store.with_lock(|store| {
+            let run = store.load_run(run_id)?;
+            let Some(request) = run.permissions.iter().find(|known| known.id == id) else {
+                return Err(format!("unknown permission request '{id}'"));
+            };
+            if request.status != PermissionStatus::Pending {
+                let who = request.decided_by.map_or("someone", Decider::label);
+                return Err(format!(
+                    "permission request '{id}' was already {} by {who}",
+                    request.status.label()
+                ));
+            }
+            let at = now_secs();
+            let reason = truncate(reason, 1_000);
+            store.append_event(
+                run_id,
+                &Event::PermissionDecided {
+                    id: id.to_owned(),
+                    allowed: allow,
+                    by,
+                    reason: reason.clone(),
+                    at,
+                },
+            )?;
+            let message = Message {
+                id: run.next_message_id(),
+                run_id: run_id.to_owned(),
+                from: by.label().to_owned(),
+                to: request.task_id.clone(),
+                kind: MessageKind::Answer,
+                subject: format!(
+                    "permission {id} {}",
+                    if allow { "allowed" } else { "denied" }
+                ),
+                body: reason.clone(),
+                task_id: Some(request.task_id.clone()),
+                created_at: at,
+                read: false,
+            };
+            store.append_event(run_id, &Event::MessageAdded { message })?;
+            let mut decided = request.clone();
+            decided.status = if allow {
+                PermissionStatus::Allowed
+            } else {
+                PermissionStatus::Denied
+            };
+            decided.decided_by = Some(by);
+            decided.decision_reason = reason;
+            decided.decided_at = Some(at);
+            Ok(decided)
+        })
+    }
+
+    /// One permission request by id.
+    pub fn permission(&self, run_id: &str, id: &str) -> Result<PermissionRequest, String> {
+        self.store
+            .load_run(run_id)?
+            .permissions
+            .into_iter()
+            .find(|known| known.id == id)
+            .ok_or_else(|| format!("unknown permission request '{id}'"))
+    }
+
     /// Resolve a review gate manually (`--approve` / `--reject`).
     pub fn gate_decision(
         &mut self,
@@ -1077,7 +1231,7 @@ fn run_gate_command(command: &[String], cwd: &Path, timeout_secs: u64) -> (bool,
                 }
                 text.push_str(err);
             }
-            (output.ok(), crate::model::truncate(&text, 2_000))
+            (output.ok(), truncate(&text, 2_000))
         }
         Err(err) => (false, err),
     }
@@ -1122,7 +1276,7 @@ pub fn parse_worker_result(output: &AgentOutput) -> (bool, String) {
             .map(str::trim)
             .find(|line| !line.is_empty())
             .unwrap_or("done");
-        (true, crate::model::truncate(summary, 500))
+        (true, truncate(summary, 500))
     } else {
         let detail = if output.stderr.trim().is_empty() {
             output.stdout.trim()
@@ -1131,7 +1285,7 @@ pub fn parse_worker_result(output: &AgentOutput) -> (bool, String) {
         };
         (
             false,
-            crate::model::truncate(
+            truncate(
                 &format!(
                     "agent exited {}: {detail}",
                     output
@@ -1184,6 +1338,6 @@ pub fn parse_reviewer_result(output: &AgentOutput) -> (bool, String) {
     };
     (
         false,
-        crate::model::truncate(&format!("reviewer gave no decision: {text}"), 500),
+        truncate(&format!("reviewer gave no decision: {text}"), 500),
     )
 }

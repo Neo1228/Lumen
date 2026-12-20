@@ -737,6 +737,21 @@ impl CdpClient {
             .map(|_| ())
     }
 
+    /// Set imported cookies in the browser profile with `Network.setCookies`.
+    pub fn import_cookies(
+        &mut self,
+        cookies: &[super::cookies::ImportedCookie],
+    ) -> Result<(), IntegrationsError> {
+        if cookies.is_empty() {
+            return Ok(());
+        }
+        self.call(
+            "Network.setCookies",
+            super::cookies::set_cookies_params(cookies),
+        )
+        .map(|_| ())
+    }
+
     /// Clear localStorage/sessionStorage and origin storage for the current page.
     pub fn clear_storage(&mut self) -> Result<(), IntegrationsError> {
         let _ = self.evaluate(
@@ -1299,6 +1314,36 @@ mod tests {
         assert_eq!(seen[2]["params"]["mobile"], preset.mobile);
         assert_eq!(seen[11]["params"]["origin"], "https://app.test");
         assert_eq!(seen[11]["params"]["storageTypes"], "all");
+        Ok(())
+    }
+
+    #[test]
+    fn import_cookies_sends_one_set_cookies_call_with_every_attribute()
+    -> Result<(), IntegrationsError> {
+        let (port, handle) = fake_browser(vec![r#"{"id":$ID,"result":{}}"#.to_owned()]);
+        let mut client = CdpClient::connect(port, None)?;
+        let cookie = crate::browser::ImportedCookie {
+            name: "sid".to_owned(),
+            value: "v".to_owned(),
+            domain: ".fixture.test".to_owned(),
+            path: "/".to_owned(),
+            expires: Some(4_102_444_800.0),
+            secure: true,
+            http_only: true,
+            same_site: Some("Lax".to_owned()),
+        };
+        client.import_cookies(&[])?;
+        client.import_cookies(&[cookie])?;
+        let seen = handle
+            .join()
+            .map_err(|_| "fake server thread panicked".to_owned())??;
+        assert_eq!(seen.len(), 1, "an empty import sends nothing");
+        assert_eq!(seen[0]["method"], "Network.setCookies");
+        let sent = &seen[0]["params"]["cookies"][0];
+        assert_eq!(sent["name"], "sid");
+        assert_eq!(sent["domain"], ".fixture.test");
+        assert_eq!(sent["httpOnly"], true);
+        assert_eq!(sent["sameSite"], "Lax");
         Ok(())
     }
 

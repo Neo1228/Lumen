@@ -8,6 +8,7 @@ mod actions;
 mod apply;
 mod bookmarks;
 mod commands;
+mod cookie_import;
 mod input;
 mod layout;
 mod model;

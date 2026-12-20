@@ -6835,12 +6835,36 @@ pub static CATALOG: &[Message] = &[
         source: "Welcome to Lumen",
     },
     Message {
+        id: "orchestration.allow",
+        source: "Allow",
+    },
+    Message {
+        id: "orchestration.allowed_by_coordinator",
+        source: "Allowed by a coordinator",
+    },
+    Message {
+        id: "orchestration.allowed_by_user",
+        source: "Allowed by you",
+    },
+    Message {
         id: "orchestration.attempts",
         source: "Attempts: {n}",
     },
     Message {
         id: "orchestration.configured_agent",
         source: "configured agent",
+    },
+    Message {
+        id: "orchestration.denied_by_coordinator",
+        source: "Denied by a coordinator",
+    },
+    Message {
+        id: "orchestration.denied_by_user",
+        source: "Denied by you",
+    },
+    Message {
+        id: "orchestration.deny",
+        source: "Deny",
     },
     Message {
         id: "orchestration.depends_on",
@@ -6885,6 +6909,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "orchestration.no_tasks",
         source: "No tasks in this run",
+    },
+    Message {
+        id: "orchestration.permissions",
+        source: "Permission requests",
     },
     Message {
         id: "orchestration.recovered",
@@ -9903,6 +9931,22 @@ pub static CATALOG: &[Message] = &[
         source: "Branch or ref new worktrees start from; empty asks Git.",
     },
     Message {
+        id: "settings.browser_cookies_count",
+        source: "{n, plural, one {# imported cookie stored} other {# imported cookies stored}}",
+    },
+    Message {
+        id: "settings.browser_cookies_desc",
+        source: "Import logins into Default so agents can use sites you are signed in to. Reads cookies.txt, JSON exports and Chromium profile exports.",
+    },
+    Message {
+        id: "settings.browser_cookies_forget",
+        source: "Forget imported",
+    },
+    Message {
+        id: "settings.browser_cookies_path",
+        source: "Path to a cookie file",
+    },
+    Message {
         id: "settings.browser_copy_prompt_starter",
         source: "Copy prompt starter",
     },
@@ -11531,12 +11575,20 @@ pub static CATALOG: &[Message] = &[
         source: "CLI program used for each role. Use `lumen orchestrate config` for custom programs and arguments.",
     },
     Message {
+        id: "settings.orchestration_approvals",
+        source: "Let coordinators approve worker permissions",
+    },
+    Message {
+        id: "settings.orchestration_approvals_desc",
+        source: "Coordinators can approve requests from workers on this computer with a reason. You can still allow or deny them. The first answer counts.",
+    },
+    Message {
         id: "settings.orchestration_auto_release",
-        source: "Release worktrees when tasks pass",
+        source: "Auto-close finished workers",
     },
     Message {
         id: "settings.orchestration_auto_release_desc",
-        source: "Tries to remove the task worktree after its gates pass. Dirty worktrees are kept.",
+        source: "Remove a finished worker's worktree once its task passes. Worktrees with changes are kept.",
     },
     Message {
         id: "settings.orchestration_change_agent",
@@ -11580,7 +11632,47 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "settings.orchestration_depth_desc",
-        source: "At 1 only the coordinator can start workers. Current:",
+        source: "Set how many levels of workers can run. At 1, only the coordinator can start workers.",
+    },
+    Message {
+        id: "settings.orchestration_ex_handoff",
+        source: "Hand off an active task",
+    },
+    Message {
+        id: "settings.orchestration_ex_handoff_desc",
+        source: "Move ownership to another agent with enough context to continue.",
+    },
+    Message {
+        id: "settings.orchestration_ex_parallel",
+        source: "Run independent work in parallel",
+    },
+    Message {
+        id: "settings.orchestration_ex_parallel_desc",
+        source: "Split non-overlapping investigation or implementation tasks across child agents.",
+    },
+    Message {
+        id: "settings.orchestration_ex_sequence",
+        source: "Run a phased workflow",
+    },
+    Message {
+        id: "settings.orchestration_ex_sequence_desc",
+        source: "Use child agents one after another when each phase depends on the last.",
+    },
+    Message {
+        id: "settings.orchestration_ex_split",
+        source: "Split a large change into smaller PRs",
+    },
+    Message {
+        id: "settings.orchestration_ex_split_desc",
+        source: "Give each child agent its own worktree so parallel implementation stays reviewable.",
+    },
+    Message {
+        id: "settings.orchestration_ex_worktree",
+        source: "Hand off to another worktree",
+    },
+    Message {
+        id: "settings.orchestration_ex_worktree_desc",
+        source: "Move work to an agent that is already running in a different branch.",
     },
     Message {
         id: "settings.orchestration_gates",
@@ -11591,8 +11683,20 @@ pub static CATALOG: &[Message] = &[
         source: "Preconditions a task must pass after its worker reports success.",
     },
     Message {
+        id: "settings.orchestration_howto",
+        source: "How to use it",
+    },
+    Message {
+        id: "settings.orchestration_howto_desc",
+        source: "Ask a coordinator to hand off worktrees or assign agents in sequence or in parallel.",
+    },
+    Message {
         id: "settings.orchestration_minus",
         source: "−",
+    },
+    Message {
+        id: "settings.orchestration_missing",
+        source: "Not found on PATH:",
     },
     Message {
         id: "settings.orchestration_open",
@@ -11604,7 +11708,7 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "settings.orchestration_pane_subtitle",
-        source: "Concurrency limits, default agents and the coordinator prompt for multi-agent runs.",
+        source: "Coordinate multiple coding agents through Lumen.",
     },
     Message {
         id: "settings.orchestration_plus",
@@ -11633,6 +11737,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.orchestration_prompt_row_desc",
         source: "Press Enter or Save to store the prompt.",
+    },
+    Message {
+        id: "settings.orchestration_recheck",
+        source: "Re-check",
     },
     Message {
         id: "settings.orchestration_recover",
@@ -11691,6 +11799,14 @@ pub static CATALOG: &[Message] = &[
         source: "Save prompt",
     },
     Message {
+        id: "settings.orchestration_status_attention",
+        source: "Needs attention",
+    },
+    Message {
+        id: "settings.orchestration_status_ready",
+        source: "Ready",
+    },
+    Message {
         id: "settings.orchestration_tests_gate",
         source: "Tests must pass",
     },
@@ -11705,6 +11821,14 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.orchestration_timeout_desc",
         source: "Worker timeout in seconds. Current:",
+    },
+    Message {
+        id: "settings.orchestration_tools",
+        source: "Orchestration tools",
+    },
+    Message {
+        id: "settings.orchestration_tools_desc",
+        source: "Lets agents hand off context and coordinate work through Lumen.",
     },
     Message {
         id: "settings.orchid",
@@ -15305,6 +15429,34 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.console_and_network_logs_cleared",
         source: "Console and network logs cleared",
+    },
+    Message {
+        id: "state.msg.cookies_encrypted",
+        source: "{n, plural, one {# encrypted value cannot be read without the system key store} other {# encrypted values cannot be read without the system key store}}",
+    },
+    Message {
+        id: "state.msg.cookies_failed",
+        source: "Cookie import failed: {reason}",
+    },
+    Message {
+        id: "state.msg.cookies_forgotten",
+        source: "Imported cookies removed",
+    },
+    Message {
+        id: "state.msg.cookies_imported",
+        source: "{n, plural, one {Imported # cookie} other {Imported # cookies}}",
+    },
+    Message {
+        id: "state.msg.cookies_need_path",
+        source: "Enter the path of a cookie file first",
+    },
+    Message {
+        id: "state.msg.cookies_none",
+        source: "No cookies imported",
+    },
+    Message {
+        id: "state.msg.cookies_skipped",
+        source: "{n, plural, one {# entry skipped} other {# entries skipped}}",
     },
     Message {
         id: "state.msg.copied_arg0_characters_from_the_terminal",

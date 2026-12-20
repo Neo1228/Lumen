@@ -47,11 +47,16 @@ impl State {
         if var("LUMEN_SCENE_DENSITY") == "compact" {
             self.set_density(Density::Compact);
         }
+        // Switching theme or density posts a status note; a pane capture should not show it.
+        self.status = crate::status::StatusMessage::ready();
         let pane = SettingsPane::parse(&var("LUMEN_SCENE_PANE")).unwrap_or(SettingsPane::General);
         if pane == SettingsPane::Remote {
             self.scene_settings_remote();
         } else {
             self.show_settings_pane(pane);
+        }
+        if pane == SettingsPane::Orchestration {
+            self.scene_orchestration_check(var("LUMEN_SCENE_ORCH") == "missing");
         }
         match var("LUMEN_SCENE_SUB").as_str() {
             "folder" => self.settings_open_sub(crate::SettingsSub::WorkspaceFolder),
