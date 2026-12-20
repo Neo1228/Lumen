@@ -228,6 +228,9 @@ fn handle_connection(
     token: &str,
     queue: &Mutex<Vec<HookIngress>>,
 ) {
+    // macOS hands out accepted sockets with the listener's O_NONBLOCK; a request whose bytes
+    // arrive late would read WouldBlock and be dropped.
+    let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
     let _ = stream.set_write_timeout(Some(IO_TIMEOUT));
     if !peer.ip().is_loopback() {

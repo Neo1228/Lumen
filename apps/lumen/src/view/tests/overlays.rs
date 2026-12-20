@@ -12,7 +12,7 @@ fn picker_hints_fit_without_clipping() {
             "missing {caption} footer caption: {wide}"
         );
     }
-    assert!(wide.contains("Text \"SESSIONS\""), "{wide}");
+    assert!(wide.contains("Text \"RECENT CHATS & TERMINALS\""), "{wide}");
     assert!(wide.contains("Text \"RECENT WORKSPACES\""), "{wide}");
 
     let mut state = State::new_with_data_dir(dir.to_path_buf());
@@ -24,9 +24,7 @@ fn picker_hints_fit_without_clipping() {
             "missing {caption} footer caption: {narrow}"
         );
     }
-    for text in [
-        "Enter", "Open", "Esc", "Close", "↑↓", "Move", "Tab", "Filter",
-    ] {
+    for text in ["Enter", "Open", "Esc", "Close", "↑↓", "Move", "@", "Bots"] {
         assert!(
             narrow.contains(&format!("Text \"{text}\"")),
             "missing {text}: {narrow}"
@@ -197,10 +195,10 @@ fn quick_open_and_jump_are_centred_dialogs_not_composer_menus() {
         .lines()
         .find(|line| line.contains("key=picker.panel"))
         .unwrap_or_default();
-    // The Jump palette is 900px wide (or 96vw), centred, with its top at min(10%, 64px).
+    // The Jump palette is 900px wide (or 96vw), centred, with its top at min(10%, 65px).
     let (vw, vh) = (models_viewport.0.max(900.0), models_viewport.1.max(640.0));
     let dialog_w = 900.0_f32.min(vw * 0.96);
-    let top = (vh * 0.10).min(64.0).round();
+    let top = (vh * 0.10).min(65.0).round();
     let expected = format!("[{:.0},{:.0} {:.0}x", (vw - dialog_w) / 2.0, top, dialog_w);
     assert!(panel.contains(&expected), "{expected} in {panel}");
     let mut models = State::new_with_data_dir(dir.to_path_buf());

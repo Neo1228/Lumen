@@ -41,7 +41,7 @@ fn click_a_chord_record_a_new_one_then_reset() {
     );
     assert!(!runtime.state().shortcuts_modified());
     // A free chord is saved.
-    runtime.state_mut().handle_chord(chord('b', true));
+    runtime.state_mut().handle_chord(chord('x', true));
     runtime.frame(0.0);
     assert!(runtime.state().shortcuts_modified());
     assert!(!runtime.tree_text().contains("Press keys"));

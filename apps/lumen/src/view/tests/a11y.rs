@@ -962,7 +962,7 @@ fn tab_walks_every_workspace_dialog_control() {
     // Cleanup pick: rows and the three buttons.
     let runtime = scene("cleanup");
     let (mut runtime, seen) = tab_walk(runtime, "cleanup.close", 24);
-    for expected in ["cleanup.safe", "cleanup.close", "cleanup.review"] {
+    for expected in ["cleanup.all", "cleanup.close", "cleanup.review"] {
         assert!(
             seen.iter().any(|key| key == expected),
             "Cleanup Tab skipped {expected}: {seen:?}"
