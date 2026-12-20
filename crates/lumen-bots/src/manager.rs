@@ -230,30 +230,21 @@ impl BotManager {
     /// # Errors
     /// The runner or file failure text.
     pub fn tidy_memory_with_model(&self, bot: &Bot, now: u64) -> Result<usize, String> {
-        let cwd = resolve_cwd(&self.deps.store, bot)?;
-        let home_dir = self.deps.store.home_dir(bot);
-        let files = MemoryFiles::new(&home_dir);
-        let memory = files.load().map_err(|err| err.to_string())?;
-        if memory.facts().is_empty() {
-            return Ok(0);
-        }
-        let request = RunRequest {
-            bot: bot.clone(),
-            system: "You maintain a bot's MEMORY.md. Rewrite the facts so they are short, deduplicated and complete. Reply with bullet lines only.".to_owned(),
-            history: Vec::new(),
-            prompt: crate::memory::tidy_prompt(&memory),
-            cwd,
-            cancel: Arc::new(AtomicBool::new(false)),
-            mcp_servers: Vec::new(),
-        };
-        let reply = self.deps.runner.run(&request, &mut |_| {})?;
-        let facts = crate::memory::parse_tidy_reply(&reply);
-        if facts.is_empty() {
-            return Err("the model did not return a fact list".to_owned());
-        }
-        files
-            .replace_with_model(&facts, now)
-            .map_err(|err| err.to_string())
+        tidy_memory(&self.deps, bot, now)
+    }
+
+    /// Tidy `bot`'s memory on a background thread and log the outcome on the hub.
+    pub fn spawn_tidy_memory(&self, bot: &Bot, now: u64) {
+        let (deps, bot) = (self.deps.clone(), bot.clone());
+        std::thread::spawn(move || match tidy_memory(&deps, &bot, now) {
+            Ok(changed) => {
+                if changed > 0 {
+                    deps.hub
+                        .note(&bot.id, EventKind::Tidy, format!("memory tidied: {changed} changed"));
+                }
+            }
+            Err(problem) => deps.hub.note(&bot.id, EventKind::Error, format!("Tidy up: {problem}")),
+        });
     }
 
     /// Run `bot` because an accepted webhook arrived.
@@ -340,6 +331,33 @@ impl BotManager {
             }
         });
     }
+}
+
+fn tidy_memory(deps: &HostDeps, bot: &Bot, now: u64) -> Result<usize, String> {
+    let cwd = resolve_cwd(&deps.store, bot)?;
+    let home_dir = deps.store.home_dir(bot);
+    let files = MemoryFiles::new(&home_dir);
+    let memory = files.load().map_err(|err| err.to_string())?;
+    if memory.facts().is_empty() {
+        return Ok(0);
+    }
+    let request = RunRequest {
+        bot: bot.clone(),
+        system: "You maintain a bot's MEMORY.md. Rewrite the facts so they are short, deduplicated and complete. Reply with bullet lines only.".to_owned(),
+        history: Vec::new(),
+        prompt: crate::memory::tidy_prompt(&memory),
+        cwd,
+        cancel: Arc::new(AtomicBool::new(false)),
+        mcp_servers: Vec::new(),
+    };
+    let reply = deps.runner.run(&request, &mut |_| {})?;
+    let facts = crate::memory::parse_tidy_reply(&reply);
+    if facts.is_empty() {
+        return Err("the model did not return a fact list".to_owned());
+    }
+    files
+        .replace_with_model(&facts, now)
+        .map_err(|err| err.to_string())
 }
 
 fn scheduled(
