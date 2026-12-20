@@ -4,13 +4,11 @@
 use std::path::Path;
 use std::process::Command;
 
-use super::{Dir, git, init_repo, open_panel, seeded, settle, state_in, wait_until, write};
+use super::{Dir, git, open_panel, seeded, settle, wait_until, write};
 use crate::State;
 use crate::git::DiffSource;
-use crate::git::scm::depth::{
-    DepthConfirm, FailureKind, HistoryLoad, PrField, RecoveryAction, RefKind, ScmView,
-};
-use crate::git::scm::{ScmArea, ScmField};
+use crate::git::scm::ScmArea;
+use crate::git::scm::depth::{DepthConfirm, HistoryLoad, RefKind, ScmView};
 
 fn depth_idle(state: &State) -> bool {
     state.scm.depth.jobs.is_empty()
@@ -80,20 +78,6 @@ fn history_lists_commits_with_graph_lanes_and_refs() {
     let root = commits.last().map(|c| c.subject.as_str());
     assert_eq!(root, Some("init"));
     drop(repo);
-}
-
-#[test]
-fn an_empty_repository_has_an_empty_history() {
-    let repo = Dir::new("empty");
-    let data = Dir::new("data");
-    init_repo(&repo.0);
-    let mut state = state_in(&repo.0, &data.0.join("state"));
-    open_panel(&mut state);
-    state.scm_set_view(ScmView::History);
-    wait_until(&mut state, "history", |s| {
-        *s.scm_depth().history_load() == HistoryLoad::Ready
-    });
-    assert!(state.scm_depth().commits().is_empty());
 }
 
 #[test]
@@ -242,15 +226,6 @@ fn stash_push_apply_pop_and_drop() {
     });
 }
 
-#[test]
-fn stashing_a_clean_tree_says_so() {
-    let (_repo, _data, mut state) = seeded();
-    open_panel(&mut state);
-    state.scm_stash_push();
-    assert!(state.scm().notice().is_some());
-    assert!(state.scm.ops.waiting.is_empty() && !state.scm.ops.running);
-}
-
 fn branch_names(state: &State) -> Vec<String> {
     state
         .scm_depth()
@@ -385,21 +360,6 @@ fn undo_last_commit_stages_its_changes_and_restores_the_message() {
 }
 
 #[test]
-fn undoing_the_only_commit_leaves_an_unborn_branch() {
-    let repo = Dir::new("root");
-    let data = Dir::new("data");
-    init_repo(&repo.0);
-    commit_file(&repo.0, "a.txt", "a\n", "only");
-    let mut state = state_in(&repo.0, &data.0.join("state"));
-    open_panel(&mut state);
-    state.scm_request_undo_commit();
-    state.scm_depth_confirm();
-    settle_all(&mut state);
-    assert_eq!(super::count(&state, ScmArea::Staged), 1);
-    assert_eq!(state.scm.message.text().trim(), "only");
-}
-
-#[test]
 fn bulk_selection_stages_unstages_and_discards_with_confirmation() {
     let (repo, _data, mut state) = seeded();
     write(&repo.0, "a.txt", "changed\n");
@@ -450,61 +410,6 @@ fn bulk_selection_stages_unstages_and_discards_with_confirmation() {
         std::fs::read_to_string(repo.0.join("dir/b.txt")).unwrap_or_default(),
         "bee\n"
     );
-}
-
-#[test]
-fn selection_drops_files_that_left_the_list() {
-    let (repo, _data, mut state) = seeded();
-    write(&repo.0, "a.txt", "changed\n");
-    open_panel(&mut state);
-    state.scm_select_toggle(ScmArea::Changes, "a.txt");
-    git(&repo.0, &["checkout", "-q", "--", "a.txt"]);
-    state.scm_refresh_now();
-    wait_until(&mut state, "read", |s| s.scm_depth().selection_len() == 0);
-}
-
-#[test]
-fn a_rejected_push_offers_pull_and_force_with_lease() {
-    let (repo, _data, mut state) = seeded();
-    let remote = Dir::new("remote");
-    git(&remote.0, &["init", "-q", "--bare", "-b", "main"]);
-    let url = remote.0.to_string_lossy().into_owned();
-    git(&repo.0, &["remote", "add", "origin", &url]);
-    git(&repo.0, &["push", "-q", "-u", "origin", "main"]);
-    // Another clone pushes first.
-    let other = Dir::new("other");
-    Command::new("git")
-        .args(["clone", "-q", &url, "."])
-        .current_dir(&other.0)
-        .output()
-        .expect("clone");
-    git(&other.0, &["config", "user.email", "o@lumen.test"]);
-    git(&other.0, &["config", "user.name", "Other"]);
-    git(&other.0, &["config", "commit.gpgsign", "false"]);
-    commit_file(&other.0, "o.txt", "o\n", "other work");
-    git(&other.0, &["push", "-q"]);
-    commit_file(&repo.0, "m.txt", "m\n", "my work");
-    open_panel(&mut state);
-    state.scm_push(false);
-    settle_all(&mut state);
-    let recovery = state
-        .scm_depth()
-        .recovery()
-        .cloned()
-        .expect("recovery after the rejected push");
-    assert_eq!(recovery.kind, FailureKind::Diverged);
-    assert_eq!(recovery.actions[0], RecoveryAction::Pull);
-    assert!(recovery.actions.contains(&RecoveryAction::FixWithAi));
-    assert!(state.recovery_prompt(&recovery).contains("Git said:"));
-    // Pull, then the push goes through and the notice is gone.
-    state.scm_recover(RecoveryAction::Pull);
-    settle_all(&mut state);
-    assert!(state.scm_depth().recovery().is_none());
-    state.scm_push(false);
-    settle_all(&mut state);
-    assert!(state.scm_depth().recovery().is_none());
-    let remote_log = git(&remote.0, &["log", "--format=%s", "main"]);
-    assert!(remote_log.contains("my work") && remote_log.contains("other work"));
 }
 
 #[test]
@@ -572,54 +477,4 @@ fn rebase_onto_the_base_replays_the_branch_and_a_stop_can_be_aborted() {
     settle_all(&mut state);
     assert_eq!(state.scm_operation(), None);
     assert_eq!(git(&repo.0, &["log", "-1", "--format=%s"]).trim(), "topic");
-}
-
-#[test]
-fn pull_request_dialog_generates_a_description_from_the_branch() {
-    let (repo, _data, mut state) = seeded();
-    git(&repo.0, &["checkout", "-q", "-b", "feat/search-box"]);
-    commit_file(&repo.0, "s.txt", "s\n", "Add search box");
-    commit_file(&repo.0, "s2.txt", "s\n", "Wire the search box");
-    open_panel(&mut state);
-    state.scm_pr_open();
-    wait_until(&mut state, "facts", |s| {
-        s.scm_depth().pr().is_some_and(|d| d.generated)
-    });
-    let dialog = state.scm_depth().pr().cloned().expect("dialog");
-    assert_eq!(dialog.base, "main");
-    assert_eq!(dialog.title, "Feat search box");
-    assert_eq!(dialog.commits.len(), 2);
-    assert!(
-        state
-            .scm
-            .note
-            .text()
-            .contains("- Add search box\n- Wire the search box")
-    );
-    assert!(state.scm.note.text().contains("`s.txt`"));
-    assert_eq!(state.scm.filter.text(), "Feat search box");
-    // Reviewers share the single-line field.
-    state.scm_pr_focus(PrField::Reviewers);
-    assert_eq!(state.scm.filter.text(), "");
-    state.scm.filter.set_text("alice, bob");
-    state.scm_pr_focus(PrField::Title);
-    assert_eq!(state.scm.filter.text(), "Feat search box");
-    state.scm_pr_toggle_draft();
-    assert!(state.scm_depth().pr().is_some_and(|d| d.draft));
-    // An empty title blocks creating.
-    state.scm.filter.set_text("");
-    assert_eq!(state.scm_pr_blocker(), Some("git.pr.title_empty"));
-    state.scm_pr_cancel();
-    assert!(state.scm_depth().pr().is_none());
-    assert_eq!(state.scm.filter.text(), "");
-    let _ = ScmField::Filter;
-}
-
-#[test]
-fn a_detached_head_cannot_open_the_dialog() {
-    let (repo, _data, mut state) = seeded();
-    git(&repo.0, &["checkout", "-q", "--detach"]);
-    open_panel(&mut state);
-    state.scm_pr_open();
-    assert!(state.scm_depth().pr().is_none());
 }

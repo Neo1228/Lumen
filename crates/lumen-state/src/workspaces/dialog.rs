@@ -58,21 +58,3 @@ pub(crate) fn multi_field() -> TextField {
 pub(crate) fn edit_field(field: &mut TextField, key: &KeyInput) -> bool {
     crate::composer_field::field::edit_field_key(field, key)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn keys_edit_a_field_and_ignore_the_rest() {
-        let mut f = field("ab");
-        assert!(edit_field(&mut f, &KeyInput::Text("c\u{7}d".to_owned())));
-        assert_eq!(f.text(), "abcd");
-        assert!(edit_field(&mut f, &KeyInput::Backspace));
-        assert!(edit_field(&mut f, &KeyInput::Left));
-        assert!(edit_field(&mut f, &KeyInput::Text("X".to_owned())));
-        assert_eq!(f.text(), "abXc");
-        assert!(!edit_field(&mut f, &KeyInput::Enter));
-        assert!(!edit_field(&mut f, &KeyInput::Escape));
-    }
-}

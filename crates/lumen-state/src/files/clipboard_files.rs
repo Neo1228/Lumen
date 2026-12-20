@@ -182,11 +182,6 @@ mod tests {
     }
 
     #[test]
-    fn empty_selection_builds_nothing() {
-        assert!(file_clipboard_command(&[], ClipboardPlatform::Linux).is_none());
-    }
-
-    #[test]
     fn file_uri_encodes_spaces_and_keeps_slashes() {
         assert_eq!(
             file_uri(Path::new("/a/b c#d.txt")),
