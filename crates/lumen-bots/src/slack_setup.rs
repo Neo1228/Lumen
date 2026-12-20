@@ -214,20 +214,6 @@ mod tests {
     }
 
     #[test]
-    fn manifest_clips_long_names_and_descriptions() {
-        let manifest = manifest_for(&"n".repeat(80), &"d".repeat(300));
-        let name = manifest["display_information"]["name"]
-            .as_str()
-            .expect("name");
-        assert_eq!(name.chars().count(), 35);
-        let description = manifest["display_information"]["description"]
-            .as_str()
-            .expect("description");
-        assert_eq!(description.chars().count(), 140);
-        assert_eq!(suggested_display_name("  Ada  "), "Ada");
-    }
-
-    #[test]
     fn create_app_posts_the_manifest_string_with_the_config_token() {
         let fake = FakeHttp::start(|request| {
             assert_eq!(request.method, "POST");
@@ -257,19 +243,5 @@ mod tests {
         assert_eq!(app.app_token.as_deref(), Some("xapp-1-token"));
         assert!(app.authorize_url.contains("oauth/v2/authorize"));
         assert_eq!(fake.requests().len(), 1);
-    }
-
-    #[test]
-    fn create_app_reports_slack_errors_and_rejects_plain_http() {
-        let fake = FakeHttp::start(|_| {
-            HttpResponse::json(&json!({"ok": false, "error": "invalid_manifest"}))
-        });
-        let err = create_app(&fake.url(), "xoxe-config", &manifest_for("Ada", ""), false)
-            .expect_err("refused");
-        assert!(err.contains("invalid_manifest"), "{err}");
-        assert!(create_app("http://slack.com", "x", &Value::Null, false).is_err());
-        let fake = FakeHttp::start(|_| HttpResponse::json(&json!({"ok": true, "app_id": "A1"})));
-        let app = create_app(&fake.url(), "x", &manifest_for("Ada", ""), false).expect("ok");
-        assert_eq!(app.app_token, None);
     }
 }

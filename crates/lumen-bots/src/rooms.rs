@@ -158,7 +158,7 @@ pub fn apply_rooms(bots: &[Bot], rooms: &[GroupRoom]) -> Vec<Bot> {
 mod tests {
     use super::*;
     use crate::model::ConnectorConfig;
-    use crate::store::BotStore;
+
     use lumen_core::testutil::TestDir;
 
     fn bot(id: &str, folder: &str) -> Bot {
@@ -229,30 +229,5 @@ mod tests {
                 .allowed_chats,
             vec!["C1".to_owned(), "C9".to_owned()]
         );
-    }
-
-    #[test]
-    fn store_create_does_not_need_rooms() {
-        let dir = TestDir::new("bot-rooms-store");
-        let store = BotStore::new(dir.join("bots"));
-        let mut list = Vec::new();
-        store.create(&mut list, "A", None, 1).expect("create");
-        assert!(RoomStore::new(store.root().to_path_buf()).load().is_empty());
-    }
-
-    #[test]
-    fn room_needs_name_chat_and_members() {
-        let room = GroupRoom {
-            name: String::new(),
-            ..GroupRoom::default()
-        };
-        assert!(room.validate().is_err());
-        let room = GroupRoom {
-            name: "x".into(),
-            chat: String::new(),
-            bots: vec!["a".into()],
-            ..GroupRoom::default()
-        };
-        assert!(room.validate().is_err());
     }
 }

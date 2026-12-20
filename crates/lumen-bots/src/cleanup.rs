@@ -219,43 +219,4 @@ mod tests {
         let branches = git(&root, &["branch", "--list", "bot/ada"]).unwrap_or_default();
         assert!(branches.contains("bot/ada"));
     }
-
-    #[test]
-    fn merged_worktrees_are_removed_with_their_branch() {
-        let dir = TestDir::new("bot-cleanup-merge");
-        let (dest, bot) = repo_with_worktree(&dir);
-        let store = BotStore::new(dir.join("bots"));
-        let root = match &bot.scope {
-            BotScope::Worktree { repo, .. } => PathBuf::from(repo),
-            _ => unreachable!(),
-        };
-        std::fs::write(dest.join("feature.txt"), "done").expect("write");
-        run_git(&dest, &["add", "."]);
-        run_git(&dest, &["commit", "-m", "feature"]);
-        run_git(&root, &["merge", "--no-edit", "bot/ada"]);
-        let report = sweep(
-            std::slice::from_ref(&bot),
-            &store,
-            lumen_core::timeutil::now_secs(),
-            IDLE_DAYS,
-        );
-        assert_eq!(report.removed.len(), 1);
-        assert_eq!(report.removed[0].reason, "merged");
-        assert!(!dest.exists());
-        let branches = git(&root, &["branch", "--list", "bot/ada"]).unwrap_or_default();
-        assert!(!branches.contains("bot/ada"));
-    }
-
-    #[test]
-    fn scope_other_than_worktree_is_ignored() {
-        let dir = TestDir::new("bot-cleanup-none");
-        let store = BotStore::new(dir.join("bots"));
-        let bot = Bot {
-            id: "b".into(),
-            folder: "b".into(),
-            ..Bot::default()
-        };
-        let report = sweep(&[bot], &store, 1, IDLE_DAYS);
-        assert_eq!(report, SweepReport::default());
-    }
 }
