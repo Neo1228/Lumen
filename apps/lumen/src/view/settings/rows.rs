@@ -437,6 +437,7 @@ pub(in crate::view) fn settings_label_col(
 /// A standard Settings row with a 14px medium label over a wrapping 12.5px muted description
 /// (`SettingsRow`, `main.css:4326-4376`) and no control.
 pub(in crate::view) fn settings_info_row(title: &str, description: String) -> El {
+    let description = tr(&description);
     let (block, label_height) = label_block(&tr(title), &description, content_w(), true);
     let min_h = if description.trim().is_empty() {
         single_line_h()
