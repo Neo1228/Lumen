@@ -81,12 +81,9 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
         )
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
         .child(chip(status))
-        .child(El::icon(
-            icons::svg(if open {
-                AppIcon::ChevronDown
-            } else {
-                AppIcon::ChevronRight
-            }),
+        .child(crate::view::widgets::disclosure_chevron(
+            format!("integrations.chev.{}", provider.id()),
+            open,
             16.0,
             dim(),
         ))

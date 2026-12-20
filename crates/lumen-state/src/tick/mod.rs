@@ -86,6 +86,24 @@ impl State {
         changed |= self.agent_status_tick();
         changed |= self.bots_tick();
         changed |= self.plugin_host_tick();
+        changed |= self.poll_workspace_reveal();
+        changed |= self.step_scroll_glides();
+        changed
+    }
+
+    /// Advance the smooth scroll glides (settings target, viewer symbol jump).
+    fn step_scroll_glides(&mut self) -> bool {
+        let now = self.store.clock.now();
+        let mut changed = false;
+        if let Some(glide) = self.viewer_glide {
+            let (value, done) = glide.step(now);
+            let max = self.max_viewer_scroll();
+            self.viewer_scroll = value.clamp(0.0, max.max(0.0));
+            if done {
+                self.viewer_glide = None;
+            }
+            changed = true;
+        }
         changed
     }
 

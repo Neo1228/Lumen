@@ -35,6 +35,8 @@ impl State {
             || self.has_pending_io()
             || self.tooltip_pending()
             || self.image_animation_playing()
+            || self.settings_glide.is_some()
+            || self.viewer_glide.is_some()
     }
 
     /// How long the host may sleep before the next idle tick.

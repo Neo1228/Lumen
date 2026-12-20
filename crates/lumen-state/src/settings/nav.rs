@@ -1601,6 +1601,8 @@ pub struct SettingsUi {
     /// Content and visible height of the sidebar list, reported by the view.
     nav_extent: Cell<(f32, f32)>,
     highlight: Option<(&'static str, Instant)>,
+    /// Serial bumped each time a row highlight starts, so the view can restart its flash.
+    highlight_serial: u64,
     pub(crate) confirm: Option<(Confirm, Instant)>,
     pub(crate) mcp: McpUi,
     pub(crate) doctor: DoctorState,
@@ -1680,6 +1682,7 @@ impl SettingsUi {
             nav_scroll: 0.0,
             nav_extent: Cell::new((0.0, 0.0)),
             highlight: None,
+            highlight_serial: 0,
             confirm: None,
             mcp: McpUi::default(),
             doctor: DoctorState::default(),
@@ -1823,6 +1826,11 @@ impl SettingsUi {
         self.highlight.is_some_and(|(shown, _)| shown == anchor)
     }
 
+    /// Serial of the current target highlight, stable while it lasts.
+    pub const fn highlight_serial(&self) -> u64 {
+        self.highlight_serial
+    }
+
     pub fn confirm_armed(&self, action: &Confirm) -> bool {
         self.confirm
             .as_ref()
@@ -1892,6 +1900,7 @@ impl State {
         self.show_settings_pane(pane);
         self.settings_ui.pending_anchor = Some(anchor);
         self.settings_ui.highlight = Some((anchor, self.store.clock.now()));
+        self.settings_ui.highlight_serial = self.settings_ui.highlight_serial.wrapping_add(1);
     }
 
     pub fn settings_select_pane(&mut self, pane: SettingsPane) {
@@ -1915,6 +1924,7 @@ impl State {
         ui.mcp.form = None;
         ui.open_select = None;
         self.settings_scroll = 0.0;
+        self.settings_glide = None;
         self.enter_settings_pane(pane);
     }
 
@@ -1986,6 +1996,7 @@ impl State {
         }
         self.settings_ui.pending_anchor = Some(anchor);
         self.settings_ui.highlight = Some((anchor, self.store.clock.now()));
+        self.settings_ui.highlight_serial = self.settings_ui.highlight_serial.wrapping_add(1);
         if anchor == "mcp-add" {
             self.mcp_form_open(None);
         }
@@ -2574,7 +2585,26 @@ impl State {
         if let Some(y) = self.settings_ui.resolved_scroll.take()
             && self.settings_ui.pending_anchor.take().is_some()
         {
-            self.settings_scroll = (y - 16.0).max(0.0).min(self.max_settings_scroll());
+            let target = (y - 16.0).max(0.0).min(self.max_settings_scroll());
+            if self.reduce_motion_effective() {
+                self.settings_scroll = target;
+                self.settings_glide = None;
+            } else {
+                self.settings_glide = Some(crate::ScrollGlide {
+                    from: self.settings_scroll,
+                    to: target,
+                    start: self.store.clock.now(),
+                    duration: 0.2,
+                });
+            }
+            changed = true;
+        }
+        if let Some(glide) = self.settings_glide {
+            let (value, done) = glide.step(self.store.clock.now());
+            self.settings_scroll = value.max(0.0).min(self.max_settings_scroll());
+            if done {
+                self.settings_glide = None;
+            }
             changed = true;
         }
         if self

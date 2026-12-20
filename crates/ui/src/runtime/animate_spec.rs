@@ -347,6 +347,8 @@ pub struct Flash {
     pub stops: [FlashStop; FLASH_STOPS],
     pub count: u8,
     pub reduced_animates: bool,
+    /// Animate only the element's own fill/border, leaving its children untouched (a tint).
+    pub own_paint: bool,
 }
 
 impl Flash {
@@ -365,6 +367,7 @@ impl Flash {
             stops: [EMPTY; FLASH_STOPS],
             count: 0,
             reduced_animates: false,
+            own_paint: false,
         }
     }
 
@@ -413,6 +416,13 @@ impl Flash {
     #[must_use]
     pub const fn animates_reduced(mut self) -> Self {
         self.reduced_animates = true;
+        self
+    }
+
+    /// Animate only the element's own paint (its fill and border), not its children.
+    #[must_use]
+    pub const fn own_paint(mut self) -> Self {
+        self.own_paint = true;
         self
     }
 

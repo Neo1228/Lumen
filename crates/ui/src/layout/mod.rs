@@ -141,14 +141,29 @@ pub(crate) fn layout_node(
     if let (Some(flash), Some(key), Some(start)) = (el.style.flash, el.key.as_deref(), flash_start)
     {
         let [r, t, i, m] = start.0;
+        let (rects, texts, icons, images) = if flash.own_paint {
+            let own_end = if (r as usize) < scene.rects.len() {
+                r + 1
+            } else {
+                r
+            };
+            (r..own_end, t..t, i..i, m..m)
+        } else {
+            (
+                r..scene.rects.len() as u32,
+                t..scene.texts.len() as u32,
+                i..scene.icons.len() as u32,
+                m..scene.images.len() as u32,
+            )
+        };
         scene.flashes.push(FlashRange {
             key: Arc::from(key),
             flash,
             rect: frame.rect,
-            rects: r..scene.rects.len() as u32,
-            texts: t..scene.texts.len() as u32,
-            icons: i..scene.icons.len() as u32,
-            images: m..scene.images.len() as u32,
+            rects,
+            texts,
+            icons,
+            images,
         });
     }
     if let (Some(open), Some(start)) = (el.style.collapse, collapse_start) {
@@ -157,7 +172,7 @@ pub(crate) fn layout_node(
             .as_deref()
             .and_then(|key| (cx.lookup_collapse)(key))
             .unwrap_or(if open { 1.0 } else { 0.0 });
-        if progress < 0.999 {
+        if progress > 0.0 && progress < 0.999 {
             let [r, t, i, m] = start.0;
             scene.collapses.push(CollapseRange {
                 progress,

@@ -680,7 +680,10 @@ fn push_bare_group(out: &mut Vec<El>, key_prefix: &str, title: &str, rows: Vec<E
 pub(in crate::view) fn anchored(state: &State, key_prefix: &str, anchor: &str, el: El) -> El {
     let el = el.key(format!("{key_prefix}settings.row.{anchor}"));
     if state.settings_ui().highlighted(anchor) {
+        // The target tint holds for 60% and fades over 3 s ease-out; only the row's own fill
+        // animates, its text stays solid.
         el.fill(fg_u8(ALPHA_SOFT))
+            .flash(lumen_framework::Flash::settings_target().own_paint())
     } else {
         el
     }

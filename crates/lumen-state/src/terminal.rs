@@ -971,6 +971,7 @@ impl State {
         }
         if bells > 0 {
             self.term.bell_flash = Some(Instant::now());
+            self.term.bell_serial = self.term.bell_serial.wrapping_add(1);
             changed = true;
             self.term.dirty = true;
             if !focused {
@@ -1155,6 +1156,8 @@ pub(crate) struct TerminalState {
     pub(crate) broadcast: bool,
     /// When the last bell rang, for the visual flash.
     pub(crate) bell_flash: Option<Instant>,
+    /// Serial of the last bell, so the view restarts its rim flash on a repeated bell.
+    pub(crate) bell_serial: u64,
     /// Directory of the shell (reported or looked up).
     pub(crate) cwd: cwd::TerminalCwd,
     /// Name the user gave the terminal tab (`/terminal rename`).
@@ -1202,6 +1205,7 @@ impl Default for TerminalState {
             paste_prompt: None,
             broadcast: false,
             bell_flash: None,
+            bell_serial: 0,
             cwd: cwd::TerminalCwd::default(),
             title: None,
             context_link: None,

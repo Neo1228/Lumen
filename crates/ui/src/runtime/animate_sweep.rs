@@ -47,7 +47,7 @@ impl<S: 'static> Runtime<S> {
                 // Linear gradient: transparent 0%, highlight 50%, transparent 100%. The strip
                 // centres never reach the very peak, so scale the triangle to reach full alpha.
                 let peak = (1.0 - 1.0 / n as f32).max(f32::EPSILON);
-                let weight = ((1.0 - (2.0 * centre - 1.0).abs()) / peak).max(0.0);
+                let weight = ((1.0 - (2.0 * centre - 1.0).abs()) / peak).clamp(0.0, 1.0);
                 let alpha = if reduce {
                     0
                 } else {

@@ -196,6 +196,7 @@ fn section_header(state: &State, width: f32, area: ScmArea, count: usize, collap
     let label_w = text_width(&label, FS_SMALL, true) + 2.0;
     let count_text = count.to_string();
     let count_w = text_width(&count_text, FS_TINY, false) + 1.0;
+    let chev_key = format!("scm.section.chev.{key}");
     let toggle = row()
         .button(key, area_label)
         .checked(!collapsed)
@@ -214,12 +215,9 @@ fn section_header(state: &State, width: f32, area: ScmArea, count: usize, collap
                 .medium()
                 .size(Size::Fixed(count_w), Size::Fixed(15.0)),
         )
-        .child(El::icon(
-            icons::svg(if collapsed {
-                AppIcon::ChevronRight
-            } else {
-                AppIcon::ChevronDown
-            }),
+        .child(crate::view::widgets::disclosure_chevron(
+            chev_key,
+            !collapsed,
             14.0,
             muted(),
         ));
@@ -340,12 +338,9 @@ fn dir_row(
             Color::TRANSPARENT
         })
         .on_press(move |s: &mut State| s.scm_toggle_dir(area, &label_path))
-        .child(El::icon(
-            icons::svg(if collapsed {
-                AppIcon::ChevronRight
-            } else {
-                AppIcon::ChevronDown
-            }),
+        .child(crate::view::widgets::disclosure_chevron(
+            format!("scm.dir.chev.{key}"),
+            !collapsed,
             12.0,
             muted(),
         ))
@@ -637,12 +632,9 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
                         .medium()
                         .size(Size::Fixed(total_text_w), Size::Fixed(15.0)),
                 )
-                .child(El::icon(
-                    icons::svg(if open {
-                        AppIcon::ChevronDown
-                    } else {
-                        AppIcon::ChevronRight
-                    }),
+                .child(crate::view::widgets::disclosure_chevron(
+                    "scm.notes.chev",
+                    open,
                     14.0,
                     muted(),
                 )),
