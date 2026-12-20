@@ -6,6 +6,9 @@
 use super::PartMessage;
 
 pub(super) static MESSAGES: &[PartMessage] = &[
+    msg!("sidebar_home.keymap.workspace_menu",
+        en: "Open the workspace menu", ko: "워크스페이스 메뉴 열기", zh: "打开工作区菜单", zh_hant: "開啟工作區選單", ja: "ワークスペースメニューを開く", es: "Abrir el menú del espacio de trabajo",
+        fr: "Ouvrir le menu de l’espace de travail", pt: "Abrir o menu do espaço de trabalho", ru: "Открыть меню рабочего пространства", tr: "Çalışma alanı menüsünü aç", de: "Arbeitsbereich-Menü öffnen"),
     msg!("sidebar_home.menu.close_pane",
         en: "Close pane", ko: "패널 닫기", zh: "关闭窗格", zh_hant: "關閉窗格", ja: "ペインを閉じる", es: "Cerrar panel",
         fr: "Fermer le volet", pt: "Fechar painel", ru: "Закрыть панель", tr: "Bölmeyi kapat", de: "Bereich schließen"),

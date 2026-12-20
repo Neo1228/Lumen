@@ -10,5 +10,15 @@
 //! ```
 
 use super::PartAction;
+use crate::keymap::table::{Category, bindable};
 
-pub(super) const ACTIONS: &[PartAction] = &[];
+pub(super) const ACTIONS: &[PartAction] = &[PartAction {
+    def: bindable(
+        "sidebar_home.workspaceMenu",
+        "Open the workspace menu",
+        Category::Navigation,
+        &["Mod+Alt+M"],
+        &["Ctrl+Alt+M"],
+    ),
+    run: |state| state.open_active_workspace_menu(),
+}];
