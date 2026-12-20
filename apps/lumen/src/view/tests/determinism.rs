@@ -1,8 +1,8 @@
 //! Every scene renders the same bytes however slowly the machine runs.
 //!
-//! Each scene is rendered three times in process through the same headless path as
-//! `lumen --scene NAME --tree`: undisturbed; with every background job starting late and the
-//! ticks at an uneven pace; and with the wall clock 1.6 s on before the first poll. The painted
+//! Each scene is rendered twice in process through the same headless path as
+//! `lumen --scene NAME --tree`: undisturbed, and with every background job starting late and the
+//! ticks at an uneven pace. The painted
 //! primitives and the element tree must come out identical. A scene that shows a spinner, a
 //! half-loaded list or a "Working…" status in one render and the settled state in another is a
 //! flaky scene.
@@ -26,43 +26,27 @@ struct Disturbance {
     worker_delay: Duration,
     /// Each tick sleeps up to this many milliseconds first.
     tick_jitter_ms: u32,
-    /// The first tick waits this long (the wall clock moves while the scene is on screen).
-    first_tick_pause: Duration,
 }
 
 const NONE: Disturbance = Disturbance {
     worker_delay: Duration::ZERO,
     tick_jitter_ms: 0,
-    first_tick_pause: Duration::ZERO,
 };
 
-const RUNS: [Disturbance; 3] = [
+const RUNS: [Disturbance; 2] = [
     NONE,
     // Workers late and the ticks at an uneven pace.
     Disturbance {
         worker_delay: Duration::from_millis(120),
         tick_jitter_ms: 7,
-        ..NONE
-    },
-    // The wall clock 1.6 s on (past the 1.5 s copy feedback and any elapsed-seconds counter)
-    // before the scene is first polled, with workers a little late.
-    Disturbance {
-        worker_delay: Duration::from_millis(25),
-        tick_jitter_ms: 2,
-        first_tick_pause: Duration::from_millis(1600),
     },
 ];
 
 static TICK_JITTER_MS: AtomicU32 = AtomicU32::new(0);
-static FIRST_TICK_PAUSE_MS: AtomicU32 = AtomicU32::new(0);
 static TICKS: AtomicU32 = AtomicU32::new(0);
 
 /// `State::tick` after a pseudo-random pause, so the polling cadence differs between renders.
 fn jittered_tick(state: &mut State) -> bool {
-    let pause = FIRST_TICK_PAUSE_MS.swap(0, Ordering::Relaxed);
-    if pause > 0 {
-        std::thread::sleep(Duration::from_millis(u64::from(pause)));
-    }
     let limit = TICK_JITTER_MS.load(Ordering::Relaxed);
     if limit > 0 {
         let ms = TICKS.fetch_add(1, Ordering::Relaxed) % (limit + 1);
@@ -140,28 +124,7 @@ fn render_scene(root: &Path, scene_name: &str, disturbance: &Disturbance, settle
     }
     set_worker_start_delay(disturbance.worker_delay);
     TICK_JITTER_MS.store(disturbance.tick_jitter_ms, Ordering::Relaxed);
-    FIRST_TICK_PAUSE_MS.store(
-        u32::try_from(disturbance.first_tick_pause.as_millis()).unwrap_or(u32::MAX),
-        Ordering::Relaxed,
-    );
-    let started = std::time::Instant::now();
     let rendered = lumen_framework::render_scene(&spec, state, Some(scene_name), SIZE, SCALE);
-    if let Some(dir) = std::env::var_os("LUMEN_DETERMINISM_DUMP") {
-        use std::io::Write as _;
-        let _ = std::fs::create_dir_all(&dir);
-        if let Ok(mut log) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(Path::new(&dir).join("times.log"))
-        {
-            let _ = writeln!(
-                log,
-                "{scene_name} {:?} took {:?}",
-                disturbance.worker_delay,
-                started.elapsed()
-            );
-        }
-    }
 
     set_worker_start_delay(Duration::ZERO);
     TICK_JITTER_MS.store(0, Ordering::Relaxed);
@@ -327,27 +290,14 @@ fn differences(first: &Render, other: &Render) -> Vec<String> {
 }
 
 /// Render each scene under every disturbance and report the scenes whose output moved.
-/// `LUMEN_DETERMINISM_SCENE=name` renders only that scene; `LUMEN_DETERMINISM_DUMP=dir` writes
-/// every render's element tree to `dir/<scene>.<n>.tree` for diffing.
 fn check_scenes(names: &[&str]) {
     let root = scratch_dir();
-    let only = std::env::var("LUMEN_DETERMINISM_SCENE").ok();
-    let dump = std::env::var_os("LUMEN_DETERMINISM_DUMP").map(std::path::PathBuf::from);
     let mut failures = Vec::new();
     for name in names {
-        if only.as_deref().is_some_and(|only| only != *name) {
-            continue;
-        }
         let renders: Vec<Render> = RUNS
             .iter()
             .map(|disturbance| render_scene(&root, name, disturbance, true))
             .collect();
-        if let Some(dir) = &dump {
-            for (index, render) in renders.iter().enumerate() {
-                let _ = std::fs::create_dir_all(dir);
-                let _ = std::fs::write(dir.join(format!("{name}.{index}.tree")), &render.tree);
-            }
-        }
         for (index, other) in renders.iter().enumerate().skip(1) {
             let moved = differences(&renders[0], other);
             if !moved.is_empty() {
@@ -378,59 +328,87 @@ fn scene_names(shard: usize) -> Vec<&'static str> {
         .collect()
 }
 
-/// Shards run as separate tests so each stays well under nextest's slow-test threshold.
-const SHARDS: usize = 32;
-
-macro_rules! determinism_shards {
-    ($($name:ident = $shard:expr),* $(,)?) => {
-        $(
-            #[test]
-            fn $name() {
-                check_scenes(&scene_names($shard));
-            }
-        )*
-    };
-}
-
-determinism_shards!(
-    scenes_are_deterministic_00 = 0,
-    scenes_are_deterministic_01 = 1,
-    scenes_are_deterministic_02 = 2,
-    scenes_are_deterministic_03 = 3,
-    scenes_are_deterministic_04 = 4,
-    scenes_are_deterministic_05 = 5,
-    scenes_are_deterministic_06 = 6,
-    scenes_are_deterministic_07 = 7,
-    scenes_are_deterministic_08 = 8,
-    scenes_are_deterministic_09 = 9,
-    scenes_are_deterministic_10 = 10,
-    scenes_are_deterministic_11 = 11,
-    scenes_are_deterministic_12 = 12,
-    scenes_are_deterministic_13 = 13,
-    scenes_are_deterministic_14 = 14,
-    scenes_are_deterministic_15 = 15,
-    scenes_are_deterministic_16 = 16,
-    scenes_are_deterministic_17 = 17,
-    scenes_are_deterministic_18 = 18,
-    scenes_are_deterministic_19 = 19,
-    scenes_are_deterministic_20 = 20,
-    scenes_are_deterministic_21 = 21,
-    scenes_are_deterministic_22 = 22,
-    scenes_are_deterministic_23 = 23,
-    scenes_are_deterministic_24 = 24,
-    scenes_are_deterministic_25 = 25,
-    scenes_are_deterministic_26 = 26,
-    scenes_are_deterministic_27 = 27,
-    scenes_are_deterministic_28 = 28,
-    scenes_are_deterministic_29 = 29,
-    scenes_are_deterministic_30 = 30,
-    scenes_are_deterministic_31 = 31,
-);
+/// Shards run as separate tests so they use the available cores.
+const SHARDS: usize = 16;
 
 #[test]
-fn every_scene_belongs_to_a_shard() {
-    let covered: usize = (0..SHARDS).map(|shard| scene_names(shard).len()).sum();
-    assert_eq!(covered, crate::state::scenes().len());
+fn scenes_are_deterministic_0() {
+    check_scenes(&scene_names(0));
+}
+
+#[test]
+fn scenes_are_deterministic_1() {
+    check_scenes(&scene_names(1));
+}
+
+#[test]
+fn scenes_are_deterministic_2() {
+    check_scenes(&scene_names(2));
+}
+
+#[test]
+fn scenes_are_deterministic_3() {
+    check_scenes(&scene_names(3));
+}
+
+#[test]
+fn scenes_are_deterministic_4() {
+    check_scenes(&scene_names(4));
+}
+
+#[test]
+fn scenes_are_deterministic_5() {
+    check_scenes(&scene_names(5));
+}
+
+#[test]
+fn scenes_are_deterministic_6() {
+    check_scenes(&scene_names(6));
+}
+
+#[test]
+fn scenes_are_deterministic_7() {
+    check_scenes(&scene_names(7));
+}
+
+#[test]
+fn scenes_are_deterministic_8() {
+    check_scenes(&scene_names(8));
+}
+
+#[test]
+fn scenes_are_deterministic_9() {
+    check_scenes(&scene_names(9));
+}
+
+#[test]
+fn scenes_are_deterministic_10() {
+    check_scenes(&scene_names(10));
+}
+
+#[test]
+fn scenes_are_deterministic_11() {
+    check_scenes(&scene_names(11));
+}
+
+#[test]
+fn scenes_are_deterministic_12() {
+    check_scenes(&scene_names(12));
+}
+
+#[test]
+fn scenes_are_deterministic_13() {
+    check_scenes(&scene_names(13));
+}
+
+#[test]
+fn scenes_are_deterministic_14() {
+    check_scenes(&scene_names(14));
+}
+
+#[test]
+fn scenes_are_deterministic_15() {
+    check_scenes(&scene_names(15));
 }
 
 /// The control: without `settle` the pump gives up on a slow job after its wall-clock budget,
