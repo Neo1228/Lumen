@@ -48,7 +48,21 @@ impl App {
                                 json!({"approvals": [{"id": 7, "tool": "bash", "detail": "ls"}]}),
                             ),
                             "approvals.resolve" | "prompt.send" | "open.file"
-                            | "open.workspace" => Ok(json!({"ok": true})),
+                            | "open.workspace" | "app.quit" => Ok(json!({"ok": true})),
+                            "notes.list" => Ok(
+                                json!({"notes": [{"file": "a.md", "title": "A", "modified": 1, "size": 2}]}),
+                            ),
+                            "notes.add" => Ok(json!({"file": "a.md", "title": "A"})),
+                            "runs.list" => {
+                                Ok(json!({"busy": false, "active_agents": 2, "queued_prompts": 1}))
+                            }
+                            "sessions.read" => Ok(
+                                json!({"id": "s1", "title": "First", "messages": [{"role": "user", "text": "hi"}]}),
+                            ),
+                            "browser.tabs" => Ok(
+                                json!({"tabs": [{"id": "b1", "title": "Docs", "url": "https://lumen.test"}]}),
+                            ),
+                            "browser.navigate" => Ok(json!({"requested": true})),
                             _ => Err(RpcError::new("not_implemented", "fake")),
                         };
                         call.reply(reply);
@@ -329,4 +343,105 @@ fn status_prefers_the_running_app_and_falls_back_to_stored_state() {
         run_with_data_dir(&args(&["status"]), Some(&idle)).expect("stored status"),
         0
     );
+}
+
+#[test]
+fn live_commands_reach_the_running_app() {
+    let app = App::start();
+    assert_eq!(
+        app.run(&["notes", "list", "--json"]).expect("notes list"),
+        0
+    );
+    assert_eq!(
+        app.run(&["notes", "add", "remember", "this"])
+            .expect("notes add"),
+        0
+    );
+    assert_eq!(app.run(&["runs"]).expect("runs"), 0);
+    assert_eq!(
+        app.run(&["sessions", "show", "s1", "--limit", "5", "--json"])
+            .expect("session show"),
+        0
+    );
+    assert_eq!(app.run(&["browser", "tabs"]).expect("tabs"), 0);
+    assert_eq!(
+        app.run(&["browser", "navigate", "https://lumen.test"])
+            .expect("navigate"),
+        0
+    );
+    assert_eq!(app.run(&["quit"]).expect("quit"), 0);
+    assert_eq!(
+        app.run(&["open-url", "--url", "https://lumen.test/docs"])
+            .expect("open-url"),
+        0
+    );
+    assert_eq!(
+        app.run(&["https://lumen.test/as-browser"])
+            .expect("bare url"),
+        0
+    );
+    assert!(
+        app.run(&["open-url", "--url", "file:///etc/passwd"])
+            .is_err()
+    );
+    assert!(app.run(&["notes", "add"]).is_err());
+    let methods = app.methods();
+    for want in [
+        "notes.list",
+        "notes.add",
+        "runs.list",
+        "sessions.read",
+        "browser.tabs",
+        "browser.navigate",
+        "app.quit",
+    ] {
+        assert!(
+            methods.iter().any(|m| m == want),
+            "missing {want} in {methods:?}"
+        );
+    }
+    let seen = app.seen.lock().map(|log| log.clone()).unwrap_or_default();
+    assert!(
+        seen.iter()
+            .any(|(m, p)| m == "notes.add" && p["text"] == "remember this")
+    );
+    assert!(
+        seen.iter()
+            .any(|(m, p)| m == "sessions.read" && p["id"] == "s1" && p["limit"] == 5)
+    );
+}
+
+#[test]
+fn window_and_project_commands_read_registry_and_project_store() {
+    let dir = lumen_core::testutil::short_temp_dir();
+    let workspace = dir.join("proj");
+    std::fs::create_dir_all(&workspace).expect("workspace");
+    let handle = lumen_state::window_registry::WindowHandle::register(&dir, Some(&workspace))
+        .expect("window registered");
+    let id = handle.id().to_owned();
+    let run = |words: &[&str]| run_with_data_dir(&args(words), Some(&dir));
+    assert_eq!(run(&["window", "list", "--json"]).expect("window list"), 0);
+    assert_eq!(
+        run(&["window", "focus", &id, "--json"]).expect("window focus"),
+        0
+    );
+    assert_eq!(
+        run(&["window", "focus", workspace.to_str().expect("utf8")]).expect("focus by workspace"),
+        0
+    );
+    assert!(run(&["window", "focus", "nope"]).is_err());
+    assert!(run(&["window", "bogus"]).is_err());
+
+    let projects = dir.join("projects.json");
+    std::fs::write(
+        &projects,
+        r#"{"active":"p1","projects":[{"id":"p1","name":"Alpha","task_root":"/tmp","members":[{"name":"core","path":"/tmp/core","base_ref":"main"}]}]}"#,
+    )
+    .expect("projects file");
+    assert_eq!(
+        run(&["project", "list", "--json"]).expect("project list"),
+        0
+    );
+    assert!(run(&["project", "bogus"]).is_err());
+    drop(handle);
 }

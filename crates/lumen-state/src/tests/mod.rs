@@ -70,6 +70,7 @@ mod settings_general_prefs;
 mod settings_pages;
 mod settings_select;
 mod settings_workflow;
+mod sidebar_drop;
 mod slash_paths;
 #[cfg(unix)]
 mod soak;
@@ -87,3 +88,4 @@ mod viewer_ext;
 mod vim_depth;
 mod vim_editing;
 mod vim_visual;
+mod workspace_sessions;

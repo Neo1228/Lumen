@@ -243,6 +243,9 @@ impl State {
             AppMenuAction::CheckUpdates,
             AppMenuAction::Shortcuts,
             AppMenuAction::ClearRecents,
+            AppMenuAction::ReportCrash,
+            AppMenuAction::FeatureTour,
+            AppMenuAction::SetupGuide,
             AppMenuAction::Keymap("app.settings"),
         ];
         if let Some(action) = fixed.into_iter().find(|a| action_token(a) == token) {
@@ -279,6 +282,9 @@ fn action_token(action: &AppMenuAction) -> String {
         AppMenuAction::Shortcuts => "shortcuts".to_owned(),
         AppMenuAction::About => "about".to_owned(),
         AppMenuAction::CheckUpdates => "updates".to_owned(),
+        AppMenuAction::ReportCrash => "crash.report".to_owned(),
+        AppMenuAction::FeatureTour => "tour.feature".to_owned(),
+        AppMenuAction::SetupGuide => "setup.guide".to_owned(),
     }
 }
 

@@ -169,6 +169,9 @@ pub(crate) struct Store<'a, S> {
     pub(crate) muted_workspaces: Cow<'a, [String]>,
     #[serde(default)]
     pub(crate) workspace_meta: Cow<'a, HashMap<String, WorkspaceMeta>>,
+    /// Sessions of workspaces that are not active, keyed by canonical path.
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    pub(crate) workspace_sessions: Cow<'a, HashMap<String, super::ws_state::WorkspaceSession>>,
     #[serde(default)]
     pub(crate) diag_completed: bool,
     #[serde(default)]

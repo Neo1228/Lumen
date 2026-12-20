@@ -541,6 +541,8 @@ pub struct State {
     headless: bool,
     pub(crate) theme_dark: bool,
     pub(crate) hovered: Option<String>,
+    /// An OS drag is hovering the sidebar with a folder: the drop overlay shows.
+    os_drop_sidebar_hover: bool,
     hover_since: Option<Instant>,
     tooltip_shown: bool,
     /// The tooltip was pinned by a scene or test, so a snapshot keeps it (see `prime_tooltip`).
@@ -612,6 +614,10 @@ pub struct State {
     pub(crate) notify: notify::NotifyState,
     muted_workspaces: Vec<String>,
     workspace_meta: HashMap<String, WorkspaceMeta>,
+    /// Saved sessions of workspaces that are not open right now.
+    workspace_sessions: HashMap<String, persist::WorkspaceSession>,
+    /// A workspace was explicitly entered (or restored): leaving it saves a snapshot.
+    workspace_attached: bool,
     restore_scroll: Option<f32>,
     draft_dirty: bool,
     pub(crate) fields: composer_field::FieldAux,
@@ -882,6 +888,7 @@ impl State {
             headless: false,
             theme_dark: true,
             hovered: None,
+            os_drop_sidebar_hover: false,
             hover_since: None,
             tooltip_shown: false,
             tooltip_pinned: false,
@@ -934,6 +941,8 @@ impl State {
             notify: notify::NotifyState::new(),
             muted_workspaces: Vec::new(),
             workspace_meta: HashMap::new(),
+            workspace_sessions: HashMap::new(),
+            workspace_attached: false,
             restore_scroll: None,
             draft_dirty: false,
             pending_images: Vec::new(),
