@@ -343,6 +343,7 @@ impl State {
     pub fn browser_navigate_to(&mut self, url: &str) {
         match normalize_address(url) {
             Ok(url) => {
+                self.note_feature("browser");
                 self.browser_ui.address = url.clone();
                 self.browser_ui.open = true;
                 self.bench

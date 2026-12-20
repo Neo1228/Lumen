@@ -172,6 +172,176 @@ pub const TOOLS: &[Tool] = &[
         destructive: false,
         schema: || json!({"type": "object", "properties": {"url": {"type": "string", "maxLength": 2048}}, "required": ["url"], "additionalProperties": false}),
     },
+    Tool {
+        name: "lumen_orchestration_list",
+        description: "List multi-agent orchestration runs with task counters.",
+        method: "orchestration.list",
+        cap: Cap::Read,
+        read_only: true,
+        destructive: false,
+        schema: none,
+    },
+    Tool {
+        name: "lumen_orchestration_status",
+        description: "Get a run's task graph, states, dispatches and mailbox messages.",
+        method: "orchestration.status",
+        cap: Cap::Read,
+        read_only: true,
+        destructive: false,
+        schema: || json!({"type": "object", "properties": {"run": {"type": "string", "description": "Run id; defaults to the latest run."}}, "additionalProperties": false}),
+    },
+    Tool {
+        name: "lumen_orchestration_config",
+        description: "Read the orchestration settings.",
+        method: "orchestration.config",
+        cap: Cap::Read,
+        read_only: true,
+        destructive: false,
+        schema: none,
+    },
+    Tool {
+        name: "lumen_orchestration_start",
+        description: "Start an orchestration run for a goal, or from an explicit plan object.",
+        method: "orchestration.start",
+        cap: Cap::Orchestrate,
+        read_only: false,
+        destructive: false,
+        schema: || {
+            json!({"type": "object", "properties": {
+            "goal": {"type": "string", "maxLength": 8000},
+            "repo": {"type": "string", "description": "Repository root for per-task worktrees."},
+            "base": {"type": "string"},
+            "plan": {"type": "object", "description": "{tasks:[{id,title,prompt,deps,gate}]} to skip decomposition."},
+            "depth": {"type": "integer", "minimum": 0, "maximum": 8}
+        }, "required": ["goal"], "additionalProperties": false})
+        },
+    },
+    Tool {
+        name: "lumen_orchestration_add_task",
+        description: "Add a task to an orchestration run's graph.",
+        method: "orchestration.add_task",
+        cap: Cap::Orchestrate,
+        read_only: false,
+        destructive: false,
+        schema: || {
+            json!({"type": "object", "properties": {
+            "run": {"type": "string"},
+            "id": {"type": "string", "maxLength": 64},
+            "title": {"type": "string", "maxLength": 500},
+            "prompt": {"type": "string", "maxLength": 8000},
+            "deps": {"type": "array", "items": {"type": "string"}},
+            "agent": {"type": "string", "maxLength": 128},
+            "gate": {"type": "string", "enum": ["tests", "review", "none"]}
+        }, "required": ["id"], "additionalProperties": false})
+        },
+    },
+    Tool {
+        name: "lumen_orchestration_send",
+        description: "Send a mailbox message to an agent of a run (to: task id, coordinator or *).",
+        method: "orchestration.send",
+        cap: Cap::Orchestrate,
+        read_only: false,
+        destructive: false,
+        schema: || {
+            json!({"type": "object", "properties": {
+            "run": {"type": "string"},
+            "from": {"type": "string"},
+            "to": {"type": "string"},
+            "kind": {"type": "string", "enum": ["status", "dispatch", "done", "handoff", "question", "answer", "review", "gate", "note"]},
+            "subject": {"type": "string", "maxLength": 200},
+            "body": {"type": "string", "maxLength": 8000},
+            "task": {"type": "string"}
+        }, "required": ["to"], "additionalProperties": false})
+        },
+    },
+    Tool {
+        name: "lumen_orchestration_inbox",
+        description: "Read mailbox messages for an agent; marks them read unless peek is true.",
+        method: "orchestration.inbox",
+        cap: Cap::Orchestrate,
+        read_only: false,
+        destructive: false,
+        schema: || {
+            json!({"type": "object", "properties": {
+            "run": {"type": "string"},
+            "agent": {"type": "string"},
+            "peek": {"type": "boolean"}
+        }, "required": ["agent"], "additionalProperties": false})
+        },
+    },
+    Tool {
+        name: "lumen_orchestration_done",
+        description: "Report a task result; advances gates and unblocks dependents.",
+        method: "orchestration.done",
+        cap: Cap::Orchestrate,
+        read_only: false,
+        destructive: false,
+        schema: || {
+            json!({"type": "object", "properties": {
+            "run": {"type": "string"},
+            "task": {"type": "string"},
+            "status": {"type": "string", "enum": ["ok", "failed"]},
+            "summary": {"type": "string", "maxLength": 8000}
+        }, "required": ["task"], "additionalProperties": false})
+        },
+    },
+    Tool {
+        name: "lumen_orchestration_gate",
+        description: "Approve or reject a task waiting on a review gate.",
+        method: "orchestration.gate",
+        cap: Cap::Orchestrate,
+        read_only: false,
+        destructive: true,
+        schema: || {
+            json!({"type": "object", "properties": {
+            "run": {"type": "string"},
+            "task": {"type": "string"},
+            "approved": {"type": "boolean"},
+            "note": {"type": "string", "maxLength": 2000}
+        }, "required": ["task", "approved"], "additionalProperties": false})
+        },
+    },
+    Tool {
+        name: "lumen_orchestration_tick",
+        description: "Run one scheduler step: collect finished agents, evaluate gates and dispatch ready tasks.",
+        method: "orchestration.tick",
+        cap: Cap::Orchestrate,
+        read_only: false,
+        destructive: false,
+        schema: || json!({"type": "object", "properties": {"run": {"type": "string"}}, "additionalProperties": false}),
+    },
+    Tool {
+        name: "lumen_orchestration_recover",
+        description: "Requeue tasks left active by a previous process from the JSONL store.",
+        method: "orchestration.recover",
+        cap: Cap::Orchestrate,
+        read_only: false,
+        destructive: false,
+        schema: || json!({"type": "object", "properties": {"run": {"type": "string"}}, "additionalProperties": false}),
+    },
+    Tool {
+        name: "lumen_orchestration_cancel",
+        description: "Cancel a whole orchestration run or one task.",
+        method: "orchestration.cancel",
+        cap: Cap::Orchestrate,
+        read_only: false,
+        destructive: true,
+        schema: || {
+            json!({"type": "object", "properties": {
+            "run": {"type": "string"},
+            "task": {"type": "string"}
+        }, "additionalProperties": false})
+        },
+    },
+    Tool {
+        name: "lumen_orchestration_configure",
+        description: "Replace the orchestration settings (concurrency, agents, gates, prompt).",
+        method: "orchestration.configure",
+        cap: Cap::Orchestrate,
+        read_only: false,
+        destructive: false,
+        schema: || json!({"type": "object", "properties": {"config": {"type": "object"}}, "required": ["config"], "additionalProperties": false}),
+    },
 ];
 
 /// The tool named `name`.

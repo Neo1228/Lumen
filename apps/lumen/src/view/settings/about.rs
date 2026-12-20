@@ -9,15 +9,9 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
 };
 
-fn status_text(status: &UpdateStatus, has_url: bool) -> String {
+fn status_text(status: &UpdateStatus) -> String {
     match status {
-        UpdateStatus::Idle => {
-            if has_url {
-                tr("settings.check_the_configured_release_feed_for_a_newer_version")
-            } else {
-                tr("settings.no_update_channel_configured")
-            }
-        }
+        UpdateStatus::Idle => tr("settings.check_the_configured_release_feed_for_a_newer_version"),
         UpdateStatus::NoChannel => tr("settings.no_update_channel_configured"),
         UpdateStatus::Checking => tr("settings.checking_for_updates"),
         UpdateStatus::UpToDate { latest, .. } => tr_args(
@@ -47,14 +41,7 @@ pub(in crate::view) fn about_rows(state: &State, cols: SettingsCols, kp: &str) -
     } else {
         "release"
     };
-    let url = state.feed_url();
-    let has_url = true;
-    let channel = if has_url {
-        url.clone()
-    } else {
-        tr("settings.no_update_channel_configured")
-    };
-    let status = status_text(state.update_status(), has_url);
+    let status = status_text(state.update_status());
     let hint = tr("settings.set_lumen_releases_url_or_updates_json_in_the_data_directory");
     let checking = matches!(state.update_status(), UpdateStatus::Checking);
     let mut rows = vec![
@@ -111,12 +98,6 @@ pub(in crate::view) fn about_rows(state: &State, cols: SettingsCols, kp: &str) -
         settings_group_marker_desc(
             "settings.updates",
             "settings.check_for_app_updates_and_install_a_newer_version",
-        ),
-        anchored(
-            state,
-            kp,
-            "update-channel",
-            settings_info_row("settings.update_channel", channel),
         ),
         anchored(
             state,

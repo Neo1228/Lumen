@@ -24,7 +24,7 @@ Navigation groups, in order: General and Plugins (General, Plugins); **Agents** 
 | Notifications | Desktop notifications, sounds, per-event toggles (turn, agent, approval, error, background job), per-event sound choices, do not disturb, quiet hours, test notification, delivery status card, muted workspaces |
 | Keyboard shortcuts | Keymap editor with recording, per-chord remove, Disable/Enable per action, per-action reset, Reset all, find box, All/Modified/Unassigned/Conflicts chips, file diagnostics and chord conflict notes |
 | Mobile | Companion server start/stop, loopback or local-network HTTPS mode, connection security, certificate fingerprint and CA address, pairing code, QR code with pinned fingerprint, paired devices and revoke; Tailscale detection with Serve on tailnet / Stop serving and Get certificate / Remove certificate plus the copyable MagicDNS address and QR code; Local discovery mDNS state for `_lumen._tcp` |
-| Privacy & security | Telemetry status (none), data directory and size, secret storage status and names, clear history/inbox/recents, forget trust |
+| Privacy & security | Telemetry switch and status, local event log, telemetry endpoint, crash report upload endpoint, data directory and size, secret storage status and names, clear history/inbox/recents, forget trust |
 | Advanced | Workspace diagnostics run, environment doctor for tools |
 | About | Version, release notes, update check |
 | Bots | Bots on or off, agent-switch and follow-up behaviour, cleanup sweep, the bot list and one page per bot: home chat session, agent, soul, memory with model tidy, items board, look around, connectors, group rooms, tools and MCP servers, pull request watch, webhooks and schedules ([Bots](bots.md)) |

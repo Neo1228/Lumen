@@ -226,6 +226,14 @@ jobs:
           "$CHECK/lumen.exe" --version
           rm -rf "$CHECK"
           ls -l dist
+      - name: Upload update signer
+        if: runner.os == 'Linux'
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-signer
+          path: target/release/lumen
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v7
         with:
           name: lumen-${{ matrix.name }}
@@ -243,13 +251,32 @@ jobs:
     steps:
       - uses: actions/download-artifact@v7
         with:
+          pattern: lumen-*
           path: dist
           merge-multiple: true
-      - name: Checksums
+      - uses: actions/download-artifact@v7
+        with:
+          name: update-signer
+          path: signer
+      - name: Checksums and signature
+        shell: bash
+        env:
+          LUMEN_UPDATE_KEY: ${{ secrets.LUMEN_UPDATE_KEY }}
         run: |
           set -euo pipefail
           cd dist
           sha256sum -- * > SHA256SUMS
+          if [ -n "${LUMEN_UPDATE_KEY:-}" ]; then
+            KEY="$(mktemp)"
+            printf '%s\n' "$LUMEN_UPDATE_KEY" > "$KEY"
+            chmod 600 "$KEY"
+            "../signer/lumen" update sign --key "$KEY" --comment "version:${GITHUB_REF_NAME#v}" SHA256SUMS
+            rm -f "$KEY"
+            test -s SHA256SUMS.minisig
+            cat SHA256SUMS.minisig
+          else
+            echo "LUMEN_UPDATE_KEY is not set; publishing SHA256SUMS without a signature" >&2
+          fi
           cat SHA256SUMS
       - uses: actions/upload-artifact@v7
         with:

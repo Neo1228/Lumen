@@ -1,13 +1,13 @@
 # lumen-integrations
 
-Third-party integrations for Lumen: forge APIs (GitHub, Linear, Jira), CDP browser control, update checks and sleep inhibition.
+Third-party integrations for Lumen: forge APIs (GitHub, Linear, Jira), CDP browser control and sleep inhibition.
 
 ## Public surface
 
 - `forge`: GitHub, Linear and Jira clients over a shared HTTP layer
 - `browser`: Chrome DevTools Protocol discovery, sessions, events, emulation and history
 - `keepawake`: `KeepAwakeGuard`, `KeepAwakeMode`
-- `update`, `IntegrationsError`
+- `IntegrationsError`
 
 ## Dependencies
 

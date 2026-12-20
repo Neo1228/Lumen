@@ -115,12 +115,7 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
     } else {
         "release"
     };
-    let url = state.releases_url();
-    let channel = if url.is_empty() {
-        tr("about.no_channel")
-    } else {
-        url
-    };
+    let channel = state.feed_url();
     let status = update_status(state);
     let title = tr("about.title");
     let panel = dialog_surface("about.dialog")

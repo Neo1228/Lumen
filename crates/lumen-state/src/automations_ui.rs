@@ -344,6 +344,7 @@ pub struct AutomationRunRow {
 impl State {
     /// Open the Automations page.
     pub fn open_automations_page(&mut self) {
+        self.note_feature("automations");
         self.exit_edit_mode();
         self.picker = PickerKind::None;
         self.picker_query.clear();

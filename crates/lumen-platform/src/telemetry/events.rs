@@ -36,6 +36,22 @@ pub struct EventDef {
     pub per_minute: u32,
 }
 
+/// Feature areas `feature_used` may name. Only these values are accepted.
+pub const FEATURES: &[&str] = &[
+    "settings",
+    "ipc",
+    "terminal",
+    "editor",
+    "browser",
+    "search",
+    "agents",
+    "git",
+    "plugins",
+    "orchestration",
+    "forge",
+    "automations",
+    "bots",
+];
 const OS: PropKind = PropKind::Enum(&["macos", "linux", "windows"]);
 const ARCH: PropKind = PropKind::Enum(&["x86_64", "aarch64"]);
 const CHANNEL: PropKind = PropKind::Enum(&["stable", "beta"]);
@@ -66,7 +82,7 @@ pub const EVENTS: &[EventDef] = &[
         description: "A feature area was used at least once in this session.",
         props: &[Prop {
             name: "feature",
-            kind: PropKind::Enum(&["settings", "ipc"]),
+            kind: PropKind::Enum(FEATURES),
         }],
         per_minute: 30,
     },
@@ -290,6 +306,27 @@ mod tests {
         assert!(
             doc.contains(&table),
             "docs/reference/telemetry.md is out of date; regenerate the table from markdown_table()"
+        );
+    }
+
+    #[test]
+    fn every_feature_area_is_accepted_and_nothing_else_is() {
+        for feature in FEATURES {
+            let event = validate(
+                "feature_used",
+                props(serde_json::json!({"feature": feature})),
+                0,
+            )
+            .expect(feature);
+            assert_eq!(event.props["feature"], *feature);
+        }
+        assert!(
+            validate(
+                "feature_used",
+                props(serde_json::json!({"feature": "not_a_feature"})),
+                0
+            )
+            .is_err()
         );
     }
 
