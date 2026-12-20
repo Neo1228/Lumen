@@ -136,9 +136,16 @@ the focus ring, not a colour swap.
 
 Elevation tokens: floating shadow `0 10px 24px rgb(0 0 0 / 0.18)`, dialog shadow
 `0 20px 60px rgb(0 0 0 / 0.28)` (dark `0 24px 72px rgb(0 0 0 / 0.55)`), menu shadow
-`0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.08)` (dark `0 12px 32px rgb(0 0 0 / 0.45)`).
-Lumen's single-pass SDF renderer has no shadow primitive, so panels use surface steps and 1px
-borders; scrims are `rgba(0,0,0,140)` for modals, `96` for sheets and `12` for click-away menus.
+`0 1px 2px rgb(0 0 0 / 0.04), 0 8px 24px rgb(0 0 0 / 0.08)` (dark `0 12px 32px rgb(0 0 0 / 0.45)`),
+notice shadow `--notice-shadow`, and `shadow-xs` `0 1px 2px 0 rgb(0 0 0 / 0.05)`.
+
+Shadows paint through `El::shadow(Shadow)` (`crates/ui/src/shadow.rs`): a stack of up to
+`MAX_SHADOW_LAYERS` CSS-style layers (`offset_x`, `offset_y`, `blur`, `spread`, `color`, `inset`).
+The token constructors are `Shadow::xs()`, `Shadow::floating()`, `Shadow::menu(dark)`,
+`Shadow::dialog(dark)` and `Shadow::notice(dark)`. The layout pass emits each blurred layer as six
+stacked translucent rounded rectangles (the SDF renderer has no blur stage for point shapes),
+matching the reference's reach; inset layers paint as strips clipped to the box's rounded outline.
+Scrims are `rgba(0,0,0,140)` for modals, `96` for sheets and `12` for click-away menus.
 
 ## Typography
 
