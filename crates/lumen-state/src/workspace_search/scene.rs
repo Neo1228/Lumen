@@ -24,6 +24,8 @@ impl State {
         panel.query.set_text("retry");
         panel.use_regex = true;
         panel.replace_open = true;
+        panel.filters_open = true;
+        panel.include.set_text("crates/**");
         panel.preview = true;
         panel.replacement.set_text("backoff attempt");
         panel.results = vec![
