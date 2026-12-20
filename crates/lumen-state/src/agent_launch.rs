@@ -1471,5 +1471,4 @@ mod tests {
             "claude 'a'\\''; rm -rf /; echo '\\'''"
         );
     }
-
 }
