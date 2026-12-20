@@ -22,6 +22,10 @@ Lumen keeps application state under the data directory and project-local configu
 | `automations.runs.jsonl` | JSON Lines | Automation run history |
 | `automations.cursor.json` | JSON | Per-automation dispatch cursors |
 | `automations.leases/` | Directory | Per-automation run leases |
+| `orchestration/config.json` | JSON | Orchestration settings (concurrency, retries, timeout, default agent CLIs, explains prompt, gates) |
+| `orchestration/runs/<run-id>/events.jsonl` | JSON Lines | Append-only run log: `run_created`, `task_added`, `task_updated`, `message_added`, `messages_read`, `run_updated`, `recovery`; a torn trailing line is ignored on replay |
+| `orchestration/api.json` | JSON, mode 0600 | Loopback API `{url, token}` written while `lumen orchestrate serve` runs |
+| `orchestration/.lock` | Lock file | Cross-process store write lock (3 s timeout, 30 s stale takeover) |
 | `projects.json` | JSON | Multi-repository projects |
 | `onboarding.json` | JSON | Onboarding completion marker |
 | `updates.json` | JSON | Update release URL |

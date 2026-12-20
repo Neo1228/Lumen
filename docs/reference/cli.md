@@ -44,6 +44,7 @@ lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
 | `worktree list [flags]` | — | List Git worktrees |
 | `worktree create [flags]` | — | Create a Git worktree next to the repository |
 | `worktree remove [flags]` | — | Remove a linked Git worktree |
+| `orchestrate <verb> [flags]` | — | Start, drive and coordinate multi-agent task graphs |
 | `remote [flags]` | — | Serve an SSH session REPL |
 | `companion [flags]` | — | Serve the companion web app over HTTP |
 | `serve [flags]` | — | Run the headless daemon with agent runs, queues, and the companion server |
@@ -206,3 +207,32 @@ lumen agent status [--json]
 ```
 
 `hooks on` writes the hook script and adds the managed entry to each of the 23 agent CLI configs under the home directory (explicit user action, the CLI equivalent of the settings consent dialog). `hooks off` removes only Lumen's entries and restores untouched configs byte-for-byte. `hooks status` prints one row per agent (`installed`, `partial`, `not_installed` or `error`) with config path and event counts. `agent status` prints the persisted last-status rows (`pane key`, state, agent type and detail); `--json` emits the same data as JSON.
+
+## Orchestration
+
+`lumen orchestrate` drives multi-agent runs (`lumen-orchestrate` is the same CLI as a standalone binary for agents). Every verb accepts `--data-dir DIR` (default: `LUMEN_HOME`, else the platform data directory) and `--json`.
+
+| Verb | Key flags | Behavior |
+| --- | --- | --- |
+| `start` | `--goal TEXT` or `--plan FILE`, `--repo PATH`, `--base REF`, `--depth N` | Creates a run. Without `--plan`, the coordinator agent decomposes the goal into a task graph |
+| `run` | start flags, `--timeout SECS`, `--poll-ms MS`, `--no-recover` | Starts a run and drives it: recovers stale tasks, dispatches ready tasks into worktrees, evaluates gates, retries and timeouts |
+| `add-task` | `--run ID`, `--id ID`, `--title`, `--prompt`, `--deps a,b`, `--agent PROG`, `--gate tests\|review\|none`, `--test-cmd "..."`, `--retries N`, `--timeout SECS` | Adds a node to a run's DAG (cycles, unknown deps and duplicate ids are rejected) |
+| `list` / `status` | `--run ID` | Lists runs, or prints the task graph with states, attempts, summaries, errors and messages |
+| `tick` | `--run ID`, `--wait`, `--timeout SECS` | One scheduler step, or drive until terminal |
+| `send` | `--run ID`, `--from A`, `--to B`, `--subject`, `--body`, `--kind status\|question\|answer\|handoff\|review\|...` | Posts a mailbox message (`to` may be a task id, `coordinator` or `*`) |
+| `inbox` | `--run ID`, `--agent ID`, `--peek` | Returns unread messages for an agent and marks them read; `--peek` leaves them unread |
+| `done` | `--run ID`, `--task ID`, `--status ok\|failed`, `--summary TEXT` | Reports a task result; starts gates and unblocks dependents |
+| `gate` | `--run ID`, `--task ID`, `--approve` / `--reject`, `--note TEXT` | Resolves a task waiting on a review gate |
+| `recover` | `--run ID`, `--drive` | Requeues tasks left active by a previous process from the JSONL store |
+| `cancel` | `--run ID`, `--task ID` | Cancels a run or one task |
+| `wait` | `--run ID`, `--timeout SECS` | Waits for a run to leave `running` |
+| `config` | `--concurrency`, `--retries`, `--timeout`, `--coordinator-agent/-args`, `--worker-agent/-args`, `--reviewer-agent/-args`, `--coordinator-prompt`, `--prompt-file`, `--tests-gate on\|off`, `--review-gate on\|off`, `--test-command "..."`, `--max-depth`, `--auto-release` | Reads or updates `<data>/orchestration/config.json` |
+| `serve` | `--bind 127.0.0.1`, `--port 47823` | Runs the loopback HTTP API (bearer token in `api.json`, mode 0600) |
+| `api` | — | Prints the running loopback endpoint and token |
+| `mcp` | — | Runs the orchestration MCP server over stdio (newline-delimited JSON-RPC) |
+
+Agent contract: the runtime sets `LUMEN_ORCHESTRATION_RUN_ID`, `_TASK_ID`, `_ROLE`, `_WORKTREE`, `_DISPATCH_ID`, `_DEPTH`, `_DATA_DIR` and `LUMEN_PROMPT`, runs the configured `program args... <prompt>` in the task's worktree (no shell), and reads the worker result from a JSON line on stdout (`{"status":"ok\|failed","summary":"..."}`) or from a `done` call. Reviewers answer `{"approved":true\|false,"summary":"..."}`.
+
+Loopback API routes (all but `GET /health` need `Authorization: Bearer <token>`): `GET /runs`, `GET /runs/latest`, `GET /runs/<id>`, `GET /runs/<id>/inbox?agent=&peek=1`, `POST /runs/<id>/send`, `POST /runs/<id>/done`, `POST /runs/<id>/gate`, `POST /runs/<id>/cancel`, `POST /runs` (`{goal, repo?, base?, plan?}`).
+
+MCP tools: `orchestrate_start`, `orchestrate_status`, `orchestrate_list`, `orchestrate_add_task`, `orchestrate_send`, `orchestrate_inbox`, `orchestrate_done`, `orchestrate_gate`, `orchestrate_tick`, `orchestrate_recover`, `orchestrate_cancel`, `orchestrate_config`, `orchestrate_inbox_info`.

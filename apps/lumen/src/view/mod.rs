@@ -34,6 +34,7 @@ mod composer;
 mod composer_chrome;
 mod context_menu;
 mod dashboard;
+mod orchestration;
 mod field;
 mod floating_terminal;
 mod forge_checks;

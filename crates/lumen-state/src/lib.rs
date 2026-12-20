@@ -75,6 +75,7 @@ mod model;
 mod notes;
 mod notify;
 mod onboarding;
+mod orchestration;
 mod os;
 pub mod overlay_dialogs;
 mod pages;
@@ -145,6 +146,11 @@ pub use self::agent_launch_sessions::{AgentSessionEntry, discover_agent_sessions
 pub use self::agents::AgentRole;
 pub use self::agents::AgentRun;
 pub use self::agents::RunState;
+pub use lumen_orchestration::model::{
+    AgentConfig as OrchestrationAgentConfig, AgentRole as OrchestrationRole, GateSpec as OrchestrationGate, Run as OrchestrationRun,
+    RunState as OrchestrationRunState, Task as OrchestrationTask,
+    TaskState as OrchestrationTaskState,
+};
 pub use self::app_menu::{AppMenuAction, AppMenuId, AppMenuItem, AppMenuState};
 pub use self::approvals::ApprovalMode;
 pub use self::artifacts::{Artifact, ArtifactActionFilter, ArtifactPreview};
@@ -232,6 +238,9 @@ pub use self::notify::{
 };
 pub use self::onboarding::{OnboardingState, OnboardingStep, ProviderCheck};
 pub use self::os::shift_prefix;
+pub use self::orchestration::{
+    ORCHESTRATION_AGENTS, OrchestrationNumber, orchestration_agent_for, orchestration_next_agent,
+};
 pub use self::overlay_dialogs::{
     ConfirmFocus, ConfirmKind, ConfirmState, ExportDialog, FeatureStep, FeatureWall, LargePaste,
     NotificationCard, OverlayDialogs, ShortcutsSheet, TrustItem, TrustKind, TrustState,
@@ -470,6 +479,7 @@ pub struct State {
     pub(crate) forge: forge_pages::ForgeUi,
     /// Full pages (Stats, Session history, Artifacts, Skills) and the accounts/profiles state.
     pub(crate) pages: pages::Pages,
+    pub(crate) orchestration: orchestration::OrchestrationUi,
     pub(crate) expanded_details: HashSet<String>,
     pub(crate) vim_mode: bool,
     pub(crate) format_on_save: bool,
@@ -788,6 +798,7 @@ impl State {
             inbox_scroll: 0,
             forge: forge_pages::ForgeUi::default(),
             pages: pages::Pages::default(),
+            orchestration: orchestration::OrchestrationUi::default(),
             expanded_details: HashSet::new(),
             vim_mode: false,
             format_on_save: false,

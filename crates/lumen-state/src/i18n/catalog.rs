@@ -5731,6 +5731,126 @@ pub static CATALOG: &[Message] = &[
         source: "Welcome to Lumen",
     },
     Message {
+        id: "orchestration.attempts",
+        source: "Attempts: {n}",
+    },
+    Message {
+        id: "orchestration.configured_agent",
+        source: "configured agent",
+    },
+    Message {
+        id: "orchestration.depends_on",
+        source: "Depends on: {deps}",
+    },
+    Message {
+        id: "orchestration.empty_hint",
+        source: "Run `lumen orchestrate start --goal \"...\"` in a repository to decompose a goal and dispatch agents.",
+    },
+    Message {
+        id: "orchestration.empty_title",
+        source: "No orchestration runs yet",
+    },
+    Message {
+        id: "orchestration.gate.review",
+        source: "review",
+    },
+    Message {
+        id: "orchestration.gate.tests",
+        source: "tests",
+    },
+    Message {
+        id: "orchestration.gate_review_line",
+        source: "{task} is waiting on a review gate (lumen orchestrate gate --task {task} --approve)",
+    },
+    Message {
+        id: "orchestration.gate_tests_line",
+        source: "{task} is running its tests gate",
+    },
+    Message {
+        id: "orchestration.gates_waiting",
+        source: "Waiting on gates",
+    },
+    Message {
+        id: "orchestration.messages",
+        source: "Messages",
+    },
+    Message {
+        id: "orchestration.no_dependencies",
+        source: "No dependencies",
+    },
+    Message {
+        id: "orchestration.no_tasks",
+        source: "No tasks in this run",
+    },
+    Message {
+        id: "orchestration.recovered",
+        source: "Recovered after restart: {tasks}",
+    },
+    Message {
+        id: "orchestration.run.cancelled",
+        source: "cancelled",
+    },
+    Message {
+        id: "orchestration.run.completed",
+        source: "completed",
+    },
+    Message {
+        id: "orchestration.run.failed",
+        source: "failed",
+    },
+    Message {
+        id: "orchestration.run.running",
+        source: "running",
+    },
+    Message {
+        id: "orchestration.state.cancelled",
+        source: "Cancelled",
+    },
+    Message {
+        id: "orchestration.state.failed",
+        source: "Failed",
+    },
+    Message {
+        id: "orchestration.state.passed",
+        source: "Passed",
+    },
+    Message {
+        id: "orchestration.state.pending",
+        source: "Pending",
+    },
+    Message {
+        id: "orchestration.state.ready",
+        source: "Ready",
+    },
+    Message {
+        id: "orchestration.state.review",
+        source: "Review",
+    },
+    Message {
+        id: "orchestration.state.running",
+        source: "Running",
+    },
+    Message {
+        id: "orchestration.state.verifying",
+        source: "Verifying",
+    },
+    Message {
+        id: "orchestration.summary",
+        source: "{run} · {state} · {passed}/{total} passed · {active} active · {failed} failed",
+    },
+    Message {
+        id: "orchestration.task_graph",
+        source: "Task graph",
+    },
+    Message {
+        id: "orchestration.title",
+        source: "Orchestration",
+    },
+    Message {
+        id: "orchestration.unread",
+        source: "unread",
+    },
+    Message {
         id: "overlay.action.cancel",
         source: "Cancel",
     },
@@ -9121,6 +9241,194 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.optional_id_name_entries_comma_or_newline_separated",
         source: "Optional `id=Name` entries, comma or newline separated.",
+    },
+    Message {
+        id: "settings.orchestration_agent_current",
+        source: "Current:",
+    },
+    Message {
+        id: "settings.orchestration_agent_unset",
+        source: "not configured",
+    },
+    Message {
+        id: "settings.orchestration_agents",
+        source: "Default agents",
+    },
+    Message {
+        id: "settings.orchestration_agents_desc",
+        source: "CLI program used for each role. Use `lumen orchestrate config` for custom programs and arguments.",
+    },
+    Message {
+        id: "settings.orchestration_auto_release",
+        source: "Release worktrees when tasks pass",
+    },
+    Message {
+        id: "settings.orchestration_auto_release_desc",
+        source: "Tries to remove the task worktree after its gates pass. Dirty worktrees are kept.",
+    },
+    Message {
+        id: "settings.orchestration_change_agent",
+        source: "Change agent",
+    },
+    Message {
+        id: "settings.orchestration_cli",
+        source: "Agent commands",
+    },
+    Message {
+        id: "settings.orchestration_cli_agents",
+        source: "Messages, status and results",
+    },
+    Message {
+        id: "settings.orchestration_cli_desc",
+        source: "The same operations through `lumen orchestrate` and the MCP server (`lumen orchestrate mcp`).",
+    },
+    Message {
+        id: "settings.orchestration_cli_service",
+        source: "Loopback API and MCP",
+    },
+    Message {
+        id: "settings.orchestration_concurrency",
+        source: "Parallel tasks",
+    },
+    Message {
+        id: "settings.orchestration_concurrency_desc",
+        source: "Tasks allowed to run at once. Current:",
+    },
+    Message {
+        id: "settings.orchestration_dashboard",
+        source: "Task graph",
+    },
+    Message {
+        id: "settings.orchestration_dashboard_desc",
+        source: "Inspect the task graph with states, gates and messages.",
+    },
+    Message {
+        id: "settings.orchestration_depth",
+        source: "Worker nesting limit",
+    },
+    Message {
+        id: "settings.orchestration_depth_desc",
+        source: "At 1 only the coordinator can start workers. Current:",
+    },
+    Message {
+        id: "settings.orchestration_gates",
+        source: "Gates",
+    },
+    Message {
+        id: "settings.orchestration_gates_desc",
+        source: "Preconditions a task must pass after its worker reports success.",
+    },
+    Message {
+        id: "settings.orchestration_minus",
+        source: "−",
+    },
+    Message {
+        id: "settings.orchestration_open",
+        source: "Open dashboard",
+    },
+    Message {
+        id: "settings.orchestration_open_graph",
+        source: "Open task graph",
+    },
+    Message {
+        id: "settings.orchestration_plus",
+        source: "+",
+    },
+    Message {
+        id: "settings.orchestration_prompt",
+        source: "Coordinator prompt",
+    },
+    Message {
+        id: "settings.orchestration_prompt_current",
+        source: "Current prompt",
+    },
+    Message {
+        id: "settings.orchestration_prompt_desc",
+        source: "Instructions given to the coordinator for decomposing goals and to workers as context.",
+    },
+    Message {
+        id: "settings.orchestration_prompt_placeholder",
+        source: "Coordinator instructions",
+    },
+    Message {
+        id: "settings.orchestration_prompt_row",
+        source: "Prompt",
+    },
+    Message {
+        id: "settings.orchestration_prompt_row_desc",
+        source: "Press Enter or Save to store the prompt.",
+    },
+    Message {
+        id: "settings.orchestration_recover",
+        source: "Restart recovery",
+    },
+    Message {
+        id: "settings.orchestration_recover_button",
+        source: "Recover",
+    },
+    Message {
+        id: "settings.orchestration_recover_desc",
+        source: "Requeue tasks that were interrupted by a restart.",
+    },
+    Message {
+        id: "settings.orchestration_retries",
+        source: "Retries per task",
+    },
+    Message {
+        id: "settings.orchestration_retries_desc",
+        source: "Extra attempts after a failed worker or gate. Current:",
+    },
+    Message {
+        id: "settings.orchestration_review_gate",
+        source: "Review step",
+    },
+    Message {
+        id: "settings.orchestration_review_gate_desc",
+        source: "A reviewer agent must approve before a task passes.",
+    },
+    Message {
+        id: "settings.orchestration_role_coordinator",
+        source: "Coordinator agent",
+    },
+    Message {
+        id: "settings.orchestration_role_reviewer",
+        source: "Reviewer agent",
+    },
+    Message {
+        id: "settings.orchestration_role_worker",
+        source: "Worker agent",
+    },
+    Message {
+        id: "settings.orchestration_runs_desc",
+        source: "Stored runs:",
+    },
+    Message {
+        id: "settings.orchestration_runtime",
+        source: "Runtime limits",
+    },
+    Message {
+        id: "settings.orchestration_runtime_desc",
+        source: "How the orchestrator schedules worker agents.",
+    },
+    Message {
+        id: "settings.orchestration_save",
+        source: "Save prompt",
+    },
+    Message {
+        id: "settings.orchestration_tests_gate",
+        source: "Tests must pass",
+    },
+    Message {
+        id: "settings.orchestration_tests_gate_desc",
+        source: "Run a command in the task worktree after the worker finishes. Command:",
+    },
+    Message {
+        id: "settings.orchestration_timeout",
+        source: "Task timeout",
+    },
+    Message {
+        id: "settings.orchestration_timeout_desc",
+        source: "Worker timeout in seconds. Current:",
     },
     Message {
         id: "settings.orchid",
