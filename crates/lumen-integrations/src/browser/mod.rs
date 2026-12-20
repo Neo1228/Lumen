@@ -15,6 +15,7 @@ mod agent;
 mod annotate;
 mod cdp;
 mod clipboard;
+mod cookies;
 mod discover;
 mod emulation;
 mod events;
@@ -45,6 +46,11 @@ pub use cdp::{
     clear_data_summary, decode_screenshot_data,
 };
 pub use clipboard::copy_image_to_clipboard;
+pub use cookies::{
+    CookieFormat, ImportedCookie, MAX_COOKIE_FILE_BYTES, MAX_COOKIES, ParsedCookies, clear_store,
+    load_store, merge_into_store, parse_cookie_file, parse_cookie_text, set_cookies_params,
+    store_path,
+};
 pub use discover::find_browser;
 pub use emulation::{DEVICE_PRESETS, DevicePreset, device_preset, find_device_preset};
 pub use events::{
