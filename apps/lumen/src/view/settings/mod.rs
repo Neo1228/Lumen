@@ -27,6 +27,7 @@ pub(super) mod mcp;
 pub(super) mod metrics;
 pub(super) mod mobile;
 pub(super) mod nav;
+mod platform_rows;
 pub(super) mod panes_b_ko;
 pub(super) mod qr;
 pub(super) mod quick;
