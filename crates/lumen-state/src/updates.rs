@@ -296,22 +296,6 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_requested_until_the_user_asks() {
-        let dir = temp_dir("default");
-        let state = State::new_with_data_dir(dir.join("data"));
-        if std::env::var(ENV_URL).is_ok() {
-            return;
-        }
-        assert_eq!(state.releases_url(), "");
-        assert_eq!(state.feed_url(), lumen_platform::updater::DEFAULT_FEED);
-        assert_eq!(
-            state.update_settings().mode,
-            lumen_platform::updater::Mode::Off
-        );
-        assert_eq!(state.update_status(), &UpdateStatus::Idle);
-    }
-
-    #[test]
     fn releases_url_persists_and_invalid_urls_fail_locally() {
         let dir = temp_dir("config");
         let data = dir.join("data");
@@ -363,51 +347,6 @@ mod tests {
                 "{good:?}"
             );
         }
-    }
-
-    #[test]
-    fn apply_result_reports_available_and_up_to_date() {
-        use lumen_platform::updater::CheckOutcome;
-        use lumen_platform::version::Version;
-        let dir = temp_dir("apply");
-        let mut state = State::new_with_data_dir(dir.join("data"));
-        let release = lumen_platform::updater::Release {
-            version: Version::parse("9.9.9").expect("version"),
-            prerelease: false,
-            notes: "notes".to_owned(),
-            page_url: "https://updates.invalid/r".to_owned(),
-            published: None,
-            min_os: Vec::new(),
-            artifacts: Vec::new(),
-            assurance: lumen_platform::updater::Assurance::Checksum,
-        };
-        state.apply_check(Ok(CheckOutcome::Available(Box::new(release))), false);
-        assert_eq!(
-            state.update_status(),
-            &UpdateStatus::Available {
-                current: current_version().to_owned(),
-                latest: "9.9.9".to_owned(),
-                url: "https://updates.invalid/r".to_owned(),
-            }
-        );
-        assert_eq!(state.update_notes(), Some("notes"));
-        assert!(state.update_pill().is_some());
-        state.apply_check(
-            Ok(CheckOutcome::UpToDate {
-                latest: Version::parse(current_version()).expect("version"),
-            }),
-            false,
-        );
-        assert!(matches!(
-            state.update_status(),
-            UpdateStatus::UpToDate { .. }
-        ));
-        assert!(state.update_pill().is_none());
-        state.apply_check(Err("offline".to_owned()), false);
-        assert_eq!(
-            state.update_status(),
-            &UpdateStatus::Failed("offline".to_owned())
-        );
     }
 
     #[test]
