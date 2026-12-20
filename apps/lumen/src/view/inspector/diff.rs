@@ -33,7 +33,7 @@ use crate::view::prelude::*;
 use crate::view::text::{file_lang, fit_text, mono_width, wrap_to_width};
 use crate::view::theme::{
     FS_MICRO, FS_SMALL, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, dim,
-    divider_strong, edges, fg_text, inspector_surface, muted, over,
+    divider_strong, edges, fg_text, green, inspector_surface, muted, over,
 };
 use crate::view::widgets::{
     ScrollThumb, fixed_label, hairline, icon_button, is_hovered, scroll_thumb, spacer, thumb_len,
@@ -983,6 +983,22 @@ impl Ctx<'_> {
                 .child(
                     El::text(place, FS_MICRO, muted())
                         .size(Size::Grow(1.0), Size::Fixed(LINE_H_MICRO)),
+                )
+                .child(
+                    glyph_button(
+                        self.state,
+                        &format!("scm.diff.note.{id}|note-resolve"),
+                        icons::svg(AppIcon::CircleCheck),
+                        &tr(if note.resolved {
+                            "git.review_note.reopen"
+                        } else {
+                            "git.review_note.resolve"
+                        }),
+                        11.0,
+                        if note.resolved { green() } else { muted() },
+                    )
+                    .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                    .on_press(move |s: &mut State| s.note_toggle_resolved(id)),
                 )
                 .child(
                     glyph_button(
