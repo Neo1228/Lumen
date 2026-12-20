@@ -27,6 +27,8 @@ mod agents_catalog;
 mod app_glyphs;
 mod app_menu;
 mod approval;
+mod approval_context;
+mod approval_reply;
 mod artifacts;
 mod automations;
 mod bot_avatar;
