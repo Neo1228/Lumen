@@ -1,20 +1,28 @@
 //! `@` file mention popover above the composer: workspace files ranked by the fuzzy scorer for the
 //! token under the caret. Hidden unless the caret sits in an `@token`.
 
-use crate::icons::{self, AppIcon};
+use crate::icons;
 use crate::state::State;
 use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_BODY, FS_TINY, RADIUS_MD, dim, edges, fg_body, fg_text, muted, over};
-use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, spacer, thumb_len};
+use crate::view::theme::{
+    FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, dim, edges, fg_body, fg_text, muted, over,
+};
+use crate::view::widgets::{
+    ScrollThumb, is_hovered, loading_spinner, scroll_thumb, spacer, thumb_len,
+};
 
 /// One suggestion row height.
 const ROW_H: f32 = 34.0;
-/// Panel padding and border.
-const PAD: f32 = 5.0;
+/// Vertical gap between rows (`gap-0.5`).
+const ROW_GAP: f32 = 2.0;
+/// Status line (`px-2 py-1.5 text-xs`).
+const STATUS_H: f32 = 28.0;
+/// Panel padding (`p-1`) and border.
+const PAD: f32 = 4.0;
 const BORDER: f32 = 1.0;
 /// Row side padding, glyph size and the gaps between glyph, file name and folder.
 const ROW_PX: f32 = 8.0;
@@ -51,14 +59,31 @@ pub(in crate::view) fn mention_popup(
     let width = chat_w.max(220.0).min(pane_w.max(120.0));
     let inner_w = (width - (PAD + BORDER) * 2.0).max(80.0);
     let room = (body_h - composer_h - approval_h - todo_h - GAP + 8.0).max(ROW_H);
-    let max_rows = (((MAX_H.min(room) - (PAD + BORDER) * 2.0) / ROW_H).floor() as usize).max(1);
-    let shown = count.min(max_rows);
+    let inner_max = (MAX_H.min(room) - (PAD + BORDER) * 2.0).max(ROW_H);
+    let max_rows = (((inner_max + ROW_GAP) / (ROW_H + ROW_GAP)).floor() as usize).max(1);
+    let shown = if rows.is_empty() {
+        1
+    } else {
+        count.min(max_rows)
+    };
     let start = if selected >= shown {
         selected + 1 - shown
     } else {
         0
     };
-    let panel_h = (PAD + BORDER) * 2.0 + shown as f32 * ROW_H;
+    let row_block_h = |n: usize| -> f32 {
+        if n == 0 {
+            0.0
+        } else {
+            n as f32 * ROW_H + (n - 1) as f32 * ROW_GAP
+        }
+    };
+    let panel_h = (PAD + BORDER) * 2.0
+        + if rows.is_empty() {
+            STATUS_H
+        } else {
+            row_block_h(shown)
+        };
     let label = if rows.is_empty() {
         if loading {
             tr("chat.mention.loading")
@@ -77,24 +102,29 @@ pub(in crate::view) fn mention_popup(
         .role("listbox")
         .label(label.clone())
         .size(Size::Fixed(width), Size::Fixed(panel_h))
-        .fill(t().panel_surface)
-        .border(over(t().panel_border, t().panel_surface), BORDER)
-        .radius(14.0)
+        .fill(t().popover)
+        .border(over(t().border, t().popover), BORDER)
+        .radius(RADIUS_LG)
         .padding(Edges::all(PAD))
-        .gap(0.0);
+        .gap(ROW_GAP);
     if rows.is_empty() {
-        let text_w = inner_w - ROW_PX * 2.0;
-        let shown_text = fit_text(&label, FS_TINY, text_w, false);
-        let shown_w = text_width_px(&shown_text, FS_TINY, false) + 1.0;
+        let icon_w = if loading { 14.0 + 8.0 } else { 0.0 };
+        let text_w = (inner_w - ROW_PX * 2.0 - icon_w).max(40.0);
+        let shown_text = fit_text(&label, FS_SMALL, text_w, false);
+        let shown_w = text_width_px(&shown_text, FS_SMALL, false) + 1.0;
+        let mut status = row()
+            .size(Size::Fixed(inner_w), Size::Fixed(STATUS_H))
+            .padding(edges(ROW_PX, 0.0, ROW_PX, 0.0))
+            .gap(8.0)
+            .align(Align::Center);
+        if loading {
+            status = status.child(loading_spinner(14.0, muted()));
+        }
         panel = panel.child(
-            row()
-                .size(Size::Fixed(inner_w), Size::Fixed(ROW_H))
-                .padding(edges(ROW_PX, 0.0, ROW_PX, 0.0))
-                .align(Align::Center)
-                .child(
-                    El::text(shown_text, FS_TINY, dim())
-                        .size(Size::Fixed(shown_w.min(text_w)), Size::Fixed(16.0)),
-                ),
+            status.child(
+                El::text(shown_text, FS_SMALL, muted())
+                    .size(Size::Fixed(shown_w.min(text_w)), Size::Fixed(16.0)),
+            ),
         );
     }
     // Text left of the row's right padding once the glyph and its gap are taken off.
@@ -130,7 +160,7 @@ pub(in crate::view) fn mention_popup(
                 Color::TRANSPARENT
             })
             .child(El::icon(
-                icons::svg(AppIcon::FileText),
+                icons::svg(crate::view::inspector::files::file_icon(&item.name)),
                 GLYPH,
                 if is_selected { fg_text() } else { muted() },
             ))
@@ -143,7 +173,7 @@ pub(in crate::view) fn mention_popup(
         panel = panel.child(line.on_press(move |s: &mut State| s.mention_popup_accept(index)));
     }
     if count > shown && !loading {
-        let track_h = shown as f32 * ROW_H;
+        let track_h = row_block_h(shown);
         let thumb_h = thumb_len(track_h, shown as f32, count as f32);
         let travel = (track_h - thumb_h).max(0.0);
         let at = start as f32 / (count - shown) as f32;

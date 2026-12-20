@@ -14,8 +14,8 @@ use crate::view::widgets::{ghost_hover_fill, icon_button, is_hovered, spacer};
 const ROW_H: f32 = 36.0;
 /// Header line height (`h-8`).
 const HEADER_H: f32 = 32.0;
-/// Rows listed before the "+N more" button takes over.
-const MAX_ROWS: usize = 3;
+/// Full row cap (`NativeChatQueuedMessageList`): up to six rows before "+N more".
+const MAX_ROWS: usize = 6;
 /// Height of the "+N more" button row.
 const MORE_H: f32 = 28.0;
 /// Width of one 12px icon button (`icon_button` adds 12px).
