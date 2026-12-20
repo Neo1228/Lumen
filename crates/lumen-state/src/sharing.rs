@@ -494,7 +494,6 @@ mod tests {
     use crate::State;
     use lumen_share::BundleKind;
     use std::fs;
-    
 
     fn temp_state(label: &str) -> (State, lumen_core::testutil::TestDir) {
         let dir = lumen_core::testutil::TestDir::with_prefix("lumen-share-state", label);
