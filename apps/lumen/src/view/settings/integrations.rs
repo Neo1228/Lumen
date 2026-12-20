@@ -21,8 +21,8 @@ const ROW_H: f32 = 57.0;
 
 fn icon_for(provider: Provider) -> &'static str {
     icons::svg(match provider {
-        Provider::GitHub => AppIcon::FolderGit,
-        Provider::GitLab => AppIcon::Workspaces,
+        Provider::GitHub => AppIcon::Github,
+        Provider::GitLab => AppIcon::Gitlab,
         Provider::Bitbucket => AppIcon::Folder,
         Provider::AzureDevOps => AppIcon::Globe,
         Provider::Gitea => AppIcon::Server,

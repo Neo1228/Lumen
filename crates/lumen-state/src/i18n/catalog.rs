@@ -12271,6 +12271,22 @@ pub static CATALOG: &[Message] = &[
         source: "Voice input",
     },
     Message {
+        id: "settings.voice_speech_model",
+        source: "Speech model",
+    },
+    Message {
+        id: "settings.voice_speech_model_desc",
+        source: "Where audio is transcribed: an OpenAI-compatible endpoint or a local whisper.cpp model.",
+    },
+    Message {
+        id: "settings.voice_words",
+        source: "Words",
+    },
+    Message {
+        id: "settings.voice_words_desc",
+        source: "Clean up what the transcript puts in the message box.",
+    },
+    Message {
         id: "settings.when_a_long_file_operation_finishes",
         source: "When a long file operation finishes.",
     },

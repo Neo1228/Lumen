@@ -330,6 +330,10 @@ pub(super) fn dictation_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
                 State::set_dictation_silence_stop,
             ),
         ),
+        settings_group_marker_desc(
+            "settings.voice_speech_model",
+            "settings.voice_speech_model_desc",
+        ),
         anchored(
             state,
             kp,
@@ -398,6 +402,7 @@ pub(super) fn dictation_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
                 ],
             ),
         ),
+        settings_group_marker_desc("settings.voice_words", "settings.voice_words_desc"),
         anchored(
             state,
             kp,
@@ -412,6 +417,7 @@ pub(super) fn dictation_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
                 State::set_remove_fillers,
             ),
         ),
+        settings_group_marker("settings.privacy"),
         anchored(
             state,
             kp,
