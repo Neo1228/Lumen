@@ -153,6 +153,17 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
     ui.downloads = snapshot.downloads;
     ui.cursor = snapshot.cursor;
     ui.agent_cursor = snapshot.agent_cursor;
+    if let Some(popup) = snapshot.popup.as_ref()
+        && popup.seq != ui.popup_seen
+    {
+        ui.popup_seen = popup.seq;
+        ui.popup_wait = Some(super::model::PopupWait {
+            known: ui.tabs.iter().map(|tab| tab.id.clone()).collect(),
+            url: popup.url.clone(),
+            follow: popup.user_gesture,
+            started: std::time::Instant::now(),
+        });
+    }
     // A prompt already answered stays hidden until the worker publishes the next one.
     let incoming = snapshot
         .prompt

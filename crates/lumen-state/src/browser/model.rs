@@ -120,6 +120,21 @@ pub struct BrowserUi {
     pub load_failure: Option<LoadFailure>,
     /// The next press on the page picks an element for Grab or Annotate instead of clicking.
     pub pick: Option<PickMode>,
+    /// Sequence number of the last popup this panel reacted to.
+    pub popup_seen: u64,
+    /// A popup the panel is waiting to see as a tab.
+    pub popup_wait: Option<PopupWait>,
+}
+
+/// A window the page opened, until its tab shows up in the browser's tab list.
+#[derive(Clone, Debug)]
+pub struct PopupWait {
+    /// Tab ids that existed when the popup was requested.
+    pub known: Vec<String>,
+    pub url: String,
+    /// Switch to the new tab (the page asked for it with a user gesture).
+    pub follow: bool,
+    pub started: std::time::Instant,
 }
 
 /// What a page press does while the element picker is armed.
@@ -190,6 +205,8 @@ impl Default for BrowserUi {
             prompt_pass: String::new(),
             load_failure: None,
             pick: None,
+            popup_seen: 0,
+            popup_wait: None,
         }
     }
 }
