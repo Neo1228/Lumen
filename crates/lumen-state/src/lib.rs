@@ -338,6 +338,7 @@ pub use self::terminal::{
 };
 pub use self::tour::TourStep;
 pub use self::types::CenterTab;
+pub use self::editor::CellEditView;
 pub use self::viewer_ext::{MediaSnapshot, MermaidBlockView, PdfSnapshot, PdfZoom};
 pub use self::types::DragKind;
 pub use self::types::InboxEntry;

@@ -16,6 +16,14 @@ pub(crate) struct TableUi {
     path: String,
     /// Cached parse keyed by path, viewer revision and show flag.
     cache: RefCell<Option<TableCache>>,
+    /// Cell edits keep the table on screen although they load the text editor.
+    pub(crate) keep: bool,
+    /// The editor is being entered by a cell edit, not by the user.
+    pub(crate) internal: bool,
+    /// Selected cell as (row, column) of the drawn grid: row 0 is the header.
+    pub(crate) selected: Option<(usize, usize)>,
+    /// The cell being typed into.
+    pub(crate) editing: Option<super::table_ui::CellEdit>,
 }
 
 fn viewer_text(state: &State) -> String {
@@ -30,6 +38,9 @@ impl crate::editor::EditorToolsState {
     /// Clear the table-view path (viewer closed).
     pub(crate) fn table_reset(&mut self) {
         self.table.path.clear();
+        self.table.keep = false;
+        self.table.selected = None;
+        self.table.editing = None;
         *self.table.cache.borrow_mut() = None;
     }
 }
@@ -54,7 +65,7 @@ impl State {
         let Some(viewer) = self.viewer.as_ref() else {
             return false;
         };
-        if viewer.is_binary || self.edit_mode {
+        if viewer.is_binary || (self.edit_mode && !self.tools.table.keep) {
             return false;
         }
         !self.tools.table.path.is_empty() && self.tools.table.path == viewer.path
@@ -81,6 +92,9 @@ impl State {
         let path = viewer.path.clone();
         if self.tools.table.path == path {
             self.tools.table.path.clear();
+            self.tools.table.keep = false;
+            self.tools.table.selected = None;
+            self.tools.table.editing = None;
             self.viewer_scroll = 0.0;
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.raw_view"));
         } else {
@@ -151,6 +165,9 @@ impl State {
         }
         if path != Some(self.tools.table.path.as_str()) {
             self.tools.table.path.clear();
+            self.tools.table.keep = false;
+            self.tools.table.selected = None;
+            self.tools.table.editing = None;
         }
     }
 }

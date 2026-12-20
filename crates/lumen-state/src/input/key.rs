@@ -70,6 +70,9 @@ impl State {
         if self.search_panel_key(&key) {
             return;
         }
+        if self.viewer_ext_key(&key) {
+            return;
+        }
         if self.files_key(&key) {
             return;
         }
