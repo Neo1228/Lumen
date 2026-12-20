@@ -52,7 +52,38 @@ pub(in crate::view) fn sidebar(state: &State, width: f32, height: f32) -> El {
     if let Some(pill) = crate::view::overlay_dialogs::update_pill_row(state, width) {
         side = side.child(pill);
     }
+    if state.sidebar_drop_hover() && width > 16.0 && height > 16.0 {
+        side = side.child(sidebar_drop_overlay(width - 16.0, height - 16.0));
+    }
     side
+}
+
+/// The folder-drop affordance shown over the sidebar while an OS folder drag hovers it.
+fn sidebar_drop_overlay(inner_w: f32, inner_h: f32) -> El {
+    let title = tr("shell.sidebar.drop_project_title");
+    let hint = tr("shell.sidebar.drop_project_hint");
+    col()
+        .key("sidebar.drop_overlay")
+        .size(Size::Fixed(inner_w), Size::Fixed(inner_h))
+        .fill(t().worktree_sidebar_accent)
+        .radius(RADIUS_MD)
+        .border(t().worktree_sidebar_ring, 1.0)
+        .center()
+        .gap(6.0)
+        .absolute(8.0, 8.0)
+        .child(El::icon(AppIcon::Folder, 20.0, muted()))
+        .child(fixed_label_medium(
+            &title,
+            FS_BODY,
+            t().worktree_sidebar_accent_foreground,
+            18.0,
+        ))
+        .child(fixed_label(
+            &fit_text(&hint, FS_SMALL, (inner_w - 16.0).max(0.0), false),
+            FS_SMALL,
+            muted(),
+            16.0,
+        ))
 }
 
 /// Pad a fixed-height block by the sidebar inset (the column itself has no side padding).
