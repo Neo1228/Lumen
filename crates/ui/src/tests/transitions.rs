@@ -424,13 +424,22 @@ fn fade_fill_is_immediate_under_reduced_motion_and_on_settled_frames() {
 #[test]
 fn the_overlay_transitions_match_the_reference_durations_and_curves() {
     // Popover, menu and tooltip: 150 ms, the CSS `ease` keyword, both ways.
-    assert_eq!(transitions::POPOVER_IN, Transition::new(0.150, Easing::Ease));
+    assert_eq!(
+        transitions::POPOVER_IN,
+        Transition::new(0.150, Easing::Ease)
+    );
     assert_eq!(transitions::POPOVER_OUT, transitions::POPOVER_IN);
     // Dialog: 200 ms both ways. Sheet: 300 ms in, 200 ms out, ease-in-out.
     assert_eq!(transitions::DIALOG_IN, Transition::new(0.200, Easing::Ease));
     assert_eq!(transitions::DIALOG_OUT, transitions::DIALOG_IN);
-    assert_eq!(transitions::SHEET_IN, Transition::new(0.300, Easing::EaseInOut));
-    assert_eq!(transitions::SHEET_OUT, Transition::new(0.200, Easing::EaseInOut));
+    assert_eq!(
+        transitions::SHEET_IN,
+        Transition::new(0.300, Easing::EaseInOut)
+    );
+    assert_eq!(
+        transitions::SHEET_OUT,
+        Transition::new(0.200, Easing::EaseInOut)
+    );
     // Colour transitions: Tailwind's 150 ms ease-in-out, hover in and out alike.
     assert_eq!(transitions::HOVER_IN, transitions::HOVER_OUT);
     assert_eq!(transitions::PRESS, transitions::HOVER_IN);
