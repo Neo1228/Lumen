@@ -63,7 +63,7 @@ pub struct SearchBarView {
     pub regex: bool,
     /// The **All tabs** toggle is on: hits span every terminal tab in the pane.
     pub all_tabs: bool,
-    /// `3 of 12`, `No matches`, `1000+ matches`, or empty while the query is empty.
+    /// `3/12`, `No results`, `12+` (no current match yet) or `0/0` while the query is empty.
     pub summary: String,
 }
 

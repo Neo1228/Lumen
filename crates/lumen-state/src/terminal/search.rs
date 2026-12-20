@@ -79,21 +79,23 @@ impl TerminalSearch {
             (self.matches.len(), self.current)
         };
         let summary = if self.field.is_empty() {
-            String::new()
+            "0/0".to_owned()
         } else if self.invalid {
-            "Invalid pattern".into()
+            crate::i18n::tr("terminal_browser.search.invalid")
         } else if total == 0 {
-            "No matches".into()
+            crate::i18n::tr("terminal_browser.search.no_results")
         } else {
             let cap = if self.all_tabs { MAX_ALL_HITS } else { 1_000 };
-            let count = if total >= cap {
+            let capped = total >= cap;
+            let count = if capped {
                 format!("{cap}+")
             } else {
                 total.to_string()
             };
             match current {
-                Some(index) => format!("{} of {count}", index + 1),
-                None => format!("{count} matches"),
+                Some(index) => format!("{}/{count}", index + 1),
+                None if capped => count,
+                None => format!("{count}+"),
             }
         };
         SearchBarView {
