@@ -28,6 +28,7 @@ lumen-editor.workspace = true
 lumen-state.workspace = true
 lumen-agent-history.workspace = true
 lumen-terminal.workspace = true
+lumen-render.workspace = true
 lumen-provider.workspace = true
 unicode-segmentation.workspace = true
 

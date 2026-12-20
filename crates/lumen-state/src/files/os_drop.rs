@@ -28,10 +28,9 @@ impl State {
     }
 
     /// Track an OS drag over the window so the explorer row under the pointer is hit-tested.
-    pub fn os_file_hover(&mut self, path: Option<PathBuf>, x: f32, y: f32) -> bool {
+    pub fn os_file_hover(&mut self, path: Option<PathBuf>, x: f32, y: f32) {
         let _ = path;
-        let changed = self.handle_pointer_move(x, y);
-        changed
+        self.handle_pointer_move(x, y);
     }
 
     /// Handle a dropped OS path: import it into the explorer folder under the pointer when the
