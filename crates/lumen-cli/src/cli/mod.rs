@@ -8,6 +8,9 @@
 mod ask;
 mod file;
 mod git;
+mod plugin;
+#[cfg(test)]
+mod plugin_tests;
 mod serve;
 #[cfg(test)]
 mod serve_tests;
@@ -103,6 +106,7 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
         "worktree" => worktree::run_worktree(&args[1..], data_dir),
         "file" => file::run_file(&args[1..], data_dir),
         "session" => session::run_session(&args[1..], data_dir),
+        "plugin" => plugin::run_plugin(&args[1..], data_dir),
         "--help" | "-h" | "help" => {
             print!("{}", help_text());
             Ok(0)
