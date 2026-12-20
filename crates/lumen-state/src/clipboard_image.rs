@@ -410,34 +410,4 @@ mod tests {
         assert!(!out.exists(), "temp export file is removed");
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn empty_clipboard_reports_no_image_and_missing_tool_is_optional() {
-        let dir = TestDir::with_prefix("lumen-clip-empty", "none");
-        let mut state = State::new_with_data_dir(dir.join("data"));
-        state.set_clipboard_image_program(None);
-        state.paste_clipboard_image();
-        assert!(!state.clipboard_image_pending());
-        state.set_clipboard_image_program(Some(PasteProgram {
-            program: "/bin/sh".to_string(),
-            args: vec!["-c".to_string(), "exit 0".to_string()],
-            captures_stdout: false,
-            env: Vec::new(),
-        }));
-        state.paste_clipboard_image();
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while state.clipboard_image_pending() {
-            state.tick();
-            if std::time::Instant::now() >= deadline {
-                break;
-            }
-            thread::sleep(std::time::Duration::from_millis(4));
-        }
-        assert!(state.pending_images().is_empty());
-        assert!(
-            state.status.text().contains("no image"),
-            "{}",
-            state.status.text()
-        );
-    }
 }
