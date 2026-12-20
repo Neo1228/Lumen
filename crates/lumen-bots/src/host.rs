@@ -10,6 +10,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use crate::chatlog;
+use crate::claims::ClaimCheck;
 use crate::connector::{
     ConnectorEnv, ConnectorHandle, ConnectorStatus, Inbound, Poster, StatusCell, Streamer,
     split_message,
@@ -58,7 +59,7 @@ struct Shared {
     gate: Mutex<Gate>,
     runs: Mutex<HashMap<String, Run>>,
     posters: HashMap<ConnectorKind, Arc<dyn Poster>>,
-    configs: HashMap<ConnectorKind, ConnectorConfig>,
+    configs: Mutex<HashMap<ConnectorKind, ConnectorConfig>>,
     statuses: Vec<(ConnectorKind, StatusCell)>,
     stop: AtomicBool,
 }
@@ -113,7 +114,7 @@ impl BotHost {
             gate: Mutex::new(Gate::default()),
             runs: Mutex::new(HashMap::new()),
             posters,
-            configs,
+            configs: Mutex::new(configs),
             statuses,
             stop: AtomicBool::new(false),
         });
@@ -165,7 +166,12 @@ impl BotHost {
 
 fn announce(shared: &Shared, text: &str) {
     {
-        for (kind, config) in &shared.configs {
+        let configs = shared
+            .configs
+            .lock()
+            .map(|guard| guard.clone())
+            .unwrap_or_default();
+        for (kind, config) in &configs {
             let (Some(chat), Some(poster)) =
                 (config.allowed_chats.first(), shared.posters.get(kind))
             else {
@@ -266,12 +272,65 @@ impl<'a> Replier<'a> {
     }
 }
 
+fn allow_claimed_user(shared: &Shared, inbound: &Inbound) {
+    if let Ok(mut configs) = shared.configs.lock()
+        && let Some(config) = configs.get_mut(&inbound.kind)
+        && !config.allowed_users.contains(&inbound.user)
+    {
+        config.allowed_users.push(inbound.user.clone());
+    }
+    let mut bots = shared.deps.store.load();
+    if let Some(bot) = bots.iter_mut().find(|bot| bot.id == shared.bot.id) {
+        let config = bot.ensure_connector(inbound.kind);
+        if !config.allowed_users.contains(&inbound.user) {
+            config.allowed_users.push(inbound.user.clone());
+        }
+        let _ = shared.deps.store.save(&bots);
+    }
+}
+
 fn handle(shared: &Arc<Shared>, inbound: Inbound) {
-    let Some(config) = shared.configs.get(&inbound.kind) else {
+    let Some(config) = shared
+        .configs
+        .lock()
+        .ok()
+        .and_then(|configs| configs.get(&inbound.kind).cloned())
+    else {
         return;
     };
+    // A Telegram pairing code claims a token-connected bot before the allow-list gate.
+    if inbound.kind == ConnectorKind::Telegram && !config.allows(&inbound.chat, &inbound.user) {
+        match shared
+            .deps
+            .hub
+            .check_telegram_claim(&shared.bot.id, &inbound.text)
+        {
+            ClaimCheck::Match => {
+                allow_claimed_user(shared, &inbound);
+                shared.deps.hub.note(
+                    &shared.bot.id,
+                    EventKind::Command,
+                    format!("Telegram {} paired", inbound.user),
+                );
+                Replier::new(shared, &inbound)
+                    .say("Paired. You are now this bot's owner and can talk to it here.");
+                return;
+            }
+            ClaimCheck::Wrong => {
+                Replier::new(shared, &inbound)
+                    .say("That pairing code is not right. Check the code in Lumen and try again.");
+                return;
+            }
+            ClaimCheck::Locked => {
+                Replier::new(shared, &inbound)
+                    .say("Too many wrong pairing codes. Try again in an hour.");
+                return;
+            }
+            ClaimCheck::NotAGuess => {}
+        }
+    }
     let decision = match shared.gate.lock() {
-        Ok(mut gate) => gate.decide(config, &inbound, Instant::now()),
+        Ok(mut gate) => gate.decide(&config, &inbound, Instant::now()),
         Err(_) => return,
     };
     let hub = &shared.deps.hub;
@@ -462,11 +521,31 @@ fn execute(shared: &Shared, key: &str, cancel: &Arc<AtomicBool>, inbound: &Inbou
         }
     };
     let log = home::chat_log_path(&shared.deps.store.home_dir(bot), key);
+    let prompt = if inbound.media.is_empty() {
+        inbound.text.clone()
+    } else {
+        let mut prompt = inbound.text.clone();
+        prompt.push_str("\n\nAttachments:");
+        for item in &inbound.media {
+            if item.local_path.is_empty() {
+                prompt.push_str(&format!(
+                    "\n- {} ({}), not downloaded",
+                    item.kind, item.mime
+                ));
+            } else {
+                prompt.push_str(&format!(
+                    "\n- {} {}: {} ({})",
+                    item.kind, item.file_name, item.local_path, item.mime
+                ));
+            }
+        }
+        prompt
+    };
     let request = RunRequest {
         bot: bot.clone(),
         system: load_system(&shared.deps.store, bot, inbound.kind.title()),
         history: chatlog::load(&log),
-        prompt: inbound.text.clone(),
+        prompt: prompt.clone(),
         mcp_servers: crate::mcp::servers_for(&shared.deps.store, bot, &cwd),
         cwd,
         cancel: cancel.clone(),
@@ -490,7 +569,7 @@ fn execute(shared: &Shared, key: &str, cancel: &Arc<AtomicBool>, inbound: &Inbou
             } else {
                 replier.say(&text);
             }
-            chatlog::append(&log, &inbound.text, &text, lumen_core::timeutil::now_secs());
+            chatlog::append(&log, &prompt, &text, lumen_core::timeutil::now_secs());
             hub.note(&bot.id, EventKind::Replied, clip(&text, 80));
         }
         Err(_) if cancel.load(Ordering::SeqCst) => {

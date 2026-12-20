@@ -4,8 +4,8 @@ use lumen_input::KeyInput;
 use lumen_integrations::forge::{
     ProjectField, ProjectFieldValue, ProjectMutationValue, ProjectSummary, ProjectTable,
     ProjectViewSummary, clear_project_field, fetch_project_table, github_list_project_views,
-    github_list_projects, parse_project_ref, picker_filter_projects, resolve_project_ref,
-    update_project_field,
+    github_list_projects, parse_project_ref, picker_filter_projects, reorder_project_item,
+    resolve_project_ref, update_project_field,
 };
 
 use super::model::{ProjectCellEdit, ProjectInputFocus};
@@ -454,6 +454,56 @@ impl State {
         true
     }
 
+    /// Reorder a board card within its lane, placing it before `before_id`. The previous card in
+    /// the lane is sent as `afterId` to `updateProjectV2ItemPosition` (none: top of the lane).
+    /// Returns false when the request is already busy, the cards are in different lanes or the
+    /// target does not exist.
+    pub fn projects_reorder_card(&mut self, item_id: &str, before_id: &str) -> bool {
+        if item_id == before_id || self.forge.tasks.projects.pending_mutation {
+            return false;
+        }
+        let Some(table) = self.forge.tasks.projects.table.clone() else {
+            return false;
+        };
+        let Some(field) = table.view.board_field().cloned() else {
+            return false;
+        };
+        let Some((order, after_id)) = reorder_rows(&table.rows, &field, item_id, before_id) else {
+            return false;
+        };
+        let generation = self.forge.tasks.projects.table_generation;
+        let project_id = table.project_id.clone();
+        let original = table.rows.clone();
+        let projects = &mut self.forge.tasks.projects;
+        projects.pending_mutation = true;
+        projects.mutation_error = None;
+        if let Some(table) = projects.table.as_mut() {
+            table.rows = order;
+        }
+        let item_for_task = item_id.to_owned();
+        let after_for_task = after_id.clone();
+        self.spawn_task(
+            "project reorder",
+            move || reorder_project_item(&project_id, &item_for_task, after_for_task.as_deref()),
+            move |s, result| {
+                if s.forge.tasks.projects.table_generation != generation {
+                    return;
+                }
+                s.forge.tasks.projects.pending_mutation = false;
+                match result {
+                    Ok(()) => s.forge.tasks.projects.mutation_error = None,
+                    Err(err) => {
+                        s.forge.tasks.projects.mutation_error = Some(err);
+                        if let Some(table) = s.forge.tasks.projects.table.as_mut() {
+                            table.rows = original;
+                        }
+                    }
+                }
+            },
+        );
+        true
+    }
+
     /// Clear the field of the open cell editor.
     pub fn projects_clear_edit_field(&mut self) {
         let Some(edit) = self.forge.tasks.projects.edit.clone() else {
@@ -736,5 +786,99 @@ mod tests {
         assert!(!valid_date("2026-12-32"));
         assert!(!valid_date("2026/12/20"));
         assert!(!valid_date(""));
+    }
+}
+
+/// Lane key of a row for the board field.
+fn row_lane(row: &lumen_integrations::forge::ProjectRow, field: &ProjectField) -> String {
+    match row.value(&field.id) {
+        Some(ProjectFieldValue::SingleSelect { option_id, .. }) => option_id.clone(),
+        Some(ProjectFieldValue::Iteration { iteration_id, .. }) => iteration_id.clone(),
+        Some(value) => value.display(),
+        None => String::new(),
+    }
+}
+
+/// Move `item_id` before `before_id` inside their shared lane. Returns the new row order and the
+/// previous card in the lane (the `afterId` sent to GitHub; `None` for the top of the lane).
+fn reorder_rows(
+    rows: &[lumen_integrations::forge::ProjectRow],
+    field: &ProjectField,
+    item_id: &str,
+    before_id: &str,
+) -> Option<(Vec<lumen_integrations::forge::ProjectRow>, Option<String>)> {
+    let dragged = rows.iter().find(|row| row.id == item_id)?;
+    let target = rows.iter().find(|row| row.id == before_id)?;
+    let lane = row_lane(dragged, field);
+    if lane != row_lane(target, field) {
+        return None;
+    }
+    let mut order = rows.to_vec();
+    let from = order.iter().position(|row| row.id == item_id)?;
+    let dragged_row = order.remove(from);
+    let target_index = order.iter().position(|row| row.id == before_id)?;
+    let after_id = order[..target_index]
+        .iter()
+        .rev()
+        .find(|row| row_lane(row, field) == lane)
+        .map(|row| row.id.clone());
+    order.insert(target_index, dragged_row);
+    Some((order, after_id))
+}
+
+#[cfg(test)]
+mod reorder_tests {
+    use super::*;
+
+    fn row(id: &str, lane: &str) -> lumen_integrations::forge::ProjectRow {
+        let mut row = lumen_integrations::forge::ProjectRow {
+            id: id.into(),
+            title: id.into(),
+            ..Default::default()
+        };
+        row.field_values.insert(
+            "STATUS".into(),
+            ProjectFieldValue::SingleSelect {
+                option_id: lane.into(),
+                name: lane.into(),
+                color: String::new(),
+            },
+        );
+        row
+    }
+
+    #[test]
+    fn reorder_puts_the_card_before_the_target_within_its_lane() {
+        let field = ProjectField {
+            id: "STATUS".into(),
+            name: "Status".into(),
+            data_type: "SINGLE_SELECT".into(),
+            ..Default::default()
+        };
+        let rows = vec![
+            row("A", "todo"),
+            row("B", "done"),
+            row("C", "todo"),
+            row("D", "todo"),
+        ];
+        // C before A -> top of the lane, no afterId.
+        let (order, after) = reorder_rows(&rows, &field, "C", "A").unwrap();
+        assert_eq!(
+            order.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+            ["C", "A", "B", "D"]
+        );
+        assert_eq!(after, None);
+        // D before C -> after the previous todo in the lane (none: C is first todo).
+        let (order, after) = reorder_rows(&rows, &field, "D", "C").unwrap();
+        assert_eq!(
+            order.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(),
+            ["A", "B", "D", "C"]
+        );
+        assert_eq!(after.as_deref(), Some("A"));
+        // Reorder across lanes is refused.
+        assert!(reorder_rows(&rows, &field, "A", "B").is_none());
+        // Missing targets are refused.
+        assert!(reorder_rows(&rows, &field, "X", "A").is_none());
+        assert!(reorder_rows(&rows, &field, "A", "X").is_none());
     }
 }

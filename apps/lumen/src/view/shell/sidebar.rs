@@ -414,7 +414,9 @@ fn bots_section(state: &State, width: f32) -> Vec<El> {
                 .radius(RADIUS_MD)
                 .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
                 .on_press(move |s: &mut State| s.bots_open(Some(&id)))
-                .child(crate::view::bot_avatar::avatar(&bot.id, &bot.name, 16.0))
+                .child(crate::view::bot_avatar::avatar_for_bot(
+                    state, &bot.id, &bot.name, 16.0,
+                ))
                 .child(fixed_label_medium(
                     &fit_text(
                         &bot.name,

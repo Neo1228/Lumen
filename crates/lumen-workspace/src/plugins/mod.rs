@@ -19,7 +19,7 @@ pub mod v2;
 
 use std::path::PathBuf;
 
-pub use discover::{discover, problems};
+pub use discover::{discover, load_dev_paths, problems, save_dev_paths};
 pub use resolve::{hook_commands, mcp_servers, resolve_alias};
 pub use summary::summary;
 pub use trust::{set_enabled, set_trusted};

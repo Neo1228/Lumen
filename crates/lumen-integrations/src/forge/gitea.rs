@@ -4,9 +4,10 @@
 use serde_json::{Value, json};
 
 use super::hosted::{
-    AuthStatus, BranchReview, ChecksSummary, HostedReview, NewReview, enc, ensure_ok, str_at,
+    AuthStatus, BranchReview, ChecksSummary, HostedReview, IssueDetail, NewReview, ReviewVerdict,
+    enc, ensure_ok, str_at,
 };
-use super::{CheckItem, CreatedItem, ForgeKind, PrStatus};
+use super::{CheckItem, CommentItem, CreatedItem, ForgeKind, IssueItem, MergeMethod, PrStatus};
 use crate::accounts::{Credential, Provider};
 use crate::rest::Call;
 
@@ -157,6 +158,79 @@ fn parse_status(value: &Value) -> CheckItem {
     }
 }
 
+fn parse_comment(value: &Value) -> Option<CommentItem> {
+    let body = str_at(value, "/body");
+    let author = str_at(value, "/user/login");
+    Some(CommentItem {
+        author,
+        body,
+        created_at: str_at(value, "/created_at"),
+        url: {
+            let url = str_at(value, "/html_url");
+            if url.is_empty() {
+                str_at(value, "/url")
+            } else {
+                url
+            }
+        },
+        reactions: Vec::new(),
+    })
+}
+
+fn names(value: &Value, pointer: &str) -> Vec<String> {
+    value
+        .pointer(pointer)
+        .and_then(Value::as_array)
+        .map(|entries| {
+            entries
+                .iter()
+                .filter_map(|entry| {
+                    entry.as_str().map(str::to_owned).or_else(|| {
+                        entry
+                            .get("login")
+                            .or_else(|| entry.get("name"))
+                            .and_then(Value::as_str)
+                            .map(str::to_owned)
+                    })
+                })
+                .filter(|name| !name.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn parse_issue(value: &Value) -> Option<IssueItem> {
+    if value.get("pull_request").is_some_and(|pr| !pr.is_null()) {
+        return None;
+    }
+    let number = value.get("number").and_then(Value::as_u64)?;
+    let author = str_at(value, "/user/login");
+    let mut assignees = names(value, "/assignees");
+    if assignees.is_empty() {
+        let assignee = str_at(value, "/assignee/login");
+        if !assignee.is_empty() {
+            assignees.push(assignee);
+        }
+    }
+    let assignee = assignees.join(", ");
+    Some(IssueItem {
+        id: format!("#{number}"),
+        title: str_at(value, "/title"),
+        state: if str_at(value, "/state") == "closed" {
+            "CLOSED".to_owned()
+        } else {
+            "OPEN".to_owned()
+        },
+        url: str_at(value, "/html_url"),
+        labels: names(value, "/labels"),
+        assignee,
+        source: "gitea".to_owned(),
+        author,
+        assignees,
+        updated_at: str_at(value, "/updated_at"),
+    })
+}
+
 impl HostedReview for GiteaClient {
     fn kind(&self) -> ForgeKind {
         ForgeKind::Gitea
@@ -305,6 +379,161 @@ impl HostedReview for GiteaClient {
             url: review.pr.url,
         })
     }
+
+    fn pr_comments(&self, number: u64) -> Result<Vec<CommentItem>, String> {
+        let body = self
+            .get(&format!(
+                "{}/issues/{number}/comments?limit=50",
+                self.repo_url()
+            ))?
+            .json()
+            .map_err(|e| e.to_string())?;
+        Ok(body
+            .as_array()
+            .map(|items| items.iter().filter_map(parse_comment).collect())
+            .unwrap_or_default())
+    }
+
+    fn comment(&self, number: u64, body: &str) -> Result<(), String> {
+        let payload = json!({"body": body});
+        ensure_ok(
+            "Gitea",
+            self.call(
+                "POST",
+                &format!("{}/issues/{number}/comments", self.repo_url()),
+            )?
+            .json(&payload)
+            .send()
+            .map_err(|e| e.to_string())?,
+        )
+        .map(|_| ())
+    }
+
+    fn merge(&self, number: u64, method: MergeMethod) -> Result<String, String> {
+        let do_word = match method {
+            MergeMethod::Merge => "merge",
+            MergeMethod::Squash => "squash",
+            MergeMethod::Rebase => "rebase",
+        };
+        let payload = json!({"Do": do_word});
+        ensure_ok(
+            "Gitea",
+            self.call("POST", &format!("{}/pulls/{number}/merge", self.repo_url()))?
+                .json(&payload)
+                .send()
+                .map_err(|e| e.to_string())?,
+        )?;
+        Ok(format!("Merged #{number} ({do_word})"))
+    }
+
+    fn review(&self, number: u64, verdict: ReviewVerdict, body: &str) -> Result<(), String> {
+        let event = match verdict {
+            ReviewVerdict::Approve => "APPROVED",
+            ReviewVerdict::RequestChanges => "REQUEST_CHANGES",
+            ReviewVerdict::Comment => "COMMENT",
+        };
+        let payload = json!({"event": event, "body": body});
+        ensure_ok(
+            "Gitea",
+            self.call(
+                "POST",
+                &format!("{}/pulls/{number}/reviews", self.repo_url()),
+            )?
+            .json(&payload)
+            .send()
+            .map_err(|e| e.to_string())?,
+        )
+        .map(|_| ())
+    }
+
+    fn issues(
+        &self,
+        state: &str,
+        limit: usize,
+        query: Option<&str>,
+    ) -> Result<Vec<IssueItem>, String> {
+        let word = match state {
+            "closed" => "closed",
+            "all" => "all",
+            _ => "open",
+        };
+        let mut url = format!(
+            "{}/issues?state={word}&type=issues&limit={limit}&page=1",
+            self.repo_url()
+        );
+        if let Some(query) = query.map(str::trim).filter(|q| !q.is_empty()) {
+            url.push_str(&format!("&q={}", enc(query)));
+        }
+        let body = self.get(&url)?.json().map_err(|e| e.to_string())?;
+        Ok(body
+            .as_array()
+            .map(|items| items.iter().filter_map(parse_issue).collect())
+            .unwrap_or_default())
+    }
+
+    fn issue(&self, number: u64) -> Result<IssueDetail, String> {
+        let base = format!("{}/issues/{number}", self.repo_url());
+        let value = self.get(&base)?.json().map_err(|e| e.to_string())?;
+        let item = parse_issue(&value).ok_or("Gitea returned an unreadable issue")?;
+        let comments = self
+            .get(&format!("{base}/comments?limit=50"))?
+            .json()
+            .map_err(|e| e.to_string())?;
+        let comments = comments
+            .as_array()
+            .map(|items| items.iter().filter_map(parse_comment).collect())
+            .unwrap_or_default();
+        Ok(IssueDetail {
+            item,
+            body: str_at(&value, "/body"),
+            comments,
+        })
+    }
+
+    fn issue_comment(&self, number: u64, body: &str) -> Result<(), String> {
+        self.comment(number, body)
+    }
+
+    fn issue_create(
+        &self,
+        title: &str,
+        body: &str,
+        labels: &[String],
+    ) -> Result<CreatedItem, String> {
+        let mut label_ids: Vec<u64> = Vec::new();
+        if !labels.is_empty() {
+            let known = self
+                .get(&format!("{}/labels?limit=50", self.repo_url()))?
+                .json()
+                .map_err(|e| e.to_string())?;
+            if let Some(entries) = known.as_array() {
+                for wanted in labels {
+                    if let Some(id) = entries
+                        .iter()
+                        .find(|entry| str_at(entry, "/name").eq_ignore_ascii_case(wanted))
+                        .and_then(|entry| entry.get("id").and_then(Value::as_u64))
+                    {
+                        label_ids.push(id);
+                    }
+                }
+            }
+        }
+        let payload = json!({"title": title, "body": body, "labels": label_ids});
+        let reply = ensure_ok(
+            "Gitea",
+            self.call("POST", &format!("{}/issues", self.repo_url()))?
+                .json(&payload)
+                .send()
+                .map_err(|e| e.to_string())?,
+        )?;
+        let created = reply.json().map_err(|e| e.to_string())?;
+        let item = parse_issue(&created).ok_or("Gitea returned an unreadable issue")?;
+        Ok(CreatedItem {
+            id: item.id,
+            title: item.title,
+            url: item.url,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -445,5 +674,84 @@ mod tests {
             err.contains("rejected the token") && err.contains("token is required"),
             "{err}"
         );
+    }
+
+    #[test]
+    fn comments_merge_and_reviews_use_the_gitea_endpoints() {
+        const COMMENT: &str = r#"{"body":"Looks good","user":{"login":"ada"},
+          "created_at":"2026-12-19T10:00:00Z","html_url":"https://git.test/comment/1"}"#;
+        let fake = Fake::start(vec![
+            Route::new(
+                "GET",
+                "/issues/3/comments",
+                vec![Resp::json(200, &format!("[{COMMENT}]"))],
+            ),
+            Route::new("POST", "/issues/3/comments", vec![Resp::json(201, COMMENT)]),
+            Route::new("POST", "/pulls/3/merge", vec![Resp::json(200, "{}")]),
+            Route::new("POST", "/pulls/3/reviews", vec![Resp::json(200, "{}")]),
+        ]);
+        let client = client(&fake);
+        assert_eq!(client.pr_comments(3).unwrap()[0].body, "Looks good");
+        client.comment(3, "A comment").unwrap();
+        assert_eq!(
+            client.merge(3, MergeMethod::Squash).unwrap(),
+            "Merged #3 (squash)"
+        );
+        client
+            .review(3, ReviewVerdict::RequestChanges, "Please test")
+            .unwrap();
+        let seen = fake.seen();
+        let body_of = |needle: &str| -> Value {
+            let request = seen
+                .iter()
+                .find(|request| request.method == "POST" && request.target.contains(needle))
+                .unwrap();
+            serde_json::from_str(&request.body).unwrap()
+        };
+        assert_eq!(body_of("/comments")["body"], "A comment");
+        assert_eq!(body_of("/merge")["Do"], "squash");
+        assert_eq!(body_of("/reviews")["event"], "REQUEST_CHANGES");
+        assert_eq!(body_of("/reviews")["body"], "Please test");
+    }
+
+    #[test]
+    fn issues_list_detail_comment_and_create() {
+        const ISSUE: &str = r#"{"number":4,"title":"Login fails","state":"open",
+          "html_url":"https://git.test/acme/app/issues/4","body":"Details",
+          "user":{"login":"ada"},"labels":[{"name":"bug"}],"assignees":[{"login":"jun"}],
+          "updated_at":"2026-12-19T10:00:00Z"}"#;
+        let fake = Fake::start(vec![
+            Route::new(
+                "GET",
+                "/issues?state=open",
+                vec![Resp::json(
+                    200,
+                    &format!(r#"[{ISSUE},{{"number":8,"title":"PR","pull_request":{{}}}}]"#),
+                )],
+            ),
+            Route::new(
+                "GET",
+                "/issues/4/comments",
+                vec![Resp::json(
+                    200,
+                    r#"[{"body":"Fixed","user":{"login":"jun"},"created_at":"2026-12-19T11:00:00Z"}]"#,
+                )],
+            ),
+            Route::new("GET", "/issues/4", vec![Resp::json(200, ISSUE)]),
+            Route::new("POST", "/issues/4/comments", vec![Resp::json(201, "{}")]),
+            Route::new("POST", "/issues", vec![Resp::json(201, ISSUE)]),
+        ]);
+        let client = client(&fake);
+        let listed = client.issues("open", 10, Some("login")).unwrap();
+        assert_eq!(listed.len(), 1, "pull requests are not issues");
+        assert_eq!(listed[0].labels, ["bug"]);
+        assert_eq!(listed[0].assignees, ["jun"]);
+        let detail = client.issue(4).unwrap();
+        assert_eq!(detail.body, "Details");
+        assert_eq!(detail.comments[0].body, "Fixed");
+        client.issue_comment(4, "Thanks").unwrap();
+        let created = client.issue_create("Bug", "Body", &[]).unwrap();
+        assert_eq!(created.id, "#4");
+        assert!(fake.seen()[0].target.contains("q=login"));
     }
 }

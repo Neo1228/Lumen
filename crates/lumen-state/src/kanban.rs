@@ -46,12 +46,14 @@ pub(crate) enum CardDrag {
         lane: String,
         start: (f32, f32),
     },
-    /// Carrying the card; `over` is the lane under the pointer.
+    /// Carrying the card; `over` is the lane under the pointer and `over_card` the card under
+    /// the pointer (a within-lane reorder target).
     Moving {
         board: Board,
         card: String,
         lane: String,
         over: Option<String>,
+        over_card: Option<String>,
     },
 }
 
@@ -62,6 +64,8 @@ pub struct CardDragView {
     pub card: String,
     /// The lane under the pointer, if it differs from the card's own.
     pub over: Option<String>,
+    /// The card under the pointer, when dropping on it would reorder within the lane.
+    pub over_card: Option<String>,
 }
 
 impl State {
@@ -110,10 +114,12 @@ impl State {
                 card,
                 lane,
                 over,
+                over_card,
             }) => Some(CardDragView {
                 board: *board,
                 card: card.clone(),
                 over: over.clone().filter(|over| over != lane),
+                over_card: over_card.clone(),
             }),
             _ => None,
         }
@@ -138,23 +144,40 @@ impl State {
         true
     }
 
-    /// The lane under the pointer for a card drag of `board`.
-    fn kanban_lane_under(&self, board: Board) -> Option<String> {
-        let spot = self.board_spot(self.hovered.as_deref()?)?;
-        (spot.board == board).then_some(spot.lane)
+    /// The lane and card under the pointer for a card drag of `board` (`card` is the one carried).
+    fn kanban_target_under(&self, board: Board, card: &str) -> (Option<String>, Option<String>) {
+        let Some(spot) = self.hovered.as_deref().and_then(|key| self.board_spot(key)) else {
+            return (None, None);
+        };
+        if spot.board != board {
+            return (None, None);
+        }
+        let target = spot.card.filter(|target| target != card);
+        (Some(spot.lane), target)
     }
 
-    /// Recompute the lane a moving card drag would drop into. True when it changed.
+    /// Recompute the lane and card a moving card drag would drop onto. True when either changed.
     pub(crate) fn update_card_drag(&mut self) -> bool {
-        let crate::drag::Drag::Card(CardDrag::Moving { board, .. }) = &self.drag else {
+        let crate::drag::Drag::Card(CardDrag::Moving {
+            board,
+            card,
+            over: _,
+            ..
+        }) = &self.drag
+        else {
             return false;
         };
-        let under = self.kanban_lane_under(*board);
-        let crate::drag::Drag::Card(CardDrag::Moving { over, .. }) = &mut self.drag else {
+        let (board, card) = (*board, card.clone());
+        let (next_lane, next_card) = self.kanban_target_under(board, &card);
+        let crate::drag::Drag::Card(CardDrag::Moving {
+            over, over_card, ..
+        }) = &mut self.drag
+        else {
             return false;
         };
-        let changed = *over != under;
-        *over = under;
+        let changed = *over != next_lane || *over_card != next_card;
+        *over = next_lane;
+        *over_card = next_card;
         changed
     }
 
@@ -173,16 +196,28 @@ impl State {
         }
     }
 
-    /// A card drag was released over `over`: drop it there.
+    /// A card drag was released over `over` / `over_card`: drop it there.
     pub(crate) fn finish_card_drag(
         &mut self,
         board: Board,
         card: &str,
         lane: &str,
         over: Option<String>,
+        over_card: Option<String>,
     ) {
         if let Some(target) = over.filter(|target| target != lane) {
             self.kanban_move(board, card, &target);
+        } else if let Some(target_card) = over_card.filter(|target| target != card) {
+            self.kanban_reorder(board, card, &target_card);
+        }
+    }
+
+    /// Reorder `card` before `before` inside its own lane. Only project boards take an order;
+    /// the other boards ignore it.
+    pub fn kanban_reorder(&mut self, board: Board, card: &str, before: &str) -> bool {
+        match board {
+            Board::Projects => self.projects_reorder_card(card, before),
+            Board::Dashboard | Board::Items => false,
         }
     }
 }

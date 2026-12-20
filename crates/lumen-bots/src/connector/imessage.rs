@@ -524,6 +524,7 @@ fn run(
                 thread: None,
                 direct: true,
                 mentioned: true,
+                media: Vec::new(),
             });
         }
         save_cursor(env, cursor);

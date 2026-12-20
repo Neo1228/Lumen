@@ -1213,6 +1213,41 @@ pub fn update_project_field(
     run_graphql(&mutation, &vars).map(|_| ())
 }
 
+/// Move one project item with `updateProjectV2ItemPosition`: `after_id` places it directly after
+/// that item; `None` places it at the top of the project view (first within its board column).
+pub fn reorder_project_item(
+    project_id: &str,
+    item_id: &str,
+    after_id: Option<&str>,
+) -> Result<(), String> {
+    if project_id.is_empty() || item_id.is_empty() {
+        return Err("Missing project ids.".to_owned());
+    }
+    let (decl, field, vars) = match after_id.filter(|id| !id.is_empty()) {
+        Some(after) => (
+            "$projectId:ID!, $itemId:ID!, $afterId:ID",
+            "afterId: $afterId",
+            vec![
+                ("projectId", GqlVar::Str(project_id)),
+                ("itemId", GqlVar::Str(item_id)),
+                ("afterId", GqlVar::Str(after)),
+            ],
+        ),
+        None => (
+            "$projectId:ID!, $itemId:ID!",
+            "",
+            vec![
+                ("projectId", GqlVar::Str(project_id)),
+                ("itemId", GqlVar::Str(item_id)),
+            ],
+        ),
+    };
+    let mutation = format!(
+        "mutation({decl}) {{ updateProjectV2ItemPosition(input: {{ projectId: $projectId itemId: $itemId {field} }}) {{ clientMutationId }} }}"
+    );
+    run_graphql(&mutation, &vars).map(|_| ())
+}
+
 /// Clear one field value of a project item (`clearProjectV2ItemFieldValue`).
 pub fn clear_project_field(project_id: &str, item_id: &str, field_id: &str) -> Result<(), String> {
     if project_id.is_empty() || item_id.is_empty() || field_id.is_empty() {

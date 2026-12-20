@@ -1342,6 +1342,8 @@ pub enum SettingsField {
     BotMemoryAdd,
     BotTokenA,
     BotTokenB,
+    BotTokenC,
+    BotAvatarPath,
     BotChats,
     BotUsers,
     BotScopePath,
@@ -1424,6 +1426,8 @@ impl SettingsField {
             Self::BotMemoryAdd => "bot-memory-add",
             Self::BotTokenA => "bot-token-a",
             Self::BotTokenB => "bot-token-b",
+            Self::BotTokenC => "bot-token-c",
+            Self::BotAvatarPath => "bot-avatar-path",
             Self::BotChats => "bot-chats",
             Self::BotUsers => "bot-users",
             Self::BotScopePath => "bot-scope-path",
@@ -1453,7 +1457,7 @@ impl SettingsField {
         }
     }
 
-    pub const ALL: [Self; 72] = [
+    pub const ALL: [Self; 74] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -1500,6 +1504,8 @@ impl SettingsField {
         Self::BotMemoryAdd,
         Self::BotTokenA,
         Self::BotTokenB,
+        Self::BotTokenC,
+        Self::BotAvatarPath,
         Self::BotChats,
         Self::BotUsers,
         Self::BotScopePath,
@@ -2220,6 +2226,8 @@ impl State {
                 | SettingsField::BotMemoryAdd
                 | SettingsField::BotTokenA
                 | SettingsField::BotTokenB
+                | SettingsField::BotTokenC
+                | SettingsField::BotAvatarPath
                 | SettingsField::BotChats
                 | SettingsField::BotUsers
                 | SettingsField::BotScopePath
@@ -2379,6 +2387,8 @@ impl State {
             | SettingsField::BotMemoryAdd
             | SettingsField::BotTokenA
             | SettingsField::BotTokenB
+            | SettingsField::BotTokenC
+            | SettingsField::BotAvatarPath
             | SettingsField::BotChats
             | SettingsField::BotUsers
             | SettingsField::BotScopePath
