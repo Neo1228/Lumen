@@ -1,0 +1,43 @@
+# Control endpoint (IPC) reference
+
+The desktop app that holds `desktop.lock` serves a local endpoint; later windows of the same data directory do not. Set `LUMEN_NO_IPC=1` to turn it off.
+
+## Transport
+
+* Unix: `<data dir>/runtime/ipc.sock` (socket 0600 inside a 0700 directory). Paths over 100 bytes use loopback TCP instead.
+* Windows and the fallback: `127.0.0.1:<ephemeral port>`; non-loopback peers are dropped.
+* `<data dir>/runtime/ipc.json` publishes `{protocol, pid, version, transport, address}`; clients ignore it when the runtime directory is not private or the protocol differs.
+* One JSON document per line (at most 1 MiB), UTF-8, request and response in order per connection; idle connections close after 120 s.
+
+## Messages
+
+```json
+{"id": 1, "method": "status", "params": {}, "token": "<64 hex>"}
+{"id": 1, "ok": true, "result": {"version": "0.1.0"}}
+{"id": 1, "ok": false, "error": {"code": "forbidden", "message": "this token lacks the prompt capability"}}
+```
+
+Error codes: `parse_error`, `unauthorized`, `forbidden`, `unknown_method`, `invalid_params`, `not_found`, `busy`, `unavailable`, `io`, `not_implemented`.
+
+## Capabilities and methods
+
+`read`, `open`, `prompt`, `approve`, `workspaces`, `notes`, `browser`, `admin`. `admin` does not imply the others.
+
+| Method | Capability | Params |
+| --- | --- | --- |
+| `hello`, `ping` | any valid token | none |
+| `status`, `workspaces.list`, `sessions.list`, `runs.list`, `approvals.list`, `notes.list` | read | none |
+| `sessions.read` | read | `id`, `limit` (1 to 200) |
+| `open.file` | open | `path`, `line` |
+| `open.workspace` | open | `path` |
+| `open.session` | open | `id` |
+| `prompt.send` | prompt | `text`, `workspace`, `session` |
+| `approvals.resolve` | approve | `id`, `decision` (`approve` or `deny`) |
+| `workspaces.create` | workspaces | `repo`, `branch` |
+| `notes.add` | notes | `text` |
+| `browser.tabs`, `browser.navigate` | browser | `url` for navigate |
+| `tokens.issue`, `tokens.list`, `tokens.revoke`, `app.quit` | admin | `label`, `caps`, `ttl_secs` / `id` |
+
+## Tokens
+
+The master token (`runtime/token`, 0600) holds every capability. Scoped tokens are issued with a label, a capability list and an optional lifetime; only their SHA-256 is stored (`runtime/tokens.json`, 0600), comparisons are constant-time, and the secret is shown once. Clients read `LUMEN_IPC_TOKEN` first, then the master token file.

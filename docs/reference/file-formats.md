@@ -453,3 +453,16 @@ Per-repository settings read by the new-workspace dialog, the Repository setting
 - [Settings keys and panes](settings.md)
 - [Extensions: plugins, hooks, and MCP](../guide/extensions.md)
 - [Automations](../guide/automations.md)
+
+## Platform services files
+
+| Path under the data directory | Contents | Mode |
+| --- | --- | --- |
+| `updates.json` | `releases_url`, `channel` (`stable`/`beta`), `mode` (`off`/`notify`/`download`), `delay_days`, `public_key`, `last_check` | atomic |
+| `updates/downloads/`, `updates/staging/<version>/` | Resumable `.part` downloads and the unpacked verified version | 0700 dir |
+| `updates/backup/`, `updates/backup.json` | The previous install kept for rollback and its version | 0700 dir |
+| `updates/pending.json`, `updates/result.txt`, `updates/helper.sh` or `helper.ps1` | Install record, the helper's outcome, the helper script | 0600 / 0700 |
+| `telemetry/settings.json` | `choice`, `endpoint`, `install_id`, `asked_at` | 0600 |
+| `telemetry/events.jsonl`, `telemetry/outbox.jsonl` | Logged events (newest 500) and events waiting for the endpoint | 0600 |
+| `crashes/reports.json`, `crashes/settings.json` | Up to 10 redacted reports with status; the optional upload endpoint | 0600 |
+| `runtime/ipc.json`, `runtime/ipc.sock`, `runtime/token`, `runtime/tokens.json` | Control endpoint metadata, socket, master token, hashed scoped tokens | dir 0700, files 0600 |

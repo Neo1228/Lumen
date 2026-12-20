@@ -104,3 +104,15 @@ These are used by opt-in test suites, headless QA, and diagnostics rather than n
 - [File formats and data layout](file-formats.md)
 - [Security model](../architecture/security.md)
 - [Documentation index](../README.md)
+
+## Platform services
+
+| Variable | Effect |
+| --- | --- |
+| `LUMEN_RELEASES_URL` | Release feed (GitHub releases API or Lumen manifest) used by update checks; default is the project's GitHub releases |
+| `LUMEN_IPC_TOKEN` | Capability token the CLI and `lumen mcp serve` present to the app instead of the master token file |
+| `LUMEN_NO_IPC` | Set to any value to keep the desktop app from opening its control endpoint |
+| `LUMEN_TELEMETRY_DISABLED` | `1` forces telemetry off whatever the setting says |
+| `DO_NOT_TRACK` | `1` forces telemetry off |
+| `CI`, `GITHUB_ACTIONS`, `GITLAB_CI`, `BUILDKITE`, `TF_BUILD`, `JENKINS_URL` | Any of them forces telemetry off |
+| `LUMEN_UPDATE_KEY` | Path of the signing key used by `scripts/release_checksums.sh` |

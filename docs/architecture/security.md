@@ -153,3 +153,7 @@ Shared HTTP surface of `lumen companion` and `lumen serve`.
 
 `web_fetch` and the integrations readable-fetch helper validate a URL by resolving its host once, checking every resolved address against the blocked ranges in `lumen_common::web_policy`, and then connecting only to those validated socket addresses through a pinned ureq resolver. The original host name is still sent as `Host` and used for TLS SNI, so a DNS answer that changes between validation and connect cannot reach another address. Redirects repeat the resolve-validate-pin step per hop. `run_command` snapshots workspace file hashes and bounded contents before and after the command for checkpoints; `.git`, `.lumen`, dependency and build folders are excluded.
 
+
+## Platform services
+
+The control endpoint is a private Unix socket (or loopback TCP) guarded by capability tokens, the MCP server is read-only unless the operator grants more, updates are verified (Ed25519/minisign signature or checksum) and installed only on a click, telemetry and crash upload are opt-in and need a user-configured https endpoint. Details and the threat notes are in [platform services](platform-services.md) and the [MCP guide](../guide/mcp-server.md).

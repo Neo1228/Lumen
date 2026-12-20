@@ -1,0 +1,69 @@
+# Updates
+
+Lumen updates itself from signed releases, never silently. A new version is found by a check, downloaded and verified in the background if you allow it, and installed only when you click **Install and relaunch**.
+
+## Channels, modes and delay
+
+Settings > About > Updates:
+
+| Setting | Values | Default |
+| --- | --- | --- |
+| Release channel | **Stable** (final releases) or **Beta** (also pre-releases such as `0.3.0-beta.1`) | Stable |
+| Automatic updates | **Off** (no request until you press Check now), **Notify** (check daily, show the sidebar pill), **Download** (also fetch and verify in the background) | Off |
+| Adoption delay | Now, 1, 3, 7, 14 or 30 days: background checks offer a release only after it has been published this long. A manual check ignores the delay | Now |
+
+Failed background checks back off 1, 2, 4 ... minutes up to 6 hours. A feed that is unreachable never makes Lumen retry every frame.
+
+The sidebar shows a pill under the session list while an update is available, downloading, ready or needs attention. It opens the update dialog, which also has the release notes, how the release is vouched for, and the buttons Download, Cancel download, Install and relaunch, Try again, and Roll back.
+
+## Where releases come from
+
+By default Lumen reads the GitHub releases of `Neo1228/Lumen` (`https://api.github.com/repos/Neo1228/Lumen/releases`). To use another feed set `LUMEN_RELEASES_URL` or `releases_url` in `<data dir>/updates.json`. A feed is either the GitHub releases API shape or a Lumen manifest (`latest.json`, schema 1):
+
+```json
+{
+  "schema": 1,
+  "version": "0.2.0",
+  "notes": "What changed",
+  "notes_url": "https://updates.invalid/0.2.0",
+  "published": "2026-12-20T09:00:00Z",
+  "min_os": { "macos": "13.4" },
+  "artifacts": [
+    { "os": "macos", "arch": "aarch64", "name": "Lumen-0.2.0-macos-aarch64.app.tar.gz",
+      "url": "https://updates.invalid/Lumen-0.2.0-macos-aarch64.app.tar.gz",
+      "sha256": "<64 hex digits>", "size": 31457280 }
+  ]
+}
+```
+
+Artifact names carry the platform for GitHub releases: `Lumen-<version>-macos-<arch>.app.tar.gz` (macOS bundle), `Lumen-<arch>-<version>.AppImage`, `Lumen-<arch>-<version>.tar.gz` (Linux), `Lumen-<version>-windows-<arch>.zip` (Windows). A `.dmg`, `.deb` or any other file is offered as a manual download from the release page, never installed by Lumen. `scripts/release_checksums.sh` creates the macOS payload and `SHA256SUMS` for a release directory.
+
+Feed and payload URLs must be `https://` (plain `http://` only for `localhost`). Redirects are followed by hand, at most five, and each hop must pass the same rule plus the shared outbound address policy.
+
+## Verification
+
+* With a signing key configured, the manifest (or the release's `SHA256SUMS`) must carry a valid detached Ed25519 signature (`latest.json.minisig`, `SHA256SUMS.minisig`) or the release is refused. The signed hashes then protect every payload.
+* Without a key the hashes still come over HTTPS from the release source; the dialog labels this "Checksum only (this release is not signed)".
+* A release that publishes no checksum is listed but never downloaded.
+* After the download the SHA-256 of the file must match, or the file is deleted. Archives are unpacked by a bounded reader that refuses absolute paths, `..` and links that leave the destination.
+
+The trust key is the minisign public key in Settings (`public_key` in `updates.json`, minisign `.pub` text, base64 or hex) or the key built into the app. Release engineers make keys and signatures with Lumen itself, in the minisign format that stock `minisign -V` verifies:
+
+```sh
+lumen update keygen --out ./keys
+lumen update sign --key ./keys/lumen-update.key dist/SHA256SUMS
+lumen update verify --pub ./keys/lumen-update.pub dist/SHA256SUMS
+```
+
+## Installing and rolling back
+
+The download resumes after an interruption (`Range` requests) and keeps its `.part` file when cancelled. Install is refused while agents are running. Then, per platform:
+
+| Platform | Payload | What the helper replaces |
+| --- | --- | --- |
+| macOS | `.app.tar.gz` | The enclosing `Lumen.app` |
+| Linux AppImage | `.AppImage` | The running AppImage (`$APPIMAGE`) |
+| Linux other | `.tar.gz` | The `lumen` binary, unless a package manager owns it (`/usr/bin`) |
+| Windows | `.zip` | `lumen.exe` (PowerShell helper; the running file is released first) |
+
+The helper (`<data dir>/updates/helper.sh` or `helper.ps1`, mode 0700) waits for Lumen to exit, moves the old version to `<data dir>/updates/backup/`, moves the new one in, restores the old one if the move fails, and starts the new version. Arguments are passed as argv, never interpolated into a shell command. On the next start Lumen reports whether the update took effect. **Roll back** in Settings > About swaps the retained version back the same way. A development build, a `.deb`/`.rpm` install or an OS older than the release's `min_os` shows a clear reason instead of installing.
