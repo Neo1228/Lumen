@@ -45,20 +45,23 @@ use crate::view::terminal_chips::{chips_row_h, terminal_chip_row};
 use crate::view::terminal_images::inline_image_el;
 
 const TERMINAL_TOOLBAR_H: f32 = 24.0;
-const TERMINAL_HINT_H: f32 = 24.0;
+/// Height of the status row under the grid; it shows only once the shell has exited.
+const TERMINAL_EXIT_ROW_H: f32 = 24.0;
 /// Space left of the grid inside the card, and above/below it.
-const GRID_PAD_X: f32 = 12.0;
+const GRID_PAD_X: f32 = 4.0;
 const GRID_PAD_Y: f32 = 4.0;
 /// Scrollbar lane at the right edge of the card (`ScrollThumb::Sleek` is 12px).
 const LANE_W: f32 = 12.0;
 /// The card's own border. It is painted over the box edge and takes no layout space (the
 /// geometry test pins this), so it narrows what is usable but does not move children.
 const CARD_BORDER: f32 = 1.0;
-const SEARCH_W: f32 = 344.0;
+const SEARCH_W: f32 = 340.0;
+/// Query text size in the find card (`text-sm`).
+const SEARCH_TEXT: f32 = 14.0;
 /// Lucide `case-sensitive` and `regex`, the find bar's option toggles.
 const CASE_SENSITIVE_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 15 4-8 4 8"/><path d="M4 13h6"/><circle cx="18" cy="12" r="3"/><path d="M21 9v6"/></svg>"#;
 const REGEX_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3v10"/><path d="m12.67 5.5 8.66 5"/><path d="m12.67 10.5 8.66-5"/><path d="M9 17a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2v-2z"/></svg>"#;
-const SEARCH_H: f32 = 32.0;
+const SEARCH_H: f32 = 34.0;
 
 /// Width of one terminal cell: the monospace advance of the grid font in its family.
 pub(super) fn cell_width(font_size: f32, family: Option<&str>) -> f32 {
@@ -375,14 +378,11 @@ pub(super) fn terminal_body_with(
         card_h,
         key_prefix,
         origin,
-    ));
-    card = card.child(terminal_hint_row(
-        state,
-        live.as_ref(),
-        chat_w,
         exited,
-        key_prefix,
     ));
+    if exited {
+        card = card.child(terminal_exit_row(state, live.as_ref(), chat_w, key_prefix));
+    }
     let focus_serial = state.terminal_focus_serial();
     if focus_serial > 0 && !state.panels().split_terminal {
         card = card.child(pane_focus_rim(
@@ -853,10 +853,15 @@ fn broadcast_button(state: &State, key_prefix: &str) -> El {
 }
 
 /// Rows the card shows between the toolbar and the hint row.
-fn grid_rows(state: &State, card_h: f32, row_h: f32) -> u16 {
+fn grid_rows(state: &State, card_h: f32, row_h: f32, exited: bool) -> u16 {
     let top = TERMINAL_TOOLBAR_H + chips_row_h(state);
-    let free = card_h - 2.0 * CARD_BORDER - top - TERMINAL_HINT_H - 2.0 * GRID_PAD_Y;
+    let free = card_h - 2.0 * CARD_BORDER - top - exit_row_h(exited) - 2.0 * GRID_PAD_Y;
     (free / row_h).floor().max(4.0) as u16
+}
+
+/// Height reserved under the grid: only the exited-shell row takes space.
+fn exit_row_h(exited: bool) -> f32 {
+    if exited { TERMINAL_EXIT_ROW_H } else { 0.0 }
 }
 
 /// Columns that fit between the left padding and the scrollbar lane.
@@ -874,12 +879,13 @@ fn terminal_content(
     card_h: f32,
     key_prefix: &str,
     origin: (f32, f32),
+    exited: bool,
 ) -> El {
     let font_size = terminal_font(state);
     let family = terminal_family(state);
     let row_h = terminal_row_h(state);
     let region_h =
-        card_h - 2.0 * CARD_BORDER - TERMINAL_TOOLBAR_H - chips_row_h(state) - TERMINAL_HINT_H;
+        card_h - 2.0 * CARD_BORDER - TERMINAL_TOOLBAR_H - chips_row_h(state) - exit_row_h(exited);
     let region = col()
         .size(Size::Grow(1.0), Size::Fixed(region_h.max(0.0)))
         .padding(edges(GRID_PAD_X, GRID_PAD_Y, 0.0, GRID_PAD_Y));
@@ -904,7 +910,7 @@ fn terminal_content(
         state.report_terminal_grid(None);
         return match state.terminal_screen() {
             Some((lines, ..)) => {
-                let rows = usize::from(grid_rows(state, card_h, row_h));
+                let rows = usize::from(grid_rows(state, card_h, row_h, exited));
                 let skip = lines.len().saturating_sub(rows);
                 let max_cols = usize::from(grid_cols(card_w, font_size, family));
                 let mut region = region;
@@ -965,7 +971,7 @@ fn terminal_content(
             }
         };
     };
-    let rows = grid_rows(state, card_h, row_h);
+    let rows = grid_rows(state, card_h, row_h, exited);
     let cols = grid_cols(card_w, font_size, family);
     let adv = cell_width(font_size, family);
     let grid_w = f32::from(cols) * adv;
@@ -1065,6 +1071,8 @@ fn terminal_content(
                 thumb_h,
                 top * grid_h,
             )
+            // `.xterm-slider` has a 4px radius.
+            .radius(4.0)
             .key(format!("{key_prefix}terminal.thumb"))
             .role("scrollbar")
             .label(tr("terminal.scrollback_aria")),
@@ -1354,9 +1362,9 @@ fn jump_to_bottom(
 
 /// The find bar, floating at the top right of the grid (it never resizes the PTY).
 fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_prefix: &str) -> El {
-    let max_w = (card_w - GRID_PAD_X - LANE_W - 16.0).max(140.0);
+    let max_w = (card_w - 16.0).max(140.0);
     let width = SEARCH_W.min(max_w);
-    let x = (card_w - GRID_PAD_X - LANE_W - width - 8.0).max(8.0);
+    let x = (card_w - width - 8.0).max(8.0);
     let page = crate::theme_tokens::terminal_bg();
     let show_all = width >= 400.0;
     let show_summary = width >= 320.0;
@@ -1371,44 +1379,42 @@ fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_prefix: &str)
         controls_n += 1.0;
     }
     let field_w = (width - 12.0 - controls_w - 4.0 * controls_n).max(64.0);
-    let query_shown = fit_text(&bar.query, FS_SMALL, field_w - 12.0, false);
+    let query_shown = fit_text(&bar.query, SEARCH_TEXT, field_w - 12.0, false);
     let caret_x = if query_shown.chars().count() < bar.query.chars().count() {
         None
     } else {
         let before: String = bar.query.chars().take(bar.caret).collect();
-        Some(text_width_px(&before, FS_SMALL, false))
+        Some(text_width_px(&before, SEARCH_TEXT, false))
     };
     let mut field = row()
         .key(format!("{key_prefix}terminal.search.field"))
         .role("searchbox")
         .label(tr("terminal.find_in_terminal"))
-        .size(Size::Fixed(field_w), Size::Fixed(24.0))
+        .size(Size::Fixed(field_w), Size::Fixed(26.0))
         .padding(Edges::xy(6.0, 0.0))
-        .border(
-            if bar.focused {
-                t().primary
-            } else {
-                over(t().border, page)
-            },
-            1.0,
-        )
-        .radius(6.0)
         .align(Align::Center);
     field = if bar.query.is_empty() {
+        let placeholder = fit_text(
+            &tr("terminal_browser.search.placeholder"),
+            SEARCH_TEXT,
+            field_w - 12.0,
+            false,
+        );
+        let placeholder_w = text_width_px(&placeholder, SEARCH_TEXT, false) + 2.0;
         field.child(
-            El::text(tr("terminal.find"), FS_SMALL, muted())
-                .size(Size::Fixed(40.0), Size::Fixed(16.0)),
+            El::text(placeholder, SEARCH_TEXT, muted())
+                .size(Size::Fixed(placeholder_w), Size::Fixed(18.0)),
         )
     } else {
         field.child(
-            El::text(query_shown, FS_SMALL, t().foreground)
-                .size(Size::Fixed(field_w - 12.0), Size::Fixed(16.0)),
+            El::text(query_shown, SEARCH_TEXT, t().foreground)
+                .size(Size::Fixed(field_w - 12.0), Size::Fixed(18.0)),
         )
     };
     if bar.focused
         && let Some(caret_x) = caret_x
     {
-        field = field.child(rule(6.0 + caret_x, 4.0, 1.0, 16.0, t().foreground));
+        field = field.child(rule(6.0 + caret_x, 4.0, 1.0, 18.0, t().foreground));
     }
     let summary = fit_text(&bar.summary, FS_TINY, 56.0, false);
     row()
@@ -1420,8 +1426,8 @@ fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_prefix: &str)
         .layer(2)
         .fill(over(t().card, page))
         .border(over(t().border, page), 1.0)
-        .radius(8.0)
-        .padding(Edges::xy(6.0, 0.0))
+        .radius(10.0)
+        .padding(Edges::xy(8.0, 0.0))
         .gap(4.0)
         .align(Align::Center)
         .child(field)
@@ -1430,7 +1436,7 @@ fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_prefix: &str)
                 state,
                 CASE_SENSITIVE_SVG,
                 &format!("{key_prefix}terminal.search.case"),
-                &tr("terminal.match_case"),
+                &tr("terminal_browser.search.case"),
                 bar.case_sensitive,
             )
             .on_press(|s: &mut State| s.terminal_search_toggle_case()),
@@ -1440,7 +1446,7 @@ fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_prefix: &str)
                 state,
                 REGEX_SVG,
                 &format!("{key_prefix}terminal.search.regex"),
-                &tr("terminal.use_regex"),
+                &tr("terminal_browser.search.regex"),
                 bar.regex,
             )
             .on_press(|s: &mut State| s.terminal_search_toggle_regex()),
@@ -1465,10 +1471,10 @@ fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_prefix: &str)
         .child(
             icon_button(
                 state,
-                AppIcon::ArrowUp,
+                AppIcon::ChevronUp,
                 &format!("{key_prefix}terminal.search.prev"),
                 &tr("terminal.prev_match"),
-                12.0,
+                14.0,
                 muted(),
             )
             .on_press(|s: &mut State| s.terminal_search_step(false)),
@@ -1476,10 +1482,10 @@ fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_prefix: &str)
         .child(
             icon_button(
                 state,
-                AppIcon::ArrowDown,
+                AppIcon::ChevronDown,
                 &format!("{key_prefix}terminal.search.next"),
                 &tr("terminal.next_match"),
-                12.0,
+                14.0,
                 muted(),
             )
             .on_press(|s: &mut State| s.terminal_search_step(true)),
@@ -1558,164 +1564,42 @@ fn search_toggle(state: &State, svg: &'static str, key: &str, label: &str, on: b
         ))
 }
 
-/// `text` shortened in the middle so both the start and the last folders stay visible.
-fn fit_path_tail(text: &str, size: f32, max_width: f32) -> String {
-    if text_width_px(text, size, false) <= max_width {
-        return text.to_owned();
-    }
-    let ell_w = text_width_px("…", size, false);
-    if max_width <= ell_w * 2.0 {
-        return "…".to_owned();
-    }
-    let chars: Vec<char> = text.chars().collect();
-    let mut left = 0usize;
-    let mut left_w = 0.0_f32;
-    while left < chars.len() {
-        let w = text_width_px(&chars[left].to_string(), size, false);
-        if left_w + w > (max_width - ell_w) * 0.4 {
-            break;
-        }
-        left_w += w;
-        left += 1;
-    }
-    let mut right = chars.len();
-    let mut right_w = 0.0_f32;
-    while right > left {
-        let w = text_width_px(&chars[right - 1].to_string(), size, false);
-        if left_w + right_w + w + ell_w > max_width {
-            break;
-        }
-        right_w += w;
-        right -= 1;
-    }
-    let mut out: String = chars[..left].iter().collect();
-    out.push('…');
-    out.extend(chars[right..].iter());
-    out
-}
-
-/// Bottom row: key hints, or while the shell is gone how it ended with a Restart button.
-fn terminal_hint_row(
+/// Bottom row shown once the shell is gone: how it ended, with a Restart button.
+fn terminal_exit_row(
     state: &State,
     live: Option<&TerminalView>,
     card_w: f32,
-    exited: bool,
     key_prefix: &str,
 ) -> El {
-    let hint_budget = (card_w - 28.0).max(80.0);
-    let key = mod_key();
-    if exited {
-        let how = live
-            .and_then(|view| view.exit.clone())
-            .unwrap_or_else(|| tr("terminal.exited"));
-        let button_w = 72.0;
-        let text = fit_text(
-            &tr_args("terminal.process_exited", &[("how", Arg::Str(&how))]),
-            FS_CAPTION,
-            (hint_budget - button_w - 8.0).max(60.0),
-            false,
-        );
-        return row()
-            .size(Size::Grow(1.0), Size::Fixed(TERMINAL_HINT_H))
-            .align(Align::Center)
-            .padding(Edges::xy(14.0, 0.0))
-            .gap(8.0)
-            .child(
-                fixed_label(&text, FS_CAPTION, red(), 16.0)
-                    .key(format!("{key_prefix}terminal.hint")),
-            )
-            .child(spacer())
-            .child(
-                small_button(
-                    state,
-                    &tr("terminal.restart"),
-                    &format!("{key_prefix}terminal.restart.exit"),
-                    button_w,
-                )
-                .on_press(|s: &mut State| s.terminal_restart()),
-            );
-    }
-    let split = state.panels().center_tab == CenterTab::Chat;
-    // A live shell owns Esc (vim, less, fzf); only an exited one leaves to chat.
-    let (hint_full, hint_short) = if split {
-        (
-            tr_args("terminal.hint.split_full", &[("key", Arg::Str(key))]),
-            tr_args("terminal.hint.split_short", &[("key", Arg::Str(key))]),
-        )
-    } else {
-        (
-            tr_args("terminal.hint.terminal_full", &[("key", Arg::Str(key))]),
-            tr_args("terminal.hint.terminal_short", &[("key", Arg::Str(key))]),
-        )
-    };
-    let integration = live.map(|view| view.shell_integration);
-    let show_integration = card_w >= 420.0 && integration.is_some();
-    let integration_label = match integration {
-        Some(true) => tr("terminal.shell_integration"),
-        Some(false) => tr("terminal.no_integration"),
-        None => String::new(),
-    };
-    let integration_w = if show_integration {
-        text_width_px(&integration_label, FS_TINY, false) + 16.0
-    } else {
-        0.0
-    };
-    let hint_budget =
-        (hint_budget - integration_w - if show_integration { 12.0 } else { 0.0 }).max(80.0);
-    // The shell's directory takes the left of the row (up to 45%), the hint the rest.
-    let cwd = live
-        .and_then(|view| view.cwd.as_deref())
-        .map(|cwd| fit_path_tail(cwd, FS_TINY, hint_budget * 0.45));
-    let hint_budget = cwd.as_ref().map_or(hint_budget, |cwd| {
-        (hint_budget - text_width_px(cwd, FS_TINY, false) - 16.0).max(0.0)
-    });
-    let hint_text = if text_width_px(&hint_full, FS_TINY, false) <= hint_budget {
-        hint_full
-    } else {
-        hint_short
-    };
-    let hint = fit_text(&hint_text, FS_TINY, hint_budget, false);
-    let mut hint_row = row()
-        .size(Size::Grow(1.0), Size::Fixed(TERMINAL_HINT_H))
+    let budget = (card_w - 28.0).max(80.0);
+    let how = live
+        .and_then(|view| view.exit.clone())
+        .unwrap_or_else(|| tr("terminal.exited"));
+    let button_w = 72.0;
+    let text = fit_text(
+        &tr_args("terminal.process_exited", &[("how", Arg::Str(&how))]),
+        FS_CAPTION,
+        (budget - button_w - 8.0).max(60.0),
+        false,
+    );
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(TERMINAL_EXIT_ROW_H))
         .align(Align::Center)
-        .padding(Edges::xy(14.0, 0.0));
-    if let Some(cwd) = cwd {
-        hint_row = hint_row
-            .child(
-                fixed_label(&cwd, FS_TINY, t().foreground, 16.0)
-                    .key(format!("{key_prefix}terminal.cwd")),
+        .padding(Edges::xy(14.0, 0.0))
+        .gap(8.0)
+        .child(
+            fixed_label(&text, FS_CAPTION, red(), 16.0).key(format!("{key_prefix}terminal.hint")),
+        )
+        .child(spacer())
+        .child(
+            small_button(
+                state,
+                &tr("terminal.restart"),
+                &format!("{key_prefix}terminal.restart.exit"),
+                button_w,
             )
-            .child(spacer());
-    }
-    if hint_budget >= 40.0 {
-        hint_row = hint_row.child(
-            fixed_label(&hint, FS_TINY, muted(), 16.0).key(format!("{key_prefix}terminal.hint")),
-        );
-    }
-    if show_integration {
-        let active = integration == Some(true);
-        hint_row = hint_row.child(
-            row()
-                .key(format!("{key_prefix}terminal.integration"))
-                .role("status")
-                .label(integration_label.clone())
-                .size(Size::Fixed(integration_w), Size::Fixed(16.0))
-                .gap(5.0)
-                .align(Align::Center)
-                .child(
-                    row()
-                        .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                        .radius(3.0)
-                        .fill(if active {
-                            crate::view::theme::green()
-                        } else {
-                            muted()
-                        }),
-                )
-                .child(El::text(integration_label, FS_TINY, muted())),
-        );
-    }
-    hint_row
+            .on_press(|s: &mut State| s.terminal_restart()),
+        )
 }
 
 /// Full toolbar title for the hover tooltip of a truncated title.

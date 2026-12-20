@@ -26,6 +26,9 @@ use super::emulation::{device_preset, find_device_preset};
 use super::events::{ConsoleEntry, EventLog, NetworkEntry};
 use super::launch::endpoint_alive;
 use super::launch::launch as launch_browser;
+use super::prompts::{
+    self, LoadFailure, LoadFailureKind, PagePrompt, PromptQueue, PromptReply, QueuedPrompt,
+};
 use super::session::BrowserStatus;
 use super::target::{self, PageTarget, list_pages};
 use super::ws;
@@ -307,6 +310,8 @@ pub enum LiveCommand {
     RefreshTabs,
     ClearLogs,
     DismissDownloads,
+    /// Answer the prompt currently shown (JS dialog, HTTP auth or file chooser).
+    PromptReply(PromptReply),
     Shutdown,
 }
 
@@ -335,6 +340,10 @@ pub struct LiveSnapshot {
     pub reconnect_count: u32,
     pub dropped_frames: u64,
     pub preedit: String,
+    /// Prompt the page waits on (JS dialog, HTTP auth, file chooser).
+    pub prompt: Option<PagePrompt>,
+    /// Set while the main frame shows a failed navigation.
+    pub load_failure: Option<LoadFailure>,
     /// Latest agent cursor position (arrow, label and click pulse) from browser tools.
     pub agent_cursor: Option<super::agent::AgentCursor>,
 }
@@ -365,6 +374,8 @@ impl Default for LiveSnapshot {
             reconnect_count: 0,
             dropped_frames: 0,
             preedit: String::new(),
+            prompt: None,
+            load_failure: None,
             agent_cursor: None,
         }
     }
@@ -763,6 +774,8 @@ fn worker_loop(
                     snapshot.loading = false;
                     snapshot.notice = None;
                     snapshot.preedit.clear();
+                    snapshot.prompt = None;
+                    snapshot.load_failure = None;
                     snapshot.device = None;
                 });
                 let mut session = Session {
@@ -779,6 +792,8 @@ fn worker_loop(
                     original_ua: None,
                     main_frame: None,
                     agent_cursor_seq: 0,
+                    prompts: PromptQueue::default(),
+                    document_error: None,
                 };
                 let bootstrap = session
                     .bootstrap()
@@ -896,6 +911,9 @@ struct Session {
     original_ua: Option<String>,
     main_frame: Option<String>,
     agent_cursor_seq: u64,
+    prompts: PromptQueue,
+    /// Last failed document request, used to explain the next error page.
+    document_error: Option<String>,
 }
 
 fn cap_title(title: &str) -> String {
@@ -972,6 +990,18 @@ impl Session {
             PendingCall::UserAgent,
         )?;
         self.fire("Page.setDownloadBehavior", json!({"behavior": "default"}))?;
+        // Without these the page parks forever on HTTP auth and file inputs.
+        self.fire(
+            "Fetch.enable",
+            json!({
+                "handleAuthRequests": true,
+                "patterns": [{"urlPattern": "*", "requestStage": "Request"}],
+            }),
+        )?;
+        self.fire(
+            "Page.setInterceptFileChooserDialog",
+            json!({"enabled": true}),
+        )?;
         self.apply_viewport()?;
         self.query_state()?;
         Ok(())
@@ -1290,8 +1320,44 @@ impl Session {
                     }
                 });
             }
+            LiveCommand::PromptReply(reply) => self.answer_prompt(&reply)?,
             LiveCommand::Shutdown => {}
         }
+        Ok(())
+    }
+
+    /// Mirror the queue head into the snapshot.
+    fn publish_prompt(&mut self) {
+        let head = self.prompts.head().map(|queued| queued.prompt.clone());
+        self.shared.update(|snapshot| snapshot.prompt = head);
+    }
+
+    fn enqueue_prompt(&mut self, queued: QueuedPrompt) -> Result<(), IntegrationsError> {
+        if let Some(dropped) = self.prompts.push(queued) {
+            // Refuse the overflow so its page does not stay parked.
+            self.send_prompt_reply(&dropped, &PromptReply::default())?;
+        }
+        self.publish_prompt();
+        Ok(())
+    }
+
+    fn send_prompt_reply(
+        &mut self,
+        queued: &QueuedPrompt,
+        reply: &PromptReply,
+    ) -> Result<(), IntegrationsError> {
+        let home = std::env::var("HOME").ok();
+        if let Some((method, params)) = prompts::reply_call(queued, reply, home.as_deref()) {
+            self.fire(method, params)?;
+        }
+        Ok(())
+    }
+
+    fn answer_prompt(&mut self, reply: &PromptReply) -> Result<(), IntegrationsError> {
+        if let Some(queued) = self.prompts.pop() {
+            self.send_prompt_reply(&queued, reply)?;
+        }
+        self.publish_prompt();
         Ok(())
     }
 
@@ -1437,10 +1503,19 @@ impl Session {
                 } else if let Some(detail) = result.get("errorText").and_then(Value::as_str)
                     && !detail.is_empty()
                 {
+                    self.document_error = Some(detail.to_owned());
+                    let detail = detail.to_owned();
                     self.shared.update(|snapshot| {
                         snapshot.loading = false;
                         snapshot.progress = 0.0;
-                        snapshot.notice = Some(format!("Navigation failed: {detail}"));
+                        // A download or a cancelled load is not a failed page.
+                        if detail != "net::ERR_ABORTED" && snapshot.load_failure.is_none() {
+                            snapshot.load_failure = Some(LoadFailure {
+                                url: snapshot.url.clone(),
+                                kind: LoadFailureKind::from_error(&detail),
+                                error: detail,
+                            });
+                        }
                     });
                 }
             }
@@ -1516,7 +1591,10 @@ impl Session {
                     snapshot.can_back = can_back;
                     snapshot.can_forward = can_forward;
                     if let Some(entry) = current {
-                        if !entry.url.is_empty() {
+                        if !entry.url.is_empty()
+                            && !(snapshot.load_failure.is_some()
+                                && entry.url.starts_with("chrome-error://"))
+                        {
                             snapshot.url = entry.url;
                         }
                         if !entry.title.trim().is_empty() && snapshot.title.trim().is_empty() {
@@ -1600,6 +1678,49 @@ impl Session {
             self.apply_logs();
         }
         match method {
+            "Network.loadingFailed" => {
+                if params.get("type").and_then(Value::as_str) == Some("Document")
+                    && let Some(text) = params.get("errorText").and_then(Value::as_str)
+                {
+                    self.document_error = Some(text.to_owned());
+                }
+            }
+            "Page.javascriptDialogOpening" => {
+                self.enqueue_prompt(prompts::dialog_from_event(&params))?;
+            }
+            "Page.javascriptDialogClosed" => {
+                self.prompts.close_dialog();
+                self.publish_prompt();
+            }
+            "Page.fileChooserOpened" => {
+                if let Some(queued) = prompts::file_chooser_from_event(&params) {
+                    self.enqueue_prompt(queued)?;
+                }
+            }
+            "Fetch.requestPaused" => {
+                if let Some(request_id) = params.get("requestId").and_then(Value::as_str) {
+                    self.fire("Fetch.continueRequest", json!({"requestId": request_id}))?;
+                }
+            }
+            "Fetch.authRequired" => {
+                let request_id = params
+                    .get("requestId")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+                let retry = self.prompts.auth_is_retry(&request_id);
+                if let Some(queued) = prompts::auth_from_event(&params, retry) {
+                    self.enqueue_prompt(queued)?;
+                } else if !request_id.is_empty() {
+                    self.fire(
+                        "Fetch.continueWithAuth",
+                        json!({
+                            "requestId": request_id,
+                            "authChallengeResponse": {"response": "CancelAuth"},
+                        }),
+                    )?;
+                }
+            }
             "Page.screencastFrame" => {
                 let session_id = params.get("sessionId").and_then(Value::as_i64);
                 if let Some(session_id) = session_id {
@@ -1636,7 +1757,24 @@ impl Session {
                 if let Some(frame) = params.get("frame")
                     && frame.get("parentId").is_none()
                 {
-                    let url = frame.get("url").and_then(Value::as_str).map(str::to_owned);
+                    let unreachable = frame
+                        .get("unreachableUrl")
+                        .and_then(Value::as_str)
+                        .filter(|url| !url.is_empty())
+                        .map(str::to_owned);
+                    let failure = unreachable.as_ref().map(|url| {
+                        let error = self
+                            .document_error
+                            .take()
+                            .unwrap_or_else(|| "net::ERR_FAILED".to_owned());
+                        LoadFailure {
+                            url: url.clone(),
+                            kind: LoadFailureKind::from_error(&error),
+                            error,
+                        }
+                    });
+                    let url = unreachable
+                        .or_else(|| frame.get("url").and_then(Value::as_str).map(str::to_owned));
                     self.main_frame = frame.get("id").and_then(Value::as_str).map(str::to_owned);
                     self.shared.update(|snapshot| {
                         if let Some(url) = url
@@ -1644,6 +1782,7 @@ impl Session {
                         {
                             snapshot.url = url;
                         }
+                        snapshot.load_failure = failure;
                         snapshot.loading = true;
                         snapshot.progress = snapshot.progress.max(PROGRESS_NAVIGATED);
                         snapshot.downloads.clear();
