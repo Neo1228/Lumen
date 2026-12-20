@@ -50,13 +50,15 @@ pub(in crate::view) fn title_block(title: &str, description: &str, inner: f32) -
     );
     let mut height = 20.0;
     if rows > 0 {
+        // One line of 12px text shapes to 17px (ceil(12 * 1.35)).
+        let line_h = (FS_SMALL * 1.35).ceil();
         block = block.child(
             El::text(description.to_owned(), FS_SMALL, muted())
                 .wrap()
                 .max_lines(rows as u16)
-                .size(Size::Fixed(inner), Size::Fixed(16.0 * rows as f32)),
+                .size(Size::Fixed(inner), Size::Fixed(line_h * rows as f32)),
         );
-        height += 4.0 + 16.0 * rows as f32;
+        height += 4.0 + line_h * rows as f32;
     }
     (block.size(Size::Fixed(inner), Size::Fixed(height)), height)
 }
