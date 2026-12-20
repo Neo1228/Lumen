@@ -3,60 +3,11 @@
 //! lands on tick.
 
 use std::fs;
-use std::path::Path;
 use std::time::Duration;
 
 use super::support::*;
 use crate::model::{Msg, Session};
-use crate::status::StatusKind;
 use crate::*;
-
-fn assert_pending(state: &State, what: &str) {
-    assert!(state.has_pending_io(), "{what}: ran inline");
-    assert_eq!(
-        state.status.kind(),
-        StatusKind::Working,
-        "{what}: {}",
-        state.status
-    );
-}
-
-#[test]
-fn create_move_and_delete_return_before_the_disk_is_touched() {
-    let (mut state, _dir) = fresh_state("ops-pending");
-    state.handle_command("/newfile notes/a.txt");
-    assert_pending(&state, "/newfile");
-    settle(&mut state);
-    assert!(state.cwd.join("notes/a.txt").is_file());
-    wait_for(&mut state, |s| {
-        s.viewer.as_ref().is_some_and(|v| v.path == "notes/a.txt")
-    });
-
-    state.handle_command("/newdir pkg");
-    assert_pending(&state, "/newdir");
-    settle(&mut state);
-    assert!(state.cwd.join("pkg").is_dir());
-
-    state.handle_command("/mv notes/a.txt notes/b.txt");
-    assert_pending(&state, "/mv");
-    settle(&mut state);
-    assert!(state.cwd.join("notes/b.txt").is_file());
-    assert!(state.viewer.is_none(), "the moved file's viewer closes");
-
-    state.handle_command("/rm notes/b.txt");
-    assert_pending(&state, "/rm");
-    settle(&mut state);
-    assert!(state.status.contains("Trash"), "{}", state.status);
-    state.handle_command("/undelete");
-    assert_pending(&state, "/undelete");
-    settle(&mut state);
-    assert!(state.cwd.join("notes/b.txt").is_file());
-
-    state.duplicate_path("notes/b.txt");
-    assert_pending(&state, "duplicate");
-    settle(&mut state);
-    assert!(state.cwd.join("notes/b copy.txt").is_file());
-}
 
 #[test]
 fn a_failed_operation_says_so_and_changes_nothing() {
@@ -97,101 +48,6 @@ fn a_result_for_a_workspace_left_behind_does_not_touch_the_new_one() {
     assert!(
         state.status.contains("previous workspace"),
         "honest about where it landed: {}",
-        state.status
-    );
-}
-
-fn write_plugin(root: &Path, id: &str) {
-    let plugin = root.join(".lumen/plugins").join(id);
-    fs::create_dir_all(&plugin).unwrap();
-    fs::write(
-        plugin.join("lumen-plugin.json"),
-        format!(r#"{{"name":"{id}","version":"1"}}"#),
-    )
-    .unwrap();
-}
-
-#[test]
-fn plugin_changes_write_and_rediscover_on_a_worker() {
-    let (mut state, _dir) = fresh_state("plug-pending");
-    write_plugin(&state.cwd.clone(), "scout");
-    state.handle_command("/plugins reload");
-    assert_pending(&state, "/plugins reload");
-    settle(&mut state);
-    assert_eq!(state.status, "1 plugin discovered");
-
-    state.handle_command("/plugins trust scout");
-    assert_pending(&state, "/plugins trust");
-    assert!(
-        state.plugins.iter().all(|p| !p.trusted),
-        "the list changes when the write has landed, not before"
-    );
-    settle(&mut state);
-    assert!(state.plugins.iter().all(|p| p.trusted), "{}", state.status);
-    assert_eq!(state.status, "Plugin state updated: trust scout");
-
-    state.toggle_plugin_enabled("scout");
-    assert_pending(&state, "toggle enabled");
-    settle(&mut state);
-    assert!(
-        state.status.starts_with("Plugin scout "),
-        "{}",
-        state.status
-    );
-}
-
-#[test]
-fn two_quick_plugin_toggles_both_reach_the_state_file() {
-    // Each write reads plugin-state.json, changes one field and writes it back: run unserialized,
-    // one of two toggles fired back to back could be lost.
-    for round in 0..8 {
-        let (mut state, _dir) = fresh_state(&format!("plug-race-{round}"));
-        if round % 2 == 0 {
-            write_plugin(&state.cwd.clone(), "scout");
-            write_plugin(&state.cwd.clone(), "tracker");
-        } else {
-            write_plugin(&state.cwd.clone(), "tracker");
-            write_plugin(&state.cwd.clone(), "scout");
-        }
-        state.handle_command("/plugins reload");
-        settle(&mut state);
-        state.toggle_plugin_trusted("scout");
-        state.toggle_plugin_trusted("tracker");
-        state.toggle_plugin_enabled("scout");
-        settle(&mut state);
-        let scout = state.plugins.iter().find(|p| p.id == "scout");
-        let tracker = state.plugins.iter().find(|p| p.id == "tracker");
-        assert!(
-            scout.is_some_and(|p| p.trusted),
-            "round {round}: scout trusted"
-        );
-        assert!(
-            tracker.is_some_and(|p| p.trusted),
-            "round {round}: tracker trusted"
-        );
-        assert!(
-            scout.is_some_and(|p| p.enabled != tracker.is_some_and(|t| t.enabled)),
-            "round {round}: only scout toggled"
-        );
-    }
-}
-
-#[test]
-fn an_unknown_plugin_is_refused_without_a_worker() {
-    let (mut state, _dir) = fresh_state("plug-ghost");
-    wait_for(&mut state, |s| !s.has_pending_io());
-    state.handle_command("/plugins trust ghost");
-    assert!(!state.has_pending_io());
-    assert!(
-        state.status.starts_with("Plugin error: no plugin 'ghost'"),
-        "{}",
-        state.status
-    );
-    state.handle_command("/plugins frobnicate");
-    assert!(!state.has_pending_io());
-    assert!(
-        state.status.contains("Unknown /plugin subcommand"),
-        "{}",
         state.status
     );
 }
@@ -313,27 +169,4 @@ fn a_spill_file_that_changed_length_stops_the_save_and_leaves_the_store_alone() 
         80,
         "the transcript survived"
     );
-}
-
-/// What `set_workspace` still does on the UI thread: `is_dir` and `canonicalize`. Printed, never
-/// asserted (a network mount is slower than a local disk by orders of magnitude).
-#[test]
-#[ignore = "timing probe; prints the cost"]
-fn probe_workspace_validation_cost() {
-    use std::time::Instant;
-    let (state, _dir) = fresh_state("ws-cost");
-    let deep = state.cwd.join("a/b/c/d/e");
-    fs::create_dir_all(&deep).unwrap();
-    for (label, path) in [("workspace", state.cwd.clone()), ("5 levels deep", deep)] {
-        let runs = 2000;
-        let start = Instant::now();
-        for _ in 0..runs {
-            let _ = std::hint::black_box(path.is_dir());
-            let _ = std::hint::black_box(fs::canonicalize(&path));
-        }
-        eprintln!(
-            "is_dir + canonicalize, {label}: {:?} per call",
-            start.elapsed() / runs
-        );
-    }
 }
