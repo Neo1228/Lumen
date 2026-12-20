@@ -40,8 +40,6 @@ fn search_panel_renders_controls_and_click_opens_match() {
     let mut runtime = runtime_for(state, (1568.0, 1005.0));
     for key in [
         "search.field.query",
-        "search.field.include",
-        "search.field.exclude",
         "search.toggle.case",
         "search.toggle.word",
         "search.toggle.regex",

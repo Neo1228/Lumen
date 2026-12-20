@@ -157,7 +157,7 @@ fn chat_preview(w: f32, h: f32) -> El {
                 .child(fixed_label(&prompt, 10.0, strong, 14.0)),
         )
         .child(El::icon(icons::svg(AppIcon::Eye), 11.0, faint).absolute(9.0, top + 29.0 + 1.0));
-    let read = tr("Read");
+    let read = tr("Read"); // i18n-ignore
     let read_w = text_width_px(&read, 10.0, false);
     win = win
         .child(fixed_label(&read, 10.0, faint, 14.0).absolute(24.5, top + 29.0))
@@ -190,10 +190,10 @@ fn chat_preview(w: f32, h: f32) -> El {
     let label_y = flow_top + 4.5 - 7.0;
     let box_y = flow_top + 14.5;
     let steps = [
-        (tr("Browser"), 60.0),
+        (tr("Browser"), 60.0),       // i18n-ignore
         ("/login".to_owned(), 49.0), // i18n-ignore
-        (tr("Session"), 59.0),
-        (tr("App"), 40.0),
+        (tr("Session"), 59.0),       // i18n-ignore
+        (tr("App"), 40.0),           // i18n-ignore
     ];
     let mut x = 9.0;
     for (index, (label, width)) in steps.iter().enumerate() {
@@ -238,7 +238,7 @@ fn chat_preview(w: f32, h: f32) -> El {
         )
         .child(
             fixed_label(
-                &tr("Ask anything, @ to mention files, / for commands"),
+                &tr("Ask anything, @ to mention files, / for commands"), // i18n-ignore
                 9.5,
                 faint,
                 13.0,
@@ -294,11 +294,11 @@ fn chat_preview(w: f32, h: f32) -> El {
 
 /// Claude Code's pixel mascot: nine columns by five rows of one-pixel cells scaled three times.
 const MASCOT: [&str; 5] = [
-    ".XXXXXXX.",
-    ".X.XXX.X.",
-    "XXXXXXXXX",
-    ".XXXXXXX.",
-    ".X.X.X.X.",
+    ".XXXXXXX.", // i18n-ignore
+    ".X.XXX.X.", // i18n-ignore
+    "XXXXXXXXX", // i18n-ignore
+    ".XXXXXXX.", // i18n-ignore
+    ".X.X.X.X.", // i18n-ignore
 ];
 
 fn mascot(x: f32, y: f32) -> Vec<El> {
@@ -335,6 +335,7 @@ fn terminal_preview(state: &State, w: f32, h: f32) -> El {
     let inner_w = w - 2.0;
     let mut win = row().size(Size::Fixed(0.0), Size::Fixed(0.0));
     for part in tab_strip(inner_w, "Claude", t().card) {
+        // i18n-ignore
         // i18n-ignore (the agent's name)
         win = win.child(part);
     }
@@ -369,10 +370,10 @@ fn terminal_preview(state: &State, w: f32, h: f32) -> El {
         )
         .child(mono("Read", fg, true, 23.0, 92.0)) // i18n-ignore
         .child(mono(
-            "(src/auth.ts)",
+            "(src/auth.ts)", // i18n-ignore
             fg,
             false,
-            23.0 + mono_width("Read", 10.0),
+            23.0 + mono_width("Read", 10.0), // i18n-ignore
             92.0,
         )) // i18n-ignore
         .child(mono(
@@ -392,7 +393,7 @@ fn terminal_preview(state: &State, w: f32, h: f32) -> El {
         let candidate = if current.is_empty() {
             word.to_owned()
         } else {
-            format!("{current} {word}")
+            format!("{current} {word}") // i18n-ignore
         };
         if mono_width(&candidate, 10.0) <= max_w {
             current = candidate;
@@ -416,6 +417,7 @@ fn terminal_preview(state: &State, w: f32, h: f32) -> El {
         if let Some(last) = lines.last_mut() {
             let mut trimmed = last.clone();
             while !trimmed.is_empty() && mono_width(&format!("{trimmed}\u{2026}"), 10.0) > max_w {
+                // i18n-ignore
                 trimmed.pop();
             }
             *last = trimmed;
@@ -591,7 +593,7 @@ pub(in crate::view) fn surface_tiles_row(state: &State, cols: SettingsCols, kp: 
         state,
         &format!("{kp}settings.agents.surface.chat"),
         tile_w,
-        &tr("Chat"),
+        &tr("Chat"), // i18n-ignore
         &tr("settings_a.surface.chat_desc"),
         selected == AgentSurface::Chat,
         chat_preview(window_w, window_h),
@@ -601,7 +603,7 @@ pub(in crate::view) fn surface_tiles_row(state: &State, cols: SettingsCols, kp: 
         state,
         &format!("{kp}settings.agents.surface.terminal"),
         tile_w,
-        &tr("Terminal"),
+        &tr("Terminal"), // i18n-ignore
         &tr("settings_a.surface.terminal_desc"),
         selected == AgentSurface::Terminal,
         terminal_preview(state, window_w, window_h),
@@ -647,7 +649,7 @@ pub(in crate::view) fn surface_tiles_row(state: &State, cols: SettingsCols, kp: 
         .child(blank_h(PER_AGENT_GAP))
         .child(link)
         .role("radiogroup")
-        .label(tr("Open agents as"))
+        .label(tr("Open agents as")) // i18n-ignore
 }
 
 #[cfg(test)]

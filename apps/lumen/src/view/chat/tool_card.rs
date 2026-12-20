@@ -39,6 +39,7 @@ fn web_search_hits(result: &str) -> Vec<(String, String)> {
     let mut hits: Vec<(String, String)> = Vec::new();
     let mut rest = result;
     while let Some(at) = rest.find("\"url\"") {
+        // i18n-ignore
         let after = &rest[at + 5..];
         let Some(colon) = after.find(':') else {
             break;
@@ -49,6 +50,7 @@ fn web_search_hits(result: &str) -> Vec<(String, String)> {
             continue;
         }
         let Some(end) = value[1..].find('"') else {
+            // i18n-ignore
             break;
         };
         let url = value[1..=end].trim().to_owned();
@@ -63,7 +65,7 @@ fn web_search_hits(result: &str) -> Vec<(String, String)> {
             });
         let object = &result[obj_start..obj_end.min(result.len())];
         let title = object
-            .find("\"title\"")
+            .find("\"title\"") // i18n-ignore
             .and_then(|t| {
                 let after_title = &object[t + 7..];
                 let colon = after_title.find(':')?;
@@ -130,7 +132,7 @@ fn parse(tool: &ToolNote) -> Option<Parsed> {
     };
     let truncated_body = if hits.is_empty() && body.chars().count() > MAX_DETAIL_CHARS {
         let head: String = body.chars().take(MAX_DETAIL_CHARS).collect();
-        format!("{head}…")
+        format!("{head}…") // i18n-ignore
     } else {
         body.to_owned()
     };

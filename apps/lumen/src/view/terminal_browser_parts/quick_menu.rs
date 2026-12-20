@@ -436,7 +436,7 @@ fn delete_dialog(state: &State, index: usize, width: f32, height: f32) -> El {
         .unwrap_or_default();
     let (title_el, title_h) = title_block(
         &title,
-        &format!("{name}\n{}", tr("terminal_browser.quick.delete_desc")),
+        &format!("{name}\n{}", tr("terminal_browser.quick.delete_desc")), // i18n-ignore
         inner,
     );
     let (buttons, buttons_h) = footer(

@@ -195,7 +195,7 @@ pub(in crate::view) fn tour_overlay(state: &State, width: f32, height: f32) -> O
         TourStep::Terminal => crate::icons::AppIcon::Terminal,
         TourStep::Browser => crate::icons::AppIcon::Globe,
     };
-    // `orca-contextual-tour-target-rings::before`: 1 px ring at 72% plus a 1 px 18% glow,
+    // Contextual tour target ring (`::before`): 1 px ring at 72% plus a 1 px 18% glow,
     // inset -2 px around the 40 px icon, pulsing 1.8 s ease-out infinite.
     let ring_base = t().ring;
     let ring_glow = row()

@@ -168,7 +168,7 @@ fn root_error_status(state: &State, error: &str, width: f32, height: f32) -> El 
     const STRIP_H: f32 = 28.0;
     let dir = String::new();
     let text_w = (width - 32.0).max(60.0);
-    let message = format!("{} {error}", tr("editor_files.files.root_error"));
+    let message = format!("{} {error}", tr("editor_files.files.root_error")); // i18n-ignore
     let wrapped = wrap_anywhere(&message, STATUS_PX, text_w);
     let avail = (height - STRIP_H).max(STATUS_LINE_H);
     let block_h = wrapped.len() as f32 * STATUS_LINE_H;

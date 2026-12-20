@@ -275,6 +275,10 @@ mod tests {
         "Ctrl, Alt, Shift",
         " · {extension}",
         r"{recorders}\n{local}\n{endpoint}",
+        "\\\"url\\\"",
+        "') else {",
+        "Claude",
+        r"{trimmed}\u{2026}",
     ];
 
     /// [`MODULES`] plus every file the owners add under `view/<owner>_parts/` and

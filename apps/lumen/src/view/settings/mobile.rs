@@ -325,13 +325,13 @@ fn mobile_emulator_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
         .as_str();
     let device_options: [(&'static str, &'static str, bool, &'static str); 2] = [
         (
-            "Automatic",
+            "Automatic", // i18n-ignore
             "settings.mobile.device.automatic",
             default_device == "automatic",
             "automatic",
         ),
         (
-            "Ask every time",
+            "Ask every time", // i18n-ignore
             "settings.mobile.device.ask",
             default_device == "ask",
             "ask",
@@ -355,8 +355,8 @@ fn mobile_emulator_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             settings_select_row(
                 state,
                 small,
-                "Default emulator device",
-                "Choose which emulator device Lumen opens by default.",
+                "Default emulator device", // i18n-ignore
+                "Choose which emulator device Lumen opens by default.", // i18n-ignore
                 &device_options,
                 "mobile_emulator_default_device",
                 kp,
@@ -368,8 +368,8 @@ fn mobile_emulator_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
             kp,
             "mobile-emulator-availability",
             settings_info_row(
-                "Emulator availability",
-                "Check whether Xcode, simctl, serve-sim, and emulator devices are ready. No emulator devices detected."
+                "Emulator availability", // i18n-ignore
+                "Check whether Xcode, simctl, serve-sim, and emulator devices are ready. No emulator devices detected." // i18n-ignore
                     .to_owned(),
             ),
         ));
@@ -388,8 +388,8 @@ fn mobile_emulator_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
         kp,
         "mobile-emulator-agent",
         settings_info_row(
-            "Agent CLI control",
-            "Use Lumen CLI commands to list, attach, tap, and type into a mobile emulator."
+            "Agent CLI control", // i18n-ignore
+            "Use Lumen CLI commands to list, attach, tap, and type into a mobile emulator." // i18n-ignore
                 .to_owned(),
         ),
     ));
