@@ -263,6 +263,7 @@ pub(crate) fn tool_definitions_for(mcp_tools: &[Value], include_task: bool) -> V
     if include_task {
         defs.push(task_tool_definition());
     }
+    defs.extend(super::agent_tools::definitions());
     defs.extend(mcp_tools.iter().cloned());
     Value::Array(defs)
 }
@@ -310,6 +311,9 @@ pub(crate) fn approval_detail(name: &str, args: &Value) -> String {
         return format!("{name} {}", shown(&args.to_string(), MCP_ARGS_CHARS));
     }
     match name {
+        name if super::agent_tools::is_agent_tool(name) => {
+            format!("{name} {}", shown(&args.to_string(), MCP_ARGS_CHARS))
+        }
         "run_command" => format!(
             "run_command {}",
             shown(
@@ -485,6 +489,59 @@ fn tool_summary_raw(name: &str, args: &Value) -> String {
                 .and_then(Value::as_array)
                 .map_or(0, Vec::len);
             format!("todo {count} items")
+        }
+        "browser_navigate" => {
+            let url = arg_str(args, "url").unwrap_or("(missing url)");
+            format!("browser_navigate {}", truncate_chars(url, SUMMARY_CHARS))
+        }
+        "browser_click"
+        | "browser_type"
+        | "browser_evaluate"
+        | "browser_wait"
+        | "browser_tabs"
+        | "browser_allow_origin"
+        | "computer_key" => {
+            let detail = arg_str(args, "selector")
+                .or_else(|| arg_str(args, "url"))
+                .or_else(|| arg_str(args, "origin"))
+                .or_else(|| arg_str(args, "expression"))
+                .or_else(|| arg_str(args, "chord"))
+                .or_else(|| arg_str(args, "text"))
+                .or_else(|| arg_str(args, "action"))
+                .unwrap_or_default();
+            let detail = if detail.is_empty() {
+                args.get("index")
+                    .map(|index| format!("#{index}"))
+                    .unwrap_or_default()
+            } else {
+                truncate_chars(detail, SUMMARY_SHORT_CHARS)
+            };
+            if detail.is_empty() {
+                name.to_owned()
+            } else {
+                format!("{name} {detail}")
+            }
+        }
+        "browser_snapshot" | "browser_screenshot" | "computer_screenshot" | "browser_network" => {
+            name.to_owned()
+        }
+        "computer_mouse_move" | "computer_click" | "computer_scroll" | "computer_drag" => {
+            let x = args
+                .get("x")
+                .or_else(|| args.get("from_x"))
+                .and_then(Value::as_f64);
+            let y = args
+                .get("y")
+                .or_else(|| args.get("from_y"))
+                .and_then(Value::as_f64);
+            match (x, y) {
+                (Some(x), Some(y)) => format!("{name} {x:.0},{y:.0}"),
+                _ => name.to_owned(),
+            }
+        }
+        "computer_type" => {
+            let count = arg_str(args, "text").map_or(0, |text| text.chars().count());
+            format!("computer_type {count} chars")
         }
         other => truncate_chars(other, SUMMARY_SHORT_CHARS),
     }

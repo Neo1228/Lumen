@@ -37,6 +37,8 @@ flowchart BT
   COMP["lumen-companion"] --> CORE
   COMP --> SHARE
   PROV["lumen-provider"] --> COMMON
+  PROV --> INT
+  PROV --> COMPUTER
 
   STATE["lumen-state"] --> COMMON
   STATE --> SHARE
@@ -45,6 +47,7 @@ flowchart BT
   STATE --> EDIT
   STATE --> INPUT
   STATE --> INT
+  STATE --> COMPUTER
   STATE --> PROV
   STATE --> TERM
   STATE --> WS
@@ -60,6 +63,7 @@ flowchart BT
   APP --> CORE
   APP --> FW
   APP --> INT
+  APP --> COMPUTER
   APP --> PROV
   APP --> STATE
   APP --> TERM
@@ -88,8 +92,9 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 | `lumen-terminal` | `crates/lumen-terminal` | PTY session (`portable-pty`) and screen model (`alacritty_terminal`), terminal snapshot store | `terminal`, `terminal_store` |
 | `lumen-editor` | `crates/lumen-editor` | Editor buffer, Vim engine, syntax highlighting, LSP client, DAP client, formatter runner, diagnostics parsing | `editor`, `vim`, `lsp`, `dap`, `diagnostics` |
 | `lumen-workspace` | `crates/lumen-workspace` | Quick Open index, git worktree projects, hooks, plugins (manifest-hash trust), automation schedules | `quick`, `projects`, `hooks`, `plugins`, `automations`, `worktree` |
-| `lumen-integrations` | `crates/lumen-integrations` | GitHub/GitLab/Linear/Jira integrations, Chrome DevTools Protocol browser client, keep-awake | `forge`, `browser`, `keepawake`, `http` |
+| `lumen-integrations` | `crates/lumen-integrations` | GitHub/GitLab/Linear/Jira integrations, Chrome DevTools Protocol browser client and agent browser tools, keep-awake | `forge`, `browser`, `keepawake`, `http` |
 | `lumen-share` | `crates/lumen-share` | Local-first sharing: redacted `.lumenshare` bundles, file export, companion links, GitHub secret gists, SigV4 S3 upload, trusted skill import with provenance | `bundle`, `redact`, `sigv4`, `destinations`, `skills`, `store` |
+| `lumen-computer` | `crates/lumen-computer` | Desktop computer use through helper processes: screenshots, pointer and keyboard input, coordinate scaling, blocked shortcuts, permission onboarding and policy switches (no `unsafe`, no FFI) | `action`, `backend`, `policy`, `settings` |
 | `lumen-companion` | `crates/lumen-companion` | Companion PWA server (HTTP/HTTPS with local CA), pairing and device tokens, CLI queue files, desktop snapshot | `pwa`, `cli_queue`, `companion` |
 | `lumen-provider` | `crates/lumen-provider` | Multi-provider adapters (OpenGateway, Lumen Native harness, Codex CLI, Claude CLI, Ollama), model catalog, token counting and tokenizer vocabularies, SSE/JSONL parsing, MCP client, built-in tools | `registry`, `openai`, `native`, `claude`, `codex`, `ollama`, `mcp`, `config`, `tokens` |
 | `lumen-orchestration` | `crates/lumen-orchestration` | Multi-agent orchestration: task DAG validation and deterministic scheduling, per-task git worktree dispatch of agent CLIs, tests/review gates, retries/timeouts, JSONL event store with replay recovery, mailbox and loopback HTTP API, MCP stdio tool surface | `model`, `graph`, `store`, `decompose`, `agent`, `runtime`, `server`, `mcp` |
@@ -102,7 +107,7 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 ## Layering rules
 
 1. Dependencies point down only. UI crates (`lumen-ui`, `lumen-render`, `lumen-framework`, `lumen-input`) never depend on `lumen-*` domain crates.
-2. `lumen-provider` depends only on `lumen-common`. Tool status and process helpers live in `lumen-common` and are re-exported by `lumen-core`.
+2. `lumen-provider` depends on `lumen-common`, `lumen-computer` (desktop helper process controller) and `lumen-integrations` (CDP browser client for the agent browser tools). Tool status and process helpers live in `lumen-common` and are re-exported by `lumen-core`.
 3. `lumen-state` does not depend on `lumen-framework`, so state test binaries link neither winit nor wgpu nor accesskit. `apps/lumen/src/main.rs` wires framework hooks.
 4. Only `lumen-state` and `lumen-cli` read `State`. Fields are private; the view uses borrowed views (`reads.rs`), getters, and intent methods.
 5. `lumen-cli` exposes `dispatch(&[String]) -> Option<i32>` and `help_text()`. The `ssh` feature (on by default) gates `lumen-remote` and `lumen remote`.

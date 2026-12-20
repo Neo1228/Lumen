@@ -147,7 +147,7 @@ impl SettingsPane {
             Self::Usage => "Usage & sessions",
             Self::QuickCommands => "Quick commands",
             Self::Tasks => "Task sources",
-            Self::Browser => "Browser",
+            Self::Browser => "Browser & computer use",
             Self::Voice => "Voice",
             Self::Remote => "Remote hosts",
             Self::Orchestration => "Orchestration",

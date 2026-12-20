@@ -1524,6 +1524,51 @@ fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) ->
                 .child(El::text(shown, FS_TINY, muted())),
         );
     }
+    if let Some(cursor) = &ui.agent_cursor {
+        let cx = cursor.x.clamp(0.0, (width - 16.0).max(0.0));
+        let cy = cursor.y.clamp(0.0, (height - 20.0).max(0.0));
+        view = view.child(
+            row()
+                .key("browser.agent_cursor")
+                .size(Size::Fixed(14.0), Size::Fixed(20.0))
+                .absolute(cx, cy)
+                .fill(accent())
+                .border(over(Color::rgba(255, 255, 255, 235), accent()), 2.0)
+                .radius(3.0),
+        );
+        let label_w = (text_width_px(&cursor.label, FS_TINY, false) + 12.0).clamp(36.0, 140.0);
+        let lx = (cx + 16.0).min((width - label_w).max(0.0));
+        let ly = (cy + 14.0).min((height - 20.0).max(0.0));
+        view = view.child(
+            row()
+                .key("browser.agent_cursor_label")
+                .size(Size::Fixed(label_w), Size::Fixed(18.0))
+                .absolute(lx, ly)
+                .fill(t().sidebar)
+                .border(accent(), 1.0)
+                .radius(RADIUS_SM)
+                .align(Align::Center)
+                .justify(Justify::Center)
+                .child(El::text(
+                    fit_text(&cursor.label, FS_TINY, label_w - 8.0, false),
+                    FS_TINY,
+                    fg_text(),
+                )),
+        );
+        if cursor.pulse > 0 {
+            let ring = 22.0;
+            let rx = (cx - ring / 2.0 + 6.0).max(0.0);
+            let ry = (cy - ring / 2.0 + 8.0).max(0.0);
+            view = view.child(
+                row()
+                    .key("browser.agent_cursor_ripple")
+                    .size(Size::Fixed(ring), Size::Fixed(ring))
+                    .absolute(rx, ry)
+                    .border(accent(), 2.0)
+                    .radius(ring / 2.0),
+            );
+        }
+    }
     view
 }
 

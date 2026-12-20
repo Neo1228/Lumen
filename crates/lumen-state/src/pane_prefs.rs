@@ -9,6 +9,38 @@ use serde::{Deserialize, Serialize};
 
 use crate::State;
 
+/// Render a chord for comparison with the configured kill-switch chord.
+fn chord_to_text(chord: lumen_input::Chord) -> String {
+    let mut parts = Vec::new();
+    if chord.mods.cmd {
+        parts.push("cmd");
+    }
+    if chord.mods.alt {
+        parts.push("alt");
+    }
+    if chord.mods.shift {
+        parts.push("shift");
+    }
+    let key = match chord.key {
+        lumen_input::ChordKey::Left => "left".to_owned(),
+        lumen_input::ChordKey::Right => "right".to_owned(),
+        lumen_input::ChordKey::Up => "arrowup".to_owned(),
+        lumen_input::ChordKey::Down => "arrowdown".to_owned(),
+        lumen_input::ChordKey::Home => "home".to_owned(),
+        lumen_input::ChordKey::End => "end".to_owned(),
+        lumen_input::ChordKey::PageUp => "pageup".to_owned(),
+        lumen_input::ChordKey::PageDown => "pagedown".to_owned(),
+        lumen_input::ChordKey::Backspace => "delete".to_owned(),
+        lumen_input::ChordKey::Delete => "delete".to_owned(),
+        lumen_input::ChordKey::Enter => "return".to_owned(),
+        lumen_input::ChordKey::Insert => "insert".to_owned(),
+        lumen_input::ChordKey::F(n) => format!("f{n}"),
+        lumen_input::ChordKey::Char(ch) => ch.to_string(),
+    };
+    parts.push(&key);
+    parts.join("+")
+}
+
 const FILE: &str = "pane_prefs.json";
 const MAX_BYTES: u64 = 64 * 1024;
 const TEMPLATE_MAX: usize = 80;
@@ -129,6 +161,12 @@ pub struct PanePrefs {
     pub terminal_option_as_alt: u8,
     pub terminal_jis_yen: bool,
     pub browser_agent_use: bool,
+    /// Agents may control the desktop through helper processes.
+    pub computer_use: bool,
+    /// Ask for approval before each mutating desktop action.
+    pub computer_ask_each_action: bool,
+    /// Kill-switch chord that stops computer use while held/pressed in Lumen.
+    pub computer_kill_chord: String,
     pub browser_zoom: u8,
     pub browser_memory_saver: bool,
     pub browser_memory_minutes: u8,
@@ -204,6 +242,9 @@ impl Default for PanePrefs {
             terminal_option_as_alt: 0,
             terminal_jis_yen: false,
             browser_agent_use: true,
+            computer_use: false,
+            computer_ask_each_action: true,
+            computer_kill_chord: lumen_computer::DEFAULT_KILL_CHORD.to_owned(),
             browser_zoom: 3,
             browser_memory_saver: true,
             browser_memory_minutes: 1,
@@ -702,6 +743,102 @@ impl State {
     }
     pub fn set_browser_agent_use(&mut self, on: bool) {
         self.set_pref(|p| p.browser_agent_use = on);
+        self.sync_agent_tools();
+    }
+    pub fn set_computer_use(&mut self, on: bool) {
+        self.set_pref(|p| p.computer_use = on);
+        self.sync_agent_tools();
+    }
+    pub fn set_computer_ask_each_action(&mut self, on: bool) {
+        self.set_pref(|p| p.computer_ask_each_action = on);
+        self.sync_agent_tools();
+    }
+    /// Write the agent tool switches where the native provider tools read them.
+    pub fn sync_agent_tools(&mut self) {
+        let prefs = self.pane_prefs().clone();
+        let settings = lumen_computer::ToolSettings {
+            browser_use: prefs.browser_agent_use,
+            computer_use: prefs.computer_use,
+            computer_ask_each_action: prefs.computer_ask_each_action,
+            computer_kill_chord: prefs.computer_kill_chord.clone(),
+        };
+        let dir = self.agent_launch.data_dir.clone();
+        if let Err(err) = settings.save(&dir) {
+            self.status = crate::status::StatusMessage::error(err);
+        }
+    }
+    /// Engage the computer-use kill switch (sentinel file checked before every action).
+    pub fn engage_computer_kill_switch(&mut self) {
+        let dir = self.agent_launch.data_dir.clone();
+        match lumen_computer::engage_kill_switch(&dir) {
+            Ok(()) => {
+                self.status = crate::status::StatusMessage::info(crate::i18n::tr(
+                    "state.msg.computer_use_stopped",
+                ));
+            }
+            Err(err) => self.status = crate::status::StatusMessage::error(err),
+        }
+    }
+    /// Release the computer-use kill switch.
+    pub fn release_computer_kill_switch(&mut self) {
+        let dir = self.agent_launch.data_dir.clone();
+        match lumen_computer::release_kill_switch(&dir) {
+            Ok(()) => {
+                self.status = crate::status::StatusMessage::info(crate::i18n::tr(
+                    "state.msg.computer_use_released",
+                ));
+            }
+            Err(err) => self.status = crate::status::StatusMessage::error(err),
+        }
+    }
+    /// Whether the computer-use kill switch is engaged.
+    pub fn computer_kill_switch_engaged(&self) -> bool {
+        lumen_computer::kill_switch_engaged(&self.agent_launch.data_dir)
+    }
+    /// Helper programs present on PATH for the current OS.
+    pub fn computer_helper_status(&self) -> Vec<(&'static str, bool)> {
+        let os = lumen_computer::TargetOs::current();
+        let computer = lumen_computer::Computer::new(os);
+        let names: &[&'static str] = match os {
+            lumen_computer::TargetOs::MacOs => &["screencapture", "osascript", "cliclick"],
+            lumen_computer::TargetOs::Linux => &["grim", "import", "xdotool", "ydotool"],
+            lumen_computer::TargetOs::Windows => &["powershell", "pwsh"],
+        };
+        names
+            .iter()
+            .map(|name| (*name, computer.which(name).is_some()))
+            .collect()
+    }
+    /// Open one permission onboarding pane in System Settings (macOS deep link).
+    pub fn open_computer_permission_settings(&mut self, step_id: &str) {
+        let computer = lumen_computer::Computer::new(lumen_computer::TargetOs::current());
+        match computer.open_permission_settings(step_id) {
+            Ok(()) => {
+                self.status = crate::status::StatusMessage::info(crate::i18n::tr(
+                    "state.msg.opened_permission_settings",
+                ));
+            }
+            Err(err) => self.status = crate::status::StatusMessage::error(err),
+        }
+    }
+    /// Kill-switch hotkey: engages the sentinel when computer use is on and the chord matches.
+    pub fn computer_kill_switch_chord(&mut self, chord: lumen_input::Chord) -> bool {
+        if !self.pane_prefs().computer_use {
+            return false;
+        }
+        let configured = self.pane_prefs().computer_kill_chord.clone();
+        let pressed = chord_to_text(chord);
+        let Ok(pressed_chord) = lumen_computer::KeyChord::parse(&pressed) else {
+            return false;
+        };
+        let Ok(wanted) = lumen_computer::KeyChord::parse(&configured) else {
+            return false;
+        };
+        if pressed_chord.canonical() != wanted.canonical() {
+            return false;
+        }
+        self.engage_computer_kill_switch();
+        true
     }
     pub fn set_browser_zoom(&mut self, index: u8) {
         self.set_pref(|p| p.browser_zoom = index.min(6));
@@ -889,5 +1026,57 @@ mod tests {
         let toml = std::fs::read_to_string(home.join(".codex/config.toml")).unwrap();
         assert_eq!(toml.matches("[projects.\"/work/app\"]").count(), 1);
         let _ = std::fs::remove_dir_all(&home);
+    }
+    #[test]
+    fn agent_tool_switches_and_kill_switch_chord_work() {
+        use lumen_input::{Chord, ChordKey, ChordMods};
+        let dir = std::env::temp_dir().join(format!(
+            "lumen-agent-tools-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut state = State::new_with_data_dir(dir.clone());
+        let defaults = lumen_computer::ToolSettings::load(&dir);
+        assert!(defaults.browser_use);
+        assert!(!defaults.computer_use);
+        state.set_browser_agent_use(false);
+        assert!(!lumen_computer::ToolSettings::load(&dir).browser_use);
+        state.set_computer_use(true);
+        state.set_computer_ask_each_action(false);
+        let saved = lumen_computer::ToolSettings::load(&dir);
+        assert!(saved.computer_use);
+        assert!(!saved.computer_ask_each_action);
+        assert_eq!(
+            saved.computer_kill_chord,
+            lumen_computer::DEFAULT_KILL_CHORD
+        );
+        assert!(!state.computer_kill_switch_engaged());
+        let chord = Chord {
+            key: ChordKey::Char('.'),
+            mods: ChordMods {
+                shift: true,
+                alt: false,
+                cmd: true,
+            },
+        };
+        assert!(state.computer_kill_switch_chord(chord));
+        assert!(state.computer_kill_switch_engaged());
+        state.release_computer_kill_switch();
+        assert!(!state.computer_kill_switch_engaged());
+        let other = Chord {
+            key: ChordKey::Char('k'),
+            mods: ChordMods {
+                shift: true,
+                alt: false,
+                cmd: true,
+            },
+        };
+        assert!(!state.computer_kill_switch_chord(other));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

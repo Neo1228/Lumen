@@ -25,6 +25,7 @@ lumen-cli.workspace = true
 lumen-core.workspace = true
 lumen-integrations.workspace = true
 lumen-editor.workspace = true
+lumen-computer.workspace = true
 lumen-state.workspace = true
 lumen-agent-history.workspace = true
 lumen-terminal.workspace = true

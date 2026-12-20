@@ -1,4 +1,5 @@
 mod agent_loop;
+mod agent_tools;
 mod approval;
 mod defs;
 mod error;

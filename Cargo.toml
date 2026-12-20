@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/common", "crates/input", "crates/framework", "crates/ui", "crates/render", "crates/agent-core", "crates/agent-policy", "crates/agent-runtime", "crates/provider", "crates/remote", "apps/agent-console", "apps/lumen", "crates/lumen-core", "crates/lumen-terminal", "crates/lumen-editor", "crates/lumen-workspace", "crates/lumen-integrations", "crates/lumen-companion", "crates/lumen-state", "crates/lumen-orchestration", "crates/lumen-cli", "crates/lumen-share", "crates/lumen-agent-history"]
+members = ["crates/common", "crates/input", "crates/framework", "crates/ui", "crates/render", "crates/agent-core", "crates/agent-policy", "crates/agent-runtime", "crates/provider", "crates/remote", "apps/agent-console", "apps/lumen", "crates/lumen-core", "crates/lumen-terminal", "crates/lumen-editor", "crates/lumen-workspace", "crates/lumen-integrations", "crates/lumen-companion", "crates/lumen-state", "crates/lumen-orchestration", "crates/lumen-cli", "crates/lumen-share", "crates/lumen-agent-history", "crates/lumen-computer"]
 resolver = "3"
 
 [workspace.package]
@@ -61,6 +61,7 @@ lumen-editor = { path = "crates/lumen-editor" }
 lumen-workspace = { path = "crates/lumen-workspace" }
 lumen-integrations = { path = "crates/lumen-integrations" }
 lumen-share = { path = "crates/lumen-share" }
+lumen-computer = { path = "crates/lumen-computer" }
 lumen-companion = { path = "crates/lumen-companion" }
 lumen-state = { path = "crates/lumen-state" }
 lumen-orchestration = { path = "crates/lumen-orchestration" }

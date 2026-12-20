@@ -2375,6 +2375,7 @@ dependencies = [
  "accesskit",
  "lumen-agent-history",
  "lumen-cli",
+ "lumen-computer",
  "lumen-core",
  "lumen-editor",
  "lumen-framework",
@@ -2474,6 +2475,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lumen-computer"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "lumen-core"
 version = "0.1.0"
 dependencies = [
@@ -2546,7 +2555,9 @@ name = "lumen-provider"
 version = "0.1.0"
 dependencies = [
  "lumen-common",
+ "lumen-computer",
  "lumen-core",
+ "lumen-integrations",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -2602,6 +2613,7 @@ dependencies = [
  "lumen-agent-history",
  "lumen-common",
  "lumen-companion",
+ "lumen-computer",
  "lumen-core",
  "lumen-editor",
  "lumen-input",

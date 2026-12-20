@@ -66,6 +66,15 @@ Opening the panel (`/browser panel` or navigating to a URL) attaches a persisten
 - **Reconnect** — a dropped socket is reported as disconnected and retried with bounded backoff; a dead DevTools port relaunches the browser once and shows the recovered status.
 - **Resource bounds** — one pending frame buffer is capped at 8 MiB, console/network logs keep the newest 200 entries, and waiting-response bookkeeping is capped and expires. Closing the panel stops the screencast.
 
+## Agent browser tools
+
+Native agents in the Lumen Native harness can drive the same workspace browser pane the user sees. Tools: `browser_navigate`, `browser_snapshot` (accessibility tree with 1-based element indices, password values masked, DOM fallback), `browser_click` (index, selector or coordinates; button, count and modifiers), `browser_type`, `browser_screenshot` (PNG returned to the model as an image content block), `browser_evaluate` (gated), `browser_tabs` (list, new, activate, close), `browser_wait` (selector, text, URL fragment, load or fixed delay), `browser_network` and `browser_allow_origin`.
+
+- **Permissions per workspace** — the agent connects to the workspace browser's DevTools port and applies `browser-agent/<workspace-hash>.json` under the data directory. Localhost and loopback origins are allowed by default; any other origin must be listed in `allowed_origins` (the `browser_allow_origin` tool adds it with approval). Remote destinations also pass the strict outbound URL policy (SSRF check) before navigation. A click that lands on a disallowed origin is stopped and reported.
+- **Approval** — navigation, clicking, typing, evaluation and origin changes require the per-call approval card when approvals are on. Plan mode refuses every mutating browser tool. `Agent browser use` in Settings → Browser & computer use turns the whole tool set off; the switch is written to `agent-tools.json`.
+- **Agent cursor and ripple** — every click moves an injected overlay in the page (an arrow rect, a label pill and an animated click ripple) that appears in the live screencast pane; the live bridge also copies the cursor position and pulse into the pane state for a native arrow/label/ripple overlay.
+- **Snapshots** — `Accessibility.getFullAXTree` is tried first; when a browser or fake server returns no tree, a DOM query fallback lists interactive elements with their on-screen centres. Snapshot indices are cached per workspace and port between stateless tool calls.
+
 ## Limits and behavior
 
 - The client implements the minimal CDP subset needed for navigation, live frames, input, DOM inspection, screenshots, logs, emulation, downloads, and annotation; it is not a general browser automation runtime.

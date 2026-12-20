@@ -12923,6 +12923,14 @@ pub static CATALOG: &[Message] = &[
         source: "Compound `{arg0}`: no launch configuration named `{member}`",
     },
     Message {
+        id: "state.msg.computer_use_released",
+        source: "Computer use released",
+    },
+    Message {
+        id: "state.msg.computer_use_stopped",
+        source: "Computer use stopped",
+    },
+    Message {
         id: "state.msg.configuration_arg0_no_debug_adapter_for_type_arg1_arg2",
         source: "Configuration `{arg0}`: no debug adapter for type `{arg1}` ({arg2})",
     },
@@ -14537,6 +14545,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.opened_path_in_arg0",
         source: "Opened {path} in {arg0}",
+    },
+    Message {
+        id: "state.msg.opened_permission_settings",
+        source: "Opened permission settings",
     },
     Message {
         id: "state.msg.opened_session_id",
