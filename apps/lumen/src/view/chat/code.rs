@@ -96,10 +96,6 @@ pub(in crate::view) fn code_fence_language_label(tag: &str) -> String {
     known(alias).unwrap_or(tag).to_owned()
 }
 
-/// Longest unwrapped code line laid out. The block scrolls horizontally, so this only
-/// guards against pathological (minified, multi-megabyte) lines.
-pub(in crate::view) const CODE_UNWRAPPED_MAX_CHARS: usize = 8000;
-
 pub(in crate::view) fn stable_key(prefix: &str, source: &str, lang: &str, seq: usize) -> String {
     stable_key_of(prefix, std::iter::once(source), lang, seq)
 }

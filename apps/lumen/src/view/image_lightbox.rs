@@ -13,7 +13,7 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::theme::{FS_SMALL, RADIUS_MD, edges, fg_text, muted};
-use crate::view::widgets::{icon_button, modal_overlay, scrim, spacer};
+use crate::view::widgets::{icon_button, is_hovered, modal_overlay, scrim, spacer};
 
 /// Scrim darkness behind the picture.
 const SCRIM_A: u8 = 200;
@@ -77,11 +77,52 @@ pub(in crate::view) fn image_lightbox_overlay(
         .align(Align::Center);
     let Some(view) = view else {
         let message = tr("chat.lightbox.unreadable");
-        stage = stage.justify(Justify::Center).child(
-            El::text(message, FS_SMALL, fg_text())
-                .key("lightbox.error")
-                .size(Size::Fixed(avail_w.min(360.0)), Size::Fixed(18.0)),
-        );
+        let retry_hovered = is_hovered(state, "lightbox.retry");
+        let retry_label = tr("chat.retry");
+        let retry_w =
+            (crate::view::text::text_width_px(&retry_label, FS_SMALL, true) + 1.0).ceil() + 16.0;
+        stage = stage
+            .justify(Justify::Center)
+            .gap(10.0)
+            .child(
+                El::text(message, FS_SMALL, fg_text())
+                    .key("lightbox.error")
+                    .size(Size::Fixed(avail_w.min(360.0)), Size::Fixed(18.0)),
+            )
+            .child(
+                row()
+                    .button("lightbox.retry", retry_label.clone())
+                    .size(Size::Fixed(retry_w), Size::Fixed(28.0))
+                    .radius(RADIUS_MD)
+                    .padding(edges(8.0, 0.0, 8.0, 0.0))
+                    .align(Align::Center)
+                    .border(muted(), 1.0)
+                    .fill(if retry_hovered {
+                        t().accent
+                    } else {
+                        Color::TRANSPARENT
+                    })
+                    .on_press(|s: &mut State| s.retry_image_lightbox())
+                    .child(
+                        El::text(
+                            retry_label,
+                            FS_SMALL,
+                            if retry_hovered {
+                                t().accent_foreground
+                            } else {
+                                fg_text()
+                            },
+                        )
+                        .medium()
+                        .size(
+                            Size::Fixed(
+                                crate::view::text::text_width_px(&tr("chat.retry"), FS_SMALL, true)
+                                    + 1.0,
+                            ),
+                            Size::Fixed(16.0),
+                        ),
+                    ),
+            );
         return Some(modal_overlay(width, height, backdrop, stage));
     };
     let decoded = decode(state, &view.bytes);

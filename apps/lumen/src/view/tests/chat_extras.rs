@@ -65,7 +65,7 @@ fn action_state(dir: &TempDir) -> (State, Recorder) {
 }
 
 #[test]
-fn message_actions_offer_edit_and_copy_feedback() {
+fn message_actions_offer_copy_feedback_and_no_edit() {
     let dir = temp_dir("chat-actions");
     let (state, recorder) = action_state(&dir);
     let sid = state.sessions()[0].id.clone();
@@ -79,11 +79,15 @@ fn message_actions_offer_edit_and_copy_feedback() {
         !runtime
             .tree_text()
             .contains(&format!("msg.act.1.{sid}.retry")),
-        "retry stays hidden on an idle message"
+        "retry stays out of the settled controls"
     );
     click(&mut runtime, &copy_key);
     assert!(runtime.state().copy_feedback(&copy_key));
     assert_eq!(recorder.0.borrow().as_slice(), ["answer one"]);
+    assert!(
+        runtime.tree_text().contains("Copied"),
+        "copy feedback names the copied state"
+    );
 
     let dir = temp_dir("chat-actions-hover");
     let (mut state, _recorder) = action_state(&dir);
@@ -91,10 +95,10 @@ fn message_actions_offer_edit_and_copy_feedback() {
     *state.raw().hovered = Some(format!("msg.act.1.{sid}.retry"));
     let runtime = runtime_for(state, SIZE);
     assert!(
-        runtime
+        !runtime
             .tree_text()
             .contains(&format!("msg.act.1.{sid}.retry")),
-        "retry appears on hover"
+        "retry is not a hover action"
     );
 
     let dir = temp_dir("chat-actions-edit");
@@ -103,9 +107,9 @@ fn message_actions_offer_edit_and_copy_feedback() {
     *state.raw().hovered = Some(format!("msg.act.0.{sid}.edit"));
     let runtime = runtime_for(state, SIZE);
     assert!(
-        runtime
+        !runtime
             .tree_text()
             .contains(&format!("msg.act.0.{sid}.edit")),
-        "edit action present on hover"
+        "user meta has no edit action"
     );
 }

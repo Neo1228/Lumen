@@ -6,11 +6,57 @@ use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{FS_SMALL, FS_TINY, muted, over};
-use crate::view::widgets::icon_button;
+use crate::view::widgets::{drop_shadow, is_hovered};
+use lumen_framework::{AccessInfo, Live};
 
 const FIND_W: f32 = 340.0;
 const FIND_H: f32 = 34.0;
-const SUMMARY_W: f32 = 64.0;
+const BTN: f32 = 24.0;
+
+fn find_button(
+    state: &State,
+    icon: AppIcon,
+    key: &str,
+    label: &str,
+    disabled: bool,
+    press: impl Fn(&mut State) + 'static,
+) -> El {
+    let hovered = !disabled && is_hovered(state, key);
+    let color = if disabled {
+        let m = muted();
+        Color::rgba(m.r, m.g, m.b, 110)
+    } else {
+        muted()
+    };
+    let mut button = row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .focusable(!disabled)
+        .access(AccessInfo::default().with_disabled(disabled))
+        .size(Size::Fixed(BTN), Size::Fixed(BTN))
+        .fill(if hovered {
+            crate::view::widgets::ghost_hover_fill()
+        } else {
+            Color::TRANSPARENT
+        })
+        .fade_fill()
+        .radius(8.0)
+        .center()
+        .child(El::icon(
+            crate::icons::svg(icon),
+            14.0,
+            if hovered {
+                t().accent_foreground
+            } else {
+                color
+            },
+        ));
+    if !disabled {
+        button = button.on_press(press);
+    }
+    button
+}
 
 /// The open chat find bar positioned in the transcript row of a pane `pane_w` wide.
 pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
@@ -18,9 +64,28 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
     let width = FIND_W.min((pane_w - 32.0).max(200.0));
     let x = (pane_w - width - 16.0).max(8.0);
     let page = t().chat_canvas;
-    let field_w = (width - 16.0 - SUMMARY_W - 3.0 * 24.0 - 4.0 * 4.0).max(60.0);
+    let status = if bar.incomplete {
+        tr("chat_agents.find.incomplete")
+    } else if !bar.query.is_empty() && bar.match_count == 0 {
+        tr("chat_agents.find.no_results")
+    } else {
+        bar.summary.clone()
+    };
+    let status_w = if status.is_empty() {
+        0.0
+    } else {
+        let natural = text_width_px(&status, FS_TINY, false).ceil() + 1.0 + 8.0;
+        natural.min((width * 0.55).floor())
+    };
+    // Inner width: bar padding 8 each side and the 1px border inside the fixed width. Children:
+    // status, two 5px divider slots, three 24px buttons and six 4px gaps.
+    let inner_w = (width - 18.0).max(60.0);
+    let dividers_w = 10.0;
+    let buttons_w = BTN * 3.0;
+    let gaps = 4.0 * 6.0;
+    let field_w = (inner_w - status_w - dividers_w - buttons_w - gaps).max(40.0);
     let displayed = &bar.display;
-    let query_shown = fit_text(&displayed.text, FS_SMALL, field_w - 12.0, false);
+    let query_shown = fit_text(&displayed.text, FS_SMALL, field_w, false);
     let truncated = query_shown.chars().count() < displayed.text.chars().count();
     let caret = displayed.caret.min(displayed.text.len());
     let prefix = displayed.text.get(..caret).unwrap_or("");
@@ -35,29 +100,23 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
         .label(tr("chat.find_in"))
         .focusable(true)
         .size(Size::Fixed(field_w), Size::Fixed(24.0))
-        .padding(Edges::xy(6.0, 0.0))
-        .border(
-            if bar.focused {
-                t().primary
-            } else {
-                over(t().border, page)
-            },
-            1.0,
-        )
-        .radius(6.0)
         .align(Align::Center)
         .on_press(|s: &mut State| s.chat_find_focus());
-    field = if displayed.text.is_empty() {
-        field.child(
-            El::text(tr("chat.find_in"), FS_SMALL, muted())
-                .size(Size::Fixed(140.0), Size::Fixed(16.0)),
-        )
+    if displayed.text.is_empty() {
+        field = field.child(
+            El::text(
+                fit_text(&tr("chat.find_in"), FS_SMALL, field_w, false),
+                FS_SMALL,
+                muted(),
+            )
+            .size(Size::Fixed(field_w), Size::Fixed(16.0)),
+        );
     } else {
-        field.child(
+        field = field.child(
             El::text(query_shown, FS_SMALL, t().foreground)
-                .size(Size::Fixed(field_w - 12.0), Size::Fixed(16.0)),
-        )
-    };
+                .size(Size::Fixed(field_w), Size::Fixed(16.0)),
+        );
+    }
     if !truncated && let Some(preedit) = &displayed.preedit {
         let before = displayed.text.get(..preedit.start).unwrap_or("");
         let marked = displayed.text.get(preedit.clone()).unwrap_or("");
@@ -67,7 +126,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
             row()
                 .size(Size::Fixed(width.max(2.0)), Size::Fixed(1.0))
                 .fill(t().primary)
-                .absolute(6.0 + left.round(), 18.0),
+                .absolute(left.round(), 18.0),
         );
     }
     if bar.focused
@@ -77,60 +136,87 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
             row()
                 .size(Size::Fixed(1.0), Size::Fixed(16.0))
                 .fill(t().foreground)
-                .absolute(6.0 + caret_x, 4.0),
+                .absolute(caret_x, 4.0),
         );
     }
-    let summary = fit_text(&bar.summary, FS_TINY, SUMMARY_W, false);
-    Some(
+    let divider = || {
         row()
-            .key("chat.find")
-            .role("search")
-            .label(tr("chat.find_title"))
-            .size(Size::Fixed(width), Size::Fixed(FIND_H))
-            .absolute(x, 8.0)
-            .layer(2)
-            .fill(over(t().popover, page))
-            .border(over(t().border, page), 1.0)
-            .radius(8.0)
-            .padding(Edges::xy(6.0, 0.0))
-            .gap(4.0)
-            .align(Align::Center)
-            .child(field)
+            .size(Size::Fixed(5.0), Size::Fixed(16.0))
+            .center()
             .child(
-                El::text(summary, FS_TINY, muted()).size(Size::Fixed(SUMMARY_W), Size::Fixed(16.0)),
+                row()
+                    .size(Size::Fixed(1.0), Size::Fixed(16.0))
+                    .fill(over(t().border, page)),
             )
-            .child(
-                icon_button(
-                    state,
-                    AppIcon::ArrowUp,
-                    "chat.find.prev",
-                    &tr("chat.find_prev"),
-                    12.0,
-                    muted(),
-                )
-                .on_press(|s: &mut State| s.chat_find_step(false)),
-            )
-            .child(
-                icon_button(
-                    state,
-                    AppIcon::ArrowDown,
-                    "chat.find.next",
-                    &tr("chat.find_next"),
-                    12.0,
-                    muted(),
-                )
-                .on_press(|s: &mut State| s.chat_find_step(true)),
-            )
-            .child(
-                icon_button(
-                    state,
-                    AppIcon::Close,
-                    "chat.find.close",
-                    &tr("chat.find_close"),
-                    12.0,
-                    muted(),
-                )
-                .on_press(|s: &mut State| s.close_chat_find()),
-            ),
-    )
+    };
+    let no_matches = bar.match_count == 0;
+    let mut panel = row()
+        .key("chat.find")
+        .role("search")
+        .label(tr("chat.find_title"))
+        .size(Size::Fixed(width), Size::Fixed(FIND_H))
+        .absolute(0.0, 0.0)
+        .fill(over(
+            Color::rgba(t().popover.r, t().popover.g, t().popover.b, 242),
+            page,
+        ))
+        .border(over(t().border, page), 1.0)
+        .radius(8.0)
+        .padding(Edges::xy(8.0, 0.0))
+        .gap(4.0)
+        .align(Align::Center)
+        .on_press(|s: &mut State| s.chat_find_focus())
+        .child(field);
+    if status_w > 0.0 {
+        let shown = fit_text(&status, FS_TINY, (status_w - 8.0).max(8.0), false);
+        panel = panel.child(
+            row()
+                .key("chat.find.status")
+                .role("status")
+                .label(status.clone())
+                .access(AccessInfo::default().with_live(Live::Polite))
+                .size(Size::Fixed(status_w), Size::Fixed(16.0))
+                .padding(Edges::xy(4.0, 0.0))
+                .align(Align::Center)
+                .child(El::text(shown, FS_TINY, muted()).size(
+                    Size::Fixed((text_width_px(&status, FS_TINY, false) + 1.0).min(status_w - 8.0)),
+                    Size::Fixed(16.0),
+                )),
+        );
+    }
+    panel = panel
+        .child(divider())
+        .child(find_button(
+            state,
+            AppIcon::ArrowUp,
+            "chat.find.prev",
+            &tr("chat.find_prev"),
+            no_matches,
+            |s: &mut State| s.chat_find_step(false),
+        ))
+        .child(find_button(
+            state,
+            AppIcon::ArrowDown,
+            "chat.find.next",
+            &tr("chat.find_next"),
+            no_matches,
+            |s: &mut State| s.chat_find_step(true),
+        ))
+        .child(divider())
+        .child(find_button(
+            state,
+            AppIcon::Close,
+            "chat.find.close",
+            &tr("chat.find_close"),
+            false,
+            |s: &mut State| s.close_chat_find(),
+        ));
+    let mut outer = row()
+        .size(Size::Fixed(width), Size::Fixed(FIND_H))
+        .absolute(x, 8.0)
+        .layer(2);
+    for layer in drop_shadow(0.0, 0.0, width, FIND_H, 8.0, 8.0, 24.0, (0.45, 0.16)) {
+        outer = outer.child(layer);
+    }
+    Some(outer.child(panel))
 }

@@ -356,11 +356,20 @@ impl<'a> Measure<'a> {
         let mut keys = Vec::with_capacity(session.messages.len());
         for (index, msg) in session.messages.iter().enumerate() {
             let streaming = state.streaming() == Some((session_index, index));
-            let expanded = msg.role == RoleKind::Assistant && {
-                use std::fmt::Write as _;
-                key_buf.clear();
-                let _ = write!(key_buf, "{}:{index}", session.id);
-                state.is_detail_expanded(&key_buf)
+            let expanded = match msg.role {
+                RoleKind::Assistant => {
+                    use std::fmt::Write as _;
+                    key_buf.clear();
+                    let _ = write!(key_buf, "{}:{index}", session.id);
+                    state.is_detail_expanded(&key_buf)
+                }
+                RoleKind::User => {
+                    use std::fmt::Write as _;
+                    key_buf.clear();
+                    let _ = write!(key_buf, "user-message:{}:{index}", session.id);
+                    state.is_detail_expanded(&key_buf)
+                }
+                RoleKind::System => false,
             };
             let key = Key {
                 session: session_hash,

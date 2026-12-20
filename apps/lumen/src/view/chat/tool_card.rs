@@ -6,6 +6,7 @@ use crate::icons::{self, AppIcon};
 use crate::state::State;
 use crate::state::ToolNote;
 use crate::state::i18n::Arg;
+use crate::view::chat::tools::{ToolPhase, tool_phase};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, mono_width};
@@ -37,6 +38,8 @@ struct Parsed {
     earlier: bool,
     /// Whole output for the copy button (without the exit-code line).
     output: String,
+    /// The result failed (tool status failed or a non-zero shell exit).
+    failed: bool,
 }
 
 fn parse(tool: &ToolNote) -> Option<Parsed> {
@@ -67,12 +70,15 @@ fn parse(tool: &ToolNote) -> Option<Parsed> {
     if exit.is_none() && lines.is_empty() {
         return None;
     }
+    let failed = tool_phase(&tool.status) == ToolPhase::Failed
+        || exit.as_deref().is_some_and(|code| code != "0");
     Some(Parsed {
         exit,
         lines: lines.into_iter().map(str::to_owned).collect(),
         omitted,
         earlier,
         output: body.to_owned(),
+        failed,
     })
 }
 
@@ -133,6 +139,7 @@ pub(in crate::view) fn tool_card(
             tr_args("chat.tool.exit_code", &[("code", Arg::Str(code))]),
             red(),
         ),
+        None if parsed.failed => (tr("chat.tool.output"), red()),
         None => (tr("chat.tool.output"), muted()),
     };
     let status_w = (status_text.chars().count() as f32 * 7.0 + 4.0).ceil();
@@ -183,11 +190,12 @@ pub(in crate::view) fn tool_card(
         let text = tr_args("chat.tool.earlier", &[("n", Arg::Usize(parsed.omitted))]);
         card = note(text, card);
     }
+    let body_color = if parsed.failed { red() } else { fg_body() };
     for line in &parsed.lines {
         let shown = fit_mono_head(line, FS_TINY, inner_w);
         let width = (mono_width(&shown, FS_TINY) + 1.0).ceil().min(inner_w);
         card = card.child(
-            El::mono(shown, FS_TINY, fg_body())
+            El::mono(shown, FS_TINY, body_color)
                 .size(Size::Fixed(width.max(1.0)), Size::Fixed(LINE_H)),
         );
     }

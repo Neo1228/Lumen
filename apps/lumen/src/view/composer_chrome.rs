@@ -599,6 +599,13 @@ pub(in crate::view) fn tooltip(state: &State, key: &str) -> Option<String> {
             .goal()
             .map(|goal| format!("{}: {goal}", tr("chat.composer.exit_goal"))),
         "composer.draft_unsaved" => Some(tr("chat.composer.draft_not_saved")),
+        "ctrl.send"
+            if !state.busy()
+                && state.composer().draft.trim().is_empty()
+                && state.pending_images().is_empty() =>
+        {
+            Some(tr("chat_agents.send.blocked"))
+        }
         "ctrl.send" if state.enter_queues() => Some(tr("chat.composer.queue_hint")),
         "usage.auto" => state.usage_limit().map(|view| {
             if view.auto_continue {

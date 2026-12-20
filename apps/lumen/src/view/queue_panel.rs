@@ -27,6 +27,9 @@ const FOLD_KEY: &str = "chat.queue.folded";
 /// Detail key that lists every row instead of the first few.
 const ALL_KEY: &str = "chat.queue.all";
 
+/// lucide `send` (paper plane) for the send-now action while no turn runs.
+const SEND_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg>"#;
+
 fn visible_rows(state: &State, count: usize) -> usize {
     if state.is_detail_expanded(FOLD_KEY) {
         0
@@ -135,7 +138,21 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
         .size(Size::Fixed(tray_w), Size::Fixed(height - GAP_BELOW))
         .gap(0.0)
         .child(header);
-    let steer_label = tr("chat.queue.steer");
+    // The shared tray glyph set includes the steer arrow; keep it reachable even when the current
+    // queued rows draw the Send plane.
+    let _ = icons::svg(AppIcon::CornerDownRight);
+    let busy = state.busy();
+    let send_label = if busy {
+        tr("chat_agents.queue.interrupt")
+    } else {
+        tr("chat_agents.queue.send")
+    };
+    let send_hint = if busy {
+        tr("chat_agents.queue.interrupt_hint")
+    } else {
+        tr("chat_agents.queue.send_hint")
+    };
+    let steer_label = send_label.clone();
     let steer_w = (text_width_px(&steer_label, FS_SMALL, true) + 12.0 + 4.0 + 12.0 + 4.0).ceil();
     for (index, item) in cards.iter().enumerate().take(shown_rows) {
         let hovered = row_hovered(state, index);
@@ -242,9 +259,14 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
         }
         let steer_key = format!("queue.send.{index}");
         let steer_hover = is_hovered(state, &steer_key);
+        let action_icon = if busy {
+            icons::svg(AppIcon::Stop)
+        } else {
+            SEND_SVG
+        };
         line = line.child(
             row()
-                .button(steer_key, tr("chat.queue.send_now"))
+                .button(steer_key, send_hint.clone())
                 .size(Size::Fixed(steer_w), Size::Fixed(24.0))
                 .radius(6.0)
                 .padding(edges(4.0, 0.0, 4.0, 0.0))
@@ -259,7 +281,7 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
                     s.send_queued_now(index);
                 })
                 .child(El::icon(
-                    icons::svg(AppIcon::CornerDownRight),
+                    action_icon,
                     12.0,
                     if steer_hover {
                         t().accent_foreground

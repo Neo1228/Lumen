@@ -36,6 +36,41 @@ impl State {
             self.step_effort_stop(matches!(key, KeyInput::Right));
             return;
         }
+        // The standalone effort picker drives the slider with its full key set.
+        if self.picker == PickerKind::Efforts
+            && matches!(
+                key,
+                KeyInput::Up
+                    | KeyInput::Down
+                    | KeyInput::PageUp
+                    | KeyInput::PageDown
+                    | KeyInput::Home
+                    | KeyInput::End
+            )
+        {
+            let stops = self.effort_stops();
+            if stops.is_empty() {
+                return;
+            }
+            let at = stops
+                .iter()
+                .position(|effort| *effort == self.settings().effort)
+                .unwrap_or(0);
+            let last = stops.len() - 1;
+            let next = match key {
+                KeyInput::Up | KeyInput::Left => at.saturating_sub(1),
+                KeyInput::Down | KeyInput::Right => (at + 1).min(last),
+                KeyInput::PageUp => at.saturating_sub(2),
+                KeyInput::PageDown => (at + 2).min(last),
+                KeyInput::Home => 0,
+                KeyInput::End => last,
+                _ => at,
+            };
+            if let Some(effort) = stops.get(next).copied() {
+                self.set_effort_stop(effort);
+            }
+            return;
+        }
         if matches!(
             self.picker,
             PickerKind::Quick | PickerKind::Jump | PickerKind::Models | PickerKind::Commands

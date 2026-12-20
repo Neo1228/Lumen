@@ -48,6 +48,8 @@ pub struct ChatFindBarView {
     pub summary: String,
     pub match_count: usize,
     pub active_index: Option<usize>,
+    /// The match cap cut the scan short, so the count is incomplete.
+    pub incomplete: bool,
 }
 
 pub(crate) struct ChatFind {
@@ -56,6 +58,8 @@ pub(crate) struct ChatFind {
     field: TextField,
     matches: Vec<ChatFindMatch>,
     current: Option<usize>,
+    /// The last scan stopped at the match cap before reaching the end of the session.
+    incomplete: bool,
     /// Session the matches were computed for.
     session_id: String,
 }
@@ -68,6 +72,7 @@ impl Default for ChatFind {
             field: TextField::new(Lines::Single).with_limit(MAX_QUERY_CHARS),
             matches: Vec::new(),
             current: None,
+            incomplete: false,
             session_id: String::new(),
         }
     }
@@ -309,11 +314,7 @@ impl State {
             "No results".into()
         } else {
             let active = find.current.map_or(0, |index| index + 1);
-            let suffix = if find.matches.len() >= MAX_FIND_MATCHES {
-                "+"
-            } else {
-                ""
-            };
+            let suffix = if find.incomplete { "+" } else { "" };
             format!("{active}/{}{suffix}", find.matches.len())
         };
         Some(ChatFindBarView {
@@ -324,6 +325,7 @@ impl State {
             summary,
             match_count: find.matches.len(),
             active_index: find.current,
+            incomplete: find.incomplete,
         })
     }
 
@@ -356,6 +358,7 @@ impl State {
         }
         let session_id = self.chat_find_session_id();
         let mut matches = Vec::new();
+        let mut incomplete = false;
         if !lowered.is_empty() {
             let count = self
                 .active_session()
@@ -371,10 +374,12 @@ impl State {
                         len,
                     });
                     if matches.len() >= MAX_FIND_MATCHES {
+                        incomplete = true;
                         break;
                     }
                 }
                 if matches.len() >= MAX_FIND_MATCHES {
+                    incomplete = true;
                     break;
                 }
             }
@@ -382,6 +387,7 @@ impl State {
         let find = &mut self.chat_extras.find;
         find.session_id = session_id;
         find.matches = matches;
+        find.incomplete = incomplete;
         find.current = if jump {
             None
         } else {

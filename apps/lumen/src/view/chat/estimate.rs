@@ -557,6 +557,10 @@ pub(super) struct Shape {
     runs: Vec<Run>,
     codes: Vec<Code>,
     tables: Vec<Table>,
+    /// Collapsed long user prompt: the body clamps at `max-h-44` and adds its fold button.
+    foldable: bool,
+    /// Blank-line body height folded into `fixed` when a user prompt is built.
+    user_blank: f32,
 }
 
 /// Height model of a message at a width: what is arithmetic, what wraps.
@@ -578,6 +582,15 @@ impl Shape {
         for run in &self.runs {
             wrapped += run.lines(chat_w) * run.line_h;
         }
+        if self.foldable && wrapped + self.user_blank > crate::view::chat::messages::USER_FOLD_MAX_H
+        {
+            let excess = wrapped + self.user_blank - crate::view::chat::messages::USER_FOLD_MAX_H;
+            let cut = excess.min(wrapped);
+            wrapped -= cut;
+            let hidden_blank = (excess - cut).min(self.user_blank);
+            fixed -= hidden_blank;
+            fixed += crate::view::chat::messages::USER_FOLD_BTN_H;
+        }
         for code in &self.codes {
             fixed += code.height(chat_w, wraps);
         }
@@ -591,6 +604,7 @@ impl Shape {
 
     pub(super) fn of(msg: &Msg, expanded: bool, streaming: bool) -> Self {
         let mut builder = Builder::default();
+        let foldable = msg.role == RoleKind::User && !expanded;
         let kind = match msg.role {
             RoleKind::User => {
                 builder.user(&msg.text, msg.images.len());
@@ -620,6 +634,8 @@ impl Shape {
             runs: builder.runs,
             codes: builder.codes,
             tables: builder.tables,
+            foldable,
+            user_blank: builder.user_blank,
         }
     }
 }
@@ -627,6 +643,7 @@ impl Shape {
 #[derive(Default)]
 struct Builder {
     fixed: f32,
+    user_blank: f32,
     runs: Vec<Run>,
     codes: Vec<Code>,
     tables: Vec<Table>,
@@ -684,11 +701,17 @@ impl Builder {
         if images > 0 {
             self.fixed += crate::view::chat::messages::ATTACH_ROW_H;
         }
+        let body = crate::view::chat::messages::message_body(text);
+        if crate::view::chat::messages::reply_quote(text).is_some() {
+            // Reply chip line and its 6 px bottom margin.
+            self.fixed += 22.0;
+        }
         let mut any = false;
-        for line in text.lines() {
+        for line in body.lines() {
             any = true;
             if line.trim().is_empty() {
                 self.fixed += LINE_H;
+                self.user_blank += LINE_H;
             } else {
                 self.run(ink(line, BODY), Lane::Bubble, 0.0, LINE_H);
             }
