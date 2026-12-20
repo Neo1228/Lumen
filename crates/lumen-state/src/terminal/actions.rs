@@ -512,6 +512,20 @@ impl State {
         env: &[(String, String)],
         title: &str,
     ) -> Result<(), String> {
+        let cwd = self.cwd.clone();
+        self.open_terminal_program_in(&cwd, program, args, env, title)
+    }
+
+    /// Like [`Self::open_terminal_program`], launched in `cwd` (for resuming a session that
+    /// recorded its own working directory).
+    pub fn open_terminal_program_in(
+        &mut self,
+        cwd: &Path,
+        program: &str,
+        args: &[String],
+        env: &[(String, String)],
+        title: &str,
+    ) -> Result<(), String> {
         let (rows, cols) = self.terminal_grid_size();
         let pane_key = self.terminal_pane_key();
         let mut env: Vec<(String, String)> = env.to_vec();
@@ -534,7 +548,7 @@ impl State {
             .collect();
         let config = self.settings_ui.prefs().terminal_config();
         let session = match TerminalSession::spawn_with_env_config(
-            &self.cwd, program, &args, &env, rows, cols, config,
+            cwd, program, &args, &env, rows, cols, config,
         ) {
             Ok(session) => session,
             Err(err) => {

@@ -14,6 +14,7 @@
 )]
 
 mod accounts;
+mod agent_history;
 mod agent_launch;
 pub mod agent_status;
 mod agent_launch_detect;
@@ -460,6 +461,8 @@ pub struct State {
     agent_launch: agent_launch::AgentLaunchState,
     /// External agent status: hooks, OSC 7501, title/process fallback and installer state.
     agent_status: agent_status::AgentStatusTracker,
+    /// External session history, usage rollups and rate-limit readings.
+    agent_history: agent_history::AgentHistoryState,
     /// Composer voice dictation: backends, recording/transcription pipeline and input level.
     dictation: dictation::DictationState,
     pub(crate) approval_mode: ApprovalMode,
@@ -785,6 +788,7 @@ impl State {
             agent_workspaces: HashMap::new(),
             agent_launch: agent_launch::AgentLaunchState::new(&data_dir),
             agent_status: agent_status::AgentStatusTracker::new(&data_dir),
+            agent_history: agent_history::AgentHistoryState::default(),
             dictation: dictation::DictationState::default(),
             approval_mode: ApprovalMode::Ask,
             keepawake_mode: KeepAwakeMode::Busy,

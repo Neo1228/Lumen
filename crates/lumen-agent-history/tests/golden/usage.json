@@ -1,0 +1,287 @@
+{
+  "active_days": 2,
+  "best_day": "2026-12-19",
+  "cache_share": 0.4295774647887324,
+  "cost_usd": 0.280525,
+  "days": [
+    {
+      "cost_usd": 0.280525,
+      "day": "2026-12-19",
+      "events": 6,
+      "tokens": {
+        "cache_read": 6100,
+        "cache_write": 1250,
+        "cache_write_1h": 0,
+        "input": 5200,
+        "output": 1250,
+        "reasoning": 140
+      }
+    },
+    {
+      "cost_usd": 0.0,
+      "day": "2026-12-20",
+      "events": 1,
+      "tokens": {
+        "cache_read": 0,
+        "cache_write": 0,
+        "cache_write_1h": 0,
+        "input": 300,
+        "output": 100,
+        "reasoning": 0
+      }
+    }
+  ],
+  "events": 7,
+  "models": [
+    {
+      "cost_usd": 0.00575,
+      "events": 1,
+      "model": "claude-opus-4-5-20251101",
+      "priced": true,
+      "source": "claude",
+      "tokens": {
+        "cache_read": 0,
+        "cache_write": 200,
+        "cache_write_1h": 0,
+        "input": 400,
+        "output": 100,
+        "reasoning": 0
+      }
+    },
+    {
+      "cost_usd": 0.0141,
+      "events": 1,
+      "model": "claude-sonnet-4-5-20250929",
+      "priced": true,
+      "source": "claude",
+      "tokens": {
+        "cache_read": 5000,
+        "cache_write": 1000,
+        "cache_write_1h": 0,
+        "input": 1200,
+        "output": 350,
+        "reasoning": 0
+      }
+    },
+    {
+      "cost_usd": 0.010675,
+      "events": 2,
+      "model": "gpt-5.4",
+      "priced": true,
+      "source": "codex",
+      "tokens": {
+        "cache_read": 700,
+        "cache_write": 0,
+        "cache_write_1h": 0,
+        "input": 1800,
+        "output": 400,
+        "reasoning": 100
+      }
+    },
+    {
+      "cost_usd": 0.25,
+      "events": 1,
+      "model": "claude-sonnet-4-5",
+      "priced": true,
+      "source": "opencode",
+      "tokens": {
+        "cache_read": 300,
+        "cache_write": 50,
+        "cache_write_1h": 0,
+        "input": 1000,
+        "output": 200,
+        "reasoning": 0
+      }
+    },
+    {
+      "cost_usd": 0.0,
+      "events": 1,
+      "model": "gemini-2.5-flash",
+      "priced": false,
+      "source": "gemini",
+      "tokens": {
+        "cache_read": 0,
+        "cache_write": 0,
+        "cache_write_1h": 0,
+        "input": 300,
+        "output": 100,
+        "reasoning": 0
+      }
+    },
+    {
+      "cost_usd": 0.0,
+      "events": 1,
+      "model": "gemini-2.5-pro",
+      "priced": false,
+      "source": "gemini",
+      "tokens": {
+        "cache_read": 100,
+        "cache_write": 0,
+        "cache_write_1h": 0,
+        "input": 800,
+        "output": 200,
+        "reasoning": 40
+      }
+    }
+  ],
+  "providers": [
+    {
+      "cost_usd": 0.01985,
+      "events": 2,
+      "source": "claude",
+      "tokens": {
+        "cache_read": 5000,
+        "cache_write": 1200,
+        "cache_write_1h": 0,
+        "input": 1600,
+        "output": 450,
+        "reasoning": 0
+      },
+      "unpriced_models": []
+    },
+    {
+      "cost_usd": 0.010675,
+      "events": 2,
+      "source": "codex",
+      "tokens": {
+        "cache_read": 700,
+        "cache_write": 0,
+        "cache_write_1h": 0,
+        "input": 1800,
+        "output": 400,
+        "reasoning": 100
+      },
+      "unpriced_models": []
+    },
+    {
+      "cost_usd": 0.25,
+      "events": 1,
+      "source": "opencode",
+      "tokens": {
+        "cache_read": 300,
+        "cache_write": 50,
+        "cache_write_1h": 0,
+        "input": 1000,
+        "output": 200,
+        "reasoning": 0
+      },
+      "unpriced_models": []
+    },
+    {
+      "cost_usd": 0.0,
+      "events": 2,
+      "source": "gemini",
+      "tokens": {
+        "cache_read": 100,
+        "cache_write": 0,
+        "cache_write_1h": 0,
+        "input": 1100,
+        "output": 300,
+        "reasoning": 40
+      },
+      "unpriced_models": [
+        "gemini-2.5-pro",
+        "gemini-2.5-flash"
+      ]
+    }
+  ],
+  "sessions": [
+    {
+      "cost_usd": 0.0,
+      "cwd": null,
+      "events": 1,
+      "first": 1797757440,
+      "last": 1797757440,
+      "session_id": "77777777-7777-7777-7777-777777777777",
+      "source": "gemini",
+      "tokens": {
+        "cache_read": 0,
+        "cache_write": 0,
+        "cache_write_1h": 0,
+        "input": 300,
+        "output": 100,
+        "reasoning": 0
+      }
+    },
+    {
+      "cost_usd": 0.0,
+      "cwd": null,
+      "events": 1,
+      "first": 1797720838,
+      "last": 1797720838,
+      "session_id": "33333333-3333-3333-3333-333333333333",
+      "source": "gemini",
+      "tokens": {
+        "cache_read": 100,
+        "cache_write": 0,
+        "cache_write_1h": 0,
+        "input": 800,
+        "output": 200,
+        "reasoning": 40
+      }
+    },
+    {
+      "cost_usd": 0.01985,
+      "cwd": "/tmp/fixture-repo",
+      "events": 2,
+      "first": 1797674402,
+      "last": 1797674460,
+      "session_id": "11111111-1111-1111-1111-111111111111",
+      "source": "claude",
+      "tokens": {
+        "cache_read": 5000,
+        "cache_write": 1200,
+        "cache_write_1h": 0,
+        "input": 1600,
+        "output": 450,
+        "reasoning": 0
+      }
+    },
+    {
+      "cost_usd": 0.010675,
+      "cwd": "/tmp/fixture-repo",
+      "events": 2,
+      "first": 1797674406,
+      "last": 1797674420,
+      "session_id": "22222222-2222-2222-2222-222222222222",
+      "source": "codex",
+      "tokens": {
+        "cache_read": 700,
+        "cache_write": 0,
+        "cache_write_1h": 0,
+        "input": 1800,
+        "output": 400,
+        "reasoning": 100
+      }
+    },
+    {
+      "cost_usd": 0.25,
+      "cwd": "/tmp/fixture-repo",
+      "events": 1,
+      "first": 1797670500,
+      "last": 1797670500,
+      "session_id": "ses_fixture",
+      "source": "opencode",
+      "tokens": {
+        "cache_read": 300,
+        "cache_write": 50,
+        "cache_write_1h": 0,
+        "input": 1000,
+        "output": 200,
+        "reasoning": 0
+      }
+    }
+  ],
+  "totals": {
+    "cache_read": 6100,
+    "cache_write": 1250,
+    "cache_write_1h": 0,
+    "input": 5500,
+    "output": 1350,
+    "reasoning": 140
+  },
+  "unpriced_models": [
+    "gemini-2.5-flash",
+    "gemini-2.5-pro"
+  ]
+}

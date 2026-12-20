@@ -11231,6 +11231,14 @@ pub static CATALOG: &[Message] = &[
         source: " — hide",
     },
     Message {
+        id: "shell.popovers.agent_rate",
+        source: "{provider} · {plan} · {percent}% used",
+    },
+    Message {
+        id: "shell.popovers.agent_reset",
+        source: "Resets in {span}",
+    },
+    Message {
         id: "shell.popovers.cached_tokens",
         source: "Cached tokens",
     },
@@ -11245,6 +11253,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "shell.popovers.disconnected",
         source: "Disconnected",
+    },
+    Message {
+        id: "shell.popovers.external_usage",
+        source: "External agents",
     },
     Message {
         id: "shell.popovers.label_desc",
@@ -16245,6 +16257,42 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.window.opened",
         source: "Opened {workspace} in a new window (process {pid}).",
+    },
+    Message {
+        id: "stats.agent_active_days",
+        source: "{n} active days",
+    },
+    Message {
+        id: "stats.agent_best_day",
+        source: "Best day: {day}",
+    },
+    Message {
+        id: "stats.agent_cache_share",
+        source: "{pct}% tokens served from cache",
+    },
+    Message {
+        id: "stats.agent_external",
+        source: "External agents",
+    },
+    Message {
+        id: "stats.agent_no_sources",
+        source: "Enable agent sources in Settings → Usage & sessions to collect local usage.",
+    },
+    Message {
+        id: "stats.agent_provider_row",
+        source: "{tokens} tokens · {cost} · {events} events",
+    },
+    Message {
+        id: "stats.agent_sessions_indexed",
+        source: "{n} sessions indexed",
+    },
+    Message {
+        id: "stats.agent_total",
+        source: "{tokens} tokens · {cost} estimated",
+    },
+    Message {
+        id: "stats.agent_unpriced",
+        source: "Cost excludes unpriced models: {models}",
     },
     Message {
         id: "stats.by_model",
