@@ -83,7 +83,6 @@ impl State {
         changed |= self.autosave_tick();
         changed |= self.image_animation_tick();
         changed |= self.usage_limit_tick();
-        changed |= self.platform_tick();
         changed
     }
 
