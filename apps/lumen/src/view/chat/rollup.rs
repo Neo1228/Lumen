@@ -63,6 +63,11 @@ pub(in crate::view) fn signature(state: &State, session_id: &str, index: usize) 
     for n in 0..turn.files.len() {
         if state.is_detail_expanded(&file_key(session_id, index, n)) {
             hash ^= 0x51ed_270b_u64.wrapping_mul(n as u64 + 2);
+            if let Some(file) = turn.files.get(n)
+                && state.is_detail_expanded(&fold_key(turn.id, &file.path))
+            {
+                hash ^= 0x2545_f491_u64.wrapping_mul(n as u64 + 3);
+            }
         }
     }
     if state.is_detail_expanded(&all_key(session_id, index)) {
@@ -73,6 +78,28 @@ pub(in crate::view) fn signature(state: &State, session_id: &str, index: usize) 
 
 fn file_key(session_id: &str, index: usize, n: usize) -> String {
     format!("{session_id}:{index}:roll.{n}")
+}
+
+/// Detail key of the unfolded card header whose body is folded away again.
+fn fold_key(turn_id: u64, path: &str) -> String {
+    format!("roll.fold.{turn_id}.{path}")
+}
+
+/// The file's diff as unified text (`+`, `-` and a space per line), for the copy button.
+fn diff_text(file: &lumen_provider::PreviewFile) -> String {
+    let mut out = String::new();
+    for hunk in &file.hunks {
+        for line in &hunk.lines {
+            out.push(match line.kind {
+                lumen_provider::ChangeKindLine::Added => '+',
+                lumen_provider::ChangeKindLine::Removed => '-',
+                lumen_provider::ChangeKindLine::Context => ' ',
+            });
+            out.push_str(&line.text);
+            out.push('\n');
+        }
+    }
+    out
 }
 
 fn all_key(session_id: &str, index: usize) -> String {
@@ -146,24 +173,89 @@ fn fold_content(
     let (counts_el, counts_w) = counts(file.added, file.removed, FS_SMALL, 16.0, 0.0);
     let verb_w = text_width_px(&verb, FS_BODY, false).ceil() + 1.0;
     let name_w = text_width_px(name, FS_BODY, false).ceil() + 1.0;
+    let fold_key = fold_key(turn_id, &file.path);
+    let folded = state.is_detail_expanded(&fold_key);
+    let copy_key = format!("msg.roll.{turn_id}.copy.{}", file.path);
+    let copy_hovered = is_hovered(state, &copy_key);
+    let copy_source = state
+        .turn_file_diff(turn_id, &file.path)
+        .map(|diff| diff_text(&diff))
+        .unwrap_or_default();
+    let chevron_key = format!("msg.roll.{turn_id}.fold.{}", file.path);
+    let chevron_hovered = is_hovered(state, &chevron_key);
+    let toggle_fold = fold_key.clone();
+    // `NativeChatDiffCard` header: a `min-h-6.5` button (file-pen, verb, name, counts, chevron)
+    // beside a `size-6` copy button, `gap-2`.
     let header = row()
         .size(Size::Fixed(width), Size::Fixed(FOLD_HEADER_H))
         .gap(8.0)
         .align(Align::Center)
         .child(
             row()
-                .size(Size::Fixed(16.0), Size::Fixed(16.0))
-                .center()
-                .child(El::icon(icons::svg(AppIcon::Pencil), 14.0, dim())),
+                .button(
+                    chevron_key.clone(),
+                    tr_args(
+                        "chat.turn_diff.show_diff",
+                        &[("path", Arg::Str(&file.path))],
+                    ),
+                )
+                .size(Size::Grow(1.0), Size::Fixed(FOLD_HEADER_H))
+                .fill(row_button_fill(chevron_hovered))
+                .fade_fill()
+                .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+                .gap(8.0)
+                .align(Align::Center)
+                .checked(!folded)
+                .on_press(move |s: &mut State| s.toggle_details(toggle_fold.clone()))
+                .child(
+                    row()
+                        .size(Size::Fixed(16.0), Size::Fixed(16.0))
+                        .center()
+                        .child(El::icon(icons::svg(AppIcon::FilePen), 14.0, dim())),
+                )
+                .child(El::text(verb, FS_BODY, dim()).size(Size::Fixed(verb_w), Size::Fixed(20.0)))
+                .child(
+                    El::text(name, FS_BODY, fg_body()).size(Size::Fixed(name_w), Size::Fixed(20.0)),
+                )
+                .child(counts_el)
+                .child(El::icon(
+                    icons::svg(if folded {
+                        AppIcon::ChevronRight
+                    } else {
+                        AppIcon::ChevronDown
+                    }),
+                    14.0,
+                    dim(),
+                )),
         )
-        .child(El::text(verb, FS_BODY, dim()).size(Size::Fixed(verb_w), Size::Fixed(20.0)))
-        .child(El::text(name, FS_BODY, fg_body()).size(Size::Fixed(name_w), Size::Fixed(20.0)))
-        .child(counts_el);
+        .child(
+            row()
+                .button(copy_key.clone(), tr("chat.code.copy"))
+                .size(Size::Fixed(CHEVRON_W), Size::Fixed(CHEVRON_W))
+                .fill(row_button_fill(copy_hovered))
+                .fade_fill()
+                .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
+                .center()
+                .on_press(move |s: &mut State| s.copy_with_feedback(&copy_source, "diff", &copy_key))
+                .child(El::icon(
+                    icons::svg(AppIcon::Copy),
+                    14.0,
+                    if copy_hovered {
+                        t().accent_foreground
+                    } else {
+                        dim()
+                    },
+                )),
+        );
     let _ = counts_w;
     let mut col_el = col().size(Size::Fixed(width), Size::Fixed(0.0)).gap(0.0);
     let mut height = FOLD_HEADER_H;
     col_el = col_el.child(header);
-    let preview = state.turn_file_diff(turn_id, &file.path);
+    let preview = if folded {
+        None
+    } else {
+        state.turn_file_diff(turn_id, &file.path)
+    };
     let body_w = (width - BODY_INDENT).max(80.0);
     match preview {
         Some(preview) if preview.hunks.iter().any(|hunk| !hunk.lines.is_empty()) => {
@@ -225,6 +317,7 @@ fn fold_content(
             );
             height += 4.0 + body_h;
         }
+        _ if folded => {}
         _ => {
             col_el = col_el.child(
                 El::text(tr("chat.turn_diff.unavailable"), FS_SMALL, dim())
