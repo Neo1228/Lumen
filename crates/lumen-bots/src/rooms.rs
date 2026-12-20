@@ -91,7 +91,12 @@ impl RoomStore {
     ///
     /// # Errors
     /// The reason the room was refused or an I/O failure.
-    pub fn add(&self, rooms: &mut Vec<GroupRoom>, mut room: GroupRoom, bots: &[Bot]) -> Result<GroupRoom, String> {
+    pub fn add(
+        &self,
+        rooms: &mut Vec<GroupRoom>,
+        mut room: GroupRoom,
+        bots: &[Bot],
+    ) -> Result<GroupRoom, String> {
         room.name = room.name.trim().chars().take(64).collect();
         room.chat = room.chat.trim().chars().take(128).collect();
         room.bots.retain(|id| bots.iter().any(|bot| bot.id == *id));
@@ -201,7 +206,9 @@ mod tests {
             ..GroupRoom::default()
         }];
         let effective = apply_rooms(&bots, &rooms);
-        let config = effective[0].connector(ConnectorKind::Slack).expect("connector");
+        let config = effective[0]
+            .connector(ConnectorKind::Slack)
+            .expect("connector");
         assert_eq!(config.allowed_chats, vec!["C9".to_owned()]);
         assert!(!config.mention_only);
         assert!(effective[1].connector(ConnectorKind::Slack).is_none());
@@ -216,7 +223,10 @@ mod tests {
         };
         let applied = apply_rooms(&[base], &rooms);
         assert_eq!(
-            applied[0].connector(ConnectorKind::Slack).expect("c").allowed_chats,
+            applied[0]
+                .connector(ConnectorKind::Slack)
+                .expect("c")
+                .allowed_chats,
             vec!["C1".to_owned(), "C9".to_owned()]
         );
     }

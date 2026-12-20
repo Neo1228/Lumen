@@ -226,10 +226,18 @@ fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
             state,
             kp,
             "bots.home_chat",
-            if has_chat { "Continue chat" } else { "Open chat" },
+            if has_chat {
+                "Continue chat"
+            } else {
+                "Open chat"
+            },
             format!(
                 "{} {}",
-                tr(if has_chat { "Continue chat" } else { "Open chat" }),
+                tr(if has_chat {
+                    "Continue chat"
+                } else {
+                    "Open chat"
+                }),
                 bot.name
             ),
             move |s| s.bots_open_home_chat(&chat_id),

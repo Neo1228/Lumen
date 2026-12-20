@@ -180,8 +180,8 @@ pub use lumen_orchestration::model::{
 /// The bot model and its parts, for the view.
 pub mod bots {
     pub use lumen_bots::connector::ConnectorStatus;
-    pub use lumen_bots::memory::{Fact, HistoryEntry};
     pub use lumen_bots::items::{Item, ItemStatus};
+    pub use lumen_bots::memory::{Fact, HistoryEntry};
     pub use lumen_bots::model::{
         Bot, BotMode, BotSchedule, BotScope, ConnectorKind, LookAround, PrWatch, WebhookConfig,
         WebhookProvider, avatar_hue, avatar_letter,

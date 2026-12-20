@@ -260,7 +260,11 @@ mod tests {
         for skill in SKILLS {
             assert!(skill.body.lines().count() >= 5, "{}", skill.name);
             let (summary, body) = skill.korean().expect("Korean skill text");
-            assert!(!summary.is_empty() && body.lines().count() >= 5, "{}", skill.name);
+            assert!(
+                !summary.is_empty() && body.lines().count() >= 5,
+                "{}",
+                skill.name
+            );
         }
         for template in TEMPLATES {
             assert!(

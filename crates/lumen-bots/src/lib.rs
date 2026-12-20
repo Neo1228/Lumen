@@ -9,10 +9,10 @@
 #![warn(clippy::print_stdout)]
 
 mod chatlog;
+pub mod cleanup;
 pub mod connector;
 #[cfg(test)]
 mod e2e_tests;
-pub mod cleanup;
 pub mod engine;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fakes;
@@ -38,8 +38,8 @@ pub mod webhooks;
 
 pub use host::{BotHost, HostDeps};
 pub use hub::{AccessRequest, BotEvent, EventKind, Hub};
-pub use manager::BotManager;
 pub use items::{Item, ItemStatus, ItemsBoard};
+pub use manager::BotManager;
 pub use model::{
     Bot, BotAgent, BotMode, BotSchedule, BotScope, ConnectorConfig, ConnectorKind, LookAround,
     PrWatch, SeenPr, WebhookConfig, WebhookProvider,

@@ -165,11 +165,9 @@ impl BotManager {
                     look.last_run = now;
                     changed = true;
                 } else {
-                    let due = lumen_workspace::automations::next_run_after(
-                        &look.schedule,
-                        look.last_run,
-                    )
-                    .is_some_and(|at| at <= now);
+                    let due =
+                        lumen_workspace::automations::next_run_after(&look.schedule, look.last_run)
+                            .is_some_and(|at| at <= now);
                     if due {
                         look.last_run = now;
                         changed = true;
@@ -196,9 +194,7 @@ impl BotManager {
         if !config.enabled || config.repos.is_empty() || bot.paused {
             return false;
         }
-        if config.last_poll != 0
-            && now.saturating_sub(config.last_poll) < config.interval()
-        {
+        if config.last_poll != 0 && now.saturating_sub(config.last_poll) < config.interval() {
             return false;
         }
         let snapshot = bot.clone();
@@ -210,7 +206,12 @@ impl BotManager {
                     self.deps
                         .hub
                         .note(&bot.id, EventKind::PrWatch, event.line());
-                    self.run_now(&snapshot, &format!("pr-{}-{}", event.repo, event.number), "Pull request", &event.prompt());
+                    self.run_now(
+                        &snapshot,
+                        &format!("pr-{}-{}", event.repo, event.number),
+                        "Pull request",
+                        &event.prompt(),
+                    );
                 }
                 true
             }
@@ -239,11 +240,16 @@ impl BotManager {
         std::thread::spawn(move || match tidy_memory(&deps, &bot, now) {
             Ok(changed) => {
                 if changed > 0 {
-                    deps.hub
-                        .note(&bot.id, EventKind::Tidy, format!("memory tidied: {changed} changed"));
+                    deps.hub.note(
+                        &bot.id,
+                        EventKind::Tidy,
+                        format!("memory tidied: {changed} changed"),
+                    );
                 }
             }
-            Err(problem) => deps.hub.note(&bot.id, EventKind::Error, format!("Tidy up: {problem}")),
+            Err(problem) => deps
+                .hub
+                .note(&bot.id, EventKind::Error, format!("Tidy up: {problem}")),
         });
     }
 
@@ -259,7 +265,12 @@ impl BotManager {
             }
         );
         let prompt = crate::webhooks::prompt(bot, event);
-        self.run_now(bot, &key, &format!("{} {}", event.provider.title(), event.event), &prompt);
+        self.run_now(
+            bot,
+            &key,
+            &format!("{} {}", event.provider.title(), event.event),
+            &prompt,
+        );
     }
 
     /// Sweep finished worktrees of `bots`; returns the removed ones.
@@ -279,7 +290,14 @@ impl BotManager {
     /// is logged in the bot's home chat and announced on its connectors. A run with the same
     /// `key` that is still going is not started twice.
     pub fn run_now(&self, bot: &Bot, key: &str, label: &str, prompt: &str) {
-        self.run_scan(bot, key, label, prompt, lumen_core::timeutil::now_secs(), false);
+        self.run_scan(
+            bot,
+            key,
+            label,
+            prompt,
+            lumen_core::timeutil::now_secs(),
+            false,
+        );
     }
 
     fn run_scan(&self, bot: &Bot, key: &str, label: &str, prompt: &str, now: u64, report: bool) {
@@ -314,11 +332,15 @@ impl BotManager {
                     } else {
                         EventKind::ScheduleRun
                     };
-                    let suffix = saved.map_or_else(String::new, |path| format!(" (report: {path})"));
+                    let suffix =
+                        saved.map_or_else(String::new, |path| format!(" (report: {path})"));
                     hub.note(
                         &bot.id,
                         kind,
-                        format!("{label}: {}{suffix}", text.chars().take(80).collect::<String>()),
+                        format!(
+                            "{label}: {}{suffix}",
+                            text.chars().take(80).collect::<String>()
+                        ),
                     );
                     if announce_to && let Some(announce) = announcer {
                         announce(&format!("{label}\n\n{text}"));
@@ -371,7 +393,15 @@ fn scheduled(
     let cwd = resolve_cwd(&deps.store, bot)?;
     let dir = deps.store.home_dir(bot);
     let log = home::chat_log_path(&dir, HOME_CHAT);
-    let mut system = load_system(&deps.store, bot, if report { "a look-around run" } else { "a scheduled run" });
+    let mut system = load_system(
+        &deps.store,
+        bot,
+        if report {
+            "a look-around run"
+        } else {
+            "a scheduled run"
+        },
+    );
     if report {
         system.push_str(&format!(
             "\n\nYou are looking around the workspace for the owner (\"{label}\"). \
@@ -401,11 +431,6 @@ fn scheduled(
             saved = Some(format!("reports/look-around-{now}.md"));
         }
     }
-    chatlog::append(
-        &log,
-        &format!("[{label}] {prompt}"),
-        &text,
-        now,
-    );
+    chatlog::append(&log, &format!("[{label}] {prompt}"), &text, now);
     Ok((text, saved))
 }

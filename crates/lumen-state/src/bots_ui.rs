@@ -212,7 +212,9 @@ impl BotsUi {
         }
         if self.prefs.enabled
             && self.prefs.cleanup_finished
-            && self.last_sweep.is_none_or(|at| at.elapsed() >= Duration::from_secs(600))
+            && self
+                .last_sweep
+                .is_none_or(|at| at.elapsed() >= Duration::from_secs(600))
         {
             self.last_sweep = Some(Instant::now());
             let removed = self.manager.cleanup_workspaces(&self.bots, now);
@@ -766,9 +768,12 @@ impl State {
         } else {
             bot.look_around.prompt.clone()
         };
-        self.bots
-            .manager
-            .run_look_around(&bot, "Look around", &prompt, lumen_core::timeutil::now_secs());
+        self.bots.manager.run_look_around(
+            &bot,
+            "Look around",
+            &prompt,
+            lumen_core::timeutil::now_secs(),
+        );
     }
 
     /// Report files of `bot`, newest first (file names under `reports/`).
@@ -813,7 +818,11 @@ impl State {
         let Some(bot) = self.bots.selected_bot() else {
             return Vec::new();
         };
-        let path = self.bots.store.home_dir(bot).join(lumen_bots::home::MCP_FILE);
+        let path = self
+            .bots
+            .store
+            .home_dir(bot)
+            .join(lumen_bots::home::MCP_FILE);
         std::fs::read_to_string(path)
             .map(|text| {
                 lumen_provider::parse_mcp_config(&text)
@@ -831,7 +840,10 @@ impl State {
 
     pub fn bots_commit_pr_repos(&mut self) {
         let repos = split_list(self.settings_ui.text(SettingsField::BotPrRepos));
-        if repos.iter().any(|repo| repo.matches('/').count() != 1 || repo.contains("..")) {
+        if repos
+            .iter()
+            .any(|repo| repo.matches('/').count() != 1 || repo.contains(".."))
+        {
             self.workflow_note(
                 "Repositories must look like owner/name",
                 "저장소는 owner/name 형식이어야 합니다",
@@ -850,9 +862,20 @@ impl State {
         let token = token.trim();
         if token.is_empty() {
             let _ = self.bots.secrets.delete(secrets::SERVICE, &account);
-            self.workflow_note("Pull-request token cleared", "풀 리퀘스트 토큰을 지웠습니다");
-        } else if self.bots.secrets.put(secrets::SERVICE, &account, token).is_ok() {
-            self.workflow_note("Pull-request token saved", "풀 리퀘스트 토큰을 저장했습니다");
+            self.workflow_note(
+                "Pull-request token cleared",
+                "풀 리퀘스트 토큰을 지웠습니다",
+            );
+        } else if self
+            .bots
+            .secrets
+            .put(secrets::SERVICE, &account, token)
+            .is_ok()
+        {
+            self.workflow_note(
+                "Pull-request token saved",
+                "풀 리퀘스트 토큰을 저장했습니다",
+            );
         }
     }
 
@@ -1041,7 +1064,7 @@ impl State {
         self.bots.save_bots();
         self.bots
             .hub
-            .note(&bot_id, lumen_bots::EventKind::Command, "home chat opened");
+            .note(bot_id, lumen_bots::EventKind::Command, "home chat opened");
         self.home();
         self.save();
     }
@@ -1297,12 +1320,7 @@ impl State {
                 let connector = self
                     .bots
                     .selected_bot()
-                    .and_then(|bot| {
-                        bot.connectors
-                            .iter()
-                            .find(|c| c.enabled)
-                            .map(|c| c.kind)
-                    })
+                    .and_then(|bot| bot.connectors.iter().find(|c| c.enabled).map(|c| c.kind))
                     .unwrap_or(ConnectorKind::Telegram);
                 self.bots_add_room(connector);
             }

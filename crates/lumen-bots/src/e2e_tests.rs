@@ -844,7 +844,10 @@ fn look_around_tick_writes_a_report_and_logs_it() {
         Ok(format!("Report for: {}", request.prompt))
     });
     let mut world = World::new(runner.clone());
-    let mut bot = world.store.create(&mut world.bots, "Ada", None, 1).expect("bot");
+    let mut bot = world
+        .store
+        .create(&mut world.bots, "Ada", None, 1)
+        .expect("bot");
     let last = 1_700_000_000u64;
     let due = lumen_workspace::automations::next_run_after("* * * * *", last).expect("cron");
     bot.look_around = LookAround {
@@ -871,7 +874,11 @@ fn look_around_tick_writes_a_report_and_logs_it() {
             .any(|e| e.kind == EventKind::LookAround && e.text.contains("Look around"))
     }));
     let log = crate::home::chat_log_path(&world.store.home_dir(&bot), crate::manager::HOME_CHAT);
-    assert!(crate::chatlog::load(&log).iter().any(|t| t.text.contains("Report for")));
+    assert!(
+        crate::chatlog::load(&log)
+            .iter()
+            .any(|t| t.text.contains("Report for"))
+    );
 }
 
 #[test]
@@ -881,14 +888,20 @@ fn model_tidy_rewrites_memory_and_undo_restores_it() {
         Ok("Here is the tidy list:\n- likes tabs\n- ships on Friday\n".to_owned())
     });
     let mut world = World::new(runner);
-    let bot = world.store.create(&mut world.bots, "Ada", None, 1).expect("bot");
+    let bot = world
+        .store
+        .create(&mut world.bots, "Ada", None, 1)
+        .expect("bot");
     let home = world.store.home_dir(&bot);
     std::fs::write(
         home.join(crate::home::MEMORY_FILE),
         "# Memory\n\n- likes tabs\n- prefers tabs\n- ships on Friday\n",
     )
     .expect("seed");
-    let changed = world.manager.tidy_memory_with_model(&bot, 50).expect("tidy");
+    let changed = world
+        .manager
+        .tidy_memory_with_model(&bot, 50)
+        .expect("tidy");
     assert!(changed >= 1);
     let files = crate::memory::MemoryFiles::new(&home);
     assert_eq!(files.load().expect("load").facts().len(), 2);
@@ -902,7 +915,10 @@ fn model_tidy_rewrites_memory_and_undo_restores_it() {
 fn model_tidy_reports_a_model_that_returns_no_facts() {
     let runner = scripted(|_, _| Ok("I tidied it.".to_owned()));
     let mut world = World::new(runner);
-    let bot = world.store.create(&mut world.bots, "Ada", None, 1).expect("bot");
+    let bot = world
+        .store
+        .create(&mut world.bots, "Ada", None, 1)
+        .expect("bot");
     std::fs::write(
         world.store.home_dir(&bot).join(crate::home::MEMORY_FILE),
         "- a\n",
@@ -919,7 +935,10 @@ fn model_tidy_reports_a_model_that_returns_no_facts() {
 fn webhook_event_runs_the_bot_with_the_payload() {
     let runner = echo();
     let mut world = World::new(runner.clone());
-    let bot = world.store.create(&mut world.bots, "Ada", None, 1).expect("bot");
+    let bot = world
+        .store
+        .create(&mut world.bots, "Ada", None, 1)
+        .expect("bot");
     let event = crate::webhooks::WebhookEvent {
         at: 10,
         bot_id: bot.id.clone(),
@@ -938,7 +957,9 @@ fn webhook_event_runs_the_bot_with_the_payload() {
         .hub
         .events(Some(&bot.id))
         .iter()
-        .any(|e| e.kind == EventKind::ScheduleRun && e.text.contains("GitHub pull_request"))));
+        .any(
+            |e| e.kind == EventKind::ScheduleRun && e.text.contains("GitHub pull_request")
+        )));
 }
 
 #[test]
@@ -952,14 +973,17 @@ fn pr_watch_poll_runs_the_bot_and_reports_events() {
     });
     let runner = echo();
     let mut world = World::new(runner.clone());
-    let mut bot = world.store.create(&mut world.bots, "Ada", None, 1).expect("bot");
+    let mut bot = world
+        .store
+        .create(&mut world.bots, "Ada", None, 1)
+        .expect("bot");
     bot.pr_watch = PrWatch {
         enabled: true,
         repos: vec!["o/r".into()],
         endpoint: server.url(),
         ..PrWatch::default()
     };
-    let mut single = vec![bot.clone()];
+    let mut single = [bot.clone()];
     assert!(world.manager.poll_pr_watch(&mut single[0], 100));
     assert_eq!(single[0].pr_watch.seen.len(), 1);
     let log = crate::home::chat_log_path(&world.store.home_dir(&bot), crate::manager::HOME_CHAT);
@@ -968,7 +992,9 @@ fn pr_watch_poll_runs_the_bot_and_reports_events() {
         .hub
         .events(Some(&bot.id))
         .iter()
-        .any(|e| e.kind == EventKind::PrWatch && e.text.contains("o/r#7 opened"))));
+        .any(
+            |e| e.kind == EventKind::PrWatch && e.text.contains("o/r#7 opened")
+        )));
     let seen = runner.seen.lock().expect("seen").clone();
     assert!(seen[0].prompt.contains("Add cache"));
     // Not due again before the interval.

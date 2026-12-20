@@ -17,7 +17,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "#4121: the retry counter is never reset, so a second outage stops retries.",
             "No test covers the new timeout path.",
-        ],        preview_ko: [
+        ],
+        preview_ko: [
             "#4121: 재시도 횟수가 초기화되지 않아 두 번째 장애 때 재시도가 멈춥니다.",
             "새 시간 초과 경로를 다루는 테스트가 없습니다.",
         ],
@@ -46,7 +47,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "Reproduced with `cargo test retry::resets` - fails on main since 3f2a9c1.",
             "Suspects: src/retry.rs:88, src/backoff.rs:41.",
-        ],        preview_ko: [
+        ],
+        preview_ko: [
             "`cargo test retry::resets`로 재현됨 - 3f2a9c1 이후 main에서 실패.",
             "원인 후보: src/retry.rs:88, src/backoff.rs:41.",
         ],
@@ -75,7 +77,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "3 security fixes, 5 patch bumps, 1 major (serde 2).",
             "Proposing two pull requests: security first.",
-        ],        preview_ko: [
+        ],
+        preview_ko: [
             "보안 수정 3개, 패치 5개, 메이저 1개(serde 2).",
             "풀 리퀘스트 두 개를 제안: 보안이 먼저.",
         ],
@@ -102,7 +105,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "3 branches finished since yesterday, none reviewed.",
             "fix-login-redirect: 4 files, tests added.",
-        ],        preview_ko: [
+        ],
+        preview_ko: [
             "어제 이후 끝난 브랜치 3개, 검토된 것 없음.",
             "fix-login-redirect: 파일 4개, 테스트 추가됨.",
         ],
@@ -129,7 +133,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "2 workspaces look finished: fix-typo (merged), spike-cache (idle 12 days).",
             "Remove them? Dirty ones are skipped.",
-        ],        preview_ko: [
+        ],
+        preview_ko: [
             "끝난 것 같은 워크스페이스 2개: fix-typo(병합됨), spike-cache(12일 방치).",
             "제거할까요? 변경이 남은 것은 건너뜁니다.",
         ],
@@ -156,7 +161,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "No secrets found in 14 merged changes.",
             "One new endpoint has no input limit: api/upload.rs:30.",
-        ],        preview_ko: [
+        ],
+        preview_ko: [
             "병합된 변경 14개에서 비밀을 찾지 못했습니다.",
             "입력 제한이 없는 새 엔드포인트 하나: api/upload.rs:30.",
         ],
@@ -189,7 +195,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "Verdict: ready with risks.",
             "Blocker: migration test is red (owner: sam).",
-        ],        preview_ko: [
+        ],
+        preview_ko: [
             "판정: 위험 있음, 준비됨.",
             "막는 항목: 마이그레이션 테스트 실패(담당: sam).",
         ],
@@ -219,7 +226,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "Added: export to CSV (#412).",
             "Fixed: crash when the cache is empty (#418).",
-        ],        preview_ko: [
+        ],
+        preview_ko: [
             "Added: CSV 내보내기 (#412).",
             "Fixed: 캐시가 비었을 때 종료 (#418).",
         ],
@@ -245,7 +253,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "`integration / linux` failed: timeout while pulling an image.",
             "Passed on re-run - flaky.",
-        ],        preview_ko: [
+        ],
+        preview_ko: [
             "`integration / linux` 실패: 이미지를 받는 중 시간 초과.",
             "재실행에서 통과 - 불안정함.",
         ],
@@ -278,7 +287,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "Deploy 412 to production: 6 changes, 1 migration.",
             "Watch error rate on /export for 30 minutes.",
-        ],        preview_ko: [
+        ],
+        preview_ko: [
             "412 배포를 운영에 반영: 변경 6개, 마이그레이션 1개.",
             "/export 오류율을 30분간 지켜봅니다.",
         ],
@@ -307,7 +317,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "Export is under File > Export. CSV needs version 0.4 or later.",
             "I could not find a limit for rows; asking the team.",
-        ],        preview_ko: [
+        ],
+        preview_ko: [
             "내보내기는 File > Export에 있습니다. CSV는 0.4 이상이 필요합니다.",
             "행 수 제한을 찾지 못했습니다. 팀에 묻는 중입니다.",
         ],
@@ -336,7 +347,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "Top theme: slow startup (9 mentions).",
             "New this week: dark-mode contrast.",
-        ],        preview_ko: [
+        ],
+        preview_ko: [
             "가장 많은 주제: 느린 시작 (언급 9회).",
             "이번 주 신규: 어두운 모드 대비.",
         ],
@@ -366,7 +378,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "Need the version - which one are you on?",
             "Filed: export fails on empty sheets (steps, expected, actual).",
-        ],        preview_ko: [
+        ],
+        preview_ko: [
             "버전이 필요합니다 - 어떤 버전인가요?",
             "등록함: 빈 시트에서 내보내기 실패 (단계, 기대, 실제).",
         ],
@@ -395,7 +408,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "#512 duplicates #430.",
             "#518: bug, priority high, suggested owner: kim.",
-        ],        preview_ko: [
+        ],
+        preview_ko: [
             "#512는 #430의 중복입니다.",
             "#518: 버그, 우선순위 높음, 제안 담당: kim.",
         ],
@@ -428,7 +442,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "On track. Two risks: API review, migration date.",
             "Decision needed: ship Friday or Monday?",
-        ],        preview_ko: [
+        ],
+        preview_ko: [
             "순조로움. 위험 둘: API 검토, 마이그레이션 날짜.",
             "결정 필요: 금요일 배포인가 월요일인가?",
         ],
@@ -455,7 +470,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "The install page still names version 0.2.",
             "Config table is missing `bots.enabled`.",
-        ],        preview_ko: [
+        ],
+        preview_ko: [
             "설치 페이지가 아직 버전 0.2를 적고 있습니다.",
             "설정 표에 `bots.enabled`가 빠졌습니다.",
         ],
@@ -482,7 +498,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "Draft v1: three goals, two non-goals, one proposal.",
             "Open question for ops: retention period?",
-        ],        preview_ko: [
+        ],
+        preview_ko: [
             "초안 v1: 목표 셋, 비목표 둘, 제안 하나.",
             "운영에 열린 질문: 보존 기간은?",
         ],
@@ -505,10 +522,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "14 issues untouched for 90 days.",
             "Close the 6 duplicates?",
-        ],        preview_ko: [
-            "90일 동안 손대지 않은 이슈 14개.",
-            "중복 6개를 닫을까요?",
         ],
+        preview_ko: ["90일 동안 손대지 않은 이슈 14개.", "중복 6개를 닫을까요?"],
 
         skills: &["issue-triage"],
         schedules: &[TemplateSchedule {
@@ -535,7 +550,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "14:02 first alert, 14:09 mitigation started.",
             "Draft follow-ups: add a timeout to the importer.",
-        ],        preview_ko: [
+        ],
+        preview_ko: [
             "14:02 첫 알림, 14:09 완화 시작.",
             "후속 초안: 가져오기에 시간 초과 추가.",
         ],
@@ -564,7 +580,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "Open: one flaky alert, one pending rollback.",
             "Watch: queue depth on workers.",
-        ],        preview_ko: [
+        ],
+        preview_ko: [
             "열림: 불안정한 알림 하나, 대기 중인 롤백 하나.",
             "주시: 워커 큐 깊이.",
         ],
@@ -594,7 +611,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "3 messages are waiting for you.",
             "Oldest: Priya asked about the schedule on Tuesday.",
-        ],        preview_ko: [
+        ],
+        preview_ko: [
             "답장을 기다리는 메시지 3개.",
             "가장 오래된 것: Priya가 화요일 일정을 물었습니다.",
         ],
@@ -624,7 +642,8 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "Yesterday: fixed the login redirect, reviewed #4121.",
             "Today: finish the export tests. Blocker: none.",
-        ],        preview_ko: [
+        ],
+        preview_ko: [
             "어제: 로그인 리디렉션 수정, #4121 검토.",
             "오늘: 내보내기 테스트 마무리. 막는 것: 없음.",
         ],

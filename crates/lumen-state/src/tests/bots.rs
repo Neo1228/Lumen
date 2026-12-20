@@ -254,17 +254,31 @@ fn items_board_actions_add_cycle_and_remove() {
     state.bots_add_item();
     let items = state.bots_items();
     assert_eq!(items.len(), 2);
-    assert!(items.iter().all(|item| item.status == bots::ItemStatus::Open));
+    assert!(
+        items
+            .iter()
+            .all(|item| item.status == bots::ItemStatus::Open)
+    );
     let id = items[0].id.clone();
     state.bots_cycle_item(&id);
     assert_eq!(
-        state.bots_items().iter().find(|i| i.id == id).expect("item").status,
+        state
+            .bots_items()
+            .iter()
+            .find(|i| i.id == id)
+            .expect("item")
+            .status,
         bots::ItemStatus::InProgress
     );
     state.bots_cycle_item(&id);
     state.bots_cycle_item(&id);
     assert_eq!(
-        state.bots_items().iter().find(|i| i.id == id).expect("item").status,
+        state
+            .bots_items()
+            .iter()
+            .find(|i| i.id == id)
+            .expect("item")
+            .status,
         bots::ItemStatus::Done
     );
     state.bots_remove_item(&id);
@@ -349,7 +363,11 @@ fn tools_mcp_pr_watch_and_webhooks_are_saved_and_validated() {
     let bot = state.bots_selected().expect("bot").clone();
     let hook = bot.webhooks[0].clone();
     assert_eq!(hook.provider, bots::WebhookProvider::GitHub);
-    assert!(state.bots_webhook_path(&bot, &hook).starts_with("/api/bots/webhooks/"));
+    assert!(
+        state
+            .bots_webhook_path(&bot, &hook)
+            .starts_with("/api/bots/webhooks/")
+    );
     let reloaded = reload(&dir);
     assert_eq!(reloaded.bots_list()[0].webhooks, vec![hook.clone()]);
     let secret_path = dir.join("data/bots/secrets.json");
@@ -427,5 +445,61 @@ fn korean_template_bots_get_korean_skill_text() {
     )
     .expect("skill");
     assert!(skill.contains("받은 메일") || skill.contains("메일 요약"));
-    assert!(state.bots_template_matches().iter().any(|t| t.id == "meeting-prep"));
+    assert!(
+        state
+            .bots_template_matches()
+            .iter()
+            .any(|t| t.id == "meeting-prep")
+    );
+}
+
+#[test]
+fn verified_webhook_inbox_events_start_the_bot_on_tick() {
+    let (mut state, dir) = fresh_state("bots-webhook-inbox");
+    state.bots_create("").expect("bot");
+    let bot = state.bots_selected().expect("bot").clone();
+    state.settings_set_text(SettingsField::BotWebhookSecret, "gh-secret-1234");
+    state.bots_add_webhook(bots::WebhookProvider::GitHub);
+    let hook = state.bots_selected().expect("bot").webhooks[0].clone();
+    let event = lumen_bots::webhooks::WebhookEvent {
+        at: 10,
+        bot_id: bot.id.clone(),
+        hook_id: hook.id.clone(),
+        provider: bots::WebhookProvider::GitHub,
+        event: "pull_request".into(),
+        delivery: "d-1".into(),
+        payload: serde_json::json!({"action": "opened", "number": 7}),
+    };
+    let inbox = dir.join("data/bots/webhook-inbox.jsonl");
+    std::fs::create_dir_all(inbox.parent().expect("parent")).expect("dir");
+    std::fs::write(
+        &inbox,
+        format!("{}\n", lumen_bots::webhooks::encode_event(&event)),
+    )
+    .expect("write");
+    state.tick();
+    assert!(!inbox.exists(), "the inbox is claimed once");
+    assert!(
+        state.bots_events(&bot.id).iter().any(|e| {
+            e.kind == lumen_bots::EventKind::Webhook && e.text.contains("pull_request")
+        })
+    );
+    // A rejected event (hook event filter mismatch) is dropped without a run.
+    let mut other = event.clone();
+    other.event = "push".into();
+    std::fs::write(
+        &inbox,
+        format!("{}\n", lumen_bots::webhooks::encode_event(&other)),
+    )
+    .expect("write");
+    state.bots.bots[0].webhooks[0].events = vec!["pull_request".into()];
+    std::thread::sleep(Duration::from_millis(750));
+    state.tick();
+    assert!(!inbox.exists());
+    assert!(
+        !state
+            .bots_events(&bot.id)
+            .iter()
+            .any(|e| e.kind == lumen_bots::EventKind::Webhook && e.text.contains("push"))
+    );
 }

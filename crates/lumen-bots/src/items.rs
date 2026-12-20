@@ -133,13 +133,7 @@ impl<'a> ItemsBoard<'a> {
     ///
     /// # Errors
     /// Refusals (empty title, full board) and I/O failures.
-    pub fn add(
-        &self,
-        title: &str,
-        detail: &str,
-        source: &str,
-        now: u64,
-    ) -> Result<Item, String> {
+    pub fn add(&self, title: &str, detail: &str, source: &str, now: u64) -> Result<Item, String> {
         let title = clip(normalize(title), TITLE_MAX);
         if title.is_empty() {
             return Err("an item needs a title".to_owned());
@@ -166,7 +160,12 @@ impl<'a> ItemsBoard<'a> {
     ///
     /// # Errors
     /// Fails when the file cannot be written.
-    pub fn set_status(&self, id: &str, status: ItemStatus, now: u64) -> Result<Option<Item>, String> {
+    pub fn set_status(
+        &self,
+        id: &str,
+        status: ItemStatus,
+        now: u64,
+    ) -> Result<Option<Item>, String> {
         let mut items = self.load();
         let Some(item) = items.iter_mut().find(|item| item.id == id) else {
             return Ok(None);
@@ -242,8 +241,12 @@ mod tests {
     fn items_add_move_edit_remove_and_persist() {
         let dir = TestDir::new("bot-items");
         let board = ItemsBoard::new(&dir);
-        let first = board.add("Review #412", "read the diff", "chat", 10).expect("add");
-        let second = board.add("Draft release notes", "", "owner", 11).expect("add");
+        let first = board
+            .add("Review #412", "read the diff", "chat", 10)
+            .expect("add");
+        let second = board
+            .add("Draft release notes", "", "owner", 11)
+            .expect("add");
         assert_eq!(first.status, ItemStatus::Open);
         assert_eq!(board.load().len(), 2);
         let moved = board
@@ -251,7 +254,11 @@ mod tests {
             .expect("move")
             .expect("found");
         assert_eq!((moved.status, moved.updated_at), (ItemStatus::Waiting, 20));
-        assert!(board.edit(&second.id, "Draft notes", "for 0.2", 21).expect("edit"));
+        assert!(
+            board
+                .edit(&second.id, "Draft notes", "for 0.2", 21)
+                .expect("edit")
+        );
         assert!(board.remove(&first.id).expect("remove"));
         let left = board.load();
         assert_eq!(left.len(), 1);

@@ -2174,29 +2174,39 @@ impl State {
         true
     }
 
-    fn settings_field_enter(&mut self, field: SettingsField) {
-        match field {
+    fn is_bot_field(field: SettingsField) -> bool {
+        matches!(
+            field,
             SettingsField::BotName
-            | SettingsField::BotInstructions
-            | SettingsField::BotMemoryAdd
-            | SettingsField::BotTokenA
-            | SettingsField::BotTokenB
-            | SettingsField::BotChats
-            | SettingsField::BotUsers
-            | SettingsField::BotScopePath
-            | SettingsField::BotCron
-            | SettingsField::BotPrompt
-            | SettingsField::BotTemplateSearch
-            | SettingsField::BotItemAdd
-            | SettingsField::BotLookSchedule
-            | SettingsField::BotLookPrompt
-            | SettingsField::BotRoomName
-            | SettingsField::BotRoomChat
-            | SettingsField::BotTools
-            | SettingsField::BotMcpServers
-            | SettingsField::BotPrRepos
-            | SettingsField::BotPrToken
-            | SettingsField::BotWebhookSecret => self.bots_field_enter(field),
+                | SettingsField::BotInstructions
+                | SettingsField::BotMemoryAdd
+                | SettingsField::BotTokenA
+                | SettingsField::BotTokenB
+                | SettingsField::BotChats
+                | SettingsField::BotUsers
+                | SettingsField::BotScopePath
+                | SettingsField::BotCron
+                | SettingsField::BotPrompt
+                | SettingsField::BotTemplateSearch
+                | SettingsField::BotItemAdd
+                | SettingsField::BotLookSchedule
+                | SettingsField::BotLookPrompt
+                | SettingsField::BotRoomName
+                | SettingsField::BotRoomChat
+                | SettingsField::BotTools
+                | SettingsField::BotMcpServers
+                | SettingsField::BotPrRepos
+                | SettingsField::BotPrToken
+                | SettingsField::BotWebhookSecret
+        )
+    }
+
+    fn settings_field_enter(&mut self, field: SettingsField) {
+        if Self::is_bot_field(field) {
+            self.bots_field_enter(field);
+            return;
+        }
+        match field {
             SettingsField::Search => {
                 let index = self.settings_ui.result_index;
                 self.settings_activate_result(index);
@@ -2298,6 +2308,7 @@ impl State {
                 self.orchestration_set_prompt(&prompt);
                 self.settings_blur();
             }
+            _ => {}
         }
     }
 

@@ -103,7 +103,11 @@ mod tests {
         assert_eq!(picked.len(), 1);
         assert_eq!(picked[0].name, "repo");
         bot.tools = vec!["read_file".into(), "run_tests".into()];
-        assert!(tools_hint(&bot).expect("hint").contains("read_file, run_tests"));
+        assert!(
+            tools_hint(&bot)
+                .expect("hint")
+                .contains("read_file, run_tests")
+        );
         assert!(mcp_hint(&bot).expect("hint").contains("repo"));
     }
 }
