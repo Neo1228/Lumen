@@ -537,3 +537,264 @@ fn mcp_elicitation_unknown_requests_and_modes() {
     )
     .unwrap();
 }
+
+/// A ten-line file with two edits far apart, as Codex would send them: one unified diff.
+fn two_hunk_case(dir: &std::path::Path) -> (std::path::PathBuf, String, String, String) {
+    let before: String = (1..=12).map(|n| format!("line{n}\n")).collect();
+    let after: String = (1..=12)
+        .map(|n| match n {
+            2 => "line2 CHANGED\n".to_string(),
+            11 => "line11 CHANGED\n".to_string(),
+            n => format!("line{n}\n"),
+        })
+        .collect();
+    let diff = "@@ -1,4 +1,4 @@\n line1\n-line2\n+line2 CHANGED\n line3\n line4\n@@ -9,4 +9,4 @@\n line9\n line10\n-line11\n+line11 CHANGED\n line12\n".to_string();
+    let file = dir.join("b.txt");
+    std::fs::write(&file, &before).unwrap();
+    (file, before, after, diff)
+}
+
+fn change_item(file: &std::path::Path, diff: &str, status: &str) -> Value {
+    json!({"type": "fileChange", "id": "fc1", "status": status,
+        "changes": [{"path": file.to_string_lossy(), "kind": {"type": "update"}, "diff": diff}]})
+}
+
+fn steer_text(message: &Value) -> String {
+    message["params"]["input"][0]["text"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
+}
+
+#[test]
+fn a_file_change_card_carries_the_hunks_and_a_partial_pick_reverts_the_rest() {
+    let dir = std::env::temp_dir().join(format!("lumen-codex-hunks-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (file, before, after, diff) = two_hunk_case(&dir);
+    let steer_seen = Arc::new(std::sync::Mutex::new(String::new()));
+    let sink = Arc::clone(&steer_seen);
+    let wire = {
+        let (file, after, diff) = (file.clone(), after.clone(), diff.clone());
+        connect(move |mut agent| {
+            start(&mut agent);
+            notify(
+                &mut agent,
+                "item/started",
+                json!({"threadId": "thr_1", "turnId": "turn_1", "item": change_item(&file, &diff, "inProgress")}),
+            );
+            let reply = ask(
+                &mut agent,
+                9,
+                "item/fileChange/requestApproval",
+                json!({"threadId": "thr_1", "turnId": "turn_1", "itemId": "fc1"}),
+            );
+            assert_eq!(reply["result"]["decision"], "accept");
+            // Codex applies the whole change.
+            std::fs::write(&file, &after).unwrap();
+            notify(
+                &mut agent,
+                "item/completed",
+                json!({"threadId": "thr_1", "turnId": "turn_1", "item": change_item(&file, &diff, "completed")}),
+            );
+            let steer = agent.expect_method("turn/steer");
+            assert_eq!(steer["params"]["threadId"], "thr_1");
+            assert_eq!(steer["params"]["expectedTurnId"], "turn_1");
+            *sink.lock().unwrap() = steer_text(&steer);
+            completed(&mut agent, "completed");
+        })
+    };
+    let (hook, seen) = recording_hook(|request| {
+        let preview = request.preview.as_ref().expect("a preview of the change");
+        assert_eq!(preview.files.len(), 1);
+        assert_eq!(preview.files[0].hunks.len(), 2, "two separate hunks");
+        // Keep the first hunk, decline the second.
+        ApprovalDecision::ApproveHunks(vec![preview.files[0].hunks[0].id.clone()])
+    });
+    let mut req = request(HarnessMode::Build, Some(hook));
+    req.cwd = dir.clone();
+    let mut events = Vec::new();
+    run(wire, &req, &mut collect(&mut events)).unwrap();
+    assert_eq!(seen.lock().unwrap().len(), 1);
+    let on_disk = std::fs::read_to_string(&file).unwrap();
+    assert!(on_disk.contains("line2 CHANGED"), "{on_disk}");
+    assert!(
+        on_disk.contains("line11\n"),
+        "the declined hunk is back: {on_disk}"
+    );
+    assert!(!on_disk.contains("line11 CHANGED"));
+    assert_ne!(on_disk, before);
+    assert!(steer_seen.lock().unwrap().contains("accepted only some"));
+    assert!(events.iter().any(
+        |e| matches!(e, ChatEvent::Status(s) if s.contains("Reverted the declined hunks in b.txt"))
+    ));
+    // The checkpoint records what is really on disk.
+    let change = events
+        .iter()
+        .find_map(|e| match e {
+            ChatEvent::FileChange(c) => Some(c),
+            _ => None,
+        })
+        .expect("file change");
+    assert_eq!(change.after.as_deref(), Some(on_disk.as_bytes()));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn every_hunk_picked_reverts_nothing_and_a_file_edited_since_is_left_alone() {
+    let dir = std::env::temp_dir().join(format!("lumen-codex-hunks2-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (file, _, after, diff) = two_hunk_case(&dir);
+    for (pick_all, edit_after_apply) in [(true, false), (false, true)] {
+        std::fs::write(
+            &file,
+            (1..=12).map(|n| format!("line{n}\n")).collect::<String>(),
+        )
+        .unwrap();
+        let wire = {
+            let (file, after, diff) = (file.clone(), after.clone(), diff.clone());
+            connect(move |mut agent| {
+                start(&mut agent);
+                notify(
+                    &mut agent,
+                    "item/started",
+                    json!({"threadId": "thr_1", "turnId": "turn_1", "item": change_item(&file, &diff, "inProgress")}),
+                );
+                ask(
+                    &mut agent,
+                    9,
+                    "item/fileChange/requestApproval",
+                    json!({"threadId": "thr_1", "turnId": "turn_1", "itemId": "fc1"}),
+                );
+                let mut written = after.clone();
+                if edit_after_apply {
+                    written.push_str("someone else\n");
+                }
+                std::fs::write(&file, &written).unwrap();
+                notify(
+                    &mut agent,
+                    "item/completed",
+                    json!({"threadId": "thr_1", "turnId": "turn_1", "item": change_item(&file, &diff, "completed")}),
+                );
+                completed(&mut agent, "completed");
+            })
+        };
+        let (hook, _) = recording_hook(move |request| {
+            let hunks = &request.preview.as_ref().unwrap().files[0].hunks;
+            if pick_all {
+                ApprovalDecision::ApproveHunks(hunks.iter().map(|h| h.id.clone()).collect())
+            } else {
+                ApprovalDecision::ApproveHunks(vec![hunks[0].id.clone()])
+            }
+        });
+        let mut req = request(HarnessMode::Build, Some(hook));
+        req.cwd = dir.clone();
+        let mut events = Vec::new();
+        run(wire, &req, &mut collect(&mut events)).unwrap();
+        let on_disk = std::fs::read_to_string(&file).unwrap();
+        if pick_all {
+            assert_eq!(on_disk, after);
+        } else {
+            assert!(on_disk.contains("line11 CHANGED"), "left alone: {on_disk}");
+            assert!(
+                events
+                    .iter()
+                    .any(|e| matches!(e, ChatEvent::Status(s) if s.contains("changed again")))
+            );
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_denial_reason_reaches_codex_as_a_steering_message() {
+    let steer_seen = Arc::new(std::sync::Mutex::new(String::new()));
+    let sink = Arc::clone(&steer_seen);
+    let wire = connect(move |mut agent| {
+        start(&mut agent);
+        let reply = ask(
+            &mut agent,
+            3,
+            "item/commandExecution/requestApproval",
+            json!({"threadId": "thr_1", "turnId": "turn_1", "itemId": "c", "command": "rm -rf build"}),
+        );
+        assert_eq!(reply["result"]["decision"], "decline");
+        let steer = agent.expect_method("turn/steer");
+        *sink.lock().unwrap() = steer_text(&steer);
+        // A plain denial adds no steering message.
+        let reply = ask(
+            &mut agent,
+            4,
+            "item/commandExecution/requestApproval",
+            json!({"threadId": "thr_1", "turnId": "turn_1", "itemId": "c2", "command": "ls"}),
+        );
+        assert_eq!(reply["result"]["decision"], "decline");
+        completed(&mut agent, "completed");
+    });
+    let step = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let (hook, _) = recording_hook(move |_| {
+        if step.fetch_add(1, Ordering::SeqCst) == 0 {
+            ApprovalDecision::DenyWith("keep the build folder, it is cached".into())
+        } else {
+            ApprovalDecision::Deny
+        }
+    });
+    let mut events = Vec::new();
+    run(
+        wire,
+        &request(HarnessMode::Build, Some(hook)),
+        &mut collect(&mut events),
+    )
+    .unwrap();
+    let text = steer_seen.lock().unwrap().clone();
+    assert!(text.contains("keep the build folder"), "{text}");
+    assert!(text.contains("rm -rf build"), "{text}");
+}
+
+#[test]
+fn lumen_mcp_servers_are_passed_as_thread_config_overrides() {
+    let wire = connect(|mut agent| {
+        let init = agent.expect_method("initialize");
+        respond(&mut agent, &init["id"], json!({"userAgent": "codex/1.0"}));
+        agent.expect_method("initialized");
+        let thread = agent.expect_method("thread/start");
+        let config = &thread["params"]["config"];
+        assert_eq!(config["mcp_servers.files"]["command"], "node");
+        assert_eq!(config["mcp_servers.files"]["env"]["TOKEN"], "t");
+        assert_eq!(config["mcp_servers.remote"]["url"], "https://mcp.test/v1");
+        respond(
+            &mut agent,
+            &thread["id"],
+            json!({"thread": {"id": "thr_1"}}),
+        );
+        let turn = agent.expect_method("turn/start");
+        respond(
+            &mut agent,
+            &turn["id"],
+            json!({"turn": {"id": "turn_1", "status": "inProgress", "items": []}}),
+        );
+        completed(&mut agent, "completed");
+    });
+    let mut req = request(HarnessMode::Build, None);
+    req.mcp_servers = vec![
+        crate::mcp::McpServerConfig {
+            name: "files".into(),
+            command: "node".into(),
+            args: vec!["srv.js".into()],
+            env: std::collections::BTreeMap::from([("TOKEN".to_string(), "t".to_string())]),
+            url: None,
+            headers: std::collections::BTreeMap::new(),
+        },
+        crate::mcp::McpServerConfig {
+            name: "remote".into(),
+            command: String::new(),
+            args: Vec::new(),
+            env: std::collections::BTreeMap::new(),
+            url: Some("https://mcp.test/v1".into()),
+            headers: std::collections::BTreeMap::new(),
+        },
+    ];
+    let mut events = Vec::new();
+    run(wire, &req, &mut collect(&mut events)).unwrap();
+}
