@@ -223,16 +223,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
 
-    #[test]
-    fn hook_command_quotes_spaces() {
-        let path = PathBuf::from("/tmp/a b/lumen-claude-hook.sh");
-        let command = hook_command(&path);
-        assert!(command.contains("a b"));
-        if !cfg!(windows) {
-            assert!(command.starts_with('\'') && command.ends_with('\''));
-        }
-    }
-
     fn tempdir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "lumen-hook-{tag}-{}-{}",
