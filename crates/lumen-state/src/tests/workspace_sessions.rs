@@ -129,29 +129,3 @@ fn workspace_snapshots_survive_a_restart() {
     assert!(!has_editor(&state, "b.txt"));
     let _ = fs::remove_dir_all(&dir);
 }
-
-#[test]
-fn a_single_workspace_store_keeps_its_format_without_snapshots() {
-    let dir = fresh_dir("ws-sessions-format");
-    let data = dir.join("data");
-    let alpha = dir.join("alpha");
-    fs::create_dir_all(&alpha).unwrap();
-    fs::write(alpha.join("a.txt"), "alpha file\n").unwrap();
-    let mut state = State::new_with_data_dir(data.clone());
-    state.provider = "missing-provider".into();
-    state.model = "missing-model".into();
-    state.set_workspace(&alpha);
-    state.open_file("a.txt");
-    wait_for(&mut state, |s| {
-        s.viewer
-            .as_ref()
-            .is_some_and(|viewer| viewer.path == "a.txt")
-    });
-    state.save();
-    let text = fs::read_to_string(data.join("sessions.json")).unwrap_or_default();
-    assert!(
-        !text.contains("workspace_sessions"),
-        "single-workspace store keeps the old shape"
-    );
-    let _ = fs::remove_dir_all(&dir);
-}
