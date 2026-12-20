@@ -451,5 +451,4 @@ mod tests {
         assert_eq!(notice.phase(999), UsageLimitPhase::Waiting);
         assert_eq!(notice.phase(1_000), UsageLimitPhase::Ready);
     }
-
 }
