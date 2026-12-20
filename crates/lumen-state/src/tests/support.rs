@@ -12,7 +12,6 @@ use lumen_core::timeutil::now_secs;
 use lumen_terminal::terminal::TerminalSession;
 
 use crate::agents::*;
-use crate::files::*;
 use crate::model::*;
 use crate::persist::*;
 use crate::sample::*;
@@ -251,10 +250,6 @@ pub(super) fn toks(input: &str) -> Vec<String> {
     split_tokens(input)
 }
 
-pub(super) fn titles(state: &State) -> Vec<String> {
-    state.sessions.iter().map(|s| s.title.clone()).collect()
-}
-
 /// Park until `dir/release` exists (the test releases the worker) or `dir` is gone (the test ended).
 fn park_until_released(dir: &Path) {
     let end = Instant::now() + CEILING;
@@ -315,47 +310,11 @@ pub(super) fn reload(dir: &Path) -> State {
 }
 
 impl State {
-    #[cfg(test)]
-    pub(super) fn complete_attention(
-        &mut self,
-        session_id: &str,
-        title: &str,
-        body: &str,
-        kind: &str,
-    ) {
-        let cwd = self.cwd.clone();
-        self.complete_attention_in(session_id, &cwd, title, body, kind);
-    }
-
-    #[cfg(test)]
-    pub(super) fn loaded_file_count(&self) -> usize {
-        self.file_rows().iter().filter(|row| !row.is_dir).count()
-    }
-
-    /// Search workspace text synchronously. The UI uses [`Self::start_grep`] instead.
-    #[cfg(test)]
-    pub(super) fn search_workspace(&mut self, query: &str, limit: usize) -> Vec<String> {
-        let needle = query.trim().to_lowercase();
-        if needle.is_empty() {
-            return Vec::new();
-        }
-        let root = fs::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
-        if self.quick_root.as_deref() != Some(root.as_path()) {
-            self.quick_index = lumen_workspace::quick::build_index(&root);
-            self.quick_root = Some(root.clone());
-        }
-        grep_workspace(&root, &self.quick_index, &needle, limit)
-    }
 
     /// Test hook: make the next tick poll the external queue files immediately.
     #[cfg(test)]
     pub(super) fn force_queue_poll(&mut self) {
         self.external.last_queue_poll = None;
-    }
-
-    #[cfg(test)]
-    pub(super) fn toggle_notifications(&mut self) {
-        self.set_notifications(!self.notifications);
     }
 
     #[cfg(test)]
