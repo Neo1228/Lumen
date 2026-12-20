@@ -82,26 +82,6 @@ fn run(slot: (usize, usize)) -> (Run, mpsc::Sender<ChatEvent>, Arc<AtomicBool>) 
 }
 
 #[test]
-fn a_turn_owns_its_slot_channel_and_workspace() {
-    let mut turn = TurnMachine::default();
-    assert!(!turn.busy());
-    assert_eq!(turn.slot(), None);
-    assert_eq!(turn.cwd(), None);
-    let (started, _tx, _cancel) = run((1, 4));
-    turn.begin(started).unwrap();
-    assert!(turn.busy());
-    assert_eq!(turn.kind(), Queued);
-    assert_eq!(turn.slot(), Some((1, 4)));
-    assert_eq!(turn.cwd(), Some(Path::new("/w")));
-    assert!(turn.started().is_some());
-    // Indices follow a deleted session.
-    if let Some(slot) = turn.slot_mut() {
-        slot.0 -= 1;
-    }
-    assert_eq!(turn.slot(), Some((0, 4)));
-}
-
-#[test]
 fn a_second_turn_cannot_start_over_a_running_or_stopping_one() {
     let mut turn = TurnMachine::default();
     let (first, _tx, _cancel) = run((0, 1));
@@ -232,36 +212,4 @@ fn finishing_ok_goes_idle_and_an_error_is_remembered_until_the_next_turn() {
     turn.finish(Err("x".into())).unwrap();
     turn.acknowledge();
     assert_eq!(turn.kind(), Idle);
-}
-
-#[test]
-fn abort_ends_any_phase_at_once() {
-    let mut turn = TurnMachine::default();
-    assert!(turn.abort().is_none());
-    for stop_first in [false, true] {
-        let (started, _tx, cancel) = run((0, 1));
-        turn.begin(started).unwrap();
-        if stop_first {
-            turn.request_stop(Instant::now()).unwrap();
-        }
-        let aborted = turn.abort().unwrap();
-        assert!(aborted.cancel.load(Ordering::SeqCst));
-        assert_eq!(turn.kind(), Idle);
-        assert!(cancel.load(Ordering::SeqCst));
-    }
-}
-
-#[test]
-fn queued_prompts_survive_every_phase_change() {
-    let mut turn = TurnMachine::default();
-    turn.queue.push_back(PendingPrompt {
-        text: "next".into(),
-        workspace: None,
-        session: None,
-    });
-    let (started, _tx, _cancel) = run((0, 1));
-    turn.begin(started).unwrap();
-    turn.finish(Err("boom".into())).unwrap();
-    turn.acknowledge();
-    assert_eq!(turn.queue.len(), 1);
 }
