@@ -3,8 +3,6 @@
 
 use std::fs;
 
-use lumen_input::KeyInput;
-
 use super::support::*;
 use crate::editor::PendingAction;
 use crate::*;
@@ -12,12 +10,6 @@ use crate::*;
 fn open_in(state: &mut State, path: &str, ready: impl Fn(&State) -> bool) {
     state.open_file(path);
     wait_for(state, ready);
-}
-
-fn type_text(state: &mut State, text: &str) {
-    for ch in text.chars() {
-        state.handle_key(KeyInput::Text(ch.to_string()));
-    }
 }
 
 #[test]
