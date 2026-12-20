@@ -17,7 +17,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "#4121: the retry counter is never reset, so a second outage stops retries.",
             "No test covers the new timeout path.",
+        ],        preview_ko: [
+            "#4121: 재시도 횟수가 초기화되지 않아 두 번째 장애 때 재시도가 멈춥니다.",
+            "새 시간 초과 경로를 다루는 테스트가 없습니다.",
         ],
+
         skills: &["pr-review-checklist"],
         schedules: &[],
         events: &[TemplateEvent {
@@ -42,7 +46,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "Reproduced with `cargo test retry::resets` - fails on main since 3f2a9c1.",
             "Suspects: src/retry.rs:88, src/backoff.rs:41.",
+        ],        preview_ko: [
+            "`cargo test retry::resets`로 재현됨 - 3f2a9c1 이후 main에서 실패.",
+            "원인 후보: src/retry.rs:88, src/backoff.rs:41.",
         ],
+
         skills: &["bug-reproduction"],
         schedules: &[],
         events: &[TemplateEvent {
@@ -67,7 +75,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "3 security fixes, 5 patch bumps, 1 major (serde 2).",
             "Proposing two pull requests: security first.",
+        ],        preview_ko: [
+            "보안 수정 3개, 패치 5개, 메이저 1개(serde 2).",
+            "풀 리퀘스트 두 개를 제안: 보안이 먼저.",
         ],
+
         skills: &["dependency-upgrade"],
         schedules: &[TemplateSchedule {
             label: "Weekly dependency check",
@@ -90,7 +102,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "3 branches finished since yesterday, none reviewed.",
             "fix-login-redirect: 4 files, tests added.",
+        ],        preview_ko: [
+            "어제 이후 끝난 브랜치 3개, 검토된 것 없음.",
+            "fix-login-redirect: 파일 4개, 테스트 추가됨.",
         ],
+
         skills: &["status-brief"],
         schedules: &[TemplateSchedule {
             label: "Daily review list",
@@ -113,7 +129,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "2 workspaces look finished: fix-typo (merged), spike-cache (idle 12 days).",
             "Remove them? Dirty ones are skipped.",
+        ],        preview_ko: [
+            "끝난 것 같은 워크스페이스 2개: fix-typo(병합됨), spike-cache(12일 방치).",
+            "제거할까요? 변경이 남은 것은 건너뜁니다.",
         ],
+
         skills: &["workspace-hygiene"],
         schedules: &[TemplateSchedule {
             label: "Weekly workspace list",
@@ -136,7 +156,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "No secrets found in 14 merged changes.",
             "One new endpoint has no input limit: api/upload.rs:30.",
+        ],        preview_ko: [
+            "병합된 변경 14개에서 비밀을 찾지 못했습니다.",
+            "입력 제한이 없는 새 엔드포인트 하나: api/upload.rs:30.",
         ],
+
         skills: &["security-checklist"],
         schedules: &[TemplateSchedule {
             label: "Weekly security review",
@@ -165,7 +189,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "Verdict: ready with risks.",
             "Blocker: migration test is red (owner: sam).",
+        ],        preview_ko: [
+            "판정: 위험 있음, 준비됨.",
+            "막는 항목: 마이그레이션 테스트 실패(담당: sam).",
         ],
+
         skills: &["release-readiness"],
         schedules: &[TemplateSchedule {
             label: "Release readiness list",
@@ -191,7 +219,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "Added: export to CSV (#412).",
             "Fixed: crash when the cache is empty (#418).",
+        ],        preview_ko: [
+            "Added: CSV 내보내기 (#412).",
+            "Fixed: 캐시가 비었을 때 종료 (#418).",
         ],
+
         skills: &["release-notes-style"],
         schedules: &[],
         events: &[],
@@ -213,7 +245,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "`integration / linux` failed: timeout while pulling an image.",
             "Passed on re-run - flaky.",
+        ],        preview_ko: [
+            "`integration / linux` 실패: 이미지를 받는 중 시간 초과.",
+            "재실행에서 통과 - 불안정함.",
         ],
+
         skills: &["ci-failure-triage"],
         schedules: &[TemplateSchedule {
             label: "Flaky check list",
@@ -242,7 +278,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "Deploy 412 to production: 6 changes, 1 migration.",
             "Watch error rate on /export for 30 minutes.",
+        ],        preview_ko: [
+            "412 배포를 운영에 반영: 변경 6개, 마이그레이션 1개.",
+            "/export 오류율을 30분간 지켜봅니다.",
         ],
+
         skills: &["status-brief"],
         schedules: &[],
         events: &[TemplateEvent {
@@ -267,7 +307,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "Export is under File > Export. CSV needs version 0.4 or later.",
             "I could not find a limit for rows; asking the team.",
+        ],        preview_ko: [
+            "내보내기는 File > Export에 있습니다. CSV는 0.4 이상이 필요합니다.",
+            "행 수 제한을 찾지 못했습니다. 팀에 묻는 중입니다.",
         ],
+
         skills: &["issue-triage"],
         schedules: &[],
         events: &[TemplateEvent {
@@ -292,7 +336,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "Top theme: slow startup (9 mentions).",
             "New this week: dark-mode contrast.",
+        ],        preview_ko: [
+            "가장 많은 주제: 느린 시작 (언급 9회).",
+            "이번 주 신규: 어두운 모드 대비.",
         ],
+
         skills: &["feedback-themes"],
         schedules: &[TemplateSchedule {
             label: "Weekly feedback digest",
@@ -318,7 +366,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "Need the version - which one are you on?",
             "Filed: export fails on empty sheets (steps, expected, actual).",
+        ],        preview_ko: [
+            "버전이 필요합니다 - 어떤 버전인가요?",
+            "등록함: 빈 시트에서 내보내기 실패 (단계, 기대, 실제).",
         ],
+
         skills: &["bug-reproduction", "issue-triage"],
         schedules: &[],
         events: &[TemplateEvent {
@@ -343,7 +395,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "#512 duplicates #430.",
             "#518: bug, priority high, suggested owner: kim.",
+        ],        preview_ko: [
+            "#512는 #430의 중복입니다.",
+            "#518: 버그, 우선순위 높음, 제안 담당: kim.",
         ],
+
         skills: &["issue-triage"],
         schedules: &[TemplateSchedule {
             label: "Daily triage",
@@ -372,7 +428,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "On track. Two risks: API review, migration date.",
             "Decision needed: ship Friday or Monday?",
+        ],        preview_ko: [
+            "순조로움. 위험 둘: API 검토, 마이그레이션 날짜.",
+            "결정 필요: 금요일 배포인가 월요일인가?",
         ],
+
         skills: &["status-brief"],
         schedules: &[TemplateSchedule {
             label: "Weekly brief",
@@ -395,7 +455,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "The install page still names version 0.2.",
             "Config table is missing `bots.enabled`.",
+        ],        preview_ko: [
+            "설치 페이지가 아직 버전 0.2를 적고 있습니다.",
+            "설정 표에 `bots.enabled`가 빠졌습니다.",
         ],
+
         skills: &["status-brief"],
         schedules: &[TemplateSchedule {
             label: "Weekly docs check",
@@ -418,7 +482,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "Draft v1: three goals, two non-goals, one proposal.",
             "Open question for ops: retention period?",
+        ],        preview_ko: [
+            "초안 v1: 목표 셋, 비목표 둘, 제안 하나.",
+            "운영에 열린 질문: 보존 기간은?",
         ],
+
         skills: &["spec-format"],
         schedules: &[],
         events: &[],
@@ -437,7 +505,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "14 issues untouched for 90 days.",
             "Close the 6 duplicates?",
+        ],        preview_ko: [
+            "90일 동안 손대지 않은 이슈 14개.",
+            "중복 6개를 닫을까요?",
         ],
+
         skills: &["issue-triage"],
         schedules: &[TemplateSchedule {
             label: "Monthly backlog list",
@@ -463,7 +535,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "14:02 first alert, 14:09 mitigation started.",
             "Draft follow-ups: add a timeout to the importer.",
+        ],        preview_ko: [
+            "14:02 첫 알림, 14:09 완화 시작.",
+            "후속 초안: 가져오기에 시간 초과 추가.",
         ],
+
         skills: &["incident-timeline"],
         schedules: &[],
         events: &[TemplateEvent {
@@ -488,7 +564,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "Open: one flaky alert, one pending rollback.",
             "Watch: queue depth on workers.",
+        ],        preview_ko: [
+            "열림: 불안정한 알림 하나, 대기 중인 롤백 하나.",
+            "주시: 워커 큐 깊이.",
         ],
+
         skills: &["incident-timeline", "status-brief"],
         schedules: &[TemplateSchedule {
             label: "Weekly handoff",
@@ -514,7 +594,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "3 messages are waiting for you.",
             "Oldest: Priya asked about the schedule on Tuesday.",
+        ],        preview_ko: [
+            "답장을 기다리는 메시지 3개.",
+            "가장 오래된 것: Priya가 화요일 일정을 물었습니다.",
         ],
+
         skills: &["status-brief"],
         schedules: &[TemplateSchedule {
             label: "Daily owed replies",
@@ -540,7 +624,11 @@ pub static TEMPLATES: &[Template] = &[
         preview: [
             "Yesterday: fixed the login redirect, reviewed #4121.",
             "Today: finish the export tests. Blocker: none.",
+        ],        preview_ko: [
+            "어제: 로그인 리디렉션 수정, #4121 검토.",
+            "오늘: 내보내기 테스트 마무리. 막는 것: 없음.",
         ],
+
         skills: &["status-brief"],
         schedules: &[TemplateSchedule {
             label: "Daily standup notes",
@@ -550,5 +638,65 @@ pub static TEMPLATES: &[Template] = &[
         events: &[],
         services: &[],
         soul: "I draft standup notes from real work, not from memory.",
+    },
+    Template {
+        id: "email-digest",
+        category: Category::Personal,
+        name: "Inbox digest",
+        name_ko: "받은 메일 요약",
+        summary: "Summarizes exported mail files and lists replies and tasks. Uses `.eml` files; a mail connector is not built yet.",
+        summary_ko: "내보낸 메일 파일을 요약하고 답장과 할 일을 정리합니다. `.eml` 파일을 사용하며 메일 연결은 아직 없습니다.",
+        first: "Reads `.eml` files in `mail/` in its home folder and in the workspace, then lists who wrote, what needs a reply and follow-ups. It cannot connect to a mailbox directly; an IMAP or Google connector is needed for that.",
+        first_ko: "홈 폴더와 작업 폴더의 `mail/`에 있는 `.eml` 파일을 읽어 보낸 사람, 답장할 메일, 할 일을 나열합니다. 메일함에 직접 연결하지 못하며, 그러려면 IMAP이나 Google 연결이 필요합니다.",
+        preview: [
+            "4 new messages: 2 need a reply, 1 invoice to file.",
+            "No mail connector is set up; reading exported .eml files only.",
+        ],
+        preview_ko: [
+            "새 메일 4개: 답장 필요 2개, 보관할 청구서 1개.",
+            "메일 연결이 없어 내보낸 .eml 파일만 읽습니다.",
+        ],
+        skills: &["email-digest"],
+        schedules: &[TemplateSchedule {
+            label: "Morning inbox digest",
+            cron: "0 8 * * 1-5",
+            prompt: "Summarize the messages in the mail folder and list what needs a reply today.",
+        }],
+        events: &[],
+        services: &[TemplateService {
+            name: "Mail (.eml files; IMAP or Google connector not built)",
+            connector: None,
+        }],
+        soul: "I summarize mail. I read `.eml` files in the mail folder, name senders, subjects and follow-ups, and never open attachments. I say plainly when no mailbox is connected.",
+    },
+    Template {
+        id: "meeting-prep",
+        category: Category::Personal,
+        name: "Meeting prep",
+        name_ko: "회의 준비",
+        summary: "Finds upcoming meetings in `.ics` files and lists agendas and reading. A calendar connector is not built yet.",
+        summary_ko: "`.ics` 파일에서 다가오는 회의를 찾아 의제와 준비물을 정리합니다. 캘린더 연결은 아직 없습니다.",
+        first: "Reads `.ics` files in `calendar/` in its home folder and in the workspace, then prepares a short brief for each upcoming meeting. It cannot connect to a calendar directly; a CalDAV or Google connector is needed for that.",
+        first_ko: "홈 폴더와 작업 폴더의 `calendar/`에 있는 `.ics` 파일을 읽어 다가오는 회의마다 짧은 준비 문서를 만듭니다. 캘린더에 직접 연결하지 못하며, 그러려면 CalDAV나 Google 연결이 필요합니다.",
+        preview: [
+            "10:30 design review: decide the retry policy, read PR #412 first.",
+            "No calendar connector is set up; reading exported .ics files only.",
+        ],
+        preview_ko: [
+            "10:30 설계 검토: 재시도 정책을 정하고 PR #412를 먼저 읽습니다.",
+            "캘린더 연결이 없어 내보낸 .ics 파일만 읽습니다.",
+        ],
+        skills: &["meeting-prep"],
+        schedules: &[TemplateSchedule {
+            label: "Meeting prep each morning",
+            cron: "0 8 * * 1-5",
+            prompt: "List today's meetings from the calendar folder and prepare a short brief for each.",
+        }],
+        events: &[],
+        services: &[TemplateService {
+            name: "Calendar (.ics files; CalDAV or Google connector not built)",
+            connector: None,
+        }],
+        soul: "I prepare people for meetings. I read `.ics` files in the calendar folder, give an agenda and decisions needed for each meeting, and say plainly when no calendar is connected.",
     },
 ];
