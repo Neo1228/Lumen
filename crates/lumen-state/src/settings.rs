@@ -65,6 +65,7 @@ use crate::types::{CenterTab, PickerKind};
 
 impl State {
     pub fn show_settings(&mut self) {
+        self.note_feature("settings");
         self.exit_edit_mode();
         self.picker = PickerKind::None;
         self.picker_query.clear();

@@ -111,10 +111,10 @@ fn telemetry_is_off_until_opted_in_and_deletable() {
     let mut state = State::new_with_data_dir(dir.join("data"));
     state.platform.telemetry = lumen_platform::telemetry::Telemetry::open_with_env(&dir.join("data"), lumen_platform::telemetry::Env::default());
     assert!(!state.telemetry_pane().enabled);
-    state.record_event("feature_used", json!({"feature": "git"}));
+    state.record_event("feature_used", json!({"feature": "settings"}));
     assert!(state.telemetry_events(10).is_empty());
     state.set_telemetry_choice(true);
-    state.record_event("feature_used", json!({"feature": "git"}));
+    state.record_event("feature_used", json!({"feature": "settings"}));
     state.record_event("feature_used", json!({"feature": "/Users/me/secret"}));
     let events = state.telemetry_events(10);
     assert_eq!(events.len(), 2, "opt-in marker and the valid event only");
