@@ -27,6 +27,7 @@ pub(in crate::view) fn scrim(
         .size(Size::Fixed(width), Size::Fixed(height))
         .absolute(0.0, 0.0)
         .fill(Color::rgba(0, 0, 0, alpha))
+        .enter(super::enter::scrim(key))
         .on_press(press)
 }
 
@@ -41,7 +42,9 @@ pub(in crate::view) fn modal_overlay(width: f32, height: f32, scrim: El, panel: 
 /// Centred dialog panel surface: `rounded-lg border border-floating-border` on the
 /// dialog surface (96% background).
 pub(in crate::view) fn dialog_surface(key: impl Into<String>) -> El {
+    let key = key.into();
     col()
+        .enter(super::enter::dialog(&key))
         .key(key)
         .fill(t().dialog_surface)
         .border(over(floating_border(), t().dialog_surface), 1.0)
@@ -80,13 +83,16 @@ pub(in crate::view) fn drop_shadow(
                 .absolute(left - spread, top + dy - spread)
                 .radius(radius + spread)
                 .fill(Color::rgba(0, 0, 0, (per_layer * 255.0).round() as u8))
+                .enter(super::enter::shadow(left, top))
         })
         .collect()
 }
 
 /// Menu/popover panel surface: `rounded-[12px] border p-[6px]` (the 1px border folded into 7px).
 pub(in crate::view) fn popover_surface(key: impl Into<String>) -> El {
+    let key = key.into();
     col()
+        .enter(super::enter::popover(&key, super::enter::Side::Bottom))
         .key(key)
         .fill(t().popover)
         .border(over(t().menu_border, t().popover), 1.0)

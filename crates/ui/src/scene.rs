@@ -105,6 +105,36 @@ impl RectPrimitive {
     }
 }
 
+/// The primitives painted by one element with enter motion ([`crate::El::enter`]): index ranges
+/// into the scene's arrays, in paint order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EnterRange {
+    pub enter: crate::runtime::Enter,
+    /// The element's box, the frame of reference of the scale and the slide.
+    pub rect: Rect,
+    pub rects: std::ops::Range<u32>,
+    pub texts: std::ops::Range<u32>,
+    pub icons: std::ops::Range<u32>,
+    pub images: std::ops::Range<u32>,
+}
+
+/// Overlay layers of a shimmering text ([`crate::El::shimmer`]).
+pub const SHIMMER_LAYERS: usize = 3;
+
+/// A shimmering text: the three overlay texts that follow the base text in `Scene::texts`, whose
+/// clip the runtime moves.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shimmer {
+    /// Index of the first overlay (the widest band); the others follow.
+    pub first: u32,
+    /// The text's box, which the band crosses.
+    pub area: Rect,
+    /// Clip the text already had; the band stays inside it.
+    pub clip: Option<Rect>,
+    /// Font size, for the width of the band.
+    pub size: f32,
+}
+
 /// An SVG icon tinted with one colour. Build one with [`IconPrimitive::new`].
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
@@ -115,6 +145,8 @@ pub struct IconPrimitive {
     pub clip: Option<Rect>,
     pub clip_round: Option<RoundedClip>,
     pub layer: u8,
+    /// Clockwise rotation about the rect's centre, in radians.
+    pub rotation: f32,
 }
 
 impl IconPrimitive {
@@ -147,6 +179,13 @@ impl IconPrimitive {
     #[must_use]
     pub const fn with_layer(mut self, layer: u8) -> Self {
         self.layer = layer;
+        self
+    }
+
+    /// Clockwise rotation about the rect's centre, in radians.
+    #[must_use]
+    pub const fn with_rotation(mut self, rotation: f32) -> Self {
+        self.rotation = rotation;
         self
     }
 }
@@ -502,6 +541,17 @@ pub struct Scene {
     pub blinkers: Vec<u32>,
     /// Indices into `rects` of pulsing loading fills with their phase ([`crate::El::pulse`]).
     pub pulsers: Vec<(u32, u8)>,
+    /// Like `pulsers`, but stepped ([`crate::El::pulse_stepped`]).
+    pub step_pulsers: Vec<(u32, u8)>,
+    /// Shimmering texts ([`crate::El::shimmer`]).
+    pub shimmers: Vec<Shimmer>,
+    /// Indices into `icons` of the spinning icons with their steps per turn ([`crate::El::spin`]).
+    pub spinners: Vec<(u32, u8)>,
+    /// Indices into `icons` of the icons whose rotation eases, with their keys
+    /// ([`crate::El::rotate_eased`]).
+    pub turners: Vec<(u32, Arc<str>)>,
+    /// Elements with enter and exit motion and the primitives they painted ([`crate::El::enter`]).
+    pub enters: Vec<EnterRange>,
     /// Indices into `rects` of fills that ease between view states, with their element key.
     pub fadables: Vec<(u32, Arc<str>)>,
     pub tree: String,
@@ -629,6 +679,7 @@ impl Scene {
             h.bytes(i.source.as_bytes());
             h.color(i.color);
             h.word(u64::from(i.layer));
+            h.floats([i.rotation]);
             h.clip(i.clip, i.clip_round);
         }
         h.0
@@ -780,6 +831,7 @@ impl Scene {
                 clip: item.clip.map(|c| scale_rect(c, factor)),
                 clip_round: item.clip_round.map(|c| c.scaled(factor)),
                 layer: item.layer,
+                rotation: item.rotation,
             });
         }
     }
@@ -937,6 +989,11 @@ pub(crate) fn build_scene_into(
     scene.inputs.clear();
     scene.blinkers.clear();
     scene.pulsers.clear();
+    scene.step_pulsers.clear();
+    scene.shimmers.clear();
+    scene.spinners.clear();
+    scene.turners.clear();
+    scene.enters.clear();
     scene.fadables.clear();
     scene.tree.clear();
     scene.has_access_tree = false;

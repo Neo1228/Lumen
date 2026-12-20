@@ -1,6 +1,9 @@
 use crate::el::{El, HandlerKind, IconSpec, MAX_TREE_DEPTH, NodeKind};
 use crate::geometry::{Color, Position, Rect};
-use crate::scene::{HitTarget, IconPrimitive, ImagePrimitive, RectPrimitive, Scene, TextPrimitive};
+use crate::scene::{
+    EnterRange, HitTarget, IconPrimitive, ImagePrimitive, RectPrimitive, SHIMMER_LAYERS, Scene,
+    Shimmer, TextPrimitive,
+};
 use crate::scroll::{Overflow, RoundedClip, scroll_layout};
 use crate::style::TextSpec;
 use std::cell::RefCell;
@@ -115,12 +118,46 @@ pub(crate) fn layout_node(
         layer: el.style.layer.max(inherit.layer),
         parent: inherit.parent,
     };
+    let enter_start = el.style.enter.map(|_| EnterMark::of(scene));
     push_paint(el, frame, scene);
     let hit = push_hit(el, frame, scene);
     let frame = Frame {
         parent: hit.or(frame.parent),
         ..frame
     };
+    lay_out_kind(el, frame, hit, cx, scene);
+    if let (Some(enter), Some(start)) = (el.style.enter, enter_start) {
+        scene.enters.push(start.close(enter, frame.rect, scene));
+    }
+}
+
+/// Where the primitive arrays stood when an element with enter motion began.
+struct EnterMark([u32; 4]);
+
+impl EnterMark {
+    fn of(scene: &Scene) -> Self {
+        Self([
+            scene.rects.len() as u32,
+            scene.texts.len() as u32,
+            scene.icons.len() as u32,
+            scene.images.len() as u32,
+        ])
+    }
+
+    fn close(self, enter: crate::runtime::Enter, rect: Rect, scene: &Scene) -> EnterRange {
+        let Self([r, t, i, m]) = self;
+        EnterRange {
+            enter,
+            rect,
+            rects: r..scene.rects.len() as u32,
+            texts: t..scene.texts.len() as u32,
+            icons: i..scene.icons.len() as u32,
+            images: m..scene.images.len() as u32,
+        }
+    }
+}
+
+fn lay_out_kind(el: &El, frame: Frame, hit: Option<u32>, cx: &LayoutCx<'_>, scene: &mut Scene) {
     match &el.kind {
         NodeKind::Input(spec) => input::push_input(el, spec, frame, hit, cx, scene),
         NodeKind::Text(spec) => push_text(el, spec, frame, cx, scene),
@@ -163,7 +200,11 @@ fn push_paint(el: &El, frame: Frame, scene: &mut Scene) {
     if el.style.pulse != 0
         && let Some(last) = scene.rects.len().checked_sub(1)
     {
-        scene.pulsers.push((last as u32, el.style.pulse));
+        if el.style.pulse_stepped {
+            scene.step_pulsers.push((last as u32, el.style.pulse));
+        } else {
+            scene.pulsers.push((last as u32, el.style.pulse));
+        }
     }
 }
 
@@ -237,6 +278,9 @@ fn push_text(el: &El, spec: &TextSpec, frame: Frame, cx: &LayoutCx<'_>, scene: &
         clip_round: frame.clip.round,
         layer: frame.layer,
     });
+    if let Some(highlight) = el.style.shimmer {
+        push_shimmer(scene, inner, highlight, spec.size);
+    }
     if cx.trace {
         tree_prefix(scene, frame.depth);
         let _ = write!(&mut scene.tree, "Text {:?}", spec.content);
@@ -245,21 +289,72 @@ fn push_text(el: &El, spec: &TextSpec, frame: Frame, cx: &LayoutCx<'_>, scene: &
     }
 }
 
+/// Three overlay copies of the text just pushed, in rising mixes of `highlight`, each clipped away
+/// until the runtime moves its band over the text.
+fn push_shimmer(scene: &mut Scene, area: Rect, highlight: Color, size: f32) {
+    let Some(base) = scene.texts.last().cloned() else {
+        return;
+    };
+    let first = scene.texts.len() as u32;
+    for layer in 0..SHIMMER_LAYERS {
+        let share = (layer + 1) as f32 / SHIMMER_LAYERS as f32;
+        let mut copy = base.clone();
+        copy.color = mix_color(base.color, highlight, share);
+        copy.clip = Some(Rect::new(area.x, area.y, 0.0, 0.0));
+        scene.texts.push(copy);
+    }
+    scene.shimmers.push(Shimmer {
+        first,
+        area,
+        clip: base.clip,
+        size,
+    });
+}
+
+fn mix_color(from: Color, to: Color, t: f32) -> Color {
+    let ch = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * t).round() as u8;
+    Color::rgba(
+        ch(from.r, to.r),
+        ch(from.g, to.g),
+        ch(from.b, to.b),
+        ch(from.a, to.a),
+    )
+}
+
 fn push_icon(el: &El, spec: &IconSpec, frame: Frame, cx: &LayoutCx<'_>, scene: &mut Scene) {
     let inner = frame.rect.inset(el.style.padding);
-    let icon_clip = frame
-        .clip
-        .rect
-        .map(|c| clip_intersection(inner, c))
-        .unwrap_or(inner);
+    // A turning icon leaves its box at the corners: only the inherited clip bounds it.
+    let turns = el.style.spin != 0 || el.style.rotation != 0.0 || el.style.ease_rotation;
+    let icon_clip = if turns {
+        frame.clip.rect
+    } else {
+        Some(
+            frame
+                .clip
+                .rect
+                .map(|c| clip_intersection(inner, c))
+                .unwrap_or(inner),
+        )
+    };
     scene.icons.push(IconPrimitive {
         rect: inner,
         source: spec.source,
         color: spec.color,
-        clip: Some(icon_clip),
+        clip: icon_clip,
         clip_round: frame.clip.round,
         layer: frame.layer,
+        rotation: el.style.rotation,
     });
+    if el.style.spin != 0
+        && let Some(last) = scene.icons.len().checked_sub(1)
+    {
+        scene.spinners.push((last as u32, el.style.spin));
+    }
+    if el.style.ease_rotation
+        && let (Some(key), Some(last)) = (&el.key, scene.icons.len().checked_sub(1))
+    {
+        scene.turners.push((last as u32, Arc::clone(key)));
+    }
     if cx.trace {
         tree_prefix(scene, frame.depth);
         let mut preview_end = spec.source.len();

@@ -42,8 +42,9 @@ pub use lumen_ui::{
     resolve_corner_radii, row, text, tok, type_,
 };
 pub use lumen_ui::{
-    DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, SCROLLBAR_IDLE,
-    SHIMMER_PERIOD, SPINNER_PERIOD, Transition, loop_phase, transitions,
+    DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, Enter, EnterRange,
+    SCROLLBAR_IDLE, SHIMMER_LAYERS, SHIMMER_PERIOD, SPIN_SMOOTH, SPINNER_PERIOD, SPINNER_STEPS,
+    Shimmer, Transition, loop_phase, transitions,
 };
 pub use window::{GLASS_BACKEND_CODES, GLASS_BLOCKER_CODES};
 // `RoundedClip` appears in the public fields of the scene primitives.

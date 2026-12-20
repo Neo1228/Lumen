@@ -81,6 +81,7 @@ mod worker;
 pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
     crate::theme_tokens::set_dark(state.theme_is_dark());
     crate::theme_tokens::set_high_contrast(state.system_high_contrast());
+    crate::theme_tokens::motion::set_reduced(state.reduce_motion_effective());
     crate::theme_tokens::set_custom_theme(state.active_theme());
     crate::theme_tokens::set_density(state.settings_ui().prefs().is_compact());
     crate::theme_tokens::set_terminal_colors(state.terminal_colors());

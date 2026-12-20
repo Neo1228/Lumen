@@ -421,12 +421,9 @@ fn group_header(
         ))
         .child(spacer())
         .then_if(show_chevron, |el| {
-            el.child(El::icon(
-                icons::svg(if group.collapsed {
-                    AppIcon::ChevronRight
-                } else {
-                    AppIcon::ChevronDown
-                }),
+            el.child(crate::view::widgets::disclosure_chevron(
+                format!("ws.group.chevron.{}", group.name),
+                !group.collapsed,
                 12.0,
                 muted(),
             ))
@@ -758,13 +755,17 @@ fn agent_mark(mark: &AgentMark, index: usize, row_index: usize) -> El {
             glyph_ink(),
         ));
     if let Some(color) = mark_dot(mark.state) {
-        glyph = glyph.child(
-            row()
-                .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                .radius(3.0)
-                .fill(color)
-                .absolute(10.0, 10.0),
-        );
+        let dot = row()
+            .size(Size::Fixed(6.0), Size::Fixed(6.0))
+            .radius(3.0)
+            .fill(color)
+            .absolute(10.0, 10.0);
+        // A working agent's dot breathes between full and half opacity, six steps a second.
+        glyph = glyph.child(if mark.state == AgentMarkState::Working {
+            dot.pulse_stepped(0.0)
+        } else {
+            dot
+        });
     }
     glyph
 }
@@ -841,7 +842,7 @@ fn workspace_card(
     }
     if working && !waiting {
         cluster_w += 12.0;
-        cluster.push(El::icon(agent_glyphs::SPINNER_RING, 12.0, working_ink()));
+        cluster.push(crate::view::widgets::working_spinner(12.0, working_ink()));
     } else {
         if dim_row {
             cluster_w += 14.0 + 4.0;

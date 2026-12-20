@@ -1,4 +1,4 @@
-//! Shared empty and loading states: one icon, title and hint layout, one pulsing spinner and
+//! Shared empty and loading states: one icon, title and hint layout, one turning spinner and
 //! skeleton rows, so a surface never invents its own.
 //!
 //! The pulses ride on the runtime's loading clock ([`El::pulse`]); reduced motion holds them
@@ -11,30 +11,12 @@ use crate::view::theme::{FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, dim, 
 /// Skeleton row height and gap.
 pub(in crate::view) const SKELETON_ROW_H: f32 = 12.0;
 pub(in crate::view) const SKELETON_GAP: f32 = 10.0;
-/// Spinner dot size and gap.
-const SPINNER_DOT: f32 = 4.0;
-const SPINNER_GAP: f32 = 3.0;
+/// Loading mark size (`size-4`).
+const SPINNER_SIZE: f32 = 16.0;
 
-/// Width of the three-dot spinner.
-pub(in crate::view) const SPINNER_W: f32 = SPINNER_DOT * 3.0 + SPINNER_GAP * 2.0;
-
-/// Three dots that breathe one after the other.
+/// The loading mark: a turning ring in the muted tone.
 fn spinner() -> El {
-    let dot = |index: u8| {
-        row()
-            .size(Size::Fixed(SPINNER_DOT), Size::Fixed(SPINNER_DOT))
-            .fill(muted())
-            .radius(SPINNER_DOT / 2.0)
-            .pulse(f32::from(index) * -0.18)
-    };
-    row()
-        .key("loading.spinner")
-        .size(Size::Fixed(SPINNER_W), Size::Fixed(SPINNER_DOT))
-        .gap(SPINNER_GAP)
-        .align(Align::Center)
-        .child(dot(0))
-        .child(dot(1))
-        .child(dot(2))
+    super::spinner::loading_spinner(SPINNER_SIZE, muted())
 }
 
 /// A spinner and a label on one line, for a surface waiting on an async result.

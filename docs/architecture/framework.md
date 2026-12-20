@@ -27,7 +27,7 @@ lumen-framework (window host, winit/wgpu, AccessKit, IME, headless CLI)
 | `frame(dt)` | Advances the clock by real elapsed time (spring substep max 0.05 s). Rebuilds layout, hits, and scene from the retained tree without calling the view. |
 | Pointer | Hit-tests the `HitTarget` list topmost first, runs queued `&mut S` closures, and marks the runtime dirty. |
 | Focus | `request_focus(key)` applies immediately when a focusable target exists on the active layer, else holds the request for at most 3 rebuilds. Closing an overlay restores the previous focus. |
-| Animation | The window host requests continuous redraws only while `animating()` is true. Springs integrate in closed form (`runtime/spring.rs`), so dropped frames land in the same place. |
+| Animation | The window host requests continuous redraws only while `animating()` is true. Springs integrate in closed form (`runtime/spring.rs`), so dropped frames land in the same place. Stepped loops (spinners, the working pulse) do not keep the loop running: `Runtime::next_step_in()` gives the host the next wake-up. Enter and exit motion, spinner rotation, shimmer and pulses patch the retained scene without running the view; see Motion in `development/design-tokens.md`. |
 | Paint | Renders and presents only when `Scene::render_hash` changed or a frame is forced. Caret blink uses `Scene::blinkers` and stays paint-only. |
 
 ## 3. Element tree and layout
