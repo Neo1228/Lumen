@@ -17,6 +17,61 @@ const PLUGINS_DIR: &str = "plugins";
 const MANIFEST_FILE: &str = "lumen-plugin.json";
 /// TOML form of a format-2 manifest.
 const MANIFEST_TOML_FILE: &str = "lumen-plugin.toml";
+/// File in `<data>/plugins` listing extra plugin folders for development.
+const DEV_PATHS_FILE: &str = "dev-paths.json";
+/// Most development plugin folders accepted.
+const MAX_DEV_PATHS: usize = 16;
+
+/// Extra development plugin folders saved for this data directory (absolute, existing folders).
+#[must_use]
+pub fn load_dev_paths(data_dir: &Path) -> Vec<String> {
+    let path = data_dir.join(PLUGINS_DIR).join(DEV_PATHS_FILE);
+    let Ok(text) = fs::read_to_string(&path) else {
+        return Vec::new();
+    };
+    let Ok(list) = serde_json::from_str::<Vec<String>>(&text) else {
+        return Vec::new();
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    list.into_iter()
+        .filter(|entry| {
+            let path = Path::new(entry);
+            path.is_absolute() && path.is_dir() && seen.insert(entry.clone())
+        })
+        .take(MAX_DEV_PATHS)
+        .collect()
+}
+
+/// Save the development plugin folders (absolute paths only, deduplicated, at most 16).
+///
+/// # Errors
+/// The list is invalid or the file could not be written.
+pub fn save_dev_paths(data_dir: &Path, paths: &[String]) -> Result<(), String> {
+    if paths.len() > MAX_DEV_PATHS {
+        return Err(format!(
+            "at most {MAX_DEV_PATHS} development plugin folders are allowed"
+        ));
+    }
+    let mut clean: Vec<String> = Vec::new();
+    for entry in paths {
+        let trimmed = entry.trim();
+        let path = Path::new(trimmed);
+        if !path.is_absolute() || trimmed.contains('\0') {
+            return Err(format!("'{entry}' is not an absolute folder"));
+        }
+        if !path.is_dir() {
+            return Err(format!("'{entry}' is not a folder"));
+        }
+        if !clean.iter().any(|known| known == trimmed) {
+            clean.push(trimmed.to_owned());
+        }
+    }
+    let dir = data_dir.join(PLUGINS_DIR);
+    fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
+    let text = serde_json::to_string_pretty(&clean).map_err(|err| err.to_string())?;
+    lumen_core::fsutil::write_private(&dir.join(DEV_PATHS_FILE), text)
+        .map_err(|err| err.to_string())
+}
 
 /// Discover plugins from repo `.lumen/plugins/<id>/lumen-plugin.json` and
 /// `$data_dir/plugins/<id>/lumen-plugin.json`.
@@ -112,6 +167,42 @@ fn scan(cwd: &Path, data_dir: &Path) -> (Vec<Plugin>, Vec<(String, String)>) {
                 }
             };
             found.insert(id.to_string(), plugin);
+        }
+    }
+    // Development plugin folders saved by the user, loaded directly from their manifest.
+    for dir in load_dev_paths(data_dir) {
+        if found.len() >= MAX_PLUGINS {
+            break;
+        }
+        let path = PathBuf::from(&dir);
+        let Some(id) = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .map(str::to_owned)
+        else {
+            continue;
+        };
+        if !valid_id(&id) || found.contains_key(&id) {
+            continue;
+        }
+        let json_path = path.join(MANIFEST_FILE);
+        let toml_path = path.join(MANIFEST_TOML_FILE);
+        let manifest_path = match (json_path.exists(), toml_path.exists()) {
+            (true, false) => json_path,
+            (false, true) => toml_path,
+            _ => continue,
+        };
+        let plugin_state = state.get(&id).cloned().unwrap_or_default();
+        let ctx = LoadCtx {
+            dir: &path,
+            id: &id,
+            source: "dev",
+            scope: &scope,
+            consents: &consents,
+            locks: &locks,
+        };
+        if let Ok(plugin) = load_plugin(&ctx, &manifest_path, &plugin_state) {
+            found.insert(id, plugin);
         }
     }
     (found.into_values().collect(), skipped)
@@ -295,6 +386,40 @@ pub(super) fn valid_id(id: &str) -> bool {
 mod tests {
     use super::*;
     use crate::plugins::test_support::{test_dir, write_manifest};
+
+    #[test]
+    fn development_folders_are_saved_and_discovered_as_dev_plugins() {
+        let root = test_dir("discover-dev");
+        let cwd = root.join("repo");
+        let data = root.join("data");
+        let dev = root.join("workspace-dev");
+        write_manifest(
+            &root,
+            "devtool",
+            r#"{"name":"Dev tool","version":"1.0.0","commands":["/dev=echo dev"]}"#,
+        );
+        std::fs::rename(root.join("devtool"), dev.join("devtool")).ok();
+        // If the helper wrote directly under root, use that folder instead.
+        let folder = if root.join("devtool").is_dir() {
+            root.join("devtool")
+        } else {
+            dev.join("devtool")
+        };
+        save_dev_paths(&data, &[folder.display().to_string()]).expect("save dev paths");
+        let loaded = load_dev_paths(&data);
+        assert_eq!(loaded.len(), 1);
+        let plugins = discover(&cwd, &data);
+        assert_eq!(plugins.len(), 1);
+        assert_eq!(plugins[0].source, "dev");
+        assert_eq!(plugins[0].id, "devtool");
+        let mode = std::fs::metadata(data.join("plugins").join("dev-paths.json"))
+            .ok()
+            .map(|meta| meta.permissions().readonly())
+            .unwrap_or(false);
+        let _ = mode;
+        assert!(save_dev_paths(&data, &["relative/path".into()]).is_err());
+        assert!(save_dev_paths(&data, &[root.join("missing").display().to_string()]).is_err());
+    }
 
     #[test]
     fn discovers_repo_and_local_plugins() {

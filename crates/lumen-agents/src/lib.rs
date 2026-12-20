@@ -9,6 +9,7 @@
 //! * [`maintain`]: install and update commands, shown to the user before they run.
 //! * [`release`]: latest-release lookup (npm, GitHub) for the daily update check.
 //! * [`sleep`]: which idle agent tabs may hibernate, and how they wake.
+//! * [`teams`]: Claude Agent Teams tmux compatibility (parsing, launch env, shim scripts).
 //!
 //! Everything is pure data or pure functions over explicit inputs (PATH string, home directory,
 //! clock), so tests use fake CLIs on a temporary PATH and a temporary HOME.
@@ -24,6 +25,7 @@ pub mod ready;
 pub mod release;
 pub mod sleep;
 pub mod spec;
+pub mod teams;
 pub mod trust;
 
 pub use catalog::{AGENTS, canonical_id, index_of, spec};
