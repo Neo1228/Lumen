@@ -141,4 +141,45 @@ impl State {
         self.plugins = vec![scene_plugin(&build_watch(), true, true)];
         self.open_plugin_surface("build-watch", false, "board");
     }
+
+    /// Settings -> Plugins with two catalogs loaded: one signed, one that failed to verify.
+    pub(crate) fn scene_plugin_gallery(&mut self) {
+        use lumen_workspace::plugins::v2::catalog::{self, CatalogSource};
+        let index = json!({"catalogVersion": 1, "id": "acme", "name": "Acme plugins", "plugins": [
+            {"id": "build-watch", "name": "Build Watch", "version": "1.3.0", "description": "Shows the state of your last build in the status bar.",
+             "author": "Acme", "execution": "declarative", "capabilities": ["settings:own"],
+             "source": {"kind": "archive", "url": "https://plugins.acme.dev/build-watch-1.3.0.zip", "sha256": "0".repeat(64)}},
+            {"id": "release-notes", "name": "Release Notes", "version": "0.4.0", "description": "Drafts release notes from merged pull requests.",
+             "author": "Acme", "execution": "command", "capabilities": ["net:fetch", "fs:write"],
+             "source": {"kind": "git", "url": "https://git.acme.dev/acme/release-notes", "commit": "9f3c1d7a42b0e5f6"}}
+        ]});
+        let seed = [5u8; 32];
+        let signed = catalog::sign_index(&index, seed).unwrap_or(Value::Null);
+        let pinned = catalog::public_key_hex(seed);
+        let sources = [
+            CatalogSource {
+                name: "Acme".into(),
+                location: "https://plugins.acme.dev/index.json".into(),
+                key: Some(pinned.clone()),
+            },
+            CatalogSource {
+                name: "Community".into(),
+                location: "https://community.example.org/plugins.json".into(),
+                key: Some(catalog::public_key_hex([6u8; 32])),
+            },
+        ];
+        let mut loaded = Vec::new();
+        for source in &sources {
+            let _ = catalog::add_source(&self.data_dir, source.clone());
+            let bytes = signed.to_string();
+            loaded.push((
+                source.clone(),
+                catalog::parse_index(bytes.as_bytes(), source.key.as_deref()),
+            ));
+        }
+        self.plugin_host.catalog.set_loaded(loaded);
+        self.plugins = vec![scene_plugin(&build_watch(), true, true)];
+        self.plugin_host.selected = None;
+        self.show_settings_pane(crate::SettingsPane::Plugins);
+    }
 }

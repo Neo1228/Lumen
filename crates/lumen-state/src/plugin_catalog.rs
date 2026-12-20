@@ -28,6 +28,14 @@ pub(crate) struct CatalogUi {
     installing: Option<String>,
 }
 
+impl CatalogUi {
+    /// Fixture scenes load catalogs without a network.
+    pub(crate) fn set_loaded(&mut self, loaded: Loaded) {
+        self.loaded = loaded;
+        self.asked = true;
+    }
+}
+
 impl std::fmt::Debug for CatalogUi {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CatalogUi")
@@ -362,7 +370,7 @@ impl State {
                 if lines.is_empty() {
                     lines.push(tr("plugins.catalog.none"));
                 }
-                self.push_system(&lines.join("\n"));
+                self.push_system(lines.join("\n"));
             }
         }
     }

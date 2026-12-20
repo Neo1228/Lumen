@@ -221,9 +221,9 @@ pub fn remove_source(data_dir: &Path, name: &str) -> Res<()> {
 fn parse_key(text: &str) -> Res<VerifyingKey> {
     let bytes = decode_hex(text.trim())
         .ok_or("a catalog key is 64 hex characters (an Ed25519 public key)")?;
-    let array: [u8; 32] = bytes
-        .try_into()
-        .map_err(|_| "a catalog key is 64 hex characters (an Ed25519 public key)".to_owned())?;
+    let array: [u8; 32] = bytes.try_into().map_err(|_wrong_length| {
+        "a catalog key is 64 hex characters (an Ed25519 public key)".to_owned()
+    })?;
     VerifyingKey::from_bytes(&array).map_err(|err| format!("not a valid public key: {err}"))
 }
 
@@ -308,7 +308,7 @@ pub fn parse_index(bytes: &[u8], key: Option<&str>) -> Res<Catalog> {
                 .ok_or("the catalog signature is not 128 hex characters")?;
             let digest = canonical_digest(&value)?;
             key.verify_strict(&digest, &Signature::from_bytes(&raw))
-                .map_err(|_| {
+                .map_err(|_mismatch| {
                     "the catalog signature does not match its content and the pinned key".to_owned()
                 })?;
             Trust::Signed(key_id(&key))
