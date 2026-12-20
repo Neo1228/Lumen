@@ -21,8 +21,8 @@ use crate::claude::ClaudeParser;
 use crate::config::{DETAIL_TEXT_CHARS, build_prompt, truncate_chars};
 use crate::emit::{cancelled, fail};
 use crate::types::{
-    AgentQuestion, ApprovalDecision, ApprovalKind, ApprovalPreview, ApprovalRequest, ChatEvent,
-    ChatRequest, Effort, HarnessMode, ProviderError,
+    AgentQuestion, ApprovalContext, ApprovalDecision, ApprovalKind, ApprovalPreview,
+    ApprovalRequest, ChatEvent, ChatRequest, Effort, HarnessMode, ProviderError,
 };
 
 const PROMPT_HISTORY: usize = 12;
@@ -520,6 +520,7 @@ impl Turn<'_> {
                         preview: None,
                         kind: ApprovalKind::Questions(questions),
                         always_label: None,
+                        context: Default::default(),
                     },
                 )
             }
@@ -543,6 +544,7 @@ impl Turn<'_> {
                         preview: None,
                         kind: ApprovalKind::PlanReview { markdown },
                         always_label: None,
+                        context: Default::default(),
                     },
                 )
             }
@@ -570,6 +572,7 @@ impl Turn<'_> {
                         preview,
                         kind: ApprovalKind::Tool,
                         always_label,
+                        context: approval_context(&body),
                     },
                 )
             }
@@ -660,6 +663,7 @@ impl Turn<'_> {
                 preview: None,
                 kind: ApprovalKind::Questions(questions),
                 always_label: None,
+                context: Default::default(),
             },
         );
         Ok(())
@@ -879,6 +883,23 @@ fn tool_detail(tool: &str, input: &Value, description: Option<&str>) -> String {
         .or_else(|| description.map(str::to_string))
         .unwrap_or_else(|| input.to_string());
     truncate_chars(&primary, DETAIL_TEXT_CHARS)
+}
+
+/// What a `can_use_tool` request says about itself: `description`, `decision_reason` and the
+/// `blocked_path` the tool needs. Empty strings count as absent.
+fn approval_context(body: &Value) -> ApprovalContext {
+    let text = |key: &str| {
+        body.get(key)
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(|value| truncate_chars(value, DETAIL_TEXT_CHARS))
+    };
+    ApprovalContext {
+        description: text("description"),
+        reason: text("decision_reason"),
+        blocked_path: text("blocked_path"),
+    }
 }
 
 fn tool_label(tool: &str, input: &Value) -> String {

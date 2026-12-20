@@ -74,6 +74,7 @@ impl State {
             ApprovalExtra {
                 kind: ApprovalKind::Questions(questions),
                 always_label: None,
+                context: Default::default(),
             },
         );
         let id = self
@@ -96,8 +97,42 @@ impl State {
                     markdown: markdown.into(),
                 },
                 always_label: None,
+                context: Default::default(),
             },
         );
+    }
+
+    /// A tool approval with the provider's description, reason and needed path.
+    pub(crate) fn scene_agent_context(&mut self) {
+        self.scene_agent_request(
+            "Bash",
+            "cargo test --offline --workspace",
+            ApprovalExtra {
+                kind: ApprovalKind::Tool,
+                always_label: Some("Always allow cargo commands".into()),
+                context: lumen_provider::ApprovalContext {
+                    description: Some("Run the unit tests before opening the pull request".into()),
+                    reason: Some("The command writes build output outside the workspace".into()),
+                    blocked_path: Some("/var/cache/lumen/target/debug/deps".into()),
+                },
+            },
+        );
+    }
+
+    /// A tool approval with words typed on its reply line.
+    pub(crate) fn scene_agent_reply_typed(&mut self) {
+        self.scene_agent_always();
+        if let Some(id) = self.approval.gate.pending().first().map(|item| item.id) {
+            self.set_approval_reply(id, "keep the file, just print its size");
+        }
+    }
+
+    /// A plan review with words typed on its reply line.
+    pub(crate) fn scene_agent_plan_typed(&mut self) {
+        self.scene_agent_plan();
+        if let Some(id) = self.approval.gate.pending().first().map(|item| item.id) {
+            self.set_approval_reply(id, "make the new line say \"goodbye\"");
+        }
     }
 
     pub(crate) fn scene_agent_always(&mut self) {
@@ -107,6 +142,7 @@ impl State {
             ApprovalExtra {
                 kind: ApprovalKind::Tool,
                 always_label: Some("Always allow cargo commands".into()),
+                context: Default::default(),
             },
         );
     }

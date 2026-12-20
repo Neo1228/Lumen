@@ -178,6 +178,9 @@ pub(crate) struct Store<'a, S> {
     pub(crate) vim_mode: bool,
     #[serde(default)]
     pub(crate) format_on_save: bool,
+    /// The changed-files summary under a turn is turned off.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) hide_turn_diffs: bool,
 }
 
 /// A store as read from disk or the log.

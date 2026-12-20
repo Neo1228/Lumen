@@ -339,6 +339,7 @@ impl State {
             diag_completed: self.diag.completed,
             vim_mode: self.vim_mode,
             format_on_save: self.format_on_save,
+            hide_turn_diffs: self.hide_turn_diffs,
         }
     }
 

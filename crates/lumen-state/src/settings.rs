@@ -334,6 +334,24 @@ impl State {
         self.save();
     }
 
+    /// Whether the changed-files summary shows under a settled turn.
+    #[must_use]
+    pub fn turn_diffs_shown(&self) -> bool {
+        !self.hide_turn_diffs
+    }
+
+    /// Show or hide the changed-files summary under every turn (the card's Hide button turns it
+    /// off; Settings turns it back on).
+    pub fn set_turn_diffs_shown(&mut self, shown: bool) {
+        self.hide_turn_diffs = !shown;
+        self.status = StatusMessage::info(crate::i18n::tr(if shown {
+            "state.settings.turn_diffs_on"
+        } else {
+            "state.settings.turn_diffs_off"
+        }));
+        self.save();
+    }
+
     pub fn set_format_on_save(&mut self, enabled: bool) {
         self.format_on_save = enabled;
         let id = if enabled {

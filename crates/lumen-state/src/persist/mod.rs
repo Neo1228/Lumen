@@ -569,6 +569,7 @@ impl State {
         self.diag.completed = persisted.diag_completed;
         self.vim_mode = persisted.vim_mode;
         self.format_on_save = persisted.format_on_save;
+        self.hide_turn_diffs = persisted.hide_turn_diffs;
         self.draft_dirty = false;
         if !persisted.viewer_path.is_empty() {
             self.tree.viewer_restore_path = persisted.viewer_path.into_owned();

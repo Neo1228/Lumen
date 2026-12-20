@@ -24,8 +24,8 @@ use crate::emit::{cancelled, fail};
 use crate::openai::MAX_RESPONSE_BYTES;
 use crate::types::ApprovalPreview;
 use crate::types::{
-    AgentQuestion, ApprovalDecision, ApprovalKind, ApprovalRequest, ChatEvent, ChatRequest, Effort,
-    FileChange, HarnessMode, ProviderError, ToolActivity,
+    AgentQuestion, ApprovalContext, ApprovalDecision, ApprovalKind, ApprovalRequest, ChatEvent,
+    ChatRequest, Effort, FileChange, HarnessMode, ProviderError, ToolActivity,
 };
 
 const PROMPT_HISTORY: usize = 12;
@@ -1096,6 +1096,11 @@ impl Turn<'_> {
             "item/commandExecution/requestApproval" => {
                 let command = item_str(params, "command");
                 let reason = item_str(params, "reason");
+                let reason_text = if command.is_empty() {
+                    String::new()
+                } else {
+                    truncate_chars(reason, DETAIL_TEXT_CHARS)
+                };
                 let detail = if command.is_empty() { reason } else { command };
                 let always_label = params
                     .get("proposedExecpolicyAmendment")
@@ -1126,6 +1131,10 @@ impl Turn<'_> {
                         preview: None,
                         kind: ApprovalKind::Tool,
                         always_label,
+                        context: ApprovalContext {
+                            reason: Some(reason_text).filter(|text| !text.is_empty()),
+                            ..ApprovalContext::default()
+                        },
                     },
                 );
                 Ok(())
@@ -1167,6 +1176,16 @@ impl Turn<'_> {
                         preview,
                         kind: ApprovalKind::Tool,
                         always_label: Some("Allow changes to these files this session".to_string()),
+                        context: ApprovalContext {
+                            reason: Some(truncate_chars(
+                                item_str(params, "reason"),
+                                DETAIL_TEXT_CHARS,
+                            ))
+                            .filter(|text| !text.is_empty()),
+                            blocked_path: Some(item_str(params, "grantRoot").to_string())
+                                .filter(|text| !text.is_empty()),
+                            ..ApprovalContext::default()
+                        },
                     },
                 );
                 Ok(())
@@ -1196,6 +1215,7 @@ impl Turn<'_> {
                         preview: None,
                         kind: ApprovalKind::Questions(questions),
                         always_label: None,
+                        context: Default::default(),
                     },
                 );
                 Ok(())
@@ -1233,6 +1253,7 @@ impl Turn<'_> {
                         preview: None,
                         kind: ApprovalKind::Tool,
                         always_label: Some("Allow for this session".to_string()),
+                        context: Default::default(),
                     },
                 );
                 Ok(())
@@ -1272,6 +1293,7 @@ impl Turn<'_> {
                         preview: None,
                         kind: ApprovalKind::Questions(questions),
                         always_label: None,
+                        context: Default::default(),
                     },
                 );
                 Ok(())

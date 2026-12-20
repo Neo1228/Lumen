@@ -83,8 +83,16 @@ fn question_card_collects_picks_and_submits_answers() {
         1,
         "incomplete answers are not sent"
     );
-    // A single choice auto-advances to the next unanswered question.
+    // A single choice shows as chosen, then auto-advances to the next unanswered question.
+    state.store.clock.freeze();
     state.question_pick(id, 0, 1);
+    assert_eq!(state.question_ui(id).current, 0);
+    assert!(!state.question_tick(), "not due yet");
+    state
+        .store
+        .clock
+        .advance(std::time::Duration::from_millis(250));
+    assert!(state.question_tick());
     assert_eq!(state.question_ui(id).current, 1);
     // Multi-select toggles and stays on the question.
     state.question_pick(id, 1, 0);

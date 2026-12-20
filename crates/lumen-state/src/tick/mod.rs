@@ -86,6 +86,8 @@ impl State {
         changed |= self.agent_status_tick();
         changed |= self.bots_tick();
         changed |= self.plugin_host_tick();
+        changed |= self.question_tick();
+        changed |= self.goal_tick();
         changed
     }
 

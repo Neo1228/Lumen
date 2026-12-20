@@ -79,6 +79,9 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
     if let Some(banner) = composer_chrome::usage_banner(state, chat_w - 2.0) {
         card = card.child(banner);
     }
+    if let Some(banner) = composer_chrome::goal_banner(state, chat_w) {
+        card = card.child(banner);
+    }
     let mut body = col()
         .size(
             Size::Fixed(chat_w - 2.0),

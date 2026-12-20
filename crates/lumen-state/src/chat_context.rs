@@ -283,6 +283,8 @@ pub(crate) fn base_system_prompt(cwd: &Path, mode: HarnessMode, goal: Option<&st
             " Standing goal for this session, which every reply works toward until it is met: ",
         );
         prompt.push_str(goal.trim());
+        prompt.push('.');
+        prompt.push_str(crate::goal_check::GOAL_CHECK_PROMPT);
     }
     prompt
 }

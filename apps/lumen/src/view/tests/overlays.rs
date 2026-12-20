@@ -166,10 +166,10 @@ fn approval_card_height_follows_its_content() {
     let quiet = approval_metrics(&state, 700.0);
     assert_eq!(quiet.detail.len(), 1);
     assert_eq!(quiet.outer_h, 8.0 + quiet.card_h + 4.0);
-    // border 2 + pt 6 + header 24 + gap + 1 line * 16 + gap + actions 24 + pb 8.
+    // border 2 + pt 6 + header 24 + gap + 1 line * 16 + gap 6 + mt 2 + reply footer 37.
     assert_eq!(
         quiet.card_h,
-        2.0 + 6.0 + 24.0 + 6.0 + 16.0 + 6.0 + 24.0 + 8.0
+        2.0 + 6.0 + 24.0 + 6.0 + 16.0 + 6.0 + 2.0 + 37.0
     );
     let narrow = approval_metrics(&state, 200.0);
     assert!(

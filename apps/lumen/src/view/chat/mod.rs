@@ -441,7 +441,9 @@ fn message_items_inner(
                     ctx.latest_assistant == Some(index),
                 ));
             }
-            message_items.extend(rollup::rollup_item(state, &session.id, index, chat_w));
+            if state.turn_diffs_shown() {
+                message_items.extend(rollup::rollup_item(state, &session.id, index, chat_w));
+            }
             message_items.extend(spacer_item);
             if actions {
                 // The hover group is the whole message: each item reports it.
