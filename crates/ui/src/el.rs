@@ -634,6 +634,33 @@ impl El {
         self
     }
 
+    /// Sweep a highlight band across the element's painted fill (a skeleton placeholder bar):
+    /// the band crosses the box once per 1.45 s with CSS ease-in-out inside a clip of the
+    /// element's own rounded box. Reduced motion paints the plain fill. Give the element a fill.
+    pub fn sweep(mut self, highlight: Color) -> Self {
+        self.style.sweep = Some(highlight);
+        self
+    }
+
+    /// Play a one-shot keyframed flash on the element and everything painted inside it (an
+    /// overlay ring or tint): opacity, scale and slide follow [`crate::Flash`], patched on the
+    /// retained scene each frame. Needs a key; reduced motion holds the first stop unless the
+    /// flash animates under reduced motion.
+    pub fn flash(mut self, flash: crate::runtime::Flash) -> Self {
+        self.style.flash = Some(flash);
+        self
+    }
+
+    /// Collapsible height reveal: when `open` flips, the element's height eases between 0 and its
+    /// content height (`collapsible-down` 200 ms ease-out, `collapsible-up` 180 ms ease-out) and
+    /// its paint fades in and out with it. Needs a key; the first frame and reduced motion show
+    /// the state at once. The full height comes from the element's fixed height (or its column of
+    /// fixed-height children).
+    pub fn collapse(mut self, open: bool) -> Self {
+        self.style.collapse = Some(open);
+        self
+    }
+
     /// Turn an icon once per [`crate::SPINNER_PERIOD`] in [`crate::SPINNER_STEPS`] discrete
     /// steps, on the clock every spinner shares (so they all show the same angle), by patching
     /// the retained scene. A stepped spinner wakes the host 12 times a second, not every frame.

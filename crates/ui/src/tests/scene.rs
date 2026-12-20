@@ -306,6 +306,7 @@ fn perf_large_scene_build_and_hit_budget() {
             let cx = LayoutCx {
                 lookup_motion: &|_| None,
                 lookup_scroll: &|_| 0.0,
+                lookup_collapse: &|_| None,
                 trace,
                 text_pool: &Default::default(),
                 lookup_field: &|_| None,
