@@ -133,7 +133,7 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
         .unwrap_or_default();
     let count_w = text_width(&count, FS_MICRO, false).ceil() + 1.0;
     let clear_w = if narrowed { 20.0 } else { 0.0 };
-    let tools_w = 60.0;
+    let tools_w = 80.0;
     let label_budget = (inner - clear_w - count_w - 8.0 - tools_w - 8.0).max(40.0);
     let shown = fit_text(&title, FS_SMALL, label_budget, true);
     let shown_w = text_width(&shown, FS_SMALL, true).ceil() + 1.0;
@@ -216,6 +216,14 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
             },
             tree_mode,
             |s: &mut State| s.scm_toggle_tree(),
+        ))
+        .child(scope_tool(
+            state,
+            "scm.history.open",
+            AppIcon::GitCommit,
+            tr("git.view.history"),
+            false,
+            |s: &mut State| s.scm_set_view(crate::state::ScmView::History),
         ))
         .child(scope_tool(
             state,

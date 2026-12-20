@@ -335,6 +335,8 @@ pub struct ScmState {
     /// The workspace the snapshot describes.
     pub(crate) cwd: PathBuf,
     pub(crate) last_read: Option<Instant>,
+    /// The window was focused on the last poll; a focus regain refreshes the panel.
+    pub(crate) window_focused: bool,
     pub(crate) refresh: Option<RefreshJob>,
     pub(crate) refresh_wanted: bool,
     /// Scenes and tests hand the panel a snapshot; it never reads the repository itself then.
@@ -464,6 +466,7 @@ impl Default for ScmState {
             scope_files: None,
             cwd: PathBuf::new(),
             last_read: None,
+            window_focused: false,
             refresh: None,
             refresh_wanted: false,
             pinned: false,

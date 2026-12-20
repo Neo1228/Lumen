@@ -182,6 +182,7 @@ impl State {
                     sent: false,
                     end: 0,
                     quote: String::new(),
+                    resolved: false,
                 },
                 ReviewNote {
                     id: 2,
@@ -193,6 +194,7 @@ impl State {
                     sent: true,
                     end: 0,
                     quote: String::new(),
+                    resolved: false,
                 },
             ],
         );
