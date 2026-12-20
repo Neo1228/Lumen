@@ -605,7 +605,11 @@ fn an_agent_without_session_files_sleeps_once_the_status_feed_reports_its_conver
     for _ in 0..20 {
         state.tick();
     }
-    assert_eq!(state.sleeping_agent_tabs(), 0, "no conversation is known yet");
+    assert_eq!(
+        state.sleeping_agent_tabs(),
+        0,
+        "no conversation is known yet"
+    );
     // The hook reports the finished turn and the provider's session id.
     let now = agent_status::real_now_ms();
     let ingress = HookIngress {

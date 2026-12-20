@@ -183,8 +183,9 @@ impl State {
 
     fn request_agent_command(&mut self, id: &str, kind: CommandKind) -> bool {
         if self.agent_launch.maintain.run.is_some() {
-            self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.an_agent_command_is_already_running"));
+            self.status = StatusMessage::info(crate::i18n::tr(
+                "state.msg.an_agent_command_is_already_running",
+            ));
             return false;
         }
         let Some(spec) = lumen_agents::spec(id) else {
@@ -359,7 +360,8 @@ impl State {
                     .is_some_and(|installed| is_newer(installed, &latest))
             {
                 store.notified.insert(id.clone(), latest.clone());
-                let name = lumen_agents::spec(&id).map_or_else(|| id.clone(), |s| s.label.to_owned());
+                let name =
+                    lumen_agents::spec(&id).map_or_else(|| id.clone(), |s| s.label.to_owned());
                 notices.push((id, name, latest));
             }
         }
@@ -439,9 +441,12 @@ impl State {
         exit: Option<String>,
     ) {
         let name = lumen_agents::spec(agent).map_or(agent, |spec| spec.label);
-        let now = self
-            .agent_cli(agent)
-            .map(|row| (row.status.installed(), row.status.version().map(str::to_owned)));
+        let now = self.agent_cli(agent).map(|row| {
+            (
+                row.status.installed(),
+                row.status.version().map(str::to_owned),
+            )
+        });
         let (installed, version) = now.unwrap_or((false, None));
         let name_arg = crate::i18n::Arg::Str(name);
         let message = match (kind, installed) {
@@ -451,7 +456,10 @@ impl State {
             )),
             (CommandKind::Update, true) => {
                 let version = version.as_deref().unwrap_or("?");
-                if version == before.unwrap_or("") && exit.is_some() && !exit_is_clean(exit.as_deref()) {
+                if version == before.unwrap_or("")
+                    && exit.is_some()
+                    && !exit_is_clean(exit.as_deref())
+                {
                     StatusMessage::error(crate::i18n::tr_args(
                         "state.msg.name_update_did_not_finish_exit",
                         &[
@@ -462,7 +470,10 @@ impl State {
                 } else {
                     StatusMessage::success(crate::i18n::tr_args(
                         "state.msg.name_is_now_at_version",
-                        &[("name", name_arg), ("version", crate::i18n::Arg::Str(version))],
+                        &[
+                            ("name", name_arg),
+                            ("version", crate::i18n::Arg::Str(version)),
+                        ],
                     ))
                 }
             }

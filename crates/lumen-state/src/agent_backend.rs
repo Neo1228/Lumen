@@ -105,10 +105,7 @@ impl AgentSessions {
                         updated: now,
                         cost: slot.cost(),
                     };
-                    if self
-                        .entries
-                        .get(&k)
-                        .map(|s| (&s.id, s.history_len, s.cost))
+                    if self.entries.get(&k).map(|s| (&s.id, s.history_len, s.cost))
                         != Some((&stored.id, stored.history_len, stored.cost))
                     {
                         changed = true;

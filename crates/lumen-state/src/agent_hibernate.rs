@@ -219,7 +219,8 @@ impl State {
             let feed = self.agent_status.store.row(&agent.pane_key).filter(|row| {
                 matches!(
                     row.origin,
-                    crate::agent_status::StatusOrigin::Hook | crate::agent_status::StatusOrigin::Osc
+                    crate::agent_status::StatusOrigin::Hook
+                        | crate::agent_status::StatusOrigin::Osc
                 ) && !row.stale
             });
             let reported = feed.and_then(|row| {
@@ -248,9 +249,7 @@ impl State {
                         .payload
                         .subagents
                         .iter()
-                        .filter(|child| {
-                            child.state != crate::agent_status::AgentStatusState::Done
-                        })
+                        .filter(|child| child.state != crate::agent_status::AgentStatusState::Done)
                         .count()
                         + row.payload.background_tasks;
                     (

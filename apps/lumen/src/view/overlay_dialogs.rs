@@ -2422,7 +2422,9 @@ fn agent_command_overlay(
     let command_lines = wrap_mono(&prompt.command, FS_SMALL, inner_w - 24.0);
     let line_h = LINE_H_SMALL;
     let command_h = command_lines.len() as f32 * line_h + 20.0;
-    let mut command_col = col().size(Size::Fixed(inner_w - 24.0), Size::Grow(1.0)).gap(0.0);
+    let mut command_col = col()
+        .size(Size::Fixed(inner_w - 24.0), Size::Grow(1.0))
+        .gap(0.0);
     for line in &command_lines {
         command_col = command_col.child(
             El::mono(line.clone(), FS_SMALL, fg_text())
