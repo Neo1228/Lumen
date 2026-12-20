@@ -548,10 +548,15 @@ fn blank_h(h: f32) -> El {
     row().size(Size::Grow(1.0), Size::Fixed(h))
 }
 
+/// Whether the tiles sit side by side at a card content width of `content_w`.
+fn side_by_side(content_w: f32) -> bool {
+    content_w >= TWO_COLUMN_MIN_CONTENT_W
+}
+
 /// The card row: both tiles, side by side from the `@2xl` width or stacked below it.
 pub(in crate::view) fn surface_tiles_row(state: &State, cols: SettingsCols, kp: &str) -> El {
     let selected = state.pane_prefs().agent_default_surface;
-    let two = cols.content_w >= TWO_COLUMN_MIN_CONTENT_W;
+    let two = side_by_side(cols.content_w);
     let tile_w = if two {
         ((cols.content_w - TILE_GAP) / 2.0).floor()
     } else {
@@ -601,8 +606,8 @@ mod tests {
 
     #[test]
     fn tiles_sit_side_by_side_only_from_the_two_column_width() {
-        assert!(630.0 >= TWO_COLUMN_MIN_CONTENT_W);
-        assert!((629.0_f32) < TWO_COLUMN_MIN_CONTENT_W);
+        assert!(side_by_side(630.0));
+        assert!(!side_by_side(629.0));
         // 678 px of card content -> two 332 px tiles around a 14 px gap.
         assert_eq!(((678.0_f32 - TILE_GAP) / 2.0).floor(), 332.0);
     }
