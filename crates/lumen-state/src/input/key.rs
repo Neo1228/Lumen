@@ -179,9 +179,6 @@ impl State {
         if self.scm_input_active() {
             return self.scm_chord(chord);
         }
-        if self.scm_global_chord(chord) {
-            return true;
-        }
         if self.search_panel_chord(chord) {
             return true;
         }

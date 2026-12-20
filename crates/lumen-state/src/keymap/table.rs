@@ -18,14 +18,23 @@ pub enum Scope {
     Browser,
     /// Only on the Settings page.
     Settings,
+    /// Only while the file explorer has the keyboard.
+    Explorer,
+    /// Only while a diff or the changes view has the keyboard.
+    Diff,
+    /// Only on the Bots settings page.
+    Bots,
 }
 
 impl Scope {
-    pub const ALL: [Scope; 4] = [
+    pub const ALL: [Scope; 7] = [
         Scope::Global,
         Scope::Editor,
         Scope::Browser,
         Scope::Settings,
+        Scope::Explorer,
+        Scope::Diff,
+        Scope::Bots,
     ];
 
     /// English name of the scope as the Shortcuts pane shows it.
@@ -35,6 +44,9 @@ impl Scope {
             Scope::Editor => "Editor",
             Scope::Browser => "Browser",
             Scope::Settings => "Settings page",
+            Scope::Explorer => "File explorer",
+            Scope::Diff => "Changes view",
+            Scope::Bots => "Bots page",
         }
     }
 }
@@ -52,10 +64,12 @@ pub enum Category {
     Terminal,
     Settings,
     Text,
+    Explorer,
+    Bots,
 }
 
 impl Category {
-    pub const ALL: [Category; 10] = [
+    pub const ALL: [Category; 12] = [
         Category::Global,
         Category::Tabs,
         Category::Navigation,
@@ -66,6 +80,8 @@ impl Category {
         Category::Terminal,
         Category::Settings,
         Category::Text,
+        Category::Explorer,
+        Category::Bots,
     ];
 
     pub const fn title(self) -> &'static str {
@@ -80,6 +96,8 @@ impl Category {
             Category::Browser => "Browser",
             Category::Settings => "Settings",
             Category::Text => "Text",
+            Category::Explorer => "File Explorer",
+            Category::Bots => "Bots",
         }
     }
 }
@@ -188,7 +206,8 @@ impl ActionDef {
 mod rows {
     use super::*;
     use Category::{
-        Browser, Editor, Find, Global, Navigation, QuickCommands, Settings, Tabs, Terminal, Text,
+        Bots, Browser, Editor, Explorer, Find, Global, Navigation, QuickCommands, Settings, Tabs,
+        Terminal, Text,
     };
 
     pub static ACTIONS: &[ActionDef] = &[
@@ -797,18 +816,20 @@ mod rows {
         bindable(
             "fileExplorer.copyPath",
             "Copy file path",
-            Global,
+            Explorer,
             &["Mod+Alt+C"],
             &["Mod+Alt+C"],
         )
+        .scope(Scope::Explorer)
         .after_target(),
         bindable(
             "fileExplorer.copyRelativePath",
             "Copy relative file path",
-            Global,
+            Explorer,
             &["Mod+Alt+Shift+C"],
             &["Mod+Alt+Shift+C"],
         )
+        .scope(Scope::Explorer)
         .after_target(),
         bindable(
             "editor.toggleWordWrap",
@@ -841,6 +862,217 @@ mod rows {
         bindable("browser.find", "Find in Browser", Browser, &[], &[]).scope(Scope::Browser),
         // Settings (SetPanesC43): Mod+F on the page focuses the search box via `find`.
         bindable("settings.search", "Search Settings", Settings, &[], &[]).scope(Scope::Settings),
+        // Reference actions Lumen answers with its own surfaces. A chord that another row holds
+        // by default stays unbound here; the user can bind it in Settings.
+        bindable(
+            "workspace.delete",
+            "Delete selected workspace",
+            Global,
+            &["Mod+Shift+Backspace"],
+            &["Mod+Shift+Backspace"],
+        ),
+        bindable("sidebar.checks.toggle", "Show Checks", Global, &[], &[]),
+        bindable(
+            "sidebar.sleepingWorkspaces.toggle",
+            "Toggle sleeping workspaces",
+            Global,
+            &[],
+            &[],
+        ),
+        bindable(
+            "sidebar.focusWorktreeList",
+            "Focus workspace list",
+            Global,
+            &["Mod+Shift+0"],
+            &["Mod+Shift+0"],
+        ),
+        bindable("app.forceReload", "Force reload", Global, &[], &[]),
+        bindable(
+            "sourceControl.sendReviewNotes",
+            "Send review notes to agent",
+            Global,
+            &[],
+            &[],
+        ),
+        bindable("page.search", "Search this page", Global, &[], &[]),
+        bindable("tab.newAgent", "New agent tab", Tabs, &["Mod+Alt+T"], &[]),
+        bindable("tab.newMarkdown", "New markdown tab", Tabs, &[], &[]),
+        bindable("tab.openMarkdown", "Open markdown tab", Tabs, &[], &[]),
+        bindable(
+            "tab.newBrowserSplitRight",
+            "New browser tab in right split",
+            Tabs,
+            &[],
+            &[],
+        ),
+        bindable(
+            "browser.focusAddressBar",
+            "Focus browser address bar",
+            Browser,
+            &["Mod+L"],
+            &["Mod+L"],
+        )
+        .scope(Scope::Browser),
+        bindable(
+            "browser.grabElement",
+            "Grab page element",
+            Browser,
+            &[],
+            &[],
+        )
+        .scope(Scope::Browser),
+        bindable(
+            "browser.annotateElement",
+            "Annotate page element",
+            Browser,
+            &["Mod+Shift+C"],
+            &[],
+        )
+        .scope(Scope::Browser),
+        bindable(
+            "editor.copyContext",
+            "Copy context",
+            Editor,
+            &["Mod+Alt+C"],
+            &["Mod+Alt+C"],
+        )
+        .scope(Scope::Editor),
+        bindable(
+            "editor.nextChange",
+            "Go to next change",
+            Editor,
+            &["F7"],
+            &["F7"],
+        )
+        .scope(Scope::Diff),
+        bindable(
+            "editor.previousChange",
+            "Go to previous change",
+            Editor,
+            &["Shift+F7"],
+            &["Shift+F7"],
+        )
+        .scope(Scope::Diff),
+        bindable(
+            "editor.addReviewNote",
+            "Add review note",
+            Editor,
+            &["Mod+Shift+A"],
+            &["Mod+Shift+A"],
+        )
+        .scope(Scope::Diff),
+        bindable(
+            "editor.toggleChangesView",
+            "Toggle changes view",
+            Editor,
+            &[],
+            &[],
+        )
+        .scope(Scope::Editor),
+        bindable("editor.navigateBack", "Navigate back", Editor, &[], &[]).scope(Scope::Editor),
+        bindable(
+            "editor.navigateForward",
+            "Navigate forward",
+            Editor,
+            &[],
+            &[],
+        )
+        .scope(Scope::Editor),
+        bindable(
+            "editor.goToSymbolInWorkspace",
+            "Go to symbol in workspace",
+            Editor,
+            &["Mod+Shift+S"],
+            &["Mod+Shift+S"],
+        )
+        .scope(Scope::Editor),
+        bindable(
+            "fileExplorer.undo",
+            "Undo file operation",
+            Explorer,
+            &["Mod+Z"],
+            &["Mod+Z"],
+        )
+        .scope(Scope::Explorer),
+        bindable(
+            "fileExplorer.redo",
+            "Redo file operation",
+            Explorer,
+            &["Mod+Shift+Z"],
+            &["Mod+Shift+Z", "Mod+Y"],
+        )
+        .scope(Scope::Explorer),
+        bindable(
+            "fileExplorer.delete",
+            "Delete file",
+            Explorer,
+            &["Mod+Backspace"],
+            &["Mod+Backspace"],
+        )
+        .scope(Scope::Explorer),
+        bindable(
+            "fileExplorer.toggleDotfiles",
+            "Toggle dotfiles",
+            Explorer,
+            &["Mod+Shift+."],
+            &["Mod+Shift+."],
+        )
+        .scope(Scope::Explorer),
+        bindable(
+            "terminal.closePane",
+            "Close active pane",
+            Terminal,
+            &[],
+            &[],
+        ),
+        bindable(
+            "terminal.focusNextPane",
+            "Focus next pane",
+            Terminal,
+            &[],
+            &[],
+        ),
+        bindable(
+            "terminal.focusPreviousPane",
+            "Focus previous pane",
+            Terminal,
+            &[],
+            &[],
+        ),
+        bindable("terminal.search", "Search active pane", Terminal, &[], &[]),
+        bindable("terminal.setTitle", "Set pane title", Terminal, &[], &[]),
+        bindable(
+            "terminal.copySelection",
+            "Copy terminal selection",
+            Terminal,
+            &[],
+            &["Mod+Shift+C"],
+        ),
+        bindable("terminal.paste", "Paste into terminal", Terminal, &[], &[]),
+        bindable(
+            "terminal.selectAll",
+            "Select all terminal text",
+            Terminal,
+            &[],
+            &[],
+        ),
+        bindable("botItem.back", "Back to items", Bots, &[], &[]).scope(Scope::Bots),
+        bindable(
+            "botItem.previous",
+            "Previous item",
+            Bots,
+            &["Alt+Shift+Up"],
+            &["Alt+Shift+Up"],
+        )
+        .scope(Scope::Bots),
+        bindable(
+            "botItem.next",
+            "Next item",
+            Bots,
+            &["Alt+Shift+Down"],
+            &["Alt+Shift+Down"],
+        )
+        .scope(Scope::Bots),
     ];
 }
 
@@ -862,4 +1094,19 @@ pub(crate) fn is_hold_action(id: &str) -> bool {
 /// Whether one chord can reach both actions.
 pub(crate) fn scopes_overlap(a: Scope, b: Scope) -> bool {
     a == Scope::Global || b == Scope::Global || a == b
+}
+
+/// Whether one chord can reach both actions. A built-in text-editing row (Copy, Undo) belongs to
+/// the focused text field, so a surface-scoped row such as the explorer's Undo does not clash
+/// with it.
+pub(crate) fn defs_overlap(a: &ActionDef, b: &ActionDef) -> bool {
+    if !scopes_overlap(a.scope, b.scope) {
+        return false;
+    }
+    let text_vs_surface = |text: &ActionDef, other: &ActionDef| {
+        text.kind == Kind::Fixed
+            && text.category == Category::Text
+            && matches!(other.scope, Scope::Explorer | Scope::Diff | Scope::Bots)
+    };
+    !(text_vs_surface(a, b) || text_vs_surface(b, a))
 }

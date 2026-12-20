@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use lumen_core::jobs::{Job, JobPoll};
-use lumen_input::{Chord, ChordKey, KeyInput};
+use lumen_input::KeyInput;
 
 use super::{DiffJob, DiffLayout, DiffLoad, DiffSource, DiffView, LINE_H, ParsedDiff, parse_diff};
 use crate::State;
@@ -825,22 +825,5 @@ impl State {
         }
         diff.scroll_by(0.0);
         true
-    }
-
-    /// Chords of the Source Control tab that work with no text field focused
-    /// (F7 next change, Shift+F7 previous change, Cmd+Shift+A add review note). `true` consumed.
-    pub(crate) fn scm_global_chord(&mut self, chord: Chord) -> bool {
-        if !self.diff_has_focus() || self.scm.diff.is_none() {
-            return false;
-        }
-        let mods = chord.mods;
-        match chord.key {
-            ChordKey::F(7) if !mods.cmd && !mods.alt => {
-                self.diff_go_to_change(!mods.shift);
-                true
-            }
-            ChordKey::Char('a') if mods.cmd && mods.shift && !mods.alt => self.note_open_selected(),
-            _ => false,
-        }
     }
 }
