@@ -1815,6 +1815,25 @@ impl State {
         self.open_confirm_rename_workspace("/Users/ada/work/fix-login-redirect");
     }
 
+    /// Edit Details with attached work, a typed reference and notes.
+    pub(crate) fn scene_edit_details_links(&mut self) {
+        self.open_confirm_rename_workspace("/Users/ada/work/fix-login-redirect");
+        if let Some(confirm) = self.overlay_dialogs.confirm.as_mut()
+            && let Some(details) = confirm.details.as_mut()
+        {
+            for text in ["#128", "!7", "LUM-42"] {
+                if let Ok(link) = parse_reference(text, LinkTab::Smart) {
+                    details.links.push(link);
+                }
+            }
+            details.notes = "Waiting on the review of the redirect handler.".to_owned();
+            details.notes_cursor = details.notes.len();
+            details.link_query = "#131".to_owned();
+            details.link_cursor = details.link_query.len();
+            confirm.focus = ConfirmFocus::Link;
+        }
+    }
+
     /// Removing a workspace: the warning row and the `Don't ask again` checkbox.
     pub(crate) fn scene_confirm_delete_workspace(&mut self) {
         self.overlay_dialogs.persisted.skip_remove_workspace = false;

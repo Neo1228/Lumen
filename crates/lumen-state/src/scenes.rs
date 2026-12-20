@@ -747,6 +747,17 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     ("trust-dialog", |state| state.scene_trust_dialog()),
     ("confirm-delete", |state| state.scene_confirm_delete()),
     ("edit-details", |state| state.scene_edit_details()),
+    ("edit-details-links", |state| {
+        state.scene_edit_details_links()
+    }),
+    ("light-edit-details", |state| {
+        state.set_theme(false);
+        state.scene_edit_details();
+    }),
+    ("ko-edit-details-links", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_edit_details_links();
+    }),
     ("confirm-delete-workspace", |state| {
         state.scene_confirm_delete_workspace();
     }),
