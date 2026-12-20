@@ -6,6 +6,11 @@
 //! 9/255 at the card edge, rising to the 12-13/255 (0.05) peak under the card, where the opaque
 //! card hides it.
 
+#![allow(
+    dead_code,
+    reason = "drawn by the group card builder once fixup.d/settings_a-card-shadow-tile-switch.md is applied"
+)]
+
 use crate::view::prelude::*;
 
 /// Expansion in px and alpha (out of 255) of each layer, outermost first.
