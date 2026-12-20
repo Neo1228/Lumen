@@ -308,5 +308,4 @@ mod tests {
         assert!(!parse_task_query("").matches(&merged, true));
         assert!(parse_task_query("").matches(&merged, false));
     }
-
 }
