@@ -63,7 +63,7 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             ),
         )
     };
-    let opted_in = state.settings_ui().prefs().telemetry_opted_in;
+    let opted_in = state.telemetry_pane().enabled;
     let telemetry_state = if opted_in {
         tr("settings.telemetry_on")
     } else {
@@ -93,7 +93,7 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         ),
         settings_info_row(
             "",
-            tr("settings.lumen_sends_no_telemetry_analytics_or_crash_reports").to_string(),
+            crate::view::i18n::tr("platform.settings.telemetry_promise"),
         ),
         settings_info_row(
             "settings.network_use",
@@ -101,6 +101,7 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 .to_string(),
         ),
     ];
+    rows.extend(crate::view::settings::platform_rows::privacy_extra_rows(state, cols, kp));
 
     // SetPanesC43: every configured provider endpoint that can leave the machine.
     rows.push(settings_group_marker_desc(
