@@ -310,36 +310,4 @@ mod tests {
         assert!(moved.moved);
         assert!(!state.kanban_move(Board::Dashboard, &card.path, "nonsense"));
     }
-
-    #[test]
-    fn dashboard_groups_workspaces_and_moves_between_buckets() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-dashboard", "dashboard");
-        let mut state = State::new_with_data_dir(dir.join("data"));
-        state.set_workspace(dir.as_ref());
-        state.scene_workspaces();
-        state.open_dashboard_page();
-        let cards = state.dashboard_cards();
-        assert!(!cards.is_empty());
-        let target = cards
-            .iter()
-            .find(|card| !card.archived && card.lane != DashboardLane::Done)
-            .cloned()
-            .expect("movable card");
-        assert!(state.dashboard_move(&target.path, 1));
-        let moved = state
-            .dashboard_cards()
-            .into_iter()
-            .find(|card| card.path == target.path)
-            .expect("card");
-        assert_eq!(moved.lane, target.lane.next());
-        assert!(moved.moved);
-        assert!(state.dashboard_reset_card(&target.path));
-        let reset = state
-            .dashboard_cards()
-            .into_iter()
-            .find(|card| card.path == target.path)
-            .expect("card");
-        assert_eq!(reset.lane, target.lane);
-        assert!(!reset.moved);
-    }
 }

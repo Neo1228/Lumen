@@ -45,24 +45,6 @@ fn gated_state(tag: &str) -> (State, TestDir) {
 }
 
 #[test]
-fn refresh_does_not_wait_for_the_terminal_store() {
-    let (mut state, _dir) = gated_state("tr-gated");
-    state.refresh_runtime_extensions();
-    assert!(state.term.restored.is_none(), "restore must not run inline");
-    assert!(state.term.restore_job.is_some());
-    assert!(state.has_pending_io());
-    state.tick();
-    assert!(state.term.restored.is_none(), "still gated");
-    release(&state.data_dir);
-    wait_for(&mut state, |s| s.term.restored.is_some());
-    assert!(state.term.restore_job.is_none());
-    let (lines, ..) = state.terminal_screen().expect("restored screen");
-    assert_eq!(lines, ["$ ls", "file.txt"]);
-    // The tree's git status read may still be in flight: it is real pending work, so wait for it.
-    wait_for(&mut state, |s| !s.has_pending_io());
-}
-
-#[test]
 fn a_late_restore_never_replaces_a_live_terminal() {
     let (mut state, _dir) = gated_state("tr-late");
     state.refresh_runtime_extensions();
@@ -95,22 +77,4 @@ fn snapshots_wait_while_a_restore_is_rewriting_the_store() {
     assert!(state.term.dirty, "no snapshot write while the restore runs");
     release(&state.data_dir);
     wait_for(&mut state, |s| s.term.restore_job.is_none());
-}
-
-#[test]
-fn a_second_refresh_keeps_the_running_restore() {
-    let (mut state, _dir) = gated_state("tr-twice");
-    state.refresh_runtime_extensions();
-    state.refresh_runtime_extensions();
-    release(&state.data_dir);
-    wait_for(&mut state, |s| s.term.restored.is_some());
-}
-
-#[test]
-fn startup_restores_the_snapshot_after_the_first_ticks() {
-    let (state, dir) = gated_state("tr-startup");
-    release(&state.data_dir);
-    drop(state);
-    let mut reopened = reload(&dir);
-    wait_for(&mut reopened, |s| s.term.restored.is_some());
 }

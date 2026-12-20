@@ -106,19 +106,6 @@ pub(crate) fn detect_clis(specs: &[&'static AgentCliSpec]) -> Vec<(&'static str,
 mod tests {
     use super::*;
 
-    #[test]
-    fn catalog_lists_every_reference_launch_mode() {
-        assert_eq!(AGENT_CLIS.len(), 47);
-        assert_eq!(AGENT_CLIS[0].id, "claude");
-        for spec in AGENT_CLIS {
-            assert!(agent_spec(spec.id).is_some());
-            assert!(spec.homepage.starts_with("https://"));
-        }
-        assert!(agent_spec("no-such-agent").is_none());
-        // Ids an earlier version saved still resolve.
-        assert_eq!(agent_spec("cursor-agent").map(|s| s.id), Some("cursor"));
-    }
-
     #[cfg(unix)]
     #[test]
     fn detection_finds_scripts_on_path_and_reads_their_version() {

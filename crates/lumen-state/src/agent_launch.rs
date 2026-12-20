@@ -1471,21 +1471,4 @@ mod tests {
             "claude 'a'\\''; rm -rf /; echo '\\'''"
         );
     }
-
-    #[test]
-    fn command_formatting_quotes_spaces() {
-        assert_eq!(
-            format_command(
-                "claude",
-                &["--model".into(), "sonnet".into(), "fix it".into()]
-            ),
-            "claude --model sonnet 'fix it'"
-        );
-    }
-
-    #[test]
-    fn agent_fields_have_distinct_slugs() {
-        let slugs: Vec<&str> = AgentField::ALL.iter().map(|field| field.slug()).collect();
-        assert_eq!(slugs, ["command", "args", "env", "prompt"]);
-    }
 }

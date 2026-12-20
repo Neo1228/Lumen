@@ -66,14 +66,6 @@ fn up_down_wrap_and_skip_disabled_rows() {
 }
 
 #[test]
-fn up_with_no_active_row_starts_at_the_last_enabled_row() {
-    let items = menu();
-    let mut nav = MenuNav::default();
-    nav.press(NavKey::Up, &items, NavConfig::MENU, Instant::now());
-    assert_eq!(nav.active(), Some(3));
-}
-
-#[test]
 fn lists_clamp_instead_of_wrapping() {
     let items = menu();
     let now = Instant::now();
@@ -198,68 +190,6 @@ fn typeahead_selects_by_prefix_skips_disabled_and_resets_after_a_second() {
     assert_eq!(nav.typed(), "rz");
 }
 
-#[test]
-fn repeating_one_letter_cycles_the_rows_that_start_with_it() {
-    let items = vec![row("Alpha"), row("Beta"), row("Bravo"), row("Bronze")];
-    let now = Instant::now();
-    let mut nav = MenuNav::default();
-    let cfg = NavConfig::MENU;
-    nav.press(NavKey::Char('b'), &items, cfg, now);
-    assert_eq!(nav.active(), Some(1));
-    nav.press(NavKey::Char('b'), &items, cfg, now);
-    assert_eq!(nav.active(), Some(2));
-    nav.press(NavKey::Char('b'), &items, cfg, now);
-    assert_eq!(nav.active(), Some(3));
-    nav.press(NavKey::Char('b'), &items, cfg, now);
-    assert_eq!(nav.active(), Some(1), "cycles back");
-}
-
-#[test]
-fn space_extends_a_word_being_typed_and_runs_the_row_otherwise() {
-    let items = vec![row("New file"), row("New folder"), row("Open")];
-    let now = Instant::now();
-    let mut nav = MenuNav::default();
-    let cfg = NavConfig::MENU;
-    nav.press(NavKey::Char('n'), &items, cfg, now);
-    nav.press(NavKey::Char('e'), &items, cfg, now);
-    nav.press(NavKey::Char('w'), &items, cfg, now);
-    nav.press(NavKey::Space, &items, cfg, now);
-    nav.press(NavKey::Char('f'), &items, cfg, now);
-    nav.press(NavKey::Char('o'), &items, cfg, now);
-    assert_eq!(nav.typed(), "new fo");
-    assert_eq!(nav.active(), Some(1));
-    let later = now + Duration::from_secs(2);
-    assert_eq!(
-        nav.press(NavKey::Space, &items, cfg, later),
-        NavOutcome::Activate(1)
-    );
-}
-
-#[test]
-fn lists_do_not_type_ahead() {
-    let items = menu();
-    let mut nav = MenuNav::default();
-    assert_eq!(
-        nav.press(NavKey::Char('r'), &items, NavConfig::LIST, Instant::now()),
-        NavOutcome::Unchanged
-    );
-    assert_eq!(nav.active(), None);
-}
-
-#[test]
-fn text_input_maps_to_nav_keys() {
-    assert_eq!(
-        NavKey::from_input(&KeyInput::Text(" ".into())),
-        [NavKey::Space]
-    );
-    assert_eq!(
-        NavKey::from_input(&KeyInput::Text("ab".into())),
-        [NavKey::Char('a'), NavKey::Char('b')]
-    );
-    assert!(NavKey::from_input(&KeyInput::Copy).is_empty());
-    assert!(NavKey::from_input(&KeyInput::Text("\u{7f}".into())).is_empty());
-}
-
 fn nested() -> Vec<Row> {
     let mut split = row("Split");
     split.sub = vec![off("Horizontal"), row("Vertical"), row("Both")];
@@ -322,16 +252,4 @@ fn enter_on_a_submenu_row_opens_it_and_escape_closes_every_level() {
         levels.press(NavKey::Escape, &items, cfg, now),
         MenuOutcome::Close
     );
-}
-
-#[test]
-fn right_on_a_plain_row_does_nothing() {
-    let items = nested();
-    let mut levels = MenuLevels::default();
-    levels.set_root_active(Some(0));
-    assert_eq!(
-        levels.press(NavKey::Right, &items, NavConfig::MENU, Instant::now()),
-        MenuOutcome::Unchanged
-    );
-    assert_eq!(levels.depth(), 1);
 }

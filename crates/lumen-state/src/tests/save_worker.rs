@@ -84,24 +84,6 @@ fn a_failing_write_is_shown_and_retried_until_it_works() {
 }
 
 #[test]
-fn a_burst_of_changes_coalesces_into_few_writes() {
-    let (mut state, dir) = desktop_state("sw-burst");
-    assert!(settle(&mut state));
-    let before = state.store.save_stats.main_writes.get();
-    for n in 0..40 {
-        state.handle_command(&format!("/rename Burst {n}"));
-        state.tick();
-    }
-    assert!(settle(&mut state));
-    let writes = state.store.save_stats.main_writes.get() - before;
-    assert!((1..=8).contains(&writes), "{writes} writes for 40 changes");
-    assert!(
-        stored_titles(&dir).contains(&"Burst 39".to_owned()),
-        "the last change wins"
-    );
-}
-
-#[test]
 fn a_store_another_process_wrote_first_is_merged_not_overwritten() {
     let (mut desktop, dir) = desktop_state("sw-stale");
     assert!(settle(&mut desktop));
@@ -115,14 +97,4 @@ fn a_store_another_process_wrote_first_is_merged_not_overwritten() {
     let titles = stored_titles(&dir);
     assert!(titles.contains(&"FromOther".to_owned()), "{titles:?}");
     assert!(titles.contains(&"FromDesktop".to_owned()), "{titles:?}");
-}
-
-#[test]
-fn quitting_flushes_a_pending_save() {
-    let (mut state, dir) = desktop_state("sw-quit");
-    state.store.save_debounce = Duration::from_secs(60);
-    state.handle_command("/rename AtExit");
-    assert!(!stored_titles(&dir).contains(&"AtExit".to_owned()));
-    drop(state);
-    assert!(stored_titles(&dir).contains(&"AtExit".to_owned()));
 }

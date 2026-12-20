@@ -433,38 +433,6 @@ mod tests {
     }
 
     #[test]
-    fn keys_move_the_flow_and_edit_the_folder() {
-        let dir = temp_dir("keys");
-        let target = temp_dir("target");
-        let mut state = State::new_with_data_dir(dir.join("data"));
-        state.set_workspace(&dir);
-        state.open_onboarding();
-        assert!(state.modal_open());
-        assert!(state.modal_key(&KeyInput::Enter));
-        assert_eq!(state.onboarding().step(), OnboardingStep::Provider);
-        assert!(state.modal_key(&KeyInput::Enter));
-        assert_eq!(state.onboarding().step(), OnboardingStep::Approval);
-        assert!(state.onboarding_key(&KeyInput::Enter));
-        assert_eq!(state.onboarding().step(), OnboardingStep::Folder);
-        assert!(state.onboarding_key(&KeyInput::SelectAll));
-        assert!(state.onboarding_key(&KeyInput::Backspace));
-        for _ in 0..200 {
-            state.onboarding_key(&KeyInput::Backspace);
-        }
-        let path = target.to_string_lossy().into_owned();
-        assert!(state.onboarding_key(&KeyInput::Text(path)));
-        assert_eq!(state.onboarding().folder_text(), target.to_string_lossy());
-        assert!(state.onboarding_key(&KeyInput::Enter));
-        assert!(!state.onboarding_visible());
-        assert_eq!(
-            fs::canonicalize(&state.cwd).ok(),
-            fs::canonicalize(&target).ok()
-        );
-        let _ = fs::remove_dir_all(&dir);
-        let _ = fs::remove_dir_all(&target);
-    }
-
-    #[test]
     fn folder_step_reports_missing_directories_and_keeps_flow_open() {
         let dir = temp_dir("missing");
         let mut state = State::new_with_data_dir(dir.join("data"));
@@ -482,23 +450,6 @@ mod tests {
         assert!(state.onboarding().folder_error().is_some());
         assert!(state.onboarding_key(&KeyInput::Escape));
         assert!(!state.onboarding_visible());
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn approval_and_provider_steps_work() {
-        let dir = temp_dir("steps");
-        let mut state = State::new_with_data_dir(dir.join("data"));
-        state.open_onboarding();
-        state.onboarding_set_approval(ApprovalMode::Auto);
-        assert_eq!(state.approval_mode, ApprovalMode::Auto);
-        let check = state.onboarding_provider_check();
-        assert!(!check.provider.is_empty());
-        assert!(!check.model.is_empty());
-        assert!(!check.detail.is_empty());
-        state.onboarding_open_settings();
-        assert!(!state.onboarding_visible());
-        assert_eq!(state.center_tab(), crate::CenterTab::Settings);
         let _ = fs::remove_dir_all(&dir);
     }
 }

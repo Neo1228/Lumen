@@ -212,17 +212,6 @@ impl State {
         self.status_age = (StatusMessage::ready(), Instant::now());
         true
     }
-
-    /// Test hook: pretend the current status was set `secs` ago.
-    #[cfg(test)]
-    pub(crate) fn backdate_status(&mut self, secs: u64) {
-        self.status_age = (
-            self.status.clone(),
-            Instant::now()
-                .checked_sub(Duration::from_secs(secs))
-                .unwrap_or_else(Instant::now),
-        );
-    }
 }
 
 /// Polling of work queued by other processes (CLI queue, companion approvals, schedules).

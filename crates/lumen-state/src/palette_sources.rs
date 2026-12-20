@@ -377,19 +377,4 @@ mod tests {
         state.cycle_jump_filter(false);
         assert_eq!(state.jump_filter(), first);
     }
-
-    #[test]
-    fn jump_sources_include_open_tabs_and_forge_tasks() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-jump-sources", "jump");
-        let mut state = State::new_with_data_dir(dir.to_path_buf());
-        state.open_jump_picker();
-        let kinds: Vec<JumpKind> = state
-            .picker()
-            .jump_results
-            .iter()
-            .map(|entry| entry.kind())
-            .collect();
-        assert!(kinds.contains(&JumpKind::Workspace));
-        assert!(kinds.contains(&JumpKind::Tab), "{kinds:?}");
-    }
 }

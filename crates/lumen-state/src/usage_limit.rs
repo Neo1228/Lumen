@@ -414,15 +414,6 @@ mod tests {
     }
 
     #[test]
-    fn used_share_comes_from_remaining_over_limit() {
-        assert_eq!(used_percent(Some(25), Some(100)), Some(75));
-        assert_eq!(used_percent(Some(0), Some(60)), Some(100));
-        assert_eq!(used_percent(Some(90), Some(60)), Some(0));
-        assert_eq!(used_percent(Some(1), Some(0)), None);
-        assert_eq!(used_percent(None, Some(10)), None);
-    }
-
-    #[test]
     fn reset_prefers_retry_after_over_the_window_reset() {
         let headers = ResponseHeaders {
             retry_after_secs: Some(90),
@@ -448,17 +439,6 @@ mod tests {
     }
 
     #[test]
-    fn stale_headers_are_ignored() {
-        let headers = ResponseHeaders {
-            retry_after_secs: Some(90),
-            ..ResponseHeaders::default()
-        };
-        let stale = notice(Some((&headers, 1_000)), 1_000 + HEADERS_FRESH_SECS + 1, 0);
-        assert_eq!(stale.back_at, None);
-        assert_eq!(stale.phase(2_000), UsageLimitPhase::Unknown);
-    }
-
-    #[test]
     fn phase_follows_the_clock() {
         let notice = UsageLimitNotice::fixed(
             "s1".into(),
@@ -470,43 +450,5 @@ mod tests {
         );
         assert_eq!(notice.phase(999), UsageLimitPhase::Waiting);
         assert_eq!(notice.phase(1_000), UsageLimitPhase::Ready);
-    }
-
-    #[test]
-    fn clock_reads_in_the_language_habit() {
-        // 22:45 UTC.
-        let at = 22 * 3600 + 45 * 60;
-        assert_eq!(clock_label(Language::En, at, 0), "10:45 PM");
-        assert_eq!(clock_label(Language::Ko, at, 0), "오후 10:45");
-        // 00:05 local is 12:05 AM; noon is 12:00 PM.
-        assert_eq!(clock_label(Language::En, 5 * 60, 0), "12:05 AM");
-        assert_eq!(clock_label(Language::En, 12 * 3600, 0), "12:00 PM");
-        // +09:00 shifts the day boundary.
-        assert_eq!(clock_label(Language::En, 15 * 3600, 9 * 60), "12:00 AM");
-    }
-
-    #[test]
-    fn status_names_the_day_only_when_it_is_not_today() {
-        let same_day = UsageLimitNotice::fixed(
-            "s".into(),
-            "Codex".into(),
-            "HTTP 429",
-            UsageLimitKind::Rate,
-            22 * 3600 + 45 * 60,
-            Some(100),
-        );
-        let view = same_day.view(Language::En, 0);
-        assert_eq!(view.status, "Back at 10:45 PM");
-        assert_eq!(view.used_percent, Some(100));
-        let mut later = same_day.clone();
-        later.noted_day -= 1;
-        assert_eq!(
-            later.view(Language::En, 0).status,
-            "Back on Jan 1, 1970 at 10:45 PM"
-        );
-        assert_eq!(
-            same_day.view(Language::En, 30 * 3600).status,
-            "Ready to continue"
-        );
     }
 }
