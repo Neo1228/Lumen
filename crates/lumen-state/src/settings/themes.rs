@@ -1540,5 +1540,4 @@ color15 #fbf1c7
         assert_eq!(state.settings_ui().prefs().theme_id, "");
         let _ = std::fs::remove_dir_all(&dir);
     }
-
 }
