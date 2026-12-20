@@ -136,7 +136,12 @@ fn clock_text(language: Language, hour: u32, minute: u32) -> String {
 
 /// The join between a date and a clock time in a chat timestamp.
 fn message_clock_join(language: Language) -> &'static str {
-    if language.code() == "ko" { " " } else { ", " }
+    // CJK specs join date and clock with a bare space; the others read "Dec 5, 3:42 PM".
+    if language.spec().datetime_separator == " " {
+        " "
+    } else {
+        ", "
+    }
 }
 
 /// The time under a chat message: today's clock time, `Yesterday <time>` for the day before,

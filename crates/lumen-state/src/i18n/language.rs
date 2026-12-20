@@ -239,7 +239,7 @@ static FR: LanguageSpec = LanguageSpec {
 static PT: LanguageSpec = LanguageSpec {
     code: "pt",
     native_name: "Português (Brasil)",
-    plural: PluralRule::OneOther,
+    plural: PluralRule::French,
     date_pattern: "{d} de {M} de {y}",
     month_day_pattern: "{d} de {M}",
     months: [
@@ -654,22 +654,75 @@ pub fn resolve(lang: Lang) -> Language {
     }
 }
 
-/// The locale the process runs under: `LC_ALL`, `LC_MESSAGES`, `LANG`, then the first supported
-/// entry of `LANGUAGE`; unknown tags fall back to English.
+/// The locale the process runs under: `LC_ALL`, `LC_MESSAGES`, then the OS preferred-language
+/// list (macOS `AppleLanguages`, a Finder-launched app has no `LANG`), then `LANG` and the first
+/// supported entry of `LANGUAGE`; unknown tags fall back to English. The OS probe runs once.
 pub fn detect_system_language() -> Language {
-    for key in ["LC_ALL", "LC_MESSAGES", "LANG", "LANGUAGE"] {
+    if let Some(language) = env_language(&["LC_ALL", "LC_MESSAGES"]) {
+        return language;
+    }
+    static OS: std::sync::OnceLock<Option<Language>> = std::sync::OnceLock::new();
+    if let Some(language) = *OS.get_or_init(os_language) {
+        return language;
+    }
+    env_language(&["LANG", "LANGUAGE"]).unwrap_or(Language::En)
+}
+
+fn env_language(keys: &[&str]) -> Option<Language> {
+    for key in keys {
         if let Ok(value) = std::env::var(key) {
-            for tag in value.split(':') {
-                if tag.trim().is_empty() {
-                    continue;
-                }
-                if let Some(language) = Language::from_tag(tag) {
-                    return language;
-                }
+            // `C` and `POSIX` carry no language and must not hide later sources.
+            if let Some(language) = value.split(':').find_map(Language::from_tag) {
+                return Some(language);
             }
         }
     }
-    Language::En
+    None
+}
+
+/// First supported tag in the quoted entries of a `defaults read -g AppleLanguages` plist dump
+/// (`("ko-KR", "en-KR")`).
+#[cfg_attr(not(any(target_os = "macos", test)), allow(dead_code))]
+pub(crate) fn first_supported_quoted_tag(text: &str) -> Option<Language> {
+    text.split('"')
+        .skip(1)
+        .step_by(2)
+        .find_map(Language::from_tag)
+}
+
+#[cfg(target_os = "macos")]
+fn os_language() -> Option<Language> {
+    let output = std::process::Command::new("defaults")
+        .args(["read", "-g", "AppleLanguages"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    // Unquoted single entries print bare (`(\n    ko\n)`); fall back to scanning tokens.
+    first_supported_quoted_tag(&text).or_else(|| {
+        text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+            .find_map(Language::from_tag)
+    })
+}
+
+#[cfg(windows)]
+fn os_language() -> Option<Language> {
+    let output = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", "(Get-UICulture).Name"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output()
+        .ok()?;
+    Language::from_tag(String::from_utf8_lossy(&output.stdout).trim())
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn os_language() -> Option<Language> {
+    None
 }
 
 thread_local! {
