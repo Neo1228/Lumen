@@ -22,6 +22,9 @@ use lumen_platform::telemetry::Telemetry;
 use crate::State;
 use crate::status::StatusMessage;
 
+/// Height of the sidebar row that holds the update pill (36 px: 28 px pill and 8 px below).
+pub const PILL_ROW_H: f32 = 36.0;
+
 /// How often the platform services are looked at from the tick.
 const TICK_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
 
@@ -34,6 +37,7 @@ pub(crate) struct PlatformState {
     pub(crate) consent_open: bool,
     pub(crate) telemetry_viewer_open: bool,
     last_tick: Option<std::time::Instant>,
+    pub(crate) features_seen: std::collections::HashSet<&'static str>,
 }
 
 impl std::fmt::Debug for PlatformState {
@@ -59,6 +63,7 @@ impl PlatformState {
             consent_open: false,
             telemetry_viewer_open: false,
             last_tick: None,
+            features_seen: std::collections::HashSet::new(),
         }
     }
 }
@@ -161,3 +166,107 @@ impl State {
 
 #[cfg(test)]
 mod tests;
+
+impl State {
+    /// True while a platform dialog (the telemetry consent card or the event viewer) is up.
+    pub(crate) fn platform_modal_open(&self) -> bool {
+        self.consent_dialog_open() || self.platform.telemetry_viewer_open
+    }
+
+    /// Keys while a platform dialog is open. Enter and Escape on the consent card mean "No
+    /// thanks": consent is never given by a stray key press.
+    pub(crate) fn platform_modal_key(&mut self, key: &lumen_input::KeyInput) -> bool {
+        use lumen_input::KeyInput;
+        if self.consent_dialog_open() {
+            if matches!(key, KeyInput::Escape | KeyInput::Enter) {
+                self.set_telemetry_choice(false);
+            }
+            return true;
+        }
+        if self.platform.telemetry_viewer_open && matches!(key, KeyInput::Escape | KeyInput::Enter) {
+            self.set_telemetry_viewer(false);
+        }
+        true
+    }
+
+    // ---- scenes ----
+
+    pub(crate) fn scene_telemetry_consent(&mut self) {
+        self.close_other_modals();
+        self.platform.consent_open = true;
+        self.onboarding_skip();
+    }
+
+    pub(crate) fn scene_telemetry_log(&mut self) {
+        self.close_other_modals();
+        let dir = self.data_dir.join("telemetry-scene");
+        let mut telemetry = Telemetry::open_with_env(&dir, lumen_platform::telemetry::Env::default());
+        let _ = telemetry.set_choice(lumen_platform::telemetry::Choice::OptedIn, 1_800_000_000);
+        for (name, props) in [
+            ("app_opened", serde_json::json!({"version": "0.1.0", "os": "macos", "arch": "aarch64"})),
+            ("feature_used", serde_json::json!({"feature": "terminal"})),
+            ("agent_run_finished", serde_json::json!({"backend": "native", "outcome": "completed"})),
+            ("update_check", serde_json::json!({"outcome": "up_to_date", "channel": "stable"})),
+        ] {
+            let _ = telemetry.record(name, props.as_object().cloned().unwrap_or_default(), 1_800_000_000);
+        }
+        self.platform.telemetry = telemetry;
+        self.platform.telemetry_viewer_open = true;
+    }
+
+    pub(crate) fn scene_update_ready(&mut self) {
+        self.scene_update_release("0.2.0", UpdateStage::Ready);
+    }
+
+    pub(crate) fn scene_update_downloading(&mut self) {
+        self.scene_update_release("0.2.0", UpdateStage::Downloading);
+        if let Ok(mut progress) = self.platform.flow.progress_slot().lock() {
+            *progress = lumen_platform::updater::Progress { received: 42, total: Some(100) };
+        }
+    }
+
+    pub(crate) fn scene_update_pill(&mut self) {
+        self.scene_update_release("0.2.0", UpdateStage::None);
+    }
+
+    fn scene_update_release(&mut self, version: &str, stage: UpdateStage) {
+        use lumen_platform::updater::{Assurance, Release};
+        self.updates.status = crate::UpdateStatus::Available {
+            current: env!("CARGO_PKG_VERSION").to_owned(),
+            latest: version.to_owned(),
+            url: "https://github.com/Neo1228/Lumen/releases/tag/v0.2.0".to_owned(),
+        };
+        self.platform.flow.release = Some(Release {
+            version: lumen_platform::version::Version::parse(version).unwrap_or_else(|_| lumen_platform::version::Version { major: 0, minor: 2, patch: 0, pre: Vec::new() }),
+            prerelease: false,
+            notes: "- Faster workspace switching\n- Signed in-app updates with rollback\n- Fixes a crash when closing the last window".to_owned(),
+            page_url: "https://github.com/Neo1228/Lumen/releases/tag/v0.2.0".to_owned(),
+            published: None,
+            min_os: Vec::new(),
+            artifacts: Vec::new(),
+            assurance: Assurance::Signed,
+        });
+        self.platform.flow.stage = stage;
+        self.open_update_dialog();
+    }
+
+    pub(crate) fn scene_crash_dialog(&mut self) {
+        self.close_other_modals();
+        let report = crash::Report::new(
+            "index out of bounds: the len is 3 but the index is 7",
+            "crates/lumen-editor/src/buffer.rs:214:9",
+            "main",
+            "0: lumen_editor::buffer::Buffer::line\n1: lumen_state::editor::render\n2: lumen::main",
+            vec![crash::Crumb { time: 1_800_000_000, category: "app".to_owned(), message: "opened settings".to_owned() }],
+            1_800_000_000,
+        );
+        self.crash_report = Some(crate::crash::CrashReport {
+            message: report.message.clone(),
+            location: report.location.clone(),
+            thread: report.thread.clone(),
+            version: report.version.clone(),
+            time: report.time,
+        });
+        self.platform.crash_dialog = Some(CrashDialog { report });
+    }
+}
