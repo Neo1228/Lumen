@@ -1641,6 +1641,9 @@ fn board_card(
     let carried = state
         .kanban_drag()
         .is_some_and(|drag| drag.board == Board::Projects && drag.card == project_row.id);
+    let reorder_target = state.kanban_drag().is_some_and(|drag| {
+        drag.board == Board::Projects && drag.over_card.as_deref() == Some(project_row.id.as_str())
+    });
     let hovered = is_hovered(state, &title_key);
     let move_key = k(&format!("projects.card.move.{row_index}"));
     let move_hover = is_hovered(state, &move_key);
@@ -1650,12 +1653,19 @@ fn board_card(
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(if carried {
             fg_u8(8)
-        } else if hovered {
+        } else if reorder_target || hovered {
             mix(t().accent, t().background, 18.0)
         } else {
             t().background
         })
-        .border(over(divider(), t().background), 1.0)
+        .border(
+            if reorder_target {
+                t().ring
+            } else {
+                over(divider(), t().background)
+            },
+            1.0,
+        )
         .radius(RADIUS_MD)
         .padding(Edges::all(8.0))
         .gap(4.0)

@@ -79,8 +79,8 @@ pub use project::{
     ProjectField, ProjectFieldOption, ProjectFieldValue, ProjectIteration, ProjectMutationValue,
     ProjectOwnerType, ProjectRef, ProjectRow, ProjectSummary, ProjectTable, ProjectView,
     ProjectViewSummary, clear_project_field, fetch_project_table, github_list_project_views,
-    github_list_projects, parse_project_ref, picker_filter_projects, resolve_project_ref,
-    update_project_field,
+    github_list_projects, parse_project_ref, picker_filter_projects, reorder_project_item,
+    resolve_project_ref, update_project_field,
 };
 pub use remote::{ForgeKind, ForgeRemote, detect_remote, parse_remote};
 pub use review::{
