@@ -82,16 +82,24 @@ fn help_lists_every_command_without_trailing_periods() {
     for line in help.lines().filter(|line| !line.trim().is_empty()) {
         assert!(!line.ends_with('.'), "trailing period: {line}");
     }
-    assert!(help.starts_with("Usage: lumen"));
+    assert!(help.starts_with("lumen\n\nUsage: lumen <command> [options]"));
     assert_eq!(run_with_data_dir(&strings(&["help"]), None), Ok(0));
     assert_eq!(run_with_data_dir(&strings(&["--help"]), None), Ok(0));
     for flag in ["version", "--version", "-V"] {
         assert_eq!(run_with_data_dir(&strings(&[flag]), None), Ok(0), "{flag}");
     }
-    assert_eq!(
-        run_with_data_dir(&strings(&["bogus"]), None).unwrap_err(),
-        "unknown command 'bogus'. Try: lumen help"
+    let bogus = run_with_data_dir(&strings(&["bogus"]), None).unwrap_err();
+    assert_eq!(bogus.code(), "invalid_argument");
+    assert_eq!(bogus.message(), "Unknown command: bogus");
+    assert!(
+        bogus
+            .human_text()
+            .contains("Next step: Did you mean: lumen ")
     );
+    let help = spec::resolve_help(&strings(&["bogus"])).expect("unknown help text");
+    assert_eq!(help.1, 1);
+    assert!(help.0.starts_with("Unknown command: bogus\nNext step:"));
+    assert!(help.0.contains("Usage: lumen <command> [options]"));
 }
 
 #[test]
@@ -131,7 +139,7 @@ fn argument_errors_are_usage_errors() {
     ] {
         let err = run_with_data_dir(&strings(args), Some(&data)).unwrap_err();
         assert!(
-            err.starts_with("error: invalid_argument: unknown flag"),
+            err.starts_with("error: invalid_argument: Unknown flag"),
             "{args:?} -> {err}"
         );
     }
@@ -465,7 +473,7 @@ fn ask_never_inherits_approvals_and_rejects_a_mode_it_cannot_honour() {
     }
     let missing = run_with_data_dir(&strings(&["ask", "--approvals"]), Some(&data)).unwrap_err();
     assert!(
-        missing.contains("--approvals requires auto|deny"),
+        missing.contains("Flag --approvals requires a value."),
         "{missing}"
     );
 }
@@ -533,7 +541,7 @@ fn parser_rejects_unknown_flags_and_worktree_remove_guards_checkouts() -> Result
     let (ask, _) = spec::find(&strings(&["ask"])).expect("ask is in the table");
     let err = spec::parse(ask, &strings(&["--nope", "x"])).unwrap_err();
     assert!(
-        err.starts_with("error: invalid_argument: unknown flag '--nope' for ask"),
+        err.starts_with("error: invalid_argument: Unknown flag --nope for command: ask"),
         "{err}"
     );
     let ok = spec::parse(ask, &strings(&["--json", "--", "--not-a-flag", "text"])).unwrap();
