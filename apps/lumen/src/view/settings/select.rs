@@ -203,7 +203,9 @@ pub(in crate::view) fn place(trigger: (f32, f32, f32, f32), window: (f32, f32)) 
         .min((window.0 - 16.0).max(80.0));
     // Show as many entries as fit in the window (all twelve languages on a normal window);
     // when the list is taller than the window, the visible slice follows the cursor.
-    let capacity = (((window.1 - 16.0 - 2.0 * PANEL_PAD) / ITEM_H).floor().max(1.0)) as usize;
+    let capacity = (((window.1 - 16.0 - 2.0 * PANEL_PAD) / ITEM_H)
+        .floor()
+        .max(1.0)) as usize;
     let shown = pending.entries.len().min(capacity);
     let offset = pending
         .cursor
@@ -228,13 +230,7 @@ pub(in crate::view) fn place(trigger: (f32, f32, f32, f32), window: (f32, f32)) 
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .padding(Edges::all(PANEL_PAD))
         .absolute(left.round(), top.round());
-    for (index, entry) in pending
-        .entries
-        .iter()
-        .enumerate()
-        .skip(offset)
-        .take(shown)
-    {
+    for (index, entry) in pending.entries.iter().enumerate().skip(offset).take(shown) {
         let highlighted = pending.cursor == Some(index) || pending.hovered == Some(index);
         let action = std::sync::Arc::clone(&entry.action);
         let label = fit_text(

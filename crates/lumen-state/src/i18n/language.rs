@@ -264,7 +264,17 @@ static RU: LanguageSpec = LanguageSpec {
     date_pattern: "{d} {M} {y}",
     month_day_pattern: "{d} {M}",
     months: [
-        "янв.", "февр.", "мар.", "апр.", "мая", "июн.", "июл.", "авг.", "сент.", "окт.", "нояб.",
+        "янв.",
+        "февр.",
+        "мар.",
+        "апр.",
+        "мая",
+        "июн.",
+        "июл.",
+        "авг.",
+        "сент.",
+        "окт.",
+        "нояб.",
         "дек.",
     ],
     clock: ClockStyle::TwentyFourHour,
@@ -351,37 +361,70 @@ impl Language {
     }
 
     /// English (the source language).
-    #[allow(non_upper_case_globals, reason = "language constants keep enum-style names for call sites")]
+    #[allow(
+        non_upper_case_globals,
+        reason = "language constants keep enum-style names for call sites"
+    )]
     pub const En: Self = Self::new(&EN);
     /// Korean.
-    #[allow(non_upper_case_globals, reason = "language constants keep enum-style names for call sites")]
+    #[allow(
+        non_upper_case_globals,
+        reason = "language constants keep enum-style names for call sites"
+    )]
     pub const Ko: Self = Self::new(&KO);
     /// Simplified Chinese.
-    #[allow(non_upper_case_globals, reason = "language constants keep enum-style names for call sites")]
+    #[allow(
+        non_upper_case_globals,
+        reason = "language constants keep enum-style names for call sites"
+    )]
     pub const Zh: Self = Self::new(&ZH);
     /// Traditional Chinese (Taiwan/Hong Kong/Macau).
-    #[allow(non_upper_case_globals, reason = "language constants keep enum-style names for call sites")]
+    #[allow(
+        non_upper_case_globals,
+        reason = "language constants keep enum-style names for call sites"
+    )]
     pub const ZhHant: Self = Self::new(&ZH_HANT);
     /// Japanese.
-    #[allow(non_upper_case_globals, reason = "language constants keep enum-style names for call sites")]
+    #[allow(
+        non_upper_case_globals,
+        reason = "language constants keep enum-style names for call sites"
+    )]
     pub const Ja: Self = Self::new(&JA);
     /// Spanish.
-    #[allow(non_upper_case_globals, reason = "language constants keep enum-style names for call sites")]
+    #[allow(
+        non_upper_case_globals,
+        reason = "language constants keep enum-style names for call sites"
+    )]
     pub const Es: Self = Self::new(&ES);
     /// French.
-    #[allow(non_upper_case_globals, reason = "language constants keep enum-style names for call sites")]
+    #[allow(
+        non_upper_case_globals,
+        reason = "language constants keep enum-style names for call sites"
+    )]
     pub const Fr: Self = Self::new(&FR);
     /// Brazilian Portuguese.
-    #[allow(non_upper_case_globals, reason = "language constants keep enum-style names for call sites")]
+    #[allow(
+        non_upper_case_globals,
+        reason = "language constants keep enum-style names for call sites"
+    )]
     pub const Pt: Self = Self::new(&PT);
     /// Russian.
-    #[allow(non_upper_case_globals, reason = "language constants keep enum-style names for call sites")]
+    #[allow(
+        non_upper_case_globals,
+        reason = "language constants keep enum-style names for call sites"
+    )]
     pub const Ru: Self = Self::new(&RU);
     /// Turkish.
-    #[allow(non_upper_case_globals, reason = "language constants keep enum-style names for call sites")]
+    #[allow(
+        non_upper_case_globals,
+        reason = "language constants keep enum-style names for call sites"
+    )]
     pub const Tr: Self = Self::new(&TR);
     /// German.
-    #[allow(non_upper_case_globals, reason = "language constants keep enum-style names for call sites")]
+    #[allow(
+        non_upper_case_globals,
+        reason = "language constants keep enum-style names for call sites"
+    )]
     pub const De: Self = Self::new(&DE);
 
     /// Every built-in language. English and Korean lead so existing switcher positions stay

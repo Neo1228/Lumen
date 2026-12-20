@@ -2,6 +2,7 @@
 //!
 //! Entries missing here fall back to the English source at runtime.
 
+#[rustfmt::skip]
 pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("about.about_settings", "关于设置"),
     ("about.check_updates", "检查更新"),

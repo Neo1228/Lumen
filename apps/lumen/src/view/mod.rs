@@ -139,7 +139,9 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
                 .child(centre)
                 .child(left_column(state, widths, content_h));
         } else {
-            top = top.child(left_column(state, widths, content_h)).child(centre);
+            top = top
+                .child(left_column(state, widths, content_h))
+                .child(centre);
             if widths.inspector > 0.0 {
                 top = top.child(inspector(state, widths.inspector, content_h));
             }
@@ -166,13 +168,9 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
             if widths.inspector > 0.0 {
                 top = top.child(inspector(state, widths.inspector, content_h));
             }
-            top = top
-                .child(main)
-                .child(left_column(state, widths, content_h));
+            top = top.child(main).child(left_column(state, widths, content_h));
         } else {
-            top = top
-                .child(left_column(state, widths, content_h))
-                .child(main);
+            top = top.child(left_column(state, widths, content_h)).child(main);
             if widths.inspector > 0.0 {
                 top = top.child(inspector(state, widths.inspector, content_h));
             }

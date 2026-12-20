@@ -134,7 +134,8 @@ fn missing_overlay_ids_fall_back_to_english() {
             let template = message.template(language);
             if language == Language::En || language.translation(message.id).is_none() {
                 assert_eq!(
-                    template, message.source,
+                    template,
+                    message.source,
                     "{} {} should fall back to English",
                     language.code(),
                     message.id
@@ -265,8 +266,12 @@ fn cldr_plural_rules_render_the_right_form() {
         "1件"
     );
     assert_eq!(
-        render(Language::ZhHant, "{n, plural, other {#個}}", &[("n", Arg::Usize(3))])
-            .expect("render Traditional Chinese"),
+        render(
+            Language::ZhHant,
+            "{n, plural, other {#個}}",
+            &[("n", Arg::Usize(3))]
+        )
+        .expect("render Traditional Chinese"),
         "3個"
     );
 
@@ -283,10 +288,13 @@ fn cldr_plural_rules_render_the_right_form() {
 
 #[test]
 fn plural_selectors_lists_every_block() {
-    let blocks = plural_selectors("{a} {n, plural, one {# file} other {# files}} {b}")
-        .expect("selectors");
+    let blocks =
+        plural_selectors("{a} {n, plural, one {# file} other {# files}} {b}").expect("selectors");
     assert_eq!(blocks.len(), 1);
-    assert_eq!(blocks.first().cloned(), Some(vec!["one".to_owned(), "other".to_owned()]));
+    assert_eq!(
+        blocks.first().cloned(),
+        Some(vec!["one".to_owned(), "other".to_owned()])
+    );
     assert!(plural_selectors("{n, plural, one {# file}}").is_err());
     assert!(plural_selectors("text").is_ok_and(|blocks| blocks.is_empty()));
 }
@@ -414,8 +422,14 @@ fn numbers_follow_the_language_grouping() {
     assert_eq!(format_number(Language::En, 1_234_567), "1,234,567");
     assert_eq!(format_number(Language::Ko, -1234), "-1,234");
     assert_eq!(format_number(Language::De, 1_234_567), "1.234.567");
-    assert_eq!(format_number(Language::Fr, 1_234_567), "1\u{202f}234\u{202f}567");
-    assert_eq!(format_number(Language::Ru, 1_234_567), "1\u{a0}234\u{a0}567");
+    assert_eq!(
+        format_number(Language::Fr, 1_234_567),
+        "1\u{202f}234\u{202f}567"
+    );
+    assert_eq!(
+        format_number(Language::Ru, 1_234_567),
+        "1\u{a0}234\u{a0}567"
+    );
     assert_eq!(format_number(Language::Ja, 1_234_567), "1,234,567");
     assert_eq!(format_number(Language::En, 0), "0");
     assert_eq!(format_float(Language::En, 1234.5, 2), "1,234.50");
@@ -469,7 +483,10 @@ fn relative_time_pluralizes_and_translates() {
     assert_eq!(relative_time(Language::En, now + 7200, now), "in 2 hours");
     // Missing overlays fall back to the English source, never a placeholder id.
     let missing = relative_time(Language::Tr, now - 10, now);
-    assert!(!missing.is_empty() && !missing.starts_with("time."), "{missing}");
+    assert!(
+        !missing.is_empty() && !missing.starts_with("time."),
+        "{missing}"
+    );
 }
 
 #[test]
@@ -533,7 +550,11 @@ fn language_table_is_complete_and_ltr_for_every_shipped_locale() {
     let mut codes = Vec::new();
     let mut names = Vec::new();
     for language in Language::ALL {
-        assert!(!codes.contains(&language.code()), "duplicate code {}", language.code());
+        assert!(
+            !codes.contains(&language.code()),
+            "duplicate code {}",
+            language.code()
+        );
         assert!(
             !names.contains(&language.native_name()),
             "duplicate native name {}",
@@ -549,9 +570,12 @@ fn language_table_is_complete_and_ltr_for_every_shipped_locale() {
         assert!(!language.spec().month_day_pattern.is_empty());
     }
     assert_eq!(codes.len(), 11);
-    assert_eq!(codes, [
-        "en", "ko", "zh", "zh-Hant", "ja", "es", "fr", "pt", "ru", "tr", "de"
-    ]);
+    assert_eq!(
+        codes,
+        [
+            "en", "ko", "zh", "zh-Hant", "ja", "es", "fr", "pt", "ru", "tr", "de"
+        ]
+    );
     assert!(Direction::Rtl.is_rtl());
     assert!(Direction::Rtl.starts_at_end());
     assert!(!Direction::Ltr.starts_at_end());
@@ -628,5 +652,8 @@ fn message_time_reads_like_a_chat_timestamp() {
         message_time(Language::Ja, now - 24 * 3_600, now),
         "昨日 15:42"
     );
-    assert_eq!(message_time(Language::De, now - 3 * 86_400, now), "17. Dez., 15:42");
+    assert_eq!(
+        message_time(Language::De, now - 3 * 86_400, now),
+        "17. Dez., 15:42"
+    );
 }
