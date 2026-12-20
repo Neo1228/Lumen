@@ -999,7 +999,7 @@ fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> (Vec<
     rows.push(anchored(
         state,
         kp,
-        "terminal-shell-mode",
+        "shell",
         settings_toggle_row(
             state,
             cols,
@@ -1027,7 +1027,7 @@ fn terminal_reference_rows(state: &State, cols: SettingsCols, kp: &str) -> (Vec<
         rows.push(anchored(
             state,
             kp,
-            "shell",
+            "shell-custom",
             settings_action_row(
                 cols,
                 "settings.custom_shell",

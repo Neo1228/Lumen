@@ -18,7 +18,7 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
     settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row,
 };
-use crate::view::theme::fg_text;
+use crate::view::theme::{dim, fg_text};
 
 /// The Theme row's three modes: follow the OS, or force dark or light.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -417,37 +417,118 @@ fn shown_menu_bar_mode(mode: MenuBarMode) -> MenuBarMode {
 }
 
 /// UI zoom as a stepper: minus, percentage, plus and reset.
+/// Zoom limits of `State::step_ui_zoom`.
+const ZOOM_MIN: f32 = 0.5;
+const ZOOM_MAX: f32 = 3.0;
+const ROTATE_CCW: &str = include_str!("../../../../../assets/icons/rotate-ccw.svg");
+
+/// An outline button holding a 12px icon (and optionally a label), 32px tall. Disabled, it is a
+/// plain dimmed box: no press, no hover.
+fn zoom_button(
+    state: &State,
+    key: &str,
+    name: String,
+    icon: &'static str,
+    label: Option<&str>,
+    enabled: bool,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
+    let hovered = enabled && crate::view::widgets::is_hovered(state, key);
+    let fg = if !enabled {
+        dim()
+    } else if hovered {
+        t().accent_foreground
+    } else {
+        fg_text()
+    };
+    let label_w = label.map_or(0.0, |text| {
+        crate::view::text::text_width_px_weight(text, 14.0, lumen_framework::FontWeight::Medium)
+            + 1.0
+    });
+    let width = match label {
+        Some(_) => 20.0 + 12.0 + 6.0 + label_w,
+        None => 32.0,
+    };
+    let mut button = row()
+        .size(Size::Fixed(width), Size::Fixed(32.0))
+        .fill(if hovered {
+            t().accent
+        } else {
+            crate::view::settings::fields::control_fill()
+        })
+        .border(
+            if hovered {
+                t().ring
+            } else {
+                crate::view::theme::control_border()
+            },
+            1.0,
+        )
+        .radius(8.0)
+        .center()
+        .gap(6.0)
+        .child(El::icon(icon, 12.0, fg));
+    if let Some(text) = label {
+        button = button.child(
+            El::text(text.to_owned(), 14.0, fg)
+                .medium()
+                .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+        );
+    }
+    if enabled {
+        button.button(key, name).on_press(on_press)
+    } else {
+        button
+    }
+}
+
 fn zoom_row(state: &State, cols: SettingsCols, kp: &str) -> El {
-    let percent = (state.ui_zoom() * 100.0).round() as i32;
+    let zoom = state.ui_zoom();
+    let percent = (zoom * 100.0).round() as i32;
     let value = El::text(
         tr_args(
             "settings.percent",
             &[("percent", Arg::Usize(percent as usize))],
         ),
-        13.0,
+        14.0,
         fg_text(),
     )
-    .medium()
-    .size(Size::Fixed(48.0), Size::Fixed(18.0))
+    .size(Size::Fixed(56.0), Size::Fixed(20.0))
     .center();
+    let reset_label = tr("settings.reset");
     let controls = vec![
-        named_button(
+        zoom_button(
             state,
-            kp,
-            "zoom.out",
-            "−",
-            "settings.zoom_out".into(),
+            &format!("{kp}settings.zoom.out"),
+            tr("settings.zoom_out"),
+            icons::svg(AppIcon::Minus),
+            None,
+            zoom > ZOOM_MIN + 0.001,
             |s| {
                 s.step_ui_zoom(-0.1);
             },
         ),
         value,
-        named_button(state, kp, "zoom.in", "+", "settings.zoom_in".into(), |s| {
-            s.step_ui_zoom(0.1);
-        }),
-        action_button(state, kp, "zoom.reset", "settings.reset", |s| {
-            s.reset_ui_zoom()
-        }),
+        zoom_button(
+            state,
+            &format!("{kp}settings.zoom.in"),
+            tr("settings.zoom_in"),
+            icons::svg(AppIcon::Plus),
+            None,
+            zoom < ZOOM_MAX - 0.001,
+            |s| {
+                s.step_ui_zoom(0.1);
+            },
+        ),
+        zoom_button(
+            state,
+            &format!("{kp}settings.zoom.reset"),
+            reset_label.clone(),
+            ROTATE_CCW,
+            Some(&reset_label),
+            (zoom - 1.0).abs() > 0.001,
+            |s| s.reset_ui_zoom(),
+        ),
     ];
     settings_action_row(
         cols,
