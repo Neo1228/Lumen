@@ -424,9 +424,15 @@ pub(super) fn audit_runtime(
         });
     };
 
+    // The shimmer overlays repeat their base text under a moving clip: the base is audited.
+    let overlays: std::collections::HashSet<usize> = scene
+        .shimmers
+        .iter()
+        .flat_map(|s| s.first as usize..s.first as usize + lumen_framework::SHIMMER_LAYERS)
+        .collect();
     // (a) Text fit, clipping, line height and font scale.
-    for text in &scene.texts {
-        if text.content.trim().is_empty() || text.size <= 0.0 {
+    for (index, text) in scene.texts.iter().enumerate() {
+        if overlays.contains(&index) || text.content.trim().is_empty() || text.size <= 0.0 {
             continue;
         }
         at.set(text.rect);

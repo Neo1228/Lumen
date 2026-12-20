@@ -50,6 +50,7 @@ mod git_depth;
 mod golden;
 mod inline;
 mod insights_pages;
+mod motion;
 mod notes_onboarding;
 mod overlays;
 mod overlays_dialogs;

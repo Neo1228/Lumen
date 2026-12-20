@@ -559,6 +559,7 @@ pub(in crate::view) fn assistant_items(
                 .align(Align::Center)
                 .child(
                     El::text(tr("chat.working"), 15.0, muted())
+                        .shimmer(fg_text())
                         .fit_content()
                         .height(Size::Fixed(20.0)),
                 ),

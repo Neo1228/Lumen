@@ -43,6 +43,21 @@ pub struct Style {
     /// Loading pulse: the fill's opacity breathes on [`crate::SHIMMER_PERIOD`]; 0 is off, else
     /// the phase offset in 1/255 of a period ([`crate::El::pulse`]).
     pub pulse: u8,
+    /// The pulse steps instead of gliding ([`crate::El::pulse_stepped`]).
+    pub pulse_stepped: bool,
+    /// A highlight sweeps across the text over [`crate::SHIMMER_PERIOD`]
+    /// ([`crate::El::shimmer`]).
+    pub shimmer: Option<Color>,
+    /// Icon rotation on the shared spinner clock: steps per turn (1..=254), [`crate::SPIN_SMOOTH`] for a
+    /// continuous turn, 0 off ([`crate::El::spin`]).
+    pub spin: u8,
+    /// Static icon rotation in radians, clockwise ([`crate::El::rotate`]).
+    pub rotation: f32,
+    /// The rotation eases to a new angle when the view changes it ([`crate::El::rotate_eased`]).
+    pub ease_rotation: bool,
+    /// Enter and exit motion of the element and everything painted inside it
+    /// ([`crate::El::enter`]).
+    pub enter: Option<crate::runtime::Enter>,
     /// The fill eases to a new colour when the view changes it ([`crate::El::fade_fill`]).
     pub fade_fill: bool,
     pub clip_children: bool,
@@ -128,6 +143,18 @@ style_setters! {
     blink: bool => with_blink,
     /// Loading pulse phase.
     pulse: u8 => with_pulse,
+    /// Stepped pulse.
+    pulse_stepped: bool => with_pulse_stepped,
+    /// Text shimmer highlight.
+    shimmer: Option<Color> => with_shimmer,
+    /// Spinner steps per turn.
+    spin: u8 => with_spin,
+    /// Static icon rotation.
+    rotation: f32 => with_rotation,
+    /// Ease rotation changes.
+    ease_rotation: bool => with_ease_rotation,
+    /// Enter and exit motion.
+    enter: Option<crate::runtime::Enter> => with_enter,
     /// Ease fill changes.
     fade_fill: bool => with_fade_fill,
     /// Clip the children to this element.
@@ -174,6 +201,12 @@ impl Default for Style {
             glass: false,
             blink: false,
             pulse: 0,
+            pulse_stepped: false,
+            shimmer: None,
+            spin: 0,
+            rotation: 0.0,
+            ease_rotation: false,
+            enter: None,
             fade_fill: false,
             clip_children: false,
             clip_round: false,

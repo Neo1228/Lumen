@@ -14,7 +14,11 @@ impl<S: 'static> Runtime<S> {
     pub fn animating(&self) -> bool {
         self.fades.active()
             || self.fill_fades.active()
+            || self.turns.active()
             || self.pulsing()
+            || self.spinning_smooth()
+            || self.entering()
+            || self.shimmering()
             || self.scrollbar_fade_pending()
             || self.motions.values().any(|track| {
                 let dx = track.x - track.tx;
@@ -63,14 +67,16 @@ impl<S: 'static> Runtime<S> {
     /// Advance the timed fades; true when the scene needs a repaint for them.
     pub(super) fn step_fades(&mut self) -> bool {
         let was_active = self.fades.active();
-        let fill_active = self.fill_fades.active();
+        let fill_active = self.fill_fades.active() || self.turns.active();
         let mut moved = if self.instant_frame || self.reduce_motion {
             self.fades.settle();
             self.fill_fades.settle();
+            self.turns.settle();
             was_active || fill_active
         } else {
             let fades = self.fades.step(self.time);
-            self.fill_fades.step(self.time) || fades
+            let turned = self.turns.step(self.time);
+            self.fill_fades.step(self.time) || fades || turned
         };
         // The thumbs' visibility flipped (idle elapsed, or activity): repaint to retarget.
         if self.scrollbar_autohide

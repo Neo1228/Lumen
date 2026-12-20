@@ -388,7 +388,7 @@ pub(super) fn new_workspace_creating(
             .size(Size::Grow(1.0), Size::Fixed(28.0))
             .align(Align::Center)
             .gap(8.0)
-            .child(El::icon(nav_icons::LOADER, 14.0, cyan()))
+            .child(crate::view::widgets::loading_spinner(14.0, cyan()))
             .child(fixed_label(&progress, FS_BODY, fg_body(), 18.0)),
         28.0,
     ));
@@ -613,7 +613,7 @@ fn cleanup_dialog(state: &State, view: &CleanupView, width: f32, height: f32) ->
                     .size(Size::Grow(1.0), Size::Fixed(40.0))
                     .align(Align::Center)
                     .gap(8.0)
-                    .child(El::icon(nav_icons::LOADER, 14.0, cyan()))
+                    .child(crate::view::widgets::loading_spinner(14.0, cyan()))
                     .child(fixed_label(
                         &fit_text(&view.progress, FS_BODY, inner - 24.0, false),
                         FS_BODY,
@@ -928,15 +928,11 @@ fn cleanup_refresh_button(state: &State, scanning: bool) -> El {
         .gap(6.0)
         .align(Align::Center)
         .on_press(|s: &mut State| s.cleanup_refresh())
-        .child(El::icon(
-            if scanning {
-                nav_icons::LOADER
-            } else {
-                icons::svg(AppIcon::Refresh)
-            },
-            14.0,
-            if scanning { cyan() } else { muted() },
-        ))
+        .child(if scanning {
+            crate::view::widgets::loading_spinner(14.0, cyan())
+        } else {
+            El::icon(icons::svg(AppIcon::Refresh), 14.0, muted())
+        })
         .child(fixed_label(&label, FS_SMALL, fg_body(), 16.0))
 }
 

@@ -626,6 +626,61 @@ impl El {
         self
     }
 
+    /// Animate the element and everything inside it in when it first appears (and out when it is
+    /// removed, if `enter` has an exit): opacity, scale and slide, by patching the retained scene.
+    /// Tracked by `enter.id`; the first frame and reduced motion show the settled element.
+    pub fn enter(mut self, enter: crate::runtime::Enter) -> Self {
+        self.style.enter = Some(enter);
+        self
+    }
+
+    /// Turn an icon once per [`crate::SPINNER_PERIOD`] in [`crate::SPINNER_STEPS`] discrete
+    /// steps, on the clock every spinner shares (so they all show the same angle), by patching
+    /// the retained scene. A stepped spinner wakes the host 12 times a second, not every frame.
+    /// Reduced motion holds the start angle.
+    pub fn spin(self) -> Self {
+        self.spin_steps(crate::SPINNER_STEPS)
+    }
+
+    /// [`El::spin`] with `steps` angles per turn; 0 turns smoothly (every frame).
+    pub fn spin_steps(mut self, steps: u8) -> Self {
+        self.style.spin = if steps == 0 {
+            crate::SPIN_SMOOTH
+        } else {
+            steps.min(crate::SPIN_SMOOTH - 1)
+        };
+        self
+    }
+
+    /// Rotate an icon `radians` clockwise about its centre (a disclosure chevron).
+    pub fn rotate(mut self, radians: f32) -> Self {
+        self.style.rotation = if radians.is_finite() { radians } else { 0.0 };
+        self
+    }
+
+    /// [`El::rotate`] that eases to a new angle over 200 ms when the view changes it (a disclosure
+    /// chevron). Needs a key; the first frame and reduced motion show the new angle at once.
+    pub fn rotate_eased(mut self, radians: f32) -> Self {
+        self.style.ease_rotation = true;
+        self.rotate(radians)
+    }
+
+    /// [`El::pulse`] as a working indicator: a triangle between full and half opacity over two
+    /// seconds, quantised to six steps a second on the shared clock, so a host wakes six times a
+    /// second instead of every frame. Reduced motion holds full opacity.
+    pub fn pulse_stepped(mut self, phase: f32) -> Self {
+        self.style.pulse_stepped = true;
+        self.pulse(phase)
+    }
+
+    /// Sweep a `highlight` band across a text element, left to right, once per
+    /// [`crate::SHIMMER_PERIOD`] (a running state: "Working…"). The text is laid out with three
+    /// overlay copies whose clip the runtime moves each frame; reduced motion shows plain text.
+    pub fn shimmer(mut self, highlight: Color) -> Self {
+        self.style.shimmer = Some(highlight);
+        self
+    }
+
     /// Clip descendant primitives/hits to this element's bounds.
     pub fn clip(mut self) -> Self {
         self.style.clip_children = true;

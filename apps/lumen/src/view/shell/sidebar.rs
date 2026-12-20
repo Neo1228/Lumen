@@ -239,7 +239,7 @@ pub(in crate::view) fn section_head(
     let right = right.filter(|_| sidebar_w >= 180.0);
     let right_budget = (inner * 0.4 - 2.0).max(0.0);
     let toggle = row()
-        .button(key, action)
+        .button(key.clone(), action)
         .access(lumen_framework::AccessInfo::default().with_expanded(!collapsed))
         .size(Size::Grow(1.0), Size::Fixed(SECTION_HEAD_H))
         .radius(RADIUS_MD)
@@ -260,12 +260,9 @@ pub(in crate::view) fn section_head(
                 .padding(edges(2.0, 0.0, 0.0, 0.0))
                 .center()
                 .then_if(collapsed || reveal, |el| {
-                    el.child(El::icon(
-                        icons::svg(if collapsed {
-                            AppIcon::ChevronRight
-                        } else {
-                            AppIcon::ChevronDown
-                        }),
+                    el.child(crate::view::widgets::disclosure_chevron(
+                        format!("{key}.chevron"),
+                        !collapsed,
                         12.0,
                         tone,
                     ))

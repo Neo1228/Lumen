@@ -489,6 +489,7 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
             .key("tooltip")
             .size(Size::Fixed(w), Size::Fixed(h))
             .absolute(x, y)
+            .enter(tooltip_enter(above))
             .fill(t().popover)
             .border(over(t().border, t().popover), 1.0)
             .radius(RADIUS_MD)
@@ -496,9 +497,11 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
             .align(Align::Start)
             .child(tip_col);
         return Some(
-            overlay_root(width, height)
-                .child(tip)
-                .child(El::icon(TOOLTIP_ARROW, 10.0, t().popover).absolute(arrow_x, arrow_y)),
+            overlay_root(width, height).child(tip).child(
+                El::icon(TOOLTIP_ARROW, 10.0, t().popover)
+                    .absolute(arrow_x, arrow_y)
+                    .enter(tooltip_enter(above)),
+            ),
         );
     }
     let label = tooltip_label(state, key)?;
@@ -528,16 +531,25 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
         .key("tooltip")
         .size(Size::Fixed(w), Size::Fixed(h))
         .absolute(x, y)
+        .enter(tooltip_enter(above))
         .fill(t().foreground)
         .radius(RADIUS_MD)
         .padding(Edges::xy(12.0, 6.0))
         .align(Align::Center)
         .child(text_col);
     Some(
-        overlay_root(width, height)
-            .child(tip)
-            .child(El::icon(TOOLTIP_ARROW, 10.0, t().foreground).absolute(arrow_x, arrow_y)),
+        overlay_root(width, height).child(tip).child(
+            El::icon(TOOLTIP_ARROW, 10.0, t().foreground)
+                .absolute(arrow_x, arrow_y)
+                .enter(tooltip_enter(above)),
+        ),
     )
+}
+
+/// Tooltip motion: the popover enter and exit, sliding in from the side it opens on.
+fn tooltip_enter(above: bool) -> lumen_framework::Enter {
+    use crate::view::widgets::enter::{Side, popover};
+    popover("tooltip", if above { Side::Top } else { Side::Bottom })
 }
 
 /// Small filled diamond behind a tooltip pointing back at the hovered control.

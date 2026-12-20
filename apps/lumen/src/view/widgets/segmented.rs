@@ -178,8 +178,17 @@ pub(in crate::view) fn switch_control_with(
     action: impl Fn(&mut State, bool) + 'static,
 ) -> El {
     let hovered = is_hovered(state, key);
+    // The thumb slides 16px (`translate-x-4`) on a spring that settles in about 150 ms: it is
+    // absolute and keyed, so the runtime moves it between the two rests.
+    let travel = SWITCH_W - 2.0 * SWITCH_INSET - SWITCH_THUMB;
     let thumb = row()
+        .key(format!("{key}.thumb"))
         .size(Size::Fixed(SWITCH_THUMB), Size::Fixed(SWITCH_THUMB))
+        .absolute(
+            if on { travel } else { 0.0 },
+            (SWITCH_H - 2.0 * SWITCH_INSET - SWITCH_THUMB) / 2.0,
+        )
+        .motion(lumen_framework::motion::SWITCH)
         .radius(SWITCH_THUMB / 2.0)
         .fill(t().background);
     row()
@@ -193,8 +202,6 @@ pub(in crate::view) fn switch_control_with(
         .fill(switch_track_fill(on, hovered))
         .fade_fill()
         .padding(Edges::xy(SWITCH_INSET, SWITCH_INSET))
-        .align(Align::Center)
-        .justify(if on { Justify::End } else { Justify::Start })
         .on_press(move |s: &mut State| action(s, !on))
         .child(thumb)
 }

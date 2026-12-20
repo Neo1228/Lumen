@@ -179,7 +179,17 @@ fn panel(
     let has_next = level + 1 < cursor.depth();
     // menu-surface.ts `rounded-[12px] border p-[6px]` around 26px rows (menu-item.ts:21): the
     // 1px border adds 2px; Lumen borders paint only, so it is folded into the padding.
-    let mut list = popover_surface(format!("context.menu.{level}"))
+    let key = format!("context.menu.{level}");
+    let mut list = popover_surface(key.clone())
+        // A submenu opens to the right of its trigger row and slides in from there.
+        .enter(crate::view::widgets::enter::popover(
+            &key,
+            if level == 0 {
+                crate::view::widgets::enter::Side::Bottom
+            } else {
+                crate::view::widgets::enter::Side::Right
+            },
+        ))
         .role("menu")
         .label(label.to_owned())
         .padding(Edges::xy(1.0, panel_pad()))

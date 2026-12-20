@@ -60,6 +60,7 @@ fn every_named_transition_uses_a_spec_duration() {
         transitions::DIALOG_IN,
         transitions::DIALOG_OUT,
         transitions::SHEET_IN,
+        transitions::SHEET_OUT,
         transitions::TAB_SWITCH,
         transitions::SIDEBAR,
         transitions::COLLAPSE,
@@ -81,6 +82,7 @@ fn every_named_transition_uses_a_spec_duration() {
 fn easings_start_at_zero_end_at_one_and_never_go_backwards() {
     for easing in [
         Easing::Linear,
+        Easing::Ease,
         Easing::EaseOut,
         Easing::EaseIn,
         Easing::EaseInOut,
@@ -115,16 +117,22 @@ fn reduced_motion_completes_every_transition_at_once() {
 }
 
 #[test]
-fn hover_tint_fades_in_over_the_fast_duration() {
+fn hover_tint_fades_in_over_the_base_duration() {
     let mut rt = runtime();
     rt.pointer_move(20.0, 20.0);
     rt.frame(0.016);
     let first = tint(&rt);
     assert!(first < 8, "starts below the target, got {first}");
     assert!(rt.animating());
-    rt.frame(0.016);
+    // 150 ms ease-in-out: a slow start, so compare 48 ms with 96 ms.
+    rt.frame(0.032);
+    let early = tint(&rt);
+    rt.frame(0.048);
     let second = tint(&rt);
-    assert!(second > first && second < 8, "{first} -> {second}");
+    assert!(
+        second > early && second < 8,
+        "{first} -> {early} -> {second}"
+    );
     for _ in 0..10 {
         rt.frame(0.016);
     }
@@ -411,4 +419,33 @@ fn fade_fill_is_immediate_under_reduced_motion_and_on_settled_frames() {
     rt.state_mut().0 = true;
     rt.frame(0.0);
     assert_eq!(chip_alpha(&rt), 40);
+}
+
+#[test]
+fn the_overlay_transitions_match_the_reference_durations_and_curves() {
+    // Popover, menu and tooltip: 150 ms, the CSS `ease` keyword, both ways.
+    assert_eq!(
+        transitions::POPOVER_IN,
+        Transition::new(0.150, Easing::Ease)
+    );
+    assert_eq!(transitions::POPOVER_OUT, transitions::POPOVER_IN);
+    // Dialog: 200 ms both ways. Sheet: 300 ms in, 200 ms out, ease-in-out.
+    assert_eq!(transitions::DIALOG_IN, Transition::new(0.200, Easing::Ease));
+    assert_eq!(transitions::DIALOG_OUT, transitions::DIALOG_IN);
+    assert_eq!(
+        transitions::SHEET_IN,
+        Transition::new(0.300, Easing::EaseInOut)
+    );
+    assert_eq!(
+        transitions::SHEET_OUT,
+        Transition::new(0.200, Easing::EaseInOut)
+    );
+    // Colour transitions: Tailwind's 150 ms ease-in-out, hover in and out alike.
+    assert_eq!(transitions::HOVER_IN, transitions::HOVER_OUT);
+    assert_eq!(transitions::PRESS, transitions::HOVER_IN);
+    assert_eq!(transitions::FOCUS_RING, transitions::HOVER_IN);
+    // CSS `ease` rises faster than ease-in-out early on and meets both ends.
+    assert!(Easing::Ease.apply(0.25) > Easing::EaseInOut.apply(0.25));
+    assert_eq!(Easing::Ease.apply(0.0), 0.0);
+    assert_eq!(Easing::Ease.apply(1.0), 1.0);
 }
