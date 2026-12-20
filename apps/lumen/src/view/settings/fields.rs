@@ -149,8 +149,7 @@ pub(in crate::view) fn outline_button(state: &State, label: &str, key: &str, wid
         (width - 24.0).max(8.0),
         lumen_framework::FontWeight::Medium,
     );
-    let label_w =
-        text_width_px_weight(&shown, 14.0, lumen_framework::FontWeight::Medium) + 1.0;
+    let label_w = text_width_px_weight(&shown, 14.0, lumen_framework::FontWeight::Medium) + 1.0;
     row()
         .button(key, label)
         .size(Size::Fixed(width), Size::Fixed(BUTTON_H))

@@ -146,7 +146,13 @@ pub(super) fn half_grid(value: f32) -> bool {
     (doubled - doubled.round()).abs() <= 0.02
 }
 
-pub(super) fn width_of(text: &str, size: f32, mono: bool, weight: FontWeight, family: Option<&str>) -> f32 {
+pub(super) fn width_of(
+    text: &str,
+    size: f32,
+    mono: bool,
+    weight: FontWeight,
+    family: Option<&str>,
+) -> f32 {
     match family {
         Some(family) => {
             let bold = matches!(

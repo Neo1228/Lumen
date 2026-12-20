@@ -524,8 +524,7 @@ mod duration_tests {
     fn weighted_fit_keeps_a_label_that_just_fits_and_cuts_one_that_does_not() {
         let weight = lumen_framework::FontWeight::Medium;
         let label = "Refresh catalogs";
-        let width =
-            lumen_framework::render::measure_text_weight(label, 14.0, false, weight).ceil();
+        let width = lumen_framework::render::measure_text_weight(label, 14.0, false, weight).ceil();
         assert_eq!(fit_text_weight(label, 14.0, width, weight), label);
         let cut = fit_text_weight(label, 14.0, width - 1.0, weight);
         assert!(cut.ends_with('…'), "{cut}");

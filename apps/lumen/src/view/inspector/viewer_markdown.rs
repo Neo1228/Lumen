@@ -1,7 +1,7 @@
 //! Rendered Markdown of the open file (`/preview`), drawn a window of blocks at a time.
 //!
 //! A document is parsed and laid out once (block tops and margins only, see
-//! [`index_markdown`]); each frame then builds the blocks that overlap the viewport. The cost of
+//! `index_markdown`); each frame then builds the blocks that overlap the viewport. The cost of
 //! a frame follows the window, not the file.
 
 use std::cell::RefCell;

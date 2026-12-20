@@ -20,11 +20,7 @@ fn button_w(label: &str) -> f32 {
 
 /// Width of a `size="sm"` outline button: 14px medium label plus `px-3` on both sides.
 fn outline_w(label: &str) -> f32 {
-    (text_width_px_weight(
-        label,
-        14.0,
-        lumen_framework::FontWeight::Medium,
-    ) + 26.0)
+    (text_width_px_weight(label, 14.0, lumen_framework::FontWeight::Medium) + 26.0)
         .ceil()
         .max(84.0)
 }

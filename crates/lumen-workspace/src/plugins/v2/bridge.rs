@@ -1,4 +1,4 @@
-//! The default [`AppBridge`](super::host::AppBridge): reads are answered from snapshots the app
+//! The default [`AppBridge`]: reads are answered from snapshots the app
 //! publishes each tick, actions are queued as [`Effect`]s the app drains and performs on its own
 //! thread. A plugin process never blocks the UI thread and never touches app state directly.
 

@@ -74,7 +74,7 @@ pub fn entries<'a, T>(
 
 /// The legacy view of a v2 manifest: slash aliases for commands whose action is a slash command.
 /// Hooks and MCP servers are not mirrored; v2 delivers hooks to the plugin process and lists its
-/// own MCP servers through [`super::resolve::mcp_servers`].
+/// own MCP servers through [`super::super::resolve::mcp_servers`].
 pub fn legacy_manifest(manifest: &ManifestV2) -> PluginManifest {
     let commands = manifest
         .contributes

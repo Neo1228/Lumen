@@ -358,7 +358,7 @@ pub(super) fn context_ring(state: &State) -> El {
         .child(El::icon(ring_svg(usage.percent), RING_PX, color))
 }
 
-/// Banner title: "<agent> limit hit" (or "rate limit hit").
+/// Banner title: "&lt;agent&gt; limit hit" (or "rate limit hit").
 fn banner_title(view: &UsageLimitView) -> String {
     tr_args(
         match view.kind {
