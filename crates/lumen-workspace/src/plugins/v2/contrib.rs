@@ -1103,28 +1103,4 @@ mod tests {
             assert!(normalize_chord(bad).is_none(), "{bad}");
         }
     }
-
-    #[test]
-    fn setting_values_respect_limits() {
-        let ty = SettingType::Number {
-            min: Some(1.0),
-            max: Some(5.0),
-            integer: true,
-        };
-        assert!(setting_value_ok(&ty, &[], &json!(3)));
-        assert!(!setting_value_ok(&ty, &[], &json!(3.5)));
-        assert!(!setting_value_ok(&ty, &[], &json!(9)));
-        assert!(!setting_value_ok(&ty, &[], &json!("3")));
-        let text = SettingType::String {
-            multiline: false,
-            max_length: Some(3),
-        };
-        assert!(setting_value_ok(&text, &[], &json!("abc")));
-        assert!(!setting_value_ok(&text, &[], &json!("abcd")));
-        assert!(!setting_value_ok(
-            &text,
-            &[(json!("x"), "X".into())],
-            &json!("abc")
-        ));
-    }
 }

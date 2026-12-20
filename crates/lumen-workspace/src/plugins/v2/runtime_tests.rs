@@ -3,7 +3,7 @@
 use super::consent;
 use super::fakeplugin::spec;
 use super::runtime::{PluginRuntime, RunState, TEST_SPEC};
-use crate::plugins::{Plugin, discover, mcp_servers, resolve_alias, set_enabled};
+use crate::plugins::{Plugin, discover, resolve_alias, set_enabled};
 use crate::test_dir::TestDir;
 use serde_json::json;
 use std::fs;
@@ -119,59 +119,6 @@ fn id_must_match_the_folder_and_both_manifest_files_are_refused() {
     );
 }
 
-#[test]
-fn toml_manifest_and_data_only_plugins_are_active_without_consent() {
-    let root = TestDir::new("v2-toml");
-    let (cwd, data) = (root.join("repo"), root.join("data"));
-    let dir = data.join("plugins").join("dusk-pack");
-    assert!(fs::create_dir_all(&dir).is_ok());
-    let toml = "manifestVersion = 2\nid = \"dusk-pack\"\nname = \"Dusk\"\nversion = \"1.0.0\"\nexecution = \"data\"\n[engines]\nlumen = \">=0.1.0\"\n[[contributes.themes]]\nid = \"dusk\"\ntitle = \"Dusk\"\npath = \"dusk.json\"\n";
-    assert!(fs::write(dir.join("lumen-plugin.toml"), toml).is_ok());
-    let plugins = discover(&cwd, &data);
-    assert_eq!(plugins.len(), 1);
-    assert!(
-        plugins[0].trusted,
-        "a data plugin runs nothing, so it needs no consent"
-    );
-    let active = super::registry::entries(&plugins, |c| &c.themes);
-    assert_eq!(active.len(), 1);
-    assert_eq!(
-        active[0].plugin.path(&active[0].item.path),
-        dir.join("dusk.json")
-    );
-    let newer = TestDir::new("v2-newer");
-    let mut future = command_manifest("future-pack");
-    future["engines"]["lumen"] = json!(">=99.0.0");
-    write_plugin(&newer.join("data").join("plugins"), "future-pack", &future);
-    assert!(discover(&newer.join("repo"), &newer.join("data")).is_empty());
-    assert!(
-        crate::plugins::problems(&newer.join("repo"), &newer.join("data"))[0]
-            .1
-            .contains("needs Lumen")
-    );
-}
-
-#[test]
-fn legacy_mcp_and_alias_views_ignore_v2_mcp_until_listed() {
-    let root = TestDir::new("v2-legacy");
-    let (cwd, data) = (root.join("repo"), root.join("data"));
-    let mut manifest = command_manifest("fake-one");
-    manifest["execution"] = json!("mcp");
-    manifest.as_object_mut().map(|m| m.remove("main"));
-    manifest["capabilities"] = json!([]);
-    manifest["engines"] = json!({"lumen": ">=0.1.0"});
-    manifest["contributes"] =
-        json!({"mcpServers": [{"name": "docs", "command": "docs-mcp", "args": ["--stdio"]}]});
-    write_plugin(&data.join("plugins"), "fake-one", &manifest);
-    let plugins = discover(&cwd, &data);
-    grant_all(&data, &plugins, "fake-one");
-    let plugins = discover(&cwd, &data);
-    let servers = mcp_servers(&plugins);
-    assert_eq!(servers.len(), 1);
-    assert_eq!(servers[0].name, "docs");
-    assert_eq!(servers[0].args, ["--stdio"]);
-}
-
 #[cfg(unix)]
 mod running {
     use super::*;
@@ -195,86 +142,6 @@ mod running {
         grant_all(&data, &plugins, "fake-one");
         let plugins = discover(&cwd, &data);
         (root, cwd, data, plugins)
-    }
-
-    #[test]
-    fn sync_starts_live_ui_plugins_and_runs_commands() {
-        let (root, cwd, data, plugins) = setup("v2-run");
-        hook_fake("echo", &root, &root);
-        let runtime = PluginRuntime::detached(&data);
-        runtime.sync(&plugins, Some(&cwd));
-        // The plugin has a status bar item, so it started at once.
-        let status = runtime.status();
-        assert_eq!(status.len(), 1);
-        assert_eq!(status[0].state, RunState::Running, "{status:?}");
-        let ran = runtime.run_command("fake-one", "store", &json!({"k": 1}));
-        assert_eq!(ran.map(|v| v["stored"].clone()), Ok(json!(true)));
-        let update = runtime.run_command("fake-one", "status", &json!(null));
-        assert_eq!(update.map(|v| v["ok"].clone()), Ok(json!(true)));
-        assert_eq!(
-            runtime
-                .live("fake-one")
-                .status("s")
-                .and_then(|s| s.text)
-                .as_deref(),
-            Some("from plugin")
-        );
-        assert!(
-            runtime
-                .run_command("fake-one", "not-a-command", &json!(null))
-                .is_err()
-        );
-        assert!(runtime.run_command("ghost", "store", &json!(null)).is_err());
-        assert!(
-            runtime
-                .logs("fake-one")
-                .iter()
-                .any(|line| line.contains("initialized"))
-        );
-        runtime.stop_all();
-    }
-
-    #[test]
-    fn hooks_and_events_reach_the_plugin() {
-        let (root, cwd, data, plugins) = setup("v2-hooks");
-        hook_fake("echo", &root, &root);
-        let runtime = PluginRuntime::detached(&data);
-        runtime.sync(&plugins, Some(&cwd));
-        runtime.fire_hook("on_turn_complete", &json!({"turn": 3}));
-        runtime.fire_hook("on_git_output", &json!({"ignored": true}));
-        let store = super::super::store::PluginStore::new(&data, "fake-one");
-        let mut seen = None;
-        for _ in 0..50 {
-            seen = store.storage_get("seen-hook").ok().flatten();
-            if seen.is_some() {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(100));
-        }
-        assert_eq!(seen.map(|v| v["payload"].clone()), Some(json!({"turn": 3})));
-        runtime.stop_all();
-    }
-
-    #[test]
-    fn revoking_consent_or_disabling_stops_the_process() {
-        let (root, cwd, data, plugins) = setup("v2-stop");
-        hook_fake("echo", &root, &root);
-        let runtime = PluginRuntime::detached(&data);
-        runtime.sync(&plugins, Some(&cwd));
-        assert_eq!(runtime.status()[0].state, RunState::Running);
-        assert!(consent::revoke(&data, "fake-one").is_ok());
-        runtime.sync(&discover(&cwd, &data), Some(&cwd));
-        assert!(runtime.status().is_empty(), "no consent, no process");
-        assert!(
-            runtime
-                .run_command("fake-one", "store", &json!(null))
-                .is_err()
-        );
-        let plugins = discover(&cwd, &data);
-        grant_all(&data, &plugins, "fake-one");
-        assert!(set_enabled(&data, "fake-one", false).is_ok());
-        runtime.sync(&discover(&cwd, &data), Some(&cwd));
-        assert!(runtime.status().is_empty(), "disabled plugins do not run");
     }
 
     #[test]

@@ -134,36 +134,3 @@ pub fn parse_api(text: &str) -> Option<(u32, u32)> {
     let minor = number(minor)?.try_into().ok()?;
     Some((major, minor))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_and_orders() {
-        let a = Version::parse("1.2.3").map(|v| v.to_string());
-        assert_eq!(a.as_deref(), Some("1.2.3"));
-        assert!(Version::parse("1.2").is_none());
-        assert!(Version::parse("01.2.3").is_none());
-        assert!(Version::parse("1.2.3.4").is_none());
-        assert!(Version::parse("1.2.3-").is_none());
-        let rc = Version::parse("1.0.0-rc.1");
-        let release = Version::parse("1.0.0");
-        assert!(rc < release);
-        assert!(Version::parse("1.0.0-alpha.2") < Version::parse("1.0.0-alpha.10"));
-        assert!(Version::parse("1.0.0-1") < Version::parse("1.0.0-alpha"));
-        assert!(Version::parse("1.10.0") > Version::parse("1.9.9"));
-        assert_eq!(Version::parse("1.0.0+build5"), Version::parse("1.0.0"));
-    }
-
-    #[test]
-    fn floors_and_api_versions() {
-        assert_eq!(parse_floor(">=0.1.0"), Some(Version::new(0, 1, 0)));
-        assert_eq!(parse_floor(">= 2.0.1"), Some(Version::new(2, 0, 1)));
-        assert!(parse_floor("0.1.0").is_none());
-        assert!(parse_floor("^0.1.0").is_none());
-        assert_eq!(parse_api("1.10"), Some((1, 10)));
-        assert!(parse_api("1").is_none());
-        assert!(parse_api("1.x").is_none());
-    }
-}

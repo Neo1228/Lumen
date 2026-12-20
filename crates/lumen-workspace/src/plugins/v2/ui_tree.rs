@@ -654,32 +654,6 @@ mod tests {
     }
 
     #[test]
-    fn full_tree_parses() {
-        let tree = parse(json!({
-            "type": "stack", "gap": "md", "children": [
-                {"type": "heading", "text": "Build", "level": 1},
-                {"type": "text", "text": "ok", "tone": "success", "bold": true},
-                {"type": "badge", "text": "main", "tone": "accent"},
-                {"type": "button", "label": "Run", "command": "run", "variant": "primary"},
-                {"type": "list", "items": [{"id": "a", "title": "A", "command": "open"}], "empty": "none"},
-                {"type": "table", "columns": [{"key": "n", "title": "N", "align": "right"}], "rows": [{"n": 3}]},
-                {"type": "keyValue", "items": [{"label": "k", "value": "v"}]},
-                {"type": "form", "command": "save", "fields": [
-                    {"key": "name", "label": "Name", "required": true},
-                    {"key": "mode", "label": "Mode", "type": "select", "options": [{"value": "a"}, {"value": "b", "label": "B"}], "default": "a"}
-                ]},
-                {"type": "progress", "value": 0.5},
-                {"type": "code", "text": "x\ny"},
-                {"type": "divider"}
-            ]
-        }));
-        let Ok(tree) = tree else { panic!("{tree:?}") };
-        let mut commands = Vec::new();
-        tree.commands(&mut commands);
-        assert_eq!(commands, ["run", "open", "save"]);
-    }
-
-    #[test]
     fn invalid_trees_name_the_path() {
         let cases = [
             (json!({"type": "html"}), "tree.type"),

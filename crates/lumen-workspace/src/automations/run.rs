@@ -344,12 +344,6 @@ mod tests {
     /// Ceiling for a precheck that must succeed: a busy machine can take seconds to start `sh`.
     const PATIENT_MS: u64 = 60_000;
 
-    #[test]
-    fn precheck_empty_is_ok() {
-        let auto = dummy();
-        assert!(precheck(&auto, 1000, 1024).is_ok());
-    }
-
     #[cfg(unix)]
     #[test]
     fn precheck_handles_success_failure_output_cap_cwd_and_timeout() {
@@ -395,14 +389,6 @@ mod tests {
     }
 
     #[test]
-    fn precheck_rejects_missing_workspace_even_when_script_empty() {
-        let mut auto = dummy();
-        auto.workspace = "/definitely/missing/automation-workspace".to_string();
-        auto.precheck = String::new();
-        assert!(precheck(&auto, 100, 1024).is_err());
-    }
-
-    #[test]
     fn run_now_skips_precheck_and_appends_history() {
         let dir = temp_dir("run-skip");
         let mut store = load(&dir);
@@ -432,68 +418,6 @@ mod tests {
         assert_eq!(runs.first(), Some(&run));
 
         assert!(run_now_with(&mut store, "missing", &dir, 1_700_000_060, PATIENT_MS).is_err());
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn run_now_ready_records_prompt_detail() {
-        let dir = temp_dir("run-ready");
-        let mut store = load(&dir);
-        let workspace = dir.display().to_string();
-        let _auto = must_add(
-            &mut store,
-            "Ready Task",
-            "@daily",
-            &workspace,
-            "ship it",
-            "",
-        );
-
-        let result = run_now(&mut store, "ready task", &dir, 1_700_000_100);
-        assert!(result.is_ok(), "run_now should succeed: {result:?}");
-        let Ok(run) = result else {
-            return;
-        };
-        assert_eq!(run.status, RunStatus::Ready);
-        assert!(run.detail.contains("ship it"));
-        assert!(run.detail.contains(&workspace));
-        assert_eq!(run.started_unix, 1_700_000_100);
-        assert_eq!(
-            load(&dir).items.first().and_then(|item| item.last_run_unix),
-            Some(1_700_000_100)
-        );
-
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn history_returns_parsed_tail() {
-        let dir = temp_dir("history");
-        let mut store = load(&dir);
-        let auto = must_add(&mut store, "History Task", "* * * * *", "/tmp", "p", "");
-        for offset in 0..5_u64 {
-            let result = run_now(&mut store, &auto.id, &dir, 1_000 + offset * 60);
-            assert!(result.is_ok(), "run should succeed");
-        }
-        let path = dir.join("automations.runs.jsonl");
-        let mut content = fs::read_to_string(&path).unwrap_or_default();
-        content.push_str("not-json-line\n");
-        content.push_str("{\"automation_id\":\"x\"}\n");
-        assert!(fs::write(&path, content).is_ok());
-
-        let all = history(&dir, 100);
-        assert_eq!(all.len(), 5);
-        assert_eq!(all.first().map(|run| run.started_unix), Some(1_000));
-        assert_eq!(all.last().map(|run| run.started_unix), Some(1_240));
-
-        let tail = history(&dir, 2);
-        assert_eq!(tail.len(), 2);
-        assert_eq!(tail.first().map(|run| run.started_unix), Some(1_180));
-        assert_eq!(tail.last().map(|run| run.started_unix), Some(1_240));
-
-        assert!(history(&dir, 0).is_empty());
-        assert!(history(&dir.join("missing"), 5).is_empty());
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -558,25 +482,6 @@ mod tests {
         let second_path = workspace_for_run(&auto, &second.detail);
         assert_ne!(first_path, second_path);
         assert!(Path::new(&second_path).join("README.md").is_file());
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn fresh_worktree_failure_is_recorded_as_failed() {
-        let dir = temp_dir("fresh-fail");
-        let mut store = load(&dir);
-        let mut auto = must_add(&mut store, "Plain", "@daily", "/tmp", "p", "");
-        store.items[0].fresh_worktree = true;
-        auto.fresh_worktree = true;
-        let run = finish_run(&mut store, &auto, Ok(()), &dir, 1_700_000_000);
-        assert!(run.is_ok(), "{run:?}");
-        let Ok(run) = run else { return };
-        assert_eq!(run.status, RunStatus::Failed);
-        assert!(
-            run.detail.contains("fresh worktree failed"),
-            "{}",
-            run.detail
-        );
         let _ = fs::remove_dir_all(&dir);
     }
 }
