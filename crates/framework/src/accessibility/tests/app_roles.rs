@@ -238,3 +238,23 @@ fn state_facts_map_without_false_toggles() {
         Some(accesskit::Invalid::True)
     );
 }
+
+#[test]
+fn scrims_are_unnamed_and_not_clickable() {
+    let mut scrim = hit(
+        Some("quick.scrim"),
+        0.0,
+        0.0,
+        400.0,
+        300.0,
+        Some("button"),
+        Some("Close dialog"),
+    );
+    scrim.press = true;
+    let scene = Scene::default().with_hits(vec![scrim]);
+    let update = super::build_tree_update(&scene, None, (400, 300), 1.0);
+    let node = by_key(&update, "quick.scrim");
+    assert_ne!(node.role(), Role::Button);
+    assert_eq!(node.label(), None);
+    assert!(!node.supports_action(accesskit::Action::Click));
+}
