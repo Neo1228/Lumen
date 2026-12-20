@@ -228,7 +228,7 @@ pub(super) fn cancel_note(
         .child(
             El::text(esc, 10.0, Color::rgba(ink.r, ink.g, ink.b, 178))
                 .medium()
-                .size(Size::Fixed(esc_w), Size::Fixed(10.0)),
+                .size(Size::Fixed(esc_w), Size::Fixed(14.0)),
         );
     Answer { el, w }
 }
@@ -308,6 +308,16 @@ pub(super) fn reply_footer(
     let plan = plan(&m, &widths, avail);
     let height = 1.0 + 2.0 * m.pad_y + body_h(&m, &plan);
     let value = state.approval_reply(id);
+    let group_w: f32 =
+        widths.iter().sum::<f32>() + m.gap_buttons * widths.len().saturating_sub(1) as f32;
+    let field_w = if plan.same_line {
+        avail - m.gap_x - group_w
+    } else {
+        avail
+    };
+    let placeholder =
+        crate::view::text::fit_text(placeholder, FS_BODY, (field_w - 14.0).max(40.0), false);
+    let placeholder = placeholder.as_str();
     let line_pad = (m.field_h - 20.0) / 2.0;
     let field = El::text_input(APPROVAL_REPLY_KEY, value, FS_BODY, fg_text())
         .placeholder(placeholder)
