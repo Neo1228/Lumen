@@ -670,18 +670,94 @@ fn owner_only(path: &Path) -> bool {
 impl State {
     /// SetPanesC43: open the OS privacy pane for notifications or the microphone.
     pub fn open_os_privacy(&mut self, microphone: bool) {
-        #[cfg(target_os = "macos")]
-        let url = if microphone {
-            "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+        if microphone {
+            self.open_os_privacy_pane("microphone");
         } else {
-            "x-apple.systempreferences:com.apple.Notifications-Settings.extension"
+            #[cfg(target_os = "macos")]
+            let url = "x-apple.systempreferences:com.apple.Notifications-Settings.extension";
+            #[cfg(not(target_os = "macos"))]
+            let url = "";
+            self.open_privacy_url(url);
+        }
+    }
+
+    /// Open a macOS privacy pane by kind: `microphone`, `screen`, `fulldisk` or
+    /// `localnetwork`. Other platforms do nothing.
+    pub fn open_os_privacy_pane(&mut self, pane: &str) {
+        #[cfg(target_os = "macos")]
+        let url = match pane {
+            "microphone" => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+            }
+            "screen" => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"
+            }
+            "fulldisk" => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+            }
+            "localnetwork" => {
+                "x-apple.systempreferences:com.apple.preference.security?Privacy_LocalNetwork"
+            }
+            _ => "",
         };
         #[cfg(not(target_os = "macos"))]
-        let url = "";
+        let url = {
+            let _ = pane;
+            ""
+        };
+        self.open_privacy_url(url);
+    }
+
+    fn open_privacy_url(&mut self, url: &str) {
         if !url.is_empty() && !crate::os::open_in_browser(url) {
             self.settings_note(crate::i18n::tr(
                 "state.settings.open_privacy_settings_failed",
             ));
+        }
+    }
+
+    /// Write a small diagnostics report to `diagnostics.txt` in the data folder for the user to
+    /// review before sharing. Nothing is uploaded.
+    pub fn settings_create_diagnostics(&mut self) {
+        let mut report = String::new();
+        report.push_str(&format!(
+            "Lumen {}\n{}\n\n",
+            env!("CARGO_PKG_VERSION"),
+            std::env::consts::OS
+        ));
+        report.push_str("Environment doctor:\n");
+        for probe in self.settings_ui.doctor.results() {
+            report.push_str(&format!(
+                "  {}: {}\n",
+                probe.name,
+                if probe.found() {
+                    probe.version.as_str()
+                } else {
+                    "not found"
+                }
+            ));
+        }
+        report.push_str("\nSettings:\n");
+        report.push_str(&format!(
+            "  telemetry: {}\n",
+            if self.telemetry_pane().enabled {
+                "on"
+            } else {
+                "off"
+            }
+        ));
+        report.push_str(&format!(
+            "  diagnostics findings: {}\n",
+            self.inspector().diagnostics.len()
+        ));
+        let path = self.data_dir().join("diagnostics.txt");
+        match std::fs::write(&path, report) {
+            Ok(()) => self.settings_note(format!(
+                "{} {}",
+                crate::i18n::tr("settings_b.privacy.diagnostics_saved"),
+                path.display()
+            )),
+            Err(_) => self.settings_note(crate::i18n::tr("settings_b.privacy.diagnostics_failed")),
         }
     }
 

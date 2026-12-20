@@ -4,13 +4,12 @@
 use crate::icons::{self, AppIcon};
 use crate::state::{ORCHESTRATION_STARTERS, OrchestrationNumber, OrchestrationRole, SettingsField};
 use crate::view::prelude::*;
-use crate::view::settings::fields::{FIELD_H, action_button, control_fill, text_field};
+use crate::view::settings::fields::{action_button, control_fill, text_field};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_bare_group_marker_desc,
-    settings_control_row, settings_group_marker, settings_group_marker_desc, settings_info_row,
-    settings_switch_row,
+    settings_group_marker, settings_group_marker_desc, settings_info_row, settings_switch_row,
 };
 use crate::view::text::{text_width_px_weight, wrap_to_width};
 use crate::view::theme::{control_border, fg_text, muted, over, red};
@@ -462,13 +461,21 @@ pub(super) fn orchestration_rows(state: &State, cols: SettingsCols, kp: &str) ->
             state,
             kp,
             "orchestration-depth",
-            settings_control_row(
+            settings_action_row(
                 cols,
-                &tr("settings.orchestration_depth"),
-                &tr("settings.orchestration_depth_desc"),
-                depth_field,
-                96.0,
-                FIELD_H,
+                tr("settings.orchestration_depth").as_str(),
+                tr("settings.orchestration_depth_desc").as_str(),
+                vec![
+                    action_button(state, kp, "orch.depth.down", "−", |s| {
+                        s.orchestration_step(OrchestrationNumber::Depth, -1);
+                        s.orchestration_sync_depth_field();
+                    }),
+                    depth_field,
+                    action_button(state, kp, "orch.depth.up", "+", |s| {
+                        s.orchestration_step(OrchestrationNumber::Depth, 1);
+                        s.orchestration_sync_depth_field();
+                    }),
+                ],
             ),
         ),
         settings_switch_row(

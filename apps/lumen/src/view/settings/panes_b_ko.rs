@@ -106,6 +106,157 @@ pub(super) fn ko(text: &str) -> Option<&'static str> {
         "/git pr adds --draft, so reviewers are not asked until you mark it ready." => {
             "/git pr에 --draft를 붙여 준비됨으로 바꾸기 전에는 리뷰어에게 요청하지 않습니다."
         }
+        "Terminal font size" => "터미널 글꼴 크기",
+        "Terminal line height" => "터미널 줄 높이",
+        "Terminal palette" => "터미널 팔레트",
+        "Import color scheme" => "색 구성 가져오기",
+        "Bundled schemes" => "기본 색 구성",
+        "Terminal bell notifications" => "터미널 벨 알림",
+        "Background fetch" => "백그라운드 가져오기",
+        "Update the local base branch" => "로컬 베이스 브랜치 업데이트",
+        "Branch prefix" => "브랜치 접두사",
+        "Jira issue key case" => "Jira 이슈 키 대소문자",
+        "Automatically rename branches and worktrees" => "브랜치와 워크트리 자동 이름 변경",
+        "Worktree location" => "워크트리 위치",
+        "Source control group order" => "소스 제어 그룹 순서",
+        "Default comparison base" => "기본 비교 기준",
+        "Delete branch on workspace removal" => "작업 공간 제거 시 브랜치 삭제",
+        "Draft by default" => "기본값으로 초안",
+        "Conventional commits" => "컨벤셔널 커밋",
+        "Commit message instructions" => "커밋 메시지 지침",
+        "Commit message prompt" => "커밋 메시지 프롬프트",
+        "Agent browser use" => "에이전트 브라우저 사용",
+        "Default home page" => "기본 홈페이지",
+        "Default search engine" => "기본 검색 엔진",
+        "Default zoom" => "기본 확대/축소",
+        "Memory Saver" => "메모리 절약",
+        "Clear browsing data" => "브라우징 데이터 지우기",
+        "Computer use" => "컴퓨터 사용",
+        "Saved hosts" => "저장된 호스트",
+        "Import from SSH config" => "SSH 구성에서 가져오기",
+        "Add host" => "호스트 추가",
+        "Notifications permission" => "알림 권한",
+        "Native menu bar" => "네이티브 메뉴 막대",
+        "Translucent window" => "반투명 창",
+        "Multiple windows" => "여러 창",
+        "Pet" => "펫",
+        "Put idle agents to sleep" => "유휴 에이전트 절전 모드",
+        "App rail" => "앱 레일",
+        "Activity Center" => "활동 센터",
+        "Orchestration panel" => "오케스트레이션 패널",
+        "Share destination" => "공유 대상",
+        "Shared links" => "공유 링크",
+        "Allow agents and the Lumen CLI to publish skill links" => {
+            "에이전트와 Lumen CLI의 스킬 링크 게시 허용"
+        }
+        "Import skills from a link or bundle" => "링크 또는 번들에서 스킬 가져오기",
+        "Installed skills" => "설치된 스킬",
+        "Allow publishing public artifact links" => "공개 아티팩트 링크 게시 허용",
+        "Show artifacts button" => "아티팩트 버튼 표시",
+        "Artifacts listed" => "표시할 아티팩트 수",
+        "Preview size" => "미리 보기 크기",
+        "Default task source" => "기본 작업 소스",
+        "Default task type" => "기본 작업 유형",
+        "Default task state" => "기본 작업 상태",
+        "Merge method" => "병합 방식",
+        "Parallel workers" => "병렬 작업자",
+        "Show actions" => "작업 표시",
+        "Open link" => "링크 열기",
+        "Use default behavior" => "기본 동작 사용",
+        "Choose what a click does. Cmd/Ctrl-click always opens the link directly." => {
+            "클릭 동작을 선택합니다. Cmd/Ctrl 클릭은 항상 링크를 바로 엽니다."
+        }
+        "Choose what a mouse-wheel click does on a detected terminal URL." => {
+            "감지된 터미널 URL에서 휠 클릭의 동작을 선택합니다."
+        }
+        "File and URL link clicks" => "파일 및 URL 링크 클릭",
+        "Choose how links and file paths open in terminals and chats." => {
+            "터미널과 채팅에서 링크와 파일 경로가 열리는 방식을 선택합니다."
+        }
+        "Remote browsing" => "원격 브라우징",
+        "Choose where remote workspace pages render." => {
+            "원격 작업 공간 페이지가 렌더링되는 위치를 선택합니다."
+        }
+        "Leave blank to open an empty tab." => "비워 두면 빈 탭을 엽니다.",
+        "Lowercase" => "소문자",
+        "Uppercase key" => "대문자 키",
+        "Changes first" => "변경 사항 먼저",
+        "Staged first" => "스테이징 먼저",
+        "Repository default" => "저장소 기본값",
+        "Branch upstream" => "브랜치 업스트림",
+        "Refresh the remote base and fast-forward the matching local branch when creating a workspace. Skip branches with uncommitted changes or local-only commits." => {
+            "작업 공간을 만들 때 원격 베이스를 새로 고치고 일치하는 로컬 브랜치를 빨리 감기합니다. 커밋되지 않은 변경이나 로컬 전용 커밋이 있는 브랜치는 건너뜁니다."
+        }
+        "Choose PROJ-123 or proj-123 in suggested workspace and branch names. Existing and manually entered names stay unchanged." => {
+            "제안된 작업 공간 및 브랜치 이름에서 PROJ-123 또는 proj-123을 선택합니다. 기존 이름과 직접 입력한 이름은 바뀌지 않습니다."
+        }
+        "When an agent starts, rename the generated branch (e.g. Nautilus) to match the task. Pushed and manually named branches stay unchanged." => {
+            "에이전트가 시작되면 생성된 브랜치(예: Nautilus)를 작업에 맞게 이름을 바꿉니다. 푸시되었거나 수동으로 이름을 지정한 브랜치는 바뀌지 않습니다."
+        }
+        "Choose whether Staged Changes or Changes appear first in Source Control." => {
+            "소스 제어에서 스테이징된 변경 사항과 변경 사항 중 어느 것을 먼저 표시할지 선택합니다."
+        }
+        "Compare commits against the repository default or the branch’s upstream. If there’s no upstream, use the repository default. Override per worktree in Git. PR and rebase targets stay unchanged." => {
+            "커밋을 저장소 기본값 또는 브랜치 업스트림과 비교합니다. 업스트림이 없으면 저장소 기본값을 사용합니다. Git에서 워크트리별로 재정의할 수 있습니다. PR 및 리베이스 대상은 바뀌지 않습니다."
+        }
+        "Floating animated pet in the bottom-right corner." => {
+            "오른쪽 아래에 떠다니는 애니메이션 펫입니다."
+        }
+        "Track agents across worktrees on a board or in a separate window." => {
+            "보드나 별도 창에서 워크트리 전반의 에이전트를 추적합니다."
+        }
+        "Stop idle background agent terminals after a delay. Reopen to resume supported sessions." => {
+            "유휴 백그라운드 에이전트 터미널을 일정 시간 후 중지합니다. 지원되는 세션은 다시 열면 재개됩니다."
+        }
+        "Run Codex chats with matching settings in one process." => {
+            "동일한 설정의 Codex 채팅을 한 프로세스에서 실행합니다."
+        }
+        "Download a native runtime for faster startup and lower memory use." => {
+            "더 빠른 시작과 적은 메모리 사용을 위해 네이티브 런타임을 다운로드합니다."
+        }
+        "Icon bar on the left edge for switching between workspaces and other pages." => {
+            "작업 공간과 다른 페이지를 전환하기 위한 왼쪽 가장자리의 아이콘 바입니다."
+        }
+        "Unified inbox on the app rail for agents and bots that need your attention." => {
+            "주의가 필요한 에이전트와 봇을 위한 앱 레일의 통합 받은 편지함입니다."
+        }
+        "New worktree card style" => "새 워크트리 카드 스타일",
+        "Use the new worktree card layout." => "새 워크트리 카드 레이아웃을 사용합니다.",
+        "Worktree card v2" => "워크트리 카드 v2",
+        "Use the second worktree card layout." => "두 번째 워크트리 카드 레이아웃을 사용합니다.",
+        "Ephemeral VMs" => "임시 VM",
+        "Run untrusted work in short-lived virtual machines." => {
+            "신뢰할 수 없는 작업을 짧게 유지되는 가상 머신에서 실행합니다."
+        }
+        "Show the orchestration dashboard in the app." => {
+            "앱에 오케스트레이션 대시보드를 표시합니다."
+        }
+        "Mobile" => "모바일",
+        "Control terminals and agents from your phone." => {
+            "휴대폰에서 터미널과 에이전트를 제어합니다."
+        }
+        "Provider credentials also live under Accounts in Chat & agent. Linear settings live under Integrations › Linear." => {
+            "제공자 자격 증명은 Chat & agent의 계정에도 있습니다. Linear 설정은 통합 › Linear에 있습니다."
+        }
+        "Provider accounts" => "제공자 계정",
+        "Token storage" => "토큰 저장",
+        "GitHub authentication via the gh CLI." => "gh CLI를 통한 GitHub 인증입니다.",
+        "GitLab authentication via the glab CLI." => "glab CLI를 통한 GitLab 인증입니다.",
+        "Bitbucket Cloud authentication with a saved API token or environment variables." => {
+            "저장된 API 토큰 또는 환경 변수를 사용한 Bitbucket Cloud 인증입니다."
+        }
+        "Azure DevOps Repos authentication via token environment variables." => {
+            "토큰 환경 변수를 통한 Azure DevOps Repos 인증입니다."
+        }
+        "Gitea authentication via API token environment variables." => {
+            "API 토큰 환경 변수를 통한 Gitea 인증입니다."
+        }
+        "Connect Linear to browse and link issues." => {
+            "이슈를 찾아보고 연결하려면 Linear를 연결하세요."
+        }
+        "Connect Jira Cloud or update Jira API token credentials." => {
+            "Jira Cloud를 연결하거나 Jira API 토큰 자격 증명을 업데이트합니다."
+        }
         _ => return None,
     })
 }

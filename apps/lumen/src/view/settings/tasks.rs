@@ -350,8 +350,8 @@ pub(super) fn tasks_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
         ));
     }
     rows.push(settings_info_row(
-        "",
-        tr("Provider credentials also live under Accounts in Chat & agent. After Linear is connected, usage details stay under Settings → Linear."),
+        "Provider accounts",
+        tr("Provider credentials also live under Accounts in Chat & agent. Linear settings live under Integrations › Linear."),
     ));
     rows.extend([
         settings_group_marker_desc(

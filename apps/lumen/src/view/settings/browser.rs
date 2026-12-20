@@ -33,8 +33,7 @@ const ROUTING: [&str; 3] = [
     "Ask each time",
 ];
 const PLACEMENT: [&str; 3] = ["Split beside the current pane", "New tab", "New window"];
-const CLICK: [&str; 2] = ["Same tab", "New tab"];
-const MIDDLE: [&str; 2] = ["New tab", "Same tab"];
+const LINK_CLICK: [&str; 3] = ["Show actions", "Open link", "Use default behavior"];
 const PROFILE_NEW: [&str; 2] = ["Share the Default profile", "Give each worktree a profile"];
 const REMOTE: [&str; 2] = ["Open in this computer's browser", "Open on the remote host"];
 
@@ -206,9 +205,13 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         prefs.browser_open_placement,
     );
     let place_opts = as_refs(&place_owned);
-    let plain_owned = indexed(&CLICK, "browser.plain.opt", prefs.browser_plain_click);
+    let plain_owned = indexed(&LINK_CLICK, "browser.plain.opt", prefs.browser_plain_click);
     let plain_opts = as_refs(&plain_owned);
-    let middle_owned = indexed(&MIDDLE, "browser.middle.opt", prefs.browser_middle_click);
+    let middle_owned = indexed(
+        &LINK_CLICK,
+        "browser.middle.opt",
+        prefs.browser_middle_click,
+    );
     let middle_opts = as_refs(&middle_owned);
     let profile_owned = indexed(
         &PROFILE_NEW,
@@ -318,13 +321,13 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             settings_action_row(
                 cols,
                 "Default home page",
-                "Leave blank to open an empty tab on startup.",
+                "Leave blank to open an empty tab.",
                 vec![
                     text_field(
                         state,
                         kp,
                         SettingsField::BrowserHome,
-                        "https://app.invalid",
+                        "https://google.com",
                         field_w,
                     ),
                     action_button(state, kp, "browser.home.save", "Save", |s| {
@@ -447,11 +450,15 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             kp,
             State::set_browser_open_placement,
         ),
+        settings_group_marker_desc(
+            "File and URL link clicks",
+            "Choose how links and file paths open in terminals and chats.",
+        ),
         settings_select_row(
             state,
             small,
             "Plain click",
-            "Choose what a click does. Cmd/Ctrl-click and Shift-click keep their usual system behavior.",
+            "Choose what a click does. Cmd/Ctrl-click always opens the link directly.",
             &plain_opts,
             "browser_plain_click",
             kp,
@@ -461,12 +468,13 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             state,
             small,
             "Middle click",
-            "Choose what a mouse-wheel click does on a link.",
+            "Choose what a mouse-wheel click does on a detected terminal URL.",
             &middle_opts,
             "browser_middle_click",
             kp,
             State::set_browser_middle_click,
         ),
+        settings_group_marker(""),
         settings_switch_row(
             state,
             cols,
@@ -485,6 +493,10 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             "browser_profile_new_tabs",
             kp,
             State::set_browser_profile_new_tabs,
+        ),
+        settings_group_marker_desc(
+            "Remote browsing",
+            "Choose where remote workspace pages render.",
         ),
         settings_select_row(
             state,

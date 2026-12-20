@@ -31,6 +31,50 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
         214.0 + 40.0
     };
     let prefs = state.settings_ui().workflow();
+    let jira_case = prefs.jira_issue_key_case.as_str();
+    let jira_case_options: Vec<(&'static str, &'static str, bool, &'static str)> = vec![
+        (
+            "Lowercase",
+            "settings.git.jira.lowercase",
+            jira_case == "lowercase",
+            "lowercase",
+        ),
+        (
+            "Uppercase key",
+            "settings.git.jira.preserve",
+            jira_case == "preserve",
+            "preserve",
+        ),
+    ];
+    let group_order = prefs.source_control_group_order.as_str();
+    let group_order_options: Vec<(&'static str, &'static str, bool, &'static str)> = vec![
+        (
+            "Changes first",
+            "settings.git.groups.changes",
+            group_order == "changes-first",
+            "changes-first",
+        ),
+        (
+            "Staged first",
+            "settings.git.groups.staged",
+            group_order == "staged-first",
+            "staged-first",
+        ),
+    ];
+    let compare_options: Vec<(&'static str, &'static str, bool, bool)> = vec![
+        (
+            "Repository default",
+            "settings.git.compare.repository",
+            !prefs.compare_against_upstream,
+            false,
+        ),
+        (
+            "Branch upstream",
+            "settings.git.compare.upstream",
+            prefs.compare_against_upstream,
+            true,
+        ),
+    ];
     let minutes = prefs.fetch_minutes;
     let labels: Vec<String> = FETCH_MINUTES_CHOICES
         .iter()
@@ -160,6 +204,20 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
         anchored(
             state,
             kp,
+            "git-update-local-base",
+            settings_switch_row(
+                state,
+                cols,
+                "Update the local base branch",
+                "Refresh the remote base and fast-forward the matching local branch when creating a workspace. Skip branches with uncommitted changes or local-only commits.",
+                prefs.update_local_base_branch,
+                &format!("{kp}settings.git.update_local_base"),
+                State::settings_set_update_local_base_branch,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
             "git-branch-prefix-mode",
             settings_toggle_row(
                 state,
@@ -194,6 +252,34 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
         anchored(
             state,
             kp,
+            "git-jira-case",
+            settings_toggle_row(
+                state,
+                small,
+                "Jira issue key case",
+                "Choose PROJ-123 or proj-123 in suggested workspace and branch names. Existing and manually entered names stay unchanged.",
+                &jira_case_options,
+                kp,
+                State::settings_set_jira_issue_key_case,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "git-auto-rename",
+            settings_switch_row(
+                state,
+                cols,
+                "Automatically rename branches and worktrees",
+                "When an agent starts, rename the generated branch (e.g. Nautilus) to match the task. Pushed and manually named branches stay unchanged.",
+                prefs.auto_rename_branch_from_work,
+                &format!("{kp}settings.git.auto_rename"),
+                State::settings_set_auto_rename_branch,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
             "git-worktree-location",
             settings_toggle_row(
                 state,
@@ -218,6 +304,34 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
                 "git_branch_template",
                 kp,
                 State::set_branch_template_choice,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "git-group-order",
+            settings_toggle_row(
+                state,
+                small,
+                "Source control group order",
+                "Choose whether Staged Changes or Changes appear first in Source Control.",
+                &group_order_options,
+                kp,
+                State::settings_set_source_control_group_order,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "git-compare-base",
+            settings_toggle_row(
+                state,
+                small,
+                "Default comparison base",
+                "Compare commits against the repository default or the branch’s upstream. If there’s no upstream, use the repository default. Override per worktree in Git. PR and rebase targets stay unchanged.",
+                &compare_options,
+                kp,
+                State::settings_set_compare_against_upstream,
             ),
         ),
         anchored(
