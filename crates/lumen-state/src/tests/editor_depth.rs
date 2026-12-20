@@ -21,20 +21,6 @@ fn chord(ch: char, shift: bool, alt: bool) -> Chord {
     }
 }
 
-fn type_text(state: &mut State, text: &str) {
-    for ch in text.chars() {
-        state.handle_key(KeyInput::Text(ch.to_string()));
-    }
-}
-
-fn text(state: &State) -> String {
-    state
-        .editor
-        .as_ref()
-        .map(|e| e.text.clone())
-        .unwrap_or_default()
-}
-
 fn caret(state: &State) -> usize {
     state.editor.as_ref().map_or(0, |e| e.cursor)
 }
