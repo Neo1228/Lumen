@@ -1,7 +1,7 @@
 //! Agents block of the Chat & agent pane: which CLI new agents start as, the permission each one
 //! launches with, folder trust and chat resume. Each row drives `lumen_state::PanePrefs`.
 
-use lumen_state::{AGENT_CLIS, AgentPermission, supports_permission};
+use lumen_state::{AGENT_CLIS, AgentPermission, AgentSurface, supports_permission};
 
 use crate::view::prelude::*;
 use crate::view::settings::fields::action_button;
@@ -95,6 +95,10 @@ fn mode_key(mode: AgentPermission) -> &'static str {
     }
 }
 
+fn apply_surface(state: &mut State, surface: AgentSurface) {
+    state.set_agent_default_surface(surface);
+}
+
 fn apply_default_agent(state: &mut State, id: &'static str) {
     state.set_default_agent(id);
 }
@@ -169,6 +173,20 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
             (label, key, prefs.hibernate_idle_minutes == minutes, minutes)
         })
         .collect();
+    let surface_options: Vec<(&str, &str, bool, AgentSurface)> = vec![
+        (
+            "Terminal",
+            "settings.agents.surface.terminal",
+            prefs.agent_default_surface == AgentSurface::Terminal,
+            AgentSurface::Terminal,
+        ),
+        (
+            "Chat",
+            "settings.agents.surface.chat",
+            prefs.agent_default_surface == AgentSurface::Chat,
+            AgentSurface::Chat,
+        ),
+    ];
     let mut rows = vec![
         settings_group_marker_desc("New agents", "Defaults for new agents on this computer."),
         anchored(
@@ -203,6 +221,21 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
                 "agent_permission",
                 kp,
                 apply_all_permission,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "agents-surface",
+            settings_select_row(
+                state,
+                cols,
+                "Open agents as",
+                "Where an agent opens by default. Chat drives the agent through its structured protocol (Claude, Codex and agents that speak ACP); other agents always open in a terminal tab.",
+                &surface_options,
+                "agent_surface",
+                kp,
+                apply_surface,
             ),
         ),
         anchored(
@@ -246,6 +279,20 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
                 "agent_hibernate_after",
                 kp,
                 State::set_hibernate_idle_minutes,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "agents-update-check",
+            settings_switch_row(
+                state,
+                cols,
+                "Check for agent updates",
+                "Once a day, look up the newest release of each installed agent and say when one is out. Updating always asks first and shows the command.",
+                prefs.check_agent_updates,
+                &format!("{kp}settings.agents.update_check"),
+                State::set_check_agent_updates,
             ),
         ),
         settings_group_marker_desc(

@@ -325,7 +325,16 @@ fn agent_row(state: &State, cli: &AgentCli, content_w: f32) -> El {
     } else {
         muted()
     };
-    let detail_w = (content_w - 260.0).max(80.0);
+    let update_to = state.agent_update_available(cli.id).map(str::to_owned);
+    let can_update = update_to.is_some() && state.agent_updatable(cli.id);
+    let detail_w = (content_w - 260.0 - if can_update { 74.0 } else { 0.0 }).max(80.0);
+    let detail = match &update_to {
+        Some(latest) => tr_args(
+            "agents.update_to",
+            &[("detail", Arg::Str(&detail)), ("latest", Arg::Str(latest))],
+        ),
+        None => detail,
+    };
     let key = format!("agents.row.{}", cli.id);
     let hovered = is_hovered(state, &key);
     let mut line = row()
@@ -360,6 +369,18 @@ fn agent_row(state: &State, cli: &AgentCli, content_w: f32) -> El {
         } else {
             tr("agents.settings")
         };
+        if can_update {
+            let update_id = cli.id.to_owned();
+            line = line.child(primary_button(
+                state,
+                &tr("agents.update"),
+                &format!("agents.update.{}", cli.id),
+                66.0,
+                move |s: &mut State| {
+                    s.request_agent_update(&update_id);
+                },
+            ));
+        }
         line = line
             .child(
                 small_button(
@@ -424,7 +445,9 @@ fn install_card(state: &State, cli: &AgentCli, content_w: f32) -> (El, f32) {
     let id = cli.id.to_owned();
     let home_id = cli.id.to_owned();
     let inner_w = (content_w - 16.0).max(120.0);
-    let command_w = (inner_w - 172.0).max(80.0);
+    let installable = state.agent_installable(cli.id);
+    let command_w = (inner_w - 172.0 - if installable { 74.0 } else { 0.0 }).max(80.0);
+    let run_id = cli.id.to_owned();
     let note = tr_args("agents.install_note", &[("cli", Arg::Str(cli.name))]);
     let card = col()
         .key(format!("agents.install.{}", cli.id))
@@ -458,6 +481,17 @@ fn install_card(state: &State, cli: &AgentCli, content_w: f32) -> (El, f32) {
                             .size(Size::Fixed((command_w - 16.0).max(20.0)), Size::Fixed(16.0)),
                         ),
                 )
+                .then_if(installable, |line| {
+                    line.child(primary_button(
+                        state,
+                        &tr("agents.install"),
+                        &format!("agents.install.run.{}", cli.id),
+                        66.0,
+                        move |s: &mut State| {
+                            s.request_agent_install(&run_id);
+                        },
+                    ))
+                })
                 .child(
                     small_button(
                         state,

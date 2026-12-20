@@ -156,6 +156,7 @@ pub use self::agent_launch::{
 };
 pub use self::agent_launch_detect::{AGENT_CLIS, AgentCliSpec, AgentCliStatus, agent_spec};
 pub use self::agent_maintain::AgentCommandPrompt;
+pub use lumen_agents::maintain::CommandKind as AgentCommandKind;
 pub use self::agent_surface::{AgentSurface, chat_provider_for};
 pub use self::agent_launch_sessions::{AgentSessionEntry, discover_agent_sessions};
 pub use self::agent_status::{
