@@ -20,11 +20,6 @@ impl Drop for ConnectionThreadGuard {
     }
 }
 
-/// Connection threads still inside `serve_connection`; tests use it to assert teardown.
-#[cfg(test)]
-pub(crate) fn active_connection_threads() -> usize {
-    ACTIVE_CONNECTION_THREADS.load(Ordering::SeqCst)
-}
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
