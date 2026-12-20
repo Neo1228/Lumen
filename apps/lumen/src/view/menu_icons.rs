@@ -35,6 +35,9 @@ glyphs! {
     BELL_MINUS => lucide!("bell-minus"),
     GIT_FORK => lucide!("git-fork"),
     FOLDER_GIT => lucide!("folder-git-2"),
+    CLOCK => lucide!("clock"),
+    CROSSHAIR => crate::view::shell::nav_icons::CROSSHAIR,
+    CHART => crate::view::shell::nav_icons::CHART_COLUMNS,
     CIRCLE_DASHED => lucide!("circle-dashed"),
     CIRCLE_DOT => lucide!("circle-dot"),
     CIRCLE_CHECK => lucide!("circle-check"),
@@ -159,6 +162,9 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         MenuAction::OpenGroupSubmenu => &FOLDER_GIT,
         MenuAction::ToggleWorkspaceGroup(_) => &COLLAPSE,
         MenuAction::HideTitlebarAppName => &EYE,
+        MenuAction::OpenAutomations => &CLOCK,
+        MenuAction::RevealCurrentWorkspace => &CROSSHAIR,
+        MenuAction::ToggleUsagePanel => &CHART,
         MenuAction::DeleteSession(_)
         | MenuAction::DeletePath { .. }
         | MenuAction::DeleteTargets { .. }

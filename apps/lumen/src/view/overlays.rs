@@ -16,6 +16,24 @@ pub(super) fn shortcut(letter: &str) -> String {
     }
 }
 
+/// "Go back (⌘[)": the label and the bound chord, omitting the chord when none is bound.
+fn history_tooltip(state: &State, back: bool) -> String {
+    let (id, label) = if back {
+        ("history.back", tr("shell.rail.go_back"))
+    } else {
+        ("history.forward", tr("shell.rail.go_forward"))
+    };
+    let chord = state.shortcut_label(id);
+    if chord.is_empty() {
+        label
+    } else {
+        tr_args(
+            "sidebar_home.tip.with_shortcut",
+            &[("label", Arg::Str(&label)), ("shortcut", Arg::Str(&chord))],
+        )
+    }
+}
+
 fn picker_row_tooltip(state: &State, key: &str) -> Option<String> {
     let rest = key
         .strip_prefix("quick.")
@@ -66,6 +84,20 @@ pub(super) fn tooltip_label(state: &State, key: &str) -> Option<String> {
         "rail.tasks" => Some(tr("shell.rail.tasks")),
         "rail.automations" => Some(tr("shell.rail.automations")),
         "rail.more" => Some(tr("shell.rail.more")),
+        "rail.reveal" => Some(tr("shell.rail.reveal")),
+        "rail.usage" => Some(tr("shell.rail.usage")),
+        "nav.history.back" => Some(history_tooltip(state, true)),
+        "nav.history.forward" => Some(history_tooltip(state, false)),
+        "workspaces.board" => Some(tr("shell.workspaces.board")),
+        "sessions.more" => Some(tr("shell.sidebar.sessions")),
+        key if key.starts_with("workspaces.repo.new.") => {
+            let index = key.rsplit('.').next()?.parse::<usize>().ok()?;
+            let group = state.workspace_list_view().groups.into_iter().nth(index)?;
+            Some(tr_args(
+                "sidebar_home.tip.create_workspace_for",
+                &[("name", Arg::Str(&group.name))],
+            ))
+        }
         "sidebar.checklist.open" => Some(tr("shell.sidebar.checklist")),
         "sidebar.checklist.hide" => Some(tr("shell.sidebar.checklist_hide")),
         "sidebar.agents.launch" => Some(tr("shell.rail.launch_agent")),
@@ -195,8 +227,17 @@ pub(super) fn tooltip_label(state: &State, key: &str) -> Option<String> {
         "files.refresh" => Some(tr("overlays.refresh_explorer")),
         "workspaces.new" => Some(tr("overlays.new_workspace")),
         "workspaces.cleanup" => Some(tr("overlays.cleanup_workspaces")),
-        "workspaces.sort" => Some(state.workspace_list_view().sort.label().to_owned()),
-        "workspaces.group" => Some(state.workspace_list_view().group_by.label().to_owned()),
+        "workspaces.sort" => Some(tr_args(
+            "sidebar_home.tip.sort",
+            &[("value", Arg::Str(state.workspace_list_view().sort.label()))],
+        )),
+        "workspaces.group" => Some(tr_args(
+            "sidebar_home.tip.group",
+            &[(
+                "value",
+                Arg::Str(state.workspace_list_view().group_by.label()),
+            )],
+        )),
         key if key.ends_with("terminal.quick") => Some(tr("overlays.quick_commands")),
         "viewer.back" => Some(tr("overlays.back_to_files")),
         "viewer.reload" => Some(tr("overlays.reload_file")),
@@ -506,13 +547,13 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
     }
     let label = tooltip_label(state, key)?;
     // `rounded-md bg-foreground px-3 py-1.5 text-xs text-background`: 8px radius, 12px text on a
-    // 16px line, 12px vertical padding, no border. Long picker paths wrap to 360px.
-    let lines = wrap_to_width(&label, FS_SMALL, 360.0, false);
+    // 16px line, 12px vertical padding, no border, `max-w-80` (320px) with its padding.
+    let lines = wrap_to_width(&label, FS_SMALL, 296.0, false);
     let widest = lines
         .iter()
         .map(|line| text_width_px(line, FS_SMALL, false))
         .fold(0.0_f32, f32::max);
-    let w = (widest + 24.0).min(384.0);
+    let w = (widest + 24.0).min(320.0);
     let h = lines.len() as f32 * 16.0 + 12.0;
     let below_y = pointer.1 + 18.0;
     let above = below_y + h + 4.0 > height;

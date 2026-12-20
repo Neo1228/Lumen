@@ -98,11 +98,11 @@ pub(super) const PROGRESS_RINGS: [&str; 5] = [
     progress_ring!(r#"<circle cx="10" cy="10" r="7"/>"#),
 ];
 
-pub(super) const CROSSHAIR: &str = lucide!(
+pub(in crate::view) const CROSSHAIR: &str = lucide!(
     r#"<circle cx="12" cy="12" r="10"/><line x1="22" x2="18" y1="12" y2="12"/><line x1="6" x2="2" y1="12" y2="12"/><line x1="12" x2="12" y1="6" y2="2"/><line x1="12" x2="12" y1="22" y2="18"/>"#
 );
 
-pub(super) const CHART_COLUMNS: &str = lucide!(
+pub(in crate::view) const CHART_COLUMNS: &str = lucide!(
     r#"<line x1="18" x2="18" y1="20" y2="10"/><line x1="12" x2="12" y1="20" y2="4"/><line x1="6" x2="6" y1="20" y2="14"/>"#
 );
 
