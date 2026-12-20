@@ -407,7 +407,7 @@ impl State {
                 self.term
                     .recent_images
                     .truncate(super::images::MAX_RECENT_IMAGES);
-                let typed = format!("{} ", lumen_terminal::terminal::quote_path(&path.to_string_lossy()));
+                let typed = format!("{} ", quote_path(&path.to_string_lossy()));
                 self.terminal_send(typed.as_bytes());
                 self.status = StatusMessage::success(crate::i18n::tr(
                     "state.msg.pasted_image_path_typed_in_the_terminal",
