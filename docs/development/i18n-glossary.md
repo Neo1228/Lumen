@@ -1,10 +1,14 @@
 # Localisation glossary and locale architecture
 
-English is the source language. Every user-facing message is a catalog entry in
-`crates/lumen-state/src/i18n/catalog.rs` with a stable id and the English source. Every other
-language is a sparse overlay in its own module `crates/lumen-state/src/i18n/lang_<code>.rs`:
-sorted `(id, template)` pairs, with missing ids falling back to English at runtime. The view-only
-Settings tables look English strings up in the same catalog first.
+English is the source language. Every user-facing message is a catalog entry with a stable id and
+the English source. The ids that existed before the parallel-work layout live in the frozen
+`crates/lumen-state/src/i18n/catalog.rs`; every other language is a sparse overlay in its own
+frozen module `crates/lumen-state/src/i18n/lang_<code>.rs`: sorted `(id, template)` pairs, with
+missing ids falling back to English at runtime. **New ids go only into
+`crates/lumen-state/src/i18n/parts/<owner>.rs`**, one entry with the English source and all ten
+translations (`msg!(…)`), merged with the base catalog when the catalog is first read; see
+[parallel-work.md](parallel-work.md). The view-only Settings tables look English strings up in
+the merged catalog first.
 
 ## Locale architecture
 
@@ -17,15 +21,16 @@ Settings tables look English strings up in the same catalog first.
 - **Detection** — `normalize_tag` maps BCP 47 tags (`zh_TW.UTF-8`, `zh-Hant`, `pt-BR`,
   `de_AT`, `@hant` modifiers) and `Language::from_tag` maps `zh-TW`/`zh-HK`/`zh-MO` and script
   `Hant` to `zh-Hant`, everything else `zh` to Simplified Chinese.
-- **Overlays** — add a translation to `lang_<code>.rs` in sorted id order. Keep the argument
+- **Overlays and parts** — the base overlays `lang_<code>.rs` are frozen; a new translation is a
+  field of the message's `msg!` entry in a part file, sorted by id inside that file. Keep the argument
   names of the English source exactly (`{path}`, `{n}`); every template must parse and render.
   Do not add empty values. Run `cargo nextest run --offline -p lumen-state i18n::` to check
   sorting, placeholder parity, plural completeness and the coverage report.
 - **Coverage gate** — `i18n::tests::locale_coverage_report_and_shipped_gate` prints every
   locale's `translated/total` and percentage, fails for shipped languages below
   `SHIPPED_MIN_PERCENT` (25%) and also requires every locale to hold a translation for every
-  catalog id (100%). Every locale is at 100%: a new catalog id needs a translation in all ten
-  overlays. Never empty an existing value.
+  catalog id (100%), part messages included. Every locale is at 100%: a new message needs all ten
+  translations in its `msg!` entry. Never empty an existing value.
 - **Plurals** — selector categories follow CLDR for integer counts: `en, de, es, pt, tr` and
   `fr` use `one`/`other` (French uses `one` for 0 and 1); `ja, zh, zh-Hant, ko` need only
   `other`; `ru` uses `one`/`few`/`many`/`other`. An overlay template that contains a plural

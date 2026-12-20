@@ -17,6 +17,10 @@ How changes move from a branch to `main`.
 - The body lists the files and why the change exists when it is not obvious.
 - Never commit secrets, generated build output, or editor state.
 
+## Parallel branches
+
+When several branches are developed at once, each branch belongs to one owner and touches only that owner's files; `scripts/ownership_check.sh <Owner>` checks it, changelog entries are fragments in `changelog.d/`, and shared files are changed only by the Fixup owner. See [parallel-work.md](parallel-work.md).
+
 ## Pull requests
 
 1. Open the PR from a topic branch with the pull request template filled in.

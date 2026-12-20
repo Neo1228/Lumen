@@ -29,7 +29,7 @@
 
 ### Localisation
 
-- User-facing text lives in the catalog (`crates/lumen-state/src/i18n/catalog.rs`), keyed by a stable id with English as the source and a Korean translation. Never add a new raw English sentence to a localized view module.
+- User-facing text lives in the catalog, keyed by a stable id with English as the source and a translation for every locale. The ids that existed before the per-owner layout are in the frozen `crates/lumen-state/src/i18n/catalog.rs`; a new message goes into `crates/lumen-state/src/i18n/parts/<owner>.rs` (see `docs/development/parallel-work.md`). Never add a new raw English sentence to a localized view module.
 - View code calls `crate::view::i18n::tr(id)`, `tr_args(id, &[...])` or `tr_count(id, n)`; `view()` sets the frame language once from the state, so modules do not pass it around. State code passes its resolved language (`self.lang()`) to `lumen_state::i18n::text`/`text_args`.
 - Use `{name}` arguments and `{count, plural, one {…} other {…}}` blocks; `#` is the formatted count. Never split a sentence around a count or a name with `format!`.
 - Formatting helpers in the same module cover numbers, dates, clock times and relative times; do not hand-format those values with English words.
