@@ -43,6 +43,8 @@ enum Route<'a> {
     Device(&'a str),
     /// Unlisted share link `/s/<id>/<token>[/file]`; token-gated, no pairing.
     Share(&'a str),
+    /// Bot webhook `/api/bots/webhooks/<bot>/<hook>`; HMAC-gated, no pairing.
+    BotWebhook(&'a str, &'a str),
 }
 
 impl<'a> Route<'a> {
@@ -68,6 +70,13 @@ impl<'a> Route<'a> {
             "/api/devices/revoke" => Self::RevokeDevice,
             "/api/logout" => Self::Logout,
             _ if path.starts_with("/s/") => Self::Share(path),
+            _ if let Some(rest) = path.strip_prefix("/api/bots/webhooks/") => {
+                let (bot, hook) = rest.split_once('/')?;
+                if bot.is_empty() || hook.is_empty() || hook.contains('/') {
+                    return None;
+                }
+                Self::BotWebhook(bot, hook)
+            }
             _ => Self::Device(path.strip_prefix("/api/devices/")?),
         })
     }
@@ -84,7 +93,7 @@ impl<'a> Route<'a> {
             | Self::TlsInfo
             | Self::CaCert
             | Self::Pair => (Method::Get, Access::Public),
-            Self::PairSubmit => (Method::Post, Access::Public),
+            Self::PairSubmit | Self::BotWebhook(_, _) => (Method::Post, Access::Public),
             Self::Share(_) => (Method::Get, Access::Public),
             Self::State | Self::Transcript | Self::Events | Self::Devices => {
                 (Method::Get, Access::PairedDevice)
@@ -124,10 +133,13 @@ pub(crate) fn route(inner: &Inner, req: &Request) -> Response {
 
 fn dispatch(inner: &Inner, req: &Request) -> Result<Response, HttpError> {
     let (path, _query) = split_target(&req.target)?;
-    if matches!(req.method, Method::Post | Method::Delete) && !same_origin_ok(&req.headers) {
+    let route = Route::resolve(&path).ok_or(HttpError::new(404, "not found"))?;
+    if matches!(req.method, Method::Post | Method::Delete)
+        && !matches!(route, Route::BotWebhook(_, _))
+        && !same_origin_ok(&req.headers)
+    {
         return Err(HttpError::new(403, "cross-origin request denied"));
     }
-    let route = Route::resolve(&path).ok_or(HttpError::new(404, "not found"))?;
     let (allowed, access) = route.policy();
     if req.method != allowed {
         return Ok(Response::method_not_allowed(allowed.as_str()));
@@ -183,6 +195,7 @@ fn dispatch(inner: &Inner, req: &Request) -> Result<Response, HttpError> {
         Route::Logout => api::logout(inner, req, device.as_deref().unwrap_or_default()),
         Route::Device(id) => api::revoke(inner, id, device.as_deref().unwrap_or_default()),
         Route::Share(path) => super::share::handle(inner, path, req),
+        Route::BotWebhook(bot, hook) => super::webhook::handle(inner, bot, hook, req),
     }
 }
 
@@ -204,6 +217,12 @@ mod tests {
         );
         assert_eq!(Route::resolve("/api/devices/"), Some(Route::Device("")));
         assert_eq!(Route::resolve("/api/state/"), None);
+        assert_eq!(
+            Route::resolve("/api/bots/webhooks/bot_1/hook_1"),
+            Some(Route::BotWebhook("bot_1", "hook_1"))
+        );
+        assert_eq!(Route::resolve("/api/bots/webhooks/bot_1"), None);
+        assert_eq!(Route::resolve("/api/bots/webhooks/bot_1/a/b"), None);
         assert_eq!(Route::resolve("/nope"), None);
         assert_eq!(Route::resolve(""), None);
     }
@@ -221,9 +240,10 @@ mod tests {
             Route::CaCert,
             Route::Pair,
             Route::PairSubmit,
+            Route::BotWebhook("bot", "hook"),
         ];
         for route in public {
-            let expected = if route == Route::PairSubmit {
+            let expected = if matches!(route, Route::PairSubmit | Route::BotWebhook(_, _)) {
                 Method::Post
             } else {
                 Method::Get

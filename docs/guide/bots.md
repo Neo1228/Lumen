@@ -23,16 +23,26 @@ Each bot lives in `<data dir>/bots/<folder>/`:
 | `AGENTS.md`, `CLAUDE.md` | Pointers so an external CLI agent launched in the folder reads the soul and memory. |
 | `skills/<name>/SKILL.md` | Skills bundled with the template. |
 | `chats/<conversation>.jsonl` | The last turns of each conversation. |
+| `items.json` | The bot's items board: each item's title, note, status and timestamps. |
+| `mcp.json` | Optional MCP servers of this bot; selected by name on the bot's page. |
+| `reports/look-around-<time>.md` | Reports written by look-around runs. |
 
 The bot list is `bots.json`; connector tokens are in `secrets.json` (mode `0600`) and never in the bot's files, logs or events.
 
 ## The bot's page
 
+- **Home chat**: **Open chat** (or **Continue chat**) binds one Lumen chat session to the bot. The session opens in the chat view and runs with the bot's soul, instructions, memory, folder and tools; opening the bot's home chat again continues the same session.
 - **Agent**: the model (or the app default), the permission mode (Plan reads only, Build edits, Full runs everything) and where it works: its home folder, a project folder, or a git worktree of a repository (`bot/<folder>`, created on first use).
-- **Memory**: add, forget and undo facts; **Remove duplicates**.
+- **Memory**: add, forget and undo facts; **Remove duplicates**; **Tidy with model** asks the bot's model to merge and deduplicate facts and saves the result as one undoable snapshot (Undo restores the previous file).
+- **Items**: the bot's work board. **Add an item** creates an Open item; pressing the status button moves it to the next status (`Open`, `In progress`, `Waiting`, `Done`, `Dropped`); **Remove** deletes it. Items are stored in `items.json` and marked stale after the bot's `stale_after_days`.
+- **Look around**: a scheduled proactive scan (`0 9 * * 1-5` by default) with its own prompt. **Look now** runs one immediately. The answer is saved as `reports/look-around-<time>.md`, logged in the home chat and announced on the bot's first allowed chat; reports are listed on the page and open in the editor.
 - **Connectors**: Telegram, Slack and Discord, each with a status line, token fields, allowed chats and allowed people.
+- **Group rooms**: chats where the bot answers with other bots. A room records a name, the service and chat id, its member bots and the mention rule. Members automatically get the room's chat allowed on that service and answer only messages that mention them or reply to them. Rooms live in `bots/rooms.json`.
+- **Tools and MCP servers**: a tool allow-list (comma-separated names, added to the system prompt; empty uses the agent's own choice) and a server selection from the bot's `mcp.json` plus the workspace files (comma-separated names; empty uses every configured server). The selected servers are passed to the provider for every run.
+- **Pull request watch**: polls `owner/name` repositories against a GitHub-compatible API (default `https://api.github.com`, token saved apart from the bot's files) every five minutes and runs the bot when a pull request opens, changes, merges or closes. Only changes since the previous poll trigger a run; the bot reports back in its home chat and announces the change.
+- **Webhooks**: signed deliveries from GitHub (`X-Hub-Signature-256`, HMAC-SHA256 over the raw body) or Linear (`Linear-Signature`) are accepted by the companion server at `POST /api/bots/webhooks/<bot>/<hook>`, verified against the secret stored for that hook, and queued in `bots/webhook-inbox.jsonl`. The app drains the inbox and starts the bot with the event payload. **Add a webhook** stores the signing secret shown in the field and creates the hook; **Remove** deletes both.
 - **Schedules**: five-field cron prompts the bot runs by itself; the answer goes to the first allowed chat. New schedules start off; **Run now** runs one immediately.
-- **Activity**: the last events (messages, replies, declined senders, errors).
+- **Activity**: the last events (messages, replies, declined senders, errors, look-around runs, pull request events, webhooks, cleanups, memory tidies).
 
 ## Connectors
 
@@ -48,6 +58,12 @@ Commands in every chat: `/status`, `/stop` (cancels the run and clears the queue
 
 Long answers stream back in paragraph-sized blocks and are cut to each service's limit (Telegram 4096, Slack 3900, Discord 2000 characters).
 
+Deleted finished bot workspaces: while **Delete finished bot workspaces** is on, a sweep runs every ten minutes. A bot worktree is removed when it has no uncommitted changes and either its branch is merged into the base branch or its last commit is more than seven days old; unmerged branches are kept and dirty worktrees are never touched. The sweep is reported in Activity.
+
+## Templates
+
+Templates come with original skills. Skills and the two preview chat lines are translated in the Korean interface, and a Korean template bot gets Korean skill files. **Inbox digest** and **Meeting prep** read exported `.eml` and `.ics` files from `mail/` and `calendar/` in the bot's home folder or workspace; they say plainly that no mail or calendar server is connected because an IMAP/CalDAV or Google connector is not built yet.
+
 ## Settings
 
 - **Enable bots**: off stops every connector and schedule and hides the bots; files, memory and chats are kept.
@@ -57,4 +73,9 @@ Bots run while Lumen is open.
 
 ## Not included
 
-Group rooms, the items board, avatars beyond a coloured tile, sharing by link, Lark, iMessage, Google, Composio apps and webhook ingress are not part of this release. Package import ("From a link") only shows how to copy a package folder.
+These are not built and why:
+
+- **iMessage**: there is no published protocol. Reading needs the macOS-only Messages database (`~/Library/Messages/chat.db`) with Full Disk Access, and sending needs AppleScript automation of the Messages app with Automation permission. Neither works on Linux or Windows and neither can be tested hermetically without a real signed-in Mac. A future macOS-only connector could read the database and send through `osascript`, with clear permission prompts.
+- **Lark**: the long-connection mode is feasible but not built here. It needs a tenant access token, `POST /open-apis/callback/ws/endpoint` and the official SDK's protobuf frame format (a `pbbp2` frame with headers, event body and ack); the SDKs wrap the protobuf schema and implementing it means adding a protobuf dependency or hand-writing the frame codec. The HTTP webhook mode already fits the webhook ingress, but events use Lark's encrypted envelope rather than HMAC-SHA256 headers, so it is not wired in yet.
+- **Google and Composio**: OAuth apps and hosted connectors; not hosted by Lumen. Mail and calendar templates work on exported files instead.
+- **Tool OAuth, avatar upload/generation, sharing by link, mobile bot control, Slack manifest creation**: later work. Package import ("From a link") only shows how to copy a package folder.

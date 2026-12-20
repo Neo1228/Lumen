@@ -27,7 +27,7 @@ Navigation groups, in order: General and Plugins (General, Plugins); **Agents** 
 | Privacy & security | Telemetry status (none), data directory and size, secret storage status and names, clear history/inbox/recents, forget trust |
 | Advanced | Workspace diagnostics run, environment doctor for tools |
 | About | Version, release notes, update check |
-| Bots | Bots on or off, agent-switch and follow-up behaviour, cleanup, the bot list and one page per bot ([Bots](bots.md)) |
+| Bots | Bots on or off, agent-switch and follow-up behaviour, cleanup sweep, the bot list and one page per bot: home chat session, agent, soul, memory with model tidy, items board, look around, connectors, group rooms, tools and MCP servers, pull request watch, webhooks and schedules ([Bots](bots.md)) |
 | Artifacts | Shortcut to the Artifacts page, how many edited files are listed, how much of a file the preview reads |
 | Sharing | Artifact link gate, Show artifacts button, share destination (file export, this computer, GitHub secret gist, S3-compatible bucket), how-to steps, shared links registry with Copy and Revoke |
 | Share skills | Every skill and custom command found for the workspace with an on/off switch, refresh and a shortcut to the Skills page; publish gate, Show Skills button, destination picker, import from a link or bundle with preview/trust, installed-skill provenance |

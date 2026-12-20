@@ -77,6 +77,37 @@ pub struct SkillAsset {
     pub body: &'static str,
 }
 
+impl SkillAsset {
+    /// The Korean text `(summary, body)`, or the English text when there is none.
+    #[must_use]
+    pub fn korean(&self) -> Option<(&'static str, &'static str)> {
+        super::template_skills_ko::SKILLS_KO
+            .iter()
+            .find(|(name, _, _)| *name == self.name)
+            .map(|(_, summary, body)| (*summary, *body))
+    }
+
+    /// Description in the chosen language.
+    #[must_use]
+    pub fn summary_in(&self, korean: bool) -> &'static str {
+        if korean {
+            self.korean().map_or(self.summary, |(summary, _)| summary)
+        } else {
+            self.summary
+        }
+    }
+
+    /// Body in the chosen language.
+    #[must_use]
+    pub fn body_in(&self, korean: bool) -> &'static str {
+        if korean {
+            self.korean().map_or(self.body, |(_, body)| body)
+        } else {
+            self.body
+        }
+    }
+}
+
 /// A schedule a template ships (created turned off).
 #[derive(Clone, Copy, Debug)]
 pub struct TemplateSchedule {
@@ -114,6 +145,8 @@ pub struct Template {
     pub first_ko: &'static str,
     /// Two lines of preview chat shown in the detail pane.
     pub preview: [&'static str; 2],
+    /// The same two preview lines in Korean.
+    pub preview_ko: [&'static str; 2],
     pub skills: &'static [&'static str],
     pub schedules: &'static [TemplateSchedule],
     pub events: &'static [TemplateEvent],
@@ -226,6 +259,19 @@ mod tests {
         }
         for skill in SKILLS {
             assert!(skill.body.lines().count() >= 5, "{}", skill.name);
+            let (summary, body) = skill.korean().expect("Korean skill text");
+            assert!(
+                !summary.is_empty() && body.lines().count() >= 5,
+                "{}",
+                skill.name
+            );
+        }
+        for template in TEMPLATES {
+            assert!(
+                !template.preview_ko[0].is_empty() && !template.preview_ko[1].is_empty(),
+                "{}",
+                template.id
+            );
         }
     }
 

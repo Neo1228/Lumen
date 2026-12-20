@@ -10,6 +10,8 @@ use lumen_common::hash::sha256_hex;
 pub const SOUL_FILE: &str = "SOUL.md";
 /// File holding the bot's facts.
 pub const MEMORY_FILE: &str = "MEMORY.md";
+/// File holding the bot's own MCP servers.
+pub const MCP_FILE: &str = "mcp.json";
 /// Largest soul or memory file the editor loads.
 pub const MAX_FILE_BYTES: u64 = 256 * 1024;
 

@@ -77,4 +77,14 @@ pub static SKILLS: &[SkillAsset] = &[
         "Find finished or abandoned workspaces and offer to remove them.",
         "Review workspaces.\n1. List workspaces whose branch is merged or whose last change is older than a week.\n2. Skip any workspace with uncommitted changes or unpushed commits.\n3. For each candidate show the branch, the last change date and the reason.\n4. Ask before removing anything; remove only what the owner approves.\n5. Report what was removed and what was kept.\n",
     ),
+    skill(
+        "email-digest",
+        "Read `.eml` files from the mail folder and summarize senders, subjects and follow-ups.",
+        "Build an inbox digest.\n1. Find `.eml` files in `mail/` in your home folder and in the workspace.\n2. For each message list the sender, subject, date and whether a reply is needed.\n3. Group follow-ups and replies, at most five items.\n4. Name attachments without opening them.\n5. If no mail server is connected, say so first.\n",
+    ),
+    skill(
+        "meeting-prep",
+        "Find upcoming meetings in `.ics` files under the calendar folder and list what to prepare.",
+        "Prepare for meetings.\n1. Find `.ics` files in `calendar/` in your home folder and in the workspace.\n2. List the time, attendees and place of each upcoming event.\n3. For each meeting give an agenda and decisions needed in three lines or fewer.\n4. Name the documents or issues attendees should read first.\n5. If no calendar is connected, say so first.\n",
+    ),
 ];

@@ -3,7 +3,7 @@
 //! messages into [`Inbound`] values on a channel, and posts replies through a [`Poster`].
 
 mod discord;
-mod net;
+pub(crate) mod net;
 mod slack;
 mod split;
 mod telegram;

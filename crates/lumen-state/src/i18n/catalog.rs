@@ -1115,6 +1115,10 @@ pub static CATALOG: &[Message] = &[
         source: "A project folder",
     },
     Message {
+        id: "bots.a_scheduled_scan_of_the_workspace_the_report_is",
+        source: "A scheduled scan of the workspace. The report is saved in the home folder and logged in the home chat.",
+    },
+    Message {
         id: "bots.absolute_path_press_enter_to_save",
         source: "Absolute path. Press Enter to save.",
     },
@@ -1133,6 +1137,26 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "bots.add_a_fact_below_or_let_the_bot_add_its_own",
         source: "Add a fact below, or let the bot add its own.",
+    },
+    Message {
+        id: "bots.add_a_webhook",
+        source: "Add a webhook",
+    },
+    Message {
+        id: "bots.add_an_item",
+        source: "Add an item",
+    },
+    Message {
+        id: "bots.add_one_below_or_let_the_bot_add_its_own",
+        source: "Add one below or let the bot add its own.",
+    },
+    Message {
+        id: "bots.add_room",
+        source: "Add room",
+    },
+    Message {
+        id: "bots.add_this_bot_to_a_room",
+        source: "Add this bot to a room",
     },
     Message {
         id: "bots.added_after_the_soul_on_every_run_press_enter_to",
@@ -1157,6 +1181,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "bots.ask_before_switching_a_bot_s_agent",
         source: "Ask before switching a bot's agent",
+    },
+    Message {
+        id: "bots.at_least_8_characters_stored_apart_from_the_bot",
+        source: "At least 8 characters. Stored apart from the bot's files.",
     },
     Message {
         id: "bots.automatic_cleanup",
@@ -1199,6 +1227,10 @@ pub static CATALOG: &[Message] = &[
         source: "by Lumen",
     },
     Message {
+        id: "bots.chat_id",
+        source: "Chat id",
+    },
+    Message {
         id: "bots.chat_or_channel_ids_separated_by_commas_everyone",
         source: "Chat or channel ids, separated by commas. Everyone in them may ask.",
     },
@@ -1207,8 +1239,32 @@ pub static CATALOG: &[Message] = &[
         source: "Chat services the bot listens on. Tokens are stored apart from the bot's files.",
     },
     Message {
+        id: "bots.chats_where_this_bot_answers_with_other_bots_in",
+        source: "Chats where this bot answers with other bots. In a room it answers only messages that mention it or reply to it.",
+    },
+    Message {
+        id: "bots.checks_the_repositories_every_few_minutes",
+        source: "Checks the repositories every few minutes.",
+    },
+    Message {
+        id: "bots.cleanup",
+        source: "Cleanup",
+    },
+    Message {
         id: "bots.comes_with",
         source: "Comes with",
+    },
+    Message {
+        id: "bots.comma_separated_names_from_the_bot_s_mcp_json_em",
+        source: "Comma-separated names from the bot's mcp.json. Empty uses every configured server.",
+    },
+    Message {
+        id: "bots.comma_separated_tool_names_empty_allows_whatever",
+        source: "Comma-separated tool names. Empty allows whatever the agent allows. Press Enter to save.",
+    },
+    Message {
+        id: "bots.configured_mcp_servers",
+        source: "Configured MCP servers",
     },
     Message {
         id: "bots.connected",
@@ -1221,6 +1277,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "bots.connectors",
         source: "Connectors",
+    },
+    Message {
+        id: "bots.continue_chat",
+        source: "Continue chat",
     },
     Message {
         id: "bots.declined",
@@ -1247,6 +1307,14 @@ pub static CATALOG: &[Message] = &[
         source: "Delete this bot",
     },
     Message {
+        id: "bots.docs_repo",
+        source: "docs, repo",
+    },
+    Message {
+        id: "bots.dropped",
+        source: "Dropped",
+    },
+    Message {
         id: "bots.enable_bots",
         source: "Enable bots",
     },
@@ -1257,6 +1325,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "bots.first_chat",
         source: "First chat",
+    },
+    Message {
+        id: "bots.five_field_cron_such_as_0_9_1_5",
+        source: "Five-field cron, such as 0 9 * * 1-5.",
     },
     Message {
         id: "bots.five_field_cron_such_as_0_9_1_5_for_weekdays_at_9",
@@ -1279,12 +1351,52 @@ pub static CATALOG: &[Message] = &[
         source: "full",
     },
     Message {
+        id: "bots.group_rooms",
+        source: "Group rooms",
+    },
+    Message {
+        id: "bots.home_chat",
+        source: "Home chat",
+    },
+    Message {
         id: "bots.home_folder",
         source: "Home folder",
     },
     Message {
         id: "bots.in_its_chat",
         source: "in its chat",
+    },
+    Message {
+        id: "bots.in_progress",
+        source: "In progress",
+    },
+    Message {
+        id: "bots.item",
+        source: "Item",
+    },
+    Message {
+        id: "bots.item_status.done",
+        source: "Done",
+    },
+    Message {
+        id: "bots.item_status.dropped",
+        source: "Dropped",
+    },
+    Message {
+        id: "bots.item_status.in_progress",
+        source: "In progress",
+    },
+    Message {
+        id: "bots.item_status.open",
+        source: "Open",
+    },
+    Message {
+        id: "bots.item_status.waiting",
+        source: "Waiting",
+    },
+    Message {
+        id: "bots.items",
+        source: "Items",
     },
     Message {
         id: "bots.its_home_folder",
@@ -1295,8 +1407,36 @@ pub static CATALOG: &[Message] = &[
         source: "Keep bot workspaces from piling up.",
     },
     Message {
+        id: "bots.limit_which_tools_and_mcp_servers_the_bot_may_us",
+        source: "Limit which tools and MCP servers the bot may use.",
+    },
+    Message {
         id: "bots.listening",
         source: "Listening",
+    },
+    Message {
+        id: "bots.look_around",
+        source: "Look around",
+    },
+    Message {
+        id: "bots.look_around_on_a_schedule",
+        source: "Look around on a schedule",
+    },
+    Message {
+        id: "bots.look_around_run",
+        source: "Look-around run",
+    },
+    Message {
+        id: "bots.look_for",
+        source: "Look for",
+    },
+    Message {
+        id: "bots.look_now",
+        source: "Look now",
+    },
+    Message {
+        id: "bots.lumen_org_lumen",
+        source: "lumen-org/lumen",
     },
     Message {
         id: "bots.memory.history_row",
@@ -1305,6 +1445,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "bots.memory_md_in_the_bot_s_folder",
         source: "MEMORY.md in the bot's folder.",
+    },
+    Message {
+        id: "bots.memory_tidy",
+        source: "Memory tidy",
     },
     Message {
         id: "bots.messages_replies_and_runs_show_up_here",
@@ -1321,6 +1465,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "bots.new_bot",
         source: "New bot",
+    },
+    Message {
+        id: "bots.no_items_yet",
+        source: "No items yet",
     },
     Message {
         id: "bots.no_templates_match",
@@ -1355,16 +1503,36 @@ pub static CATALOG: &[Message] = &[
         source: "One short fact. Press Enter to save.",
     },
     Message {
+        id: "bots.open_chat",
+        source: "Open chat",
+    },
+    Message {
         id: "bots.open_memory_file",
         source: "Open memory file",
+    },
+    Message {
+        id: "bots.open_or_continue_this_bot_s_chat_as_a_lumen_chat",
+        source: "Open or continue this bot's chat as a Lumen chat session.",
     },
     Message {
         id: "bots.open_soul_file",
         source: "Open soul file",
     },
     Message {
+        id: "bots.ops",
+        source: "Ops",
+    },
+    Message {
+        id: "bots.owner_name_separated_by_commas_press_enter_to_sa",
+        source: "owner/name, separated by commas. Press Enter to save.",
+    },
+    Message {
         id: "bots.paste_it_here_it_is_stored_apart_from_the_bot_s",
         source: "Paste it here. It is stored apart from the bot's files.",
+    },
+    Message {
+        id: "bots.pick_the_service_the_room_is_on",
+        source: "Pick the service the room is on.",
     },
     Message {
         id: "bots.plan",
@@ -1375,8 +1543,16 @@ pub static CATALOG: &[Message] = &[
         source: "Plan only reads. Build edits files. Full runs everything without asking.",
     },
     Message {
+        id: "bots.polls_repositories_and_runs_the_bot_when_a_pull",
+        source: "Polls repositories and runs the bot when a pull request opens, changes, merges or closes.",
+    },
+    Message {
         id: "bots.prefers_short_answers",
         source: "Prefers short answers",
+    },
+    Message {
+        id: "bots.press_enter_to_add_it_as_open",
+        source: "Press Enter to add it as Open.",
     },
     Message {
         id: "bots.press_enter_to_save_a_taken_name_gets_a_number",
@@ -1391,12 +1567,28 @@ pub static CATALOG: &[Message] = &[
         source: "Prompts the bot runs by itself. The answer goes to its first allowed chat.",
     },
     Message {
+        id: "bots.pull_request",
+        source: "Pull request",
+    },
+    Message {
+        id: "bots.pull_request_watch",
+        source: "Pull request watch",
+    },
+    Message {
         id: "bots.queue_follow_ups_while_a_bot_works",
         source: "Queue follow-ups while a bot works",
     },
     Message {
         id: "bots.rate_limited",
         source: "Rate limited",
+    },
+    Message {
+        id: "bots.read_file_run_tests",
+        source: "read_file, run_tests",
+    },
+    Message {
+        id: "bots.reads_the_workspace_and_notes_what_changed_or_ne",
+        source: "Reads the workspace and notes what changed or needs attention.",
     },
     Message {
         id: "bots.remove_duplicates",
@@ -1411,8 +1603,32 @@ pub static CATALOG: &[Message] = &[
         source: "Replied",
     },
     Message {
+        id: "bots.report",
+        source: "Report",
+    },
+    Message {
+        id: "bots.review_pr_412",
+        source: "Review PR #412",
+    },
+    Message {
+        id: "bots.room.detail",
+        source: "{service}, chat {chat}",
+    },
+    Message {
+        id: "bots.room_name",
+        source: "Room name",
+    },
+    Message {
+        id: "bots.run_a_look_around_scan_right_away",
+        source: "Run a look-around scan right away.",
+    },
+    Message {
         id: "bots.save_and_connect",
         source: "Save and connect",
+    },
+    Message {
+        id: "bots.saved_apart_from_the_bot_s_files_leave_empty_for",
+        source: "Saved apart from the bot's files. Leave empty for public repositories.",
     },
     Message {
         id: "bots.saved_type_to_replace_it",
@@ -1443,8 +1659,24 @@ pub static CATALOG: &[Message] = &[
         source: "Show local and remote bots and let local bots receive messages and run automations. Turning this off hides bots but keeps files, memory and chats.",
     },
     Message {
+        id: "bots.shown_on_this_page",
+        source: "Shown on this page.",
+    },
+    Message {
+        id: "bots.signed_deliveries_from_github_or_linear_start_th",
+        source: "Signed deliveries from GitHub or Linear start the bot. Point the provider at the companion server's webhook address.",
+    },
+    Message {
+        id: "bots.signing_secret",
+        source: "Signing secret",
+    },
+    Message {
         id: "bots.soul",
         source: "Soul",
+    },
+    Message {
+        id: "bots.stale_branches_and_open_reviews",
+        source: "Stale branches and open reviews",
     },
     Message {
         id: "bots.standing_instructions",
@@ -1491,6 +1723,10 @@ pub static CATALOG: &[Message] = &[
         source: "The folder the agent runs in.",
     },
     Message {
+        id: "bots.the_group_or_channel_id_chat_rooms_answer_only_m",
+        source: "The group or channel id. Chat rooms answer only mentions.",
+    },
+    Message {
         id: "bots.the_last_things_this_bot_did",
         source: "The last things this bot did.",
     },
@@ -1503,8 +1739,20 @@ pub static CATALOG: &[Message] = &[
         source: "This cannot be undone.",
     },
     Message {
+        id: "bots.tidying_memory_with_the_model",
+        source: "Tidying memory with the model…",
+    },
+    Message {
         id: "bots.token",
         source: "Token",
+    },
+    Message {
+        id: "bots.tools",
+        source: "Tools",
+    },
+    Message {
+        id: "bots.tools_and_mcp_servers",
+        source: "Tools and MCP servers",
     },
     Message {
         id: "bots.use_template",
@@ -1515,8 +1763,32 @@ pub static CATALOG: &[Message] = &[
         source: "User ids, separated by commas. Nobody else gets an answer.",
     },
     Message {
+        id: "bots.uses_the_signing_secret_above",
+        source: "Uses the signing secret above.",
+    },
+    Message {
         id: "bots.wait_until_the_bot_finishes_when_off_it_reads_fo",
         source: "Wait until the bot finishes. When off, it reads follow-ups at its next step.",
+    },
+    Message {
+        id: "bots.waiting",
+        source: "Waiting",
+    },
+    Message {
+        id: "bots.watch_pull_requests",
+        source: "Watch pull requests",
+    },
+    Message {
+        id: "bots.webhook",
+        source: "Webhook",
+    },
+    Message {
+        id: "bots.webhook.row",
+        source: "{service} webhook",
+    },
+    Message {
+        id: "bots.webhooks",
+        source: "Webhooks",
     },
     Message {
         id: "bots.what_it_does_first",
@@ -1531,6 +1803,10 @@ pub static CATALOG: &[Message] = &[
         source: "What the bot should do. Press Enter to add it, turned off.",
     },
     Message {
+        id: "bots.what_the_scan_should_focus_on_press_enter_to_sav",
+        source: "What the scan should focus on. Press Enter to save.",
+    },
+    Message {
         id: "bots.when",
         source: "When",
     },
@@ -1541,6 +1817,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "bots.who_the_bot_is_in_its_own_file_edit_it_like_any",
         source: "Who the bot is, in its own file. Edit it like any other file.",
+    },
+    Message {
+        id: "bots.work_the_bot_tracks_press_the_status_to_move_an",
+        source: "Work the bot tracks. Press the status to move an item to the next column.",
     },
     Message {
         id: "bots.works_in",
