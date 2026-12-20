@@ -259,6 +259,7 @@ impl State {
     /// Jump to the picked symbol and close the picker.
     pub fn jump_to_symbol(&mut self, row: &SymbolRow) {
         self.tools.outline.picker = None;
+        self.note_navigation_point();
         if self.edit_mode {
             let offset = {
                 let Some(editor) = self.editor.as_ref() else {
