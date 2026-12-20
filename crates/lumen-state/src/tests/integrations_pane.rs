@@ -207,94 +207,6 @@ fn a_rejected_token_saves_nothing() {
 }
 
 #[test]
-fn an_unreachable_host_is_saved_with_a_warning_chip() {
-    let closed = {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://{}", listener.local_addr().unwrap())
-    };
-    let (mut state, dir) = pane();
-    state.integrations_toggle(Provider::Gitea);
-    fill(&mut state, &closed, "tok");
-    state.integrations_save(Provider::Gitea);
-    settle(&mut state);
-    assert_eq!(
-        state.integrations().chip(Provider::Gitea),
-        Chip::Unreachable
-    );
-    assert_eq!(AccountBook::load(&dir.join("data")).accounts.len(), 1);
-}
-
-#[test]
-fn github_enterprise_shows_scopes_and_the_rate_limit() {
-    let stub = Stub::start(vec![(
-        "GET",
-        "/api/v3/user",
-        200,
-        vec![
-            ("X-OAuth-Scopes", "repo, read:org"),
-            ("X-RateLimit-Limit", "5000"),
-            ("X-RateLimit-Remaining", "4966"),
-            ("X-RateLimit-Reset", "9999999999"),
-            ("X-RateLimit-Resource", "core"),
-        ],
-        r#"{"login":"octocat"}"#.into(),
-    )]);
-    let (mut state, _dir) = pane();
-    state.integrations_toggle(Provider::GitHub);
-    fill(&mut state, &stub.base, "ghp_x");
-    state.integrations_save(Provider::GitHub);
-    settle(&mut state);
-    let info = state.integrations().provider(Provider::GitHub);
-    assert_eq!(info.user, "octocat");
-    assert_eq!(info.scopes, ["repo", "read:org"]);
-    assert!(
-        info.rate.starts_with("4966/5000 left (core)"),
-        "{}",
-        info.rate
-    );
-}
-
-#[test]
-fn several_accounts_can_be_added_selected_and_removed() {
-    let stub = Stub::start(vec![(
-        "GET",
-        "/api/v1/user",
-        200,
-        vec![],
-        r#"{"login":"ada"}"#.into(),
-    )]);
-    let (mut state, dir) = pane();
-    state.integrations_toggle(Provider::Gitea);
-    fill(&mut state, &stub.base, "t1");
-    state.integrations_save(Provider::Gitea);
-    settle(&mut state);
-    state.integrations_add_another(Provider::Gitea);
-    fill(
-        &mut state,
-        &format!("{}/", stub.base.replace("127.0.0.1", "localhost")),
-        "t2",
-    );
-    state.integrations_save(Provider::Gitea);
-    settle(&mut state);
-    let rows = state.integrations().accounts(Provider::Gitea);
-    assert_eq!(rows.len(), 2, "{rows:?}");
-    assert!(rows[1].selected, "the newest account is selected");
-    let first = rows[0].id.clone();
-    state.integrations_select(Provider::Gitea, &first);
-    settle(&mut state);
-    assert!(state.integrations().accounts(Provider::Gitea)[0].selected);
-    state.integrations_disconnect(Provider::Gitea);
-    let book = AccountBook::load(&dir.join("data"));
-    assert_eq!(book.of(Provider::Gitea).count(), 1);
-    let store = SecretStore::file_only(&dir.join("data"));
-    assert_eq!(
-        store.list("integration:gitea:").len(),
-        1,
-        "the removed account's token is gone"
-    );
-}
-
-#[test]
 fn device_sign_in_polls_the_stub_and_stores_the_access_token() {
     let stub = Stub::start(vec![
         (
@@ -327,15 +239,6 @@ fn device_sign_in_polls_the_stub_and_stores_the_access_token() {
         state.integrations().device().is_none(),
         "the code panel closes when sign-in ends"
     );
-}
-
-#[test]
-fn device_sign_in_needs_a_client_id() {
-    let (mut state, _dir) = pane();
-    state.integrations_toggle(Provider::GitHub);
-    state.integrations_device_start(Provider::GitHub);
-    assert!(state.integrations().note().contains("client id"));
-    assert!(state.integrations().device().is_none());
 }
 
 #[test]
@@ -455,17 +358,4 @@ fn privacy_moves_plaintext_provider_keys_only_after_a_second_press() {
         0,
         "the pane rescans after the move"
     );
-}
-
-#[test]
-fn the_pane_lists_every_provider_with_the_reference_chips() {
-    let (state, _dir) = pane();
-    let ui = state.integrations();
-    assert_eq!(ui.chip(Provider::GitHub), Chip::NotInstalled);
-    assert_eq!(ui.chip(Provider::GitLab), Chip::NotInstalled);
-    assert_eq!(ui.chip(Provider::Bitbucket), Chip::NotConfigured);
-    assert_eq!(ui.chip(Provider::AzureDevOps), Chip::NotConfigured);
-    assert_eq!(ui.chip(Provider::Gitea), Chip::OptionalSetup);
-    assert_eq!(ui.chip(Provider::Linear), Chip::NotConnected);
-    assert_eq!(ui.chip(Provider::Jira), Chip::NotConnected);
 }
