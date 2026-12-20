@@ -1,7 +1,8 @@
 //! Agents block of the Chat & agent pane: which CLI new agents start as, the permission each one
 //! launches with, folder trust and chat resume. Each row drives `lumen_state::PanePrefs`.
 
-use lumen_state::{AGENT_CLIS, AgentPermission, AgentSurface, supports_permission};
+use crate::view::settings_a_parts::surface_tiles::surface_tiles_row;
+use lumen_state::{AGENT_CLIS, AgentPermission, supports_permission};
 
 use crate::view::prelude::*;
 use crate::view::settings::fields::action_button;
@@ -95,10 +96,6 @@ fn mode_key(mode: AgentPermission) -> &'static str {
     }
 }
 
-fn apply_surface(state: &mut State, surface: AgentSurface) {
-    state.set_agent_default_surface(surface);
-}
-
 fn apply_default_agent(state: &mut State, id: &'static str) {
     state.set_default_agent(id);
 }
@@ -173,21 +170,17 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
             (label, key, prefs.hibernate_idle_minutes == minutes, minutes)
         })
         .collect();
-    let surface_options: Vec<(&str, &str, bool, AgentSurface)> = vec![
-        (
-            "Terminal",
-            "settings.agents.surface.terminal",
-            prefs.agent_default_surface == AgentSurface::Terminal,
-            AgentSurface::Terminal,
-        ),
-        (
-            "Chat",
-            "settings.agents.surface.chat",
-            prefs.agent_default_surface == AgentSurface::Chat,
-            AgentSurface::Chat,
+    // "Open agents as": the two surface tiles lead the pane, then the chat defaults.
+    let mut rows = vec![
+        settings_group_marker_desc("Open agents as", "settings_a.surface.group_desc"),
+        anchored(
+            state,
+            kp,
+            "agents-surface",
+            surface_tiles_row(state, cols, kp),
         ),
     ];
-    let mut rows = super::agent::chat_defaults_rows(state, cols, kp);
+    rows.extend(super::agent::chat_defaults_rows(state, cols, kp));
     rows.extend([
         settings_group_marker_desc("New agents", "Defaults for new agents on this computer."),
         anchored(
@@ -222,21 +215,6 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
                 "agent_permission",
                 kp,
                 apply_all_permission,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "agents-surface",
-            settings_select_row(
-                state,
-                cols,
-                "Open agents as",
-                "Where an agent opens by default. Chat uses the agent’s structured protocol; other agents open in a terminal tab.",
-                &surface_options,
-                "agent_surface",
-                kp,
-                apply_surface,
             ),
         ),
         anchored(

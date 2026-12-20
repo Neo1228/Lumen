@@ -1,0 +1,626 @@
+//! "Open agents as": two radio tiles, Chat and Terminal, each with a miniature of the surface
+//! it opens. Geometry follows the reference's `SurfaceTile` (`rounded-xl border p-2.5 pb-3.5`,
+//! a 292 px preview well, an 18 px radio mark and a 15 px semibold title) and its two previews.
+//!
+//! The previews are illustrations, drawn at fixed pixel positions inside a window of the tile's
+//! width; their copy comes from catalogue messages, the file names and code are literal.
+
+use crate::icons::{self, AppIcon};
+use crate::view::prelude::*;
+use crate::view::settings::i18n::tr;
+use crate::view::settings::rows::SettingsCols;
+use crate::view::text::{mono_width, text_width_px, wrap_to_width};
+use crate::view::theme::{fg_text, muted, over};
+use crate::view::widgets::{fixed_label, fixed_label_semibold, is_hovered};
+use lumen_state::AgentSurface;
+
+/// Height of the preview well (`h-[292px]`).
+const WELL_H: f32 = 292.0;
+/// Padding of the well around the mini window (`p-3`).
+const WELL_PAD: f32 = 12.0;
+/// Tile height: border, `p-2.5`, well, `mt-3`, title line, `mt-0.5`, two-line-capped description
+/// line, `pb-3.5`, border.
+const TILE_H: f32 = 372.0;
+/// Gap between the tiles (`gap-3.5`).
+const TILE_GAP: f32 = 14.0;
+/// Card body padding above and below the tiles (`py-4`).
+const BODY_PAD_Y: f32 = 16.0;
+/// Container width from which the tiles sit side by side (`@2xl`), as a card content width: the
+/// card adds its 2 px border and 2 x 20 px padding.
+const TWO_COLUMN_MIN_CONTENT_W: f32 = 630.0;
+
+/// Mini window frame `rounded-lg border`: its content is one layer 1 px inside the border, and
+/// absolute children use that layer's coordinates (absolute offsets count from the border box,
+/// so the layer is what puts the origin inside the border).
+fn mini_window(w: f32, h: f32, fill: Color, parts: Vec<El>) -> El {
+    let mut layer = row()
+        .size(Size::Fixed(w - 2.0), Size::Fixed(h - 2.0))
+        .absolute(1.0, 1.0)
+        .radius(9.0)
+        .clip();
+    for part in parts {
+        layer = layer.child(part);
+    }
+    row()
+        .size(Size::Fixed(w), Size::Fixed(h))
+        .radius(10.0)
+        .fill(fill)
+        .border(t().border, 1.0)
+        .clip()
+        .child(layer)
+}
+
+fn pill_color() -> Color {
+    if t().dark {
+        Color::rgb(56, 56, 56)
+    } else {
+        Color::rgb(221, 221, 221)
+    }
+}
+
+/// The 28 px tab strip: one active tab with the agent mark and a close glyph, then a plus.
+fn tab_strip(inner_w: f32, title: &str, header_fill: Color) -> Vec<El> {
+    let title_w = text_width_px(title, 10.5, false);
+    let pill_w = 8.0 + 12.0 + 6.0 + title_w + 6.0 + 10.0 + 8.0;
+    let claude = include_str!("../../../../../assets/brand-icons/claude.svg");
+    vec![
+        row()
+            .size(Size::Fixed(inner_w), Size::Fixed(27.0))
+            .absolute(0.0, 0.0)
+            .fill(header_fill),
+        row()
+            .size(Size::Fixed(inner_w), Size::Fixed(1.0))
+            .absolute(0.0, 27.0)
+            .fill(over(t().border, header_fill)),
+        row()
+            .size(Size::Fixed(pill_w.ceil()), Size::Fixed(22.0))
+            .absolute(5.0, 2.0)
+            .radius(8.0)
+            .fill(pill_color()),
+        El::icon(claude, 12.0, Color::rgb(0xd9, 0x77, 0x57)).absolute(13.0, 7.0),
+        fixed_label(title, 10.5, fg_text(), 14.0).absolute(31.0, 6.0),
+        El::icon(icons::svg(AppIcon::Close), 10.0, muted()).absolute(5.0 + pill_w - 18.0, 8.0),
+        El::icon(icons::svg(AppIcon::Plus), 12.0, muted()).absolute(pill_w.ceil() + 13.0, 8.0),
+    ]
+}
+
+/// A rounded box with a label centred in it (the flow diagram's steps).
+fn flow_box(label: &str, x: f32, y: f32, w: f32, fill: Color, border: Color) -> El {
+    row()
+        .size(Size::Fixed(w), Size::Fixed(30.0))
+        .absolute(x, y)
+        .radius(8.0)
+        .fill(fill)
+        .border(border, 1.0)
+        .center()
+        .child(fixed_label(label, 10.8, t().chat_foreground_strong, 15.0))
+}
+
+/// A short arrow between two flow boxes.
+fn flow_arrow(x: f32, y: f32, color: Color) -> El {
+    row()
+        .size(Size::Fixed(12.0), Size::Fixed(10.0))
+        .absolute(x + 4.0, y)
+        .align(Align::Center)
+        .child(row().size(Size::Fixed(11.0), Size::Fixed(1.0)).fill(color))
+        .child(El::icon(icons::svg(AppIcon::ChevronRight), 7.0, color).absolute(8.0, 1.5))
+}
+
+fn chat_preview(w: f32, h: f32) -> El {
+    let canvas = t().chat_canvas;
+    let strong = t().chat_foreground_strong;
+    let faint = t().chat_foreground_faint;
+    let inner_w = w - 2.0;
+    let (flow_fill, flow_border, flow_arrow_color) = if t().dark {
+        (
+            Color::rgb(40, 49, 59),
+            Color::rgb(30, 73, 165),
+            Color::rgb(21, 75, 194),
+        )
+    } else {
+        (
+            Color::rgb(237, 246, 255),
+            Color::rgb(118, 162, 253),
+            Color::rgb(80, 134, 253),
+        )
+    };
+    let mut win = row().size(Size::Fixed(0.0), Size::Fixed(0.0));
+    for part in tab_strip(inner_w, &tr("settings_a.surface.preview.tab"), t().card) {
+        win = win.child(part);
+    }
+    // The reply wraps to the window and clamps at four lines.
+    let reply = tr("settings_a.surface.preview.reply");
+    let mut lines = wrap_to_width(&reply, 10.0, inner_w - 16.0, false);
+    lines.truncate(4);
+    let n = lines.len().max(1) as f32;
+    // The stack (bubble, read row, reply, flow) is centred in the area above the composer.
+    let top = 47.0 + (3.0 - n) * 7.0;
+    let prompt = tr("settings_a.surface.preview.prompt");
+    let bubble_w = (text_width_px(&prompt, 10.0, false) + 20.0).ceil();
+    win = win
+        .child(
+            row()
+                .size(Size::Fixed(bubble_w), Size::Fixed(22.0))
+                .absolute(inner_w - 8.75 - bubble_w, top)
+                .radius(10.0)
+                .fill(t().chat_user_surface)
+                .border(t().chat_user_border, 1.0)
+                .center()
+                .child(fixed_label(&prompt, 10.0, strong, 14.0)),
+        )
+        .child(El::icon(icons::svg(AppIcon::Eye), 11.0, faint).absolute(9.0, top + 29.0 + 1.0));
+    let read = tr("Read");
+    let read_w = text_width_px(&read, 10.0, false);
+    win = win
+        .child(fixed_label(&read, 10.0, faint, 14.0).absolute(24.5, top + 29.0))
+        .child(
+            fixed_label("auth.ts", 10.0, strong, 14.0) // i18n-ignore
+                .absolute(24.5 + read_w + 5.0, top + 29.0),
+        );
+    let reply_top = top + 29.0 + 14.0 + 7.0;
+    for (index, line) in lines.iter().enumerate() {
+        win = win.child(
+            fixed_label(line, 10.0, strong, 14.0).absolute(8.5, reply_top + 14.0 * index as f32),
+        );
+    }
+    // `auth.ts` is a link in the reply: underlined at 40% of the text colour.
+    if let Some(first) = lines.first()
+        && let Some(at) = first.find("auth.ts")
+    {
+        let from = text_width_px(&first[..at], 10.0, false);
+        let span = text_width_px("auth.ts", 10.0, false);
+        win = win.child(
+            row()
+                .size(Size::Fixed(span), Size::Fixed(1.0))
+                .absolute(8.5 + from, reply_top + 12.0)
+                .fill(Color::rgba(strong.r, strong.g, strong.b, 102)),
+        );
+    }
+    let flow_top = reply_top + 14.0 * n + 7.0;
+    let password = tr("settings_a.surface.preview.password");
+    let cookie = tr("settings_a.surface.preview.cookie");
+    let label_y = flow_top + 4.5 - 7.0;
+    let box_y = flow_top + 14.5;
+    let steps = [
+        (tr("Browser"), 60.0),
+        ("/login".to_owned(), 49.0), // i18n-ignore
+        (tr("Session"), 59.0),
+        (tr("App"), 40.0),
+    ];
+    let mut x = 9.0;
+    for (index, (label, width)) in steps.iter().enumerate() {
+        win = win.child(flow_box(label, x, box_y, *width, flow_fill, flow_border));
+        if index + 1 < steps.len() {
+            win = win.child(flow_arrow(x + width, box_y + 10.0, flow_arrow_color));
+        }
+        x += width + 20.0;
+    }
+    win = win
+        .child(fixed_label(&password, 9.0, faint, 14.0).absolute(
+            9.0 + 60.0 + 10.0 - text_width_px(&password, 9.0, false) / 2.0,
+            label_y,
+        ))
+        .child(fixed_label(&cookie, 9.0, faint, 14.0).absolute(
+            9.0 + 60.0 + 20.0 + 49.0 + 20.0 + 59.0 + 10.0
+                - text_width_px(&cookie, 9.0, false) / 2.0,
+            label_y,
+        ));
+    // Composer: placeholder over a row of controls and a dimmed send button.
+    let comp_w = inner_w - 18.0;
+    let comp_y = 212.0;
+    let approval = tr("settings_a.surface.preview.approval");
+    let opus = "Opus"; // i18n-ignore
+    let opus_w = text_width_px(opus, 9.0, false);
+    let hand = concat!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">"#, // i18n-ignore
+        r#"<path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/>"#, // i18n-ignore
+        r#"<path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/>"#, // i18n-ignore
+        r#"<path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg>"# // i18n-ignore
+    );
+    let mut win = win
+        .child(
+            row()
+                .size(Size::Fixed(comp_w), Size::Fixed(45.0))
+                .absolute(9.0, comp_y)
+                .radius(10.0)
+                .fill(t().chat_composer_surface)
+                .border(t().chat_composer_border, 1.0),
+        )
+        .child(
+            fixed_label(
+                &tr("Ask anything, @ to mention files, / for commands"),
+                9.5,
+                faint,
+                13.0,
+            )
+            .absolute(16.0, comp_y + 5.5),
+        )
+        .child(El::icon(icons::svg(AppIcon::Plus), 11.0, faint).absolute(14.0, comp_y + 25.0))
+        .child(El::icon(hand, 9.0, faint).absolute(31.0, comp_y + 26.0))
+        .child(fixed_label(&approval, 9.0, faint, 12.0).absolute(43.0, comp_y + 25.0))
+        .child(
+            El::icon(icons::svg(AppIcon::ChevronDown), 9.0, faint).absolute(
+                43.0 + text_width_px(&approval, 9.0, false) + 3.0,
+                comp_y + 26.0,
+            ),
+        )
+        .child(
+            fixed_label(opus, 9.0, faint, 12.0)
+                .absolute(inner_w - 8.0 - 41.0 - opus_w, comp_y + 25.0),
+        )
+        .child(
+            El::icon(icons::svg(AppIcon::ChevronDown), 9.0, faint)
+                .absolute(inner_w - 8.0 - 38.0, comp_y + 26.0),
+        )
+        .child(
+            row()
+                .size(Size::Fixed(17.0), Size::Fixed(17.0))
+                .absolute(inner_w - 9.0 - 22.0, comp_y + 23.0)
+                .radius(8.5)
+                .fill(over(
+                    Color::rgba(t().primary.r, t().primary.g, t().primary.b, 128),
+                    t().chat_composer_surface,
+                ))
+                .center()
+                .child(El::icon(
+                    icons::svg(AppIcon::ArrowUp),
+                    10.0,
+                    over(
+                        Color::rgba(
+                            t().primary_foreground.r,
+                            t().primary_foreground.g,
+                            t().primary_foreground.b,
+                            128,
+                        ),
+                        over(
+                            Color::rgba(t().primary.r, t().primary.g, t().primary.b, 128),
+                            t().chat_composer_surface,
+                        ),
+                    ),
+                )),
+        );
+    mini_window(w, h, canvas, std::mem::take(&mut win.children))
+}
+
+/// Claude Code's pixel mascot: nine columns by five rows of one-pixel cells scaled three times.
+const MASCOT: [&str; 5] = [
+    ".XXXXXXX.",
+    ".X.XXX.X.",
+    "XXXXXXXXX",
+    ".XXXXXXX.",
+    ".X.X.X.X.",
+];
+
+fn mascot(x: f32, y: f32) -> Vec<El> {
+    let orange = Color::rgb(0xd9, 0x77, 0x57);
+    let mut cells = Vec::new();
+    for (cy, line) in MASCOT.iter().enumerate() {
+        let mut start: Option<usize> = None;
+        for (cx, cell) in line.chars().chain(std::iter::once('.')).enumerate() {
+            match (cell == 'X', start) {
+                (true, None) => start = Some(cx),
+                (false, Some(from)) => {
+                    cells.push(
+                        row()
+                            .size(Size::Fixed(3.0 * (cx - from) as f32), Size::Fixed(3.0))
+                            .absolute(x + 3.0 * from as f32, y + 3.0 * cy as f32)
+                            .fill(orange),
+                    );
+                    start = None;
+                }
+                _ => {}
+            }
+        }
+    }
+    cells
+}
+
+fn terminal_preview(state: &State, w: f32, h: f32) -> El {
+    let colors = state.terminal_colors();
+    let rgb = |(r, g, b): (u8, u8, u8)| Color::rgb(r, g, b);
+    let bg = rgb(colors.background);
+    let fg = rgb(colors.foreground);
+    let green = rgb(colors.ansi[2]);
+    let dim = rgb(colors.ansi[8]);
+    let inner_w = w - 2.0;
+    let mut win = row().size(Size::Fixed(0.0), Size::Fixed(0.0));
+    for part in tab_strip(inner_w, "Claude", t().card) {
+        // i18n-ignore (the agent's name)
+        win = win.child(part);
+    }
+    let mono = |text: &str, color: Color, bold: bool, x: f32, y: f32| {
+        let el = El::mono(text.to_owned(), 10.0, color)
+            .size(
+                Size::Fixed(mono_width(text, 10.0).ceil() + 1.0),
+                Size::Fixed(15.0),
+            )
+            .absolute(x, y + 2.0);
+        if bold { el.bold() } else { el }
+    };
+    for cell in mascot(11.0, 44.0) {
+        win = win.child(cell);
+    }
+    win = win
+        .child(mono("Claude Code", fg, true, 48.0, 37.0)) // i18n-ignore
+        .child(mono("Opus · ~/projects/acme-web", dim, false, 48.0, 52.0)) // i18n-ignore
+        .child(mono(
+            &format!("> {}", tr("settings_a.surface.preview.prompt")),
+            dim,
+            false,
+            11.0,
+            77.0,
+        ))
+        .child(
+            row()
+                .size(Size::Fixed(6.0), Size::Fixed(6.0))
+                .absolute(10.0, 98.0)
+                .radius(3.0)
+                .fill(green),
+        )
+        .child(mono("Read", fg, true, 23.0, 92.0)) // i18n-ignore
+        .child(mono(
+            "(src/auth.ts)",
+            fg,
+            false,
+            23.0 + mono_width("Read", 10.0),
+            92.0,
+        )) // i18n-ignore
+        .child(mono(
+            &format!("\u{2514} {}", tr("settings_a.surface.preview.read_lines")),
+            dim,
+            false,
+            23.0,
+            107.0,
+        ));
+    // The reply: a white dot, then three clamped lines of 6 px cells.
+    let reply = tr("settings_a.surface.preview.reply");
+    let cells = (((inner_w - 23.0 - 12.0) / 6.0).floor() as usize).max(8);
+    let mut lines: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for word in reply.split_whitespace() {
+        let extra = usize::from(!current.is_empty());
+        if !current.is_empty() && current.chars().count() + extra + word.chars().count() > cells {
+            lines.push(std::mem::take(&mut current));
+        }
+        if !current.is_empty() {
+            current.push(' ');
+        }
+        current.push_str(word);
+    }
+    if !current.is_empty() {
+        lines.push(current);
+    }
+    if lines.len() > 3 {
+        lines.truncate(3);
+        if let Some(last) = lines.last_mut() {
+            while last.chars().count() >= cells {
+                last.pop();
+            }
+            last.push('\u{2026}');
+        }
+    }
+    win = win.child(
+        row()
+            .size(Size::Fixed(6.0), Size::Fixed(6.0))
+            .absolute(10.0, 122.0 + 7.5 * lines.len() as f32 - 1.0)
+            .radius(3.0)
+            .fill(fg),
+    );
+    for (index, line) in lines.iter().enumerate() {
+        win = win.child(mono(line, fg, false, 23.0, 122.0 + 15.0 * index as f32));
+    }
+    // The prompt bar: a rule above and below a chevron and a block cursor.
+    let rule = over(Color::rgba(fg.r, fg.g, fg.b, 77), bg);
+    let bar_w = inner_w - 22.0;
+    let mut win = win.child(
+        col()
+            .size(Size::Fixed(bar_w), Size::Fixed(22.0))
+            .absolute(11.0, 231.0)
+            .child(row().size(Size::Fixed(bar_w), Size::Fixed(1.0)).fill(rule))
+            .child(
+                row()
+                    .size(Size::Fixed(bar_w), Size::Fixed(20.0))
+                    .align(Align::Center)
+                    .gap(6.0)
+                    .child(El::mono("\u{276f}", 10.0, fg).size(Size::Fixed(6.0), Size::Fixed(15.0)))
+                    .child(row().size(Size::Fixed(6.0), Size::Fixed(12.0)).fill(fg)),
+            )
+            .child(row().size(Size::Fixed(bar_w), Size::Fixed(1.0)).fill(rule)),
+    );
+    mini_window(w, h, bg, std::mem::take(&mut win.children))
+}
+
+/// One tile: the well with its preview, then the radio mark, title and description.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one argument per visible part of the tile"
+)]
+fn tile(
+    state: &State,
+    key: &str,
+    tile_w: f32,
+    title: &str,
+    description: &str,
+    selected: bool,
+    preview: El,
+    action: impl Fn(&mut State) + 'static,
+) -> El {
+    let hovered = is_hovered(state, key);
+    let fg = t().foreground;
+    let border = if selected {
+        fg
+    } else if hovered {
+        over(Color::rgba(fg.r, fg.g, fg.b, 102), t().card)
+    } else {
+        over(Color::rgba(fg.r, fg.g, fg.b, 38), t().card)
+    };
+    let fill = if selected || hovered {
+        t().card
+    } else {
+        over(
+            Color::rgba(t().card.r, t().card.g, t().card.b, 153),
+            t().background,
+        )
+    };
+    let well_w = tile_w - 22.0;
+    let muted_fill = Color::rgba(t().secondary.r, t().secondary.g, t().secondary.b, 179);
+    let well = row()
+        .size(Size::Fixed(well_w), Size::Fixed(WELL_H))
+        .radius(10.0)
+        .fill(over(muted_fill, fill))
+        .padding(Edges::all(WELL_PAD))
+        .child(preview);
+    // `border-foreground` plus a 1 px `box-shadow` ring of the same colour on the chosen tile.
+    let radio = {
+        let mark = row()
+            .size(Size::Fixed(18.0), Size::Fixed(18.0))
+            .radius(9.0)
+            .center();
+        if selected {
+            mark.fill(fg)
+                .child(El::icon(icons::svg(AppIcon::Check), 12.0, t().background))
+        } else {
+            mark.border(over(Color::rgba(fg.r, fg.g, fg.b, 77), fill), 1.0)
+        }
+    };
+    let title_row = row()
+        .size(Size::Grow(1.0), Size::Fixed(22.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .padding(Edges::xy(4.0, 0.0))
+        .child(radio)
+        .child(fixed_label_semibold(title, 15.0, fg_text(), 22.0));
+    let desc_lines = wrap_to_width(description, 12.5, tile_w - 2.0 - 20.0 - 34.0 - 4.0, false);
+    let mut desc = col().size(
+        Size::Fixed(tile_w - 22.0),
+        Size::Fixed(18.0 * desc_lines.len().max(1) as f32),
+    );
+    for line in &desc_lines {
+        desc = desc.child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(18.0))
+                .padding(Edges {
+                    left: 34.0,
+                    top: 0.0,
+                    right: 0.0,
+                    bottom: 0.0,
+                })
+                .child(fixed_label(line, 12.5, muted(), 18.0)),
+        );
+    }
+    let body = col()
+        .key(key)
+        .role("radio")
+        .label(title.to_owned())
+        .checked(selected)
+        .focusable(true)
+        .size(Size::Fixed(tile_w), Size::Fixed(TILE_H))
+        .radius(14.0)
+        .fill(fill)
+        .border(border, 1.0)
+        .padding(Edges {
+            left: 11.0,
+            top: 11.0,
+            right: 11.0,
+            bottom: 14.0,
+        })
+        .gap(0.0)
+        .on_press(action)
+        .child(well)
+        .child(blank_h(12.0))
+        .child(title_row)
+        .child(blank_h(2.0))
+        .child(desc);
+    let mut wrapper = col().size(Size::Fixed(tile_w), Size::Fixed(TILE_H));
+    if selected {
+        wrapper = wrapper.child(
+            row()
+                .size(Size::Fixed(tile_w + 2.0), Size::Fixed(TILE_H + 2.0))
+                .absolute(-1.0, -1.0)
+                .radius(15.0)
+                .fill(fg),
+        );
+    }
+    wrapper.child(body.absolute(0.0, 0.0))
+}
+
+fn blank_h(h: f32) -> El {
+    row().size(Size::Grow(1.0), Size::Fixed(h))
+}
+
+/// The card row: both tiles, side by side from the `@2xl` width or stacked below it.
+pub(in crate::view) fn surface_tiles_row(state: &State, cols: SettingsCols, kp: &str) -> El {
+    let selected = state.pane_prefs().agent_default_surface;
+    let two = cols.content_w >= TWO_COLUMN_MIN_CONTENT_W;
+    let tile_w = if two {
+        ((cols.content_w - TILE_GAP) / 2.0).floor()
+    } else {
+        cols.content_w
+    };
+    let window_w = tile_w - 22.0 - 2.0 * WELL_PAD;
+    let window_h = WELL_H - 2.0 * WELL_PAD;
+    let chat = tile(
+        state,
+        &format!("{kp}settings.agents.surface.chat"),
+        tile_w,
+        &tr("Chat"),
+        &tr("settings_a.surface.chat_desc"),
+        selected == AgentSurface::Chat,
+        chat_preview(window_w, window_h),
+        |s: &mut State| s.set_agent_default_surface(AgentSurface::Chat),
+    );
+    let terminal = tile(
+        state,
+        &format!("{kp}settings.agents.surface.terminal"),
+        tile_w,
+        &tr("Terminal"),
+        &tr("settings_a.surface.terminal_desc"),
+        selected == AgentSurface::Terminal,
+        terminal_preview(state, window_w, window_h),
+        |s: &mut State| s.set_agent_default_surface(AgentSurface::Terminal),
+    );
+    // The card hides the first pixel of its first row (`-mt-px`): the tiles start 15 px down, and
+    // the row is one pixel taller than the 16 px of padding below them need.
+    let height = if two { TILE_H } else { 2.0 * TILE_H + TILE_GAP } + 2.0 * BODY_PAD_Y + 1.0;
+    let tiles = if two {
+        row().gap(TILE_GAP).child(chat).child(terminal)
+    } else {
+        col().gap(TILE_GAP).child(chat).child(terminal)
+    };
+    col()
+        .size(Size::Grow(1.0), Size::Fixed(height))
+        .child(blank_h(BODY_PAD_Y - 1.0))
+        .child(tiles)
+        .role("radiogroup")
+        .label(tr("Open agents as"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tiles_sit_side_by_side_only_from_the_two_column_width() {
+        assert!(630.0 >= TWO_COLUMN_MIN_CONTENT_W);
+        assert!((629.0_f32) < TWO_COLUMN_MIN_CONTENT_W);
+        // 678 px of card content -> two 332 px tiles around a 14 px gap.
+        assert_eq!(((678.0_f32 - TILE_GAP) / 2.0).floor(), 332.0);
+    }
+
+    #[test]
+    fn mascot_cells_cover_the_pixel_art() {
+        let cells = mascot(0.0, 0.0);
+        let area: f32 = cells
+            .iter()
+            .map(|cell| match (cell.style.width, cell.style.height) {
+                (Size::Fixed(w), Size::Fixed(h)) => w * h,
+                _ => 0.0,
+            })
+            .sum();
+        let filled = MASCOT
+            .iter()
+            .map(|line| line.chars().filter(|&c| c == 'X').count())
+            .sum::<usize>() as f32;
+        assert_eq!(area, filled * 9.0);
+    }
+}
