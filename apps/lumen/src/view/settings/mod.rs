@@ -17,6 +17,7 @@ pub(super) mod general_sub;
 pub(super) mod git_extra;
 pub(super) mod glyphs;
 pub(super) mod group_desc_ko;
+pub(super) mod how_to;
 pub(super) mod i18n;
 pub(super) mod i18n_general;
 pub(super) mod i18n_panes;

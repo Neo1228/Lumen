@@ -2,51 +2,16 @@
 //! published links (sessions, artifacts and skills), replacing the reference cloud account rows
 //! with Lumen's local-first targets.
 
+use crate::icons::AppIcon;
 use crate::state::{SHARE_DESTINATION_LABELS, SHARE_LINKS_LISTED, State};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, named_button};
+use crate::view::settings::how_to::{OpenButton, how_to_row};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
     settings_select_row, settings_switch_row,
 };
-use crate::view::theme::{muted, over};
-use crate::view::widgets::{fixed_label, fixed_label_medium};
-
-/// A numbered step of the artifacts guide, with description wrapping to the card width.
-fn step(number: &str, title: &str, desc: &str, card_w: f32) -> El {
-    let text_w = (card_w - 8.0 - 24.0 - 30.0).max(120.0);
-    let desc = tr(desc);
-    let lines = crate::view::text::wrap_to_width(&desc, 12.5, text_w, false);
-    let text_h = 20.0 + 2.0 + 17.0 * lines.len().max(1) as f32;
-    let mut text = col()
-        .size(Size::Grow(1.0), Size::Fixed(text_h))
-        .justify(Justify::Center)
-        .gap(2.0)
-        .child(fixed_label_medium(
-            &tr(title),
-            14.0,
-            crate::view::theme::fg_text(),
-            20.0,
-        ));
-    for line in &lines {
-        text = text.child(fixed_label(line, 12.5, muted(), 17.0));
-    }
-    row()
-        .size(Size::Grow(1.0), Size::Fixed(text_h.max(24.0) + 16.0))
-        .align(Align::Center)
-        .gap(30.0)
-        .padding(Edges::xy(4.0, 8.0))
-        .child(
-            row()
-                .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                .radius(999.0)
-                .fill(over(t().accent, t().card))
-                .center()
-                .child(El::text(number.to_owned(), 12.0, muted())),
-        )
-        .child(text)
-}
 
 fn link_row(
     state: &State,
@@ -164,25 +129,6 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 State::sharing_set_destination,
             ),
         ),
-        anchored(
-            state,
-            kp,
-            "share-open-artifacts",
-            settings_action_row(
-                cols,
-                "Open artifacts",
-                "Files the agent created or changed, with a Share button in the preview.",
-                vec![action_button(
-                    state,
-                    kp,
-                    "sharing.open_artifacts",
-                    "Open",
-                    |s| {
-                        s.open_artifacts_page();
-                    },
-                )],
-            ),
-        ),
     ];
     let destination_note = match state.share_destination_kind() {
         crate::state::DestinationKind::FileExport => {
@@ -214,29 +160,40 @@ pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         "How to use Artifacts",
         "Export a bundle or publish an unlisted link, then share the path or URL.",
     ));
-    rows.push(step(
-        "1",
-        "Choose a destination",
-        "Pick file export, this computer, a GitHub secret gist or an S3-compatible bucket above.",
-        card_w,
-    ));
-    rows.push(step(
-        "2",
-        "Choose a file or session to share",
-        "Use Share in the Artifacts preview or the session export dialog, or Share skills on a skill row.",
-        card_w,
-    ));
-    rows.push(step(
-        "3",
-        "Review and redact",
-        "Secrets and absolute home paths are replaced before packing; scripts and executables are listed in skills.",
-        card_w,
-    ));
-    rows.push(step(
-        "4",
-        "Copy the link or path",
-        "Revoke from Shared links below or on the shelf; revoked links stop working immediately.",
-        card_w,
+    rows.push(anchored(
+        state,
+        kp,
+        "share-open-artifacts",
+        how_to_row(
+            &[
+                (
+                    "Choose a destination",
+                    "Pick file export, this computer, a GitHub secret gist or an S3-compatible bucket above.",
+                ),
+                (
+                    "Choose a file or session to share",
+                    "Use Share in the Artifacts preview or the session export dialog, or Share skills on a skill row.",
+                ),
+                (
+                    "Review and redact",
+                    "Secrets and absolute home paths are replaced before packing; scripts and executables are listed in skills.",
+                ),
+                (
+                    "Copy the link or path",
+                    "Revoke from Shared links below or on the shelf; revoked links stop working immediately.",
+                ),
+            ],
+            Some(OpenButton {
+                key: format!("{kp}settings.sharing.open_artifacts"),
+                title: "Open artifacts",
+                description: "Files the agent created or changed, with a Share button in the preview.",
+                icon: AppIcon::Files,
+                on_press: |s| {
+                    s.open_artifacts_page();
+                },
+            }),
+            card_w,
+        ),
     ));
     rows.push(settings_group_marker_desc(
         "Shared links",
