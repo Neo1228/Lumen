@@ -271,6 +271,15 @@ fn browser_address_row(state: &State) -> El {
                 .key("browser.address.pill")
                 .size(Size::Grow(1.0), Size::Fixed(32.0))
                 .fill(input_fill)
+                // `focus-within:border-border`: the outline appears while the field has focus.
+                .border(
+                    if state.browser_address_focused() {
+                        over(t().border, input_fill)
+                    } else {
+                        Color::TRANSPARENT
+                    },
+                    1.0,
+                )
                 .radius(10.0)
                 .padding(Edges::xy(8.0, 0.0))
                 .gap(6.0)

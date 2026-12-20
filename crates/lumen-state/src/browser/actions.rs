@@ -149,6 +149,11 @@ impl State {
         self.browser_ui.visible_frame_seq = 0;
     }
 
+    /// Whether the address field has keyboard focus.
+    pub fn browser_address_focused(&self) -> bool {
+        self.fields.kb_focus.as_deref() == Some("browser.address")
+    }
+
     /// Whether the live page currently owns keyboard input.
     pub fn browser_page_focused(&self) -> bool {
         self.browser_ui.open && self.browser_ui.page_focused
@@ -764,6 +769,14 @@ impl State {
     /// workspace behind the overlay never sees the click.
     pub(crate) fn browser_pointer_down(&mut self, down: &lumen_input::PointerDown) -> bool {
         if !self.browser_ui.open {
+            return false;
+        }
+        if down
+            .key
+            .as_deref()
+            .is_some_and(|key| key.starts_with("browser.error."))
+        {
+            // The load-failure page has its own buttons; they are not page content.
             return false;
         }
         if self.browser_ui.prompt.is_some() {
