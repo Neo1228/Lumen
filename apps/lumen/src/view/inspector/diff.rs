@@ -347,7 +347,7 @@ fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
             if let Some(image_view) = diff.image.as_ref()
                 && let Some(decoded) = state.diff_image_composed()
             {
-                return image_diff_panel(state, image_view, decoded, width, height);
+                return super::diff_image::image_diff_panel(state, image_view, decoded, width, height);
             }
             if let Some(image_view) = diff.image.as_ref()
                 && let Some(err) = image_view.error.as_deref()
@@ -1157,103 +1157,4 @@ pub(in crate::view) fn embedded_rows(
         canvas = canvas.child(el.absolute(0.0, y));
     }
     canvas
-}
-
-/// Side-by-side / onion / swipe comparison of a changed raster image.
-fn image_diff_panel(
-    state: &State,
-    image_view: &crate::state::ImageDiff,
-    decoded: lumen_editor::image_decode::DecodedImage,
-    width: f32,
-    height: f32,
-) -> El {
-    let bar_h = 36.0;
-    let image_area_h = (height - bar_h).max(40.0);
-    let Some(image) = lumen_framework::Image::new(decoded.width, decoded.height, decoded.rgba)
-    else {
-        return message(width, height, &tr("inspector.diff.binary"), "");
-    };
-    let (iw, ih) = (decoded.width as f32, decoded.height as f32);
-    let scale = (width / iw.max(1.0))
-        .min(image_area_h / ih.max(1.0))
-        .clamp(0.01, 1.0);
-    let (w, h) = ((iw * scale).max(1.0), (ih * scale).max(1.0));
-    let x = ((width - w) * 0.28).max(0.0);
-    let y = ((image_area_h - h) * 0.5).max(0.0);
-    let mode = image_view.mode;
-    let button = |label: &str, key: &str, button_w: f32| -> El {
-        crate::view::widgets::small_button(state, label, key, button_w)
-    };
-    let mut bar = row()
-        .key("diff.image.toolbar")
-        .size(Size::Grow(1.0), Size::Fixed(bar_h - 1.0))
-        .padding(Edges::xy(10.0, 0.0))
-        .gap(6.0)
-        .align(Align::Center)
-        .child(spacer());
-    match mode {
-        lumen_editor::image_compare::CompareMode::Onion(_) => {
-            bar = bar
-                .child(
-                    button("-", "diff.image.onion_less", 26.0).on_press(|s: &mut State| {
-                        s.diff_image_step_onion(-32);
-                    }),
-                )
-                .child(
-                    button("+", "diff.image.onion_more", 26.0).on_press(|s: &mut State| {
-                        s.diff_image_step_onion(32);
-                    }),
-                );
-        }
-        lumen_editor::image_compare::CompareMode::Swipe(_) => {
-            bar = bar
-                .child(
-                    button("<", "diff.image.swipe_left", 26.0).on_press(|s: &mut State| {
-                        s.diff_image_step_swipe(-32);
-                    }),
-                )
-                .child(
-                    button(">", "diff.image.swipe_right", 26.0).on_press(|s: &mut State| {
-                        s.diff_image_step_swipe(32);
-                    }),
-                );
-        }
-        lumen_editor::image_compare::CompareMode::SideBySide => {}
-    }
-    let mode_label = match mode {
-        lumen_editor::image_compare::CompareMode::SideBySide => {
-            tr("inspector.diff.image_side_by_side")
-        }
-        lumen_editor::image_compare::CompareMode::Onion(_) => tr("inspector.diff.image_onion"),
-        lumen_editor::image_compare::CompareMode::Swipe(_) => tr("inspector.diff.image_swipe"),
-    };
-    bar = bar
-        .child(
-            button(&mode_label, "diff.image.next_mode", 112.0)
-                .on_press(|s: &mut State| s.diff_image_cycle_mode()),
-        )
-        .child(
-            El::text(
-                format!("{} × {}", decoded.width, decoded.height),
-                FS_TINY,
-                muted(),
-            )
-            .fit_content(),
-        );
-    col()
-        .key("diff.image")
-        .size(Size::Grow(1.0), Size::Fixed(height))
-        .clip()
-        .child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(image_area_h))
-                .clip()
-                .child(
-                    El::image(image)
-                        .key("diff.image.bitmap")
-                        .absolute(x, y)
-                        .size(Size::Fixed(w), Size::Fixed(h)),
-                ),
-        )
-        .child(bar)
 }

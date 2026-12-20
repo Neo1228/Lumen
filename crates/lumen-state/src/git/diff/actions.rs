@@ -536,6 +536,14 @@ impl State {
         }
     }
 
+    /// Show the before and after images next to each other.
+    pub fn diff_image_set_side_by_side(&mut self) {
+        if let Some(image) = self.scm.diff.as_mut().and_then(|diff| diff.image.as_mut()) {
+            image.mode = lumen_editor::image_compare::CompareMode::SideBySide;
+            self.mark_dirty();
+        }
+    }
+
     /// Set the onion skin opacity (0..=255) on an open image diff.
     pub fn diff_image_set_onion(&mut self, alpha: u8) {
         if let Some(image) = self.scm.diff.as_mut().and_then(|diff| diff.image.as_mut()) {

@@ -5087,16 +5087,68 @@ pub static CATALOG: &[Message] = &[
         source: "Show only changed hunks",
     },
     Message {
+        id: "inspector.diff.image_added",
+        source: "New image",
+    },
+    Message {
+        id: "inspector.diff.image_after",
+        source: "After",
+    },
+    Message {
+        id: "inspector.diff.image_before",
+        source: "Before",
+    },
+    Message {
+        id: "inspector.diff.image_deleted",
+        source: "Deleted image",
+    },
+    Message {
+        id: "inspector.diff.image_less_after",
+        source: "Show less of the new image",
+    },
+    Message {
+        id: "inspector.diff.image_modified",
+        source: "Changed image",
+    },
+    Message {
+        id: "inspector.diff.image_more_after",
+        source: "Show more of the new image",
+    },
+    Message {
         id: "inspector.diff.image_onion",
         source: "Onion",
+    },
+    Message {
+        id: "inspector.diff.image_opacity",
+        source: "{percent}% after",
+    },
+    Message {
+        id: "inspector.diff.image_panel",
+        source: "Image comparison",
+    },
+    Message {
+        id: "inspector.diff.image_resized",
+        source: "Resized image",
     },
     Message {
         id: "inspector.diff.image_side_by_side",
         source: "Side by side",
     },
     Message {
+        id: "inspector.diff.image_split",
+        source: "Split at {percent}%",
+    },
+    Message {
         id: "inspector.diff.image_swipe",
         source: "Swipe",
+    },
+    Message {
+        id: "inspector.diff.image_swipe_left",
+        source: "Move the split left",
+    },
+    Message {
+        id: "inspector.diff.image_swipe_right",
+        source: "Move the split right",
     },
     Message {
         id: "inspector.diff.loading",
