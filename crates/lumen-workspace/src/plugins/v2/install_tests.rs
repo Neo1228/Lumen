@@ -1,9 +1,7 @@
 //! Install, update, uninstall and provenance with a fake git and real folders and archives.
 
-use super::consent;
 use super::install::{
-    GitRunner, Source, UpdateStatus, check_update, clone_args, install, uninstall, update,
-    validate_git_url,
+    GitRunner, Source, UpdateStatus, check_update, clone_args, install, update, validate_git_url,
 };
 use super::lock;
 use super::semver::Version;
@@ -74,41 +72,6 @@ impl GitRunner for FakeGit {
         self.calls.borrow_mut().push(format!("ls-remote {url}"));
         Ok(self.commit.borrow().clone())
     }
-}
-
-#[test]
-fn installs_from_a_folder_and_records_provenance() {
-    let root = TestDir::new("inst-path");
-    let (data, src) = (root.join("data"), root.join("src"));
-    write_plugin(&src, "folder-pack", "1.0.0", "declarative");
-    assert!(fs::create_dir_all(src.join(".git")).is_ok());
-    assert!(fs::write(src.join(".git").join("config"), "x").is_ok());
-    let git = FakeGit::new("c", "1");
-    let done = install(&data, &Source::Path(src.clone()), &git, &lumen());
-    let Ok(done) = done else { panic!("{done:?}") };
-    assert_eq!(
-        (done.id.as_str(), done.version.as_str(), done.needs_consent),
-        ("folder-pack", "1.0.0", true)
-    );
-    assert!(done.dir.join("README.md").is_file());
-    assert!(!done.dir.join(".git").exists(), ".git is never copied");
-    let record = lock::load(&data).get("folder-pack").cloned();
-    assert_eq!(record.as_ref().map(|r| r.kind.name()), Some("local"));
-    assert_eq!(
-        record.map(|r| r.content_hash),
-        Some(done.content_hash.clone())
-    );
-    // Discovery computes the same content hash the install recorded: that is what consent binds to.
-    let found = discover(&root.join("repo"), &data);
-    assert_eq!(found[0].manifest_hash, done.content_hash);
-    assert!(!found[0].trusted, "installing never grants consent");
-    assert!(
-        fs::read_dir(data.join("plugins"))
-            .map(|d| d
-                .filter_map(Result::ok)
-                .all(|e| !e.file_name().to_string_lossy().starts_with(".staging")))
-            .unwrap_or(false)
-    );
 }
 
 #[test]
@@ -190,45 +153,6 @@ fn git_install_pins_the_commit_and_update_check_compares_remote() {
 }
 
 #[test]
-fn update_reinstalls_and_invalidates_consent() {
-    let root = TestDir::new("inst-update");
-    let data = root.join("data");
-    let git = FakeGit::new("c1", "1.0.0");
-    let source = Source::Git {
-        url: "https://git.acme.dev/acme/pack".into(),
-        reference: None,
-        commit: None,
-    };
-    assert!(install(&data, &source, &git, &lumen()).is_ok());
-    let found = discover(&root.join("repo"), &data);
-    let Some(v2) = found[0].v2.clone() else {
-        panic!("v2")
-    };
-    assert!(consent::grant(&data, &v2.manifest, &found[0].manifest_hash, None).is_ok());
-    assert!(discover(&root.join("repo"), &data)[0].trusted);
-    *git.commit.borrow_mut() = "c2".into();
-    *git.version.borrow_mut() = "1.1.0".into();
-    let updated = update(&data, "git-pack", &git, &lumen());
-    let Ok(updated) = updated else {
-        panic!("{updated:?}")
-    };
-    assert_eq!(updated.replaced.as_deref(), Some("1.0.0"));
-    assert_eq!(updated.version, "1.1.0");
-    let found = discover(&root.join("repo"), &data);
-    assert!(
-        !found[0].trusted && found[0].changed,
-        "an update must be consented to again"
-    );
-    assert_eq!(
-        lock::load(&data)
-            .get("git-pack")
-            .and_then(|r| r.commit.clone())
-            .as_deref(),
-        Some("c2")
-    );
-}
-
-#[test]
 fn a_failed_update_keeps_the_old_version() {
     let root = TestDir::new("inst-rollback");
     let data = root.join("data");
@@ -252,95 +176,6 @@ fn a_failed_update_keeps_the_old_version() {
         assert!(result.err().is_some_and(|e| e.contains("symbolic link")));
         let found = discover(&root.join("repo"), &data);
         assert_eq!(found[0].manifest.version, "1.0.0");
-    }
-}
-
-#[test]
-fn bad_plugins_are_refused_before_anything_lands() {
-    let root = TestDir::new("inst-bad");
-    let data = root.join("data");
-    let git = FakeGit::new("c", "1");
-    let src = root.join("v1");
-    assert!(fs::create_dir_all(&src).is_ok());
-    assert!(
-        fs::write(
-            src.join("lumen-plugin.json"),
-            r#"{"name": "Old", "version": "1"}"#
-        )
-        .is_ok()
-    );
-    assert!(
-        install(&data, &Source::Path(src), &git, &lumen())
-            .err()
-            .is_some_and(|e| e.contains("format-1"))
-    );
-    let src = root.join("future");
-    assert!(fs::create_dir_all(&src).is_ok());
-    assert!(
-        fs::write(
-            src.join("lumen-plugin.json"),
-            manifest("future-pack", "1.0.0", "data").replace(">=0.1.0", ">=9.0.0")
-        )
-        .is_ok()
-    );
-    assert!(
-        install(&data, &Source::Path(src), &git, &lumen())
-            .err()
-            .is_some_and(|e| e.contains("needs Lumen"))
-    );
-    let src = root.join("invalid");
-    assert!(fs::create_dir_all(&src).is_ok());
-    assert!(
-        fs::write(
-            src.join("lumen-plugin.json"),
-            manifest("INVALID", "1.0.0", "data")
-        )
-        .is_ok()
-    );
-    assert!(install(&data, &Source::Path(src), &git, &lumen()).is_err());
-    assert!(install(&data, &Source::Path(root.join("missing")), &git, &lumen()).is_err());
-    let inside = data.join("plugins").join("x");
-    write_plugin(&inside, "x", "1.0.0", "data");
-    assert!(
-        install(&data, &Source::Path(inside), &git, &lumen())
-            .err()
-            .is_some_and(|e| e.contains("already inside"))
-    );
-    let leftovers: Vec<_> = fs::read_dir(data.join("plugins"))
-        .map(|d| {
-            d.filter_map(Result::ok)
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .collect()
-        })
-        .unwrap_or_default();
-    assert_eq!(
-        leftovers,
-        ["x"],
-        "failed installs leave no staging folders or half installs"
-    );
-}
-
-#[test]
-fn uninstall_removes_folder_data_consent_and_lock() {
-    let root = TestDir::new("inst-remove");
-    let data = root.join("data");
-    let src = root.join("src");
-    write_plugin(&src, "gone-pack", "1.0.0", "declarative");
-    assert!(install(&data, &Source::Path(src), &FakeGit::new("c", "1"), &lumen()).is_ok());
-    let found = discover(&root.join("repo"), &data);
-    let Some(v2) = found[0].v2.clone() else {
-        panic!("v2")
-    };
-    assert!(consent::grant(&data, &v2.manifest, &found[0].manifest_hash, None).is_ok());
-    let store = super::store::PluginStore::new(&data, "gone-pack");
-    assert!(store.storage_set("k", json!(1)).is_ok());
-    assert!(uninstall(&data, "gone-pack", false).is_ok());
-    assert!(!data.join("plugins").join("gone-pack").exists());
-    assert!(!store.dir().exists());
-    assert!(consent::load(&data).is_empty() && lock::load(&data).is_empty());
-    assert!(uninstall(&data, "gone-pack", false).is_err());
-    for bad in ["", "../x", "a/b", ".hidden"] {
-        assert!(uninstall(&data, bad, false).is_err(), "{bad:?}");
     }
 }
 

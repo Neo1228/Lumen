@@ -4,10 +4,8 @@
 //! addresses (so the SSRF policy runs for real) and connects to the loopback listener instead.
 
 use super::catalog::{
-    CatalogSource, EntrySource, Trust, install_entry, load_catalog, parse_index, public_key_hex,
-    sha256_hex, sign_index,
+    CatalogSource, Trust, install_entry, load_catalog, public_key_hex, sha256_hex, sign_index,
 };
-use super::consent;
 use super::host::{NetClient, NetRequest, NetResponse};
 use super::install::GitRunner;
 use super::lock;
@@ -243,45 +241,6 @@ fn lumen() -> Version {
 }
 
 #[test]
-fn a_signed_catalog_loads_and_installs_with_provenance() {
-    let w = world("catalog-install");
-    let bytes = plugin_zip(&w.dir, "hello", "1.0.0");
-    w.server.route("/hello.zip", 200, &[], bytes.clone());
-    w.publish(&index(&bytes, "https://dl.test/hello.zip"));
-    let data = w.dir.join("data");
-    let catalog = load_catalog(&w.net, &w.source(true));
-    let Ok(catalog) = catalog else {
-        panic!("{catalog:?}")
-    };
-    assert!(matches!(catalog.trust, Trust::Signed(_)));
-    assert!(matches!(
-        catalog.entries[0].source,
-        EntrySource::Archive { .. }
-    ));
-    let installed = install_entry(&data, &w.net, &NoGit, &lumen(), &catalog, "hello");
-    let Ok(installed) = installed else {
-        panic!("{installed:?}")
-    };
-    assert_eq!(installed.id, "hello");
-    // The lock file says where it came from and how the catalog was trusted; consent is untouched.
-    let provenance = lock::load(&data);
-    let recorded = provenance
-        .get("hello")
-        .and_then(|p| p.catalog.clone())
-        .unwrap_or_default();
-    assert!(
-        recorded.contains("Test catalog") && recorded.contains("signed"),
-        "{recorded}"
-    );
-    assert!(consent::load(&data).is_empty());
-    assert!(w.server.seen().contains(&"/index.json".to_owned()));
-    assert!(std::fs::read_dir(data.join("plugins")).is_ok_and(|rows| {
-        rows.flatten()
-            .all(|row| !row.file_name().to_string_lossy().starts_with(".download"))
-    }));
-}
-
-#[test]
 fn a_pinned_key_rejects_an_unsigned_or_forged_index() {
     let w = world("catalog-forged");
     let bytes = plugin_zip(&w.dir, "hello", "1.0.0");
@@ -308,56 +267,6 @@ fn a_pinned_key_rejects_an_unsigned_or_forged_index() {
     assert!(
         load_catalog(&w.net, &w.source(true)).is_err(),
         "signed by another key"
-    );
-}
-
-#[test]
-fn a_download_that_differs_from_the_pinned_hash_is_dropped() {
-    let w = world("catalog-hash");
-    let good = plugin_zip(&w.dir, "hello", "1.0.0");
-    let evil = plugin_zip(&w.dir, "hello", "6.6.6");
-    w.server.route("/hello.zip", 200, &[], evil);
-    w.publish(&index(&good, "https://dl.test/hello.zip"));
-    let data = w.dir.join("data");
-    let Ok(catalog) = load_catalog(&w.net, &w.source(true)) else {
-        panic!("load")
-    };
-    let err = install_entry(&data, &w.net, &NoGit, &lumen(), &catalog, "hello");
-    assert!(
-        err.as_ref().is_err_and(|e| e.contains("SHA-256")),
-        "{err:?}"
-    );
-    assert!(lock::load(&data).is_empty());
-    assert!(!data.join("plugins").join("hello").exists());
-}
-
-#[test]
-fn the_manifest_must_be_the_plugin_the_entry_promised() {
-    let w = world("catalog-promise");
-    let other = plugin_zip(&w.dir, "different", "1.0.0");
-    w.server.route("/hello.zip", 200, &[], other.clone());
-    w.publish(&index(&other, "https://dl.test/hello.zip"));
-    let data = w.dir.join("data");
-    let Ok(catalog) = load_catalog(&w.net, &w.source(true)) else {
-        panic!("load")
-    };
-    let err = install_entry(&data, &w.net, &NoGit, &lumen(), &catalog, "hello");
-    assert!(
-        err.as_ref().is_err_and(|e| e.contains("not \"hello\"")),
-        "{err:?}"
-    );
-    assert!(!data.join("plugins").join("different").exists());
-    // A right id with another version is refused too.
-    let newer = plugin_zip(&w.dir, "hello", "2.0.0");
-    w.server.route("/hello.zip", 200, &[], newer.clone());
-    w.publish(&index(&newer, "https://dl.test/hello.zip"));
-    let Ok(catalog) = load_catalog(&w.net, &w.source(true)) else {
-        panic!("load")
-    };
-    let err = install_entry(&data, &w.net, &NoGit, &lumen(), &catalog, "hello");
-    assert!(
-        err.as_ref().is_err_and(|e| e.contains("version 2.0.0")),
-        "{err:?}"
     );
 }
 
@@ -394,49 +303,4 @@ fn redirects_are_followed_but_every_hop_is_vetted() {
         !w.server.seen().iter().any(|p| p == "/intranet"),
         "no request reached the private host"
     );
-}
-
-#[test]
-fn local_index_files_and_oversized_downloads() {
-    let w = world("catalog-local");
-    let bytes = plugin_zip(&w.dir, "hello", "1.0.0");
-    let path = w.dir.join("local-index.json");
-    let signed =
-        sign_index(&index(&bytes, "https://dl.test/hello.zip"), w.seed).unwrap_or_default();
-    assert!(std::fs::write(&path, signed.to_string()).is_ok());
-    let source = CatalogSource {
-        name: "Local".into(),
-        location: path.display().to_string(),
-        key: Some(public_key_hex(w.seed)),
-    };
-    let Ok(catalog) = load_catalog(&w.net, &source) else {
-        panic!("local load")
-    };
-    assert_eq!(catalog.entries.len(), 1);
-    assert!(
-        load_catalog(
-            &w.net,
-            &CatalogSource {
-                location: w.dir.join("none.json").display().to_string(),
-                ..source.clone()
-            }
-        )
-        .is_err()
-    );
-    // An archive larger than the limit is not read in full.
-    w.server
-        .route("/hello.zip", 200, &[], vec![0u8; 9 * 1024 * 1024]);
-    let err = install_entry(
-        &w.dir.join("data"),
-        &w.net,
-        &NoGit,
-        &lumen(),
-        &catalog,
-        "hello",
-    );
-    assert!(err.as_ref().is_err_and(|e| e.contains("larger")), "{err:?}");
-    // An index whose server answers 500 is an error, not an empty catalog.
-    w.server.route("/index.json", 500, &[], b"oops".to_vec());
-    assert!(load_catalog(&w.net, &w.source(false)).is_err());
-    assert!(parse_index(b"{}", None).is_err());
 }

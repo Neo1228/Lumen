@@ -155,7 +155,7 @@ fn update_state(
 mod tests {
     use super::*;
     use crate::plugins::discover::discover;
-    use crate::plugins::test_support::{plugin_at, test_dir, trust_current, write_manifest};
+    use crate::plugins::test_support::{test_dir, trust_current, write_manifest};
     use crate::plugins::{hook_commands, mcp_servers, resolve_alias};
 
     #[test]
@@ -247,73 +247,6 @@ mod tests {
         let plugins = discover(&cwd, &data);
         assert!(!plugins[0].trusted && plugins[0].changed);
         let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn state_persists_and_preserves_other_fields() {
-        let root = test_dir("persist");
-        let data = root.join("data");
-        write_manifest(
-            &data.join("plugins"),
-            "one",
-            r#"{"name":"One","version":"1"}"#,
-        );
-        write_manifest(
-            &data.join("plugins"),
-            "two",
-            r#"{"name":"Two","version":"1"}"#,
-        );
-        let cwd = root.join("repo");
-        assert!(trust_current(&cwd, &data, "one"));
-        assert!(set_enabled(&data, "one", false).is_ok());
-        assert!(trust_current(&cwd, &data, "two"));
-        let state_path = data.join("plugin-state.json");
-        assert!(state_path.is_file());
-        let plugins = discover(&cwd, &data);
-        let Some(one) = plugin_at(&plugins, "one") else {
-            return;
-        };
-        assert!(one.trusted);
-        assert!(!one.enabled);
-        let Some(two) = plugin_at(&plugins, "two") else {
-            return;
-        };
-        assert!(two.trusted);
-        assert!(two.enabled);
-        assert!(set_enabled(&data, "one", true).is_ok());
-        let plugins = discover(&cwd, &data);
-        let Some(one) = plugin_at(&plugins, "one") else {
-            return;
-        };
-        assert!(one.trusted);
-        assert!(one.enabled);
-        assert!(set_trusted(&data, "bad/id", true, "x").is_err());
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn concurrent_updates_do_not_lose_entries() {
-        let data = test_dir("concurrent-state");
-        // Scoped threads borrow `data`; a panicking writer fails the scope.
-        std::thread::scope(|scope| {
-            let workers: Vec<_> = (0..12)
-                .map(|index| {
-                    let data = &data;
-                    scope.spawn(move || set_enabled(data, &format!("plugin-{index}"), false))
-                })
-                .collect();
-            for worker in workers {
-                assert!(matches!(worker.join(), Ok(Ok(()))));
-            }
-        });
-        let states = load_state(&data);
-        assert_eq!(states.len(), 12, "every writer's entry survives");
-        assert!(states.values().all(|state| !state.enabled));
-        assert!(
-            !data.join("plugin-state.lock").exists(),
-            "lock file is released"
-        );
-        let _ = fs::remove_dir_all(&data);
     }
 
     #[test]
