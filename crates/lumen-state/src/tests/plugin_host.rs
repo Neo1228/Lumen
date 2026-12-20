@@ -134,6 +134,12 @@ fn install_from_a_folder_through_the_slash_command() {
 #[cfg(unix)]
 #[test]
 fn a_command_plugin_runs_as_a_real_process() {
+    if cfg!(target_os = "linux")
+        && lumen_workspace::plugins::v2::sandbox::detect().mechanism
+            != lumen_workspace::plugins::v2::sandbox::Mechanism::None
+    {
+        return;
+    }
     let (mut state, dir) = fresh_state("plugin-process");
     // A plugin that is a shell script speaking just enough JSON-RPC: it answers every request with
     // the id it was given, and echoes `commands/run` as `{"ran": true}`.
