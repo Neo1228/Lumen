@@ -12,6 +12,7 @@ use super::tasks::fetch_tasks;
 use crate::State;
 use crate::status::StatusMessage;
 use crate::types::{CenterTab, PickerKind};
+use crate::workspaces::NavOverlay;
 
 impl State {
     pub fn forge_tasks(&self) -> &TasksPage {
@@ -350,6 +351,42 @@ impl State {
         if !crate::os::open_in_browser(&url) {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.task_has_no_link"));
         }
+    }
+
+    /// Open the pull request's Files view on the forge host (`<url>/files`).
+    pub fn open_forge_pr_review(&mut self) {
+        let Some(url) = self
+            .forge
+            .pr
+            .detail
+            .as_ref()
+            .map(|detail| detail.pr.url.trim_end_matches('/').to_owned())
+            .filter(|url| !url.is_empty())
+        else {
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.task_has_no_link"));
+            return;
+        };
+        if !crate::os::open_in_browser(&format!("{url}/files")) {
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.task_has_no_link"));
+        }
+    }
+
+    /// Open the new-workspace dialog linked to the open pull request.
+    pub fn start_workspace_from_pr(&mut self) {
+        let Some(detail) = self.forge.pr.detail.as_ref() else {
+            return;
+        };
+        let selector = if detail.pr.url.is_empty() {
+            detail.pr.number.to_string()
+        } else {
+            detail.pr.url.clone()
+        };
+        self.open_new_workspace();
+        if self.nav.overlay != NavOverlay::NewWorkspace {
+            return;
+        }
+        self.nav.create.link.set_text(&selector);
+        self.new_workspace_lookup_link();
     }
 
     /// Reload the open pull/merge request off the UI thread.
