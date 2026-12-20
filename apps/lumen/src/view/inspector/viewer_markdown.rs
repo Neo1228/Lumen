@@ -64,11 +64,9 @@ thread_local! {
 }
 
 /// Parsed blocks and block layout of the open file at `content_w`, cached across frames.
-fn cached_layout(
-    state: &State,
-    lines: &[String],
-    content_w: f32,
-) -> (Option<Rc<[String]>>, Rc<[Block]>, Rc<MarkdownIndex>) {
+type CachedLayout = (Option<Rc<[String]>>, Rc<[Block]>, Rc<MarkdownIndex>);
+
+fn cached_layout(state: &State, lines: &[String], content_w: f32) -> CachedLayout {
     let key = LayoutKey {
         text: state.viewer_identity(),
         width_bits: content_w.to_bits(),

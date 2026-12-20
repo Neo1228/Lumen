@@ -426,10 +426,10 @@ impl State {
         if !self.search_panel.filters_open
             && matches!(
                 self.search_field_focused(),
-                Some(super::SearchField::Include | super::SearchField::Exclude)
+                Some(SearchField::Include | SearchField::Exclude)
             )
         {
-            self.fields.kb_focus = Some(super::SearchField::Query.key().to_owned());
+            self.fields.kb_focus = Some(SearchField::Query.key().to_owned());
         }
     }
 
