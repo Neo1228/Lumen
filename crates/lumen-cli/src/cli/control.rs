@@ -17,7 +17,7 @@ fn data_dir(data_dir: Option<&Path>) -> PathBuf {
     data_dir.map_or_else(lumen_state::default_data_dir, Path::to_path_buf)
 }
 
-fn find(path: &[&str]) -> Result<&'static spec::Command, CliError> {
+pub(super) fn find(path: &[&str]) -> Result<&'static spec::Command, CliError> {
     let owned: Vec<String> = path.iter().map(|word| (*word).to_owned()).collect();
     spec::find(&owned)
         .map(|(command, _)| command)
@@ -51,7 +51,7 @@ pub(super) fn try_live(
     Some(client.call(method, params).map_err(runtime_error))
 }
 
-fn live(data_dir: &Path, method: &str, params: Value) -> Result<Value, CliError> {
+pub(super) fn live(data_dir: &Path, method: &str, params: Value) -> Result<Value, CliError> {
     let mut client = Client::connect(data_dir).map_err(runtime_error)?;
     client.call(method, params).map_err(runtime_error)
 }
