@@ -928,6 +928,9 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     ("agent-question", |state| state.scene_agent_question()),
     ("agent-plan", |state| state.scene_agent_plan()),
     ("agent-always", |state| state.scene_agent_always()),
+    ("agent-context", |state| state.scene_agent_context()),
+    ("agent-reply-typed", |state| state.scene_agent_reply_typed()),
+    ("agent-plan-typed", |state| state.scene_agent_plan_typed()),
     ("light-agent-question", |state| {
         state.set_theme(false);
         state.scene_agent_question();

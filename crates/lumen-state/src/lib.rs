@@ -29,6 +29,7 @@ mod agent_surface;
 mod agents;
 mod app_menu;
 mod app_menu_native;
+mod approval_reply;
 mod approvals;
 mod artifacts;
 mod attach_picker;
@@ -68,6 +69,7 @@ mod files;
 mod forge;
 mod forge_pages;
 mod git;
+mod goal_check;
 mod history;
 mod hooks_trust;
 mod host;
@@ -174,10 +176,12 @@ pub use self::agents::AgentRole;
 pub use self::agents::AgentRun;
 pub use self::agents::RunState;
 pub use self::app_menu::{AppMenuAction, AppMenuId, AppMenuItem, AppMenuState};
+pub use self::approval_reply::{APPROVAL_REPLY_KEY, QUESTION_TYPED_PREFIX};
 pub use self::approvals::ApprovalMode;
 pub use self::artifacts::{Artifact, ArtifactActionFilter, ArtifactPreview};
 pub use self::attachments::COMPOSER_CHIPS_H;
 pub use self::bots_ui::{AgentChoice, BotPrefs, BotRow, TemplatesUi};
+pub use self::goal_check::GoalStatus;
 pub use self::plugin_catalog::{
     Gallery as PluginGallery, GalleryAction, GalleryRow, GallerySource,
 };
@@ -565,6 +569,7 @@ pub struct State {
     pub(crate) expanded_details: HashSet<String>,
     pub(crate) vim_mode: bool,
     pub(crate) format_on_save: bool,
+    pub(crate) hide_turn_diffs: bool,
     pub(crate) lsp_diagnostics: Vec<lumen_editor::editor_tools::LspDiagnostic>,
     search_cache: RefCell<Option<(String, u64, Vec<usize>)>>,
     /// Slow commands (git, shell, forge, browser) running off the UI thread.
@@ -908,6 +913,7 @@ impl State {
             expanded_details: HashSet::new(),
             vim_mode: false,
             format_on_save: false,
+            hide_turn_diffs: false,
             lsp_diagnostics: Vec::new(),
             search_cache: RefCell::new(None),
             tasks: Vec::new(),

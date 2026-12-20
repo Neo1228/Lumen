@@ -247,6 +247,7 @@ fn shortcut_hint(state: &State, action: &MenuAction) -> String {
             }
         }
         MenuAction::Tab(TabAction::Reopen) => "tab.reopenClosed", // i18n-ignore
+        MenuAction::RemoveWorkspace(_) => "workspace.delete",
         MenuAction::ToggleSidebar => "sidebar.toggle",
         MenuAction::ToggleInspector => "inspector.toggle",
         MenuAction::NewSession => "session.new",

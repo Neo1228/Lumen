@@ -313,7 +313,7 @@ impl State {
         if self.browser_page_focused() {
             return true;
         }
-        if self.scm_input_active() || self.search_input_active() {
+        if self.scm_input_active() || self.search_input_active() || self.approval_field_focused() {
             return true;
         }
         if self.onboarding.active() && self.onboarding.step() == crate::OnboardingStep::Folder {

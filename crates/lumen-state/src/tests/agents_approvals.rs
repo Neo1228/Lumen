@@ -145,6 +145,7 @@ fn approval_gate_blocks_until_decision() {
                 preview: None,
                 kind: Default::default(),
                 always_label: None,
+                context: Default::default(),
             },
         )
     });
@@ -266,6 +267,7 @@ fn cancelling_agent_denies_only_its_pending_approvals() {
                 preview: None,
                 kind: Default::default(),
                 always_label: None,
+                context: Default::default(),
             },
         )
     });
@@ -279,6 +281,7 @@ fn cancelling_agent_denies_only_its_pending_approvals() {
                 preview: None,
                 kind: Default::default(),
                 always_label: None,
+                context: Default::default(),
             },
         )
     });

@@ -150,6 +150,19 @@ impl State {
 
     /// Menu row: remove the worktree at `path` on a worker. A dirty worktree is refused unless
     /// the cleanup dialog forces it, so no uncommitted work disappears from one menu press.
+    /// `workspace.delete`: run the enabled Delete row of the workspace context menu that is open.
+    pub(crate) fn delete_menu_workspace(&mut self) {
+        let Some(key) = self.input().context_menu.and_then(|menu| menu.key.clone()) else {
+            return;
+        };
+        let delete = self.context_menu_entries(&key).into_iter().find(|entry| {
+            entry.enabled && matches!(entry.action, crate::menus::MenuAction::RemoveWorkspace(_))
+        });
+        if let Some(entry) = delete {
+            self.run_menu_action(entry.action);
+        }
+    }
+
     pub(crate) fn remove_workspace_row(&mut self, path: &str) {
         let target = PathBuf::from(path);
         let canonical = fs::canonicalize(&target).unwrap_or_else(|_| target.clone());

@@ -393,6 +393,18 @@ pub enum ApprovalKind {
     Questions(Vec<AgentQuestion>),
 }
 
+/// Extra context a provider attaches to a tool approval: a sentence about what the call does, why
+/// the agent asks (its permission-rule reason) and a path outside the allowed roots it needs.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ApprovalContext {
+    /// What the call does, in the agent's words (`Bash` `description`).
+    pub description: Option<String>,
+    /// Why the call needs a decision (a permission rule or the agent's `reason`).
+    pub reason: Option<String>,
+    /// A directory or file the call needs access to beyond the workspace.
+    pub blocked_path: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ApprovalRequest {
     pub tool: String,
@@ -402,6 +414,8 @@ pub struct ApprovalRequest {
     /// Label of the provider's "always allow" choice (such as `Always allow npm test`);
     /// `None` when the provider cannot remember a decision.
     pub always_label: Option<String>,
+    /// Description, reason and needed path shown under the request.
+    pub context: ApprovalContext,
 }
 
 impl ApprovalRequest {
@@ -414,6 +428,7 @@ impl ApprovalRequest {
             preview: None,
             kind: ApprovalKind::Tool,
             always_label: None,
+            context: Default::default(),
         }
     }
 }

@@ -604,6 +604,20 @@ pub(super) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 State::set_open_files_in_side_panel,
             ),
         ),
+        anchored(
+            state,
+            kp,
+            "turn-diffs",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.show_turn_diffs",
+                "settings.show_turn_diffs_desc",
+                state.turn_diffs_shown(),
+                &format!("{kp}settings.turn_diffs"),
+                State::set_turn_diffs_shown,
+            ),
+        ),
         settings_group_marker("settings.saving"),
         anchored(
             state,

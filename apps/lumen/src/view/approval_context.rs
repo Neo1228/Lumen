@@ -1,0 +1,164 @@
+//! The request's context rows under an approval card's title: what the call does, why it asks
+//! (`Reason:`) and the path it needs (`Needs access to:`), each a wrapped paragraph
+//! (`space-y-1.5` quiet, `space-y-2` full, 14px/20px prose, the path in the mono face).
+
+use crate::view::i18n::tr;
+use crate::view::prelude::*;
+use crate::view::text::{mono_width, text_width_px_weight, wrap_to_width};
+use crate::view::theme::{FS_BODY, dim, fg_text, muted};
+use crate::view::widgets::{fixed_label, fixed_label_medium};
+use lumen_framework::FontWeight;
+
+/// Most lines one paragraph shows before it ends in an ellipsis.
+const MAX_LINES: usize = 6;
+
+/// One paragraph: an optional medium-weight lead (`Reason: `), then its text.
+struct Paragraph {
+    lead: Option<String>,
+    mono: bool,
+    lines: Vec<String>,
+}
+
+/// Rows of the block; each paragraph carries the gap above it, so `height` is what the block adds
+/// below the element before it.
+pub(super) struct ContextBlock {
+    paragraphs: Vec<Paragraph>,
+    gap: f32,
+    quiet: bool,
+}
+
+impl ContextBlock {
+    pub(super) fn height(&self) -> f32 {
+        self.paragraphs
+            .iter()
+            .map(|p| p.lines.len() as f32 * 20.0 + self.gap)
+            .sum()
+    }
+
+    /// Lines announced with the card (`alert` label).
+    pub(super) fn announce(&self) -> Vec<String> {
+        self.paragraphs
+            .iter()
+            .map(|p| {
+                let text = p.lines.join(" ");
+                match &p.lead {
+                    Some(lead) => format!("{lead}{text}"),
+                    None => text,
+                }
+            })
+            .collect()
+    }
+
+    pub(super) fn rows(&self, indent: f32) -> Vec<El> {
+        let ink = if self.quiet { dim() } else { muted() };
+        let lead_ink = if self.quiet {
+            crate::view::theme::fg_body()
+        } else {
+            fg_text()
+        };
+        let mut out = Vec::new();
+        for p in &self.paragraphs {
+            let mut body = col()
+                .size(
+                    Size::Grow(1.0),
+                    Size::Fixed(p.lines.len() as f32 * 20.0 + self.gap),
+                )
+                .padding(crate::view::theme::edges(indent, self.gap, 0.0, 0.0))
+                .gap(0.0);
+            for (index, line) in p.lines.iter().enumerate() {
+                let mut line_row = row().size(Size::Grow(1.0), Size::Fixed(20.0));
+                let mut rest = line.clone();
+                if index == 0
+                    && let Some(lead) = &p.lead
+                    && let Some(tail) = line.strip_prefix(lead.as_str())
+                {
+                    line_row = line_row.child(fixed_label_medium(lead, FS_BODY, lead_ink, 20.0));
+                    rest = tail.to_owned();
+                }
+                if !rest.is_empty() {
+                    line_row = line_row.child(if p.mono {
+                        El::mono(rest.clone(), FS_BODY, crate::view::theme::code_text()).size(
+                            Size::Fixed(mono_width(&rest, FS_BODY) + 1.0),
+                            Size::Fixed(20.0),
+                        )
+                    } else {
+                        fixed_label(&rest, FS_BODY, ink, 20.0)
+                    });
+                }
+                body = body.child(line_row);
+            }
+            out.push(body);
+        }
+        out
+    }
+}
+
+/// Hard-wrap `text` into mono lines of `first` then `rest` pixels.
+fn wrap_mono(text: &str, first: f32, rest: f32) -> Vec<String> {
+    let cell = mono_width("0", FS_BODY).max(1.0);
+    let mut lines: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut budget = first;
+    for ch in text.chars() {
+        let width = (current.chars().count() + 1) as f32 * cell;
+        if width > budget && !current.is_empty() {
+            lines.push(std::mem::take(&mut current));
+            budget = rest;
+        }
+        current.push(ch);
+    }
+    if !current.is_empty() || lines.is_empty() {
+        lines.push(current);
+    }
+    lines
+}
+
+fn clamp_lines(mut lines: Vec<String>) -> Vec<String> {
+    if lines.len() > MAX_LINES {
+        lines.truncate(MAX_LINES);
+        if let Some(last) = lines.last_mut() {
+            last.push('…');
+        }
+    }
+    lines
+}
+
+/// The context rows of pending request `id` for a card text column `width` wide.
+pub(super) fn context_block(state: &State, id: u64, width: f32, quiet: bool) -> ContextBlock {
+    let context = state.approval_extra(id).context;
+    let mut paragraphs = Vec::new();
+    if let Some(text) = context.description.as_deref() {
+        paragraphs.push(Paragraph {
+            lead: None,
+            mono: false,
+            lines: clamp_lines(wrap_to_width(text, FS_BODY, width, false)),
+        });
+    }
+    if let Some(text) = context.reason.as_deref() {
+        let lead = format!("{}: ", tr("chat.approval.reason"));
+        let combined = format!("{lead}{text}");
+        paragraphs.push(Paragraph {
+            lead: Some(lead),
+            mono: false,
+            lines: clamp_lines(wrap_to_width(&combined, FS_BODY, width, false)),
+        });
+    }
+    if let Some(path) = context.blocked_path.as_deref() {
+        let lead = format!("{}: ", tr("chat.approval.needs_access"));
+        let lead_w = text_width_px_weight(&lead, FS_BODY, FontWeight::Medium).ceil() + 1.0;
+        let mut lines = wrap_mono(path, (width - lead_w).max(40.0), width);
+        if let Some(first) = lines.first_mut() {
+            first.insert_str(0, &lead);
+        }
+        paragraphs.push(Paragraph {
+            lead: Some(lead),
+            mono: true,
+            lines: clamp_lines(lines),
+        });
+    }
+    ContextBlock {
+        paragraphs,
+        gap: if quiet { 6.0 } else { 8.0 },
+        quiet,
+    }
+}

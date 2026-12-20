@@ -215,6 +215,7 @@ impl State {
             "floatingWorkspace.maximize" => self.toggle_floating_terminal_maximized(),
             "floatingWorkspace.minimize" => self.close_floating_terminal(),
             "workspace.create" => self.open_new_workspace(),
+            "workspace.delete" => self.delete_menu_workspace(),
             "workspace.rename" => {
                 let path = self.cwd.to_string_lossy().into_owned();
                 self.rename_workspace_row(&path);

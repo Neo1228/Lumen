@@ -2163,6 +2163,10 @@ pub static CATALOG: &[Message] = &[
         source: "Switch to page {title}",
     },
     Message {
+        id: "chat.agent_card.back",
+        source: "Back",
+    },
+    Message {
         id: "chat.agent_card.dismiss",
         source: "Dismiss",
     },
@@ -2197,6 +2201,22 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "chat.agent_card.question_title",
         source: "Question {n} of {total}",
+    },
+    Message {
+        id: "chat.agent_card.recommended",
+        source: "Recommended",
+    },
+    Message {
+        id: "chat.agent_card.sending",
+        source: "Sending…",
+    },
+    Message {
+        id: "chat.agent_card.skip",
+        source: "Skip",
+    },
+    Message {
+        id: "chat.agent_card.skip_and_submit",
+        source: "Skip and submit",
     },
     Message {
         id: "chat.agent_card.submit",
@@ -2239,12 +2259,28 @@ pub static CATALOG: &[Message] = &[
         source: "Cancel",
     },
     Message {
+        id: "chat.approval.cancel_note",
+        source: "Cancel note",
+    },
+    Message {
         id: "chat.approval.changed",
         source: "changed",
     },
     Message {
+        id: "chat.approval.countdown",
+        source: "Denied automatically in {time} if nobody answers.",
+    },
+    Message {
         id: "chat.approval.decline",
         source: "Decline",
+    },
+    Message {
+        id: "chat.approval.decline_words",
+        source: "Or tell {agent} what to do instead…",
+    },
+    Message {
+        id: "chat.approval.decline_words_plan",
+        source: "Or tell {agent} what to change…",
     },
     Message {
         id: "chat.approval.deleted",
@@ -2255,8 +2291,16 @@ pub static CATALOG: &[Message] = &[
         source: "Deny",
     },
     Message {
+        id: "chat.approval.deny_and_send",
+        source: "Deny and send",
+    },
+    Message {
         id: "chat.approval.deny_file",
         source: "Deny file",
+    },
+    Message {
+        id: "chat.approval.esc_key",
+        source: "Esc",
     },
     Message {
         id: "chat.approval.inline",
@@ -2291,6 +2335,10 @@ pub static CATALOG: &[Message] = &[
         source: "{n} more waiting",
     },
     Message {
+        id: "chat.approval.needs_access",
+        source: "Needs access to",
+    },
+    Message {
         id: "chat.approval.needs_answer",
         source: "{tool} needs an answer",
     },
@@ -2307,8 +2355,16 @@ pub static CATALOG: &[Message] = &[
         source: "Preview truncated · approve or deny the whole patch",
     },
     Message {
+        id: "chat.approval.reason",
+        source: "Reason",
+    },
+    Message {
         id: "chat.approval.review_plan",
         source: "Review proposed plan",
+    },
+    Message {
+        id: "chat.approval.send_keep_planning",
+        source: "Send and keep planning",
     },
     Message {
         id: "chat.approval.sign_in_requested",
@@ -2537,6 +2593,54 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "chat.fork",
         source: "Fork from this response",
+    },
+    Message {
+        id: "chat.goal.check_one",
+        source: "1 check",
+    },
+    Message {
+        id: "chat.goal.checks",
+        source: "{n} checks",
+    },
+    Message {
+        id: "chat.goal.clear",
+        source: "Clear goal",
+    },
+    Message {
+        id: "chat.goal.collapse",
+        source: "Hide full goal",
+    },
+    Message {
+        id: "chat.goal.expand",
+        source: "Show full goal",
+    },
+    Message {
+        id: "chat.goal.last_check",
+        source: "Last goal check",
+    },
+    Message {
+        id: "chat.goal.met",
+        source: "Goal met",
+    },
+    Message {
+        id: "chat.goal.pause",
+        source: "Pause goal",
+    },
+    Message {
+        id: "chat.goal.paused",
+        source: "Paused goal",
+    },
+    Message {
+        id: "chat.goal.pursuing",
+        source: "Pursuing goal",
+    },
+    Message {
+        id: "chat.goal.resume",
+        source: "Resume goal",
+    },
+    Message {
+        id: "chat.goal.set",
+        source: "Goal set",
     },
     Message {
         id: "chat.inline.open_file",
@@ -2933,6 +3037,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "chat.turn_diff.edited",
         source: "Edited",
+    },
+    Message {
+        id: "chat.turn_diff.hide",
+        source: "Hide",
     },
     Message {
         id: "chat.turn_diff.more_lines",
@@ -12743,6 +12851,14 @@ pub static CATALOG: &[Message] = &[
         source: "Show the whole file with unchanged regions folded in new diffs.",
     },
     Message {
+        id: "settings.show_turn_diffs",
+        source: "Changed-files summary",
+    },
+    Message {
+        id: "settings.show_turn_diffs_desc",
+        source: "Show the list of changed files with Review and Restore under each finished turn",
+    },
+    Message {
         id: "settings.side_by_side",
         source: "Side-by-side",
     },
@@ -18981,6 +19097,14 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.settings.theme_light",
         source: "Theme: light",
+    },
+    Message {
+        id: "state.settings.turn_diffs_off",
+        source: "Changed-files summaries are hidden. Turn them back on in Settings > Agent",
+    },
+    Message {
+        id: "state.settings.turn_diffs_on",
+        source: "Changed-files summaries are shown under each turn",
     },
     Message {
         id: "state.settings.unavailable",
