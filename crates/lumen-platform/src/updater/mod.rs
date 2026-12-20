@@ -30,8 +30,9 @@ use crate::version::Version;
 
 /// Releases of the project on GitHub; used when no feed URL is configured.
 pub const DEFAULT_FEED: &str = "https://api.github.com/repos/Neo1228/Lumen/releases";
-/// Release-signing key shipped with the app (minisign `.pub` text); empty until release
-/// engineering publishes one with `lumen update keygen`. A key in settings takes precedence.
+/// Release-signing key shipped with the app (minisign `.pub` text from
+/// `lumen update keygen --out ./keys`, pasted here by release engineering; see
+/// `docs/guide/updates.md`). Empty until a key is embedded. A key in settings takes precedence.
 pub const BUILTIN_PUBLIC_KEY: &str = "";
 
 const FEED_TIMEOUT: Duration = Duration::from_secs(15);
