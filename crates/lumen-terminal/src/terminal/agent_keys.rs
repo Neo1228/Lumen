@@ -219,14 +219,23 @@ mod tests {
             kitty_disambiguate: true,
             ..InputModes::default()
         };
-        assert_eq!(agent().cmd_arrow(true, &kitty).as_deref(), Some(&b"\x1b[H"[..]));
-        assert_eq!(agent().cmd_arrow(false, &kitty).as_deref(), Some(&b"\x1b[F"[..]));
+        assert_eq!(
+            agent().cmd_arrow(true, &kitty).as_deref(),
+            Some(&b"\x1b[H"[..])
+        );
+        assert_eq!(
+            agent().cmd_arrow(false, &kitty).as_deref(),
+            Some(&b"\x1b[F"[..])
+        );
         let quirk = AgentKeys {
             cmd_arrow_ctrl_a_e: true,
             ..agent()
         };
         assert_eq!(quirk.cmd_arrow(true, &kitty).as_deref(), Some(&b"\x01"[..]));
-        assert_eq!(quirk.cmd_arrow(false, &kitty).as_deref(), Some(&b"\x05"[..]));
+        assert_eq!(
+            quirk.cmd_arrow(false, &kitty).as_deref(),
+            Some(&b"\x05"[..])
+        );
         assert_eq!(quirk.cmd_arrow(true, &InputModes::default()), None);
     }
 }

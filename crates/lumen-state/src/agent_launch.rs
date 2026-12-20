@@ -546,11 +546,7 @@ impl State {
         #[cfg(test)]
         if let Some(path) = self.agent_launch.detect_path_override.clone() {
             self.agent_launch.detect_job = Some(Job::spawn(move || {
-                crate::agent_launch_detect::detect_clis_in(
-                    &path,
-                    &[],
-                    Duration::from_secs(30),
-                )
+                crate::agent_launch_detect::detect_clis_in(&path, &[], Duration::from_secs(30))
             }));
             return;
         }

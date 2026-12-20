@@ -3,8 +3,8 @@
 
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
-use std::path::{Path, PathBuf};
 use std::net::TcpListener;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -108,11 +108,14 @@ fn install_asks_first_runs_in_a_terminal_tab_and_detects_the_new_agent() {
     assert!(!marker.exists(), "nothing runs before the confirmation");
     assert!(state.modal_key(&lumen_input::KeyInput::Enter));
     wait_for(&mut state, |s| {
-        s.agent_cli("gemini").is_some_and(|row| row.status.installed())
+        s.agent_cli("gemini")
+            .is_some_and(|row| row.status.installed())
     });
     assert!(marker.exists());
     assert_eq!(
-        state.agent_cli("gemini").and_then(|row| row.status.version()),
+        state
+            .agent_cli("gemini")
+            .and_then(|row| row.status.version()),
         Some("0.31.0")
     );
     wait_for(&mut state, |s| s.status.text().contains("installed"));
@@ -140,7 +143,11 @@ fn a_failed_install_is_reported_with_its_exit() {
     state.agent_command_confirm();
     wait_for(&mut state, |s| s.status.text().contains("did not finish"));
     assert!(state.status.text().contains("exited with code 7"));
-    assert!(!state.agent_cli("gemini").is_some_and(|row| row.status.installed()));
+    assert!(
+        !state
+            .agent_cli("gemini")
+            .is_some_and(|row| row.status.installed())
+    );
 }
 
 #[test]
@@ -259,7 +266,10 @@ mod surface {
         assert_eq!(chat_provider_for("codex").as_deref(), Some("codex-cli"));
         assert_eq!(chat_provider_for("qwen-code").as_deref(), Some("acp-qwen"));
         assert_eq!(chat_provider_for("gemini").as_deref(), Some("acp-gemini"));
-        assert_eq!(chat_provider_for("cursor-agent").as_deref(), Some("acp-cursor"));
+        assert_eq!(
+            chat_provider_for("cursor-agent").as_deref(),
+            Some("acp-cursor")
+        );
     }
 
     #[test]
@@ -287,15 +297,17 @@ mod surface {
         let (mut state, _dir) = fresh_state("agent-surface-chat");
         let seen: Arc<Mutex<Vec<ChatRequest>>> = Arc::new(Mutex::new(Vec::new()));
         let sink = Arc::clone(&seen);
-        assert!(state.add_fake_model("acp-gemini", "default", move |request, emit| {
-            if let Ok(mut list) = sink.lock() {
-                list.push(request.clone());
-            }
-            emit(ChatEvent::Delta("hello back".into()));
-            emit(ChatEvent::Done {
-                text: "hello back".into(),
-            });
-        }));
+        assert!(
+            state.add_fake_model("acp-gemini", "default", move |request, emit| {
+                if let Ok(mut list) = sink.lock() {
+                    list.push(request.clone());
+                }
+                emit(ChatEvent::Delta("hello back".into()));
+                emit(ChatEvent::Done {
+                    text: "hello back".into(),
+                });
+            })
+        );
         assert!(state.agent_chat_available("gemini"));
         assert!(!state.agent_chat_available("aider"));
         let sessions_before = state.sessions.len();

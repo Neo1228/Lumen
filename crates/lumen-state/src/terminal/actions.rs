@@ -642,7 +642,11 @@ impl State {
         // A program that is not an agent run replaces whatever agent the tab held.
         match run {
             Some(_) => self.agent_launch.hibernate.spawned_run = run,
-            None if self.term.agent.as_ref().is_some_and(|a| a.sleeping.is_some()) => {}
+            None if self
+                .term
+                .agent
+                .as_ref()
+                .is_some_and(|a| a.sleeping.is_some()) => {}
             None => self.term.agent = None,
         }
         self.agent_status.note_pane_workspace(&pane_key, &cwd);
