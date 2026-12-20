@@ -64,7 +64,23 @@ pub struct ImageView {
     last_fit: Cell<f32>,
     /// Pan drag start: pointer position and the pan offset when the drag began.
     drag: Option<(f32, f32, f32, f32)>,
+    /// Path the controls above belong to.
+    path: String,
+    /// Controls left behind by images shown earlier (oldest first), restored when one returns.
+    remembered: Vec<(String, ImageControls)>,
 }
+
+/// The user-set part of an image view: kept per file across tab switches and reloads.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ImageControls {
+    zoom: ImageZoom,
+    rotation: u8,
+    checker: bool,
+    pan: (f32, f32),
+}
+
+/// Images whose view controls are remembered.
+const REMEMBERED_IMAGES: usize = 24;
 
 impl Default for ImageView {
     fn default() -> Self {
@@ -81,17 +97,42 @@ impl Default for ImageView {
             last_tick: None,
             last_fit: Cell::new(1.0),
             drag: None,
+            path: String::new(),
+            remembered: Vec::new(),
         }
     }
 }
 
 impl ImageView {
-    fn reset(&mut self, id: Option<u64>) {
+    /// Show another image: keep the outgoing file's controls and restore the incoming file's.
+    fn reset(&mut self, id: Option<u64>, path: &str) {
         let fit = self.last_fit.get();
+        let mut remembered = std::mem::take(&mut self.remembered);
+        if self.image_id.is_some() && !self.path.is_empty() {
+            let controls = ImageControls {
+                zoom: self.zoom,
+                rotation: self.rotation,
+                checker: self.checker,
+                pan: self.pan,
+            };
+            remembered.retain(|(known, _)| *known != self.path);
+            remembered.push((std::mem::take(&mut self.path), controls));
+            if remembered.len() > REMEMBERED_IMAGES {
+                remembered.remove(0);
+            }
+        }
         *self = Self {
             image_id: id,
+            path: path.to_owned(),
             ..Self::default()
         };
+        if let Some((_, controls)) = remembered.iter().find(|(known, _)| known == path) {
+            self.zoom = controls.zoom;
+            self.rotation = controls.rotation;
+            self.checker = controls.checker;
+            self.pan = controls.pan;
+        }
+        self.remembered = remembered;
         self.last_fit.set(fit);
     }
 }
@@ -302,7 +343,12 @@ impl State {
         let animated = self
             .viewer_image_animation()
             .is_some_and(|anim| anim.is_animated());
-        self.image_view.reset(current);
+        let path = self
+            .viewer
+            .as_ref()
+            .map(|viewer| viewer.path.clone())
+            .unwrap_or_default();
+        self.image_view.reset(current, &path);
         let reduce = self.reduce_motion_effective();
         self.image_view.playing = animated && !reduce;
     }
@@ -724,4 +770,29 @@ $img.Dispose()";
 #[cfg(not(any(target_os = "macos", target_os = "linux", target_os = "windows")))]
 fn platform_copy(_png: &[u8]) -> bool {
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn view_controls_return_with_their_file() {
+        let mut view = ImageView::default();
+        view.reset(Some(1), "a.png");
+        view.zoom = ImageZoom::Custom(2.0);
+        view.pan = (5.0, 6.0);
+        view.reset(Some(2), "b.png");
+        assert_eq!(view.zoom, ImageZoom::Fit, "a new file starts fitted");
+        view.checker = false;
+        view.reset(Some(3), "a.png");
+        assert_eq!(view.zoom, ImageZoom::Custom(2.0));
+        assert_eq!(view.pan, (5.0, 6.0));
+        view.reset(Some(4), "b.png");
+        assert!(!view.checker);
+        for index in 0..(REMEMBERED_IMAGES + 5) {
+            view.reset(Some(10 + index as u64), &format!("{index}.png"));
+        }
+        assert!(view.remembered.len() <= REMEMBERED_IMAGES);
+    }
 }

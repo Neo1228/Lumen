@@ -18,11 +18,7 @@ pub struct EditableTable {
 }
 
 fn delimiter(format: TableFormat) -> Option<char> {
-    match format {
-        TableFormat::Csv => Some(','),
-        TableFormat::Tsv => Some('\t'),
-        TableFormat::Json => None,
-    }
+    format.delimiter()
 }
 
 fn parse_records(text: &str, delimiter: char) -> Vec<Vec<String>> {

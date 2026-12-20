@@ -35,6 +35,26 @@ pub struct Span {
     pub link: Option<String>,
 }
 
+/// Split a leading `---` ... `---` (or `...`) YAML block off `text`: the block's inner lines and
+/// the rest. `None` when the document does not start with a closed front-matter block.
+pub fn split_front_matter(text: &str) -> Option<(&str, &str)> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let rest = text.strip_prefix("---")?;
+    let rest = rest
+        .strip_prefix("\r\n")
+        .or_else(|| rest.strip_prefix('\n'))?;
+    let mut offset = 0usize;
+    for line in rest.split_inclusive('\n') {
+        let trimmed = line.trim_end();
+        if trimmed == "---" || trimmed == "..." {
+            let inner = rest[..offset].trim_end_matches(['\r', '\n']);
+            return Some((inner, &rest[offset + line.len()..]));
+        }
+        offset += line.len();
+    }
+    None
+}
+
 pub fn parse_blocks(text: &str) -> Vec<Block> {
     let mut blocks = Vec::new();
     let mut lines = text.lines().peekable();
@@ -569,6 +589,22 @@ pub fn wrap_text(text: &str, max_chars: usize) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn front_matter_is_split_only_when_closed_at_the_top() {
+        let cases = [
+            ("---\ntitle: a\n---\n# Hi\n", Some(("title: a", "# Hi\n"))),
+            ("---\r\ntitle: a\r\n---\r\nbody", Some(("title: a", "body"))),
+            ("---\n---\nbody", Some(("", "body"))),
+            ("---\ntitle: a\n...\nbody", Some(("title: a", "body"))),
+            ("---\ntitle: a\nno end", None),
+            ("# Title\n---\nx\n---\n", None),
+            ("----\nx\n---\n", None),
+        ];
+        for (text, want) in cases {
+            assert_eq!(split_front_matter(text), want, "{text:?}");
+        }
+    }
 
     #[test]
     fn ordered_lists_parse_with_their_start_number() {

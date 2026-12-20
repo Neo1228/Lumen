@@ -8,12 +8,27 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use crate::markdown::Block;
+use crate::theme_tokens::RADIUS_XS;
 use crate::view::chat::blocks::{MarkdownIndex, build_markdown_window_with, index_markdown_with};
+use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::theme::fg_body;
+use crate::view::theme::{divider, fg_body, muted, sidebar_surface};
 
 /// Body type size of the preview.
 const BODY_SIZE: f32 = 13.0;
+/// Reading column width in em (`--markdown-reading-measure-em`).
+const MEASURE_EM: f32 = 60.0;
+/// Page padding (`.markdown-preview { padding: 24px 32px }`).
+const PAD_X: f32 = 32.0;
+const PAD_Y: f32 = 24.0;
+/// Front-matter card: `px-3 py-2`, 1px border, label row, `pb-4` below the card.
+const FRONT_PAD_X: f32 = 12.0;
+const FRONT_PAD_Y: f32 = 8.0;
+const FRONT_LABEL_H: f32 = 14.0;
+const FRONT_LINE_H: f32 = 16.0;
+/// `max-h-48` of the field list.
+const FRONT_MAX_H: f32 = 192.0;
+const FRONT_GAP: f32 = 16.0;
 
 /// What the cached layout was made for: the file text, the column width and the code-block wrap
 /// toggles (they change a block's height).
@@ -28,6 +43,8 @@ struct LayoutKey {
 
 struct Cached {
     text: u64,
+    /// The YAML block at the top of the file, shown as a card above the page.
+    front: Option<Rc<[String]>>,
     blocks: Rc<[Block]>,
     layout: Option<(LayoutKey, Rc<MarkdownIndex>)>,
 }
@@ -41,7 +58,7 @@ fn cached_layout(
     state: &State,
     lines: &[String],
     content_w: f32,
-) -> (Rc<[Block]>, Rc<MarkdownIndex>) {
+) -> (Option<Rc<[String]>>, Rc<[Block]>, Rc<MarkdownIndex>) {
     let key = LayoutKey {
         text: state.viewer_identity(),
         width_bits: content_w.to_bits(),
@@ -52,11 +69,24 @@ fn cached_layout(
         let mut cache = cache.borrow_mut();
         let entry = match cache.take() {
             Some(entry) if entry.text == key.text => entry,
-            _ => Cached {
-                text: key.text,
-                blocks: Rc::from(crate::markdown::parse_blocks(&lines.join("\n"))),
-                layout: None,
-            },
+            _ => {
+                let text = lines.join("\n");
+                let (front, body) = match crate::markdown::split_front_matter(&text) {
+                    Some((front, body)) => (
+                        Some(Rc::from(
+                            front.lines().map(str::to_owned).collect::<Vec<_>>(),
+                        )),
+                        body,
+                    ),
+                    None => (None, text.as_str()),
+                };
+                Cached {
+                    text: key.text,
+                    front,
+                    blocks: Rc::from(crate::markdown::parse_blocks(body)),
+                    layout: None,
+                }
+            }
         };
         let entry = cache.insert(entry);
         let index = match &entry.layout {
@@ -74,8 +104,65 @@ fn cached_layout(
                 index
             }
         };
-        (Rc::clone(&entry.blocks), index)
+        (entry.front.clone(), Rc::clone(&entry.blocks), index)
     })
+}
+
+/// Height of the front-matter card for `lines` fields (collapsed: just the label row).
+fn front_card_h(lines: usize, open: bool) -> f32 {
+    let head = 2.0 + FRONT_PAD_Y * 2.0 + FRONT_LABEL_H;
+    if open {
+        head + 4.0 + (lines.max(1) as f32 * FRONT_LINE_H).min(FRONT_MAX_H)
+    } else {
+        head
+    }
+}
+
+/// The front-matter card: a fold toggle on the label row and the fields in mono text.
+fn front_card(state: &State, fields: &[String], width: f32, open: bool) -> El {
+    let h = front_card_h(fields.len(), open);
+    let mut card = col()
+        .key("md.front")
+        .size(Size::Fixed(width), Size::Fixed(h))
+        .padding(Edges::xy(FRONT_PAD_X, FRONT_PAD_Y))
+        .gap(4.0)
+        .radius(RADIUS_XS)
+        .fill(sidebar_surface())
+        .border(divider(), 1.0)
+        .clip()
+        .child(
+            row()
+                .key("md.front.toggle")
+                .role("button")
+                .label(tr("editor_files.viewer.front_matter"))
+                .button("md.front.toggle", tr("editor_files.viewer.front_matter"))
+                .size(Size::Grow(1.0), Size::Fixed(FRONT_LABEL_H))
+                .align(Align::Center)
+                .gap(4.0)
+                .child(El::text(
+                    tr("editor_files.viewer.front_matter").to_uppercase(),
+                    10.0,
+                    muted(),
+                ))
+                .on_press(|s: &mut State| s.toggle_markdown_front_matter()),
+        );
+    let _ = state;
+    if open {
+        let mut list = col()
+            .size(
+                Size::Grow(1.0),
+                Size::Fixed(h - 2.0 - FRONT_PAD_Y * 2.0 - FRONT_LABEL_H - 4.0),
+            )
+            .clip();
+        for line in fields {
+            list = list.child(
+                El::mono(line.clone(), 12.0, muted())
+                    .size(Size::Grow(1.0), Size::Fixed(FRONT_LINE_H)),
+            );
+        }
+        card = card.child(list);
+    }
+    card
 }
 
 /// Rendered Markdown of the open file, scrolled by `viewer_scroll`.
@@ -85,19 +172,39 @@ pub(super) fn viewer_markdown_preview(
     width: f32,
     body_h: f32,
 ) -> El {
-    let content_w = (width - 28.0).clamp(120.0, 640.0);
-    let (blocks, index) = cached_layout(state, lines, content_w);
-    let total_h = index.total_height();
-    let view_h = (body_h - 16.0).max(40.0);
+    let measure = MEASURE_EM * BODY_SIZE;
+    let content_w = (width - PAD_X * 2.0).clamp(120.0, measure);
+    let (front, blocks, index) = cached_layout(state, lines, content_w);
+    let front_open = state.markdown_front_matter_open();
+    let lead = PAD_Y
+        + front.as_ref().map_or(0.0, |fields| {
+            front_card_h(fields.len(), front_open) + FRONT_GAP
+        });
+    let total_h = lead + index.total_height() + PAD_Y;
+    let view_h = body_h.max(40.0);
     if let Some(viewer) = state.inspector().viewer {
         state.report_viewer_extent(&viewer.path, total_h, view_h);
     }
     let max_scroll = (total_h - view_h).max(0.0);
     let scroll_top = state.scroll().viewer_scroll.clamp(0.0, max_scroll);
     let mut content = col()
-        .size(Size::Fixed(content_w), Size::Fixed(total_h.max(view_h)))
-        .gap(0.0);
-    let range = index.blocks_in(scroll_top, scroll_top + view_h);
+        .size(Size::Fixed(content_w), Size::Fixed(view_h))
+        .gap(0.0)
+        .clip();
+    if let Some(fields) = front.as_ref() {
+        let top = PAD_Y - scroll_top;
+        let h = front_card_h(fields.len(), front_open);
+        if top + h > 0.0 && top < view_h {
+            content = content.child(
+                row()
+                    .size(Size::Fixed(content_w), Size::Fixed(h))
+                    .absolute(0.0, top)
+                    .child(front_card(state, fields, content_w, front_open)),
+            );
+        }
+    }
+    let first = (scroll_top - lead).max(0.0);
+    let range = index.blocks_in(first, first + view_h);
     let window = build_markdown_window_with(
         state,
         &blocks,
@@ -109,7 +216,7 @@ pub(super) fn viewer_markdown_preview(
         true,
     );
     for (block_top, items) in window {
-        let mut y = block_top;
+        let mut y = lead + block_top;
         for (h, el) in items {
             let start = y;
             y += h;
@@ -127,11 +234,5 @@ pub(super) fn viewer_markdown_preview(
     row()
         .size(Size::Fixed(width), Size::Fixed(body_h))
         .justify(Justify::Center)
-        .padding(Edges::xy(0.0, 8.0))
-        .child(
-            col()
-                .size(Size::Fixed(content_w), Size::Fixed(view_h))
-                .clip()
-                .child(content),
-        )
+        .child(content)
 }

@@ -24,6 +24,14 @@ pub(super) const SLOTS: &[JobSlot] = &[
         true,
     ),
     slot(
+        "file_drag",
+        &[],
+        &["poll_file_drag"],
+        Some(file_drag_pending),
+        poll_file_drag,
+        false,
+    ),
+    slot(
         "media_player",
         &[],
         &["poll_media_player"],
@@ -47,4 +55,12 @@ fn save_pending(state: &State) -> bool {
 
 fn poll_save(state: &mut State) -> bool {
     state.poll_save_job()
+}
+
+fn file_drag_pending(state: &State) -> bool {
+    state.file_drag_active()
+}
+
+fn poll_file_drag(state: &mut State) -> bool {
+    state.poll_file_drag()
 }

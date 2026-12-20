@@ -139,6 +139,8 @@ pub(crate) struct ExplorerState {
     pub(crate) press: Option<FilePress>,
     pub(crate) drag: Option<FileDrag>,
     pub(crate) typeahead: (String, Option<Instant>),
+    /// Hover-expand and edge-scroll timers of a row drag.
+    pub(crate) assist: super::drag_assist::DragAssist,
 }
 
 /// Show-dotfiles and show-git-ignored switches (both on by default).
