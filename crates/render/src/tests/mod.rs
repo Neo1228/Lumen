@@ -9,6 +9,7 @@ mod draw;
 mod edge;
 mod image;
 mod italic;
+mod rotate;
 mod shape;
 mod text;
 mod text_layout;
