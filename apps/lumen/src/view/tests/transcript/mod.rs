@@ -309,42 +309,6 @@ fn sliced_transcript_follows_streamed_edits_through_a_warm_memo() {
     }
 }
 
-/// Structure fingerprint of the full transcript build at several widths and states; run it in two
-/// trees (`-- --ignored --nocapture`) to prove a refactor left the element tree untouched.
-#[test]
-#[ignore = "utility: prints a structure hash"]
-fn transcript_structure_hash() {
-    use std::hash::{Hash, Hasher};
-    let rich = "# Title\n\nIntro with `code`, **bold** and a path `src/main.rs:12`.\n\n> a quoted line that is long enough to wrap across the narrow chat lane for sure\n\n1. one\n2. two\n\n- bullet **bold** item that wraps wrapping wrapping wrapping wrapping wrapping wrapping\n- second\n\n| name | value |\n|---|---|\n| alpha | a much longer cell value that wraps |\n| beta | 2 |\n\n```\nuntagged block\n```\n\n```rust\nfn long() { let x = \"a very long line that should wrap at narrow widths because it is long\"; }\n```\n\n### Small heading\n\n#### Four\n\nTail paragraph.";
-    let (_dir, mut state) = stress_state("struct-hash", 40);
-    if let Some(session) = state.raw().sessions.first_mut() {
-        session.messages.push(Msg::assistant(rich));
-        session.messages.push(Msg::assistant(rich));
-    }
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    let sid = state.sessions()[0].id.clone();
-    for width in [320.0_f32, 520.0, 760.0, 1100.0] {
-        for (busy, hovered) in [
-            (false, None),
-            (true, None),
-            (false, Some(format!("msg.hit.41.{sid}.0"))),
-            (false, Some("subagents.toggle".to_owned())),
-        ] {
-            set_busy(&mut state, busy);
-            *state.raw().hovered = hovered;
-            let items = build_items(&state, &state.sessions()[0], 0, width);
-            for (height, el) in &items {
-                height.to_bits().hash(&mut hasher);
-                let mut out = String::new();
-                dump(el, &mut out);
-                // Session ids embed the wall clock.
-                out.replace(&sid, "SID").hash(&mut hasher);
-            }
-        }
-    }
-    println!("STRUCTURE-HASH {:016x}", hasher.finish());
-}
-
 /// Toggle the "a turn is running" flag the way the app does, through its public entry points.
 fn set_busy(state: &mut State, busy: bool) {
     if busy {
