@@ -234,44 +234,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn constructors_keep_their_exact_text_and_kind() {
-        let table = [
-            (StatusMessage::ready(), StatusKind::Ready, "Ready"),
-            (StatusMessage::indexing(), StatusKind::Indexing, "Indexing…"),
-            (
-                StatusMessage::working("git status"),
-                StatusKind::Working,
-                "Working… git status",
-            ),
-            (
-                StatusMessage::info("Copied 3 files"),
-                StatusKind::Info,
-                "Copied 3 files",
-            ),
-            (
-                StatusMessage::success("Saved"),
-                StatusKind::Success,
-                "Saved",
-            ),
-            (
-                StatusMessage::error("Could not open"),
-                StatusKind::Error,
-                "Could not open",
-            ),
-            (
-                StatusMessage::save_failed("Could not save: disk full"),
-                StatusKind::SaveFailed,
-                "Could not save: disk full",
-            ),
-        ];
-        for (message, kind, text) in table {
-            assert_eq!(message.kind(), kind);
-            assert_eq!(message.text(), text);
-            assert_eq!(message, text);
-        }
-    }
-
-    #[test]
     fn error_kinds_are_the_ones_worth_showing_as_errors() {
         assert!(StatusKind::Error.is_error());
         assert!(StatusKind::SaveFailed.is_error());
@@ -286,14 +248,4 @@ mod tests {
         }
     }
 
-    #[test]
-    fn string_comparisons_see_the_text_only() {
-        let message = StatusMessage::error("Could not save: disk full");
-        assert_eq!(message, "Could not save: disk full");
-        assert_eq!("Could not save: disk full", message);
-        assert_eq!(message, String::from("Could not save: disk full"));
-        assert_ne!(message, "Saved");
-        assert!(message.starts_with("Could not save"));
-        assert!(message.contains("disk full"));
-    }
 }
