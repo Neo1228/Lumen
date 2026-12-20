@@ -9,13 +9,22 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{FS_BODY, FS_TINY, RADIUS_MD, dim, edges, fg_body, fg_text, muted, over};
-use crate::view::widgets::{is_hovered, spacer};
+use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, spacer, thumb_len};
 
 /// One suggestion row height.
 const ROW_H: f32 = 34.0;
-/// Panel padding.
-const PAD_Y: f32 = 5.0;
-const PAD_X: f32 = 5.0;
+/// Panel padding and border.
+const PAD: f32 = 5.0;
+const BORDER: f32 = 1.0;
+/// Row side padding, glyph size and the gaps between glyph, file name and folder.
+const ROW_PX: f32 = 8.0;
+const GLYPH: f32 = 16.0;
+const GLYPH_GAP: f32 = 8.0;
+const DIR_GAP: f32 = 6.0;
+/// Narrowest a folder is still worth drawing.
+const DIR_MIN_W: f32 = 32.0;
+/// Reference list cap (`max-h-72`) in px, border and padding included.
+const MAX_H: f32 = 288.0;
 /// Gap between the popover and the composer card.
 const GAP: f32 = 5.0;
 
@@ -37,10 +46,19 @@ pub(in crate::view) fn mention_popup(
     let selected = state.mention_popup_selected();
     let query = state.mention_query();
     let count = rows.len().max(1);
-    let panel_h = PAD_Y * 2.0 + count as f32 * ROW_H;
-    // Same width as the composer card, floating 5px above it.
+    // Same width as the composer card, floating 5px above it; never taller than the cap nor
+    // than the room above the composer.
     let width = chat_w.max(220.0).min(pane_w.max(120.0));
-    let inner_w = (width - PAD_X * 2.0).max(80.0);
+    let inner_w = (width - (PAD + BORDER) * 2.0).max(80.0);
+    let room = (body_h - composer_h - approval_h - todo_h - GAP + 8.0).max(ROW_H);
+    let max_rows = (((MAX_H.min(room) - (PAD + BORDER) * 2.0) / ROW_H).floor() as usize).max(1);
+    let shown = count.min(max_rows);
+    let start = if selected >= shown {
+        selected + 1 - shown
+    } else {
+        0
+    };
+    let panel_h = (PAD + BORDER) * 2.0 + shown as f32 * ROW_H;
     let label = if loading {
         tr("chat.mention.loading")
     } else {
@@ -52,47 +70,49 @@ pub(in crate::view) fn mention_popup(
         .label(label.clone())
         .size(Size::Fixed(width), Size::Fixed(panel_h))
         .fill(t().panel_surface)
-        .border(over(t().panel_border, t().panel_surface), 1.0)
+        .border(over(t().panel_border, t().panel_surface), BORDER)
         .radius(14.0)
-        .padding(edges(PAD_X, PAD_Y, PAD_X, PAD_Y))
+        .padding(Edges::all(PAD))
         .gap(0.0);
     if loading {
+        let text_w = inner_w - ROW_PX * 2.0;
+        let shown_text = fit_text(&label, FS_TINY, text_w, false);
+        let shown_w = text_width_px(&shown_text, FS_TINY, false) + 1.0;
         panel = panel.child(
             row()
                 .size(Size::Fixed(inner_w), Size::Fixed(ROW_H))
-                .padding(edges(6.0, 0.0, 6.0, 0.0))
+                .padding(edges(ROW_PX, 0.0, ROW_PX, 0.0))
                 .align(Align::Center)
                 .child(
-                    El::text(
-                        fit_text(&label, FS_TINY, inner_w - 12.0, false),
-                        FS_TINY,
-                        dim(),
-                    )
-                    .size(Size::Fixed(inner_w - 12.0), Size::Fixed(16.0)),
+                    El::text(shown_text, FS_TINY, dim())
+                        .size(Size::Fixed(shown_w.min(text_w)), Size::Fixed(16.0)),
                 ),
         );
     }
-    for (index, item) in rows.iter().enumerate() {
+    // Text left of the row's right padding once the glyph and its gap are taken off.
+    let text_w = (inner_w - ROW_PX * 2.0 - GLYPH - GLYPH_GAP).max(40.0);
+    for (index, item) in rows.iter().enumerate().skip(start).take(shown) {
         let is_selected = index == selected;
         let key = format!("mention.row.{index}");
         let hovered = !is_selected && is_hovered(state, &key);
-        let name = fit_text(&item.name, FS_BODY, (inner_w * 0.6).max(60.0), false);
-        let name_w = text_width_px(&name, FS_BODY, false).ceil() + 1.0;
-        let (pre, hit, post) = split_match(&name, &query);
-        let dir_w = (inner_w - 12.0 - 16.0 - 16.0 - name_w).max(0.0);
-        let dir = if item.dir.is_empty() || dir_w < 24.0 {
+        // The file name keeps its width first; the folder takes what is left, or goes.
+        let name = fit_text(&item.name, FS_BODY, text_w, false);
+        let name_w = name_runs_width(&name, &query);
+        let dir_w = text_w - name_w - DIR_GAP;
+        let dir = if item.dir.is_empty() || dir_w < DIR_MIN_W {
             String::new()
         } else {
             fit_text(&item.dir, FS_TINY, dir_w, false)
         };
+        let (pre, hit, post) = split_match(&name, &query);
         let mut line = row()
             .key(key)
             .role("option")
             .label(item.path.clone())
             .checked(is_selected)
             .size(Size::Fixed(inner_w), Size::Fixed(ROW_H))
-            .gap(10.0)
-            .padding(edges(8.0, 0.0, 8.0, 0.0))
+            .gap(GLYPH_GAP)
+            .padding(edges(ROW_PX, 0.0, ROW_PX, 0.0))
             .radius(RADIUS_MD)
             .align(Align::Center)
             .fill(if is_selected {
@@ -104,17 +124,30 @@ pub(in crate::view) fn mention_popup(
             })
             .child(El::icon(
                 icons::svg(AppIcon::FileText),
-                16.0,
+                GLYPH,
                 if is_selected { fg_text() } else { muted() },
             ))
             .child(name_runs(&pre, &hit, &post));
         if !dir.is_empty() {
-            let shown_w = text_width_px(&dir, FS_TINY, false).ceil() + 1.0;
+            let shown_w = text_width_px(&dir, FS_TINY, false) + 1.0;
             line = line
-                .child(spacer())
                 .child(El::text(dir, FS_TINY, dim()).size(Size::Fixed(shown_w), Size::Fixed(16.0)));
         }
         panel = panel.child(line.on_press(move |s: &mut State| s.mention_popup_accept(index)));
+    }
+    if count > shown && !loading {
+        let track_h = shown as f32 * ROW_H;
+        let thumb_h = thumb_len(track_h, shown as f32, count as f32);
+        let travel = (track_h - thumb_h).max(0.0);
+        let at = start as f32 / (count - shown) as f32;
+        panel = panel.child(scroll_thumb(
+            ScrollThumb::Sleek,
+            width - 12.0 - 1.0,
+            PAD + BORDER,
+            track_h,
+            thumb_h,
+            travel * at,
+        ));
     }
     // The card starts 8px below the composer row top: float 5px above it.
     let y = (body_h - composer_h - approval_h - todo_h - panel_h + 8.0 - GAP).max(0.0);
@@ -151,6 +184,21 @@ fn split_match(name: &str, query: &str) -> (String, String, String) {
     }
 }
 
+/// Width of the file name drawn by [`name_runs`] (the three runs measured in their own weight).
+fn name_runs_width(name: &str, query: &str) -> f32 {
+    let (pre, hit, post) = split_match(name, query);
+    run_width(&pre, false) + run_width(&hit, true) + run_width(&post, false)
+}
+
+/// One run's whole-pixel width, measured in the weight it is painted with.
+fn run_width(text: &str, strong: bool) -> f32 {
+    if text.is_empty() {
+        0.0
+    } else {
+        text_width_px(text, FS_BODY, strong).ceil()
+    }
+}
+
 /// The file name with the matched part in the strong weight and foreground colour.
 fn name_runs(pre: &str, hit: &str, post: &str) -> El {
     let mut line = row().gap(0.0).align(Align::Center);
@@ -158,20 +206,17 @@ fn name_runs(pre: &str, hit: &str, post: &str) -> El {
         if text.is_empty() {
             continue;
         }
-        let width = text_width_px(text, FS_BODY, strong).ceil() + 1.0;
         let mut label = El::text(
             text.to_owned(),
             FS_BODY,
             if strong { fg_text() } else { fg_body() },
         )
-        .size(Size::Fixed(width), Size::Fixed(20.0));
+        .size(Size::Fixed(run_width(text, strong)), Size::Fixed(20.0));
         if strong {
             label = label.semibold();
         }
         line = line.child(label);
     }
-    let total = text_width_px(pre, FS_BODY, false)
-        + text_width_px(hit, FS_BODY, true)
-        + text_width_px(post, FS_BODY, false);
-    line.size(Size::Fixed(total.ceil() + 4.0), Size::Fixed(20.0))
+    let total = run_width(pre, false) + run_width(hit, true) + run_width(post, false);
+    line.size(Size::Fixed(total), Size::Fixed(20.0))
 }
