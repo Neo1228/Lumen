@@ -12,9 +12,9 @@
 
 pub(crate) mod acp;
 mod acp_host;
-pub(crate) mod acp_quirks;
 #[cfg(test)]
 mod acp_quirk_tests;
+pub(crate) mod acp_quirks;
 #[cfg(test)]
 mod acp_tests;
 mod ask;

@@ -146,7 +146,11 @@ pub(crate) fn mode_option(options: &Value) -> Option<(String, Vec<String>, Optio
         if option.get("category").and_then(Value::as_str) != Some("mode") {
             return None;
         }
-        if option.get("type").and_then(Value::as_str).is_some_and(|t| t != "select") {
+        if option
+            .get("type")
+            .and_then(Value::as_str)
+            .is_some_and(|t| t != "select")
+        {
             return None;
         }
         let id = option.get("id").and_then(Value::as_str)?.to_owned();
@@ -207,10 +211,15 @@ mod tests {
         let choice = for_agent("grok").auth;
         let offered = methods(&["xai.api_key", "cached_token", "oauth"]);
         assert_eq!(
-            choice.pick(&offered, &|name| name == "XAI_API_KEY").as_deref(),
+            choice
+                .pick(&offered, &|name| name == "XAI_API_KEY")
+                .as_deref(),
             Some("xai.api_key")
         );
-        assert_eq!(choice.pick(&offered, &|_| false).as_deref(), Some("cached_token"));
+        assert_eq!(
+            choice.pick(&offered, &|_| false).as_deref(),
+            Some("cached_token")
+        );
         assert_eq!(choice.pick(&methods(&["oauth"]), &|_| true), None);
         // The key's method is not offered: fall back to the cached login.
         assert_eq!(
@@ -219,7 +228,10 @@ mod tests {
                 .as_deref(),
             Some("cached_token")
         );
-        assert_eq!(AuthChoice::First.pick(&offered, &|_| false).as_deref(), Some("xai.api_key"));
+        assert_eq!(
+            AuthChoice::First.pick(&offered, &|_| false).as_deref(),
+            Some("xai.api_key")
+        );
     }
 
     #[test]
