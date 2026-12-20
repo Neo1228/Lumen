@@ -226,7 +226,7 @@ fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32) -> Option
                 }),
         )
         .child(
-            El::text(format!("{percent}%"), FS_TINY, fg_text())
+            El::text(format!("{percent}%"), FS_TINY, fg_text()) // i18n-ignore
                 .key("viewer.svg.percent")
                 .size(Size::Fixed(36.0), Size::Fixed(16.0)),
         )

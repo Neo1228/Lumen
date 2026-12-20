@@ -416,6 +416,7 @@ pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
         "Sound played for this event." => "이 이벤트에 재생할 소리입니다.",
         "None" => "없음",
         "Terminal palette" => "터미널 팔레트",
+        "Terminal theme library" => "터미널 테마 라이브러리",
         "ANSI colours used by terminal programs." => "터미널 프로그램이 쓰는 ANSI 색상입니다.",
         "Import colour scheme" => "색상 구성 가져오기",
         "Path to an iTerm2 .itermcolors, Alacritty TOML/YAML, Ghostty, Kitty or Lumen JSON file." => {
