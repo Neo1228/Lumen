@@ -1071,12 +1071,10 @@ fn pr_tree_sidebar(state: &State, width: f32, height: f32, key_prefix: &str) -> 
     let list_h = (height - 32.0 - 1.0 - filter_h).max(0.0);
     let mut list = col().size(Size::Fixed(width), Size::Fixed(list_h)).clip();
     let mut y = 0.0_f32;
-    let mut count_shown = 0usize;
-    for item in &rows {
+    for (count_shown, item) in rows.iter().enumerate() {
         if y + TREE_ROW_H > list_h + TREE_ROW_H || count_shown > 200 {
             break;
         }
-        count_shown += 1;
         match item {
             PrTreeRow::Dir {
                 depth,

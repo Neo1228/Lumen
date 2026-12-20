@@ -78,9 +78,7 @@ fn scope_tool(
         .button(key, label)
         .checked(active)
         .size(Size::Fixed(20.0), Size::Fixed(20.0))
-        .fill(if hovered {
-            t().accent
-        } else if active {
+        .fill(if hovered || active {
             t().accent
         } else {
             Color::TRANSPARENT

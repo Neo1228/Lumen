@@ -155,7 +155,7 @@ pub(super) fn overflow_menu(state: &State, width: f32, y: f32, panel_h: f32) -> 
                     .child(hairline(t().border, 1.0)),
             );
         }
-        let suffix: &'static str = *suffix;
+        let suffix: &'static str = suffix;
         let key = format!("scm.overflow.{suffix}");
         let label = tr(label_key);
         let _ = tip_key;
