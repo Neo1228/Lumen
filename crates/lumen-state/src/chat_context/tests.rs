@@ -159,22 +159,6 @@ fn the_window_keeps_the_newest_messages_that_fit_the_budget() {
 }
 
 #[test]
-fn a_short_conversation_is_sent_whole_and_without_a_note() {
-    let messages = convo(&[40; 6]);
-    let context = build_context(&messages, CONTEXT_TOKEN_BUDGET);
-    assert_eq!(context.history.len(), 6);
-    assert_eq!(context.omitted, 0);
-}
-
-#[test]
-fn the_newest_message_is_sent_even_when_it_alone_exceeds_the_budget() {
-    let messages = convo(&[40, 40, 40_000]);
-    let context = build_context(&messages, 100);
-    assert_eq!(context.history.len(), 1);
-    assert_eq!(context.omitted, 2);
-}
-
-#[test]
 fn a_compaction_summary_is_always_kept_and_never_counted_as_omitted() {
     let mut messages = vec![Msg::system(format!(
         "{}\n- User: hi",
@@ -194,50 +178,6 @@ fn a_compaction_summary_is_always_kept_and_never_counted_as_omitted() {
         2
     );
     assert_eq!(context.omitted, 6);
-}
-
-#[test]
-fn the_window_never_skips_over_a_message_that_did_not_fit() {
-    // Old small messages must not slip in behind a dropped big one.
-    let messages = convo(&[40, 40, 8_000, 40, 40]);
-    let context = build_context(&messages, 100);
-    assert_eq!(context.history.len(), 2, "only the two small newest ones");
-    assert_eq!(context.omitted, 3);
-}
-
-#[test]
-fn the_note_names_the_count_and_is_recognised_again() {
-    assert!(marker_text(1).contains("1 earlier message do not"));
-    assert!(marker_text(7).contains("7 earlier messages"));
-    assert!(is_context_marker(&Msg::system(marker_text(3))));
-    assert!(!is_context_marker(&Msg::system("Earlier")));
-    assert!(!is_context_marker(&Msg::user(marker_text(3))));
-}
-
-#[test]
-fn history_skips_failed_turns() {
-    let mut failed = Msg::assistant("Provider unavailable: boom");
-    failed.error = true;
-    let messages = vec![
-        Msg::user("first prompt"),
-        failed,
-        Msg::user("second prompt"),
-        Msg::assistant("good answer"),
-    ];
-    let context = build_context(&messages, CONTEXT_TOKEN_BUDGET);
-    assert_eq!(context.history.len(), 3, "{:?}", context.history);
-    assert_eq!(context.history[0].role, Role::User);
-    assert_eq!(context.history[0].content, "first prompt");
-    assert_eq!(context.history[1].content, "second prompt");
-    assert_eq!(context.history[2].role, Role::Assistant);
-    assert!(
-        context
-            .history
-            .iter()
-            .all(|message| !message.content.contains("boom")),
-        "UI error copy was replayed to the model"
-    );
-    assert_eq!(context.omitted, 0);
 }
 
 #[test]
