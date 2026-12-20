@@ -626,6 +626,14 @@ impl El {
         self
     }
 
+    /// Animate the element and everything inside it in when it first appears (and out when it is
+    /// removed, if `enter` has an exit): opacity, scale and slide, by patching the retained scene.
+    /// Tracked by `enter.id`; the first frame and reduced motion show the settled element.
+    pub fn enter(mut self, enter: crate::runtime::Enter) -> Self {
+        self.style.enter = Some(enter);
+        self
+    }
+
     /// Turn an icon once per [`crate::SPINNER_PERIOD`] in [`crate::SPINNER_STEPS`] discrete
     /// steps, on the clock every spinner shares (so they all show the same angle), by patching
     /// the retained scene. A stepped spinner wakes the host 12 times a second, not every frame.

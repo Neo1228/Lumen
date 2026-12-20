@@ -1,6 +1,8 @@
 use crate::el::{El, HandlerKind, IconSpec, MAX_TREE_DEPTH, NodeKind};
 use crate::geometry::{Color, Position, Rect};
-use crate::scene::{HitTarget, IconPrimitive, ImagePrimitive, RectPrimitive, Scene, TextPrimitive};
+use crate::scene::{
+    EnterRange, HitTarget, IconPrimitive, ImagePrimitive, RectPrimitive, Scene, TextPrimitive,
+};
 use crate::scroll::{Overflow, RoundedClip, scroll_layout};
 use crate::style::TextSpec;
 use std::cell::RefCell;
@@ -115,12 +117,46 @@ pub(crate) fn layout_node(
         layer: el.style.layer.max(inherit.layer),
         parent: inherit.parent,
     };
+    let enter_start = el.style.enter.map(|_| EnterMark::of(scene));
     push_paint(el, frame, scene);
     let hit = push_hit(el, frame, scene);
     let frame = Frame {
         parent: hit.or(frame.parent),
         ..frame
     };
+    lay_out_kind(el, frame, hit, cx, scene);
+    if let (Some(enter), Some(start)) = (el.style.enter, enter_start) {
+        scene.enters.push(start.close(enter, frame.rect, scene));
+    }
+}
+
+/// Where the primitive arrays stood when an element with enter motion began.
+struct EnterMark([u32; 4]);
+
+impl EnterMark {
+    fn of(scene: &Scene) -> Self {
+        Self([
+            scene.rects.len() as u32,
+            scene.texts.len() as u32,
+            scene.icons.len() as u32,
+            scene.images.len() as u32,
+        ])
+    }
+
+    fn close(self, enter: crate::runtime::Enter, rect: Rect, scene: &Scene) -> EnterRange {
+        let Self([r, t, i, m]) = self;
+        EnterRange {
+            enter,
+            rect,
+            rects: r..scene.rects.len() as u32,
+            texts: t..scene.texts.len() as u32,
+            icons: i..scene.icons.len() as u32,
+            images: m..scene.images.len() as u32,
+        }
+    }
+}
+
+fn lay_out_kind(el: &El, frame: Frame, hit: Option<u32>, cx: &LayoutCx<'_>, scene: &mut Scene) {
     match &el.kind {
         NodeKind::Input(spec) => input::push_input(el, spec, frame, hit, cx, scene),
         NodeKind::Text(spec) => push_text(el, spec, frame, cx, scene),

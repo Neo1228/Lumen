@@ -48,6 +48,9 @@ pub struct Style {
     pub spin: u8,
     /// Static icon rotation in radians, clockwise ([`crate::El::rotate`]).
     pub rotation: f32,
+    /// Enter and exit motion of the element and everything painted inside it
+    /// ([`crate::El::enter`]).
+    pub enter: Option<crate::runtime::Enter>,
     /// The fill eases to a new colour when the view changes it ([`crate::El::fade_fill`]).
     pub fade_fill: bool,
     pub clip_children: bool,
@@ -137,6 +140,8 @@ style_setters! {
     spin: u8 => with_spin,
     /// Static icon rotation.
     rotation: f32 => with_rotation,
+    /// Enter and exit motion.
+    enter: Option<crate::runtime::Enter> => with_enter,
     /// Ease fill changes.
     fade_fill: bool => with_fade_fill,
     /// Clip the children to this element.
@@ -185,6 +190,7 @@ impl Default for Style {
             pulse: 0,
             spin: 0,
             rotation: 0.0,
+            enter: None,
             fade_fill: false,
             clip_children: false,
             clip_round: false,
