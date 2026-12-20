@@ -289,8 +289,9 @@ pub use self::types::InboxEntry;
 pub use self::types::LayoutWidths;
 pub use self::types::WorkspaceMeta;
 pub use self::types::{JumpEntry, JumpKind, JumpMeta, JumpStatus, PickerKind};
-pub use self::platform::{CrashDialog, TelemetryPane, UpdatePill, UpdateStage};
+pub use self::platform::{CrashDialog, PILL_ROW_H, TelemetryPane, UpdatePill, UpdateStage};
 pub use self::updates::{NO_CHANNEL, UpdateSettings, UpdateStatus};
+pub use lumen_platform::updater::{Assurance, Channel, Mode};
 pub use self::usage_limit::{UsageLimitKind, UsageLimitPhase, UsageLimitView};
 pub use self::workspace_info::is_detached_head;
 pub use self::workspace_search::{
