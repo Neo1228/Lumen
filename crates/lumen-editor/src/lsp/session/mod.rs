@@ -43,11 +43,6 @@ fn record_leaked_thread() {
     LEAKED_THREADS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
 }
 
-#[cfg(test)]
-pub(super) fn leaked_threads() -> usize {
-    LEAKED_THREADS.load(std::sync::atomic::Ordering::SeqCst)
-}
-
 #[derive(Debug)]
 pub struct Session {
     child: Child,
@@ -741,16 +736,6 @@ impl Session {
             }
         }
         self.die("stopped".into());
-    }
-
-    #[cfg(test)]
-    pub(super) fn child_id(&self) -> u32 {
-        self.child.id()
-    }
-
-    #[cfg(test)]
-    pub(super) fn kill_for_test(&mut self) {
-        let _ = self.child.kill();
     }
 }
 

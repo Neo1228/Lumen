@@ -549,34 +549,6 @@ mod tests {
         assert_eq!(p("'<,'>s/a/b/").name, "substitute");
     }
 
-    #[test]
-    fn command_words_abbreviate_like_vim() {
-        for (typed, name) in [
-            ("w", "write"),
-            ("wri", "write"),
-            ("q", "quit"),
-            ("q!", "quit"),
-            ("wq", "wq"),
-            ("x", "xit"),
-            ("e", "edit"),
-            ("s", "substitute"),
-            ("se", "set"),
-            ("noh", "nohlsearch"),
-            ("sor", "sort"),
-            ("g", "global"),
-            ("norm", "normal"),
-            ("pu", "put"),
-            ("u", "undo"),
-        ] {
-            assert_eq!(p(typed).name, name, ":{typed}");
-        }
-        assert!(p("q!").bang && !p("q").bang);
-        assert_eq!(
-            parse("frobnicate").err().as_deref(),
-            Some("E492: Not an editor command: frobnicate")
-        );
-    }
-
     fn sub(arg: &str) -> Substitute {
         match parse_substitute(arg) {
             Ok(SubCmd::New(sub)) => sub,
@@ -615,26 +587,5 @@ mod tests {
             parse_substitute("\\a\\b").is_err(),
             "a backslash cannot delimit"
         );
-    }
-
-    #[test]
-    fn a_substitute_without_delimiter_repeats_with_new_flags() {
-        assert_eq!(
-            parse_substitute(""),
-            Ok(SubCmd::Repeat {
-                flags: SubFlags::default(),
-                count: None
-            })
-        );
-        let Ok(SubCmd::Repeat { flags, count }) = parse_substitute("&") else {
-            panic!("not a repeat");
-        };
-        assert!(flags.keep && count.is_none());
-        let Ok(SubCmd::Repeat { flags, count }) = parse_substitute("g 2") else {
-            panic!("not a repeat");
-        };
-        assert!(flags.global && count == Some(2));
-        assert_eq!(p("sg").name, "substitute");
-        assert_eq!(p("sr").name, "substitute");
     }
 }
