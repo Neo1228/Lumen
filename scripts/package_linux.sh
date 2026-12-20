@@ -89,13 +89,15 @@ cat > "$APPDIR/lumen.desktop" <<DESKTOP
 [Desktop Entry]
 Type=Application
 Name=Lumen
+GenericName=IDE
 Comment=Native coding-agent workspace
+Keywords=IDE;agent;agents;AI;coding;terminal;git;worktree;
 Exec=lumen %F
 Icon=lumen
 Terminal=false
 Categories=Development;IDE;TextEditor;
-MimeType=inode/directory;text/plain;text/markdown;application/json;x-scheme-handler/lumen;
-StartupWMClass=Lumen
+MimeType=inode/directory;x-scheme-handler/lumen;
+StartupWMClass=lumen
 X-AppVersion=$VERSION
 DESKTOP
 install -m 644 "$APPDIR/lumen.desktop" "$APPDIR/usr/share/applications/lumen.desktop"
@@ -159,7 +161,17 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
   gtk-update-icon-cache -q /usr/share/icons/hicolor >/dev/null 2>&1 || true
 fi
 POSTINST
-    chmod 755 "$DEB_ROOT/DEBIAN/postinst"
+    cat > "$DEB_ROOT/DEBIAN/postrm" <<'POSTRM'
+#!/bin/sh
+set -e
+if command -v update-desktop-database >/dev/null 2>&1; then
+  update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+  gtk-update-icon-cache -q /usr/share/icons/hicolor >/dev/null 2>&1 || true
+fi
+POSTRM
+    chmod 755 "$DEB_ROOT/DEBIAN/postinst" "$DEB_ROOT/DEBIAN/postrm"
     dpkg-deb --root-owner-group --build "$DEB_ROOT" "$DEB_OUT" >/dev/null
     rm -rf "$DEB_ROOT"
   else

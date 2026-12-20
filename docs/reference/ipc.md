@@ -6,7 +6,9 @@ The desktop app that holds `desktop.lock` serves a local endpoint; later windows
 
 * Unix: `<data dir>/runtime/ipc.sock` (socket 0600 inside a 0700 directory). Paths over 100 bytes use loopback TCP instead.
 * Windows and the fallback: `127.0.0.1:<ephemeral port>`; non-loopback peers are dropped.
-* `<data dir>/runtime/ipc.json` publishes `{protocol, pid, version, transport, address}`; clients ignore it when the runtime directory is not private or the protocol differs.
+* `<data dir>/runtime/ipc.json` publishes `{protocol, pid, version, transport, address}`; clients ignore it when the runtime directory is not private or the protocol differs. Request and response lines are bounded to 4 MiB.
+* `tokens.list` omits stored hashes and filters expired scoped tokens; the token store caches the master token digest and clears it on rotation.
+* Workspace and app methods beyond the original set: `fs.read`/`fs.list`/`fs.write`/`fs.search` (paths are confined to the current workspace), `git.status`/`git.diff`/`git.branches`/`git.log`, `terminal.list`/`terminal.read`/`terminal.send`/`terminal.create`/`terminal.close`/`terminal.resize`, `browser.tab_create`/`browser.tab_close`/`browser.tab_switch`/`browser.back`/`browser.forward`/`browser.reload`, `settings.get`, `telemetry.status`/`telemetry.opt_in`/`telemetry.opt_out`/`telemetry.flush`, `update.status`/`update.check`/`update.download`/`update.install`, `notifications.status`/`notifications.test`/`notifications.play_sound`/`notifications.clear`, `diagnostics.memory`, `window.list`/`window.focus`, `automations.list`/`automations.run`, `bots.list`, and `app.badge`/`app.set_badge`. Prompts and notes are capped at 20,000 characters and `open.file` requires an existing regular file.
 * One JSON document per line (at most 1 MiB), UTF-8, request and response in order per connection; idle connections close after 120 s.
 
 ## Messages

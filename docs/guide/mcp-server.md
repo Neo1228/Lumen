@@ -1,6 +1,6 @@
 # MCP server mode and the local control endpoint
 
-`lumen mcp serve` lets another agent drive Lumen through the Model Context Protocol. It speaks newline-delimited JSON-RPC 2.0 on stdio (protocol revisions 2025-06-18, 2025-03-26 and 2024-11-05) and exposes Lumen's own tools. Register it in an MCP-capable client as a stdio server whose command is `lumen` with the arguments `mcp serve --caps read,notes`.
+`lumen mcp serve` lets another agent drive Lumen through the Model Context Protocol. It speaks newline-delimited JSON-RPC 2.0 on stdio (protocol revisions 2025-11-25, 2025-06-18, 2025-03-26 and 2024-11-05; the requested supported version is echoed back) and exposes Lumen's own tools. Lines up to 64 MiB are accepted. `initialize` advertises tools, resources and prompts; `resources/list`, `resources/templates/list` and `prompts/list` return empty lists, and `notifications/cancelled` is accepted and ignored while each synchronous request runs. When no app is running the server stays alive as a no-tools server instead of advertising tools that fail at call time. The headless fallback reuses one state handle across calls. Register it in an MCP-capable client as a stdio server whose command is `lumen` with the arguments `mcp serve --caps read,notes`.
 
 ## Tools
 

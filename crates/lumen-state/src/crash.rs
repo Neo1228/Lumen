@@ -86,9 +86,9 @@ fn report_from_panic(info: &std::panic::PanicHookInfo<'_>) -> CrashReport {
     }
 }
 
-/// Credential masking is shared with the crash store, telemetry preview and diagnostics.
+/// Credential and path masking is shared with the crash store, telemetry preview and diagnostics.
 fn scrub_secrets(text: &str) -> String {
-    lumen_platform::crash::redact::scrub_secrets(text)
+    lumen_platform::crash::redact::redact(text)
 }
 
 /// Write `report` to `data_dir/crash.json`; errors are ignored (a panic hook must not panic).

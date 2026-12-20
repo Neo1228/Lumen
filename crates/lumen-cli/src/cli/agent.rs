@@ -58,10 +58,7 @@ fn print_statuses(statuses: &[InstallStatus], json: bool) -> Result<(), CliError
                 })
             })
             .collect();
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&rows).map_err(|err| CliError::from(err.to_string()))?
-        );
+        println!("{}", super::json_result(&json!(rows))?);
     } else {
         for status in statuses {
             println!(
@@ -119,11 +116,7 @@ pub(super) fn run_agent(args: &[String], data_dir: Option<&Path>) -> Result<i32,
             let path = agent_hooks_dir(&data_dir).join("last-status.json");
             let rows = AgentStatusStore::load_from(&path);
             if json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&rows)
-                        .map_err(|err| CliError::from(err.to_string()))?
-                );
+                println!("{}", super::json_result(&json!(rows))?);
             } else if rows.is_empty() {
                 println!("No agent status recorded.");
             } else {

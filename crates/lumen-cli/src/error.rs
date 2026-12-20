@@ -6,7 +6,7 @@ use std::ops::Deref;
 /// Classifies a CLI failure for exit codes and JSON output.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CliErrorKind {
-    /// Bad flag, missing argument or unknown command (`exit 2`).
+    /// Bad flag, missing argument or unknown command (`exit 1`).
     Usage,
     /// Missing file or worktree (`exit 1`).
     NotFound,
@@ -20,11 +20,19 @@ pub enum CliErrorKind {
     GitFailed,
     /// A destination already exists (`exit 1`).
     AlreadyExists,
+    /// A plugin manifest or folder failed validation (`exit 2` under `plugin`).
+    PluginInvalid,
+    /// A plugin action needs explicit human approval (`exit 3` under `plugin`).
+    ApprovalRequired,
+    /// The approval a plugin action relies on is stale (`exit 3` under `plugin`).
+    ApprovalStale,
+    /// A service or runtime for this profile is already running (`exit 3`).
+    AlreadyRunning,
     /// Anything else (`exit 1`).
     Other,
 }
 
-/// One CLI failure. `Display` is the legacy text tests assert on.
+/// One CLI failure. `Display` is the error text (`error: <code>: <message>`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CliError {
     kind: CliErrorKind,
@@ -65,19 +73,52 @@ impl CliError {
             "too_large" => CliErrorKind::TooLarge,
             "io" => CliErrorKind::Io,
             "already_exists" => CliErrorKind::AlreadyExists,
+            "plugin_invalid" => CliErrorKind::PluginInvalid,
+            "approval_required" => CliErrorKind::ApprovalRequired,
+            "approval_stale" => CliErrorKind::ApprovalStale,
+            "already_running" => CliErrorKind::AlreadyRunning,
             _ => CliErrorKind::Other,
         };
         Self::kinded(kind, format!("error: {code}: {message}"))
+    }
+
+    /// A plugin-specific failure with the reference contract code.
+    pub fn plugin_invalid(message: impl fmt::Display) -> Self {
+        Self::coded("plugin_invalid", message).with_kind(CliErrorKind::PluginInvalid)
+    }
+
+    /// A plugin action that needs explicit approval.
+    pub fn approval_required(message: impl fmt::Display) -> Self {
+        Self::coded("approval_required", message).with_kind(CliErrorKind::ApprovalRequired)
+    }
+
+    /// A stored approval that no longer matches the plugin.
+    pub fn approval_stale(message: impl fmt::Display) -> Self {
+        Self::coded("approval_stale", message).with_kind(CliErrorKind::ApprovalStale)
+    }
+
+    /// Another serve/desktop instance already owns this data directory.
+    pub fn already_running(message: impl fmt::Display) -> Self {
+        Self::coded("already_running", message).with_kind(CliErrorKind::AlreadyRunning)
     }
 
     fn kinded(kind: CliErrorKind, text: String) -> Self {
         Self { kind, text }
     }
 
-    /// Process exit code for this error.
+    const fn with_kind(mut self, kind: CliErrorKind) -> Self {
+        self.kind = kind;
+        self
+    }
+
+    /// Process exit code for this error: failures exit 1; `plugin` keeps its documented
+    /// contract codes 2 (`plugin_invalid`) and 3 (`approval_required`, `approval_stale`).
     pub const fn exit_code(&self) -> i32 {
         match self.kind {
-            CliErrorKind::Usage => 2,
+            CliErrorKind::PluginInvalid => 2,
+            CliErrorKind::ApprovalRequired
+            | CliErrorKind::ApprovalStale
+            | CliErrorKind::AlreadyRunning => 3,
             _ => 1,
         }
     }
@@ -102,6 +143,10 @@ fn classify(text: &str) -> CliErrorKind {
         ("error: too_large: ", CliErrorKind::TooLarge),
         ("error: io: ", CliErrorKind::Io),
         ("error: already_exists: ", CliErrorKind::AlreadyExists),
+        ("error: plugin_invalid: ", CliErrorKind::PluginInvalid),
+        ("error: approval_required: ", CliErrorKind::ApprovalRequired),
+        ("error: approval_stale: ", CliErrorKind::ApprovalStale),
+        ("error: already_running: ", CliErrorKind::AlreadyRunning),
         ("usage: ", CliErrorKind::Usage),
         ("unknown command", CliErrorKind::Usage),
     ] {
@@ -177,7 +222,7 @@ mod tests {
     #[test]
     fn codes_classify_exit_codes_and_keep_text() {
         let usage = CliError::invalid_argument("unknown flag '--x'");
-        assert_eq!(usage.exit_code(), 2);
+        assert_eq!(usage.exit_code(), 1);
         assert_eq!(usage.kind(), CliErrorKind::Usage);
         assert_eq!(
             usage.to_string(),
@@ -190,11 +235,14 @@ mod tests {
 
         let missing = CliError::coded("not_found", "no worktree named 'x'");
         assert_eq!(missing.exit_code(), 1);
+        assert_eq!(CliError::plugin_invalid("bad").exit_code(), 2);
+        assert_eq!(CliError::approval_required("ask").exit_code(), 3);
+        assert_eq!(CliError::approval_stale("stale").exit_code(), 3);
         assert_eq!(missing.kind(), CliErrorKind::NotFound);
         assert!(missing.starts_with("error: not_found:"));
 
         let parsed: CliError = "unknown command 'bogus'. Try: lumen help".to_owned().into();
-        assert_eq!(parsed.exit_code(), 2);
+        assert_eq!(parsed.exit_code(), 1);
         let runtime: CliError = "workspace is not a directory: /nope".to_owned().into();
         assert_eq!(runtime.exit_code(), 1);
     }

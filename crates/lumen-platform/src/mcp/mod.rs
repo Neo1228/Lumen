@@ -18,9 +18,9 @@ use crate::ipc::Cap;
 use tools::Tool;
 
 /// Protocol revisions this server speaks, newest first.
-pub const SUPPORTED_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
-/// Longest input line accepted.
-const MAX_LINE: usize = 1024 * 1024;
+pub const SUPPORTED_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+/// Longest input line accepted (matches the reference stdio transport's 64 MiB bound).
+pub const MAX_LINE: usize = 64 * 1024 * 1024;
 
 /// Where tool calls go.
 pub trait Backend {
@@ -94,6 +94,8 @@ impl<B: Backend> Server<B> {
             if method == "notifications/initialized" {
                 self.initialized = true;
             }
+            // notifications/cancelled, progress and other notifications are accepted and ignored:
+            // tool calls are synchronous per request, so a cancelled id is simply dropped.
             return None;
         };
         if message.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
@@ -109,7 +111,25 @@ impl<B: Backend> Server<B> {
             "tools/call" if self.initialized => {
                 self.call_tool(&id, message.get("params").unwrap_or(&Value::Null))
             }
-            "tools/list" | "tools/call" => error(&id, -32002, "server not initialized"),
+            "resources/list" if self.initialized => result(&id, json!({ "resources": [] })),
+            "resources/templates/list" if self.initialized => {
+                result(&id, json!({ "resourceTemplates": [] }))
+            }
+            "resources/read" if self.initialized => error(&id, -32602, "unknown resource"),
+            "resources/subscribe" | "resources/unsubscribe" if self.initialized => {
+                error(&id, -32602, "resource subscriptions are not supported")
+            }
+            "prompts/list" if self.initialized => result(&id, json!({ "prompts": [] })),
+            "prompts/get" if self.initialized => error(&id, -32602, "unknown prompt"),
+            "tools/list"
+            | "tools/call"
+            | "resources/list"
+            | "resources/templates/list"
+            | "resources/read"
+            | "resources/subscribe"
+            | "resources/unsubscribe"
+            | "prompts/list"
+            | "prompts/get" => error(&id, -32002, "server not initialized"),
             _ => error(&id, -32601, &format!("method not found: {method}")),
         })
     }
@@ -123,11 +143,16 @@ impl<B: Backend> Server<B> {
             .iter()
             .find(|candidate| **candidate == asked)
             .unwrap_or(&SUPPORTED_VERSIONS[0]);
+        let _ = version;
         result(
             id,
             json!({
                 "protocolVersion": version,
-                "capabilities": {"tools": {"listChanged": false}},
+                "capabilities": {
+                    "tools": {"listChanged": false},
+                    "resources": {"subscribe": false, "listChanged": false},
+                    "prompts": {"listChanged": false}
+                },
                 "serverInfo": {"name": "lumen", "title": "Lumen", "version": self.version},
                 "instructions": "Drives a running Lumen desktop app. Tools are limited to the capabilities the operator granted; destructive actions still go through Lumen's approval policy."
             }),

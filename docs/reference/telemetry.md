@@ -34,6 +34,8 @@ When an endpoint is configured, queued events are sent in batches of at most 50 
   "schema": 1,
   "install_id": "<random hex>",
   "app_version": "0.1.0",
+  "platform": "macos",
+  "arch": "aarch64",
   "events": [{ "event": "feature_used", "ts": 1796119200, "props": { "feature": "terminal" } }]
 }
 ```

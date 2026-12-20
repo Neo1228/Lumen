@@ -27,6 +27,13 @@ impl Client {
     /// Connect to the app using `data_dir` with the token from `LUMEN_IPC_TOKEN`, else the master
     /// token file. Fails when no app is listening.
     pub fn connect(data_dir: &Path) -> Result<Self> {
+        // Probe the endpoint metadata first: a missing endpoint means no app, whatever token
+        // files an earlier run left behind. Only then read the token.
+        if Endpoint::read(data_dir).is_none() {
+            return Err(PlatformError::Io(
+                "Lumen is not running (no control endpoint found)".to_owned(),
+            ));
+        }
         let token = match std::env::var(TOKEN_ENV) {
             Ok(token) if !token.trim().is_empty() => token.trim().to_owned(),
             _ => std::fs::read_to_string(endpoint::runtime_dir(data_dir).join("token"))

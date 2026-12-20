@@ -106,6 +106,8 @@ fi
 rm -rf "$APP" "$BUNDLE_DIR/Lumen.iconset"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$BUNDLE_DIR/Lumen.iconset"
 install -m 755 "$BINARY" "$APP/Contents/MacOS/lumen"
+mkdir -p "$APP/Contents/Resources/bin"
+ln -sfn ../../MacOS/lumen "$APP/Contents/Resources/bin/lumen"
 
 ICONSET="$BUNDLE_DIR/Lumen.iconset"
 for spec in "16 16x16" "32 16x16@2x" "32 32x32" "64 32x32@2x" "128 128x128" \
@@ -145,19 +147,24 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <array>
     <dict>
       <key>CFBundleTypeName</key>
-      <string>Lumen Document</string>
+      <string>Lumen Markdown and tabular document</string>
       <key>CFBundleTypeRole</key>
       <string>Editor</string>
       <key>LSHandlerRank</key>
       <string>Alternate</string>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>md</string>
+        <string>markdown</string>
+        <string>mdx</string>
+        <string>csv</string>
+        <string>tsv</string>
+      </array>
       <key>LSItemContentTypes</key>
       <array>
-        <string>public.folder</string>
-        <string>public.data</string>
-        <string>public.source-code</string>
-        <string>public.plain-text</string>
-        <string>public.text</string>
         <string>net.daringfireball.markdown</string>
+        <string>public.comma-separated-values-text</string>
+        <string>public.tab-separated-values-text</string>
       </array>
     </dict>
   </array>
@@ -177,7 +184,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.developer-tools</string>
   <key>LSMinimumSystemVersion</key>
-  <string>11.0</string>
+  <string>13.4</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSPrincipalClass</key>
@@ -197,7 +204,28 @@ if [ "${SKIP_CODESIGN:-0}" != 1 ]; then
   if [ "$IDENTITY" = "-" ]; then
     codesign --force --deep --sign "$IDENTITY" --timestamp=none "$APP"
   else
-    codesign --force --deep --options runtime --timestamp --sign "$IDENTITY" "$APP"
+    ENTITLEMENTS="$BUNDLE_DIR/Lumen.entitlements"
+    cat > "$ENTITLEMENTS" <<ENTS
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.app-sandbox</key>
+  <false/>
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+  <key>com.apple.security.network.client</key>
+  <true/>
+  <key>com.apple.security.network.server</key>
+  <true/>
+</dict>
+</plist>
+ENTS
+    codesign --force --deep --options runtime --entitlements "$ENTITLEMENTS" --timestamp --sign "$IDENTITY" "$APP"
   fi
   codesign --verify --deep --strict "$APP"
 fi
@@ -208,8 +236,14 @@ if [ "${SKIP_DMG:-0}" != 1 ]; then
     exit 1
   fi
   DMG="$BUNDLE_DIR/Lumen-$VERSION.dmg"
+  DMG_STAGE="$BUNDLE_DIR/dmg-stage"
+  rm -rf "$DMG_STAGE"
   rm -f "$DMG"
-  hdiutil create -quiet -volname "Lumen $VERSION" -srcfolder "$APP" -ov -format UDZO "$DMG"
+  mkdir -p "$DMG_STAGE"
+  cp -R "$APP" "$DMG_STAGE/Lumen.app"
+  ln -s /Applications "$DMG_STAGE/Applications"
+  hdiutil create -quiet -volname "Lumen $VERSION" -srcfolder "$DMG_STAGE" -ov -format ULFO "$DMG"
+  rm -rf "$DMG_STAGE"
   echo "built $APP and $DMG"
 else
   echo "built $APP"

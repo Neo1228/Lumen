@@ -176,10 +176,7 @@ fn worktree_list(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliErr
                 value
             })
             .collect();
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&rows).map_err(|e| e.to_string())?
-        );
+        println!("{}", super::json_result(&json!(rows))?);
     } else {
         for entry in &entries {
             let branch = match (&entry.branch, entry.detached) {
@@ -622,10 +619,7 @@ fn worktree_create(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliE
         "prompt": prompt_value,
     });
     if json_out {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
-        );
+        println!("{}", super::json_result(&payload)?);
     } else {
         println!(
             "Created worktree {} on branch {} ({})",
@@ -699,10 +693,7 @@ fn worktree_remove(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliE
         "repo": repo_canon.to_string_lossy(),
     });
     if json_out {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
-        );
+        println!("{}", super::json_result(&payload)?);
     } else {
         println!(
             "Removed worktree {}{}",
@@ -800,10 +791,7 @@ fn worktree_hidden(args: &[String], data_dir: Option<&Path>, sleep: bool) -> Res
         "archived": kind == Some(lumen_state::HiddenKind::Archived),
     });
     if json_out {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
-        );
+        println!("{}", super::json_result(&payload)?);
     } else {
         println!("Workspace {} is {state}", entry.path);
     }
@@ -859,10 +847,7 @@ fn worktree_settings(args: &[String]) -> Result<i32, CliError> {
         "sparsePresets": settings.sparse_presets,
     });
     if parsed.has("--json") {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
-        );
+        println!("{}", super::json_result(&payload)?);
     } else {
         println!("Repository: {}", repo_canon.display());
         println!("defaultBase={}", settings.default_base);
@@ -946,10 +931,7 @@ fn worktree_trust(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliEr
         "trusted": trusted,
     });
     if parsed.has("--json") {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
-        );
+        println!("{}", super::json_result(&payload)?);
     } else {
         println!(
             "{} {}",

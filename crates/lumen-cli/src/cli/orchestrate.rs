@@ -244,7 +244,7 @@ fn extract_data_dir(args: &[String]) -> Result<(Vec<String>, Option<PathBuf>), C
 }
 
 fn print_json(value: &Value) -> Result<(), CliError> {
-    let text = serde_json::to_string_pretty(value).map_err(|err| runtime(err.to_string()))?;
+    let text = super::json_result(value).map_err(|err| runtime(err.to_string()))?;
     println!("{text}");
     Ok(())
 }

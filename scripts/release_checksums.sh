@@ -15,7 +15,7 @@ ARCH="$(uname -m)"
 [ "$ARCH" = arm64 ] && ARCH=aarch64
 
 if [ -n "${MACOS_APP:-}" ]; then
-  NAME="Lumen-$VERSION-macos-$ARCH.app.tar.gz"
+  NAME="Lumen-$VERSION-macos-${MACOS_ARCH:-$ARCH}.app.tar.gz"
   COPYFILE_DISABLE=1 tar -czf "$DIR/$NAME" -C "$(dirname "$MACOS_APP")" "$(basename "$MACOS_APP")"
   echo "packed $DIR/$NAME"
 fi
@@ -28,7 +28,14 @@ echo "wrote $DIR/SHA256SUMS"
 
 if [ -n "${LUMEN_UPDATE_KEY:-}" ]; then
   BIN="${LUMEN_BIN:-$(dirname "$0")/../target/release/lumen}"
-  "$BIN" update sign --key "$LUMEN_UPDATE_KEY" --comment "version:$VERSION" SHA256SUMS
+  KEY_FILE="$LUMEN_UPDATE_KEY"
+  if [ ! -f "$KEY_FILE" ]; then
+    KEY_FILE="$(mktemp)"
+    printf '%s\n' "$LUMEN_UPDATE_KEY" > "$KEY_FILE"
+    chmod 600 "$KEY_FILE"
+    trap 'rm -f "$KEY_FILE"' EXIT
+  fi
+  "$BIN" update sign --key "$KEY_FILE" --comment "version:$VERSION" SHA256SUMS
   echo "signed SHA256SUMS"
 else
   echo "LUMEN_UPDATE_KEY is not set: SHA256SUMS is unsigned (the app labels such releases 'checksum only')" >&2

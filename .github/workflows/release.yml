@@ -138,6 +138,8 @@ jobs:
             ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
           fi
           cp "$BUNDLE_DMG" "$DMG"
+          COPYFILE_DISABLE=1 tar -czf "dist/Lumen-$VERSION-macos-universal.app.tar.gz" \
+            -C target/release/bundle/osx Lumen.app
           ls -l dist
       - name: Verify macOS artifacts
         if: runner.os == 'macOS'
@@ -147,6 +149,8 @@ jobs:
           CHECK="$(mktemp -d)"
           unzip -q dist/Lumen-*-macos-universal.app.zip -d "$CHECK"
           "$CHECK/Lumen.app/Contents/MacOS/lumen" --version
+          tar -xzf dist/Lumen-*-macos-universal.app.tar.gz -C "$CHECK"
+          test -x "$CHECK/Lumen.app/Contents/MacOS/lumen"
           hdiutil verify dist/Lumen-*-macos-universal.dmg >/dev/null
           rm -rf "$CHECK"
       - name: Build Linux archive, desktop entry, deb and AppImage
@@ -262,22 +266,11 @@ jobs:
         shell: bash
         env:
           LUMEN_UPDATE_KEY: ${{ secrets.LUMEN_UPDATE_KEY }}
+          LUMEN_BIN: ${{ github.workspace }}/signer/lumen
         run: |
           set -euo pipefail
-          cd dist
-          sha256sum -- * > SHA256SUMS
-          if [ -n "${LUMEN_UPDATE_KEY:-}" ]; then
-            KEY="$(mktemp)"
-            printf '%s\n' "$LUMEN_UPDATE_KEY" > "$KEY"
-            chmod 600 "$KEY"
-            "../signer/lumen" update sign --key "$KEY" --comment "version:${GITHUB_REF_NAME#v}" SHA256SUMS
-            rm -f "$KEY"
-            test -s SHA256SUMS.minisig
-            cat SHA256SUMS.minisig
-          else
-            echo "LUMEN_UPDATE_KEY is not set; publishing SHA256SUMS without a signature" >&2
-          fi
-          cat SHA256SUMS
+          chmod +x "$LUMEN_BIN"
+          scripts/release_checksums.sh dist "${GITHUB_REF_NAME#v}"
       - uses: actions/upload-artifact@v7
         with:
           name: lumen-release-artifacts

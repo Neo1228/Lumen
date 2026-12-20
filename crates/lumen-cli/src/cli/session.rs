@@ -62,10 +62,7 @@ pub(super) fn run_session(args: &[String], data_dir: Option<&Path>) -> Result<i3
         let payload =
             json!({ "queued": true, "via": "ipc", "prompt": prompt, "workspace": workspace });
         if json_out {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
-            );
+            println!("{}", super::json_result(&payload)?);
         } else {
             println!("Sent prompt to the running app");
         }
@@ -86,10 +83,7 @@ pub(super) fn run_session(args: &[String], data_dir: Option<&Path>) -> Result<i3
         "workspace": workspace,
     });
     if json_out {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&payload).map_err(|e| e.to_string())?
-        );
+        println!("{}", super::json_result(&payload)?);
     } else {
         println!("Queued prompt for the desktop app: {}", file.display());
     }
