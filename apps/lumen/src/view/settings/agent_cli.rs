@@ -69,7 +69,7 @@ const SELECT_IDS: [&str; 47] = [
     "agent_cli_46",
 ];
 
-/// Idle windows the "Hibernate after" select offers: label, catalog key, minutes.
+/// Idle windows the "Sleep after" select offers: label, catalog key, minutes.
 const HIBERNATE_STEPS: [(&str, &str, u32); 6] = [
     ("5 minutes", "settings.agents.hibernate.5", 5),
     ("15 minutes", "settings.agents.hibernate.15", 15),
@@ -187,7 +187,8 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
             AgentSurface::Chat,
         ),
     ];
-    let mut rows = vec![
+    let mut rows = super::agent::chat_defaults_rows(state, cols, kp);
+    rows.extend([
         settings_group_marker_desc("New agents", "Defaults for new agents on this computer."),
         anchored(
             state,
@@ -215,7 +216,7 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
             settings_select_row(
                 state,
                 cols,
-                "Permissions",
+                "Agent permissions",
                 "What every agent may do without asking. Choosing one clears the per-agent exceptions.",
                 &all_options,
                 "agent_permission",
@@ -231,7 +232,7 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
                 state,
                 cols,
                 "Open agents as",
-                "Where an agent opens by default. Chat drives the agent through its structured protocol (Claude, Codex and agents that speak ACP); other agents always open in a terminal tab.",
+                "Where an agent opens by default. Chat uses the agent’s structured protocol; other agents open in a terminal tab.",
                 &surface_options,
                 "agent_surface",
                 kp,
@@ -245,8 +246,8 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
             settings_switch_row(
                 state,
                 cols,
-                "Trust folders automatically",
-                "Mark the folder as trusted before an agent with a trust prompt starts (Claude, Codex, Cursor, Copilot, Qoder, Qwen Code, Kimi, Antigravity), so it cannot swallow the prompt. Lumen edits that agent's config file and keeps a .lumen-backup copy of it.",
+                "Automatically trust folders",
+                "Mark the folder as trusted before an agent with a trust prompt starts (Claude, Codex, Cursor, Copilot, Qoder, Qwen Code, Kimi, Antigravity), so it cannot swallow the prompt. Lumen edits that agent’s config file and keeps a .lumen-backup copy of it.",
                 prefs.trust_folders,
                 &format!("{kp}settings.agents.trust"),
                 State::set_trust_folders,
@@ -259,7 +260,7 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
             settings_switch_row(
                 state,
                 cols,
-                "Hibernate idle agents",
+                "Put idle agents to sleep",
                 "Stop a finished agent in a background terminal tab once it has been quiet, and resume the same conversation when you open the tab. Works for Claude and Codex; the tab you are looking at never sleeps.",
                 prefs.hibernate_agents,
                 &format!("{kp}settings.agents.hibernate"),
@@ -273,7 +274,7 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
             settings_select_row(
                 state,
                 cols,
-                "Hibernate after",
+                "Sleep after",
                 "How long a finished agent has to be quiet before its tab sleeps.",
                 &hibernate_options,
                 "agent_hibernate_after",
@@ -299,7 +300,7 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
             "Agent CLIs",
             "Agent command-line tools found on PATH, and what each may do without asking.",
         ),
-    ];
+    ]);
     if installed.is_empty() {
         rows.push(settings_info_row(
             "No agents detected",
@@ -371,7 +372,7 @@ pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
             state,
             cols,
             "Agent status hooks",
-            "Install Lumen's hook in each agent CLI config after one consent dialog. Feeds sidebar dots, notifications and the attention pill.",
+            "Install Lumen’s hook in each agent CLI config after one consent dialog. Feeds sidebar dots, notifications and the attention pill.",
             state.agent_status_hooks_enabled(),
             &format!("{kp}settings.agents.status_hooks"),
             State::agent_status_toggle_hooks,
