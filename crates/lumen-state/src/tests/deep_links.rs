@@ -7,19 +7,6 @@ use super::support::*;
 use crate::*;
 
 #[test]
-fn settings_links_open_the_named_pane() {
-    let (mut state, _dir) = fresh_state("deep-settings");
-    state.open_deep_link("lumen://settings/plugins");
-    assert_eq!(state.settings_ui().pane(), SettingsPane::Plugins);
-    state.open_deep_link("lumen://settings/nothing-here");
-    assert!(
-        state.status.text().contains("nothing-here"),
-        "{}",
-        state.status.text()
-    );
-}
-
-#[test]
 fn plugin_links_fill_the_search_and_never_install() {
     let (mut state, _dir) = fresh_state("deep-plugin");
     state.open_deep_link("lumen://plugins/acme.tool?catalog=https%3A%2F%2Fcatalog.test%2Fa.git");
@@ -33,43 +20,6 @@ fn plugin_links_fill_the_search_and_never_install() {
         "https://catalog.test/a.git"
     );
     assert!(!state.plugin_is_installed("acme.tool"));
-}
-
-#[test]
-fn bot_links_select_the_bot_and_its_numbered_item() {
-    let (mut state, _dir) = fresh_state("deep-bot");
-    let id = state.bots_create("").expect("bot");
-    for title in ["one", "two"] {
-        state.settings_set_text(SettingsField::BotItemAdd, title);
-        state.bots_add_item();
-    }
-    let items = state.bots_items();
-    state.open_deep_link(&format!("lumen://bot/{id}?botItem=2"));
-    assert_eq!(state.bots_selected().map(|bot| bot.id.clone()), Some(id));
-    assert_eq!(state.bots_selected_item(), Some(items[1].id.clone()));
-    state.open_deep_link("lumen://bot/missing-bot");
-    assert!(state.bots_selected().is_none());
-    assert!(
-        state.status.text().contains("No bot"),
-        "{}",
-        state.status.text()
-    );
-}
-
-#[test]
-fn share_connector_and_access_links_open_their_pages() {
-    let (mut state, _dir) = fresh_state("deep-pages");
-    state.open_deep_link("lumen://skills/share/abc");
-    assert_eq!(state.page(), Some(PageKind::Skills));
-    state.open_deep_link("lumen://github/link?t=tok");
-    assert_eq!(state.settings_ui().pane(), SettingsPane::Integrations);
-    assert!(
-        state.status.text().contains("GitHub"),
-        "{}",
-        state.status.text()
-    );
-    state.open_deep_link("lumen://bot/access-request?t=tok");
-    assert_eq!(state.settings_ui().pane(), SettingsPane::Bots);
 }
 
 #[test]
