@@ -10,8 +10,8 @@ use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, format_tokens, text_width_px};
 use crate::view::theme::{
-    FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, STATUS_H, dim,
-    fg_text, header_surface, muted, over,
+    FS_3XS, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM,
+    STATUS_H, dim, fg_text, header_surface, muted, over,
 };
 use crate::view::widgets::{
     ElExt, fixed_label, fixed_label_medium, fixed_label_semibold, ghost_hover_fill, is_hovered,
@@ -260,6 +260,10 @@ fn dialog_menu_frame(
 
 const PORTS_W: f32 = 384.0;
 const PORTS_ROWS_MAX: usize = 8;
+/// Three-line row: `:port` + process, address, owning workspace.
+const PORT_ROW_H: f32 = 52.0;
+const PORT_SECTION_H: f32 = 22.0;
+const PORTS_EMPTY_H: f32 = 96.0;
 
 /// The ports panel, anchored above the status bar's ports segment.
 fn ports_panel(state: &State, width: f32, height: f32) -> El {
@@ -274,8 +278,18 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
         .skip(first)
         .take(PORTS_ROWS_MAX)
         .collect();
-    let body_rows = shown.len().max(1);
-    let panel_h = 2.0 * (PAD + 1.0) + 30.0 + ROW_H * body_rows as f32 + 2.0;
+    // Section headers start each run of rows that share the "active workspace" flag.
+    let section_count = shown
+        .iter()
+        .enumerate()
+        .filter(|(at, (_, port))| *at == 0 || shown[*at - 1].1.current != port.current)
+        .count();
+    let body_h = if shown.is_empty() {
+        PORTS_EMPTY_H
+    } else {
+        PORT_ROW_H * shown.len() as f32 + PORT_SECTION_H * section_count as f32
+    };
+    let panel_h = 2.0 * (PAD + 1.0) + 30.0 + body_h + 2.0;
     let mut menu = menu_surface("ports.panel")
         .role("menu")
         .label(tr("shell.popovers.ports"))
@@ -285,8 +299,8 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
                 .padding(Edges::xy(8.0, 0.0))
                 .align(Align::Center)
                 .child(fixed_label_semibold(
-                    &tr("shell.popovers.ports"),
-                    FS_SMALL,
+                    &tr("shell.popovers.ports").to_uppercase(),
+                    FS_TINY,
                     muted(),
                     16.0,
                 ))
@@ -303,96 +317,156 @@ fn ports_panel(state: &State, width: f32, height: f32) -> El {
         );
     if shown.is_empty() {
         menu = menu.child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(ROW_H))
-                .padding(Edges::xy(8.0, 0.0))
-                .align(Align::Center)
+            col()
+                .size(Size::Grow(1.0), Size::Fixed(PORTS_EMPTY_H))
+                .gap(8.0)
+                .center()
+                .child(El::icon(
+                    icons::svg(AppIcon::Server),
+                    32.0,
+                    over(fg_u8(128), t().card),
+                ))
                 .child(fixed_label(
-                    &tr("shell.popovers.no_ports"),
+                    &tr("terminal_browser.ports.empty"),
                     FS_BODY,
                     muted(),
                     18.0,
                 )),
         );
     }
+    let mut previous: Option<bool> = None;
     for (index, port) in shown {
+        if previous != Some(port.current) {
+            previous = Some(port.current);
+            let title = if port.current {
+                tr("terminal_browser.ports.active")
+            } else {
+                tr("terminal_browser.ports.other")
+            };
+            menu = menu.child(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(PORT_SECTION_H))
+                    .padding(Edges::xy(8.0, 0.0))
+                    .align(Align::Center)
+                    .child(fixed_label_semibold(
+                        &fit_text(&title.to_uppercase(), FS_3XS, inner - 16.0, true),
+                        FS_3XS,
+                        dim(),
+                        14.0,
+                    )),
+            );
+        }
         let port_number = port.port;
         let label = format!(":{}", port.port);
-        let detail = format!("{} · {}", port.process, port.workspace);
         let highlighted = cursor == index;
-        let label_shown = fit_text(&label, FS_BODY, inner * 0.35, true);
-        let detail_shown = fit_text(
-            &detail,
-            FS_CAPTION,
-            (inner
-                - 16.0
-                - 10.0
-                - 36.0
-                - 10.0
-                - 2.0 * 24.0
-                - 8.0
-                - text_width_px(&label_shown, FS_BODY, true))
-            .max(20.0),
+        let open_key = format!("ports.open.{index}");
+        let openbtn_key = format!("ports.openbtn.{index}");
+        let kill_key = format!("ports.kill.{index}");
+        // Actions appear on hover, keyboard highlight or focus, like the reference's group hover.
+        let reveal = highlighted
+            || is_hovered(state, &open_key)
+            || is_hovered(state, &openbtn_key)
+            || is_hovered(state, &kill_key);
+        let text_w = (inner - 16.0 - 13.0 - 10.0 - 2.0 * 24.0 - 8.0).max(40.0);
+        let label_shown = fit_text(&label, FS_SMALL, text_w * 0.4, true);
+        let process_shown = fit_text(
+            &port.process,
+            FS_SMALL,
+            (text_w - text_width_px(&label_shown, FS_SMALL, true) - 8.0).max(20.0),
             false,
         );
-        let open_key = format!("ports.open.{index}");
+        let owner = if port.workspace.is_empty() {
+            String::new()
+        } else {
+            fit_text(&port.workspace, FS_3XS, text_w, false)
+        };
+        let mut text = col()
+            .size(Size::Grow(1.0), Size::Fixed(PORT_ROW_H - 8.0))
+            .child(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(16.0))
+                    .gap(8.0)
+                    .align(Align::Center)
+                    .child(fixed_label_semibold(
+                        &label_shown,
+                        FS_SMALL,
+                        fg_text(),
+                        16.0,
+                    ))
+                    .child(fixed_label(&process_shown, FS_SMALL, muted(), 16.0)),
+            )
+            .child(fixed_label(
+                &fit_text(&port.address, FS_TINY, text_w, false),
+                FS_TINY,
+                dim(),
+                15.0,
+            ));
+        if !owner.is_empty() {
+            text = text.child(fixed_label(&owner, FS_3XS, dim(), 14.0));
+        }
+        let action = |key: String, label: String, svg: &'static str| {
+            row()
+                .key(key)
+                .role("button")
+                .label(label)
+                .focusable(true)
+                .size(Size::Fixed(24.0), Size::Fixed(24.0))
+                .radius(RADIUS_SM)
+                .center()
+                .child(El::icon(
+                    svg,
+                    13.0,
+                    if reveal { muted() } else { Color::TRANSPARENT },
+                ))
+        };
         menu = menu.child(
             row()
-                .size(Size::Grow(1.0), Size::Fixed(ROW_H))
+                .size(Size::Grow(1.0), Size::Fixed(PORT_ROW_H))
                 .radius(RADIUS_MD)
                 .padding(Edges::xy(2.0, 0.0))
                 .gap(2.0)
                 .align(Align::Center)
-                .fill(if highlighted {
+                .fill(if highlighted || reveal {
                     fg_u8(23)
                 } else {
                     Color::TRANSPARENT
                 })
                 .child(
                     row()
-                        .key(open_key.clone())
+                        .key(open_key)
                         .role("button")
                         .label(tr_args(
                             "shell.popovers.open_port",
                             &[("port", Arg::Str(&port_number.to_string()))],
                         ))
                         .focusable(true)
-                        .size(Size::Grow(1.0), Size::Fixed(26.0))
+                        .size(Size::Grow(1.0), Size::Fixed(PORT_ROW_H - 4.0))
                         .radius(RADIUS_MD)
                         .padding(Edges::xy(6.0, 0.0))
                         .gap(10.0)
                         .align(Align::Center)
                         .on_press(move |s: &mut State| s.open_port(port_number))
-                        .child(El::icon(nav_icons::EXTERNAL_LINK, 13.0, muted()))
-                        .child(fixed_label_semibold(&label_shown, FS_BODY, fg_text(), 18.0))
-                        .child(fixed_label(&detail_shown, FS_CAPTION, muted(), 16.0)),
+                        .child(El::icon(icons::svg(AppIcon::Server), 13.0, muted()))
+                        .child(text),
                 )
                 .child(
-                    row()
-                        .key(format!("ports.openbtn.{index}"))
-                        .role("button")
-                        .label(tr("shell.popovers.open"))
-                        .focusable(true)
-                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                        .radius(RADIUS_SM)
-                        .center()
-                        .on_press(move |s: &mut State| s.open_port(port_number))
-                        .child(El::icon(icons::svg(AppIcon::Globe), 13.0, muted())),
+                    action(
+                        openbtn_key,
+                        tr("shell.popovers.open"),
+                        nav_icons::EXTERNAL_LINK,
+                    )
+                    .on_press(move |s: &mut State| s.open_port(port_number)),
                 )
                 .child(
-                    row()
-                        .key(format!("ports.kill.{index}"))
-                        .role("button")
-                        .label(tr_args(
+                    action(
+                        kill_key,
+                        tr_args(
                             "shell.popovers.stop_port",
                             &[("port", Arg::Str(&port_number.to_string()))],
-                        ))
-                        .focusable(true)
-                        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-                        .radius(RADIUS_SM)
-                        .center()
-                        .on_press(move |s: &mut State| s.kill_port(port_number))
-                        .child(El::icon(icons::svg(AppIcon::Close), 13.0, muted())),
+                        ),
+                        icons::svg(AppIcon::Close),
+                    )
+                    .on_press(move |s: &mut State| s.kill_port(port_number)),
                 ),
         );
     }
