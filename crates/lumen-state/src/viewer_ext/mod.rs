@@ -19,6 +19,7 @@ mod pdf;
 
 pub use media::MediaSnapshot;
 pub use mermaid::MermaidBlockView;
+pub(crate) use pdf::PDF_THUMB_STRIP_W;
 pub(crate) use pdf::THUMB_DPI;
 pub use pdf::{PdfSnapshot, PdfZoom};
 

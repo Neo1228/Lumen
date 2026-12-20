@@ -1,6 +1,7 @@
 //! PDF viewer: page navigation, zoom, fit modes and a thumbnail strip over pages rasterised by
 //! an installed renderer (`pdftoppm`, `mutool` or Quick Look).
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -21,6 +22,8 @@ const MAX_THUMBS: usize = 120;
 pub(crate) const THUMB_DPI: u32 = 24;
 /// Largest PDF read for its metadata.
 const MAX_INFO_BYTES: u64 = 64 * 1024 * 1024;
+/// Width of the thumbnail strip beside the page (viewer layout).
+pub(crate) const PDF_THUMB_STRIP_W: f32 = 92.0;
 
 /// How the page is sized in the viewer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -43,6 +46,12 @@ pub(crate) struct PdfUi {
     order: Vec<(usize, u32)>,
     tool: Option<PdfTool>,
     error: Option<String>,
+    /// First page shown at the top of the thumbnail strip (0-based).
+    thumb_top: usize,
+    /// Thumbnails the view reports fitting in the strip; wheel scrolling uses it.
+    thumb_visible: Cell<usize>,
+    /// After paging up from the top edge, land at the bottom of the previous page.
+    bottom_pending: Cell<bool>,
 }
 
 /// One seeded page: `(page, width)` and its PNG bytes.
@@ -90,6 +99,7 @@ impl PdfUi {
         self.tool = (!pages.is_empty()).then_some(PdfTool::Pdftoppm);
         self.order = pages.iter().map(|(slot, _)| *slot).collect();
         self.pages = pages.into_iter().collect();
+        self.thumb_top = 0;
     }
 
     pub(crate) fn has_info(&self, key: &str) -> bool {
@@ -190,6 +200,8 @@ pub struct PdfSnapshot {
     pub page: usize,
     pub zoom: PdfZoom,
     pub thumbs: bool,
+    /// First page shown in the thumbnail strip (0-based).
+    pub thumb_top: usize,
     pub title: Option<String>,
     pub version: Option<String>,
     pub encrypted: bool,
@@ -232,6 +244,7 @@ impl State {
             page: if ready { ui.page.max(1) } else { 1 },
             zoom: ui.zoom,
             thumbs: ui.thumbs,
+            thumb_top: if ready { ui.thumb_top } else { 0 },
             title: ui
                 .info
                 .as_ref()
@@ -315,8 +328,51 @@ impl State {
         if ui.page != page {
             ui.page = page;
             self.viewer_scroll = 0.0;
+            let visible = ui.thumb_visible.get().max(1);
+            if page - 1 < ui.thumb_top {
+                ui.thumb_top = page - 1;
+            } else if page > ui.thumb_top + visible {
+                ui.thumb_top = page - visible;
+            }
+            ui.bottom_pending.set(false);
             self.mark_dirty();
         }
+    }
+
+    /// The view reports how many thumbnails fit in the strip.
+    pub fn report_pdf_thumbs_visible(&self, per: usize) {
+        self.tools.ext.pdf.thumb_visible.set(per.max(1));
+    }
+
+    /// Scroll the thumbnail strip by `delta` pixels (positive scrolls up). Returns whether it moved.
+    pub fn pdf_scroll_thumbs(&mut self, delta: f32) -> bool {
+        let last = self.pdf_pages();
+        let ui = &mut self.tools.ext.pdf;
+        let visible = ui.thumb_visible.get().max(1);
+        let max_top = last.saturating_sub(visible);
+        let step = 1;
+        let next = if delta > 0.0 {
+            ui.thumb_top.saturating_sub(step)
+        } else {
+            (ui.thumb_top + step).min(max_top)
+        };
+        if next != ui.thumb_top {
+            ui.thumb_top = next;
+            self.mark_dirty();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Whether paging up at the top asked to land at the bottom of the current page.
+    pub fn pdf_bottom_pending(&self) -> bool {
+        self.tools.ext.pdf.bottom_pending.get()
+    }
+
+    /// Clear the "land at the bottom" request once the next wheel scroll consumes it.
+    pub(crate) fn pdf_clear_bottom_pending(&self) {
+        self.tools.ext.pdf.bottom_pending.set(false);
     }
 
     pub fn pdf_next(&mut self) {
@@ -327,6 +383,25 @@ impl State {
     pub fn pdf_prev(&mut self) {
         let page = self.tools.ext.pdf.page.saturating_sub(1);
         self.pdf_goto(page);
+    }
+
+    /// Page to the previous page and land at its bottom (continuous-scroll boundary).
+    pub(crate) fn pdf_prev_at_bottom(&mut self) -> bool {
+        let before = self.tools.ext.pdf.page;
+        self.pdf_prev();
+        if self.tools.ext.pdf.page != before {
+            self.tools.ext.pdf.bottom_pending.set(true);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Page to the next page (continuous-scroll boundary).
+    pub(crate) fn pdf_next_from_bottom(&mut self) -> bool {
+        let before = self.tools.ext.pdf.page;
+        self.pdf_next();
+        self.tools.ext.pdf.page != before
     }
 
     pub fn pdf_first(&mut self) {

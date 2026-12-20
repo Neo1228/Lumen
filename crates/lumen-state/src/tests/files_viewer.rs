@@ -618,3 +618,34 @@ fn dropping_a_file_on_the_file_pane_opens_it_in_the_viewer() {
     assert!(state.draft.is_empty(), "chat draft stays untouched");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn minimap_press_and_drag_scrolls_proportionally_and_release_ends_drag() {
+    let (mut state, _dir) = opened_viewer("viewer-minimap-drag", 200);
+    let total = state.viewer_total_rows(60, false) as f32 * 20.0;
+    state.report_viewer_extent("big.txt", total, 800.0);
+    let max = total - 800.0;
+    let y0 = 300.0;
+    state.handle_pointer_down(900.0, y0, Some("viewer.minimap.5".into()));
+    let start = state.viewer_scroll;
+    assert!(state.fields.minimap_drag.is_some(), "press arms a drag");
+    // Dragging 200px down on an 800px-tall map moves a quarter of the document.
+    assert!(state.handle_pointer_move(900.0, y0 + 200.0));
+    let want = (start + 0.25 * total).min(max);
+    assert!(
+        (state.viewer_scroll - want).abs() < 0.01,
+        "{} vs {want}",
+        state.viewer_scroll
+    );
+    // Dragging far past the edge clamps at the end and at the start.
+    state.handle_pointer_move(900.0, y0 + 5000.0);
+    assert_eq!(state.viewer_scroll, max);
+    state.handle_pointer_move(900.0, y0 - 5000.0);
+    assert_eq!(state.viewer_scroll, 0.0);
+    // Releasing ends the drag: later moves no longer scroll.
+    state.handle_pointer_up(900.0, y0 - 5000.0, Some("viewer.minimap.5".into()));
+    assert!(state.fields.minimap_drag.is_none());
+    let frozen = state.viewer_scroll;
+    assert!(!state.handle_pointer_move(900.0, y0 + 400.0));
+    assert_eq!(state.viewer_scroll, frozen);
+}

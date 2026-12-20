@@ -1511,7 +1511,24 @@ impl State {
             return;
         }
         let max = self.max_viewer_scroll();
-        self.viewer_scroll = (self.viewer_scroll - delta).clamp(0.0, max);
+        let mut base = self.viewer_scroll.min(max);
+        if self.viewer_pdf_active() && self.pdf_bottom_pending() {
+            base = max;
+            self.pdf_clear_bottom_pending();
+        }
+        let want = base - delta;
+        if self.viewer_pdf_active()
+            && !self.inspector().edit_mode
+            && self.inspector().viewer.is_some()
+        {
+            if want > max + 0.5 && delta < 0.0 && self.pdf_next_from_bottom() {
+                return;
+            }
+            if want < -0.5 && delta > 0.0 && self.pdf_prev_at_bottom() {
+                return;
+            }
+        }
+        self.viewer_scroll = want.clamp(0.0, max);
         self.mark_dirty();
     }
 
