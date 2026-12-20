@@ -2820,6 +2820,8 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("settings.reload_shortcuts_from_file", "파일에서 단축키 다시 불러오기"),
     ("settings.remote", "원격"),
     ("settings.remote_add_address_ssh", "SSH 워크스페이스를 열려면 lumen remote를 실행 중인 컴퓨터의 주소를 추가하세요."),
+    ("settings.remote_sync_ssh_config", "~/.ssh/config 동기화"),
+    ("settings.remote_sync_ssh_config_desc", "SSH 설정의 이름 있는 호스트를 주소와 포트와 함께 모두 저장합니다."),
     ("settings.remove", "삭제"),
     ("settings.remove_account_profile_name", "{name} 계정 프로필 제거"),
     ("settings.remove_automation_name", "{name} 자동화 제거"),
