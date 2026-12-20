@@ -62,6 +62,11 @@ impl State {
         *self.lightbox.current.borrow_mut() = None;
     }
 
+    /// Re-read the current lightbox image after a failed decode or a changed file.
+    pub fn retry_image_lightbox(&mut self) {
+        *self.lightbox.current.borrow_mut() = None;
+    }
+
     #[must_use]
     pub fn image_lightbox_open(&self) -> bool {
         self.lightbox.open.is_some()

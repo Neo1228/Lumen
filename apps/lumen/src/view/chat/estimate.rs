@@ -557,6 +557,8 @@ pub(super) struct Shape {
     runs: Vec<Run>,
     codes: Vec<Code>,
     tables: Vec<Table>,
+    /// Blank-line body height folded into `fixed` when a user prompt is built.
+    user_blank: f32,
 }
 
 /// Height model of a message at a width: what is arithmetic, what wraps.
@@ -620,6 +622,7 @@ impl Shape {
             runs: builder.runs,
             codes: builder.codes,
             tables: builder.tables,
+            user_blank: builder.user_blank,
         }
     }
 }
@@ -627,6 +630,7 @@ impl Shape {
 #[derive(Default)]
 struct Builder {
     fixed: f32,
+    user_blank: f32,
     runs: Vec<Run>,
     codes: Vec<Code>,
     tables: Vec<Table>,
@@ -684,11 +688,17 @@ impl Builder {
         if images > 0 {
             self.fixed += crate::view::chat::messages::ATTACH_ROW_H;
         }
+        let body = crate::view::chat::messages::message_body(text);
+        if crate::view::chat::messages::reply_quote(text).is_some() {
+            // Reply chip line and its 6 px bottom margin.
+            self.fixed += 22.0;
+        }
         let mut any = false;
-        for line in text.lines() {
+        for line in body.lines() {
             any = true;
             if line.trim().is_empty() {
                 self.fixed += LINE_H;
+                self.user_blank += LINE_H;
             } else {
                 self.run(ink(line, BODY), Lane::Bubble, 0.0, LINE_H);
             }

@@ -24,13 +24,15 @@ use crate::view::widgets::{
 // NativeChatUserBubble.tsx:13 `max-w-[80%] rounded-xl border px-3.5 py-2.5`: rounded-xl is
 // --radius-xl = 14px (main.css:253); the 1px border adds to the padding (Lumen borders paint only).
 pub(in crate::view) fn user_item(msg: &Msg, chat_w: f32, with_actions: bool) -> (f32, El) {
+    let quote = reply_quote(&msg.text);
+    let body = quote.map_or(msg.text.as_str(), |(_, _, rest)| rest);
     let max_bubble = (chat_w * 0.80)
         .clamp(140.0, (chat_w - 4.0).max(140.0))
         .floor();
     let text_w = max_bubble - 30.0;
     // Inline markdown (`**bold**`, `code`, `*italic*`) resolves per wrapped line in the
     // user bubble.
-    let lines = wrap_inline_to_width(&msg.text, FS_BODY, text_w, text_w);
+    let lines = wrap_inline_to_width(body, FS_BODY, text_w, text_w);
     let longest = lines
         .iter()
         .map(|line| {
@@ -44,7 +46,20 @@ pub(in crate::view) fn user_item(msg: &Msg, chat_w: f32, with_actions: bool) -> 
         })
         .fold(0.0_f32, f32::max);
     // `max-w-[80%]` with no minimum: the bubble hugs its text.
-    let bubble_w = (longest + 30.0).ceil().min(max_bubble);
+    let mut bubble_w = (longest + 30.0).ceil().min(max_bubble);
+    if let Some((head, excerpt, _)) = quote {
+        let label = reply_label(head);
+        let natural = 12.0
+            + 4.0
+            + text_width_px(&label, FS_SMALL, false).ceil()
+            + 1.0
+            + 4.0
+            + 4.0
+            + 4.0
+            + text_width_px(excerpt, FS_SMALL, false).ceil()
+            + 1.0;
+        bubble_w = bubble_w.max((natural + 30.0).ceil().min(max_bubble));
+    }
     let line_h = 20.0_f32;
     let bubble_h = lines.len() as f32 * line_h + 22.0;
     // Attached images sit in a chip row above the bubble.
@@ -63,7 +78,7 @@ pub(in crate::view) fn user_item(msg: &Msg, chat_w: f32, with_actions: bool) -> 
         .padding(Edges::xy(15.0, 11.0))
         .gap(0.0);
     if select::enabled() {
-        let mut aligner = Aligner::new(&crate::markdown::inline_plain(&msg.text), false);
+        let mut aligner = Aligner::new(&crate::markdown::inline_plain(body), false);
         // The bubble hugs the right edge; its text starts after the 1px border and `px-3.5`.
         let left = chat_w - bubble_w + 15.0;
         for (n, line) in lines.iter().enumerate() {
@@ -71,7 +86,7 @@ pub(in crate::view) fn user_item(msg: &Msg, chat_w: f32, with_actions: bool) -> 
             if let Some((start, edges)) = aligner.line(&plain, &edges_x) {
                 select::record(select::LineMeta {
                     item: 0,
-                    dy: attach_h + 11.0 + n as f32 * line_h,
+                    dy: attach_h + 11.0 + quote_h + n as f32 * line_h,
                     h: line_h,
                     dx: left,
                     msg: 0,
@@ -81,6 +96,32 @@ pub(in crate::view) fn user_item(msg: &Msg, chat_w: f32, with_actions: bool) -> 
                 });
             }
         }
+    }
+    if let Some((head, excerpt, _)) = quote {
+        let inner_w = (bubble_w - 30.0).max(20.0);
+        let full_label = reply_label(head);
+        let label = fit_text(&full_label, FS_SMALL, (inner_w * 0.55).max(24.0), false);
+        let label_w = (text_width_px(&label, FS_SMALL, false) + 1.0).ceil();
+        let excerpt_w = (inner_w - 12.0 - 4.0 - label_w - 4.0 - 4.0 - 4.0).max(10.0);
+        let excerpt_shown = fit_text(excerpt, FS_SMALL, excerpt_w, false);
+        bubble = bubble
+            .child(
+                row()
+                    .size(Size::Fixed(inner_w), Size::Fixed(16.0))
+                    .gap(4.0)
+                    .align(Align::Center)
+                    .label(excerpt)
+                    .child(El::icon(icons::svg(AppIcon::Reply), 12.0, muted()))
+                    .child(
+                        El::text(label, FS_SMALL, muted())
+                            .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+                    )
+                    .child(
+                        El::text(excerpt_shown, FS_SMALL, muted())
+                            .size(Size::Fixed(excerpt_w), Size::Fixed(16.0)),
+                    ),
+            )
+            .child(blank(6.0));
     }
     for line in lines {
         bubble = bubble.child(
@@ -202,15 +243,18 @@ fn copy_action_button(
     idle: Color,
 ) -> El {
     let hovered = is_hovered(state, &key);
-    if !(shown || hovered) {
-        return row().size(Size::Fixed(24.0), Size::Fixed(24.0));
-    }
+    let visible = shown || hovered;
     let copied = state.copy_feedback(&key);
+    let shown_label = if copied {
+        tr("chat_agents.copy.copied")
+    } else {
+        label.to_owned()
+    };
     let feedback_key = key.clone();
     row()
-        .button(key, label)
+        .button(key, shown_label)
         .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .fill(if copied || hovered {
+        .fill(if hovered {
             t().accent
         } else {
             Color::TRANSPARENT
@@ -224,7 +268,11 @@ fn copy_action_button(
                 AppIcon::Copy
             }),
             14.0,
-            if copied || hovered {
+            if copied {
+                t().success
+            } else if !visible {
+                Color::TRANSPARENT
+            } else if hovered {
                 t().accent_foreground
             } else {
                 idle
@@ -236,7 +284,7 @@ fn copy_action_button(
 }
 
 /// `UserMessageMeta` (`NativeChatUserMessageRow.tsx:23-38`): `mt-0.5 flex h-6 gap-1` under the
-/// bubble, end-aligned: Copy, Reply, Rewind, revealed on row hover or focus.
+/// bubble, end-aligned: Copy, Reply, timestamp, Rewind, revealed on row hover or focus.
 pub(in crate::view) fn user_actions_item(
     state: &State,
     session_id: &str,
@@ -246,48 +294,31 @@ pub(in crate::view) fn user_actions_item(
 ) -> (f32, El) {
     let shown = msg_group_hovered(state, index, session_id);
     let key = |name: &str| format!("msg.act.{index}.{session_id}.{name}");
-    let buttons = row()
-        .size(Size::Fixed(24.0 * 4.0 + 12.0), Size::Fixed(24.0))
+    let copied_text = message_body(&msg.text).to_owned();
+    let stamp = state.message_time_label(index);
+    let stamp_w = stamp.as_ref().map_or(0.0, |label| {
+        text_width_px(label, FS_SMALL, false).ceil() + 1.0
+    });
+    let mut buttons = row()
         .gap(4.0)
         .align(Align::Center)
         .child(copy_action_button(
             state,
             key("copy"),
             &tr("chat.copy_message"),
-            msg.text.clone(),
+            copied_text,
             shown,
             dim(),
         ))
-        .child(msg_action_button(
+        .child(action_button(
             state,
             key("reply"),
             &tr("chat.reply"),
             AppIcon::Reply,
             shown,
+            dim(),
             move |s: &mut State| {
                 if s.reply_to_message(index) {
-                    s.focus_composer();
-                }
-            },
-        ))
-        .child(msg_action_button(
-            state,
-            key("edit"),
-            &tr("chat.edit_resend"),
-            AppIcon::Pencil,
-            shown,
-            move |s: &mut State| {
-                s.edit_and_resend(index);
-            },
-        ))
-        .child(msg_action_button(
-            state,
-            key("rewind"),
-            &tr("chat.rewind_here"),
-            AppIcon::History,
-            shown,
-            move |s: &mut State| {
-                if s.rewind_to_message(index) {
                     s.focus_composer();
                 }
             },
@@ -330,7 +361,7 @@ pub(in crate::view) fn assistant_actions_item(
             shown,
             t().chat_hint,
         ))
-        .child(msg_action_button_toned(
+        .child(action_button(
             state,
             key("reply"),
             &tr("chat.reply"),
@@ -343,7 +374,7 @@ pub(in crate::view) fn assistant_actions_item(
                 }
             },
         ));
-    buttons = buttons.child(msg_action_button_toned(
+    buttons = buttons.child(action_button(
         state,
         key("fork"),
         &tr("chat.fork"),
@@ -357,22 +388,8 @@ pub(in crate::view) fn assistant_actions_item(
         },
     ));
     let mut count = 3.0;
-    if msg_group_hovered(state, index, session_id) && state.can_retry_message(index) {
-        buttons = buttons.child(msg_action_button_toned(
-            state,
-            key("retry"),
-            &tr("chat.retry_response"),
-            AppIcon::Refresh,
-            shown,
-            t().chat_hint,
-            move |s: &mut State| {
-                s.retry_message(index);
-            },
-        ));
-        count += 1.0;
-    }
     // `Scroll this message to top` (`NativeChatAgentControls.tsx:57-71`), then the time.
-    buttons = buttons.child(msg_action_button_toned(
+    buttons = buttons.child(action_button(
         state,
         key("top"),
         &tr("chat.scroll_to_top"),
@@ -418,22 +435,26 @@ fn retry_button(state: &State) -> El {
     } else {
         fg_text()
     };
+    let label = tr("chat.retry");
+    let label_w = text_width_px(&label, FS_SMALL, true).ceil() + 1.0;
     row()
         .button(key, tr("chat.retry_failed"))
-        .size(Size::Fixed(62.0), Size::Fixed(24.0))
+        .size(Size::Fixed(16.0 + 12.0 + 4.0 + label_w), Size::Fixed(24.0))
         .fill(fill)
         .border(over(t().input, fill), 1.0)
         .radius(RADIUS_MD)
         .gap(4.0)
+        .padding(edges(8.0, 0.0, 8.0, 0.0))
         .center()
         .on_press(|s: &mut State| {
             s.retry_last_turn();
         })
         .child(El::icon(icons::svg(AppIcon::Refresh), 12.0, color))
-        .child(El::text(tr("chat.retry"), FS_SMALL, color).medium().size(
-            Size::Fixed(text_width_px(&tr("chat.retry"), FS_SMALL, false) + 1.0),
-            Size::Fixed(16.0),
-        ))
+        .child(
+            El::text(label.clone(), FS_SMALL, color)
+                .medium()
+                .size(Size::Fixed(label_w), Size::Fixed(16.0)),
+        )
 }
 
 pub(in crate::view) fn assistant_items(

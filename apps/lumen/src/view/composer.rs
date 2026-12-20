@@ -863,6 +863,7 @@ fn send_button(state: &State) -> El {
     let surface = composer_fill();
     let empty = state.composer().draft.trim().is_empty() && state.pending_images().is_empty();
     let stops = state.busy() && empty;
+    let send_disabled = empty && !stops;
     let (send_bg, send_color) = if stops {
         (
             if send_hovered {
@@ -884,14 +885,27 @@ fn send_button(state: &State) -> El {
             accent_ink(),
         )
     };
-    row()
+    let label = if send_disabled {
+        tr("chat_agents.send.blocked")
+    } else if stops {
+        tr("chat.composer.stop_agent")
+    } else if state.enter_queues() {
+        tr("chat.composer.queue")
+    } else {
+        tr("chat.composer.send")
+    };
+    let mut button = row()
         .key("ctrl.send")
-        .focusable(true)
+        .focusable(!send_disabled)
+        .access(AccessInfo::default().with_disabled(send_disabled))
         .size(Size::Fixed(32.0), Size::Fixed(32.0))
         .fill(send_bg)
         .radius(16.0)
         .center()
-        .on_press(|s: &mut State| {
+        .role("button")
+        .label(label);
+    if !send_disabled {
+        button = button.on_press(|s: &mut State| {
             // `stops = isWorking && !hasDraft`: a typed draft sends while the agent works.
             if s.busy() && s.composer().draft.trim().is_empty() {
                 s.stop();
