@@ -104,8 +104,14 @@ impl State {
     /// The address field gained focus: refresh the lists the dropdown searches.
     pub(crate) fn browser_suggest_focus(&mut self, key: Option<&str>) {
         if key == Some("browser.address") {
-            self.browser_history_reload();
-            self.browser_load_bookmarks();
+            // Only load the saved lists on first focus: a reload here would overwrite entries
+            // a page visit or a scene put in memory before they were written to disk.
+            if self.browser_ui.history.is_empty() {
+                self.browser_history_reload();
+            }
+            if self.browser_ui.bookmarks.is_empty() {
+                self.browser_load_bookmarks();
+            }
         }
     }
 

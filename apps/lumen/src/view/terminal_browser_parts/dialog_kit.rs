@@ -5,7 +5,7 @@
 use crate::state::State;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width_px};
+use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{FS_SMALL, RADIUS_MD, SCRIM_ALPHA, edges, fg_text, muted, over, red};
 use crate::view::widgets::{
     ElExt, dialog_surface, drop_shadow, fixed_label_medium, is_hovered, modal_overlay, scrim,
@@ -22,14 +22,7 @@ pub(in crate::view) const BUTTON_H: f32 = 32.0;
 
 /// Rows `text` takes when wrapped to `width`, between 1 and `max`.
 pub(in crate::view) fn lines(text: &str, size: f32, width: f32, max: usize) -> usize {
-    let rows: usize = text
-        .split('\n')
-        .map(|line| {
-            let ratio = text_width_px(line, size, false) * 1.1 / width.max(1.0);
-            (ratio.ceil() as usize).max(1)
-        })
-        .sum();
-    rows.clamp(1, max)
+    wrap_to_width(text, size, width, false).len().clamp(1, max)
 }
 
 /// Total height of a panel whose blocks have the heights `blocks`.
@@ -190,6 +183,32 @@ pub(in crate::view) fn frame(
     (width, height): (f32, f32),
     close: impl Fn(&mut State) + 'static,
 ) -> El {
+    frame_role(
+        scrim_key,
+        "dialog",
+        label,
+        panel,
+        (panel_w, panel_h),
+        (width, height),
+        close,
+    )
+}
+
+/// Like [`frame`] but with an explicit overlay role: dialogs are `dialog`, the quick-commands
+/// menu is `menu` (its rows are `menuitem`s).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "scrim, role, label, panel, size, window and close callback"
+)]
+pub(in crate::view) fn frame_role(
+    scrim_key: &str,
+    role: &str,
+    label: &str,
+    panel: El,
+    (panel_w, panel_h): (f32, f32),
+    (width, height): (f32, f32),
+    close: impl Fn(&mut State) + 'static,
+) -> El {
     let left = ((width - panel_w) / 2.0).round().max(8.0);
     let top = ((height - panel_h) / 2.0).round().max(16.0);
     let scrim_el = scrim(
@@ -201,7 +220,7 @@ pub(in crate::view) fn frame(
         close,
     );
     let panel = panel
-        .role("dialog")
+        .role(role)
         .label(label.to_owned())
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .absolute(left, top);
