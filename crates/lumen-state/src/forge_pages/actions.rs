@@ -27,6 +27,7 @@ impl State {
     }
 
     pub(crate) fn open_forge_page(&mut self, tab: TabKind) {
+        self.note_feature("forge");
         self.exit_edit_mode();
         self.picker = PickerKind::None;
         self.picker_query.clear();
