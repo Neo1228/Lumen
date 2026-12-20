@@ -36,8 +36,32 @@ impl<S: 'static> WindowState<S> {
         }
         match event {
             WindowEvent::CloseRequested => exit = true,
+            WindowEvent::HoveredFile(path) => {
+                let (x, y) = self.cursor;
+                if let Some(on_file_hover) = self.on_file_hover {
+                    on_file_hover(self.runtime.state_mut_clean(), Some(path), x, y);
+                    self.runtime.mark_dirty();
+                    self.apply_window_commands();
+                    self.window.request_redraw();
+                }
+            }
+            WindowEvent::HoveredFileCancelled => {
+                let (x, y) = self.cursor;
+                if let Some(on_file_hover) = self.on_file_hover {
+                    on_file_hover(self.runtime.state_mut_clean(), None, x, y);
+                    self.runtime.mark_dirty();
+                    self.apply_window_commands();
+                    self.window.request_redraw();
+                }
+            }
             WindowEvent::DroppedFile(path) => {
-                if let Some(on_file_drop) = self.on_file_drop {
+                let (x, y) = self.cursor;
+                if let Some(on_file_drop_at) = self.on_file_drop_at {
+                    on_file_drop_at(self.runtime.state_mut_clean(), path, x, y);
+                    self.runtime.mark_dirty();
+                    self.apply_window_commands();
+                    self.window.request_redraw();
+                } else if let Some(on_file_drop) = self.on_file_drop {
                     on_file_drop(self.runtime.state_mut_clean(), path);
                     self.runtime.mark_dirty();
                     self.apply_window_commands();

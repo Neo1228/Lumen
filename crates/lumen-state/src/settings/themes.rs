@@ -606,6 +606,40 @@ impl State {
         ));
         true
     }
+    /// Install one of the bundled terminal schemes as a custom theme and make it active.
+    pub fn install_bundled_scheme(&mut self, scheme_id: &str) -> bool {
+        let Some(scheme) = lumen_terminal::terminal::theme_library::find(scheme_id) else {
+            return false;
+        };
+        let parsed = TerminalScheme {
+            name: scheme.label.to_owned(),
+            foreground: scheme.foreground,
+            background: scheme.background,
+            ansi: scheme.ansi(),
+        };
+        let theme = theme_from_terminal_scheme(scheme.label, &parsed);
+        let dir = themes_dir(&self.data_dir);
+        if std::fs::create_dir_all(&dir).is_err() {
+            return false;
+        }
+        let id = scheme.id.to_owned();
+        let Ok(pretty) = serde_json::to_string_pretty(&theme) else {
+            return false;
+        };
+        if lumen_core::fsutil::write_atomic(&dir.join(format!("{id}.json")), pretty).is_err() {
+            return false;
+        }
+        self.settings_ui.themes = ThemesUi::load(&self.data_dir);
+        self.set_theme_id(&id);
+        true
+    }
+
+    /// The bundled terminal schemes for the Settings library list.
+    #[must_use]
+    pub fn bundled_terminal_schemes() -> &'static [lumen_terminal::terminal::theme_library::BundledScheme] {
+        lumen_terminal::terminal::theme_library::schemes()
+    }
+
 }
 
 fn parse_ansi(values: &[String]) -> Option<[(u8, u8, u8); 16]> {
@@ -719,6 +753,12 @@ pub fn parse_terminal_scheme(text: &str, name: Option<&str>) -> Result<TerminalS
     }
     if trimmed.contains("[colors.primary]") || trimmed.contains("[colors.normal]") {
         return parse_alacritty_toml(text, &name);
+    }
+    if text
+        .lines()
+        .any(|line| line.trim_start().starts_with("terminal_colors:"))
+    {
+        return parse_warp_yaml(text, &name);
     }
     if looks_like_yaml(text) {
         return parse_alacritty_yaml(text, &name);
@@ -1108,6 +1148,61 @@ pub fn parse_alacritty_yaml(text: &str, name: &str) -> Result<TerminalScheme, St
         name: name.to_owned(),
         foreground: fg.ok_or("missing colors.primary.foreground")?,
         background: bg.ok_or("missing colors.primary.background")?,
+        ansi,
+    }
+    .complete()
+}
+
+/// Parse a Warp theme YAML: top-level `background`/`foreground` plus `terminal_colors:`
+/// with `normal:` and `bright:` swatch maps.
+pub fn parse_warp_yaml(text: &str, name: &str) -> Result<TerminalScheme, String> {
+    let mut section = String::new();
+    let mut fg = None;
+    let mut bg = None;
+    let mut ansi = [(0u8, 0u8, 0u8); 16];
+    let names = [
+        ("black", 0usize),
+        ("red", 1),
+        ("green", 2),
+        ("yellow", 3),
+        ("blue", 4),
+        ("magenta", 5),
+        ("cyan", 6),
+        ("white", 7),
+    ];
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = trimmed.split_once(':') else {
+            continue;
+        };
+        let key = key.trim();
+        let value = value.trim();
+        if value.is_empty() {
+            section = key.to_owned();
+            continue;
+        }
+        let Some(color) = parse_color_value(value) else {
+            continue;
+        };
+        match (section.as_str(), key) {
+            (_, "background") => bg = Some(color),
+            (_, "foreground") => fg = Some(color),
+            ("normal", _) | ("bright", _) => {
+                if let Some((_, slot)) = names.iter().find(|(n, _)| *n == key) {
+                    let offset = if section == "bright" { 8 } else { 0 };
+                    ansi[slot + offset] = color;
+                }
+            }
+            _ => {}
+        }
+    }
+    TerminalScheme {
+        name: name.to_owned(),
+        foreground: fg.ok_or("missing foreground")?,
+        background: bg.ok_or("missing background")?,
         ansi,
     }
     .complete()

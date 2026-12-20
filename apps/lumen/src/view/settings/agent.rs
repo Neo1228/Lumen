@@ -644,6 +644,34 @@ pub(super) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         anchored(
             state,
             kp,
+            "editor-minimap",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.editor_minimap",
+                "settings.editor_minimap_desc",
+                prefs.editor_minimap,
+                &format!("{kp}settings.editor_minimap"),
+                State::set_editor_minimap,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "editor-inline-blame",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.editor_inline_blame",
+                "settings.editor_inline_blame_desc",
+                prefs.editor_inline_blame,
+                &format!("{kp}settings.editor_inline_blame"),
+                State::set_editor_inline_blame,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
             "line-endings",
             settings_toggle_row(
                 state,

@@ -4847,6 +4847,101 @@ pub static CATALOG: &[Message] = &[
         source: "No files in this workspace",
     },
     Message {
+        id: "inspector.files.load_more",
+        source: "Load more…",
+        ko: "더 불러오기…",
+    },
+    Message {
+        id: "settings.editor_minimap",
+        source: "Show minimap",
+        ko: "미니맵 표시",
+    },
+    Message {
+        id: "settings.editor_minimap_desc",
+        source: "Draw a compressed overview of the file beside the editor",
+        ko: "편집기 옆에 파일의 축소 개요를 표시합니다",
+    },
+    Message {
+        id: "settings.editor_inline_blame",
+        source: "Inline git blame",
+        ko: "인라인 git blame",
+    },
+    Message {
+        id: "settings.editor_inline_blame_desc",
+        source: "Show the last commit author and summary beside each line",
+        ko: "각 줄 옆에 마지막 커밋 작성자와 요약을 표시합니다",
+    },
+    Message {
+        id: "state.msg.pasted_image_path_typed_in_the_terminal",
+        source: "Pasted the image path in the terminal",
+        ko: "터미널에 이미지 경로를 붙여넣었습니다",
+    },
+    Message {
+        id: "state.msg.image_paste_failed_reason",
+        source: "Image paste failed: {reason}",
+        ko: "이미지 붙여넣기 실패: {reason}",
+    },
+    Message {
+        id: "inspector.diff.image_side_by_side",
+        source: "Side by side",
+        ko: "나란히 보기",
+    },
+    Message {
+        id: "inspector.diff.image_onion",
+        source: "Onion",
+        ko: "겹쳐 보기",
+    },
+    Message {
+        id: "inspector.diff.image_swipe",
+        source: "Swipe",
+        ko: "밀어 비교",
+    },
+    Message {
+        id: "state.msg.table_edit_needs_the_open_editor",
+        source: "Cannot edit the table while another file is open in the editor",
+        ko: "편집기에 다른 파일이 열려 있어 표를 편집할 수 없습니다",
+    },
+    Message {
+        id: "shell.newtab.search_web",
+        source: "Search the web for “{query}”",
+        ko: "웹에서 “{query}” 검색",
+    },
+    Message {
+        id: "state.msg.nothing_imported",
+        source: "Nothing was imported",
+        ko: "가져온 항목이 없습니다",
+    },
+    Message {
+        id: "state.msg.import_skipped",
+        source: "Import skipped",
+        ko: "가져오기를 건너뛰었습니다",
+    },
+    Message {
+        id: "state.msg.import_failed_err",
+        source: "Import failed: {err}",
+        ko: "가져오기 실패: {err}",
+    },
+    Message {
+        id: "state.msg.no_files_to_copy_to_the_clipboard",
+        source: "No files to copy to the clipboard",
+        ko: "클립보드에 복사할 파일이 없습니다",
+    },
+    Message {
+        id: "state.msg.file_copied_to_clipboard",
+        source: "File copied to clipboard",
+        ko: "파일을 클립보드에 복사했습니다",
+    },
+    Message {
+        id: "state.msg.files_copied_to_clipboard",
+        source: "{n} files copied to clipboard",
+        ko: "파일 {n}개를 클립보드에 복사했습니다",
+    },
+    Message {
+        id: "state.msg.copy_failed_err",
+        source: "Copy failed: {err}",
+        ko: "복사 실패: {err}",
+    },
+    Message {
         id: "inspector.files.no_matching",
         source: "No matching files",
     },

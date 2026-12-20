@@ -167,6 +167,15 @@ pub(crate) struct DiffJob {
     pub(crate) job: Job<Result<ParsedDiff, crate::git::GitError>>,
 }
 
+/// Before/after images of a changed binary image, with the chosen comparison mode.
+#[derive(Clone, Debug)]
+pub struct ImageDiff {
+    pub mode: lumen_editor::image_compare::CompareMode,
+    pub before: Option<lumen_editor::image_decode::DecodedImage>,
+    pub after: Option<lumen_editor::image_decode::DecodedImage>,
+    pub error: Option<String>,
+}
+
 /// The diff open in the Source Control tab.
 pub struct DiffView {
     pub path: String,
@@ -174,6 +183,8 @@ pub struct DiffView {
     pub source: DiffSource,
     pub load: DiffLoad,
     pub layout: DiffLayout,
+    /// Before/after images when the changed file is a decodable raster image.
+    pub image: Option<ImageDiff>,
     /// The raw output of git, what hunk ranges point into.
     pub(crate) raw: String,
     /// File header lines (everything before the first hunk): the start of every hunk's patch.
@@ -241,6 +252,7 @@ impl DiffView {
             source,
             load: DiffLoad::Loading,
             layout,
+            image: None,
             raw: String::new(),
             header: String::new(),
             summary: Vec::new(),

@@ -25,7 +25,7 @@ mod instances;
 mod pipeline;
 mod renderer;
 mod shader;
-mod svg_icon;
+pub mod svg_icon;
 mod text;
 
 #[cfg(test)]

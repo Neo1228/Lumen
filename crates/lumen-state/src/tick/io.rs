@@ -10,6 +10,9 @@ use crate::types::{FocusArea, PickerKind, ViewerState};
 impl State {
     pub(super) fn poll_async_io(&mut self) -> bool {
         let mut changed = self.poll_scan_results();
+        if self.poll_file_watcher() {
+            changed = true;
+        }
         if self.poll_open_results() {
             changed = true;
         }
@@ -55,7 +58,21 @@ impl State {
                     ));
                 }
             } else {
-                self.tree.dir_children.insert(result.dir, result.entries);
+                let dir = result.dir;
+                if result.offset == 0 {
+                    self.tree.dir_children.insert(dir.clone(), result.entries);
+                } else {
+                    let list = self.tree.dir_children.entry(dir.clone()).or_default();
+                    let existing = list.len();
+                    if result.offset == existing {
+                        list.extend(result.entries);
+                    }
+                }
+                if result.has_more {
+                    self.tree.dir_more.insert(dir);
+                } else {
+                    self.tree.dir_more.remove(&dir);
+                }
                 self.bump_file_tree();
                 self.file_rows_changed();
             }

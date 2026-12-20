@@ -29,6 +29,8 @@ pub(crate) struct PasteProgram {
 #[derive(Default)]
 pub(crate) struct ClipboardImage {
     rx: Option<Receiver<Result<Option<Vec<u8>>, String>>>,
+    /// The export belongs to a terminal paste (path typed) instead of a composer attachment.
+    terminal: bool,
     /// Test seam: an explicit program, or `Some(None)` for "no tool installed".
     #[cfg(all(test, unix))]
     test_program: Option<Option<PasteProgram>>,
@@ -229,6 +231,16 @@ impl State {
 
     /// Request the clipboard image off the UI thread; the polled result stages a composer image.
     pub fn paste_clipboard_image(&mut self) {
+        self.start_clipboard_image_export(false);
+    }
+
+    /// Request the clipboard image for a terminal paste: the polled result saves a temp PNG and
+    /// types its path at the prompt.
+    pub(crate) fn start_terminal_image_paste(&mut self) {
+        self.start_clipboard_image_export(true);
+    }
+
+    fn start_clipboard_image_export(&mut self, terminal: bool) {
         if self.clipboard_image.rx.is_some() {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.reading_clipboard_image"));
             return;
@@ -263,6 +275,7 @@ impl State {
             return;
         }
         self.clipboard_image.rx = Some(rx);
+        self.clipboard_image.terminal = terminal;
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.reading_clipboard_image"));
     }
 
@@ -283,7 +296,12 @@ impl State {
             }
         };
         self.clipboard_image.rx = None;
+        let to_terminal = std::mem::take(&mut self.clipboard_image.terminal);
         match outcome {
+            Ok(Some(bytes)) if to_terminal => {
+                self.terminal_paste_image_bytes(&bytes, "pasted image");
+                true
+            }
             Ok(Some(bytes)) => {
                 if self.pending_images.len() >= MAX_IMAGES_PER_MESSAGE {
                     self.status = StatusMessage::info(crate::i18n::tr_args(

@@ -31,6 +31,40 @@ thread_local! {
 const MAX_SIDE: u32 = 1024;
 const DEFAULT_VIEWBOX: (f32, f32, f32, f32) = (0.0, 0.0, 24.0, 24.0);
 
+/// Rasterize a document for the SVG viewer, keeping its own fill and stroke colours.
+///
+/// `fallback` tints `currentColor` and shapes that name no paint; icons pass their theme colour.
+pub fn rasterize_colored(
+    svg: &str,
+    width: u32,
+    height: u32,
+    fallback: Color,
+) -> Option<Vec<u8>> {
+    rasterize(svg, width, height, fallback)
+}
+
+/// Natural pixel size declared by the root `width`/`height` attributes, else the viewBox.
+pub fn document_dimensions(svg: &str) -> Option<(u32, u32)> {
+    let doc = Document::parse(svg).ok()?;
+    let root = doc.root_element();
+    if root.tag_name().name() != "svg" {
+        return None;
+    }
+    let length = |name: &str| -> Option<f32> {
+        let raw = root.attribute(name)?.trim();
+        let raw = raw.strip_suffix("px").unwrap_or(raw);
+        raw.parse::<f32>().ok().filter(|n| n.is_finite() && *n > 0.0)
+    };
+    if let (Some(w), Some(h)) = (length("width"), length("height")) {
+        return Some((w.round().clamp(1.0, 8192.0) as u32, h.round().clamp(1.0, 8192.0) as u32));
+    }
+    let (_, _, vb_w, vb_h) = parse_view_box(root.attribute("viewBox"))?;
+    Some((
+        vb_w.round().clamp(1.0, 8192.0) as u32,
+        vb_h.round().clamp(1.0, 8192.0) as u32,
+    ))
+}
+
 /// Rasterize an SVG document into premultiplied RGBA8 bytes (`width * height * 4`).
 ///
 /// Returns `None` for zero/excessive dimensions, malformed XML, or a non-`svg` root.

@@ -130,3 +130,20 @@ fn bracketed_paste_survives_a_real_shell_paste_mode() {
     );
     session.kill();
 }
+
+#[test]
+fn kitty_keyboard_protocol_mode_is_parsed_from_pty_output() {
+    let dir = temp_dir("r25-kitty");
+    let mut session = spawn_in(&dir);
+    session.write(b"printf '\\033[>1u\\n'\n");
+    wait_for("kitty disambiguate mode", || {
+        session.poll();
+        session.modes().kitty_disambiguate
+    });
+    assert!(!session.modes().kitty_report_all);
+    session.write(b"printf '\\033[>3u\\033[<u\\n'\n");
+    wait_for("kitty mode pop", || {
+        session.poll();
+        !session.modes().kitty_disambiguate
+    });
+}
