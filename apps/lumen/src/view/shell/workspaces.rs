@@ -867,6 +867,15 @@ fn workspace_card(
                     .child(El::icon(nav_icons::MOON, 12.0, sleeping_moon_ink())),
             );
         }
+        if row_view.muted {
+            cluster_w += 14.0 + 4.0;
+            cluster.push(
+                row()
+                    .size(Size::Fixed(14.0), Size::Fixed(14.0))
+                    .center()
+                    .child(El::icon(nav_icons::BELL_OFF, 12.0, muted())),
+            );
+        }
         if !two_line && let Some(pr) = &row_view.pr {
             cluster_w += 14.0 + 4.0;
             cluster.push(El::icon(pr_view_glyph(pr), 14.0, pr_view_color(pr)));
