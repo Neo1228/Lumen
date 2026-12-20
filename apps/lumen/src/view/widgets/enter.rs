@@ -2,7 +2,7 @@
 //! play it: menus and popovers fade and scale in from 95% while sliding 8 px in, dialogs fade and
 //! scale in from 95%, scrims fade, and every surface plays the same motion back on its way out.
 //!
-//! The runtime patches the retained scene ([`El::enter`]), so none of this reruns the view.
+//! The runtime patches the retained scene ([`lumen_framework::El::enter`]), so none of this reruns the view.
 //! Reduced motion and the first frame show the settled surface.
 
 use lumen_framework::{Easing, Enter, Transition, transitions};
