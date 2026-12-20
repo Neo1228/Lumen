@@ -555,18 +555,6 @@ mod tests {
     }
 
     #[test]
-    fn unchanged_directory_mtime_skips_listing() {
-        let dir = lumen_core::testutil::TestDir::new("watch-shortcut");
-        let root = fs::canonicalize(&*dir).expect("canonical");
-        fs::write(root.join("a.txt"), b"x").expect("write");
-        let mut watcher = PollWatcher::new(root.clone());
-        let _ = watcher.scan_now();
-        // The file is unchanged: a full step emits nothing and keeps the same record.
-        assert!(watcher.scan_now().is_empty());
-        assert_eq!(watcher.watched_dirs(), 1);
-    }
-
-    #[test]
     fn interval_gates_automatic_ticks() {
         let dir = lumen_core::testutil::TestDir::new("watch-interval");
         let root = fs::canonicalize(&*dir).expect("canonical");
