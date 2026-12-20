@@ -137,6 +137,10 @@ pub(in crate::view) fn image_lightbox_overlay(
     let picture = match decoded {
         Some(image) => El::image(image)
             .key("lightbox.image")
+            .enter(crate::view::widgets::enter::media_stage(&format!(
+                "lightbox.image.{}.{}",
+                view.name, view.position.0
+            )))
             .role("image")
             .label(view.name.clone())
             .size(Size::Fixed(w), Size::Fixed(h))

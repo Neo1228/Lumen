@@ -132,7 +132,7 @@ pub struct WorkflowPrefs {
     /// When the next background fetch is due (not saved).
     #[serde(skip)]
     pub(crate) fetch_due: Option<std::time::Instant>,
-    /// Which surface handles a shortcut both the app and a terminal use: `orca-first` or
+    /// Which surface handles a shortcut both the app and a terminal use: `app-first` or
     /// `terminal-first`.
     pub terminal_shortcut_policy: String,
     /// Case of Jira issue keys in suggested workspace and branch names: `lowercase` or `preserve`.
@@ -185,7 +185,7 @@ impl Default for WorkflowPrefs {
             flags: std::collections::BTreeMap::new(),
             remote_hosts: Vec::new(),
             fetch_due: None,
-            terminal_shortcut_policy: "orca-first".to_owned(),
+            terminal_shortcut_policy: "app-first".to_owned(),
             jira_issue_key_case: "lowercase".to_owned(),
             update_local_base_branch: false,
             source_control_group_order: "changes-first".to_owned(),
@@ -615,7 +615,7 @@ impl State {
     }
 
     pub fn settings_set_terminal_shortcut_policy(&mut self, policy: &'static str) {
-        if !matches!(policy, "orca-first" | "terminal-first") {
+        if !matches!(policy, "app-first" | "terminal-first") {
             return;
         }
         self.settings_ui.workflow.terminal_shortcut_policy = policy.to_owned();

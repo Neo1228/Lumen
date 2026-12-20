@@ -187,7 +187,7 @@ pub(in crate::view) fn activity_row_from_note(tool: &crate::state::ToolNote, cha
     let exit_text = if category == icons::ToolCategory::Command {
         tool.result
             .trim_end()
-            .strip_prefix("exit code: ")
+            .strip_prefix("exit code: ") // i18n-ignore
             .map(|rest| {
                 rest.split_once('\n')
                     .map_or(rest, |(code, _)| code)

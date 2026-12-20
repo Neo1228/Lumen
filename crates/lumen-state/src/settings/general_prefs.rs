@@ -57,7 +57,7 @@ pub(crate) struct GeneralRuntime {
     /// Tabs, most recently active first.
     tab_mru: Vec<TabKind>,
     /// Buffer signature at the last auto-save check and when it was first seen.
-    pub(crate) autosave_seen: Option<((usize, usize), Instant)>,
+    pub(crate) autosave_seen: crate::editor::bg_autosave::AutosaveSeen,
     /// A running chat or terminal tab whose close was asked once, waiting for the second ask.
     pub(crate) close_armed: Option<(TabKind, Instant)>,
     /// The open Ctrl+Tab switcher overlay and when its last step happened.
@@ -207,7 +207,11 @@ impl State {
             self.settings_ui.general.autosave_seen = None;
             return false;
         };
-        let signature = (editor.text.len(), editor.cursor);
+        if editor.conflict {
+            self.settings_ui.general.autosave_seen = None;
+            return false;
+        }
+        let signature = crate::editor::bg_autosave::text_signature(&editor.text);
         let now = self.store.clock.now();
         match self.settings_ui.general.autosave_seen {
             Some((seen, since)) if seen == signature => {

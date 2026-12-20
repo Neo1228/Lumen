@@ -823,7 +823,7 @@ pub(super) fn workspace_details_overlay(
             fixed_label(
                 &fit_text(
                     &tr_args(
-                        "overlay.details.notes_help",
+                        "a11y_i18n.josa.notes_help",
                         &[("shortcut", Arg::Str(shortcut))],
                     ),
                     FS_TINY,

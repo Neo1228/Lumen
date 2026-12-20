@@ -285,10 +285,13 @@ pub(super) fn frame_divider() -> Color {
     over(t().worktree_sidebar_border, sidebar_surface())
 }
 
+/// Width of the three window caption buttons (46px each, `assets/main.css` `.window-control`);
+/// every header that leaves room for them uses this one number.
+pub(super) const WINDOW_CONTROLS_W: f32 = 138.0;
+
 /// Foreground-alpha washes (`fg_u8` steps) shared by hover fills, chips and hairlines.
 pub(super) const ALPHA_ROW_HOVER: u8 = 8;
 pub(super) const ALPHA_SOFT: u8 = 14;
-pub(super) const ALPHA_NEUTRAL: u8 = 16;
 pub(super) const ALPHA_HOVER: u8 = 18;
 pub(super) const ALPHA_HOVER_STRONG: u8 = 20;
 

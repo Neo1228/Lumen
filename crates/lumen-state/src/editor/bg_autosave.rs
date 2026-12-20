@@ -16,7 +16,7 @@ use super::editor_plain_lines;
 /// Smallest gap between two scans of the resting tabs.
 const SCAN_EVERY: Duration = Duration::from_millis(1000);
 
-fn text_signature(text: &str) -> u64 {
+pub(crate) fn text_signature(text: &str) -> u64 {
     let mut hasher = DefaultHasher::new();
     text.hash(&mut hasher);
     hasher.finish()

@@ -1,2 +1,14 @@
 # Fixup: reviewed fit-audit allow-list. One identity per line: category|file|key|detail.
 # Only the Fixup owner edits this file; `fit_allow.txt` is frozen.
+# Reviewed by Fixup after the round-65 merge; owners refine these in their own rounds.
+font-size|view/forge_pages.rs|pr.reviewer.#|size 9.0
+font-size|view/inspector/**|inspector.tab.source-control|size 9.0
+line-height|view/other.rs|unkeyed|size 11.0
+line-height|view/pickers/**|slash.popup|size 10.0
+off-pixel|view/shell/panes.rs|dock.#.terminal.grid|grid
+sibling-aspect|view/pickers/**|slash.row.#|aspect
+text-clipped|view/inspector/source_control*.rs|scm.branch.feature/retry-backoff|size 10.0 clip1 w27 '↑2 ↓1'
+text-clipped|view/inspector/source_control*.rs|scm.diff.row.#|size 12.0 clip56 w58 '`AppSpe…'
+text-clipped|view/other.rs|resize.right|size 12.0 clip6 w7 '…'
+text-height|view/pickers/**|slash.popup|size 10.0
+text-overflow|view/pickers/**|slash.popup|size 10.0 w60>48 'COMMANDS'

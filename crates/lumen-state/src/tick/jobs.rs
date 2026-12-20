@@ -457,7 +457,9 @@ const BASE_JOBS: &[JobSlot] = &[
         ],
         Some(nav_pending),
         poll_nav,
-        true,
+        // The workspace, ports and PR scans it starts cannot change a headless frame and may
+        // outlast the settle budget in a checkout with many worktrees; the tick still polls them.
+        false,
     ),
     slot(
         "settings_ui",
@@ -1093,6 +1095,15 @@ mod tests {
             unregistered_polls.is_empty(),
             "poll_* functions missing from the tick registry: {unregistered_polls:?}"
         );
+    }
+
+    /// Headless `--snap`/`--tree` wait only for work that changes the frame; the nav scans can
+    /// outlast the settle budget in a checkout with many worktrees, so the tick polls that slot
+    /// but nothing awaits it.
+    #[test]
+    fn the_nav_scan_slot_is_not_awaited_by_headless_settle() {
+        let nav = JOBS.iter().find(|slot| slot.name == "nav");
+        assert!(nav.is_some_and(|slot| !slot.settle()));
     }
 
     #[test]

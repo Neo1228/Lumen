@@ -373,7 +373,7 @@ pub(super) fn depth_confirm(state: &State, width: f32, y: f32) -> Option<El> {
         DepthConfirm::DropStash(index) => (
             tr("git.stash.drop_title"),
             tr_args(
-                "git.stash.drop_body",
+                "a11y_i18n.josa.stash_drop_body",
                 &[("name", Arg::Str(&format!("stash@{{{index}}}")))],
             ),
             tr("git.stash.drop"),
