@@ -405,6 +405,7 @@ impl State {
                 self.terminal_error = None;
                 self.term.grid = (rows, cols);
                 self.term.dirty = true;
+                self.note_feature("terminal");
                 true
             }
             Err(err) => {
