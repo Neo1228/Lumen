@@ -137,6 +137,15 @@ impl State {
         }
     }
 
+    /// Last `(content_h, view_h)` the view reported for the open viewer file.
+    pub(crate) fn viewer_reported_extent(&self) -> Option<(f32, f32)> {
+        let viewer = self.viewer.as_ref()?;
+        let slot = self.extents.viewer.borrow();
+        slot.as_ref()
+            .filter(|(path, _, _)| path == &viewer.path)
+            .map(|(_, content, view)| (*content, *view))
+    }
+
     /// Wrapped rows the source view lays out at `max_chars` per row, from the cached row index
     /// (rebuilt only when the file, the width or the edit revision changes). `extra_row` adds the
     /// empty caret row after a trailing line break.

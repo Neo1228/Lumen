@@ -207,6 +207,8 @@ pub(crate) struct FieldAux {
     pub(crate) drag: Option<FieldDrag>,
     pub(crate) drag_field: Option<String>,
     pub(crate) drag_scm: Option<crate::ScmField>,
+    /// Active minimap drag: `(press_y, scroll_at_press, content_h, view_h)`.
+    pub(crate) minimap_drag: Option<(f32, f32, f32, f32)>,
     pub(crate) boxes: field::FieldBoxes,
     pub(crate) kb_focus: Option<String>,
     pub(crate) last_click: Option<(Instant, f32, f32, u8)>,
@@ -229,6 +231,7 @@ impl FieldAux {
             drag: None,
             drag_field: None,
             drag_scm: None,
+            minimap_drag: None,
             boxes: field::FieldBoxes::default(),
             kb_focus: None,
             last_click: None,

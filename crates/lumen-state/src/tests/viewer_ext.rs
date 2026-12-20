@@ -32,7 +32,8 @@ fn make_pdf(pages: usize) -> Vec<u8> {
             .as_bytes(),
         );
     }
-    bytes.extend(b"99 0 obj\n<< /Type /Pages /Count 3 >>\nendobj\n%%EOF\n");
+    bytes
+        .extend(format!("99 0 obj\n<< /Type /Pages /Count {pages} >>\nendobj\n%%EOF\n").as_bytes());
     bytes
 }
 
@@ -343,4 +344,66 @@ fn json_tables_stay_read_only() {
     assert!(!state.table_cells_editable());
     state.table_select(0, 0);
     assert!(!state.table_begin_edit());
+}
+
+#[cfg(unix)]
+#[test]
+fn pdf_scroll_pages_at_edges_and_the_thumbnail_strip_scrolls() {
+    let (mut state, dir, tools) = open_pdf("pdf-scroll", 6);
+    let fixture = dir.join("page.png");
+    fs::write(&fixture, png_bytes()).expect("fixture");
+    write_tool(
+        &tools,
+        "pdftoppm",
+        &format!(
+            "#!/bin/sh\nfor last; do :; done\ncp '{}' \"$last.png\"\n",
+            fixture.display()
+        ),
+    );
+    wait_for(&mut state, |s| {
+        s.viewer_pdf().is_some_and(|p| p.pages == Some(6))
+    });
+    state.pdf_goto(2);
+    // 4x as tall as the viewport: 2000 content in an 800 window leaves 1200 of scroll.
+    state.report_viewer_extent("doc.pdf", 2000.0, 800.0);
+    // Scrolling down past the page bottom turns to page 3 (and its scroll restarts at the top).
+    state.scroll_viewer_wheel(-1400.0);
+    assert_eq!(state.viewer_pdf().expect("pdf").page, 3);
+    assert_eq!(state.viewer_scroll, 0.0);
+    // Scrolling up at the top of page 3 lands at the bottom of page 2.
+    state.report_viewer_extent("doc.pdf", 2000.0, 800.0);
+    state.scroll_viewer_wheel(20.0);
+    assert_eq!(state.viewer_pdf().expect("pdf").page, 2);
+    assert!(state.pdf_bottom_pending());
+    // The next wheel consumes the bottom anchor before scrolling up from there.
+    state.report_viewer_extent("doc.pdf", 2000.0, 800.0);
+    state.scroll_viewer_wheel(100.0);
+    assert!(!state.pdf_bottom_pending());
+    assert_eq!(state.viewer_pdf().expect("pdf").page, 2);
+    assert_eq!(state.viewer_scroll, 1100.0);
+    // A downward wheel from the bottom turns forward again.
+    state.scroll_viewer_wheel(-200.0);
+    assert_eq!(state.viewer_pdf().expect("pdf").page, 3);
+    assert_eq!(state.viewer_scroll, 0.0);
+    // The thumbnail strip follows the page (page 3 at the top until the view reports its height).
+    assert_eq!(state.viewer_pdf().expect("pdf").thumb_top, 2);
+    state.report_pdf_thumbs_visible(2);
+    assert!(state.pdf_scroll_thumbs(-40.0));
+    assert_eq!(state.viewer_pdf().expect("pdf").thumb_top, 3);
+    for _ in 0..8 {
+        state.pdf_scroll_thumbs(-40.0);
+    }
+    assert_eq!(
+        state.viewer_pdf().expect("pdf").thumb_top,
+        4,
+        "clamped at the last window"
+    );
+    assert!(!state.pdf_scroll_thumbs(-40.0));
+    assert!(state.pdf_scroll_thumbs(40.0));
+    assert_eq!(state.viewer_pdf().expect("pdf").thumb_top, 3);
+    // Going to the last page brings the strip window along.
+    state.pdf_goto(6);
+    assert_eq!(state.viewer_pdf().expect("pdf").thumb_top, 4);
+    state.pdf_goto(1);
+    assert_eq!(state.viewer_pdf().expect("pdf").thumb_top, 0);
 }
