@@ -67,12 +67,12 @@ pub(in crate::view) fn image_lightbox_overlay(
         close,
     );
     let avail_w = (width - MARGIN * 2.0).max(80.0);
-    let avail_h = (height - MARGIN * 2.0 - BAR_H).max(80.0);
+    let avail_h = (height - MARGIN * 2.0 - BAR_H - 8.0).max(80.0);
     let mut stage = col()
         .key("lightbox.stage")
         .role("dialog")
         .label(tr("chat.lightbox.title"))
-        .size(Size::Fixed(avail_w), Size::Fixed(avail_h + BAR_H))
+        .size(Size::Fixed(avail_w), Size::Fixed(avail_h + BAR_H + 8.0))
         .absolute(MARGIN, MARGIN)
         .gap(8.0)
         .align(Align::Center);
@@ -180,7 +180,18 @@ pub(in crate::view) fn image_lightbox_overlay(
             meta
         );
     }
-    let name_w = (avail_w * 0.5).floor();
+    // Bar controls: zoom out/percent/in, rotate, fit, then prev/next and close. Size the name and
+    // meta columns from what the buttons actually take so the bar never overflows a narrow window.
+    let control_count = 5.0 + if total > 1 { 2.0 } else { 0.0 } + 1.0;
+    let percent_probe = format!("{}%", (zoom * 100.0).round() as u32);
+    let percent_extra = (text_width_px(&percent_probe, FS_SMALL, false) + 1.0).ceil() + 8.0;
+    let controls_w = control_count * 24.0 + control_count * 8.0 + percent_extra;
+    let inner_bar = (avail_w - 24.0).max(40.0);
+    let meta_w = (avail_w * 0.30)
+        .floor()
+        .min(150.0)
+        .min((inner_bar * 0.35).floor());
+    let name_w = (inner_bar - meta_w - controls_w - 16.0).max(40.0).floor();
     let mut bar = row()
         .key("lightbox.bar")
         .size(Size::Fixed(avail_w), Size::Fixed(BAR_H))
@@ -198,8 +209,8 @@ pub(in crate::view) fn image_lightbox_overlay(
         )
         .child(spacer())
         .child(
-            El::text(meta, FS_SMALL, muted())
-                .size(Size::Fixed((avail_w * 0.3).floor()), Size::Fixed(16.0)),
+            El::text(fit_text(&meta, FS_SMALL, meta_w, false), FS_SMALL, muted())
+                .size(Size::Fixed(meta_w), Size::Fixed(16.0)),
         );
     // Zoom, rotate and fit controls (`NativeChatMediaViewer` pan-zoom dock): a percent readout
     // between the out and in buttons.
