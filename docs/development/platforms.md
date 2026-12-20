@@ -29,7 +29,7 @@ Platform code branches with `#[cfg(...)]`. Unix-only APIs sit behind `#[cfg(unix
 | --- | --- | --- | --- |
 | Shortcut label | `⌘` / `Cmd` | `Ctrl` | `Ctrl` |
 | Open URL / reveal file | `open`, `open -R` | `xdg-open` | `rundll32 url.dll`, `explorer /select,` |
-| Launch targets | process args from Finder/LaunchServices (`open -a`, `lumen://`), or `cli-queue.json` forwarding | `Exec=lumen %F`, `MimeType`, `x-scheme-handler/lumen`; `cli-queue.json` forwarding | `lumen.exe <path>` / `lumen://` args; `cli-queue.json` forwarding |
+| Launch targets | process args from Finder/LaunchServices (`open -a`, `lumen://`), or `cli-queue.json` forwarding | `Exec=lumen %U`, `MimeType`, `x-scheme-handler/lumen`; `cli-queue.json` forwarding | `lumen.exe <path>` / `lumen://` args; `cli-queue.json` forwarding |
 | Desktop instance lock | `desktop.lock` OS advisory lock | same | same |
 | Desktop notification | `osascript` (`display notification`, afplay sound) | `notify-send` | PowerShell toast via Windows Notification Center |
 | Default shell | `$SHELL` → account shell (`dscl`) → `/bin/zsh` → `/bin/bash` → `/bin/sh`. Starts as a login shell (`-l`) | `$SHELL` → account shell (`/etc/passwd`) → `/bin/bash` → `/bin/sh` | `%COMSPEC%`, else `powershell.exe` |
@@ -66,7 +66,7 @@ Windows and Linux keep the in-window bar (and the command palette); no native me
 
 ### URL scheme and file open
 
-`Info.plist` declares `CFBundleDocumentTypes` and `CFBundleURLTypes` for scheme `lumen`. `main.rs` parses positional paths and `lumen://open?path=...&line=N` URLs after CLI dispatch: the first window per data directory holds the `desktop.lock` OS file lock; later launches queue `OpenWorkspace`/`OpenFile` requests in `cli-queue.json` under `cli-queue.lock` and exit, and the running window drains them. macOS LaunchServices passes files and URLs as process arguments on launch; winit 0.30 exposes no open-URL event, so launch-time arguments are the documented path. The Linux desktop entry uses `Exec=lumen %F` and lists `MimeType` including `x-scheme-handler/lumen`; Windows registry notes live in the packaging guide.
+`Info.plist` declares `CFBundleDocumentTypes` and `CFBundleURLTypes` for scheme `lumen`. `main.rs` parses positional paths and `lumen://open?path=...&line=N` URLs after CLI dispatch: the first window per data directory holds the `desktop.lock` OS file lock; later launches queue `OpenWorkspace`/`OpenFile` requests in `cli-queue.json` under `cli-queue.lock` and exit, and the running window drains them. macOS LaunchServices passes files and URLs as process arguments on launch; winit 0.30 exposes no open-URL event, so launch-time arguments are the documented path. The Linux desktop entry uses `Exec=lumen %U` and lists `MimeType` including `x-scheme-handler/lumen`; Windows registry notes live in the packaging guide.
 
 ### Shell and PTY
 

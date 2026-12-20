@@ -60,6 +60,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: release-preflight
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest@0.9.154
       - name: Docs and quick checks
         run: |
           set -euo pipefail
@@ -67,6 +70,8 @@ jobs:
           cargo fmt --all --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
           scripts/changelog_assemble.sh --check
+      - name: Workspace tests
+        run: cargo nextest run --locked --workspace --no-fail-fast
 
   build:
     name: build (${{ matrix.name }})
@@ -269,7 +274,7 @@ jobs:
           test -s "dist/Lumen-${ARCH}-${VERSION}.AppImage"
           chmod +x "dist/Lumen-${ARCH}-${VERSION}.AppImage"
           if command -v desktop-file-validate >/dev/null 2>&1; then desktop-file-validate "dist/Lumen-${ARCH}-${VERSION}.desktop"; fi
-          grep -q '^Exec=lumen %F' "dist/Lumen-${ARCH}-${VERSION}.desktop"
+          grep -q '^Exec=lumen %U' "dist/Lumen-${ARCH}-${VERSION}.desktop"
           dpkg-deb -f "dist/Lumen-${ARCH}-${VERSION}.deb" Depends | grep -q libvulkan1
           APPIMAGE_EXTRACT_AND_RUN=1 "dist/Lumen-${ARCH}-${VERSION}.AppImage" --version
           rm -rf "$CHECK"

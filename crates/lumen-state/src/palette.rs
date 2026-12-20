@@ -527,6 +527,11 @@ impl State {
         self.quick_job.is_some()
     }
 
+    /// True when the workspace file index hit its primary path cap.
+    pub fn quick_index_truncated(&self) -> bool {
+        self.quick_index.truncated
+    }
+
     pub(super) fn poll_quick_job(&mut self) -> bool {
         let mut symbol_changed = false;
         if let Some(pending) = self.quick_symbol_job.as_ref() {
