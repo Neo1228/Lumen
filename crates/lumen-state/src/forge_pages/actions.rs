@@ -320,6 +320,38 @@ impl State {
         self.reload_forge_pr();
     }
 
+    /// Copy the open pull/merge request or issue link.
+    pub fn copy_forge_link(&mut self) {
+        if let Some(url) = self
+            .forge
+            .pr
+            .detail
+            .as_ref()
+            .map(|detail| detail.pr.url.clone())
+            .filter(|url| !url.is_empty())
+        {
+            self.copy_text(&url, "link");
+        }
+    }
+
+    /// Open the pull/merge request or issue page in the browser.
+    pub fn open_forge_link(&mut self) {
+        let Some(url) = self
+            .forge
+            .pr
+            .detail
+            .as_ref()
+            .map(|detail| detail.pr.url.clone())
+            .filter(|url| !url.is_empty())
+        else {
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.task_has_no_link"));
+            return;
+        };
+        if !crate::os::open_in_browser(&url) {
+            self.status = StatusMessage::info(crate::i18n::tr("state.msg.task_has_no_link"));
+        }
+    }
+
     /// Reload the open pull/merge request off the UI thread.
     pub fn reload_forge_pr(&mut self) {
         let selector = self.forge.pr.selector.trim().to_owned();

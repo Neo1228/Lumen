@@ -19,7 +19,7 @@ const PR_JSON_FIELDS: &str =
 /// Extra `gh pr list` columns for the Tasks page.
 const PR_ROW_EXTRA_FIELDS: &str = "author,assignees,labels,reviewRequests,latestReviews,reviewDecision,isDraft,updatedAt,mergeStateStatus";
 /// Extra `gh pr view` columns of the page: merge state, reviewers and auto-merge.
-const PR_DETAIL_EXTRA_FIELDS: &str = "isDraft,mergeStateStatus,reviewDecision,autoMergeRequest,reviewRequests,latestReviews,headRefOid";
+const PR_DETAIL_EXTRA_FIELDS: &str = "isDraft,mergeStateStatus,reviewDecision,autoMergeRequest,reviewRequests,latestReviews,headRefOid,labels,assignees";
 const ISSUE_JSON_FIELDS: &str = "number,title,state,url,labels,assignees,author,updatedAt";
 
 fn run_gh(cwd: &Path, args: &[&str]) -> Result<String, IntegrationsError> {
@@ -412,6 +412,8 @@ pub fn github_pr_detail(cwd: &Path, selector: &str) -> Result<PrDetail, Integrat
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_owned(),
+        labels: names(&merge.labels, "name"),
+        assignees: names(&merge.assignees, "login"),
     })
 }
 

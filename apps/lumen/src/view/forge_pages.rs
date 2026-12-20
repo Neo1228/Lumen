@@ -148,6 +148,22 @@ pub(super) fn header_button(state: &State, label: &str, key: &str, icon: Option<
     )
 }
 
+/// 28px icon-only action button of the PR/issue header (copy link, open in browser).
+fn header_icon_button(state: &State, label: &str, key: &str, icon: AppIcon) -> El {
+    let hovered = is_hovered(state, key);
+    row()
+        .button(key.to_owned(), label.to_owned())
+        .size(Size::Fixed(28.0), Size::Fixed(28.0))
+        .fill(if hovered {
+            t().accent
+        } else {
+            Color::TRANSPARENT
+        })
+        .radius(RADIUS_MD)
+        .center()
+        .child(El::icon(icons::svg(icon), 14.0, fg_text()))
+}
+
 /// A code-style chip for a branch name (`main`, `feature/x`): dark fill, hairline border.
 fn branch_chip(text: &str) -> El {
     let w = crate::view::text::mono_width(text, 12.0).ceil() + 12.0 + 2.0;
@@ -291,6 +307,31 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
         )
         .on_press(|s: &mut State| s.reload_forge_pr()),
     );
+    if pr
+        .detail
+        .as_ref()
+        .is_some_and(|detail| !detail.pr.url.is_empty())
+    {
+        top = top
+            .child(
+                header_icon_button(
+                    state,
+                    &tr("git.forge.pr.copy_link"),
+                    &format!("{key_prefix}pr.copy_link"),
+                    AppIcon::Copy,
+                )
+                .on_press(|s: &mut State| s.copy_forge_link()),
+            )
+            .child(
+                header_icon_button(
+                    state,
+                    &tr("git.forge.pr.open_link"),
+                    &format!("{key_prefix}pr.open_link"),
+                    AppIcon::Link,
+                )
+                .on_press(|s: &mut State| s.open_forge_link()),
+            );
+    }
 
     let mut header = col().size(Size::Fixed(main_w), Size::Auto).child(top);
     let mut fixed_h = 44.0;
@@ -381,13 +422,58 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
             .child(branch_chip(&head_shown));
         header = header.child(meta);
         fixed_h += 35.0 + 34.0;
+        let mut chips: Vec<String> = Vec::new();
+        for label in detail.labels.iter().take(4) {
+            chips.push(label.clone());
+        }
+        if detail.labels.len() > 4 {
+            chips.push(format!("+{}", detail.labels.len() - 4));
+        }
+        for assignee in detail.assignees.iter().take(3) {
+            chips.push(tr_args(
+                "git.forge.pr.assignee",
+                &[("name", Arg::Str(assignee))],
+            ));
+        }
+        if !chips.is_empty() {
+            let mut chip_row = row()
+                .size(Size::Fixed(main_w), Size::Fixed(28.0))
+                .padding(edges(gutter, 0.0, gutter, 0.0))
+                .gap(6.0)
+                .align(Align::Center);
+            let mut used = 0.0_f32;
+            for chip in chips {
+                let avail = (inner - used - 6.0).max(0.0);
+                if avail < 24.0 {
+                    break;
+                }
+                let shown = fit_text(&chip, FS_TINY, avail - 14.0, false);
+                let w = text_width(&shown, FS_TINY, false).ceil() + 15.0;
+                used += w + 6.0;
+                chip_row = chip_row.child(
+                    row()
+                        .size(Size::Fixed(w), Size::Fixed(20.0))
+                        .fill(over(t().input, canvas()))
+                        .border(divider(), 1.0)
+                        .radius(10.0)
+                        .center()
+                        .child(
+                            El::text(shown.clone(), FS_TINY, muted())
+                                .size(Size::Fixed(w - 14.0), Size::Fixed(14.0)),
+                        ),
+                );
+            }
+            header = header.child(chip_row);
+            fixed_h += 28.0;
+        }
     }
     header = header.child(hairline(divider(), 1.0));
     fixed_h += 1.0;
 
-    // Tabs (38px).
+    // Tabs (38px). Issues show only the conversation; checks and files are pull request tabs.
+    let is_pr = pr.kind == lumen_integrations::forge::TaskKind::PullRequest;
     if let Some(detail) = &pr.detail {
-        let tabs = row()
+        let mut tabs = row()
             .key(format!("{key_prefix}pr.tabs"))
             .role("tablist")
             .label(tr("tab.pull_request"))
@@ -400,158 +486,163 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
                 &tr("forge.pr.tab_conversation"),
                 None,
                 AppIcon::MessageSquare,
-            ))
-            .child(tab_button(
-                state,
-                PrTab::Checks,
-                &tr("forge.pr.tab_checks"),
-                Some(pr.checks.len()),
-                AppIcon::ListChecks,
-            ))
-            .child(tab_button(
-                state,
-                PrTab::Files,
-                &tr("forge.pr.tab_files"),
-                (!pr.files.files.is_empty()).then_some(pr.files.files.len()),
-                AppIcon::FileCode,
             ));
+        if is_pr {
+            tabs = tabs
+                .child(tab_button(
+                    state,
+                    PrTab::Checks,
+                    &tr("forge.pr.tab_checks"),
+                    Some(pr.checks.len()),
+                    AppIcon::ListChecks,
+                ))
+                .child(tab_button(
+                    state,
+                    PrTab::Files,
+                    &tr("forge.pr.tab_files"),
+                    (!pr.files.files.is_empty()).then_some(pr.files.files.len()),
+                    AppIcon::FileCode,
+                ));
+        }
         header = header.child(tabs).child(hairline(divider(), 1.0));
         fixed_h += 39.0;
         // Merge bar (44px, darker band): status dot and text, merge split button.
-        let status = &detail.pr;
-        let decision = crate::state::merge_decision(detail);
-        let dot_color = match decision.tone {
-            MergeTone::Green => green(),
-            MergeTone::Yellow => yellow(),
-            MergeTone::Red => red(),
-            MergeTone::Gray => muted(),
-            MergeTone::Purple => Color::rgb(0x82, 0x50, 0xdf),
-        };
-        let status_text = tr(&format!("forge.pr.merge.status.{}", decision.status));
-        let merge_enabled = !matches!(decision.merge, MergeButton::Disabled(_));
-        let confirm = pr.confirm_merge;
-        let merge_label = if confirm {
-            tr_args(
-                "forge.pr.confirm_merge",
-                &[("n", Arg::Usize(status.number as usize))],
-            )
-        } else {
-            match pr.merge_method {
-                MergeMethod::Merge => tr("forge.pr.merge"),
-                MergeMethod::Squash => tr("forge.pr.merge_squash"),
-                MergeMethod::Rebase => tr("forge.pr.merge_rebase"),
-            }
-        };
-        let merge_w = text_width(&merge_label, 12.0, true).ceil() + 1.0 + 16.0;
-        let mhover = is_hovered(state, &format!("{key_prefix}pr.merge"));
-        let chover = is_hovered(state, &format!("{key_prefix}pr.method"));
-        // Reference merge button: green-600, green-700 on hover.
-        let merge_fill = |hover: bool| {
-            if !merge_enabled {
-                mix_alpha(t().muted_foreground, 35.0, 255)
-            } else if hover {
-                Color::rgb(0x15, 0x80, 0x3d)
-            } else {
-                Color::rgb(0x16, 0xa3, 0x4a)
-            }
-        };
-        let mut bar = row()
-            .key(format!("{key_prefix}pr.actions"))
-            .size(Size::Fixed(main_w), Size::Fixed(44.0))
-            .fill(if t().dark {
-                Color::rgba(0, 0, 0, 77)
-            } else {
-                Color::rgba(0, 0, 0, 8)
-            })
-            .padding(Edges::xy(gutter, 0.0))
-            .align(Align::Center)
-            .gap(8.0)
-            .child(
-                row()
-                    .size(Size::Fixed(8.0), Size::Fixed(8.0))
-                    .fill(dot_color)
-                    .radius(4.0),
-            )
-            .child(El::text(status_text.clone(), FS_BODY, fg_text()).size(
-                Size::Fixed(text_width(&status_text, FS_BODY, false).ceil() + 1.0),
-                Size::Fixed(20.0),
-            ))
-            .child(spacer());
-        match decision.auto {
-            AutoMerge::Hidden => {}
-            AutoMerge::Available | AutoMerge::Armed(_) | AutoMerge::Disabled(_) => {
-                let (label, enabled) = match decision.auto {
-                    AutoMerge::Armed(method) => (
-                        tr_args("forge.pr.auto_merge.armed", &[("method", Arg::Str(method))]),
-                        true,
-                    ),
-                    AutoMerge::Available => (tr("forge.pr.auto_merge.enable"), true),
-                    _ => (tr("forge.pr.auto_merge.enable"), false),
-                };
-                let key = format!("{key_prefix}pr.auto");
-                let mut button = header_button(state, &label, &key, None);
-                if enabled {
-                    button = button.on_press(|s: &mut State| s.pr_toggle_auto_merge());
-                }
-                bar = bar.child(button);
-            }
-        }
-        if confirm {
-            bar = bar.child(
-                header_button(
-                    state,
-                    &tr("common.cancel"),
-                    &format!("{key_prefix}pr.cancel"),
-                    None,
+        if is_pr {
+            let status = &detail.pr;
+            let decision = crate::state::merge_decision(detail);
+            let dot_color = match decision.tone {
+                MergeTone::Green => green(),
+                MergeTone::Yellow => yellow(),
+                MergeTone::Red => red(),
+                MergeTone::Gray => muted(),
+                MergeTone::Purple => Color::rgb(0x82, 0x50, 0xdf),
+            };
+            let status_text = tr(&format!("forge.pr.merge.status.{}", decision.status));
+            let merge_enabled = !matches!(decision.merge, MergeButton::Disabled(_));
+            let confirm = pr.confirm_merge;
+            let merge_label = if confirm {
+                tr_args(
+                    "forge.pr.confirm_merge",
+                    &[("n", Arg::Usize(status.number as usize))],
                 )
-                .on_press(|s: &mut State| s.cancel_forge_merge()),
-            );
-        }
-        bar = bar
-            .child(
-                row()
-                    .button(format!("{key_prefix}pr.merge"), merge_label.clone())
-                    .size(Size::Fixed(merge_w), Size::Fixed(28.0))
-                    .fill(merge_fill(mhover))
-                    .radius_corners([8.0, 0.0, 0.0, 8.0])
-                    .center()
-                    .on_press(move |s: &mut State| {
-                        if merge_enabled {
-                            s.confirm_forge_merge();
-                        }
-                    })
-                    .child(
-                        El::text(merge_label.clone(), 12.0, Color::rgb(255, 255, 255))
-                            .medium()
-                            .size(Size::Fixed(merge_w - 16.0), Size::Fixed(16.0)),
-                    ),
-            )
-            .child(
-                row()
-                    .button(
-                        format!("{key_prefix}pr.method"),
-                        tr_args(
-                            "forge.pr.method",
-                            &[("flag", Arg::Str(pr.merge_method.flag()))],
+            } else {
+                match pr.merge_method {
+                    MergeMethod::Merge => tr("forge.pr.merge"),
+                    MergeMethod::Squash => tr("forge.pr.merge_squash"),
+                    MergeMethod::Rebase => tr("forge.pr.merge_rebase"),
+                }
+            };
+            let merge_w = text_width(&merge_label, 12.0, true).ceil() + 1.0 + 16.0;
+            let mhover = is_hovered(state, &format!("{key_prefix}pr.merge"));
+            let chover = is_hovered(state, &format!("{key_prefix}pr.method"));
+            // Reference merge button: green-600, green-700 on hover.
+            let merge_fill = |hover: bool| {
+                if !merge_enabled {
+                    mix_alpha(t().muted_foreground, 35.0, 255)
+                } else if hover {
+                    Color::rgb(0x15, 0x80, 0x3d)
+                } else {
+                    Color::rgb(0x16, 0xa3, 0x4a)
+                }
+            };
+            let mut bar = row()
+                .key(format!("{key_prefix}pr.actions"))
+                .size(Size::Fixed(main_w), Size::Fixed(44.0))
+                .fill(if t().dark {
+                    Color::rgba(0, 0, 0, 77)
+                } else {
+                    Color::rgba(0, 0, 0, 8)
+                })
+                .padding(Edges::xy(gutter, 0.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .child(
+                    row()
+                        .size(Size::Fixed(8.0), Size::Fixed(8.0))
+                        .fill(dot_color)
+                        .radius(4.0),
+                )
+                .child(El::text(status_text.clone(), FS_BODY, fg_text()).size(
+                    Size::Fixed(text_width(&status_text, FS_BODY, false).ceil() + 1.0),
+                    Size::Fixed(20.0),
+                ))
+                .child(spacer());
+            match decision.auto {
+                AutoMerge::Hidden => {}
+                AutoMerge::Available | AutoMerge::Armed(_) | AutoMerge::Disabled(_) => {
+                    let (label, enabled) = match decision.auto {
+                        AutoMerge::Armed(method) => (
+                            tr_args("forge.pr.auto_merge.armed", &[("method", Arg::Str(method))]),
+                            true,
                         ),
+                        AutoMerge::Available => (tr("forge.pr.auto_merge.enable"), true),
+                        _ => (tr("forge.pr.auto_merge.enable"), false),
+                    };
+                    let key = format!("{key_prefix}pr.auto");
+                    let mut button = header_button(state, &label, &key, None);
+                    if enabled {
+                        button = button.on_press(|s: &mut State| s.pr_toggle_auto_merge());
+                    }
+                    bar = bar.child(button);
+                }
+            }
+            if confirm {
+                bar = bar.child(
+                    header_button(
+                        state,
+                        &tr("common.cancel"),
+                        &format!("{key_prefix}pr.cancel"),
+                        None,
                     )
-                    .size(Size::Fixed(28.0), Size::Fixed(28.0))
-                    .fill(merge_fill(chover))
-                    .radius_corners([0.0, 8.0, 8.0, 0.0])
-                    .center()
-                    .on_press(move |s: &mut State| {
-                        if merge_enabled {
-                            s.cycle_forge_merge_method();
-                        }
-                    })
-                    .child(El::icon(
-                        icons::svg(AppIcon::ChevronDown),
-                        14.0,
-                        Color::rgb(255, 255, 255),
-                    )),
-            );
-        header = header.child(bar).child(hairline(divider(), 1.0));
-        fixed_h += 45.0;
+                    .on_press(|s: &mut State| s.cancel_forge_merge()),
+                );
+            }
+            bar = bar
+                .child(
+                    row()
+                        .button(format!("{key_prefix}pr.merge"), merge_label.clone())
+                        .size(Size::Fixed(merge_w), Size::Fixed(28.0))
+                        .fill(merge_fill(mhover))
+                        .radius_corners([8.0, 0.0, 0.0, 8.0])
+                        .center()
+                        .on_press(move |s: &mut State| {
+                            if merge_enabled {
+                                s.confirm_forge_merge();
+                            }
+                        })
+                        .child(
+                            El::text(merge_label.clone(), 12.0, Color::rgb(255, 255, 255))
+                                .medium()
+                                .size(Size::Fixed(merge_w - 16.0), Size::Fixed(16.0)),
+                        ),
+                )
+                .child(
+                    row()
+                        .button(
+                            format!("{key_prefix}pr.method"),
+                            tr_args(
+                                "forge.pr.method",
+                                &[("flag", Arg::Str(pr.merge_method.flag()))],
+                            ),
+                        )
+                        .size(Size::Fixed(28.0), Size::Fixed(28.0))
+                        .fill(merge_fill(chover))
+                        .radius_corners([0.0, 8.0, 8.0, 0.0])
+                        .center()
+                        .on_press(move |s: &mut State| {
+                            if merge_enabled {
+                                s.cycle_forge_merge_method();
+                            }
+                        })
+                        .child(El::icon(
+                            icons::svg(AppIcon::ChevronDown),
+                            14.0,
+                            Color::rgb(255, 255, 255),
+                        )),
+                );
+            header = header.child(bar).child(hairline(divider(), 1.0));
+            fixed_h += 45.0;
+        }
     }
 
     // Scrolling body: the active tab.
@@ -762,6 +853,26 @@ fn reviewers_section(
                         .fill(tone)
                         .radius(4.0),
                 )
+                .child({
+                    let initials: String = reviewer
+                        .name
+                        .chars()
+                        .take(2)
+                        .collect::<String>()
+                        .to_uppercase();
+                    let initials_w = text_width(&initials, 9.0, true).ceil() + 1.0;
+                    row()
+                        .size(Size::Fixed(16.0), Size::Fixed(16.0))
+                        .fill(over(t().input, canvas()))
+                        .radius(8.0)
+                        .center()
+                        .child(
+                            El::text(initials, 9.0, muted()).semibold().size(
+                                Size::Fixed(initials_w),
+                                Size::Fixed(12.0),
+                            ),
+                        )
+                })
                 .child(line(
                     fit_text(&reviewer.name, FS_SMALL, width * 0.5, true),
                     FS_SMALL,
