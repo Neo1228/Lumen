@@ -6439,6 +6439,30 @@ pub static CATALOG: &[Message] = &[
         source: "Save",
     },
     Message {
+        id: "overlay.agent_command.body",
+        source: "Lumen runs this command in a terminal tab. You can read its output there and stop it with Ctrl+C. It is not run until you confirm.",
+    },
+    Message {
+        id: "overlay.agent_command.dialog",
+        source: "Run a command",
+    },
+    Message {
+        id: "overlay.agent_command.run",
+        source: "Run in terminal",
+    },
+    Message {
+        id: "overlay.agent_command.title_install",
+        source: "Install {name}?",
+    },
+    Message {
+        id: "overlay.agent_command.title_update",
+        source: "Update {name}?",
+    },
+    Message {
+        id: "overlay.agent_command.via_shell",
+        source: "It pipes or chains commands, so it runs through your login shell.",
+    },
+    Message {
         id: "overlay.agent_hooks.body",
         source: "Lumen writes a hook into each agent CLI's own config (Claude settings.json hooks, Codex config.toml notify, Gemini and other managed configs) and runs a loopback server on 127.0.0.1 with a per-launch token. The hook lives in Lumen's data directory, re-reads the endpoint file on every call, prints an empty JSON object so it never blocks the agent, and can be removed from Settings → Agents at any time. Original files are restored byte-for-byte on uninstall.",
     },
@@ -13911,6 +13935,10 @@ pub static CATALOG: &[Message] = &[
         source: "Amended the last commit",
     },
     Message {
+        id: "state.msg.an_agent_command_is_already_running",
+        source: "An install or update is already running",
+    },
+    Message {
         id: "state.msg.annotation_error_err",
         source: "Annotation error: {err}",
     },
@@ -15387,6 +15415,10 @@ pub static CATALOG: &[Message] = &[
         source: "Inspector width: {px}px",
     },
     Message {
+        id: "state.msg.installing_name",
+        source: "Installing {name}",
+    },
+    Message {
         id: "state.msg.invalid_name_name",
         source: "Invalid name: {name}",
     },
@@ -15691,6 +15723,18 @@ pub static CATALOG: &[Message] = &[
         source: "{name} environment saved",
     },
     Message {
+        id: "state.msg.name_install_did_not_finish_exit",
+        source: "{name} install did not finish ({exit})",
+    },
+    Message {
+        id: "state.msg.name_is_installed",
+        source: "{name} is installed",
+    },
+    Message {
+        id: "state.msg.name_is_now_at_version",
+        source: "{name} is now at {version}",
+    },
+    Message {
         id: "state.msg.name_model_saved",
         source: "{name} model saved",
     },
@@ -15701,6 +15745,18 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.name_resumed_after_sleeping",
         source: "{name} resumed after sleeping",
+    },
+    Message {
+        id: "state.msg.name_update_available",
+        source: "{name} update available",
+    },
+    Message {
+        id: "state.msg.name_update_did_not_finish_exit",
+        source: "{name} update did not finish ({exit})",
+    },
+    Message {
+        id: "state.msg.name_version_is_out_update_from_settings",
+        source: "{name} {version} is out. Update it from the agent list.",
     },
     Message {
         id: "state.msg.navigated_to_url",
@@ -17389,6 +17445,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.update_channel_cleared",
         source: "Update channel cleared",
+    },
+    Message {
+        id: "state.msg.updating_name",
+        source: "Updating {name}",
     },
     Message {
         id: "state.msg.url_has_no_host",
