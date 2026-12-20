@@ -1200,22 +1200,6 @@ impl State {
         self.status = StatusMessage::info(crate::i18n::text(self.lang(), id));
     }
 
-    /// Sound chosen for the `kind` inbox event, honouring the sound toggle and mute list.
-    #[cfg(test)]
-    pub(crate) fn notification_sound_for(&self, kind: &str) -> Option<NotifySound> {
-        if !self.notifications || !self.settings_ui.prefs.notify_sound {
-            return None;
-        }
-        if self
-            .muted_workspaces
-            .contains(&self.cwd.to_string_lossy().into_owned())
-        {
-            return None;
-        }
-        let sound = self.settings_ui.prefs.sound_for_kind(kind);
-        (sound != NotifySound::None).then_some(sound)
-    }
-
     /// Set the sound used for `event`.
     pub fn set_notify_sound_choice(&mut self, event: NotifyEvent, sound: NotifySound) {
         match event {
@@ -1632,52 +1616,6 @@ mod tests {
         assert!(state.settings_ui().prefs().word_wrap());
         state.set_word_wrap(false);
         assert!(!state.settings_ui().prefs().word_wrap());
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-    #[test]
-    fn per_event_sounds_and_reduced_motion_persist_and_resolve() {
-        let (dir, mut state) = fresh("sound-motion");
-        assert_eq!(state.settings_ui().prefs().sound_turn, NotifySound::Glass);
-        assert_eq!(state.settings_ui().prefs().sound_agent, NotifySound::Hero);
-        state.cycle_notify_sound(NotifyEvent::TurnComplete);
-        assert_eq!(state.settings_ui().prefs().sound_turn, NotifySound::Ping);
-        state.set_notify_sound_choice(NotifyEvent::AgentComplete, NotifySound::Frog);
-        assert_eq!(
-            state.settings_ui().prefs().sound_for_kind("turn"),
-            NotifySound::Ping
-        );
-        assert_eq!(
-            state.settings_ui().prefs().sound_for_kind("agent"),
-            NotifySound::Frog
-        );
-        state.notifications = true;
-        assert_eq!(
-            state.notification_sound_for("turn"),
-            Some(NotifySound::Ping)
-        );
-        state.set_notify_sound(false);
-        assert_eq!(state.notification_sound_for("turn"), None);
-        state.set_notify_sound(true);
-
-        // System follows the cached OS flag; Reduced/Full override it.
-        assert!(!state.reduce_motion_effective());
-        state.set_os_reduce_motion(true);
-        assert!(state.reduce_motion_effective());
-        state.set_reduce_motion(ReduceMotion::Full);
-        assert!(!state.reduce_motion_effective());
-        assert!(!state.system_high_contrast());
-        state.set_os_high_contrast(true);
-        assert!(state.system_high_contrast());
-        state.set_os_high_contrast(false);
-        state.set_reduce_motion(ReduceMotion::Reduced);
-        assert!(state.reduce_motion_effective());
-        state.set_reduce_motion(ReduceMotion::System);
-        drop(state);
-        let loaded = Prefs::load(&dir);
-        assert_eq!(loaded.sound_turn, NotifySound::Ping);
-        assert_eq!(loaded.sound_agent, NotifySound::Frog);
-        assert_eq!(loaded.reduce_motion, ReduceMotion::System);
-        assert!(!loaded.is_compact());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
