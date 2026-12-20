@@ -311,6 +311,10 @@ pub(in crate::view) fn onboarding_demo_menu() -> Flash {
         .with_reduced_stop(FlashStop::new(0.0, 1.0))
 }
 
+/// Width the new-tab pill takes in the launch demo bar while shown (`max-width: 90px` plus
+/// its 4 px gap), so the plus button sits right after the Claude chip while the pill is hidden.
+pub(in crate::view) const ONBOARDING_NEW_TAB_SPACE: f32 = 94.0;
+
 /// Onboarding launch demo plus button: 7 s `steps(1, end)` loop, background transparent -> accent
 /// at 25% -> transparent at 56% (paint only, so the "+" glyph keeps its muted colour).
 pub(in crate::view) fn onboarding_demo_plus(accent: Color) -> Flash {
