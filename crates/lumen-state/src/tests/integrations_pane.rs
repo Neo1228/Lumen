@@ -315,10 +315,7 @@ fn device_sign_in_polls_the_stub_and_stores_the_access_token() {
     settle(&mut state);
     assert_eq!(state.integrations().chip(Provider::GitHub), Chip::Connected);
     assert_eq!(state.integrations().provider(Provider::GitHub).user, "dev");
-    assert_eq!(
-        state.integrations().opened,
-        ["https://auth.invalid/device"]
-    );
+    assert_eq!(state.integrations().opened, ["https://auth.invalid/device"]);
     let book = AccountBook::load(&dir.join("data"));
     let account = book.selected(Provider::GitHub).unwrap().clone();
     let store = SecretStore::file_only(&dir.join("data"));

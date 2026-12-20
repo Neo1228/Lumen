@@ -113,10 +113,6 @@ pub(super) fn select_fill() -> Color {
     t().worktree_sidebar_accent
 }
 
-pub(super) fn select_border() -> Color {
-    t().ring
-}
-
 pub(super) fn divider() -> Color {
     t().border
 }
@@ -291,12 +287,10 @@ pub(super) fn frame_divider() -> Color {
 
 /// Foreground-alpha washes (`fg_u8` steps) shared by hover fills, chips and hairlines.
 pub(super) const ALPHA_ROW_HOVER: u8 = 8;
-pub(super) const ALPHA_SUBTLE: u8 = 10;
 pub(super) const ALPHA_SOFT: u8 = 14;
 pub(super) const ALPHA_NEUTRAL: u8 = 16;
 pub(super) const ALPHA_HOVER: u8 = 18;
 pub(super) const ALPHA_HOVER_STRONG: u8 = 20;
-pub(super) const ALPHA_EDGE: u8 = 42;
 
 /// Corner radii: the `sm/md/lg` steps used by the controls and cards.
 // Pressable radius per kind (the hover/focus overlay follows the element's own radii):

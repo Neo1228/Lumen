@@ -10,12 +10,11 @@ use crate::view::shell::metrics::SEARCH_CARET_RESERVE_PX;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, tail_chars, text_width_px};
 use crate::view::theme::{
-    FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, LINE_H_MICRO, RADIUS_LG, RADIUS_MD, RADIUS_SM,
-    RADIUS_XS, canvas, cyan, dim, edges, fg_body, fg_text, frame_divider, green, muted,
-    sidebar_surface, yellow,
+    FS_BODY, FS_SMALL, FS_TINY, LINE_H_MICRO, RADIUS_LG, RADIUS_MD, RADIUS_SM, RADIUS_XS, edges,
+    fg_body, fg_text, frame_divider, muted, sidebar_surface,
 };
 use crate::view::widgets::{
-    fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, keycap, sized_label, spacer,
+    fixed_label_medium, fixed_label_semibold, is_hovered, keycap, sized_label, spacer,
 };
 use lumen_framework::FontWeight;
 
@@ -435,8 +434,6 @@ pub(in crate::view) fn clear_search_button(state: &State, key: &str) -> El {
         ))
 }
 
-/// Original "Refraction L" mark rendered with Lumen rounded-rect primitives.
-
 pub(in crate::view) fn session_row(
     state: &State,
     index: usize,
@@ -496,4 +493,3 @@ pub(in crate::view) fn session_row(
     }
     row_el
 }
-
