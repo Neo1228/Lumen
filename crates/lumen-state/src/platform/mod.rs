@@ -25,6 +25,16 @@ use crate::status::StatusMessage;
 /// Height of the sidebar row that holds the update pill (36 px: 28 px pill and 8 px below).
 pub const PILL_ROW_H: f32 = 36.0;
 
+/// True when the process was started for a snapshot, tree dump, script, a11y dump or `--help`.
+pub(crate) fn launched_headless() -> bool {
+    std::env::args().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--snap" | "--tree" | "--script" | "--a11y" | "--scene" | "--help" | "-h"
+        )
+    })
+}
+
 /// How often the platform services are looked at from the tick.
 const TICK_EVERY: std::time::Duration = std::time::Duration::from_millis(100);
 
