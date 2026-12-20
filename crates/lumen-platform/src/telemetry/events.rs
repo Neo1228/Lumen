@@ -58,8 +58,7 @@ pub const EVENTS: &[EventDef] = &[
         props: &[Prop {
             name: "feature",
             kind: PropKind::Enum(&[
-                "palette", "settings", "terminal", "editor", "git", "browser", "search", "notes",
-                "tasks", "automations", "plugins", "companion", "mcp_server", "ipc",
+                "settings", "ipc",
             ]),
         }],
         per_minute: 30,
@@ -96,15 +95,6 @@ pub const EVENTS: &[EventDef] = &[
         description: "The crash report dialog was answered.",
         props: &[Prop { name: "action", kind: PropKind::Enum(&["copied", "deleted", "sent", "issue_opened", "dismissed"]) }],
         per_minute: 5,
-    },
-    EventDef {
-        name: "onboarding_finished",
-        description: "The first-run tour ended.",
-        props: &[
-            Prop { name: "completed", kind: PropKind::Bool },
-            Prop { name: "steps_seen", kind: PropKind::Count },
-        ],
-        per_minute: 2,
     },
     EventDef {
         name: "telemetry_opt_in",
@@ -211,15 +201,25 @@ mod tests {
             ("feature_used", serde_json::json!({"feature": "terminal", "path": "/Users/x"})),
             ("feature_used", serde_json::json!({"feature": "/Users/x/secret.txt"})),
             ("feature_used", serde_json::json!({"feature": 3})),
-            ("onboarding_finished", serde_json::json!({"completed": "yes", "steps_seen": 1})),
-            ("onboarding_finished", serde_json::json!({"completed": true, "steps_seen": 99_999_999})),
-            ("onboarding_finished", serde_json::json!({"completed": true, "steps_seen": -1})),
-            ("app_opened", serde_json::json!({"version": "1.0 oops", "os": "linux", "arch": "x86_64"})),
+                        ("app_opened", serde_json::json!({"version": "1.0 oops", "os": "linux", "arch": "x86_64"})),
             ("app_opened", serde_json::json!({"version": "1.0", "os": "plan9", "arch": "x86_64"})),
         ];
         for (name, value) in cases {
             assert!(validate(name, props(value.clone()), 0).is_err(), "{name} {value}");
         }
+    }
+
+    #[test]
+    fn the_reference_doc_lists_exactly_the_registry() {
+        let table = markdown_table();
+        if std::env::var_os("LUMEN_PRINT_TELEMETRY_TABLE").is_some() {
+            println!("{table}");
+        }
+        let doc = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/reference/telemetry.md"),
+        )
+        .expect("docs/reference/telemetry.md");
+        assert!(doc.contains(&table), "docs/reference/telemetry.md is out of date; regenerate the table from markdown_table()");
     }
 
     #[test]
