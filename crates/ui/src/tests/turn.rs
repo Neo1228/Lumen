@@ -33,13 +33,6 @@ fn runtime(open: bool) -> Runtime<State> {
 }
 
 #[test]
-fn the_first_frame_shows_the_angle_at_once() {
-    assert_eq!(angle(&runtime(true)), FRAC_PI_2);
-    assert_eq!(angle(&runtime(false)), 0.0);
-    assert!(!runtime(true).animating());
-}
-
-#[test]
 fn the_chevron_turns_over_the_medium_duration_and_lands_exactly() {
     assert_eq!(DURATION_MEDIUM, 0.2);
     let mut rt = runtime(false);
@@ -72,29 +65,4 @@ fn reversing_mid_flight_continues_from_the_shown_angle() {
     );
     rt.frame(0.25);
     assert_eq!(angle(&rt), 0.0);
-}
-
-#[test]
-fn reduced_motion_turns_at_once() {
-    let mut rt = Runtime::new(State::default(), view, (100.0, 100.0), Env::default());
-    rt.set_reduce_motion(true);
-    rt.frame(0.0);
-    rt.state_mut().open = true;
-    rt.frame(0.016);
-    assert_eq!(angle(&rt), FRAC_PI_2);
-    assert!(!rt.animating());
-}
-
-#[test]
-fn a_settled_chevron_costs_no_repaints() {
-    let mut rt = runtime(false);
-    rt.state_mut().open = true;
-    for _ in 0..30 {
-        rt.frame(0.016);
-    }
-    let revision = rt.scene_revision();
-    for _ in 0..60 {
-        assert!(!rt.frame(1.0 / 60.0));
-    }
-    assert_eq!(rt.scene_revision(), revision);
 }

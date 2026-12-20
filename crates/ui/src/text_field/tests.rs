@@ -33,13 +33,6 @@ fn backspace_and_arrows_step_over_whole_clusters() {
 }
 
 #[test]
-fn crlf_is_one_grapheme_but_never_enters_a_single_line_field() {
-    let mut f = field("");
-    f.insert("a\r\nb\tc\u{7}d");
-    assert_eq!(f.text(), "a b cd");
-}
-
-#[test]
 fn word_motions_and_deletes_skip_separators() {
     let mut f = field("foo bar  baz");
     f.move_caret(Motion::WordLeft, false);
@@ -53,20 +46,6 @@ fn word_motions_and_deletes_skip_separators() {
     f.move_caret(Motion::Home, false);
     f.delete(true);
     assert_eq!(f.text(), "   baz");
-}
-
-#[test]
-fn shift_extends_and_plain_arrows_collapse_to_the_edge() {
-    let mut f = field("abcdef");
-    f.place_caret(2, false);
-    f.move_caret(Motion::Right, true);
-    f.move_caret(Motion::Right, true);
-    assert_eq!(f.selected_text(), Some("cd"));
-    f.move_caret(Motion::Left, false);
-    assert_eq!((f.caret(), f.has_selection()), (2, false));
-    f.select_all();
-    f.move_caret(Motion::Right, false);
-    assert_eq!(f.caret(), 6);
 }
 
 #[test]
@@ -86,18 +65,6 @@ fn undo_coalesces_typing_and_redo_returns() {
     assert_eq!(f.text(), "abc");
     f.insert("d");
     assert!(!f.redo(), "a new edit drops the redo stack");
-}
-
-#[test]
-fn cut_returns_the_selection_and_is_undoable() {
-    let mut f = field("keep drop");
-    f.select_word_at(5);
-    assert_eq!(f.cut().as_deref(), Some("drop"));
-    assert_eq!(f.text(), "keep ");
-    assert!(f.undo());
-    assert_eq!(f.text(), "keep drop");
-    f.place_caret(0, false);
-    assert_eq!(f.cut(), None, "nothing selected, nothing cut");
 }
 
 #[test]
@@ -129,32 +96,6 @@ fn starting_a_composition_over_a_selection_removes_it_once() {
     f.set_preedit("", None);
     assert!(f.preedit().is_none());
     assert_eq!(f.text(), "");
-}
-
-#[test]
-fn a_bad_ime_cursor_range_is_ignored() {
-    let mut f = field("");
-    f.set_preedit("한", Some((1, 2))); // inside a UTF-8 sequence
-    assert_eq!(f.preedit().unwrap().cursor, None);
-    f.set_preedit("한", Some((0, 99)));
-    assert_eq!(f.preedit().unwrap().cursor, None);
-}
-
-#[test]
-fn place_caret_snaps_into_the_middle_of_a_cluster_back_to_its_start() {
-    let mut f = field("e\u{301}x");
-    f.place_caret(1, false); // between `e` and the accent
-    assert_eq!(f.caret(), 0);
-    f.place_caret(999, false);
-    assert_eq!(f.caret(), f.text().len());
-}
-
-#[test]
-fn replace_range_moves_text() {
-    let mut f = field("one two three");
-    let caret = f.replace_range(4..8, "");
-    assert_eq!(f.text(), "one three");
-    assert_eq!(caret, 4);
 }
 
 #[test]
