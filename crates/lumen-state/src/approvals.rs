@@ -86,6 +86,8 @@ pub(super) struct GateInner {
 pub struct ApprovalExtra {
     pub kind: ApprovalKind,
     pub always_label: Option<String>,
+    /// Description, reason and needed path the provider attached.
+    pub context: lumen_provider::ApprovalContext,
 }
 
 pub(crate) struct ApprovalGate {
@@ -117,6 +119,7 @@ impl ApprovalGate {
             ApprovalExtra {
                 kind: request.kind,
                 always_label: request.always_label,
+                context: request.context,
             },
         );
         inner.pending.push(PendingApproval {
@@ -232,6 +235,7 @@ impl State {
         self.approval.last_pending = self.approval.gate.pending_count();
         self.approval.ui.denied.remove(&id);
         self.approval.ui.layouts.remove(&id);
+        self.approval.ui.replies.remove(&id);
         self.remove_approval_toasts(id);
         self.status = StatusMessage::from(if applied {
             match decision {
@@ -440,6 +444,10 @@ pub(crate) struct ApprovalUi {
     pub(crate) layouts: HashMap<u64, bool>,
     /// Question-card progress per pending request.
     pub(crate) questions: HashMap<u64, crate::agent_backend::QuestionUi>,
+    /// Words typed on the reply line of an approval or plan card.
+    pub(crate) replies: HashMap<u64, String>,
+    /// A single-choice pick waiting to move its question card on: card id and due time.
+    pub(crate) advance: Option<(u64, Instant)>,
 }
 
 impl ApprovalState {
