@@ -18,7 +18,7 @@ the merged catalog first.
   coverage overlay, and `shipped`. `Language` is a thin `Copy` value over that table;
   `Language::ALL` lists the eleven built-in locales (`en, ko, zh, zh-Hant, ja, es, fr, pt, ru,
   tr, de`). The `Lang` preference and the Settings selector are driven by it.
-- **Detection** — `normalize_tag` maps BCP 47 tags (`zh_TW.UTF-8`, `zh-Hant`, `pt-BR`,
+- **Detection** — the system language comes from `LC_ALL`/`LC_MESSAGES`, then the OS preferred-language list (macOS `AppleLanguages`, Windows `Get-UICulture`; a Finder-launched app has no `LANG`), then `LANG`/`LANGUAGE`; the OS probe runs once per process. `normalize_tag` maps BCP 47 tags (`zh_TW.UTF-8`, `zh-Hant`, `pt-BR`,
   `de_AT`, `@hant` modifiers) and `Language::from_tag` maps `zh-TW`/`zh-HK`/`zh-MO` and script
   `Hant` to `zh-Hant`, everything else `zh` to Simplified Chinese.
 - **Overlays and parts** — the base overlays `lang_<code>.rs` are frozen; a new translation is a
