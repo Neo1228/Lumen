@@ -70,7 +70,19 @@ impl State {
         self.agent_workspaces.insert(id, path);
     }
 
+    /// The dialog as it opens: a blank terminal, an empty field and `Advanced` folded.
     pub(crate) fn scene_new_workspace(&mut self) {
+        self.isolate_nav_for_scene();
+        self.seed_scene_list();
+        self.open_new_workspace();
+        self.freeze_new_workspace_for_scene(
+            &["main", "develop", "wt/feature-login", "origin/main"],
+            1,
+        );
+    }
+
+    /// The dialog filled in: a name, an agent prompt and `Advanced` open on the base branch.
+    pub(crate) fn scene_new_workspace_filled(&mut self) {
         self.isolate_nav_for_scene();
         self.seed_scene_list();
         self.open_new_workspace();

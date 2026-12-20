@@ -762,22 +762,20 @@ pub(super) fn workspace_details_overlay(
     // The area under the field: the hint, the typed reference's result, the attached links.
     let area_top = 330.5 + shift;
     flow.at(area_top);
-    let mut dynamic = 0.0;
+    let mut dynamic;
     if details.link_query.trim().is_empty() && details.link_error.is_none() {
         if details.links.is_empty() {
             flow.add(empty_hint(inner_w), 32.0);
             dynamic = 32.0;
         } else {
-            flow.gap(-6.0);
             let (groups, h) = linked_groups(state, &details.links, inner_w);
             flow.add(groups, h);
-            dynamic = h - 6.0;
+            dynamic = h;
         }
     } else {
-        flow.gap(-6.0);
         let (result, h) = query_result(details, inner_w);
         flow.add(result, h);
-        dynamic = h - 6.0;
+        dynamic = h;
         if !details.links.is_empty() {
             flow.gap(12.0);
             let (groups, h) = linked_groups(state, &details.links, inner_w);

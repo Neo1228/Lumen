@@ -42,7 +42,7 @@ pub use self::cleanup::{
     CLEANUP_IDLE_DAYS, CLEANUP_ROWS, CleanupFilter, CleanupPhase, CleanupRowView, CleanupView,
     EvidenceTag, EvidenceTone,
 };
-pub use self::create::{CreateField, FieldView, NewWorkspaceView};
+pub use self::create::{CreateField, FieldView, NewWorkspaceView, SourceTab};
 pub use self::dialog::NavOverlay;
 pub use self::link::{LinkKind, LinkedItem};
 pub use self::list::{
