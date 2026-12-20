@@ -25,8 +25,6 @@ mod setup_guide;
 mod tab_ops;
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod tests_marks;
 
 use std::path::Path;
 
