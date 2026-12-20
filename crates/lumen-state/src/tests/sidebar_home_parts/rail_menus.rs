@@ -1,7 +1,6 @@
 //! Rail folding and the menus of chrome elements.
 
 use super::super::support::*;
-use crate::*;
 
 #[test]
 fn rail_keeps_the_fixed_buttons_and_folds_the_rest_from_the_end() {
