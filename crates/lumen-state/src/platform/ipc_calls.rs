@@ -45,6 +45,9 @@ impl State {
         if let Some(reply) = self.ipc_query(method, params) {
             return reply;
         }
+        if let Some(reply) = self.ipc_orchestration(method, params) {
+            return reply;
+        }
         match method {
             "workspaces.create" => self.ipc_create_workspace(params),
             "open.file" => {
