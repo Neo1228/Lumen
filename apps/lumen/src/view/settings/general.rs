@@ -207,14 +207,12 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             state,
             kp,
             "editor-link",
-            link_row(
+            crate::view::settings_a_parts::plain_link_row::plain_link_row(
                 state,
                 cols,
                 &format!("{kp}settings.link.editor"),
-                icons::svg(AppIcon::FileCode),
                 "settings.general.editor_link",
                 "settings.saving_editor_diff_and_markdown_options",
-                Subtitle::Text,
                 &editor_value,
                 SettingsSub::EditorDiffs,
             ),

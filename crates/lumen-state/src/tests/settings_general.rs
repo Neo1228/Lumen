@@ -22,9 +22,9 @@ fn worktree_sources_persist_and_validate() {
     let (mut state, dir) = fresh_state("gen-sources");
     let visibility = state.worktree_visibility();
     assert!(!visibility.built_in_shown("claude"));
-    assert!(visibility.other_shown);
+    assert!(!visibility.other_shown);
     state.set_worktree_built_in_shown("claude", true);
-    state.set_worktree_other_shown(false);
+    state.set_worktree_other_shown(true);
     let root = dir.join("elsewhere");
     state.settings_set_text(SettingsField::WorktreeRoot, &root.to_string_lossy());
     state.add_worktree_source_from_field();
@@ -38,7 +38,7 @@ fn worktree_sources_persist_and_validate() {
     let reloaded = reload(&dir);
     let loaded = reloaded.worktree_visibility();
     assert!(loaded.built_in_shown("claude"));
-    assert!(!loaded.other_shown);
+    assert!(loaded.other_shown);
     assert_eq!(loaded.custom.len(), 1);
     let id = loaded.custom[0].id.clone();
     let mut reloaded = reloaded;
