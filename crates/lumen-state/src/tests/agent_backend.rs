@@ -6,9 +6,7 @@ use std::time::{Duration, Instant};
 use super::support::*;
 use crate::approvals::*;
 use crate::*;
-use lumen_provider::{
-    ApprovalDecision, ApprovalKind, ApprovalRequest,
-};
+use lumen_provider::{ApprovalDecision, ApprovalKind, ApprovalRequest};
 
 fn wait_pending(state: &State) -> u64 {
     let deadline = Instant::now() + Duration::from_secs(5);
