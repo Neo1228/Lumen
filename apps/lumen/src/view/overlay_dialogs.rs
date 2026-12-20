@@ -216,6 +216,9 @@ pub(in crate::view) fn overlay_dialogs_overlay(
     if state.agent_status_consent_pending() {
         return Some(agent_hooks_consent_overlay(state, width, height));
     }
+    if let Some(prompt) = state.agent_command_prompt() {
+        return Some(agent_command_overlay(state, prompt, width, height));
+    }
     let dialogs: &OverlayDialogs = state.overlay_dialogs_state();
     if state.consent_dialog_open() {
         return Some(platform::consent_overlay(state, width, height));
@@ -2387,5 +2390,125 @@ fn agent_hooks_consent_overlay(state: &State, width: f32, height: f32) -> El {
         width,
         height,
         |s: &mut State| s.agent_status_cancel_consent(),
+    )
+}
+
+/// Confirmation of an agent install or update: the exact command, then Run / Cancel. Nothing
+/// runs before Run.
+fn agent_command_overlay(
+    state: &State,
+    prompt: &crate::state::AgentCommandPrompt,
+    width: f32,
+    height: f32,
+) -> El {
+    use crate::state::AgentCommandKind as CommandKind;
+    let panel_w = (width - 48.0).clamp(340.0, 520.0);
+    let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
+    let title = tr_args(
+        match prompt.kind {
+            CommandKind::Install => "overlay.agent_command.title_install",
+            CommandKind::Update => "overlay.agent_command.title_update",
+        },
+        &[("name", Arg::Str(&prompt.name))],
+    );
+    let (body_el, body_h) = wrapped_lines(
+        &tr("overlay.agent_command.body"),
+        FS_SMALL,
+        muted(),
+        inner_w,
+        LINE_H_SMALL,
+    );
+    // The command, hard-wrapped so every character of it is on screen.
+    let command_lines = wrap_mono(&prompt.command, FS_SMALL, inner_w - 24.0);
+    let line_h = LINE_H_SMALL;
+    let command_h = command_lines.len() as f32 * line_h + 20.0;
+    let mut command_col = col()
+        .size(Size::Fixed(inner_w - 24.0), Size::Grow(1.0))
+        .gap(0.0);
+    for line in &command_lines {
+        command_col = command_col.child(
+            El::mono(line.clone(), FS_SMALL, fg_text())
+                .size(Size::Fixed(inner_w - 24.0), Size::Fixed(line_h)),
+        );
+    }
+    let command_box = row()
+        .key("agent_command.command")
+        .role("text")
+        .label(prompt.command.clone())
+        .size(Size::Fixed(inner_w), Size::Fixed(command_h))
+        .fill(t().background)
+        .border(divider(), 1.0)
+        .radius(RADIUS_SM)
+        .padding(edges(12.0, 10.0, 12.0, 10.0))
+        .child(command_col);
+    let (shell_el, shell_h) = if prompt.via_shell {
+        wrapped_lines(
+            &tr("overlay.agent_command.via_shell"),
+            FS_SMALL,
+            yellow(),
+            inner_w,
+            LINE_H_SMALL,
+        )
+    } else {
+        (col().size(Size::Fixed(inner_w), Size::Fixed(0.0)), 0.0)
+    };
+    let gaps = if prompt.via_shell { 4.0 } else { 3.0 } * DIALOG_GAP;
+    let content_h = 20.0 + body_h + command_h + shell_h + BUTTON_H + gaps;
+    let panel_h = snap4(content_h + 2.0 * PANEL_PAD + 2.0).min(height - 32.0);
+    let cancel = dialog_button(
+        state,
+        "agent_command.cancel",
+        &tr("overlay.action.cancel"),
+        ButtonTone::Outline,
+        false,
+        |s: &mut State| s.agent_command_cancel(),
+    );
+    let run = dialog_button(
+        state,
+        "agent_command.run",
+        &tr("overlay.agent_command.run"),
+        ButtonTone::Primary,
+        true,
+        |s: &mut State| s.agent_command_confirm(),
+    );
+    let mut content = col()
+        .size(Size::Fixed(inner_w), Size::Grow(1.0))
+        .gap(DIALOG_GAP)
+        .child(
+            El::text(fit_text(&title, 14.0, inner_w, true), 14.0, fg_text())
+                .semibold()
+                .size(Size::Fixed(inner_w), Size::Fixed(20.0)),
+        )
+        .child(body_el)
+        .child(command_box);
+    if prompt.via_shell {
+        content = content.child(shell_el);
+    }
+    content = content.child(spacer()).child(
+        row()
+            .size(Size::Fixed(inner_w), Size::Fixed(BUTTON_H))
+            .gap(DIALOG_GAP)
+            .align(Align::Center)
+            .child(spacer())
+            .child(cancel)
+            .child(run),
+    );
+    let panel = col()
+        .key("agent_command.dialog")
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
+        .radius(RADIUS_LG)
+        .fill(t().dialog_surface)
+        .border(over(t().border, t().background), 1.0)
+        .padding(edges(PANEL_PAD, PANEL_PAD, PANEL_PAD, PANEL_PAD))
+        .child(content);
+    modal_frame(
+        "agent_command.scrim",
+        &tr("overlay.agent_command.dialog"),
+        panel,
+        panel_w,
+        panel_h,
+        width,
+        height,
+        |s: &mut State| s.agent_command_cancel(),
     )
 }

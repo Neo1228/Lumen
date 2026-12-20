@@ -15,12 +15,14 @@ use lumen_common::ToolStatus;
 use serde_json::{Value, json};
 
 use super::ask;
+use super::lumen_mcp;
 use super::rpc::{self, Builder, METHOD_NOT_FOUND, Rpc, RpcError};
 use super::wire::{Inbox, Wire};
 use super::{CANCEL_GRACE, HANDSHAKE_TIMEOUT, TICK};
 use crate::config::{DETAIL_TEXT_CHARS, ERROR_TEXT_CHARS, build_prompt, truncate_chars};
 use crate::emit::{cancelled, fail};
 use crate::openai::MAX_RESPONSE_BYTES;
+use crate::types::ApprovalPreview;
 use crate::types::{
     AgentQuestion, ApprovalDecision, ApprovalKind, ApprovalRequest, ChatEvent, ChatRequest, Effort,
     FileChange, HarnessMode, ProviderError, ToolActivity,
@@ -66,8 +68,38 @@ fn effort_arg(effort: Effort) -> &'static str {
     }
 }
 
+/// One file of a pending file-change item, as Codex described it.
+#[derive(Clone, Debug)]
+struct ChangeNote {
+    path: String,
+    /// `add`, `delete` or `update`.
+    kind: String,
+    diff: String,
+}
+
+/// One file of a file-change approval with the content before and after the change.
+#[derive(Clone, Debug)]
+struct FilePlan {
+    full: PathBuf,
+    rel: String,
+    before: Option<String>,
+    after: Option<String>,
+}
+
+/// Content to put back once Codex has applied a change the user only partly accepted.
+#[derive(Clone, Debug)]
+struct Revert {
+    full: PathBuf,
+    rel: String,
+    /// What Codex leaves on disk (the file as the full change makes it).
+    applied: Option<String>,
+    /// What the file should hold: the accepted hunks only.
+    wanted: Option<String>,
+}
+
 #[derive(Clone, Debug, Default)]
 struct ItemNote {
+    changes: Vec<ChangeNote>,
     name: String,
     detail: String,
     /// Files of a file-change item with their content before the change.
@@ -79,9 +111,14 @@ struct ItemNote {
 enum PendingAsk {
     Command {
         rpc_id: Value,
+        detail: String,
     },
     FileChange {
         rpc_id: Value,
+        item_id: String,
+        detail: String,
+        plans: Vec<FilePlan>,
+        preview: Option<ApprovalPreview>,
     },
     Questions {
         rpc_id: Value,
@@ -127,6 +164,8 @@ struct Turn<'a> {
     usage: (u64, u64, u64),
     saw_usage: bool,
     last_error: Option<String>,
+    /// File changes the user accepted in part: put right once Codex has applied them.
+    reverts: HashMap<String, Vec<Revert>>,
 }
 
 /// Run one turn over `wire`.
@@ -153,6 +192,7 @@ pub(crate) fn run(
         usage: (0, 0, 0),
         saw_usage: false,
         last_error: None,
+        reverts: HashMap::new(),
     };
     let outcome = turn.drive();
     turn.wire.kill();
@@ -298,7 +338,7 @@ impl Turn<'_> {
         let pending: Vec<(u64, PendingAsk)> = self.asks.drain().collect();
         for (_, ask) in pending {
             let (rpc_id, reply) = match ask {
-                PendingAsk::Command { rpc_id } | PendingAsk::FileChange { rpc_id } => {
+                PendingAsk::Command { rpc_id, .. } | PendingAsk::FileChange { rpc_id, .. } => {
                     (rpc_id, json!({"decision": "cancel"}))
                 }
                 PendingAsk::Questions { rpc_id, .. } => (rpc_id, json!({"answers": {}})),
@@ -339,6 +379,10 @@ impl Turn<'_> {
             let model = self.request.model.trim();
             if !model.is_empty() && model != "default" {
                 object.insert("model".to_string(), json!(model));
+            }
+            // Lumen's MCP servers, next to the ones in the user's own Codex config.
+            if let Some(config) = lumen_mcp::codex_config(&lumen_mcp::servers_for(self.request)) {
+                object.insert("config".to_string(), config);
             }
         }
         params
@@ -449,6 +493,54 @@ impl Turn<'_> {
             Rpc::Response { .. } => Ok(()),
         }
     }
+}
+
+/// The reverts that leave only the hunks in `ids` applied. A file with every hunk selected, or
+/// none of its hunks in the preview, needs none.
+fn partial_reverts(
+    plans: &[FilePlan],
+    preview: Option<&ApprovalPreview>,
+    ids: &[String],
+) -> Vec<Revert> {
+    let Some(preview) = preview else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (plan, file) in plans.iter().zip(&preview.files) {
+        if file.hunks.is_empty() || file.hunks.iter().all(|h| ids.contains(&h.id)) {
+            continue;
+        }
+        let selected: Vec<String> = file
+            .hunks
+            .iter()
+            .filter(|h| ids.contains(&h.id))
+            .map(|h| h.id.clone())
+            .collect();
+        let wanted = if selected.is_empty() {
+            plan.before.clone()
+        } else {
+            let single = ApprovalPreview {
+                files: vec![file.clone()],
+                truncated: preview.truncated,
+            };
+            match crate::native::apply_selected_hunks(
+                plan.before.as_deref(),
+                &single,
+                &selected,
+                plan.after.as_deref().unwrap_or(""),
+            ) {
+                Ok(text) => Some(text),
+                Err(_) => continue,
+            }
+        };
+        out.push(Revert {
+            full: plan.full.clone(),
+            rel: plan.rel.clone(),
+            applied: plan.after.clone(),
+            wanted,
+        });
+    }
+    out
 }
 
 fn item_str<'a>(item: &'a Value, key: &str) -> &'a str {
@@ -650,6 +742,19 @@ impl Turn<'_> {
                     .and_then(Value::as_array)
                     .cloned()
                     .unwrap_or_default();
+                note.changes = changes
+                    .iter()
+                    .map(|c| ChangeNote {
+                        path: item_str(c, "path").to_string(),
+                        kind: c
+                            .pointer("/kind/type")
+                            .or_else(|| c.get("kind"))
+                            .and_then(Value::as_str)
+                            .unwrap_or("update")
+                            .to_string(),
+                        diff: item_str(c, "diff").to_string(),
+                    })
+                    .collect();
                 let paths: Vec<String> = changes
                     .iter()
                     .map(|c| item_str(c, "path").to_string())
@@ -752,7 +857,10 @@ impl Turn<'_> {
                     result.push('\n');
                 }
                 if status == ToolStatus::Done {
+                    self.apply_reverts(id);
                     self.record_file_changes(&note, &changes);
+                } else {
+                    self.reverts.remove(id);
                 }
             }
             "mcpToolCall" => {
@@ -776,6 +884,138 @@ impl Turn<'_> {
             status,
             result: truncate_chars(result.trim(), RESULT_CHARS),
         }));
+    }
+
+    /// The before and after content of every file of file-change item `item_id`, and the
+    /// preview of the whole change (hunks the user can pick one by one). Empty when the item's
+    /// diffs cannot be applied to the files as they are now (the card then asks yes or no).
+    fn file_plans(&self, item_id: &str) -> (Vec<FilePlan>, Option<ApprovalPreview>) {
+        let Some(note) = self.items.get(item_id) else {
+            return (Vec::new(), None);
+        };
+        let mut plans = Vec::new();
+        for change in &note.changes {
+            let full = self.resolve(&change.path);
+            let rel = self.rel(&full);
+            let before = self
+                .snapshot(&change.path)
+                .and_then(|bytes| String::from_utf8(bytes).ok());
+            let exists = full.is_file();
+            if exists && before.is_none() {
+                // Binary or too large to preview.
+                return (Vec::new(), None);
+            }
+            let after = match change.kind.as_str() {
+                "add" => Some(change.diff.clone()),
+                "delete" => None,
+                _ => match crate::native::apply_diff_text(
+                    before.as_deref().unwrap_or(""),
+                    &change.diff,
+                    &rel,
+                ) {
+                    Ok(text) => Some(text),
+                    Err(_) => return (Vec::new(), None),
+                },
+            };
+            plans.push(FilePlan {
+                full,
+                rel,
+                before,
+                after,
+            });
+        }
+        if plans.is_empty() {
+            return (plans, None);
+        }
+        let files: Vec<(String, Option<String>, Option<String>)> = plans
+            .iter()
+            .map(|plan| (plan.rel.clone(), plan.before.clone(), plan.after.clone()))
+            .collect();
+        let preview = crate::native::multi_file_preview(&files);
+        (plans, Some(preview))
+    }
+
+    /// After Codex applied a change the user accepted only in part, restore the files to the
+    /// accepted hunks. A file that changed again since (another edit, the user) is left alone.
+    fn apply_reverts(&mut self, item_id: &str) {
+        let Some(reverts) = self.reverts.remove(item_id) else {
+            return;
+        };
+        let mut restored = Vec::new();
+        for revert in reverts {
+            let current = std::fs::read_to_string(&revert.full).ok();
+            if current != revert.applied {
+                self.emit(ChatEvent::Status(format!(
+                    "{} changed again; the declined hunks were not reverted",
+                    revert.rel
+                )));
+                continue;
+            }
+            let written = match &revert.wanted {
+                Some(text) => std::fs::write(&revert.full, text),
+                None => std::fs::remove_file(&revert.full),
+            };
+            match written {
+                Ok(()) => restored.push(revert.rel),
+                Err(err) => self.emit(ChatEvent::Status(format!(
+                    "Could not revert the declined hunks of {}: {err}",
+                    revert.rel
+                ))),
+            }
+        }
+        if restored.is_empty() {
+            return;
+        }
+        self.emit(ChatEvent::Status(format!(
+            "Reverted the declined hunks in {}",
+            restored.join(", ")
+        )));
+        let note = format!(
+            "The user accepted only some of your edits to {}. The hunks they declined were reverted, so re-read the file before editing it again.",
+            restored.join(", ")
+        );
+        self.steer(&note);
+    }
+
+    /// Tell the agent why the user said no, as a steering message into the running turn
+    /// (Codex's approval reply has no text field of its own).
+    fn say_why_declined(
+        &mut self,
+        decision: &ApprovalDecision,
+        what: &str,
+        detail: &str,
+    ) -> Result<(), ProviderError> {
+        let ApprovalDecision::DenyWith(reason) = decision else {
+            return Ok(());
+        };
+        let reason = reason.trim();
+        if reason.is_empty() {
+            return Ok(());
+        }
+        let note = format!(
+            "The user declined the {what} ({}) and said: {reason}",
+            truncate_chars(detail, 160)
+        );
+        self.steer(&note);
+        Ok(())
+    }
+
+    /// `turn/steer`: add a message to the running turn. Fire and forget; a refusal changes nothing.
+    fn steer(&mut self, text: &str) {
+        let (Some(thread), Some(turn)) = (self.thread_id.clone(), self.turn_id.clone()) else {
+            return;
+        };
+        let id = self.id();
+        let message = self.builder.request(
+            id,
+            "turn/steer",
+            json!({
+                "threadId": thread,
+                "expectedTurnId": turn,
+                "input": [{"type": "text", "text": text, "text_elements": []}],
+            }),
+        );
+        let _ = self.send(&message);
     }
 
     fn record_file_changes(&mut self, note: &ItemNote, changes: &[Value]) {
@@ -870,8 +1110,13 @@ impl Turn<'_> {
                     return self.reply(id, json!({"decision": decision}));
                 };
                 let token = self.token();
-                self.asks
-                    .insert(token, PendingAsk::Command { rpc_id: id.clone() });
+                self.asks.insert(
+                    token,
+                    PendingAsk::Command {
+                        rpc_id: id.clone(),
+                        detail: truncate_chars(detail, DETAIL_TEXT_CHARS),
+                    },
+                );
                 self.wire.ask(
                     token,
                     &hook,
@@ -902,15 +1147,24 @@ impl Turn<'_> {
                     return self.reply(id, json!({"decision": decision}));
                 };
                 let token = self.token();
-                self.asks
-                    .insert(token, PendingAsk::FileChange { rpc_id: id.clone() });
+                let (plans, preview) = self.file_plans(item_id);
+                self.asks.insert(
+                    token,
+                    PendingAsk::FileChange {
+                        rpc_id: id.clone(),
+                        item_id: item_id.to_string(),
+                        detail: truncate_chars(&detail, DETAIL_TEXT_CHARS),
+                        plans,
+                        preview: preview.clone(),
+                    },
+                );
                 self.wire.ask(
                     token,
                     &hook,
                     ApprovalRequest {
                         tool: "edit".to_string(),
                         detail: truncate_chars(&detail, DETAIL_TEXT_CHARS),
-                        preview: None,
+                        preview,
                         kind: ApprovalKind::Tool,
                         always_label: Some("Allow changes to these files this session".to_string()),
                     },
@@ -1038,13 +1292,35 @@ impl Turn<'_> {
             return Ok(());
         };
         match ask {
-            PendingAsk::Command { rpc_id } | PendingAsk::FileChange { rpc_id } => {
+            PendingAsk::Command { rpc_id, detail } => {
                 let word = match decision {
                     ApprovalDecision::ApproveAlways => "acceptForSession",
                     d if d.is_approved() => "accept",
                     _ => "decline",
                 };
-                self.reply(&rpc_id, json!({"decision": word}))
+                self.reply(&rpc_id, json!({"decision": word}))?;
+                self.say_why_declined(decision, "command", &detail)
+            }
+            PendingAsk::FileChange {
+                rpc_id,
+                item_id,
+                detail,
+                plans,
+                preview,
+            } => {
+                let word = match decision {
+                    ApprovalDecision::ApproveAlways => "acceptForSession",
+                    d if d.is_approved() => "accept",
+                    _ => "decline",
+                };
+                if let ApprovalDecision::ApproveHunks(ids) = decision {
+                    let reverts = partial_reverts(&plans, preview.as_ref(), ids);
+                    if !reverts.is_empty() {
+                        self.reverts.insert(item_id, reverts);
+                    }
+                }
+                self.reply(&rpc_id, json!({"decision": word}))?;
+                self.say_why_declined(decision, "file change", &detail)
             }
             PendingAsk::Questions { rpc_id, questions } => {
                 if let ApprovalDecision::Answers(answers) = decision {

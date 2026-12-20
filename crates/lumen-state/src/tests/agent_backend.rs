@@ -274,3 +274,30 @@ fn agent_sessions_resume_only_while_the_transcript_matches() {
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_cumulative_cost_of_an_agent_session_is_kept_between_turns_and_restarts() {
+    let dir = fresh_dir("agent-session-cost");
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    let first = state.agent_slot("s1", "acp-grok", 0, 2).unwrap();
+    assert_eq!(first.cost(), None);
+    first.set_id(Some("g-1".into()));
+    first.set_cost(Some(0.25));
+    state.flush_agent_sessions();
+    // The next turn starts from what the last one reported.
+    let second = state.agent_slot("s1", "acp-grok", 2, 4).unwrap();
+    assert_eq!(second.id().as_deref(), Some("g-1"));
+    assert_eq!(second.cost(), Some(0.25));
+    second.set_cost(Some(0.40));
+    state.flush_agent_sessions();
+    let mut restarted = State::new_with_data_dir(dir.to_path_buf());
+    let third = restarted.agent_slot("s1", "acp-grok", 4, 6).unwrap();
+    assert_eq!(third.cost(), Some(0.40));
+    // A rewound transcript forgets the cost together with the session.
+    let rewound = restarted.agent_slot("s1", "acp-grok", 0, 2).unwrap();
+    assert_eq!(rewound.id(), None);
+    assert_eq!(rewound.cost(), None);
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -116,6 +116,10 @@ pub struct PanePrefs {
     pub permission: AgentPermission,
     /// Per-agent permission, by catalog id.
     pub permission_overrides: BTreeMap<String, AgentPermission>,
+    /// Where agents open unless one has its own choice: terminal tab or chat.
+    pub agent_default_surface: crate::agent_surface::AgentSurface,
+    /// Per-agent surface, by catalog id.
+    pub agent_surfaces: BTreeMap<String, crate::agent_surface::AgentSurface>,
     /// Agent CLIs hidden from launch.
     pub disabled_agents: BTreeSet<String>,
     /// Pre-accept the "trust this folder" prompt of Claude and Codex for launched folders.
@@ -125,6 +129,8 @@ pub struct PanePrefs {
     pub hibernate_agents: bool,
     /// Idle minutes before a finished agent tab hibernates (1 to 1440).
     pub hibernate_idle_minutes: u32,
+    /// Look up newer releases of the installed agent CLIs once a day and say when one is out.
+    pub check_agent_updates: bool,
     /// Re-send the prompt of a turn that was cut off by closing the app.
     pub resume_running_chats: bool,
     /// Send "continue" when a usage limit lifts.
@@ -211,10 +217,13 @@ impl Default for PanePrefs {
             default_agent: String::new(),
             permission: AgentPermission::Ask,
             permission_overrides: BTreeMap::new(),
+            agent_default_surface: crate::agent_surface::AgentSurface::Terminal,
+            agent_surfaces: BTreeMap::new(),
             disabled_agents: BTreeSet::new(),
             trust_folders: false,
             hibernate_agents: false,
             hibernate_idle_minutes: 30,
+            check_agent_updates: true,
             resume_running_chats: true,
             continue_after_limit: false,
             auto_switch_account: false,
@@ -305,6 +314,10 @@ impl PanePrefs {
         self.permission_overrides = std::mem::take(&mut self.permission_overrides)
             .into_iter()
             .map(|(id, mode)| (canon(&id), mode))
+            .collect();
+        self.agent_surfaces = std::mem::take(&mut self.agent_surfaces)
+            .into_iter()
+            .map(|(id, surface)| (canon(&id), surface))
             .collect();
     }
 

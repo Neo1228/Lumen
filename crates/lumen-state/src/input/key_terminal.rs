@@ -171,7 +171,14 @@ impl State {
         let Some(modes) = self.term.session.as_ref().map(|session| session.modes()) else {
             return;
         };
-        let bytes = encode_key(key, mods, &modes);
+        let quirk = match key {
+            Key::Named(named) => {
+                self.active_agent_keys()
+                    .encode(named, mods, &modes, self.terminal_key_host())
+            }
+            Key::Char(_) => None,
+        };
+        let bytes = quirk.unwrap_or_else(|| encode_key(key, mods, &modes));
         if !bytes.is_empty() {
             self.terminal_send(&bytes);
         }
@@ -209,6 +216,17 @@ impl State {
         }
         if self.terminal_exited() {
             return false;
+        }
+        if cfg!(target_os = "macos")
+            && let (ChordKey::Left | ChordKey::Right, false, false, true) =
+                (chord.key, mods.shift, mods.alt, mods.cmd)
+            && let Some(modes) = self.term.session.as_ref().map(|s| s.modes())
+            && let Some(bytes) = self
+                .active_agent_keys()
+                .cmd_arrow(chord.key == ChordKey::Left, &modes)
+        {
+            self.terminal_send(&bytes);
+            return true;
         }
         let alt_screen = self
             .term

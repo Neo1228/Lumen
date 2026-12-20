@@ -17,12 +17,15 @@ mod accounts;
 mod agent_backend;
 mod agent_hibernate;
 mod agent_history;
+mod agent_keys;
 mod agent_launch;
 mod agent_launch_detect;
 mod agent_launch_plan;
 mod agent_launch_sessions;
+mod agent_maintain;
 mod agent_scenes;
 pub mod agent_status;
+mod agent_surface;
 mod agents;
 mod app_menu;
 mod app_menu_native;
@@ -155,12 +158,14 @@ pub use self::agent_launch::{
 };
 pub use self::agent_launch_detect::{AGENT_CLIS, AgentCliSpec, AgentCliStatus, agent_spec};
 pub use self::agent_launch_sessions::{AgentSessionEntry, discover_agent_sessions};
+pub use self::agent_maintain::AgentCommandPrompt;
 pub use self::agent_status::{
     AGENT_AUTH_BLOCK_QUIET_MS, AGENT_DONE_QUIET_MS, AgentOutcome, AgentStatusRow, AgentStatusState,
     ConfigStyle, DotState, HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS, HookUpdate,
     InstallState, InstallStatus, InstallerSpec, MANAGED_AGENTS, ProgramStatusFacet, StatusOrigin,
     StatusPayload, StatusTransition, SubagentRow,
 };
+pub use self::agent_surface::{AgentSurface, chat_provider_for};
 pub use self::agents::AgentRole;
 pub use self::agents::AgentRun;
 pub use self::agents::RunState;
@@ -177,6 +182,7 @@ pub use self::plugin_host::{
     PluginStatusItem, Surface as PluginSurface, SurfaceView as PluginSurfaceView,
     UreqNet as PluginNet,
 };
+pub use lumen_agents::maintain::CommandKind as AgentCommandKind;
 pub use lumen_orchestration::model::{
     AgentConfig as OrchestrationAgentConfig, AgentRole as OrchestrationRole,
     GateSpec as OrchestrationGate, Run as OrchestrationRun, RunState as OrchestrationRunState,
@@ -708,6 +714,7 @@ impl State {
         // dialog, no consumed install record.
         if !platform::launched_headless() {
             state.start_platform_services(true);
+            state.agent_updates_arm();
         }
         state
     }

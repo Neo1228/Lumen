@@ -15,6 +15,7 @@ use lumen_common::ToolStatus;
 use serde_json::{Value, json};
 
 use super::acp_host::{self, Terminals};
+use super::acp_quirks::{self, Quirks};
 use super::ask;
 use super::rpc::{self, Builder, INVALID_PARAMS, METHOD_NOT_FOUND, Rpc, RpcError};
 use super::wire::{Inbox, Wire};
@@ -41,6 +42,8 @@ pub(crate) struct AcpAgent {
     pub command: PathBuf,
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
+    /// What this agent does differently from the protocol's plain path.
+    pub quirks: Quirks,
 }
 
 /// Start the agent and run one turn.
@@ -50,7 +53,11 @@ pub(crate) fn send_acp(
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
     let mut cmd = Command::new(&agent.command);
-    cmd.args(&agent.args).current_dir(&request.cwd);
+    cmd.args(agent.quirks.args_for(&agent.args, request.mode))
+        .current_dir(&request.cwd);
+    for (key, value) in agent.quirks.env {
+        cmd.env(key, value);
+    }
     for (key, value) in &agent.env {
         cmd.env(key, value);
     }
@@ -58,7 +65,14 @@ pub(crate) fn send_acp(
         Ok(wire) => wire,
         Err(err) => return fail(emit, err),
     };
-    run(wire, &agent.label, request, emit)
+    let env_set = |name: &str| {
+        agent
+            .env
+            .iter()
+            .any(|(key, value)| key == name && !value.trim().is_empty())
+            || std::env::var(name).is_ok_and(|value| !value.trim().is_empty())
+    };
+    run_with(wire, &agent.label, agent.quirks, &env_set, request, emit)
 }
 
 /// What the agent said it supports in `initialize`.
@@ -193,6 +207,8 @@ struct Turn<'a> {
     wire: Wire,
     label: String,
     emit: &'a mut dyn FnMut(ChatEvent),
+    quirks: Quirks,
+    env_set: &'a dyn Fn(&str) -> bool,
     builder: Builder,
     next_id: u64,
     request: &'a ChatRequest,
@@ -210,21 +226,39 @@ struct Turn<'a> {
     cancel_at: Option<Instant>,
     replaying: bool,
     used: u64,
-    cost: f64,
+    /// Cumulative session cost the agent last reported (it counts the whole session).
+    cost: Option<f64>,
+    /// The turn continues a stored session, so earlier turns' cost is already counted.
+    resumed: bool,
     saw_usage: bool,
     session_info: Value,
 }
 
 /// Run one turn over `wire`.
+#[cfg(test)]
 pub(crate) fn run(
     wire: Wire,
     label: &str,
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
+    run_with(wire, label, Quirks::NONE, &|_| false, request, emit)
+}
+
+/// [`run`] with the agent's quirks and a lookup of the environment its launch sees.
+pub(crate) fn run_with(
+    wire: Wire,
+    label: &str,
+    quirks: Quirks,
+    env_set: &dyn Fn(&str) -> bool,
+    request: &ChatRequest,
+    emit: &mut dyn FnMut(ChatEvent),
+) -> Result<(), ProviderError> {
     let mut turn = Turn {
         wire,
         label: label.to_string(),
+        quirks,
+        env_set,
         emit,
         builder: Builder { versioned: true },
         next_id: 0,
@@ -241,7 +275,8 @@ pub(crate) fn run(
         cancel_at: None,
         replaying: false,
         used: 0,
-        cost: 0.0,
+        cost: None,
+        resumed: false,
         saw_usage: false,
         session_info: Value::Null,
     };
@@ -266,6 +301,7 @@ impl Turn<'_> {
             .map_err(|err| self.annotate(err))?;
         let caps = parse_caps(&init);
         let (session_id, resumed) = self.open_session(&caps)?;
+        self.resumed = resumed;
         self.session_id = Some(session_id.clone());
         if let Some(slot) = &self.request.agent_session {
             slot.set_id(Some(session_id.clone()));
@@ -467,7 +503,7 @@ impl Turn<'_> {
         let result = match self.call("session/new", params.clone()) {
             Ok(result) => result,
             Err(CallErr::Rpc(err)) if err.code == rpc::AUTH_REQUIRED => {
-                let Some(method) = caps.auth_methods.first().cloned() else {
+                let Some(method) = self.quirks.auth.pick(&caps.auth_methods, self.env_set) else {
                     return Err(ProviderError::Api(format!(
                         "{} needs you to sign in: {}",
                         self.label,
@@ -499,8 +535,7 @@ impl Turn<'_> {
 
 /// ACP `mcpServers` entries for the servers the host configured (stdio and HTTP).
 fn mcp_servers(request: &ChatRequest) -> Vec<Value> {
-    request
-        .mcp_servers
+    super::lumen_mcp::servers_for(request)
         .iter()
         .map(|server| match &server.url {
             Some(url) => json!({
@@ -559,6 +594,7 @@ impl Turn<'_> {
                 )?;
             }
         }
+        self.apply_permission_config(session_id)?;
         let model = self.request.model.trim();
         if !model.is_empty() && model != "default" {
             let current = self
@@ -582,6 +618,68 @@ impl Turn<'_> {
             }
         }
         Ok(())
+    }
+
+    /// Agents that keep their permission level in a session option (`category: mode`): set it
+    /// from the turn's mode and read the reply back, since a refused write leaves the agent on
+    /// its own default.
+    fn apply_permission_config(&mut self, session_id: &str) -> Result<(), ProviderError> {
+        let Some(config) = self.quirks.permission else {
+            return Ok(());
+        };
+        let wanted = match self.request.mode {
+            HarnessMode::Plan => return Ok(()),
+            HarnessMode::Build => Some(config.ask),
+            HarnessMode::Full => config.full,
+        };
+        let Some(wanted) = wanted else {
+            return Ok(());
+        };
+        let Some(options) = self.session_info.get("configOptions") else {
+            return Ok(());
+        };
+        let Some((id, values, current)) = acp_quirks::mode_option(options) else {
+            return Ok(());
+        };
+        if current.as_deref() == Some(wanted) {
+            return Ok(());
+        }
+        if !values.iter().any(|value| value == wanted) {
+            let note = format!(
+                "{} does not offer the {wanted} permission level",
+                self.label
+            );
+            self.emit(ChatEvent::Status(note));
+            return Ok(());
+        }
+        match self.call(
+            "session/set_config_option",
+            json!({"sessionId": session_id, "configId": id, "value": wanted}),
+        ) {
+            Ok(reply) => {
+                let confirmed =
+                    acp_quirks::mode_option(reply.get("configOptions").unwrap_or(&Value::Null))
+                        .and_then(|(_, _, current)| current);
+                if confirmed.as_deref() != Some(wanted) {
+                    let note = format!(
+                        "{} did not confirm the {wanted} permission level",
+                        self.label
+                    );
+                    self.emit(ChatEvent::Status(note));
+                }
+                Ok(())
+            }
+            Err(CallErr::Rpc(err)) => {
+                let note = format!(
+                    "{} refused the {wanted} permission level: {}",
+                    self.label,
+                    truncate_chars(&err.message, 120)
+                );
+                self.emit(ChatEvent::Status(note));
+                Ok(())
+            }
+            Err(CallErr::Fatal(err)) => Err(err),
+        }
     }
 
     /// A call whose JSON-RPC error is ignored (optional tuning).
@@ -624,10 +722,29 @@ impl Turn<'_> {
         blocks
     }
 
+    /// What this turn cost: the session's cumulative cost minus what earlier turns already
+    /// accounted for. A fresh session starts from zero. A resumed one whose earlier cost was
+    /// never recorded charges nothing this turn rather than the whole session again.
+    fn turn_cost(&mut self) -> f64 {
+        let Some(total) = self.cost else {
+            return 0.0;
+        };
+        let slot = self.request.agent_session.as_ref();
+        let base = if self.resumed {
+            slot.and_then(|slot| slot.cost())
+        } else {
+            Some(0.0)
+        };
+        if let Some(slot) = slot {
+            slot.set_cost(Some(total));
+        }
+        base.map_or(0.0, |base| (total - base).max(0.0))
+    }
+
     fn finish(&mut self, stop: &str) -> Result<(), ProviderError> {
         if self.saw_usage {
             let used = self.used;
-            let cost = self.cost;
+            let cost = self.turn_cost();
             self.emit(ChatEvent::Usage {
                 input_tokens: used,
                 output_tokens: 0,
@@ -782,7 +899,8 @@ impl Turn<'_> {
                     && cost.get("currency").and_then(Value::as_str) == Some("USD")
                     && let Some(amount) = cost.get("amount").and_then(Value::as_f64)
                 {
-                    self.cost = amount;
+                    self.cost = Some(amount);
+                    self.saw_usage = true;
                 }
             }
             "current_mode_update" => {

@@ -584,7 +584,11 @@ impl State {
         title: &str,
     ) -> Result<(), String> {
         let (rows, cols) = self.terminal_grid_size();
-        let pane_key = self.terminal_pane_key();
+        let run = self.agent_launch.hibernate.pending_run.take();
+        let pane_key = match run {
+            Some(run) => self.agent_run_key(run),
+            None => self.terminal_pane_key(),
+        };
         let mut env: Vec<(String, String)> = env.to_vec();
         for key in [
             "LUMEN_AGENT_HOOK_PORT",
@@ -635,6 +639,16 @@ impl State {
         self.term.pointer = Default::default();
         self.term.title = (!title.trim().is_empty()).then(|| title.trim().to_owned());
         let cwd = self.cwd.clone();
+        // A program that is not an agent run replaces whatever agent the tab held.
+        match run {
+            Some(_) => self.agent_launch.hibernate.spawned_run = run,
+            None if self
+                .term
+                .agent
+                .as_ref()
+                .is_some_and(|a| a.sleeping.is_some()) => {}
+            None => self.term.agent = None,
+        }
         self.agent_status.note_pane_workspace(&pane_key, &cwd);
         self.set_focus(FocusArea::Terminal);
         self.status = StatusMessage::info(crate::i18n::tr_args(

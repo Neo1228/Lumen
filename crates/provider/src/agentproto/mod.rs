@@ -13,6 +13,9 @@
 pub(crate) mod acp;
 mod acp_host;
 #[cfg(test)]
+mod acp_quirk_tests;
+pub(crate) mod acp_quirks;
+#[cfg(test)]
 mod acp_tests;
 mod ask;
 pub(crate) mod catalog;
@@ -22,6 +25,7 @@ mod claude_tests;
 pub(crate) mod codex;
 #[cfg(test)]
 mod codex_tests;
+pub(crate) mod lumen_mcp;
 mod rpc;
 #[cfg(test)]
 mod spawn_tests;
