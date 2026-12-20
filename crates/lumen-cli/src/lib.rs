@@ -149,9 +149,10 @@ pub fn orchestrate_main() -> i32 {
     match cli::orchestrate::run_orchestrate(&args[1..], None) {
         Ok(code) => code,
         Err(err) => {
-            eprintln!("lumen: {err}");
             if args.iter().any(|arg| arg == "--json") {
                 println!("{}", error_json(&err));
+            } else {
+                eprintln!("{}", err.human_text());
             }
             err.exit_code()
         }
@@ -159,6 +160,7 @@ pub fn orchestrate_main() -> i32 {
 }
 
 pub fn dispatch(args: &[String]) -> Option<i32> {
+    lumen_platform::logging::startup_mark("cli_dispatch");
     let normalized = normalize_args(args);
     let args = &normalized;
     let first = args.first().map(String::as_str)?;
@@ -203,7 +205,7 @@ fn report(result: Result<i32, error::CliError>, args: &[String]) -> i32 {
             if json {
                 println!("{}", error_json(&err));
             } else {
-                eprintln!("lumen: {err}");
+                eprintln!("{}", err.human_text());
             }
             err.exit_code()
         }
@@ -278,26 +280,18 @@ fn exit_code_for(err: &str) -> i32 {
 
 /// A failure in the reference JSON envelope:
 /// `{"id":"local","ok":false,"error":{"code":..,"message":..},"_meta":{"runtimeId":null}}`.
-fn error_json(err: &str) -> String {
-    let body = err.strip_prefix("error: ").unwrap_or(err);
-    let (code, message) = match body.split_once(": ") {
-        Some((code, rest))
-            if !code.is_empty()
-                && code
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') =>
-        {
-            (code, rest)
-        }
-        _ => ("runtime_error", body),
-    };
-    serde_json::json!({
+fn error_json(err: &error::CliError) -> String {
+    let mut error = serde_json::json!({"code": err.code(), "message": err.message()});
+    if let Some(data) = err.data().filter(|data| !data.is_null()) {
+        error["data"] = data.clone();
+    }
+    let envelope = serde_json::json!({
         "id": "local",
         "ok": false,
-        "error": {"code": code, "message": message},
+        "error": error,
         "_meta": {"runtimeId": null},
-    })
-    .to_string()
+    });
+    serde_json::to_string_pretty(&envelope).unwrap_or_default()
 }
 
 /// Text of the subcommand help, printed before the framework's own flags on `--help`.
@@ -350,6 +344,7 @@ fn run_companion(args: &[String]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::{dispatch, error_json, exit_code_for};
+    use crate::error::CliError;
 
     #[test]
     fn failures_exit_1_except_the_plugin_contract_codes() {
@@ -371,15 +366,31 @@ mod tests {
 
     #[test]
     fn errors_become_one_json_envelope_with_a_code() {
+        let parsed = |text: &str| -> serde_json::Value {
+            serde_json::from_str(&error_json(&text.into())).expect("error json")
+        };
+        let unknown = parsed("error: invalid_argument: Unknown flag --x for command: status");
+        assert_eq!(unknown["id"], "local");
+        assert_eq!(unknown["ok"], false);
+        assert_eq!(unknown["error"]["code"], "invalid_argument");
         assert_eq!(
-            error_json("error: invalid_argument: unknown flag '--x'"),
-            r#"{"_meta":{"runtimeId":null},"error":{"code":"invalid_argument","message":"unknown flag '--x'"},"id":"local","ok":false}"#
+            unknown["error"]["message"],
+            "Unknown flag --x for command: status"
         );
+        assert!(unknown["error"].get("data").is_none());
+        let timeout = parsed("prompt timed out after 300s");
+        assert_eq!(timeout["error"]["code"], "runtime_error");
+        assert_eq!(timeout["error"]["message"], "prompt timed out after 300s");
         assert_eq!(
-            error_json("prompt timed out after 300s"),
-            r#"{"_meta":{"runtimeId":null},"error":{"code":"runtime_error","message":"prompt timed out after 300s"},"id":"local","ok":false}"#
+            parsed("error: Plugin_Err2: kept")["error"]["code"],
+            "Plugin_Err2"
         );
-        assert!(error_json("error: Plugin_Err2: kept").contains("\"code\":\"Plugin_Err2\""));
+        let coded = CliError::invalid_argument("Unknown command: bogus").with_data(
+            serde_json::json!({"suggestions": ["bot"], "nextSteps": ["Did you mean: lumen bot"]}),
+        );
+        let with_data: serde_json::Value =
+            serde_json::from_str(&error_json(&coded)).expect("error json");
+        assert_eq!(with_data["error"]["data"]["suggestions"][0], "bot");
     }
 
     #[test]

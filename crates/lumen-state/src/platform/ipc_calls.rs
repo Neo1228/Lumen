@@ -36,13 +36,25 @@ impl State {
         if changed {
             self.note_feature("ipc");
         }
+        let mut published = Vec::new();
         for call in calls {
-            let reply = self.ipc_dispatch(&call.method.clone(), &call.params.clone());
+            let method = call.method.clone();
+            let reply = self.ipc_dispatch(&method, &call.params.clone());
+            let ok = reply.is_ok();
             lumen_platform::crash::crumb(
                 "ipc",
                 &format!("{} by {}", call.method, call.principal.label),
             );
             call.reply(reply);
+            published.push((event_topic(&method).to_owned(), method, ok));
+        }
+        if let Some(server) = &self.platform.ipc {
+            for (topic, method, ok) in published {
+                server.publish(
+                    &topic,
+                    json!({ "method": method, "ok": ok, "time": lumen_core::timeutil::now_secs() }),
+                );
+            }
         }
         changed
     }
@@ -421,9 +433,112 @@ impl State {
             "app.badge" => Ok(json!({ "count": self.badge_count() })),
             "app.set_badge" => {
                 let count = params.get("count").and_then(Value::as_u64).unwrap_or(0);
-                Ok(
-                    json!({ "count": count, "supported": self.notification_status().badge_supported }),
-                )
+                let supported = self.set_badge_count(count as usize);
+                Ok(json!({ "count": count, "supported": supported }))
+            }
+            "settings.set" => {
+                let key = str_param(params, "key")?;
+                let value = params
+                    .get("value")
+                    .ok_or_else(|| RpcError::invalid("value is required"))?;
+                let bool_value = value
+                    .as_bool()
+                    .ok_or_else(|| RpcError::invalid("value must be a boolean for this key"))?;
+                match key {
+                    "theme_dark" => self.theme_dark = bool_value,
+                    "vim_mode" => self.vim_mode = bool_value,
+                    "format_on_save" => self.format_on_save = bool_value,
+                    "notifications" => self.notifications = bool_value,
+                    "pet_enabled" => self.set_pet_enabled(bool_value),
+                    _ => {
+                        return Err(RpcError::invalid(format!(
+                            "unknown setting {key:?}; writable: theme_dark, vim_mode, format_on_save, notifications, pet_enabled"
+                        )));
+                    }
+                }
+                self.save_now();
+                Ok(json!({ "key": key, "value": bool_value }))
+            }
+            "fs.watch" => {
+                let path = self.confined_path(params, "path", true)?;
+                let meta = std::fs::metadata(&path);
+                match meta {
+                    Err(_) => Ok(json!({
+                        "path": path.display().to_string(),
+                        "exists": false,
+                    })),
+                    Ok(meta) => {
+                        let bytes = std::fs::read(&path).unwrap_or_default();
+                        let cap = bytes.len().min(MAX_READ_BYTES);
+                        let digest = lumen_core::hash::fnv1a64(&bytes[..cap]);
+                        let modified = meta
+                            .modified()
+                            .ok()
+                            .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+                            .map_or(0, |elapsed| elapsed.as_secs());
+                        Ok(json!({
+                            "path": path.display().to_string(),
+                            "exists": meta.is_file(),
+                            "dir": meta.is_dir(),
+                            "size": meta.len(),
+                            "modified": modified,
+                            "digest": format!("{digest:016x}"),
+                        }))
+                    }
+                }
+            }
+            "terminal.rename" => {
+                let title = params.get("title").and_then(Value::as_str).unwrap_or("");
+                self.terminal_set_title(title);
+                Ok(json!({ "title": title }))
+            }
+            "window.close" | "window.minimize" | "window.maximize" => {
+                if let Some(id) = params.get("id").and_then(Value::as_str)
+                    && self.current_window_id().as_deref() != Some(id)
+                {
+                    // Another window process owns that id; only focus has a cross-window channel.
+                    crate::window_registry::request_focus(&self.data_dir, id, "ipc")
+                        .map_err(|err| RpcError::new("io", err))?;
+                    return Ok(json!({ "requested": true, "id": id, "focused": true }));
+                }
+                let command = match method {
+                    "window.close" => lumen_input::WindowCommand::Close,
+                    "window.minimize" => lumen_input::WindowCommand::Minimize,
+                    _ => lumen_input::WindowCommand::ToggleMaximize,
+                };
+                self.request_window_command(command);
+                Ok(json!({ "requested": true }))
+            }
+            "app.relaunch" => {
+                let exe =
+                    std::env::current_exe().map_err(|err| RpcError::new("io", err.to_string()))?;
+                let mut command = Command::new(exe);
+                command
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null());
+                let child = command
+                    .spawn()
+                    .map_err(|err| RpcError::new("io", err.to_string()))?;
+                Ok(json!({ "relaunching": true, "pid": child.id() }))
+            }
+            "plugins.list" => {
+                let rows: Vec<Value> = self
+                    .plugins
+                    .iter()
+                    .map(|plugin| {
+                        json!({
+                            "id": plugin.id,
+                            "name": plugin.manifest.name,
+                            "version": plugin.manifest.version,
+                            "enabled": plugin.enabled,
+                            "trusted": plugin.trusted,
+                            "changed": plugin.changed,
+                            "source": plugin.source,
+                        })
+                    })
+                    .collect();
+                Ok(json!({ "plugins": rows }))
             }
             other => Err(RpcError::new(
                 "not_implemented",
@@ -811,6 +926,32 @@ impl State {
 }
 
 /// Resident set size of this process in bytes, from `/proc` (Linux) or `ps` (macOS/Unix).
+/// Event topic for a mutating IPC method.
+fn event_topic(method: &str) -> &'static str {
+    let prefix = method.split('.').next().unwrap_or("");
+    match prefix {
+        "workspaces" | "open" => "workspaces",
+        "sessions" | "prompt" | "runs" => "sessions",
+        "approvals" => "approvals",
+        "notes" => "notes",
+        "browser" => "browser",
+        "orchestration" => "orchestration",
+        "terminal" => "terminal",
+        "git" => "git",
+        "fs" => "fs",
+        "settings" => "settings",
+        "telemetry" => "telemetry",
+        "update" => "update",
+        "notifications" => "notifications",
+        "automations" => "automations",
+        "bots" => "bots",
+        "window" => "window",
+        "app" => "app",
+        "plugins" => "app",
+        _ => "status",
+    }
+}
+
 fn process_rss_bytes() -> u64 {
     if let Ok(statm) = std::fs::read_to_string("/proc/self/statm")
         && let Some(pages) = statm

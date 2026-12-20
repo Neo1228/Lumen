@@ -33,18 +33,32 @@ pub enum CliErrorKind {
 }
 
 /// One CLI failure. `Display` is the error text (`error: <code>: <message>`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct CliError {
     kind: CliErrorKind,
     text: String,
+    /// Structured recovery data carried through to `--json` (`validFlags`, `suggestions`, `nextSteps`).
+    data: Option<serde_json::Value>,
 }
+
+impl PartialEq for CliError {
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text
+    }
+}
+
+impl Eq for CliError {}
 
 impl CliError {
     /// Build from text and classify by its existing prefix.
     pub fn new(text: impl Into<String>) -> Self {
         let text = text.into();
         let kind = classify(&text);
-        Self { kind, text }
+        Self {
+            kind,
+            text,
+            data: None,
+        }
     }
 
     /// `error: invalid_argument: <message>`; exit code 2.
@@ -103,7 +117,76 @@ impl CliError {
     }
 
     fn kinded(kind: CliErrorKind, text: String) -> Self {
-        Self { kind, text }
+        Self {
+            kind,
+            text,
+            data: None,
+        }
+    }
+
+    /// Attach structured data for the JSON error envelope and the human next-step lines.
+    #[must_use]
+    pub fn with_data(mut self, data: serde_json::Value) -> Self {
+        self.data = Some(data);
+        self
+    }
+
+    /// Structured data, when the failure carries recovery details.
+    #[must_use]
+    pub fn data(&self) -> Option<&serde_json::Value> {
+        self.data.as_ref()
+    }
+
+    /// Machine code parsed from `error: <code>: <message>` (`runtime_error` when absent).
+    #[must_use]
+    pub fn code(&self) -> &str {
+        let body = self.text.strip_prefix("error: ").unwrap_or(&self.text);
+        match body.split_once(": ") {
+            Some((code, _))
+                if !code.is_empty()
+                    && code
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') =>
+            {
+                code
+            }
+            _ => "runtime_error",
+        }
+    }
+
+    /// Human message without the `error: <code>: ` prefix.
+    #[must_use]
+    pub fn message(&self) -> &str {
+        let body = self.text.strip_prefix("error: ").unwrap_or(&self.text);
+        match body.split_once(": ") {
+            Some((code, rest))
+                if !code.is_empty()
+                    && code
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') =>
+            {
+                rest
+            }
+            _ => body,
+        }
+    }
+
+    /// Text printed without `--json`: the message plus one `Next step:` line per recovery step.
+    #[must_use]
+    pub fn human_text(&self) -> String {
+        let mut out = self.message().to_owned();
+        if let Some(steps) = self
+            .data
+            .as_ref()
+            .and_then(|data| data.get("nextSteps"))
+            .and_then(serde_json::Value::as_array)
+        {
+            for step in steps.iter().filter_map(serde_json::Value::as_str) {
+                out.push_str("\nNext step: ");
+                out.push_str(step);
+            }
+        }
+        out
     }
 
     const fn with_kind(mut self, kind: CliErrorKind) -> Self {

@@ -142,6 +142,38 @@ pub fn register(
     Registration::Registered
 }
 
+/// `reg delete` argument list removing the per-user `lumen://` handler.
+#[must_use]
+pub fn unregistration_commands() -> Vec<Vec<String>> {
+    vec![vec![
+        "delete".to_owned(),
+        ROOT_KEY.to_owned(),
+        "/f".to_owned(),
+    ]]
+}
+
+/// Remove the per-user `lumen://` handler on Windows (uninstall/cleanup). Other platforms
+/// register the scheme in their package manifest and return [`Registration::NotNeeded`].
+pub fn unregister(platform: &str, runner: &mut dyn Runner) -> Registration {
+    if platform != "windows" {
+        return Registration::NotNeeded;
+    }
+    for args in unregistration_commands() {
+        match runner.run("reg", &args) {
+            Ok(output) if output.success => {}
+            // A missing key means it is already gone.
+            Ok(output) if output.stdout.is_empty() => {}
+            _ => return Registration::Failed,
+        }
+    }
+    Registration::Registered
+}
+
+/// [`unregister`] for this process with the system runner.
+pub fn unregister_current() -> Registration {
+    unregister(std::env::consts::OS, &mut SystemRunner)
+}
+
 /// [`register`] for this process: the current platform and executable, the system runner.
 pub fn register_current(desktop_launch: bool) -> Registration {
     let Ok(exe) = std::env::current_exe() else {
@@ -231,5 +263,17 @@ mod tests {
             r#""C:\Users\ada\AppData\Local\Programs\Lumen\lumen.exe" "%1""#
         );
         assert_eq!(fake.calls[2].1[2..4], ["/v", "URL Protocol"]);
+    }
+
+    #[test]
+    fn unregister_removes_the_protocol_key_only_on_windows() {
+        let mut fake = Fake::default();
+        assert_eq!(unregister("macos", &mut fake), Registration::NotNeeded);
+        assert!(fake.calls.is_empty());
+        let mut fake = Fake::default();
+        assert_eq!(unregister("windows", &mut fake), Registration::Registered);
+        assert_eq!(fake.calls.len(), 1);
+        assert_eq!(fake.calls[0].0, "reg");
+        assert_eq!(fake.calls[0].1, vec!["delete", ROOT_KEY, "/f"]);
     }
 }

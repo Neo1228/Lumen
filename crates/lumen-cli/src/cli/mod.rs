@@ -70,63 +70,34 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
                 .cloned()
                 .collect()
         };
-        print!("{}", spec::resolve_help(&words)?);
-        return Ok(0);
+        let (text, code) = spec::resolve_help(&words)?;
+        print!("{text}");
+        return Ok(code);
     }
     match command {
         "status" => {
             reject_extra_args("status", &args[1..])?;
             let json = args.iter().any(|arg| arg == "--json");
-            // A running app answers with its live state; otherwise read the stored one.
+            // A running app answers with its live state; otherwise the app is offline.
             let live_dir = data_dir.map_or_else(lumen_state::default_data_dir, Path::to_path_buf);
-            if let Some(Ok(mut live)) = control::try_live(&live_dir, "status", json!({})) {
-                live["live"] = json!(true);
-                live["app_running"] = json!(true);
-                live["runtime_reachable"] = json!(true);
+            if let Some(Ok(live)) = control::try_live(&live_dir, "status", json!({})) {
+                let doc = status_result(Some(&live));
                 if json {
-                    println!("{}", json_result(&live)?);
-                } else {
-                    println!("{}", readiness_lines(&live));
-                }
-                return Ok(0);
-            }
-            // A read-only status query on a fresh data directory must not write stores.
-            let dir_path = live_dir.clone();
-            if !dir_path.join(lumen_core::paths::SESSIONS_FILE).exists() {
-                let doc = json!({
-                    "app_running": false,
-                    "pid": null,
-                    "desktopWindowStatus": "closed",
-                    "runtime_state": "stopped",
-                    "runtime_reachable": false,
-                    "runtime_id": null,
-                    "graph_state": "idle",
-                    "live": false,
-                    "provider": "",
-                    "model": "",
-                    "effort": "",
-                    "mode": "",
-                    "sessions": 0,
-                    "active_session": null,
-                    "tokens": 0,
-                    "cost_usd": 0.0,
-                    "cwd": "",
-                    "active_agents": 0,
-                });
-                if json {
-                    println!("{}", json_result(&doc)?);
+                    println!("{}", status_json(&doc, true)?);
                 } else {
                     println!("{}", readiness_lines(&doc));
                 }
                 return Ok(0);
             }
-            let state = state_with_data_dir(data_dir);
+            // A read-only status query on a fresh data directory must not write stores.
+            let doc = status_result(None);
             if json {
-                println!("{}", json_result(&state.status_json())?);
-            } else {
-                println!("{}", readiness_lines(&state.status_json()));
+                println!("{}", status_json(&doc, false)?);
+                return Ok(0);
             }
-            Ok(0)
+            println!("{}", readiness_lines(&doc));
+            // Reference parity: the text status reports readiness and fails while the runtime is down.
+            Ok(1)
         }
         "sessions" if args.get(1).map(String::as_str) == Some("show") => {
             live::run_session_show(&args[2..], data_dir)
@@ -237,13 +208,7 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
             println!("{}", env!("CARGO_PKG_VERSION"));
             Ok(0)
         }
-        other => {
-            let suggestion = spec::command_suggestion(std::slice::from_ref(&args[0]))
-                .map(|name| format!(" Did you mean '{name}'?"))
-                .unwrap_or_default();
-            let _ = other;
-            Err(format!("unknown command '{}'.{suggestion} Try: lumen help", args[0]).into())
-        }
+        _ => Err(spec::unknown_command_error(std::slice::from_ref(&args[0]))),
     }
 }
 
@@ -252,24 +217,84 @@ pub(crate) fn help_text() -> String {
     spec::help_text()
 }
 
+/// The reference `CliStatusResult` shape: `{target, app, runtime, graph}`.
+fn status_result(live: Option<&Value>) -> Value {
+    match live {
+        None => json!({
+            "target": { "kind": "local" },
+            "app": { "running": false, "pid": null },
+            "runtime": { "state": "not_running", "reachable": false, "runtimeId": null },
+            "graph": { "state": "not_running" },
+        }),
+        Some(status) => {
+            let running = status["app_running"].as_bool().unwrap_or(true);
+            let graph_ready = status["graph_state"].as_str() == Some("ready")
+                || status["graph_state"].as_str() == Some("running");
+            let graph_state = if graph_ready { "ready" } else { "not_running" };
+            let runtime_state = if graph_ready {
+                "ready"
+            } else {
+                "graph_not_ready"
+            };
+            let mut app = json!({
+                "running": running,
+                "pid": status["pid"].as_u64(),
+            });
+            if running {
+                app["desktopWindowStatus"] = json!("open");
+            }
+            let mut runtime = json!({
+                "state": if running { runtime_state } else { "not_running" },
+                "reachable": running,
+                "runtimeId": status["runtime_id"].as_str(),
+            });
+            if let Some(version) = status.get("version").and_then(Value::as_str) {
+                runtime["appVersion"] = json!(version);
+            }
+            json!({
+                "target": { "kind": "local" },
+                "app": app,
+                "runtime": runtime,
+                "graph": { "state": if running { graph_state } else { "not_running" } },
+            })
+        }
+    }
+}
+
 /// The readiness report lines the reference `status` text prints.
 fn readiness_lines(doc: &Value) -> String {
+    let app = &doc["app"];
+    let runtime = &doc["runtime"];
+    let pid = app["pid"]
+        .as_u64()
+        .map_or_else(|| "none".to_owned(), |pid| pid.to_string());
+    let runtime_id = runtime["runtimeId"].as_str().unwrap_or("none");
     format!(
-        "appRunning: {}\npid: {}\ndesktopWindowStatus: {}\nruntimeState: {}\nruntimeReachable: {}\nruntimeId: {}\ngraphState: {}",
-        doc["app_running"].as_bool().unwrap_or(false),
-        doc["pid"]
-            .as_u64()
-            .map_or_else(|| "-".to_owned(), |pid| pid.to_string()),
-        if doc["app_running"].as_bool().unwrap_or(false) {
-            "open"
-        } else {
-            "closed"
-        },
-        doc["runtime_state"].as_str().unwrap_or("stopped"),
-        doc["runtime_reachable"].as_bool().unwrap_or(false),
-        doc["runtime_id"].as_str().unwrap_or("null"),
-        doc["graph_state"].as_str().unwrap_or("idle"),
+        "appRunning: {}\npid: {}\ndesktopWindowStatus: {}\nruntimeState: {}\nruntimeReachable: {}\nruntimeConnectionState: {}\nruntimeId: {}\ngraphState: {}",
+        app["running"].as_bool().unwrap_or(false),
+        pid,
+        app["desktopWindowStatus"].as_str().unwrap_or("unknown"),
+        runtime["state"].as_str().unwrap_or("not_running"),
+        runtime["reachable"].as_bool().unwrap_or(false),
+        runtime["connectionState"].as_str().unwrap_or("unknown"),
+        runtime_id,
+        doc["graph"]["state"].as_str().unwrap_or("not_running"),
     )
+}
+
+/// `status --json`: reference envelope (`id: local-status`, `_meta.runtimeId`).
+fn status_json(result: &Value, live: bool) -> Result<String, CliError> {
+    let envelope = json!({
+        "id": "local-status",
+        "ok": true,
+        "result": result,
+        "_meta": { "runtimeId": if live {
+            result["runtime"]["runtimeId"].as_str().unwrap_or("none")
+        } else {
+            "none"
+        } },
+    });
+    serde_json::to_string_pretty(&envelope).map_err(|err| CliError::from(err.to_string()))
 }
 
 /// Wrap a `--json` success in the reference envelope `{id, ok:true, result, _meta}`.
@@ -289,15 +314,15 @@ pub(super) fn invalid_argument(message: impl AsRef<str>) -> CliError {
 
 /// `status` and `sessions` take only `--json`; anything else is a usage error.
 fn reject_extra_args(command: &str, rest: &[String]) -> Result<(), CliError> {
-    match rest.iter().find(|arg| arg.as_str() != "--json") {
-        Some(arg) if arg.starts_with('-') => Err(invalid_argument(format!(
-            "unknown flag '{arg}' for {command}"
-        ))),
-        Some(arg) => Err(invalid_argument(format!(
-            "{command} takes no arguments, got '{arg}'"
-        ))),
-        None => Ok(()),
+    let (spec_command, _) = spec::find(&[command.to_owned()])
+        .ok_or_else(|| invalid_argument(format!("{command} is missing from the command table")))?;
+    let parsed = spec::parse(spec_command, rest)?;
+    if let Some(extra) = parsed.positionals.first() {
+        return Err(invalid_argument(format!(
+            "{command} takes no arguments, got '{extra}'"
+        )));
     }
+    Ok(())
 }
 
 pub(super) fn git_failed(message: impl AsRef<str>) -> CliError {
