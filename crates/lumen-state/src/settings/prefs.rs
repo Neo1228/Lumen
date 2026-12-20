@@ -604,6 +604,10 @@ pub struct Prefs {
     /// SetPanesC43: opt-in state for anonymous usage data. Off by default; Lumen has no
     /// telemetry endpoint, so nothing is sent either way.
     pub telemetry_opted_in: bool,
+    /// Managed agent status hooks installed in each CLI config (opt-in, after consent).
+    pub agent_status_hooks: bool,
+    /// The user accepted the agent status hooks consent dialog.
+    pub agent_status_hooks_consented: bool,
 }
 
 impl Default for Prefs {
@@ -666,6 +670,8 @@ impl Default for Prefs {
             confirm_close_pinned: true,
             confirm_delete_automation: true,
             telemetry_opted_in: false,
+            agent_status_hooks: false,
+            agent_status_hooks_consented: false,
         }
     }
 }
@@ -1408,15 +1414,38 @@ impl State {
     ) -> Result<TerminalSession, String> {
         let config = self.settings_ui.prefs.terminal_config();
         let custom = self.settings_ui.prefs.terminal_shell.trim();
+        let pane_key = self.terminal_pane_key();
+        let hook_env = self.agent_status.hook_env(&pane_key);
+        let env: Vec<(&str, &str)> = hook_env
+            .iter()
+            .map(|(key, value)| (key.as_str(), value.as_str()))
+            .collect();
         if custom.is_empty() {
-            return TerminalSession::spawn_shell_with(&self.cwd, rows, cols, config);
+            if env.is_empty() {
+                return TerminalSession::spawn_shell_with(&self.cwd, rows, cols, config);
+            }
+            return TerminalSession::spawn_shell_with_env_config(
+                &self.cwd,
+                rows,
+                cols,
+                &env,
+                config,
+            );
         }
         let args: &[&str] = if cfg!(target_os = "macos") {
             &["-l"]
         } else {
             &[]
         };
-        TerminalSession::spawn_with_args_config(&self.cwd, custom, args, rows, cols, config)
+        TerminalSession::spawn_with_env_config(
+            &self.cwd,
+            custom,
+            args,
+            &env,
+            rows,
+            cols,
+            config,
+        )
     }
 
     /// Push the palette and history length onto running shells so a preference change shows

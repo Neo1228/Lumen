@@ -609,7 +609,10 @@ impl State {
             .unwrap_or_default();
         let approvals = self.pending_approvals();
         let main_waiting = is_active && approvals.iter().any(|a| a.owner == 0);
+        let external_needs_you =
+            self.agent_status_workspace_dot(&key) == Some(crate::DotState::NeedsYou);
         let needs_you = main_waiting
+            || external_needs_you
             || approvals.iter().any(|a| {
                 a.owner != 0 && self.agent_workspaces.get(&a.owner) == Some(&item.entry.path)
             })
@@ -735,6 +738,18 @@ impl State {
                 };
                 found.push((cli.to_owned(), state));
             }
+        }
+        for row in self.agent_status_rows_for_workspace(&path.to_string_lossy()) {
+            let Some(dot) = row.dot_state() else {
+                continue;
+            };
+            let state = match dot {
+                crate::DotState::NeedsYou => AgentMarkState::Waiting,
+                crate::DotState::Working => AgentMarkState::Working,
+                crate::DotState::Failed => AgentMarkState::Failed,
+                crate::DotState::Done => AgentMarkState::Done,
+            };
+            found.push((row.agent_type().to_owned(), state));
         }
         if let Some(unread) = unread
             && !found.iter().any(|(glyph, _)| *glyph == unread.glyph)

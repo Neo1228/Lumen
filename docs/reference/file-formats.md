@@ -453,3 +453,16 @@ Per-repository settings read by the new-workspace dialog, the Repository setting
 - [Settings keys and panes](settings.md)
 - [Extensions: plugins, hooks, and MCP](../guide/extensions.md)
 - [Automations](../guide/automations.md)
+
+
+## External agent status files
+
+Under `<data dir>/agent-hooks/`:
+
+| File | Content |
+| --- | --- |
+| `endpoint.env` | Owner-only (0600) `KEY=VALUE` lines written when the loopback server starts: `LUMEN_AGENT_HOOK_PORT`, `LUMEN_AGENT_HOOK_TOKEN`, `LUMEN_AGENT_HOOK_ENV`, `LUMEN_AGENT_HOOK_VERSION`, `LUMEN_AGENT_HOOK_TRANSPORT=raw-json` and `LUMEN_AGENT_HOOK_ENDPOINT`. Every hook script re-sources it so PTYs that outlived an app restart reach the live server. |
+| `scripts/lumen-<agent>-hook.sh` (`.cmd` on Windows) | The fail-open hook script referenced from the CLI's config. Prints `{}` first, posts stdin JSON to `http://127.0.0.1:<port>/hook/<agent>` with the token in a curl config file (never argv), spools to `spool/` when the server is down. |
+| `last-status.json` | Versioned snapshot (`{"version":1,"rows":[...]}`), capped at 128 KiB and 64 rows, written atomically at 0600. Restored rows start stale and are swept when no terminal holds their pane. |
+| `install-state/<agent>.json` | Installer sidecar: config path, whether the config existed, the original bytes and the text the install wrote; used to restore byte-identically on uninstall. |
+| `spool/` | Hook payloads recorded while the server was unreachable. |

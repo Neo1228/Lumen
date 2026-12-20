@@ -68,6 +68,16 @@ pub(super) const COMMANDS: &[Command] = &[
         summary: "List saved sessions",
     },
     Command {
+        path: &["agent"],
+        aliases: &[],
+        positional: "hooks <on|off|status> | status",
+        flags: &[
+            JSON,
+            valued("--home", None, "DIR", "Home directory holding agent configs"),
+        ],
+        summary: "Manage agent status hooks and show last agent status",
+    },
+    Command {
         path: &["ask"],
         aliases: &["run", "send"],
         positional: "<prompt>",

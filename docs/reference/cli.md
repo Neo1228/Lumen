@@ -194,3 +194,15 @@ Headless mode (`--snap`, `--tree`, `--script`, `--a11y`, `--version`, `--help`) 
 - [Workspaces and worktrees](../guide/workspaces-worktrees.md)
 - [Remote, serve, and companion](../guide/remote-companion.md)
 - [Environment variables](environment.md)
+
+
+## Agent status hooks
+
+```text
+lumen agent hooks on [--json] [--home DIR]
+lumen agent hooks off [--json] [--home DIR]
+lumen agent hooks status [--json] [--home DIR]
+lumen agent status [--json]
+```
+
+`hooks on` writes the hook script and adds the managed entry to each of the 23 agent CLI configs under the home directory (explicit user action, the CLI equivalent of the settings consent dialog). `hooks off` removes only Lumen's entries and restores untouched configs byte-for-byte. `hooks status` prints one row per agent (`installed`, `partial`, `not_installed` or `error`) with config path and event counts. `agent status` prints the persisted last-status rows (`pane key`, state, agent type and detail); `--json` emits the same data as JSON.

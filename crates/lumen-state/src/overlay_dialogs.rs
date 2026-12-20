@@ -455,7 +455,7 @@ impl State {
 
     /// True while one of the product dialogs covers the workspace.
     pub fn overlay_dialog_open(&self) -> bool {
-        self.overlay_dialogs.any_open()
+        self.overlay_dialogs.any_open() || self.agent_status_consent_pending()
     }
 
     /// Every product dialog's state, for the view.

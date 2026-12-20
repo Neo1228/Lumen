@@ -209,6 +209,9 @@ pub(in crate::view) fn overlay_dialogs_overlay(
     width: f32,
     height: f32,
 ) -> Option<El> {
+    if state.agent_status_consent_pending() {
+        return Some(agent_hooks_consent_overlay(state, width, height));
+    }
     let dialogs: &OverlayDialogs = state.overlay_dialogs_state();
     if dialogs.shortcuts.open {
         return Some(shortcuts_overlay(state, &dialogs.shortcuts, width, height));
@@ -2144,5 +2147,70 @@ fn feature_wall_overlay(state: &State, wall: &FeatureWall, width: f32, height: f
         width,
         height,
         |s: &mut State| s.close_feature_wall(),
+    )
+}
+
+
+/// Consent for managed agent status hooks: no third-party config is written before this.
+fn agent_hooks_consent_overlay(state: &State, width: f32, height: f32) -> El {
+    let panel_w = (width - 48.0).clamp(340.0, 460.0);
+    let inner_w = panel_w - 2.0 * PANEL_PAD - 2.0;
+    let title = tr("overlay.agent_hooks.title");
+    let body = tr("overlay.agent_hooks.body");
+    let (body_el, body_h) = wrapped_lines(&body, FS_SMALL, muted(), inner_w, LINE_H_SMALL);
+    let content_h = 20.0 + DIALOG_GAP + body_h + DIALOG_GAP + 16.0 + BUTTON_H;
+    let panel_h = snap4(content_h + 2.0 * PANEL_PAD + 2.0);
+    let cancel = dialog_button(
+        state,
+        "agent_hooks.cancel",
+        &tr("overlay.agent_hooks.cancel"),
+        ButtonTone::Outline,
+        false,
+        |s: &mut State| s.agent_status_cancel_consent(),
+    );
+    let confirm = dialog_button(
+        state,
+        "agent_hooks.confirm",
+        &tr("overlay.agent_hooks.confirm"),
+        ButtonTone::Primary,
+        true,
+        |s: &mut State| s.agent_status_confirm_hooks(),
+    );
+    let content = col()
+        .size(Size::Fixed(inner_w), Size::Grow(1.0))
+        .gap(DIALOG_GAP)
+        .child(
+            El::text(fit_text(&title, 14.0, inner_w, true), 14.0, fg_text())
+                .semibold()
+                .size(Size::Fixed(inner_w), Size::Fixed(20.0)),
+        )
+        .child(body_el)
+        .child(spacer())
+        .child(
+            row()
+                .size(Size::Fixed(inner_w), Size::Fixed(BUTTON_H))
+                .gap(DIALOG_GAP)
+                .align(Align::Center)
+                .child(spacer())
+                .child(cancel)
+                .child(confirm),
+        );
+    let panel = col()
+        .key("agent_hooks.dialog")
+        .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
+        .radius(RADIUS_LG)
+        .fill(t().dialog_surface)
+        .border(over(t().border, t().background), 1.0)
+        .padding(edges(PANEL_PAD, PANEL_PAD, PANEL_PAD, PANEL_PAD))
+        .child(content);
+    modal_frame(
+        "agent_hooks.scrim",
+        &title,
+        panel,
+        panel_w,
+        panel_h,
+        width,
+        height,
+        |s: &mut State| s.agent_status_cancel_consent(),
     )
 }

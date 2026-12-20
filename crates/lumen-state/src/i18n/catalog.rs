@@ -5755,6 +5755,22 @@ pub static CATALOG: &[Message] = &[
         source: "Save",
     },
     Message {
+        id: "overlay.agent_hooks.body",
+        source: "Lumen writes a hook into each agent CLI's own config (Claude settings.json hooks, Codex config.toml notify, Gemini and other managed configs) and runs a loopback server on 127.0.0.1 with a per-launch token. The hook lives in Lumen's data directory, re-reads the endpoint file on every call, prints an empty JSON object so it never blocks the agent, and can be removed from Settings → Agents at any time. Original files are restored byte-for-byte on uninstall.",
+    },
+    Message {
+        id: "overlay.agent_hooks.cancel",
+        source: "Not now",
+    },
+    Message {
+        id: "overlay.agent_hooks.confirm",
+        source: "Install hooks",
+    },
+    Message {
+        id: "overlay.agent_hooks.title",
+        source: "Enable agent status hooks?",
+    },
+    Message {
         id: "overlay.confirm.close_pinned.body",
         source: "This tab is pinned. Are you sure you want to close it?",
     },
@@ -11925,6 +11941,18 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "state.msg.agent_is_turned_off_in_settings",
         source: "{name} is turned off in Settings",
+    },
+    Message {
+        id: "state.msg.agent_status_hooks_disabled",
+        source: "Agent status hooks removed.",
+    },
+    Message {
+        id: "state.msg.agent_status_hooks_enabled",
+        source: "Agent status hooks installed.",
+    },
+    Message {
+        id: "state.msg.agent_status_hooks_failed",
+        source: "Could not install agent status hooks: {err}",
     },
     Message {
         id: "state.msg.all_breakpoints_removed",

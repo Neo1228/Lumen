@@ -55,6 +55,22 @@ Non-loopback `http://` endpoints are ignored for credentialed providers unless `
 | --- | --- |
 | `LUMEN_REMOTE_PASSWORD` | Fixed login password for `lumen remote`. Generated and stored in `remote_password` when unset |
 
+
+
+### Agent status hook variables
+
+Every terminal pane receives these when managed agent status hooks are enabled (re-read from `endpoint.env` by the hook script on each call):
+
+| Variable | Meaning |
+| --- | --- |
+| `LUMEN_AGENT_HOOK_PORT` | Loopback hook server port (`127.0.0.1`) |
+| `LUMEN_AGENT_HOOK_TOKEN` | Per-launch token checked by the server (`X-Lumen-Agent-Hook-Token`) |
+| `LUMEN_AGENT_HOOK_ENV` | `prod` or `dev` |
+| `LUMEN_AGENT_HOOK_VERSION` | Protocol version (1) |
+| `LUMEN_AGENT_HOOK_TRANSPORT` | `raw-json` |
+| `LUMEN_AGENT_HOOK_ENDPOINT` | Absolute path of `endpoint.env` |
+| `LUMEN_PANE_KEY` | Stable pane key (`pane:<dock group>`) used to attribute hook events |
+
 ## Hook and event variables
 
 Set by Lumen when it runs hook or event commands.
