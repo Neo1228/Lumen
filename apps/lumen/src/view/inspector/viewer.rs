@@ -119,7 +119,7 @@ fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32) -> Option
                 &text,
                 render_w,
                 render_h,
-                lumen_framework::Color::rgb(0, 0, 0),
+                Color::rgb(0, 0, 0),
             )?;
             let image = Image::new(render_w, render_h, unpremultiply(rgba))?;
             VIEWER_SVG.with(|cell| {

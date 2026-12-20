@@ -8,7 +8,7 @@ use std::path::Path;
 
 /// Host platform the command is built for (tests pin each one).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ClipboardPlatform {
+pub(super) enum ClipboardPlatform {
     MacOs,
     Linux,
     Windows,
@@ -16,7 +16,7 @@ pub enum ClipboardPlatform {
 
 /// The host platform this build runs on.
 #[must_use]
-pub const fn host_platform() -> ClipboardPlatform {
+pub(super) const fn host_platform() -> ClipboardPlatform {
     if cfg!(target_os = "macos") {
         ClipboardPlatform::MacOs
     } else if cfg!(windows) {
@@ -28,7 +28,7 @@ pub const fn host_platform() -> ClipboardPlatform {
 
 /// A ready-to-spawn process writing file items to the clipboard.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FileClipboardCommand {
+pub(super) struct FileClipboardCommand {
     pub program: String,
     pub args: Vec<String>,
     /// Bytes written to the process stdin before it is awaited.
@@ -37,7 +37,7 @@ pub struct FileClipboardCommand {
 
 /// Percent-encode a path for a `file://` URI, keeping `/` and unreserved characters.
 #[must_use]
-pub fn file_uri(path: &Path) -> String {
+pub(super) fn file_uri(path: &Path) -> String {
     let text = path.to_string_lossy().replace('\\', "/");
     let mut out = String::from("file://");
     if !text.starts_with('/') {
@@ -56,7 +56,7 @@ pub fn file_uri(path: &Path) -> String {
 
 /// Build the command for `paths`, or `None` when there are no files.
 #[must_use]
-pub fn file_clipboard_command(
+pub(super) fn file_clipboard_command(
     paths: &[&Path],
     platform: ClipboardPlatform,
 ) -> Option<FileClipboardCommand> {
@@ -104,7 +104,7 @@ pub fn file_clipboard_command(
 }
 
 /// Run `command` with a bounded wait; returns whether the clipboard tool succeeded.
-pub fn run_file_clipboard(command: &FileClipboardCommand) -> Result<(), String> {
+pub(super) fn run_file_clipboard(command: &FileClipboardCommand) -> Result<(), String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
     use std::time::Duration;

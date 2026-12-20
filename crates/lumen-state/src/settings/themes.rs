@@ -1155,7 +1155,7 @@ pub fn parse_alacritty_yaml(text: &str, name: &str) -> Result<TerminalScheme, St
 
 /// Parse a Warp theme YAML: top-level `background`/`foreground` plus `terminal_colors:`
 /// with `normal:` and `bright:` swatch maps.
-pub fn parse_warp_yaml(text: &str, name: &str) -> Result<TerminalScheme, String> {
+pub(super) fn parse_warp_yaml(text: &str, name: &str) -> Result<TerminalScheme, String> {
     let mut section = String::new();
     let mut fg = None;
     let mut bg = None;
