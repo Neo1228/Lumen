@@ -25,6 +25,7 @@ mod lsp_edit;
 mod lsp_menu;
 mod lsp_more;
 mod lsp_servers;
+mod md_front;
 mod media;
 mod minimap;
 pub use media::{ImageView, ImageZoom, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM};
@@ -36,6 +37,8 @@ mod outline;
 mod pointer;
 mod problems;
 mod save;
+mod save_queue;
+mod split_edit;
 mod status;
 mod table_edit;
 mod table_ui;
@@ -189,6 +192,7 @@ impl State {
         self.sync_editor_view(changed);
         if changed || moved {
             self.ensure_editor_caret_visible();
+            self.split_follow_caret();
         }
         Some(out)
     }
@@ -502,6 +506,8 @@ pub(crate) struct EditorToolsState {
     pub(crate) indent: lumen_editor::indent::IndentStyle,
     pub(crate) last_edit: Option<std::time::Instant>,
     pub(crate) disk_checked: Option<std::time::Instant>,
+    /// Last disk stamp seen for the read-only viewer: `(path, len, mtime)`.
+    pub(crate) viewer_disk: Option<(String, u64, Option<std::time::SystemTime>)>,
     pub(crate) vim: lumen_editor::vim::Vim,
     /// Marks (`ma`, `'<`) the engine set; they follow the text between keys.
     pub(crate) vim_marks: lumen_editor::vim::Marks,
@@ -548,6 +554,10 @@ pub(crate) struct EditorToolsState {
     pub(crate) prompt: Option<EditPrompt>,
     pub(crate) after_save: Option<PendingAction>,
     pub(crate) format_job: Option<FormatJob>,
+    /// A large-buffer save running on a worker thread.
+    pub(crate) save_job: Option<save_queue::SaveFlight>,
+    /// The Markdown preview's front-matter card shows its fields.
+    pub(crate) md_front_open: bool,
     pub(crate) lsp_job: Option<crate::lsp::LspJob>,
     /// Breakpoints, the debug-adapter session and what the Debug panel shows.
     pub(crate) debug: debug::DebugState,
@@ -585,6 +595,7 @@ impl EditorToolsState {
             indent: lumen_editor::indent::IndentStyle::Spaces(4),
             last_edit: None,
             disk_checked: None,
+            viewer_disk: None,
             vim: lumen_editor::vim::Vim::new(),
             vim_marks: lumen_editor::vim::Marks::new(),
             vim_message: None,
@@ -615,6 +626,8 @@ impl EditorToolsState {
             prompt: None,
             after_save: None,
             format_job: None,
+            save_job: None,
+            md_front_open: true,
             lsp_job: None,
             debug: debug::DebugState::default(),
             format_runner: lumen_editor::editor_tools::format_text,

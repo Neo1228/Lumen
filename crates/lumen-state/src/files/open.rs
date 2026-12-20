@@ -144,7 +144,7 @@ pub(crate) fn read_file_job(
             .is_some_and(|ext| {
                 matches!(
                     ext.to_ascii_lowercase().as_str(),
-                    "jpg" | "jpeg" | "jpe" | "gif" | "webp"
+                    "jpg" | "jpeg" | "jpe" | "gif" | "webp" | "bmp" | "ico"
                 )
             })
         && lumen_editor::image_info::image_metadata(&bytes).is_some();

@@ -238,8 +238,13 @@ pub(in crate::view) fn viewer_breadcrumb_row(state: &State, width: f32) -> Optio
 /// Each pane has a small title row that takes keyboard scrolling for that pane.
 pub(in crate::view) fn viewer_split_body(state: &State, width: f32, body_h: f32) -> El {
     let divider_w = 1.0;
-    let pane_w = ((width - divider_w) / 2.0).floor().max(80.0);
-    let primary_w = (width - divider_w - pane_w).max(80.0);
+    let (left_w, right_w) = state.split_pane_widths(width);
+    let editor_right = state.split_editor_on_right();
+    let (primary_w, pane_w) = if editor_right {
+        (right_w, left_w)
+    } else {
+        (left_w, right_w)
+    };
     let inner_h = (body_h - PANE_HEAD_H).max(40.0);
     let primary_path = state
         .inspector()
@@ -261,7 +266,7 @@ pub(in crate::view) fn viewer_split_body(state: &State, width: f32, body_h: f32)
             .unwrap_or(""),
         split_focused,
         "split.head.split",
-        |s| s.focus_split_pane(),
+        |s| s.activate_split_pane(),
         Some(state.split_scroll_sync()),
     );
     let primary = col()
@@ -281,18 +286,23 @@ pub(in crate::view) fn viewer_split_body(state: &State, width: f32, body_h: f32)
             Some(view) => split_code_body(state, &view, pane_w, inner_h),
             None => col().size(Size::Fixed(pane_w), Size::Fixed(inner_h)),
         });
+    let (first, second) = if editor_right {
+        (split, primary)
+    } else {
+        (primary, split)
+    };
     row()
         .key("split.body")
         .size(Size::Grow(1.0), Size::Fixed(body_h))
         .gap(0.0)
-        .child(primary)
+        .child(first)
         .child(
             col()
                 .key("split.divider")
                 .size(Size::Fixed(divider_w), Size::Fixed(body_h))
                 .fill(divider()),
         )
-        .child(split)
+        .child(second)
 }
 
 fn pane_head(
@@ -402,12 +412,12 @@ fn split_code_body(state: &State, view: &SplitView<'_>, width: f32, body_h: f32)
             .padding(Edges::xy(8.0, 0.0))
             .gap(0.0)
             .align(Align::Start);
-        if view.scroll > 0.0 || state.split_editor_view().is_some() {
-            text_row = text_row.button(
+        text_row = text_row
+            .button(
                 format!("split.line.{index}"),
                 tr_args("inspector.tabs.line", &[("n", Arg::Usize(index + 1))]),
-            );
-        }
+            )
+            .on_press(move |s: &mut State| s.split_line_press(index));
         text_row = text_row.child(
             El::mono(number, FS_CAPTION, muted()).size(Size::Fixed(36.0), Size::Fixed(row_h)),
         );
@@ -418,6 +428,15 @@ fn split_code_body(state: &State, view: &SplitView<'_>, width: f32, body_h: f32)
             let w = mono_width(&chunk, 13.0) + 0.35;
             text_row = text_row.child(
                 El::mono(chunk, 13.0, color).size(Size::Fixed(w.max(1.0)), Size::Fixed(row_h)),
+            );
+        }
+        if let Some((_, caret_col)) = view.caret.filter(|(l, _)| *l == index) {
+            let upto: String = line.chars().take(caret_col).collect();
+            text_row = text_row.child(
+                row()
+                    .size(Size::Fixed(1.5), Size::Fixed((row_h - 4.0).max(2.0)))
+                    .fill(accent())
+                    .absolute(44.0 + mono_width(&upto, 13.0), 2.0),
             );
         }
         lines = lines.child(text_row);

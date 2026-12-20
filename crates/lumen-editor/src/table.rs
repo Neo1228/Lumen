@@ -9,6 +9,23 @@ pub enum TableFormat {
     Json,
     Csv,
     Tsv,
+    /// `.csv` text that separates cells with `;` (sniffed, never chosen by extension).
+    Semicolon,
+    /// `.csv` text that separates cells with `|` (sniffed).
+    Pipe,
+}
+
+impl TableFormat {
+    /// The cell separator of a delimited format.
+    pub fn delimiter(self) -> Option<char> {
+        match self {
+            Self::Json => None,
+            Self::Csv => Some(','),
+            Self::Tsv => Some('\t'),
+            Self::Semicolon => Some(';'),
+            Self::Pipe => Some('|'),
+        }
+    }
 }
 
 /// Column names and row cells; every row has the same width as `columns`.
@@ -38,6 +55,61 @@ pub fn format_for_path(path: &str) -> Option<TableFormat> {
     }
 }
 
+/// Lines sampled when guessing a delimiter.
+const SNIFF_LINES: usize = 20;
+
+/// Table format for a path, refining `.csv` by the separator the content actually uses.
+pub fn format_for_content(path: &str, head: &str) -> Option<TableFormat> {
+    match format_for_path(path)? {
+        TableFormat::Csv => Some(sniff_csv_delimiter(head)),
+        other => Some(other),
+    }
+}
+
+/// Count `candidate` outside double quotes on each of the first lines; the separator is the
+/// candidate with the most lines that agree on one non-zero count. Comma wins ties.
+fn sniff_csv_delimiter(head: &str) -> TableFormat {
+    let candidates = [
+        (',', TableFormat::Csv),
+        (';', TableFormat::Semicolon),
+        ('\t', TableFormat::Tsv),
+        ('|', TableFormat::Pipe),
+    ];
+    let lines: Vec<&str> = head
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .take(SNIFF_LINES)
+        .collect();
+    let mut best = (0usize, TableFormat::Csv);
+    for (ch, format) in candidates {
+        let counts: Vec<usize> = lines
+            .iter()
+            .map(|line| {
+                let mut quoted = false;
+                let mut count = 0;
+                for c in line.chars() {
+                    if c == '"' {
+                        quoted = !quoted;
+                    } else if c == ch && !quoted {
+                        count += 1;
+                    }
+                }
+                count
+            })
+            .collect();
+        let agreeing = counts
+            .first()
+            .filter(|first| **first > 0)
+            .map_or(0, |first| {
+                counts.iter().filter(|count| *count == first).count()
+            });
+        if agreeing > best.0 {
+            best = (agreeing, format);
+        }
+    }
+    best.1
+}
+
 fn short_cell(text: &str) -> String {
     if text.chars().count() <= MAX_CELL_CHARS {
         return text.to_owned();
@@ -61,8 +133,10 @@ fn cell_from_value(value: &Value) -> String {
 pub fn parse_table(format: TableFormat, text: &str) -> Result<Table, String> {
     match format {
         TableFormat::Json => parse_json_table(text),
-        TableFormat::Csv => parse_delimited(text, ','),
-        TableFormat::Tsv => parse_delimited(text, '\t'),
+        other => match other.delimiter() {
+            Some(delimiter) => parse_delimited(text, delimiter),
+            None => parse_json_table(text),
+        },
     }
 }
 
@@ -376,5 +450,23 @@ mod tests {
         let table = parse_table(TableFormat::Csv, &text).expect("csv");
         assert!(table.truncated);
         assert_eq!(table.rows.len(), MAX_TABLE_ROWS);
+    }
+    #[test]
+    fn csv_files_are_read_with_the_separator_they_use() {
+        let cases = [
+            ("a,b,c\n1,2,3\n", TableFormat::Csv),
+            ("a;b;c\n1;2;3\n", TableFormat::Semicolon),
+            ("a;b;c\n\"1,5\";2;3\n", TableFormat::Semicolon),
+            ("a|b\n1|2\n", TableFormat::Pipe),
+            ("a\tb\n1\t2\n", TableFormat::Tsv),
+            ("only one column\nsecond\n", TableFormat::Csv),
+            ("a,b;c\n1,2;3\n", TableFormat::Csv),
+        ];
+        for (text, want) in cases {
+            assert_eq!(format_for_content("x.csv", text), Some(want), "{text:?}");
+        }
+        assert_eq!(format_for_content("x.tsv", "a;b\n"), Some(TableFormat::Tsv));
+        let table = parse_table(TableFormat::Semicolon, "a;b\n1;2\n").expect("semicolon");
+        assert_eq!(table.columns, ["a", "b"]);
     }
 }

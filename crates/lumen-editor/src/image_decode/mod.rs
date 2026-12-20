@@ -1,8 +1,9 @@
 //! In-tree decoders for JPEG (baseline and progressive), GIF (all frames, LZW), WebP (lossy,
-//! lossless, alpha and animation) and PNG/APNG, producing straight-alpha RGBA8 pixels for the
+//! lossless, alpha and animation), PNG/APNG, BMP and ICO, producing straight-alpha RGBA8 pixels for the
 //! viewer preview. Standard library only.
 
 pub mod anim;
+mod bmp;
 mod exif;
 #[cfg(test)]
 mod fixtures;
@@ -108,6 +109,16 @@ pub fn decode_png(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
     Ok(image)
 }
 
+/// Decode a Windows bitmap (1-32 bit, bitfields, RLE) to RGBA8.
+pub fn decode_bmp(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
+    bmp::decode_bmp(bytes)
+}
+
+/// Decode the largest entry of an ICO / CUR file (PNG or DIB with an AND mask) to RGBA8.
+pub fn decode_ico(bytes: &[u8]) -> Result<DecodedImage, DecodeError> {
+    bmp::decode_ico(bytes)
+}
+
 /// Encode straight-alpha RGBA8 pixels as a lossless PNG (for copying the viewed image).
 pub fn encode_png(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8>> {
     png::encode_rgba(width, height, rgba)
@@ -152,6 +163,12 @@ pub fn decode_image(bytes: &[u8]) -> Result<Option<DecodedImage>, DecodeError> {
     }
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return decode_png(bytes).map(Some);
+    }
+    if bytes.starts_with(b"BM") && bytes.len() > 26 {
+        return decode_bmp(bytes).map(Some);
+    }
+    if bytes.starts_with(&[0, 0, 1, 0]) || bytes.starts_with(&[0, 0, 2, 0]) {
+        return decode_ico(bytes).map(Some);
     }
     Ok(None)
 }

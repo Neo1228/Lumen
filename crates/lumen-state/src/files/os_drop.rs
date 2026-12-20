@@ -27,6 +27,19 @@ impl State {
         }
     }
 
+    /// True while the pointer is inside the open Files inspector pane.
+    fn pointer_in_file_tree(&self, x: f32, y: f32) -> bool {
+        if !self.inspector_open || self.inspector_tab() != crate::git::InspectorTab::Files {
+            return false;
+        }
+        let widths = self.layout_widths();
+        if widths.inspector <= 0.0 {
+            return false;
+        }
+        let left = self.viewport.0.max(1.0) - widths.inspector;
+        x >= left && x <= self.viewport.0.max(1.0) && y >= 0.0 && y <= self.viewport.1.max(1.0)
+    }
+
     /// The sidebar column under the pointer, when it is open and the pointer is inside it.
     fn pointer_in_sidebar(&self, x: f32, y: f32) -> bool {
         let widths = self.layout_widths();
@@ -62,6 +75,10 @@ impl State {
         }
         if let Some(dir) = self.os_drop_folder() {
             self.import_paths_into_folder(&dir, vec![path]);
+            return;
+        }
+        if self.pointer_in_file_tree(x, y) {
+            self.import_paths_into_folder("", vec![path]);
             return;
         }
         self.attach_dropped_path(&path);
