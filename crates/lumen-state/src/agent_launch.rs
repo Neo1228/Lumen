@@ -1038,9 +1038,11 @@ impl State {
         let command = format_command(row.program, &planned.args);
         self.agent_launch.failure = None;
         self.agent_launch.post_start = None;
+        self.begin_agent_run();
         if let Err(err) =
             self.open_terminal_program(&planned.program, &planned.args, &planned.env, title)
         {
+            self.agent_launch.hibernate.pending_run = None;
             if track_failure {
                 let observation = lumen_agents::failure::Observation {
                     spawn_error: Some(&err),

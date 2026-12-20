@@ -56,7 +56,7 @@ pub use self::scripts::{
 pub use self::store::{AgentPhase, AgentStatusRow, AgentStatusStore, app_agent_type};
 pub use self::title::{TitleStatus, classify_title};
 
-fn real_now_ms() -> u64 {
+pub(crate) fn real_now_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX))
@@ -136,7 +136,10 @@ impl AgentStatusTracker {
 impl State {
     /// Stable key for the currently shown terminal pane, used in env, hooks and status rows.
     pub fn terminal_pane_key(&self) -> String {
-        format!("pane:{}", self.term.group)
+        match self.term.agent.as_ref() {
+            Some(agent) => agent.pane_key.clone(),
+            None => format!("pane:{}", self.term.group),
+        }
     }
 
     /// Start the loopback hook server if it is not running yet.

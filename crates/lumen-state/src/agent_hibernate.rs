@@ -41,6 +41,8 @@ const CLOCK_BASE_MS: u64 = 48 * 60 * 60 * 1000;
 pub(crate) struct TabAgent {
     /// Identity of the tab's agent run (survives tab reordering).
     pub(crate) id: u64,
+    /// Key of the tab's status row: hooks, OSC and title fallbacks of this tab write there.
+    pub(crate) pane_key: String,
     pub(crate) agent: &'static str,
     pub(crate) user_args: Vec<String>,
     pub(crate) user_env: Vec<(String, String)>,
@@ -63,6 +65,10 @@ pub(crate) struct HibernateState {
     next_id: u64,
     /// A conversation scan: the tab run it is for, and the result.
     pub(crate) scan: Option<(u64, Job<Option<SessionRef>>)>,
+    /// Run id the next terminal program belongs to (its status key carries it).
+    pub(crate) pending_run: Option<u64>,
+    /// Run id the last spawned agent program got, taken by the tab record.
+    pub(crate) spawned_run: Option<u64>,
     /// Added to every tab's quiet time (tests).
     #[cfg(test)]
     pub(crate) skew: Duration,
@@ -75,6 +81,8 @@ impl Default for HibernateState {
             last_check: None,
             next_id: 1,
             scan: None,
+            pending_run: None,
+            spawned_run: None,
             #[cfg(test)]
             skew: Duration::ZERO,
         }
@@ -101,9 +109,10 @@ pub(crate) struct AgentLaunchRecord {
 }
 
 impl TabAgent {
-    pub(crate) fn new(id: u64, launch: AgentLaunchRecord, cwd: PathBuf) -> Self {
+    pub(crate) fn new(id: u64, pane_key: String, launch: AgentLaunchRecord, cwd: PathBuf) -> Self {
         Self {
             id,
+            pane_key,
             agent: launch.agent,
             user_args: launch.user_args,
             user_env: launch.user_env,
@@ -119,6 +128,19 @@ impl TabAgent {
 }
 
 impl State {
+    /// Status key of agent run `run` in the shown dock group. One key per run, so two agent
+    /// tabs in one group never share a status row.
+    pub(crate) fn agent_run_key(&self, run: u64) -> String {
+        format!("pane:{}:a{run}", self.term.group)
+    }
+
+    /// Reserve the status key of the agent run that the next terminal program starts.
+    pub(crate) fn begin_agent_run(&mut self) -> u64 {
+        let run = self.agent_launch.hibernate.next_id();
+        self.agent_launch.hibernate.pending_run = Some(run);
+        run
+    }
+
     fn hibernate_settings(&self) -> Settings {
         let prefs = &self.agent_launch.prefs;
         Settings {
@@ -180,6 +202,10 @@ impl State {
                 .saturating_add(u64::try_from(skew.as_millis()).unwrap_or(0));
         let mut sleep_now: Option<u64> = None;
         let mut scan_for: Option<(u64, &'static str, PathBuf, u64)> = None;
+        let wall_ms = crate::agent_status::real_now_ms();
+        let skew_ms = u64::try_from(skew.as_millis()).unwrap_or(0);
+        // Conversations the status feed reported, applied after the pass (the loop borrows tabs).
+        let mut learned: Vec<(u64, SessionRef)> = Vec::new();
         for tab in &self.term.tabs {
             let (Some(agent), Some(session)) = (tab.agent.as_ref(), tab.session.as_ref()) else {
                 continue;
@@ -189,31 +215,85 @@ impl State {
             }
             let quiet = session.quiet_for().saturating_add(skew);
             let quiet_ms = u64::try_from(quiet.as_millis()).unwrap_or(u64::MAX);
-            let since = now_ms.saturating_sub(quiet_ms);
+            let quiet_since = now_ms.saturating_sub(quiet_ms);
+            let feed = self.agent_status.store.row(&agent.pane_key).filter(|row| {
+                matches!(
+                    row.origin,
+                    crate::agent_status::StatusOrigin::Hook | crate::agent_status::StatusOrigin::Osc
+                ) && !row.stale
+            });
+            let reported = feed.and_then(|row| {
+                row.payload
+                    .provider_session
+                    .as_deref()
+                    .filter(|id| !id.is_empty())
+                    .map(|id| SessionRef {
+                        id: id.to_owned(),
+                        transcript_path: row.payload.transcript_path.clone(),
+                    })
+            });
+            if let Some(found) = reported.as_ref()
+                && agent.session.as_ref() != Some(found)
+            {
+                learned.push((agent.id, found.clone()));
+            }
+            let known = reported.clone().or_else(|| agent.session.clone());
+            // The feed's state is exact; without it, quiet output stands in for "done".
+            let (state, state_since, live_subagents) = match feed {
+                Some(row) => {
+                    let age = wall_ms
+                        .saturating_sub(row.state_started_at)
+                        .saturating_add(skew_ms);
+                    let live = row
+                        .payload
+                        .subagents
+                        .iter()
+                        .filter(|child| {
+                            child.state != crate::agent_status::AgentStatusState::Done
+                        })
+                        .count()
+                        + row.payload.background_tasks;
+                    (
+                        feed_state(row.payload.state),
+                        now_ms.saturating_sub(age),
+                        live,
+                    )
+                }
+                None => (
+                    if quiet >= DONE_QUIET {
+                        AgentState::Done
+                    } else {
+                        AgentState::Working
+                    },
+                    quiet_since,
+                    0,
+                ),
+            };
+            let scannable = matches!(agent.agent, "claude" | "codex");
             let snapshot = TabSnapshot {
                 tab: agent.id,
                 agent: agent.agent.to_owned(),
-                state: if quiet >= DONE_QUIET {
-                    AgentState::Done
-                } else {
-                    AgentState::Working
-                },
-                state_since_ms: since,
+                state,
+                state_since_ms: state_since,
                 last_input_ms: None,
-                last_output_ms: Some(since),
+                last_output_ms: Some(quiet_since),
                 visible: false,
-                live_subagents: 0,
+                live_subagents: u32::try_from(live_subagents).unwrap_or(u32::MAX),
                 dispatch_pending: false,
                 remote_driving: false,
                 process_alive: session.exit_info().is_none(),
-                // Judged as if the conversation were known; an unknown one is looked up next.
-                session: Some(agent.session.clone().unwrap_or(SessionRef {
-                    id: "?".to_owned(),
-                    transcript_path: None,
-                })),
+                // Claude and Codex conversations can be looked up in their session files, so
+                // they are judged as if known; an unknown one is scanned for next. Other agents
+                // sleep only once the feed reported their conversation.
+                session: known.clone().or_else(|| {
+                    scannable.then(|| SessionRef {
+                        id: "?".to_owned(),
+                        transcript_path: None,
+                    })
+                }),
             };
             if let Verdict::Sleep { tab } = evaluate(&snapshot, settings, now_ms) {
-                if agent.session.is_some() {
+                if known.is_some() {
                     sleep_now = Some(tab);
                     break;
                 }
@@ -221,6 +301,17 @@ impl State {
                 if retry_ok && scan_for.is_none() {
                     scan_for = Some((tab, agent.agent, agent.cwd.clone(), agent.launched));
                 }
+            }
+        }
+        for (run, found) in learned {
+            if let Some(agent) = self
+                .term
+                .tabs
+                .iter_mut()
+                .filter_map(|tab| tab.agent.as_mut())
+                .find(|agent| agent.id == run)
+            {
+                agent.session = Some(found);
             }
         }
         if let Some(tab) = sleep_now {
@@ -288,6 +379,8 @@ impl State {
             return false;
         };
         session.kill();
+        let key = agent.pane_key.clone();
+        self.agent_status.store.clear_pane(&key);
         let name = lumen_agents::spec(agent.agent).map_or(agent.agent, |spec| spec.label);
         agent.sleeping = Some(SleepRecord {
             agent: agent.agent.to_owned(),
@@ -329,14 +422,21 @@ impl State {
         let title = spec.label.to_owned();
         // The shell starts in the folder the agent ran in, not in the current workspace.
         let workspace = std::mem::replace(&mut self.cwd, PathBuf::from(&record.cwd));
+        let run = self.term.agent.as_ref().map(|agent| agent.id);
+        self.agent_launch.hibernate.pending_run = run;
         let started =
             self.open_terminal_program(&planned.program, &planned.args, &planned.env, &title);
         self.cwd = workspace;
+        self.agent_launch.hibernate.spawned_run = None;
         match started {
             Ok(()) => {
+                let key = run.map(|run| self.agent_run_key(run));
                 if let Some(agent) = self.term.agent.as_mut() {
                     agent.sleeping = None;
                     agent.launched = lumen_core::timeutil::now_secs();
+                    if let Some(key) = key {
+                        agent.pane_key = key;
+                    }
                 }
                 self.agent_launch.running = Some(spec.id);
                 self.status = StatusMessage::info(crate::i18n::tr_args(
@@ -352,14 +452,28 @@ impl State {
 
     /// Remember how the agent in the active tab was launched, for hibernation.
     pub(crate) fn register_tab_agent(&mut self, launch: AgentLaunchRecord) {
-        let id = self.agent_launch.hibernate.next_id();
-        self.term.agent = Some(TabAgent::new(id, launch, self.cwd.clone()));
+        let id = match self.agent_launch.hibernate.spawned_run.take() {
+            Some(id) => id,
+            None => self.agent_launch.hibernate.next_id(),
+        };
+        let key = self.agent_run_key(id);
+        self.term.agent = Some(TabAgent::new(id, key, launch, self.cwd.clone()));
     }
 
     #[cfg(test)]
     pub(crate) fn skew_hibernation_clock_for_test(&mut self, by: Duration) {
         self.agent_launch.hibernate.skew = by;
         self.agent_launch.hibernate.last_check = None;
+    }
+}
+
+fn feed_state(state: Option<crate::agent_status::AgentStatusState>) -> AgentState {
+    use crate::agent_status::AgentStatusState as S;
+    match state {
+        Some(S::Done) => AgentState::Done,
+        Some(S::Blocked) => AgentState::Blocked,
+        Some(S::Waiting) => AgentState::Waiting,
+        Some(S::Working) | None => AgentState::Working,
     }
 }
 

@@ -575,6 +575,89 @@ fn an_idle_background_agent_tab_sleeps_and_wakes_with_the_same_conversation() {
     assert_eq!(state.sleeping_agent_tabs(), 0);
 }
 
+#[cfg(unix)]
+#[test]
+fn an_agent_without_session_files_sleeps_once_the_status_feed_reports_its_conversation() {
+    use crate::agent_status::HookIngress;
+    let (mut state, dir) = fresh_state("agent-hibernate-feed");
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).expect("bin");
+    let script = fake_cli(&bin, "fake-gemini", SLEEPY_CLI);
+    let out = dir.join("wake.log");
+    state.set_agent_sessions_home_for_test(dir.join("home"));
+    state.set_agent_cli_status_for_test("gemini", installed(&script, "0.30.0"));
+    assert!(state.set_agent_env("gemini", &format!("OUT_FILE={}", out.display())));
+    assert!(state.launch_agent_cli("gemini"));
+    wait_for(&mut state, |_| {
+        fs::read_to_string(&out).is_ok_and(|text| text.contains("END"))
+    });
+    let key = state
+        .term
+        .agent
+        .as_ref()
+        .map(|agent| agent.pane_key.clone())
+        .expect("agent tab");
+    assert_eq!(state.terminal_pane_key(), key, "the shown tab owns the key");
+    assert!(state.terminal_new_tab());
+    assert_ne!(state.terminal_pane_key(), key);
+    state.set_hibernate_agents(true);
+    state.skew_hibernation_clock_for_test(Duration::from_secs(7_200));
+    for _ in 0..20 {
+        state.tick();
+    }
+    assert_eq!(state.sleeping_agent_tabs(), 0, "no conversation is known yet");
+    // The hook reports the finished turn and the provider's session id.
+    let now = agent_status::real_now_ms();
+    let ingress = HookIngress {
+        source: "gemini".to_owned(),
+        pane_key: key.clone(),
+        body: serde_json::json!({"hook_event_name": "AfterAgent", "session_id": "g-77"}),
+    };
+    assert!(state.agent_status_apply_ingress(ingress, now));
+    state.skew_hibernation_clock_for_test(Duration::from_secs(7_200));
+    wait_for(&mut state, |s| s.sleeping_agent_tabs() == 1);
+    assert!(state.agent_status.store.row(&key).is_none(), "row cleared");
+    state.terminal_select_tab(0);
+    wait_for(&mut state, |_| {
+        fs::read_to_string(&out).is_ok_and(|text| text.matches("END").count() == 2)
+    });
+    let log = fs::read_to_string(&out).expect("wake log");
+    let second: Vec<&str> = log.lines().skip_while(|l| *l != "END").skip(1).collect();
+    assert_eq!(second, ["--resume", "g-77", "END"]);
+    assert_eq!(state.terminal_pane_key(), key, "the same key after waking");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_busy_feed_state_keeps_the_agent_awake() {
+    use crate::agent_status::HookIngress;
+    let (mut state, dir) = fresh_state("agent-hibernate-busy");
+    let bin = dir.join("bin");
+    fs::create_dir_all(&bin).expect("bin");
+    let script = fake_cli(&bin, "fake-gemini", SLEEPY_CLI);
+    let out = dir.join("wake.log");
+    state.set_agent_cli_status_for_test("gemini", installed(&script, "0.30.0"));
+    assert!(state.set_agent_env("gemini", &format!("OUT_FILE={}", out.display())));
+    assert!(state.launch_agent_cli("gemini"));
+    wait_for(&mut state, |_| {
+        fs::read_to_string(&out).is_ok_and(|text| text.contains("END"))
+    });
+    let key = state.terminal_pane_key();
+    assert!(state.terminal_new_tab());
+    state.set_hibernate_agents(true);
+    let ingress = HookIngress {
+        source: "gemini".to_owned(),
+        pane_key: key,
+        body: serde_json::json!({"hook_event_name": "BeforeAgent", "session_id": "g-1"}),
+    };
+    assert!(state.agent_status_apply_ingress(ingress, agent_status::real_now_ms()));
+    state.skew_hibernation_clock_for_test(Duration::from_secs(7_200));
+    for _ in 0..30 {
+        state.tick();
+    }
+    assert_eq!(state.sleeping_agent_tabs(), 0);
+}
+
 #[test]
 fn hibernation_settings_step_and_persist() {
     let (mut state, dir) = fresh_state("agent-hibernate-prefs");
