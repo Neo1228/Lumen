@@ -3,6 +3,9 @@
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::theme_tokens::mix_alpha;
+use crate::view::agent_cards::{
+    AgentCardKind, agent_card_kind, plan_card, plan_metrics, question_card, question_metrics,
+};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::diff_preview;
 use crate::view::prelude::*;
@@ -85,11 +88,20 @@ impl ApprovalKind {
     }
 }
 
+/// The card kind of a pending request: what the agent backend declared, else read off the tool.
+fn kind_of(state: &State, id: u64, tool: &str, detail: &str) -> ApprovalKind {
+    match agent_card_kind(state, id) {
+        Some(AgentCardKind::Question) => ApprovalKind::Question,
+        Some(AgentCardKind::Plan(_)) => ApprovalKind::Plan,
+        None => ApprovalKind::of(tool, detail),
+    }
+}
+
 fn first_kind(state: &State) -> Option<ApprovalKind> {
     state
         .pending_approvals()
         .first()
-        .map(|item| ApprovalKind::of(&item.tool, &item.detail))
+        .map(|item| kind_of(state, item.id, &item.tool, &item.detail))
 }
 
 pub(super) fn approval_is_full(state: &State) -> bool {
@@ -307,6 +319,25 @@ pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
             detail: Vec::new(),
         };
     };
+    match agent_card_kind(state, item.id) {
+        Some(AgentCardKind::Question) => {
+            let m = question_metrics(state, item.id, chat_w);
+            return ApprovalMetrics {
+                card_h: m.card_h,
+                outer_h: 8.0 + m.card_h + 4.0,
+                detail: m.announce,
+            };
+        }
+        Some(AgentCardKind::Plan(markdown)) => {
+            let m = plan_metrics(&markdown, chat_w);
+            return ApprovalMetrics {
+                card_h: m.card_h,
+                outer_h: 8.0 + m.card_h + 4.0,
+                detail: m.announce,
+            };
+        }
+        None => {}
+    }
     let full = approval_is_full(state);
     let extra = pending.len() > 1;
     if let Some(preview) = &item.preview {
@@ -373,6 +404,12 @@ pub(super) fn approval_metrics(state: &State, chat_w: f32) -> ApprovalMetrics {
 /// `NativeChatApprovalOption`: quiet buttons are `h-6 px-2.5 text-xs font-medium`; full ones
 /// `px-4 py-1.5 text-sm font-semibold`. The default answer fills with the primary colour; a quiet
 /// alternative takes a `chat-foreground/5` wash, a full one a bordered `bg-background` face.
+/// Width of an [`approval_option`] button with `label`.
+fn option_width(label: &str, quiet: bool) -> f32 {
+    let (size, pad) = if quiet { (12.0, 10.0) } else { (13.0, 16.0) };
+    (text_width_px(label, size, !quiet || label.chars().count() > 12) + 1.0 + pad * 2.0).ceil()
+}
+
 pub(super) fn approval_option(
     state: &State,
     key: String,
@@ -386,7 +423,8 @@ pub(super) fn approval_option(
     } else {
         (13.0, 32.0, 16.0)
     };
-    let label_w = text_width_px(label, size, !quiet) + 1.0;
+    // Long quiet labels (agent "always allow" choices) render medium weight: measure bold.
+    let label_w = text_width_px(label, size, !quiet || label.chars().count() > 12) + 1.0;
     let fill = if primary {
         if hovered {
             crate::theme_tokens::mix(accent(), t().card, 90.0)
@@ -447,7 +485,7 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
     } else {
         String::new()
     };
-    let kind = ApprovalKind::of(&item.tool, &item.detail);
+    let kind = kind_of(state, id, &item.tool, &item.detail);
     let tool_name = fit_text(
         &humanize_tool(&item.tool),
         FS_BODY,
@@ -499,8 +537,28 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
         !full,
     )
     .on_press(move |s: &mut State| {
-        s.decide_approval(id, ApprovalDecision::Deny);
+        // Text typed in the composer travels with the denial as the reason.
+        s.deny_with_draft(id);
     });
+    let always_label = state.approval_extra(id).always_label;
+    let deny = match always_label.filter(|_| !has_preview && !full) {
+        Some(label) => {
+            let label = fit_text(&label, 12.0, (chat_w * 0.45).max(80.0), false);
+            let always =
+                approval_option(state, format!("approval.always.{id}"), &label, false, true)
+                    .on_press(move |s: &mut State| {
+                        s.decide_approval(id, ApprovalDecision::ApproveAlways)
+                    });
+            let width =
+                option_width(&tr("chat.approval.deny"), true) + 6.0 + option_width(&label, true);
+            row()
+                .size(Size::Fixed(width), Size::Fixed(24.0))
+                .gap(6.0)
+                .child(deny)
+                .child(always)
+        }
+        None => deny,
+    };
     let dark_surface = if t().dark {
         crate::theme_tokens::mix(t().foreground, t().card, 4.5)
     } else {
@@ -526,7 +584,14 @@ pub(super) fn approval_row(state: &State, chat_w: f32, height: f32) -> El {
         .border(t().border, 1.0)
         .radius(RADIUS_LG) // `rounded-lg`
         .gap(if full { 8.0 } else { 6.0 });
-    let card = if let Some(preview) = &item.preview {
+    let card = if let Some(agent_kind) = agent_card_kind(state, id) {
+        match agent_kind {
+            AgentCardKind::Question => question_card(card, state, chat_w, id, &extra),
+            AgentCardKind::Plan(markdown) => {
+                plan_card(card, chat_w, &markdown, &title_text, approve, deny, &extra)
+            }
+        }
+    } else if let Some(preview) = &item.preview {
         approval_card_preview(
             card,
             state,

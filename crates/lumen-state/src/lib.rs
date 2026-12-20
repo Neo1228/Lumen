@@ -16,11 +16,13 @@
 mod accounts;
 mod agent_history;
 mod agent_hibernate;
+mod agent_backend;
 mod agent_launch;
 pub mod agent_status;
 mod agent_launch_detect;
 mod agent_launch_plan;
 mod agent_launch_sessions;
+mod agent_scenes;
 mod agents;
 mod app_menu;
 mod app_menu_native;

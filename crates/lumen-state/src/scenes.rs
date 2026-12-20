@@ -838,6 +838,22 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_computer_use(true);
         state.show_settings_anchor(crate::SettingsPane::Browser, "computer-use");
     }),
+    // Agent backends: question card, plan review and an approval with "always allow".
+    ("agent-question", |state| state.scene_agent_question()),
+    ("agent-plan", |state| state.scene_agent_plan()),
+    ("agent-always", |state| state.scene_agent_always()),
+    ("light-agent-question", |state| {
+        state.set_theme(false);
+        state.scene_agent_question();
+    }),
+    ("light-agent-plan", |state| {
+        state.set_theme(false);
+        state.scene_agent_plan();
+    }),
+    ("agent-question-ko", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_agent_question();
+    }),
 ];
 
 impl State {

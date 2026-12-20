@@ -417,6 +417,7 @@ fn text_from_separate_tool_turns_is_split_by_a_paragraph_break() {
         cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         approval: None,
         mcp_servers: Vec::new(),
+        agent_session: None,
     };
     let agent = ureq::Agent::new_with_defaults();
     let mut events = Vec::new();
@@ -471,6 +472,7 @@ mod send_native_loop {
             cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
             approval: None,
             mcp_servers: Vec::new(),
+            agent_session: None,
         }
     }
 
@@ -933,6 +935,7 @@ fn native_requests_send_effort_and_task_delegates_to_a_nested_agent() {
         cancel: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         approval: None,
         mcp_servers: Vec::new(),
+        agent_session: None,
     };
     let agent = ureq::Agent::new_with_defaults();
     let mut events = Vec::new();

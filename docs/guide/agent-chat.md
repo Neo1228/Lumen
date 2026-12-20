@@ -43,12 +43,32 @@ Switch with `/mode <plan|build|full>` and `/approvals <auto|ask|deny>`. A pendin
 /usage                    token and cost summary
 ```
 
-- Providers: `opengateway`, `lumen-native`, `anthropic`, `gemini`, `codex-cli`, `claude-cli`, `ollama`.
+- Providers: `opengateway`, `lumen-native`, `anthropic`, `gemini`, `codex-cli`, `claude-cli`, `ollama`, and one `acp-<agent>` provider per installed ACP agent (see [External agents](#external-agents)).
 - Effort levels: `minimal`, `low`, `medium`, `high`, `xhigh`, `ultra`, `persistent`, `max`. Each provider exposes a subset. The direct Anthropic provider maps medium and above to extended thinking budgets.
 - OpenGateway retries transient failures with bounded exponential backoff, rotates API keys and base URLs, and falls back to the next model when a request fails before producing output.
 - Direct Anthropic Messages requests stream SSE with tool use, inline images, prompt caching breakpoints (`cache_control`) on the system prompt, tools and last user turn, and extended thinking blocks replayed with their signatures. Gemini `generateContent` requests stream SSE with function declarations, inline image data and function-call loops.
 - Lumen Native and direct providers share the built-in tools: `list_dir`, `read_file`, `write_file`, `file_hash`, `replace_in_file`, `apply_patch`, `edit`, `search_files`, `glob`, `run_command`, `web_fetch`, `todo`, and `task` (native only). Write tools accept `expected_hash` for optimistic concurrency.
 - `apply_patch` and `edit` apply diff-based changes atomically across one or more workspace files: unified diffs (`--- a/path`, `+++ b/path`, `@@ -a,b +c,d @@`, with `/dev/null` to create or delete) or search/replace blocks (`*** Update File: path` with `<<<<<<< SEARCH` / `=======` / `>>>>>>> REPLACE`, `*** Add File:`, `*** Delete File:`), plus an `edits` array. Context matching tolerates indentation and trailing whitespace drift, keeps the file's own context lines, rejects path escapes and symlink targets, and makes no writes when any file fails. Failure text names the hunk or block, shows nearby file lines, and tells the model what to fix.
+
+## External agents
+
+Claude Code, Codex and every ACP agent run behind their own machine protocols, so their tool calls, approvals, questions, plans and usage arrive as data instead of terminal text. Each turn spawns the agent CLI, resumes its stored session, streams the answer into the transcript and tears the process down (a crash shows the exit status and the last stderr lines).
+
+| Provider | Process and protocol |
+|---|---|
+| `claude-cli` | `claude -p --input-format stream-json --output-format stream-json --permission-prompt-tool stdio`: permission prompts, `AskUserQuestion` and `ExitPlanMode` arrive as `control_request` messages and are answered with a `control_response`; `--resume <session id>` continues the conversation. Without an approval channel the CLI still runs one-shot. |
+| `codex-cli` | `codex app-server` (JSON-RPC): `thread/start` or `thread/resume`, `turn/start`, `turn/interrupt`; command, file-change, permission, user-input and MCP-elicitation requests are answered from Lumen. Without an approval channel it still runs `codex exec`. |
+| `acp-<agent>` | Agent Client Protocol (JSON-RPC 2.0 over stdio): `initialize`, `session/new` (or `session/resume` / `session/load` for a stored session), `session/prompt`, `session/update`, `session/request_permission`, `elicitation/create`, `fs/read_text_file`, `fs/write_text_file` and `terminal/*`. Built in: OMP, OpenCode, Gemini CLI, Goose, Kimi, Qwen Code, Copilot, Cursor Agent, Auggie, Cline, CodeBuddy, Kilo, MiMo, Hermes, Devin, Droid, Grok and Qoder CN; only installed ones appear in the model picker. |
+
+- **Approvals** use the normal approval card. An agent that can remember a choice adds an **Always allow …** button; typing a reason in the composer and pressing **Deny** sends it to the agent. In `auto` approvals the agent's tool calls are approved but questions and plan reviews still ask you.
+- **Question card**: tabs per question, numbered options (press `1`–`9` while the composer is empty), multi-select, and a typed answer from the composer (Enter). A single choice moves to the next unanswered question; **Submit answers** (or Enter) sends them. Answered cards leave an `ask_user` row in the transcript.
+- **Plan review card**: the plan the agent proposes (Claude `ExitPlanMode`, ACP plan approval). **Approve plan** (Enter with an empty composer) lets it start; **Keep planning** sends the composer text back as feedback.
+- **Files and commands**: `fs/*` is confined to the workspace (no `..`, no symlink escapes, no writes inside `.git`); writes show a diff approval first unless you already approved an edit this turn, and are refused in Plan mode. `terminal/*` runs the requested program with its arguments directly (never through a shell string), with bounded output, after an approval.
+- **Sessions resume** across turns and restarts while the chat transcript still matches the agent's memory (`agent_sessions.json`); rewinding, retrying, compaction or switching the provider starts a fresh agent session and replays the visible history.
+- **Cancel** (`Esc`/Stop) interrupts the turn (`session/cancel`, a Claude `interrupt` request, Codex `turn/interrupt`), answers every open prompt as cancelled and kills the process tree if the agent does not stop within eight seconds.
+- Add your own ACP agent in `<data dir>/acp_agents.json`: `[{"id": "my-agent", "label": "My agent", "command": "my-agent", "args": ["--acp"], "env": {"KEY": "value"}}]` (ids are lower-case letters, digits, `-` and `_`; an entry with a built-in id replaces it).
+
+Limits: Codex file-change approvals show the changed paths but not per-hunk toggles, a denial reason is delivered only to Claude Code (ACP and Codex have no field for it), and the ACP `terminal/*` and `fs/*` methods are offered but many agents ignore them and use their own tools.
 
 ## Diff approval cards
 

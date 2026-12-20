@@ -285,6 +285,7 @@ impl State {
             return;
         };
         self.checkpoint_commit_turn();
+        self.flush_agent_sessions();
         let turn_session = run
             .slot
             .and_then(|(session_index, _)| self.sessions.get(session_index))

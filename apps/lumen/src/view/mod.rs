@@ -22,6 +22,7 @@ use self::widgets::is_hovered;
 
 pub(crate) mod about_dialog;
 pub(crate) mod access;
+mod agent_cards;
 mod agents_catalog;
 mod app_glyphs;
 mod app_menu;

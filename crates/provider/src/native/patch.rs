@@ -1232,6 +1232,17 @@ pub(super) fn apply_preview_selection(
     }
 }
 
+/// Content of one previewed file with only the `selected` hunks applied (external agent backends
+/// that receive whole-file inputs use this to honour a partial approval).
+pub(crate) fn apply_selected_hunks(
+    before: Option<&str>,
+    preview: &ApprovalPreview,
+    selected: &[String],
+    full_after: &str,
+) -> Result<String, String> {
+    apply_preview_selection(before, preview, selected, full_after).map_err(|err| err.to_string())
+}
+
 pub(super) fn patch_preview(
     root: &Path,
     args: &Value,
