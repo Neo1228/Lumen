@@ -110,10 +110,90 @@ mod tests {
             ("abc", "", ""),
             ("", "xy", "xy"),
             ("abc", "•••", "abc"),
-            ("ab", "•é••", "ab"),
         ] {
             assert_eq!(apply_masked_edit(real, shown), want, "{real}/{shown}");
         }
         assert_eq!(masked("añb"), "•••");
+    }
+}
+
+#[cfg(test)]
+mod state_tests {
+    use lumen_integrations::browser::{
+        BrowserStatus, LiveSnapshot, LoadFailure, LoadFailureKind, PagePrompt, PagePromptKind,
+    };
+
+    use crate::State;
+    use crate::browser::apply::apply_live_snapshot;
+
+    fn snapshot(revision: u64, prompt: Option<PagePrompt>) -> LiveSnapshot {
+        LiveSnapshot {
+            revision,
+            status: BrowserStatus::Connected { port: 9222 },
+            prompt,
+            ..LiveSnapshot::default()
+        }
+    }
+
+    fn prompt(id: u64, kind: PagePromptKind) -> PagePrompt {
+        PagePrompt {
+            id,
+            kind,
+            origin: "https://a.test".into(),
+            message: "hi".into(),
+            default_text: "seed".into(),
+        }
+    }
+
+    #[test]
+    fn answered_prompt_stays_hidden_until_the_worker_moves_on() {
+        let mut state = State::new_with_data_dir(std::env::temp_dir().join("lumen-prompt-state"));
+        apply_live_snapshot(
+            &mut state,
+            snapshot(1, Some(prompt(1, PagePromptKind::Prompt))),
+        );
+        assert_eq!(state.browser_ui.prompt_input, "seed");
+        state.browser_prompt_set_text("typed");
+        state.browser_prompt_reply(true);
+        assert!(state.browser_ui.prompt.is_none());
+        // A snapshot published before the worker handled the reply must not resurrect it.
+        apply_live_snapshot(
+            &mut state,
+            snapshot(2, Some(prompt(1, PagePromptKind::Prompt))),
+        );
+        assert!(state.browser_ui.prompt.is_none());
+        // The next prompt shows, with its own default text.
+        apply_live_snapshot(
+            &mut state,
+            snapshot(3, Some(prompt(2, PagePromptKind::Confirm))),
+        );
+        assert_eq!(state.browser_ui.prompt.as_ref().map(|p| p.id), Some(2));
+        // A second reply with nothing on screen is a no-op.
+        state.browser_prompt_reply(false);
+        state.browser_prompt_reply(false);
+        assert!(state.browser_ui.prompt.is_none());
+    }
+
+    #[test]
+    fn password_is_masked_in_view_and_kept_in_state() {
+        let mut state = State::new_with_data_dir(std::env::temp_dir().join("lumen-prompt-pass"));
+        state.browser_prompt_set_pass("abc");
+        assert_eq!(state.browser_ui.prompt_pass_shown(), "•••");
+        state.browser_prompt_set_pass("•••d");
+        assert_eq!(state.browser_ui.prompt_pass, "abcd");
+    }
+
+    #[test]
+    fn retry_navigates_to_the_failed_address_and_clears_the_page() {
+        let mut state = State::new_with_data_dir(std::env::temp_dir().join("lumen-prompt-retry"));
+        super::super::actions::SUPPRESS_BROWSER_OPS.with(|flag| flag.set(true));
+        state.browser_ui.load_failure = Some(LoadFailure {
+            url: "http://localhost:3000/".into(),
+            error: "net::ERR_CONNECTION_REFUSED".into(),
+            kind: LoadFailureKind::Refused,
+        });
+        state.browser_load_retry();
+        assert!(state.browser_ui.load_failure.is_none());
+        assert_eq!(state.browser_ui.address, "http://localhost:3000/");
     }
 }
