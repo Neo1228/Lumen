@@ -10,8 +10,8 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, format_bytes, mono_width, shorten, text_width_px};
 use crate::view::theme::{
-    ALPHA_HOVER, ALPHA_ROW_HOVER, ALPHA_SOFT, FS_CAPTION, FS_LABEL, FS_SMALL, RADIUS_SM, accent,
-    divider, edges, fg_text, muted, over, sidebar_surface,
+    ALPHA_HOVER, ALPHA_ROW_HOVER, ALPHA_SOFT, FS_CAPTION, FS_SMALL, RADIUS_SM, accent, divider,
+    edges, muted, over, sidebar_surface,
 };
 use crate::view::widgets::{
     fixed_label, hairline, icon_button, is_hovered, small_button, small_button_with_icon, spacer,
@@ -123,7 +123,7 @@ pub(in crate::view) fn centre_viewer_footer(state: &State, width: f32) -> El {
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(CENTRE_FOOTER_H - 1.0))
-                .padding(edges(14.0, 0.0, 8.0, 0.0))
+                .padding(edges(14.0, 0.0, 14.0, 0.0))
                 .align(Align::Center)
                 .child(viewer_meta_row(state, &meta, false, false)),
         )
@@ -341,24 +341,23 @@ fn viewer_title_row(
                 .on_press(|s: &mut State| s.close_viewer()),
             )
         });
+    // Reference `.editor-header-path`: 12px monospace, muted-foreground, normal weight.
     if !path_prefix.is_empty() {
         row1 = row1.child(
-            El::mono(path_prefix.to_owned(), FS_LABEL, muted())
+            El::mono(path_prefix.to_owned(), FS_SMALL, muted())
                 .key("viewer.path.prefix")
-                .medium()
                 .size(
-                    Size::Fixed(mono_width(path_prefix, FS_LABEL)),
+                    Size::Fixed(mono_width(path_prefix, FS_SMALL)),
                     Size::Fixed(18.0),
                 ),
         );
     }
     if !path_name.is_empty() {
         row1 = row1.child(
-            El::mono(path_name.to_owned(), FS_LABEL, fg_text())
+            El::mono(path_name.to_owned(), FS_SMALL, muted())
                 .key("viewer.path.name")
-                .medium()
                 .size(
-                    Size::Fixed(mono_width(path_name, FS_LABEL) + 1.0),
+                    Size::Fixed(mono_width(path_name, FS_SMALL) + 1.0),
                     Size::Fixed(18.0),
                 ),
         );

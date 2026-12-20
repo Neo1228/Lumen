@@ -156,7 +156,14 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
         .gap(0.0);
     if thumbs_w > 0.0 {
         middle = middle
-            .child(thumb_strip(state, &path, page, pages, content_h))
+            .child(thumb_strip(
+                state,
+                &path,
+                page,
+                pages,
+                content_h,
+                pdf.thumb_top,
+            ))
             .child(
                 col()
                     .size(Size::Fixed(1.0), Size::Fixed(content_h))
@@ -264,7 +271,11 @@ fn pdf_canvas(
     let (w, h) = ((pw * scale).max(1.0), (ph * scale).max(1.0));
     let max_scroll = (h + 24.0 - height).max(0.0);
     state.report_viewer_extent(path, h + 24.0, height);
-    let scroll = state.scroll().viewer_scroll.clamp(0.0, max_scroll);
+    let scroll = if state.pdf_bottom_pending() {
+        max_scroll
+    } else {
+        state.scroll().viewer_scroll.clamp(0.0, max_scroll)
+    };
     let x = ((width - w) * 0.5).max(0.0);
     let y = if h + 24.0 <= height {
         (height - h) * 0.5
@@ -282,12 +293,17 @@ fn pdf_canvas(
 }
 
 /// Thumbnails around the current page; clicking one goes to it.
-fn thumb_strip(state: &State, path: &str, page: usize, pages: usize, height: f32) -> El {
+fn thumb_strip(
+    state: &State,
+    path: &str,
+    page: usize,
+    pages: usize,
+    height: f32,
+    thumb_top: usize,
+) -> El {
     let per = (((height - 8.0) / THUMB_TILE_H).floor() as usize).max(1);
-    let first = page
-        .saturating_sub(1)
-        .saturating_sub(per / 2)
-        .min(pages.saturating_sub(per));
+    state.report_pdf_thumbs_visible(per);
+    let first = thumb_top.min(pages.saturating_sub(per));
     let mut strip = col()
         .key("viewer.pdf.strip")
         .role("list")
