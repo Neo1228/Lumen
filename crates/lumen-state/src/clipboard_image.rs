@@ -409,5 +409,4 @@ mod tests {
         assert_eq!(state.pending_images()[0].media_type, "image/png");
         assert!(!out.exists(), "temp export file is removed");
     }
-
 }
