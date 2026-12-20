@@ -536,6 +536,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("chat.approval.allow_tool", "允许 {tool}？"),
     ("chat.approval.approve_plan", "批准计划"),
     ("chat.approval.approve_selected", "批准所选"),
+    ("chat.approval.cancel", "取消"),
     ("chat.approval.changed", "已更改的"),
     ("chat.approval.decline", "拒绝"),
     ("chat.approval.deleted", "已删除"),

@@ -2151,6 +2151,10 @@ pub static CATALOG: &[Message] = &[
         source: "Approve selected",
     },
     Message {
+        id: "chat.approval.cancel",
+        source: "Cancel",
+    },
+    Message {
         id: "chat.approval.changed",
         source: "changed",
     },
