@@ -63,7 +63,7 @@ Lumen keeps application state under the data directory and project-local configu
 | `pane_prefs.json` | JSON | Default agent, permission presets and per-agent overrides, disabled agents, folder trust (`trust_folders`), agent hibernation (`hibernate_agents`, `hibernate_idle_minutes`), the chat-or-terminal surface (`agent_default_surface`, `agent_surfaces`) and the daily release check (`check_agent_updates`), terminal, browser and Git pane preferences |
 | `<agent config>.lumen-backup` | Copy of a third-party file | Written once, mode 0600, before Lumen first edits an agent's own configuration for folder trust (opt-in) |
 | `pet.json` | JSON | Status pet preference |
-| `crash.json` | JSON | Local panic record |
+| `crash.json` | JSON | Local panic record (crash reports live under `crashes/`) |
 | `ssh_host_ed25519_key`, `authorized_keys`, `remote_password` | SSH material | Remote REPL identity and login |
 | `browser-profiles/<hash>/` | Directory | Per-workspace browser profile |
 | `browser-history.json` | JSON | Browser history keyed by workspace |
@@ -127,12 +127,13 @@ The store also includes an internal starter-data seed marker. Recovery files may
 
 ```json
 {
-  "lang": "en",
+  "lang": "system",
   "notify_turn": true,
   "notify_agent": true,
   "notify_approval": true,
   "notify_error": true,
   "notify_job": true,
+  "notify_terminal_bell": false,
   "dnd": false,
   "quiet_hours": false,
   "quiet_start": 1320,
@@ -141,43 +142,122 @@ The store also includes an internal starter-data seed marker. Recovery files may
   "terminal_shell": "",
   "density": "comfortable",
   "editor_font_size": 13.0,
-  "terminal_font_size": 12.5,
+  "terminal_font_size": 14.0,
   "terminal_font_family": "default",
-  "terminal_line_height": 1.52,
+  "terminal_line_height": 1.36,
   "word_wrap": true,
-  "terminal_scrollback": 10000,
+  "editor_minimap": false,
+  "editor_inline_blame": false,
+  "terminal_scheme": "",
+  "editor_formatters": {},
+  "terminal_scrollback": 5000,
   "terminal_copy_on_select": false,
   "terminal_palette": "midnight",
+  "suppress_when_focused": true,
   "notify_sound": true,
   "sound_turn": "glass",
   "sound_agent": "hero",
   "reduce_motion": "system",
-  "theme_id": ""
+  "follow_system_theme": false,
+  "theme_id": "",
+  "menu_bar_mode": "native",
+  "window_translucency": false,
+  "dictation_engine": "auto",
+  "dictation_language": "auto",
+  "dictation_endpoint": "",
+  "dictation_model": "",
+  "dictation_whisper_model": "",
+  "dictation_silence_stop": false,
+  "tour_seen": false,
+  "tab_order": "most_recent",
+  "preview_tabs": true,
+  "open_files_in_side_panel": false,
+  "auto_save": false,
+  "auto_save_delay_ms": 1000,
+  "editor_font_family": "default",
+  "editor_font_weight": 400,
+  "editor_line_height": 0.0,
+  "editor_ligatures": "off",
+  "editor_end_of_line": "auto",
+  "diff_default_view": "inline",
+  "diff_wrap_lines": false,
+  "diff_collapse_unchanged": false,
+  "markdown_default_view": "preview",
+  "terminal_follows_app_theme": true,
+  "confirm_close_running": true,
+  "confirm_close_pinned": true,
+  "confirm_delete_automation": true,
+  "telemetry_opted_in": false,
+  "agent_status_hooks": false,
+  "agent_status_hooks_consented": false
 }
 ```
 
 | Key | Values | Default |
 | --- | --- | --- |
-| `lang` | `en`, `ko` | `en` |
-| `notify_turn`, `notify_agent`, `notify_approval`, `notify_error`, `notify_job`, `notify_terminal_bell` | bool | true |
+| `lang` | string | `system` |
+| `notify_turn` | bool | true |
+| `notify_agent` | bool | true |
+| `notify_approval` | bool | true |
+| `notify_error` | bool | true |
+| `notify_job` | bool | true |
+| `notify_terminal_bell` | bool | false |
 | `dnd` | bool | false |
 | `quiet_hours` | bool | false |
-| `quiet_start`, `quiet_end` | minutes since midnight (0–1439) | 1320, 420 |
-| `indent_width` | 0, 2, 4, 8 | 0 (language default) |
-| `terminal_shell` | string | empty (account shell) |
-| `density` | `comfortable`, `compact` | `comfortable` |
-| `editor_font_size` | number 9–24 | 13.0 |
-| `terminal_font_size` | number 9–24 | 12.5 |
+| `quiet_start` | integer | 1320 |
+| `quiet_end` | integer | 420 |
+| `indent_width` | integer | 0 |
+| `terminal_shell` | string | empty |
+| `density` | string | `comfortable` |
+| `editor_font_size` | number | 13.0 |
+| `terminal_font_size` | number | 14.0 |
 | `terminal_font_family` | string | `default` |
-| `terminal_line_height` | number 1.0–2.4 | 1.52 |
+| `terminal_line_height` | number | 1.36 |
 | `word_wrap` | bool | true |
-| `terminal_scrollback` | number 100–200000 | 10000 |
+| `editor_minimap` | bool | false |
+| `editor_inline_blame` | bool | false |
+| `terminal_scheme` | string | empty |
+| `editor_formatters` | object | empty object |
+| `terminal_scrollback` | integer | 5000 |
 | `terminal_copy_on_select` | bool | false |
-| `terminal_palette` | string (`midnight`, `paper`, `tundra`, `ember`, `slate`, `orchid`) | `midnight` |
+| `terminal_palette` | string | `midnight` |
+| `suppress_when_focused` | bool | true |
 | `notify_sound` | bool | true |
-| `sound_turn`, `sound_agent` | sound name or `none` | `glass`, `hero` |
-| `reduce_motion` | `system`, `reduced`, `full` | `system` |
-| `theme_id` | theme file stem or empty | empty (built-in theme) |
+| `sound_turn` | string | `glass` |
+| `sound_agent` | string | `hero` |
+| `reduce_motion` | string | `system` |
+| `follow_system_theme` | bool | false |
+| `theme_id` | string | empty |
+| `menu_bar_mode` | string | `native` |
+| `window_translucency` | bool | false |
+| `dictation_engine` | string | `auto` |
+| `dictation_language` | string | `auto` |
+| `dictation_endpoint` | string | empty |
+| `dictation_model` | string | empty |
+| `dictation_whisper_model` | string | empty |
+| `dictation_silence_stop` | bool | false |
+| `tour_seen` | bool | false |
+| `tab_order` | string | `most_recent` |
+| `preview_tabs` | bool | true |
+| `open_files_in_side_panel` | bool | false |
+| `auto_save` | bool | false |
+| `auto_save_delay_ms` | integer | 1000 |
+| `editor_font_family` | string | `default` |
+| `editor_font_weight` | integer | 400 |
+| `editor_line_height` | number | 0.0 |
+| `editor_ligatures` | string | `off` |
+| `editor_end_of_line` | string | `auto` |
+| `diff_default_view` | string | `inline` |
+| `diff_wrap_lines` | bool | false |
+| `diff_collapse_unchanged` | bool | false |
+| `markdown_default_view` | string | `preview` |
+| `terminal_follows_app_theme` | bool | true |
+| `confirm_close_running` | bool | true |
+| `confirm_close_pinned` | bool | true |
+| `confirm_delete_automation` | bool | true |
+| `telemetry_opted_in` | bool | false |
+| `agent_status_hooks` | bool | false |
+| `agent_status_hooks_consented` | bool | false |
 
 A damaged file is kept aside and defaults load.
 
@@ -528,5 +608,5 @@ Destinations: file export (`<data dir>/exports/shares/*.lumenshare`, 0600), comp
 | `updates/pending.json`, `updates/result.txt`, `updates/helper.sh` or `helper.ps1` | Install record, the helper's outcome, the helper script | 0600 / 0700 |
 | `telemetry/settings.json` | `choice`, `endpoint`, `install_id`, `asked_at` | 0600 |
 | `telemetry/events.jsonl`, `telemetry/outbox.jsonl` | Logged events (newest 500) and events waiting for the endpoint | 0600 |
-| `crashes/reports.json`, `crashes/settings.json` | Up to 10 redacted reports with status; the optional upload endpoint | 0600 |
+| `crashes/reports.json`, `crashes/breadcrumbs.json`, `crashes/settings.json` | Up to 5 redacted reports with status, breadcrumbs, and the optional upload endpoint | 0600 |
 | `runtime/ipc.json`, `runtime/ipc.sock`, `runtime/token`, `runtime/tokens.json` | Control endpoint metadata, socket, master token, hashed scoped tokens | dir 0700, files 0600 |

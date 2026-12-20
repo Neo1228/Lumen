@@ -386,12 +386,13 @@ pub(crate) fn sync_plain_lines(rows: &mut Vec<String>, text: &str) -> Option<Lin
     let new_lines: Vec<&str> = logical_lines(text).collect();
     let new_count = new_lines.len();
     let mut head = 0usize;
-    let mut iter = logical_lines(text);
-    while head < old_count {
-        match iter.next() {
-            Some(line) if rows[head] == line => head += 1,
-            _ => break,
-        }
+    while head < old_count
+        && head < new_count
+        && rows
+            .get(head)
+            .is_some_and(|row| row == new_lines.get(head).copied().unwrap_or(""))
+    {
+        head += 1;
     }
     let max_tail = old_count.min(new_count).saturating_sub(head);
     let mut tail = 0usize;

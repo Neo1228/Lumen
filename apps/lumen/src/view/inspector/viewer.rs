@@ -1193,13 +1193,8 @@ pub(super) fn viewer_code_body(state: &State, width: f32, body_h: f32) -> El {
         1_000_000
     };
     let editing = state.inspector().edit_mode && state.inspector().editor.is_some();
-    let folds = state.editor_folds();
-    let fold_end = |line: usize| {
-        folds
-            .iter()
-            .find(|(first, _)| *first == line)
-            .map(|(_, last)| *last)
-    };
+    let folds: std::collections::HashMap<usize, usize> = state.editor_folds().into_iter().collect();
+    let fold_end = |line: usize| folds.get(&line).copied();
     // Lines that open an indentation block: a chevron in the gutter folds or unfolds them.
     let foldable: Vec<usize> = state
         .editor_fold_ranges()

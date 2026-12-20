@@ -790,9 +790,39 @@ fn merge_chunk(results: &mut Vec<SearchFileResult>, path: String, mut matches: V
     match results.binary_search_by(|file| file.path.as_str().cmp(path.as_str())) {
         Ok(index) => {
             if let Some(file) = results.get_mut(index) {
-                file.matches.append(&mut matches);
-                file.matches
-                    .sort_by_key(|m| (m.line, m.column, m.match_length));
+                let existing = std::mem::take(&mut file.matches);
+                let mut merged = Vec::with_capacity(existing.len() + matches.len());
+                let (mut left, mut right) = (
+                    existing.into_iter().peekable(),
+                    matches.into_iter().peekable(),
+                );
+                loop {
+                    match (left.peek(), right.peek()) {
+                        (Some(a), Some(b)) => {
+                            let ka = (a.line, a.column, a.match_length);
+                            let kb = (b.line, b.column, b.match_length);
+                            if ka <= kb {
+                                if let Some(item) = left.next() {
+                                    merged.push(item);
+                                }
+                            } else if let Some(item) = right.next() {
+                                merged.push(item);
+                            }
+                        }
+                        (Some(_), None) => {
+                            if let Some(item) = left.next() {
+                                merged.push(item);
+                            }
+                        }
+                        (None, Some(_)) => {
+                            if let Some(item) = right.next() {
+                                merged.push(item);
+                            }
+                        }
+                        (None, None) => break,
+                    }
+                }
+                file.matches = merged;
             }
         }
         Err(index) => {

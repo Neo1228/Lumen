@@ -136,3 +136,5 @@ The Settings search filters the catalogue of every setting row across panes, up 
 
 
 Settings → Agents → **Status** includes **Agent status hooks**: enabling it asks for consent once, then installs Lumen's managed hook into each agent CLI config and starts the loopback hook server. Turning it off removes the managed entries and restores untouched configs.
+
+See also: [Deep links and sharing](deep-links-and-sharing.md).

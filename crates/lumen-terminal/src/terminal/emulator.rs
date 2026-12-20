@@ -66,7 +66,10 @@ impl Dimensions for GridSize {
 
 fn config_for(cols: u16, scrollback: Option<usize>) -> Config {
     Config {
-        scrolling_history: scrollback.unwrap_or_else(|| history_lines_for(cols)),
+        scrolling_history: scrollback.map_or_else(
+            || history_lines_for(cols),
+            |rows| rows.min(MAX_HISTORY_LINES),
+        ),
         // A program may put text on the clipboard (tmux, vim over ssh); it may never read it.
         osc52: Osc52::OnlyCopy,
         // Advertise and honour the Kitty keyboard protocol (CSI > flags u push/pop).

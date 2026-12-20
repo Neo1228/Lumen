@@ -84,41 +84,69 @@ These preferences have no slot in the session store and live in `preferences.jso
 
 | Key | Type | Default | Pane |
 | --- | --- | --- | --- |
-| `lang` | `system`, `en` or `ko` | `en` | General → Language. `system` follows `LC_ALL`, `LC_MESSAGES`, `LANG` or `LANGUAGE` |
-| `density` | `comfortable` or `compact` | `comfortable` | Appearance → Density. Compact trims spacing in Settings, menus, the sidebar, agents and file lists |
-| `editor_font_size` | number 9–24 px | 13.0 | Editor → Editor font size |
-| `word_wrap` | bool | true | Editor → Word wrap |
-| `indent_width` | 0, 2, 4, 8 | 0 | Editor → Default indentation. 0 keeps language default |
-| `terminal_shell` | string | empty | Terminal → Shell. Empty uses account shell |
-| `terminal_font_size` | number 9–24 px | 12.5 | Terminal → Terminal font size |
-| `terminal_font_family` | string | `default` | Terminal → Terminal font family: `default`, `menlo`, `sf-mono`, `monaco`, `jetbrains-mono`, `fira-code`, `cascadia-mono`, `consolas`, `dejavu-sans-mono`, `liberation-mono`, `noto-sans-mono`. Unknown names read as `default` |
-| `terminal_line_height` | number 1.0–2.4 | 1.52 | Terminal → Terminal line height as a multiple of the font size (12.5 × 1.52 = 19 px row height) |
-| `terminal_scrollback` | number 100–200000 | 10000 | Terminal → Scrollback. Settings offers 2000, 10000, 50000 |
-| `terminal_copy_on_select` | bool | false | Terminal selection behavior |
-| `terminal_palette` | string | `midnight` | Terminal → Color scheme: `midnight`, `paper`, `tundra`, `ember`, `slate` or `orchid` |
-| `notify_turn`, `notify_agent`, `notify_approval`, `notify_error`, `notify_job`, `notify_terminal_bell` | bool | true | Per-event notification toggles (turn, agent, approval, error, background job, terminal bell). Terminal bell lives under Terminal → Terminal bell notifications |
-| `dnd` | bool | false | Notifications → Do not disturb; `/notify dnd [on\|off]` |
-| `quiet_hours` | bool | false | Notifications → Quiet hours; `/notify quiet [on\|off]` |
-| `quiet_start`, `quiet_end` | minutes since midnight 0–1439 | 1320, 420 | Quiet hours window (22:00 to 07:00); wrapping across midnight is supported |
-| `notify_sound` | bool | true | Notifications → Notification sounds (macOS) |
-| `sound_turn` | sound name | `glass` | Notifications → Turn complete sound; `none` or a macOS system sound: `glass`, `ping`, `pop`, `submarine`, `tink`, `basso`, `blow`, `bottle`, `frog`, `funk`, `hero`, `morse`, `purr`, `sosumi` |
-| `sound_agent` | sound name | `hero` | Notifications → Agent complete sound; same values as `sound_turn` |
-| `reduce_motion` | `system`, `reduced` or `full` | `system` | Appearance → Reduce motion. `system` follows the host setting off the UI thread: macOS (`defaults read com.apple.universalaccess reduceMotion`), Linux (`gsettings get org.gnome.desktop.interface enable-animations`, off = reduced) or Windows (`reg.exe query HKCU\Control Panel\Desktop\WindowMetrics /v MinAnimate`, `0` = reduced); reduced stops caret blink, pet animation and spring transitions |
-| `theme_id` | string | empty | Appearance → Colour theme. File stem of the active theme under `<data dir>/themes/`; empty uses the built-in Dark or Light theme |
-| `menu_bar_mode` | `"native"` \| `"in-window"` \| `"hidden"` | `"native"` on macOS, `"in-window"` elsewhere | General → Menu bar. Where the File, Edit, View, Go, Window and Help menus live; `native` falls back to the in-window bar where no system menu bar exists. Files that only have the old `menu_bar: false` read as `hidden` |
-| `window_translucency` | bool | false | Appearance → Window translucency. Blurs the desktop behind the window chrome: macOS, Windows 11 22H2+ (Mica), KDE Wayland and KWin on X11. Read before the window is created on Windows and Linux, so turning it on there needs a restart; the row shows the status |
-| `open_files_in_side_panel` | bool | false | Editor → Opening files. Keeps files, previews and diffs in the right inspector instead of centre tabs |
-| `tab_order` | `most_recent` or `position` | `most_recent` | General → Tabs. Which tab the tab-cycling shortcuts move to |
-| `auto_save` | bool | false | General → Editor. Writes the open file 1.2 s after the last edit |
-| `confirm_close_running` | bool | true | General → Confirmations. Ask before closing a running chat or terminal |
-| `confirm_delete_automation` | bool | true | General → Confirmations. Ask before removing an automation |
-| `dictation_engine` | `auto`, `local` or `endpoint` | `auto` | Voice → Dictation engine |
-| `dictation_language` | language code | `auto` | Voice → Dictation language |
-| `dictation_endpoint` | string | empty (derived from the active provider) | Voice → Dictation endpoint |
-| `dictation_model` | string | empty (`whisper-1`) | Voice → Dictation model |
-| `dictation_whisper_model` | path string | empty | Voice → Local Whisper model |
-| `dictation_silence_stop` | bool | false | Voice → Stop after silence |
-| `tour_seen` | bool | false | General → Show tour again; set when the product tour ends or is skipped |
+| `lang` | string | `system` | General -> Language. `system` follows `LC_ALL`, `LC_MESSAGES`, `LANG` or `LANGUAGE`; values: system, en, ko, zh, zh-hant, ja, es, fr, pt, ru, tr, de |
+| `notify_turn` | bool | true | Notifications -> Turn complete |
+| `notify_agent` | bool | true | Notifications -> Agent complete |
+| `notify_approval` | bool | true | Notifications -> Approval needed |
+| `notify_error` | bool | true | Notifications -> Error |
+| `notify_job` | bool | true | Notifications -> Background job done |
+| `notify_terminal_bell` | bool | false | Terminal -> Terminal bell notifications |
+| `dnd` | bool | false | Notifications -> Do not disturb |
+| `quiet_hours` | bool | false | Notifications -> Quiet hours |
+| `quiet_start` | integer | 1320 | Notifications -> Quiet hours start (minutes since midnight) |
+| `quiet_end` | integer | 420 | Notifications -> Quiet hours end (minutes since midnight) |
+| `indent_width` | integer | 0 | Editor -> Default indentation; 0 keeps the language default |
+| `terminal_shell` | string | empty | Terminal -> Shell; empty uses the account shell |
+| `density` | string | `comfortable` | Appearance -> Density |
+| `editor_font_size` | number | 13.0 | Editor -> Editor font size (9-24 px) |
+| `terminal_font_size` | number | 14.0 | Terminal -> Terminal font size (9-24 px) |
+| `terminal_font_family` | string | `default` | Terminal -> Terminal font family |
+| `terminal_line_height` | number | 1.36 | Terminal -> Terminal line height (1.0-2.4x font size) |
+| `word_wrap` | bool | true | Editor -> Word wrap |
+| `editor_minimap` | bool | false | Editor -> Code minimap |
+| `editor_inline_blame` | bool | false | Editor -> Inline git blame |
+| `terminal_scheme` | string | empty | Terminal -> Bundled colour scheme id; empty uses the named palette |
+| `editor_formatters` | object | empty object | Editor -> External formatter command per language/extension |
+| `terminal_scrollback` | integer | 5000 | Terminal -> Scrollback (offered 5000, 10000, 25000, 50000; clamped 1000-50000) |
+| `terminal_copy_on_select` | bool | false | Terminal -> Copy selection on release |
+| `terminal_palette` | string | `midnight` | Terminal -> Named colour scheme (midnight, paper, tundra, ember, slate, orchid) |
+| `suppress_when_focused` | bool | true | Notifications -> Suppress banners while the window is focused |
+| `notify_sound` | bool | true | Notifications -> Notification sounds |
+| `sound_turn` | string | `glass` | Notifications -> Turn complete sound |
+| `sound_agent` | string | `hero` | Notifications -> Agent complete sound |
+| `reduce_motion` | string | `system` | Appearance -> Reduce motion |
+| `follow_system_theme` | bool | false | Appearance -> Follow system light/dark theme |
+| `theme_id` | string | empty | Appearance -> Active custom colour theme id; empty uses built-in theme |
+| `menu_bar_mode` | string | `native` | General -> Menu bar (`native`, `in-window`, `hidden`) |
+| `window_translucency` | bool | false | Appearance -> Window translucency |
+| `dictation_engine` | string | `auto` | Voice -> Dictation engine (`auto`, `local`, `endpoint`) |
+| `dictation_language` | string | `auto` | Voice -> Dictation language |
+| `dictation_endpoint` | string | empty | Voice -> Dictation endpoint |
+| `dictation_model` | string | empty | Voice -> Dictation model |
+| `dictation_whisper_model` | string | empty | Voice -> Local Whisper model path |
+| `dictation_silence_stop` | bool | false | Voice -> Stop after silence |
+| `tour_seen` | bool | false | General -> Product tour seen |
+| `tab_order` | string | `most_recent` | General -> Tabs (`most_recent`, `position`) |
+| `preview_tabs` | bool | true | General -> Open files in reusable preview tabs |
+| `open_files_in_side_panel` | bool | false | Editor -> Keep files, previews and diffs in the side panel |
+| `auto_save` | bool | false | General -> Auto save |
+| `auto_save_delay_ms` | integer | 1000 | General -> Auto save delay in milliseconds |
+| `editor_font_family` | string | `default` | Editor -> Code editor font family |
+| `editor_font_weight` | integer | 400 | Editor -> Code editor font weight |
+| `editor_line_height` | number | 0.0 | Editor -> Code editor line height (0 auto, 1-3 multiplier, or px) |
+| `editor_ligatures` | string | `off` | Editor -> Code ligatures (`off`, `auto`, `on`) |
+| `editor_end_of_line` | string | `auto` | Editor -> Saved line endings (`auto`, `lf`, `crlf`) |
+| `diff_default_view` | string | `inline` | Editor -> Diff layout (`inline`, `side_by_side`) |
+| `diff_wrap_lines` | bool | false | Editor -> Wrap diff lines |
+| `diff_collapse_unchanged` | bool | false | Editor -> Fold unchanged diff regions |
+| `markdown_default_view` | string | `preview` | Editor -> Markdown default view (`preview`, `source`) |
+| `terminal_follows_app_theme` | bool | true | Terminal -> Palette follows app light/dark theme |
+| `confirm_close_running` | bool | true | General -> Confirm closing a running chat/terminal |
+| `confirm_close_pinned` | bool | true | General -> Confirm closing a pinned tab |
+| `confirm_delete_automation` | bool | true | General -> Confirm deleting an automation |
+| `telemetry_opted_in` | bool | false | Privacy -> Opt-in anonymous telemetry (local until an endpoint is configured) |
+| `agent_status_hooks` | bool | false | Agent status -> Managed hooks enabled |
+| `agent_status_hooks_consented` | bool | false | Agent status -> Hooks consent accepted |
 
 Font sizes round to 0.5 px steps when changed from the UI. Out-of-range values are clamped on read.
 
