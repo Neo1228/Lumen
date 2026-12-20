@@ -160,16 +160,16 @@ fn export_notification_large_paste_and_feature_gallery_render() {
     state.apply_scene("feature-wall");
     let mut runtime = runtime_for(state, WIDE);
     let tree = runtime.tree_text().to_owned();
-    assert!(tree.contains("Explore Lumen"), "{tree}");
+    assert!(tree.contains("Get to know Lumen"), "{tree}");
     assert_eq!(
         runtime.state().feature_wall_state().step,
-        FeatureStep::Workbench
+        FeatureStep::Workspaces
     );
     for index in 0..5 {
         assert!(has_key(&runtime, &format!("feature.step.{index}")));
     }
     assert!(has_key(&runtime, "feature.next"));
-    assert!(has_key(&runtime, "feature.back"));
+    assert!(!has_key(&runtime, "feature.back"));
     click(&mut runtime, "feature.step.4");
     assert_eq!(
         runtime.state().feature_wall_state().step,
