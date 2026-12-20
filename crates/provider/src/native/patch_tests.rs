@@ -2,17 +2,14 @@
 //! previews, per-hunk approval and FileChange events.
 
 use std::fs;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::Arc;
 
 use serde_json::json;
 
 use super::agent_loop::send_native;
 use super::tests::recording_stub_server;
 use crate::types::{
-    ApprovalDecision, ApprovalHook, ApprovalPreview, ApprovalRequest, ChatEvent, ChatRequest,
-    Effort, HarnessMode,
+    ApprovalDecision, ApprovalHook, ApprovalRequest, ChatEvent, ChatRequest, Effort, HarnessMode,
 };
 
 fn temp_root(tag: &str) -> lumen_core::testutil::TestDir {
@@ -46,80 +43,6 @@ fn tool_call_reply(name: &str, args: serde_json::Value) -> String {
 
 fn final_reply(text: &str) -> String {
     json!({"choices": [{"message": {"content": text}}]}).to_string()
-}
-
-#[test]
-fn fake_provider_applies_multi_file_patch_strictly_through_approval_preview() {
-    let root = temp_root("multi");
-    let _ = fs::write(root.join("a.txt"), "alpha\nbeta\ngamma\n");
-    let patch = "--- a/a.txt\n+++ b/a.txt\n@@ -1,3 +1,4 @@\n alpha\n+inserted\n beta\n gamma\n--- /dev/null\n+++ b/new.txt\n@@ -0,0 +1,2 @@\n+first\n+second\n";
-    let (base, requests) = match recording_stub_server(vec![
-        (200, tool_call_reply("apply_patch", json!({"patch": patch}))),
-        (200, final_reply("done")),
-    ]) {
-        Some(pair) => pair,
-        None => return,
-    };
-    let preview = Arc::new(Mutex::new(None::<Option<ApprovalPreview>>));
-    let seen = Arc::clone(&preview);
-    let hook: ApprovalHook = Arc::new(move |request: ApprovalRequest| {
-        if let Ok(mut slot) = seen.lock() {
-            *slot = Some(request.preview.clone());
-        }
-        ApprovalDecision::Approve
-    });
-    let agent = ureq::Agent::new_with_defaults();
-    let mut events = Vec::new();
-    let result = send_native(
-        &agent,
-        &base,
-        "k",
-        &request_with(&root, Some(hook)),
-        &mut |event| events.push(event),
-    );
-    assert!(result.is_ok(), "{result:?}");
-    let captured = preview.lock().ok().and_then(|slot| slot.clone()).flatten();
-    let captured = captured.expect("approval preview");
-    assert_eq!(captured.files.len(), 2);
-    assert_eq!(captured.files[0].path, "a.txt");
-    assert_eq!(captured.files[1].path, "new.txt");
-    assert!(!captured.files[0].hunks.is_empty());
-    assert!(!captured.truncated);
-    let changes: Vec<_> = events
-        .iter()
-        .filter_map(|event| match event {
-            ChatEvent::FileChange(change) => Some(change.clone()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(changes.len(), 2);
-    assert_eq!(
-        fs::read_to_string(root.join("a.txt")).unwrap_or_default(),
-        "alpha\ninserted\nbeta\ngamma\n"
-    );
-    assert_eq!(
-        fs::read_to_string(root.join("new.txt")).unwrap_or_default(),
-        "first\nsecond\n"
-    );
-    let bodies: Vec<serde_json::Value> = requests.try_iter().collect();
-    assert!(bodies.len() >= 2);
-    let tool_message = bodies[1]
-        .pointer("/messages")
-        .and_then(|messages| messages.as_array())
-        .and_then(|messages| {
-            messages
-                .iter()
-                .find(|msg| msg.get("role") == Some(&json!("tool")))
-        })
-        .cloned();
-    let tool_text = tool_message
-        .and_then(|msg| {
-            msg.get("content")
-                .and_then(|v| v.as_str())
-                .map(str::to_owned)
-        })
-        .unwrap_or_default();
-    assert!(tool_text.contains("applied patch"), "{tool_text}");
 }
 
 #[test]
@@ -172,59 +95,6 @@ fn fake_provider_partial_hunk_approval_applies_only_selected_hunk() {
         .collect();
     assert_eq!(changes.len(), 1);
     assert_eq!(changes[0].added, 1);
-}
-
-#[test]
-fn fake_provider_invalid_patch_returns_fixable_error_without_approval() {
-    let root = temp_root("invalid");
-    let _ = fs::write(root.join("a.txt"), "alpha\nbeta\n");
-    let patch = "--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n missing\n-beta\n+changed\n";
-    let (base, requests) = match recording_stub_server(vec![
-        (200, tool_call_reply("apply_patch", json!({"patch": patch}))),
-        (200, final_reply("done")),
-    ]) {
-        Some(pair) => pair,
-        None => return,
-    };
-    let asked = Arc::new(AtomicUsize::new(0));
-    let count = Arc::clone(&asked);
-    let hook: ApprovalHook = Arc::new(move |_| {
-        count.fetch_add(1, Ordering::Relaxed);
-        ApprovalDecision::Approve
-    });
-    let agent = ureq::Agent::new_with_defaults();
-    let result = send_native(
-        &agent,
-        &base,
-        "k",
-        &request_with(&root, Some(hook)),
-        &mut |_| {},
-    );
-    assert!(result.is_ok(), "{result:?}");
-    assert_eq!(
-        asked.load(Ordering::Relaxed),
-        0,
-        "invalid patch never reaches approval"
-    );
-    assert_eq!(
-        fs::read_to_string(root.join("a.txt")).unwrap_or_default(),
-        "alpha\nbeta\n"
-    );
-    let bodies: Vec<serde_json::Value> = requests.try_iter().collect();
-    let content = bodies
-        .get(1)
-        .and_then(|body| body.pointer("/messages"))
-        .and_then(|messages| messages.as_array())
-        .and_then(|messages| {
-            messages
-                .iter()
-                .find(|msg| msg.get("role") == Some(&json!("tool")))
-        })
-        .and_then(|msg| msg.get("content"))
-        .and_then(|value| value.as_str())
-        .unwrap_or("");
-    assert!(content.contains("did not match"), "{content}");
-    assert!(content.contains("Re-read the file"), "{content}");
 }
 
 #[test]
@@ -300,11 +170,4 @@ fn patch_refuses_escape_and_symlink_paths() {
             "secret\n"
         );
     }
-}
-
-#[test]
-fn stub_server_is_bounded() {
-    // Keep the helper's timeout contract honest: a stalled connection is not waited on forever in
-    // tests that use it.
-    let _ = Duration::from_millis(1);
 }

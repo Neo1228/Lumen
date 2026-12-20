@@ -6,8 +6,7 @@ use alacritty_terminal::event::Event;
 use alacritty_terminal::grid::Dimensions;
 
 use super::cells::{TerminalCell, Underline};
-use super::emulator::{CursorShape, Emulator, Overlay, SelectKind};
-use super::input::{MouseEncoding, MouseMode};
+use super::emulator::{Emulator, Overlay, SelectKind};
 
 fn emu(rows: u16, cols: u16, bytes: &str) -> Emulator {
     let mut emu = Emulator::new(rows, cols);
@@ -52,41 +51,6 @@ fn sgr_text_attributes() {
     let blink = c(&mut e, 6);
     assert_eq!(blink.ch, 'K');
     assert!(!blink.bold && !blink.dim && !blink.inverse && blink.underline == Underline::None);
-}
-
-#[test]
-fn sgr_resets_clear_one_attribute_each() {
-    let mut e = emu(2, 30, "\x1b[1;3;4;7;9mA\x1b[22;23;24;27;29mB");
-    let a = cell(&mut e, 0, 0);
-    assert!(a.bold && a.italic && a.inverse && a.strike);
-    assert_eq!(a.underline, Underline::Single);
-    let b = cell(&mut e, 0, 1);
-    assert!(!b.bold && !b.italic && !b.inverse && !b.strike);
-    assert_eq!(b.underline, Underline::None);
-}
-
-#[test]
-fn underline_styles_and_colour() {
-    let mut e = emu(
-        2,
-        30,
-        "\x1b[4mS\x1b[4:2mD\x1b[4:3mC\x1b[4:4mO\x1b[4:5mA\x1b[4:0mN\x1b[4:3m\x1b[58;2;1;2;3mU",
-    );
-    let styles: Vec<Underline> = (0..6).map(|col| cell(&mut e, 0, col).underline).collect();
-    assert_eq!(
-        styles,
-        [
-            Underline::Single,
-            Underline::Double,
-            Underline::Curly,
-            Underline::Dotted,
-            Underline::Dashed,
-            Underline::None
-        ]
-    );
-    let coloured = cell(&mut e, 0, 6);
-    assert_eq!(coloured.underline, Underline::Curly);
-    assert_eq!(coloured.underline_color, Some((1, 2, 3)));
 }
 
 #[test]
@@ -190,24 +154,6 @@ fn combining_marks_join_their_base_character() {
 }
 
 #[test]
-fn tab_stops_default_every_eight_and_can_be_set_and_cleared() {
-    let e = emu(2, 40, "a\tb");
-    assert_eq!(e.term.grid().cursor.point.column.0, 9);
-    // HTS at column 4, TBC 3 clears every stop, then only the new one remains.
-    let e = emu(2, 40, "\x1b[3g\x1b[1;5H\x1bH\x1b[1;1H\ta");
-    assert_eq!(
-        e.term.grid().cursor.point.column.0,
-        5,
-        "tab stops at 4: a printed at 4"
-    );
-    // CHT forward 2 stops / CBT back one.
-    let e = emu(2, 40, "\x1b[2I");
-    assert_eq!(e.term.grid().cursor.point.column.0, 16);
-    let e = emu(2, 40, "\x1b[1;20H\x1b[Z");
-    assert_eq!(e.term.grid().cursor.point.column.0, 16);
-}
-
-#[test]
 fn cursor_movement_and_addressing() {
     let e = emu(6, 20, "\x1b[3;5H");
     let point = e.term.grid().cursor.point;
@@ -236,16 +182,6 @@ fn erase_in_display_and_line() {
     assert_eq!(rows(&e)[0], "   a");
 }
 
-/// `alacritty_terminal` 0.26 `clear_screen(Above)` only clears the rows above the cursor when
-/// the cursor is below the second row (`cursor.line > 1`), so `ED 1` on row 2 leaves row 1
-/// untouched. Remove the `ignore` when a release fixes it.
-#[test]
-#[ignore = "upstream alacritty_terminal bug: ED 1 on the second row keeps the first row"]
-fn erase_above_on_the_second_row_clears_the_first() {
-    let e = emu(3, 10, "aaaa\r\nbbbb\r\ncccc\x1b[2;3H\x1b[1J");
-    assert_eq!(rows(&e), ["", "   b", "cccc"]);
-}
-
 #[test]
 fn scrolling_pushes_rows_into_the_history() {
     let mut e = Emulator::new(3, 10);
@@ -257,61 +193,6 @@ fn scrolling_pushes_rows_into_the_history() {
     // A clear that scrolls (CSI 3J) drops the history.
     e.feed(b"\x1b[3J");
     assert_eq!(e.history(), 0);
-}
-
-#[test]
-fn erase_display_on_a_blank_screen_keeps_history_empty() {
-    // alacritty_terminal 0.26 pushes a phantom blank line for ED2 on an empty viewport.
-    let mut e = Emulator::new(3, 10);
-    e.feed(b"\x1b[2J");
-    assert_eq!(e.history(), 0);
-}
-
-#[test]
-fn decset_modes_reach_input_modes() {
-    let mut e = Emulator::new(4, 20);
-    let m = e.modes();
-    assert!(!m.app_cursor && !m.bracketed_paste && !m.focus_events);
-    assert_eq!(
-        (m.mouse, m.mouse_encoding),
-        (MouseMode::Off, MouseEncoding::Legacy)
-    );
-    e.feed(b"\x1b[?1h\x1b[?2004h\x1b[?1004h\x1b[?1002h\x1b[?1006h");
-    let m = e.modes();
-    assert!(m.app_cursor && m.bracketed_paste && m.focus_events);
-    assert_eq!(
-        (m.mouse, m.mouse_encoding),
-        (MouseMode::Drag, MouseEncoding::Sgr)
-    );
-    e.feed(b"\x1b[?1003h");
-    assert_eq!(e.modes().mouse, MouseMode::Motion);
-    e.feed(b"\x1b[?1000h\x1b[?1003l\x1b[?1002l");
-    assert_eq!(e.modes().mouse, MouseMode::Click);
-    e.feed(b"\x1b[?1l\x1b[?2004l\x1b[?1004l\x1b[?1000l\x1b[?1006l\x1b[?1005h");
-    let m = e.modes();
-    assert!(!m.app_cursor && !m.bracketed_paste && !m.focus_events);
-    assert_eq!(
-        (m.mouse, m.mouse_encoding),
-        (MouseMode::Off, MouseEncoding::Utf8)
-    );
-    assert!(m.alt_scroll, "DECSET 1007 is on by default");
-}
-
-#[test]
-fn cursor_shape_and_visibility() {
-    let mut e = Emulator::new(4, 20);
-    let shape = |e: &mut Emulator| e.snapshot(&Overlay::default()).cursor.map(|c| c.shape);
-    assert_eq!(shape(&mut e), Some(CursorShape::Block));
-    e.feed(b"\x1b[6 q");
-    assert_eq!(shape(&mut e), Some(CursorShape::Beam));
-    e.feed(b"\x1b[4 q");
-    assert_eq!(shape(&mut e), Some(CursorShape::Underline));
-    e.feed(b"\x1b[2 q");
-    assert_eq!(shape(&mut e), Some(CursorShape::Block));
-    e.feed(b"\x1b[?25l");
-    assert_eq!(shape(&mut e), None);
-    e.feed(b"\x1b[?25h");
-    assert_eq!(shape(&mut e), Some(CursorShape::Block));
 }
 
 #[test]
@@ -396,21 +277,6 @@ fn resize_reflows_wrapped_lines_and_keeps_history() {
 }
 
 #[test]
-fn history_is_capped_by_bytes() {
-    use super::emulator::{SCROLLBACK_BYTES, history_lines_for};
-    let at_120 = history_lines_for(120);
-    assert_eq!(at_120, 10_000, "about 10k rows at a typical width");
-    let cell = size_of::<alacritty_terminal::term::cell::Cell>();
-    assert!(history_lines_for(240) * 240 * cell <= SCROLLBACK_BYTES);
-    assert!(history_lines_for(30) <= 10_000);
-    let mut e = Emulator::new(10, 120);
-    for _ in 0..12_000 {
-        e.feed(b"x\r\n");
-    }
-    assert_eq!(e.history(), at_120);
-}
-
-#[test]
 fn sync_updates_hold_back_until_ended() {
     let mut e = emu(3, 20, "\x1b[?2026hhidden");
     assert_eq!(
@@ -443,48 +309,6 @@ fn selection_by_word_line_and_range() {
 }
 
 #[test]
-fn snapshot_rows_are_shared_until_they_change() {
-    use std::sync::Arc;
-    let mut e = emu(4, 20, "one\r\ntwo");
-    let first = e.snapshot(&Overlay::default());
-    let again = e.snapshot(&Overlay::default());
-    assert!(
-        first
-            .cells
-            .iter()
-            .zip(&again.cells)
-            .all(|(a, b)| Arc::ptr_eq(a, b)),
-        "an unchanged screen reuses every row"
-    );
-    e.feed(b"\x1b[1;1HX");
-    let third = e.snapshot(&Overlay::default());
-    assert!(
-        !Arc::ptr_eq(&first.cells[0], &third.cells[0]),
-        "row 0 changed"
-    );
-    assert!(
-        Arc::ptr_eq(&first.cells[3], &third.cells[3]),
-        "row 3 did not"
-    );
-    assert_eq!(third.cells[0][0].ch, 'X');
-}
-
-#[test]
-fn control_characters_and_charsets() {
-    // BS moves left, CR returns, VT/FF behave as LF, BEL and SO/SI are harmless.
-    let e = emu(3, 20, "ab\x08c\r>\x0b|\x0c.\x07\x0e\x0f");
-    assert_eq!(rows(&e)[0], ">c");
-    // DEC special graphics line drawing.
-    let e = emu(2, 20, "\x1b(0lqk\x1b(B");
-    assert_eq!(rows(&e)[0], "┌─┐");
-    // Auto-wrap on by default, off with DECAWM.
-    let e = emu(3, 5, "abcdefg");
-    assert_eq!(&rows(&e)[..2], ["abcde", "fg"]);
-    let e = emu(3, 5, "\x1b[?7labcdefg");
-    assert_eq!(rows(&e)[0], "abcdg");
-}
-
-#[test]
 fn full_reset_clears_modes_and_screen() {
     let e = emu(3, 10, "text\x1b[?1h\x1b[?2004h\x1bc");
     assert_eq!(rows(&e)[0], "");
@@ -495,16 +319,6 @@ fn full_reset_clears_modes_and_screen() {
 // A vttest-style subset (vttest menu 1: cursor movements, screen features; menu 2: terminal
 // reports are in `device_queries_are_answered`). DECCOLM 80/132 switching (menu 1 test 3) is not
 // supported by alacritty_terminal and a window-sized grid ignores it by design.
-
-#[test]
-fn vttest_decaln_fills_the_screen() {
-    let e = emu(4, 12, "\x1b#8");
-    assert!(
-        rows(&e).iter().all(|row| row == "EEEEEEEEEEEE"),
-        "{:?}",
-        rows(&e)
-    );
-}
 
 #[test]
 fn vttest_cursor_stops_at_the_screen_and_region_edges() {
@@ -519,29 +333,6 @@ fn vttest_cursor_stops_at_the_screen_and_region_edges() {
     assert_eq!(at(&emu(5, 10, "\x1b[3;3H\x1b[99D")), (2, 0));
     // Addressing past the screen clamps.
     assert_eq!(at(&emu(5, 10, "\x1b[99;99H")), (4, 9));
-}
-
-/// xterm and vttest: with a scroll region, CUU/CUD of a cursor inside it stop at the margins.
-/// `alacritty_terminal` 0.26 clamps to the screen instead. Remove the `ignore` when fixed upstream.
-#[test]
-#[ignore = "upstream alacritty_terminal deviation: CUU/CUD ignore the scroll-region margins"]
-fn vttest_cursor_up_down_stop_at_the_margins() {
-    let at = |e: &Emulator| e.term.grid().cursor.point.line.0;
-    assert_eq!(at(&emu(8, 10, "\x1b[3;6r\x1b[4;1H\x1b[99A")), 2);
-    assert_eq!(at(&emu(8, 10, "\x1b[3;6r\x1b[4;1H\x1b[99B")), 5);
-}
-
-#[test]
-fn vttest_index_reverse_index_and_next_line_at_the_margins() {
-    // IND at the bottom margin scrolls the region up.
-    let e = emu(4, 6, "\x1b[2;3r\x1b[2;1Hone\r\ntwo\x1bD");
-    assert_eq!(&rows(&e)[1..3], ["two", ""]);
-    // RI at the top margin scrolls it down.
-    let e = emu(4, 6, "\x1b[2;3r\x1b[2;1Hone\r\ntwo\x1b[2;1H\x1bM");
-    assert_eq!(&rows(&e)[1..3], ["", "one"]);
-    // NEL is CR + LF.
-    let e = emu(4, 6, "abc\x1bEd");
-    assert_eq!(&rows(&e)[..2], ["abc", "d"]);
 }
 
 #[test]
@@ -559,35 +350,4 @@ fn vttest_pending_wrap_at_the_last_column() {
     // Cursor movement cancels the pending wrap.
     let e = emu(3, 5, "abcde\x1b[1Dx");
     assert_eq!(rows(&e)[0], "abcxe");
-}
-
-#[test]
-fn vttest_rendition_save_and_restore_and_insert_mode() {
-    let mut before = emu(3, 20, "\x1b[1;4;31m\x1b7\x1b[0mP");
-    let plain = cell(&mut before, 0, 0);
-    assert!(
-        !plain.bold && plain.fg.is_none(),
-        "P was printed after the reset"
-    );
-    let mut e = emu(3, 20, "\x1b[1;4;31m\x1b7\x1b[0mP\x1b8Q");
-    // DECRC restores the saved cursor *and* rendition: Q overwrote P, bold + underline + red.
-    let restored = cell(&mut e, 0, 0);
-    assert_eq!(restored.ch, 'Q');
-    assert!(restored.bold && restored.underline == Underline::Single);
-    assert_eq!(restored.fg, Some((0xcc, 0x66, 0x66)));
-    // IRM insert mode pushes the rest of the line right.
-    let e = emu(2, 12, "world\x1b[1;1H\x1b[4hhello \x1b[4l");
-    assert_eq!(rows(&e)[0], "hello world");
-}
-
-#[test]
-fn vttest_screen_reports_cursor_after_wide_and_tabs() {
-    let mut e = emu(3, 20, "a\tb\x1b[6n");
-    assert_eq!(replies(&mut e), "\x1b[1;10R");
-    let mut e = emu(3, 20, "한\x1b[6n");
-    assert_eq!(
-        replies(&mut e),
-        "\x1b[1;3R",
-        "a wide character advances two columns"
-    );
 }

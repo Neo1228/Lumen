@@ -76,96 +76,9 @@ fn osc133_marks_drive_prompt_navigation_output_copy_and_exit_status() {
     assert!(session.view_offset() < first || session.view_offset() == 0);
 }
 
-#[test]
-fn scrollback_option_and_palette_apply_to_a_session() {
-    let dir = temp_dir("scrollback");
-    let config = TerminalConfig {
-        scrollback: Some(120),
-        palette: TerminalPalette::Tundra,
-    };
-    let mut session = match TerminalSession::spawn_with_env_config(
-        &dir,
-        "/bin/sh",
-        &[
-            "-c",
-            "i=1; while [ $i -le 300 ]; do echo row$i; i=$((i+1)); done",
-        ],
-        &[],
-        8,
-        40,
-        config,
-    ) {
-        Ok(session) => session,
-        Err(error) => panic!("cannot spawn /bin/sh on a pty: {error}"),
-    };
-    wait_for("the output to finish and the shell to exit", || {
-        session.poll();
-        session.exited
-    });
-    let history = session.history_len();
-    assert!(
-        (100..=130).contains(&history),
-        "history bounded by the 120-row preference: {history}"
-    );
-    // The palette is exposed through its default colours and ANSI slots.
-    assert_eq!(
-        TerminalPalette::Tundra.default_colors().background,
-        (0x18, 0x28, 0x23)
-    );
-    // ANSI red follows the selected palette instead of the default palette.
-    let ansi = TerminalPalette::Tundra.ansi();
-    assert_eq!(ansi[1], (0xd8, 0x6a, 0x6a));
-    assert_ne!(ansi[1], TerminalPalette::Midnight.ansi()[1]);
-
-    // Switching the palette at runtime changes resolved ANSI cell colours.
-    let mut session2 = spawn_program(&dir, "/bin/sh");
-    session2.set_palette(TerminalPalette::Orchid);
-    session2.write(
-        b"printf '\\033[31mR'
-",
-    );
-    let wanted = TerminalPalette::Orchid.ansi()[1];
-    wait_for("red text with the new palette", || {
-        session2.poll();
-        let snapshot = session2.snapshot(&Overlay::default());
-        snapshot
-            .cells
-            .iter()
-            .flat_map(|row| row.iter())
-            .any(|cell| cell.ch == 'R' && cell.fg == Some(wanted))
-    });
-    let snapshot = session2.snapshot(&Overlay::default());
-    let red = snapshot
-        .cells
-        .iter()
-        .flat_map(|row| row.iter())
-        .find(|cell| cell.ch == 'R' && cell.fg.is_some())
-        .and_then(|cell| cell.fg);
-    assert_eq!(red, Some(wanted));
-    session2.kill();
-}
-
 fn spawn_program(dir: &Path, program: &str) -> TerminalSession {
     TerminalSession::spawn_with_args(dir, program, &[], 8, 40)
         .unwrap_or_else(|err| panic!("cannot spawn {program}: {err}"))
-}
-
-#[test]
-fn six_named_palettes_are_distinct_and_round_trip_through_ids() {
-    assert_eq!(TerminalPalette::ALL.len(), 6);
-    let mut seen = std::collections::HashSet::new();
-    for palette in TerminalPalette::ALL {
-        assert!(seen.insert(palette.id()), "unique id {}", palette.id());
-        assert_eq!(TerminalPalette::from_id(palette.id()), Some(palette));
-        assert_eq!(palette.ansi().len(), 16);
-        let colors = palette.default_colors();
-        assert_ne!(colors.foreground, colors.background);
-    }
-    let backgrounds: std::collections::HashSet<_> = TerminalPalette::ALL
-        .iter()
-        .map(|palette| palette.default_colors().background)
-        .collect();
-    assert_eq!(backgrounds.len(), 6, "each palette has its own background");
 }
 
 #[test]

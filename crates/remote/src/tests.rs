@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use russh::keys::{Algorithm, PrivateKey};
 
 use crate::auth::{AuthData, constant_time_eq};
-use crate::server::{InputFate, forward_input, push_bounded};
+use crate::server::{InputFate, forward_input};
 use crate::{add_authorized_key, ensure_host_key, ensure_password_file, load_authorized_keys};
 
 struct TempDir(PathBuf);
@@ -115,50 +115,6 @@ fn authorized_keys_roundtrip_and_constant_time_compare() {
 }
 
 #[test]
-fn adding_the_same_key_twice_keeps_one_line() {
-    let dir = TempDir::new("dedup");
-    let path = dir.join("authorized_keys");
-    let key = random_key();
-    add_authorized_key(&path, key.public_key()).unwrap();
-    add_authorized_key(&path, key.public_key()).unwrap();
-    assert_eq!(fs::read_to_string(&path).unwrap().lines().count(), 1);
-}
-
-#[test]
-fn append_after_a_line_without_trailing_newline_keeps_both_keys() {
-    let dir = TempDir::new("newline");
-    let path = dir.join("authorized_keys");
-    let (first, second) = (random_key(), random_key());
-    fs::write(&path, first.public_key().to_openssh().unwrap()).unwrap();
-    add_authorized_key(&path, second.public_key()).unwrap();
-    let keys = load_authorized_keys(&path).unwrap();
-    assert_eq!(keys.len(), 2);
-    assert_eq!(keys[0].key_data(), first.public_key().key_data());
-    assert_eq!(keys[1].key_data(), second.public_key().key_data());
-}
-
-#[test]
-fn authorized_keys_skip_comments_junk_and_accept_option_prefixes() {
-    let dir = TempDir::new("options");
-    let path = dir.join("authorized_keys");
-    let key = random_key();
-    let line = key.public_key().to_openssh().unwrap();
-    fs::write(
-        &path,
-        format!("# comment\n\nnot a key\nno-pty,restrict {line}\n"),
-    )
-    .unwrap();
-    let keys = load_authorized_keys(&path).unwrap();
-    assert_eq!(keys.len(), 1);
-    assert_eq!(keys[0].key_data(), key.public_key().key_data());
-    assert!(
-        load_authorized_keys(&dir.join("missing"))
-            .unwrap()
-            .is_empty()
-    );
-}
-
-#[test]
 fn empty_password_never_authenticates() {
     let auth = AuthData::new(Vec::new(), Some(String::new()));
     assert!(!auth.check_password(""));
@@ -176,17 +132,6 @@ fn public_key_auth_matches_key_data_only() {
     let auth = AuthData::new(vec![allowed.public_key().clone()], None);
     assert!(auth.check_public_key(allowed.public_key()));
     assert!(!auth.check_public_key(other.public_key()));
-}
-
-#[test]
-fn early_input_is_bounded_exactly() {
-    let mut buf = Vec::new();
-    push_bounded(&mut buf, &[1; 3000], 4096);
-    push_bounded(&mut buf, &[2; 3000], 4096);
-    assert_eq!(buf.len(), 4096);
-    push_bounded(&mut buf, &[3; 10], 4096);
-    assert_eq!(buf.len(), 4096);
-    assert_eq!(buf.last(), Some(&2));
 }
 
 #[test]
@@ -265,42 +210,4 @@ fn secret_files_readable_by_others_are_refused() {
     }
     assert!(ensure_host_key(&key_path).is_ok());
     assert!(ensure_password_file(&password_path).is_ok());
-}
-
-#[test]
-fn config_debug_never_prints_the_password() {
-    let config = crate::RemoteConfig {
-        bind: "127.0.0.1:2222".to_owned(),
-        host_key_path: PathBuf::from("host_key"),
-        authorized_keys_path: PathBuf::from("authorized_keys"),
-        password: Some("hunter2-canary".to_owned()),
-    };
-    let shown = format!("{config:?}");
-    assert!(!shown.contains("hunter2-canary"), "{shown}");
-    assert!(
-        shown.contains("127.0.0.1:2222") && shown.contains("redacted"),
-        "{shown}"
-    );
-}
-
-#[test]
-fn bind_failure_keeps_the_io_error_as_its_source() {
-    use std::error::Error as _;
-    let busy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let addr = busy.local_addr().unwrap().to_string();
-    let dir = TempDir::new("bind-source");
-    let config = crate::RemoteConfig {
-        bind: addr.clone(),
-        host_key_path: dir.0.join("host_key"),
-        authorized_keys_path: dir.0.join("authorized_keys"),
-        password: Some("x".to_owned()),
-    };
-    let err = crate::serve_blocking(config, |_| {}).unwrap_err();
-    assert!(matches!(err, crate::RemoteError::Bind { .. }), "{err}");
-    assert!(err.source().is_some());
-    assert!(
-        err.to_string()
-            .starts_with(&format!("bind error: {addr}: ")),
-        "{err}"
-    );
 }

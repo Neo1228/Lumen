@@ -99,11 +99,6 @@ static ACTIVE_CONNECTION_TASKS: std::sync::atomic::AtomicUsize =
     std::sync::atomic::AtomicUsize::new(0);
 
 #[cfg(test)]
-pub(crate) fn active_connection_tasks() -> usize {
-    ACTIVE_CONNECTION_TASKS.load(Ordering::SeqCst)
-}
-
-#[cfg(test)]
 struct ConnectionTaskGuard;
 
 #[cfg(test)]
@@ -137,15 +132,6 @@ impl ConnectionLimits {
             live: Arc::clone(&self.live),
             ip,
         })
-    }
-
-    #[cfg(test)]
-    pub(crate) fn count(&self) -> usize {
-        self.live
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .values()
-            .sum()
     }
 }
 

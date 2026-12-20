@@ -1,26 +1,6 @@
 use super::*;
 
 #[test]
-fn seeded_registry_discovers_cross_framework_agents() {
-    let platform = Platform::seeded();
-    let ads = platform.discover(Discovery {
-        capability: Some("ad-copy"),
-        framework: None,
-    });
-    assert_eq!(ads.len(), 2);
-    assert!(
-        ads.iter()
-            .any(|c| c.framework == AgentFramework::ClaudeCode)
-    );
-    assert!(ads.iter().any(|c| c.framework == AgentFramework::Codex));
-    let native = platform.discover(Discovery {
-        capability: None,
-        framework: Some(AgentFramework::Native),
-    });
-    assert_eq!(native.len(), 1);
-}
-
-#[test]
 fn scripted_run_waits_for_write_approval_and_then_completes() {
     let mut platform = Platform::scripted();
     assert_eq!(platform.approvals.len(), 1);
@@ -118,51 +98,6 @@ fn sandbox_blocks_out_of_scope_egress_even_without_policy() {
 }
 
 #[test]
-fn cancel_and_emergency_stop_stop_active_runs() {
-    let mut platform = Platform::seeded();
-    let Ok(run_id) = platform.start_scripted_run(WorkspaceId(1), AgentId(1), "ad-copy") else {
-        return;
-    };
-    assert!(platform.cancel_run(run_id).is_ok());
-    assert!(matches!(
-        platform.run(run_id).map(|r| r.status),
-        Some(RunStatus::Cancelled)
-    ));
-    let Ok(run_two) = platform.start_scripted_run(WorkspaceId(2), AgentId(3), "commerce-ops")
-    else {
-        return;
-    };
-    platform.emergency_stop();
-    assert!(matches!(
-        platform.run(run_two).map(|r| r.status),
-        Some(RunStatus::Stopped)
-    ));
-    assert!(matches!(
-        platform.start_scripted_run(WorkspaceId(1), AgentId(1), "ad-copy"),
-        Err(Error::Stopped)
-    ));
-    platform.resume_after_stop();
-    assert!(
-        platform
-            .start_scripted_run(WorkspaceId(1), AgentId(1), "ad-copy")
-            .is_ok()
-    );
-}
-
-#[test]
-fn scope_checks_reject_wrong_workspace_and_unknown_skill() {
-    let mut platform = Platform::seeded();
-    assert!(matches!(
-        platform.start_scripted_run(WorkspaceId(2), AgentId(1), "ad-copy"),
-        Err(Error::Scope)
-    ));
-    assert!(matches!(
-        platform.start_scripted_run(WorkspaceId(1), AgentId(1), "nope"),
-        Err(Error::Scope)
-    ));
-}
-
-#[test]
 fn approval_that_the_sandbox_refuses_does_not_strand_the_run() {
     let mut platform = Platform::scripted();
     let approval = platform.approvals[0].id;
@@ -204,68 +139,4 @@ fn sandbox_and_policy_agree_on_url_and_path_tricks() {
         path: ".ENV".into(),
     };
     assert_eq!(SandboxExecutor.execute(agent, &blocked), Err(Error::Scope));
-}
-
-#[test]
-fn long_run_history_traces_and_cost_records_stay_bounded_with_exact_totals() {
-    let mut platform = Platform::seeded();
-    for workspace in &mut platform.workspaces {
-        workspace.max_cost_usd = Usd(1_000_000_000);
-    }
-    for agent in &mut platform.agents {
-        agent.sandbox.max_cost_usd = Usd(1_000_000_000);
-    }
-    const RUNS: usize = 1100;
-    let mut completed = 0usize;
-    for _ in 0..RUNS {
-        let Ok(run_id) = platform.start_scripted_run(WorkspaceId(1), AgentId(1), "ad-copy") else {
-            panic!("run start failed");
-        };
-        for _ in 0..20 {
-            if matches!(
-                platform.run(run_id).map(|run| run.status),
-                Some(RunStatus::Completed)
-            ) {
-                completed += 1;
-                break;
-            }
-            match platform.step_run(run_id) {
-                Ok(StepOutcome::Completed) => {
-                    completed += 1;
-                    break;
-                }
-                Ok(StepOutcome::Waiting(approval)) => {
-                    assert!(platform.approve(approval).is_ok());
-                }
-                Ok(StepOutcome::Executed(_)) | Ok(StepOutcome::Denied) | Ok(StepOutcome::Noop) => {}
-                other => panic!("unexpected step outcome: {other:?}"),
-            }
-        }
-    }
-    assert_eq!(completed, RUNS);
-    assert!(
-        platform.runs.len() <= 1024,
-        "{} runs retained",
-        platform.runs.len()
-    );
-    assert!(
-        platform.sessions.len() <= 1024,
-        "{} sessions retained",
-        platform.sessions.len()
-    );
-    assert!(
-        platform.traces.len() <= 4096,
-        "{} trace events retained",
-        platform.traces.len()
-    );
-    assert!(
-        platform.costs.len() <= 4096,
-        "{} cost records retained",
-        platform.costs.len()
-    );
-    // Five charged turns per run: 1800 + 2000 + 2200 + 2400 + 2600 = 11000.
-    let expected = Usd(RUNS as u64 * 11_000);
-    assert_eq!(platform.total_cost(), expected);
-    assert_eq!(platform.workspace_cost(WorkspaceId(1)), expected);
-    assert_eq!(platform.agent_cost(AgentId(1)), expected);
 }

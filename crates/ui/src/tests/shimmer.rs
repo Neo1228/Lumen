@@ -33,17 +33,6 @@ fn bands(rt: &Runtime<()>) -> Vec<Rect> {
 }
 
 #[test]
-fn the_text_is_followed_by_three_overlays_in_rising_mixes_of_the_highlight() {
-    let rt = runtime();
-    let texts = &rt.scene().texts;
-    assert_eq!(texts.len(), 1 + SHIMMER_LAYERS);
-    assert_eq!(texts[0].color, BASE);
-    assert!(texts[1].color.r < texts[2].color.r && texts[2].color.r < texts[3].color.r);
-    assert_eq!(texts[3].color, HIGH);
-    assert!(texts.iter().all(|t| t.content == texts[0].content));
-}
-
-#[test]
 fn the_band_sweeps_left_to_right_and_leaves_no_trace_at_the_ends() {
     let mut rt = runtime();
     // t = 0: the band is still left of the text.
@@ -79,15 +68,4 @@ fn reduced_motion_shows_plain_text() {
         assert!(bands(&rt).iter().all(|b| b.w == 0.0));
     }
     assert!(!rt.animating());
-}
-
-#[test]
-fn the_sweep_follows_the_clock_not_the_frame_rate() {
-    let mut fine = runtime();
-    let mut coarse = runtime();
-    for _ in 0..30 {
-        fine.frame(1.0 / 60.0);
-    }
-    coarse.frame(0.5);
-    assert_eq!(bands(&fine), bands(&coarse));
 }

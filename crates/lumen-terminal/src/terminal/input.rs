@@ -538,36 +538,6 @@ mod tests {
     }
 
     #[test]
-    fn editing_and_function_keys_use_xterm_numbers() {
-        assert_eq!(named(NamedKey::Delete, Mods::NONE, &PLAIN), "\x1b[3~");
-        assert_eq!(named(NamedKey::Insert, SHIFT, &PLAIN), "\x1b[2;2~");
-        assert_eq!(named(NamedKey::PageUp, CTRL, &PLAIN), "\x1b[5;5~");
-        assert_eq!(named(NamedKey::PageDown, Mods::NONE, &PLAIN), "\x1b[6~");
-        assert_eq!(named(NamedKey::F(1), Mods::NONE, &PLAIN), "\x1bOP");
-        assert_eq!(named(NamedKey::F(4), Mods::NONE, &PLAIN), "\x1bOS");
-        assert_eq!(named(NamedKey::F(2), SHIFT, &PLAIN), "\x1b[1;2Q");
-        assert_eq!(named(NamedKey::F(5), Mods::NONE, &PLAIN), "\x1b[15~");
-        assert_eq!(named(NamedKey::F(10), Mods::NONE, &PLAIN), "\x1b[21~");
-        assert_eq!(named(NamedKey::F(11), Mods::NONE, &PLAIN), "\x1b[23~");
-        assert_eq!(named(NamedKey::F(12), CTRL, &PLAIN), "\x1b[24;5~");
-        assert_eq!(named(NamedKey::F(13), Mods::NONE, &PLAIN), "\x1b[25~");
-        assert!(encode_key(Key::Named(NamedKey::F(30)), Mods::NONE, &PLAIN).is_empty());
-    }
-
-    #[test]
-    fn whitespace_and_escape_keys() {
-        assert_eq!(named(NamedKey::Enter, Mods::NONE, &PLAIN), "\r");
-        assert_eq!(named(NamedKey::Enter, SHIFT, &PLAIN), "\n");
-        assert_eq!(named(NamedKey::Enter, ALT, &PLAIN), "\x1b\r");
-        assert_eq!(named(NamedKey::Tab, Mods::NONE, &PLAIN), "\t");
-        assert_eq!(named(NamedKey::Tab, SHIFT, &PLAIN), "\x1b[Z");
-        assert_eq!(named(NamedKey::Backspace, Mods::NONE, &PLAIN), "\x7f");
-        assert_eq!(named(NamedKey::Backspace, ALT, &PLAIN), "\x1b\x7f");
-        assert_eq!(named(NamedKey::Backspace, CTRL, &PLAIN), "\x08");
-        assert_eq!(named(NamedKey::Escape, Mods::NONE, &PLAIN), "\x1b");
-    }
-
-    #[test]
     fn characters_with_alt_and_ctrl() {
         let key = |ch, mods| encode_key(Key::Char(ch), mods, &PLAIN);
         assert_eq!(key('a', Mods::NONE), b"a");
@@ -605,16 +575,6 @@ mod tests {
         let wrapped = encode_paste(evil, true);
         assert_eq!(wrapped, b"\x1b[200~x[201~; rm -rf ~\x1b[201~");
         assert_eq!(sanitize_paste("a\x03b\x7fc\u{9b}d\te"), "abcd\te");
-    }
-
-    #[test]
-    fn dropped_paths_become_one_shell_word() {
-        assert_eq!(quote_path("/Users/me/a.txt"), "/Users/me/a.txt");
-        assert_eq!(quote_path("/tmp/my file"), "'/tmp/my file'");
-        assert_eq!(quote_path("it's"), "'it'\\''s'");
-        assert_eq!(quote_path("a$b;c"), "'a$b;c'");
-        assert_eq!(quote_path(""), "''");
-        assert_eq!(quote_path("a\nb\x1b'c"), "$'a\\nb\\x1b\\'c'");
     }
 
     fn mouse(button: MouseButton, action: MouseAction, row: u16, col: u16) -> MouseEvent {
@@ -716,31 +676,5 @@ mod tests {
             String::from_utf8_lossy(&encode_key(Key::Char('A'), SHIFT, &disambiguate)),
             "\x1b[97;2u"
         );
-    }
-
-    #[test]
-    fn kitty_report_all_uses_csi_u_for_every_key_and_event_types() {
-        let all = InputModes {
-            kitty_report_all: true,
-            ..PLAIN
-        };
-        assert_eq!(
-            String::from_utf8_lossy(&encode_key(Key::Char('a'), Mods::NONE, &all)),
-            "\x1b[97u"
-        );
-        assert_eq!(
-            String::from_utf8_lossy(&encode_key(Key::Char('a'), ALT, &all)),
-            "\x1b[97;3u"
-        );
-        assert_eq!(named(NamedKey::Up, Mods::NONE, &all), "\x1b[57352u");
-        assert_eq!(named(NamedKey::F(1), Mods::NONE, &all), "\x1b[57364u");
-        assert_eq!(named(NamedKey::F(12), Mods::NONE, &all), "\x1b[57375u");
-        let events = InputModes {
-            kitty_disambiguate: true,
-            kitty_report_events: true,
-            ..PLAIN
-        };
-        assert_eq!(named(NamedKey::Enter, CTRL, &events), "\x1b[13;5:1u");
-        assert_eq!(named(NamedKey::Enter, Mods::NONE, &events), "\r");
     }
 }

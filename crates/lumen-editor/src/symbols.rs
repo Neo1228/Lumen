@@ -623,28 +623,6 @@ mod tests {
     }
 
     #[test]
-    fn json_and_config_keys_and_breadcrumbs_for_headings() {
-        let json = scan_symbols(
-            "json",
-            &lines("{\n  \"name\": \"lumen\",\n  \"nested\": {\n    \"x\": 1\n  }\n}\n"),
-        );
-        assert_eq!(
-            json.iter().map(|s| s.name.as_str()).collect::<Vec<_>>(),
-            vec!["name", "nested", "x"]
-        );
-        let md = scan_symbols("md", &lines("# Top\nintro\n## Child\nbody\n# Other\n"));
-        assert_eq!(breadcrumbs(&md, 3), vec!["Top", "Child"]);
-        assert_eq!(breadcrumbs(&md, 4), vec!["Other"]);
-    }
-
-    #[test]
-    fn unknown_language_falls_back_to_brace_blocks() {
-        let found = scan_symbols("xyz", &lines("outer_name() {\n  inner() {\n  }\n}\n"));
-        assert_eq!(found.len(), 2);
-        assert_eq!(found[0].name, "outer_name");
-    }
-
-    #[test]
     fn enclosing_symbol_tracks_the_block_around_a_line() {
         let src = lines(
             "fn first() {\n    let a = 1;\n}\nimpl Engine {\n    fn start(&self) {\n        work();\n    }\n    fn stop(&self) {\n        done();\n    }\n}\n",

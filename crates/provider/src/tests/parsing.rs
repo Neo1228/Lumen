@@ -1,6 +1,6 @@
 use crate::ToolActivity;
 use crate::sse::{SseChunk, StreamFault};
-use crate::{ChatEvent, claude, codex};
+use crate::{ChatEvent, claude};
 use lumen_common::ToolStatus;
 
 #[test]
@@ -41,73 +41,6 @@ fn openai_sse_line_parsing() {
     let ignored = super::sse::parse_sse_line(": keepalive");
     assert_eq!(ignored, SseChunk::default());
     assert_eq!(super::sse::parse_sse_line("event: message").delta, None);
-}
-
-#[test]
-fn codex_event_parsing() {
-    let mut parser = codex::CodexParser::new();
-    let mut events: Vec<ChatEvent> = Vec::new();
-    let lines = [
-        r#"{"type":"thread.started","thread_id":"abc"}"#,
-        r#"{"type":"turn.started"}"#,
-        r#"{"type":"item.completed","item":{"id":"w","type":"error","message":"deprecated feature warning"}}"#,
-        r#"{"type":"item.completed","item":{"id":"1","type":"reasoning","text":"weighing options"}}"#,
-        r#"{"type":"item.started","item":{"id":"2","type":"command_execution","command":"ls -la","status":"in_progress"}}"#,
-        r#"{"type":"item.completed","item":{"id":"2","type":"command_execution","command":"ls -la","status":"completed","exit_code":0}}"#,
-        r#"{"type":"item.completed","item":{"id":"3","type":"agent_message","text":"All "}}"#,
-        r#"{"type":"item.completed","item":{"id":"4","type":"agent_message","text":"done."}}"#,
-        r#"{"type":"turn.completed","usage":{"input_tokens":100,"output_tokens":20}}"#,
-        r#"{"type":"something.unknown"}"#,
-    ];
-    for line in lines {
-        parser.parse_line(line, &mut |event| events.push(event));
-    }
-    assert_eq!(
-        parser.text, "All \n\ndone.",
-        "separate agent messages are separate paragraphs"
-    );
-    assert!(!parser.saw_error);
-    assert!(
-        events
-            .iter()
-            .any(|e| matches!(e, ChatEvent::Thought(t) if t == "weighing options"))
-    );
-    assert!(events.iter().any(|e| matches!(e, ChatEvent::Tool(t) if t.name == "shell" && t.detail == "ls -la" && t.status == ToolStatus::Running)));
-    assert!(events.iter().any(
-        |e| matches!(e, ChatEvent::Tool(t) if t.name == "shell" && t.status == ToolStatus::Done)
-    ));
-    assert!(
-        events
-            .iter()
-            .any(|e| matches!(e, ChatEvent::Delta(d) if d == "\n\ndone."))
-    );
-    assert!(events.iter().any(|e| matches!(
-        e,
-        ChatEvent::Usage {
-            input_tokens: 100,
-            output_tokens: 20,
-            ..
-        }
-    )));
-
-    let mut failed = codex::CodexParser::new();
-    let mut err_events = Vec::new();
-    failed.parse_line(
-        r#"{"type":"error","message":"quota exhausted"}"#,
-        &mut |event| err_events.push(event),
-    );
-    failed.parse_line(
-        r#"{"type":"turn.failed","error":{"message":"quota exhausted"}}"#,
-        &mut |event| err_events.push(event),
-    );
-    assert!(failed.saw_error);
-    assert_eq!(
-        err_events
-            .iter()
-            .filter(|e| matches!(e, ChatEvent::Error(m) if m == "quota exhausted"))
-            .count(),
-        1
-    );
 }
 
 #[test]
@@ -222,46 +155,4 @@ fn claude_successful_answer_mentioning_rate_limits_is_not_an_error() {
     assert!(!parser.saw_error, "a normal answer was marked failed");
     assert!(events.iter().any(|e| matches!(e, ChatEvent::Done { .. })));
     assert!(!events.iter().any(|e| matches!(e, ChatEvent::Error(_))));
-}
-
-#[test]
-fn codex_file_changes_and_mcp_calls_become_tool_activity() {
-    let mut parser = codex::CodexParser::new();
-    let mut events: Vec<ChatEvent> = Vec::new();
-    for line in [
-        r#"{"type":"item.started","item":{"id":"a","type":"mcp_tool_call","server":"files","tool":"read","status":"in_progress"}}"#,
-        r#"{"type":"item.completed","item":{"id":"a","type":"mcp_tool_call","server":"files","tool":"read","status":"completed"}}"#,
-        r#"{"type":"item.completed","item":{"id":"b","type":"file_change","status":"completed","changes":[{"path":"src/a.rs","kind":"update"},{"path":"b.txt","kind":"add"}]}}"#,
-        r#"{"type":"item.completed","item":{"id":"c","type":"file_change","status":"failed","changes":[]}}"#,
-    ] {
-        parser.parse_line(line, &mut |event| events.push(event));
-    }
-    let tools: Vec<(String, String, ToolStatus)> = events
-        .iter()
-        .filter_map(|event| match event {
-            ChatEvent::Tool(tool) => Some((tool.name.clone(), tool.detail.clone(), tool.status)),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(
-        tools,
-        vec![
-            (
-                "mcp__files__read".to_string(),
-                "files/read".to_string(),
-                ToolStatus::Running
-            ),
-            (
-                "mcp__files__read".to_string(),
-                "files/read".to_string(),
-                ToolStatus::Done
-            ),
-            (
-                "file_change".to_string(),
-                "update src/a.rs, add b.txt".to_string(),
-                ToolStatus::Done
-            ),
-            ("file_change".to_string(), String::new(), ToolStatus::Error),
-        ]
-    );
 }

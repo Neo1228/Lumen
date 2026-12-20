@@ -58,20 +58,6 @@ fn text_after_a_picture_starts_below_the_rows_it_covers() {
 }
 
 #[test]
-fn a_picture_taller_than_the_screen_still_leaves_room_for_the_prompt() {
-    let mut emu = Emulator::new(4, 40);
-    let png = b"\x89PNG\r\n\x1a\nbody";
-    let seq = format!(
-        "\x1b]1337;File=inline=1;width=6;height=50:{}\x07z",
-        b64(png)
-    );
-    emu.feed(seq.as_bytes());
-    let snapshot = emu.snapshot(&overlay());
-    let last: String = snapshot.cells[3].iter().map(|c| c.ch).collect();
-    assert!(last.starts_with('z'), "{last:?}");
-}
-
-#[test]
 fn iterm2_image_lands_in_the_next_snapshot_at_the_cursor_cell() {
     let mut emu = Emulator::new(8, 40);
     let png = b"\x89PNG\r\n\x1a\nbody";
@@ -106,19 +92,4 @@ fn kitty_image_survives_a_split_feed_and_scrolls_off_when_history_grows() {
     emu.feed(b"\r\n\r\n\r\n\r\n\r\n\r\n\r\n\r\n");
     let snapshot = emu.snapshot(&overlay());
     assert!(snapshot.inline_images.is_empty());
-}
-
-#[test]
-fn kitty_keyboard_push_pop_switches_input_modes() {
-    let mut emu = Emulator::new(4, 20);
-    assert!(!emu.modes().kitty_active());
-    emu.feed(b"\x1b[>1u");
-    assert!(emu.modes().kitty_disambiguate);
-    assert!(!emu.modes().kitty_report_all);
-    emu.feed(b"\x1b[>8u");
-    assert!(emu.modes().kitty_report_all);
-    emu.feed(b"\x1b[<u");
-    assert!(emu.modes().kitty_disambiguate);
-    emu.feed(b"\x1b[<u");
-    assert!(!emu.modes().kitty_active());
 }

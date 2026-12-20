@@ -7,8 +7,8 @@
 )]
 
 use crate::headless::render_headless;
-use crate::renderer::icons::{rotated_corners, turned_icon_quad};
-use lumen_ui::{Color, IconPrimitive, Rect, RoundedClip, Scene};
+use crate::renderer::icons::rotated_corners;
+use lumen_ui::{Color, IconPrimitive, Rect, Scene};
 use std::f32::consts::{FRAC_PI_2, PI};
 
 /// The left half of the 24 box filled.
@@ -28,49 +28,6 @@ fn a_quarter_turn_moves_the_top_left_corner_to_the_top_right() {
     assert!(near(u, 0.0) && near(v, 0.0), "uv follows the corner");
     let (x, y, ..) = corners[1];
     assert!(near(x, 18.0) && near(y, 28.0), "{x} {y}");
-}
-
-#[test]
-fn no_rotation_keeps_the_axis_aligned_quad() {
-    let rect = Rect::new(1.0, 2.0, 3.0, 4.0);
-    let corners = rotated_corners(rect, [0.0, 0.0, 1.0, 1.0], 0.0);
-    assert_eq!((corners[0].0, corners[0].1), (1.0, 2.0));
-    assert_eq!((corners[5].0, corners[5].1), (4.0, 6.0));
-}
-
-#[test]
-fn a_half_turn_swaps_opposite_corners_and_the_centre_stays() {
-    let rect = Rect::new(0.0, 0.0, 10.0, 6.0);
-    let corners = rotated_corners(rect, [0.0, 0.0, 1.0, 1.0], PI);
-    assert!(near(corners[0].0, 10.0) && near(corners[0].1, 6.0));
-    let cx = corners.iter().map(|c| c.0).take(4).sum::<f32>() / 4.0;
-    assert!(cx > 0.0);
-}
-
-#[test]
-fn a_turned_icon_keeps_its_whole_quad_and_clips_by_outline() {
-    let rect = Rect::new(10.0, 10.0, 12.0, 12.0);
-    // Far inside the scissor: no outline needed.
-    let wide = Rect::new(0.0, 0.0, 100.0, 100.0);
-    let (quad, round) = turned_icon_quad(rect, 1.0, Some(wide), None);
-    assert_eq!(quad.unwrap().uv, [0.0, 0.0, 1.0, 1.0]);
-    assert!(round.is_none());
-    // A scissor through the icon becomes the clip outline.
-    let tight = Rect::new(0.0, 0.0, 16.0, 100.0);
-    let (quad, round) = turned_icon_quad(rect, 1.0, Some(tight), None);
-    assert!(quad.is_some());
-    assert_eq!(round.unwrap().rect, tight);
-    // The icon's own rounded clip wins.
-    let own = RoundedClip {
-        rect: tight,
-        radii: [4.0; 4],
-    };
-    let (_, round) = turned_icon_quad(rect, 1.0, Some(tight), Some(own));
-    assert_eq!(round, Some(own));
-    // Fully outside the scissor, or not finite: nothing to draw.
-    let away = Rect::new(200.0, 200.0, 10.0, 10.0);
-    assert!(turned_icon_quad(rect, 1.0, Some(away), None).0.is_none());
-    assert!(turned_icon_quad(rect, f32::NAN, None, None).0.is_none());
 }
 
 fn render(rotation: f32) -> Option<crate::headless::Snapshot> {

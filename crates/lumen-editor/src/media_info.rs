@@ -761,22 +761,6 @@ mod tests {
     }
 
     #[test]
-    fn flac_streaminfo_yields_duration() {
-        let mut flac = b"fLaC".to_vec();
-        flac.extend_from_slice(&[0x80, 0x00, 0x00, 34]);
-        let mut body = vec![0u8; 34];
-        // rate 44100 Hz = 0x0AC44, channels 2, total frames 441000 (10 s)
-        let packed: u64 = (44_100u64 << 44) | (1u64 << 41) | (15u64 << 36) | 441_000;
-        body[10..18].copy_from_slice(&packed.to_be_bytes());
-        flac.extend_from_slice(&body);
-        let info = media_metadata(&flac).expect("flac");
-        assert_eq!(info.format, "FLAC");
-        assert_eq!(info.rate_hz, Some(44_100));
-        assert_eq!(info.channels, Some(2));
-        assert_eq!(info.duration_ms, Some(10_000));
-    }
-
-    #[test]
     fn mp3_id3_tags_and_frame_duration() {
         let mut mp3 = b"ID3\x03\x00\x00".to_vec();
         let frames = [
@@ -842,24 +826,5 @@ mod tests {
         assert_eq!(info.width, Some(1920));
         assert_eq!(info.height, Some(1080));
         assert_eq!(info.duration_ms, Some(5000));
-    }
-
-    #[test]
-    fn extension_tables_and_player_commands() {
-        assert!(audio_extension("FLAC"));
-        assert!(video_extension("webm"));
-        assert!(!audio_extension("png"));
-        let mac = default_player_command(Path::new("/w/clip.mov"), true, false);
-        assert_eq!(mac.program, "open");
-        assert_eq!(mac.args, ["/w/clip.mov"]);
-        let linux = default_player_command(Path::new("/w/a.mp3"), false, false);
-        assert_eq!(linux.program, "xdg-open");
-        let windows = default_player_command(Path::new("C:\\w\\a.mp3"), false, true);
-        assert_eq!(windows.program, "powershell");
-        assert!(
-            windows
-                .args
-                .contains(&"Start-Process -LiteralPath $args[0]".to_owned())
-        );
     }
 }

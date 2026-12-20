@@ -91,11 +91,6 @@ impl FakeAgent {
         let _ = self.writer.write_all(line.as_bytes());
     }
 
-    /// Write raw text (noise lines, partial JSON).
-    pub(crate) fn raw(&mut self, text: &str) {
-        let _ = self.writer.write_all(text.as_bytes());
-    }
-
     /// Read until a message whose `type` is `kind` arrives (Claude stream-json framing).
     pub(crate) fn expect_method_type(&mut self, kind: &str) -> Value {
         loop {
