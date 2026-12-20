@@ -841,7 +841,7 @@ fn workspace_card(
     }
     if working && !waiting {
         cluster_w += 12.0;
-        cluster.push(El::icon(agent_glyphs::SPINNER_RING, 12.0, working_ink()));
+        cluster.push(crate::view::widgets::working_spinner(12.0, working_ink()));
     } else {
         if dim_row {
             cluster_w += 14.0 + 4.0;

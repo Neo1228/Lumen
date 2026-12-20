@@ -130,9 +130,16 @@ pub(super) const PR_MERGED: &str = glyph!(
 
 /// The 12px working spinner: a 1px faint ring with a bright arc over the top quarter, as a
 /// bordered circle with a coloured top edge.
-pub(super) const SPINNER_RING: &str = concat!(
+pub(crate) const SPINNER_RING: &str = concat!(
     r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="butt">"#,
     r#"<circle cx="12" cy="12" r="11" opacity="0.25"/><path d="M4.22 4.22A11 11 0 0 1 19.78 4.22"/>"#,
+    "</svg>" // i18n-ignore
+);
+
+/// The working spinner at rest under reduced motion: the whole ring in the arc colour.
+pub(crate) const SPINNER_RING_FULL: &str = concat!(
+    r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">"#,
+    r#"<circle cx="12" cy="12" r="11"/>"#,
     "</svg>" // i18n-ignore
 );
 
