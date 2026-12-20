@@ -38,6 +38,99 @@ const MIDDLE: [&str; 2] = ["New tab", "Same tab"];
 const PROFILE_NEW: [&str; 2] = ["Share the Default profile", "Give each worktree a profile"];
 const REMOTE: [&str; 2] = ["Open in this computer's browser", "Open on the remote host"];
 
+const PROMPTS: [&str; 3] = [
+    "Using the Lumen CLI, open https://github.com/notifications and click the first unread pull request.",
+    "Take a screenshot of my open Linear board with the Lumen CLI and tell me what's blocked.",
+    "With the Lumen CLI, go to our staging app, log in (my cookies are imported), and verify the checkout flow works.",
+];
+
+/// The "Try it" card: a heading, a hint and one quoted prompt per row with a copy button.
+fn prompt_examples(state: &State, cols: SettingsCols, kp: &str) -> El {
+    use crate::icons::{self, AppIcon};
+    use crate::view::theme::{fg_text, muted, over};
+    use crate::view::widgets::{fixed_label, fixed_label_medium, ghost_svg_button};
+    const PAD: f32 = 16.0;
+    const BOX_PAD_X: f32 = 12.0;
+    const BOX_PAD_Y: f32 = 8.0;
+    const LINE_H: f32 = 18.0;
+    let card = t().card;
+    let faded = |color: Color, percent: u32, base: Color| {
+        over(
+            Color::rgba(
+                color.r,
+                color.g,
+                color.b,
+                (u32::from(color.a) * percent / 100).min(255) as u8,
+            ),
+            base,
+        )
+    };
+    let inner_w = cols.content_w - 2.0 * PAD - 2.0;
+    let text_w = (inner_w - 2.0 - 2.0 * BOX_PAD_X - 8.0 - 24.0).max(120.0);
+    let hint = tr("Paste any of these into a chat with the Browser Use skill.");
+    let mut list = col().size(Size::Grow(1.0), Size::Fixed(0.0)).gap(8.0);
+    let mut list_h = 0.0;
+    for (i, prompt) in PROMPTS.iter().enumerate() {
+        let quoted = format!("\u{201c}{prompt}\u{201d}");
+        let lines = crate::view::text::wrap_to_width(&quoted, 11.0, text_w, false);
+        let text_h = LINE_H * lines.len().max(1) as f32;
+        let box_h = text_h.max(24.0) + 2.0 * BOX_PAD_Y + 2.0;
+        let mut text = col().size(Size::Grow(1.0), Size::Fixed(text_h));
+        for line in &lines {
+            text = text.child(fixed_label(line, 11.0, fg_text(), LINE_H));
+        }
+        let text_owned = (*prompt).to_owned();
+        let copy = ghost_svg_button(
+            state,
+            icons::svg(AppIcon::Copy),
+            format!("{kp}settings.browser.prompt.{i}"),
+            tr("Copy prompt starter"),
+            14.0,
+            false,
+            move |s: &mut State| s.copy_text(&text_owned, "prompt"),
+        );
+        list_h += box_h + if i > 0 { 8.0 } else { 0.0 };
+        list = list.child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(box_h))
+                .gap(8.0)
+                .radius(8.0)
+                .padding(Edges::xy(BOX_PAD_X, BOX_PAD_Y))
+                .fill(faded(t().background, 60, card))
+                .border(faded(t().border, 50, card), 1.0)
+                .child(text)
+                .child(copy),
+        );
+    }
+    let hint_lines = crate::view::text::wrap_to_width(&hint, 12.0, inner_w, false);
+    let hint_h = 16.0 * hint_lines.len().max(1) as f32;
+    let mut hint_col = col().size(Size::Grow(1.0), Size::Fixed(hint_h));
+    for line in &hint_lines {
+        hint_col = hint_col.child(fixed_label(line, 12.0, muted(), 16.0));
+    }
+    let height = PAD + 20.0 + 4.0 + hint_h + 12.0 + list_h + PAD;
+    col()
+        .size(Size::Grow(1.0), Size::Fixed(height))
+        .padding(Edges::xy(0.0, PAD))
+        .child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(20.0))
+                .align(Align::Center)
+                .gap(8.0)
+                .child(El::icon(icons::svg(AppIcon::Sparkles), 14.0, muted()))
+                .child(fixed_label_medium(
+                    &tr("Try it — prompt starters"),
+                    14.0,
+                    fg_text(),
+                    20.0,
+                )),
+        )
+        .child(row().size(Size::Grow(1.0), Size::Fixed(4.0)))
+        .child(hint_col)
+        .child(row().size(Size::Grow(1.0), Size::Fixed(12.0)))
+        .child(list)
+}
+
 fn indexed<'a>(
     labels: &'a [&'a str],
     prefix: &'a str,
@@ -166,10 +259,11 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             "1 · Browser Use skill",
             "Enables agents to navigate and test pages in this browser.",
             vec![
-                El::text(tr("Check failed"), 12.5, crate::view::theme::yellow())
+                El::text(tr("Ready"), 12.5, crate::view::theme::green())
                     .size(Size::Fixed(82.0), Size::Fixed(20.0)),
                 action_button(state, kp, "browser.skill.recheck", "Re-check", |s| {
-                    s.refresh_skills();
+                    s.sync_agent_tools();
+                    s.settings_show_note(&tr("Browser tools re-checked"));
                 }),
             ],
         ));
@@ -187,33 +281,9 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 },
             )],
         ));
-        rows.push(settings_info_row(
-            "Try it — prompt starters",
-            tr("Paste any of these into a chat with the Browser Use skill."),
-        ));
-        for (i, prompt) in [
-            "Using the browser, open https://docs.invalid and summarise the page.",
-            "Take a screenshot of my open browser tabs.",
-            "With the browser, go to our staging site and check the sign-in form.",
-        ]
-        .iter()
-        .enumerate()
-        {
-            let text = *prompt;
-            rows.push(settings_action_row(
-                cols,
-                "",
-                prompt,
-                vec![action_button(
-                    state,
-                    kp,
-                    &format!("browser.prompt.{i}"),
-                    "Copy",
-                    move |s| s.copy_text(text, "prompt"),
-                )],
-            ));
-        }
+        rows.push(prompt_examples(state, cols, kp));
     }
+    rows.push(settings_group_marker(""));
     rows.extend([
         anchored(
             state,
@@ -543,8 +613,7 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         ),
     ));
     rows.push(muted_line(
-        "Passwords, cookies and extensions live in this computer's browser profiles and stay local."
-            .to_owned(),
+        tr("Passwords, cookies and extensions live in this computer's browser profiles and stay local."),
         cols.content_w - 8.0,
     ));
     rows

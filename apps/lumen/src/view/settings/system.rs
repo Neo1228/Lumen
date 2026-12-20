@@ -64,11 +64,6 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         )
     };
     let opted_in = state.telemetry_pane().enabled;
-    let telemetry_state = if opted_in {
-        tr("settings.telemetry_on")
-    } else {
-        tr("settings.telemetry_off")
-    };
     let mut rows = vec![
         settings_group_marker_desc(
             "settings.telemetry",
@@ -82,18 +77,11 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 state,
                 cols,
                 "settings.share_anonymous_usage_data",
-                &tr_args(
-                    "settings.telemetry_state_note",
-                    &[("state", Arg::Str(&telemetry_state))],
-                ),
+                "platform.settings.telemetry_promise",
                 opted_in,
                 &format!("{kp}settings.telemetry.opt_in"),
                 State::set_telemetry_opt_in,
             ),
-        ),
-        settings_info_row(
-            "",
-            crate::view::i18n::tr("platform.settings.telemetry_promise"),
         ),
         settings_info_row(
             "settings.network_use",

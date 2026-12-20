@@ -200,7 +200,7 @@ pub(super) fn privacy_extra_rows(state: &State, cols: SettingsCols, kp: &str) ->
             settings_action_row(
                 cols,
                 "platform.settings.log",
-                &format!("{} {}", telemetry_state_text(&pane), destination),
+                &format!("{}. {}", telemetry_state_text(&pane), destination),
                 vec![
                     action_button(
                         state,

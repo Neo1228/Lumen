@@ -1,5 +1,6 @@
 //! Extensions section of the Settings page: plugin, automation and project rows.
 
+use crate::state::SettingsField;
 use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr_args;
@@ -21,7 +22,7 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
     let filter = prefs.plugin_filter.as_str();
     let search = state
         .settings_ui()
-        .text(crate::state::SettingsField::PluginSearch)
+        .text(SettingsField::PluginSearch)
         .trim()
         .to_lowercase();
     let cols = SettingsCols {
@@ -104,7 +105,7 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
     filter_row = filter_row.child(crate::view::settings::fields::text_field(
         state,
         kp,
-        crate::state::SettingsField::PluginSearch,
+        SettingsField::PluginSearch,
         "settings.search_plugins",
         (content_w - tab_group_w - 32.0 - 16.0).clamp(140.0, 900.0),
     ));
@@ -308,34 +309,83 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
     rows
 }
 
-/// The Add plugin and overflow buttons that sit at the right of the Plugins title.
+/// An outline button made of `parts` (icons and a label) with `px-2.5` padding and 6px gaps.
+fn icon_outline_button(
+    state: &State,
+    key: String,
+    name: &str,
+    width: f32,
+    parts: Vec<El>,
+    on_press: impl Fn(&mut State) + 'static,
+) -> El {
+    let hovered = crate::view::widgets::is_hovered(state, &key);
+    row()
+        .button(key, name.to_owned())
+        .size(Size::Fixed(width), Size::Fixed(32.0))
+        .fill(if hovered {
+            t().accent
+        } else {
+            crate::view::settings::fields::control_fill()
+        })
+        .border(
+            if hovered {
+                t().ring
+            } else {
+                crate::view::theme::control_border()
+            },
+            1.0,
+        )
+        .radius(8.0)
+        .align(Align::Center)
+        .justify(Justify::Center)
+        .gap(6.0)
+        .on_press(on_press)
+        .children(parts)
+}
+
+/// The Add plugin and overflow buttons that sit at the right of the Plugins title: a plus icon,
+/// the label and a chevron, then an icon-only ellipsis button.
 pub(in crate::view) fn plugins_header_actions(state: &State, kp: &str) -> El {
-    let add_w = (crate::view::text::text_width_px(&tr("settings.add_plugin"), 14.0, true) + 32.0)
-        .ceil()
-        .max(56.0);
+    use crate::icons::{self, AppIcon};
+    let label = tr("settings.add_plugin")
+        .trim_start_matches('+')
+        .trim()
+        .to_owned();
+    let label_w = crate::view::text::text_width_px(&label, 14.0, true) + 1.0;
+    let add_w = (2.0 + 20.0 + 16.0 + 6.0 + label_w + 6.0 + 16.0).ceil();
+    let icon = |app: AppIcon| El::icon(icons::svg(app), 16.0, crate::view::theme::fg_text());
+    let add = icon_outline_button(
+        state,
+        format!("{kp}settings.plugins.add"),
+        &label,
+        add_w,
+        vec![
+            icon(AppIcon::Plus),
+            El::text(label.clone(), 14.0, crate::view::theme::fg_text())
+                .medium()
+                .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+            icon(AppIcon::ChevronDown),
+        ],
+        |s| s.settings_focus_field(SettingsField::PluginSource),
+    );
+    let more_label = tr("forge.tasks.more_actions");
+    let more = icon_outline_button(
+        state,
+        format!("{kp}settings.plugins.more"),
+        &more_label,
+        32.0,
+        vec![icon(AppIcon::Ellipsis)],
+        |s| {
+            s.settings_show_note(&tr("settings.plugin_sources_are_read_from_the_data_folder"));
+        },
+    );
     row()
         .key(format!("{kp}settings.plugins.actions"))
         .size(Size::Fixed(add_w + 6.0 + 32.0), Size::Fixed(32.0))
         .align(Align::Center)
         .gap(6.0)
-        .child(action_button(
-            state,
-            kp,
-            "plugins.add",
-            "settings.add_plugin",
-            |s| s.reload_plugins(),
-        ))
-        .child(
-            crate::view::settings::fields::outline_button(
-                state,
-                "…",
-                &format!("{kp}settings.plugins.more"),
-                32.0,
-            )
-            .on_press(|s: &mut State| {
-                s.settings_show_note(&tr("settings.plugin_sources_are_read_from_the_data_folder"));
-            }),
-        )
+        .child(add)
+        .child(more)
 }
 
 /// Automation rows.

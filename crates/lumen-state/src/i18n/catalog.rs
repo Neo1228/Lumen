@@ -1440,7 +1440,7 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "bots.show_bots_and_let_them_receive_messages_and_run",
-        source: "Show bots and let them receive messages and run schedules. Turning this off hides bots but keeps their files, memory and chats.",
+        source: "Show local and remote bots and let local bots receive messages and run automations. Turning this off hides bots but keeps files, memory and chats.",
     },
     Message {
         id: "bots.soul",
@@ -9032,7 +9032,7 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "settings.all_plugins_total",
-        source: "All plugins  {total}",
+        source: "All plugins · {total}",
     },
     Message {
         id: "settings.allow_clipboard_writes_osc_52",
@@ -9181,6 +9181,38 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.branch_or_ref_new_worktrees_start_from_empty_asks_git",
         source: "Branch or ref new worktrees start from; empty asks Git.",
+    },
+    Message {
+        id: "settings.browser_copy_prompt_starter",
+        source: "Copy prompt starter",
+    },
+    Message {
+        id: "settings.browser_open_in_lumen",
+        source: "Open in Lumen",
+    },
+    Message {
+        id: "settings.browser_open_in_this_computer",
+        source: "Open in this computer's browser",
+    },
+    Message {
+        id: "settings.browser_profiles_stay_local",
+        source: "Passwords, cookies and extensions live in this computer's browser profiles and stay local.",
+    },
+    Message {
+        id: "settings.browser_same_tab",
+        source: "Same tab",
+    },
+    Message {
+        id: "settings.browser_share_default_profile",
+        source: "Share the Default profile",
+    },
+    Message {
+        id: "settings.browser_split_beside_pane",
+        source: "Split beside the current pane",
+    },
+    Message {
+        id: "settings.browser_tools_rechecked",
+        source: "Browser tools re-checked",
     },
     Message {
         id: "settings.build",
@@ -9740,7 +9772,7 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "settings.drop_um_uh_and_er_from_english_dictation_before_it",
-        source: "Drop \\u{201c}um\\u{201d}, \\u{201c}uh\\u{201d} and \\u{201c}er\\u{201d} from English dictation before it reaches the message box.",
+        source: "Drop “um”, “uh” and “er” from English dictation before it reaches the message box.",
     },
     Message {
         id: "settings.edit",
@@ -10699,6 +10731,10 @@ pub static CATALOG: &[Message] = &[
         source: "Notify and flash the pane when a bell rings in an unfocused terminal.",
     },
     Message {
+        id: "settings.notify_os_banners_note",
+        source: "Banners are sent through osascript. macOS may ask you to allow notifications the first time; review them in System Settings › Notifications.",
+    },
+    Message {
         id: "settings.npm_ci",
         source: "npm ci",
     },
@@ -10845,6 +10881,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.orchestration_open_graph",
         source: "Open task graph",
+    },
+    Message {
+        id: "settings.orchestration_pane_subtitle",
+        source: "Concurrency limits, default agents and the coordinator prompt for multi-agent runs.",
     },
     Message {
         id: "settings.orchestration_plus",
@@ -11237,6 +11277,18 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.remote",
         source: "Remote",
+    },
+    Message {
+        id: "settings.remote_add_address_ssh",
+        source: "Add the address of a machine running lumen remote to open an SSH workspace.",
+    },
+    Message {
+        id: "settings.remote_sync_ssh_config",
+        source: "Sync ~/.ssh/config",
+    },
+    Message {
+        id: "settings.remote_sync_ssh_config_desc",
+        source: "Save every named host from your SSH config, with its address and port.",
     },
     Message {
         id: "settings.remove",
@@ -12217,6 +12269,22 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "settings.voice_input",
         source: "Voice input",
+    },
+    Message {
+        id: "settings.voice_speech_model",
+        source: "Speech model",
+    },
+    Message {
+        id: "settings.voice_speech_model_desc",
+        source: "Where audio is transcribed: an OpenAI-compatible endpoint or a local whisper.cpp model.",
+    },
+    Message {
+        id: "settings.voice_words",
+        source: "Words",
+    },
+    Message {
+        id: "settings.voice_words_desc",
+        source: "Clean up what the transcript puts in the message box.",
     },
     Message {
         id: "settings.when_a_long_file_operation_finishes",

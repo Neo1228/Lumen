@@ -13,6 +13,7 @@ mod repo;
 mod scene_pass;
 mod secrets_status;
 mod select;
+mod ssh_import;
 mod system;
 mod themes;
 mod window_chrome;
