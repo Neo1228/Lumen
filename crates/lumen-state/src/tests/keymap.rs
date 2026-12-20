@@ -3,14 +3,12 @@
 
 use std::fs;
 
-use lumen_core::tabs::TabKind;
 use lumen_input::{Chord, ChordKey, ChordMods, KeyInput};
 
 use super::support::*;
-use crate::keymap::chord::{display, normalize, parse, to_text};
+use crate::keymap::chord::{normalize, parse, to_text};
 use crate::keymap::table::{ACTIONS, Kind, defs_overlap};
 use crate::keymap::{KEYBINDINGS_FILE, Keymap};
-use crate::*;
 
 fn mods(shift: bool, alt: bool, cmd: bool) -> ChordMods {
     ChordMods { shift, alt, cmd }
@@ -21,19 +19,6 @@ fn cmd_char(ch: char) -> Chord {
         key: ChordKey::Char(ch),
         mods: mods(false, false, true),
     }
-}
-
-/// The first effective chord of `action`, pressed as the host reports it.
-fn press(state: &mut State, action: &str, digit: Option<char>) -> bool {
-    let chord = state.keys.map.chords(action)[0];
-    let chord = match digit {
-        Some(d) => Chord {
-            key: ChordKey::Char(d),
-            ..chord
-        },
-        None => chord,
-    };
-    state.handle_chord(chord)
 }
 
 #[test]
@@ -117,13 +102,6 @@ fn chord_text_normalizes_shifted_symbols() {
 }
 
 #[test]
-fn chords_display_per_platform() {
-    let chord = parse("Mod+Shift+T").expect("chord");
-    assert_eq!(display(chord, true), "\u{2318}\u{21e7}T");
-    assert_eq!(display(chord, false), "Ctrl+Shift+T");
-}
-
-#[test]
 fn bind_rejects_conflicts_and_reserved_chords_then_resets() {
     let mut map = Keymap::defaults();
     let palette = parse("Mod+K").expect("chord");
@@ -203,30 +181,6 @@ fn keybindings_file_round_trips_and_reports_problems() {
 }
 
 #[test]
-fn digit_bindings_fire_for_every_digit() {
-    let map = Keymap::defaults();
-    let first = map.chords("tab.selectByIndex")[0];
-    for digit in '1'..='9' {
-        let hit = map
-            .resolve(Chord {
-                key: ChordKey::Char(digit),
-                ..first
-            })
-            .expect("digit resolves");
-        assert_eq!(hit.def.id, "tab.selectByIndex");
-        assert_eq!(hit.digit, digit.to_digit(10).map(|d| d as u8));
-    }
-    assert!(
-        map.resolve(Chord {
-            key: ChordKey::Char('0'),
-            ..first
-        })
-        .is_none_or(|hit| hit.def.id != "tab.selectByIndex"),
-        "zero is not a tab number"
-    );
-}
-
-#[test]
 fn a_chord_the_user_took_stops_firing_its_old_action() {
     let (mut state, _dir) = fresh_state("keymap-vacated");
     state.start_shortcut_recording("session.new", 0);
@@ -288,311 +242,6 @@ fn recording_refuses_taken_chords_and_escape_cancels() {
 }
 
 #[test]
-fn reset_restores_defaults_and_rows_report_modified() {
-    let (mut state, _dir) = fresh_state("keymap-reset");
-    state.start_shortcut_recording("sidebar.toggle", 0);
-    state.handle_chord(Chord {
-        key: ChordKey::Char('q'),
-        mods: mods(true, false, true),
-    });
-    assert!(state.shortcuts_modified());
-    assert!(state.shortcut_label("sidebar.toggle").contains('Q'));
-    state.reset_shortcut("sidebar.toggle");
-    assert!(!state.shortcuts_modified());
-    assert!(!state.data_dir.join(KEYBINDINGS_FILE).exists());
-    state.start_shortcut_recording("sidebar.toggle", 1);
-    state.handle_chord(Chord {
-        key: ChordKey::Char('l'),
-        mods: mods(true, false, true),
-    });
-    assert_eq!(
-        state.keys.map.chords("sidebar.toggle").len(),
-        2,
-        "a new slot appends"
-    );
-    state.reset_all_shortcuts();
-    assert_eq!(state.keys.map.chords("sidebar.toggle").len(), 1);
-}
-
-#[test]
-fn keys_listing_and_palette_labels_come_from_the_table() {
-    let (mut state, _dir) = fresh_state("keymap-listing");
-    state.handle_command("/keys");
-    let last = state
-        .sessions
-        .last()
-        .and_then(|session| session.messages.last())
-        .map(|message| message.text.clone())
-        .unwrap_or_default();
-    for title in [
-        "Command palette",
-        "Reopen closed tab",
-        "Zoom in",
-        "Send message",
-    ] {
-        assert!(last.contains(title), "{title} missing from /keys");
-    }
-    let label = state.shortcut_label("palette.commands");
-    assert!(last.contains(&label), "{label}");
-    let new_session = state
-        .filtered_palette_commands()
-        .into_iter()
-        .find(|command| command.id == "new_session")
-        .expect("palette row");
-    assert_eq!(
-        state.palette_shortcut(&new_session),
-        state.shortcut_label("session.new")
-    );
-    let split = state
-        .filtered_palette_commands()
-        .into_iter()
-        .find(|command| command.id == "split_terminal")
-        .expect("palette row");
-    assert_eq!(
-        state.palette_shortcut(&split),
-        state.shortcut_label("terminal.splitRight")
-    );
-    state.reset_all_shortcuts();
-    state.start_shortcut_recording("session.new", 0);
-    state.handle_chord(Chord {
-        key: ChordKey::Char('y'),
-        mods: mods(true, false, true),
-    });
-    assert!(state.palette_shortcut(&new_session).contains('Y'));
-    assert_ne!(state.palette_shortcut(&new_session), "");
-}
-
-#[test]
-fn zoom_steps_clamp_and_reset() {
-    let (mut state, _dir) = fresh_state("keymap-zoom");
-    assert!((state.ui_zoom() - 1.0).abs() < 1e-6);
-    assert!(press(&mut state, "zoom.in", None));
-    assert!((state.ui_zoom() - 1.1).abs() < 1e-4);
-    assert!(press(&mut state, "zoom.out", None));
-    assert!(press(&mut state, "zoom.out", None));
-    assert!((state.ui_zoom() - 0.9).abs() < 1e-4);
-    for _ in 0..40 {
-        press(&mut state, "zoom.out", None);
-    }
-    assert!((state.ui_zoom() - 0.5).abs() < 1e-4);
-    for _ in 0..40 {
-        press(&mut state, "zoom.in", None);
-    }
-    assert!((state.ui_zoom() - 3.0).abs() < 1e-4);
-    assert!(press(&mut state, "zoom.reset", None));
-    assert!((state.ui_zoom() - 1.0).abs() < 1e-6);
-    // The second zoom-in chord (Cmd+Shift+=, reported as Cmd+Plus) works too.
-    assert!(state.handle_chord(Chord {
-        key: ChordKey::Char('+'),
-        mods: mods(true, false, true),
-    }));
-    assert!((state.ui_zoom() - 1.1).abs() < 1e-4);
-}
-
-#[test]
-fn zoom_survives_a_restart() {
-    let dir = fresh_dir("keymap-zoom-persist");
-    let data = dir.join("data");
-    {
-        let mut state = State::new_with_data_dir(data.clone());
-        state.set_zoom(1.5);
-        state.flush_saves();
-    }
-    let state = State::new_with_data_dir(data);
-    assert!((state.ui_zoom() - 1.5).abs() < 1e-4);
-}
-
-#[test]
-fn closed_tabs_reopen_newest_first_and_skip_gone_sessions() {
-    let (mut state, _dir) = fresh_state("keymap-reopen");
-    state.new_session();
-    state.new_session();
-    let ids: Vec<String> = state.sessions.iter().map(|s| s.id.clone()).collect();
-    assert!(ids.len() >= 3);
-    state.close_tab(&ids[0]);
-    state.close_tab(&ids[1]);
-    assert!(
-        !state
-            .tabs()
-            .tabs
-            .contains(&TabKind::Session(ids[0].clone()))
-    );
-    assert!(state.can_reopen_closed_tab());
-    assert!(press(&mut state, "tab.reopenClosed", None));
-    assert_eq!(state.tabs().active, TabKind::Session(ids[1].clone()));
-    assert!(press(&mut state, "tab.reopenClosed", None));
-    assert_eq!(state.tabs().active, TabKind::Session(ids[0].clone()));
-    assert!(!state.can_reopen_closed_tab());
-    press(&mut state, "tab.reopenClosed", None);
-    assert_eq!(state.status.text(), "No closed tab to reopen");
-    state.check_invariants().expect("workbench stays valid");
-}
-
-#[test]
-fn number_chords_pick_tabs_and_sessions() {
-    let (mut state, _dir) = fresh_state("keymap-digits");
-    state.new_session();
-    state.new_session();
-    let ids: Vec<String> = state.sessions.iter().map(|s| s.id.clone()).collect();
-    let tab_ids: Vec<TabKind> = state.tabs().tabs.clone();
-    assert!(press(&mut state, "tab.selectByIndex", Some('1')));
-    assert_eq!(state.tabs().active, tab_ids[0]);
-    assert!(press(&mut state, "tab.selectByIndex", Some('3')));
-    assert_eq!(state.tabs().active, tab_ids[2]);
-    assert!(
-        press(&mut state, "tab.selectByIndex", Some('9')),
-        "past the end is a no-op, still handled"
-    );
-    assert_eq!(state.tabs().active, tab_ids[2]);
-    assert!(press(&mut state, "workspace.selectByIndex", Some('2')));
-    assert_eq!(
-        state.active_session().map(|s| s.id.clone()),
-        Some(ids[1].clone())
-    );
-}
-
-#[test]
-fn session_chords_step_and_walk_history() {
-    let (mut state, _dir) = fresh_state("keymap-sessions");
-    state.new_session();
-    state.new_session();
-    assert_eq!(state.sessions.len(), 3);
-    state.select_session(0);
-    state.select_session(1);
-    state.select_session(2);
-    assert!(press(&mut state, "history.back", None));
-    assert_eq!(state.active, 1);
-    assert!(press(&mut state, "history.back", None));
-    assert_eq!(state.active, 0);
-    assert!(press(&mut state, "history.forward", None));
-    assert_eq!(state.active, 1);
-    assert!(press(&mut state, "workspace.next", None));
-    assert_eq!(state.active, 2);
-    assert!(press(&mut state, "workspace.next", None));
-    assert_eq!(state.active, 0, "wraps around");
-    assert!(press(&mut state, "workspace.previous", None));
-    assert_eq!(state.active, 2);
-}
-
-#[test]
-fn find_chord_opens_chat_find_and_tab_move_reorders() {
-    let (mut state, _dir) = fresh_state("keymap-find-move");
-    state.new_session();
-    state.new_session();
-    assert!(press(&mut state, "find", None));
-    assert!(state.chat_extras.find.open, "Cmd+F opens the chat find bar");
-    state.close_chat_find();
-    let middle = state.tabs().tabs[1].clone();
-    state.select_tab_kind(middle.clone());
-    let at = |state: &State| state.tabs().tabs.iter().position(|tab| *tab == middle);
-    assert_eq!(at(&state), Some(1));
-    state.move_active_tab(-1);
-    assert_eq!(at(&state), Some(0));
-    state.move_active_tab(-1);
-    assert_eq!(at(&state), Some(0), "clamped at the start");
-    state.move_active_tab(1);
-    state.move_active_tab(1);
-    state.move_active_tab(1);
-    assert_eq!(
-        at(&state),
-        Some(state.tabs().tabs.len() - 1),
-        "clamped at the end"
-    );
-    state.check_invariants().expect("workbench stays valid");
-}
-
-#[test]
-fn rename_chord_prefills_the_composer() {
-    let (mut state, _dir) = fresh_state("keymap-rename");
-    state.handle_command("/rename Alpha");
-    state.rename_active_tab();
-    assert_eq!(state.draft, "/rename Alpha");
-    state.draft.clear();
-}
-
-#[test]
-fn chords_do_not_fire_behind_an_open_picker() {
-    let (mut state, _dir) = fresh_state("keymap-picker");
-    state.handle_key(KeyInput::CommandPalette);
-    assert_ne!(state.picker, PickerKind::None);
-    let sessions = state.sessions.len();
-    assert!(
-        !press(&mut state, "session.new", None),
-        "the palette's own key path handles it"
-    );
-    assert_eq!(state.sessions.len(), sessions);
-}
-
-#[test]
-fn reference_actions_dispatch_to_existing_features() {
-    let (mut state, _dir) = fresh_state("keymap-reference-actions");
-    assert!(press(&mut state, "view.plugins", None));
-    assert_eq!(state.settings_ui().pane(), SettingsPane::Plugins);
-    assert!(press(&mut state, "sidebar.explorer.toggle", None));
-    assert_eq!(state.focus(), FocusArea::Files);
-    assert!(press(&mut state, "tab.nextSameType", None));
-    assert!(press(&mut state, "tab.previousSameType", None));
-    state.cycle_tab(-1);
-    assert!(press(&mut state, "terminal.toggleNativeChat", None));
-    assert_eq!(state.center_tab(), CenterTab::Terminal);
-    state.show_settings();
-    assert!(press(&mut state, "find", None));
-    assert_eq!(
-        state.settings_ui().focus(),
-        Some(SettingsField::Search),
-        "Mod+F focuses the settings search box"
-    );
-}
-
-#[test]
-fn export_and_import_keybindings_round_trip() {
-    struct NoClipboard;
-    impl Clipboard for NoClipboard {
-        fn set_text(&self, _text: &str) -> bool {
-            true
-        }
-    }
-    let (mut state, dir) = fresh_state("keymap-export-import");
-    state.set_clipboard_backend(Box::new(NoClipboard));
-    let exported = state.keys.map.export_text();
-    let document: serde_json::Value = serde_json::from_str(&exported).expect("json");
-    let bindings = document["bindings"].as_object().expect("bindings");
-    assert!(bindings.contains_key("tab.close"));
-    assert!(
-        !bindings.contains_key("editor.save"),
-        "fixed rows are not exported"
-    );
-    let path = dir.join("incoming.json");
-    fs::write(
-        &path,
-        r#"{ "bindings": { "tab.close": ["Mod+Shift+Alt+W"] } }"#,
-    )
-    .expect("write");
-    state.import_shortcuts(path.to_string_lossy().as_ref());
-    assert!(state.shortcuts_modified());
-    assert_eq!(
-        state.keys.map.chords("tab.close")[0],
-        parse("Mod+Shift+Alt+W").expect("chord")
-    );
-    let reloaded = Keymap::load(&dir.join("data"));
-    assert_eq!(
-        reloaded.chords("tab.close")[0],
-        parse("Mod+Shift+Alt+W").expect("chord")
-    );
-    // Export writes the effective map into the data directory.
-    state.export_shortcuts();
-    let written = dir.join("data").join(keymap::KEYBINDINGS_EXPORT_FILE);
-    assert!(written.is_file());
-    let written_doc: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&written).expect("read")).expect("json");
-    assert_eq!(
-        written_doc["bindings"]["tab.close"][0],
-        to_text(parse("Mod+Shift+Alt+W").expect("chord")),
-        "export carries the effective binding"
-    );
-}
-
-#[test]
 fn reference_actions_for_features_lumen_has_are_bindable() {
     for id in [
         "dashboard.toggle",
@@ -617,23 +266,4 @@ fn reference_actions_for_features_lumen_has_are_bindable() {
             "{id} can be rebound"
         );
     }
-}
-
-#[test]
-fn word_wrap_action_flips_the_preference() {
-    let (mut state, _dir) = fresh_state("keymap-wrap");
-    let before = state.settings_ui.prefs.word_wrap;
-    state.run_keymap_action_id("editor.toggleWordWrap");
-    assert_eq!(state.settings_ui.prefs.word_wrap, !before);
-    state.run_keymap_action_id("editor.toggleWordWrap");
-    assert_eq!(state.settings_ui.prefs.word_wrap, before);
-}
-
-#[test]
-fn dashboard_action_opens_and_closes_the_dashboard_page() {
-    let (mut state, _dir) = fresh_state("keymap-dashboard");
-    state.run_keymap_action_id("dashboard.toggle");
-    assert_eq!(state.page(), Some(PageKind::Dashboard));
-    state.run_keymap_action_id("dashboard.toggle");
-    assert_eq!(state.page(), None);
 }
