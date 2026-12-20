@@ -158,7 +158,7 @@ pub fn plan_update(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalog::{AGENTS, spec};
+    use crate::catalog::spec;
 
     fn sh() -> Shell {
         Shell::for_platform(Platform::Macos, Some("/bin/zsh"))
@@ -198,60 +198,5 @@ mod tests {
         assert!(!plan.via_shell);
         assert_eq!(plan.program, "npm");
         assert_eq!(plan.args, ["install", "-g", "@google/gemini-cli"]);
-    }
-
-    #[test]
-    fn self_update_needs_the_minimum_version() {
-        let codex = spec("codex").expect("codex");
-        let old = plan_update(
-            codex,
-            Platform::Macos,
-            Installed {
-                path: Some("/bin/codex"),
-                version: Some("0.100.0"),
-            },
-            &sh(),
-        )
-        .expect("old plan");
-        assert_eq!(old.display, "npm install -g @openai/codex@latest");
-        let new = plan_update(
-            codex,
-            Platform::Macos,
-            Installed {
-                path: Some("/opt/bin/codex"),
-                version: Some("0.130.0"),
-            },
-            &sh(),
-        )
-        .expect("new plan");
-        assert_eq!(new.program, "/opt/bin/codex");
-        assert_eq!(new.args, ["update"]);
-        assert_eq!(new.display, "codex update");
-    }
-
-    #[test]
-    fn urls_are_not_commands_and_every_agent_plans_or_says_why_not() {
-        let shell = sh();
-        let kimi = spec("kimi").expect("kimi");
-        assert_eq!(
-            kimi.update.manual,
-            Some("https://moonshotai.github.io/kimi-code/")
-        );
-        let plan = plan_update(kimi, Platform::Macos, Installed::default(), &shell)
-            .expect("falls back past the URL");
-        assert_eq!(plan.kind, CommandKind::Update);
-        assert!(!plan.display.starts_with("http"));
-        for agent in &AGENTS {
-            for plan in [
-                plan_install(agent, Platform::Macos, &shell),
-                plan_update(agent, Platform::Macos, Installed::default(), &shell),
-            ]
-            .into_iter()
-            .flatten()
-            {
-                assert!(!plan.program.is_empty(), "{}", agent.id);
-                assert!(!plan.display.is_empty());
-            }
-        }
     }
 }

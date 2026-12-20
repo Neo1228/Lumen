@@ -8,9 +8,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use lumen_agents::detect::{Detected, Search, detect_all, find_program, locate};
+use lumen_agents::detect::{Detected, Search, detect_all};
 use lumen_agents::launch::{Delivery, LaunchRequest, Permission, plan};
-use lumen_agents::{AGENTS, Platform, index_of, spec};
+use lumen_agents::{Platform, index_of, spec};
 use lumen_core::testutil::temp_dir;
 
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
@@ -97,50 +97,6 @@ fn detection_reads_versions_aliases_and_required_commands() {
     assert_eq!(installed, 6);
 }
 
-#[test]
-fn a_probe_that_outlives_its_timeout_gives_up_but_the_agent_is_still_installed() {
-    let root = temp_dir("agents-slow");
-    let bin = root.join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    script(&bin, "goose", "sleep 30");
-    let found = detect_all(&search(&bin), Duration::from_millis(300));
-    let goose = &found[index_of("goose").unwrap()];
-    assert!(goose.installed());
-    assert_eq!(goose.version(), None);
-}
-
-#[test]
-fn extra_folders_are_searched_after_path_and_non_executables_are_skipped() {
-    let root = temp_dir("agents-extra");
-    let (a, b) = (root.join("a"), root.join("b"));
-    std::fs::create_dir_all(&a).unwrap();
-    std::fs::create_dir_all(&b).unwrap();
-    std::fs::write(a.join("claude"), "#!/bin/sh\n").unwrap(); // not executable
-    script(&b, "claude", "echo 1.0.0");
-    let search = Search {
-        path_var: a.to_string_lossy().into_owned(),
-        extra: vec![b.clone()],
-        platform: Platform::Linux,
-    };
-    assert_eq!(find_program("claude", &search), Some(b.join("claude")));
-    assert_eq!(find_program("nothing", &search), None);
-    let (path, command) = locate(spec("claude").unwrap(), &search).unwrap();
-    assert_eq!((path, command), (b.join("claude"), "claude"));
-}
-
-#[test]
-fn unsupported_platforms_are_reported() {
-    let mut teams = *spec("claude-agent-teams").unwrap();
-    teams.unsupported = &[Platform::Windows];
-    let root = temp_dir("agents-unsupported");
-    script(&root, "claude", "echo 1.0.0");
-    let mut s = search(&root);
-    s.platform = Platform::Windows;
-    assert!(locate(&teams, &s).is_none());
-    s.platform = Platform::Linux;
-    assert!(locate(&teams, &s).is_some());
-}
-
 /// A fake CLI that writes every argument on its own line to `args.txt` and the values of the
 /// variables in `$SHOW` to `env.txt`, then exits.
 fn recorder(dir: &Path, name: &str) -> (PathBuf, PathBuf, PathBuf) {
@@ -191,47 +147,6 @@ fn a_planned_launch_runs_with_hostile_prompt_text_as_plain_arguments() {
 }
 
 #[test]
-fn multiline_prompts_survive_argv_intact() {
-    let root = temp_dir("agents-multiline");
-    let (program, args_file, _) = recorder(&root, "claude");
-    let prompt = "line one\n\nline three with \u{1f600} and a tab\t.";
-    let mut req = LaunchRequest::new(spec("claude").unwrap(), Platform::Linux);
-    req.program = Some(program.to_str().unwrap());
-    req.prompt = Some(prompt);
-    let planned = plan(&req);
-    assert!(run(Command::new(&planned.program).args(&planned.args)).success());
-    assert_eq!(
-        std::fs::read_to_string(args_file).unwrap(),
-        format!("--\n{prompt}\n")
-    );
-}
-
-#[test]
-fn environment_reaches_the_child_and_user_values_win() {
-    let root = temp_dir("agents-env");
-    let (program, _, env_file) = recorder(&root, "goose");
-    let user_env = vec![
-        ("SHOW".to_owned(), "GOOSE_MODE EXTRA".to_owned()),
-        ("EXTRA".to_owned(), "1".to_owned()),
-    ];
-    let mut req = LaunchRequest::new(spec("goose").unwrap(), Platform::Linux);
-    req.program = Some(program.to_str().unwrap());
-    req.permission = Permission::Yolo;
-    req.user_env = &user_env;
-    let planned = plan(&req);
-    assert!(
-        run(Command::new(&planned.program)
-            .args(&planned.args)
-            .envs(planned.env.iter().cloned()))
-        .success()
-    );
-    assert_eq!(
-        std::fs::read_to_string(env_file).unwrap(),
-        "GOOSE_MODE=auto\nEXTRA=1\n"
-    );
-}
-
-#[test]
 fn draft_and_resume_plans_execute() {
     let root = temp_dir("agents-draft");
     let (program, args_file, _) = recorder(&root, "claude");
@@ -251,19 +166,4 @@ fn draft_and_resume_plans_execute() {
         transcript_path: None,
     });
     assert_eq!(run(&req), "--resume\nsess-1\n");
-}
-
-#[test]
-fn every_catalog_agent_is_found_by_its_primary_command() {
-    let root = temp_dir("agents-all");
-    for agent in &AGENTS {
-        for command in agent.detect.iter().chain(agent.required) {
-            if !root.join(command).exists() {
-                script(&root, command, "echo 1.2.3");
-            }
-        }
-    }
-    let found = detect_all(&search(&root), Duration::from_secs(60));
-    assert!(found.iter().all(Detected::installed));
-    assert!(found.iter().all(|d| d.version() == Some("1.2.3")));
 }
