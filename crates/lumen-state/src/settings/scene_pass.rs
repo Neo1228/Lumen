@@ -47,6 +47,8 @@ impl State {
         if var("LUMEN_SCENE_DENSITY") == "compact" {
             self.set_density(Density::Compact);
         }
+        // Switching theme or density posts a status note; a pane capture should not show it.
+        self.status = crate::status::StatusMessage::ready();
         let pane = SettingsPane::parse(&var("LUMEN_SCENE_PANE")).unwrap_or(SettingsPane::General);
         if pane == SettingsPane::Remote {
             self.scene_settings_remote();

@@ -17,7 +17,9 @@ pub(in crate::view) fn brand_glyph(provider: &str) -> Option<(&'static str, Opti
     let id = id.as_str();
     let base = id.strip_suffix("-cli").unwrap_or(id);
     let found = match base {
-        "claude" | "anthropic" | "claude-code" => (brand!("claude"), Some(Color::rgb(0xd9, 0x77, 0x57))),
+        "claude" | "anthropic" | "claude-code" => {
+            (brand!("claude"), Some(Color::rgb(0xd9, 0x77, 0x57)))
+        }
         "codex" | "openai" | "gpt" => (brand!("openai"), None),
         "gemini" | "google" | "gemini-custom" | "gemini-text" | "gemini-tool" => {
             (brand!("gemini"), Some(Color::rgb(0x31, 0x86, 0xff)))
@@ -67,7 +69,10 @@ mod tests {
             "openrouter",
         ] {
             let (svg, _) = brand_glyph(id).unwrap_or(("", None));
-            assert!(svg.starts_with("<svg") && svg.contains("currentColor"), "{id}");
+            assert!(
+                svg.starts_with("<svg") && svg.contains("currentColor"),
+                "{id}"
+            );
         }
         assert!(brand_glyph("my-custom-profile").is_none());
         assert!(brand_glyph("").is_none());

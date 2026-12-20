@@ -202,10 +202,10 @@ impl State {
     /// Commit the number field: a positive integer is stored (clamped to 1-8), anything else
     /// restores the stored value.
     pub fn orchestration_commit_depth_text(&mut self, text: &str) {
-        if let Ok(depth) = text.trim().parse::<u32>() {
-            if depth >= 1 {
-                self.orchestration_set_depth(depth);
-            }
+        if let Ok(depth) = text.trim().parse::<u32>()
+            && depth >= 1
+        {
+            self.orchestration_set_depth(depth);
         }
         self.orchestration_sync_depth_field();
     }

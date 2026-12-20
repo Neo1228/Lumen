@@ -23,12 +23,16 @@ const PANEL_MAX_H: f32 = 780.0;
 const HEADER_H: f32 = 61.0;
 const DETAIL_W: f32 = 400.0;
 const PAD: f32 = 24.0;
+/// Space above the search field (`pt-3.5`) and below it before the chips.
+const LIST_PAD_TOP: f32 = 15.0;
 const ROW_H: f32 = 60.0;
 const HEAD_H: f32 = 24.0;
-const CHIP_H: f32 = 28.0;
-const SEARCH_H: f32 = 38.0;
+const CHIP_H: f32 = 24.0;
+const SEARCH_H: f32 = 37.0;
 /// Space above the list: padding, search, gap, chips, gap.
-const LIST_TOP: f32 = PAD + SEARCH_H + 12.0 + CHIP_H + 12.0;
+/// Space between the chip row and the first list heading.
+const CHIPS_GAP: f32 = 15.5;
+const LIST_TOP: f32 = LIST_PAD_TOP + SEARCH_H + 8.0 + CHIP_H + CHIPS_GAP;
 
 fn name(template: &Template) -> &'static str {
     if lang() == crate::state::Language::Ko {
@@ -184,7 +188,7 @@ fn header(state: &State, panel_w: f32) -> El {
             state,
             "bots.templates.link",
             "From a link",
-            AppIcon::Plug,
+            AppIcon::Link,
             |s| {
                 s.bots_link_hint();
             },
@@ -203,13 +207,28 @@ fn header(state: &State, panel_w: f32) -> El {
 
 /// Width of a category chip with `label`.
 fn chip_width(label: &str) -> f32 {
-    text_width_px(label, FS_SMALL, false) + 1.0 + 24.0
+    // Border 1, `px-2`, a 12px icon and `gap-1.5` around the label.
+    2.0 + 20.0 + 12.0 + 6.0 + text_width_px(label, FS_SMALL, false) + 1.0
+}
+
+/// The glyph of a category, on its chip and on its list heading.
+fn category_icon(category: Option<Category>) -> AppIcon {
+    match category {
+        None => AppIcon::LayoutGrid,
+        Some(Category::Coding) => AppIcon::CodeXml,
+        Some(Category::Releases) => AppIcon::Rocket,
+        Some(Category::Support) => AppIcon::MessagesSquare,
+        Some(Category::Planning) => AppIcon::FileText,
+        Some(Category::Ops) => AppIcon::Wrench,
+        Some(Category::Personal) => AppIcon::UserRound,
+    }
 }
 
 fn chip(
     state: &State,
     key: String,
     label: &str,
+    icon: AppIcon,
     active: bool,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
@@ -217,7 +236,7 @@ fn chip(
     let text_w = text_width_px(label, FS_SMALL, false) + 1.0;
     row()
         .button(key, label.to_owned())
-        .size(Size::Fixed(text_w + 24.0), Size::Fixed(CHIP_H))
+        .size(Size::Fixed(chip_width(label)), Size::Fixed(CHIP_H))
         .fill(if active {
             select_fill()
         } else if hovered {
@@ -227,8 +246,15 @@ fn chip(
         })
         .border(control_border(), 1.0)
         .radius(RADIUS_MD)
-        .center()
+        .padding(Edges::xy(10.0, 0.0))
+        .align(Align::Center)
+        .gap(6.0)
         .on_press(press)
+        .child(El::icon(
+            icons::svg(icon),
+            12.0,
+            if active { fg_text() } else { muted() },
+        ))
         .child(
             El::text(
                 label.to_owned(),
@@ -249,6 +275,7 @@ fn list_pane(state: &State, ui: &TemplatesUi, matches: &[&'static Template], w: 
             state,
             "bots.templates.cat.all".to_owned(),
             &all_label,
+            category_icon(None),
             ui.category.is_none(),
             |s| s.bots_set_template_category(None),
         ),
@@ -262,6 +289,7 @@ fn list_pane(state: &State, ui: &TemplatesUi, matches: &[&'static Template], w: 
                 state,
                 format!("bots.templates.cat.{slug}"),
                 label,
+                category_icon(Some(category)),
                 ui.category == Some(category),
                 move |s| s.bots_set_template_category(Some(category)),
             ),
@@ -270,14 +298,14 @@ fn list_pane(state: &State, ui: &TemplatesUi, matches: &[&'static Template], w: 
     // Chips that do not fit whole are left out instead of being cut off.
     let mut chips = row()
         .size(Size::Fixed(inner_w), Size::Fixed(CHIP_H))
-        .gap(8.0)
+        .gap(6.0)
         .clip();
     let mut used = 0.0;
     for (width, el) in chip_list {
         if used + width > inner_w {
             break;
         }
-        used += width + 8.0;
+        used += width + 6.0;
         chips = chips.child(el);
     }
     // Rows grouped under category headings, in catalog order.
@@ -292,6 +320,12 @@ fn list_pane(state: &State, ui: &TemplatesUi, matches: &[&'static Template], w: 
             row()
                 .size(Size::Fixed(inner_w), Size::Fixed(HEAD_H))
                 .align(Align::Center)
+                .gap(7.0)
+                .child(El::icon(
+                    icons::svg(category_icon(Some(category))),
+                    12.0,
+                    muted(),
+                ))
                 .child(fixed_label_medium(
                     category_label(category),
                     FS_SMALL,
@@ -349,8 +383,8 @@ fn list_pane(state: &State, ui: &TemplatesUi, matches: &[&'static Template], w: 
     }
     col()
         .size(Size::Fixed(w), Size::Fixed(h))
-        .padding(edges(PAD, PAD, PAD, 0.0))
-        .gap(12.0)
+        .padding(edges(PAD, LIST_PAD_TOP, PAD, 0.0))
+        .gap(0.0)
         .child(
             text_field(
                 state,
@@ -361,7 +395,9 @@ fn list_pane(state: &State, ui: &TemplatesUi, matches: &[&'static Template], w: 
             )
             .height(Size::Fixed(SEARCH_H)),
         )
+        .child(row().size(Size::Fixed(inner_w), Size::Fixed(8.0)))
         .child(chips)
+        .child(row().size(Size::Fixed(inner_w), Size::Fixed(CHIPS_GAP)))
         .child(viewport)
 }
 

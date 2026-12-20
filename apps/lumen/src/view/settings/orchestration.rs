@@ -22,7 +22,7 @@ const SKILL_TOP_PX: f32 = 5.0;
 const SKILL_TILE_PX: f32 = 40.0;
 const SKILL_GAP_PX: f32 = 16.0;
 const SKILL_TITLE_FS_PX: f32 = 15.0;
-const PILL_H_PX: f32 = 22.5;
+const PILL_H_PX: f32 = 22.0;
 const SKILL_ERROR_LINE_PX: f32 = 15.0;
 const SKILL_DESC_FS_PX: f32 = 13.0;
 const SKILL_DESC_LINE_PX: f32 = 17.875;
@@ -116,7 +116,7 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
     // The pill wraps under the title when the row is narrow (`flex-wrap gap-y-1`).
     let wraps = title_w + 12.0 + pill_w > text_w;
     let title_row_h = if wraps {
-        18.75 + 4.0 + PILL_H_PX
+        20.0 + 4.0 + PILL_H_PX
     } else {
         PILL_H_PX
     };
@@ -126,7 +126,7 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
         .gap(12.0);
     let title_el = El::text(title.clone(), SKILL_TITLE_FS_PX, fg_text())
         .semibold()
-        .size(Size::Fixed(title_w.min(text_w)), Size::Fixed(18.75));
+        .size(Size::Fixed(title_w.min(text_w)), Size::Fixed(20.0));
     if wraps {
         title_row = col()
             .size(Size::Fixed(text_w), Size::Fixed(title_row_h))
@@ -153,7 +153,7 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
         head_h += 4.0 + h;
     }
     text_col = text_col.size(Size::Fixed(text_w), Size::Fixed(head_h));
-    let head_h = head_h.max(SKILL_TILE_PX);
+    let head_h = head_h.max(SKILL_TILE_PX).ceil();
     let tile = row()
         .size(Size::Fixed(SKILL_TILE_PX), Size::Fixed(SKILL_TILE_PX))
         .radius(8.0)
@@ -170,7 +170,7 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
     let desc = tr("settings.orchestration_tools_desc");
     let desc_lines = wrap_to_width(&desc, SKILL_DESC_FS_PX, inner_w, false);
     // The reference's action row sits 1px lower than the line box alone gives.
-    let desc_h = SKILL_DESC_LINE_PX * desc_lines.len().max(1) as f32 + 1.0;
+    let desc_h = (SKILL_DESC_LINE_PX * desc_lines.len().max(1) as f32 + 1.0).ceil();
     let mut desc_col = col().size(Size::Fixed(inner_w), Size::Fixed(desc_h));
     for line in &desc_lines {
         desc_col = desc_col.child(fixed_label(
@@ -219,15 +219,14 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
         + desc_h
         + 12.0
         + RECHECK_H_PX
-        + SKILL_PAD_Y_PX
-        + 0.5;
+        + SKILL_PAD_Y_PX;
     col()
         .size(Size::Grow(1.0), Size::Fixed(height))
         .padding(Edges {
             left: 0.0,
             top: SKILL_PAD_Y_PX + SKILL_TOP_PX,
             right: 0.0,
-            bottom: SKILL_PAD_Y_PX + 0.5,
+            bottom: SKILL_PAD_Y_PX,
         })
         .gap(12.0)
         .child(header)
