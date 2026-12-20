@@ -99,7 +99,7 @@ fn tracker_key(text: &str) -> Option<String> {
 /// # Errors
 ///
 /// Returns the message to show when the text is not a reference.
-pub(crate) fn parse_reference(input: &str, tab: LinkTab) -> Result<WorkspaceLink, String> {
+pub fn parse_reference(input: &str, tab: LinkTab) -> Result<WorkspaceLink, String> {
     let text = input.trim();
     if let Some(key) = tracker_key(text) {
         return Ok(WorkspaceLink {
@@ -131,7 +131,10 @@ pub(crate) fn parse_reference(input: &str, tab: LinkTab) -> Result<WorkspaceLink
 /// # Errors
 ///
 /// Returns the message to show for a duplicate or a full list.
-pub(crate) fn append_link(links: &mut Vec<WorkspaceLink>, link: WorkspaceLink) -> Result<(), String> {
+pub(crate) fn append_link(
+    links: &mut Vec<WorkspaceLink>,
+    link: WorkspaceLink,
+) -> Result<(), String> {
     if links.iter().any(|existing| existing.same_as(&link)) {
         return Err(tr("overlay.details.links.duplicate"));
     }
