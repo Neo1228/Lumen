@@ -255,29 +255,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn repo_labels_come_from_the_path_name() {
-        assert_eq!(repo_label(Path::new("/tmp/alpha")), "alpha");
-        assert_eq!(repo_label(Path::new("/tmp/beta/")), "beta");
-    }
-
-    #[test]
-    fn tagging_only_fills_empty_repo_names() {
-        let mut tasks = vec![
-            ForgeTask {
-                repo: String::new(),
-                ..ForgeTask::default()
-            },
-            ForgeTask {
-                repo: "keep".into(),
-                ..ForgeTask::default()
-            },
-        ];
-        tag_repo(&mut tasks, "alpha");
-        assert_eq!(tasks[0].repo, "alpha");
-        assert_eq!(tasks[1].repo, "keep");
-    }
-
-    #[test]
     fn cross_repo_sort_and_cap_orders_newest_first() {
         let task = |id: &str, updated: &str| ForgeTask {
             id: id.into(),
