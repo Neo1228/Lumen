@@ -87,7 +87,7 @@ fn layout_flow(
             grow_sum += weight.max(0.0);
             limited_grow |= main_limits(child, row) != (None, None);
         } else {
-            let (w, h) = flow_size(child, inner, row, 0.0);
+            let (w, h) = flow_size(child, inner, row, 0.0, cx);
             fixed_sum += if row { w } else { h };
         }
     }
@@ -117,7 +117,7 @@ fn layout_flow(
         } else {
             0.0
         };
-        let (w, h) = flow_size(child, inner, row, grown);
+        let (w, h) = flow_size(child, inner, row, grown, cx);
         let (main, cross) = if row { (w, h) } else { (h, w) };
         let cross_available = (if row { inner.h } else { inner.w }).max(0.0);
         let cross_offset = match el.style.align {
@@ -244,7 +244,7 @@ fn distribute(el: &El, row: bool, remaining: f32) -> Vec<f32> {
 /// Width and height of a flow child. `grown` is the main-axis space granted to
 /// a `Grow` child. Cross-axis sizes never exceed the parent's content box;
 /// main-axis sizes may (the parent then overflows, as before).
-fn flow_size(child: &El, inner: Rect, row: bool, grown: f32) -> (f32, f32) {
+fn flow_size(child: &El, inner: Rect, row: bool, grown: f32, cx: &LayoutCx<'_>) -> (f32, f32) {
     let style = &child.style;
     let (avail_w, avail_h) = (inner.w.max(0.0), inner.h.max(0.0));
     let w = match style.width {
@@ -254,14 +254,67 @@ fn flow_size(child: &El, inner: Rect, row: bool, grown: f32) -> (f32, f32) {
         Size::Grow(_) => avail_w,
         Size::Auto => cap(intrinsic_size_in(child, None).0, !row, avail_w),
     };
-    let h = match style.height {
+    let mut h = match style.height {
         Size::Fixed(v) => cap(v.max(0.0), row, avail_h),
         Size::Percent(p) => cap((avail_h * p).max(0.0), row, avail_h),
         Size::Grow(_) if row => avail_h,
         Size::Grow(_) => grown,
         Size::Auto => cap(intrinsic_size_in(child, Some(w)).1, row, avail_h),
     };
+    if style.collapse.is_some()
+        && let Some(key) = child.key.as_deref()
+        && let Some(progress) = (cx.lookup_collapse)(key)
+    {
+        let full = match style.height {
+            Size::Fixed(v) => v.max(0.0),
+            Size::Percent(p) => (avail_h * p).max(0.0),
+            _ => natural_flow_height(child, Some(w)),
+        };
+        h = full * progress.clamp(0.0, 1.0);
+        if row {
+            h = h.min(avail_h);
+        }
+    }
     constrain(child, w, h)
+}
+
+/// Natural height of a collapsible's content: a column sums its fixed-height children (auto
+/// children measure intrinsically), a row takes its tallest child, plus padding and gaps.
+pub(crate) fn natural_flow_height(el: &El, width_hint: Option<f32>) -> f32 {
+    let inner_w = width_hint.map(|w| (w - el.style.padding.left - el.style.padding.right).max(1.0));
+    let height_of = |child: &El| -> f32 {
+        match child.style.height {
+            Size::Fixed(v) => v.max(0.0),
+            Size::Percent(_) => 0.0,
+            Size::Grow(_) => 0.0,
+            Size::Auto => match &child.kind {
+                NodeKind::Container => natural_flow_height(child, inner_w),
+                _ => intrinsic_size(child).1,
+            },
+        }
+    };
+    let mut flow = el.children.iter().filter(is_flow).peekable();
+    let mut count = 0usize;
+    let mut main = 0.0_f32;
+    let mut cross = 0.0_f32;
+    let row = el.style.direction == Direction::Row;
+    while let Some(child) = flow.next() {
+        let h = height_of(child);
+        if row {
+            cross = cross.max(h);
+        } else {
+            main += h;
+        }
+        count += 1;
+    }
+    if count == 0 {
+        return el.style.padding.top + el.style.padding.bottom;
+    }
+    if row {
+        cross + el.style.padding.top + el.style.padding.bottom
+    } else {
+        main + el.style.gap * (count - 1) as f32 + el.style.padding.top + el.style.padding.bottom
+    }
 }
 
 /// Limit `value` to `available` on the cross axis only.

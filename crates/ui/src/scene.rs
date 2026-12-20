@@ -118,6 +118,47 @@ pub struct EnterRange {
     pub images: std::ops::Range<u32>,
 }
 
+/// A rounded placeholder bar whose highlight band the runtime sweeps ([`crate::El::sweep`]):
+/// the strips that paint the band follow the bar's own primitive in `Scene::rects`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Sweep {
+    /// Index of the first overlay strip; the others follow.
+    pub first: u32,
+    /// The bar's box.
+    pub rect: Rect,
+    pub radius: f32,
+    pub radii: Option<[f32; 4]>,
+    /// Inherited scissor of the bar.
+    pub clip: Option<Rect>,
+    pub layer: u8,
+    /// Band colour mixed over the bar fill.
+    pub highlight: Color,
+}
+
+/// Primitives painted by one element with a keyframed flash ([`crate::El::flash`]): index
+/// ranges into the scene's arrays, in paint order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FlashRange {
+    pub key: Arc<str>,
+    pub flash: crate::runtime::Flash,
+    pub rect: Rect,
+    pub rects: std::ops::Range<u32>,
+    pub texts: std::ops::Range<u32>,
+    pub icons: std::ops::Range<u32>,
+    pub images: std::ops::Range<u32>,
+}
+
+/// Primitives painted inside a collapsible whose shown fraction is `progress` ([`crate::El::collapse`]):
+/// the runtime multiplies their opacity by it while the height reveal runs.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CollapseRange {
+    pub progress: f32,
+    pub rects: std::ops::Range<u32>,
+    pub texts: std::ops::Range<u32>,
+    pub icons: std::ops::Range<u32>,
+    pub images: std::ops::Range<u32>,
+}
+
 /// Overlay layers of a shimmering text ([`crate::El::shimmer`]).
 pub const SHIMMER_LAYERS: usize = 3;
 
@@ -552,6 +593,12 @@ pub struct Scene {
     pub turners: Vec<(u32, Arc<str>)>,
     /// Elements with enter and exit motion and the primitives they painted ([`crate::El::enter`]).
     pub enters: Vec<EnterRange>,
+    /// Skeleton placeholder bars swept by the runtime ([`crate::El::sweep`]).
+    pub sweeps: Vec<Sweep>,
+    /// Elements with a keyframed flash ([`crate::El::flash`]).
+    pub flashes: Vec<FlashRange>,
+    /// Collapsible elements whose reveal is mid-flight ([`crate::El::collapse`]).
+    pub collapses: Vec<CollapseRange>,
     /// Indices into `rects` of fills that ease between view states, with their element key.
     pub fadables: Vec<(u32, Arc<str>)>,
     pub tree: String,
@@ -965,6 +1012,7 @@ pub(crate) fn build_scene_with_scroll(
     let cx = LayoutCx {
         lookup_motion: &|key| motion_overrides.get(key).copied(),
         lookup_scroll: &|key| scroll_x.get(key).copied().unwrap_or(0.0),
+        lookup_collapse: &|_| None,
         trace: true,
         text_pool: &RefCell::default(),
         lookup_field: &|_| None,
@@ -994,6 +1042,9 @@ pub(crate) fn build_scene_into(
     scene.spinners.clear();
     scene.turners.clear();
     scene.enters.clear();
+    scene.sweeps.clear();
+    scene.flashes.clear();
+    scene.collapses.clear();
     scene.fadables.clear();
     scene.tree.clear();
     scene.has_access_tree = false;

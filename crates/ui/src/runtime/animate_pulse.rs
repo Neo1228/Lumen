@@ -3,17 +3,24 @@
 //! Like the caret blink, the runtime patches the retained scene: the view and layout do not run.
 //! Reduced motion keeps the fills at full opacity.
 
-use super::animate_spec::{SHIMMER_PERIOD, loop_phase};
+use super::animate_spec::{Easing, SHIMMER_PERIOD, loop_phase};
 use crate::geometry::Color;
 use crate::runtime::Runtime;
 
 /// Lowest opacity of a pulse (1.0 is the fill as built).
 pub(super) const PULSE_FLOOR: f32 = 0.5;
 
-/// Opacity factor of a pulse with offset `phase` (0..1) at loop position `clock` (0..1).
+/// Opacity factor of `animate-pulse` with offset `phase` (0..1) at loop position `clock` (0..1):
+/// 2 s, `cubic-bezier(0.4, 0, 0.6, 1)`, opacity 1 -> 0.5 at 50% -> 1, the easing applied to each
+/// half as CSS applies a keyframe easing to every segment.
 pub(super) fn pulse_factor(clock: f32, phase: f32) -> f32 {
-    let turn = (clock + phase).fract() * std::f32::consts::TAU;
-    PULSE_FLOOR + (1.0 - PULSE_FLOOR) * (0.5 + 0.5 * turn.cos())
+    let into = (clock + phase).rem_euclid(1.0);
+    let leg = into * 2.0;
+    if leg < 1.0 {
+        1.0 + (PULSE_FLOOR - 1.0) * Easing::Pulse.apply(leg)
+    } else {
+        PULSE_FLOOR + (1.0 - PULSE_FLOOR) * Easing::Pulse.apply(leg - 1.0)
+    }
 }
 
 /// Steps a second of a stepped pulse (every second ring frame of a 12 Hz spinner).

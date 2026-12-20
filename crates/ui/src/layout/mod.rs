@@ -1,8 +1,9 @@
 use crate::el::{El, HandlerKind, IconSpec, MAX_TREE_DEPTH, NodeKind};
 use crate::geometry::{Color, Position, Rect};
+use crate::runtime::SWEEP_LAYERS;
 use crate::scene::{
-    EnterRange, HitTarget, IconPrimitive, ImagePrimitive, RectPrimitive, SHIMMER_LAYERS, Scene,
-    Shimmer, TextPrimitive,
+    CollapseRange, EnterRange, FlashRange, HitTarget, IconPrimitive, ImagePrimitive, RectPrimitive,
+    SHIMMER_LAYERS, Scene, Shimmer, Sweep, TextPrimitive,
 };
 use crate::scroll::{Overflow, RoundedClip, scroll_layout};
 use crate::style::TextSpec;
@@ -66,6 +67,8 @@ impl ClipState {
 pub(crate) struct LayoutCx<'a> {
     pub(crate) lookup_motion: &'a dyn Fn(&str) -> Option<[f32; 2]>,
     pub(crate) lookup_scroll: &'a dyn Fn(&str) -> f32,
+    /// Shown fraction (0..=1) of a collapsible element keyed by this key.
+    pub(crate) lookup_collapse: &'a dyn Fn(&str) -> Option<f32>,
     pub(crate) trace: bool,
     /// Recycled `String`s for text primitives (see `build_scene_into`).
     pub(crate) text_pool: &'a RefCell<Vec<String>>,
@@ -119,6 +122,12 @@ pub(crate) fn layout_node(
         parent: inherit.parent,
     };
     let enter_start = el.style.enter.map(|_| EnterMark::of(scene));
+    let flash_start = el
+        .style
+        .flash
+        .filter(|_| el.key.is_some())
+        .map(|_| EnterMark::of(scene));
+    let collapse_start = el.style.collapse.map(|_| EnterMark::of(scene));
     push_paint(el, frame, scene);
     let hit = push_hit(el, frame, scene);
     let frame = Frame {
@@ -128,6 +137,36 @@ pub(crate) fn layout_node(
     lay_out_kind(el, frame, hit, cx, scene);
     if let (Some(enter), Some(start)) = (el.style.enter, enter_start) {
         scene.enters.push(start.close(enter, frame.rect, scene));
+    }
+    if let (Some(flash), Some(key), Some(start)) = (el.style.flash, el.key.as_deref(), flash_start)
+    {
+        let [r, t, i, m] = start.0;
+        scene.flashes.push(FlashRange {
+            key: Arc::from(key),
+            flash,
+            rect: frame.rect,
+            rects: r..scene.rects.len() as u32,
+            texts: t..scene.texts.len() as u32,
+            icons: i..scene.icons.len() as u32,
+            images: m..scene.images.len() as u32,
+        });
+    }
+    if let (Some(open), Some(start)) = (el.style.collapse, collapse_start) {
+        let progress = el
+            .key
+            .as_deref()
+            .and_then(|key| (cx.lookup_collapse)(key))
+            .unwrap_or(if open { 1.0 } else { 0.0 });
+        if progress < 0.999 {
+            let [r, t, i, m] = start.0;
+            scene.collapses.push(CollapseRange {
+                progress,
+                rects: r..scene.rects.len() as u32,
+                texts: t..scene.texts.len() as u32,
+                icons: i..scene.icons.len() as u32,
+                images: m..scene.images.len() as u32,
+            });
+        }
     }
 }
 
@@ -205,6 +244,28 @@ fn push_paint(el: &El, frame: Frame, scene: &mut Scene) {
         } else {
             scene.pulsers.push((last as u32, el.style.pulse));
         }
+    }
+    if let Some(highlight) = el.style.sweep
+        && let Some(base) = scene.rects.last()
+    {
+        let first = scene.rects.len() as u32;
+        let base = base.clone();
+        for _ in 0..SWEEP_LAYERS {
+            let mut strip = base.clone();
+            strip.fill = Color::TRANSPARENT;
+            strip.clip = None;
+            strip.clip_round = None;
+            scene.rects.push(strip);
+        }
+        scene.sweeps.push(Sweep {
+            first,
+            rect: frame.rect,
+            radius: el.style.radius,
+            radii: el.style.radii,
+            clip: frame.clip.rect,
+            layer: frame.layer,
+            highlight,
+        });
     }
 }
 
@@ -437,7 +498,13 @@ fn layout_container(el: &El, frame: Frame, cx: &LayoutCx<'_>, scene: &mut Scene)
         write_node_meta(el, &mut scene.tree);
         tree_rect(scene, rect);
     }
-    let child_clip = if el.style.clip_children {
+    let collapsing = el.style.collapse.is_some()
+        && el
+            .key
+            .as_deref()
+            .and_then(|key| (cx.lookup_collapse)(key))
+            .is_some_and(|progress| progress < 0.999);
+    let child_clip = if el.style.clip_children || collapsing {
         ClipState {
             rect: Some(
                 clip.rect

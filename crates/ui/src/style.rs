@@ -58,6 +58,16 @@ pub struct Style {
     /// Enter and exit motion of the element and everything painted inside it
     /// ([`crate::El::enter`]).
     pub enter: Option<crate::runtime::Enter>,
+    /// Highlight sweep across this element's paint (skeleton placeholder bars,
+    /// [`crate::El::sweep`]).
+    pub sweep: Option<Color>,
+    /// Keyframed one-shot flash of the element and everything inside it
+    /// ([`crate::El::flash`]).
+    pub flash: Option<crate::runtime::Flash>,
+    /// Collapsible height reveal: `Some(open)` expands or folds the element over
+    /// [`crate::transitions::COLLAPSE_OPEN`] / [`crate::transitions::COLLAPSE_CLOSE`]
+    /// ([`crate::El::collapse`]).
+    pub collapse: Option<bool>,
     /// The fill eases to a new colour when the view changes it ([`crate::El::fade_fill`]).
     pub fade_fill: bool,
     pub clip_children: bool,
@@ -155,6 +165,12 @@ style_setters! {
     ease_rotation: bool => with_ease_rotation,
     /// Enter and exit motion.
     enter: Option<crate::runtime::Enter> => with_enter,
+    /// Highlight sweep over the element's paint.
+    sweep: Option<Color> => with_sweep,
+    /// Keyframed one-shot flash.
+    flash: Option<crate::runtime::Flash> => with_flash,
+    /// Collapsible height reveal state.
+    collapse: Option<bool> => with_collapse,
     /// Ease fill changes.
     fade_fill: bool => with_fade_fill,
     /// Clip the children to this element.
@@ -207,6 +223,9 @@ impl Default for Style {
             rotation: 0.0,
             ease_rotation: false,
             enter: None,
+            sweep: None,
+            flash: None,
+            collapse: None,
             fade_fill: false,
             clip_children: false,
             clip_round: false,
