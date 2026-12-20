@@ -17,10 +17,8 @@ use winit::window::{ResizeDirection, Window, WindowId};
 const MONITOR_MARGIN_W_PX: f32 = 48.0;
 const MONITOR_MARGIN_H_PX: f32 = 96.0;
 /// Smallest usable window and default logical size (px).
-const MIN_WINDOW_W_PX: f32 = 640.0;
-const MIN_WINDOW_H_PX: f32 = 480.0;
-const DEFAULT_WINDOW_W_PX: f32 = 900.0;
-const DEFAULT_WINDOW_H_PX: f32 = 640.0;
+const MIN_WINDOW_W_PX: f32 = 600.0;
+const MIN_WINDOW_H_PX: f32 = 400.0;
 
 mod a11y;
 mod chord;
@@ -300,8 +298,8 @@ impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
             .with_title(self.spec.title)
             .with_inner_size(LogicalSize::new(target_width as f64, target_height as f64))
             .with_min_inner_size(LogicalSize::new(
-                target_width.min(DEFAULT_WINDOW_W_PX) as f64,
-                target_height.min(DEFAULT_WINDOW_H_PX) as f64,
+                MIN_WINDOW_W_PX as f64,
+                MIN_WINDOW_H_PX as f64,
             ))
             .with_visible(false);
         // The persisted preference decides, before the window exists, whether it is created with

@@ -2,6 +2,7 @@
 
 use crate::view::prelude::*;
 use crate::view::theme::{RADIUS_LG, floating_border, locate, over};
+use lumen_framework::{Shadow, ShadowLayer};
 
 /// Full-window overlay root painted above the app (absolute at the origin, layer 1).
 pub(in crate::view) fn overlay_root(width: f32, height: f32) -> El {
@@ -52,10 +53,9 @@ pub(in crate::view) fn dialog_surface(key: impl Into<String>) -> El {
         .clip()
 }
 
-/// Soft drop shadow behind a panel at `(left, top)` of size `w x h`, drawn as stacked translucent
-/// rounded rectangles (the framework has no blur): offset `dy`, blur `blur` and the peak alpha of
-/// each theme, as in `shadow-[0_12px_32px_rgba(0,0,0,0.45)]`. Add the returned layers to the
-/// overlay root before the panel.
+/// Soft drop shadow behind a panel at `(left, top)` of size `w x h`: offset `dy`, blur `blur`
+/// and the peak alpha of each theme, as in `shadow-[0_12px_32px_rgba(0,0,0,0.45)]`. Add the
+/// returned layer element to the overlay root before the panel.
 #[allow(
     clippy::too_many_arguments,
     reason = "a panel rectangle, its radius, offset, blur and the two theme alphas"
@@ -70,22 +70,17 @@ pub(in crate::view) fn drop_shadow(
     blur: f32,
     (dark_alpha, light_alpha): (f32, f32),
 ) -> Vec<El> {
-    const LAYERS: usize = 6;
     let total = if t().dark { dark_alpha } else { light_alpha };
-    // Each layer adds its alpha where layers overlap, so the centre reaches roughly `total`
-    // and the rim fades out over `blur / 2` (a gaussian of sigma `blur / 2` has about that reach).
-    let per_layer = 1.0 - (1.0 - total).powf(1.0 / LAYERS as f32);
-    (0..LAYERS)
-        .map(|index| {
-            let spread = blur * 0.5 * (LAYERS - index) as f32 / LAYERS as f32;
-            row()
-                .size(Size::Fixed(w + 2.0 * spread), Size::Fixed(h + 2.0 * spread))
-                .absolute(left - spread, top + dy - spread)
-                .radius(radius + spread)
-                .fill(Color::rgba(0, 0, 0, (per_layer * 255.0).round() as u8))
-                .enter(super::enter::shadow(left, top))
-        })
-        .collect()
+    let alpha = (total.clamp(0.0, 1.0) * 255.0).round() as u8;
+    let layer = ShadowLayer::new(0.0, dy, blur, 0.0, Color::rgba(0, 0, 0, alpha));
+    vec![
+        row()
+            .size(Size::Fixed(w), Size::Fixed(h))
+            .absolute(left, top)
+            .radius(radius)
+            .shadow(Shadow::one(layer))
+            .enter(super::enter::shadow(left, top)),
+    ]
 }
 
 /// Menu/popover panel surface: `rounded-[12px] border p-[6px]` (the 1px border folded into 7px).

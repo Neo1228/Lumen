@@ -142,8 +142,9 @@ pub(crate) fn layout_node(
     {
         let [r, t, i, m] = start.0;
         let (rects, texts, icons, images) = if flash.own_paint {
+            // Own paint is every rect pushed before the children (fill, shadow and ring).
             let own_end = if (r as usize) < scene.rects.len() {
-                r + 1
+                scene.rects.len() as u32
             } else {
                 r
             };
@@ -222,13 +223,56 @@ fn lay_out_kind(el: &El, frame: Frame, hit: Option<u32>, cx: &LayoutCx<'_>, scen
     }
 }
 
-/// The element's own fill and border.
+/// The element's own fill, shadow and border.
 fn push_paint(el: &El, frame: Frame, scene: &mut Scene) {
+    let has_shadow = el.style.shadow.is_some_and(|shadow| !shadow.is_empty());
     let has_paint = !matches!(el.kind, NodeKind::Divider)
-        && (el.style.fill.is_some() || el.style.border_width > 0.0);
+        && (el.style.fill.is_some() || el.style.border_width > 0.0 || has_shadow);
     if !has_paint {
         return;
     }
+    if let Some(shadow) = el.style.shadow.filter(|_| has_shadow) {
+        push_shadow(el, frame, &shadow, scene);
+    }
+    if !matches!(el.kind, NodeKind::Divider)
+        && (el.style.fill.is_some() || el.style.border_width > 0.0)
+    {
+        push_own_paint(el, frame, scene);
+    }
+}
+
+/// The element's box-shadow layers: outer rings underneath the box, inset strips clipped to its
+/// rounded outline.
+fn push_shadow(el: &El, frame: Frame, shadow: &crate::shadow::Shadow, scene: &mut Scene) {
+    let mut rects = Vec::new();
+    crate::shadow::shadow_rects(frame.rect, el.style.corner_radii(), shadow, &mut rects);
+    for rect in rects {
+        let uniform = rect.radii;
+        let same = uniform[1] == uniform[0] && uniform[2] == uniform[0] && uniform[3] == uniform[0];
+        let (clip_round, radius, radii) = match rect.inset_clip {
+            Some((radii, owner)) => (Some(RoundedClip { rect: owner, radii }), 0.0, None),
+            None => (frame.clip.round, uniform[0], (!same).then_some(uniform)),
+        };
+        scene.rects.push(RectPrimitive {
+            rect: rect.rect,
+            // A hair of radius keeps the SDF rounded path on and tells audit/fit checks that
+            // this is a shadow layer rather than a layout box.
+            radius: radius.max(0.5),
+            radii,
+            fill: rect.color,
+            border_width: 0.0,
+            border_color: Color::TRANSPARENT,
+            backdrop: false,
+            glass: false,
+            clip: frame.clip.rect,
+            clip_round,
+            layer: frame.layer,
+        });
+    }
+}
+
+/// The element's own fill and border.
+fn push_own_paint(el: &El, frame: Frame, scene: &mut Scene) {
     let backdrop = matches!(el.style.position, Position::Backdrop { .. });
     scene.rects.push(RectPrimitive {
         rect: frame.rect,

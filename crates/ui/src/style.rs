@@ -29,6 +29,8 @@ pub struct Style {
     pub position: Position,
     pub motion: Option<Motion>,
     pub fill: Option<Color>,
+    /// Drop shadow layers painted under (or inside, for inset layers) the element.
+    pub shadow: Option<crate::shadow::Shadow>,
     pub border: Option<Color>,
     pub border_width: f32,
     pub radius: f32,
@@ -144,6 +146,8 @@ style_setters! {
     motion: Option<Motion> => with_motion,
     /// Background fill.
     fill: Option<Color> => with_fill,
+    /// Drop shadow layers.
+    shadow: Option<crate::shadow::Shadow> => with_shadow,
     /// Border colour.
     border: Option<Color> => with_border,
     /// Border width in logical px.
@@ -217,6 +221,7 @@ impl Default for Style {
             position: Position::Flow,
             motion: None,
             fill: None,
+            shadow: None,
             border: None,
             border_width: 0.0,
             radius: 0.0,
