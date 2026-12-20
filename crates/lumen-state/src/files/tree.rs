@@ -272,6 +272,10 @@ impl State {
         rows
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one linear sequence of steps; splitting would hide the order"
+    )]
     pub(super) fn flatten_file_rows(&self) -> Vec<FileTreeEntry> {
         let children = &self.tree.dir_children;
         let expanded = &self.tree.expanded_dirs;

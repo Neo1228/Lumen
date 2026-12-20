@@ -546,7 +546,7 @@ mod tests {
             fingerprint(&[a.clone(), b.clone()]),
             fingerprint(&[c.clone(), a.clone(), a.clone()])
         );
-        assert_ne!(fingerprint(&[a.clone()]), fingerprint(&[a, b]));
+        assert_ne!(fingerprint(std::slice::from_ref(&a)), fingerprint(&[a, b]));
         assert_eq!(c.scope_text(), "a.com, b.com");
     }
 

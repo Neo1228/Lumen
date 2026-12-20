@@ -558,6 +558,9 @@ fn form(
     (el, total)
 }
 
+/// What pressing a form control does to the state.
+type PressHandler = Box<dyn Fn(&mut State)>;
+
 fn field_control(
     state: &State,
     field: &FormField,
@@ -567,7 +570,7 @@ fn field_control(
     surface: &PluginSurface,
 ) -> (El, f32) {
     let hovered = is_hovered(state, key);
-    let (shown, press): (String, Box<dyn Fn(&mut State)>) = match &field.kind {
+    let (shown, press): (String, PressHandler) = match &field.kind {
         FieldKind::Checkbox => {
             let on = value.as_ref().and_then(Value::as_bool).unwrap_or(false);
             let (surface, name) = (surface.clone(), field.key.clone());

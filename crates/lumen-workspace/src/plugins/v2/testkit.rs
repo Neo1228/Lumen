@@ -105,6 +105,10 @@ pub(super) fn manifest_with(caps: Value, host_api: &str, extra: Value) -> Manife
 }
 
 /// A context whose grant is exactly the manifest's declared capabilities.
+#[allow(
+    clippy::clone_on_ref_ptr,
+    reason = "the clones coerce to trait objects"
+)]
 pub(super) fn fixture(caps: Value, host_api: &str, extra: Value, net: FakeNet) -> Fixture {
     let dir = TestDir::new("host");
     let manifest = manifest_with(caps, host_api, extra);

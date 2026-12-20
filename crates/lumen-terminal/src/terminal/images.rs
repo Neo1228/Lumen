@@ -85,12 +85,15 @@ fn parse_cells(value: &str) -> Option<u16> {
     (number > 0).then_some(number.min(1000) as u16)
 }
 
+/// Format, accumulated payload and the declared width and height of a chunked transmission.
+type PendingChunks = (ImageFormat, Vec<u8>, Option<u16>, Option<u16>);
+
 /// Incremental scanner over arbitrary PTY chunks.
 #[derive(Default)]
 pub(crate) struct ImageScanner {
     pending: Vec<u8>,
     stored: HashMap<u32, InlineImage>,
-    chunks: HashMap<u32, (ImageFormat, Vec<u8>, Option<u16>, Option<u16>)>,
+    chunks: HashMap<u32, PendingChunks>,
     next_id: u32,
 }
 

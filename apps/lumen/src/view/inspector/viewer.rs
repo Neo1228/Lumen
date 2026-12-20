@@ -78,7 +78,7 @@ fn decode_image_bytes(state: &State) -> Option<Arc<Image>> {
 
 /// Premultiplied RGBA from the SVG rasterizer to straight-alpha RGBA for the GPU image.
 fn unpremultiply(mut rgba: Vec<u8>) -> Vec<u8> {
-    for pixel in rgba.chunks_exact_mut(4) {
+    for pixel in rgba.as_chunks_mut::<4>().0 {
         let alpha = pixel[3];
         if alpha > 0 && alpha < 255 {
             for channel in &mut pixel[..3] {

@@ -193,10 +193,10 @@ fn ogg(bytes: &[u8]) -> Option<MediaInfo> {
     let mut at = 0;
     let mut last_granule = 0u64;
     while at + 27 <= bytes.len() && &bytes[at..at + 4] == b"OggS" {
-        if let Some(granule) = le_u64(bytes, at + 6) {
-            if granule != u64::MAX {
-                last_granule = granule;
-            }
+        if let Some(granule) = le_u64(bytes, at + 6)
+            && granule != u64::MAX
+        {
+            last_granule = granule;
         }
         let count = usize::from(bytes[at + 26]);
         let size_at = at + 27;
@@ -308,11 +308,11 @@ fn id3_text(payload: &[u8]) -> String {
         }
         _ => rest.to_vec(),
     };
-    let text = String::from_utf8_lossy(&bytes)
+
+    String::from_utf8_lossy(&bytes)
         .trim_matches('\0')
         .trim()
-        .to_owned();
-    text
+        .to_owned()
 }
 
 fn mp3(bytes: &[u8]) -> Option<MediaInfo> {
@@ -335,7 +335,7 @@ fn mp3(bytes: &[u8]) -> Option<MediaInfo> {
                 break;
             }
             let frame_size = if version >= 4 {
-                syncsafe(bytes, at + 4)? as usize
+                syncsafe(bytes, at + 4)?
             } else {
                 be_u32(bytes, at + 4)? as usize
             };
@@ -420,14 +420,8 @@ fn ebml_vint(bytes: &[u8], at: usize, keep_marker: bool) -> Option<(u64, usize)>
     } else {
         u64::from(first & (0xFF >> length))
     };
-    if keep_marker {
-        for index in 1..length {
-            value = (value << 8) | u64::from(bytes[at + index]);
-        }
-    } else {
-        for index in 1..length {
-            value = (value << 8) | u64::from(bytes[at + index]);
-        }
+    for index in 1..length {
+        value = (value << 8) | u64::from(bytes[at + index]);
     }
     Some((value, length))
 }

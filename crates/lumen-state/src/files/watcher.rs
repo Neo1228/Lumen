@@ -218,6 +218,10 @@ impl PollWatcher {
         self.file_cursor = 0;
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one linear sequence of steps; splitting would hide the order"
+    )]
     fn scan_dirs(&mut self, events: &mut Vec<WatchEvent>) {
         let total = self.dir_order.len();
         if total == 0 {
@@ -269,10 +273,11 @@ impl PollWatcher {
                     if meta.is_symlink() {
                         continue;
                     }
-                    if meta.is_dir() && !SKIP_DIRS.contains(&name.as_str()) {
-                        if !self.dirs.contains_key(&path) {
-                            new_dirs.push(path.clone());
-                        }
+                    if meta.is_dir()
+                        && !SKIP_DIRS.contains(&name.as_str())
+                        && !self.dirs.contains_key(&path)
+                    {
+                        new_dirs.push(path.clone());
                     }
                     current.insert(name, stamp_of(&meta));
                 }

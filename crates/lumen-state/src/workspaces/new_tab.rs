@@ -144,6 +144,10 @@ impl State {
     }
 
     /// Rows of the popover for the current query.
+    #[allow(
+        clippy::too_many_lines,
+        reason = "one linear sequence of steps; splitting would hide the order"
+    )]
     pub fn new_tab_rows(&self) -> Vec<NewTabRow> {
         let query = self.nav.new_tab.query.text().trim().to_ascii_lowercase();
         let mut rows: Vec<NewTabRow> = Vec::new();
@@ -301,7 +305,7 @@ impl State {
                 submenu: false,
             });
         }
-        if let Some(url) = self.browser_search_url(&self.nav.new_tab.query.text()) {
+        if let Some(url) = self.browser_search_url(self.nav.new_tab.query.text()) {
             rows.push(NewTabRow {
                 key: "newtab.websearch".to_owned(),
                 label: crate::i18n::tr_args(

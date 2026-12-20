@@ -311,6 +311,10 @@ const POINTS: [&str; 20] = [
 ];
 
 /// Parse `contributes`.
+#[allow(
+    clippy::field_reassign_with_default,
+    reason = "fields are filled one fallible step at a time"
+)]
 pub fn parse_contributes(value: &Value) -> Res<Contributes> {
     let obj = object(value, "contributes")?;
     only_keys(obj, &POINTS, "contributes")?;
