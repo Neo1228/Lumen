@@ -6,6 +6,7 @@
 
 mod io;
 mod jobs;
+mod jobs_parts;
 mod queue;
 #[cfg(test)]
 mod schedule_tests;
@@ -28,7 +29,7 @@ impl State {
         let deadline = Instant::now() + max;
         loop {
             let mut pending = false;
-            for slot in JOBS {
+            for slot in JOBS.iter() {
                 if slot.settle() && slot.is_pending(self) {
                     pending = true;
                     slot.poll(self);
@@ -82,7 +83,7 @@ impl State {
 
     pub fn tick(&mut self) -> bool {
         let mut changed = false;
-        for slot in JOBS {
+        for slot in JOBS.iter() {
             changed |= slot.poll(self);
         }
         changed |= self.sync_todos();

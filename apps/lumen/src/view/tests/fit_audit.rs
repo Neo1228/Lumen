@@ -956,7 +956,20 @@ fn load_allow() -> BTreeSet<String> {
     if std::env::var_os("FIT_AUDIT_NO_ALLOW").is_some() {
         return BTreeSet::new();
     }
-    let text = std::fs::read_to_string(allow_path()).unwrap_or_default();
+    let mut text = std::fs::read_to_string(allow_path()).unwrap_or_default();
+    // Each owner's reviewed findings live in `fit_allow.d/<owner>.txt`.
+    let mut parts: Vec<PathBuf> = std::fs::read_dir(allow_path().with_file_name("fit_allow.d"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "txt"))
+        .collect();
+    parts.sort();
+    for part in parts {
+        text.push('\n');
+        text.push_str(&std::fs::read_to_string(part).unwrap_or_default());
+    }
     text.lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
@@ -1010,7 +1023,7 @@ fn run_scene_into(scene_name: &str, agg: &mut MatrixAggregate) {
     }
 }
 
-fn chunk_test(scene_names: &[&str]) {
+pub(super) fn chunk_test(scene_names: &[&str]) {
     let allow = load_allow();
     let mut agg = MatrixAggregate::new();
     for name in scene_names {
@@ -1028,7 +1041,7 @@ fn chunk_test(scene_names: &[&str]) {
     unexpected.sort();
     if !unexpected.is_empty() {
         panic!(
-            "{} new fit-audit finding(s); review and add intentional entries to fit_allow.txt:\n{}",
+            "{} new fit-audit finding(s); review and add intentional entries to your owner's fit_allow.d/<owner>.txt:\n{}",
             unexpected.len(),
             unexpected.join("\n")
         );
@@ -1036,7 +1049,7 @@ fn chunk_test(scene_names: &[&str]) {
 }
 
 fn scene_slice(start: usize, end: usize) -> Vec<&'static str> {
-    let scenes = crate::state::SCENES;
+    let scenes = crate::state::scenes();
     let end = end.min(scenes.len());
     scenes[start.min(end)..end]
         .iter()
@@ -1170,14 +1183,14 @@ fit_audit_chunk!(fit_audit_scenes_312_315, 312, 315);
 fit_audit_chunk!(fit_audit_scenes_315_318, 315, 318);
 fit_audit_chunk!(fit_audit_scenes_318_321, 318, 321);
 
-/// Scenes past the fixed chunks above: every scene added after the last chunk is audited here, so
-/// the audit covers any `SCENES` length without a code change. When this tail grows past a few
-/// scenes, add `fit_audit_chunk!` entries and move `STATIC_CHUNK_END` up.
+/// End of the fixed chunks above. Scenes from here to the end of the frozen base table are audited
+/// by the tail test; every owner's scenes (`scenes/parts/<owner>.rs`) are audited by the sharded
+/// tests in `scene_parts.rs`, so neither count needs an edit when a scene is added.
 const STATIC_CHUNK_END: usize = 321;
 
 #[test]
 fn fit_audit_scenes_tail() {
-    let names = scene_slice(STATIC_CHUNK_END, usize::MAX);
+    let names = scene_slice(STATIC_CHUNK_END, crate::state::base_scene_count());
     if names.is_empty() {
         return;
     }
@@ -1186,16 +1199,22 @@ fn fit_audit_scenes_tail() {
 
 #[test]
 fn fit_audit_chunks_cover_every_scene() {
-    let total = crate::state::SCENES.len();
-    // The fixed chunks audit scenes `0..STATIC_CHUNK_END` three at a time; the tail test audits
-    // the rest, so the two together always cover every scene.
-    let fixed = STATIC_CHUNK_END.min(total);
+    let total = crate::state::scenes().len();
+    let base = crate::state::base_scene_count();
+    // The fixed chunks audit scenes `0..STATIC_CHUNK_END` three at a time; the tail test audits the
+    // rest of the base table and the owner shards audit the owner tables, so together they always
+    // cover every scene.
+    let fixed = STATIC_CHUNK_END.min(base);
     let in_chunks: usize = (0..fixed)
         .step_by(3)
         .map(|start| scene_slice(start, start + 3).len())
         .sum();
-    let in_tail = scene_slice(STATIC_CHUNK_END, usize::MAX).len();
-    assert_eq!(in_chunks + in_tail, total);
+    let in_tail = scene_slice(STATIC_CHUNK_END, base).len();
+    let in_parts: usize = crate::state::SCENE_OWNERS
+        .iter()
+        .map(|owner| crate::state::owner_scenes(owner).len())
+        .sum();
+    assert_eq!(in_chunks + in_tail + in_parts, total);
 }
 
 /// Full sweep report writer: `cargo test --release -p lumen fit_audit_report -- --ignored --nocapture`
@@ -1203,7 +1222,7 @@ fn fit_audit_chunks_cover_every_scene() {
 #[test]
 #[ignore = "slow full-matrix report writer"]
 fn fit_audit_report() {
-    let scenes = crate::state::SCENES;
+    let scenes = crate::state::scenes();
     let mut agg = MatrixAggregate::new();
     for (index, (name, _)) in scenes.iter().enumerate() {
         let mut scene_agg = MatrixAggregate::new();
@@ -1291,7 +1310,7 @@ fn fit_audit_report() {
 #[ignore = "probe"]
 fn fit_audit_probe() {
     let name = std::env::var("FIT_AUDIT_SCENE").unwrap_or_else(|_| "settings".to_owned());
-    let scene = crate::state::SCENES
+    let scene = crate::state::scenes()
         .iter()
         .find(|(scene, _)| *scene == name)
         .unwrap_or_else(|| panic!("unknown scene {name}"));

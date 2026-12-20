@@ -11,6 +11,7 @@ mod nav;
 mod prefs;
 mod repo;
 mod scene_pass;
+mod search_parts;
 mod secrets_status;
 mod select;
 mod ssh_import;

@@ -229,7 +229,7 @@ fn every_pane_and_searchable_title_has_a_korean_entry() {
             assert!(ko(title).is_some(), "group {title}");
         }
     }
-    for entry in SETTINGS_ENTRIES {
+    for entry in SETTINGS_ENTRIES.iter() {
         assert!(ko(entry.title).is_some(), "entry {}", entry.title);
     }
 }

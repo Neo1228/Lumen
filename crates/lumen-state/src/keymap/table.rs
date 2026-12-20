@@ -7,6 +7,8 @@
 //! macOS, `Alt+1` elsewhere: Option+digit is text) is replaced by a `Mod+Alt` chord on macOS.
 //! Elsewhere Ctrl+Alt is AltGr text input, so no default uses it.
 
+use std::sync::LazyLock;
+
 /// Where an action fires; two actions conflict when one chord reaches both.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
@@ -130,7 +132,7 @@ pub struct ActionDef {
     pub after_target: bool,
 }
 
-const fn bindable(
+pub(in crate::keymap) const fn bindable(
     id: &'static str,
     title: &'static str,
     category: Category,
@@ -151,7 +153,7 @@ const fn bindable(
     }
 }
 
-const fn fixed(
+pub(in crate::keymap) const fn fixed(
     id: &'static str,
     title: &'static str,
     category: Category,
@@ -173,22 +175,22 @@ const fn fixed(
 }
 
 impl ActionDef {
-    const fn palette(mut self, command: &'static str) -> Self {
+    pub(in crate::keymap) const fn palette(mut self, command: &'static str) -> Self {
         self.palette = command;
         self
     }
 
-    const fn digits(mut self) -> Self {
+    pub(in crate::keymap) const fn digits(mut self) -> Self {
         self.digits = true;
         self
     }
 
-    const fn after_target(mut self) -> Self {
+    pub(in crate::keymap) const fn after_target(mut self) -> Self {
         self.after_target = true;
         self
     }
 
-    const fn scope(mut self, scope: Scope) -> Self {
+    pub(in crate::keymap) const fn scope(mut self, scope: Scope) -> Self {
         self.scope = scope;
         self
     }
@@ -210,7 +212,8 @@ mod rows {
         Terminal, Text,
     };
 
-    pub static ACTIONS: &[ActionDef] = &[
+    /// The frozen base rows. Do not add rows here: add them to `keymap/parts/<owner>.rs`.
+    pub(super) static BASE: &[ActionDef] = &[
         // Global
         bindable(
             "app.settings",
@@ -1078,7 +1081,12 @@ mod rows {
     ];
 }
 
-pub use rows::ACTIONS;
+/// Every action: the frozen base rows, then each owner's rows (`keymap/parts/<owner>.rs`).
+pub static ACTIONS: LazyLock<Vec<ActionDef>> = LazyLock::new(|| {
+    let mut all = rows::BASE.to_vec();
+    all.extend(super::parts::defs());
+    all
+});
 
 /// The action with `id`.
 pub(crate) fn action(id: &str) -> Option<&'static ActionDef> {
@@ -1111,4 +1119,10 @@ pub(crate) fn defs_overlap(a: &ActionDef, b: &ActionDef) -> bool {
             && matches!(other.scope, Scope::Explorer | Scope::Diff | Scope::Bots)
     };
     !(text_vs_surface(a, b) || text_vs_surface(b, a))
+}
+
+/// The frozen base rows, for the part tests.
+#[cfg(test)]
+pub(super) fn base_rows() -> &'static [ActionDef] {
+    rows::BASE
 }

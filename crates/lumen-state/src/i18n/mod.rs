@@ -2,7 +2,9 @@
 //! locale-aware numbers, dates and relative times.
 //!
 //! English is the source language and lives in the catalog. Every other language is a sparse
-//! overlay in its own module (`lang_<code>.rs`) that falls back to English per message; the
+//! overlay in its own module (`lang_<code>.rs`) that falls back to English per message. New
+//! messages are not added to those frozen files: each owner adds them, with all ten translations,
+//! to its own `parts/<owner>.rs` (see `docs/development/parallel-work.md`). The
 //! `language` module carries the data-driven language facts (code, native name, plural rule,
 //! date/number format, direction, coverage). The view keeps the current language in
 //! [`set_current`] once per frame, and state code passes the language it resolved from its
@@ -22,13 +24,14 @@ mod lang_zh;
 mod lang_zh_hant;
 mod language;
 mod numbers;
+mod parts;
 mod plural;
 #[cfg(test)]
 mod status_lint;
 #[cfg(test)]
 mod tests;
 
-pub use catalog::{CATALOG, Message, lookup};
+pub use catalog::{Message, catalog, lookup};
 pub use format::{Arg, FormatError, argument_names, attach_particle, plural_selectors, render};
 pub use language::{
     ClockStyle, Direction, Language, LanguageSpec, LocaleCoverage, SHIPPED_MIN_PERCENT, coverage,
@@ -47,7 +50,7 @@ pub(crate) fn has_message(id: &str) -> bool {
 
 /// The stable id of the first catalog message whose English source equals `source`.
 pub fn id_for_source(source: &str) -> Option<&'static str> {
-    CATALOG.iter().find(|m| m.source == source).map(|m| m.id)
+    catalog().iter().find(|m| m.source == source).map(|m| m.id)
 }
 
 /// Render one catalog message in `language`.

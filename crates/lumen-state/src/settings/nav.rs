@@ -4,8 +4,8 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use lumen_core::textfield::{Lines, TextField};
@@ -297,7 +297,7 @@ pub struct SettingsEntry {
     pub keywords: &'static str,
 }
 
-const fn entry(
+pub(in crate::settings) const fn entry(
     pane: SettingsPane,
     anchor: &'static str,
     title: &'static str,
@@ -313,9 +313,17 @@ const fn entry(
 
 use SettingsPane as P;
 
-/// Every setting the search finds. A view test renders each pane and checks that each entry's
-/// anchor exists there, so this list cannot drift from the rows.
-pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
+/// Every setting the search finds: the frozen base list, then each owner's entries
+/// (`settings/search_parts/<owner>.rs`). A view test renders each pane and checks that each
+/// entry's anchor exists there, so this list cannot drift from the rows.
+pub static SETTINGS_ENTRIES: LazyLock<Vec<SettingsEntry>> = LazyLock::new(|| {
+    let mut all = BASE_SETTINGS_ENTRIES.to_vec();
+    all.extend(super::search_parts::entries());
+    all
+});
+
+/// The frozen base entries. Do not add rows here: add them to `settings/search_parts/<owner>.rs`.
+const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
     entry(
         P::General,
         "language",

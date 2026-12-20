@@ -38,7 +38,7 @@ fn press(state: &mut State, action: &str, digit: Option<char>) -> bool {
 
 #[test]
 fn every_default_parses_and_round_trips() {
-    for def in ACTIONS {
+    for def in ACTIONS.iter() {
         for list in [def.mac, def.other] {
             for text in list {
                 if def.kind == Kind::Fixed && parse(text).is_err() {

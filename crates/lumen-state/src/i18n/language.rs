@@ -1,7 +1,7 @@
 //! Data-driven interface languages: code, native name, CLDR plural rule, date and number
 //! formats, text direction, locale detection and a sparse translation overlay per language.
 //!
-//! English is the source language and lives in [`super::catalog::CATALOG`]; every other language
+//! English is the source language and lives in [`super::catalog::catalog`]; every other language
 //! has its own module `lang_<code>.rs` with a sorted `(id, template)` slice. A message missing
 //! from an overlay falls back to the English source at runtime, so a locale can ship
 //! incrementally. The coverage gate in the tests prints the percentage for every language and
@@ -546,6 +546,11 @@ impl Language {
             .ok()
             .and_then(|index| overlay.get(index))
             .map(|(_, template)| *template)
+            .or_else(|| {
+                (self.code() != "en")
+                    .then(|| super::parts::translation(self, id))
+                    .flatten()
+            })
     }
 }
 
@@ -700,14 +705,14 @@ pub struct LocaleCoverage {
 
 /// Coverage for every built-in language, in [`Language::ALL`] order.
 pub fn coverage() -> Vec<LocaleCoverage> {
-    let total = super::catalog::CATALOG.len();
+    let total = super::catalog::catalog().len();
     Language::ALL
         .iter()
         .map(|language| {
             let translated = if language.code() == "en" {
                 total
             } else {
-                language.spec.overlay.len()
+                language.spec.overlay.len() + super::parts::translated_count(*language)
             };
             let percent = translated
                 .saturating_mul(100)

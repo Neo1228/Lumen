@@ -8,6 +8,7 @@ mod actions;
 pub(crate) mod chord;
 mod disable;
 mod file;
+mod parts;
 mod surface_actions;
 pub(crate) mod table;
 mod view;

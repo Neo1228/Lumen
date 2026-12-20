@@ -277,6 +277,53 @@ mod tests {
         r"{recorders}\n{local}\n{endpoint}",
     ];
 
+    /// [`MODULES`] plus every file the owners add under `view/<owner>_parts/` and
+    /// `view/<owner>_parts.rs`: those are scanned automatically, so adding a view module needs no
+    /// edit to the list above.
+    fn all_modules() -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = MODULES
+            .iter()
+            .map(|(name, source)| ((*name).to_owned(), (*source).to_owned()))
+            .collect();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/view");
+        let mut stack = vec![root.clone()];
+        let mut found: Vec<std::path::PathBuf> = Vec::new();
+        while let Some(dir) = stack.pop() {
+            let Ok(entries) = std::fs::read_dir(&dir) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let rel = path.strip_prefix(&root).unwrap_or(&path).to_path_buf();
+                let top = rel
+                    .components()
+                    .next()
+                    .and_then(|part| part.as_os_str().to_str())
+                    .unwrap_or("");
+                let in_part = top.ends_with("_parts") || top.ends_with("_parts.rs");
+                if path.is_dir() {
+                    if in_part {
+                        stack.push(path);
+                    }
+                } else if in_part && path.extension().is_some_and(|ext| ext == "rs") {
+                    found.push(path);
+                }
+            }
+        }
+        found.sort();
+        for path in found {
+            if let Ok(source) = std::fs::read_to_string(&path) {
+                let name = path
+                    .strip_prefix(&root)
+                    .unwrap_or(&path)
+                    .display()
+                    .to_string();
+                out.push((name, source));
+            }
+        }
+        out
+    }
+
     fn technical(literal: &str) -> bool {
         literal.chars().all(|c| {
             c.is_ascii_lowercase()
@@ -392,8 +439,8 @@ mod tests {
     #[test]
     fn migrated_view_modules_use_catalog_ids() {
         let mut failures = Vec::new();
-        for (name, source) in MODULES {
-            for (line_number, line) in active_lines(source) {
+        for (name, source) in all_modules() {
+            for (line_number, line) in active_lines(&source) {
                 if line.contains("#[allow(")
                     || line.contains("reason =")
                     || line.contains("// i18n-ignore")
@@ -445,8 +492,8 @@ mod tests {
     #[test]
     fn catalog_calls_pass_their_arguments_and_plurals() {
         let mut failures = Vec::new();
-        for (name, source) in MODULES {
-            let active: String = active_lines(source)
+        for (name, source) in all_modules() {
+            let active: String = active_lines(&source)
                 .into_iter()
                 .map(|(_, line)| format!("{line}\n"))
                 .collect();

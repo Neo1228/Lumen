@@ -692,7 +692,7 @@ macro_rules! button_sweep_test {
     ($name:ident, $start:expr, $end:expr) => {
         #[test]
         fn $name() {
-            let scenes = crate::state::SCENES;
+            let scenes = crate::state::scenes();
             let end = $end.min(scenes.len());
             let chunk = &scenes[$start.min(end)..end];
             assert!(
@@ -1361,7 +1361,7 @@ fn scene_contract_problems(name: &str) -> (Vec<String>, usize) {
     (problems, interactive)
 }
 
-fn contract_chunk(names: &[&str]) -> usize {
+pub(super) fn contract_chunk(names: &[&str]) -> usize {
     let mut all = Vec::new();
     let mut interactive = 0usize;
     for name in names {
@@ -1386,7 +1386,7 @@ macro_rules! contract_sweep_test {
     ($name:ident, $start:expr, $end:expr) => {
         #[test]
         fn $name() {
-            let scenes = crate::state::SCENES;
+            let scenes = crate::state::scenes();
             let end = $end.min(scenes.len());
             let names: Vec<&str> = scenes[$start.min(end)..end]
                 .iter()
@@ -1451,17 +1451,17 @@ contract_sweep_test!(a11y_contract_sweep_312_320, 312, 320);
 contract_sweep_test!(a11y_contract_sweep_320_328, 320, 328);
 contract_sweep_test!(a11y_contract_sweep_328_336, 328, 336);
 
-/// End of the fixed chunks above.
+/// End of the fixed chunks above. Base scenes past it are audited by the tail test; every owner's
+/// scenes are audited by the sharded tests in `scene_parts.rs`, so no constant changes when a
+/// scene is added.
 const CONTRACT_STATIC_END: usize = 336;
 
-/// Scenes past the fixed chunks: audited here so the sweep covers any `SCENES` length. When the
-/// tail grows past a few scenes, add `contract_sweep_test!` entries and move
-/// `CONTRACT_STATIC_END` up.
 #[test]
 fn a11y_contract_sweep_tail() {
-    let scenes = crate::state::SCENES;
+    let scenes = crate::state::scenes();
     let names: Vec<&str> = scenes
         .iter()
+        .take(crate::state::base_scene_count())
         .skip(CONTRACT_STATIC_END)
         .map(|(name, _)| *name)
         .collect();
@@ -1474,15 +1474,14 @@ fn a11y_contract_sweep_tail() {
     );
 }
 
-/// The fixed chunks (eight scenes each, up to `CONTRACT_STATIC_END`) plus the tail test cover
-/// every scene, and the tail stays small enough to finish in one test.
+/// The fixed chunks (eight scenes each, up to `CONTRACT_STATIC_END`) plus the tail test cover the
+/// frozen base table, and the tail stays small enough to finish in one test.
 #[test]
 fn contract_sweep_chunks_cover_every_scene() {
-    let total = crate::state::SCENES.len();
-    let tail = total.saturating_sub(CONTRACT_STATIC_END);
+    let tail = crate::state::base_scene_count().saturating_sub(CONTRACT_STATIC_END);
     assert!(
         tail <= 16,
-        "{tail} scenes sit past the fixed a11y chunks: add contract_sweep_test! entries and raise CONTRACT_STATIC_END"
+        "{tail} base scenes sit past the fixed a11y chunks: the base table is frozen, add scenes to scenes/parts/<owner>.rs"
     );
 }
 

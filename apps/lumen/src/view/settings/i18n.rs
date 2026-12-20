@@ -32,7 +32,7 @@ pub(in crate::view) fn tr(text: &str) -> String {
 
 /// The Korean text for a source string, if the table has one.
 pub(in crate::view) fn ko(text: &str) -> Option<&'static str> {
-    if let Some(message) = lumen_state::i18n::CATALOG
+    if let Some(message) = lumen_state::i18n::catalog()
         .iter()
         .find(|message| message.source == text)
     {
