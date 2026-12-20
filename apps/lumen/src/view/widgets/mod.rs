@@ -22,7 +22,7 @@ pub(super) use segmented::{
     segment_group, segment_group_height, segment_group_natural_width, switch_control,
     switch_control_with,
 };
-pub(super) use spinner::working_spinner;
+pub(super) use spinner::{disclosure_chevron, working_spinner};
 pub(super) use states::{empty_state, loading_pane, loading_row};
 
 pub(super) fn is_hovered(state: &State, key: &str) -> bool {
@@ -347,12 +347,9 @@ pub(super) fn meta_toggle(
             ),
         );
     if chevron && (hovered || expanded) {
-        row_el = row_el.child(El::icon(
-            icons::svg(if expanded {
-                AppIcon::ChevronDown
-            } else {
-                AppIcon::ChevronRight
-            }),
+        row_el = row_el.child(disclosure_chevron(
+            format!("{key}.chevron"),
+            expanded,
             ICON_MD,
             dim(),
         ));

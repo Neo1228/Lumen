@@ -15,6 +15,23 @@ const HOURGLASS: &str = concat!(
     "</svg>" // i18n-ignore
 );
 
+/// A disclosure chevron: points right when closed and turns 90 degrees clockwise (down) over
+/// 200 ms when `expanded`. Keyed `key`, which the runtime needs to ease the turn.
+pub(in crate::view) fn disclosure_chevron(
+    key: impl Into<String>,
+    expanded: bool,
+    size: f32,
+    color: Color,
+) -> El {
+    El::icon(icons::svg(AppIcon::ChevronRight), size, color)
+        .key(key.into())
+        .rotate_eased(if expanded {
+            std::f32::consts::FRAC_PI_2
+        } else {
+            0.0
+        })
+}
+
 /// The loading mark: a three-quarter ring that turns (an hourglass when motion is reduced).
 pub(in crate::view) fn loading_spinner(size: f32, color: Color) -> El {
     if crate::theme_tokens::motion::reduced() {
@@ -39,6 +56,16 @@ pub(in crate::view) fn working_spinner(size: f32, color: Color) -> El {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_chevron_points_right_closed_and_down_open() {
+        let closed = disclosure_chevron("c", false, 12.0, Color::rgb(1, 2, 3));
+        let open = disclosure_chevron("c", true, 12.0, Color::rgb(1, 2, 3));
+        assert_eq!(closed.style.rotation, 0.0);
+        assert!((open.style.rotation - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        assert!(open.style.ease_rotation && closed.style.ease_rotation);
+        assert_eq!(open.key.as_deref(), Some("c"));
+    }
 
     #[test]
     fn the_marks_turn_unless_motion_is_reduced() {

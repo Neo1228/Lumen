@@ -194,3 +194,67 @@ fn a_turning_icon_is_not_cropped_to_its_own_box() {
     assert!(icons[0].clip.is_none(), "{:?}", icons[0].clip);
     assert!(icons[2].clip.is_none(), "a rotated icon too");
 }
+
+fn pulse_view(_: &State, _: &mut Cx<State>) -> El {
+    col()
+        .w_full()
+        .h_full()
+        .child(El::icon(ICON, 12.0, Color::rgb(255, 255, 255)).key("keep"))
+        .child(
+            crate::el::el()
+                .key("dot")
+                .size_px(6.0, 6.0)
+                .fill(Color::rgba(240, 177, 0, 200))
+                .pulse_stepped(0.0),
+        )
+}
+
+fn dot_alpha(rt: &Runtime<State>) -> u8 {
+    let rect = rt.presented("dot").unwrap();
+    rt.scene()
+        .rects
+        .iter()
+        .find(|r| r.rect == rect)
+        .unwrap()
+        .fill
+        .a
+}
+
+#[test]
+fn a_stepped_pulse_walks_a_triangle_in_six_steps_a_second() {
+    let mut rt = Runtime::new(State::default(), pulse_view, (100.0, 50.0), Env::default());
+    rt.frame(0.0);
+    assert_eq!(dot_alpha(&rt), 200, "t=0: full");
+    assert!(!rt.animating(), "stepped: the host wakes per step");
+    let step = rt.next_step_in().unwrap();
+    assert!((step - 1.0 / 6.0).abs() < 1e-6, "{step}");
+    // Within the first sixth nothing changes.
+    rt.frame(0.1);
+    assert_eq!(dot_alpha(&rt), 200);
+    // One step down: 1 - 0.5 / 6.
+    rt.frame(0.1);
+    assert_eq!(dot_alpha(&rt), 183);
+    // t = 1.0 s: the floor (half opacity); t = 1.5 s: halfway back up; t = 2.0 s: full again.
+    rt.frame(0.8);
+    assert_eq!(dot_alpha(&rt), 100, "t=1.0");
+    rt.frame(0.5);
+    assert_eq!(dot_alpha(&rt), 150, "t=1.5");
+    rt.frame(0.5);
+    assert_eq!(dot_alpha(&rt), 200, "t=2.0");
+}
+
+#[test]
+fn a_stepped_pulse_repaints_six_times_a_second_and_holds_under_reduced_motion() {
+    let mut rt = Runtime::new(State::default(), pulse_view, (100.0, 50.0), Env::default());
+    rt.frame(0.0);
+    let repaints = (0..60).filter(|_| rt.frame(1.0 / 60.0)).count();
+    assert_eq!(repaints, 6);
+    let mut still = Runtime::new(State::default(), pulse_view, (100.0, 50.0), Env::default());
+    still.set_reduce_motion(true);
+    still.frame(0.0);
+    for _ in 0..60 {
+        assert!(!still.frame(1.0 / 60.0));
+    }
+    assert_eq!(dot_alpha(&still), 200);
+    assert!(still.next_step_in().is_none());
+}
