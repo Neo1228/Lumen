@@ -130,13 +130,23 @@ impl PdfUi {
 
     /// Forget the oldest pages beyond the bounds (thumbnails and full pages counted apart).
     fn trim(&mut self) {
-        let thumbs = self.order.iter().filter(|(_, dpi)| *dpi == THUMB_DPI).count();
+        let thumbs = self
+            .order
+            .iter()
+            .filter(|(_, dpi)| *dpi == THUMB_DPI)
+            .count();
         let fulls = self.order.len() - thumbs;
-        let (mut over_thumbs, mut over_fulls) =
-            (thumbs.saturating_sub(MAX_THUMBS), fulls.saturating_sub(MAX_PAGES));
+        let (mut over_thumbs, mut over_fulls) = (
+            thumbs.saturating_sub(MAX_THUMBS),
+            fulls.saturating_sub(MAX_PAGES),
+        );
         let mut keep = Vec::with_capacity(self.order.len());
         for slot in std::mem::take(&mut self.order) {
-            let over = if slot.1 == THUMB_DPI { &mut over_thumbs } else { &mut over_fulls };
+            let over = if slot.1 == THUMB_DPI {
+                &mut over_thumbs
+            } else {
+                &mut over_fulls
+            };
             if *over > 0 {
                 *over -= 1;
                 self.pages.remove(&slot);
@@ -213,12 +223,22 @@ impl State {
         let ready = ui.key == key;
         let available = ui.tool.is_some() || find_tool(&self.tools.ext.tool_dirs()).is_some();
         Some(PdfSnapshot {
-            pages: ready.then(|| ui.info.as_ref().map(|info| info.pages.max(1))).flatten(),
+            pages: ready
+                .then(|| ui.info.as_ref().map(|info| info.pages.max(1)))
+                .flatten(),
             page: if ready { ui.page.max(1) } else { 1 },
             zoom: ui.zoom,
             thumbs: ui.thumbs,
-            title: ui.info.as_ref().and_then(|info| info.title.clone()).filter(|_| ready),
-            version: ui.info.as_ref().and_then(|info| info.version.clone()).filter(|_| ready),
+            title: ui
+                .info
+                .as_ref()
+                .and_then(|info| info.title.clone())
+                .filter(|_| ready),
+            version: ui
+                .info
+                .as_ref()
+                .and_then(|info| info.version.clone())
+                .filter(|_| ready),
             encrypted: ready && ui.info.as_ref().is_some_and(|info| info.encrypted),
             renderer: ui.tool.map(PdfTool::program).filter(|_| ready),
             renderer_available: available,
@@ -236,7 +256,12 @@ impl State {
             return Some(Arc::clone(png));
         }
         if ui.error.is_none() && ui.info.is_some() {
-            self.tools.ext.want(Request::PdfPage { path, key, page, dpi });
+            self.tools.ext.want(Request::PdfPage {
+                path,
+                key,
+                page,
+                dpi,
+            });
         }
         None
     }
@@ -271,7 +296,12 @@ impl State {
     }
 
     fn pdf_pages(&self) -> usize {
-        self.tools.ext.pdf.info.as_ref().map_or(1, |info| info.pages.max(1))
+        self.tools
+            .ext
+            .pdf
+            .info
+            .as_ref()
+            .map_or(1, |info| info.pages.max(1))
     }
 
     /// Show page `page` (1-based, clamped).
@@ -335,13 +365,20 @@ impl State {
 
     pub fn pdf_zoom_in(&mut self) {
         let current = self.pdf_current_percent();
-        let next = ZOOM_STEPS.into_iter().find(|step| *step > current).unwrap_or(400);
+        let next = ZOOM_STEPS
+            .into_iter()
+            .find(|step| *step > current)
+            .unwrap_or(400);
         self.set_pdf_zoom(PdfZoom::Percent(next));
     }
 
     pub fn pdf_zoom_out(&mut self) {
         let current = self.pdf_current_percent();
-        let next = ZOOM_STEPS.into_iter().rev().find(|step| *step < current).unwrap_or(25);
+        let next = ZOOM_STEPS
+            .into_iter()
+            .rev()
+            .find(|step| *step < current)
+            .unwrap_or(25);
         self.set_pdf_zoom(PdfZoom::Percent(next));
     }
 

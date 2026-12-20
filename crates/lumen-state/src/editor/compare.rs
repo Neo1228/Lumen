@@ -40,9 +40,8 @@ impl State {
             Ok(_) => match lumen_editor::editor::decode(&bytes) {
                 Ok(decoded) => decoded.text,
                 Err(_) => {
-                    self.status = StatusMessage::error(crate::i18n::tr(
-                        "state.msg.compare_binary_on_disk",
-                    ));
+                    self.status =
+                        StatusMessage::error(crate::i18n::tr("state.msg.compare_binary_on_disk"));
                     return false;
                 }
             },

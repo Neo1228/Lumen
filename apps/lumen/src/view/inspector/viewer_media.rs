@@ -30,9 +30,7 @@ fn fact(label: String, value: String, width: f32, key: String) -> El {
         .size(Size::Grow(1.0), Size::Fixed(18.0))
         .gap(8.0)
         .align(Align::Center)
-        .child(
-            El::text(label, FS_CAPTION, muted()).size(Size::Fixed(84.0), Size::Fixed(16.0)),
-        )
+        .child(El::text(label, FS_CAPTION, muted()).size(Size::Fixed(84.0), Size::Fixed(16.0)))
         .child(
             El::text(
                 fit_text(&value, FS_SMALL, (width - 84.0 - 8.0).max(40.0), false),
@@ -67,7 +65,9 @@ fn facts(info: &MediaInfo, size: u64, inner_w: f32) -> Vec<El> {
         ));
     }
     if let Some(rate) = info.rate_hz {
-        let channels = info.channels.map_or_else(String::new, |c| format!(" · {c} ch"));
+        let channels = info
+            .channels
+            .map_or_else(String::new, |c| format!(" · {c} ch"));
         rows.push(fact(
             tr("inspector.media.audio"),
             format!("{rate} Hz{channels}"),
@@ -147,14 +147,12 @@ pub(in crate::view) fn viewer_media_body(state: &State, width: f32, body_h: f32)
             rows = 1.0;
         }
         Some(None) => {
-            card = card
-                .child(fact(
-                    tr("inspector.media.size"),
-                    format_bytes(media.size),
-                    inner_w,
-                    "viewer.media.size".into(),
-                ))
-                ;
+            card = card.child(fact(
+                tr("inspector.media.size"),
+                format_bytes(media.size),
+                inner_w,
+                "viewer.media.size".into(),
+            ));
             let lines = crate::view::text::wrap_to_width(
                 &tr("inspector.media.unreadable"),
                 FS_CAPTION,
@@ -177,12 +175,17 @@ pub(in crate::view) fn viewer_media_body(state: &State, width: f32, body_h: f32)
     }
     let card_h = 28.0 + 24.0 + 18.0 + rows * 24.0 + 36.0 + 16.0;
     card = card.child(
-        small_button(state, &tr("inspector.media.play"), "viewer.media.play", 96.0)
-            .border(fg_u8(60), 1.0)
-            .label(tr("inspector.media.play_label"))
-            .on_press(|s: &mut State| {
-                s.media_play();
-            }),
+        small_button(
+            state,
+            &tr("inspector.media.play"),
+            "viewer.media.play",
+            96.0,
+        )
+        .border(fg_u8(60), 1.0)
+        .label(tr("inspector.media.play_label"))
+        .on_press(|s: &mut State| {
+            s.media_play();
+        }),
     );
     row()
         .key("viewer.media")

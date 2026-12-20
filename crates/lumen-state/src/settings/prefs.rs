@@ -1131,7 +1131,8 @@ impl State {
     /// named palette.
     pub fn set_terminal_scheme(&mut self, id: &str) {
         let known = lumen_terminal::terminal::theme_library::find(id);
-        self.settings_ui.prefs.terminal_scheme = known.map(|scheme| scheme.id.to_owned()).unwrap_or_default();
+        self.settings_ui.prefs.terminal_scheme =
+            known.map(|scheme| scheme.id.to_owned()).unwrap_or_default();
         self.apply_terminal_preferences();
         self.save_prefs();
         self.status = match known {
@@ -1145,7 +1146,9 @@ impl State {
 
     /// The bundled scheme in use, if one is chosen.
     #[must_use]
-    pub fn terminal_scheme(&self) -> Option<&'static lumen_terminal::terminal::theme_library::BundledScheme> {
+    pub fn terminal_scheme(
+        &self,
+    ) -> Option<&'static lumen_terminal::terminal::theme_library::BundledScheme> {
         lumen_terminal::terminal::theme_library::find(&self.settings_ui.prefs.terminal_scheme)
     }
 

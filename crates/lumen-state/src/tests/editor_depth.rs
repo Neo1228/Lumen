@@ -296,8 +296,9 @@ fn compare_opens_a_disk_versus_buffer_diff_and_keeps_the_conflict_prompt() {
         "the choice is still pending"
     );
     wait_for(&mut state, |s| {
-        s.diff()
-            .is_some_and(|d| matches!(d.source, crate::DiffSource::Compare(_)) && d.load == crate::DiffLoad::Ready)
+        s.diff().is_some_and(|d| {
+            matches!(d.source, crate::DiffSource::Compare(_)) && d.load == crate::DiffLoad::Ready
+        })
     });
     let diff = state.diff().expect("diff");
     assert_eq!(diff.path, "note.rs");
@@ -315,7 +316,11 @@ fn compare_opens_a_disk_versus_buffer_diff_and_keeps_the_conflict_prompt() {
         .collect();
     assert!(removed.contains(&"TWO"), "{removed:?}");
     assert!(added.iter().any(|t| t.starts_with('X')), "{added:?}");
-    assert_eq!(text(&state).chars().next(), Some('X'), "the buffer is untouched");
+    assert_eq!(
+        text(&state).chars().next(),
+        Some('X'),
+        "the buffer is untouched"
+    );
 }
 
 #[test]

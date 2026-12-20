@@ -347,7 +347,9 @@ fn body(state: &State, diff: &DiffView, width: f32, height: f32) -> El {
             if let Some(image_view) = diff.image.as_ref()
                 && let Some(decoded) = state.diff_image_composed()
             {
-                return super::diff_image::image_diff_panel(state, image_view, decoded, width, height);
+                return super::diff_image::image_diff_panel(
+                    state, image_view, decoded, width, height,
+                );
             }
             if let Some(image_view) = diff.image.as_ref()
                 && let Some(err) = image_view.error.as_deref()

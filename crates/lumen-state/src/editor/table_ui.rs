@@ -58,7 +58,10 @@ impl State {
         let Some((rows, columns)) = self.table_dims() else {
             return;
         };
-        self.tools.table.selected = Some((row.min(rows.saturating_sub(1)), column.min(columns.saturating_sub(1))));
+        self.tools.table.selected = Some((
+            row.min(rows.saturating_sub(1)),
+            column.min(columns.saturating_sub(1)),
+        ));
         self.set_focus(FocusArea::Viewer);
         self.mark_dirty();
     }
@@ -71,7 +74,9 @@ impl State {
         self.table_commit_edit();
         let (row, column) = self.tools.table.selected.unwrap_or((0, 0));
         let row = row.saturating_add_signed(d_row).min(rows.saturating_sub(1));
-        let column = column.saturating_add_signed(d_col).min(columns.saturating_sub(1));
+        let column = column
+            .saturating_add_signed(d_col)
+            .min(columns.saturating_sub(1));
         self.tools.table.selected = Some((row, column));
         self.mark_dirty();
     }
@@ -165,7 +170,11 @@ impl State {
             Ok(true)
         });
         if done {
-            let target = at.min(self.viewer_table_editable().map_or(0, |t| t.rows.len()).saturating_sub(1)) + 1;
+            let target = at.min(
+                self.viewer_table_editable()
+                    .map_or(0, |t| t.rows.len())
+                    .saturating_sub(1),
+            ) + 1;
             self.tools.table.selected = Some((target.max(1), column));
         }
         done
@@ -268,7 +277,9 @@ impl State {
                 }
                 self.table_commit_edit();
             }
-            KeyInput::Text(text) if !text.chars().any(char::is_control) && self.tools.table.selected.is_some() => {
+            KeyInput::Text(text)
+                if !text.chars().any(char::is_control) && self.tools.table.selected.is_some() =>
+            {
                 if !self.table_begin_edit() {
                     return false;
                 }

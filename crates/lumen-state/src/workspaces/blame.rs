@@ -243,9 +243,11 @@ impl State {
             return None;
         }
         let ((path, shown_line), _) = self.nav.blame.shown.as_ref()?;
-        let viewer_path = self.editor.as_ref().map(|editor| editor.path.as_str()).or_else(|| {
-            self.viewer.as_ref().map(|viewer| viewer.path.as_str())
-        })?;
+        let viewer_path = self
+            .editor
+            .as_ref()
+            .map(|editor| editor.path.as_str())
+            .or_else(|| self.viewer.as_ref().map(|viewer| viewer.path.as_str()))?;
         if *shown_line != line + 1 || *path != self.cwd.join(viewer_path) {
             return None;
         }
