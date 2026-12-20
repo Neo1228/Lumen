@@ -53,9 +53,7 @@ pub(super) fn minimap_overlay(
 ) -> El {
     let max_bars = ((view_h / BAR_H) as usize).clamp(8, 400);
     let found = cached_bars(state, lines, max_bars);
-    let slot = (view_h / max_bars.min(lines.len().max(1)) as f32)
-        .min(BAR_H * 2.0)
-        .max(1.0);
+    let slot = (view_h / max_bars.min(lines.len().max(1)) as f32).clamp(1.0, BAR_H * 2.0);
     let group = lines.len().div_ceil(max_bars).max(1);
     let inner_w = MINIMAP_W - PAD_X * 2.0;
     let mut map = col()

@@ -297,7 +297,7 @@ fn compare_opens_a_disk_versus_buffer_diff_and_keeps_the_conflict_prompt() {
     );
     wait_for(&mut state, |s| {
         s.diff().is_some_and(|d| {
-            matches!(d.source, crate::DiffSource::Compare(_)) && d.load == crate::DiffLoad::Ready
+            matches!(d.source, DiffSource::Compare(_)) && d.load == DiffLoad::Ready
         })
     });
     let diff = state.diff().expect("diff");
@@ -305,13 +305,13 @@ fn compare_opens_a_disk_versus_buffer_diff_and_keeps_the_conflict_prompt() {
     let removed: Vec<&str> = diff
         .lines
         .iter()
-        .filter(|l| l.kind == crate::LineKind::Removed)
+        .filter(|l| l.kind == LineKind::Removed)
         .map(|l| l.text.as_str())
         .collect();
     let added: Vec<&str> = diff
         .lines
         .iter()
-        .filter(|l| l.kind == crate::LineKind::Added)
+        .filter(|l| l.kind == LineKind::Added)
         .map(|l| l.text.as_str())
         .collect();
     assert!(removed.contains(&"TWO"), "{removed:?}");

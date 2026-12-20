@@ -116,8 +116,8 @@ pub(crate) const JOBS: &[JobSlot] = &[
     ),
     slot(
         "plugin_calls",
-        &["Call.job"],
-        &["poll_plugin_calls"],
+        &["Call.job", "CatalogUi.job"],
+        &["poll_plugin_calls", "poll_plugin_catalog"],
         Some(plugin_calls_pending),
         poll_plugin_calls,
         false,
@@ -567,7 +567,7 @@ fn attach_picker_pending(state: &State) -> bool {
 }
 
 fn plugin_calls_pending(state: &State) -> bool {
-    state.plugin_calls_pending()
+    state.plugin_calls_pending() || state.plugin_catalog_pending()
 }
 
 fn poll_plugin_calls(state: &mut State) -> bool {

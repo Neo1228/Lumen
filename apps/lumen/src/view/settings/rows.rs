@@ -479,7 +479,7 @@ pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_pref
     let children = std::mem::take(&mut page.children);
     let mut out: Vec<El> = Vec::new();
     let mut group: Option<(String, Vec<El>)> = None;
-    let untitled = std::cell::Cell::new(0_usize);
+    let untitled = Cell::new(0_usize);
     let flush = |group: &mut Option<(String, Vec<El>)>, out: &mut Vec<El>| {
         let Some((title, rows)) = group.take() else {
             return;

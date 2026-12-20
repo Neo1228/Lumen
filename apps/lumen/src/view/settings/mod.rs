@@ -287,7 +287,8 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
             edges(0.0, top, 0.0, 16.0)
         });
     let content_w = if wide_plugins {
-        outer_w - 64.0
+        // The page padding (32px a side) and the card padding (21px a side) both come off.
+        outer_w - 64.0 - 42.0
     } else {
         outer_w - 42.0
     };

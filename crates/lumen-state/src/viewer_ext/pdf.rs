@@ -45,6 +45,9 @@ pub(crate) struct PdfUi {
     error: Option<String>,
 }
 
+/// One seeded page: `(page, width)` and its PNG bytes.
+type SeedPage = ((usize, u32), Arc<Vec<u8>>);
+
 impl PdfUi {
     pub(crate) fn sync(&mut self, key: Option<&str>) -> bool {
         match key {
@@ -77,7 +80,7 @@ impl PdfUi {
         info: PdfInfo,
         page: usize,
         thumbs: bool,
-        pages: Vec<((usize, u32), Arc<Vec<u8>>)>,
+        pages: Vec<SeedPage>,
     ) {
         self.key = key.to_owned();
         self.info = Some(info);

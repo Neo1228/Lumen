@@ -255,11 +255,23 @@ fn heading_items(
         3 => (HEADING_H3_EM, true),
         _ => (1.0, false),
     };
-    let heading_size = body_size * size_em;
-    let heading_h = if tight {
-        (heading_size * HEADING_LINE_HEIGHT_RATIO).round()
+    // The file preview sits on the whole-pixel type scale: h1-h3 are 18, 16 and 14 px on a 1.4
+    // line, not the chat's fractional em sizes.
+    let (heading_size, heading_h) = if ctx.mermaid && tight {
+        let size = match level {
+            1 => 18.0,
+            2 => 16.0,
+            _ => 14.0,
+        };
+        (size, (size * 1.4_f32).round())
     } else {
-        ctx.line_h
+        let size = body_size * size_em;
+        let height = if tight {
+            (size * HEADING_LINE_HEIGHT_RATIO).round()
+        } else {
+            ctx.line_h
+        };
+        (size, height)
     };
     let lines = wrap_inline_to_width(
         heading,

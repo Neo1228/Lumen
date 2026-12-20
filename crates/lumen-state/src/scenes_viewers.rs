@@ -61,10 +61,10 @@ fn page_png(w: u32, h: u32, page: usize) -> Vec<u8> {
     let mut seed = page as u32 * 7 + 3;
     while y + line_h * 2 < h - margin {
         seed = seed.wrapping_mul(1103515245).wrapping_add(12345);
-        if (seed >> 16) % 9 == 0 {
+        if (seed >> 16).is_multiple_of(9) {
             // A paragraph break and sometimes a figure.
             y += line_h * 2;
-            if (seed >> 20) % 3 == 0 && y + line_h * 14 < h - margin {
+            if (seed >> 20).is_multiple_of(3) && y + line_h * 14 < h - margin {
                 canvas.rect(margin, y, w - 2 * margin, line_h * 12, [218, 230, 246, 255]);
                 canvas.frame(margin, y, w - 2 * margin, line_h * 12, [108, 142, 191, 255]);
                 y += line_h * 14;

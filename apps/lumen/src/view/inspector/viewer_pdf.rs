@@ -390,7 +390,7 @@ fn pdf_fallback_card(
         .label(tr("inspector.pdf.viewer"))
         .size(
             Size::Fixed(card_w),
-            Size::Fixed(24.0 + 22.0 + 18.0 + 24.0 + hint_h + 24.0 + 18.0),
+            Size::Fixed(24.0 + 20.0 + 18.0 + 24.0 + hint_h + 24.0 + 18.0),
         )
         .fill(sidebar_surface())
         .border(divider(), 1.0)
@@ -404,7 +404,7 @@ fn pdf_fallback_card(
                 fg_text(),
             )
             .medium()
-            .size(Size::Grow(1.0), Size::Fixed(22.0)),
+            .size(Size::Grow(1.0), Size::Fixed(20.0)),
         )
         .child(
             El::text(
@@ -421,7 +421,13 @@ fn pdf_fallback_card(
                 state,
                 &tr("inspector.pdf.open_external"),
                 "viewer.pdf.external",
-                (card_w - 28.0).min(200.0),
+                (card_w - 28.0).min(200.0).max(
+                    crate::view::text::text_width_px(
+                        &tr("inspector.pdf.open_external"),
+                        FS_SMALL,
+                        true,
+                    ) + 24.0,
+                ),
             )
             .border(fg_u8(60), 1.0)
             .on_press(|s: &mut State| {

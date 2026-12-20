@@ -19,7 +19,9 @@ const TABLE_CELL_H: f32 = 16.0;
 
 /// One toolbar button of the editable table.
 fn table_tool(label: String, key: &str, enabled: bool) -> El {
-    let width = (crate::view::text::text_width_px(&label, FS_SMALL, false) + 16.0).max(26.0);
+    // The label is painted medium: measure the widest weight so it always fits.
+    let text_w = crate::view::text::text_width_px(&label, FS_SMALL, true) + 1.0;
+    let width = (text_w + 16.0).max(26.0);
     row()
         .button(key, label.as_str())
         .size(Size::Fixed(width), Size::Fixed(22.0))
@@ -28,7 +30,7 @@ fn table_tool(label: String, key: &str, enabled: bool) -> El {
         .child(
             El::text(label, FS_SMALL, if enabled { fg_text() } else { muted() })
                 .medium()
-                .fit_content(),
+                .size(Size::Fixed(text_w), Size::Fixed(16.0)),
         )
 }
 
@@ -139,15 +141,19 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
     let inner_w = (width - 20.0).max(80.0);
     // Columns share the width evenly, with a readable minimum; extra columns scroll off.
     let col_count = data.columns.len().max(1);
-    let col_w = (inner_w / col_count as f32).clamp(72.0, 220.0);
+    let col_w = (inner_w / col_count as f32).floor().clamp(72.0, 220.0);
     let visible_cols = ((inner_w / col_w).floor() as usize).max(1).min(col_count);
     // The window of columns follows the selection when the grid is wider than the pane.
     let first_col = selection
         .map_or(0, |(_, column)| (column + 1).saturating_sub(visible_cols))
         .min(col_count - visible_cols);
     let cell = |text: &str, w: f32, bold: bool, color: Color| -> El {
-        let el = El::text(shorten(text, 48), FS_CAPTION, color)
-            .size(Size::Fixed(w), Size::Fixed(TABLE_CELL_H));
+        let el = El::text(
+            crate::view::text::fit_text(&shorten(text, 48), FS_CAPTION, w, bold),
+            FS_CAPTION,
+            color,
+        )
+        .size(Size::Fixed(w), Size::Fixed(TABLE_CELL_H));
         if bold { el.medium() } else { el }
     };
     // A cell being typed into: the text and a caret in an accent frame.
@@ -173,13 +179,23 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
             .fill(sidebar_surface())
             .padding(Edges::xy(4.0, 0.0))
             .align(Align::Center)
-            .child(El::text(shown_before, FS_CAPTION, fg_text()).fit_content())
+            .child(El::text(shown_before.clone(), FS_CAPTION, fg_text()).size(
+                Size::Fixed(
+                    crate::view::text::text_width_px(&shown_before, FS_CAPTION, false) + 1.0,
+                ),
+                Size::Fixed(TABLE_CELL_H),
+            ))
             .child(
                 col()
-                    .size(Size::Fixed(1.0), Size::Fixed(13.0))
+                    .size(Size::Fixed(1.0), Size::Fixed(14.0))
                     .fill(accent()),
             )
-            .child(El::text(shown_after, FS_CAPTION, fg_text()).fit_content())
+            .child(El::text(shown_after.clone(), FS_CAPTION, fg_text()).size(
+                Size::Fixed(
+                    crate::view::text::text_width_px(&shown_after, FS_CAPTION, false) + 1.0,
+                ),
+                Size::Fixed(TABLE_CELL_H),
+            ))
     };
     let first_row =
         ((scroll_top / TABLE_ROW_H).floor().max(0.0) as usize).min(total_rows.saturating_sub(1));
@@ -249,9 +265,18 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
                 );
             } else {
                 line = line.child(
-                    El::text(shorten(text, 48), FS_CAPTION, color)
-                        .key(key)
-                        .size(Size::Fixed(col_w - 8.0), Size::Fixed(TABLE_CELL_H)),
+                    El::text(
+                        crate::view::text::fit_text(
+                            &shorten(text, 48),
+                            FS_CAPTION,
+                            col_w - 8.0,
+                            false,
+                        ),
+                        FS_CAPTION,
+                        color,
+                    )
+                    .key(key)
+                    .size(Size::Fixed(col_w - 8.0), Size::Fixed(TABLE_CELL_H)),
                 );
                 if row_index == 0 {
                     // Header text of a read-only grid is bold.
