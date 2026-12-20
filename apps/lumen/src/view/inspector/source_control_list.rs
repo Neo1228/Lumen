@@ -639,6 +639,19 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
                     muted(),
                 )),
         );
+    if notes.all().iter().any(|note| note.sent) {
+        head = head.child(
+            icon_button(
+                state,
+                AppIcon::Trash,
+                "scm.notes.clear-sent",
+                &tr("git.scm.clear_sent_notes"),
+                12.0,
+                muted(),
+            )
+            .on_press(|s: &mut State| s.notes_clear_sent()),
+        );
+    }
     head = head
         .child(
             icon_button(

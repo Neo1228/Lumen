@@ -330,6 +330,21 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
     let mut right = row().gap(2.0).align(Align::Center);
     let mut right_w = 0.0_f32;
     let name = branch.name.clone();
+    if branch.current || hovered {
+        let n = name.clone();
+        right = right.child(
+            glyph_button(
+                state,
+                &format!("{key}|copy"),
+                icons::svg(AppIcon::Copy),
+                &tr("git.branch.copy"),
+                13.0,
+                muted(),
+            )
+            .on_press(move |s: &mut State| s.scm_branch_copy(&n)),
+        );
+        right_w += 26.0;
+    }
     if hovered {
         if !branch.current {
             let n = name.clone();
@@ -446,6 +461,7 @@ pub(super) fn tooltip(state: &State, key: &str) -> Option<String> {
     if let Some(rest) = key.strip_prefix("scm.branch.") {
         if let Some((_, action)) = rest.rsplit_once('|') {
             return Some(match action {
+                "copy" => tr("git.branch.copy"),
                 "switch" => tr("git.branch.switch"),
                 "rename" => tr("git.branch.rename"),
                 "delete" => tr("git.branch.delete"),

@@ -44,7 +44,21 @@ fn op(area: ScmArea, path: &str, op: ScmRowOp) -> MenuAction {
     }
 }
 
-fn path_rows(area: ScmArea, path: &str, exists: bool) -> Vec<MenuEntry> {
+fn path_rows(
+    area: ScmArea,
+    path: &str,
+    exists: bool,
+    root: &std::path::Path,
+    is_dir: bool,
+) -> Vec<MenuEntry> {
+    let absolute = root.join(path);
+    let terminal_dir = if is_dir {
+        absolute.clone()
+    } else {
+        absolute
+            .parent()
+            .map_or_else(|| root.to_path_buf(), std::path::Path::to_path_buf)
+    };
     vec![
         after_separator(entry("Copy Path", op(area, path, ScmRowOp::CopyPath))),
         entry(
@@ -57,6 +71,10 @@ fn path_rows(area: ScmArea, path: &str, exists: bool) -> Vec<MenuEntry> {
                 op(area, path, ScmRowOp::Reveal),
             ),
             exists,
+        ),
+        entry(
+            "Open in Terminal",
+            MenuAction::OpenInTerminal(terminal_dir.to_string_lossy().into_owned()),
         ),
     ]
 }
@@ -84,7 +102,7 @@ impl State {
     /// Menu rows of a Source Control key, or `None` for any other key.
     pub(super) fn scm_menu_entries(&self, key: &str) -> Option<Vec<MenuEntry>> {
         if let Some((area, path)) = key.strip_prefix("scm.dir.").and_then(split_key) {
-            let mut rows = path_rows(area, &path, true);
+            let mut rows = path_rows(area, &path, true, &self.scm_root(), true);
             if let Some(first) = rows.first_mut() {
                 first.separator_before = false;
             }
@@ -122,7 +140,7 @@ impl State {
                 ..entry(label, op(area, &path, ScmRowOp::Discard))
             });
         }
-        rows.extend(path_rows(area, &path, exists));
+        rows.extend(path_rows(area, &path, exists, &self.scm_root(), false));
         Some(rows)
     }
 }

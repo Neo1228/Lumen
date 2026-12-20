@@ -168,8 +168,20 @@ impl State {
 
     // ---- branches --------------------------------------------------------------------------
 
-    /// Switch to a branch (a remote branch gets a tracking local branch).
+    /// Copy a branch name to the clipboard.
+    pub fn scm_branch_copy(&mut self, name: &str) {
+        if !name.trim().is_empty() {
+            self.copy_text(name, "branch");
+        }
+    }
+
+    /// Switch to a branch (a remote branch gets a tracking local branch). A dirty worktree is
+    /// refused with an explanation before git runs.
     pub fn scm_branch_checkout(&mut self, name: &str) {
+        if self.scm_branch_dirty() {
+            self.depth_notice(NoticeKind::Error, tr("git.depth.dirty_blocker"));
+            return;
+        }
         let remote = self
             .scm
             .depth
@@ -190,6 +202,56 @@ impl State {
             )],
         );
         self.depth_run("git switch", steps, done, Effect::None);
+    }
+
+    fn scm_branch_dirty(&self) -> bool {
+        self.scm.snapshot.as_ref().is_some_and(|snapshot| {
+            snapshot.count(ScmArea::Changes)
+                + snapshot.count(ScmArea::Staged)
+                + snapshot.count(ScmArea::Untracked)
+                + snapshot.count(ScmArea::Conflicts)
+                > 0
+        })
+    }
+
+    /// Check out a commit (detached HEAD). Refused on a dirty worktree.
+    pub fn scm_commit_checkout(&mut self, id: &str) {
+        if self.scm_branch_dirty() {
+            self.depth_notice(NoticeKind::Error, tr("git.depth.dirty_blocker"));
+            return;
+        }
+        let steps = vec![git_step("Check out commit", &["switch", "--detach", id])];
+        self.depth_run(
+            "git switch --detach",
+            steps,
+            tr("git.depth.commit_checked_out"),
+            Effect::None,
+        );
+    }
+
+    /// Apply a commit onto the current branch. Refused on a dirty worktree.
+    pub fn scm_commit_cherry_pick(&mut self, id: &str) {
+        if self.scm_branch_dirty() {
+            self.depth_notice(NoticeKind::Error, tr("git.depth.dirty_blocker"));
+            return;
+        }
+        let steps = vec![git_step("Cherry-pick commit", &["cherry-pick", id])];
+        self.depth_run(
+            "git cherry-pick",
+            steps,
+            tr("git.depth.cherry_picked"),
+            Effect::None,
+        );
+    }
+
+    /// Revert a commit with a new commit. Refused on a dirty worktree.
+    pub fn scm_commit_revert(&mut self, id: &str) {
+        if self.scm_branch_dirty() {
+            self.depth_notice(NoticeKind::Error, tr("git.depth.dirty_blocker"));
+            return;
+        }
+        let steps = vec![git_step("Revert commit", &["revert", "--no-edit", id])];
+        self.depth_run("git revert", steps, tr("git.depth.reverted"), Effect::None);
     }
 
     /// Open the name field to create a branch from `HEAD`.
