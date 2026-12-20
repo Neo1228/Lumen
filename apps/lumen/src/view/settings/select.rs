@@ -11,7 +11,7 @@ use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::settings::fields::control_fill;
 use crate::view::settings::i18n::tr;
-use crate::view::text::fit_text;
+use crate::view::text::fit_text_weight;
 use crate::view::theme::{
     ALPHA_HOVER, ALPHA_SOFT, MENU_SCRIM_ALPHA, RADIUS_MD, RADIUS_SM, control_border, fg_text, muted,
 };
@@ -20,7 +20,12 @@ use crate::view::widgets::{is_hovered, overlay_root, popover_surface, scrim};
 /// Height of the trigger (`min-height: 28px` in the settings shell).
 pub(in crate::view) const TRIGGER_H: f32 = 28.0;
 /// Width the trigger spends besides the label: `px-3` on both sides, the chevron and its gap.
+/// The chevron is painted 14px wide; the two spare pixels match the 1px border on each side.
 pub(in crate::view) const TRIGGER_CHROME_W: f32 = 12.0 + 12.0 + 16.0 + 8.0;
+/// Inner chrome around the label: `px-3`, the 14px chevron and the 8px gap.
+const TRIGGER_TEXT_CHROME_W: f32 = 12.0 + 12.0 + 14.0 + 8.0;
+/// Chrome around an option label: `px-2`, the 8px gap and the 14px check slot.
+const OPTION_TEXT_CHROME_W: f32 = 8.0 + 8.0 + 8.0 + 14.0;
 /// Font of the trigger and its choices (`text-sm`).
 pub(in crate::view) const FS_TITLE: f32 = 14.0;
 /// Height of one choice (`py-1.5 text-sm`).
@@ -29,7 +34,10 @@ const ITEM_H: f32 = 32.0;
 const PANEL_PAD: f32 = 5.0;
 /// Gap between trigger and list.
 const OFFSET: f32 = 4.0;
-const MIN_PANEL_W: f32 = 160.0;
+/// Reference popover width floor: `18rem`.
+const MIN_PANEL_W: f32 = 288.0;
+/// Reference row action dropdown width floor: `11rem`.
+const MENU_MIN_PANEL_W: f32 = 176.0;
 
 /// What choosing an entry does.
 pub(in crate::view) type ChoiceAction = std::sync::Arc<dyn Fn(&mut State) + Send + Sync>;
@@ -96,11 +104,16 @@ pub(in crate::view) fn button(
     let key = key.to_owned();
     let hovered = is_hovered(state, &key);
     // A trigger too narrow for a readable run shows only its chevron; the label names it.
-    let text_budget = width - TRIGGER_CHROME_W;
+    let text_budget = width - TRIGGER_TEXT_CHROME_W;
     let shown = if text_budget < 28.0 {
         String::new()
     } else {
-        fit_text(selected_label, FS_TITLE, text_budget, false)
+        fit_text_weight(
+            selected_label,
+            FS_TITLE,
+            text_budget,
+            lumen_framework::FontWeight::Medium,
+        )
     };
     row()
         .key(key)
@@ -193,13 +206,27 @@ pub(in crate::view) fn place(trigger: (f32, f32, f32, f32), window: (f32, f32)) 
         trigger.2.round(),
         trigger.3.round(),
     );
+    // Every entry can become the selected one (medium weight), so measure the list at medium.
     let widest = pending
         .entries
         .iter()
-        .map(|entry| crate::view::text::text_width_px(&entry.label, FS_TITLE, false))
+        .map(|entry| {
+            lumen_framework::render::measure_text_weight(
+                &entry.label,
+                FS_TITLE,
+                false,
+                lumen_framework::FontWeight::Medium,
+            )
+            .ceil()
+        })
         .fold(0.0_f32, f32::max);
-    let panel_w = (widest + 2.0 * PANEL_PAD + 8.0 + 8.0 + 8.0 + 16.0)
-        .max(pending.trigger_w.max(MIN_PANEL_W))
+    let floor_w = if pending.trigger_w <= 40.0 {
+        MENU_MIN_PANEL_W
+    } else {
+        MIN_PANEL_W
+    };
+    let panel_w = (widest + 2.0 * PANEL_PAD + OPTION_TEXT_CHROME_W + 1.0)
+        .max(pending.trigger_w.max(floor_w))
         .min((window.0 - 16.0).max(80.0));
     // Show as many entries as fit in the window (all twelve languages on a normal window);
     // when the list is taller than the window, the visible slice follows the cursor.
@@ -233,11 +260,16 @@ pub(in crate::view) fn place(trigger: (f32, f32, f32, f32), window: (f32, f32)) 
     for (index, entry) in pending.entries.iter().enumerate().skip(offset).take(shown) {
         let highlighted = pending.cursor == Some(index) || pending.hovered == Some(index);
         let action = std::sync::Arc::clone(&entry.action);
-        let label = fit_text(
+        let weight = if entry.selected {
+            lumen_framework::FontWeight::Medium
+        } else {
+            lumen_framework::FontWeight::Regular
+        };
+        let label = fit_text_weight(
             &entry.label,
             FS_TITLE,
-            (inner_w - 16.0 - 8.0 - 16.0).max(24.0),
-            false,
+            (inner_w - OPTION_TEXT_CHROME_W).max(24.0),
+            weight,
         );
         panel = panel.child(
             row()

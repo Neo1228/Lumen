@@ -9,7 +9,7 @@ use crate::view::settings::metrics::{
     ROW_H_COMFORTABLE_PX, ROW_H_COMPACT_PX, ROW_MIN_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX,
 };
 use crate::view::settings::select::{self, FS_TITLE};
-use crate::view::text::{slug, text_width_px, wrap_to_width};
+use crate::view::text::{slug, text_width_px, text_width_px_weight, wrap_to_width};
 use crate::view::theme::{ALPHA_SOFT, divider, fg_text, muted, over};
 use crate::view::widgets::{
     blank, fixed_label, fixed_label_semibold, hairline, segment_group, segment_group_height,
@@ -96,7 +96,7 @@ pub(in crate::view) fn label_block(
     let lines: Vec<String> = if description.trim().is_empty() {
         Vec::new()
     } else {
-        wrap_to_width(description, DESC_FS_PX, (width * 0.97).max(60.0), false)
+        wrap_to_width(description, DESC_FS_PX, width.max(60.0), false)
     };
     // The title wraps too: a saved host or command label is the user's own text and can be long.
     let title_lines = wrap_to_width(title, TITLE_FS_PX, width.max(60.0), true);
@@ -146,9 +146,9 @@ pub(in crate::view) fn label_block(
     (block, height)
 }
 
-/// Narrowest label column that still sits beside its control; narrower stacks the control
-/// underneath (`basis-32` plus the `gap-x-4` of the wrapping flex row).
-const MIN_LABEL_W_PX: f32 = 150.0;
+/// Flex base width of the label column (`basis-32`): below this the wrapping flex row moves the
+/// control under the label.
+const MIN_LABEL_W_PX: f32 = 128.0;
 /// Gap between the label column and the control (`gap-x-4`).
 const LABEL_CONTROL_GAP_PX: f32 = 16.0;
 
@@ -323,19 +323,19 @@ pub(in crate::view) fn settings_select_row<T: Copy + Send + Sync + 'static>(
         .map(|&(label, ..)| label.to_owned())
         .or_else(|| options.first().map(|&(label, ..)| label.to_owned()))
         .unwrap_or_default();
-    let widest = options
-        .iter()
-        .map(|&(label, ..)| text_width_px(label, FS_TITLE, false))
-        .fold(text_width_px(&selected_label, FS_TITLE, false), f32::max);
+    // Like the reference select trigger (`w-fit`), the box follows the current value.
+    let selected_w =
+        text_width_px_weight(&selected_label, FS_TITLE, lumen_framework::FontWeight::Medium);
     let max_w = (cols.content_w - 8.0).max(select::TRIGGER_CHROME_W + 12.0);
-    // The reference's searchable selects (themes, language) are `min-w-[220px]`.
+    // The reference's searchable selects (themes, language) are `min-w-[220px]`; the plain
+    // value-sized settings triggers are `min-w-32` (128px).
     let floor = if matches!(select_id, "colour-theme" | "language") {
         220.0
     } else {
-        112.0
+        128.0
     };
-    let control_w = (widest * 1.04 + 2.0 + select::TRIGGER_CHROME_W)
-        .clamp(floor, 260.0)
+    let control_w = (selected_w + select::TRIGGER_CHROME_W)
+        .max(floor)
         .min(max_w)
         .round();
     let open = state.settings_ui().open_select() == Some(select_id);
@@ -382,8 +382,11 @@ pub(in crate::view) fn settings_picker_row(
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
     let (title, description) = (tr(title), tr(description));
-    let width = (text_width_px(label, FS_TITLE, false) + select::TRIGGER_CHROME_W)
-        .clamp(112.0, (cols.content_w - 8.0).max(120.0));
+    let width = (text_width_px_weight(label, FS_TITLE, lumen_framework::FontWeight::Medium)
+        + select::TRIGGER_CHROME_W)
+        .max(128.0)
+        .min((cols.content_w - 8.0).max(120.0))
+        .round();
     let control = select::button(state, key, &title, label, width, false).on_press(on_press);
     settings_control_row(
         cols,
