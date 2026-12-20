@@ -6687,6 +6687,22 @@ pub static CATALOG: &[Message] = &[
         source: "Advanced",
     },
     Message {
+        id: "newws.agent",
+        source: "Agent",
+    },
+    Message {
+        id: "newws.agent_blank",
+        source: "Blank Terminal",
+    },
+    Message {
+        id: "newws.agent_settings",
+        source: "Agent settings",
+    },
+    Message {
+        id: "newws.agent_start",
+        source: "Start an agent",
+    },
+    Message {
         id: "newws.base",
         source: "Base branch",
     },
@@ -6728,7 +6744,11 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "newws.create_from",
-        source: "Create from",
+        source: "Create From",
+    },
+    Message {
+        id: "newws.create_more",
+        source: "Create more",
     },
     Message {
         id: "newws.creating",
@@ -6820,7 +6840,15 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "newws.repository",
-        source: "Repository",
+        source: "Project",
+    },
+    Message {
+        id: "newws.run_local",
+        source: "This computer",
+    },
+    Message {
+        id: "newws.run_on",
+        source: "Run on",
     },
     Message {
         id: "newws.run_setup",
@@ -6863,6 +6891,10 @@ pub static CATALOG: &[Message] = &[
         source: "repository setup script (not trusted)",
     },
     Message {
+        id: "newws.smart_placeholder",
+        source: "Type a name, #1234, branch, GitHub, GitLab, or Jira URL",
+    },
+    Message {
         id: "newws.sparse",
         source: "Sparse checkout · {name}",
     },
@@ -6875,6 +6907,14 @@ pub static CATALOG: &[Message] = &[
         source: "Sparse checkout preset",
     },
     Message {
+        id: "newws.tab_branch",
+        source: "Existing branch",
+    },
+    Message {
+        id: "newws.tab_github",
+        source: "GitHub issue or PR",
+    },
+    Message {
         id: "newws.tab_link",
         source: "Issue or PR",
     },
@@ -6883,8 +6923,20 @@ pub static CATALOG: &[Message] = &[
         source: "Name",
     },
     Message {
+        id: "newws.tab_smart",
+        source: "Name, link or branch",
+    },
+    Message {
+        id: "newws.target_settings",
+        source: "Run targets live in Remote settings",
+    },
+    Message {
         id: "newws.title",
         source: "New workspace",
+    },
+    Message {
+        id: "newws.title_worktree",
+        source: "Create worktree",
     },
     Message {
         id: "newws.waiting_output",
@@ -7311,6 +7363,10 @@ pub static CATALOG: &[Message] = &[
         source: "Rename workspace",
     },
     Message {
+        id: "overlay.details.add_notes",
+        source: "Add notes",
+    },
+    Message {
         id: "overlay.details.color",
         source: "Colour",
     },
@@ -7320,31 +7376,127 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "overlay.details.description",
-        source: "Give this workspace a custom label. It only changes how the workspace appears in the list; the folder and branch keep their names.",
+        source: "Attach reviews and tasks, and keep notes for this workspace.",
     },
     Message {
         id: "overlay.details.display_name",
         source: "Display Name",
     },
     Message {
+        id: "overlay.details.emoji",
+        source: "Emoji",
+    },
+    Message {
+        id: "overlay.details.emoji_button",
+        source: "Choose emoji or colour",
+    },
+    Message {
         id: "overlay.details.footer",
-        source: "Changes apply without restarting.",
+        source: "Changes apply when you save",
+    },
+    Message {
+        id: "overlay.details.links.add_item",
+        source: "Add {label}",
+    },
+    Message {
+        id: "overlay.details.links.add_reference",
+        source: "Add reference",
+    },
+    Message {
+        id: "overlay.details.links.clear",
+        source: "Clear search",
+    },
+    Message {
+        id: "overlay.details.links.count",
+        source: "{count} linked",
+    },
+    Message {
+        id: "overlay.details.links.duplicate",
+        source: "This link is already attached.",
+    },
+    Message {
+        id: "overlay.details.links.empty",
+        source: "Keep every review and task for this workspace together.",
+    },
+    Message {
+        id: "overlay.details.links.issue",
+        source: "Issue #{number}",
+    },
+    Message {
+        id: "overlay.details.links.mr",
+        source: "MR !{number}",
+    },
+    Message {
+        id: "overlay.details.links.no_match",
+        source: "No matching references. Try a title, number, or URL.",
+    },
+    Message {
+        id: "overlay.details.links.placeholder",
+        source: "Search reviews and tasks, or paste a link",
+    },
+    Message {
+        id: "overlay.details.links.pr",
+        source: "PR #{number}",
+    },
+    Message {
+        id: "overlay.details.links.reviews",
+        source: "Reviews",
+    },
+    Message {
+        id: "overlay.details.links.tab_github",
+        source: "GitHub issues",
+    },
+    Message {
+        id: "overlay.details.links.tab_smart",
+        source: "Search everywhere",
+    },
+    Message {
+        id: "overlay.details.links.tasks",
+        source: "Issues & tasks",
+    },
+    Message {
+        id: "overlay.details.links.title",
+        source: "Linked work",
+    },
+    Message {
+        id: "overlay.details.links.too_many",
+        source: "A workspace keeps up to 40 links.",
+    },
+    Message {
+        id: "overlay.details.links.tracker",
+        source: "Tracker",
+    },
+    Message {
+        id: "overlay.details.links.unlink",
+        source: "Unlink from workspace",
+    },
+    Message {
+        id: "overlay.details.links.unlink_item",
+        source: "Unlink {label}",
     },
     Message {
         id: "overlay.details.name_helper",
-        source: "Leave blank to use the folder name.",
+        source: "Shown in the sidebar. The folder name stays the same.",
     },
     Message {
         id: "overlay.details.name_placeholder",
-        source: "Use the folder name",
+        source: "Custom display name...",
     },
     Message {
         id: "overlay.details.notes",
         source: "Notes",
     },
     Message {
+        id: "overlay.details.notes_help",
+        source: "Markdown supported. Enter or {shortcut} to save · Shift+Enter for a new line.",
+    },
+    Message {
+        id: "overlay.details.notes_optional",
+        source: "Optional · Markdown",
+    },
+    Message {
         id: "overlay.details.notes_placeholder",
-        source: "Notes about this workspace",
+        source: "Notes about this worktree...",
     },
     Message {
         id: "overlay.details.title",

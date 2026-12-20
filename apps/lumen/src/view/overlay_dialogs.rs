@@ -23,6 +23,7 @@ use crate::view::widgets::{
     icon_button, modal_overlay, scrim, scroll_thumb, spacer, thumb_len,
 };
 
+mod details;
 mod platform;
 pub(in crate::view) use platform::{crash_overlay, update_pill_row};
 
@@ -70,6 +71,8 @@ fn modal_frame(
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ButtonTone {
+    /// Ghost button whose label keeps the foreground colour (`variant="ghost"`).
+    Text,
     Primary,
     Danger,
     Outline,
@@ -144,6 +147,15 @@ fn dialog_button_sized(
             };
             (fill, fg_text(), over(i, over(fill, t().dialog_surface)))
         }
+        ButtonTone::Text => (
+            if hovered {
+                fg_u8(ALPHA_HOVER)
+            } else {
+                Color::TRANSPARENT
+            },
+            fg_text(),
+            Color::TRANSPARENT,
+        ),
         ButtonTone::Ghost => (
             if hovered {
                 fg_u8(ALPHA_HOVER)
@@ -256,7 +268,9 @@ pub(in crate::view) fn overlay_dialogs_overlay(
     }
     if let Some(confirm) = &dialogs.confirm {
         if matches!(confirm.kind, ConfirmKind::RenameWorkspace { .. }) {
-            return Some(workspace_details_overlay(state, confirm, width, height));
+            return Some(details::workspace_details_overlay(
+                state, confirm, width, height,
+            ));
         }
         return Some(confirm_overlay(state, confirm, width, height));
     }
@@ -1289,291 +1303,6 @@ fn confirm_overlay(state: &State, confirm: &ConfirmState, width: f32, height: f3
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h));
     modal_frame(
         "confirm.scrim",
-        &confirm.title,
-        panel,
-        panel_w,
-        panel_h,
-        width,
-        height,
-        |s: &mut State| s.confirm_cancel(),
-    )
-}
-
-/// Notes field (88px) and colour row (42px) the Edit Details dialog adds, with their gaps.
-const DETAILS_EXTRA_H: f32 = 88.0 + 42.0 + 2.0 * 12.0;
-
-/// The notes box: a 72px bordered area under a 16px label (`Notes`).
-fn details_notes_block(confirm: &ConfirmState, inner_w: f32) -> El {
-    let notes = confirm
-        .details
-        .as_ref()
-        .map(|details| details.notes.clone())
-        .unwrap_or_default();
-    let focused = confirm.focus == ConfirmFocus::Notes;
-    let border = if focused {
-        over(t().ring, t().background)
-    } else {
-        over(t().input, t().background)
-    };
-    let placeholder = tr("overlay.details.notes_placeholder");
-    let shown = fit_text(&notes.replace('\n', " "), FS_BODY, inner_w - 24.0, false);
-    col()
-        .size(Size::Fixed(inner_w), Size::Fixed(88.0))
-        .gap(6.0)
-        .child(fixed_label_medium(
-            &tr("overlay.details.notes"),
-            FS_SMALL,
-            fg_body(),
-            LINE_H_SMALL,
-        ))
-        .child(
-            row()
-                .key("confirm.notes")
-                .role("textbox")
-                .label(tr("overlay.details.notes"))
-                .focusable(true)
-                .size(Size::Fixed(inner_w), Size::Fixed(66.0))
-                .radius(RADIUS_MD)
-                .fill(t().background)
-                .border(border, 1.0)
-                .padding(edges(12.0, 10.0, 12.0, 0.0))
-                .on_press(|s: &mut State| s.confirm_set_focus(ConfirmFocus::Notes))
-                .child(
-                    El::text(
-                        if shown.is_empty() { placeholder } else { shown },
-                        FS_BODY,
-                        if notes.is_empty() { dim() } else { fg_text() },
-                    )
-                    .size(Size::Fixed(inner_w - 24.0), Size::Fixed(18.0)),
-                ),
-        )
-}
-
-/// `Colour`: the eight accent swatches and a clear button; the chosen one has a ring.
-fn details_color_block(confirm: &ConfirmState, inner_w: f32) -> El {
-    let current = confirm
-        .details
-        .as_ref()
-        .map(|details| details.color.clone())
-        .unwrap_or_default();
-    let mut swatches = row()
-        .size(Size::Fixed(inner_w), Size::Fixed(20.0))
-        .gap(10.0)
-        .align(Align::Center);
-    for (index, hex) in crate::state::WORKSPACE_COLORS.iter().enumerate() {
-        let (r, g, b) = (
-            u8::from_str_radix(&hex[1..3], 16).unwrap_or(0),
-            u8::from_str_radix(&hex[3..5], 16).unwrap_or(0),
-            u8::from_str_radix(&hex[5..7], 16).unwrap_or(0),
-        );
-        let selected = current == *hex;
-        let value = (*hex).to_owned();
-        swatches = swatches.child(
-            row()
-                .button(
-                    format!("confirm.color.{index}"),
-                    format!("{} {hex}", tr("overlay.details.color")),
-                )
-                .checked(selected)
-                .size(Size::Fixed(20.0), Size::Fixed(20.0))
-                .radius(10.0)
-                .center()
-                .border(
-                    if selected {
-                        fg_text()
-                    } else {
-                        Color::TRANSPARENT
-                    },
-                    1.5,
-                )
-                .on_press(move |s: &mut State| s.confirm_set_color(&value))
-                .child(
-                    row()
-                        .size(Size::Fixed(14.0), Size::Fixed(14.0))
-                        .radius(7.0)
-                        .fill(Color::rgb(r, g, b)),
-                ),
-        );
-    }
-    let clear = tr("overlay.details.color_none");
-    swatches = swatches.child(
-        row()
-            .button("confirm.color.none", clear.clone())
-            .checked(current.is_empty())
-            .size(
-                Size::Fixed(text_width_px(&clear, FS_SMALL, false) + 16.0),
-                Size::Fixed(20.0),
-            )
-            .radius(RADIUS_MD)
-            .center()
-            .on_press(|s: &mut State| s.confirm_set_color(""))
-            .child(fixed_label(
-                &clear,
-                FS_SMALL,
-                if current.is_empty() {
-                    fg_text()
-                } else {
-                    muted()
-                },
-                16.0,
-            )),
-    );
-    col()
-        .size(Size::Fixed(inner_w), Size::Fixed(42.0))
-        .gap(6.0)
-        .child(fixed_label_medium(
-            &tr("overlay.details.color"),
-            FS_SMALL,
-            fg_body(),
-            LINE_H_SMALL,
-        ))
-        .child(swatches)
-}
-
-fn workspace_details_overlay(state: &State, confirm: &ConfirmState, width: f32, height: f32) -> El {
-    // `sm:max-w-[640px]`.
-    let panel_w = (width - 48.0).clamp(320.0, 640.0);
-    let pad = 24.0;
-    let inner_w = panel_w - 2.0 * pad - 2.0;
-    let (desc_el, desc_h) = wrapped_lines(&confirm.body, FS_SMALL, muted(), inner_w, LINE_H_SMALL);
-    let panel_h = (50.0
-        + 24.0
-        + desc_h
-        + 80.0
-        + 16.0
-        + 36.0
-        + 16.0
-        + BUTTON_H
-        + 7.0 * 12.0
-        + DETAILS_EXTRA_H)
-        .min((height - 48.0).max(280.0));
-    let path = match &confirm.kind {
-        ConfirmKind::RenameWorkspace { path } => path.clone(),
-        _ => String::new(),
-    };
-    let input_value = confirm.input.clone().unwrap_or_default();
-    let focused = confirm.focus == ConfirmFocus::Input;
-    let border = if focused {
-        over(t().ring, t().background)
-    } else {
-        over(t().input, t().background)
-    };
-    let shown = fit_text(input_value.trim(), FS_BODY, inner_w - 24.0, false);
-    let placeholder = tr("overlay.details.name_placeholder");
-    let text = if shown.is_empty() { placeholder } else { shown };
-    let color = if input_value.is_empty() {
-        dim()
-    } else {
-        fg_text()
-    };
-    let shown_path = fit_text(&path, FS_BODY, inner_w - 24.0, false);
-    let error_el = confirm.error.as_ref().map_or_else(
-        || row().size(Size::Fixed(inner_w), Size::Fixed(0.0)),
-        |error| {
-            fixed_label(
-                &fit_text(error, FS_SMALL, inner_w, false),
-                FS_SMALL,
-                red(),
-                LINE_H_SMALL,
-            )
-        },
-    );
-    let footer_note = tr("overlay.details.footer");
-    let panel = dialog_surface("details.dialog")
-        .padding(Edges::all(pad))
-        .gap(12.0)
-        .child(title_line(&confirm.title, inner_w))
-        .child(desc_el)
-        .child(
-            col()
-                .size(Size::Fixed(inner_w), Size::Fixed(80.0))
-                .gap(6.0)
-                .child(fixed_label_medium(
-                    &tr("overlay.details.display_name"),
-                    FS_SMALL,
-                    fg_body(),
-                    LINE_H_SMALL,
-                ))
-                .child(
-                    row()
-                        .key("confirm.field")
-                        .role("textbox")
-                        .label(tr("overlay.details.display_name"))
-                        .focusable(true)
-                        .size(Size::Fixed(inner_w), Size::Fixed(36.0))
-                        .radius(RADIUS_MD)
-                        .fill(t().background)
-                        .border(border, 1.0)
-                        .padding(edges(12.0, 0.0, 12.0, 0.0))
-                        .align(Align::Center)
-                        .on_press(|s: &mut State| s.confirm_set_focus(ConfirmFocus::Input))
-                        .child(
-                            El::text(text, FS_BODY, color)
-                                .size(Size::Fixed(inner_w - 24.0), Size::Fixed(18.0)),
-                        ),
-                )
-                .child(fixed_label(
-                    &tr("overlay.details.name_helper"),
-                    FS_SMALL,
-                    muted(),
-                    16.0,
-                )),
-        )
-        .child(details_notes_block(confirm, inner_w))
-        .child(details_color_block(confirm, inner_w))
-        .child(fixed_label_medium(
-            &tr("overlay.details.workspace"),
-            FS_SMALL,
-            fg_body(),
-            LINE_H_SMALL,
-        ))
-        .child(
-            row()
-                .size(Size::Fixed(inner_w), Size::Fixed(36.0))
-                .radius(RADIUS_MD)
-                .fill(t().background)
-                .border(over(t().input, t().background), 1.0)
-                .padding(edges(12.0, 0.0, 12.0, 0.0))
-                .gap(8.0)
-                .align(Align::Center)
-                .child(El::icon(
-                    crate::icons::svg(crate::icons::AppIcon::Folder),
-                    14.0,
-                    muted(),
-                ))
-                .child(
-                    El::text(shown_path, FS_BODY, muted())
-                        .size(Size::Fixed(inner_w - 60.0), Size::Fixed(18.0)),
-                ),
-        )
-        .child(error_el)
-        .child(spacer())
-        .child(
-            row()
-                .size(Size::Fixed(inner_w), Size::Fixed(BUTTON_H))
-                .gap(8.0)
-                .align(Align::Center)
-                .child(fixed_label(&footer_note, FS_TINY, dim(), LINE_H_SMALL))
-                .child(spacer())
-                .child(dialog_button(
-                    state,
-                    "confirm.cancel",
-                    &tr("overlay.action.cancel"),
-                    ButtonTone::Outline,
-                    confirm.focus == ConfirmFocus::Cancel,
-                    |s: &mut State| s.confirm_cancel(),
-                ))
-                .child(dialog_button(
-                    state,
-                    "confirm.accept",
-                    &confirm.confirm_label,
-                    ButtonTone::Primary,
-                    confirm.focus == ConfirmFocus::Confirm,
-                    |s: &mut State| s.confirm_accept(),
-                )),
-        );
-    modal_frame(
-        "details.scrim",
         &confirm.title,
         panel,
         panel_w,
