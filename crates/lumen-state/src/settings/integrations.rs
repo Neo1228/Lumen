@@ -451,6 +451,7 @@ impl State {
             project: text(SettingsField::IntegrationProject),
             client_id: text(SettingsField::IntegrationClientId),
             auth,
+            ..Account::default()
         }
     }
 
@@ -1024,6 +1025,10 @@ impl State {
                     base_url: api_base,
                     client_id,
                     auth: AuthKind::OAuth,
+                    token_url: flow.token_url.clone(),
+                    expires_at: tokens
+                        .expires_in
+                        .map_or(0, |seconds| now_secs().saturating_add(seconds)),
                     ..Account::default()
                 };
                 let key = secret_account(&account);
