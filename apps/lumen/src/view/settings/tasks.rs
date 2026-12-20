@@ -132,12 +132,9 @@ fn provider_row(
             )
             .label(format!("{show_label} {name}")),
         )
-        .child(El::icon(
-            icons::svg(if expanded {
-                AppIcon::ChevronDown
-            } else {
-                AppIcon::ChevronRight
-            }),
+        .child(crate::view::widgets::disclosure_chevron(
+            format!("{kp}tasks.provider.chev.{id}"),
+            expanded,
             16.0,
             dim(),
         ))

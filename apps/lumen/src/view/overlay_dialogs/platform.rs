@@ -258,6 +258,7 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
             .child(
                 row()
                     .button("sidebar.update", text.clone())
+                    .enter(crate::view::widgets::enter::update_card("sidebar.update"))
                     .size(Size::Grow(1.0), Size::Fixed(28.0))
                     .radius(RADIUS_MD)
                     .fill(if hovered {

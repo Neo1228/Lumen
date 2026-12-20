@@ -202,6 +202,10 @@ pub(in crate::view) fn slash_popup(
     );
     let mut panel = col()
         .key("slash.popup")
+        .enter(crate::view::widgets::enter::popover(
+            "slash.popup",
+            crate::view::widgets::enter::Side::Top,
+        ))
         .role("listbox")
         .label(label)
         .size(Size::Fixed(width), Size::Fixed(panel_h))

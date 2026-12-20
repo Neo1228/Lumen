@@ -1,7 +1,7 @@
 //! Shared overlay chrome: the full-window root, the dim scrim and the dialog/popover surfaces.
 
 use crate::view::prelude::*;
-use crate::view::theme::{RADIUS_LG, floating_border, over};
+use crate::view::theme::{RADIUS_LG, floating_border, locate, over};
 
 /// Full-window overlay root painted above the app (absolute at the origin, layer 1).
 pub(in crate::view) fn overlay_root(width: f32, height: f32) -> El {
@@ -99,6 +99,66 @@ pub(in crate::view) fn popover_surface(key: impl Into<String>) -> El {
         .radius(12.0)
         .padding(Edges::all(8.0))
         .gap(0.0)
+}
+
+/// A ring layer of a flash overlay: `inset` px outside the box, `width` px border and alpha.
+fn rim_layer(width: f32, height: f32, radius: f32, inset: f32, border: f32, color: Color) -> El {
+    row()
+        .size(
+            Size::Fixed(width + 2.0 * inset),
+            Size::Fixed(height + 2.0 * inset),
+        )
+        .absolute(-inset, -inset)
+        .border(color, border)
+        .radius(radius + inset)
+}
+
+/// The pane focus rim flash over a pane of `width` x `height`: 1.5 px border at 68%, a 2 px
+/// outer ring at 34% and a soft stacked halo for the 18 px glow, all played by `flash`.
+pub(in crate::view) fn pane_focus_rim(
+    key: String,
+    width: f32,
+    height: f32,
+    radius: f32,
+    flash: lumen_framework::Flash,
+) -> El {
+    let base = locate();
+    let a = |pct: f32| base.alpha((pct * 255.0).round() as u8);
+    col()
+        .key(key)
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .absolute(0.0, 0.0)
+        .layer(3)
+        .flash(flash)
+        .child(rim_layer(width, height, radius, 0.0, 1.5, a(0.68)))
+        .child(rim_layer(width, height, radius, 2.0, 2.0, a(0.34)))
+        .child(rim_layer(width, height, radius, 5.0, 4.0, a(0.16)))
+        .child(rim_layer(width, height, radius, 10.0, 5.0, a(0.10)))
+        .child(rim_layer(width, height, radius, 16.0, 5.0, a(0.05)))
+}
+
+/// The reveal-current-workspace glow around a card of `width` x `height`: 1.5 px border at 68%,
+/// a 1 px ring at 34% and a 14 px halo, scaled 0.992 -> 1.006 by `flash`.
+pub(in crate::view) fn workspace_reveal_glow(
+    key: String,
+    width: f32,
+    height: f32,
+    radius: f32,
+    flash: lumen_framework::Flash,
+) -> El {
+    let base = locate();
+    let a = |pct: f32| base.alpha((pct * 255.0).round() as u8);
+    col()
+        .key(key)
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .absolute(0.0, 0.0)
+        .layer(3)
+        .flash(flash)
+        .child(rim_layer(width, height, radius, 0.0, 1.5, a(0.68)))
+        .child(rim_layer(width, height, radius, 1.0, 1.0, a(0.34)))
+        .child(rim_layer(width, height, radius, 4.0, 4.0, a(0.16)))
+        .child(rim_layer(width, height, radius, 9.0, 5.0, a(0.10)))
+        .child(rim_layer(width, height, radius, 14.0, 5.0, a(0.05)))
 }
 
 #[cfg(test)]

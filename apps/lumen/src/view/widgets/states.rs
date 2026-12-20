@@ -1,8 +1,8 @@
 //! Shared empty and loading states: one icon, title and hint layout, one turning spinner and
 //! skeleton rows, so a surface never invents its own.
 //!
-//! The pulses ride on the runtime's loading clock ([`El::pulse`]); reduced motion holds them
-//! still, so a loading state is always legible without motion.
+//! Skeleton bars carry the reference palette skeleton's highlight sweep (`El::sweep`, 1.45 s
+//! ease-in-out); reduced motion paints the plain bar.
 
 use crate::view::prelude::*;
 use crate::view::text::wrap_to_width;
@@ -56,8 +56,9 @@ pub(in crate::view) fn loading_pane(label: &str, width: f32, height: f32) -> El 
     pane
 }
 
-/// Placeholder rows that stand in for a list while it loads. Widths taper so the block reads
-/// as text; the pulses are staggered.
+/// Placeholder rows that stand in for a list while it loads: `palette-skeleton-bar` bars at 7%
+/// foreground with the highlight band sweeping across each one. Widths taper so the block reads
+/// as text.
 fn skeleton_rows(count: usize, width: f32) -> El {
     let mut block = col()
         .key("loading.skeleton")
@@ -73,9 +74,9 @@ fn skeleton_rows(count: usize, width: f32) -> El {
                     Size::Fixed((inner * share).max(24.0)),
                     Size::Fixed(SKELETON_ROW_H),
                 )
-                .fill(crate::theme_tokens::fg_u8(if t().dark { 18 } else { 14 }))
+                .fill(crate::theme_tokens::fg_u8(18))
                 .radius(RADIUS_SM)
-                .pulse(index as f32 * 0.12),
+                .sweep(crate::theme_tokens::fg_u8(18)),
         );
     }
     block

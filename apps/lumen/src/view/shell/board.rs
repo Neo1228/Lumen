@@ -371,6 +371,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
         );
     push(&mut blocks, &mut heights, prompt_row, BOARD_PROMPT_H);
     let panel = dialog_surface("board.panel")
+        .enter(crate::view::widgets::enter::kanban_sheet("board.panel"))
         .padding(Edges::all(BOARD_PAD))
         .gap(BOARD_GAP);
     let (content, count) = (heights.iter().sum::<f32>(), blocks.len());

@@ -1330,6 +1330,14 @@ impl State {
         self.search.clear();
         self.searching = false;
         self.search_cache.borrow_mut().take();
+        let reveal_path = self
+            .active_worktree()
+            .map(|path| path.to_string_lossy().into_owned());
+        if let Some(path) = reveal_path {
+            self.workspace_reveal_serial = self.workspace_reveal_serial.wrapping_add(1);
+            self.workspace_reveal =
+                Some((path, self.store.clock.now(), self.workspace_reveal_serial));
+        }
         let root = self.active_worktree().and_then(|path| {
             self.nav
                 .list
@@ -1540,4 +1548,37 @@ fn group_rows(
             }
         })
         .collect()
+}
+
+impl State {
+    /// Serial of the reveal highlight on `path` while its 1.5 s glow runs.
+    pub fn workspace_reveal_serial(&self, path: &str) -> Option<u64> {
+        self.workspace_reveal
+            .as_ref()
+            .filter(|(shown, at, _)| shown == path && at.elapsed() < Duration::from_millis(1500))
+            .map(|(_, _, serial)| *serial)
+    }
+
+    /// Serial of the editor reveal flash, when one has played.
+    pub const fn editor_reveal_flash(&self) -> Option<u64> {
+        self.editor_reveal_flash
+    }
+
+    /// Serial of the last terminal pane focus (0 before the first fill).
+    pub const fn terminal_focus_serial(&self) -> u64 {
+        self.pane_focus_serial
+    }
+
+    /// Expire the reveal highlight after its 1.5 s glow.
+    pub(crate) fn poll_workspace_reveal(&mut self) -> bool {
+        if self
+            .workspace_reveal
+            .as_ref()
+            .is_some_and(|(_, at, _)| at.elapsed() >= Duration::from_millis(1500))
+        {
+            self.workspace_reveal = None;
+            return true;
+        }
+        false
+    }
 }

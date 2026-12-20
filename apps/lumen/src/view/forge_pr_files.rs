@@ -244,6 +244,7 @@ pub(super) fn thread_card(
         - 20.0;
     let place_w = (toggle_inner - 12.0 - 8.0 - status_w - 8.0 - outdated_w).max(30.0);
     let id = thread.id.clone();
+    let chev_key = format!("pr.thread.chev.{id}");
     let toggle_w = width
         - 2.0
         - if thread.can_resolve {
@@ -264,12 +265,9 @@ pub(super) fn thread_card(
         .gap(8.0)
         .align(Align::Center)
         .on_press(move |s: &mut State| s.pr_toggle_thread(&id))
-        .child(El::icon(
-            icons::svg(if open {
-                AppIcon::ChevronDown
-            } else {
-                AppIcon::ChevronRight
-            }),
+        .child(crate::view::widgets::disclosure_chevron(
+            chev_key,
+            open,
             12.0,
             muted(),
         ));

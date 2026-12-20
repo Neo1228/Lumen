@@ -15,8 +15,8 @@ use crate::view::theme::{
     divider, edges, muted, over, red, yellow,
 };
 use crate::view::widgets::{
-    ScrollThumb, fixed_label, fixed_label_medium, icon_button, is_hovered, scroll_thumb,
-    small_button, spacer, thumb_len,
+    ScrollThumb, fixed_label, fixed_label_medium, icon_button, is_hovered, pane_focus_rim,
+    scroll_thumb, small_button, spacer, thumb_len,
 };
 
 /// Terminal grid text size and row height from the preference (default 12.5px / 19px).
@@ -383,6 +383,16 @@ pub(super) fn terminal_body_with(
         exited,
         key_prefix,
     ));
+    let focus_serial = state.terminal_focus_serial();
+    if focus_serial > 0 && !state.panels().split_terminal {
+        card = card.child(pane_focus_rim(
+            format!("{key_prefix}terminal.rim.{focus_serial}"),
+            chat_w,
+            card_h,
+            crate::theme_tokens::SHELL_CARD_RADIUS,
+            lumen_framework::Flash::pane_focus_rim(),
+        ));
+    }
     if flash {
         card = card.child(
             row()

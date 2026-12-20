@@ -51,12 +51,19 @@ impl<S: 'static> Runtime<S> {
     pub(super) fn apply_shimmer(&mut self) -> bool {
         let phase = loop_phase(self.time, SHIMMER_PERIOD, self.reduce_motion);
         let mut changed = false;
-        for shimmer in &self.scene.shimmers {
+        let xfs: Vec<Option<super::animate_enter::Xf>> = (0..self.scene.shimmers.len())
+            .map(|index| self.shimmer_xf(index))
+            .collect();
+        for (index, shimmer) in self.scene.shimmers.iter().enumerate() {
+            let xf = xfs[index];
+            let area = xf.map_or(shimmer.area, |xf| xf.rect(shimmer.area));
+            let limit = shimmer.clip.map(|clip| xf.map_or(clip, |xf| xf.rect(clip)));
+            let size = shimmer.size * xf.map_or(1.0, |xf| xf.scale());
             for layer in 0..SHIMMER_LAYERS {
                 let clip = if self.reduce_motion {
-                    Rect::new(shimmer.area.x, shimmer.area.y, 0.0, 0.0)
+                    Rect::new(area.x, area.y, 0.0, 0.0)
                 } else {
-                    band_clip(shimmer.area, shimmer.clip, shimmer.size, phase, layer)
+                    band_clip(area, limit, size, phase, layer)
                 };
                 if let Some(text) = self.scene.texts.get_mut(shimmer.first as usize + layer) {
                     changed |= text.clip != Some(clip);

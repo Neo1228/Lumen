@@ -45,6 +45,9 @@ pub struct Style {
     pub pulse: u8,
     /// The pulse steps instead of gliding ([`crate::El::pulse_stepped`]).
     pub pulse_stepped: bool,
+    /// The pulse runs the worker dock dot wave (2 s, six steps a segment)
+    /// ([`crate::El::pulse_wave`]).
+    pub pulse_wave: bool,
     /// A highlight sweeps across the text over [`crate::SHIMMER_PERIOD`]
     /// ([`crate::El::shimmer`]).
     pub shimmer: Option<Color>,
@@ -58,6 +61,16 @@ pub struct Style {
     /// Enter and exit motion of the element and everything painted inside it
     /// ([`crate::El::enter`]).
     pub enter: Option<crate::runtime::Enter>,
+    /// Highlight sweep across this element's paint (skeleton placeholder bars,
+    /// [`crate::El::sweep`]).
+    pub sweep: Option<Color>,
+    /// Keyframed one-shot flash of the element and everything inside it
+    /// ([`crate::El::flash`]).
+    pub flash: Option<crate::runtime::Flash>,
+    /// Collapsible height reveal: `Some(open)` expands or folds the element over
+    /// [`crate::transitions::COLLAPSE_OPEN`] / [`crate::transitions::COLLAPSE_CLOSE`]
+    /// ([`crate::El::collapse`]).
+    pub collapse: Option<bool>,
     /// The fill eases to a new colour when the view changes it ([`crate::El::fade_fill`]).
     pub fade_fill: bool,
     pub clip_children: bool,
@@ -145,6 +158,8 @@ style_setters! {
     pulse: u8 => with_pulse,
     /// Stepped pulse.
     pulse_stepped: bool => with_pulse_stepped,
+    /// Worker dock dot wave.
+    pulse_wave: bool => with_pulse_wave,
     /// Text shimmer highlight.
     shimmer: Option<Color> => with_shimmer,
     /// Spinner steps per turn.
@@ -155,6 +170,12 @@ style_setters! {
     ease_rotation: bool => with_ease_rotation,
     /// Enter and exit motion.
     enter: Option<crate::runtime::Enter> => with_enter,
+    /// Highlight sweep over the element's paint.
+    sweep: Option<Color> => with_sweep,
+    /// Keyframed one-shot flash.
+    flash: Option<crate::runtime::Flash> => with_flash,
+    /// Collapsible height reveal state.
+    collapse: Option<bool> => with_collapse,
     /// Ease fill changes.
     fade_fill: bool => with_fade_fill,
     /// Clip the children to this element.
@@ -202,11 +223,15 @@ impl Default for Style {
             blink: false,
             pulse: 0,
             pulse_stepped: false,
+            pulse_wave: false,
             shimmer: None,
             spin: 0,
             rotation: 0.0,
             ease_rotation: false,
             enter: None,
+            sweep: None,
+            flash: None,
+            collapse: None,
             fade_fill: false,
             clip_children: false,
             clip_round: false,

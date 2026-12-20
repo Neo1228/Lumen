@@ -552,15 +552,18 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
         .align(Align::Center)
         .on_press(move |s: &mut State| s.search_toggle_file(&path_text))
         .child(
-            El::mono(
-                if collapsed { "▸" } else { "▾" }.to_owned(),
-                FS_TINY,
-                muted(),
-            )
-            .size(
-                Size::Fixed(SEARCH_TOGGLE_ICON_W_PX),
-                Size::Fixed(LINE_H_SMALL),
-            ),
+            row()
+                .size(
+                    Size::Fixed(SEARCH_TOGGLE_ICON_W_PX),
+                    Size::Fixed(LINE_H_SMALL),
+                )
+                .center()
+                .child(crate::view::widgets::disclosure_chevron(
+                    format!("search.file.chev.{path}"),
+                    !collapsed,
+                    10.0,
+                    muted(),
+                )),
         )
         .child(
             El::text(name, FS_SMALL, fg_text())

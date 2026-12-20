@@ -2,7 +2,7 @@
 //! switch thumb slides, and reduced motion holds everything still.
 
 use super::*;
-use crate::view::widgets::{disclosure_chevron, loading_pane, switch_control};
+use crate::view::widgets::{disclosure_chevron, loading_pane, progress_fill, switch_control};
 use lumen_framework::Cx;
 use std::cell::Cell;
 
@@ -42,6 +42,213 @@ fn chevron_view(_: &State, _: &mut Cx<State>) -> El {
             12.0,
             Color::rgb(9, 9, 9),
         ))
+}
+
+fn skeleton_view(_: &State, _: &mut Cx<State>) -> El {
+    col()
+        .size(Size::Fixed(420.0), Size::Fixed(220.0))
+        .child(loading_pane("Loading", 420.0, 200.0))
+}
+
+#[test]
+fn loading_skeletons_sweep_a_highlight_band_and_hold_still_when_reduced() {
+    let mut runtime = Runtime::new(
+        quiet_state("skeleton-sweep"),
+        skeleton_view,
+        (420.0, 220.0),
+        Env::default(),
+    );
+    runtime.frame(0.0);
+    assert_eq!(runtime.scene().sweeps.len(), 3, "three skeleton bars");
+    assert!(runtime.animating(), "the sweep needs frames");
+    let peak_alpha = |rt: &Runtime<State>| -> u8 {
+        let sweep = rt.scene().sweeps[0];
+        (0..lumen_framework::SWEEP_LAYERS as u32)
+            .filter_map(|n| {
+                let p = &rt.scene().rects[(sweep.first + n) as usize];
+                let clip = p.clip?;
+                let over = p.rect.x + p.rect.w > sweep.rect.x + 0.001
+                    && p.rect.x < sweep.rect.x + sweep.rect.w - 0.001;
+                (clip.w > 0.001 && over).then_some(p.fill.a)
+            })
+            .max()
+            .unwrap_or(0)
+    };
+    // At t = 0 the band is off the left edge: nothing brighter than the base bar.
+    assert_eq!(peak_alpha(&runtime), 0);
+    // At half the 1.45 s period the band covers the bar and peaks at the 7% foreground.
+    runtime.frame(0.725);
+    assert_eq!(peak_alpha(&runtime), 18);
+    let mut still = Runtime::new(
+        quiet_state("skeleton-still"),
+        skeleton_view,
+        (420.0, 220.0),
+        Env::default(),
+    );
+    still.set_reduce_motion(true);
+    still.frame(0.0);
+    for _ in 0..10 {
+        assert!(!still.frame(0.1));
+    }
+    assert_eq!(peak_alpha(&still), 0, "plain bar under reduced motion");
+    assert!(!still.animating());
+}
+
+struct Progress(f32);
+
+fn progress_view(state: &Progress, _: &mut Cx<Progress>) -> El {
+    col().size(Size::Fixed(240.0), Size::Fixed(40.0)).child(
+        row()
+            .size(Size::Fixed(200.0), Size::Fixed(6.0))
+            .radius(3.0)
+            .clip_rounded()
+            .child(progress_fill(
+                "progress.fill",
+                200.0,
+                state.0,
+                6.0,
+                Color::rgb(90, 160, 250),
+            )),
+    )
+}
+
+fn fill_x(rt: &Runtime<Progress>) -> f32 {
+    rt.scene()
+        .rects
+        .iter()
+        .find(|r| r.fill == Color::rgb(90, 160, 250))
+        .map(|r| r.rect.x)
+        .unwrap()
+}
+
+#[test]
+fn a_progress_fill_glides_between_values_and_snaps_when_reduced() {
+    let mut runtime = Runtime::new(Progress(40.0), progress_view, (240.0, 40.0), Env::default());
+    runtime.frame(0.0);
+    assert!(
+        (fill_x(&runtime) + 160.0).abs() < 0.05,
+        "{}",
+        fill_x(&runtime)
+    );
+    runtime.state_mut().0 = 120.0;
+    runtime.frame(0.016);
+    let early = fill_x(&runtime);
+    assert!(runtime.animating(), "the spring is moving");
+    assert!(early > -160.0 && early < -80.0, "{early}");
+    runtime.frame(0.05);
+    let mid = fill_x(&runtime);
+    assert!(mid > early, "{early} -> {mid}");
+    for _ in 0..60 {
+        runtime.frame(0.016);
+    }
+    assert!(
+        (fill_x(&runtime) + 80.0).abs() < 0.05,
+        "{}",
+        fill_x(&runtime)
+    );
+    assert!(!runtime.animating());
+    // Reduced motion lands at once.
+    let mut still = Runtime::new(Progress(40.0), progress_view, (240.0, 40.0), Env::default());
+    still.set_reduce_motion(true);
+    still.frame(0.0);
+    still.state_mut().0 = 120.0;
+    still.frame(0.016);
+    assert!((fill_x(&still) + 80.0).abs() < 0.05, "{}", fill_x(&still));
+    assert!(!still.animating());
+}
+
+#[test]
+fn the_files_filter_bar_reveals_with_the_collapsible_clock() {
+    let state = quiet_state("filter-collapse");
+    let mut runtime = Runtime::new(state, view, (1512.0, 948.0), Env::default());
+    runtime.frame(0.0);
+    let tree = runtime.tree_text();
+    assert!(
+        tree.split_whitespace()
+            .filter_map(|token| token.strip_prefix("key="))
+            .any(|key| key.ends_with("files.filter.panel")),
+        "the filter bar stays mounted while folded"
+    );
+    assert!(runtime.scene().collapses.is_empty(), "settled closed");
+    runtime.state_mut().open_file_filter();
+    runtime.mark_dirty();
+    runtime.frame(1.0 / 60.0);
+    assert!(runtime.animating(), "the bar animates open");
+    runtime.frame(0.10);
+    let mid = runtime.scene().collapses.clone();
+    let expected = lumen_framework::Easing::EaseOut.apply(0.5);
+    assert!(
+        mid.iter()
+            .any(|range| (range.progress - expected).abs() < 0.02),
+        "{mid:?} vs {expected}"
+    );
+    runtime.frame(0.12);
+    assert!(runtime.scene().collapses.is_empty(), "settled open");
+    // Closing runs over 180 ms and settles at zero frame.
+    runtime.state_mut().clear_file_filter();
+    runtime.mark_dirty();
+    runtime.frame(1.0 / 60.0);
+    assert!(runtime.animating(), "the bar animates closed");
+    runtime.frame(0.03);
+    assert!(!runtime.scene().collapses.is_empty(), "mid-close range");
+    runtime.frame(0.2);
+    assert!(runtime.scene().collapses.is_empty(), "settled closed");
+    assert!(!runtime.animating());
+}
+
+#[test]
+fn a_quick_open_picker_panel_surfaces_through_the_shared_dialog_enter() {
+    let mut state = quiet_state("picker-enter");
+    state.set_picker(PickerKind::None);
+    let mut runtime = Runtime::new(state, view, (1512.0, 948.0), Env::default());
+    runtime.frame(0.0);
+    assert!(runtime.scene().enters.is_empty(), "no overlay yet");
+    runtime.state_mut().set_picker(PickerKind::Quick);
+    runtime.mark_dirty();
+    runtime.frame(1.0 / 60.0);
+    assert!(
+        runtime
+            .scene()
+            .enters
+            .iter()
+            .any(|range| range.enter.id == lumen_framework::Enter::id_of("picker.panel")),
+        "the picker panel carries the shared dialog enter"
+    );
+    assert!(runtime.animating());
+    for _ in 0..30 {
+        runtime.frame(0.016);
+    }
+    assert!(!runtime.animating());
+}
+
+#[test]
+fn a_settings_target_tint_flashes_for_three_seconds() {
+    let mut state = quiet_state("settings-flash");
+    state.show_settings_anchor(crate::state::SettingsPane::General, "language");
+    let mut runtime = Runtime::new(state, view, (1512.0, 948.0), Env::default());
+    runtime.frame(0.0);
+    let range = runtime
+        .scene()
+        .flashes
+        .iter()
+        .find(|range| range.key.ends_with("settings.row.language"))
+        .cloned();
+    assert!(range.is_some(), "the target row carries a flash");
+    let range = range.unwrap();
+    assert!(range.flash.own_paint, "only the row fill animates");
+    let tint_alpha = |rt: &Runtime<State>| -> u8 {
+        let idx = range.rects.start as usize;
+        rt.scene().rects.get(idx).map_or(0, |rect| rect.fill.a)
+    };
+    let full = tint_alpha(&runtime);
+    assert!(full > 0, "tint visible at the start");
+    runtime.frame(1.0);
+    assert_eq!(tint_alpha(&runtime), full, "held through 60%");
+    runtime.frame(1.5);
+    let fading = tint_alpha(&runtime);
+    assert!(fading < full && fading > 0, "{fading} vs {full}");
+    runtime.frame(0.6);
+    assert_eq!(tint_alpha(&runtime), 0);
 }
 
 fn spinner_angles(runtime: &Runtime<State>) -> Vec<f32> {

@@ -117,6 +117,8 @@ pub struct TerminalView {
     pub thumb: Option<(f32, f32)>,
     /// The terminal bell rang moments ago (visual flash).
     pub bell_flash: bool,
+    /// Serial of the last bell, for the rim flash key.
+    pub bell_serial: u64,
     /// Command history picker overlay, when open.
     pub history: Option<HistoryPickerView>,
     /// Inline title rename field, when open.
@@ -191,6 +193,7 @@ impl State {
             shell_integration: !session.commands().is_empty() || !session.prompt_lines().is_empty(),
             snapshot,
             bell_flash: self.term.bell_flash.is_some(),
+            bell_serial: self.term.bell_serial,
             history: self.terminal_history_view(),
             paste: self.terminal_paste_view(),
             broadcast: self.term.broadcast,

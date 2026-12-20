@@ -627,7 +627,8 @@ pub(in crate::view) fn inspector_viewer_body(state: &State, width: f32, body_h: 
     let split = state.split_editor_open() && width >= 300.0 && body_h >= 220.0;
     let overlay = viewer_symbol_picker(state, width, body_h);
     if strip.is_none() && crumbs.is_none() && !split && overlay.is_none() {
-        return viewer_prompt_and_body(state, width, body_h);
+        let body = viewer_prompt_and_body(state, width, body_h);
+        return editor_reveal_wrapped(state, body_h, body);
     }
     let mut remaining = body_h;
     let mut outer = col().size(Size::Grow(1.0), Size::Fixed(body_h)).gap(0.0);
@@ -649,7 +650,33 @@ pub(in crate::view) fn inspector_viewer_body(state: &State, width: f32, body_h: 
     if let Some(overlay) = overlay {
         outer = outer.child(overlay);
     }
-    outer
+    editor_reveal_wrapped(state, body_h, outer)
+}
+
+/// Wrap the viewer body with the editor reveal flash overlay while a link that opened an
+/// already-visible document plays its 1.2 s tint.
+fn editor_reveal_wrapped(state: &State, height: f32, body: El) -> El {
+    let Some(serial) = state.editor_reveal_flash() else {
+        return body;
+    };
+    let locate = crate::view::theme::locate();
+    let fill = Color::rgba(
+        locate.r,
+        locate.g,
+        locate.b,
+        (255.0_f32 * 0.06).round() as u8,
+    );
+    col()
+        .size(Size::Grow(1.0), Size::Fixed(height))
+        .child(body)
+        .child(
+            row()
+                .key(format!("editor.reveal.{serial}"))
+                .size(Size::Grow(1.0), Size::Fixed(height))
+                .absolute(0.0, 0.0)
+                .fill(fill)
+                .flash(lumen_framework::Flash::editor_reveal()),
+        )
 }
 
 /// The unsaved/conflict banner (when open) above the editor/viewer body.

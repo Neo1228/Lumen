@@ -340,10 +340,16 @@ impl State {
         }
     }
 
+    /// Serial of the last composer glow, when text was handed to the composer.
+    pub const fn composer_glow(&self) -> Option<u64> {
+        self.composer_glow
+    }
+
     /// Put `text` in the composer (cursor at the end) and focus it.
     pub(super) fn prefill_composer(&mut self, text: &str) {
         self.draft = text.to_owned();
         self.cursor = self.draft.len();
+        self.composer_glow = Some(self.composer_glow.unwrap_or(0).wrapping_add(1));
         self.focus_composer();
         self.set_focus(FocusArea::Chat);
         self.status = StatusMessage::info(crate::i18n::tr(

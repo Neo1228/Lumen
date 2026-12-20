@@ -66,6 +66,10 @@ pub(in crate::view) fn mention_popup(
     };
     let mut panel = col()
         .key("mention.popup")
+        .enter(crate::view::widgets::enter::popover(
+            "mention.popup",
+            crate::view::widgets::enter::Side::Top,
+        ))
         .role("listbox")
         .label(label.clone())
         .size(Size::Fixed(width), Size::Fixed(panel_h))

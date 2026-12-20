@@ -410,19 +410,19 @@ fn disclosure(
             },
             18.0,
         ))
-        .child(El::icon(
-            icons::svg(if open {
-                AppIcon::ChevronUp
-            } else {
-                AppIcon::ChevronDown
-            }),
-            14.0,
-            if strong || hovered {
-                fg_text()
-            } else {
-                muted()
-            },
-        ))
+        .child(
+            El::icon(
+                icons::svg(AppIcon::ChevronDown),
+                14.0,
+                if strong || hovered {
+                    fg_text()
+                } else {
+                    muted()
+                },
+            )
+            .key(format!("{key}.chev"))
+            .rotate_eased(if open { std::f32::consts::PI } else { 0.0 }),
+        )
 }
 
 fn setup_detail(view: &NewWorkspaceView) -> (String, bool) {

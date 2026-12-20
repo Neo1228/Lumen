@@ -88,6 +88,7 @@ impl State {
         self.search_preedit.clear();
         self.set_focus(FocusArea::Terminal);
         self.focused_seam = None;
+        self.pane_focus_serial = self.pane_focus_serial.wrapping_add(1);
     }
 
     pub fn focus_resize_seam(&mut self, key: &str) {
