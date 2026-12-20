@@ -203,9 +203,7 @@ impl SettingsPane {
             Self::Browser => "Home page, link routing, and session cookies.",
             Self::Voice => "Dictation backend and model.",
             Self::Remote => "Remote hosts Lumen can open workspaces on.",
-            Self::Orchestration => {
-                "Concurrency limits, default agents and the coordinator prompt for multi-agent runs."
-            }
+            Self::Orchestration => "Coordinate multiple coding agents through Lumen.",
             Self::Sharing => "Share sessions, artifacts and skills, or export a bundle.",
             Self::Experimental => "Features that are still taking shape.",
             Self::Integrations => "Connect GitHub, GitLab, Linear, and source-hosting services.",
@@ -2648,6 +2646,7 @@ impl State {
                 self.orchestration_refresh();
                 self.settings_set_text(SettingsField::OrchestrationPrompt, "");
                 self.orchestration_sync_depth_field();
+                self.orchestration_recheck();
             }
             _ => {}
         }

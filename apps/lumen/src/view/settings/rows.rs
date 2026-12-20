@@ -477,6 +477,18 @@ pub(in crate::view) fn settings_group_marker_desc(title: &str, description: &str
     row().key(key).size(Size::Grow(1.0), Size::Fixed(0.0))
 }
 
+/// Marker prefix of a group whose rows are laid out bare under the heading, with no card around
+/// them (rows that are already bordered cards, such as the how-to example buttons).
+pub(in crate::view) const SETTINGS_BARE_GROUP_MARKER: &str = "__settings_bare_group:";
+
+/// Like [`settings_group_marker_desc`], but the rows that follow sit directly under the heading
+/// and its description, 12px below (`space-y-3`), without a group card.
+pub(in crate::view) fn settings_bare_group_marker_desc(title: &str, description: &str) -> El {
+    let source = lumen_state::i18n::lookup(title).map_or(title, |message| message.source);
+    let key = format!("{SETTINGS_BARE_GROUP_MARKER}{source}\u{1f}{description}"); // i18n-ignore
+    row().key(key).size(Size::Grow(1.0), Size::Fixed(0.0))
+}
+
 /// Wrap each run of settings rows under a marker in a group card: a `text-settings-heading font-semibold` title (15px on a 21px line), `space-y-3`
 /// (12px), then a `rounded-xl border border-border bg-card px-5` card whose rows are split by
 /// `border-t border-border`. `shadow-xs` (a 1px sub-perceptual shadow) is not drawn. Groups sit
@@ -485,12 +497,17 @@ pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_pref
     let children = std::mem::take(&mut page.children);
     let mut out: Vec<El> = Vec::new();
     let mut group: Option<(String, Vec<El>)> = None;
+    let bare = Cell::new(false);
     let untitled = Cell::new(0_usize);
     let flush = |group: &mut Option<(String, Vec<El>)>, out: &mut Vec<El>| {
         let Some((title, rows)) = group.take() else {
             return;
         };
         if rows.is_empty() {
+            return;
+        }
+        if bare.replace(false) {
+            push_bare_group(out, key_prefix, &title, rows, outer_w);
             return;
         }
         let (title, description) = match title.split_once('\u{1f}') {
@@ -581,6 +598,16 @@ pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_pref
         out.push(blank(GROUP_SPACING_PX));
     };
     for child in children {
+        let bare_title = child
+            .key
+            .as_deref()
+            .and_then(|key| key.strip_prefix(SETTINGS_BARE_GROUP_MARKER));
+        if let Some(title) = bare_title {
+            flush(&mut group, &mut out);
+            bare.set(true);
+            group = Some((title.to_owned(), Vec::new()));
+            continue;
+        }
         if let Some(title) = child
             .key
             .as_deref()
@@ -604,6 +631,48 @@ pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_pref
     flush(&mut group, &mut out);
     page.children = out;
     page
+}
+
+/// Heading, optional description and the rows of a bare group, with the group spacing after.
+fn push_bare_group(out: &mut Vec<El>, key_prefix: &str, title: &str, rows: Vec<El>, outer_w: f32) {
+    let (title, description) = match title.split_once('\u{1f}') {
+        Some((title, description)) => (title.to_owned(), Some(description.to_owned())),
+        None => (title.to_owned(), None),
+    };
+    out.push(
+        row()
+            .key(format!("{key_prefix}settings.group.{}", slug(&title)))
+            .heading(2)
+            .label(title.clone())
+            .size(Size::Grow(1.0), Size::Fixed(GROUP_HEADING_H_PX))
+            .align(Align::Center)
+            .child(fixed_label_semibold(
+                &tr(&title),
+                GROUP_HEADING_FS_PX,
+                fg_text(),
+                GROUP_HEADING_H_PX,
+            )),
+    );
+    if let Some(description) = description {
+        out.push(blank(4.0));
+        let lines = wrap_to_width(&tr(&description), DESC_FS_PX, outer_w, false);
+        let mut desc_col = col().size(
+            Size::Grow(1.0),
+            Size::Fixed(DESC_LINE_H_PX * lines.len().max(1) as f32),
+        );
+        for line in &lines {
+            desc_col = desc_col.child(
+                row()
+                    .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX))
+                    .align(Align::Center)
+                    .child(fixed_label(line, DESC_FS_PX, muted(), DESC_LINE_H_PX)),
+            );
+        }
+        out.push(desc_col);
+    }
+    out.push(blank(GROUP_GAP_PX));
+    out.extend(rows);
+    out.push(blank(GROUP_SPACING_PX));
 }
 
 /// Marks `el` as the row a search result or deep link opens: keyed `settings.row.<anchor>` and,
