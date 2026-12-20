@@ -134,6 +134,67 @@ pub(crate) fn wants_ime(state: &State) -> bool {
     }
 }
 
+/// Quick Open dialog geometry (`pickers/mod.rs`: `w-[660px] max-w-[90vw] top-[20%]`, panel
+/// offset `top - 6`, 45px header with `px-3 gap-2`, 13px search glyph and 14px caret).
+const QUICK_DIALOG_W: f32 = 660.0;
+const QUICK_PAD_X: f32 = 12.0;
+const QUICK_ICON: f32 = 13.0;
+const QUICK_GAP: f32 = 8.0;
+
+/// Jump palette geometry (`pickers/mod.rs`: `w-[900px] max-w-[96vw]`, top `10%` capped at 65,
+/// 13px inset, 58px search field with `px-3.5 gap-2.5`, 16px glyph and 20px caret).
+const JUMP_DIALOG_W: f32 = 900.0;
+const JUMP_TOP_FRAC: f32 = 0.10;
+const JUMP_TOP_MAX: f32 = 65.0;
+const JUMP_INSET: f32 = 13.0;
+const JUMP_PAD_X: f32 = 14.0;
+const JUMP_ICON: f32 = 16.0;
+const JUMP_GAP: f32 = 10.0;
+
+/// Caret rect of the quick-open or jump-palette query field for viewport `width` x `height` and
+/// the visible query text `shown`.
+fn picker_query_caret(kind: PickerKind, width: f32, height: f32, shown: &str) -> Option<Rect> {
+    let (width, height) = (width.max(1.0), height.max(1.0));
+    match kind {
+        PickerKind::Quick => {
+            let dialog_w = QUICK_DIALOG_W.min(width * 0.9);
+            let left = ((width - dialog_w) / 2.0).round();
+            let top = (height * 0.2).round() - 6.0;
+            let budget = (dialog_w - 24.0 - QUICK_ICON - 16.0).max(40.0);
+            let query = text_width_px(shown, FS_LABEL, false).min(budget);
+            Some(Rect::new(
+                left + QUICK_PAD_X + QUICK_ICON + QUICK_GAP + query,
+                top + 15.0,
+                1.5,
+                14.0,
+            ))
+        }
+        PickerKind::Jump => {
+            let dialog_w = JUMP_DIALOG_W.min(width * 0.96);
+            let left = ((width - dialog_w) / 2.0).round();
+            let top = (height * JUMP_TOP_FRAC).min(JUMP_TOP_MAX).round();
+            let list_w = (dialog_w - 2.0 * JUMP_INSET).max(120.0);
+            let pill_w = (text_width_px(
+                &tr("picker.key.filter"),
+                crate::view::theme::FS_TINY + 1.0,
+                false,
+            ) + 12.0
+                + 6.0
+                + 20.0)
+                .ceil();
+            let budget = (list_w - 2.0 - 24.0 - 14.0 - 12.0 - pill_w - 24.0).max(40.0);
+            let query = text_width_px(shown, crate::view::theme::FS_BODY + 1.0, false).min(budget);
+            Some(Rect::new(
+                left + JUMP_INSET + JUMP_PAD_X + JUMP_ICON + JUMP_GAP + query,
+                top + JUMP_INSET + 19.0,
+                1.5,
+                20.0,
+            ))
+        }
+        _ => None,
+    }
+}
+
 /// `AppSpec::ime_cursor_area`: the caret of the composer, the sidebar search or the picker query.
 pub(crate) fn ime_cursor_area(state: &State) -> Option<Rect> {
     if state.input().context_menu.is_some() {
@@ -148,25 +209,10 @@ pub(crate) fn ime_cursor_area(state: &State) -> Option<Rect> {
     match picker.kind {
         PickerKind::Quick | PickerKind::Jump => {
             let (width, height) = state.panels().viewport;
-            let (width, height) = (width.max(1.0), height.max(1.0));
-            let dialog_w = 660.0_f32.min(width * 0.9);
-            let left = ((width - dialog_w) / 2.0).round();
-            let top = (height * 0.2).round() - 6.0;
-            let query = if picker.query.is_empty() && picker.preedit.is_empty() {
-                0.0
-            } else {
-                let mut shown = String::with_capacity(picker.query.len() + picker.preedit.len());
-                shown.push_str(picker.query);
-                shown.push_str(picker.preedit);
-                text_width_px(&shown, FS_LABEL, false)
-            };
-            // Header padding 12, search glyph 13 and the 8px gap, then the typed text.
-            Some(Rect::new(
-                left + 12.0 + 13.0 + 8.0 + query,
-                top + 15.0,
-                1.5,
-                14.0,
-            ))
+            let mut shown = String::with_capacity(picker.query.len() + picker.preedit.len());
+            shown.push_str(picker.query);
+            shown.push_str(picker.preedit);
+            picker_query_caret(picker.kind, width, height, &shown)
         }
         PickerKind::None if state.input().searching => {
             let mut shown = String::with_capacity(
