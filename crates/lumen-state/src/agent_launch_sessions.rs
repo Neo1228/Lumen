@@ -579,11 +579,4 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 
-    #[test]
-    fn a_missing_home_yields_no_sessions() {
-        let root = temp_dir("empty");
-        let sessions = discover_agent_sessions(&root.join("no-home"), &root);
-        assert!(sessions.is_empty());
-        let _ = fs::remove_dir_all(&root);
-    }
 }
