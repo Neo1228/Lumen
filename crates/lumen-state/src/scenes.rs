@@ -930,7 +930,9 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_plugin_gallery();
     }),
     ("viewer-pdf", |state| state.scene_viewer_pdf(true, true)),
-    ("viewer-pdf-plain", |state| state.scene_viewer_pdf(true, false)),
+    ("viewer-pdf-plain", |state| {
+        state.scene_viewer_pdf(true, false)
+    }),
     ("viewer-pdf-no-renderer", |state| {
         state.scene_viewer_pdf(false, false);
     }),
@@ -938,7 +940,9 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_theme(false);
         state.scene_viewer_pdf(true, true);
     }),
-    ("viewer-media-audio", |state| state.scene_viewer_media(false)),
+    ("viewer-media-audio", |state| {
+        state.scene_viewer_media(false)
+    }),
     ("viewer-media-video", |state| state.scene_viewer_media(true)),
     ("viewer-csv", |state| state.scene_viewer_csv(false)),
     ("viewer-csv-editing", |state| state.scene_viewer_csv(true)),
@@ -950,8 +954,12 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_open_file("assets/lumen-mark.svg");
     }),
     ("viewer-mermaid", |state| state.scene_viewer_mermaid()),
-    ("editor-minimap", |state| state.scene_editor_minimap_blame(false)),
-    ("editor-blame", |state| state.scene_editor_minimap_blame(true)),
+    ("editor-minimap", |state| {
+        state.scene_editor_minimap_blame(false)
+    }),
+    ("editor-blame", |state| {
+        state.scene_editor_minimap_blame(true)
+    }),
     ("editor-conflict", |state| state.scene_editor_conflict()),
     ("light-editor-conflict", |state| {
         state.set_theme(false);
@@ -965,8 +973,12 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
         state.show_settings_anchor(crate::SettingsPane::Terminal, "terminal-themes");
     }),
     ("scm-image-diff", |state| state.scene_scm_image_diff(0)),
-    ("scm-image-diff-onion", |state| state.scene_scm_image_diff(1)),
-    ("scm-image-diff-swipe", |state| state.scene_scm_image_diff(2)),
+    ("scm-image-diff-onion", |state| {
+        state.scene_scm_image_diff(1)
+    }),
+    ("scm-image-diff-swipe", |state| {
+        state.scene_scm_image_diff(2)
+    }),
 ];
 
 impl State {

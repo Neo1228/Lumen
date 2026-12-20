@@ -101,12 +101,23 @@ fn diagram_png() -> Vec<u8> {
 }
 
 /// Straight-alpha pixels of a coloured test card, for the image diff scenes.
-fn card_image(w: u32, h: u32, tint: [u8; 3], bars: u32) -> lumen_editor::image_decode::DecodedImage {
+fn card_image(
+    w: u32,
+    h: u32,
+    tint: [u8; 3],
+    bars: u32,
+) -> lumen_editor::image_decode::DecodedImage {
     let mut canvas = Canvas::new(w, h, [tint[0], tint[1], tint[2], 255]);
     for index in 0..bars {
         let bar_h = h / (bars * 2).max(1);
         let y = bar_h + index * bar_h * 2;
-        canvas.rect(w / 8, y, w * 3 / 4 - index * (w / 12), bar_h, [250, 250, 250, 235]);
+        canvas.rect(
+            w / 8,
+            y,
+            w * 3 / 4 - index * (w / 12),
+            bar_h,
+            [250, 250, 250, 235],
+        );
     }
     canvas.rect(w - w / 5, h / 8, w / 8, w / 8, [240, 190, 70, 255]);
     lumen_editor::image_decode::DecodedImage {
@@ -150,7 +161,10 @@ impl State {
             "docs/architecture-overview.pdf",
             true,
             482_113,
-            vec!["00000000  25 50 44 46 2d 31 2e 37  0a 25 b5 b5 b5 b5 0a 31  |%PDF-1.7.%.....1|".into()],
+            vec![
+                "00000000  25 50 44 46 2d 31 2e 37  0a 25 b5 b5 b5 b5 0a 31  |%PDF-1.7.%.....1|"
+                    .into(),
+            ],
         ));
         let info = PdfInfo {
             pages: 12,
@@ -162,10 +176,16 @@ impl State {
         if rendered {
             pages.push(((3, 144), Arc::new(page_png(306, 396, 3))));
             for page in 1..=12 {
-                pages.push(((page, crate::viewer_ext::THUMB_DPI), Arc::new(page_png(51, 66, page))));
+                pages.push((
+                    (page, crate::viewer_ext::THUMB_DPI),
+                    Arc::new(page_png(51, 66, page)),
+                ));
             }
         }
-        self.tools.ext.pdf.seed("docs/architecture-overview.pdf", info, 3, thumbs, pages);
+        self.tools
+            .ext
+            .pdf
+            .seed("docs/architecture-overview.pdf", info, 3, thumbs, pages);
     }
 
     /// Audio or video file card with header metadata.
@@ -198,7 +218,12 @@ impl State {
                 },
             )
         };
-        self.scene_viewer_file(plain_viewer(path, true, size, vec!["00000000  52 49 46 46".into()]));
+        self.scene_viewer_file(plain_viewer(
+            path,
+            true,
+            size,
+            vec!["00000000  52 49 46 46".into()],
+        ));
         self.tools.ext.media.seed(path, Some(info));
     }
 
@@ -323,5 +348,8 @@ pub(crate) fn image_diff_pair() -> (
     lumen_editor::image_decode::DecodedImage,
     lumen_editor::image_decode::DecodedImage,
 ) {
-    (card_image(240, 160, [58, 96, 150], 3), card_image(280, 160, [48, 122, 120], 4))
+    (
+        card_image(240, 160, [58, 96, 150], 3),
+        card_image(280, 160, [48, 122, 120], 4),
+    )
 }

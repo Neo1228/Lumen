@@ -32,7 +32,11 @@ impl State {
         }
         self.tools.table.keep = self.edit_mode;
         // The viewer's lines lose the final line break: the buffer knows whether there was one.
-        if let Some(editor) = self.editor.as_ref().filter(|editor| !editor.text.is_empty()) {
+        if let Some(editor) = self
+            .editor
+            .as_ref()
+            .filter(|editor| !editor.text.is_empty())
+        {
             table.trailing_newline = editor.text.ends_with('\n');
         }
         let rendered = table.render();

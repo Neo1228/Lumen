@@ -28,7 +28,11 @@ pub struct MinimapBar {
 }
 
 fn is_comment(trimmed: &str) -> bool {
-    trimmed.starts_with("//") || trimmed.starts_with('#') || trimmed.starts_with("--") || trimmed.starts_with("/*") || trimmed.starts_with('*')
+    trimmed.starts_with("//")
+        || trimmed.starts_with('#')
+        || trimmed.starts_with("--")
+        || trimmed.starts_with("/*")
+        || trimmed.starts_with('*')
 }
 
 /// Compress `lines` into at most `max_bars` bars. Blank groups produce no bar.
@@ -62,7 +66,11 @@ pub fn bars<S: AsRef<str>>(lines: &[S], max_bars: usize) -> Vec<MinimapBar> {
             span: chunk.len(),
             offset: start as f32 / FULL_WIDTH_COLUMNS as f32,
             length: ((end - start).max(1)) as f32 / FULL_WIDTH_COLUMNS as f32,
-            kind: if code { BarKind::Code } else { BarKind::Comment },
+            kind: if code {
+                BarKind::Code
+            } else {
+                BarKind::Comment
+            },
         });
     }
     out

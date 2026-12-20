@@ -27,7 +27,10 @@ fn rgb(color: (u8, u8, u8)) -> Color {
 fn scheme_card(scheme: &BundledScheme, selected: bool, key_prefix: &str, card_w: f32) -> El {
     let id = scheme.id;
     let background = rgb(scheme.background);
-    let mut dots = row().gap(3.0).align(Align::Center).size(Size::Grow(1.0), Size::Fixed(8.0));
+    let mut dots = row()
+        .gap(3.0)
+        .align(Align::Center)
+        .size(Size::Grow(1.0), Size::Fixed(8.0));
     for index in [1usize, 2, 3, 4, 5, 6, 7] {
         dots = dots.child(
             col()
@@ -58,7 +61,11 @@ fn scheme_card(scheme: &BundledScheme, selected: bool, key_prefix: &str, card_w:
         .checked(selected)
         .size(Size::Fixed(card_w), Size::Fixed(CARD_H))
         .border(
-            if selected { accent() } else { over(divider(), t().card) },
+            if selected {
+                accent()
+            } else {
+                over(divider(), t().card)
+            },
             if selected { 2.0 } else { 1.0 },
         )
         .radius(RADIUS_SM)
@@ -87,15 +94,23 @@ fn palette_card(selected: bool, key_prefix: &str, card_w: f32) -> El {
         .checked(selected)
         .size(Size::Fixed(card_w), Size::Fixed(CARD_H))
         .border(
-            if selected { accent() } else { over(divider(), t().card) },
+            if selected {
+                accent()
+            } else {
+                over(divider(), t().card)
+            },
             if selected { 2.0 } else { 1.0 },
         )
         .radius(RADIUS_SM)
         .fill(fg_u8(8))
         .center()
         .child(
-            El::text(tr("settings.terminal.scheme_default"), FS_CAPTION, if selected { fg_text() } else { muted() })
-                .fit_content(),
+            El::text(
+                tr("settings.terminal.scheme_default"),
+                FS_CAPTION,
+                if selected { fg_text() } else { muted() },
+            )
+            .fit_content(),
         )
         .on_press(|s: &mut State| s.set_terminal_scheme(""))
 }
@@ -133,7 +148,10 @@ pub(super) fn terminal_theme_library_row(state: &State, cols: SettingsCols, kp: 
         grid = grid.child(line);
     }
     col()
-        .size(Size::Grow(1.0), Size::Fixed(PAD_Y * 2.0 + label_h + 10.0 + grid_h))
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(PAD_Y * 2.0 + label_h + 10.0 + grid_h),
+        )
         .padding(Edges::xy(0.0, PAD_Y))
         .gap(10.0)
         .child(label)

@@ -89,9 +89,8 @@ pub(super) fn image_diff_panel(
             .fit_content(),
         );
 
-    let mode_button = |label: String, key: &str, active: bool| -> El {
-        image_tool(label, key, active)
-    };
+    let mode_button =
+        |label: String, key: &str, active: bool| -> El { image_tool(label, key, active) };
     let mut bar = row()
         .key("diff.image.toolbar")
         .size(Size::Grow(1.0), Size::Fixed(TOOLBAR_H - 1.0))

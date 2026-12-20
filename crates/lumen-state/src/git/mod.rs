@@ -18,8 +18,8 @@ pub use conflict::{
     ConflictView,
 };
 pub use diff::{
-    DRAFT_H, DiffLayout, DiffLine, DiffLoad, DiffRow, DiffSource, CompareText, DiffView, DraftAnchor, FOLD_H,
-    HUNK_H, ImageDiff, LINE_H, LineKind, NOTE_H, QUOTE_LINE_H,
+    CompareText, DRAFT_H, DiffLayout, DiffLine, DiffLoad, DiffRow, DiffSource, DiffView,
+    DraftAnchor, FOLD_H, HUNK_H, ImageDiff, LINE_H, LineKind, NOTE_H, QUOTE_LINE_H,
 };
 pub use notes::{NoteSide, ReviewNote, ReviewNotes};
 pub use scm::{

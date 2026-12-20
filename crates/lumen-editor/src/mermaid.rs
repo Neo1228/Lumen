@@ -199,7 +199,9 @@ pub fn render_png(
     let outcome = wait_bounded(&mut child, Duration::from_secs(30));
     let _ = fs::remove_file(&plan.input);
     let failure = match outcome {
-        WaitOutcome::Exited(status) if !status.success() => Some(format!("mmdc exited with {status}")),
+        WaitOutcome::Exited(status) if !status.success() => {
+            Some(format!("mmdc exited with {status}"))
+        }
         WaitOutcome::TimedOut => Some("mmdc timed out".to_owned()),
         WaitOutcome::Failed(err) => Some(format!("mmdc failed: {err}")),
         WaitOutcome::Exited(_) => None,

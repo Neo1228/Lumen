@@ -19,29 +19,51 @@ mod pdf;
 
 pub use media::MediaSnapshot;
 pub use mermaid::MermaidBlockView;
-pub use pdf::{PdfSnapshot, PdfZoom};
 pub(crate) use pdf::THUMB_DPI;
+pub use pdf::{PdfSnapshot, PdfZoom};
 
 /// One unit of background work.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Request {
-    PdfInfo { path: PathBuf, key: String },
-    PdfPage { path: PathBuf, key: String, page: usize, dpi: u32 },
-    Media { path: PathBuf, key: String },
-    Mermaid { source: String },
+    PdfInfo {
+        path: PathBuf,
+        key: String,
+    },
+    PdfPage {
+        path: PathBuf,
+        key: String,
+        page: usize,
+        dpi: u32,
+    },
+    Media {
+        path: PathBuf,
+        key: String,
+    },
+    Mermaid {
+        source: String,
+    },
 }
 
 /// What a finished request produced.
 pub(crate) enum Outcome {
-    PdfInfo { key: String, info: lumen_editor::pdf::PdfInfo },
+    PdfInfo {
+        key: String,
+        info: lumen_editor::pdf::PdfInfo,
+    },
     PdfPage {
         key: String,
         page: usize,
         dpi: u32,
         result: Result<(std::sync::Arc<Vec<u8>>, lumen_editor::pdf::PdfTool), String>,
     },
-    Media { key: String, info: Option<lumen_editor::media_info::MediaInfo> },
-    Mermaid { source: String, result: Result<Option<Vec<u8>>, String> },
+    Media {
+        key: String,
+        info: Option<lumen_editor::media_info::MediaInfo>,
+    },
+    Mermaid {
+        source: String,
+        result: Result<Option<Vec<u8>>, String>,
+    },
 }
 
 /// A request running on the worker.
@@ -163,7 +185,9 @@ impl State {
     fn ext_request_satisfied(&self, request: &Request) -> bool {
         match request {
             Request::PdfInfo { key, .. } => self.tools.ext.pdf.has_info(key),
-            Request::PdfPage { key, page, dpi, .. } => self.tools.ext.pdf.has_page(key, *page, *dpi),
+            Request::PdfPage { key, page, dpi, .. } => {
+                self.tools.ext.pdf.has_page(key, *page, *dpi)
+            }
             Request::Media { key, .. } => self.tools.ext.media.has(key),
             Request::Mermaid { source } => self.tools.ext.mermaid.known(source),
         }
@@ -180,7 +204,12 @@ impl State {
                     }),
                 });
             }
-            Request::PdfPage { path, key, page, dpi } => {
+            Request::PdfPage {
+                path,
+                key,
+                page,
+                dpi,
+            } => {
                 let out = self.viewer_cache_dir("pdf");
                 self.tools.ext.job = Some(ExtJob {
                     job: Job::spawn(move || Outcome::PdfPage {
@@ -216,7 +245,12 @@ impl State {
     fn apply_ext_outcome(&mut self, outcome: Outcome) {
         match outcome {
             Outcome::PdfInfo { key, info } => self.tools.ext.pdf.set_info(&key, info),
-            Outcome::PdfPage { key, page, dpi, result } => {
+            Outcome::PdfPage {
+                key,
+                page,
+                dpi,
+                result,
+            } => {
                 self.tools.ext.pdf.set_page(&key, page, dpi, result);
             }
             Outcome::Media { key, info } => self.tools.ext.media.set(&key, info),
@@ -230,8 +264,16 @@ impl State {
         let pdf_key = self.viewer_pdf_key();
         let media_key = self.viewer_media_key();
         let mut changed = false;
-        changed |= self.tools.ext.pdf.sync(pdf_key.as_ref().map(|(key, _)| key.as_str()));
-        changed |= self.tools.ext.media.sync(media_key.as_ref().map(|(key, _)| key.as_str()));
+        changed |= self
+            .tools
+            .ext
+            .pdf
+            .sync(pdf_key.as_ref().map(|(key, _)| key.as_str()));
+        changed |= self
+            .tools
+            .ext
+            .media
+            .sync(media_key.as_ref().map(|(key, _)| key.as_str()));
         if let Some((key, path)) = pdf_key {
             self.tools.ext.want(Request::PdfInfo { path, key });
         }
@@ -263,7 +305,10 @@ impl State {
             Err(err) => {
                 self.status = crate::status::StatusMessage::error(crate::i18n::tr_args(
                     "state.msg.cannot_open_default_app_err",
-                    &[("err", crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)))],
+                    &[(
+                        "err",
+                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                    )],
                 ));
                 false
             }

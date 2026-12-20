@@ -135,8 +135,8 @@ mod turn_machine;
 mod types;
 mod updates;
 mod util;
-pub mod window_registry;
 mod viewer_ext;
+pub mod window_registry;
 mod workspace;
 mod workspace_info;
 mod workspace_search;
@@ -235,6 +235,7 @@ pub use self::dashboard::{DashboardCard, DashboardLane};
 pub use self::dictation::{
     DictationBackends, DictationEngine, DictationLanguage, DictationPhase, Recorder, RecorderKind,
 };
+pub use self::editor::CellEditView;
 pub use self::editor::{
     BarAction, BarField, BarKind, BarView, BpMark, BpRow, BpSpec, COMPLETION_ROWS, Category,
     CompletionRow, CompletionView, ConsoleLine, DebugView, EDITOR_BAR_H, EDITOR_FOOTER_H,
@@ -259,12 +260,13 @@ pub use self::git::{
     PrField, Recovery, RecoveryAction, RefKind, ScmDepth, ScmView, StashEntry, TopPiece,
 };
 pub use self::git::{
-    BranchCompare, CONFLICT_HEAD_H, CONFLICT_LINE_H, ChangeScope, ConflictBlock, ConflictChoice,
-    ConflictLoad, ConflictRow, ConflictView, DRAFT_H, DiffLayout, DiffLine, DiffLoad, DiffRow,
-    CompareText, DiffSource, DiffView, DraftAnchor, FOLD_H, HUNK_H, ImageDiff, InspectorTab, LINE_H, LineKind,
-    NOTE_H, NoteSide, NoticeKind, PrimaryKind, QUOTE_LINE_H, ROW_H, ReviewNote, ReviewNotes,
-    SECTION_H, ScmAction, ScmArea, ScmBusy, ScmConfirm, ScmEntry, ScmField, ScmKind, ScmLoad,
-    ScmMenu, ScmMenuItem, ScmNotice, ScmPrimary, ScmRow, ScmSnapshot, ScmState, ScopeFiles,
+    BranchCompare, CONFLICT_HEAD_H, CONFLICT_LINE_H, ChangeScope, CompareText, ConflictBlock,
+    ConflictChoice, ConflictLoad, ConflictRow, ConflictView, DRAFT_H, DiffLayout, DiffLine,
+    DiffLoad, DiffRow, DiffSource, DiffView, DraftAnchor, FOLD_H, HUNK_H, ImageDiff, InspectorTab,
+    LINE_H, LineKind, NOTE_H, NoteSide, NoticeKind, PrimaryKind, QUOTE_LINE_H, ROW_H, ReviewNote,
+    ReviewNotes, SECTION_H, ScmAction, ScmArea, ScmBusy, ScmConfirm, ScmEntry, ScmField, ScmKind,
+    ScmLoad, ScmMenu, ScmMenuItem, ScmNotice, ScmPrimary, ScmRow, ScmSnapshot, ScmState,
+    ScopeFiles,
 };
 pub use self::history::{HistoryRange, HistoryRow};
 pub use self::i18n::Language;
@@ -354,8 +356,6 @@ pub use self::terminal::{
 };
 pub use self::tour::TourStep;
 pub use self::types::CenterTab;
-pub use self::editor::CellEditView;
-pub use self::viewer_ext::{MediaSnapshot, MermaidBlockView, PdfSnapshot, PdfZoom};
 pub use self::types::DragKind;
 pub use self::types::InboxEntry;
 pub use self::types::LayoutWidths;
@@ -363,6 +363,7 @@ pub use self::types::WorkspaceMeta;
 pub use self::types::{JumpEntry, JumpKind, JumpMeta, JumpStatus, PickerKind};
 pub use self::updates::{NO_CHANNEL, UpdateSettings, UpdateStatus};
 pub use self::usage_limit::{UsageLimitKind, UsageLimitPhase, UsageLimitView};
+pub use self::viewer_ext::{MediaSnapshot, MermaidBlockView, PdfSnapshot, PdfZoom};
 pub use self::workspace_info::is_detached_head;
 pub use self::workspace_search::{
     ActiveMatch, ReplaceCheckpoint, ReplacedFile, SearchField, SearchPhase, SearchRow,

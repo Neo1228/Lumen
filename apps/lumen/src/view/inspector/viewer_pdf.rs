@@ -90,8 +90,12 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
     );
     let counter_w = crate::view::text::text_width_px(&counter, FS_SMALL, false) + 12.0;
     let nav = vec![
-        image_tool(tr("inspector.pdf.thumbnails"), "viewer.pdf.thumbs", pdf.thumbs)
-            .on_press(|s: &mut State| s.pdf_toggle_thumbs()),
+        image_tool(
+            tr("inspector.pdf.thumbnails"),
+            "viewer.pdf.thumbs",
+            pdf.thumbs,
+        )
+        .on_press(|s: &mut State| s.pdf_toggle_thumbs()),
         image_tool("◀", "viewer.pdf.prev", false)
             .label(tr("inspector.pdf.previous"))
             .on_press(|s: &mut State| s.pdf_prev()),
@@ -128,14 +132,22 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
     let mut zoom_row = zooms;
     zoom_row.push(spacer());
     zoom_row.push(
-        image_tool(tr("inspector.pdf.open_external"), "viewer.pdf.external", false)
-            .on_press(|s: &mut State| {
-                s.pdf_open_external();
-            }),
+        image_tool(
+            tr("inspector.pdf.open_external"),
+            "viewer.pdf.external",
+            false,
+        )
+        .on_press(|s: &mut State| {
+            s.pdf_open_external();
+        }),
     );
     tools.push(image_tool_row("viewer.pdf.zoom", zoom_row));
 
-    let thumbs_w = if pdf.thumbs && !narrow { THUMB_STRIP_W } else { 0.0 };
+    let thumbs_w = if pdf.thumbs && !narrow {
+        THUMB_STRIP_W
+    } else {
+        0.0
+    };
     let canvas_w = (width - thumbs_w - if thumbs_w > 0.0 { 1.0 } else { 0.0 }).max(80.0);
     let canvas = pdf_canvas(state, &pdf, &path, page, canvas_w, content_h);
     let mut middle = row()
@@ -177,28 +189,26 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
     for tool_row in tools {
         body = body.child(tool_row).child(hairline(divider(), 1.0));
     }
-    body.child(middle)
-        .child(hairline(divider(), 1.0))
-        .child(
-            row()
-                .key("viewer.pdf.bar")
-                .size(Size::Grow(1.0), Size::Fixed(IMAGE_BAR_H))
-                .padding(Edges::xy(12.0, 0.0))
-                .gap(8.0)
-                .align(Align::Center)
-                .child(
-                    El::text(fit_text(&title, FS_TINY, name_w, false), FS_TINY, fg_text())
-                        .key("viewer.pdf.name")
-                        .medium()
-                        .size(Size::Fixed(name_w), Size::Fixed(16.0)),
-                )
-                .child(spacer())
-                .child(
-                    El::text(fit_text(&meta, FS_TINY, meta_w, false), FS_TINY, muted())
-                        .key("viewer.pdf.details")
-                        .size(Size::Fixed(meta_w), Size::Fixed(16.0)),
-                ),
-        )
+    body.child(middle).child(hairline(divider(), 1.0)).child(
+        row()
+            .key("viewer.pdf.bar")
+            .size(Size::Grow(1.0), Size::Fixed(IMAGE_BAR_H))
+            .padding(Edges::xy(12.0, 0.0))
+            .gap(8.0)
+            .align(Align::Center)
+            .child(
+                El::text(fit_text(&title, FS_TINY, name_w, false), FS_TINY, fg_text())
+                    .key("viewer.pdf.name")
+                    .medium()
+                    .size(Size::Fixed(name_w), Size::Fixed(16.0)),
+            )
+            .child(spacer())
+            .child(
+                El::text(fit_text(&meta, FS_TINY, meta_w, false), FS_TINY, muted())
+                    .key("viewer.pdf.details")
+                    .size(Size::Fixed(meta_w), Size::Fixed(16.0)),
+            ),
+    )
 }
 
 /// The page picture, scaled by the zoom mode, over a neutral paper backdrop.
@@ -228,10 +238,7 @@ fn pdf_canvas(
         .and_then(|(png, used)| page_image(path, page, *used, png).map(|image| (image, *used)));
     let Some((image, used)) = image else {
         let message = match &pdf.error {
-            Some(error) => tr_args(
-                "inspector.pdf.render_failed",
-                &[("error", Arg::Str(error))],
-            ),
+            Some(error) => tr_args("inspector.pdf.render_failed", &[("error", Arg::Str(error))]),
             None if pdf.pages.is_none() => tr("inspector.pdf.reading"),
             None => tr_args("inspector.pdf.rendering", &[("page", Arg::Usize(page))]),
         };
@@ -295,7 +302,10 @@ fn thumb_strip(state: &State, path: &str, page: usize, pages: usize, height: f32
             .size(Size::Fixed(THUMB_W), Size::Fixed(THUMB_TILE_H - 24.0))
             .center()
             .fill(fg_u8(10))
-            .border(if current { accent() } else { fg_u8(30) }, if current { 2.0 } else { 1.0 })
+            .border(
+                if current { accent() } else { fg_u8(30) },
+                if current { 2.0 } else { 1.0 },
+            )
             .radius(RADIUS_XS)
             .clip();
         if let Some(png) = state.pdf_thumb_png(number)
@@ -371,15 +381,17 @@ fn pdf_fallback_card(
         .key("viewer.pdf.hint")
         .size(Size::Grow(1.0), Size::Fixed(hint_h));
     for line in hint_lines {
-        hint = hint.child(
-            El::text(line, FS_CAPTION, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)),
-        );
+        hint = hint
+            .child(El::text(line, FS_CAPTION, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)));
     }
     let card = col()
         .key("viewer.pdf.card")
         .role("group")
         .label(tr("inspector.pdf.viewer"))
-        .size(Size::Fixed(card_w), Size::Fixed(24.0 + 22.0 + 18.0 + 24.0 + hint_h + 24.0 + 18.0))
+        .size(
+            Size::Fixed(card_w),
+            Size::Fixed(24.0 + 22.0 + 18.0 + 24.0 + hint_h + 24.0 + 18.0),
+        )
         .fill(sidebar_surface())
         .border(divider(), 1.0)
         .radius(RADIUS_XS)

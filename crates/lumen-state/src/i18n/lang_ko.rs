@@ -2722,7 +2722,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("settings.install_lumen_mobile_from_the_app_store_or_google_play", "App Store 또는 Google Play에서 Lumen Mobile 설치"),
     ("settings.its_run_history_is_deleted_too", "실행 기록도 함께 삭제됩니다."),
     ("settings.its_setup_script_runs_in_new_worktrees", "새 워크트리에서 설정 스크립트를 실행합니다"),
-    ("settings.jis_yen_to_backslash", "JIS 엔(¥) 키를 백슬래시(\\\\\\\\)로 입력"),
+    ("settings.jis_yen_to_backslash", "JIS 엔(¥) 키를 백슬래시(\\)로 입력"),
     ("settings.jump_to_the_latest_output_when_you_type_in_a_scrolled", "위로 스크롤한 터미널에서 입력하면 최신 출력으로 이동합니다."),
     ("settings.keep_at_phone_size_default", "휴대폰 크기 유지 (기본)"),
     ("settings.keep_computer_awake", "컴퓨터 깨어 있게 유지"),

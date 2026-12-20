@@ -6,10 +6,10 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{format_bytes, shorten};
-use crate::view::widgets::hairline;
 use crate::view::theme::{
     FS_CAPTION, FS_LABEL, FS_SMALL, RADIUS_XS, accent, divider, fg_text, muted, sidebar_surface,
 };
+use crate::view::widgets::hairline;
 
 const TABLE_ROW_H: f32 = 22.0;
 /// Height of the toolbar above an editable grid.
@@ -26,13 +26,9 @@ fn table_tool(label: String, key: &str, enabled: bool) -> El {
         .radius(RADIUS_XS)
         .center()
         .child(
-            El::text(
-                label,
-                FS_SMALL,
-                if enabled { fg_text() } else { muted() },
-            )
-            .medium()
-            .fit_content(),
+            El::text(label, FS_SMALL, if enabled { fg_text() } else { muted() })
+                .medium()
+                .fit_content(),
         )
 }
 
@@ -48,22 +44,28 @@ fn table_toolbar(state: &State, width: f32) -> El {
         .align(Align::Center);
     bar = bar
         .child(
-            table_tool(tr("inspector.table.add_row"), "table.add_row", true)
-                .on_press(|s: &mut State| {
+            table_tool(tr("inspector.table.add_row"), "table.add_row", true).on_press(
+                |s: &mut State| {
                     s.table_add_row();
-                }),
+                },
+            ),
         )
         .child(
-            table_tool(tr("inspector.table.add_column"), "table.add_column", true)
-                .on_press(|s: &mut State| {
+            table_tool(tr("inspector.table.add_column"), "table.add_column", true).on_press(
+                |s: &mut State| {
                     s.table_add_column();
-                }),
+                },
+            ),
         )
         .child(
-            table_tool(tr("inspector.table.remove_row"), "table.remove_row", selected)
-                .on_press(|s: &mut State| {
-                    s.table_remove_row();
-                }),
+            table_tool(
+                tr("inspector.table.remove_row"),
+                "table.remove_row",
+                selected,
+            )
+            .on_press(|s: &mut State| {
+                s.table_remove_row();
+            }),
         )
         .child(
             table_tool(
@@ -154,7 +156,12 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
         let after: String = view.text.chars().skip(view.caret).collect();
         let budget = (w - 12.0).max(24.0);
         let shown_before = crate::view::text::fit_text(&before, FS_CAPTION, budget, true);
-        let shown_after = crate::view::text::fit_text(&after, FS_CAPTION, (budget - crate::view::text::text_width_px(&shown_before, FS_CAPTION, false)).max(8.0), false);
+        let shown_after = crate::view::text::fit_text(
+            &after,
+            FS_CAPTION,
+            (budget - crate::view::text::text_width_px(&shown_before, FS_CAPTION, false)).max(8.0),
+            false,
+        );
         row()
             .key("table.cell.edit")
             .role("text")
@@ -242,13 +249,9 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
                 );
             } else {
                 line = line.child(
-                    El::text(
-                        shorten(text, 48),
-                        FS_CAPTION,
-                        color,
-                    )
-                    .key(key)
-                    .size(Size::Fixed(col_w - 8.0), Size::Fixed(TABLE_CELL_H)),
+                    El::text(shorten(text, 48), FS_CAPTION, color)
+                        .key(key)
+                        .size(Size::Fixed(col_w - 8.0), Size::Fixed(TABLE_CELL_H)),
                 );
                 if row_index == 0 {
                     // Header text of a read-only grid is bold.

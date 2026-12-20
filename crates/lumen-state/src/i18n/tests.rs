@@ -92,6 +92,19 @@ fn overlays_are_sorted_unknown_free_and_keep_arguments() {
 }
 
 #[test]
+fn overlays_hold_no_literal_unicode_escapes() {
+    for language in Language::ALL {
+        for &(id, template) in language.spec().overlay {
+            assert!(
+                !template.contains("\\u{") && !template.contains("\\\\"),
+                "{} {id}: literal escape sequence in the overlay text ({template:?})",
+                language.code()
+            );
+        }
+    }
+}
+
+#[test]
 fn overlay_plurals_cover_every_cldr_category() {
     for language in Language::ALL {
         if language == Language::En {
@@ -191,6 +204,13 @@ fn locale_coverage_report_and_shipped_gate() {
     assert!(en.is_some_and(|entry| entry.percent == 100 && entry.shipped));
     let ko = report.iter().find(|entry| entry.code == "ko");
     assert!(ko.is_some_and(|entry| entry.percent == 100 && entry.shipped));
+    for entry in &report {
+        assert_eq!(
+            entry.translated, entry.total,
+            "locale {} must cover every catalog id ({text})",
+            entry.code
+        );
+    }
 }
 
 #[test]

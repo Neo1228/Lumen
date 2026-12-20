@@ -98,7 +98,12 @@ impl State {
         let ui = &self.tools.ext.media;
         Some(MediaSnapshot {
             kind,
-            name: viewer.path.rsplit('/').next().unwrap_or(&viewer.path).to_owned(),
+            name: viewer
+                .path
+                .rsplit('/')
+                .next()
+                .unwrap_or(&viewer.path)
+                .to_owned(),
             size: viewer.size,
             info: if ui.key == key { ui.info.clone() } else { None },
         })

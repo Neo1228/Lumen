@@ -792,7 +792,12 @@ impl State {
             disk: disk.to_owned(),
             buffer: buffer.to_owned(),
         });
-        let parsed = parse_diff(crate::git::diff::unified_diff("src/main.rs", disk, buffer, 3));
+        let parsed = parse_diff(crate::git::diff::unified_diff(
+            "src/main.rs",
+            disk,
+            buffer,
+            3,
+        ));
         let mut view = DiffView::new(
             "src/main.rs",
             None,

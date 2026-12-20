@@ -60,8 +60,7 @@ fn thumbnail(path: &Path) -> Option<Arc<Image>> {
 
 /// Height the chip row takes above the grid (zero without chips or when switched off).
 pub(super) fn chips_row_h(state: &State) -> f32 {
-    if state.pane_prefs().terminal_image_previews && !state.terminal_recent_images().is_empty()
-    {
+    if state.pane_prefs().terminal_image_previews && !state.terminal_recent_images().is_empty() {
         CHIP_ROW_H
     } else {
         0.0
@@ -85,7 +84,11 @@ pub(super) fn terminal_chip_row(state: &State, width: f32, key_prefix: &str) -> 
             .path
             .file_name()
             .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-        let label = if chip.label.is_empty() { name } else { chip.label.clone() };
+        let label = if chip.label.is_empty() {
+            name
+        } else {
+            chip.label.clone()
+        };
         let text_budget = CHIP_MAX_W - THUMB - 22.0;
         let shown = fit_text(&label, FS_CAPTION, text_budget, false);
         let chip_w = THUMB + 8.0 + text_width_px(&shown, FS_CAPTION, false) + 12.0;
@@ -120,10 +123,10 @@ pub(super) fn terminal_chip_row(state: &State, width: f32, key_prefix: &str) -> 
                 .border(over(divider(), crate::theme_tokens::terminal_bg()), 1.0)
                 .radius(RADIUS_XS)
                 .child(thumb)
-                .child(
-                    El::text(shown.clone(), FS_CAPTION, fg_text())
-                        .size(Size::Fixed(text_width_px(&shown, FS_CAPTION, false) + 1.0), Size::Fixed(16.0)),
-                )
+                .child(El::text(shown.clone(), FS_CAPTION, fg_text()).size(
+                    Size::Fixed(text_width_px(&shown, FS_CAPTION, false) + 1.0),
+                    Size::Fixed(16.0),
+                ))
                 .on_press(move |s: &mut State| s.terminal_open_recent_image(index)),
         );
     }

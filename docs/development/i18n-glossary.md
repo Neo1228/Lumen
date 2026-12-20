@@ -22,11 +22,10 @@ Settings tables look English strings up in the same catalog first.
   Do not add empty values. Run `cargo nextest run --offline -p lumen-state i18n::` to check
   sorting, placeholder parity, plural completeness and the coverage report.
 - **Coverage gate** — `i18n::tests::locale_coverage_report_and_shipped_gate` prints every
-  locale's `translated/total` and percentage and fails only for languages marked `shipped`
-  below `SHIPPED_MIN_PERCENT` (25%). English and Korean are complete (100%); the other nine
-  locales ship as sparse overlays (currently ~35% of catalog ids, the highest-visibility
-  surfaces plus fallback to English for the rest). Grow overlays by adding ids, never by
-  emptying an existing value; raise the floor once more ids are translated.
+  locale's `translated/total` and percentage, fails for shipped languages below
+  `SHIPPED_MIN_PERCENT` (25%) and also requires every locale to hold a translation for every
+  catalog id (100%). Every locale is at 100%: a new catalog id needs a translation in all ten
+  overlays. Never empty an existing value.
 - **Plurals** — selector categories follow CLDR for integer counts: `en, de, es, pt, tr` and
   `fr` use `one`/`other` (French uses `one` for 0 and 1); `ja, zh, zh-Hant, ko` need only
   `other`; `ru` uses `one`/`few`/`many`/`other`. An overlay template that contains a plural

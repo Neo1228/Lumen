@@ -24,7 +24,13 @@ fn write_tool(dir: &Path, name: &str, script: &str) {
 fn make_pdf(pages: usize) -> Vec<u8> {
     let mut bytes = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\x00\n".to_vec();
     for n in 0..pages {
-        bytes.extend(format!("{} 0 obj\n<< /Type /Page /Parent 99 0 R >>\nendobj\n", n + 1).as_bytes());
+        bytes.extend(
+            format!(
+                "{} 0 obj\n<< /Type /Page /Parent 99 0 R >>\nendobj\n",
+                n + 1
+            )
+            .as_bytes(),
+        );
     }
     bytes.extend(b"99 0 obj\n<< /Type /Pages /Count 3 >>\nendobj\n%%EOF\n");
     bytes
@@ -37,14 +43,18 @@ fn open_pdf(tag: &str, pages: usize) -> (State, TestDir, PathBuf) {
     fs::create_dir_all(&tools).expect("tools dir");
     state.tools.ext.search_dirs = Some(vec![tools.clone()]);
     state.open_file("doc.pdf");
-    wait_for(&mut state, |s| s.viewer.as_ref().is_some_and(|v| v.path == "doc.pdf"));
+    wait_for(&mut state, |s| {
+        s.viewer.as_ref().is_some_and(|v| v.path == "doc.pdf")
+    });
     (state, dir, tools)
 }
 
 #[test]
 fn pdf_without_a_renderer_shows_metadata_and_no_pages() {
     let (mut state, _dir, _tools) = open_pdf("pdf-no-tool", 3);
-    wait_for(&mut state, |s| s.viewer_pdf().is_some_and(|p| p.pages.is_some()));
+    wait_for(&mut state, |s| {
+        s.viewer_pdf().is_some_and(|p| p.pages.is_some())
+    });
     let pdf = state.viewer_pdf().expect("pdf");
     assert_eq!(pdf.pages, Some(3));
     assert!(!pdf.renderer_available);
@@ -61,9 +71,14 @@ fn pdf_pages_render_navigate_zoom_and_toggle_thumbnails() {
     write_tool(
         &tools,
         "pdftoppm",
-        &format!("#!/bin/sh\nfor last; do :; done\ncp '{}' \"$last.png\"\n", fixture.display()),
+        &format!(
+            "#!/bin/sh\nfor last; do :; done\ncp '{}' \"$last.png\"\n",
+            fixture.display()
+        ),
     );
-    wait_for(&mut state, |s| s.viewer_pdf().is_some_and(|p| p.pages == Some(3)));
+    wait_for(&mut state, |s| {
+        s.viewer_pdf().is_some_and(|p| p.pages == Some(3))
+    });
     assert!(state.viewer_pdf().expect("pdf").renderer_available);
 
     // The first request queues the render; the page arrives on a later tick.
@@ -76,7 +91,11 @@ fn pdf_pages_render_navigate_zoom_and_toggle_thumbnails() {
     state.pdf_last();
     assert_eq!(state.viewer_pdf().expect("pdf").page, 3);
     state.pdf_next();
-    assert_eq!(state.viewer_pdf().expect("pdf").page, 3, "clamped at the last page");
+    assert_eq!(
+        state.viewer_pdf().expect("pdf").page,
+        3,
+        "clamped at the last page"
+    );
     state.pdf_first();
     state.pdf_prev();
     assert_eq!(state.viewer_pdf().expect("pdf").page, 1);
@@ -84,16 +103,29 @@ fn pdf_pages_render_navigate_zoom_and_toggle_thumbnails() {
     assert_eq!(state.viewer_pdf().expect("pdf").page, 3);
 
     state.pdf_zoom_in();
-    assert_eq!(state.viewer_pdf().expect("pdf").zoom, crate::PdfZoom::Percent(125));
+    assert_eq!(
+        state.viewer_pdf().expect("pdf").zoom,
+        crate::PdfZoom::Percent(125)
+    );
     state.pdf_zoom_out();
     state.pdf_zoom_out();
-    assert_eq!(state.viewer_pdf().expect("pdf").zoom, crate::PdfZoom::Percent(75));
+    assert_eq!(
+        state.viewer_pdf().expect("pdf").zoom,
+        crate::PdfZoom::Percent(75)
+    );
     state.pdf_zoom_fit_page();
-    assert_eq!(state.viewer_pdf().expect("pdf").zoom, crate::PdfZoom::FitPage);
+    assert_eq!(
+        state.viewer_pdf().expect("pdf").zoom,
+        crate::PdfZoom::FitPage
+    );
     state.pdf_zoom_fit_width();
     assert_eq!(state.pdf_dpi(), 144);
     state.pdf_zoom_actual();
-    assert_eq!(state.pdf_dpi(), 144, "100% renders at twice the natural size");
+    assert_eq!(
+        state.pdf_dpi(),
+        144,
+        "100% renders at twice the natural size"
+    );
 
     assert!(!state.viewer_pdf().expect("pdf").thumbs);
     state.pdf_toggle_thumbs();
@@ -105,10 +137,21 @@ fn pdf_pages_render_navigate_zoom_and_toggle_thumbnails() {
 fn a_failing_renderer_reports_an_error_once() {
     let (mut state, _dir, tools) = open_pdf("pdf-fail", 1);
     write_tool(&tools, "pdftoppm", "#!/bin/sh\nexit 3\n");
-    wait_for(&mut state, |s| s.viewer_pdf().is_some_and(|p| p.pages.is_some()));
+    wait_for(&mut state, |s| {
+        s.viewer_pdf().is_some_and(|p| p.pages.is_some())
+    });
     let _ = state.pdf_page_png(1, 144);
-    wait_for(&mut state, |s| s.viewer_pdf().is_some_and(|p| p.error.is_some()));
-    assert!(state.viewer_pdf().expect("pdf").error.expect("error").contains("exited"));
+    wait_for(&mut state, |s| {
+        s.viewer_pdf().is_some_and(|p| p.error.is_some())
+    });
+    assert!(
+        state
+            .viewer_pdf()
+            .expect("pdf")
+            .error
+            .expect("error")
+            .contains("exited")
+    );
 }
 
 static LAUNCHED: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -146,7 +189,9 @@ fn media_card_reads_the_header_and_play_uses_the_default_player() {
     fs::write(dir.join("workspace").join("clip.wav"), wav(3)).expect("wav");
     state.tools.ext.launcher = record_launch;
     state.open_file("clip.wav");
-    wait_for(&mut state, |s| s.viewer_media().is_some_and(|m| m.info.is_some()));
+    wait_for(&mut state, |s| {
+        s.viewer_media().is_some_and(|m| m.info.is_some())
+    });
     let card = state.viewer_media().expect("card");
     let info = card.info.expect("read").expect("recognised");
     assert_eq!(info.format, "WAV");
@@ -154,7 +199,10 @@ fn media_card_reads_the_header_and_play_uses_the_default_player() {
     assert_eq!(info.rate_hz, Some(8000));
     assert!(state.media_play());
     let launched = LAUNCHED.lock().expect("lock");
-    assert!(launched.iter().any(|line| line.ends_with("clip.wav")), "{launched:?}");
+    assert!(
+        launched.iter().any(|line| line.ends_with("clip.wav")),
+        "{launched:?}"
+    );
 }
 
 #[cfg(unix)]
@@ -167,8 +215,16 @@ fn mermaid_blocks_render_through_mmdc_and_fall_back_without_it() {
     let source = "graph TD\n  A-->B";
 
     // No mmdc: the block asks once, learns the tool is missing and keeps the code block.
-    assert!(matches!(state.mermaid_block(source), crate::MermaidBlockView::Pending));
-    wait_for(&mut state, |s| matches!(s.mermaid_block(source), crate::MermaidBlockView::Unavailable));
+    assert!(matches!(
+        state.mermaid_block(source),
+        crate::MermaidBlockView::Pending
+    ));
+    wait_for(&mut state, |s| {
+        matches!(
+            s.mermaid_block(source),
+            crate::MermaidBlockView::Unavailable
+        )
+    });
     let before = state.mermaid_revision();
 
     let fixture = dir.join("diagram.png");
@@ -182,8 +238,13 @@ fn mermaid_blocks_render_through_mmdc_and_fall_back_without_it() {
         ),
     );
     let other = "graph LR\n  X-->Y";
-    assert!(matches!(state.mermaid_block(other), crate::MermaidBlockView::Pending));
-    wait_for(&mut state, |s| matches!(s.mermaid_block(other), crate::MermaidBlockView::Ready(_)));
+    assert!(matches!(
+        state.mermaid_block(other),
+        crate::MermaidBlockView::Pending
+    ));
+    wait_for(&mut state, |s| {
+        matches!(s.mermaid_block(other), crate::MermaidBlockView::Ready(_))
+    });
     assert!(state.mermaid_revision() > before);
 }
 
@@ -191,7 +252,9 @@ fn open_csv(tag: &str, text: &str) -> (State, TestDir) {
     let (mut state, dir) = fresh_state(tag);
     fs::write(dir.join("workspace").join("rows.csv"), text).expect("csv");
     state.open_file("rows.csv");
-    wait_for(&mut state, |s| s.viewer.as_ref().is_some_and(|v| v.path == "rows.csv"));
+    wait_for(&mut state, |s| {
+        s.viewer.as_ref().is_some_and(|v| v.path == "rows.csv")
+    });
     state.toggle_table_view();
     assert!(state.viewer_table_active());
     (state, dir)
@@ -210,7 +273,10 @@ fn table_cells_are_selected_edited_and_saved_without_leaving_the_table() {
     state.handle_key(lumen_input::KeyInput::Enter);
     assert!(state.table_cell_edit().is_none());
     assert_eq!(state.table_selection(), Some((2, 1)), "Enter moves down");
-    assert!(state.viewer_table_active(), "the grid stays after the first edit");
+    assert!(
+        state.viewer_table_active(),
+        "the grid stays after the first edit"
+    );
     assert_eq!(state.viewer_table_cell(0, 1).as_deref(), Some("first!"));
 
     // Typing on a selected cell replaces it; Escape drops a half-typed value.
@@ -224,7 +290,10 @@ fn table_cells_are_selected_edited_and_saved_without_leaving_the_table() {
     state.handle_key(lumen_input::KeyInput::Enter);
     state.handle_key(lumen_input::KeyInput::Text("Z".into()));
     state.handle_key(lumen_input::KeyInput::Tab);
-    assert_eq!(state.viewer_table_editable().expect("table").columns[0], "nameZ");
+    assert_eq!(
+        state.viewer_table_editable().expect("table").columns[0],
+        "nameZ"
+    );
 
     assert!(state.table_save());
     wait_for(&mut state, |s| s.editor.as_ref().is_some_and(|e| !e.dirty));
@@ -239,13 +308,20 @@ fn table_rows_and_columns_are_added_and_removed_around_the_selection() {
     assert!(state.table_add_row());
     let table = state.viewer_table_editable().expect("table");
     assert_eq!(table.rows.len(), 3);
-    assert_eq!(table.rows[1], vec!["", ""], "a new row follows the selected one");
+    assert_eq!(
+        table.rows[1],
+        vec!["", ""],
+        "a new row follows the selected one"
+    );
     assert!(state.table_add_column());
     let table = state.viewer_table_editable().expect("table");
     assert_eq!(table.columns.len(), 3);
     assert_eq!(table.columns[1], "column3");
     assert!(state.table_remove_column());
-    assert_eq!(state.viewer_table_editable().expect("table").columns.len(), 2);
+    assert_eq!(
+        state.viewer_table_editable().expect("table").columns.len(),
+        2
+    );
     let (row, _) = state.table_selection().expect("selection");
     state.table_select(row, 0);
     assert!(state.table_remove_row());
@@ -259,7 +335,9 @@ fn json_tables_stay_read_only() {
     let (mut state, dir) = fresh_state("table-json");
     fs::write(dir.join("workspace/d.json"), r#"[{"a":1}]"#).expect("json");
     state.open_file("d.json");
-    wait_for(&mut state, |s| s.viewer.as_ref().is_some_and(|v| v.path == "d.json"));
+    wait_for(&mut state, |s| {
+        s.viewer.as_ref().is_some_and(|v| v.path == "d.json")
+    });
     state.toggle_table_view();
     assert!(state.viewer_table_active());
     assert!(!state.table_cells_editable());

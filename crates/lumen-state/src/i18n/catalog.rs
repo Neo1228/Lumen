@@ -10892,7 +10892,7 @@ pub static CATALOG: &[Message] = &[
     },
     Message {
         id: "settings.jis_yen_to_backslash",
-        source: "JIS Yen (¥) to Backslash (\\\\)",
+        source: "JIS Yen (¥) to Backslash (\\)",
     },
     Message {
         id: "settings.jump_to_the_latest_output_when_you_type_in_a_scrolled",
