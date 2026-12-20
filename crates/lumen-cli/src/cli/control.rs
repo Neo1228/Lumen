@@ -87,7 +87,7 @@ pub(super) fn run_ipc(args: &[String], dir: Option<&Path>) -> Result<i32, CliErr
         "issue" => {
             let parsed = spec::parse(find(&["ipc", "issue"])?, &args[1..])?;
             let caps = parsed.value("--caps").unwrap_or("read");
-            let caps = Cap::parse_list(caps).ok_or_else(|| invalid_argument(format!("unknown capability in --caps {caps}; valid: read, open, prompt, approve, workspaces, notes, browser, admin")))?;
+            let caps = Cap::parse_list(caps).ok_or_else(|| invalid_argument(format!("unknown capability in --caps {caps}; valid: read, open, prompt, approve, workspaces, notes, browser, orchestrate, admin")))?;
             let mut params =
                 json!({ "label": parsed.value("--label").unwrap_or("cli"), "caps": caps });
             if let Some(ttl) = parsed.value("--ttl") {
@@ -315,12 +315,15 @@ mod mcp_backend {
     use lumen_platform::mcp::Backend as McpBackend;
 
     /// Methods a headless state can answer without the desktop app.
-    const HEADLESS: [&str; 5] = [
+    const HEADLESS: [&str; 8] = [
         "status",
         "sessions.list",
         "sessions.read",
         "notes.list",
         "notes.add",
+        "orchestration.list",
+        "orchestration.status",
+        "orchestration.config",
     ];
 
     pub(super) struct Backend {
