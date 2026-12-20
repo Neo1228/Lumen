@@ -471,10 +471,26 @@ pub(crate) const JOBS: &[JobSlot] = &[
         autosave_draft,
         false,
     ),
+    slot(
+        "platform",
+        &["UpdateFlow.job", "UpdateFlow.auto_job"],
+        &["poll_update_jobs"],
+        Some(platform_pending),
+        poll_platform,
+        false,
+    ),
 ];
 
 fn noop(_: &mut State) -> bool {
     false
+}
+
+fn platform_pending(state: &State) -> bool {
+    state.platform_has_pending_jobs()
+}
+
+fn poll_platform(state: &mut State) -> bool {
+    state.platform_tick()
 }
 
 fn save_workbench(state: &mut State) -> bool {

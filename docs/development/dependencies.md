@@ -28,3 +28,13 @@ Every direct third-party dependency of the workspace crates (`[workspace.depende
 | **`rcgen`** (=0.14.12, `default-features = false`, features `crypto`, `pem`, `ring`; direct in `lumen-companion`) | MIT OR Apache-2.0 | Signs the local companion CA and ECDSA leaf with the `ring` backend and emits PEM. |
 
 The two rows above add these crates to `Cargo.lock` beyond the direct entries: `ring` 0.17 (Apache-2.0 AND ISC; contains audited assembly, no `unsafe` in Lumen crates), `rustls-webpki` and `untrusted` (both ISC), `pem` and `nom` (both MIT), `minimal-lexical` (MIT OR Apache-2.0), and `asn1-rs`, `asn1-rs-derive`, `asn1-rs-impl`, `der-parser`, `oid-registry`, `rusticata-macros`, `x509-parser` and `yasna` (all MIT OR Apache-2.0). Compared with HEAD, `Cargo.lock` gains only these two dependency edges in `lumen-framework` (`wayland-client` and `x11rb`); no package entry is added. Compared with Tailscale/Caddy/mkcert in the round 26 research note.
+
+## Platform services (`lumen-platform`)
+
+| Crate | Licence | Why |
+|---|---|---|
+| `ed25519-dalek` | BSD-3-Clause | Verifies (and, for `lumen update sign`, creates) Ed25519 release signatures. Already in the lock through `russh`; the default `zeroize` and `fast` features are used. No new package entry. |
+| `blake2` | MIT OR Apache-2.0 | BLAKE2b-512 prehash of the minisign `ED` signature scheme, so releases signed with stock `minisign` verify. Already in the lock through `russh`. |
+| `flate2` | MIT OR Apache-2.0 | Gunzip for `.tar.gz` update payloads and raw deflate for `.zip` entries, read by our own bounded tar and zip readers (path traversal, link escape, size and entry caps). Already in the lock through `ureq`. |
+
+`sha2`, `rand`, `ureq` and `thiserror` are shared workspace dependencies. No new package was added to `Cargo.lock`; only dependency edges to `lumen-platform`.

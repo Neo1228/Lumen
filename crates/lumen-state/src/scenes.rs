@@ -699,6 +699,19 @@ pub const SCENES: &[(&str, SceneBuilder)] = &[
     ("shortcuts-sheet", |state| state.scene_shortcuts_sheet()),
     ("whats-new", |state| state.scene_whats_new()),
     ("update-dialog", |state| state.scene_update_dialog()),
+    // ---- platform services scenes ----
+    ("update-ready", |state| state.scene_update_ready()),
+    ("update-downloading", |state| {
+        state.scene_update_downloading()
+    }),
+    ("update-pill", |state| {
+        state.scene_update_pill();
+        state.close_update_dialog();
+    }),
+    ("telemetry-consent", |state| state.scene_telemetry_consent()),
+    ("telemetry-log", |state| state.scene_telemetry_log()),
+    ("crash-dialog", |state| state.scene_crash_dialog()),
+    // ---- end platform services scenes ----
     ("trust-dialog", |state| state.scene_trust_dialog()),
     ("confirm-delete", |state| state.scene_confirm_delete()),
     ("edit-details", |state| state.scene_edit_details()),

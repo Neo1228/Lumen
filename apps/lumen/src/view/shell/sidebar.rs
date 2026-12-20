@@ -38,7 +38,7 @@ pub(in crate::view) fn sidebar(state: &State, width: f32, height: f32) -> El {
         .clip()
         .child(top_block(state, width));
     let filtered = state.filtered_sessions();
-    let plan = state.sidebar_plan(height);
+    let plan = state.sidebar_plan(height - state.sidebar_footer_height());
     side = side.children(agents_section(state, width, &plan));
     if let Some(section) = state.workspace_section(height) {
         side = side.children(workspaces_section(state, &section, width));
@@ -48,7 +48,11 @@ pub(in crate::view) fn sidebar(state: &State, width: f32, height: f32) -> El {
     side = side.children(remote_section(state, width));
     side = side.children(bots_section(state, width));
     side = side.children(sessions_section(state, width, &filtered, &plan));
-    side.child(spacer())
+    side = side.child(spacer());
+    if let Some(pill) = crate::view::overlay_dialogs::update_pill_row(state, width) {
+        side = side.child(pill);
+    }
+    side
 }
 
 /// Pad a fixed-height block by the sidebar inset (the column itself has no side padding).

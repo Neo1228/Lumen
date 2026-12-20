@@ -1,0 +1,23 @@
+//! Platform services for Lumen, independent of the UI: the signed self-updater, opt-in telemetry,
+//! crash reports, the local IPC endpoint the `lumen` CLI talks to, and the MCP server mode.
+//!
+//! Everything here is plain data and `std` I/O so it is testable against local fakes (a fake
+//! release server, a scripted IPC or MCP client). `lumen-state` owns the live instances and the
+//! desktop drives them from its tick; `lumen-cli` uses the client halves.
+//! See `docs/architecture/platform-services.md`.
+
+#![warn(unreachable_pub)]
+#![warn(unused_qualifications, rust_2018_idioms)]
+
+pub mod crash;
+mod error;
+pub mod http;
+pub mod ipc;
+pub mod mcp;
+pub mod telemetry;
+#[cfg(any(test, feature = "test-support"))]
+pub mod testing;
+pub mod updater;
+pub mod version;
+
+pub use error::PlatformError;

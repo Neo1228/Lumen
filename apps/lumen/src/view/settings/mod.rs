@@ -33,6 +33,7 @@ pub(super) mod metrics;
 pub(super) mod mobile;
 pub(super) mod nav;
 pub(super) mod panes_b_ko;
+mod platform_rows;
 pub(super) mod qr;
 pub(super) mod quick;
 pub(super) mod remote;

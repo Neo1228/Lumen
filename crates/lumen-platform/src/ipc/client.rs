@@ -1,0 +1,111 @@
+//! The client half: used by the `lumen` CLI and the MCP server to talk to a running app.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::Path;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use super::endpoint::{self, Endpoint, Stream};
+use super::protocol::{MAX_LINE, Request, Response};
+use super::token::TokenStore;
+use crate::error::{PlatformError, Result};
+
+/// Environment variable carrying a token for tools that must not read the master token file.
+pub const TOKEN_ENV: &str = "LUMEN_IPC_TOKEN";
+
+/// A connection to the running app.
+#[derive(Debug)]
+pub struct Client {
+    reader: BufReader<Stream>,
+    writer: Stream,
+    token: String,
+    next_id: u64,
+}
+
+impl Client {
+    /// Connect to the app using `data_dir` with the token from `LUMEN_IPC_TOKEN`, else the master
+    /// token file. Fails when no app is listening.
+    pub fn connect(data_dir: &Path) -> Result<Self> {
+        let token = match std::env::var(TOKEN_ENV) {
+            Ok(token) if !token.trim().is_empty() => token.trim().to_owned(),
+            _ => std::fs::read_to_string(endpoint::runtime_dir(data_dir).join("token"))
+                .map_err(|_| {
+                    PlatformError::Denied(
+                        "Lumen is not running for this data directory (no control token found)"
+                            .to_owned(),
+                    )
+                })?
+                .trim()
+                .to_owned(),
+        };
+        Self::connect_with(data_dir, &token)
+    }
+
+    /// Connect presenting `token`.
+    pub fn connect_with(data_dir: &Path, token: &str) -> Result<Self> {
+        let endpoint = Endpoint::read(data_dir).ok_or_else(|| {
+            PlatformError::Io("Lumen is not running (no control endpoint found)".to_owned())
+        })?;
+        let stream = endpoint.connect(Duration::from_secs(2)).map_err(|_| {
+            PlatformError::Io(
+                "Lumen is not running (the control endpoint did not answer)".to_owned(),
+            )
+        })?;
+        stream.set_timeouts(Some(Duration::from_secs(30)))?;
+        let writer = stream.try_clone()?;
+        Ok(Self {
+            reader: BufReader::new(stream),
+            writer,
+            token: token.to_owned(),
+            next_id: 1,
+        })
+    }
+
+    /// True when an app answers `ping` for this data directory.
+    #[must_use]
+    pub fn is_running(data_dir: &Path) -> bool {
+        Self::connect(data_dir).is_ok_and(|mut client| client.call("ping", json!({})).is_ok())
+    }
+
+    /// Call `method` and return its result. Error answers become [`PlatformError`]: unauthorized
+    /// and forbidden are [`PlatformError::Denied`], the rest [`PlatformError::Protocol`].
+    pub fn call(&mut self, method: &str, params: Value) -> Result<Value> {
+        let id = self.next_id;
+        self.next_id += 1;
+        let request = Request {
+            id: json!(id),
+            method: method.to_owned(),
+            params,
+            token: self.token.clone(),
+        };
+        let mut line = serde_json::to_string(&request)?;
+        line.push('\n');
+        self.writer.write_all(line.as_bytes())?;
+        self.writer.flush()?;
+        let mut buf = Vec::new();
+        let read = (&mut self.reader)
+            .take(MAX_LINE as u64 + 1)
+            .read_until(b'\n', &mut buf)?;
+        if read == 0 {
+            return Err(PlatformError::Io("Lumen closed the connection".to_owned()));
+        }
+        let response: Response = serde_json::from_slice(&buf)?;
+        if response.ok {
+            return Ok(response.result.unwrap_or(Value::Null));
+        }
+        let error = response
+            .error
+            .unwrap_or_else(|| super::protocol::RpcError::new("internal", "no error detail"));
+        let text = format!("{}: {}", error.code, error.message);
+        Err(match error.code.as_str() {
+            "unauthorized" | "forbidden" => PlatformError::Denied(text),
+            _ => PlatformError::Protocol(text),
+        })
+    }
+}
+
+/// The master token of the app using `data_dir`, for `lumen ipc token`.
+pub fn master_token(data_dir: &Path) -> Result<String> {
+    TokenStore::new(&endpoint::runtime_dir(data_dir)).master()
+}

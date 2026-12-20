@@ -352,6 +352,7 @@ impl State {
     /// True while a modal dialog (crash report or onboarding) owns the keyboard.
     pub fn modal_open(&self) -> bool {
         self.crash_report.is_some()
+            || self.platform_modal_open()
             || self.onboarding.active
             || self.tour.open
             || self.overlay_dialogs.any_open()
@@ -376,6 +377,9 @@ impl State {
         }
         if self.crash_report.is_some() {
             return self.crash_key(key);
+        }
+        if self.platform_modal_open() {
+            return self.platform_modal_key(key);
         }
         self.onboarding_key(key)
     }

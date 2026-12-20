@@ -6,7 +6,8 @@
 use crate::state::i18n::Arg;
 use crate::state::{
     ConfirmFocus, ConfirmKind, ConfirmState, ExportDialog, FeatureStep, FeatureWall, LargePaste,
-    NotificationCard, OverlayDialogs, ShortcutsSheet, TrustKind, TrustState, UpdateStatus,
+    NotificationCard, OverlayDialogs, ShortcutsSheet, TrustKind, TrustState, UpdateStage,
+    UpdateStatus,
 };
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
@@ -21,6 +22,9 @@ use crate::view::widgets::{
     ScrollThumb, dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline,
     icon_button, modal_overlay, scrim, scroll_thumb, spacer, thumb_len,
 };
+
+mod platform;
+pub(in crate::view) use platform::{crash_overlay, update_pill_row};
 
 const PANEL_PAD: f32 = 20.0;
 const DIALOG_GAP: f32 = 12.0;
@@ -213,6 +217,12 @@ pub(in crate::view) fn overlay_dialogs_overlay(
         return Some(agent_hooks_consent_overlay(state, width, height));
     }
     let dialogs: &OverlayDialogs = state.overlay_dialogs_state();
+    if state.consent_dialog_open() {
+        return Some(platform::consent_overlay(state, width, height));
+    }
+    if state.telemetry_viewer_open() {
+        return Some(platform::telemetry_viewer_overlay(state, width, height));
+    }
     if dialogs.shortcuts.open {
         return Some(shortcuts_overlay(state, &dialogs.shortcuts, width, height));
     }
@@ -696,9 +706,73 @@ fn update_overlay(state: &State, width: f32, height: f32) -> El {
     };
     let (body_el, body_h) = wrapped_lines(&body, FS_BODY, muted(), inner_w, LINE_H_BODY);
     let url_h = if url.is_some() { 32.0 + 8.0 } else { 0.0 };
-    let panel_h =
-        (2.0 * PANEL_PAD + 2.0 + 24.0 + 8.0 + 22.0 + 6.0 + body_h + url_h + 16.0 + BUTTON_H + 12.0)
-            .min((height - 48.0).max(220.0));
+    // Platform extras: how the release is vouched for, the download stage and the release notes.
+    let stage = state.update_stage().clone();
+    let available = matches!(status, UpdateStatus::Available { .. });
+    let assurance_line = state
+        .update_assurance()
+        .filter(|_| available)
+        .map(|assurance| {
+            use crate::state::Assurance;
+            match assurance {
+                Assurance::Signed => (tr("platform.update.assurance_signed"), green()),
+                Assurance::Checksum => (tr("platform.update.assurance_checksum"), muted()),
+                Assurance::None => (tr("platform.update.assurance_none"), yellow()),
+            }
+        });
+    let stage_line: Option<(String, Color)> = match &stage {
+        UpdateStage::None => None,
+        UpdateStage::Downloading => Some((
+            tr_args(
+                "platform.update.stage_downloading",
+                &[(
+                    "percent",
+                    Arg::Str(&state.update_percent().unwrap_or(0).to_string()),
+                )],
+            ),
+            fg_text(),
+        )),
+        UpdateStage::Ready => Some((tr("platform.update.stage_ready"), green())),
+        UpdateStage::Installing => Some((tr("platform.update.stage_installing"), fg_text())),
+        UpdateStage::Blocked(message) => Some((message.clone(), yellow())),
+        UpdateStage::Failed(message) => Some((message.clone(), red())),
+    };
+    let notes_text = state
+        .update_notes()
+        .filter(|notes| available && !notes.trim().is_empty())
+        .map(str::to_owned);
+    let notes_lines: Vec<String> = notes_text
+        .as_deref()
+        .map(|notes| {
+            wrap_to_width(notes, FS_SMALL, inner_w, false)
+                .into_iter()
+                .take(6)
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut extras_h = 0.0;
+    if assurance_line.is_some() {
+        extras_h += 18.0 + 8.0;
+    }
+    if stage_line.is_some() {
+        extras_h += 18.0 + 8.0;
+    }
+    if !notes_lines.is_empty() {
+        extras_h += 18.0 + 8.0 + notes_lines.len() as f32 * 16.0 + 8.0;
+    }
+    let panel_h = (2.0 * PANEL_PAD
+        + 2.0
+        + 24.0
+        + 8.0
+        + 22.0
+        + 6.0
+        + body_h
+        + url_h
+        + extras_h
+        + 16.0
+        + BUTTON_H
+        + 12.0)
+        .min((height - 48.0).max(220.0));
     let mut content = col()
         .size(Size::Grow(1.0), Size::Grow(1.0))
         .gap(8.0)
@@ -718,17 +792,61 @@ fn update_overlay(state: &State, width: f32, height: f32) -> El {
                 .child(fixed_label(&shown, FS_TINY, muted(), LINE_H_SMALL)),
         );
     }
+    if let Some((text, color)) = assurance_line {
+        content = content.child(fixed_label(
+            &fit_text(&text, FS_SMALL, inner_w, false),
+            FS_SMALL,
+            color,
+            18.0,
+        ));
+    }
+    if let Some((text, color)) = stage_line {
+        content = content.child(fixed_label_medium(
+            &fit_text(&text, FS_SMALL, inner_w, false),
+            FS_SMALL,
+            color,
+            18.0,
+        ));
+    }
+    if !notes_lines.is_empty() {
+        let mut notes_col = col()
+            .size(
+                Size::Fixed(inner_w),
+                Size::Fixed(notes_lines.len() as f32 * 16.0),
+            )
+            .gap(0.0);
+        for line in &notes_lines {
+            notes_col = notes_col.child(
+                El::text(line.clone(), FS_SMALL, muted())
+                    .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
+            );
+        }
+        content = content
+            .child(fixed_label_medium(
+                &tr("platform.update.notes"),
+                FS_SMALL,
+                fg_text(),
+                18.0,
+            ))
+            .child(notes_col);
+    }
     content = content.child(spacer());
-    let available = matches!(status, UpdateStatus::Available { .. });
     let notes_label = tr("overlay.update.release_notes");
-    let mut buttons = vec![dialog_button(
-        state,
-        "update.check",
-        &tr("overlay.update.check_again"),
-        ButtonTone::Outline,
-        false,
-        |s: &mut State| s.check_for_updates(),
-    )];
+    let busy = matches!(
+        stage,
+        UpdateStage::Downloading | UpdateStage::Ready | UpdateStage::Installing
+    );
+    let mut buttons = Vec::new();
+    if !busy {
+        buttons.push(dialog_button(
+            state,
+            "update.check",
+            &tr("overlay.update.check_again"),
+            ButtonTone::Outline,
+            false,
+            |s: &mut State| s.check_for_updates(),
+        ));
+    }
     if available {
         buttons.push(dialog_button(
             state,
@@ -737,6 +855,54 @@ fn update_overlay(state: &State, width: f32, height: f32) -> El {
             ButtonTone::Outline,
             false,
             |s: &mut State| s.update_open_release_notes(),
+        ));
+    }
+    let can_download = available
+        && state
+            .update_assurance()
+            .is_some_and(|a| a != crate::state::Assurance::None);
+    match &stage {
+        UpdateStage::None | UpdateStage::Failed(_) if can_download => buttons.push(dialog_button(
+            state,
+            "update.download",
+            &tr(if matches!(stage, UpdateStage::Failed(_)) {
+                "platform.update.retry"
+            } else {
+                "platform.update.download"
+            }),
+            ButtonTone::Primary,
+            false,
+            |s: &mut State| s.download_update(),
+        )),
+        UpdateStage::Downloading => buttons.push(dialog_button(
+            state,
+            "update.cancel",
+            &tr("platform.update.cancel"),
+            ButtonTone::Outline,
+            false,
+            |s: &mut State| s.cancel_update_download(),
+        )),
+        UpdateStage::Ready => buttons.push(dialog_button(
+            state,
+            "update.install",
+            &tr("platform.update.install"),
+            ButtonTone::Primary,
+            false,
+            |s: &mut State| s.install_update(),
+        )),
+        _ => {}
+    }
+    if let Some(version) = state.update_rollback_version().filter(|_| !busy) {
+        buttons.push(dialog_button(
+            state,
+            "update.rollback",
+            &tr_args(
+                "platform.update.rollback",
+                &[("version", Arg::Str(&version))],
+            ),
+            ButtonTone::Ghost,
+            false,
+            |s: &mut State| s.rollback_update(),
         ));
     }
     buttons.push(spacer());
