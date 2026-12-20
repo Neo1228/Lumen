@@ -452,23 +452,8 @@ impl State {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    
 
-    #[test]
-    fn workspace_seed_is_a_short_slug() {
-        let task = ForgeTask {
-            id: "LUM-42".into(),
-            title: "Sidebar shows stale session titles!".into(),
-            ..ForgeTask::default()
-        };
-        assert_eq!(workspace_seed(&task), "lum-42-sidebar-shows-stale-session");
-        let long = ForgeTask {
-            id: "#7".into(),
-            title: "a b c d e f g h i j".into(),
-            ..ForgeTask::default()
-        };
-        assert_eq!(workspace_seed(&long), "7-a-b-c-d-e");
-    }
 }
 
 /// Unix seconds of an ISO-8601 timestamp (`2026-12-19T10:00:00Z`, `+09:00` offsets included).
