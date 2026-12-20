@@ -161,6 +161,14 @@ pub(crate) const JOBS: &[JobSlot] = &[
         true,
     ),
     slot(
+        "viewer_ext",
+        &["ViewerExt.job", "ExtJob.job"],
+        &["poll_viewer_ext"],
+        Some(viewer_ext_pending),
+        poll_viewer_ext,
+        true,
+    ),
+    slot(
         "automation_job",
         &["State.automation_job"],
         &["poll_automation_job"],
@@ -591,6 +599,10 @@ fn poll_format(state: &mut State) -> bool {
     state.poll_format_job()
 }
 
+fn poll_viewer_ext(state: &mut State) -> bool {
+    state.poll_viewer_ext()
+}
+
 fn poll_automation_job(state: &mut State) -> bool {
     state.poll_automation_job()
 }
@@ -737,6 +749,10 @@ fn file_jobs_pending(state: &State) -> bool {
 
 fn format_pending(state: &State) -> bool {
     state.tools.format_job.is_some()
+}
+
+fn viewer_ext_pending(state: &State) -> bool {
+    state.viewer_ext_pending()
 }
 
 fn automation_pending(state: &State) -> bool {

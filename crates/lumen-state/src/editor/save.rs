@@ -10,6 +10,10 @@ impl State {
     // ---- mode, save, reload -------------------------------------------------------------------
 
     pub fn enter_edit_mode(&mut self) {
+        // Entering the text editor from the header shows the text; cell edits set `internal`.
+        if !self.tools.table.internal {
+            self.tools.table.keep = false;
+        }
         let Some(viewer) = self.viewer.as_ref() else {
             self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_open_file_to_edit"));
             return;
@@ -324,6 +328,9 @@ impl State {
                 self.tools.prompt = None;
                 self.discard_editor();
                 self.run_pending(action);
+            }
+            (EditPrompt::Conflict, PromptChoice::Compare) => {
+                self.compare_editor_with_disk();
             }
             (EditPrompt::Conflict, PromptChoice::Overwrite) => {
                 self.tools.prompt = None;

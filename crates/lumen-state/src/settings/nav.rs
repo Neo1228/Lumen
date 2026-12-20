@@ -595,6 +595,12 @@ pub const SETTINGS_ENTRIES: &[SettingsEntry] = &[
     ),
     entry(
         P::Terminal,
+        "terminal-themes",
+        "Terminal theme library",
+        "scheme swatch colours dracula nord solarized gruvbox theme preview",
+    ),
+    entry(
+        P::Terminal,
         "terminal-import",
         "Import colour scheme",
         "itermcolors alacritty ghostty kitty theme colours",

@@ -12,6 +12,7 @@ use crate::files::path_label;
 use crate::status::StatusMessage;
 
 mod centre;
+mod compare;
 pub(crate) mod debug;
 mod decor;
 mod edits;
@@ -24,8 +25,10 @@ mod lsp_menu;
 mod lsp_more;
 mod lsp_servers;
 mod media;
+mod minimap;
 #[cfg(test)]
 pub(crate) use media::set_image_copy_writer;
+pub use table_ui::CellEditView;
 pub use media::{ImageView, ImageZoom, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM};
 pub(crate) mod metrics;
 mod multi;
@@ -35,6 +38,7 @@ mod problems;
 mod save;
 mod status;
 mod table_edit;
+mod table_ui;
 mod table_view;
 mod tabs;
 mod vim;
@@ -471,6 +475,8 @@ pub enum PromptChoice {
     Cancel,
     Overwrite,
     Reload,
+    /// Open the buffer-against-disk diff; the conflict prompt stays open.
+    Compare,
 }
 
 /// Editor helpers: vim state, language server, formatter and the text field with its history.
@@ -554,6 +560,8 @@ pub(crate) struct EditorToolsState {
     pub(crate) table: table_view::TableUi,
     /// Open status-segment picker (line ending, encoding or indentation).
     pub(crate) status_picker: Option<EditorStatusPicker>,
+    /// PDF, media and Mermaid viewer state.
+    pub(crate) ext: crate::viewer_ext::ViewerExt,
 }
 
 impl EditorToolsState {
@@ -609,6 +617,7 @@ impl EditorToolsState {
             outline: outline::OutlineUi::default(),
             table: table_view::TableUi::default(),
             status_picker: None,
+            ext: crate::viewer_ext::ViewerExt::default(),
         }
     }
 }

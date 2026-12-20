@@ -2,6 +2,7 @@
 
 pub(super) mod debug;
 pub(super) mod diff;
+mod diff_image;
 pub(super) mod diff_preview;
 pub(super) mod files;
 pub(super) mod fit_path;
@@ -24,6 +25,9 @@ pub(super) mod viewer_editor;
 pub(super) mod viewer_editor_lsp;
 pub(super) mod viewer_header;
 pub(super) mod viewer_markdown;
+pub(super) mod viewer_media;
+mod viewer_minimap;
+pub(super) mod viewer_pdf;
 pub(super) mod viewer_table;
 pub(super) mod viewer_tabs;
 

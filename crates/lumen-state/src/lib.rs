@@ -108,6 +108,7 @@ mod sample;
 mod scenes;
 mod scenes_chat;
 mod scenes_forge;
+mod scenes_viewers;
 mod selection;
 mod session;
 mod session_nav;
@@ -135,6 +136,7 @@ mod types;
 mod updates;
 mod util;
 pub mod window_registry;
+mod viewer_ext;
 mod workspace;
 mod workspace_info;
 mod workspace_search;
@@ -259,7 +261,7 @@ pub use self::git::{
 pub use self::git::{
     BranchCompare, CONFLICT_HEAD_H, CONFLICT_LINE_H, ChangeScope, ConflictBlock, ConflictChoice,
     ConflictLoad, ConflictRow, ConflictView, DRAFT_H, DiffLayout, DiffLine, DiffLoad, DiffRow,
-    DiffSource, DiffView, DraftAnchor, FOLD_H, HUNK_H, ImageDiff, InspectorTab, LINE_H, LineKind,
+    CompareText, DiffSource, DiffView, DraftAnchor, FOLD_H, HUNK_H, ImageDiff, InspectorTab, LINE_H, LineKind,
     NOTE_H, NoteSide, NoticeKind, PrimaryKind, QUOTE_LINE_H, ROW_H, ReviewNote, ReviewNotes,
     SECTION_H, ScmAction, ScmArea, ScmBusy, ScmConfirm, ScmEntry, ScmField, ScmKind, ScmLoad,
     ScmMenu, ScmMenuItem, ScmNotice, ScmPrimary, ScmRow, ScmSnapshot, ScmState, ScopeFiles,
@@ -352,6 +354,8 @@ pub use self::terminal::{
 };
 pub use self::tour::TourStep;
 pub use self::types::CenterTab;
+pub use self::editor::CellEditView;
+pub use self::viewer_ext::{MediaSnapshot, MermaidBlockView, PdfSnapshot, PdfZoom};
 pub use self::types::DragKind;
 pub use self::types::InboxEntry;
 pub use self::types::LayoutWidths;

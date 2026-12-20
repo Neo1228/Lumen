@@ -68,6 +68,7 @@ mod slash_popup;
 mod stats;
 mod tasks_page;
 mod terminal;
+mod terminal_chips;
 mod text;
 mod theme;
 mod toasts;
