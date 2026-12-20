@@ -237,7 +237,7 @@ impl Default for PanePrefs {
             branch_template: String::new(),
             show_automations_button: true,
             show_tasks_button: true,
-            show_titlebar_app_name: false,
+            show_titlebar_app_name: true,
             status_bar_visible: true,
             terminal_shell_mode: "system".to_owned(),
             terminal_gpu: 0,
@@ -265,22 +265,22 @@ impl Default for PanePrefs {
             computer_kill_chord: lumen_computer::DEFAULT_KILL_CHORD.to_owned(),
             browser_zoom: 3,
             browser_memory_saver: true,
-            browser_memory_minutes: 1,
+            browser_memory_minutes: 3,
             browser_user_agent: 0,
-            browser_link_routing: 0,
-            browser_modifier_shift: true,
+            browser_link_routing: 1,
+            browser_modifier_shift: false,
             browser_open_background: false,
             browser_open_placement: 0,
             browser_plain_click: 0,
             browser_middle_click: 0,
-            browser_localhost_labels: true,
+            browser_localhost_labels: false,
             browser_profile_new_tabs: 0,
             browser_remote_workspaces: 0,
             browser_ssh_workspaces: 0,
             mobile_show_button: false,
             mobile_machine_name: String::new(),
             mobile_terminal_size: 0,
-            mobile_emulator_enabled: false,
+            mobile_emulator_enabled: true,
             mobile_emulator_open: 0,
             mobile_copy_android: true,
             share_allow_publish: false,
@@ -294,7 +294,7 @@ impl Default for PanePrefs {
             task_show_gitlab: true,
             task_show_linear: true,
             task_show_jira: true,
-            remove_fillers: false,
+            remove_fillers: true,
             final_newline: false,
             trim_trailing_whitespace: false,
         }
@@ -307,12 +307,37 @@ impl PanePrefs {
         let mut prefs: Self = match crate::persist::read_capped_at(&path, MAX_BYTES) {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|_| {
                 lumen_core::fsutil::preserve_corrupt(&path);
-                Self::default()
+                Self::from_json_keeping_valid_fields(&text)
             }),
             Err(_) => Self::default(),
         };
         prefs.migrate_agent_ids();
         prefs
+    }
+
+    /// Rebuild the prefs from a file that does not parse as a whole: every field that is valid on
+    /// its own is kept, so one bad value does not reset the other ~70 settings.
+    fn from_json_keeping_valid_fields(text: &str) -> Self {
+        let Ok(serde_json::Value::Object(file)) = serde_json::from_str::<serde_json::Value>(text)
+        else {
+            return Self::default();
+        };
+        let Ok(serde_json::Value::Object(mut merged)) = serde_json::to_value(Self::default())
+        else {
+            return Self::default();
+        };
+        for (key, value) in file {
+            let Some(slot) = merged.get_mut(&key) else {
+                continue;
+            };
+            let previous = std::mem::replace(slot, value);
+            if serde_json::from_value::<Self>(serde_json::Value::Object(merged.clone())).is_err() {
+                if let Some(slot) = merged.get_mut(&key) {
+                    *slot = previous;
+                }
+            }
+        }
+        serde_json::from_value(serde_json::Value::Object(merged)).unwrap_or_default()
     }
 
     /// Map agent ids an earlier version saved (`cursor-agent`) to the catalog's current ids.
@@ -958,5 +983,19 @@ mod tests {
         let toml = std::fs::read_to_string(home.join(".codex/config.toml")).unwrap();
         assert_eq!(toml.matches("[projects.\"/work/app\"]").count(), 1);
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn one_bad_field_keeps_the_other_fields() {
+        let text =
+            r#"{"terminal_max_running": 3, "permission": "bogus", "pr_draft": true, "gone": 1}"#;
+        let prefs = PanePrefs::from_json_keeping_valid_fields(text);
+        assert_eq!(prefs.terminal_max_running, 3);
+        assert!(prefs.pr_draft);
+        assert_eq!(prefs.permission, PanePrefs::default().permission);
+        assert_eq!(
+            PanePrefs::from_json_keeping_valid_fields("not json"),
+            PanePrefs::default()
+        );
     }
 }
