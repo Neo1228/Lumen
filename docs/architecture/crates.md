@@ -72,7 +72,7 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 
 | Crate | Directory | Responsibility | Key modules |
 | --- | --- | --- | --- |
-| `lumen-common` | `crates/common` | Neutral leaf: process helpers, `ToolStatus`, trust store, URL policy, hashing | `proc`, `trust`, `url_policy`, `tool_status`, `hash` |
+| `lumen-common` | `crates/common` | Neutral leaf: process helpers, `ToolStatus`, trust store, URL policy, hashing, secret storage (OS credential stores and a `0600` file fallback) | `proc`, `trust`, `url_policy`, `tool_status`, `hash`, `secrets` |
 | `lumen-input` | `crates/input` | Input and host-service contracts: `KeyInput`, `Chord`, `PointerDown`, `WindowCommand`, `Clipboard`, `TextMeasure`, measure cache | `lib.rs` |
 | `lumen-agent-core` | `crates/agent-core` | Shared platform types: workspace, agent spec, tool call, policy decision, run status, cost unit | `lib.rs` |
 | `lumen-agent-policy` | `crates/agent-policy` | Pure default-deny policy engine: path scope, blocked paths, egress host allowlist, secret redaction | `lib.rs` |
@@ -84,7 +84,7 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 | `lumen-terminal` | `crates/lumen-terminal` | PTY session (`portable-pty`) and screen model (`alacritty_terminal`), terminal snapshot store | `terminal`, `terminal_store` |
 | `lumen-editor` | `crates/lumen-editor` | Editor buffer, Vim engine, syntax highlighting, LSP client, DAP client, formatter runner, diagnostics parsing | `editor`, `vim`, `lsp`, `dap`, `diagnostics` |
 | `lumen-workspace` | `crates/lumen-workspace` | Quick Open index, git worktree projects, hooks, plugins (manifest-hash trust), automation schedules | `quick`, `projects`, `hooks`, `plugins`, `automations`, `worktree` |
-| `lumen-integrations` | `crates/lumen-integrations` | GitHub/GitLab/Linear/Jira integrations, Chrome DevTools Protocol browser client, keep-awake | `forge`, `browser`, `keepawake`, `http` |
+| `lumen-integrations` | `crates/lumen-integrations` | GitHub/GitLab/Bitbucket/Azure DevOps/Gitea/Linear/Jira integrations (account book, REST clients, OAuth device and PKCE flows, ADF), Chrome DevTools Protocol browser client, keep-awake | `forge`, `accounts`, `connect`, `oauth`, `rest`, `browser`, `keepawake`, `http` |
 | `lumen-companion` | `crates/lumen-companion` | Companion PWA server (HTTP/HTTPS with local CA), pairing and device tokens, CLI queue files, desktop snapshot | `pwa`, `cli_queue`, `companion` |
 | `lumen-provider` | `crates/lumen-provider` | Multi-provider adapters (OpenGateway, Lumen Native harness, Codex CLI, Claude CLI, Ollama), model catalog, token counting and tokenizer vocabularies, SSE/JSONL parsing, MCP client, built-in tools | `registry`, `openai`, `native`, `claude`, `codex`, `ollama`, `mcp`, `config`, `tokens` |
 | `lumen-state` | `crates/lumen-state` | `State` hub: chat turns, sessions/tabs/dock, slash commands, keymap, editor/terminal/files/LSP/DAP/git/agents, approvals, inbox, persistence, job slots | `lib`, `tick`, `persist`, `slash`, `keymap`, `input`, `files`, `git`, `editor`, `terminal`, `agents`, `approvals`, `settings` |
