@@ -192,3 +192,24 @@ fn editor_keeps_the_ime_composition_until_the_text_commits() {
         Some("a한b\n")
     );
 }
+
+#[test]
+fn appearance_menu_toggles_status_bar_and_rail_buttons() {
+    let (mut state, _dir) = fresh_state("appearance-menu");
+    let full = state.status_bar_h();
+    assert!(full > 0.0);
+    let view = state.app_menu_items(AppMenuId::View);
+    let appearance = view.iter().find(|i| i.label == "Appearance").expect("row");
+    let status = appearance
+        .children
+        .iter()
+        .find(|i| i.label == "Show Status Bar")
+        .expect("status row");
+    assert!(status.checked);
+    let action = status.action.clone().expect("action");
+    state.run_app_menu_action(action);
+    assert_eq!(state.status_bar_h(), 0.0);
+    assert!(!state.pane_prefs().status_bar_visible);
+    state.set_show_tasks_button(false);
+    assert!(!state.pane_prefs().show_tasks_button);
+}

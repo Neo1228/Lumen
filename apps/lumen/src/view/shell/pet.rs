@@ -7,7 +7,7 @@ use crate::state::PetMood;
 use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::theme::{STATUS_H, cyan, dim, green, muted, yellow};
+use crate::view::theme::{cyan, dim, green, muted, yellow};
 use crate::view::widgets::is_hovered;
 
 /// Size of the square pet hit area.
@@ -87,7 +87,7 @@ pub(in crate::view) fn pet_overlay(state: &State, width: f32, height: f32) -> Op
         .size(Size::Fixed(PET_SIZE), Size::Fixed(PET_SIZE))
         .absolute(
             (width - PET_SIZE - RIGHT_INSET).max(8.0),
-            (height - PET_SIZE - BOTTOM_INSET - STATUS_H).max(8.0),
+            (height - PET_SIZE - BOTTOM_INSET - state.status_bar_h()).max(8.0),
         )
         .on_press(|s: &mut State| s.toggle_pet_visible());
     // Shadow under the feet.

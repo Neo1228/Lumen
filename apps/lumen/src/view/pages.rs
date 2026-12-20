@@ -4,7 +4,6 @@
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{PageKind, State};
-use crate::theme_tokens::STATUS_H;
 use crate::view::i18n::{align_start, tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::theme::{
@@ -23,7 +22,7 @@ pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> 
     let widths = state.layout_widths();
     let page_w = widths.main.max(320.0);
     let menu_h = crate::view::app_menu::menu_bar_height(state);
-    let page_h = (height - STATUS_H - menu_h).max(220.0);
+    let page_h = (height - state.status_bar_h() - menu_h).max(220.0);
     let body_h = (page_h - PAGE_HEADER_H - 1.0).max(80.0);
     let pad_x = if page_w < 520.0 { 16.0 } else { 28.0 };
     let content_w = (page_w - pad_x * 2.0).clamp(220.0, 920.0);

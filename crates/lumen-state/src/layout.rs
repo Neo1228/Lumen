@@ -40,9 +40,19 @@ impl State {
         lumen_core::layout::page_view_height(self.viewport.1.max(1.0) - self.menu_bar_height())
     }
 
+    /// Height of the status bar: zero while the View > Appearance toggle hides it.
+    #[must_use]
+    pub fn status_bar_h(&self) -> f32 {
+        if self.pane_prefs().status_bar_visible {
+            lumen_core::layout::STATUS_H
+        } else {
+            0.0
+        }
+    }
+
     /// Height of the shell content area (above the status bar, below the menu bar).
     pub(crate) fn content_height(&self) -> f32 {
-        (self.viewport.1.max(1.0) - lumen_core::layout::STATUS_H - self.menu_bar_height()).max(0.0)
+        (self.viewport.1.max(1.0) - self.status_bar_h() - self.menu_bar_height()).max(0.0)
     }
 
     pub fn focus_composer(&mut self) {

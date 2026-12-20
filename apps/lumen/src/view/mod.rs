@@ -17,7 +17,7 @@ use self::shell::panes::main_pane;
 use self::shell::status::status_row;
 use self::shell::window_controls::{traffic_lights, window_controls};
 use self::tasks_page::tasks_page;
-use self::theme::{STATUS_H, bg, canvas};
+use self::theme::{bg, canvas};
 use self::widgets::is_hovered;
 
 pub(crate) mod about_dialog;
@@ -127,7 +127,7 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
         // Rail pages (Tasks, Stats, History, Artifacts, Skills): the rail stays and the page fills
         // the rest of the window between the menu bar and the status bar; no sidebar, inspector
         // or tab strip.
-        let content_h = (height - STATUS_H - menu_h).max(200.0);
+        let content_h = (height - state.status_bar_h() - menu_h).max(200.0);
         let mut top = row().size(Size::Fixed(width), Size::Fixed(content_h));
         let page = if state.page().is_none() {
             tasks_page(state, widths.main, content_h, "")
@@ -154,10 +154,13 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
                 top = top.child(inspector(state, widths.inspector, content_h));
             }
         }
-        root = root.child(top).child(status_row(state, width));
+        root = root.child(top);
+        if state.pane_prefs().status_bar_visible {
+            root = root.child(status_row(state, width));
+        }
     } else {
         // Shell: rail/list and the pane card end above a full-width 24px status bar.
-        let content_h = (height - STATUS_H - menu_h).max(200.0);
+        let content_h = (height - state.status_bar_h() - menu_h).max(200.0);
         let mut top = row().size(Size::Fixed(width), Size::Fixed(content_h));
         // Right-to-left languages mirror the shell: inspector on the left, sidebar on the right.
         let main_x = if rtl {
@@ -183,7 +186,10 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
                 top = top.child(inspector(state, widths.inspector, content_h));
             }
         }
-        root = root.child(top).child(status_row(state, width));
+        root = root.child(top);
+        if state.pane_prefs().status_bar_visible {
+            root = root.child(status_row(state, width));
+        }
     }
 
     root = root.child(if cfg!(target_os = "macos") {

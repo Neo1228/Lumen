@@ -82,6 +82,17 @@ pub enum AppMenuAction {
     ReportCrash,
     FeatureTour,
     SetupGuide,
+    /// A View > Appearance toggle.
+    Appearance(AppearanceToggle),
+}
+
+/// The interface parts View > Appearance shows or hides.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppearanceToggle {
+    TasksButton,
+    AutomationsButton,
+    TitlebarAppName,
+    StatusBar,
 }
 
 /// One row of an open menu (or its submenu), as the view paints it.
@@ -90,6 +101,8 @@ pub struct AppMenuItem {
     pub key: String,
     pub label: String,
     pub shortcut: String,
+    /// A toggle row that is on (the view draws a check mark in the shortcut column).
+    pub checked: bool,
     pub enabled: bool,
     pub separator_before: bool,
     pub submenu: bool,
@@ -129,6 +142,7 @@ struct RowSpec {
     label: &'static str,
     action: Option<AppMenuAction>,
     shortcut: Option<&'static str>,
+    checked: Option<bool>,
     separator_before: bool,
     enabled: bool,
     children: Vec<AppMenuItem>,
@@ -140,6 +154,7 @@ impl RowSpec {
             label,
             action: Some(action),
             shortcut: None,
+            checked: None,
             separator_before: false,
             enabled: true,
             children: Vec::new(),
@@ -156,6 +171,7 @@ impl RowSpec {
             label,
             action: None,
             shortcut: None,
+            checked: None,
             separator_before: false,
             enabled: true,
             children,
@@ -266,6 +282,7 @@ impl State {
                     key: format!("appmenu.item.{}.{index}", id.slug()),
                     label: spec.label.to_owned(),
                     shortcut,
+                    checked: spec.checked == Some(true),
                     enabled: spec.enabled && self.menu_row_enabled(spec.action.as_ref()),
                     separator_before: spec.separator_before,
                     submenu: !children.is_empty(),
@@ -309,6 +326,7 @@ impl State {
                 row("Split Terminal Right", keymap("terminal.splitRight")),
                 row("Split Terminal Down", keymap("terminal.splitDown")),
                 row("Toggle Dark / Light Theme", palette("theme")).sep(),
+                RowSpec::submenu("Appearance", self.appearance_menu_items()),
                 row("Zoom In", keymap("zoom.in")).sep(),
                 row("Zoom Out", keymap("zoom.out")),
                 row("Reset Zoom", keymap("zoom.reset")),
@@ -366,6 +384,7 @@ impl State {
                 key: String::new(),
                 label: "No open windows".to_owned(),
                 shortcut: String::new(),
+                checked: false,
                 enabled: false,
                 separator_before: false,
                 submenu: false,
@@ -391,6 +410,7 @@ impl State {
                         label
                     },
                     shortcut: String::new(),
+                    checked: false,
                     enabled: !is_current,
                     separator_before: false,
                     submenu: false,
@@ -415,6 +435,7 @@ impl State {
                 key: String::new(),
                 label: "No recent items".to_owned(),
                 shortcut: String::new(),
+                checked: false,
                 enabled: false,
                 separator_before: false,
                 submenu: false,
@@ -427,6 +448,7 @@ impl State {
                 key: String::new(),
                 label: (*path).clone(),
                 shortcut: String::new(),
+                checked: false,
                 enabled: Path::new(path).is_dir(),
                 separator_before: false,
                 submenu: false,
@@ -444,6 +466,7 @@ impl State {
                 key: String::new(),
                 label: (*path).clone(),
                 shortcut: String::new(),
+                checked: false,
                 enabled: resolved.is_file(),
                 separator_before: had_workspaces && index == 0,
                 submenu: false,
@@ -455,6 +478,7 @@ impl State {
             key: String::new(),
             label: "Clear Recently Opened".to_owned(),
             shortcut: String::new(),
+            checked: false,
             enabled: true,
             separator_before: true,
             submenu: false,
@@ -560,7 +584,65 @@ impl State {
                 self.close_app_menu();
                 self.open_setup_guide();
             }
+            AppMenuAction::Appearance(toggle) => {
+                let prefs = self.pane_prefs();
+                match toggle {
+                    AppearanceToggle::TasksButton => {
+                        self.set_show_tasks_button(!prefs.show_tasks_button);
+                    }
+                    AppearanceToggle::AutomationsButton => {
+                        self.set_show_automations_button(!prefs.show_automations_button);
+                    }
+                    AppearanceToggle::TitlebarAppName => {
+                        self.set_show_titlebar_app_name(!prefs.show_titlebar_app_name);
+                    }
+                    AppearanceToggle::StatusBar => {
+                        self.set_status_bar_visible(!prefs.status_bar_visible);
+                    }
+                }
+                self.close_app_menu();
+            }
         }
+    }
+
+    /// The View > Appearance rows, each with the current on/off state.
+    fn appearance_menu_items(&self) -> Vec<AppMenuItem> {
+        let prefs = self.pane_prefs();
+        let rows = [
+            (
+                "Show Tasks Button",
+                AppearanceToggle::TasksButton,
+                prefs.show_tasks_button,
+            ),
+            (
+                "Show Automations Button",
+                AppearanceToggle::AutomationsButton,
+                prefs.show_automations_button,
+            ),
+            (
+                "Show App Name in Title Bar",
+                AppearanceToggle::TitlebarAppName,
+                prefs.show_titlebar_app_name,
+            ),
+            (
+                "Show Status Bar",
+                AppearanceToggle::StatusBar,
+                prefs.status_bar_visible,
+            ),
+        ];
+        rows.into_iter()
+            .map(|(label, toggle, on)| AppMenuItem {
+                key: String::new(),
+                label: label.to_owned(),
+                shortcut: String::new(),
+                checked: on,
+                enabled: true,
+                separator_before: false,
+                submenu: false,
+                action: Some(AppMenuAction::Appearance(toggle)),
+                children: Vec::new(),
+            })
+            .collect()
     }
 
     fn open_recent_workspace(&mut self, path: &str) {

@@ -94,7 +94,7 @@ impl State {
         let y = self.menu_bar_height() + lumen_core::layout::APP_HEADER_H + 1.0;
         let right_gap = if widths.inspector > 0.0 { 0.0 } else { 6.0 };
         let w = (widths.main - right_gap).max(0.0).min((width - x).max(0.0));
-        let h = (height - y - lumen_core::layout::STATUS_H).max(0.0);
+        let h = (height - y - self.status_bar_h()).max(0.0);
         // The page list, viewport and toolbar need about 760px; a narrower centre pane lets the
         // browser take everything right of the rail instead of clipping its controls.
         let (x, w) = if w < 760.0 {
