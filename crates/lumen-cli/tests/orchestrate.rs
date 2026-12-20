@@ -597,3 +597,132 @@ fn orchestrate_verbs_drive_the_running_app_over_ipc() {
         Some(lumen_orchestration::RunState::Cancelled)
     );
 }
+
+#[test]
+fn worker_permission_request_waits_for_the_first_answer() {
+    let dir = TempDir::new("perm");
+    let data = dir.0.join("data");
+    std::fs::create_dir_all(&data).expect("data");
+    let plan = dir.0.join("plan.json");
+    std::fs::write(
+        &plan,
+        r#"{"tasks":[{"id":"t1","title":"one","prompt":"p1"}]}"#,
+    )
+    .expect("plan");
+    let started = ok_json(&run_cli(
+        &data,
+        None,
+        Some(&dir.0),
+        &[],
+        &[
+            "start",
+            "--goal",
+            "perm",
+            "--plan",
+            plan.to_str().expect("path"),
+            "--json",
+        ],
+    ));
+    let run_id = started["meta"]["id"].as_str().expect("run id").to_owned();
+
+    // The worker asks and waits (env supplies run and task like a real worker); the coordinator
+    // is refused until the setting is on, then the first answer counts.
+    let mut waiter = Command::new(cli_bin());
+    waiter
+        .args([
+            "orchestrate",
+            "permission",
+            "request",
+            "--action",
+            "rm -rf build",
+            "--reason",
+            "clean",
+            "--wait",
+            "20",
+            "--json",
+        ])
+        .arg("--data-dir")
+        .arg(&data)
+        .env("LUMEN_ORCHESTRATION_RUN_ID", &run_id)
+        .env("LUMEN_ORCHESTRATION_TASK_ID", "t1")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let child = waiter.spawn().expect("spawn worker");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let listed = run_cli(
+            &data,
+            None,
+            None,
+            &[],
+            &["permission", "list", "--run", &run_id, "--json"],
+        );
+        if String::from_utf8_lossy(&listed.stdout).contains("\"p1\"") {
+            break;
+        }
+        assert!(Instant::now() < deadline, "request never appeared");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let refused = run_cli(
+        &data,
+        None,
+        None,
+        &[],
+        &[
+            "permission",
+            "allow",
+            "--run",
+            &run_id,
+            "--id",
+            "p1",
+            "--reason",
+            "ok",
+        ],
+    );
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("approvals are off"));
+    let config = run_cli(
+        &data,
+        None,
+        None,
+        &[],
+        &["config", "--coordinator-approvals", "on"],
+    );
+    assert!(config.status.success(), "{config:?}");
+    let allowed = run_cli(
+        &data,
+        None,
+        None,
+        &[],
+        &[
+            "permission",
+            "allow",
+            "--run",
+            &run_id,
+            "--id",
+            "p1",
+            "--reason",
+            "read only",
+        ],
+    );
+    assert!(allowed.status.success(), "{allowed:?}");
+    let late = run_cli(
+        &data,
+        None,
+        None,
+        &[],
+        &[
+            "permission",
+            "deny",
+            "--run",
+            &run_id,
+            "--id",
+            "p1",
+            "--user",
+        ],
+    );
+    assert!(!late.status.success());
+    assert!(String::from_utf8_lossy(&late.stderr).contains("already allowed by coordinator"));
+    let finished = child.wait_with_output().expect("worker exit");
+    assert_eq!(finished.status.code(), Some(0), "{finished:?}");
+}

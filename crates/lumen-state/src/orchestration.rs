@@ -3,7 +3,10 @@
 //! The engine and its JSONL store live in `lumen-orchestration`; this module reads the store into
 //! [`OrchestrationUi`] for the view and writes the settings edits back to `config.json`.
 
-use lumen_orchestration::model::{AgentConfig, AgentRole, OrchestrationConfig, Run, TaskState};
+use lumen_orchestration::model::{
+    AgentConfig, AgentRole, Decider, OrchestrationConfig, PermissionRequest, PermissionStatus, Run,
+    TaskState,
+};
 use lumen_orchestration::store::{RunSummary, Store};
 
 use crate::State;
@@ -23,6 +26,49 @@ pub const ORCHESTRATION_AGENTS: &[(&str, &[&str])] = &[
     ("amp", &["-x"]),
 ];
 
+/// One "How to use it" example: id, title id, summary id and the prompt an agent receives.
+#[derive(Clone, Copy, Debug)]
+pub struct OrchestrationExample {
+    pub id: &'static str,
+    pub title: &'static str,
+    pub summary: &'static str,
+    pub prompt: &'static str,
+}
+
+/// The "How to use it" cards of the Orchestration pane. Prompts are agent input, not UI text.
+pub const ORCHESTRATION_EXAMPLES: [OrchestrationExample; 5] = [
+    OrchestrationExample {
+        id: "handoff",
+        title: "settings.orchestration_ex_handoff",
+        summary: "settings.orchestration_ex_handoff_desc",
+        prompt: "Use `lumen orchestrate` to hand off this billing settings task to the idle Claude agent. Include the goal, current context, and next steps. Report delivery, then stop.", // i18n-ignore
+    },
+    OrchestrationExample {
+        id: "worktree-handoff",
+        title: "settings.orchestration_ex_worktree",
+        summary: "settings.orchestration_ex_worktree_desc",
+        prompt: "Use `lumen orchestrate` to hand off the cleanup to the agent in the settings-polish worktree. Send the goal, files, and expected result. Report delivery, then stop.", // i18n-ignore
+    },
+    OrchestrationExample {
+        id: "child-sequence",
+        title: "settings.orchestration_ex_sequence",
+        summary: "settings.orchestration_ex_sequence_desc",
+        prompt: "Use `lumen orchestrate` to run this auth refactor in phases: plan, backend, UI, then tests. Start each child agent after the previous phase is done.", // i18n-ignore
+    },
+    OrchestrationExample {
+        id: "child-parallel",
+        title: "settings.orchestration_ex_parallel",
+        summary: "settings.orchestration_ex_parallel_desc",
+        prompt: "Use `lumen orchestrate` to split this auth refactor across parallel child agents: API contract, backend call sites, UI flow, and test gaps.", // i18n-ignore
+    },
+    OrchestrationExample {
+        id: "child-worktrees",
+        title: "settings.orchestration_ex_split",
+        summary: "settings.orchestration_ex_split_desc",
+        prompt: "Use `lumen orchestrate` to split this onboarding update into smaller PRs, each in its own child worktree: setup state, settings UI, copy, and tests.", // i18n-ignore
+    },
+];
+
 /// Numeric settings steppers of the Orchestration pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OrchestrationNumber {
@@ -38,6 +84,9 @@ pub(crate) struct OrchestrationUi {
     pub(crate) run: Option<Run>,
     pub(crate) runs: Vec<RunSummary>,
     pub(crate) recovered: Vec<String>,
+    /// Agent programs the last check could not find, as `(role, program)`; `None` before the
+    /// first check.
+    pub(crate) check: Option<Vec<(AgentRole, String)>>,
     /// The engine the IPC methods drive, opened on first use so live worker results survive
     /// across calls. Local CLI runs without the app use their own engine.
     pub(crate) engine: Option<lumen_orchestration::Orchestrator>,
@@ -133,6 +182,72 @@ impl State {
         self.update_orchestration_config(|config| config.default_review_gate = on);
     }
 
+    /// Allow or forbid coordinators to answer worker permission requests. The runtime reads the
+    /// flag on every answer, so it takes effect for requests already waiting.
+    pub fn orchestration_set_coordinator_approvals(&mut self, on: bool) {
+        self.update_orchestration_config(|config| config.coordinator_approvals = on);
+    }
+
+    /// Set the worker nesting limit directly (clamped to 1-8).
+    pub fn orchestration_set_depth(&mut self, depth: u32) {
+        self.update_orchestration_config(|config| config.max_worker_depth = depth);
+    }
+
+    /// Put the stored nesting limit into the number field's text.
+    pub fn orchestration_sync_depth_field(&mut self) {
+        let depth = self.orchestration_config().max_worker_depth.to_string();
+        self.settings_set_text(crate::SettingsField::OrchestrationDepth, &depth);
+    }
+
+    /// Commit the number field: a positive integer is stored (clamped to 1-8), anything else
+    /// restores the stored value.
+    pub fn orchestration_commit_depth_text(&mut self, text: &str) {
+        if let Ok(depth) = text.trim().parse::<u32>()
+            && depth >= 1
+        {
+            self.orchestration_set_depth(depth);
+        }
+        self.orchestration_sync_depth_field();
+    }
+
+    /// Permission requests of the viewed run still waiting for an answer.
+    pub fn orchestration_pending_permissions(&self) -> Vec<&PermissionRequest> {
+        self.orchestration
+            .run
+            .as_ref()
+            .map(|run| {
+                run.permissions
+                    .iter()
+                    .filter(|request| request.status == PermissionStatus::Pending)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// Answer a permission request of the viewed run as the user. The first answer counts, so a
+    /// request a coordinator already answered is left as it is.
+    pub fn orchestration_answer_permission(&mut self, id: &str, allow: bool) {
+        let Some(run_id) = self
+            .orchestration
+            .run
+            .as_ref()
+            .map(|run| run.meta.id.clone())
+        else {
+            return;
+        };
+        let result = lumen_orchestration::Orchestrator::open(self.data_dir()).decide_permission(
+            &run_id,
+            id,
+            allow,
+            Decider::User,
+            "",
+        );
+        if let Err(err) = result {
+            self.settings_note(err);
+        }
+        self.orchestration_refresh();
+    }
+
     /// Turn worktree auto-release on or off.
     pub fn orchestration_set_auto_release(&mut self, on: bool) {
         self.update_orchestration_config(|config| config.worker_auto_release = on);
@@ -187,6 +302,43 @@ impl State {
         let mut orchestrator = lumen_orchestration::Orchestrator::open(self.data_dir());
         self.orchestration.recovered = orchestrator.recover(&id).unwrap_or_default();
         self.orchestration_refresh();
+    }
+
+    /// Copy the prompt of "How to use it" example `index` to the clipboard.
+    pub fn orchestration_copy_example(&mut self, index: usize) {
+        if let Some(example) = ORCHESTRATION_EXAMPLES.get(index) {
+            self.copy_text(example.prompt, "example prompt");
+        }
+    }
+
+    /// Deterministic check result for scene renders: every agent found, or the three roles'
+    /// default programs missing.
+    pub(crate) fn scene_orchestration_check(&mut self, missing: bool) {
+        self.orchestration.check = Some(if missing {
+            vec![(AgentRole::Worker, "claude".to_owned())]
+        } else {
+            Vec::new()
+        });
+    }
+
+    /// Re-run the "Orchestration tools" check: every role's agent program must resolve on PATH
+    /// (or be an existing absolute path). Missing programs are listed in the Settings pane.
+    pub fn orchestration_recheck(&mut self) {
+        let config = self.orchestration_config();
+        let missing = AgentRole::ALL
+            .into_iter()
+            .filter_map(|role| {
+                let program = config.agent(role).program.trim().to_owned();
+                (program.is_empty() || !lumen_workspace::open_in::on_path(&program))
+                    .then_some((role, program))
+            })
+            .collect();
+        self.orchestration.check = Some(missing);
+    }
+
+    /// Roles whose agent program was not found by the last check (`None` before the first).
+    pub fn orchestration_check(&self) -> Option<&[(AgentRole, String)]> {
+        self.orchestration.check.as_deref()
     }
 
     /// Open the Orchestration page (task graph with states).
@@ -373,6 +525,18 @@ impl State {
             read: false,
         };
         run.messages.push(message);
+        run.permissions.push(PermissionRequest {
+            id: "p1".to_owned(),
+            run_id: "r-scene".to_owned(),
+            task_id: "notes".to_owned(),
+            action: "cargo fmt --all".to_owned(),
+            reason: "The reviewer asked for formatted sources.".to_owned(),
+            status: PermissionStatus::Pending,
+            decided_by: None,
+            decision_reason: String::new(),
+            created_at: 1_700_000_340,
+            decided_at: None,
+        });
         self.orchestration.run = Some(run.clone());
         self.orchestration.runs = vec![lumen_orchestration::summarize(&run)];
         self.pages.open(PageKind::Orchestration);

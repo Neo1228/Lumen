@@ -1,7 +1,7 @@
 //! `lumen orchestrate …`: multi-agent orchestration from the CLI.
 //!
-//! Verbs: start, run, add-task, list, status, tick, send, inbox, done, gate, cancel, recover,
-//! wait, config, serve, api, mcp. Agents use send/inbox/done to talk to the coordinator and report
+//! Verbs: start, run, add-task, list, status, tick, send, inbox, done, gate, permission, cancel,
+//! recover, wait, config, serve, api, mcp. Agents use send/inbox/done to talk to the coordinator and report
 //! results; the driver (`run` / `tick --wait`) dispatches tasks into worktrees and evaluates
 //! gates. `--data-dir <dir>` selects the store (also `LUMEN_HOME`).
 
@@ -15,7 +15,8 @@ use serde_json::{Value, json};
 use lumen_orchestration::RunState;
 use lumen_orchestration::mcp;
 use lumen_orchestration::model::{
-    AgentConfig, GateSpec, MessageKind, OrchestrationConfig, TaskSpec,
+    AgentConfig, Decider, GateSpec, MessageKind, OrchestrationConfig, PermissionRequest,
+    PermissionStatus, TaskSpec,
 };
 use lumen_orchestration::runtime::Orchestrator;
 use lumen_orchestration::server;
@@ -24,7 +25,7 @@ use lumen_platform::ipc::Client;
 
 use crate::error::CliError;
 
-const USAGE: &str = "usage: lumen orchestrate <start|run|add-task|list|status|tick|send|inbox|done|gate|cancel|recover|wait|config|serve|api|mcp> [options]";
+const USAGE: &str = "usage: lumen orchestrate <start|run|add-task|list|status|tick|send|inbox|done|gate|permission|cancel|recover|wait|config|serve|api|mcp> [options]";
 
 /// Parsed flags of one orchestration verb.
 #[derive(Default)]
@@ -198,6 +199,7 @@ pub(crate) fn run_orchestrate(raw: &[String], data_dir: Option<&Path>) -> Result
         "inbox" | "recv" => cmd_inbox(rest, &dir),
         "done" => cmd_done(rest, &dir),
         "gate" => cmd_gate(rest, &dir),
+        "permission" | "permissions" => cmd_permission(rest, &dir),
         "cancel" => cmd_cancel(rest, &dir),
         "recover" => cmd_recover(rest, &dir),
         "wait" => cmd_wait(rest, &dir),
@@ -865,6 +867,148 @@ fn cmd_gate(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     Ok(if run.state == RunState::Failed { 1 } else { 0 })
 }
 
+fn permission_line(request: &PermissionRequest) -> String {
+    let answer = match request.status {
+        PermissionStatus::Pending => String::new(),
+        status => {
+            let by = request.decided_by.map_or("?", Decider::label);
+            if request.decision_reason.is_empty() {
+                format!(" {} by {by}", status.label())
+            } else {
+                format!(" {} by {by}: {}", status.label(), request.decision_reason)
+            }
+        }
+    };
+    format!(
+        "{}  {}  {}  [{}]{answer}",
+        request.id,
+        request.task_id,
+        request.action,
+        request.status.label()
+    )
+}
+
+/// `lumen orchestrate permission <request|allow|deny|list|status>`.
+///
+/// A worker asks with `request` (task defaults to `$LUMEN_ORCHESTRATION_TASK_ID`; `--wait <secs>`
+/// polls for the answer and exits 0 when allowed, 1 when denied, 2 on timeout). `allow` and `deny`
+/// answer as the coordinator, which the "coordinators approve worker permissions" setting must
+/// allow and which needs `--reason`; `--user` answers as the user. The first answer counts.
+fn cmd_permission(rest: &[String], dir: &Path) -> Result<i32, CliError> {
+    let Some(verb) = rest.first().map(String::as_str) else {
+        return Err(invalid(
+            "usage: lumen orchestrate permission <request|allow|deny|list|status> [options]",
+        ));
+    };
+    let args = Args::parse(
+        &rest[1..],
+        &["--run", "--task", "--action", "--reason", "--id", "--wait"],
+        &["--json", "--user"],
+    )?;
+    let mut orchestrator = Orchestrator::open(dir);
+    let env_run = std::env::var("LUMEN_ORCHESTRATION_RUN_ID").ok();
+    let run_id = match args.value("--run").or(env_run.as_deref()) {
+        Some(id) => id.to_owned(),
+        None => resolve_run_id(&orchestrator, None)?,
+    };
+    let print = |request: &PermissionRequest| -> Result<(), CliError> {
+        if args.json() {
+            print_json(&json!(request))
+        } else {
+            println!("{}", permission_line(request));
+            Ok(())
+        }
+    };
+    match verb {
+        "request" => {
+            let env_task = std::env::var("LUMEN_ORCHESTRATION_TASK_ID").ok();
+            let task = args
+                .value("--task")
+                .or(env_task.as_deref())
+                .ok_or_else(|| invalid("permission request needs --task"))?;
+            let request = orchestrator
+                .request_permission(
+                    &run_id,
+                    task,
+                    args.required("--action")?,
+                    args.value("--reason").unwrap_or(""),
+                )
+                .map_err(runtime)?;
+            print(&request)?;
+            let wait = parse_u64(args.value("--wait"), 0, "--wait")?;
+            if wait == 0 {
+                return Ok(0);
+            }
+            let deadline = Instant::now() + Duration::from_secs(wait);
+            loop {
+                let current = orchestrator
+                    .permission(&run_id, &request.id)
+                    .map_err(runtime)?;
+                match current.status {
+                    PermissionStatus::Allowed => {
+                        print(&current)?;
+                        return Ok(0);
+                    }
+                    PermissionStatus::Denied => {
+                        print(&current)?;
+                        return Ok(1);
+                    }
+                    PermissionStatus::Pending => {}
+                }
+                if Instant::now() >= deadline {
+                    return Ok(2);
+                }
+                std::thread::sleep(Duration::from_millis(250));
+            }
+        }
+        "allow" | "deny" => {
+            let by = if args.switch("--user") {
+                Decider::User
+            } else {
+                Decider::Coordinator
+            };
+            let request = orchestrator
+                .decide_permission(
+                    &run_id,
+                    args.required("--id")?,
+                    verb == "allow",
+                    by,
+                    args.value("--reason").unwrap_or(""),
+                )
+                .map_err(runtime)?;
+            print(&request)?;
+            Ok(0)
+        }
+        "status" => {
+            let request = orchestrator
+                .permission(&run_id, args.required("--id")?)
+                .map_err(runtime)?;
+            print(&request)?;
+            Ok(match request.status {
+                PermissionStatus::Allowed => 0,
+                PermissionStatus::Denied => 1,
+                PermissionStatus::Pending => 2,
+            })
+        }
+        "list" => {
+            let run = orchestrator.run(&run_id).map_err(runtime)?;
+            if args.json() {
+                print_json(&json!(run.permissions))?;
+            } else if run.permissions.is_empty() {
+                println!("no permission requests");
+            } else {
+                for request in &run.permissions {
+                    println!("{}", permission_line(request));
+                }
+            }
+            Ok(0)
+        }
+        other => Err(invalid(format!(
+            "unknown permission command '{other}'. usage: lumen orchestrate permission <request|allow|deny|list|status>"
+        ))),
+    }
+}
+
 fn cmd_cancel(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     let args = Args::parse(rest, &["--run", "--task"], &["--json"])?;
     let mut live_params = json!({});
@@ -1003,6 +1147,7 @@ fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         "--test-command",
         "--max-depth",
         "--auto-release",
+        "--coordinator-approvals",
     ];
     let args = Args::parse(rest, &valued, &["--json", "--reset"])?;
     let store = Store::new(dir);
@@ -1044,6 +1189,9 @@ fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     }
     if let Some(raw) = args.value("--auto-release") {
         config.worker_auto_release = parse_on_off(raw, "--auto-release")?;
+    }
+    if let Some(raw) = args.value("--coordinator-approvals") {
+        config.coordinator_approvals = parse_on_off(raw, "--coordinator-approvals")?;
     }
     if let Some(raw) = args.value("--test-command") {
         let command: Vec<String> = raw.split_whitespace().map(str::to_owned).collect();
@@ -1111,6 +1259,14 @@ fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         println!(
             "auto release: {}",
             if config.worker_auto_release {
+                "on"
+            } else {
+                "off"
+            }
+        );
+        println!(
+            "coordinator approvals: {}",
+            if config.coordinator_approvals {
                 "on"
             } else {
                 "off"

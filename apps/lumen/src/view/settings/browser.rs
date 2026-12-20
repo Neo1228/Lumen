@@ -267,19 +267,45 @@ pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
                 }),
             ],
         ));
+        let stored = state.browser_imported_cookie_count();
+        let mut description = tr("settings.browser_cookies_desc");
+        if stored > 0 {
+            description.push(' ');
+            description.push_str(&crate::view::i18n::tr_args(
+                "settings.browser_cookies_count",
+                &[("n", crate::state::i18n::Arg::Usize(stored))],
+            ));
+        }
+        let mut controls = vec![
+            text_field(
+                state,
+                kp,
+                SettingsField::BrowserCookieFile,
+                "settings.browser_cookies_path",
+                (cols.content_w * 0.38).clamp(140.0, 260.0).round(),
+            ),
+            action_button(state, kp, "browser.cookies.import", "Import", |s| {
+                let path = s
+                    .settings_ui()
+                    .text(SettingsField::BrowserCookieFile)
+                    .to_owned();
+                s.browser_import_cookies(&path);
+            }),
+        ];
+        if stored > 0 {
+            controls.push(action_button(
+                state,
+                kp,
+                "browser.cookies.forget",
+                "settings.browser_cookies_forget",
+                |s| s.browser_forget_imported_cookies(),
+            ));
+        }
         rows.push(settings_action_row(
             cols,
             "2 · Import browser cookies",
-            "Import logins into Default so agents can use sites you are signed in to.",
-            vec![action_button(
-                state,
-                kp,
-                "browser.cookies.import",
-                "Import",
-                |s| {
-                    s.settings_show_note("No cookies imported");
-                },
-            )],
+            &description,
+            controls,
         ));
         rows.push(prompt_examples(state, cols, kp));
     }

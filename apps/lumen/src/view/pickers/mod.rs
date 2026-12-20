@@ -22,6 +22,7 @@ mod composer_popover;
 mod context;
 pub(super) mod rows;
 
+mod brand;
 pub(super) use composer_popover::{composer_popover, is_anchored, provider_glyph};
 
 /// lucide `list-filter`, the Filter pill's glyph.

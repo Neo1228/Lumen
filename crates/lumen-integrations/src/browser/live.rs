@@ -302,6 +302,8 @@ pub enum LiveCommand {
     ClearFind,
     Emulate(Option<String>),
     ClearData(super::cdp::ClearKind),
+    /// Set imported cookies in the browser (`Network.setCookies`).
+    ImportCookies(Vec<super::cookies::ImportedCookie>),
     RefreshTabs,
     ClearLogs,
     DismissDownloads,
@@ -1260,6 +1262,14 @@ impl Session {
             }
             LiveCommand::Emulate(requested) => self.emulate(requested.as_deref())?,
             LiveCommand::ClearData(kind) => self.clear_data(kind)?,
+            LiveCommand::ImportCookies(cookies) => {
+                if !cookies.is_empty() {
+                    self.fire(
+                        "Network.setCookies",
+                        super::cookies::set_cookies_params(&cookies),
+                    )?;
+                }
+            }
             LiveCommand::RefreshTabs => self.refresh_tabs(),
             LiveCommand::ClearLogs => {
                 self.log.clear();

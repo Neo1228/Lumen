@@ -115,3 +115,88 @@ fn scene_fixture_shows_a_task_graph_with_states() {
     assert!(states.contains(&lumen_orchestration::TaskState::Pending));
     assert_eq!(run.messages.len(), 1);
 }
+
+#[test]
+fn nesting_field_commits_valid_numbers_and_restores_invalid_text() {
+    let (mut state, _dir) = fresh_state("orch-depth-field");
+    state.settings_select_pane(SettingsPane::Orchestration);
+    assert_eq!(
+        state.settings_ui().text(SettingsField::OrchestrationDepth),
+        "4"
+    );
+    state.orchestration_commit_depth_text(" 6 ");
+    assert_eq!(state.orchestration_config().max_worker_depth, 6);
+    // Out of range clamps; text that is not a positive integer restores the stored value.
+    state.orchestration_commit_depth_text("99");
+    assert_eq!(state.orchestration_config().max_worker_depth, 8);
+    for bad in ["0", "-3", "two", ""] {
+        state.orchestration_commit_depth_text(bad);
+        assert_eq!(state.orchestration_config().max_worker_depth, 8, "{bad}");
+        assert_eq!(
+            state.settings_ui().text(SettingsField::OrchestrationDepth),
+            "8"
+        );
+    }
+}
+
+#[test]
+fn coordinator_approvals_setting_gates_coordinator_answers_and_user_answers_first() {
+    let (mut state, _dir) = fresh_state("orch-approvals");
+    let data = state.data_dir().to_path_buf();
+    assert!(!state.orchestration_config().coordinator_approvals);
+    let mut orchestrator = lumen_orchestration::Orchestrator::open(&data);
+    let spec = lumen_orchestration::TaskSpec {
+        id: "a".to_owned(),
+        title: "Task A".to_owned(),
+        prompt: "do a".to_owned(),
+        deps: Vec::new(),
+        agent: String::new(),
+        gates: Vec::new(),
+        max_retries: None,
+        timeout_secs: None,
+    };
+    let run = orchestrator
+        .start_with_specs("goal", None, None, vec![spec], data.join("work"))
+        .expect("run");
+    let run_id = run.meta.id.clone();
+    let first = orchestrator
+        .request_permission(&run_id, "a", "touch x", "need a file")
+        .expect("request");
+    let second = orchestrator
+        .request_permission(&run_id, "a", "touch y", "need another")
+        .expect("request");
+    state.open_orchestration_page();
+    assert_eq!(state.orchestration_pending_permissions().len(), 2);
+    // Off: the coordinator is refused; the setting then lets it answer.
+    assert!(
+        orchestrator
+            .decide_permission(
+                &run_id,
+                &first.id,
+                true,
+                lumen_orchestration::Decider::Coordinator,
+                "ok"
+            )
+            .is_err()
+    );
+    state.orchestration_set_coordinator_approvals(true);
+    assert!(state.orchestration_config().coordinator_approvals);
+    orchestrator
+        .decide_permission(
+            &run_id,
+            &first.id,
+            true,
+            lumen_orchestration::Decider::Coordinator,
+            "needed for the task",
+        )
+        .expect("coordinator answer");
+    // The user answering the same request afterwards changes nothing; the other one is allowed.
+    state.orchestration_refresh();
+    state.orchestration_answer_permission(&first.id, false);
+    state.orchestration_answer_permission(&second.id, false);
+    let shown = state.orchestration_view_run().expect("run");
+    use lumen_orchestration::PermissionStatus;
+    assert_eq!(shown.permissions[0].status, PermissionStatus::Allowed);
+    assert_eq!(shown.permissions[1].status, PermissionStatus::Denied);
+    assert!(state.orchestration_pending_permissions().is_empty());
+}

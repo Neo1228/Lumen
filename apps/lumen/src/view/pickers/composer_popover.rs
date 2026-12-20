@@ -63,6 +63,9 @@ const SPARKLES: &str = lucide!(
 
 /// The glyph and tint of an agent / backend (`AgentIcon`): the CLIs keep their own mark.
 pub(in crate::view) fn provider_glyph(provider: &str) -> (&'static str, Color) {
+    if let Some((svg, tint)) = super::brand::brand_glyph(provider) {
+        return (svg, tint.unwrap_or_else(fg_text));
+    }
     match provider {
         "claude-cli" | "anthropic" => (ASTERISK, Color::rgb(0xd9, 0x77, 0x57)),
         "codex-cli" => (HEXAGON, fg_text()),

@@ -187,8 +187,11 @@ pub use self::plugin_host::{
 pub use lumen_agents::maintain::CommandKind as AgentCommandKind;
 pub use lumen_orchestration::model::{
     AgentConfig as OrchestrationAgentConfig, AgentRole as OrchestrationRole,
-    GateSpec as OrchestrationGate, Run as OrchestrationRun, RunState as OrchestrationRunState,
-    Task as OrchestrationTask, TaskState as OrchestrationTaskState,
+    Decider as OrchestrationDecider, GateSpec as OrchestrationGate,
+    PermissionRequest as OrchestrationPermission,
+    PermissionStatus as OrchestrationPermissionStatus, Run as OrchestrationRun,
+    RunState as OrchestrationRunState, Task as OrchestrationTask,
+    TaskState as OrchestrationTaskState,
 };
 
 /// The bot model and its parts, for the view.
@@ -289,7 +292,8 @@ pub use self::notify::{
 };
 pub use self::onboarding::{OnboardingState, OnboardingStep, ProviderCheck};
 pub use self::orchestration::{
-    ORCHESTRATION_AGENTS, OrchestrationNumber, orchestration_agent_for, orchestration_next_agent,
+    ORCHESTRATION_AGENTS, ORCHESTRATION_EXAMPLES, OrchestrationExample, OrchestrationNumber,
+    orchestration_agent_for, orchestration_next_agent,
 };
 pub use self::os::shift_prefix;
 pub use self::overlay_dialogs::{
