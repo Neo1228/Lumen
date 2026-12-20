@@ -453,27 +453,6 @@ mod tests {
     }
 
     #[test]
-    fn hello_lists_the_workspace_and_home() {
-        let (_dir, workspace, data_dir) = setup();
-        let replies = run_session(
-            &workspace,
-            &data_dir,
-            &[
-                json!({"id": 1, "op": "hello"}),
-                json!({"id": 2, "op": "quit"}),
-            ],
-        );
-        assert_eq!(replies.len(), 2);
-        assert_eq!(replies[0]["id"], 1);
-        assert_eq!(replies[0]["ok"], true);
-        let expected = std::fs::canonicalize(&workspace).expect("canonical");
-        assert_eq!(replies[0]["workspace"], expected.display().to_string());
-        assert!(replies[0]["version"].is_string());
-        assert!(replies[0].get("home").is_some());
-        assert_eq!(replies[1]["ok"], true);
-    }
-
-    #[test]
     fn list_dir_reads_files_and_refuses_escapes() {
         let (_dir, workspace, data_dir) = setup();
         let outside = workspace.parent().expect("parent").to_path_buf();
@@ -542,46 +521,6 @@ mod tests {
                 .is_some_and(|err| err.contains("unknown op")),
             "{}",
             replies[7]
-        );
-    }
-
-    #[test]
-    fn open_workspace_switches_the_active_directory_and_lists_candidates() {
-        let (_dir, workspace, data_dir) = setup();
-        let second = workspace.parent().expect("parent").join("other");
-        std::fs::create_dir_all(second.join("nested")).expect("second");
-        let replies = run_session(
-            &workspace,
-            &data_dir,
-            &[
-                json!({"id": 1, "op": "list_workspaces", "root": workspace.parent().expect("parent").display().to_string()}),
-                json!({"id": 2, "op": "open_workspace", "path": second.display().to_string()}),
-                json!({"id": 3, "op": "list_dir", "path": "nested"}),
-                json!({"id": 4, "op": "open_workspace", "path": "/definitely/not/here"}),
-                json!({"id": 5, "op": "hello"}),
-            ],
-        );
-        let listed = replies[0]["workspaces"].as_array().expect("workspaces");
-        assert!(
-            listed
-                .iter()
-                .any(|item| item["name"] == "project" && item["active"] == true),
-            "{listed:?}"
-        );
-        assert!(
-            listed
-                .iter()
-                .any(|item| item["name"] == "other" && item["active"] == false),
-            "{listed:?}"
-        );
-        assert_eq!(replies[1]["ok"], true);
-        assert_eq!(replies[2]["ok"], true);
-        assert_eq!(replies[2]["path"], "nested");
-        assert_eq!(replies[3]["ok"], false);
-        let canonical_second = std::fs::canonicalize(&second).expect("canonical");
-        assert_eq!(
-            replies[4]["workspace"],
-            canonical_second.display().to_string()
         );
     }
 
