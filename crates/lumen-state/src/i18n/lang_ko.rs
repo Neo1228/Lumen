@@ -359,7 +359,7 @@ pub(super) static OVERLAY: &[(&str, &str)] = &[
     ("bots.schedules", "일정"),
     ("bots.search_templates", "템플릿 검색"),
     ("bots.set_up", "설정"),
-    ("bots.show_bots_and_let_them_receive_messages_and_run", "봇을 표시하고 메시지를 받고 일정을 실행하게 합니다. 끄면 봇이 숨겨지지만 파일, 기억, 대화는 그대로 남습니다."),
+    ("bots.show_bots_and_let_them_receive_messages_and_run", "로컬과 원격 봇을 표시하고, 로컬 봇이 메시지를 받고 자동화를 실행하게 합니다. 끄면 봇이 숨겨지지만 파일, 기억, 대화는 그대로 남습니다."),
     ("bots.soul", "소울"),
     ("bots.standing_instructions", "상시 지침"),
     ("bots.start_from_a_template_or_a_blank_bot", "템플릿이나 빈 봇으로 시작합니다."),
