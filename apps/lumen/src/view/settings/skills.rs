@@ -1,10 +1,11 @@
 //! Skills pane: share skills with an unlisted link, and every skill and command found for
 //! this workspace, each switched on or off.
 
+use crate::icons::AppIcon;
 use crate::state::{SkillEntry, SkillKind};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, named_button};
-use crate::view::settings::how_to::how_to_row;
+use crate::view::settings::how_to::{OpenButton, how_to_row};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
@@ -142,7 +143,13 @@ pub(super) fn skills_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                     "Revoking blocks future access. Skills already installed on another machine remain there.",
                 ),
             ],
-            None,
+            Some(OpenButton {
+                key: format!("{kp}settings.share.open_skills"),
+                title: "Open skills",
+                description: "Publish a bundle, install from a link, or manage installed and shared skills.",
+                icon: AppIcon::Brain,
+                on_press: State::open_skills_page,
+            }),
             card_w,
         ),
     ];

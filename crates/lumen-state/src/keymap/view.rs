@@ -53,6 +53,15 @@ pub struct ShortcutGroup {
     pub rows: Vec<ShortcutRow>,
 }
 
+/// Title shown in the Shortcuts pane, matching the reference wording where it differs.
+fn display_title(id: &str, fallback: &'static str) -> &'static str {
+    match id {
+        "worktree.navigateUp" => "Previous worktree",
+        "worktree.navigateDown" => "Next worktree",
+        _ => fallback,
+    }
+}
+
 /// A digit binding stands for 1 to 9: show the range on its last key cap.
 fn digit_range(digits: bool, mut parts: Vec<Vec<String>>) -> Vec<Vec<String>> {
     if digits {
@@ -78,7 +87,7 @@ impl State {
                     .filter(|def| def.category == *category)
                     .map(|def| ShortcutRow {
                         id: def.id,
-                        title: def.title,
+                        title: display_title(def.id, def.title),
                         chords: map.labels(def.id),
                         parts: digit_range(def.digits, map.label_parts(def.id)),
                         fixed: def.kind == Kind::Fixed,
@@ -115,7 +124,7 @@ impl State {
                                     pending.chord,
                                     cfg!(target_os = "macos"),
                                 ),
-                                other: pending.other.title,
+                                other: display_title(pending.other.id, pending.other.title),
                                 can_swap: map.chords(def.id).get(pending.slot).is_some(),
                             }),
                     })
