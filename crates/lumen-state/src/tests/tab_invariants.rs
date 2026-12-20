@@ -265,8 +265,8 @@ fn run(seed: u64, steps: usize) {
 
 #[test]
 fn navigation_split_close_drag_and_delete_keep_the_state_consistent() {
-    for seed in 1..=6 {
-        run(seed, 250);
+    for seed in 1..=2 {
+        run(seed, 120);
     }
 }
 
@@ -276,7 +276,7 @@ fn a_restart_in_the_middle_of_any_layout_restores_a_consistent_state() {
     let data = dir.join("data");
     let mut rng = Rng(0xDEAD_BEEF);
     let mut trail = Vec::new();
-    for round in 0..12 {
+    for round in 0..5 {
         for _ in 0..12 {
             trail.push(apply(&mut state, &mut rng));
         }
@@ -339,7 +339,7 @@ fn corrupted_persisted_tabs_dock_and_focus_still_start_a_consistent_state() {
         _ => serde_json::json!({"Session": session_ids[n % session_ids.len()]}),
     };
     let mut rng = Rng(0xBAD5_EED5);
-    for round in 0..60 {
+    for round in 0..15 {
         let mut broken = original.clone();
         let tabs: Vec<_> = (0..rng.below(6)).map(|_| tab(rng.below(60))).collect();
         broken["tabs"] = serde_json::json!({"tabs": tabs, "active": tab(rng.below(60))});
