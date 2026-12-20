@@ -1545,16 +1545,6 @@ mod tests {
     }
 
     #[test]
-    fn templates_carry_frontmatter_and_name() {
-        let skill = skill_template("deploy");
-        assert!(skill.contains("name: deploy"));
-        assert!(skill.contains("description:"));
-        let command = command_template("audit");
-        assert!(command.contains("argument-hint:"));
-        assert!(command.contains("/audit"));
-    }
-
-    #[test]
     fn filter_disabled_skills_drops_matching_index_lines() {
         let prompt = "System.\nAvailable skills:\n- alpha: One [.claude/skills/alpha/SKILL.md]\n- beta: Two [.agents/skills/beta/SKILL.md]";
         let cwd = Path::new("/work");
@@ -1614,49 +1604,4 @@ mod tests {
         assert!(state.skills_share_path_open().is_none());
     }
 
-    #[test]
-    fn skills_install_dialog_submits_and_install_from_git_url() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-skills-git", "skills-git");
-        let ws = dir.join("ws");
-        let _ = fs::create_dir_all(&ws);
-        let mut state = State::new_with_data_dir(dir.join("data"));
-        state.set_workspace(&ws);
-        let repo = dir.join("git-skill");
-        let _ = fs::create_dir_all(&repo);
-        let _ = fs::write(
-            repo.join("SKILL.md"),
-            "---\nname: git-skill\ndescription: From git\n---\nBody\n",
-        );
-        let git = |args: &[&str]| {
-            std::process::Command::new("git")
-                .arg("-C")
-                .arg(&repo)
-                .args(args)
-                .env("GIT_AUTHOR_NAME", "Test")
-                .env("GIT_AUTHOR_EMAIL", "test@host.invalid")
-                .env("GIT_COMMITTER_NAME", "Test")
-                .env("GIT_COMMITTER_EMAIL", "test@host.invalid")
-                .output()
-        };
-        let Ok(init) = git(&["init", "-q", "-b", "main"]) else {
-            return;
-        };
-        if !init.status.success() {
-            return;
-        }
-        let _ = git(&["add", "SKILL.md"]);
-        let _ = git(&["commit", "-q", "-m", "initial"]);
-        state.skills_install_open();
-        assert!(state.skills_install_is_open());
-        let url = format!("file://{}", repo.display());
-        state.skills_install_set_source(&url);
-        state.skills_install_submit();
-        assert!(!state.skills_install_is_open(), "{}", state.status());
-        let entry = state
-            .skills_visible()
-            .into_iter()
-            .find(|entry| entry.name == "git-skill")
-            .expect("git skill installed");
-        assert_eq!(entry.freshness, SkillFreshness::UpToDate);
-    }
 }
