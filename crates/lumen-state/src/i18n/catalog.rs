@@ -2107,6 +2107,14 @@ pub static CATALOG: &[Message] = &[
         source: "Next",
     },
     Message {
+        id: "chat.agent_card.next_question",
+        source: "Next question",
+    },
+    Message {
+        id: "chat.agent_card.pager",
+        source: "{n} of {total}",
+    },
+    Message {
         id: "chat.agent_card.pick_option_hint",
         source: "Pick an option",
     },
@@ -2115,12 +2123,20 @@ pub static CATALOG: &[Message] = &[
         source: "Or type what to change in the composer, then choose Keep planning",
     },
     Message {
+        id: "chat.agent_card.previous_question",
+        source: "Previous question",
+    },
+    Message {
         id: "chat.agent_card.question_title",
         source: "Question {n} of {total}",
     },
     Message {
         id: "chat.agent_card.submit",
         source: "Submit answers",
+    },
+    Message {
+        id: "chat.agent_card.type_answer",
+        source: "Type your answer",
     },
     Message {
         id: "chat.agent_card.type_answer_hint",
@@ -2149,6 +2165,10 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "chat.approval.approve_selected",
         source: "Approve selected",
+    },
+    Message {
+        id: "chat.approval.cancel",
+        source: "Cancel",
     },
     Message {
         id: "chat.approval.changed",
