@@ -853,6 +853,12 @@ impl El {
         self
     }
 
+    /// Drop shadow layers painted under the box (see [`crate::Shadow`]).
+    pub fn shadow(mut self, shadow: crate::Shadow) -> Self {
+        self.style.shadow = (!shadow.is_empty()).then_some(shadow);
+        self
+    }
+
     /// Border colour and width in px.
     pub fn border(mut self, color: Color, width: f32) -> Self {
         self.style.border = Some(color);

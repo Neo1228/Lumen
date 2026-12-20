@@ -24,6 +24,7 @@ mod layout;
 mod runtime;
 mod scene;
 mod scroll;
+mod shadow;
 mod style;
 mod text_field;
 mod theme;
@@ -50,6 +51,7 @@ pub use scene::{
     InputRegion, RectPrimitive, SHIMMER_LAYERS, Scene, Shimmer, Sweep, TextPrimitive, build_scene,
 };
 pub use scroll::{Overflow, RoundedClip, ScrollRegion, ScrollbarStyle, resolve_corner_radii};
+pub use shadow::{MAX_SHADOW_LAYERS, Shadow, ShadowLayer, ShadowRect, shadow_rects};
 pub use style::{
     FontWeight, MAX_UI_ZOOM, MIN_UI_ZOOM, Style, TEXT_INPUT_PAD_X_PX, TEXT_INPUT_PAD_Y_PX,
     TEXT_LINE_HEIGHT_RATIO, TextSpec,
