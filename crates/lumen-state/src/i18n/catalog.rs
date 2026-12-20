@@ -8021,7 +8021,8 @@ pub static CATALOG: &[Message] = &[
     Message {
         id: "platform.crash.none",
         source: "No crash reports recorded.",
-    },    Message {
+    },
+    Message {
         id: "platform.crash.preview",
         source: "Report contents (exactly what is copied or sent)",
     },

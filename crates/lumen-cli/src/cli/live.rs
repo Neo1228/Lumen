@@ -37,8 +37,7 @@ fn runtime_error(err: impl std::fmt::Display) -> CliError {
 }
 
 fn live(data_dir: &Path, method: &str, params: Value) -> Result<Value, CliError> {
-    let mut client =
-        lumen_platform::ipc::Client::connect(data_dir).map_err(runtime_error)?;
+    let mut client = lumen_platform::ipc::Client::connect(data_dir).map_err(runtime_error)?;
     client.call(method, params).map_err(runtime_error)
 }
 
@@ -98,10 +97,7 @@ pub(super) fn run_window(args: &[String], dir: Option<&Path>) -> Result<i32, Cli
                         || window.label() == *target
                 })
                 .ok_or_else(|| {
-                    CliError::coded(
-                        "not_found",
-                        format!("no open window matches '{target}'"),
-                    )
+                    CliError::coded("not_found", format!("no open window matches '{target}'"))
                 })?;
             lumen_state::window_registry::request_focus(&dir, &found.id, "cli")
                 .map_err(runtime_error)?;
@@ -207,10 +203,7 @@ pub(super) fn run_notes(args: &[String], dir: Option<&Path>) -> Result<i32, CliE
             if parsed.has("--json") {
                 print_json(&added)?;
             } else {
-                println!(
-                    "note saved: {}",
-                    added["file"].as_str().unwrap_or("")
-                );
+                println!("note saved: {}", added["file"].as_str().unwrap_or(""));
             }
             Ok(0)
         }
@@ -339,7 +332,12 @@ pub(super) fn run_open_url(args: &[String], dir: Option<&Path>) -> Result<i32, C
         .or_else(|| {
             let mut words = parsed.positionals.iter().cloned();
             let first = words.next()?;
-            Some(std::iter::once(first).chain(words).collect::<Vec<_>>().join(" "))
+            Some(
+                std::iter::once(first)
+                    .chain(words)
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            )
         })
         .filter(|url| !url.trim().is_empty())
         .ok_or_else(|| invalid_argument("usage: lumen open-url --url <url>"))?;

@@ -49,11 +49,19 @@ impl App {
                             ),
                             "approvals.resolve" | "prompt.send" | "open.file"
                             | "open.workspace" | "app.quit" => Ok(json!({"ok": true})),
-                            "notes.list" => Ok(json!({"notes": [{"file": "a.md", "title": "A", "modified": 1, "size": 2}]})),
+                            "notes.list" => Ok(
+                                json!({"notes": [{"file": "a.md", "title": "A", "modified": 1, "size": 2}]}),
+                            ),
                             "notes.add" => Ok(json!({"file": "a.md", "title": "A"})),
-                            "runs.list" => Ok(json!({"busy": false, "active_agents": 2, "queued_prompts": 1})),
-                            "sessions.read" => Ok(json!({"id": "s1", "title": "First", "messages": [{"role": "user", "text": "hi"}]})),
-                            "browser.tabs" => Ok(json!({"tabs": [{"id": "b1", "title": "Example", "url": "https://example.test"}]})),
+                            "runs.list" => {
+                                Ok(json!({"busy": false, "active_agents": 2, "queued_prompts": 1}))
+                            }
+                            "sessions.read" => Ok(
+                                json!({"id": "s1", "title": "First", "messages": [{"role": "user", "text": "hi"}]}),
+                            ),
+                            "browser.tabs" => Ok(
+                                json!({"tabs": [{"id": "b1", "title": "Docs", "url": "https://lumen.test"}]}),
+                            ),
                             "browser.navigate" => Ok(json!({"requested": true})),
                             _ => Err(RpcError::new("not_implemented", "fake")),
                         };
@@ -337,13 +345,16 @@ fn status_prefers_the_running_app_and_falls_back_to_stored_state() {
     );
 }
 
-
 #[test]
 fn live_commands_reach_the_running_app() {
     let app = App::start();
-    assert_eq!(app.run(&["notes", "list", "--json"]).expect("notes list"), 0);
     assert_eq!(
-        app.run(&["notes", "add", "remember", "this"]).expect("notes add"),
+        app.run(&["notes", "list", "--json"]).expect("notes list"),
+        0
+    );
+    assert_eq!(
+        app.run(&["notes", "add", "remember", "this"])
+            .expect("notes add"),
         0
     );
     assert_eq!(app.run(&["runs"]).expect("runs"), 0);
@@ -354,19 +365,25 @@ fn live_commands_reach_the_running_app() {
     );
     assert_eq!(app.run(&["browser", "tabs"]).expect("tabs"), 0);
     assert_eq!(
-        app.run(&["browser", "navigate", "https://example.test"]).expect("navigate"),
+        app.run(&["browser", "navigate", "https://lumen.test"])
+            .expect("navigate"),
         0
     );
     assert_eq!(app.run(&["quit"]).expect("quit"), 0);
     assert_eq!(
-        app.run(&["open-url", "--url", "https://example.test/docs"]).expect("open-url"),
+        app.run(&["open-url", "--url", "https://lumen.test/docs"])
+            .expect("open-url"),
         0
     );
     assert_eq!(
-        app.run(&["https://example.test/as-browser"]).expect("bare url"),
+        app.run(&["https://lumen.test/as-browser"])
+            .expect("bare url"),
         0
     );
-    assert!(app.run(&["open-url", "--url", "file:///etc/passwd"]).is_err());
+    assert!(
+        app.run(&["open-url", "--url", "file:///etc/passwd"])
+            .is_err()
+    );
     assert!(app.run(&["notes", "add"]).is_err());
     let methods = app.methods();
     for want in [
@@ -378,7 +395,10 @@ fn live_commands_reach_the_running_app() {
         "browser.navigate",
         "app.quit",
     ] {
-        assert!(methods.iter().any(|m| m == want), "missing {want} in {methods:?}");
+        assert!(
+            methods.iter().any(|m| m == want),
+            "missing {want} in {methods:?}"
+        );
     }
     let seen = app.seen.lock().map(|log| log.clone()).unwrap_or_default();
     assert!(
@@ -406,8 +426,7 @@ fn window_and_project_commands_read_registry_and_project_store() {
         0
     );
     assert_eq!(
-        run(&["window", "focus", workspace.to_str().expect("utf8")])
-            .expect("focus by workspace"),
+        run(&["window", "focus", workspace.to_str().expect("utf8")]).expect("focus by workspace"),
         0
     );
     assert!(run(&["window", "focus", "nope"]).is_err());
@@ -419,7 +438,10 @@ fn window_and_project_commands_read_registry_and_project_store() {
         r#"{"active":"p1","projects":[{"id":"p1","name":"Alpha","task_root":"/tmp","members":[{"name":"core","path":"/tmp/core","base_ref":"main"}]}]}"#,
     )
     .expect("projects file");
-    assert_eq!(run(&["project", "list", "--json"]).expect("project list"), 0);
+    assert_eq!(
+        run(&["project", "list", "--json"]).expect("project list"),
+        0
+    );
     assert!(run(&["project", "bogus"]).is_err());
     drop(handle);
 }
