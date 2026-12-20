@@ -502,11 +502,6 @@ impl State {
     }
 
     #[cfg(test)]
-    pub(crate) fn set_maintain_shell_for_test(&mut self, shell: &str) {
-        self.agent_launch.maintain.shell_override = Some(shell.to_owned());
-    }
-
-    #[cfg(test)]
     pub(crate) fn set_detect_path_for_test(&mut self, path: &str) {
         self.agent_launch.detect_path_override = Some(path.to_owned());
     }
