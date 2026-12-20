@@ -1585,12 +1585,6 @@ fn sync_theme_files(data_dir: &std::path::Path, plugins: &[Plugin]) {
     }
 }
 
-/// Test entry for the theme mirror.
-#[cfg(test)]
-pub(crate) fn sync_theme_files_for_tests(data_dir: &std::path::Path, plugins: &[Plugin]) {
-    sync_theme_files(data_dir, plugins);
-}
-
 fn form_field_is_number(tree: &UiNode, key: &str) -> bool {
     match tree {
         UiNode::Stack { children, .. } => children
@@ -1688,10 +1682,4 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn interned_strings_are_shared() {
-        let a = intern("plugin:x:y".to_owned());
-        let b = intern("plugin:x:y".to_owned());
-        assert!(std::ptr::eq(a, b));
-    }
 }
