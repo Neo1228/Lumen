@@ -786,6 +786,7 @@ fn merge_chunk(results: &mut Vec<SearchFileResult>, path: String, mut matches: V
     if matches.is_empty() {
         return;
     }
+    matches.sort_by_key(|m| (m.line, m.column, m.match_length));
     match results.binary_search_by(|file| file.path.as_str().cmp(path.as_str())) {
         Ok(index) => {
             if let Some(file) = results.get_mut(index) {
@@ -795,7 +796,6 @@ fn merge_chunk(results: &mut Vec<SearchFileResult>, path: String, mut matches: V
             }
         }
         Err(index) => {
-            matches.sort_by_key(|m| (m.line, m.column, m.match_length));
             results.insert(index, SearchFileResult { path, matches });
         }
     }

@@ -6,12 +6,12 @@ Runtime configuration read by Lumen processes and variables Lumen sets for child
 
 | Variable | Purpose | Default when unset |
 | --- | --- | --- |
-| `LUMEN_HOME` | Override the data directory | Platform data directory (`$XDG_DATA_HOME/lumen/lumen`, `~/.lumen/lumen` on macOS, `%APPDATA%\lumen\lumen`, `~/.local/share/lumen/lumen`) |
+| `LUMEN_HOME` | Override the data directory | Platform data directory (`$XDG_DATA_HOME/lumen/lumen`, `~/.lumen` on macOS with legacy `~/.hearth/lumen` fallback, `%APPDATA%\lumen\lumen`, `~/.local/share/lumen/lumen`) |
 | `LUMEN_SEED_DATA` | Set `1`, `true`, `yes`, or `on` to seed the starter conversation on a fresh data directory. `0` forces clean | Clean |
 | `LUMEN_RELEASES_URL` | Release feed URL for **Check for updates** | `updates.json` `releases_url`, otherwise the project GitHub releases |
 | `LUMEN_PLUGIN_DIR` | Directory of the active plugin, set by Lumen for MCP servers declared by a plugin | Unset |
 | `LUMEN_WINDOW_DEBUG` | Any value enables window-host debug logging | Unset |
-| `LUMEN_FONTS` | `bundled` skips the system font scan and uses only the bundled fonts (and JetBrains Mono as the monospace face), so text measures identically on every machine. Used by `scripts/regression_gate.sh` and the Linux scene job. Bundled Geist + Pretendard cover Latin, Korean and symbols; Han glyphs in bundled-only mode are not covered and fall back to system fonts otherwise | System fonts plus bundled fonts |
+| `LUMEN_FONTS` | `bundled` skips the system font scan and uses only the bundled fonts (and JetBrains Mono as the monospace face), so text measures identically on every machine. Used by `scripts/regression_gate.sh`, `scripts/screenshots.sh`, `scripts/capture.sh` and the headless tools. Bundled Geist + Pretendard cover Latin, Korean and symbols; a bundled NotoSansSC Han subset covers common Han glyphs and full Han coverage falls back to system fonts | System fonts plus bundled fonts |
 | `LUMEN_FONT_CACHE` | `off` or `0` disables the font scan cache | Cache enabled |
 | `LUMEN_FONT_CACHE_DIR` | Directory for the font scan cache file | Platform cache directory (`~/Library/Caches/lumen` on macOS, `$XDG_CACHE_HOME/lumen` or `~/.cache/lumen` on Linux, `%LOCALAPPDATA%\lumen` on Windows) |
 
@@ -81,6 +81,19 @@ Every terminal pane receives these when managed agent status hooks are enabled (
 | `LUMEN_AGENT_HOOK_ENDPOINT` | Absolute path of `endpoint.env` |
 | `LUMEN_PANE_KEY` | Stable pane key (`pane:<dock group>`) used to attribute hook events |
 
+
+## Runtime and child-process variables
+
+| Variable | Purpose |
+| --- | --- |
+| `LUMEN_ORCHESTRATION_RUN_ID`, `LUMEN_ORCHESTRATION_TASK_ID`, `LUMEN_ORCHESTRATION_ROLE`, `LUMEN_ORCHESTRATION_WORKTREE`, `LUMEN_ORCHESTRATION_DISPATCH_ID`, `LUMEN_ORCHESTRATION_DEPTH`, `LUMEN_ORCHESTRATION_DATA_DIR` | Set for orchestration child agents (run/task identity, role, worktree, dispatch and data directory) |
+| `LUMEN_PROMPT` | Initial task prompt passed to an orchestration worker |
+| `LUMEN_WHISPER_BIN`, `LUMEN_DICTATION_RECORDER` | Local dictation binary overrides (`whisper-cli`, recorder) |
+| `LUMEN_MDNS_BIN`, `LUMEN_MDNS_TOOL` | mDNS advertiser binary/tool override for companion discovery |
+| `LUMEN_PLUGIN_ID`, `LUMEN_PLUGIN_DATA`, `LUMEN_PLUGIN_HOST_API` | Plugin identity, data directory and host API version for plugin processes |
+| `LUMEN_COMPUTER_*` | Computer-use helper process variables |
+| `LUMEN_SCENE_*` | Headless scene QA overrides |
+
 ## Hook and event variables
 
 Set by Lumen when it runs hook or event commands.
@@ -135,7 +148,6 @@ These are used by opt-in test suites, headless QA, and diagnostics rather than n
 
 | Variable | Effect |
 | --- | --- |
-| `LUMEN_RELEASES_URL` | Release feed (GitHub releases API or Lumen manifest) used by update checks; default is the project's GitHub releases |
 | `LUMEN_IPC_TOKEN` | Capability token the CLI and `lumen mcp serve` present to the app instead of the master token file |
 | `LUMEN_NO_IPC` | Set to any value to keep the desktop app from opening its control endpoint |
 | `LUMEN_TELEMETRY_DISABLED` | `1` forces telemetry off whatever the setting says |

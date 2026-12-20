@@ -10,10 +10,10 @@
 | Bundle path | `target/release/bundle/osx/Lumen.app` |
 | Executable | `Contents/MacOS/lumen` |
 | Icon | Ten sizes rendered from `assets/lumen-app-icon-1024.png` with `sips`, then `iconutil` into `Contents/Resources/Lumen.icns` |
-| Info.plist | Bundle ID `com.lumen.lumen`, `CFBundleShortVersionString` = workspace version, `CFBundleVersion` = `BUILD_NUMBER` or numeric version, `LSMinimumSystemVersion` 11.0, `NSHighResolutionCapable`, `CFBundleDocumentTypes` (folders, data, source code, text, Markdown), `CFBundleURLTypes` scheme `lumen` |
+| Info.plist | Bundle ID `com.lumen.lumen`, `CFBundleShortVersionString` = workspace version, `CFBundleVersion` = `BUILD_NUMBER` or numeric version, `LSMinimumSystemVersion` 13.4, `NSHighResolutionCapable`, `CFBundleDocumentTypes` for Markdown/tabular documents (`.md`, `.markdown`, `.mdx`, `.csv`, `.tsv`; Markdown/CSV/TSV UTI), `CFBundleURLTypes` scheme `lumen` |
 | Validation | `plutil -lint` when available |
-| Signing | ad-hoc by default: `codesign --force --deep --sign "-" --timestamp=none`, then `--verify --deep --strict`. A non-`-` `CODESIGN_IDENTITY` signs with `--options runtime --timestamp` (hardened runtime plus secure timestamp) so the bundle can be notarized |
-| DMG | `hdiutil create -format UDZO` into `Lumen-<version>.dmg` |
+| Signing | ad-hoc by default: `codesign --force --sign "-" --timestamp=none`, then `codesign --verify --strict`. A non-`-` `CODESIGN_IDENTITY` signs with `--options runtime --timestamp` (hardened runtime plus secure timestamp) and minimal entitlements (app-sandbox false, network client/server; no JIT or unsigned-executable-memory entitlements for this native app); the entitlements plist is linted and duplicate keys are rejected |
+| DMG | `hdiutil create -format ULFO` from a stage holding `Lumen.app` and an `/Applications` symlink into `Lumen-<version>.dmg` |
 
 | Environment variable | Effect |
 | --- | --- |
@@ -59,14 +59,14 @@ Steps when the secrets exist:
 | --- | --- |
 | Build | `cargo build --release --locked -p lumen` |
 | AppDir path | `target/release/bundle/linux/Lumen.AppDir/` |
-| Layout | `AppRun`, `usr/bin/lumen`, `lumen.desktop` at the root and in `usr/share/applications/`, `lumen.png` at the root and in `usr/share/icons/hicolor/512x512/apps/`, `usr/share/lumen/version.txt` |
+| Layout | `AppRun`, `usr/bin/lumen`, `lumen.desktop` at the root and in `usr/share/applications/`, `lumen.png` at the root and in hicolor icon directories (16, 24, 32, 48, 64, 128, 256, 512 px), `usr/share/metainfo/lumen.metainfo.xml`, `usr/share/lumen/version.txt`, `usr/share/doc/lumen/licenses/` |
 | Archive | `Lumen-<arch>-<version>.tar.gz` containing `Lumen.AppDir/` |
 | Desktop file | `Lumen-<arch>-<version>.desktop` (same file as inside the AppDir) |
 | Icon source | `assets/lumen-app-icon-512.png` |
-| Entry contents | `Exec=lumen %F`, `Icon=lumen`, `Categories=Development;IDE;TextEditor;`, `MimeType=inode/directory;text/plain;text/markdown;application/json;x-scheme-handler/lumen;`, `StartupWMClass=Lumen`, `X-AppVersion=<version>` |
+| Entry contents | `Exec=lumen %F`, `TryExec=lumen`, `Icon=lumen`, `Categories=Development;IDE;TextEditor;`, `MimeType=inode/directory;text/plain;text/markdown;text/csv;text/tab-separated-values;application/json;x-scheme-handler/lumen;`, `StartupWMClass=Lumen`, `X-AppVersion=<version>` |
 | AppRun | No shell interpolation: `exec "$HERE/usr/bin/lumen" "$@"` |
-| Debian package | `Lumen-<arch>-<version>.deb` built with `dpkg-deb --root-owner-group`; installs `usr/bin/lumen`, the desktop entry, the hicolor icon, and `usr/share/lumen/version.txt`; `postinst` refreshes the desktop and icon caches when those tools exist |
-| AppImage | `appimagetool --no-appstream` into `Lumen-<arch>-<version>.AppImage` |
+| Debian package | `Lumen-<arch>-<version>.deb` built with `dpkg-deb --root-owner-group`; installs `usr/bin/lumen`, the desktop entry, the hicolor icons, AppStream metainfo, `usr/share/lumen/version.txt` and `usr/share/doc/lumen/licenses/`; depends on `libc6, libgcc-s1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libxcb1, libxext6, libxrandr2, libxcursor1, libxi6, libxinerama1, libfontconfig1, libvulkan1, libegl1, libgl1, libasound2t64 | libasound2, libssl3t64 | libssl3`; `postinst` refreshes the desktop and icon caches when those tools exist |
+| AppImage | `appimagetool` into `Lumen-<arch>-<version>.AppImage` (embedded AppStream metainfo) |
 
 | Environment variable | Effect |
 | --- | --- |
@@ -80,7 +80,7 @@ Steps when the secrets exist:
 | `ARCH` | Architecture in archive, deb, and AppImage names (default `uname -m`) |
 | `BUNDLE_DIR` | Output directory override |
 
-Without `appimagetool`, the script stops after the AppDir, tar.gz, desktop entry, and deb and prints guidance. Without `dpkg-deb`, it prints that the deb was skipped. The release workflow downloads appimagetool 1.9.1, verifies its SHA-256, and passes `APPIMAGE_EXTRACT_AND_RUN=1` so `libfuse2` is not required. The CI workflow checks the release archive binary with `--version`, checks the deb metadata and file list with `dpkg-deb`, and checks that the AppImage exists. The Linux package has not been verified on an interactive desktop session.
+Without `appimagetool`, the script stops after the AppDir, tar.gz, desktop entry, and deb and prints guidance. Without `dpkg-deb`, it prints that the deb was skipped. The release workflow downloads appimagetool 1.9.1, verifies its SHA-256, and passes `APPIMAGE_EXTRACT_AND_RUN=1` so `libfuse2` is not required. The CI workflow checks the release archive binary with `--version`, checks the deb metadata/file list and runtime dependencies with `dpkg-deb`, validates the desktop entry, runs the AppImage with `--appimage-extract-and-run` and `--version`, and verifies the AppImage exists. The Linux package has not been verified on an interactive desktop session.
 
 ## Opening paths and URLs
 
@@ -96,7 +96,7 @@ Without `appimagetool`, the script stops after the AppDir, tar.gz, desktop entry
 
 ### macOS (Finder Open With and URL scheme)
 
-- `Info.plist` declares `CFBundleDocumentTypes` with role `Editor` and rank `Alternate` for `public.folder`, `public.data`, `public.source-code`, `public.plain-text`, `public.text`, and `net.daringfireball.markdown`, plus `CFBundleURLTypes` for scheme `lumen` (`CFBundleTypeRole` `Viewer`).
+- `Info.plist` declares `CFBundleDocumentTypes` with role `Editor` and rank `Alternate` for Markdown/tabular extensions (`.md`, `.markdown`, `.mdx`, `.csv`, `.tsv`) and UTIs `net.daringfireball.markdown`, CSV and TSV, plus `CFBundleURLTypes` for scheme `lumen` (`CFBundleTypeRole` `Viewer`). `LSMinimumSystemVersion` is 13.4. The OS association path filters documents to those declared types; plain `lumen <path>` opens any file.
 - Finder and LaunchServices pass files and URLs to the app as process arguments on launch. `winit 0.30` does not deliver them through an event, so the app reads them from `std::env::args` in `apps/lumen/src/main.rs` after CLI subcommand dispatch. `open -a Lumen.app /path/to/file.rs` and `open 'lumen://open?path=%2Fpath%2Ffile.rs&line=12'` both reach the parser.
 - When Lumen is already running, Finder may launch a second process briefly or the URL open reaches the first instance through LaunchServices argument delivery. If a second process starts while the window lock is held, it forwards the target through `cli-queue.json` as above; the running window opens it. This is the only cross-process path used for an already running app.
 - The default `lumen` scheme handler is registered by bundle installation; no notarization or Developer ID is required for local ad-hoc bundles.
@@ -104,13 +104,13 @@ Without `appimagetool`, the script stops after the AppDir, tar.gz, desktop entry
 ### Linux desktop entry
 
 - `lumen.desktop` is installed at the AppDir root and `usr/share/applications/`. `Exec=lumen %F` passes each selected file or folder as a separate argument.
-- `MimeType` lists `inode/directory`, `text/plain`, `text/markdown`, `application/json`, and `x-scheme-handler/lumen`.
+- `MimeType` lists `inode/directory`, `text/plain`, `text/markdown`, `text/csv`, `text/tab-separated-values`, `application/json`, and `x-scheme-handler/lumen`.
 - After installing the desktop file into a user or system applications directory, refresh the desktop database (for a user install: `update-desktop-database ~/.local/share/applications`) so file managers and `xdg-open` pick up the associations. `xdg-open path/to/file` or `xdg-open 'lumen://open?path=...'` starts Lumen with the target argument; a second start forwards through `cli-queue.json` when a window already runs.
 - `Exec` uses `%F`; URL scheme opens deliver the URL as a single argument, which the same parser accepts.
 
 ### Windows
 
-`scripts/package_windows.sh` (run from Git Bash on Windows) builds the release binary and stages `target/release/bundle/windows/Lumen/` with `lumen.exe`, `lumen.png` and `version.txt`. `OFFLINE=1` adds `--offline`; `SKIP_BUILD=1` with `BINARY=path` stages an existing executable; `BUNDLE_DIR` overrides the output directory. The release workflow packs the staged directory into `Lumen-<version>-windows-x86_64.zip` and verifies that the archive contains `lumen.exe` and `version.txt` and that `lumen.exe --version` runs.
+`scripts/package_windows.sh` (run from Git Bash on Windows) builds the release binary and stages `target/release/bundle/windows/Lumen/` with `lumen.exe` (embedded icon and version resource via `apps/lumen/build.rs` and `assets/lumen.ico` when `rc.exe` is available), `lumen.png`, `version.txt`, `lumen.cmd`, `register-associations.ps1`, `unregister-associations.ps1` and `licenses/` (project and bundled-font licenses). `OFFLINE=1` adds `--offline`; `SKIP_BUILD=1` with `BINARY=path` stages an existing executable; `BUNDLE_DIR` overrides the output directory. The release workflow packs the staged directory into `Lumen-<version>-windows-x86_64.zip` and verifies that the archive contains `lumen.exe` and `version.txt` and that `lumen.exe --version` runs.
 
 Windows Authenticode signing is optional. When `WINDOWS_CERTIFICATE_PFX` (base64-encoded `.pfx`) and `WINDOWS_CERTIFICATE_PASSWORD` are set, the workflow signs the staged `lumen.exe` with the Windows SDK `signtool.exe` before zipping. Without the secrets the archive stays unsigned.
 
@@ -125,6 +125,10 @@ For manual installation or an installer wrapper:
 - Register the executable on `PATH` or create a shortcut; `lumen.exe <path>` and `lumen.exe "lumen://open?path=...&line=N"` use the same argument parser and the same `desktop.lock` / `cli-queue.json` forwarding under `%APPDATA%\lumen\lumen`.
 - Optional file associations: under `HKCU\Software\Classes`, a ProgID such as `Lumen.Document` with `shell\open\command` default `"C:\Program Files\Lumen\lumen.exe" "%1"`, and `HKCU\Software\Classes\.rs` (or other extensions) with default `Lumen.Document`. Use the OpenWithProgids list to avoid replacing existing editors.
 - URL protocol: a packaged Windows desktop launch registers `lumen://` for the current user itself (`lumen-platform::url_scheme`: it queries `HKCU\Software\Classes\lumen\shell\open\command` and writes the keys below only when they point elsewhere; development builds never register). Manual equivalent: `HKCU\Software\Classes\lumen` with default `"URL:Lumen Protocol"`, `URL Protocol` empty value, `DefaultIcon`, and `shell\open\command` default `"C:\Program Files\Lumen\lumen.exe" "%1"`. `"lumen.exe" "%1"` receives the full `lumen://open?...` URL as one argument.
+
+## Bundled licenses
+
+Every package includes `LICENSE-APACHE`, `LICENSE-MIT` and the bundled font license files (`assets/fonts/*OFL.txt`, `assets/fonts/*LICENSE*.txt`) under `licenses/` (macOS app Resources and Windows stage) or `usr/share/doc/lumen/licenses/` (Linux AppDir and deb).
 
 ## Version stamping
 
@@ -145,11 +149,8 @@ For manual installation or an installer wrapper:
 
 Each build job verifies its own artifacts on the native runner before upload: the macOS archive's `Lumen.app/Contents/MacOS/lumen --version` runs and `hdiutil verify` checks the DMG; the Linux archive's `usr/bin/lumen --version` runs and `dpkg-deb` inspects the `.deb`; the Windows archive is expanded and `lumen.exe --version` runs.
 
-The `release` job merges every platform artifact, writes `SHA256SUMS`, signs it to `SHA256SUMS.minisig` with `lumen update sign` when the `LUMEN_UPDATE_KEY` secret holds the private key made by `lumen update keygen`, uploads `lumen-release-artifacts`, and attaches the artifacts, checksums and signature to the GitHub release for a tag push. A manual run with `dry_run=true` stops before the publish step; a manual run with `dry_run=false` on a tag ref can publish. The keygen, embedding and verification steps are in the [updates guide](../guide/updates.md#embedding-a-release-signing-key).
+A `preflight` job gates every build: it asserts a `v*` tag equals the `Cargo.toml` workspace version, runs `scripts/check_docs.sh`, `cargo fmt --all --check`, workspace clippy with `-D warnings`, and the changelog check. Tag builds require complete macOS signing/notarization secrets and Windows signing secrets unless the manual `allow_unsigned` input is explicitly set; partial/missing secrets fail before building. Each build job verifies its artifacts (`codesign`/`spctl`/`plutil`/DMG Applications symlink on macOS; desktop entry, deb dependencies and AppImage execution on Linux; Authenticode when signed on Windows). The `release` job merges every platform artifact, writes `SHA256SUMS`, signs it to `SHA256SUMS.minisig` with `lumen update sign` when the `LUMEN_UPDATE_KEY` secret holds the private key made by `lumen update keygen`, uploads `lumen-release-artifacts`, and attaches the artifacts, checksums and signature to the GitHub release for a tag push. A manual run with `dry_run=true` stops before the publish step; a manual run with `dry_run=false` on a tag ref can publish. The keygen, embedding and verification steps are in the [updates guide](../guide/updates.md#embedding-a-release-signing-key).
 
-### Linux documentation scene CI
-
-`.github/workflows/ci.yml` has a `linux-doc-scenes` job that builds Lumen, selects Mesa lavapipe (`lvp_icd*.json`) as the Vulkan adapter, captures the nine documentation scenes (home, chat, approval-diff, editor-tabs, terminal, settings, stats, board, browser-live) under `xvfb-run` via `scripts/screenshots.sh`, and compares the normalized `--tree` hashes of those nine scenes with the Linux baseline in `tests/pixel-gate-linux-structure-baseline.txt` using the same fixed workspace and normalisation rules as `scripts/regression_gate.sh`. Linux uses different window chrome and font fallback than macOS, so the Linux tree hashes have their own baseline. PNGs and the baseline inputs are uploaded as the `linux-doc-scenes` artifact; hash mismatches fail the job and upload the rendered tree files. Run the workflow manually with `record_linux_scenes=true` after a UI change to upload a fresh `dist/linux-structure-baseline.txt` and copy its nine lines into the baseline file.
 
 ## Reproducible builds
 
@@ -161,5 +162,5 @@ The `release` job merges every platform artifact, writes `SHA256SUMS`, signs it 
 
 - No Windows MSI or NSIS installer is built by the workflow; MSI, NSIS, and `winget` steps are documented above for a follow-up.
 - No automatic `winget` manifest submission.
-- No macOS notarization or Developer ID signing is exercised without repository secrets; the workflow keeps ad-hoc signing as the fallback.
+- macOS notarization and Developer ID signing require repository secrets on tag releases; manual dry runs without secrets remain unsigned only when `allow_unsigned` is set.
 - No Linux desktop integration script beyond the `.deb` `postinst` hooks; desktop-file install and database refresh are manual steps for the archive and AppImage paths.

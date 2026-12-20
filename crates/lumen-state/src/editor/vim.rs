@@ -286,13 +286,11 @@ impl State {
         if self.tools.fold_path != viewer.path || self.tools.folded_lines.is_empty() {
             return Vec::new();
         }
-        let tab_width = self.tools.indent.width(4).max(1);
-        let language = language_id_for_path(Path::new(&viewer.path));
-        let mut closed: Vec<(usize, usize)> =
-            lumen_editor::fold::fold_ranges(language, &viewer.lines, tab_width)
-                .into_iter()
-                .filter(|(first, _)| self.tools.folded_lines.contains(first))
-                .collect();
+        let mut closed: Vec<(usize, usize)> = self
+            .editor_fold_ranges()
+            .into_iter()
+            .filter(|(first, _)| self.tools.folded_lines.contains(first))
+            .collect();
         closed.sort_by_key(|(first, _)| *first);
         // Nested closed folds inside an already closed outer fold are hidden by it; the row
         // index subtracts only the outermost hidden ranges.

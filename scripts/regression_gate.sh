@@ -158,7 +158,7 @@ fi
 JOBS="${GATE_JOBS:-4}"
 SCENE_TIMEOUT="${GATE_SCENE_TIMEOUT:-60}"
 ATTEMPTS="${GATE_ATTEMPTS:-3}"
-ARTIFACTS="${GATE_ARTIFACTS:-$ROOT/target/pixel-gate}"
+ARTIFACTS="${GATE_ARTIFACTS:-${CARGO_TARGET_DIR:-$ROOT/target}/pixel-gate}"
 cd "$ROOT"
 
 CARGO="${CARGO:-$ROOT/.local/toolchain/bin/cargo}"
@@ -175,7 +175,8 @@ else
   [ "${OFFLINE:-0}" = 1 ] && BUILD_FLAGS="$BUILD_FLAGS --offline"
   # shellcheck disable=SC2086
   "$CARGO" build $BUILD_FLAGS -q -p lumen
-  BIN="$ROOT/target/debug/lumen"
+  TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
+  BIN="$TARGET_DIR/debug/lumen"
 fi
 
 # Every scene from the state builder tables, in declaration order: the frozen base table

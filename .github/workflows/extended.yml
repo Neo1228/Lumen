@@ -18,7 +18,7 @@ on:
         type: boolean
         default: false
       real_tools:
-        description: Run the opt-in real-tool suite (rust-analyzer, DAP, Chrome)
+        description: Run the opt-in real-tool suite (rust-analyzer, LLVM DAP, debugpy, Chrome, PTY tools)
         type: boolean
         default: false
 
@@ -44,10 +44,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: macos
+          shared-key: macos-nextest
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-nextest
+          tool: cargo-nextest@0.9.154
       - run: cargo nextest run --locked --workspace --profile ci --no-fail-fast
       - run: cargo test --locked --workspace --doc
       - name: Upload test report
@@ -73,7 +73,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: ${{ matrix.os }}
+          shared-key: smoke-${{ matrix.os }}
       - run: cargo build --locked -p lumen
       - name: Launch the built binary
         shell: bash
@@ -101,10 +101,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.100.1
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: linux-nextest
+          shared-key: linux-flaky
       - uses: taiki-e/install-action@v2
         with:
-          tool: cargo-nextest
+          tool: cargo-nextest@0.9.154
       - run: LOCKED=1 OFFLINE=0 scripts/check.sh --flaky 15
 
   real-tools:
@@ -118,5 +118,11 @@ jobs:
           components: rust-analyzer, llvm-tools
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: macos
-      - run: scripts/real-tools.sh
+          shared-key: macos-real-tools
+      - name: Run real tools
+        env:
+          LOCKED: "1"
+          LUMEN_CHROME_E2E: "1"
+        run: |
+          if command -v lldb-dap >/dev/null 2>&1; then echo "LUMEN_DAP_BIN=$(command -v lldb-dap)" >> "$GITHUB_ENV"; fi
+          scripts/real-tools.sh

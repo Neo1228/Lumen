@@ -261,6 +261,17 @@ impl EditorMetrics {
         (self.source == Source::Editor).then_some(self.rev)
     }
 
+    /// The same text was stashed and restored under a fresh global revision: keep the line
+    /// and wrap index without a rebuild.
+    pub(crate) fn rebase_editor_rev(&mut self, rev: u64) {
+        if self.source == Source::Editor {
+            self.rev = rev;
+        }
+        if let Some(WrapOrigin::Editor(_)) = self.wrap_origin {
+            self.wrap_origin = Some(WrapOrigin::Editor(rev));
+        }
+    }
+
     pub(crate) fn max_chars(&self) -> usize {
         self.max_chars
     }
@@ -372,7 +383,8 @@ pub(crate) fn logical_lines(text: &str) -> impl DoubleEndedIterator<Item = &str>
 /// allocated; the common head and tail are found by streaming the new text.
 pub(crate) fn sync_plain_lines(rows: &mut Vec<String>, text: &str) -> Option<LineSplice> {
     let old_count = rows.len();
-    let new_count = logical_lines(text).count();
+    let new_lines: Vec<&str> = logical_lines(text).collect();
+    let new_count = new_lines.len();
     let mut head = 0usize;
     let mut iter = logical_lines(text);
     while head < old_count {
@@ -383,23 +395,27 @@ pub(crate) fn sync_plain_lines(rows: &mut Vec<String>, text: &str) -> Option<Lin
     }
     let max_tail = old_count.min(new_count).saturating_sub(head);
     let mut tail = 0usize;
-    let mut iter = logical_lines(text).rev();
     while tail < max_tail {
-        match iter.next() {
-            Some(line) if rows[old_count - 1 - tail] == line => tail += 1,
-            _ => break,
+        let Some(row) = rows.get(old_count - 1 - tail) else {
+            break;
+        };
+        let Some(line) = new_lines.get(new_count - 1 - tail) else {
+            break;
+        };
+        if row != line {
+            break;
         }
+        tail += 1;
     }
     let old_end = old_count - tail;
     let new_end = new_count - tail;
     if head == old_end && head == new_end && old_count == new_count {
         return None;
     }
-    let replacement: Vec<String> = logical_lines(text)
-        .skip(head)
-        .take(new_end - head)
-        .map(str::to_owned)
-        .collect();
+    let replacement: Vec<String> = new_lines
+        .get(head..new_end)
+        .map(|slice| slice.iter().map(|line| (*line).to_owned()).collect())
+        .unwrap_or_default();
     rows.splice(head..old_end, replacement);
     Some(LineSplice {
         head,

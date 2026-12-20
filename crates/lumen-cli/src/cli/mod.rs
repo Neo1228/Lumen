@@ -62,16 +62,29 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
     // `--help`/`-h` anywhere after the command (or `lumen help [path]`) prints help for that
     // command or group; an unknown path there fails with exit 1 and a suggestion.
     if command == "help" || spec::wants_help(args) {
+        let global = ["--json", "--help", "-h", "--version", "-v", "-V"];
         let words: Vec<String> = if command == "help" {
-            args[1..].to_vec()
+            args[1..]
+                .iter()
+                .filter(|arg| !global.contains(&arg.as_str()))
+                .cloned()
+                .collect()
         } else {
             args.iter()
                 .filter(|arg| !arg.starts_with('-'))
                 .cloned()
                 .collect()
         };
+        let json = args.iter().any(|arg| arg == "--json");
         let (text, code) = spec::resolve_help(&words)?;
-        print!("{text}");
+        if json {
+            if code != 0 {
+                return Err(spec::unknown_command_error(&words));
+            }
+            println!("{}", json_result(&json!({"help": text}))?);
+        } else {
+            print!("{text}");
+        }
         return Ok(code);
     }
     match command {

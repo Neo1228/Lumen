@@ -9,9 +9,11 @@ Install a prebuilt release archive or build Lumen from source, then run the desk
 | Rust | `1.100` or newer, edition 2024 (source builds only) |
 | Platform | macOS, Linux, or Windows (interactive verification target: macOS) |
 | Graphics | A wgpu-capable GPU. Headless snapshots also use offscreen wgpu |
-| Optional tools | `git`, `gh` or `glab`, language servers, debug adapters, Chrome or Chromium |
+| Optional tools | `git`, `rg` (ripgrep; faster workspace search), `gh` or `glab`, language servers, debug adapters, Chrome or Chromium |
 
-Linux needs the following system packages.
+Linux runtime libraries: the `.deb` declares `libc6, libgcc-s1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libxcb1, libxext6, libxrandr2, libxcursor1, libxi6, libxinerama1, libfontconfig1, libvulkan1, libegl1, libgl1, libasound2t64 | libasound2, libssl3t64 | libssl3`. The AppImage does not bundle them, so install at least Vulkan/EGL/Mesa, X11/XCB/Wayland, xkbcommon, fontconfig and ALSA libraries on a bare system.
+
+Source builds on Linux need the following development packages.
 
 ```sh
 sudo apt-get update
@@ -21,16 +23,16 @@ sudo apt-get install -y libssl-dev pkg-config libx11-dev libxkbcommon-dev \
 
 ## Install a prebuilt release
 
-Each `v*` tag publishes signed checksums and one archive per platform to the GitHub release page. Manual workflow runs upload the same artifacts without creating a release.
+Each `v*` tag publishes checksums and one archive per platform to the GitHub release page. Checksums are signed when the `LUMEN_UPDATE_KEY` secret is configured; otherwise `SHA256SUMS` is checksum-only and the updater labels it that way. Manual workflow runs upload the same artifacts without creating a release.
 
 | Platform | Archive | Contents |
 | --- | --- | --- |
 | macOS (Apple silicon and Intel) | `Lumen-<version>-macos-universal.app.zip` | `Lumen.app` (universal binary) |
-| macOS disk image | `Lumen-<version>-macos-universal.dmg` | `Lumen.app` |
+| macOS disk image | `Lumen-<version>-macos-universal.dmg` | `Lumen.app` and an Applications drag target |
 | Linux (x86_64) | `Lumen-<arch>-<version>.tar.gz` | `Lumen.AppDir/` with `AppRun`, `usr/bin/lumen`, desktop entry, and icon |
 | Linux Debian package | `Lumen-<arch>-<version>.deb` | `/usr/bin/lumen`, desktop entry, and icon |
 | Linux AppImage | `Lumen-<arch>-<version>.AppImage` | Single-file executable |
-| Windows (x86_64) | `Lumen-<version>-windows-x86_64.zip` | `lumen.exe`, `lumen.png`, and `version.txt` |
+| Windows (x86_64) | `Lumen-<version>-windows-x86_64.zip` | `lumen.exe`, `lumen.png`, `version.txt`, `lumen.cmd`, `register-associations.ps1`, `unregister-associations.ps1`, and `licenses/` |
 | Checksums | `SHA256SUMS` | SHA-256 digest of every artifact |
 
 Set the version and base URL, then download the archive for the platform.
@@ -111,6 +113,8 @@ chmod +x "Lumen-${ARCH}-${VERSION}.AppImage"
 ```
 
 ### Windows
+
+Extract the zip; optionally run `register-associations.ps1` (PowerShell, per-user, additive) to add Markdown/CSV/TSV Open With entries and the `lumen://` protocol, or `unregister-associations.ps1` to remove only those keys. `lumen.cmd` forwards args to `lumen.exe` from a cmd session. The `licenses/` folder carries the project and bundled-font licenses.
 
 ```powershell
 $Version = "0.1.0"

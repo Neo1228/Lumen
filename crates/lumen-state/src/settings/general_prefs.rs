@@ -211,7 +211,7 @@ impl State {
             self.settings_ui.general.autosave_seen = None;
             return false;
         }
-        let signature = crate::editor::bg_autosave::text_signature(&editor.text);
+        let signature = self.tools.text_rev;
         let now = self.store.clock.now();
         match self.settings_ui.general.autosave_seen {
             Some((seen, since)) if seen == signature => {

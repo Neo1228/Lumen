@@ -88,6 +88,11 @@ fn help_lists_every_command_without_trailing_periods() {
     for flag in ["version", "--version", "-V"] {
         assert_eq!(run_with_data_dir(&strings(&[flag]), None), Ok(0), "{flag}");
     }
+    assert_eq!(
+        run_with_data_dir(&strings(&["help", "--json"]), None),
+        Ok(0)
+    );
+    assert_eq!(crate::dispatch(&strings(&["--json", "help"])), Some(0));
     let bogus = run_with_data_dir(&strings(&["bogus"]), None).unwrap_err();
     assert_eq!(bogus.code(), "invalid_argument");
     assert_eq!(bogus.message(), "Unknown command: bogus");

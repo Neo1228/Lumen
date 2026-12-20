@@ -62,6 +62,8 @@ pub(crate) struct ChatFind {
     incomplete: bool,
     /// Session the matches were computed for.
     session_id: String,
+    /// Cached plain texts of the active session: (message text hash, plain text).
+    plain: Vec<(u64, String)>,
 }
 
 impl Default for ChatFind {
@@ -74,6 +76,7 @@ impl Default for ChatFind {
             current: None,
             incomplete: false,
             session_id: String::new(),
+            plain: Vec::new(),
         }
     }
 }
@@ -168,6 +171,13 @@ pub fn mention_spans(text: &str) -> Vec<(usize, usize)> {
                 .is_some_and(|ch| !matches!(ch, ')' | ']' | '}' | ',' | ';' | ':' | '"' | '\''))
     });
     spans
+}
+
+fn text_hash(text: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
 }
 
 fn fold_into(ch: char, out: &mut Vec<char>) {
@@ -335,7 +345,8 @@ impl State {
         if !find.open || find.matches.is_empty() {
             return Vec::new();
         }
-        let active = find.current.and_then(|index| find.matches.get(index));
+        let start = find.matches.partition_point(|hit| hit.msg < msg);
+        let end = find.matches.partition_point(|hit| hit.msg <= msg);
         find.matches
             .iter()
             .filter(|hit| hit.msg == msg)
@@ -343,7 +354,7 @@ impl State {
                 let is_active = active.is_some_and(|a| a == hit);
                 (hit.start, hit.len, is_active)
             })
-            .collect()
+            .unwrap_or_default()
     }
 
     /// Recompute the hits for the active session. `jump` selects and reveals the first hit.
@@ -359,14 +370,36 @@ impl State {
         let session_id = self.chat_find_session_id();
         let mut matches = Vec::new();
         let mut incomplete = false;
+        let previous = if self.chat_extras.find.session_id == session_id {
+            std::mem::take(&mut self.chat_extras.find.plain)
+        } else {
+            Vec::new()
+        };
+        let mut plain: Vec<(u64, String)> = Vec::new();
         if !lowered.is_empty() {
             let count = self
                 .active_session()
                 .map_or(0, |session| session.messages.len());
             for index in 0..count {
-                let Some(text) = self.message_plain_text(index) else {
+                let Some(msg) = self
+                    .active_session()
+                    .and_then(|session| session.messages.get(index))
+                else {
                     continue;
                 };
+                let hash = text_hash(&msg.text);
+                let cached = previous
+                    .get(index)
+                    .filter(|(seen, _)| *seen == hash)
+                    .map(|(_, text)| text.clone());
+                let text = cached.unwrap_or_else(|| {
+                    if msg.role == RoleKind::Assistant {
+                        lumen_core::markdown::plain_message(&self.markdown_blocks(&msg.text)).0
+                    } else {
+                        msg.text.clone()
+                    }
+                });
+                plain.push((hash, text.clone()));
                 for (start, len) in find_in_text(&text, &lowered) {
                     matches.push(ChatFindMatch {
                         msg: index,
@@ -386,6 +419,7 @@ impl State {
         }
         let find = &mut self.chat_extras.find;
         find.session_id = session_id;
+        find.plain = plain;
         find.matches = matches;
         find.incomplete = incomplete;
         find.current = if jump {

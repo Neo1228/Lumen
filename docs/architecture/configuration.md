@@ -66,7 +66,7 @@ Declared in `lumen-state/src/persist/store.rs`, pinned by `tests/persist_golden.
 
 ### `preferences.json`
 
-`lang` (en/ko), `notify_turn`, `notify_agent`, `notify_sound`, `indent_width` (0 = language default), `terminal_shell`, `density` (comfortable/compact), `editor_font_size` (9–24), `terminal_font_size` (9–24), `word_wrap`, `terminal_scrollback` (offered 2000/10000/50000, clamped 100–200000), `terminal_copy_on_select`.
+`lang` (system, en, ko, zh, zh-hant, ja, es, fr, pt, ru, tr, de; default system), notification/quiet-hours fields, `indent_width` (0 = language default), `terminal_shell`, `density` (comfortable/compact), `editor_font_size` (9-24, default 13), `terminal_font_size` (9-24, default 14), `terminal_font_family`, `terminal_line_height` (1.0-2.4, default 1.36), `word_wrap`, `editor_minimap`, `editor_inline_blame`, `terminal_scheme`, `editor_formatters`, `terminal_scrollback` (offered 5000/10000/25000/50000, default 5000, clamped 1000-50000), `terminal_copy_on_select`, `terminal_palette`, `suppress_when_focused`, `notify_sound`, `sound_turn`, `sound_agent`, `reduce_motion`, `follow_system_theme`, `theme_id`, `menu_bar_mode`, `window_translucency`, dictation fields, `tab_order`, `preview_tabs`, `open_files_in_side_panel`, `auto_save`, `auto_save_delay_ms`, editor font/line/ligature/EOL fields, diff fields, `markdown_default_view`, `terminal_follows_app_theme`, confirmation fields, `telemetry_opted_in` and `agent_status_hooks*`.
 
 ### `keybindings.json`
 

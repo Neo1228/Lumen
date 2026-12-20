@@ -48,7 +48,7 @@ for pair in "${SHOTS[@]}"; do
   name="${pair%%:*}"
   scene="${pair#*:}"
   home="$(mktemp -d "${TMPDIR:-/tmp}/lumen-shot-XXXXXX")"
-  LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
+  LUMEN_FONTS=bundled LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
     --scene "$scene" --snap "$OUT/$name.png" --size 1568x1005 --scale 2 >/dev/null
   rm -rf "$home"
   printf 'wrote %s (%s)\n' "$OUT/$name.png" "$scene"

@@ -43,8 +43,9 @@ if [[ ! "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}([-+][0-9A-Za-z.-]+)?$ ]]; then
   exit 2
 fi
 
+TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 if [ "${SKIP_BUILD:-0}" = 1 ]; then
-  BINARY="${BINARY:-$ROOT/target/release/lumen}"
+  BINARY="${BINARY:-$TARGET_DIR/release/lumen}"
 else
   if [ "${REPRODUCIBLE:-1}" = 1 ]; then
     export CARGO_INCREMENTAL=0
@@ -60,7 +61,7 @@ else
   BUILD_FLAGS=(--release --locked -p lumen)
   [ "${OFFLINE:-0}" = 1 ] && BUILD_FLAGS+=(--offline)
   cargo build "${BUILD_FLAGS[@]}"
-  BINARY="$ROOT/target/release/lumen"
+  BINARY="$TARGET_DIR/release/lumen"
 fi
 if [ ! -x "$BINARY" ]; then
   echo "package_linux: binary not found or not executable: $BINARY" >&2
@@ -73,17 +74,40 @@ if [ ! -f "$ICON_SRC" ]; then
   exit 1
 fi
 
-BUNDLE_DIR="${BUNDLE_DIR:-$ROOT/target/release/bundle/linux}"
+BUNDLE_DIR="${BUNDLE_DIR:-$TARGET_DIR/release/bundle/linux}"
 APPDIR="$BUNDLE_DIR/Lumen.AppDir"
 ARCH="${ARCH:-$(uname -m)}"
+ICON_SIZES="16 24 32 48 64 128 256 512"
+
+make_icon() {
+  local size="$1" out="$2"
+  if command -v sips >/dev/null 2>&1; then
+    sips -z "$size" "$size" "$ICON_SRC" --out "$out" >/dev/null 2>&1
+  elif command -v magick >/dev/null 2>&1; then
+    magick "$ICON_SRC" -resize "${size}x${size}" "$out"
+  elif command -v convert >/dev/null 2>&1; then
+    convert "$ICON_SRC" -resize "${size}x${size}" "$out"
+  else
+    cp "$ICON_SRC" "$out"
+  fi
+}
 
 rm -rf "$APPDIR"
 mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/share/applications" \
-  "$APPDIR/usr/share/icons/hicolor/512x512/apps" "$APPDIR/usr/share/lumen"
+  "$APPDIR/usr/share/metainfo" "$APPDIR/usr/share/lumen" \
+  "$APPDIR/usr/share/doc/lumen/licenses/fonts"
+for size in $ICON_SIZES; do
+  icon_dir="$APPDIR/usr/share/icons/hicolor/${size}x${size}/apps"
+  mkdir -p "$icon_dir"
+  make_icon "$size" "$icon_dir/lumen.png"
+done
 install -m 755 "$BINARY" "$APPDIR/usr/bin/lumen"
-install -m 644 "$ICON_SRC" "$APPDIR/usr/share/icons/hicolor/512x512/apps/lumen.png"
-install -m 644 "$ICON_SRC" "$APPDIR/lumen.png"
+install -m 644 "$APPDIR/usr/share/icons/hicolor/512x512/apps/lumen.png" "$APPDIR/lumen.png"
 printf '%s\n' "$VERSION" > "$APPDIR/usr/share/lumen/version.txt"
+install -m 644 "$ROOT/LICENSE-APACHE" "$ROOT/LICENSE-MIT" "$APPDIR/usr/share/doc/lumen/licenses/"
+for license in "$ROOT"/assets/fonts/*OFL.txt "$ROOT"/assets/fonts/*LICENSE*.txt; do
+  if [ -f "$license" ]; then install -m 644 "$license" "$APPDIR/usr/share/doc/lumen/licenses/fonts/"; fi
+done
 
 cat > "$APPDIR/lumen.desktop" <<DESKTOP
 [Desktop Entry]
@@ -93,14 +117,32 @@ GenericName=IDE
 Comment=Native coding-agent workspace
 Keywords=IDE;agent;agents;AI;coding;terminal;git;worktree;
 Exec=lumen %F
+TryExec=lumen
 Icon=lumen
 Terminal=false
 Categories=Development;IDE;TextEditor;
-MimeType=inode/directory;x-scheme-handler/lumen;
-StartupWMClass=lumen
+MimeType=inode/directory;text/plain;text/markdown;text/csv;text/tab-separated-values;application/json;x-scheme-handler/lumen;
+StartupWMClass=Lumen
 X-AppVersion=$VERSION
 DESKTOP
 install -m 644 "$APPDIR/lumen.desktop" "$APPDIR/usr/share/applications/lumen.desktop"
+cat > "$APPDIR/usr/share/metainfo/lumen.metainfo.xml" <<METAINFO
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>com.lumen.lumen</id>
+  <name>Lumen</name>
+  <summary>Native coding-agent workspace</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT OR Apache-2.0</project_license>
+  <description>
+    <p>Lumen is an all-Rust desktop coding-agent IDE with editor tabs, terminals, source control, browser tools, and multi-provider agent sessions.</p>
+  </description>
+  <launchable type="desktop-id">lumen.desktop</launchable>
+  <provides><binary>lumen</binary></provides>
+  <releases><release version="$VERSION"/></releases>
+  <content_rating type="oars-1.1"/>
+</component>
+METAINFO
 
 cat > "$APPDIR/AppRun" <<'APPRUN'
 #!/bin/sh
@@ -128,13 +170,21 @@ if [ "${SKIP_DEB:-0}" != 1 ]; then
     DEB_OUT="$BUNDLE_DIR/Lumen-$ARCH-$VERSION.deb"
     rm -rf "$DEB_ROOT" "$DEB_OUT"
     mkdir -p "$DEB_ROOT/DEBIAN" "$DEB_ROOT/usr/bin" \
-      "$DEB_ROOT/usr/share/applications" \
-      "$DEB_ROOT/usr/share/icons/hicolor/512x512/apps" \
-      "$DEB_ROOT/usr/share/lumen"
+      "$DEB_ROOT/usr/share/applications" "$DEB_ROOT/usr/share/metainfo" \
+      "$DEB_ROOT/usr/share/lumen" "$DEB_ROOT/usr/share/doc/lumen/licenses/fonts"
+    for size in $ICON_SIZES; do
+      icon_dir="$DEB_ROOT/usr/share/icons/hicolor/${size}x${size}/apps"
+      mkdir -p "$icon_dir"
+      install -m 644 "$APPDIR/usr/share/icons/hicolor/${size}x${size}/apps/lumen.png" "$icon_dir/lumen.png"
+    done
     install -m 755 "$BINARY" "$DEB_ROOT/usr/bin/lumen"
-    install -m 644 "$ICON_SRC" "$DEB_ROOT/usr/share/icons/hicolor/512x512/apps/lumen.png"
     install -m 644 "$APPDIR/lumen.desktop" "$DEB_ROOT/usr/share/applications/lumen.desktop"
+    install -m 644 "$APPDIR/usr/share/metainfo/lumen.metainfo.xml" "$DEB_ROOT/usr/share/metainfo/lumen.metainfo.xml"
     printf '%s\n' "$VERSION" > "$DEB_ROOT/usr/share/lumen/version.txt"
+install -m 644 "$ROOT/LICENSE-APACHE" "$ROOT/LICENSE-MIT" "$DEB_ROOT/usr/share/doc/lumen/licenses/"
+for license in "$ROOT"/assets/fonts/*OFL.txt "$ROOT"/assets/fonts/*LICENSE*.txt; do
+  if [ -f "$license" ]; then install -m 644 "$license" "$DEB_ROOT/usr/share/doc/lumen/licenses/fonts/"; fi
+done
     INSTALLED_KB="$(du -sk "$DEB_ROOT/usr" | cut -f1)"
     cat > "$DEB_ROOT/DEBIAN/control" <<CONTROL
 Package: lumen
@@ -144,7 +194,7 @@ Priority: optional
 Architecture: $DEB_ARCH
 Installed-Size: $INSTALLED_KB
 Maintainer: Lumen contributors <noreply@lumen.invalid>
-Depends: libc6, libgcc-s1, libx11-6, libxkbcommon0, libwayland-client0, libxcb1, libasound2t64 | libasound2, libssl3t64 | libssl3
+Depends: libc6, libgcc-s1, libx11-6, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libxcb1, libxext6, libxrandr2, libxcursor1, libxi6, libxinerama1, libfontconfig1, libvulkan1, libegl1, libgl1, libasound2t64 | libasound2, libssl3t64 | libssl3
 Recommends: git, ca-certificates
 Homepage: https://github.com/Neo1228/Lumen
 Description: Native GPU coding-agent workspace
@@ -207,5 +257,5 @@ TOOL_ARGS=()
 if [ "${APPIMAGE_EXTRACT_AND_RUN:-0}" = 1 ] || [[ "$TOOL" == *.AppImage ]]; then
   TOOL_ARGS+=(--appimage-extract-and-run)
 fi
-ARCH="$ARCH" "$TOOL" ${TOOL_ARGS[@]+"${TOOL_ARGS[@]}"} --no-appstream "$APPDIR" "$OUT"
+ARCH="$ARCH" "$TOOL" ${TOOL_ARGS[@]+"${TOOL_ARGS[@]}"} "$APPDIR" "$OUT"
 echo "built $BUILT and $OUT"

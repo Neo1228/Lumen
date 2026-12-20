@@ -10,7 +10,14 @@
 set -euo pipefail
 
 DIR="${1:?usage: release_checksums.sh <artifact-dir> [version]}"
-VERSION="${2:-$(sed -n 's/^version = "\(.*\)"/\1/p' "$(dirname "$0")/../Cargo.toml" | head -1)}"
+version_from_manifest() {
+  awk '
+    /^\[workspace\.package\]/ { inside = 1; next }
+    /^\[/ { inside = 0 }
+    inside && $1 == "version" { gsub(/"/, "", $3); print $3; exit }
+  ' "$(dirname "$0")/../Cargo.toml"
+}
+VERSION="${2:-$(version_from_manifest)}"
 ARCH="$(uname -m)"
 [ "$ARCH" = arm64 ] && ARCH=aarch64
 
@@ -27,7 +34,7 @@ if command -v sha256sum >/dev/null 2>&1; then SUM=(sha256sum); else SUM=(shasum 
 echo "wrote $DIR/SHA256SUMS"
 
 if [ -n "${LUMEN_UPDATE_KEY:-}" ]; then
-  BIN="${LUMEN_BIN:-$(dirname "$0")/../target/release/lumen}"
+  BIN="${LUMEN_BIN:-${CARGO_TARGET_DIR:-$(dirname "$0")/../target}/release/lumen}"
   KEY_FILE="$LUMEN_UPDATE_KEY"
   if [ ! -f "$KEY_FILE" ]; then
     KEY_FILE="$(mktemp)"

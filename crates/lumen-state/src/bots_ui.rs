@@ -91,7 +91,7 @@ pub(crate) struct BotsUi {
     /// Set by the scene builders: show data-relative paths so renders are identical everywhere.
     scene: bool,
     last_poll: Option<Instant>,
-    fingerprint: String,
+    fingerprint: u64,
     prefs_path: PathBuf,
 }
 
@@ -142,7 +142,7 @@ impl BotsUi {
             last_sweep: None,
             scene: false,
             last_poll: None,
-            fingerprint: String::new(),
+            fingerprint: 0,
             prefs_path,
         };
         ui.sync();
@@ -1639,7 +1639,8 @@ impl State {
         if dirty {
             self.bots.save_bots();
         }
-        let mut fingerprint = String::new();
+        use std::hash::{Hash, Hasher};
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
         for bot in &self.bots.bots {
             fingerprint.push_str(&format!(
                 "{}:{:?}:{}:{};",
@@ -1649,6 +1650,7 @@ impl State {
                 self.bots.hub.access_requests(&bot.id).len()
             ));
         }
+        let fingerprint = hasher.finish();
         let changed = fingerprint != self.bots.fingerprint;
         self.bots.fingerprint = fingerprint;
         changed
