@@ -8387,6 +8387,611 @@ pub static CATALOG: &[Message] = &[
         ko: "실행",
     },
     Message {
+        id: "plugins.cap.agent_launch.desc",
+        source: "Start and resume agents in your workspace",
+        ko: "작업 공간에서 에이전트를 시작하고 재개합니다",
+    },
+    Message {
+        id: "plugins.cap.agent_launch.title",
+        source: "Launch agents",
+        ko: "에이전트 실행",
+    },
+    Message {
+        id: "plugins.cap.agent_read.desc",
+        source: "List your agents and be told when an agent's status changes",
+        ko: "에이전트 목록을 보고 상태 변경 알림을 받습니다",
+    },
+    Message {
+        id: "plugins.cap.agent_read.title",
+        source: "Read agents",
+        ko: "에이전트 읽기",
+    },
+    Message {
+        id: "plugins.cap.appearance_write.desc",
+        source: "Publish and select application, editor and terminal colors",
+        ko: "앱, 편집기, 터미널 색상을 게시하고 선택합니다",
+    },
+    Message {
+        id: "plugins.cap.appearance_write.title",
+        source: "Change appearance",
+        ko: "모양 변경",
+    },
+    Message {
+        id: "plugins.cap.automation_read.desc",
+        source: "Read your automations: names, prompts, agents and schedules",
+        ko: "자동화의 이름, 프롬프트, 에이전트, 일정을 읽습니다",
+    },
+    Message {
+        id: "plugins.cap.automation_read.title",
+        source: "Read automations",
+        ko: "자동화 읽기",
+    },
+    Message {
+        id: "plugins.cap.automation_write.desc",
+        source: "Create, change and delete automations that start agents on a schedule",
+        ko: "일정에 따라 에이전트를 시작하는 자동화를 만들고, 바꾸고, 삭제합니다",
+    },
+    Message {
+        id: "plugins.cap.automation_write.title",
+        source: "Change automations",
+        ko: "자동화 변경",
+    },
+    Message {
+        id: "plugins.cap.fs_read.desc",
+        source: "Read files in the folders listed below",
+        ko: "아래 나열된 폴더의 파일을 읽습니다",
+    },
+    Message {
+        id: "plugins.cap.fs_read.title",
+        source: "Read files",
+        ko: "파일 읽기",
+    },
+    Message {
+        id: "plugins.cap.fs_write.desc",
+        source: "Create, change and delete files in the folders listed below",
+        ko: "아래 나열된 폴더의 파일을 만들고, 바꾸고, 삭제합니다",
+    },
+    Message {
+        id: "plugins.cap.fs_write.title",
+        source: "Write files",
+        ko: "파일 쓰기",
+    },
+    Message {
+        id: "plugins.cap.history_read.desc",
+        source: "Read the list of your past agent sessions (titles, agent, times and counts; never the conversation)",
+        ko: "지난 에이전트 세션 목록(제목, 에이전트, 시간, 개수)을 읽습니다. 대화 내용은 읽지 않습니다",
+    },
+    Message {
+        id: "plugins.cap.history_read.title",
+        source: "Read session history",
+        ko: "세션 기록 읽기",
+    },
+    Message {
+        id: "plugins.cap.net_fetch.desc",
+        source: "Make web requests to the hosts listed below (never to private or local addresses)",
+        ko: "아래 나열된 호스트로 웹 요청을 보냅니다 (사설·로컬 주소는 제외)",
+    },
+    Message {
+        id: "plugins.cap.net_fetch.title",
+        source: "Network access",
+        ko: "네트워크 접근",
+    },
+    Message {
+        id: "plugins.cap.notifications_show.desc",
+        source: "Show desktop notifications labeled with the plugin name",
+        ko: "플러그인 이름이 붙은 데스크톱 알림을 표시합니다",
+    },
+    Message {
+        id: "plugins.cap.notifications_show.title",
+        source: "Notifications",
+        ko: "알림",
+    },
+    Message {
+        id: "plugins.cap.process_spawn.desc",
+        source: "Run the programs listed below on your computer, without a shell",
+        ko: "아래 나열된 프로그램을 셸 없이 내 컴퓨터에서 실행합니다",
+    },
+    Message {
+        id: "plugins.cap.process_spawn.title",
+        source: "Run programs",
+        ko: "프로그램 실행",
+    },
+    Message {
+        id: "plugins.cap.secrets_own.desc",
+        source: "Store and read secrets in the plugin's own private file",
+        ko: "플러그인 전용 비공개 파일에 비밀 값을 저장하고 읽습니다",
+    },
+    Message {
+        id: "plugins.cap.secrets_own.title",
+        source: "Own secrets",
+        ko: "자체 비밀 값",
+    },
+    Message {
+        id: "plugins.cap.settings_own.desc",
+        source: "Read and change the plugin's own settings",
+        ko: "플러그인 자체 설정을 읽고 바꿉니다",
+    },
+    Message {
+        id: "plugins.cap.settings_own.title",
+        source: "Own settings",
+        ko: "자체 설정",
+    },
+    Message {
+        id: "plugins.cap.storage_own.desc",
+        source: "Store data in the plugin's own storage folder",
+        ko: "플러그인 전용 저장 폴더에 데이터를 저장합니다",
+    },
+    Message {
+        id: "plugins.cap.storage_own.title",
+        source: "Own storage",
+        ko: "자체 저장소",
+    },
+    Message {
+        id: "plugins.cap.terminal_read.desc",
+        source: "Read the output of your terminals",
+        ko: "터미널 출력을 읽습니다",
+    },
+    Message {
+        id: "plugins.cap.terminal_read.title",
+        source: "Read terminals",
+        ko: "터미널 읽기",
+    },
+    Message {
+        id: "plugins.cap.terminal_send.desc",
+        source: "Open terminals and type and run commands in them",
+        ko: "터미널을 열고 명령을 입력해 실행합니다",
+    },
+    Message {
+        id: "plugins.cap.terminal_send.title",
+        source: "Send to terminals",
+        ko: "터미널로 보내기",
+    },
+    Message {
+        id: "plugins.cap.workspace_read.desc",
+        source: "Read the open workspace (folder name, branch, terminals) and be told when it changes",
+        ko: "열린 작업 공간(폴더 이름, 브랜치, 터미널)을 읽고 변경 알림을 받습니다",
+    },
+    Message {
+        id: "plugins.cap.workspace_read.title",
+        source: "Read workspace",
+        ko: "작업 공간 읽기",
+    },
+    Message {
+        id: "plugins.cap.workspace_write.desc",
+        source: "Open files, focus terminals and run Lumen commands in your workspace",
+        ko: "작업 공간에서 파일을 열고, 터미널에 포커스를 두고, Lumen 명령을 실행합니다",
+    },
+    Message {
+        id: "plugins.cap.workspace_write.title",
+        source: "Control workspace",
+        ko: "작업 공간 제어",
+    },
+    Message {
+        id: "plugins.consent.adds",
+        source: "Adds: {list}",
+        ko: "추가 항목: {list}",
+    },
+    Message {
+        id: "plugins.consent.allow",
+        source: "Allow",
+        ko: "허용",
+    },
+    Message {
+        id: "plugins.consent.no_permissions",
+        source: "Permissions: none",
+        ko: "권한: 없음",
+    },
+    Message {
+        id: "plugins.consent.permissions",
+        source: "Permissions:",
+        ko: "권한:",
+    },
+    Message {
+        id: "plugins.consent.title",
+        source: "Allow {name}?",
+        ko: "{name} 허용할까요?",
+    },
+    Message {
+        id: "plugins.consent.title_changed",
+        source: "{name} changed: allow again?",
+        ko: "{name} 변경됨: 다시 허용할까요?",
+    },
+    Message {
+        id: "plugins.detail.activity",
+        source: "Recent activity",
+        ko: "최근 활동",
+    },
+    Message {
+        id: "plugins.detail.activity_desc",
+        source: "Every permission decision is written to the audit log.",
+        ko: "모든 권한 결정은 감사 로그에 기록됩니다.",
+    },
+    Message {
+        id: "plugins.detail.adds",
+        source: "Adds",
+        ko: "추가 항목",
+    },
+    Message {
+        id: "plugins.detail.allowed",
+        source: "Allowed",
+        ko: "허용됨",
+    },
+    Message {
+        id: "plugins.detail.check_updates",
+        source: "Check for updates",
+        ko: "업데이트 확인",
+    },
+    Message {
+        id: "plugins.detail.empty_value",
+        source: "Not set",
+        ko: "설정 안 됨",
+    },
+    Message {
+        id: "plugins.detail.execution",
+        source: "Execution",
+        ko: "실행 방식",
+    },
+    Message {
+        id: "plugins.detail.no_activity",
+        source: "No activity yet",
+        ko: "아직 활동 없음",
+    },
+    Message {
+        id: "plugins.detail.no_permissions",
+        source: "None: this plugin asks for no permissions",
+        ko: "없음: 이 플러그인은 권한을 요청하지 않습니다",
+    },
+    Message {
+        id: "plugins.detail.not_allowed",
+        source: "Not allowed yet",
+        ko: "아직 허용되지 않음",
+    },
+    Message {
+        id: "plugins.detail.off",
+        source: "Off",
+        ko: "끔",
+    },
+    Message {
+        id: "plugins.detail.on",
+        source: "On",
+        ko: "켬",
+    },
+    Message {
+        id: "plugins.detail.open",
+        source: "Open {title}",
+        ko: "{title} 열기",
+    },
+    Message {
+        id: "plugins.detail.permissions",
+        source: "Permissions",
+        ko: "권한",
+    },
+    Message {
+        id: "plugins.detail.permissions_desc",
+        source: "What the plugin may ask Lumen to do. They are allowed together.",
+        ko: "플러그인이 Lumen에 요청할 수 있는 일입니다. 함께 허용됩니다.",
+    },
+    Message {
+        id: "plugins.detail.process",
+        source: "Process",
+        ko: "프로세스",
+    },
+    Message {
+        id: "plugins.detail.process_failed",
+        source: "Stopped: {error}",
+        ko: "중지됨: {error}",
+    },
+    Message {
+        id: "plugins.detail.process_idle",
+        source: "Not started yet",
+        ko: "아직 시작되지 않음",
+    },
+    Message {
+        id: "plugins.detail.process_running",
+        source: "Running",
+        ko: "실행 중",
+    },
+    Message {
+        id: "plugins.detail.remove",
+        source: "Remove",
+        ko: "제거",
+    },
+    Message {
+        id: "plugins.detail.remove_desc",
+        source: "Deletes the plugin, its stored data and its permissions.",
+        ko: "플러그인과 저장된 데이터, 권한을 삭제합니다.",
+    },
+    Message {
+        id: "plugins.detail.review",
+        source: "Review permissions",
+        ko: "권한 검토",
+    },
+    Message {
+        id: "plugins.detail.settings",
+        source: "Settings",
+        ko: "설정",
+    },
+    Message {
+        id: "plugins.detail.settings_desc",
+        source: "Values this plugin reads.",
+        ko: "이 플러그인이 읽는 값입니다.",
+    },
+    Message {
+        id: "plugins.detail.source",
+        source: "Source",
+        ko: "출처",
+    },
+    Message {
+        id: "plugins.detail.source_line",
+        source: "{kind}: {origin}",
+        ko: "{kind}: {origin}",
+    },
+    Message {
+        id: "plugins.detail.source_local",
+        source: "Not installed by Lumen: a folder in the workspace or the plugins folder",
+        ko: "Lumen이 설치한 것이 아님: 작업 공간 또는 플러그인 폴더의 폴더",
+    },
+    Message {
+        id: "plugins.detail.update",
+        source: "Update",
+        ko: "업데이트",
+    },
+    Message {
+        id: "plugins.detail.updates",
+        source: "Updates",
+        ko: "업데이트",
+    },
+    Message {
+        id: "plugins.detail.updates_desc",
+        source: "Compare with where the plugin was installed from. An update needs your consent again.",
+        ko: "설치한 출처와 비교합니다. 업데이트하면 다시 동의해야 합니다.",
+    },
+    Message {
+        id: "plugins.detail.withdraw",
+        source: "Withdraw consent",
+        ko: "동의 철회",
+    },
+    Message {
+        id: "plugins.install.button",
+        source: "Install",
+        ko: "설치",
+    },
+    Message {
+        id: "plugins.install.desc",
+        source: "Paste a git URL (https or ssh), a folder or a .zip / .lumenplugin file. Nothing runs until you review its permissions.",
+        ko: "git URL(https 또는 ssh), 폴더, .zip / .lumenplugin 파일을 붙여 넣으세요. 권한을 검토하기 전에는 아무것도 실행되지 않습니다.",
+    },
+    Message {
+        id: "plugins.install.placeholder",
+        source: "Git URL, folder or archive",
+        ko: "Git URL, 폴더 또는 압축 파일",
+    },
+    Message {
+        id: "plugins.install.title",
+        source: "Install a plugin",
+        ko: "플러그인 설치",
+    },
+    Message {
+        id: "plugins.msg.call_lost",
+        source: "{label}: the call was lost",
+        ko: "{label}: 호출이 끊어졌습니다",
+    },
+    Message {
+        id: "plugins.msg.done",
+        source: "{label}: done",
+        ko: "{label}: 완료",
+    },
+    Message {
+        id: "plugins.msg.form_error",
+        source: "Form: {err}",
+        ko: "양식: {err}",
+    },
+    Message {
+        id: "plugins.msg.needs_consent",
+        source: "Plugin {id} needs your consent before it can run",
+        ko: "플러그인 {id} 실행하려면 먼저 동의가 필요합니다",
+    },
+    Message {
+        id: "plugins.msg.no_command",
+        source: "Plugin {id} has no command {command}",
+        ko: "플러그인 {id}에 명령 {command} 없음",
+    },
+    Message {
+        id: "plugins.msg.no_surface",
+        source: "No panel or page {id} (use plugin:id)",
+        ko: "패널 또는 페이지 {id} 없음 (plugin:id 형식)",
+    },
+    Message {
+        id: "plugins.msg.running",
+        source: "Running {plugin} {command}",
+        ko: "{plugin} {command} 실행 중",
+    },
+    Message {
+        id: "plugins.msg.saved",
+        source: "Saved {plugin} {key}",
+        ko: "{plugin} {key} 저장됨",
+    },
+    Message {
+        id: "plugins.msg.unavailable",
+        source: "Plugin {id} is not available",
+        ko: "플러그인 {id} 사용할 수 없음",
+    },
+    Message {
+        id: "plugins.page.close",
+        source: "Close",
+        ko: "닫기",
+    },
+    Message {
+        id: "plugins.page.empty",
+        source: "Nothing to show",
+        ko: "표시할 내용 없음",
+    },
+    Message {
+        id: "plugins.page.status_tooltip",
+        source: "{plugin}: {tooltip}",
+        ko: "{plugin}: {tooltip}",
+    },
+    Message {
+        id: "plugins.page.submit",
+        source: "Submit",
+        ko: "제출",
+    },
+    Message {
+        id: "plugins.page.waiting",
+        source: "Waiting for {plugin} to draw this panel",
+        ko: "{plugin} 이 패널을 그릴 때까지 기다리는 중",
+    },
+    Message {
+        id: "plugins.point.agents",
+        source: "Agents: {n}",
+        ko: "에이전트: {n}",
+    },
+    Message {
+        id: "plugins.point.commands",
+        source: "Commands: {n}",
+        ko: "명령: {n}",
+    },
+    Message {
+        id: "plugins.point.contextmenus",
+        source: "Context menu items: {n}",
+        ko: "컨텍스트 메뉴 항목: {n}",
+    },
+    Message {
+        id: "plugins.point.events",
+        source: "Events: {n}",
+        ko: "이벤트: {n}",
+    },
+    Message {
+        id: "plugins.point.hooks",
+        source: "Hooks: {n}",
+        ko: "훅: {n}",
+    },
+    Message {
+        id: "plugins.point.keybindings",
+        source: "Shortcuts: {n}",
+        ko: "단축키: {n}",
+    },
+    Message {
+        id: "plugins.point.languagepacks",
+        source: "Language packs: {n}",
+        ko: "언어 팩: {n}",
+    },
+    Message {
+        id: "plugins.point.mcpservers",
+        source: "MCP servers: {n}",
+        ko: "MCP 서버: {n}",
+    },
+    Message {
+        id: "plugins.point.pages",
+        source: "Pages: {n}",
+        ko: "페이지: {n}",
+    },
+    Message {
+        id: "plugins.point.panels",
+        source: "Panels: {n}",
+        ko: "패널: {n}",
+    },
+    Message {
+        id: "plugins.point.quickcommands",
+        source: "Quick commands: {n}",
+        ko: "빠른 명령: {n}",
+    },
+    Message {
+        id: "plugins.point.settings",
+        source: "Settings: {n}",
+        ko: "설정: {n}",
+    },
+    Message {
+        id: "plugins.point.skills",
+        source: "Skills: {n}",
+        ko: "스킬: {n}",
+    },
+    Message {
+        id: "plugins.point.statusbaritems",
+        source: "Status items: {n}",
+        ko: "상태 표시줄 항목: {n}",
+    },
+    Message {
+        id: "plugins.point.terminalprofiles",
+        source: "Terminal profiles: {n}",
+        ko: "터미널 프로필: {n}",
+    },
+    Message {
+        id: "plugins.point.terminalthemes",
+        source: "Terminal themes: {n}",
+        ko: "터미널 테마: {n}",
+    },
+    Message {
+        id: "plugins.point.themes",
+        source: "Themes: {n}",
+        ko: "테마: {n}",
+    },
+    Message {
+        id: "plugins.profile.command",
+        source: "Command: runs a program on your computer and talks to Lumen through the host API.",
+        ko: "명령: 내 컴퓨터에서 프로그램을 실행하고 호스트 API로 Lumen과 통신합니다.",
+    },
+    Message {
+        id: "plugins.profile.data",
+        source: "Data only: themes and translations. Nothing runs.",
+        ko: "데이터 전용: 테마와 번역. 실행되는 것은 없습니다.",
+    },
+    Message {
+        id: "plugins.profile.declarative",
+        source: "Declarative: commands, shortcuts, panels and settings described as data. Nothing runs by itself.",
+        ko: "선언형: 명령, 단축키, 패널, 설정을 데이터로 기술합니다. 스스로 실행되는 것은 없습니다.",
+    },
+    Message {
+        id: "plugins.profile.mcp",
+        source: "MCP: declares tool servers that agents may start.",
+        ko: "MCP: 에이전트가 시작할 수 있는 도구 서버를 선언합니다.",
+    },
+    Message {
+        id: "plugins.row.changed",
+        source: "Changed",
+        ko: "변경됨",
+    },
+    Message {
+        id: "plugins.row.details",
+        source: "Details",
+        ko: "자세히",
+    },
+    Message {
+        id: "plugins.row.hide",
+        source: "Hide",
+        ko: "접기",
+    },
+    Message {
+        id: "plugins.row.needs_consent",
+        source: "Needs consent",
+        ko: "동의 필요",
+    },
+    Message {
+        id: "plugins.warn.keybindings",
+        source: "Binds {n} keyboard shortcut(s).",
+        ko: "키보드 단축키 {n}개를 지정합니다.",
+    },
+    Message {
+        id: "plugins.warn.mcp",
+        source: "Declares {n} MCP server(s) that agents may start.",
+        ko: "에이전트가 시작할 수 있는 MCP 서버 {n}개를 선언합니다.",
+    },
+    Message {
+        id: "plugins.warn.programs",
+        source: "Adds terminal profiles or agents that start programs when you pick them.",
+        ko: "선택하면 프로그램을 시작하는 터미널 프로필 또는 에이전트를 추가합니다.",
+    },
+    Message {
+        id: "plugins.warn.runs_program",
+        source: "This plugin runs a program on your computer with your user's permissions. The permissions above limit what it can ask Lumen to do, not what the program itself can do.",
+        ko: "이 플러그인은 사용자 권한으로 내 컴퓨터에서 프로그램을 실행합니다. 위 권한은 Lumen에 요청할 수 있는 일을 제한할 뿐, 프로그램 자체가 할 수 있는 일을 제한하지는 않습니다.",
+    },
+    Message {
+        id: "plugins.warn.skills",
+        source: "Adds skills: instructions that agents follow.",
+        ko: "에이전트가 따르는 지침인 스킬을 추가합니다.",
+    },
+    Message {
         id: "quick.action_agent",
         source: "Agent prompt",
         ko: "에이전트 프롬프트",
