@@ -211,7 +211,7 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
 
 fn update(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<i32, CliError> {
     let ids: Vec<String> = match parsed.positionals.as_slice() {
-        [] => lumen_workspace::plugins::v2::lock::load(data).into_keys().collect(),
+        [] => plugins::v2::lock::load(data).into_keys().collect(),
         [one] => vec![one.clone()],
         _ => return Err(invalid_argument("plugin update takes at most one id")),
     };
