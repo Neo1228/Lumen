@@ -129,25 +129,6 @@ pub(super) fn ko(text: &str) -> Option<&'static str> {
         "Tokens are kept in the OS credential store when one is available, otherwise in a file only you can read. See Privacy & security." => {
             "토큰은 OS 자격 증명 저장소가 있으면 거기에, 없으면 본인만 읽을 수 있는 파일에 보관됩니다. 개인정보 및 보안을 참고하세요."
         }
-        // Privacy
-        "Secret storage" => "비밀 저장소",
-        "Checking secret storage…" => "비밀 저장소 확인 중…",
-        "Secret storage status is not loaded yet." => {
-            "비밀 저장소 상태를 아직 불러오지 않았습니다."
-        }
-        "OS credential store" => "OS 자격 증명 저장소",
-        "No OS credential store is available here" => {
-            "이 기기에서는 OS 자격 증명 저장소를 쓸 수 없습니다"
-        }
-        "Owner-only file (not encrypted)" => "소유자 전용 파일(암호화되지 않음)",
-        "owner-only" => "소유자 전용",
-        "readable by others" => "다른 사용자도 읽을 수 있음",
-        "Last credential store error" => "마지막 자격 증명 저장소 오류",
-        "Plaintext provider keys" => "평문 제공자 키",
-        "keys in the provider config are stored as plain text. Moving them keeps the file readable by Lumen; each key is read back before the file is rewritten." => {
-            "개의 키가 제공자 설정 파일에 평문으로 저장되어 있습니다. 옮겨도 Lumen은 계속 읽을 수 있으며, 파일을 다시 쓰기 전에 각 키를 읽어 확인합니다."
-        }
-        "Move to secure storage" => "보안 저장소로 옮기기",
         _ => return None,
     })
 }
