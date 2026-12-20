@@ -578,5 +578,4 @@ mod tests {
         assert_eq!(codex.resume_args(), ["resume", "sess-codex-1"]);
         let _ = fs::remove_dir_all(&root);
     }
-
 }
