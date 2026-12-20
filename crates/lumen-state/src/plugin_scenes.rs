@@ -30,6 +30,7 @@ fn scene_plugin(manifest: &Value, consented: bool, installed: bool) -> Plugin {
         content_hash: "0".repeat(64),
         version: manifest.version.to_string(),
         installed_at: 0,
+        catalog: None,
     });
     let v2 = PluginV2 {
         manifest: Arc::new(manifest),

@@ -12,6 +12,7 @@
 pub mod audit;
 pub mod bridge;
 pub mod caps;
+pub mod catalog;
 pub mod consent;
 pub mod contrib;
 pub mod devtools;
@@ -37,6 +38,8 @@ mod toml_json;
 pub mod ui_tree;
 pub mod zip;
 
+#[cfg(test)]
+mod catalog_tests;
 #[cfg(test)]
 mod fakeplugin;
 #[cfg(test)]

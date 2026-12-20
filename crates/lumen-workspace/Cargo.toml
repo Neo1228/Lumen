@@ -21,6 +21,8 @@ lumen-editor.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+# Catalog signatures: Ed25519 verification (and signing for `lumen plugin catalog sign`).
+ed25519-dalek = "3"
 thiserror.workspace = true
 flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }
 toml_edit = { version = "0.25", default-features = false, features = ["parse"] }
