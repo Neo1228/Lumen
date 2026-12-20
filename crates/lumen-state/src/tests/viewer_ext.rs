@@ -186,3 +186,83 @@ fn mermaid_blocks_render_through_mmdc_and_fall_back_without_it() {
     wait_for(&mut state, |s| matches!(s.mermaid_block(other), crate::MermaidBlockView::Ready(_)));
     assert!(state.mermaid_revision() > before);
 }
+
+fn open_csv(tag: &str, text: &str) -> (State, TestDir) {
+    let (mut state, dir) = fresh_state(tag);
+    fs::write(dir.join("workspace").join("rows.csv"), text).expect("csv");
+    state.open_file("rows.csv");
+    wait_for(&mut state, |s| s.viewer.as_ref().is_some_and(|v| v.path == "rows.csv"));
+    state.toggle_table_view();
+    assert!(state.viewer_table_active());
+    (state, dir)
+}
+
+#[test]
+fn table_cells_are_selected_edited_and_saved_without_leaving_the_table() {
+    let (mut state, dir) = open_csv("table-cells", "name,note\nAda,first\nGrace,second\n");
+    assert!(state.table_cells_editable());
+    state.table_select(1, 1);
+    assert_eq!(state.table_selection(), Some((1, 1)));
+    state.handle_key(lumen_input::KeyInput::Enter);
+    assert_eq!(state.table_cell_edit().expect("editing").text, "first");
+    state.handle_key(lumen_input::KeyInput::Text("!".into()));
+    assert_eq!(state.table_cell_edit().expect("editing").text, "first!");
+    state.handle_key(lumen_input::KeyInput::Enter);
+    assert!(state.table_cell_edit().is_none());
+    assert_eq!(state.table_selection(), Some((2, 1)), "Enter moves down");
+    assert!(state.viewer_table_active(), "the grid stays after the first edit");
+    assert_eq!(state.viewer_table_cell(0, 1).as_deref(), Some("first!"));
+
+    // Typing on a selected cell replaces it; Escape drops a half-typed value.
+    state.handle_key(lumen_input::KeyInput::Text("x".into()));
+    assert_eq!(state.table_cell_edit().expect("editing").text, "x");
+    state.handle_key(lumen_input::KeyInput::Escape);
+    assert_eq!(state.viewer_table_cell(1, 1).as_deref(), Some("second"));
+
+    // Header cells rename columns.
+    state.table_select(0, 0);
+    state.handle_key(lumen_input::KeyInput::Enter);
+    state.handle_key(lumen_input::KeyInput::Text("Z".into()));
+    state.handle_key(lumen_input::KeyInput::Tab);
+    assert_eq!(state.viewer_table_editable().expect("table").columns[0], "nameZ");
+
+    assert!(state.table_save());
+    wait_for(&mut state, |s| s.editor.as_ref().is_some_and(|e| !e.dirty));
+    let disk = fs::read_to_string(dir.join("workspace/rows.csv")).expect("saved");
+    assert_eq!(disk, "nameZ,note\nAda,first!\nGrace,second\n");
+}
+
+#[test]
+fn table_rows_and_columns_are_added_and_removed_around_the_selection() {
+    let (mut state, _dir) = open_csv("table-shape", "a,b\n1,2\n3,4\n");
+    state.table_select(1, 0);
+    assert!(state.table_add_row());
+    let table = state.viewer_table_editable().expect("table");
+    assert_eq!(table.rows.len(), 3);
+    assert_eq!(table.rows[1], vec!["", ""], "a new row follows the selected one");
+    assert!(state.table_add_column());
+    let table = state.viewer_table_editable().expect("table");
+    assert_eq!(table.columns.len(), 3);
+    assert_eq!(table.columns[1], "column3");
+    assert!(state.table_remove_column());
+    assert_eq!(state.viewer_table_editable().expect("table").columns.len(), 2);
+    let (row, _) = state.table_selection().expect("selection");
+    state.table_select(row, 0);
+    assert!(state.table_remove_row());
+    assert_eq!(state.viewer_table_editable().expect("table").rows.len(), 2);
+    state.table_select(0, 0);
+    assert!(!state.table_remove_row(), "the header row stays");
+}
+
+#[test]
+fn json_tables_stay_read_only() {
+    let (mut state, dir) = fresh_state("table-json");
+    fs::write(dir.join("workspace/d.json"), r#"[{"a":1}]"#).expect("json");
+    state.open_file("d.json");
+    wait_for(&mut state, |s| s.viewer.as_ref().is_some_and(|v| v.path == "d.json"));
+    state.toggle_table_view();
+    assert!(state.viewer_table_active());
+    assert!(!state.table_cells_editable());
+    state.table_select(0, 0);
+    assert!(!state.table_begin_edit());
+}

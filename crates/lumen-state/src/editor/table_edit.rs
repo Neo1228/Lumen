@@ -20,14 +20,22 @@ impl State {
 
     /// Replace the open table with `table`, loading the editor on the first change so the
     /// result is saved like any other edit.
-    fn apply_editable_table(&mut self, table: &EditableTable) -> bool {
+    pub(super) fn apply_editable_table(&mut self, table: &EditableTable) -> bool {
         let Some(viewer_path) = self.viewer.as_ref().map(|viewer| viewer.path.clone()) else {
             return false;
         };
-        let rendered = table.render();
+        let mut table = table.clone();
         if self.editor.is_none() {
+            self.tools.table.internal = true;
             self.enter_edit_mode();
+            self.tools.table.internal = false;
         }
+        self.tools.table.keep = self.edit_mode;
+        // The viewer's lines lose the final line break: the buffer knows whether there was one.
+        if let Some(editor) = self.editor.as_ref().filter(|editor| !editor.text.is_empty()) {
+            table.trailing_newline = editor.text.ends_with('\n');
+        }
+        let rendered = table.render();
         let same = self
             .editor
             .as_ref()

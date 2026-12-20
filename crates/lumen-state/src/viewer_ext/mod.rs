@@ -12,6 +12,7 @@ use lumen_editor::media_info::PlayerCommand;
 
 use crate::State;
 
+mod keys;
 mod media;
 mod mermaid;
 mod pdf;

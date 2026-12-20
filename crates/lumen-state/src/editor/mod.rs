@@ -27,6 +27,7 @@ mod lsp_servers;
 mod media;
 #[cfg(test)]
 pub(crate) use media::set_image_copy_writer;
+pub use table_ui::CellEditView;
 pub use media::{ImageView, ImageZoom, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM};
 pub(crate) mod metrics;
 mod multi;
@@ -36,6 +37,7 @@ mod problems;
 mod save;
 mod status;
 mod table_edit;
+mod table_ui;
 mod table_view;
 mod tabs;
 mod vim;
