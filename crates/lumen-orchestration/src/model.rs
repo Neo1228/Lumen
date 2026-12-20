@@ -175,6 +175,9 @@ pub struct OrchestrationConfig {
     pub worker_auto_release: bool,
     /// Maximum nested worker depth (coordinator is depth 0; workers cannot exceed this).
     pub max_worker_depth: u32,
+    /// Let a coordinator answer worker permission requests (with a reason). Off: only the user
+    /// can answer them.
+    pub coordinator_approvals: bool,
 }
 
 impl Default for OrchestrationConfig {
@@ -192,6 +195,7 @@ impl Default for OrchestrationConfig {
             default_review_gate: false,
             worker_auto_release: true,
             max_worker_depth: 4,
+            coordinator_approvals: false,
         }
     }
 }
@@ -447,6 +451,67 @@ pub struct Message {
     pub read: bool,
 }
 
+/// Who answered a permission request.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Decider {
+    User,
+    Coordinator,
+}
+
+impl Decider {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::User => "user",
+            Self::Coordinator => "coordinator",
+        }
+    }
+}
+
+/// Where a permission request stands. The first answer wins; later answers are rejected.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PermissionStatus {
+    #[default]
+    Pending,
+    Allowed,
+    Denied,
+}
+
+impl PermissionStatus {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Pending => "pending",
+            Self::Allowed => "allowed",
+            Self::Denied => "denied",
+        }
+    }
+}
+
+/// A worker asking to do something its sandbox does not allow by default.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PermissionRequest {
+    pub id: String,
+    pub run_id: String,
+    /// Task whose worker asked.
+    pub task_id: String,
+    /// What the worker wants to do (a command, path or tool name).
+    pub action: String,
+    /// Why the worker needs it.
+    #[serde(default)]
+    pub reason: String,
+    #[serde(default)]
+    pub status: PermissionStatus,
+    #[serde(default)]
+    pub decided_by: Option<Decider>,
+    /// The deciding party's reason; required from a coordinator.
+    #[serde(default)]
+    pub decision_reason: String,
+    pub created_at: u64,
+    #[serde(default)]
+    pub decided_at: Option<u64>,
+}
+
 /// Run metadata stored in the first log record.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RunMeta {
@@ -473,6 +538,9 @@ pub struct Run {
     pub tasks: Vec<Task>,
     #[serde(default)]
     pub messages: Vec<Message>,
+    /// Worker permission requests, oldest first.
+    #[serde(default)]
+    pub permissions: Vec<PermissionRequest>,
     #[serde(default)]
     pub updated_at: u64,
     #[serde(default)]
@@ -487,6 +555,7 @@ impl Run {
             state: RunState::Running,
             tasks: Vec::new(),
             messages: Vec::new(),
+            permissions: Vec::new(),
             cancelled: false,
         }
     }
@@ -555,6 +624,17 @@ pub enum Event {
         at: u64,
         requeued: Vec<String>,
     },
+    PermissionRequested {
+        request: PermissionRequest,
+    },
+    PermissionDecided {
+        id: String,
+        allowed: bool,
+        by: Decider,
+        #[serde(default)]
+        reason: String,
+        at: u64,
+    },
 }
 
 /// Apply one log record to the in-memory run. Unknown or stale records are ignored.
@@ -598,6 +678,36 @@ pub fn apply_event(run: &mut Run, event: Event) {
         }
         Event::Recovery { at, .. } => {
             run.updated_at = at;
+        }
+        Event::PermissionRequested { request } => {
+            if !run.permissions.iter().any(|known| known.id == request.id) {
+                run.updated_at = request.created_at;
+                run.permissions.push(request);
+            }
+        }
+        Event::PermissionDecided {
+            id,
+            allowed,
+            by,
+            reason,
+            at,
+        } => {
+            // First answer counts: a decided request never changes again.
+            if let Some(request) = run
+                .permissions
+                .iter_mut()
+                .find(|known| known.id == id && known.status == PermissionStatus::Pending)
+            {
+                request.status = if allowed {
+                    PermissionStatus::Allowed
+                } else {
+                    PermissionStatus::Denied
+                };
+                request.decided_by = Some(by);
+                request.decision_reason = reason;
+                request.decided_at = Some(at);
+                run.updated_at = at;
+            }
         }
     }
 }
