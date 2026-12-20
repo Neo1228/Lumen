@@ -184,7 +184,10 @@ fn parse_dib(
     } else if bpp == 32 {
         mask_values = [0x00FF_0000, 0x0000_FF00, 0x0000_00FF, 0];
         if header >= V4_HEADER {
-            mask_values[3] = le32(bytes, at + 54).unwrap_or(0xFF00_0000);
+            mask_values[3] = le32(bytes, at + 52).unwrap_or(0xFF00_0000);
+        } else if ico {
+            // Icons keep their alpha in the fourth byte of 32-bit pixels.
+            mask_values[3] = 0xFF00_0000;
         }
     }
     let mut palette = Vec::new();
@@ -491,5 +494,20 @@ mod tests {
         );
         assert_eq!(image.rgba[3], 255);
         assert!(decode_ico(&ico[..10]).is_err());
+    }
+
+    #[test]
+    fn the_bundled_fixtures_decode() {
+        let bmp = decode_bmp(include_bytes!("../../tests/fixtures/gradient.bmp")).expect("bmp");
+        assert_eq!((bmp.width, bmp.height), (96, 64));
+        let corner = |x: usize, y: usize| &bmp.rgba[(y * 96 + x) * 4..(y * 96 + x) * 4 + 3];
+        assert_eq!(corner(0, 0)[0], 0, "red grows to the right");
+        assert_eq!(corner(95, 0)[0], 255);
+        assert_eq!(corner(0, 0)[1], 255, "green fades toward the bottom");
+        assert_eq!(corner(0, 63)[1], 0);
+        let ico = decode_ico(include_bytes!("../../tests/fixtures/mark.ico")).expect("ico");
+        assert_eq!((ico.width, ico.height), (48, 48), "the largest entry wins");
+        assert_eq!(ico.rgba[3], 0, "outside the disc is transparent");
+        assert_eq!(ico.rgba[(24 * 48 + 24) * 4 + 3], 255);
     }
 }
