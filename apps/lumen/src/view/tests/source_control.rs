@@ -77,7 +77,8 @@ fn the_commit_button_and_its_menu_are_pressable() {
 #[test]
 fn base_picker_lists_branches_and_picks_one() {
     let (_dir, mut runtime) = scene("scm", "scm-base-click");
-    click(&mut runtime, "scm.base");
+    click(&mut runtime, "scm.overflow");
+    click(&mut runtime, "scm.overflow.base");
     assert_eq!(runtime.state().scm().menu(), Some(ScmMenu::BaseRef));
     assert!(first_key(&runtime, "scm.field.filter").is_some());
     assert!(first_key(&runtime, "scm.base.main").is_some());
