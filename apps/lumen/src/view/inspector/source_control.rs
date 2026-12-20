@@ -436,18 +436,6 @@ pub(in crate::view) fn inspector_source_control(state: &State, width: f32, heigh
             }
         };
     }
-    if scm.confirm().is_some() {
-        panel = panel.child(super::source_control_menus::confirm_card(
-            state,
-            width,
-            BRANCH_H + commit_h + 8.0,
-        ));
-    }
-    if let Some(overlay) =
-        super::source_control_bulk::depth_confirm(state, width, BRANCH_H + commit_h.max(40.0) + 8.0)
-    {
-        panel = panel.child(overlay);
-    }
     let fields = [ScmField::Message, ScmField::Filter];
     let keys = [fields[0].key(), fields[1].key()];
     for (field, rect) in fields.into_iter().zip(key_rects(&panel, &keys)) {
@@ -722,7 +710,7 @@ fn status_line(state: &State, inner: f32) -> El {
                 stats.push(["\u{2193}", c.behind.to_string().as_str()].concat());
             }
             for stat in &stats {
-                let w = text_width(stat, FS_TINY, false).ceil() + 1.0;
+                let w = text_width(stat, FS_TINY, false).ceil() + 2.0;
                 line = line.child(
                     El::text(stat.clone(), FS_TINY, muted())
                         .size(Size::Fixed(w), Size::Fixed(16.0)),
